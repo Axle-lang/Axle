@@ -26,6 +26,12 @@ pub(crate) enum Site {
     Use,
     /// A field of a class, exception or struct.
     Field,
+    /// An `extern "<abi>" from "<lib>" { … }` block, before its first member.
+    /// A site of its own because what is written there is said of every
+    /// member at once: a selection (`@target`) means that, a binding
+    /// (`@link(symbol = …)`) names one declaration and would silently name
+    /// them all.
+    ExternBlock,
 }
 
 impl Site {
@@ -68,6 +74,7 @@ impl Site {
             Site::TypeAlias => "a type alias",
             Site::Use => "a `use`",
             Site::Field => "a field",
+            Site::ExternBlock => "an `extern` block",
         }
     }
 }

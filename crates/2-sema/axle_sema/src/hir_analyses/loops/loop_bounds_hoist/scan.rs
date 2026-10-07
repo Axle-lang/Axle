@@ -408,6 +408,7 @@ mod tests {
                 class_id: None,
                 inner: Box::new(local(2)),
                 atomicity: Default::default(),
+                last_drop: Default::default(),
             },
         );
         let mut body = body_indexing_by(HirLenSource::Header);

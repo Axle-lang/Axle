@@ -33,8 +33,8 @@ object's lifetime allows**, climbing only when it must:
    cheapest ───────────────────────────────────────► most flexible
    Stack          Arena            Refcount            Heap (owned)
    never leaves   leaves the       genuinely shared    outlives the
-   the function   scope, not       / crosses a         function, one
-                  the function     thread              owner
+   the function   scope, not       / another thread    function, one
+                  the function     can reach it        owner
    ─────────      ─────────        ─────────           ─────────
    frame pop      bulk reset       atomic count        one malloc /
    (free)         (one add)        (16-byte header)    one free
@@ -49,8 +49,8 @@ object's lifetime allows**, climbing only when it must:
   function. It's placed in a per-function *bump allocator*, and the
   whole arena is reset in one operation when the function returns.
 - **Refcount** (`Shared<T>`) — the one tier you opt into, for a value
-  that is genuinely shared or crosses a thread. It pays a reference
-  count per copy.
+  that is genuinely shared, or that another thread can reach. It pays a
+  reference count per copy.
 - **Heap (owned)** — the object outlives its function with a single
   owner. This is the classic `malloc` / `free`, and Axle uses it only
   when the three cheaper tiers are provably unavailable.
@@ -153,12 +153,13 @@ difference — does the object escape? — is the whole decision.
 `--emit=hir` shows the tier a site *got*; it says nothing about how many times
 that site ran, and a loop body that allocates once per iteration reads the same
 as a one-off. `axle build file.axle --alloc-stats` answers the other half: the
-built program counts every allocation it makes — the standard library's and the
-runtime's included, not just yours — and prints the tally when it exits.
+built program counts the allocator calls it makes — the standard library's
+included, not just yours — and prints the tally when it exits, even when that
+tally is zero.
 
 ```text
 $ axle build word_count.axle --alloc-stats -o word_count && ./word_count
-axle-alloc-stats: allocs=3000 bytes=32000 frees=3000 reallocs=0 mean_bytes=10
+axle-alloc-stats: allocs=3000 bytes=32000 frees=3000 reallocs=0 mean_bytes=10 sized_freed_bytes=32000
 axle-alloc-stats: hist 8=2000 16=1000
 ```
 
@@ -167,10 +168,13 @@ The second line is a histogram of requested sizes by power-of-two band, so
 way to see that a program's allocation profile is one shape repeated, which is
 the shape the runtime recycles rather than re-allocates.
 
-Two caveats. The **counts** are exact but the **duration is not your program's**:
-each allocation pays a call and two atomics, so measure time with the flag off
-and shape with it on. And a build without the flag costs nothing at all — the
-counting is compiled in, not switched on at runtime.
+Three caveats. The **counts** are exact but the **duration is not your
+program's**: each allocation pays a call and two atomics, so measure time with
+the flag off and shape with it on. A build without the flag costs nothing at
+all — the counting is compiled in, not switched on at runtime. And what the
+runtime allocates **internally** is not in the tally: a `Shared<T>` block, the
+string a long interpolation is assembled into. A program whose memory is all of
+that kind reports `allocs=0` — not allocation-free, allocation-elsewhere.
 
 ## Why no GC, and no lifetime annotations
 

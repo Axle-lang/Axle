@@ -60,6 +60,22 @@ impl Hasher for FxI64Hasher {
         self.write_u64(i as u64);
     }
 
+    fn write_u32(&mut self, i: u32) {
+        self.write_u64(u64::from(i));
+    }
+
+    fn write_i32(&mut self, i: i32) {
+        self.write_u64(i as u64);
+    }
+
+    fn write_u16(&mut self, i: u16) {
+        self.write_u64(u64::from(i));
+    }
+
+    fn write_u8(&mut self, i: u8) {
+        self.write_u64(u64::from(i));
+    }
+
     fn write(&mut self, bytes: &[u8]) {
         for &b in bytes {
             self.write_u64(u64::from(b));
@@ -77,6 +93,16 @@ mod tests {
     use std::hash::Hash;
 
     use super::*;
+
+    /// A small integer key takes the one-round path a `u64` takes, not the byte
+    /// fallback: the same value hashes the same at every width.
+    #[test]
+    fn test_small_unsigned_keys_hash_like_the_same_u64() {
+        assert_eq!(hash_of(&7u8), hash_of(&7u64));
+        assert_eq!(hash_of(&7u16), hash_of(&7u64));
+        assert_eq!(hash_of(&7u32), hash_of(&7u64));
+        assert_eq!(hash_of(&0xDEAD_BEEFu32), hash_of(&0xDEAD_BEEFu64));
+    }
 
     fn hash_of<T: Hash>(value: &T) -> u64 {
         let mut hasher = FxI64Hasher::default();

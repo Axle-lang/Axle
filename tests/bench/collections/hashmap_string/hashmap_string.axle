@@ -22,9 +22,11 @@
 //   (`__rust_alloc` + `memcpy` + `__rust_dealloc` against `malloc` + `llvm.memcpy`
 //   + `free`), because a copy the optimiser removes would be a copy only one side
 //   pays.
-// * **Same host ISA.** `axle build -O ≥ 1` on a host target defaults to the host
-//   CPU, matching the `-C target-cpu=native` the harness passes `rustc`.
-// * **Same table family.** A pure-Axle SwissTable against hashbrown's.
+// * **Same host ISA.** `axle build -O ≥ 2` on a host target defaults to the host
+//   CPU, matching the `-march=native` / `-C target-cpu=native` the harness
+//   passes the other two.
+// * **Table families differ.** Axle's SwissTable and hashbrown's open
+//   addressing against libstdc++'s node-based chained buckets.
 //
 // So this one is the table and the hasher, and it is the string-keyed bench to
 // quote. Its siblings are not interchangeable with it: `hashmap_string_owned` runs

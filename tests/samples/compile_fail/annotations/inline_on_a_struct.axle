@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0012
+// `@inline` concerns a function; on a struct it is refused rather than ignored.
+@inline(always)
+struct Point {
+    x : i32;
+    y : i32;
+}
+
+fn main() : i32 {
+    return 0;
+}

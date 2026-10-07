@@ -10,8 +10,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirType, LocalId,
-    NodeIdAllocator, TypeId,
+    FunctionId, HirExpr, HirExprKind, HirNodeId, HirProgram, HirType, LocalId, NodeIdAllocator,
+    TypeId,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -23,7 +23,7 @@ use super::closure_env::ClosureEnvDrop;
 use super::field_plan::FieldPlan;
 use super::field_store::FieldStoreRule;
 use super::returns_fresh::ReturnedStorage;
-use super::{ScopeSerial, Walker};
+use super::{ScopeSerial, UnwindStamp, Walker};
 use crate::error::SemanticError;
 
 use crate::hir_passes::LocalMinter;
@@ -33,7 +33,7 @@ use crate::hir_passes::LocalMinter;
 /// is gone.
 pub(super) struct Fixture {
     pub(super) errors: Vec<SemanticError>,
-    pub(super) unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
+    pub(super) unwind_stamps: HashMap<HirNodeId, UnwindStamp>,
     /// The fields the walker is told are single-owner.
     pub(super) field_plan: FieldPlan,
     ids: NodeIdAllocator,
@@ -83,6 +83,7 @@ impl Fixture {
             errors: &mut self.errors,
             fn_span: Span::new(0, 1),
             loop_scope_depth: Vec::new(),
+            net_zero_pairs: HashSet::new(),
             try_frames: Vec::new(),
             declared_throws: &[],
             types: &[],
@@ -114,6 +115,10 @@ impl Fixture {
             reclaim_locals: HashSet::new(),
             reclaim_flow_sites: HashSet::new(),
             sole_object_owners: HashSet::new(),
+            ruled_out: HashSet::new(),
+            shared_roots: HashMap::new(),
+            unwind_sets: HashMap::new(),
+            string_accumulators: Default::default(),
         }
     }
 }

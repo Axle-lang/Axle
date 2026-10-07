@@ -154,7 +154,8 @@ impl FieldPlan {
 /// `FreeString` belongs here for the same reason the other two do, and only
 /// because the shape reached it: the field is on the `owned_string_fields`
 /// set, which admits a field solely when **every** store into it program-wide
-/// writes a fresh producer or a sole-use temp holding one. `NestedValue` is
+/// writes a fresh producer, a sole-use temp holding one, or a sole-use read of
+/// an `own` parameter. `NestedValue` is
 /// excluded on the opposite ground — it frees nothing, it runs a teardown over
 /// storage laid out inside the object, and that storage is not displaced by a
 /// store, it is overwritten by it.

@@ -5,15 +5,17 @@
 //! per-thread [`super::native_throw`] placeholder is stashed instead). The
 //! runtime never freed either — every `throw` leaked its object, caught or
 //! not. Exit: whoever *consumes* the exception without passing it on owns the
-//! free — a `catch (e)` binding at its normal scope exit (codegen emits
-//! [`axle_exception_free`]), and the runtime discard paths (`Async::all`
-//! non-first child, a cancelled resolved-with-exception future) call
-//! [`free_exception`] directly.
+//! free — a `catch (e)` binding on every handler exit that abandons the object
+//! (normal completion, `return`, `break`, `continue`, and a `throw` / raising
+//! call that leaves the handler; codegen emits [`axle_exception_free`]), and the
+//! runtime discard paths (`Async::all` non-first child, a cancelled
+//! resolved-with-exception future) call [`free_exception`] directly.
 //!
-//! Single-owner invariant: the free edges (catch normal completion, discard)
-//! are mutually exclusive with the pass-it-on edges (rethrow, frame-by-frame
-//! propagation, the outer-catch handoff), which re-stash the pointer instead
-//! of freeing it. The object is therefore freed exactly once.
+//! Single-owner invariant: the free edges (catch normal completion, catch
+//! abrupt exit, discard) are mutually exclusive with the pass-it-on edges
+//! (rethrow, frame-by-frame propagation, the outer-catch handoff), which
+//! re-stash the pointer instead of freeing it. The object is therefore freed
+//! exactly once.
 
 use std::os::raw::c_void;
 use std::ptr;
@@ -48,12 +50,13 @@ pub(crate) unsafe fn free_exception(ptr: *mut u8) {
     unsafe { libc::free(ptr as *mut c_void) };
 }
 
-/// C-ABI: free the exception object a `catch (e)` binding consumed at its
-/// normal scope exit. Codegen emits one call on the handler's
-/// normal-completion edge; a rethrow (`throw e`) or an abrupt exit
-/// (`return` / `break` / `continue`) terminates the handler block before this
-/// point, so the object is handed to its next owner instead. Null- and
-/// placeholder-safe (see [`free_exception`]).
+/// C-ABI: free the exception object a `catch (e)` binding consumed. Codegen
+/// emits one call on every handler exit that abandons the object — the
+/// normal-completion edge, each `return` / `break` / `continue` out of the
+/// handler body, and a `throw` / raising call that leaves it. A rethrow
+/// (`throw e`) is the one edge that does not free: it re-stashes the pointer,
+/// handing the object to its next owner. Null- and placeholder-safe (see
+/// [`free_exception`]).
 ///
 /// # Safety
 /// See [`free_exception`].

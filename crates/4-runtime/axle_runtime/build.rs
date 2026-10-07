@@ -21,6 +21,7 @@ use std::{env, fs};
 
 use axle_ast::{AxleType, DeclarationKind, Program};
 use axle_common::abi::runtime_symbol;
+use axle_common::target::{Arch, Platform, TargetFacts};
 use axle_hir::query::borrowed_return::returns_receiver_field;
 use axle_hir::stdlib_metadata::{
     HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
@@ -31,7 +32,7 @@ use axle_hir::{
     naming, ArraySize, FunctionId, HirFunctionKind, HirProgram, HirType, HirTypeDef, TypeId,
 };
 
-use axle_codegen::{Compiler, OptLevel};
+use axle_codegen::{Compiler, OptLevel, TargetSpec};
 use axle_sema::AnalyzeOptions;
 
 /// One self-contained leaf the runtime ships as standalone LLVM IR, so the
@@ -401,6 +402,7 @@ fn run_pipeline() -> Result<(), String> {
             .map_err(|e| format!("write {}: {}", native_ir_path.display(), e))?;
     }
 
+    let target = blob_target()?;
     let mut modules: Vec<String> = Vec::new();
     let mut compiled: Vec<RuntimeModule> = Vec::new();
 
@@ -429,7 +431,7 @@ fn run_pipeline() -> Result<(), String> {
         // base-field inheritance) aren't fully validated by the stdlib-tuned
         // analyser, so a failure warns (`cargo:warning=`) and leaves the
         // bitcode empty rather than failing silently or killing the build.
-        match parse_to_hir(&path, &module_path) {
+        match parse_to_hir(&path, &module_path, &target) {
             Ok(module) => compiled.push(module),
             Err(e) => println!(
                 "cargo:warning=axle_runtime: `{}` skipped (sema best-effort): {}",
@@ -447,7 +449,7 @@ fn run_pipeline() -> Result<(), String> {
     );
 
     if !compiled.is_empty() {
-        let bc_bytes = emit_bitcode(&compiled)?;
+        let bc_bytes = emit_bitcode(&compiled, &target)?;
         fs::write(&bc_path, &bc_bytes)
             .map_err(|e| format!("write {}: {}", bc_path.display(), e))?;
         let meta_bytes = emit_metadata(&compiled)?;
@@ -458,7 +460,29 @@ fn run_pipeline() -> Result<(), String> {
     Ok(())
 }
 
-fn parse_to_hir(path: &Path, module_path: &str) -> Result<RuntimeModule, String> {
+/// The target `runtime.bc` is compiled for: the one cargo builds this crate
+/// for, never the machine running this script. A cross-built compiler embeds
+/// the blob, and one compiled for the build host carries that host's triple,
+/// layout and `@target(…)` selection into every program it compiles.
+fn blob_target() -> Result<TargetFacts, String> {
+    let os = env::var(CARGO_TARGET_OS).map_err(|_| format!("{} not set", CARGO_TARGET_OS))?;
+    let arch = env::var(CARGO_TARGET_ARCH).map_err(|_| format!("{} not set", CARGO_TARGET_ARCH))?;
+    Ok(TargetFacts::new(
+        Platform::of_rust_target_os(&os),
+        Arch::of_rust_target_arch(&arch),
+    ))
+}
+
+/// Cargo's `target_os` of the crate being built, handed to its build script.
+const CARGO_TARGET_OS: &str = "CARGO_CFG_TARGET_OS";
+/// Cargo's `target_arch` of the crate being built, handed to its build script.
+const CARGO_TARGET_ARCH: &str = "CARGO_CFG_TARGET_ARCH";
+
+fn parse_to_hir(
+    path: &Path,
+    module_path: &str,
+    target: &TargetFacts,
+) -> Result<RuntimeModule, String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let tokens = axle_lexer::tokenize(&text).map_err(|e| format!("{:?}", e))?;
     let program = axle_parser::parse(tokens).map_err(|e| format!("{:?}", e))?;
@@ -469,7 +493,8 @@ fn parse_to_hir(path: &Path, module_path: &str) -> Result<RuntimeModule, String>
     // Name the module so every type declared here carries its declaration
     // site into the bitcode, the same way each stdlib module does — the blobs
     // are merged, and a bare class name would let LLVM equate two layouts.
-    let opts = AnalyzeOptions::for_stdlib().in_module(module_path);
+    let mut opts = AnalyzeOptions::for_stdlib().in_module(module_path);
+    opts.target = Some(target.clone());
     let hir = axle_sema::analyze_with_opts(&program, opts).map_err(|e| format!("{:?}", e))?;
     Ok(RuntimeModule {
         path: module_path.to_string(),
@@ -505,7 +530,8 @@ fn collect_trait_throws(program: &Program) -> HashMap<String, Vec<String>> {
     map
 }
 
-fn emit_bitcode(compiled: &[RuntimeModule]) -> Result<Vec<u8>, String> {
+fn emit_bitcode(compiled: &[RuntimeModule], target: &TargetFacts) -> Result<Vec<u8>, String> {
+    let spec = TargetSpec::new(target.os, target.arch);
     // Per-module compiles stay at `O0`: above it codegen stamps `target-cpu`
     // / `target-features` from the *build* machine (`host_tuned_cpu_attrs`),
     // baking that CPU into the shipped `runtime.bc`. Only the merge below is
@@ -517,12 +543,14 @@ fn emit_bitcode(compiled: &[RuntimeModule]) -> Result<Vec<u8>, String> {
         let mut mangled = module.hir.clone();
         rewrite_runtime_names(&mut mangled, &module.path);
         let bytes = Compiler::new(&module.path)
+            .with_target(spec.clone())
             .compile_hir_to_bitcode(&mangled)
             .map_err(|errs| format!("compile_hir_to_bitcode({}): {:?}", module.path, errs))?;
         per_module.push(bytes);
     }
     let refs: Vec<&[u8]> = per_module.iter().map(|v| v.as_slice()).collect();
     Compiler::new("axle_runtime")
+        .with_target(spec)
         .with_opt_level(OptLevel::O3)
         .merge_bitcodes(&refs)
         .map_err(|errs| format!("merge_bitcodes: {:?}", errs))

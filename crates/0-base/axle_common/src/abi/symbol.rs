@@ -236,6 +236,11 @@ pub const SDIV_MAGIC: &str = "axle_sdiv_magic";
 pub const SHARED_FREE: &str = "axle_shared_free";
 /// Weak-free last-strong-drop free: dealloc without the weak decrement.
 pub const SHARED_DEALLOC: &str = "axle_shared_dealloc";
+/// The per-thread block cache behind `axle_shared_alloc`; reached only through
+/// the native-leaf fold, never emitted by codegen.
+pub const SHARED_CACHE_ALLOC: &str = "axle_shared_cache_alloc";
+/// Return of a block to [`SHARED_CACHE_ALLOC`]'s cache.
+pub const SHARED_CACHE_FREE: &str = "axle_shared_cache_free";
 /// `Shared<T>::downgrade()` — bump the weak count, return a `Weak<T>`.
 pub const SHARED_DOWNGRADE: &str = "axle_shared_downgrade";
 /// `Weak<T>` drop — release a weak ref, free the block when it was last.
@@ -347,6 +352,11 @@ pub const PANIC_NARROW: &str = "axle_panic_narrow";
 /// codegen emits one call per user-visible class in `main`'s
 /// prologue so native FFI throws can resolve `(name → id)`.
 pub const REGISTER_EXCEPTION_CLASS: &str = "axle_register_exception_class";
+/// `axle_register_exception_classes(table_ptr, count) -> void` — the whole
+/// `(name_ptr, class_id)` table of `main`'s prologue in one call, so a program
+/// pays one call and one array global for its exception classes rather than
+/// one of each per class.
+pub const REGISTER_EXCEPTION_CLASSES: &str = "axle_register_exception_classes";
 /// `axle_native_throw(class_name_ptr, message_ptr) -> void` —
 /// catchable throw entry point for native FFI code. Looks up
 /// the class id from the registry, allocates a placeholder,

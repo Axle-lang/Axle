@@ -11,10 +11,17 @@ see [Install the compiler](./install.md). This page is for
 **hacking on the compiler itself**: building the workspace from
 source, running the full test suite, iterating on a patch.
 
-The Axle compiler is a Rust workspace. To build from source you
-need the Rust toolchain the repository pins in `rust-toolchain.toml`
-(channel `1.94.1`) and LLVM 21. rustup reads the pin and installs
-that toolchain automatically on first build.
+The Axle compiler is a Rust workspace. Its `rust-toolchain.toml` pins
+the toolchain — rustup installs and uses it automatically — and
+`axle_codegen` links **LLVM 21.1.8**, so the LLVM you install must be
+that major.
+
+This page covers:
+
+- the LLVM prerequisites per platform;
+- the two cargo commands you will run constantly (build, test);
+- the lint gate CI applies;
+- what a source checkout builds that a plain `cargo build` does not.
 
 ## Prerequisites
 
@@ -87,8 +94,6 @@ size.
 cargo test --workspace --release
 ```
 
-The release-mode build takes a few minutes the first time (LLVM
-static link), then the incremental rebuilds are seconds.
 `cargo-nextest` is a faster drop-in if you prefer:
 
 ```bash
@@ -105,6 +110,23 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 Both run in CI on every MR; running them locally before pushing
 keeps your pipeline green.
+
+## Limitations
+
+- **Two toolchains, one LLVM.** `rust-toolchain.toml` pins the channel
+  that builds the compiler, the LSP and the tests. The four staticlibs
+  the compiler links into every Axle program are built separately, by the
+  dated nightly `tools/build-libs.sh` names, because `-Zbuild-std` is
+  nightly-only. Both must share LLVM 21.1.8, or the archives' bitcode
+  stops being readable by the final link.
+- **A dev-tree archive is not the shipped one.** A plain `cargo build`
+  produces staticlibs that keep the panic reporter; `tools/build-libs.sh`
+  is the recipe the packages ship, and it is what to build with before
+  quoting anything about a produced binary's size.
+- **`cargo build --workspace` builds the archives; `cargo build -p
+  axle_cli` does not.** The compiler passes all four on every link line
+  and refuses to run without any of them, so build the workspace (or name
+  the four crates) before running anything that links a program.
 
 ## What's next
 

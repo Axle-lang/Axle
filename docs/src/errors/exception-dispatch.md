@@ -163,7 +163,7 @@ compiler never types them as inline string literals.
 | `axle_current_exception_class_id` | `i32` — reads the pending exception's class id **without clearing** the slot. The dispatch chain compares against it before committing to a handler. |
 | `axle_take_exception` | Consumes the thread-local slot ; returns the `ptr` payload and clears both slots so a call inside the handler (or a `finally`) doesn't re-observe the same exception. |
 | `axle_unhandled_exception` | diverging — terminal abort (print + exit 1), emitted on the no-catch path of `main`. |
-| `axle_register_exception_class` | `(class_name_ptr, class_id)` — emitted at `main`'s prologue for every user-visible exception class, populating the name → id registry. |
+| `axle_register_exception_classes` | `(table_ptr, count)` — emitted **once** at `main`'s prologue, over a table of `(class_name_ptr, class_id)` rows covering every user-visible exception class, populating the name → id registry every native raise consults. |
 
 There is no `axle_is_subclass` runtime helper. Every class id is
 known at compile time and stamped into the IR directly ; the

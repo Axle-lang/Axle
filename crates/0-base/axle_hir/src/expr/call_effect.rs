@@ -14,7 +14,9 @@
 //! arguments (e.g. whether they could alias a caller local), so they
 //! genuinely belong on the node, not the callee.
 
+use super::unwind_edge::{UnwindCleanups, UnwindReplay};
 use super::AccessBytes;
+use crate::ids::CleanupSetId;
 use crate::stmt::HirStmt;
 use crate::verdict::ProvenRange;
 
@@ -114,14 +116,14 @@ pub struct CallEffect {
 // because neither fact means anything in another compilation.
 #[derive(Debug, Clone, Default)]
 pub struct CallSiteFacts {
-    /// The owned-local scope-exit cleanups live at this call, in the order they
-    /// must run when the callee throws and the exception leaves the frame with
-    /// no enclosing try-scope.
+    /// The owned-local scope-exit cleanups live at this call, and the set they
+    /// belong to — the same [`crate::UnwindCleanups`] an allocation or an
+    /// `await` carries, so the two carriers of one fact have one shape.
     ///
     /// The normal-exit edge runs these as ordinary statements; the unwind edge
     /// bypasses the statement list, so without them every owned local in the
     /// frame leaks.
-    pub unwind_cleanups: Vec<HirStmt>,
+    pub unwind_cleanups: UnwindCleanups,
     /// What the interval analysis proved about each argument, positionally —
     /// entry `i` describes `args[i]`. Either empty or exactly as long as the
     /// argument list; read through [`CallEffect::arg_range`].
@@ -151,7 +153,19 @@ impl CallEffect {
 
     /// The cleanups the unwind edge must replay; empty when none were stamped.
     pub fn unwind_cleanups(&self) -> &[HirStmt] {
-        self.site.as_ref().map_or(&[], |f| &f.unwind_cleanups)
+        self.site.as_ref().map_or(&[], |f| &f.unwind_cleanups.stmts)
+    }
+
+    /// [`Self::unwind_cleanups`] with the set it belongs to — the one value an
+    /// unwind-arm emitter takes.
+    pub fn unwind_replay(&self) -> UnwindReplay<'_> {
+        UnwindReplay {
+            stmts: self.unwind_cleanups(),
+            set: self
+                .site
+                .as_ref()
+                .map_or(CleanupSetId::UNSHAREABLE, |f| f.unwind_cleanups.id),
+        }
     }
 
     /// The site facts, allocating the default set on first write. The only way

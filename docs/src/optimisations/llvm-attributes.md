@@ -135,6 +135,26 @@ it throws, or when it is declared
 [`@heat(cold)`](../vectorisation/annotations.md#heatcold); a declared-cold function
 is also never inlined.
 
+Not everything LLVM infers about coldness is right, so the compiler
+re-asserts two invariants **on the finished module**, after the
+optimisation pipeline has run:
+
+- **`main` is not cold.** LLVM's profile-guided heuristics can mark an
+  entry point cold when the module gives it no callers to weigh it
+  against — and a `cold` entry point is one the backend schedules as
+  never-taken, moving the whole program's hot path onto frozen
+  branches. The attribute is cleared.
+- **A body with no exception-handling pad carries no personality.**
+  Axle's exception model is *polling*, not unwinding — an exception is
+  a value written to a thread-local slot and tested after each call —
+  so no function emits an `invoke` / `landingpad` pair. A personality
+  routine left on such a body is unwinding machinery nothing can reach.
+
+One attribute is deliberately **never** stripped: `noreturn`. Unlike
+coldness, it is a fact about the body — every path through the function
+exits the process — and a value-returning function whose every path
+calls `exit` keeps it.
+
 ## Floating-point fast-math
 
 Float instructions carry a fast-math flag bundle driven by the

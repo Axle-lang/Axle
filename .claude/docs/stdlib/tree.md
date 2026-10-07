@@ -146,8 +146,8 @@ src/
 
 ```
 axle/
-  collections/                              1777  (4 fichiers)
-    arraylist.axle                           600
+  collections/                              1839  (4 fichiers)
+    arraylist.axle                           662
     collections.axle                         129
     hashmap.axle                             656
     hashset.axle                             392
@@ -188,24 +188,24 @@ axle/
     ieee.axle                                134
     math.axle                                428
     random.axle                              103
-  sys/                                      1198  (6 fichiers)
+  sys/                                      1194  (6 fichiers)
     cli.axle                                 154
-    env.axle                                 210
+    env.axle                                 206
     process.axle                             369
     sys.axle                                 203
     sysinfo.axle                             219
     target.axle                               43
   system/                                    111  (1 fichiers)
     log.axle                                 111
-  text/                                     5304  (12 fichiers)
+  text/                                     5307  (12 fichiers)
     boxing.axle                              581
     checksum.axle                             98
     csv.axle                                 248
     encoding.axle                            345
     escape.axle                              366
-    hashing.axle                             304
+    hashing.axle                             306
     json.axle                                842
-    regex.axle                               168
+    regex.axle                               169
     text.axle                               1315
     url.axle                                 455
     uuid.axle                                 93
@@ -219,6 +219,7 @@ axle/
 
 ```
 native/
+  class_names.rs                              25
   diagnostics.rs                              15
   errors.rs                                   31
   handles.rs                                 267
@@ -279,11 +280,11 @@ native/
   system/                                    102  (2 fichiers)
     log.rs                                    96
     mod.rs                                     6
-  text/                                      777  (5 fichiers)
+  text/                                      787  (5 fichiers)
     json.rs                                   19
     mod.rs                                     6
     regex.rs                                 336
-    text.rs                                  317
+    text.rs                                  327
     uuid.rs                                   99
 ```
 

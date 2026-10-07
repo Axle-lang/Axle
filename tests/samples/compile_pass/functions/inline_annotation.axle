@@ -1,15 +1,18 @@
 // EXPECTED_EXIT: 0
-// `inline fn` — the `inline` keyword hints the LLVM inliner (it sets the
-// `inlinehint` attribute). Semantically the function is ordinary; the
-// hint changes no observable behaviour. This sample checks that an
-// `inline fn` parses, type-checks, lowers, and runs like a plain
-// function, on both a free function and a class method.
+// `@inline(always)` and `@inline(never)` change no observable behaviour: a free
+// function, a class method and a function kept out of line run like plain ones.
 
-inline fn clamp(x : i32, lo : i32, hi : i32) : i32 {
+@inline(always)
+fn clamp(x : i32, lo : i32, hi : i32) : i32 {
     let v : i32 = x;
     if (v < lo) { v = lo; }
     if (v > hi) { v = hi; }
     return v;
+}
+
+@inline(never)
+fn tripled(x : i32) : i32 {
+    return x * 3;
 }
 
 class Box {
@@ -18,7 +21,9 @@ class Box {
     constructor(value : i32) {
         self.value = value;
     }
-    pub inline fn doubled(self) : i32 {
+
+    @inline(always)
+    pub fn doubled(self) : i32 {
         return self.value * 2;
     }
 }
@@ -30,6 +35,7 @@ fn main() : i32 {
 
     let b : Box = new Box(21);
     if (b.doubled() != 42) { exit(104); }
+    if (tripled(14) != 42) { exit(105); }
 
     return 0;
 }

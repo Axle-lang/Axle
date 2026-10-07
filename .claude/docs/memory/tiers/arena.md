@@ -21,6 +21,9 @@ FFI, emitted
 FFI, never emitted by codegen
   axle_arena_allocate(size)          → the pre-inline entry point; per-chunk legacy_cursor
   axle_arena_mark()                  → the runtime twin of the inlined pack, for the runtime's own callers
+                                       (each count has 16 bits: the allocation paths refuse to push the
+                                       65 535th chunk or big allocation, so a mark never names fewer
+                                       entries than exist and a rewind never frees one that predates it)
   axle_arena_reset()                 → whole-pool release
   axle_arena_free_all()              → thread-shutdown teardown (also called by axle_unhandled_exception)
 ```
@@ -187,7 +190,7 @@ Emit order at return:
 2. the inlined reset (fast `store`, or the cold `axle_arena_reset_to_mark`)
 3. `ret`
 
-Unwind exits run the same chain (`ctx::cleanup::unwind_chain::run`), so a `throw` crossing an arena frame rewinds it. The `unreachable` terminator (panic / abort fall-through) emits neither — the chain would itself be unreachable.
+Unwind exits run the same chain (`ctx::cleanup::steps::emit`), so a `throw` crossing an arena frame rewinds it. The `unreachable` terminator (panic / abort fall-through) emits neither — the chain would itself be unreachable.
 
 ## Destructors on rewind — a registration, not a walk
 
@@ -203,9 +206,9 @@ drains the list LIFO down to the frame's mark before reclaiming the chunks. One
 push per object that *carries* a destructor, nothing for the POD case — so the
 bulk-reclaim model holds, because the list holds only what needs it. The frame's
 finalizer count is a separate fact, read by a real call (`axle_arena_finalizers_len`)
-rather than another field of the saturated mark word — a count that must be
+rather than another field of the mark word — a count that must be
 re-read after any nested registration has no inlined fast path to justify
-saturating the word for it. A frame with no finalizer therefore keeps its
+widening the word for it. A frame with no finalizer therefore keeps its
 rewind-by-`store` and pays one call, and the call answers zero.
 
 The drain collects into a local vector *before* running anything, outside the

@@ -27,17 +27,23 @@ use crate::lower::{lower_block, punctuated, LowerCtx};
 /// Lower one declaration: its annotations, then its `pub` marker, then
 /// the kind-specific body.
 pub fn lower_decl(cx: &mut LowerCtx, decl: &Declaration) -> Doc {
-    // A few declarations are re-emitted verbatim rather than reconstructed
-    // from the AST: a `trait` (its `impl Self` table is not rebuilt) and any
-    // `@derive` class (the parser inlines the derives as methods, which
-    // `@derive` would re-synthesise on recompile — a duplicate-method error).
-    // The verbatim slice already carries the annotations and `pub`, so it
-    // skips the shared prelude below.
+    lower_decl_skipping_annotations(cx, decl, 0)
+}
+
+/// [`lower_decl`] without the first `skipped` annotations, which an enclosing
+/// construct prints itself — an `extern … from` block's members carry the
+/// block's annotations, and repeating them on each member would move them.
+pub(crate) fn lower_decl_skipping_annotations(
+    cx: &mut LowerCtx,
+    decl: &Declaration,
+    skipped: usize,
+) -> Doc {
+    // The verbatim slice already carries the annotations and `pub`.
     if is_verbatim_decl(decl) {
         return verbatim_decl(cx, decl.span);
     }
     let mut parts: Vec<Doc> = Vec::new();
-    for ann in &decl.annotations {
+    for ann in decl.annotations.iter().skip(skipped) {
         parts.push(annotation_doc(cx, ann));
         parts.push(Doc::HardLine);
     }
@@ -49,8 +55,9 @@ pub fn lower_decl(cx: &mut LowerCtx, decl: &Declaration) -> Doc {
 }
 
 /// Whether a declaration must be re-emitted verbatim from source rather
-/// than reconstructed: a `trait`, or a class carrying `@derive` (whose
-/// methods the parser already synthesised in place).
+/// than reconstructed: a `trait` (its `impl Self` table is not rebuilt), or a
+/// class carrying `@derive` (whose methods the parser already synthesised in
+/// place, so reconstructing them would duplicate them on recompile).
 fn is_verbatim_decl(decl: &Declaration) -> bool {
     matches!(decl.kind, DeclarationKind::Trait(_))
         || (matches!(decl.kind, DeclarationKind::Class(_))
@@ -134,9 +141,6 @@ fn fn_modifiers(f: &FunctionDecl) -> String {
     }
     if f.is_async {
         out.push_str("async ");
-    }
-    if f.is_inline {
-        out.push_str("inline ");
     }
     if let Some(link) = f.extern_link {
         out.push_str(&format!("extern \"{}\" ", link.abi().spelling()));

@@ -13,6 +13,7 @@ use super::async_drop::AsyncFrameDrop;
 use super::binding::{self, HirParameter, UpsertRole};
 use crate::expr::ClosureEnvLayout;
 use crate::ids::{CrateId, FunctionId, LambdaId, LocalId, ParamId, TypeId};
+use crate::naming;
 use crate::program::HirAccessor;
 use crate::stdlib_metadata::Visibility;
 use crate::stmt::HirBlock;
@@ -139,6 +140,15 @@ impl HirFunctionKind {
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirFunction {
     pub id: FunctionId,
+    /// The function's name in the program's tables: qualified `Class.member` for
+    /// a method — uniformly, across a user declaration, an Axle-bodied stdlib
+    /// method and the synthesised stub of an FFI one (see [`crate::naming`]) —
+    /// and the source spelling for a free function, crate-qualified in a
+    /// workspace. Call resolution and the tools read it as the key, and a
+    /// renderer prints it as it stands. A reader that means a *member* asks for
+    /// [`Self::member_name`], and a scan narrows by [`FunctionId`], `is_native`
+    /// or that accessor: a bare name compared against the whole table reads
+    /// whichever function was pushed first.
     pub name: String,
     /// Which crate this function was declared in. [`CrateId::ROOT`] in a
     /// single-crate build; stamped per-member during workspace
@@ -568,6 +578,10 @@ pub struct HirFunction {
     /// out of line.
     #[serde(default)]
     pub heat: Heat,
+    /// What the source asked of inlining — `@inline(always)` or
+    /// `@inline(never)`. `inline_decision` reads it ahead of any size rule.
+    #[serde(default)]
+    pub inline_request: InlineRequest,
 }
 
 /// How often a function's source declares it runs, written `@heat(…)` — the
@@ -581,6 +595,19 @@ pub enum Heat {
     /// unlikely — the path that stuffs a byte, reports an error, grows a
     /// buffer.
     Cold,
+}
+
+/// What a function's source asks of inlining, written `@inline(…)` — the words
+/// are [`super::AnnotationValue`]'s.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum InlineRequest {
+    /// Nothing asked: `inline_decision` judges by size.
+    #[default]
+    Unmarked,
+    /// `@inline(always)`: folded into every caller, wherever folding is legal.
+    Always,
+    /// `@inline(never)`: kept out of line.
+    Never,
 }
 
 /// Compiler hint to the LLVM inliner — set by sema, read by codegen.
@@ -602,6 +629,19 @@ pub enum InlineHint {
 }
 
 impl HirFunction {
+    /// The member this function declares, without its class qualifier — `"write"`
+    /// for a `HashMap.write`, the function's own name for a free one.
+    ///
+    /// A method's HIR name is qualified (`Class.member`, see [`crate::naming`]),
+    /// uniformly: a user-declared method, an Axle-bodied stdlib method and the
+    /// synthesised native stub of an FFI one all carry it. So a reader that
+    /// means the *member* — a runtime hook lookup, a completion filter hiding an
+    /// internal `__release` — comes through here instead of testing a spelling
+    /// the qualifier makes it miss.
+    pub fn member_name(&self) -> &str {
+        naming::short_method_name(&self.name)
+    }
+
     /// The symbol the linker resolves this function by: the one its `@link`
     /// names when there is one, else its HIR name.
     pub fn linked_symbol(&self) -> &str {

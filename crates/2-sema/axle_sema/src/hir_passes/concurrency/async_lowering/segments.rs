@@ -720,7 +720,10 @@ mod tests {
         let mut errors = Vec::new();
 
         let mut unwind = UnwindEdge::default();
-        unwind.set(vec![HirStmt::new(HirStmtKind::Break, sp())]);
+        unwind.set(
+            vec![HirStmt::new(HirStmtKind::Break, sp())],
+            axle_hir::CleanupSetId::UNSHAREABLE,
+        );
         let stmt = await_stmt_carrying(0, 1, unwind);
 
         let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);

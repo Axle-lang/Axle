@@ -196,14 +196,14 @@ use std::collections::ArrayList;
 fn main() : i32 ! IndexOutOfBoundsException {
     let v : ArrayList<i64> = new ArrayList<i64>();
     v.add(1);
-    v.set(0, 2);
+    v.replace(0, 2);
     return 0;
 }
 "#;
     let program = analyze_code(source).expect("fixture must analyse");
     let names = recognised_bounded_writes(&program);
     assert!(
-        names.iter().any(|n| n.ends_with(".set")),
+        names.iter().any(|n| n.ends_with(".replace")),
         "the stdlib container's own setter must be recognised, got {names:?}"
     );
 }

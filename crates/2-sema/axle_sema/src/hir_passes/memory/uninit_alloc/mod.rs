@@ -23,10 +23,15 @@
 mod detect;
 mod local_uses;
 
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{HirBlock, HirExprKind, HirProgram, HirStmt, HirStmtKind, LocalId};
 
-use detect::{decl_array_zero_count, for_loop_writes_all};
+use axle_hir_facts::loops::counted::writes_to;
+use axle_hir_facts::place::addr_taken::{self, AddressTaken};
+
+use detect::{decl_array_zero_count, for_loop_writes_all, while_loop_writes_all};
 use local_uses::{stmt_can_divert, stmt_references_local};
 
 /// Public entry: scan every function body and flip `uninit_ok` on
@@ -57,11 +62,15 @@ fn scan_block(block: &mut HirBlock) {
     // Collect indices to mutate, then mutate in a second pass — we
     // can't borrow the slice mutably while still scanning ahead.
     let mut to_mark: Vec<usize> = Vec::new();
+    // Every induction a `while` fill names is declared in this block, so one
+    // collection over it answers for all candidates, and only if one exists.
+    let mut addr_taken: Option<AddressTaken> = None;
     for i in 0..n - 1 {
         let Some((local, count)) = decl_array_zero_count(&block.stmts[i]) else {
             continue;
         };
-        if fill_loop_follows(&block.stmts[i + 1..], local, count) {
+        let addr_taken = addr_taken.get_or_insert_with(|| addr_taken::collect(block));
+        if fill_loop_follows(&block.stmts[i + 1..], local, count, addr_taken) {
             to_mark.push(i);
         }
     }
@@ -83,16 +92,44 @@ fn scan_block(block: &mut HirBlock) {
 ///   * a statement that can `return` / `throw` — the fill never runs.
 ///
 /// Either ends the search, keeping the (always-sound) zero-fill.
-fn fill_loop_follows(rest: &[HirStmt], local: LocalId, count: i128) -> bool {
+///
+/// A `while` needs where its counter starts, so the scan keeps the locals seen
+/// declared as `0` and not written since ([`zero_inductions`]).
+fn fill_loop_follows(
+    rest: &[HirStmt],
+    local: LocalId,
+    count: i128,
+    addr_taken: &AddressTaken,
+) -> bool {
+    let mut zeroed: HashSet<LocalId> = HashSet::new();
     for stmt in rest {
-        if for_loop_writes_all(stmt, local, count) {
+        if for_loop_writes_all(stmt, local, count)
+            || while_loop_writes_all(stmt, local, count, &zeroed, addr_taken)
+        {
             return true;
         }
         if stmt_references_local(stmt, local) || stmt_can_divert(stmt) {
             return false;
         }
+        zero_inductions(&mut zeroed, stmt);
     }
     false
+}
+
+/// Update the set of locals known to hold `0`: drop every one `stmt` writes,
+/// then add the one it declares as the literal `0`.
+fn zero_inductions(zeroed: &mut HashSet<LocalId>, stmt: &HirStmt) {
+    zeroed.retain(|&l| writes_to(l, std::slice::from_ref(stmt), &[]) == 0);
+    let HirStmtKind::VariableDecl(decl) = &stmt.kind else {
+        return;
+    };
+    if decl
+        .init
+        .as_ref()
+        .is_some_and(|init| init.as_int_literal() == Some(0))
+    {
+        zeroed.insert(decl.local);
+    }
 }
 
 fn flip_uninit_ok(stmt: &mut HirStmt) {
@@ -112,11 +149,11 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, BoundsCheckPolicy, CallEffect, FunctionId, HirAllocStrategy,
-        HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirForOfStmt,
-        HirForPattern, HirIfStmt, HirIncDecExpr, HirIndexExpr, HirLValue, HirLenSource, HirNodeId,
-        HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp, IndexSignedness,
-        LocalId, RangeSignedness, ScalarSignedness,
+        AccessBytes, ArithOp, BoundsCheckPolicy, CallEffect, CmpOp, FunctionId, HirAllocStrategy,
+        HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind,
+        HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr, HirIndexExpr, HirLValue,
+        HirLenSource, HirNodeId, HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl,
+        HirWhileStmt, IncDecOp, IndexSignedness, LocalId, RangeSignedness, ScalarSignedness,
     };
 
     use super::*;
@@ -636,6 +673,123 @@ mod tests {
             vec![
                 decl(0, array_repeat_zero(HEAP_N)),
                 for_of_zero_to_n(1, HEAP_N, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    }
+
+    /// `while (idx < count) { …prefix; idx++ }`.
+    fn while_below(idx: u32, count: i128, mut prefix: Vec<HirStmt>) -> HirStmt {
+        prefix.push(incr_idx(idx));
+        HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::Bool,
+                    HirExprKind::CmpBinary(HirCmpBinary {
+                        op: CmpOp::Less,
+                        lhs: Box::new(local_expr(idx)),
+                        rhs: Box::new(lit_int(count)),
+                        unified_ty: HirType::I32,
+                        signedness: Default::default(),
+                    }),
+                ),
+                body: HirBlock::new(prefix, sp()),
+                bounds_prechecks: Vec::new(),
+                meta: Default::default(),
+            }),
+            sp(),
+        )
+    }
+
+    /// A counted `while` that writes every element flips the flag.
+    #[test]
+    fn test_uninit_alloc_while_fill_from_zero_flips_flag() {
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(HEAP_N)),
+                decl_scalar(1, lit_int(0)),
+                while_below(1, HEAP_N, vec![store_arr_idx(0, 1, lit_int(7))]),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
+    }
+
+    /// A counter starting at 1 leaves element 0 unwritten.
+    #[test]
+    fn test_uninit_alloc_while_fill_from_one_keeps_calloc() {
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(HEAP_N)),
+                decl_scalar(1, lit_int(1)),
+                while_below(1, HEAP_N, vec![store_arr_idx(0, 1, lit_int(7))]),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    }
+
+    /// A write to the counter between its `0` and the loop moves its start.
+    #[test]
+    fn test_uninit_alloc_while_fill_after_counter_rewrite_keeps_calloc() {
+        let rewrite = HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(1)),
+                    value: Box::new(lit_int(5)),
+                }),
+            )),
+            sp(),
+        );
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(HEAP_N)),
+                decl_scalar(1, lit_int(0)),
+                rewrite,
+                while_below(1, HEAP_N, vec![store_arr_idx(0, 1, lit_int(7))]),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    }
+
+    /// A bound other than the buffer's count.
+    #[test]
+    fn test_uninit_alloc_while_fill_with_other_bound_keeps_calloc() {
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(HEAP_N)),
+                decl_scalar(1, lit_int(0)),
+                while_below(1, HEAP_N - 1, vec![store_arr_idx(0, 1, lit_int(7))]),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    }
+
+    /// A `continue` ahead of the store skips it.
+    #[test]
+    fn test_uninit_alloc_while_fill_with_conditional_continue_keeps_calloc() {
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(HEAP_N)),
+                decl_scalar(1, lit_int(0)),
+                while_below(
+                    1,
+                    HEAP_N,
+                    vec![if_continue(), store_arr_idx(0, 1, lit_int(7))],
+                ),
             ],
             sp(),
         );

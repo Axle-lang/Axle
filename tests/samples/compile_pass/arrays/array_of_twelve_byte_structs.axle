@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// A `T[]` whose element is a 12-byte value struct — the shape that separates an
+// element's *alignment* from its byte count. Three `i32` fields are 12 bytes
+// and 4-aligned, so every `align` operand on the buffer's allocation and on its
+// memset must read 4. A view derived from the byte size claimed `align 1`,
+// which is why `tests/integration/array_element_align_ir.rs` reads them off the
+// IR rather than trusting the value.
+struct Triple {
+    a : i32;
+    b : i32;
+    c : i32;
+}
+
+fn main() : i32 {
+    let xs : Triple[] = malloc<Triple>(4);
+    for (i of 0..4) {
+        let t : Triple = Triple { a: i, b: i * 2, c: i * 3 };
+        xs[i] = t;
+    }
+    return xs[3].c - 9;
+}

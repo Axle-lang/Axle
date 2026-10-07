@@ -21,13 +21,34 @@ substring search cannot answer.
 | `alwaysinline` | `inline_hint == Always` | `hir_analyses::inline_decision` — a source `inline fn`, or a body within `INLINE_ALWAYS_STMT_THRESHOLD`; both refused on a call cycle or an arena body |
 | `inlinehint` | `inline_hint == Hint` | `hir_analyses::inline_decision` — expanded size within `INLINE_HINT_STMT_THRESHOLD`, or an `inline fn` the `Always` gates refused |
 | `noinline` | `inline_hint == Never` | `hir_analyses::inline_decision` — a body `branch_outline` split out of its caller, or one declared `@heat(cold)` (`kept_out_of_line`) |
-| `cold` | function always throws (+ transitive callers) | `hir_analyses::cold_fn` (`HirProgram::cold_functions`) |
+| `cold` | function always throws (+ transitive callers), never the entry point | `hir_analyses::cold_fn` (`HirProgram::cold_functions`), gated by `is_program_entry` |
+| `noreturn` | a runtime helper on `abi::never_returns`, or LLVM's inference on a body whose every path leaves without returning (value-returning included) | `axle_common::abi::runtime_fn::never_returns`; never stripped — a fact about the body |
 | `nounwind` | every function | the polling exception model: a throw returns, and a native `extern "C"` aborts on panic — no function unwinds |
 | `willreturn` | never stamped — LLVM infers it | a trap ends a path without returning, which `willreturn` makes undefined (see below) |
 | `mustprogress` | `termination.must_progress` | `hir_analyses::termination` |
 | `memory(...)` | `purity.memory_effect` (any non-default variant) | `hir_analyses::purity` |
 | `nofree` | `purity.no_free` | `hir_analyses::purity` (+ the call-graph `hir_analyses::nofree`) |
 | `nosync` | `purity.no_sync` | `hir_analyses::purity` |
+| `"probe-stack"="inline-asm"` | every **defined** function, on a target whose stack grows on a fault — stamped on the finished module, not by the plan | `TargetSpec::probes_its_own_stack` — a target fact, not a sema one |
+
+**`probe-stack` is stamped on the finished module, never at declaration.**
+The stack's next page down is a guard; on unix it grows one fault at a time,
+and a frame larger than a page that moves the stack pointer past the guard in
+one step writes into whatever is mapped below with no fault at all. The
+probe walks the frame down a page at a time, so the first touch below the
+committed top is the guard's. Windows needs nothing: its targets call
+`__chkstk` for every frame larger than a page, the same walk. The declaration
+plan does not carry the attribute: a synthesised thunk
+and the stdlib bodies folded in were compiled for the host, so neither goes
+through it, and a second stamping point would only be a second answer to keep
+in step. `post_link::stamp_stack_probes` is the one stamping point: it stamps
+every definition of the module for the effective target — in
+`prepare_user_module` after the fold, the prune and `globaldce` and before the
+pass pipeline, and in `compile_hir_to_bitcode` (the `--emit bitcode` artefact
+and the stdlib blob), which never reaches `prepare_user_module`. A function
+that skipped the probe is exactly the one whose frame steps over a guard
+unfaulted. A declaration stays bare, and a function that already carries the
+attribute is left as it is.
 
 `.with_purity` projects the sema `MemoryEffect` onto LLVM's **typed**
 `memory(...)` attribute via `memory_effect::memory_effect_spec`, which maps the
@@ -42,6 +63,47 @@ layout mirrors LLVM's `MemoryEffects::toIntValue` (2 bits per location
 `InaccessibleMem` variants pack to the implicit default (full r/w
 everywhere) and no-op the attach; the helper also no-ops on LLVM builds
 where `get_named_enum_kind_id("memory") == 0`.
+
+## Invariants re-asserted on the finished module
+
+Two facts hold whatever a derivation produced, and LLVM's own `default<O…>`
+pipeline is the last stage that can contradict either — the function-attribute
+inference derives attributes from a body's control flow, and on a Windows target
+`WinEHPrepare` can attach a personality function to a body no Axle stage gave an
+EH edge. `post_link::normalize_module_attrs` therefore runs on the pipeline's
+output, after the fold, and re-asserts them for every defined function:
+
+- **The program entry point is not `cold`.** `cold` sinks a function out of the
+  hot text, and the entry point is where the program spends its time; a body
+  the analysis classifies cold (it always throws) is still the entry point, so
+  the declaration plan's `with_cold` refuses the attribute for `main` and this
+  pass holds the same line against a re-derivation.
+- **A body with no exception-handling pad carries no personality.** Axle's
+  exception model is **polling** (a throw stashes a thread-local and the caller
+  polls `axle_has_exception`), so no stage emits an `invoke` or a `landingpad`
+  and the personality LLVM may attach is **vestigial** — nothing consumes it,
+  and it only forces unwind tables and can inhibit transformations. The pass
+  clears it on a pad-less body and keeps it on a body that does hold a pad
+  (`invoke` / `landingpad` / `catchswitch` / `catchpad` / `cleanuppad` /
+  `catchret` / `cleanupret` / `resume`), so a future strict-LLVM-EH edge would
+  survive. Declarations are skipped: a body-less attribute describes another
+  module's definition.
+
+**`noreturn` is never stripped — not from a value-returning body, not from
+`main`.** The attribute says "this call does not come back", a fact about the
+**body**: a `fn f() : i32` whose every path throws or exits through a
+never-returning call carries a true `noreturn` however non-void its declared
+type, and LLVM's inference is right to add it. Stripping it would cost every
+caller the knowledge that the call ends control flow — a pessimisation, not a
+correction. The declared return type says nothing about whether a call returns;
+only the body does. `main` is the same fact: Axle lowers every valued `main`
+return to `call __axle_exit(v); unreachable`, so no `ret i32` survives and the
+inferred `noreturn` describes the IR emitted — the only wrong attribute there
+is `cold`.
+
+The declaration plan and this pass hold the same three facts from the two ends
+they are reachable from — the plan before the pipeline, where a derivation
+would set them, and the pass after it, where LLVM's inference would.
 
 ## Why attach
 

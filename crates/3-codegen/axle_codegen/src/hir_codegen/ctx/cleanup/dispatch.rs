@@ -1,8 +1,8 @@
 //! Per-variant dispatcher for [`crate::hir_codegen::ctx::Cleanup`].
 //!
 //! Lives next to the rest of the cleanup-chain machinery
-//! (`cleanup_chain` for the stack flush, `unwind_chain` for the
-//! unwind sequence) so every "drain a Cleanup" path sits under one
+//! (`cleanup_chain` for the stack flush, `steps` for the
+//! ordered chain both exits run) so every "drain a Cleanup" path sits under one
 //! roof. The `match` here is exhaustive (CONV-003): every `Cleanup`
 //! variant routes through this single dispatcher rather than through
 //! construct-specific lowering, so the unlock emission has one home.

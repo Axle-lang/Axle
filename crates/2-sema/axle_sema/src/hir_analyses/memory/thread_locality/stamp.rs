@@ -325,6 +325,7 @@ mod tests {
                     HirType::HeapShared(Box::new(HirType::User(node))),
                     HirExprKind::NullLiteral,
                 )),
+                last_drop: Default::default(),
             },
         )
     }
@@ -371,6 +372,7 @@ mod tests {
                 HirStmtKind::Expression(dec_expr(0, node)),
                 sp(),
             )],
+            axle_hir::CleanupSetId::UNSHAREABLE,
         );
         p.push_function(axle_hir::HirFunction {
             id: FunctionId::new(0),

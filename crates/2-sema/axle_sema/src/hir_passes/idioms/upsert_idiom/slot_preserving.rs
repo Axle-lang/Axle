@@ -932,6 +932,7 @@ mod tests {
             class_id: None,
             inner: Box::new(self_expr()),
             atomicity: Default::default(),
+            last_drop: Default::default(),
         }));
     }
 

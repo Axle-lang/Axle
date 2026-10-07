@@ -1,18 +1,26 @@
 //! Post-call exception polling — `axle_has_exception()` check
 //! inserted after every user-function call by `lower_llvm_call`.
+//!
+//! [`poll_raised`] is the one emission of that poll: the spawn thunk asks the
+//! same question before it reads its target's result, and shares the call and
+//! its label rather than spelling a second copy.
+//!
+//! The cold arm a poll opens is emitted once per cleanup set, not once per
+//! site: [`shared_arm_for`] says when one site may branch to another's arm.
 
 use axle_common::abi::symbol;
-use axle_hir::HirStmt;
+use axle_hir::{CleanupSetId, HirStmt, UnwindReplay};
 
 use axle_codegen_kernel::bounds::{GuardSplit, SplitLabels};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Cond, Int, Pointer};
+use axle_codegen_kernel::ir::{Block, Cond, Int, Pointer};
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::cleanup::unwind_chain;
+use crate::hir_codegen::ctx::cache::block_cache_state::SharedArm;
+use crate::hir_codegen::ctx::cleanup::steps;
 use crate::hir_codegen::ctx::TryScope;
 use crate::hir_codegen::exceptions::unwind::{emit_unwind_propagation, emit_unwind_terminator};
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
+use crate::hir_codegen::runtime::returned;
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::stmt::dispatcher;
 use crate::hir_codegen::ProgramCodegen;
@@ -25,8 +33,8 @@ use crate::labels;
 /// thread-locals) or runs the propagation chain (cleanups + return
 /// undef OR `axle_unhandled_exception` for `main`).
 ///
-/// `unwind_cleanups` are the owned-local releases this edge must replay,
-/// supplied by the caller from wherever the site carries them.
+/// `replay` is the site's own unwind edge: the owned-local releases it must
+/// run, and the set they belong to.
 ///
 /// The hot path (no exception) is a single load + zero-branch.
 /// `axle_has_exception` carries `memory(read)`, `nounwind`, `nofree`,
@@ -38,7 +46,7 @@ use crate::labels;
 /// [`is_bare_unwind_edge`].
 pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     cg: &mut ProgramCodegen,
-    unwind_cleanups: &[HirStmt],
+    replay: UnwindReplay<'_>,
 ) -> Result<(), CodegenError> {
     // Skip the check when the current block is already terminated —
     // the call we just emitted may have been a tail-call wrapped in
@@ -48,14 +56,22 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
         return Ok(());
     }
 
-    // The runtime `axle_has_exception` returns an `extern "C" bool` (ABI-equal to
-    // an `i8` carrying canonical 0/1). Reading it as `i1` is sound because the
-    // runtime guarantees the canonical low bit; any widening of that return type
-    // MUST update this declaration, or the i1 read picks the wrong bit.
-    let has_exc = Cond::assume(downcast::expect_int(
-        RuntimeCall::new(cg, symbol::HAS_EXCEPTION).build_basic(labels::LL_HAS_EXCEPTION_CALL)?,
-        "axle_has_exception returns a bool (i1)",
-    )?);
+    let UnwindReplay {
+        stmts: unwind_cleanups,
+        set,
+    } = replay;
+    let shareable = frame_allows_shared_arm(cg, set);
+    let has_exc = poll_raised(cg)?;
+
+    if shareable {
+        if let Some(arm) = shared_arm_for(cg, replay) {
+            let split = cg
+                .ir()
+                .guard_split_reusing(has_exc, arm, labels::LL_POST_CALL_CONT)?
+                .ok_or_else(|| internal_err(msg::POST_CALL_GUARD_FOLDED))?;
+            return weight_unwind_edge(cg, split);
+        }
+    }
 
     // The guard skeleton is the kernel's: two blocks, the branch, and the
     // builder left inside the cold one. What stays here is the body that arm
@@ -88,7 +104,64 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
         None => propagate_out_of_frame(cg, unwind_cleanups, ptr_val, class_val)?,
     }
 
+    if shareable {
+        cg.state.caches.remember_unwind_arm(
+            set,
+            SharedArm {
+                block: split.abort(),
+                cleanup_len: unwind_cleanups.len(),
+            },
+        );
+    }
     weight_unwind_edge(cg, split)
+}
+
+/// Whether the **frame** around a site's cleanups lets its arm be shared: the
+/// set must be one sema interned (a `defer` body never is) and nothing but the
+/// cleanups may contribute to the arm.
+///
+/// With both, the arm is the take, the cleanups, the re-stash and a terminator
+/// that is a constant of the function. The value operands are then sound across
+/// sites: an `Alloca`-backed binding is *reloaded* inside the shared block, and
+/// a `Direct` one has a single definition that dominates every site.
+fn frame_allows_shared_arm(cg: &ProgramCodegen, set: CleanupSetId) -> bool {
+    set.is_shared() && frame_contributes_no_cleanup(cg)
+}
+
+/// The arm an earlier site of `replay`'s set already emitted, when this site
+/// may branch to it.
+///
+/// The cleanup count is part of the match: it is the one thing about a reused
+/// arm this site can check for itself, and a list edited apart from its twins
+/// shows up as a count that no longer agrees.
+fn shared_arm_for<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    replay: UnwindReplay<'_>,
+) -> Option<Block<'ctx>> {
+    cg.state
+        .caches
+        .unwind_arm(replay.set)
+        .filter(|arm| arm.cleanup_len == replay.stmts.len())
+        .map(|arm| arm.block)
+}
+
+/// Whether an exception is armed in the thread slot — the poll after a call
+/// that may raise, and the question a spawn thunk asks before it reads a value
+/// a raising target left undefined.
+///
+/// `axle_has_exception` returns an `extern "C" bool`, ABI-equal to an `i8`
+/// carrying a canonical 0/1. Reading it as the `i1` its row declares is sound
+/// because the runtime guarantees the canonical low bit; widening that return
+/// type means updating the row, or the `i1` read picks the wrong bit.
+pub(in crate::hir_codegen) fn poll_raised<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+) -> Result<Cond<'ctx>, CodegenError> {
+    let raised =
+        RuntimeCall::new(cg, symbol::HAS_EXCEPTION).build_basic(labels::LL_HAS_EXCEPTION_CALL)?;
+    Ok(Cond::assume(returned::narrow::<Int>(
+        raised,
+        symbol::HAS_EXCEPTION,
+    )?))
 }
 
 /// Resume on the hot path and weight the branch the guard emitted.
@@ -136,6 +209,10 @@ fn route_into_try_scope<'ctx>(
     // depth — so a polled exception bubbling up does not leak a
     // `synchronized` lock pushed within it.
     cg.emit_cleanups_above_depth(scope.cleanup_depth)?;
+    // A raising call in a catch body abandons the handlers inside this try, so
+    // their caught objects are released; the scope's floor keeps a handler's
+    // object that the routing call is *inside* of.
+    cg.emit_caught_exception_frees_above_depth(scope.caught_exception_depth)?;
     scope.store_and_branch(cg, ptr_val, class_val)
 }
 
@@ -179,16 +256,29 @@ fn propagate_out_of_frame<'ctx>(
 ///   re-observe the in-flight exception through its own post-call poll —
 ///   that is the whole reason the take happens before it;
 /// * a call-site unwind cleanup releases the owned locals live here;
-/// * a non-empty [`unwind_chain`] runs `synchronized` unlocks,
-///   owned-FFI-string frees or the arena rewind.
+/// * a non-empty [`steps`] runs `synchronized` unlocks,
+///   owned-FFI-string frees, the caught objects of the handlers the exception
+///   is leaving, or the arena rewind.
 ///
 /// Any one of them makes the take load-bearing. All four absent, and the take
 /// plus its matching `__axle_throw` cancel out.
 fn is_bare_unwind_edge(cg: &ProgramCodegen, unwind_cleanups: &[HirStmt]) -> bool {
+    frame_contributes_no_cleanup(cg) && unwind_cleanups.is_empty()
+}
+
+/// The three conjuncts above that are about the **frame** rather than about the
+/// site's own cleanup list: no enclosing `try`, no active `finally`, an empty
+/// [`steps`] chain.
+///
+/// Read by [`is_bare_unwind_edge`] and by [`frame_allows_shared_arm`], and it is one
+/// function for the reason the two asks agree: both answer "is there anything
+/// here besides the cleanups". A fifth contributor written into one caller and
+/// not the other is a site sharing an arm built without it — a `synchronized`
+/// unlock, say, emitted by the arm of a `synchronized`-free site.
+fn frame_contributes_no_cleanup(cg: &ProgramCodegen) -> bool {
     cg.state.scopes.try_catch_stack.is_empty()
         && cg.current_finally_depth() == 0
-        && unwind_cleanups.is_empty()
-        && unwind_chain::is_empty(cg)
+        && steps::is_empty(cg)
 }
 
 /// Take the pending exception out of the runtime thread-local into SSA
@@ -201,15 +291,12 @@ fn is_bare_unwind_edge(cg: &ProgramCodegen, unwind_cleanups: &[HirStmt]) -> bool
 fn take_exception_into_ssa<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
 ) -> Result<(Pointer<'ctx>, Int<'ctx>), CodegenError> {
-    let class_val = downcast::expect_int(
-        RuntimeCall::new(cg, symbol::CURRENT_EXCEPTION_CLASS_ID)
-            .build_basic(labels::LL_CLASS_ID_LOAD_CALL)?,
-        "CURRENT_EXCEPTION_CLASS_ID returns the class id as an integer",
-    )?;
-    let ptr_val = downcast::expect_ptr(
-        RuntimeCall::new(cg, symbol::TAKE_EXCEPTION).build_basic(labels::LL_TAKE_EXCEPTION_CALL)?,
-        "take_exception returns the exception pointer",
-    )?;
+    let class_id = RuntimeCall::new(cg, symbol::CURRENT_EXCEPTION_CLASS_ID)
+        .build_basic(labels::LL_CLASS_ID_LOAD_CALL)?;
+    let class_val = returned::narrow::<Int>(class_id, symbol::CURRENT_EXCEPTION_CLASS_ID)?;
+    let taken =
+        RuntimeCall::new(cg, symbol::TAKE_EXCEPTION).build_basic(labels::LL_TAKE_EXCEPTION_CALL)?;
+    let ptr_val = returned::narrow::<Pointer>(taken, symbol::TAKE_EXCEPTION)?;
     Ok((ptr_val, class_val))
 }
 

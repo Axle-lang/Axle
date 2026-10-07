@@ -620,7 +620,7 @@ mod tests {
     #[test]
     fn test_printf_preserves_utf8_in_format_literal() {
         // A format literal with multi-byte UTF-8 (é, €, 🦀) must round-trip
-        // verbatim — the old byte-by-byte `as char` path re-encoded each
+        // verbatim: widening each byte with `as char` would re-encode every
         // continuation byte as a separate Latin-1 codepoint (mojibake).
         let fmt = "café €1 🦀 %s end";
         let out = interpolate_format(fmt, &[Slot::Show(&"X")]);

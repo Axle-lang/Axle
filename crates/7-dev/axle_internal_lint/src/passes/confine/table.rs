@@ -5,7 +5,9 @@
 //! `Visibility::Derived` in a string is not a match arm, and a receiver rustfmt
 //! broke onto its own line is still the same call.
 
-use crate::passes::scope::{Scope, CODEGEN, CODEGEN_AND_KERNEL, SEMA, SEMA_AND_HIR};
+use crate::passes::scope::{
+    Scope, CODEGEN, CODEGEN_AND_KERNEL, NAME_TABLE_READERS, SEMA, SEMA_AND_HIR,
+};
 use crate::report::Rule;
 
 pub enum Shape {
@@ -80,6 +82,17 @@ pub enum Shape {
     /// carve-out the rule has always had, and reading it as a violation is
     /// what a line scanner does when the rungs happen to be spelled apart.
     DistinctMatchArms(&'static [&'static [&'static str]]),
+    /// A comparison (`==` / `!=`) on the `name` of a function the program's
+    /// function table handed out — a `for f in …functions`, a
+    /// `…functions.iter().find(|f| …)`, a closure applied to one of those.
+    ///
+    /// Anchored on the **table**, not on the field name: a `.name` comparison is
+    /// not by itself about a function — an AST node's name, a class's, a trait's
+    /// and an annotation's are compared the same way, and there the name *is*
+    /// the subject. What makes one of these a finding is that the value came
+    /// from the function table, where a synthesised stdlib stub and a user
+    /// function can answer to the same display name.
+    FunctionNameAsIdentity,
 }
 
 /// One confinement invariant.
@@ -235,5 +248,31 @@ pub const TABLE: &[Confinement] = &[
                  (`set_may_throw`, `set_uses_arena`, …). A bare assignment gives the \
                  fact a second writer, and two writers of one fact diverge with no \
                  diagnostic — the drift CONV-001 forbids for readers, one level down",
+    },
+    Confinement {
+        rule: Rule::FunctionNameAsIdentity,
+        scope: NAME_TABLE_READERS,
+        shape: Shape::FunctionNameAsIdentity,
+        doors: &[
+            // The name resolvers: they key on a qualified name (`Class::__ctor`,
+            // `Class.member`) that no two functions share, and that is the door
+            // the qualified convention exists to give them.
+            "axle_hir/src/program/query/",
+            // The stdlib metadata's own tables: a lookup there names an
+            // *exported* symbol, which is what those tables are keyed by.
+            "axle_hir/src/stdlib_metadata/",
+            // The synthesis of a stub from an export: it scans the metadata's
+            // export table, whose `functions` are keyed by the exported name.
+            "axle_sema/src/hir_builder/stdlib_class/",
+            // The editor and the introspection tools: the name is the request.
+            "axle_lsp/",
+            "axle_mcp/",
+        ],
+        remedy: "take the identity from the function itself — its `FunctionId`, or the \
+                 member through `HirFunction::member_name` / `naming::short_method_name`. \
+                 The HIR name is a display name: a stdlib method's synthesised stub \
+                 carries its qualified key and a user function can spell the same \
+                 member, so a comparison against a bare name decides about a spelling \
+                 and a whole-table scan reads whichever was pushed first",
     },
 ];

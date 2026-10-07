@@ -335,6 +335,20 @@ fn relational_interproc_discharge_removes_the_caller_exception_poll() {
     );
 }
 
+/// `fill` still declares `! IndexOutOfBoundsException`, but its only `set` was
+/// retargeted to a raw store, so `main` does not poll after calling it.
+#[test]
+fn test_discharged_callee_that_still_declares_throws_is_not_polled_after() {
+    let c =
+        emit_ir(&workspace_root().join(SET_COVERED), OptLevel::O1).expect("O1 emit set covered");
+    let poll_calls = c.matches("call i1 @axle_has_exception").count();
+    assert_eq!(
+        poll_calls, 0,
+        "nothing left in the module can raise, so nothing is polled:
+{c}"
+    );
+}
+
 /// The same rule, reached through the other spelling of a halving.
 ///
 /// `(i - 1) >> 1` and `(i - 1) / 2` compute the same value for a non-negative

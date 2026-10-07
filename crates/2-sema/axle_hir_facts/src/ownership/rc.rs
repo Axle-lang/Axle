@@ -22,9 +22,13 @@
 //! `let q = p` binding — the elision can only ever confirm an inc that was
 //! not due, never suppress one the dec side is counting on.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirExpr, HirExprKind, HirType, LocalId};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
+use axle_hir::{
+    CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirType,
+    LocalId,
+};
 
 /// What a binding's initialiser is, as far as the strong-refcount
 /// inc/dec pair is concerned.
@@ -110,6 +114,251 @@ pub fn scope_exit_dec_due(init: Option<&HirExpr>, local_tys: &HashMap<LocalId, H
     match classify_init(init, local_tys) {
         RcInitSource::SoleOwner | RcInitSource::AliasIncDue(_) => true,
         RcInitSource::AliasIncImpossible => false,
+    }
+}
+
+/// The bindings whose strong-refcount pair is **net-zero**: an alias of a
+/// `Shared<T>` binding declared **earlier**, written through no lvalue, read
+/// exactly once and then only as a projection receiver, and whose **source** is
+/// itself never written and never read from a consuming position.
+///
+/// The source outlives the alias, so the object's count can never reach zero
+/// while the alias is live — the source holds a count of its own throughout.
+/// And a single projection read hands nothing on. The inc `refcount_balance`
+/// would prepend and the dec `drop_insertion` would append therefore cancel,
+/// and dropping the pair saves a load, an add, a store, a load, a sub, a store
+/// and two guard branches per entry — the whole of what `let alias = cur;`
+/// costs.
+///
+/// Dropping them is a **pair**. The answer is therefore stamped once, on the
+/// binding ([`axle_hir::HirLocal::refcount_pair_is_net_zero`]), and read by both
+/// consumers: `drop_insertion` folds a first store into a declaration before it
+/// walks, so a set recomputed on each side would see two different bodies — a
+/// declaration that gained an initialiser after the fact would take the dec
+/// without the inc, one short, and free early.
+///
+/// # Why the source is asked about too
+///
+/// "The source holds a count throughout" is a claim about the **source**, and
+/// nothing about the alias's own reads establishes it. A source re-pointed
+/// (`cur = other`) releases its old referent at the store, and a source read
+/// from a consuming position — a call argument, a `Shared::try_unwrap` or
+/// `downgrade` transition, a `return`, a `spawn` — hands its reference on. In
+/// either case the elided retain was the one paying for a later read.
+///
+/// The consuming positions are therefore **not enumerated by spelling**: a first
+/// cut listed call arguments, and missed `HirExprKind::TryUnwrapShared` and the
+/// transition nodes, which are not calls — a `try_unwrap` then recovered an
+/// object a live alias still held. What is counted instead is the *safe* reads
+/// (a projection receiver, an assignment's value, a declaration's initialiser),
+/// and a source is admitted only when every read of it is safe. A position the
+/// walk does not name defaults to unsafe, so a shape added later is refused
+/// rather than admitted.
+///
+/// # Why the condition is narrower than "does not escape"
+///
+/// A binding handed to a callee that *moves* it must keep both halves: the
+/// callee would own a count that was never raised while `moved_out` withholds
+/// the alias's own release — one short again. Proving "the callee does not move
+/// it" means reasoning about the callee, so the rule admits only the uses that
+/// hand nothing on at all: exactly one, and a projection receiver. A spawn
+/// argument, a `return`, a store and a reassignment are each excluded by that
+/// count — which is also what keeps the escape analysis's call-argument
+/// classifier, the third reader of [`classify_init`], out of the change: it
+/// classifies call arguments, and a covered alias is never one.
+pub fn covered_aliases(body: &HirBlock, local_tys: &HashMap<LocalId, HirType>) -> HashSet<LocalId> {
+    let mut walk = Coverage {
+        local_tys,
+        declared: HashSet::new(),
+        source_of: HashMap::new(),
+        safe_uses: HashMap::new(),
+        aliases_of_an_enclosing_binding: HashSet::new(),
+        uses: HashMap::new(),
+        projection_receivers: HashSet::new(),
+        written: HashSet::new(),
+    };
+    walk.visit_block(body);
+    walk.aliases_of_an_enclosing_binding
+        .iter()
+        .filter(|id| {
+            // The alias must keep its own reference for its whole life, and so
+            // must the binding it aliases: the elision rests on the **source**
+            // holding a count throughout, which a reads-only count of the alias
+            // cannot see (`let alias = cur; cur = other;` writes `cur`).
+            //
+            // A re-pointed source is not the shape: the reassignment emits its
+            // own dec of the *old* referent (`refcount_balance::balance_assign`),
+            // which the elided retain never paid for. Nor is a source any read of
+            // which hands its reference on — an `own` callee frees the object, a
+            // `Shared::try_unwrap` / `downgrade` transition takes the share, a
+            // `return` gives the caller the count this frame stops releasing.
+            // All of those fall out of the `safe_uses` comparison below, which
+            // is asked of the property rather than of a list of spellings.
+            let Some(source) = walk.source_of.get(id) else {
+                return false;
+            };
+            !walk.written.contains(id)
+                && !walk.written.contains(source)
+                && walk.uses.get(id) == Some(&1)
+                && walk.projection_receivers.contains(id)
+                // Every read of the source leaves its reference where it is.
+                && walk.uses.get(source) == walk.safe_uses.get(source)
+        })
+        .copied()
+        .collect()
+}
+
+/// The one walk [`covered_aliases`] makes: what each local is, how it is read,
+/// and how it is written.
+struct Coverage<'a> {
+    local_tys: &'a HashMap<LocalId, HirType>,
+    /// Every local declared **before** the statement being visited.
+    ///
+    /// The relation that makes the elision sound is "the source outlives the
+    /// alias", and that is *declared earlier* — not "declared in an enclosing
+    /// block". A name cannot be referenced before its declaration, and two
+    /// bindings of one block die in reverse order, so a source declared earlier
+    /// is alive for the alias's whole life, wherever either of them lives.
+    /// Demanding an enclosing block would exclude the shape this exists for:
+    /// `let cur = new shared Node(..); let alias = cur;`, both in one body.
+    declared: HashSet<LocalId>,
+    aliases_of_an_enclosing_binding: HashSet<LocalId>,
+    /// How many times each local is read, anywhere in the body.
+    uses: HashMap<LocalId, u32>,
+    /// The locals read as the receiver of a projection — `a.f`, `a[i]`, `*a`.
+    projection_receivers: HashSet<LocalId>,
+    /// The source each admitted alias aliases, so the filter below can ask
+    /// about the **source's** stability and not only the alias's.
+    source_of: HashMap<LocalId, LocalId>,
+    /// How many times each local is read from a position that **keeps** its
+    /// reference where it is: a projection receiver, the value of an
+    /// assignment, the initialiser of a binding.
+    ///
+    /// A position this does not name is *consuming* by default — a call
+    /// argument, a transition (`Shared::try_unwrap`, `Shared::wrap`, a
+    /// `downgrade`), a `return`, a `spawn`, an address-of. Enumerating the
+    /// consuming shapes by their spelling is what a first cut did, and it
+    /// missed `HirExprKind::TryUnwrapShared` — not a `Call` at all — which put
+    /// an inc back on the wrong side of a `try_unwrap` and let it recover an
+    /// object a live alias still held. The count is asked of the *property*
+    /// instead: a local is stable only when every read of it is safe.
+    safe_uses: HashMap<LocalId, u32>,
+    /// The locals some lvalue writes through — `a = …`, `a += …`.
+    ///
+    /// An assignment target is a [`HirLValue::Local`], a bare id the expression
+    /// walk never visits, so a binding re-pointed after its declaration would
+    /// otherwise still read as "used once, as a projection receiver" and have
+    /// its pair dropped from under the reassignment's own release.
+    written: HashSet<LocalId>,
+}
+
+impl HirVisit for Coverage<'_> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            // Asked *before* the declaration is recorded, so a binding
+            // aliasing itself is not read.
+            if let Some(init) = &decl.init {
+                if let Some(root) = root_local(init) {
+                    *self.safe_uses.entry(root).or_insert(0) += 1;
+                }
+                if let Some(source) = self.aliased_source(init, decl.local) {
+                    self.aliases_of_an_enclosing_binding.insert(decl.local);
+                    self.source_of.insert(decl.local, source);
+                }
+            }
+            self.declared.insert(decl.local);
+        }
+        walk_hir_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Local(id) = &expr.kind {
+            *self.uses.entry(*id).or_insert(0) += 1;
+        }
+        if let Some(id) = projection_receiver(expr) {
+            self.projection_receivers.insert(id);
+            *self.safe_uses.entry(id).or_insert(0) += 1;
+        }
+        if let HirExprKind::Assign(assign) = &expr.kind {
+            if let Some(root) = root_local(&assign.value) {
+                *self.safe_uses.entry(root).or_insert(0) += 1;
+            }
+        }
+        walk_hir_expr(self, expr);
+        self.visit_expr_post(expr);
+    }
+
+    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
+        if let HirLValue::Local(id) = lvalue {
+            self.written.insert(*id);
+        }
+        walk_hir_lvalue(self, lvalue);
+    }
+
+    /// A closure capture is a read the expression walk never visits — the
+    /// captured binding's value leaves the frame into the environment. Counting
+    /// it keeps "exactly one read" honest; the environment's own pair
+    /// (`refcount_on_capture` / the env drop) is self-contained, so a capture is
+    /// a use and not a transfer.
+    fn visit_capture_source(&mut self, source: &CaptureSource) {
+        if let CaptureSource::Local(id) = source {
+            *self.uses.entry(*id).or_insert(0) += 1;
+        }
+    }
+}
+
+impl Coverage<'_> {
+    /// The `Shared<T>` binding `init` aliases, when that binding is declared
+    /// earlier in the walk and both ends are strong-refcounted. A **bare**
+    /// local only: a projection (`obj.shared`, `arr[i]`) aliases a reference
+    /// that lives in a container, whose own lifetime is a different argument
+    /// than the one made here.
+    fn aliased_source(&self, init: &HirExpr, alias: LocalId) -> Option<LocalId> {
+        let src = resolve_pure_shared_source(init)?;
+        let HirExprKind::Local(source) = &src.kind else {
+            return None;
+        };
+        if !self
+            .local_tys
+            .get(&alias)
+            .is_some_and(is_inc_balanced_shared)
+        {
+            return None;
+        }
+        if !self
+            .local_tys
+            .get(source)
+            .is_some_and(is_inc_balanced_shared)
+        {
+            return None;
+        }
+        self.declared.contains(source).then_some(*source)
+    }
+}
+
+/// The `Local` an expression names at its root, or `None` when it names
+/// anything else — the argument of a call, or a `return` value, whose reference
+/// leaves this frame.
+fn root_local(expr: &HirExpr) -> Option<LocalId> {
+    match &resolve_pure_shared_source(expr)?.kind {
+        HirExprKind::Local(id) => Some(*id),
+        _ => None,
+    }
+}
+
+/// The `Local` read at the root of a projection — `a.f`, `a[i]`, `*a` — or
+/// `None` for any other expression.
+fn projection_receiver(expr: &HirExpr) -> Option<LocalId> {
+    let receiver = match &expr.kind {
+        HirExprKind::Field(f) => &f.receiver,
+        HirExprKind::SafeField(f) => &f.receiver,
+        HirExprKind::Index(i) => &i.receiver,
+        HirExprKind::Deref(inner) => inner,
+        _ => return None,
+    };
+    match &receiver.kind {
+        HirExprKind::Local(id) => Some(*id),
+        _ => None,
     }
 }
 

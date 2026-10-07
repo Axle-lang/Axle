@@ -128,6 +128,15 @@ fn test_facts_reports_analysis_stamps() {
         funcs[0].get("uses_arena").is_some(),
         "no uses_arena fact: {r}"
     );
+    // The lowering stamps. A read codegen makes in place of a spelling test,
+    // and the ones a hand-written list let fall out of this record once
+    // already.
+    for key in ["link_symbol", "upsert_role", "intrinsic"] {
+        assert!(
+            funcs[0].get(key).is_some(),
+            "the lowering stamp `{key}` is missing from the record: {r}"
+        );
+    }
 }
 
 #[test]

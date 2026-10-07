@@ -13,7 +13,7 @@
  * over the POSIX (`extern static FILE*`)
  * vs MSVC CRT (`__acrt_iob_func(idx)`) divergence — the Console surface
  * itself never sees a `#[cfg]`. The shim definitions live in
- * `axle_runtime/src/ffi.rs`; the bindings below resolve to them at link
+ * `axle_runtime/src/ffi/printf.rs`; the bindings below resolve to them at link
  * time.
  *
  * One signature handles every printable type on stdout:
@@ -86,7 +86,7 @@ class Console {
 
     /**
      * Write `s` to stdout followed by a newline — libc `puts` appends
-     * the newline and line-flushes in one call.
+     * the newline in one call.
      * @param s  text written before the appended newline
      */
     static fn println(s : string) : void {

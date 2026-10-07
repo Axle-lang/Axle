@@ -133,7 +133,9 @@ pub struct GuardAbort<'ctx, 'a> {
 /// for both, which was the tell.
 #[derive(Clone, Copy)]
 pub struct SplitLabels<'a> {
-    /// The block the out-of-range path branches to.
+    /// The block the cold path branches to. Whatever it ends in — an abort, an
+    /// unwind, or an early `ret` — it is the side execution leaves through,
+    /// which is all the split needs to know.
     pub abort_block: &'a str,
     /// The block execution continues in.
     pub ok_block: &'a str,
@@ -261,6 +263,36 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         bad: Cond<'ctx>,
         labels: &SplitLabels<'_>,
     ) -> IrResult<Option<GuardSplit<'ctx>>> {
+        self.open_guard(bad, ColdPath::Open(labels.abort_block), labels.ok_block)
+    }
+
+    /// [`Self::guard_split`] whose cold path is **already built**: the compare
+    /// branches to `reuse` and the builder stays where it stood, because there
+    /// is nothing left to fill.
+    ///
+    /// The caller takes the block from an earlier [`GuardSplit::abort`] when the
+    /// two guards' cold paths are the same code — a site re-emitting what
+    /// another site already emitted. It is the caller's to know that, and its
+    /// to answer for: nothing here compares the two, so a block reused for a
+    /// shape it was not built for is a wrong program with no diagnostic.
+    ///
+    /// `None` on the same constant-`false` fold as the splitting form.
+    pub fn guard_split_reusing(
+        &self,
+        bad: Cond<'ctx>,
+        reuse: Block<'ctx>,
+        ok_block: &str,
+    ) -> IrResult<Option<GuardSplit<'ctx>>> {
+        self.open_guard(bad, ColdPath::Reuse(reuse), ok_block)
+    }
+
+    /// The one body of both splitting doors.
+    fn open_guard(
+        &self,
+        bad: Cond<'ctx>,
+        cold: ColdPath<'_, 'ctx>,
+        ok_block: &str,
+    ) -> IrResult<Option<GuardSplit<'ctx>>> {
         // A compare that cannot be true guards nothing: emitting it costs two
         // blocks, a branch and an abort on a path no execution takes, and
         // splits the block the caller was mid-way through.
@@ -272,11 +304,17 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             return Ok(None);
         }
         let function = self.current_function()?;
-        let abort_bb = self.append_in(function, labels.abort_block);
-        let ok_bb = self.append_in(function, labels.ok_block);
-        let branch = self.cond_br(bad, abort_bb, ok_bb)?;
-        self.position(abort_bb);
-        Ok(Some(GuardSplit { branch, ok: ok_bb }))
+        let abort = match cold {
+            ColdPath::Open(label) => self.append_in(function, label),
+            ColdPath::Reuse(block) => block,
+        };
+        let ok = self.append_in(function, ok_block);
+        let branch = self.cond_br(bad, abort, ok)?;
+        self.position(match cold {
+            ColdPath::Open(_) => abort,
+            ColdPath::Reuse(_) => ok,
+        });
+        Ok(Some(GuardSplit { branch, ok, abort }))
     }
 
     /// Leave the abort block for the path execution continues on, and hand
@@ -290,6 +328,14 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 }
 
+/// Where a guard's cold path comes from.
+enum ColdPath<'a, 'ctx> {
+    /// A fresh block with this label, left for the caller to fill.
+    Open(&'a str),
+    /// A block built earlier, which the guard only branches to.
+    Reuse(Block<'ctx>),
+}
+
 /// A guard that was emitted: its branch, and the block execution continues in.
 ///
 /// Handed out by [`FnBuilder::guard_split`] and consumed by
@@ -300,4 +346,14 @@ impl<'ctx> FnBuilder<'ctx, '_> {
 pub struct GuardSplit<'ctx> {
     branch: Instruction<'ctx>,
     ok: Block<'ctx>,
+    abort: Block<'ctx>,
+}
+
+impl<'ctx> GuardSplit<'ctx> {
+    /// The cold block this guard opened — empty until the caller fills it, and
+    /// the handle a later guard passes to
+    /// [`FnBuilder::guard_split_reusing`] when the two cold paths are one.
+    pub fn abort(&self) -> Block<'ctx> {
+        self.abort
+    }
 }

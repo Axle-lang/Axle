@@ -341,6 +341,19 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // The same registry filled from one table of `(name_ptr, class_id)` rows:
+    // every read goes through an argument — the table, then the names it points
+    // at — and every write goes to the private registry, so the effect is the
+    // singular form's. Same lock, same growth, same verdict.
+    (
+        sym::REGISTER_EXCEPTION_CLASSES,
+        RuntimeAttrSet {
+            nounwind: true,
+            cold: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
+            ..STUB
+        },
+    ),
     // `axle_exception_free(ptr)` frees a caught exception object on a catch
     // handler's cold normal-completion edge. It DOES free — `nofree` stays OFF
     // so LLVM keeps it on the free/alias graph and never assumes the freed
@@ -487,6 +500,33 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             willreturn: true,
             memory: MemoryEffect::InaccessibleMem,
+            ..STUB
+        },
+    ),
+    // `axle_shared_cache_alloc(total)` — a recycled or fresh block nobody else
+    // holds. The fold leaves this call behind the inlined `axle_shared_alloc`
+    // declared with rustc's attributes only. State is the free list
+    // (`inaccessiblemem`); it never releases a block. No allocator model: the
+    // pair is the cache's own free, not libc's.
+    (
+        sym::SHARED_CACHE_ALLOC,
+        RuntimeAttrSet {
+            nounwind: true,
+            returns_noalias: true,
+            nofree: true,
+            willreturn: true,
+            memory: MemoryEffect::InaccessibleMem,
+            ..STUB
+        },
+    ),
+    // `axle_shared_cache_free(base, total)` — writes the block's first word
+    // (`argmem`) or gives a full class back to the allocator, so not `nofree`.
+    (
+        sym::SHARED_CACHE_FREE,
+        RuntimeAttrSet {
+            nounwind: true,
+            willreturn: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB
         },
     ),
@@ -750,7 +790,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
-            memory: MemoryEffect::InaccessibleMemRead,
+            memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
     ),
@@ -760,7 +800,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
-            memory: MemoryEffect::InaccessibleMemRead,
+            memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
     ),

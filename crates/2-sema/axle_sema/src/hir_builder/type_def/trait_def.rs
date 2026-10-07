@@ -148,10 +148,12 @@ fn delegate_body(method: &TraitMethod, g: &str, span: Span) -> AstBlock {
 
 /// Lower a single-method trait's `impl Self` bodies into free functions
 /// (slots reserved by pass 1), recording each in `program.impl_self_methods`
-/// so a concrete receiver can dispatch the method statically. Restricted to
-/// single-method traits: the flat `impl Self` table gives one body per type,
-/// so a multi-method trait has no unambiguous per-method mapping (its
-/// conformance still works; only the dispatchable bodies are deferred). An
+/// so a concrete receiver can dispatch the method statically.
+///
+/// Restricted to single-method traits: a branch `Type => body` names no
+/// method, so a multi-method trait cannot say which body answers which.
+/// **Nothing of such a table survives** — `lower_decls` applies the same
+/// one-method test to bound satisfaction. An
 /// `Expr` / `Block` / `Delegate` branch becomes a dispatchable method; an
 /// `unsupported` branch is skipped (it satisfies a bound but is not callable).
 /// A branch whose receiver type does not resolve is not dispatchable either,

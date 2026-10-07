@@ -101,6 +101,31 @@ pub(super) fn lower_string_word_at<'ctx, 'hir>(
         .into())
 }
 
+/// `string_word32_at(s, off) : i64` — load the four bytes at `s.ptr + off` as one
+/// little-endian word, zero-extended to `i64`.
+///
+/// [`lower_string_word_at`]'s narrow sibling: byte-aligned, zero-extended.
+pub(super) fn lower_string_word32_at<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    args: &[HirExpr],
+) -> Result<Value<'ctx>, CodegenError> {
+    // Arity (string + offset) is guaranteed by the builtin dispatcher's
+    // `Arity::Exact(2)` check before this lowering runs.
+    let s_val = cg.lower_expr(&args[0])?;
+    let off = cg.lower_int(&args[1])?;
+    let s_ptr = downcast::expect_ptr(
+        s_val,
+        "__string_word32_at source AxleString lowers to a pointer",
+    )?;
+    let i32_ty = cg.types().int(IntBits::B32);
+    let i64_ty = cg.types().int(IntBits::B64);
+    // SAFETY: the caller guarantees `off + 4 <= __string_byte_len(s)`, so the
+    // four bytes sit inside the allocation and `byte_gep`'s `inbounds` holds.
+    let word_ptr = unsafe { cg.ir().byte_gep(s_ptr, off, labels::LL_NOOP)? };
+    let word = cg.ir().load_unaligned(i32_ty, word_ptr, labels::LL_NOOP)?;
+    Ok(cg.ir().int_z_extend(word, i64_ty, labels::LL_NOOP)?.into())
+}
+
 /// `string_len(s) : i64` — the O(1) length-header read. Every
 /// `string` payload is preceded by its `i64` byte length at
 /// `ptr - STRING_HEADER_SIZE` (the start of the libc allocation,

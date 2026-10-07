@@ -145,7 +145,10 @@ mod tests {
     /// site takes after `drop_insertion` stamps it.
     fn await_of_carrying(fut: HirExpr) -> HirExpr {
         let mut unwind = UnwindEdge::default();
-        unwind.set(vec![HirStmt::new(HirStmtKind::Break, sp())]);
+        unwind.set(
+            vec![HirStmt::new(HirStmtKind::Break, sp())],
+            axle_hir::CleanupSetId::UNSHAREABLE,
+        );
         HirExpr::new(
             node(),
             sp(),

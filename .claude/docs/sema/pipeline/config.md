@@ -1,9 +1,11 @@
 # `TransformsToggle` + `PipelineConfig`
 
 Pipeline configuration depending on the caller (LSP vs CLI vs opt-level).
-Both `TransformsToggle` and `PipelineConfig` are `pub(crate)` — they
-are the **internal** wiring between `analyze_with_opts` and the
-transforms pipeline. Callers shape the pipeline through
+`PipelineConfig` is `pub(crate)` — the **internal** wiring between
+`analyze_with_opts` and the transforms pipeline. `TransformsToggle` is `pub`,
+but its only public door is `try_disable`, which refuses a mandatory
+transform; its presets and raw setters are `pub(crate)`. Callers shape the
+pipeline through
 [`AnalyzeOptions`](../README.md), not by constructing a `PipelineConfig`
 directly. The editor preset has a named constructor —
 `AnalyzeOptions::for_lsp(meta)` — which sets `inline_trivial = false`
@@ -22,7 +24,7 @@ disabled passes.
 ```rust
 // crates/2-sema/axle_sema/src/hir_passes/pipeline.rs
 #[derive(Debug, Clone, Default)]
-pub(crate) struct TransformsToggle {
+pub struct TransformsToggle {
     // Phase A — scalar simplifications
     pub const_fold:      bool,
     pub peephole:        bool,   // also covers abs_idiom + array_idioms
@@ -101,8 +103,9 @@ Controls whether warnings are surfaced. LSP / hover paths use
 pub(crate) struct PipelineConfig {
     pub transforms:  TransformsToggle,
     pub diagnostics: DiagnosticToggle,
-    // Target CPU facts threaded to `auto_vectorize`. `None` on the paths
-    // that never asked (tests, LSP) → falls back to the SIMD baseline.
+    // The compiling machine's CPU facts, threaded to `auto_vectorize`.
+    // `None` on the paths that never asked (tests, LSP) → falls back to the
+    // SIMD baseline.
     pub simd_capabilities: Option<axle_common::SimdCapabilities>,
     // How far `const_fold`'s local substitution reaches: `Substitute` folds a
     // provably-unwritten `let` the way it folds a declared `const` — the two
@@ -137,8 +140,8 @@ And the floor is not the only way a pass can go missing:
 `AnalyzeOptions::with_disabled_transforms` names individual passes, which is how
 the introspection tooling attributes an effect to one. That door refuses a mandatory transform —
 `TransformsToggle::try_disable` returns `MandatoryTransform`, reported as an
-internal diagnostic rather than granted. So `escape_analysis` is a bit no
-configuration can leave false, which is what lets `drop_insertion` trust that
+internal diagnostic rather than granted. So the `analyses_run` bit
+`escape_analysis` is one no configuration can leave false, which is what lets `drop_insertion` trust that
 every allocation carries a verdict and `assert_analyses_ran` hold it.
 
 | Request | Answer |

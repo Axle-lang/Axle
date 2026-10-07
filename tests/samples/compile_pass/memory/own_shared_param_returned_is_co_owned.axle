@@ -1,0 +1,58 @@
+// EXPECTED_EXIT: 1
+// `own` on a `Shared<T>` parameter lends the callee one more reference; it does
+// not take the caller's. Handing the parameter back therefore hands the caller
+// a reference of its own, raised at the `return`: the caller releases both the
+// result and the handle it passed. Without the increment the two releases land
+// on one count and the second underflows it — the process aborts.
+//
+// `Point::drop()` bumps a heap cell, so the cell reads exactly 1:
+//   * a missing inc → strong-count underflow abort
+//   * a missing dec → leak (cell 0)
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Point {
+    cell : i64;
+    pub(file) v : i32;
+    constructor(c : i64, v : i32) {
+        self.cell = c;
+        self.v = v;
+    }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn keep(own s : Shared<Point>) : Shared<Point> {
+    return s;
+}
+
+fn scope(cell : i64) : i32 {
+    let s : Shared<Point> = new shared Point(cell, 2); // strong count 1
+    let s2 : Shared<Point> = keep(s);                  // co-own → 2
+    return s2.v + s.v;
+} // s2 → 1 ; s → 0 → Point::drop once
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+    let total : i32 = scope(cell);
+    let seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+    if (total != 4) { return 2; }
+    return seen;
+}

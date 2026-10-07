@@ -116,7 +116,7 @@ src/
   goto.rs                                    171
   highlight.rs                                71
   hover.rs                                   333
-  hover_docs.rs                              196
+  hover_docs.rs                              199
   hover_keyword.rs                           157
   imports.rs                                  77
   inlay_hints.rs                             368
@@ -126,7 +126,7 @@ src/
   memory.rs                                  137
   references.rs                              428
   rename.rs                                  218
-  render.rs                                  172
+  render.rs                                  169
   requests.rs                                434
   requests_nav.rs                             85
   selection.rs                                83
@@ -140,14 +140,14 @@ src/
     axle-lsp.rs                               22
   code_actions/                              160  (1 fichiers)
     unused.rs                                160
-  completion/                               1957  (9 fichiers)
-    context.rs                               210
+  completion/                               1944  (9 fichiers)
+    context.rs                               211
     doc_tags.rs                               64
     import.rs                                242
-    members.rs                               349
+    members.rs                               336
     mod.rs                                   258
     scope.rs                                 430
-    scoped.rs                                142
+    scoped.rs                                141
     snippets.rs                              206
     type_ref.rs                               56
   hover/                                     214  (2 fichiers)
@@ -162,9 +162,9 @@ src/
     exprs.rs                                  48
     legend.rs                                157
     mod.rs                                    73
-  signature_help/                           1116  (4 fichiers)
+  signature_help/                           1104  (4 fichiers)
     export.rs                                243
-    lexical.rs                               349
+    lexical.rs                               337
     mod.rs                                   435
     trait_method.rs                           89
 ```

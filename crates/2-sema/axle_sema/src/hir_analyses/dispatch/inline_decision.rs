@@ -4,10 +4,10 @@
 //!
 //! | tier | condition | why that count |
 //! |---|---|---|
-//! | `Always` | `inline fn`, or body ≤ [`INLINE_ALWAYS_STMT_THRESHOLD`] within the growth budget | at `-O0` nothing but `always-inline` runs, so this *is* the decision — there is no cost model behind it to weigh code growth against the call it removes |
+//! | `Always` | `@inline(always)`, or body ≤ [`INLINE_ALWAYS_STMT_THRESHOLD`] within the growth budget | at `-O0` nothing but `always-inline` runs, so this *is* the decision — there is no cost model behind it to weigh code growth against the call it removes |
 //! | `Hint` | expanded ≤ [`INLINE_HINT_STMT_THRESHOLD`] | LLVM's cost model sees the body *after* its `Always` callees have landed in it, so that is the size worth suggesting on |
 //! | `None` | anything larger | |
-//! | `Never` | a body `branch_outline` split out of its caller, or one declared `@heat(cold)` | none — size is not the question: folding either back puts rarely-run code on a hot path (`inline fn` beside `@heat(cold)` is refused before this runs) |
+//! | `Never` | a body `branch_outline` split out of its caller, or one declared `@heat(cold)` or `@inline(never)` | none — size is not the question: folding either back puts rarely-run code on a hot path |
 //!
 //! The body threshold is local — the callee's size — and a body above
 //! [`INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD`] also answers to the global
@@ -33,7 +33,7 @@ use std::collections::HashSet;
 
 use axle_common::limits::{INLINE_ALWAYS_STMT_THRESHOLD, INLINE_HINT_STMT_THRESHOLD};
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{FunctionId, Heat, HirFunction, HirProgram, InlineHint, Reason};
+use axle_hir::{FunctionId, Heat, HirFunction, HirProgram, InlineHint, InlineRequest, Reason};
 
 use crate::hir_analyses::call_graph;
 use crate::hir_analyses::inline_expansion::{self, ExpandedSizes};
@@ -89,6 +89,9 @@ pub(in crate::hir_analyses) fn decide(
             InlineHint::None if opaque => Outcome::Declined(Blocker::BodyNotAnalysable),
             InlineHint::None => Outcome::Declined(Blocker::BodyTooLarge),
             InlineHint::Never if f.heat == Heat::Cold => Outcome::Declined(Blocker::DeclaredCold),
+            InlineHint::Never if f.inline_request == InlineRequest::Never => {
+                Outcome::Declined(Blocker::DeclaredNeverInline)
+            }
             InlineHint::Never => Outcome::Declined(Blocker::SplitOutOfItsCaller),
         },
         detail: format!("expanded body is {expanded} statement(s)"),
@@ -97,12 +100,13 @@ pub(in crate::hir_analyses) fn decide(
 }
 
 /// `true` for a function that must keep its own body: a cold path split out of
-/// its caller, or one the source declares `@heat(cold)`. Opening either at a
-/// call site puts back in the hot path the code the split or the annotation
-/// took out of it. `inline_trivial` reads the same answer, so the sema-side
-/// substitution and the LLVM hint cannot disagree.
+/// its caller, or one the source declares `@heat(cold)` or `@inline(never)`.
+/// Opening any of them at a call site puts back in the hot path the code the
+/// split or the annotation took out of it, or overrides the author's veto.
+/// `inline_trivial` reads the same answer, so the sema-side substitution and the
+/// LLVM hint cannot disagree.
 pub(crate) fn kept_out_of_line(f: &HirFunction) -> bool {
-    f.split_from.is_some() || f.heat == Heat::Cold
+    f.split_from.is_some() || f.heat == Heat::Cold || f.inline_request == InlineRequest::Never
 }
 
 /// The tier itself, with no recording — kept apart so the verdict reads as one
@@ -117,13 +121,15 @@ fn verdict(f: &HirFunction, unfoldable: &HashSet<FunctionId>, sizes: &ExpandedSi
     if folds_into_caller(f, unfoldable) {
         return InlineHint::Always;
     }
-    // An `inline fn` reaches here only where folding was refused (a cycle, an
-    // arena body); `Hint` is the strongest claim left, as it is for a body the
-    // growth budget withdrew — whatever its expansion measures, since the
-    // budget withdrew it for the sites it would be folded at, not for its size.
+    // `@inline(always)` reaches here only where folding was refused (a cycle, an
+    // arena body): `Hint` is the strongest claim left, as it is for a body the
+    // growth budget withdrew, whatever its expansion measures.
     let withdrawn =
         unfoldable.contains(&f.id) && f.body.stmt_count() <= INLINE_ALWAYS_STMT_THRESHOLD;
-    if f.is_inline || withdrawn || expanded_size(f, sizes) <= INLINE_HINT_STMT_THRESHOLD {
+    if f.inline_request == InlineRequest::Always
+        || withdrawn
+        || expanded_size(f, sizes) <= INLINE_HINT_STMT_THRESHOLD
+    {
         return InlineHint::Hint;
     }
     InlineHint::None
@@ -142,7 +148,7 @@ fn expanded_size(f: &HirFunction, sizes: &ExpandedSizes) -> usize {
 /// `true` when `f`'s body lands in **every** caller — the `Always` tier, asked as
 /// one question.
 ///
-/// Granted to an explicit `inline fn` and to a body within
+/// Granted to `@inline(always)` and to a body within
 /// [`INLINE_ALWAYS_STMT_THRESHOLD`].
 ///
 /// The readers of that tier ask it here. [`decide`] asks about the function
@@ -155,11 +161,11 @@ fn expanded_size(f: &HirFunction, sizes: &ExpandedSizes) -> usize {
 /// `alwaysinline` on a member of a direct-call cycle is an LLVM hard error, and
 /// an arena body folded into its caller merges the two arena scopes; a native or
 /// async body has no Axle-side body to fold at all, and a body
-/// [`kept_out_of_line`] would undo the split or the annotation. The gates bind an
-/// explicit `inline fn` too; [`verdict`] then gives it `Hint`. `unfoldable`
-/// carries the cycle members and the bodies over the growth budget — never an
-/// `inline fn` for the budget's reason, since the keyword is the author's own
-/// measurement.
+/// [`kept_out_of_line`] would undo the split or the annotation. The gates bind
+/// `@inline(always)` too; [`verdict`] then gives it `Hint`. `unfoldable` carries
+/// the cycle members and the bodies over the growth budget — never an
+/// `@inline(always)` one for the budget's reason, since the annotation is the
+/// author's own measurement.
 pub(in crate::hir_analyses) fn folds_into_caller(
     f: &HirFunction,
     unfoldable: &HashSet<FunctionId>,
@@ -172,7 +178,7 @@ pub(in crate::hir_analyses) fn folds_into_caller(
     {
         return false;
     }
-    f.is_inline || f.body.stmt_count() <= INLINE_ALWAYS_STMT_THRESHOLD
+    f.inline_request == InlineRequest::Always || f.body.stmt_count() <= INLINE_ALWAYS_STMT_THRESHOLD
 }
 
 #[cfg(test)]
@@ -182,8 +188,7 @@ mod tests {
 
     use super::*;
 
-    /// A body past **every** budget, so neither tier can fire on size and the
-    /// `is_inline` escalation and the `None` fallback are isolated. Sized off
+    /// A body past **every** budget, so neither tier can fire on size. Sized off
     /// the widest threshold rather than a literal, so raising a budget cannot
     /// quietly turn this into a `Hint` body and take the `None` case with it.
     fn large_body() -> HirBlock {
@@ -191,20 +196,6 @@ mod tests {
             .map(|_| HirStmt::new(HirStmtKind::Break, Span::dummy()))
             .collect();
         HirBlock::new(stmts, Span::dummy())
-    }
-
-    /// Pairs with `test_decide_large_body_without_inline_is_none`: same body.
-    #[test]
-    fn test_decide_inline_keyword_on_large_body_is_always() {
-        let f = HirFunction {
-            body: large_body(),
-            is_inline: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            decide(&f, &HashSet::new(), &ExpandedSizes::new()),
-            InlineHint::Always
-        );
     }
 
     /// The expansion table and the growth budget ask this predicate; a cold body
@@ -219,15 +210,31 @@ mod tests {
         assert!(!folds_into_caller(&f, &HashSet::new()));
     }
 
+    fn requesting(request: InlineRequest) -> HirFunction {
+        HirFunction {
+            body: large_body(),
+            inline_request: request,
+            ..Default::default()
+        }
+    }
+
+    /// Pairs with `test_decide_large_body_is_none`: same body.
+    #[test]
+    fn test_decide_inline_always_on_large_body_is_always() {
+        let f = requesting(InlineRequest::Always);
+        assert_eq!(
+            decide(&f, &HashSet::new(), &ExpandedSizes::new()),
+            InlineHint::Always
+        );
+    }
+
     /// `alwaysinline` on a cycle member is an LLVM hard error.
     #[test]
-    fn test_decide_inline_keyword_on_cycle_is_hint() {
+    fn test_decide_inline_always_on_cycle_is_hint() {
         let id = FunctionId::new(4);
         let f = HirFunction {
             id,
-            body: large_body(),
-            is_inline: true,
-            ..Default::default()
+            ..requesting(InlineRequest::Always)
         };
         let recursive = HashSet::from([id]);
         assert_eq!(
@@ -238,12 +245,10 @@ mod tests {
 
     /// Folding would merge the two arena scopes.
     #[test]
-    fn test_decide_inline_keyword_on_arena_body_is_hint() {
+    fn test_decide_inline_always_on_arena_body_is_hint() {
         let f = HirFunction {
-            body: large_body(),
-            is_inline: true,
             uses_arena: true,
-            ..Default::default()
+            ..requesting(InlineRequest::Always)
         };
         assert_eq!(
             decide(&f, &HashSet::new(), &ExpandedSizes::new()),
@@ -251,11 +256,25 @@ mod tests {
         );
     }
 
+    /// `@inline(never)` outranks the size rule that would fold a small body.
     #[test]
-    fn test_decide_large_body_without_inline_is_none() {
+    fn test_decide_inline_never_on_small_body_is_never() {
         let f = HirFunction {
-            body: large_body(),
+            inline_request: InlineRequest::Never,
             ..Default::default()
+        };
+        assert_eq!(
+            decide(&f, &HashSet::new(), &ExpandedSizes::new()),
+            InlineHint::Never
+        );
+        assert!(!folds_into_caller(&f, &HashSet::new()));
+    }
+
+    #[test]
+    fn test_decide_native_inline_always_stays_none() {
+        let f = HirFunction {
+            is_native: true,
+            ..requesting(InlineRequest::Always)
         };
         assert_eq!(
             decide(&f, &HashSet::new(), &ExpandedSizes::new()),
@@ -264,11 +283,9 @@ mod tests {
     }
 
     #[test]
-    fn test_decide_native_inline_stays_none() {
+    fn test_decide_large_body_is_none() {
         let f = HirFunction {
             body: large_body(),
-            is_inline: true,
-            is_native: true,
             ..Default::default()
         };
         assert_eq!(

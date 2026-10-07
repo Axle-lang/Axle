@@ -48,6 +48,14 @@ fn main() : i32 {
     // One block plus a 7-byte tail — the narrowest.
     if (hashString("abcdefghijklmno") != 2293029479765367930) { return 9; }
 
+    // Every tail length below one word, as a byte-by-byte assembly gives it.
+    if (hashString("ab") != 6148830537548944441) { return 10; }
+    if (hashString("abc") != -4594863902769663758) { return 11; }
+    if (hashString("abcd") != -2030606670787596663) { return 12; }
+    if (hashString("abcde") != 2674923165546153122) { return 13; }
+    if (hashString("abcdef") != 7070790388344807208) { return 14; }
+    if (hashString("abcdefg") != 7904145750247929094) { return 15; }
+
     // The tail-length check I wanted here is not expressible: it would
     // need a trailing NUL, and codegen rejects an interior NUL in a
     // string literal outright ("interior NUL in string literal"). The

@@ -16,11 +16,9 @@
 //! obligation to the caller is the whole point of the signature, and a
 //! test is a caller like any other.
 
-// The crate's `deny(unsafe_code)` reaches here too, and it must: the tests
-// are the only place outside `builder/gep.rs` that may call the family, and
-// each `unsafe` block below carries the bounds reasoning its call needs.
-// This is the test mirror of that module's exemption, not a second one —
-// no production module may repeat it.
+// The test mirror of `builder/gep.rs`'s exemption, widening no other: a test
+// calling the family inherits its in-bounds obligation, and each `unsafe`
+// block below carries the bounds reasoning its call needs.
 #![allow(unsafe_code)]
 
 use axle_common::IntBits;

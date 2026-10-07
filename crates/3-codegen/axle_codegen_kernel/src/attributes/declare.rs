@@ -11,8 +11,8 @@ use inkwell::attributes::AttributeLoc;
 use super::align::{claimable_align, require_representable_align};
 use super::effects::MemoryEffectSpec;
 use super::kind::{
-    enum_attr, valued_attr, AttrKind, SPELL_ALIGN, SPELL_ALLOCSIZE, SPELL_DEREFERENCEABLE,
-    SPELL_MEMORY,
+    enum_attr, enum_kind_id, valued_attr, AttrKind, SPELL_ALIGN, SPELL_ALLOCSIZE,
+    SPELL_DEREFERENCEABLE, SPELL_MEMORY,
 };
 use crate::builder::sealed::Wraps;
 use crate::builder::{Function, IrResult, Types};
@@ -23,6 +23,19 @@ pub(crate) fn apply_fn_attr<'ctx>(types: Types<'ctx>, function: Function<'ctx>, 
     function
         .llvm()
         .add_attribute(AttributeLoc::Function, enum_attr(types.context(), kind));
+}
+
+/// Remove a zero-payload enum attribute (`noreturn`, `cold`, …) from the
+/// function itself, if it carries one.
+///
+/// The inverse of [`apply_fn_attr`], for the finished-module pass that
+/// enforces an invariant an earlier stage (a derivation or LLVM's own
+/// inference) may have broken. Idempotent: removing an attribute the
+/// function does not carry is a no-op.
+pub fn remove_fn_attr(function: Function<'_>, kind: AttrKind) {
+    function
+        .llvm()
+        .remove_enum_attribute(AttributeLoc::Function, enum_kind_id(kind));
 }
 
 /// Attach `allocsize(elt_size_arg [, num_elts_arg])` to `function`.

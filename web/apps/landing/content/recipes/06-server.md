@@ -8,12 +8,13 @@ note: >-
 ```axle
 use std::net::{ServerSocket, Socket};
 
-/** Read one request and answer it. Any socket error ends this peer only. */
+/** Read one request and answer it. An error ends this peer. */
 fn serve(peer : Socket) : void {
     try {
         let req = peer.getInputStream().readString(1024);
         let out = peer.getOutputStream();
-        out.writeString("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nhi\n");
+        out.writeString("HTTP/1.1 200 OK\r\n");
+        out.writeString("Content-Length: 3\r\n\r\nhi\n");
         out.flush();
     } catch e : IOException {
         Console::println("peer dropped: " + e.message);
@@ -21,7 +22,7 @@ fn serve(peer : Socket) : void {
     try {
         peer.close();
     } catch e : IOException {
-        // Already gone: nothing left to release, nothing to report.
+        // Already gone: nothing left to release.
     }
 }
 

@@ -5,7 +5,8 @@ Axle exposes a fully-typed SIMD surface (`f32x8.splat(0.0)`,
 vector arithmetic `a + b`) lowered through one HIR variant
 ([`HirCallTarget::VectorBuiltin`]) to inline LLVM vector IR or, for
 the four wired float shapes, to multi-versioned runtime kernels
-selected at process startup via `cpuid`. For ordinary scalar loops,
+selected at process startup from `cpuid` plus the `XCR0` state the OS
+saves (`cpu_features::detect`). For ordinary scalar loops,
 Axle vectorises along two complementary paths: (1) a **sema-side
 rewrite** (`hir_passes::auto_vectorize`) that turns an affine same-index
 element-wise `for i of lo..hi { d[i] = <expr over s_k[i]> }` into a

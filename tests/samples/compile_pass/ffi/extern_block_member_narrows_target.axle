@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// A member of an `extern "C" from "<lib>"` block may write its own `@target`
+// beside the block's: the member is selected where both hold. Each block below
+// declares `fabs` twice, once per architecture, so on any host exactly one of
+// the two survives — were the member's predicate dropped, or the pair refused
+// as one annotation written twice, the program would not compile.
+//
+// exit codes: 1 — the selected `fabs` answered wrong
+
+@target(os = windows)
+extern "C" from "ucrt" {
+    @target(arch = x86_64) fn fabs(v : f64) : f64;
+    @target(arch = aarch64) fn fabs(v : f64) : f64;
+}
+
+@target(os = linux)
+extern "C" from "m" {
+    @target(arch = x86_64) fn fabs(v : f64) : f64;
+    @target(arch = aarch64) fn fabs(v : f64) : f64;
+}
+
+@target(os = macos)
+extern "C" from "System" {
+    @target(arch = x86_64) fn fabs(v : f64) : f64;
+    @target(arch = aarch64) fn fabs(v : f64) : f64;
+}
+
+fn main() : i32 {
+    unsafe {
+        if (fabs(0.0 - 2.5) != 2.5) { return 1; }
+    }
+    return 0;
+}

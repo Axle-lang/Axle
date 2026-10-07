@@ -82,8 +82,9 @@ class Pattern : Closeable {
     pub extern "C" fn pattern(self) : string;
 
     /**
-     * Releases the compiled-regex registry slot so a try-resources
-     * binding can drive the lifecycle.
+     * Satisfies the `Closeable` contract so a try-resources binding can
+     * hold a pattern. The compiled regex owns no OS resource, so this
+     * gives nothing back; its memory goes at the owning scope exit.
      */
     pub extern "C" fn close(self) : void ! IOException;
 

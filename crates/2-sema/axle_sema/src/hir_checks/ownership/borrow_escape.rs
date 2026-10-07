@@ -38,6 +38,9 @@
 //! exemption admits, answered at the caller by `drop_insertion` — and a
 //! `Shared<T>` / `Weak<T>` field stays out, refcounted and co-owned.
 //!
+//! A `Shared<T>` handed back whole by a return is co-owned (`refcount_balance`
+//! increments it), as a field store is.
+//!
 //! Out-of-scope / deliberately-conservative edges: interior address-of
 //! (`return &p.field`) is not modelled — `&expr` is already `unsafe`-gated
 //! (E0707), so the guarantee is stated for safe code; the flat alias tracking
@@ -116,7 +119,7 @@ pub(crate) fn check_function(
     // `Return` statement, so the generic walk only sees it as an ordinary
     // `visit_expr` (never an escape position). Treat it as a return here.
     if let Some(tail) = &f.body.result {
-        visitor.flag_if_returned(tail);
+        visitor.flag_returned_value(tail);
     }
     visitor::walk_hir_block(&mut visitor, &f.body);
 }
@@ -261,6 +264,21 @@ impl BorrowEscapeVisitor<'_> {
         }
         self.flag_if_borrow(expr, "returned", Position::Return);
     }
+
+    /// The return position's entry: a `Shared<T>` binding handed back whole is
+    /// co-owned — `refcount_balance` increments it on the way out — so it does
+    /// not escape. A conditional or a `match` over such bindings gets no
+    /// increment, and stays refused through [`Self::flag_if_returned`].
+    fn flag_returned_value(&mut self, expr: &HirExpr) {
+        let co_owned = expr.ty.is_strong_refcounted()
+            && matches!(
+                expr.as_place(),
+                Some(PlaceRef::Param(_) | PlaceRef::Local(_))
+            );
+        if !co_owned {
+            self.flag_if_returned(expr);
+        }
+    }
 }
 
 impl HirVisit for BorrowEscapeVisitor<'_> {
@@ -277,7 +295,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
             // through `flag_if_returned` so a borrow laundered by a
             // value-position conditional (`return cond ? a : b`) is caught
             // in each branch, not silently passed through.
-            HirStmtKind::Return(Some(e)) => self.flag_if_returned(e),
+            HirStmtKind::Return(Some(e)) => self.flag_returned_value(e),
             _ => {}
         }
         walk_hir_stmt(self, stmt);
@@ -429,6 +447,29 @@ mod tests {
         assert!(
             has_e0513(&errors),
             "explicit return of a borrow must emit E0513; got {errors:?}"
+        );
+    }
+
+    /// `fn f(b: Shared<Box>) : Shared<Box> { return b; }` — the returned
+    /// `Shared` is incremented on the way out, so the caller co-owns it.
+    #[test]
+    fn test_return_borrowed_shared_param_is_clean() {
+        let shared = HirType::HeapShared(Box::new(HirType::User(BOX_TY)));
+        let read = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared.clone(),
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        let ret = HirStmt::new(HirStmtKind::Return(Some(read)), sp());
+        let mut f = borrow_fn(vec![ret], None);
+        f.params[0].ty = shared.clone();
+        f.return_type = shared;
+        let mut errors = Vec::new();
+        check_function(&program_with_box_class(), &f, &mut errors);
+        assert!(
+            !has_e0513(&errors),
+            "a returned Shared param is co-owned; got {errors:?}"
         );
     }
 

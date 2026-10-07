@@ -57,6 +57,13 @@ impl SemaPipeline<'_> {
         // declared, and before the freeze, because they mint ids.
         calls::synth_declared_boxes(&mut self.ctx);
         self.synthesising_stdlib(synthesis::close_exception_hierarchy);
+
+        // The libraries the selected ASTs owe the link line — every crate
+        // contributes, since a dependency's `extern "C" from` block is as
+        // much a symbol the linker must resolve as the root's. Read off the
+        // `@target`-filtered programs, so a block this build selects away
+        // names nothing.
+        self.ctx.program.link_libs = passes::link_libs::named_by(crates.iter().map(|cf| cf.ast));
     }
 
     /// Run a stdlib-synthesis step with its names routed to the shared `base`

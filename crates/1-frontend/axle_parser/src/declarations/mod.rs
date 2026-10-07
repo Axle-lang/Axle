@@ -23,7 +23,7 @@ pub(crate) mod functions;
 pub(crate) mod structs;
 pub(crate) mod use_decl;
 
-use axle_ast::{Declaration, DeclarationKind, Visibility};
+use axle_ast::{Annotation, Declaration, DeclarationKind, NodeId, Span, Visibility};
 
 use axle_lexer::Token;
 
@@ -49,8 +49,38 @@ impl Parser {
     pub fn parse_declaration(&mut self) -> Result<Declaration, ParseError> {
         let start = self.current_span();
         let id = self.next_id();
-
         let annotations = self.parse_annotations()?;
+        self.parse_annotated_declaration(start, id, annotations)
+    }
+
+    /// One top-level item: a declaration, or an `extern "<abi>" from "<lib>"`
+    /// block, which is the one form that yields *many* — the reason it is
+    /// routed here and not inside [`Self::parse_declaration`], whose contract
+    /// is one declaration per call.
+    ///
+    /// The annotations are read once and handed to whichever parser the token
+    /// after them selects, so the block and the ordinary path share one
+    /// reading of the annotation grammar.
+    pub(crate) fn parse_top_level_item(&mut self) -> Result<Vec<Declaration>, ParseError> {
+        let start = self.current_span();
+        let annotations = self.parse_annotations()?;
+        if self.at_extern_block() {
+            return self.parse_extern_block(annotations);
+        }
+        // Minted here, past the block branch: a block's members each take their
+        // own id, so one minted for the block would be burned unused.
+        let id = self.next_id();
+        self.parse_annotated_declaration(start, id, annotations)
+            .map(|declaration| vec![declaration])
+    }
+
+    /// The declaration that follows `annotations`, already consumed.
+    fn parse_annotated_declaration(
+        &mut self,
+        start: Span,
+        id: NodeId,
+        annotations: Vec<Annotation>,
+    ) -> Result<Declaration, ParseError> {
         let visibility = self.parse_visibility()?;
         let is_async = self.match_token(&Token::Async);
 
@@ -77,9 +107,6 @@ impl Parser {
                 self.parse_class_decl()?
             }
             Token::Extern => self.parse_fn_function_decl(is_async, visibility)?,
-            // `inline fn …` — the `inline` keyword routes to the fn
-            // parser, which consumes the hint before `fn`.
-            Token::Inline => self.parse_fn_function_decl(is_async, visibility)?,
             // A leading type keyword at top level introduces a (type-first)
             // variable declaration; functions always use the `fn` form.
             token if Self::is_type_token(&token) || is_async => {

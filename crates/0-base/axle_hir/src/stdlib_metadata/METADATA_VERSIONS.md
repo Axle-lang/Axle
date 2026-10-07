@@ -669,3 +669,34 @@ new index fails to decode rather than read it.
 argument range taken from the verdict's byte, over a stdlib body's calls — and
 a carried function's trailing byte taken for the next record's first.
 
+
+## 53 — a function states what it asks of inlining
+
+**What changed:** `HirFunction` gained `inline_request`, the `@inline(always)` /
+`@inline(never)` a declaration writes, appended after `heat`.
+
+**Why the bytes move:** the field is appended to every carried function, so no
+earlier field of that record shifts; a stale reader still meets one byte more
+than it expects before the next record's first.
+
+**What the mis-decode would have cost:** a carried function's trailing byte
+taken for the next record's first, so the function after it would be read from
+its own `inline_request` — a body's statements starting one field late, in the
+generic bodies the blob carries.
+
+## 54 — a local says whether its refcount pair cancels, a release whether it is the last
+
+**What changed:** `HirLocal` gained `refcount_pair_is_net_zero`, the verdict that a
+`Shared<T>` alias's retain and release are both dead; `HirExprKind::RefcountDec`
+gained `last_drop`, the [`LastDrop`] verdict `drop_insertion` stamps from the
+release order of the frame that emits it, appended to that variant's payload.
+
+**Why the bytes move:** `refcount_pair_is_net_zero` is inserted into every carried
+local — the locals ride inside `HirFunction`, which the blob carries — and
+`last_drop` is appended to the decrement payload, so no earlier field of that
+variant shifts.
+
+**What the mis-decode would have cost:** every field of a carried local after the
+insertion read one position out, and a decrement's trailing verdict taken for the
+next expression's first — a release read as ruled out when it is the one that
+frees, or the reverse, over a generic body the user never sees.

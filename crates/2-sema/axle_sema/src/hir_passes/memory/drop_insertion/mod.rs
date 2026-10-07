@@ -28,8 +28,9 @@
 //! - **the per-function walk** — `walker` plus the `impl Walker` steps:
 //!   `handle_stmt`, `handle_decl`, `handle_return`, `walker_ops`, `block_tail`,
 //!   `scope`, `emit_dec`, `first_store`, `local_cfg` / `local_flow`,
-//!   `local_reclaim`, `explicit_free`, `sole_use_temps`, `acquisition`,
-//!   `transferred`, `classify`, `reclaimable_ty`;
+//!   `local_reclaim`, `explicit_free`, `sole_use_temps`, `string_reclaim`,
+//!   `release_order`, `acquisition`, `transferred`, `classify`,
+//!   `reclaimable_ty`;
 //! - **`release`**, the vocabulary: which names reach storage, what a release
 //!   is, and why one is withheld.
 //!
@@ -74,9 +75,11 @@ mod owned_object;
 mod realias;
 mod reclaimable_ty;
 mod release;
+mod release_order;
 pub(in crate::hir_passes) mod returns_fresh;
 mod scope;
 mod sole_use_temps;
+mod string_reclaim;
 mod terminates;
 #[cfg(test)]
 mod test_support;
@@ -98,6 +101,6 @@ use closure_env::ClosureEnvDrop;
 use collectors::collect_locals;
 use owned_object::{drop_owned_object_nullable, is_drop_owned_object};
 use scope::{CleanupEntry, CleanupScope, ScopeSerial};
-use walker::Walker;
+use walker::{UnwindStamp, Walker};
 
 use crate::hir_analyses::alloc_routing::classify_array_buffer_init;

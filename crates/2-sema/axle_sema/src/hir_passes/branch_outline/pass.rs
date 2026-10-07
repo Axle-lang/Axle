@@ -2,7 +2,7 @@
 //! each one's first admitted region out.
 
 use axle_common::limits;
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::{HirFunction, HirProgram, InlineRequest};
 
 use crate::hir_analyses::inline_decision::kept_out_of_line;
 
@@ -35,7 +35,8 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// so nothing is kept small by splitting it, and the question here is the body
 /// as written — the region leaves it before any callee is folded in.
 fn is_candidate(f: &HirFunction) -> bool {
-    let folds = f.is_inline || f.body.stmt_count() <= limits::INLINE_HINT_STMT_THRESHOLD;
+    let folds = f.inline_request == InlineRequest::Always
+        || f.body.stmt_count() <= limits::INLINE_HINT_STMT_THRESHOLD;
     folds
         && !kept_out_of_line(f)
         && !f.is_native

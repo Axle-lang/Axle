@@ -69,7 +69,6 @@ pub(crate) fn convert(
             .async_flag(decl.is_async)
             .native_flag(matches!(decl.extern_link, Some(ExternLink::Import(_))))
             .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
-            .inline_flag(decl.is_inline)
             .declared(declared)
             .with_type_params(type_params.clone())
             .build(&decl.body)
@@ -136,7 +135,6 @@ pub(crate) fn convert_method(
         .async_flag(decl.is_async)
         .native_flag(matches!(decl.extern_link, Some(ExternLink::Import(_))))
         .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
-        .inline_flag(decl.is_inline)
         .declared(declared)
         .pin_class(mc.class_type_id);
     let builder = if is_instance {
@@ -185,7 +183,6 @@ pub(crate) fn convert_enum_method(
         .async_flag(decl.is_async)
         .native_flag(matches!(decl.extern_link, Some(ExternLink::Import(_))))
         .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
-        .inline_flag(decl.is_inline)
         .declared(declared);
     let builder = if is_instance {
         // A by-value enum receiver: `self` is the enum value, not a pointer.
@@ -317,7 +314,6 @@ mod tests {
             is_synchronized: false,
             is_async: false,
             extern_link: None,
-            is_inline: false,
             is_static: false,
             generic_params: vec![],
             annotations: vec![],

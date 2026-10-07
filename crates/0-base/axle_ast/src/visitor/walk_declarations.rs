@@ -327,7 +327,6 @@ mod tests {
             is_synchronized: false,
             is_async: false,
             extern_link: None,
-            is_inline: false,
             is_static: false,
             generic_params: vec![],
             annotations: Vec::new(),
@@ -1103,12 +1102,12 @@ mod tests {
     #[test]
     fn test_walk_annotation_with_no_args_visits_marker_only() {
         let annotation = Annotation {
-            name: "Inline".to_string(),
+            name: "marker".to_string(),
             args: vec![],
             span: Span::new(0, 1),
         };
         let mut v = DeclRecorder::default();
         walk_annotation(&mut v, &annotation);
-        assert_eq!(v.events, vec!["annotation:Inline".to_string()]);
+        assert_eq!(v.events, vec!["annotation:marker".to_string()]);
     }
 }

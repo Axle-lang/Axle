@@ -63,7 +63,7 @@ pub(in crate::hir_codegen) type BuiltinRouter<'ctx, 'hir> =
 /// table's row names, rather than a row per width, order and direction. Keyed by name so a `BUILTINS` reorder resolves
 /// through `id_for` rather than misrouting a raw index. The `; N` length
 /// is compiler-checked: a new row that forgets to bump it reddens here.
-fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 23] {
+fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 24] {
     [
         (fn_name::PRINT, lower_print),
         (fn_name::PRINTLN, lower_println),
@@ -81,6 +81,7 @@ fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 23] {
         (fn_name::POPCNT_I64, bit::<{ CTPOP }, 64>),
         (fn_name::STRING_BYTE_AT, strings::lower_string_byte_at),
         (fn_name::STRING_WORD_AT, strings::lower_string_word_at),
+        (fn_name::STRING_WORD32_AT, strings::lower_string_word32_at),
         (fn_name::STRING_BYTE_LEN, strings::lower_string_byte_len),
         (fn_name::STRING_CLONE, string_clone::lower_string_clone),
         (fn_name::BITREVERSE_I64, bit::<{ BITREVERSE }, 64>),

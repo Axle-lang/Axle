@@ -30,19 +30,30 @@ pub enum CpuLevel {
     V4,
 }
 
-/// Probe the host CPU and return its microarchitecture level.
-///
-/// On x86_64 this runs `cpuid` leaves 1 and 7 (sub-leaf 0) and walks
-/// the published feature bits. On every other architecture this is
-/// hard-coded to `Baseline`.
-///
-/// Two `cpuid` reads — cheap, but not free, so
-/// [`crate::simd_dispatch::__axle_simd_init`] caches the result in
-/// the dispatch tables and the kernels never call this directly.
+/// The registers one level decision reads, taken from `cpuid` and `xgetbv` and
+/// kept apart from the probe so the decision is a pure function of them.
 #[cfg(target_arch = "x86_64")]
-pub fn detect() -> CpuLevel {
-    use std::arch::x86_64::__cpuid;
+#[derive(Debug, Clone, Copy)]
+struct ProbeRegisters {
+    /// Highest basic `cpuid` leaf the CPU answers.
+    max_leaf: u32,
+    /// Leaf 1, ECX.
+    leaf1_ecx: u32,
+    /// Leaf 7 sub-leaf 0, EBX; zero when the CPU has no leaf 7.
+    leaf7_ebx: u32,
+    /// `XCR0`, the state components the OS saves and restores; zero when the OS
+    /// has not enabled `XSAVE` (no `OSXSAVE` bit).
+    xcr0: u64,
+}
 
+/// The level the registers admit.
+///
+/// A feature bit says the CPU has an instruction; `XCR0` says the OS will carry
+/// the register state across a context switch. A vector instruction run on a
+/// host whose OS has that state off (a hypervisor, a Windows `xsavedisable`)
+/// faults with `#UD`, so the AVX levels need both.
+#[cfg(target_arch = "x86_64")]
+fn level_of(regs: ProbeRegisters) -> CpuLevel {
     // ── x86-64-v2 bits (leaf 1, ECX). ───────────────────────────────
     const ECX_SSSE3: u32 = 1 << 9;
     const ECX_SSE41: u32 = 1 << 19;
@@ -63,30 +74,72 @@ pub fn detect() -> CpuLevel {
     const EBX_AVX512VL: u32 = 1 << 31;
     const V4_MASK: u32 = EBX_AVX512F | EBX_AVX512DQ | EBX_AVX512CD | EBX_AVX512BW | EBX_AVX512VL;
 
+    // ── XCR0 state components the OS must enable. ───────────────────
+    const XCR0_SSE_AND_YMM: u64 = 0b110;
+    const XCR0_OPMASK_AND_ZMM: u64 = 0b1110_0000;
+
     // SSE2 is mandated by x86-64 itself, so Baseline is always reached
     // without probing. SSE3 (ECX bit 0) ships everywhere since Prescott
     // and is not gated separately.
-    // Cpuid leaf 1 is universally supported on x86_64.
-    let leaf1 = __cpuid(1);
-    if leaf1.ecx & V2_MASK != V2_MASK {
+    if regs.leaf1_ecx & V2_MASK != V2_MASK {
         return CpuLevel::Baseline;
     }
 
-    let has_avx_and_fma = (leaf1.ecx & (ECX_AVX | ECX_FMA)) == (ECX_AVX | ECX_FMA);
-    // Cpuid leaf 7 (sub-leaf 0) is supported on every x86_64 that reports
-    // leaf 1 above — always the case here (this line is reached only past
-    // the leaf-1 read).
-    let leaf7 = __cpuid(7);
+    let has_avx_and_fma = (regs.leaf1_ecx & (ECX_AVX | ECX_FMA)) == (ECX_AVX | ECX_FMA);
     let v3_ebx_mask = EBX_AVX2 | EBX_BMI1 | EBX_BMI2;
-    if !has_avx_and_fma || leaf7.ebx & v3_ebx_mask != v3_ebx_mask {
+    let os_saves_ymm = regs.xcr0 & XCR0_SSE_AND_YMM == XCR0_SSE_AND_YMM;
+    if regs.max_leaf < 7
+        || !has_avx_and_fma
+        || !os_saves_ymm
+        || regs.leaf7_ebx & v3_ebx_mask != v3_ebx_mask
+    {
         return CpuLevel::V2;
     }
 
-    if leaf7.ebx & V4_MASK == V4_MASK {
+    let os_saves_zmm = regs.xcr0 & XCR0_OPMASK_AND_ZMM == XCR0_OPMASK_AND_ZMM;
+    if regs.leaf7_ebx & V4_MASK == V4_MASK && os_saves_zmm {
         CpuLevel::V4
     } else {
         CpuLevel::V3
     }
+}
+
+/// Probe the host CPU and return its microarchitecture level.
+///
+/// On x86_64 this reads `cpuid` leaves 0, 1 and 7 (sub-leaf 0) and `XCR0`, and
+/// hands them to [`level_of`]. On every other architecture this is
+/// hard-coded to `Baseline`.
+///
+/// A handful of reads — cheap, but not free, so
+/// [`crate::simd_dispatch::__axle_simd_init`] caches the result in
+/// the dispatch tables and the kernels never call this directly.
+#[cfg(target_arch = "x86_64")]
+pub fn detect() -> CpuLevel {
+    use core::arch::x86_64::{__cpuid, __cpuid_count, _xgetbv};
+
+    /// Leaf 1, ECX: the OS has enabled `XSAVE`, so `xgetbv` may be executed.
+    const ECX_OSXSAVE: u32 = 1 << 27;
+
+    let (max_leaf, leaf1_ecx) = (__cpuid(0).eax, __cpuid(1).ecx);
+    // Leaf 7 is read only when it is within the highest basic leaf the CPU answers.
+    let leaf7_ebx = if max_leaf >= 7 {
+        __cpuid_count(7, 0).ebx
+    } else {
+        0
+    };
+    let xcr0 = if leaf1_ecx & ECX_OSXSAVE != 0 {
+        // SAFETY: `OSXSAVE` is set, so the OS has enabled `XSAVE` and `xgetbv`
+        // does not fault; register 0 is `XCR0`.
+        unsafe { _xgetbv(0) }
+    } else {
+        0
+    };
+    level_of(ProbeRegisters {
+        max_leaf,
+        leaf1_ecx,
+        leaf7_ebx,
+        xcr0,
+    })
 }
 
 #[cfg(not(target_arch = "x86_64"))]
@@ -97,6 +150,81 @@ pub fn detect() -> CpuLevel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `x86-64-v2` ECX bits plus AVX and FMA: SSSE3, SSE4.1, SSE4.2, POPCNT, FMA, AVX.
+    #[cfg(target_arch = "x86_64")]
+    const ECX_V3: u32 = (1 << 9) | (1 << 19) | (1 << 20) | (1 << 23) | (1 << 12) | (1 << 28);
+    /// BMI1, AVX2 and BMI2.
+    #[cfg(target_arch = "x86_64")]
+    const EBX_V3: u32 = (1 << 3) | (1 << 5) | (1 << 8);
+    /// AVX-512 F, DQ, CD, BW and VL.
+    #[cfg(target_arch = "x86_64")]
+    const EBX_AVX512: u32 = (1 << 16) | (1 << 17) | (1 << 28) | (1 << 30) | (1 << 31);
+    /// `XCR0`: SSE and YMM state.
+    #[cfg(target_arch = "x86_64")]
+    const XCR0_YMM: u64 = 0b110;
+    /// `XCR0`: opmask and the two ZMM state components.
+    #[cfg(target_arch = "x86_64")]
+    const XCR0_ZMM: u64 = 0b1110_0000;
+
+    #[cfg(target_arch = "x86_64")]
+    fn registers(leaf1_ecx: u32, leaf7_ebx: u32, xcr0: u64) -> ProbeRegisters {
+        ProbeRegisters {
+            max_leaf: 7,
+            leaf1_ecx,
+            leaf7_ebx,
+            xcr0,
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn test_level_of_a_cpu_without_the_v2_bits_is_baseline() {
+        assert_eq!(level_of(registers(0, EBX_V3, XCR0_YMM)), CpuLevel::Baseline);
+    }
+
+    /// The feature bits say the CPU has AVX2; `XCR0` says the OS will not carry
+    /// its register state, so running a `ymm` instruction would fault.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn test_level_of_an_avx2_cpu_whose_os_saves_no_ymm_state_is_v2() {
+        assert_eq!(level_of(registers(ECX_V3, EBX_V3, 0)), CpuLevel::V2);
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn test_level_of_an_avx2_cpu_with_ymm_state_is_v3() {
+        assert_eq!(level_of(registers(ECX_V3, EBX_V3, XCR0_YMM)), CpuLevel::V3);
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn test_level_of_an_avx512_cpu_whose_os_saves_no_zmm_state_is_v3() {
+        assert_eq!(
+            level_of(registers(ECX_V3, EBX_V3 | EBX_AVX512, XCR0_YMM)),
+            CpuLevel::V3
+        );
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn test_level_of_an_avx512_cpu_with_zmm_state_is_v4() {
+        assert_eq!(
+            level_of(registers(ECX_V3, EBX_V3 | EBX_AVX512, XCR0_YMM | XCR0_ZMM)),
+            CpuLevel::V4
+        );
+    }
+
+    /// A CPU that answers no leaf 7 has no AVX2 to claim, whatever EBX holds.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn test_level_of_a_cpu_with_no_leaf_seven_is_v2() {
+        let regs = ProbeRegisters {
+            max_leaf: 6,
+            ..registers(ECX_V3, EBX_V3, XCR0_YMM)
+        };
+        assert_eq!(level_of(regs), CpuLevel::V2);
+    }
 
     #[test]
     fn detect_returns_at_least_baseline() {

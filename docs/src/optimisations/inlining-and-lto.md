@@ -25,17 +25,18 @@ surrounding optimiser now reasons about `x` as *the field itself*.
 Every function is classified at compile time into one of four inline
 hints:
 
-- **`inline fn` keyword, or a small body → always inline.** The
-  keyword is an explicit request and is honoured whatever the body
-  measures, even at `-O0`; a body within a small statement budget is
-  folded on the compiler's own judgement.
+- **A small body → always inline.** A body within a small statement
+  budget is folded on the compiler's own judgement, even at `-O0`.
 - **A larger body → hint.** The compiler asks the optimiser to prefer
   inlining.
 - **Anything larger → no hint.** The body is left to LLVM's cost
   model, which weighs the code-size cost of duplicating it.
 - **A body that must stay out of line → no-inline.** A function the
-  compiler itself splits out, or one marked `@heat(cold)`, is vetoed;
-  a veto wins over the keyword.
+  compiler itself splits out, or one marked `@heat(cold)` or
+  `@inline(never)`, is vetoed; a veto wins over the size tiers.
+- **`@inline(always)` → always inline.** The
+  [annotation](../vectorisation/annotations.md#inlinealways--never) forces the
+  fold whatever the body measures.
 
 The trade-off is code size: paste a large body into a thousand call
 sites and the binary balloons, so a body nobody marked is inlined

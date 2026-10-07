@@ -1,16 +1,22 @@
-//! Post-link cleanup passes — run after
-//! `Compiler::link_extra_bitcodes` folds `stdlib.bc` in, before
-//! LLVM's `default<OX>` pipeline.
+//! Post-link cleanup passes. They run after
+//! `Compiler::link_extra_bitcodes` folds `stdlib.bc` in, and straddle LLVM's
+//! `default<OX>` pipeline: all but one work on its **input**, and
+//! `normalize_module_attrs` re-asserts its attribute invariants on the
+//! pipeline's **output**, which is the last stage that can contradict them.
 
 use std::collections::HashSet;
 
 use axle_common::abi::fn_name;
 
-use axle_codegen_kernel::module::{Linkage, Module};
+use axle_codegen_kernel::annotate::{self, AttrKind};
+use axle_codegen_kernel::module::{
+    Linkage, Module, LL_ATTR_PROBE_STACK, LL_PROBE_STACK_INLINE_ASM,
+};
 
 use crate::hir_codegen::shared_state;
 use crate::labels;
 use crate::units::{BodyRole, UnitPlan};
+use crate::TargetSpec;
 
 /// Demote every non-exported **defined** symbol — functions and
 /// module-scope globals — from `Linkage::External` to
@@ -142,6 +148,43 @@ pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
     }
 }
 
+/// Make every body in `module` probe a large frame when `target` asks for it
+/// ([`TargetSpec::probes_its_own_stack`]).
+///
+/// The one stamping point, on the finished module rather than at each
+/// declaration: a synthesised thunk and the folded
+/// stdlib bodies were built for the host, so neither goes through a
+/// declaration-time plan. Called by `prepare_user_module` and, for the bitcode
+/// path that never reaches it, by `compile_hir_to_bitcode`. A function already
+/// carrying the attribute is left as it is.
+pub(crate) fn stamp_stack_probes(module: &Module<'_>, target: &TargetSpec) {
+    if target.probes_its_own_stack() {
+        module
+            .stamp_string_attribute_on_definitions(LL_ATTR_PROBE_STACK, LL_PROBE_STACK_INLINE_ASM);
+    }
+}
+
+/// Re-assert the two attribute invariants a later pass can break: the entry
+/// point is not `cold`, and a pad-less body carries no personality. It runs
+/// **after** LLVM's `default<O…>` pipeline, which is where both are inferred —
+/// see `attrs-fn.md`, including why `noreturn` is never stripped (a fact about
+/// the body, true of `main` too).
+pub(crate) fn normalize_module_attrs(module: &Module<'_>) {
+    for f in module.functions() {
+        // A declaration is another module's body: its attributes describe a
+        // definition this pass cannot see, so it is left as declared.
+        if f.block_count() == 0 {
+            continue;
+        }
+        if f.name() == fn_name::MAIN {
+            annotate::remove_fn_attr(f, AttrKind::Cold);
+        }
+        if f.has_personality() && !f.has_eh_pad() {
+            f.clear_personality();
+        }
+    }
+}
+
 /// Every symbol `internalize_post_link` must leave visible to the linker.
 ///
 /// Two sources, and they answer different questions:
@@ -190,9 +233,13 @@ mod tests {
 
     use axle_codegen_kernel::calls::{CallArgs, FnParams};
     use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::module::Linkage;
+    use axle_codegen_kernel::module::{Linkage, Module};
 
-    use super::{apply_section_partitioning, internalize_post_link, prune_dead_externals};
+    use super::{
+        apply_section_partitioning, internalize_post_link, normalize_module_attrs,
+        prune_dead_externals, stamp_stack_probes,
+    };
+    use crate::target::{Arch, Platform, TargetSpec};
     use axle_codegen_kernel::widths::SignFill;
 
     /// `prune_dead_externals` deletes exactly the bodyless declares with
@@ -284,6 +331,57 @@ mod tests {
             .expect("module must verify after partitioning");
     }
 
+    /// A body that never went through a declaration-time plan — a synthesised
+    /// helper, a function folded in from a host-built blob — is stamped too, on
+    /// a unix target and only there; a bodyless declaration stays bare because
+    /// the attribute describes a body.
+    #[test]
+    fn test_stamp_stack_probes_covers_every_definition_on_unix_only() {
+        fn build<'ctx>(ctx: &'ctx Context, name: &str) -> Module<'ctx> {
+            let module = ctx.open_module(name);
+            let fn_ty = FnParams::new().fn_type_void(ctx.types());
+            let builder = ctx.open_builder();
+            let ir = builder.ir();
+            for body in ["first", "second"] {
+                let f = module.declare_function(body, fn_ty, None);
+                ir.position(ir.append_in(f, "entry"));
+                ir.ret(None).expect("ret must build");
+            }
+            module.declare_function("extern_fn", fn_ty, None);
+            module
+        }
+
+        let ctx = Context::new();
+        let unix = build(&ctx, "probe_unix");
+        stamp_stack_probes(&unix, &TargetSpec::new(Platform::Linux, Arch::X86_64));
+        let ir = unix.ir_text();
+        assert_eq!(
+            ir.matches("define void @").count(),
+            2,
+            "both bodies must be defined; got:\n{ir}"
+        );
+        assert!(
+            ir.lines()
+                .filter(|l| l.starts_with("define "))
+                .all(|l| l.contains(" #")),
+            "every definition must carry the attribute group; got:\n{ir}"
+        );
+        assert!(
+            ir.lines()
+                .filter(|l| l.starts_with("declare "))
+                .all(|l| !l.contains(" #")),
+            "a declaration must stay bare; got:\n{ir}"
+        );
+        assert!(ir.contains("\"probe-stack\"=\"inline-asm\""), "got:\n{ir}");
+
+        let windows = build(&ctx, "probe_windows");
+        stamp_stack_probes(&windows, &TargetSpec::new(Platform::Windows, Arch::X86_64));
+        assert!(
+            !windows.ir_text().contains("\"probe-stack\""),
+            "a Windows target relies on __chkstk"
+        );
+    }
+
     /// `internalize_post_link` demotes a *defined* `External` global to
     /// `Internal` (so `globaldce` can drop it if dead), while leaving an
     /// `External` **declaration** (no initializer — an extern reference
@@ -326,6 +424,141 @@ mod tests {
         module
             .verify()
             .expect("module must verify after internalize");
+    }
+
+    /// A non-void body whose every path leaves without returning keeps its
+    /// `noreturn`. This is the control the pass must not break: `noreturn` is
+    /// a fact about the body — the call does not come back — and the declared
+    /// return type says nothing about it. Stripping it here would cost every
+    /// caller the knowledge that the call ends control flow.
+    #[test]
+    fn test_normalize_module_attrs_keeps_noreturn_on_a_non_void_body_that_never_returns() {
+        let ctx = Context::new();
+        let ir = r#"define i32 @throws_only() #0 { unreachable }
+attributes #0 = { noreturn }
+"#;
+        let module = ctx
+            .parse_ir(ir.as_bytes(), "noreturn_control")
+            .expect("the fixture must parse");
+        assert!(
+            module
+                .function("throws_only")
+                .expect("the fixture defines it")
+                .text()
+                .contains("noreturn"),
+            "the fixture must start with noreturn present"
+        );
+
+        normalize_module_attrs(&module);
+
+        assert!(
+            module
+                .function("throws_only")
+                .expect("the fixture defines it")
+                .text()
+                .contains("noreturn"),
+            "a non-void body that never returns keeps its true noreturn"
+        );
+    }
+
+    /// `cold` leaves the entry point and stays on every other function; the
+    /// `noreturn` both carry stays put. The control halves are what say the
+    /// rule is about `cold` on the entry point and not a blanket strip — and
+    /// that a true `noreturn` on a never-returning body, `main` included, is
+    /// left alone.
+    #[test]
+    fn test_normalize_module_attrs_drops_cold_from_the_entry_point() {
+        let ctx = Context::new();
+        let ir = r#"define i32 @main() #0 { unreachable }
+define void @cold_helper() #1 { unreachable }
+attributes #0 = { cold noreturn }
+attributes #1 = { cold noreturn }
+"#;
+        let module = ctx
+            .parse_ir(ir.as_bytes(), "cold_probe")
+            .expect("the fixture must parse");
+        let main_text = || {
+            module
+                .function("main")
+                .expect("the fixture defines it")
+                .text()
+        };
+        assert!(
+            main_text().contains("cold") && main_text().contains("noreturn"),
+            "the fixture must start with both attributes present"
+        );
+
+        normalize_module_attrs(&module);
+
+        assert!(
+            !main_text().contains("cold"),
+            "the program entry point is not cold"
+        );
+        assert!(
+            main_text().contains("noreturn"),
+            "main's body never returns, so its noreturn is true and is kept"
+        );
+        let helper_text = module
+            .function("cold_helper")
+            .expect("the fixture defines it")
+            .text();
+        assert!(
+            helper_text.contains("cold"),
+            "an ordinary always-throwing helper keeps cold"
+        );
+        assert!(
+            helper_text.contains("noreturn"),
+            "an ordinary body that never returns keeps noreturn"
+        );
+    }
+
+    /// A personality on a body with no EH pad is cleared; one on a body that
+    /// **does** hold a `landingpad` is kept. The padding half is the
+    /// non-vacuity: the clear is conditioned on the absence of a pad, not a
+    /// blanket strip, so a real EH edge would survive.
+    #[test]
+    fn test_normalize_module_attrs_clears_a_personality_with_no_eh_pad() {
+        let ctx = Context::new();
+        let ir = r#"declare i32 @__CxxFrameHandler3(...)
+declare void @may_throw()
+define void @bare() personality ptr @__CxxFrameHandler3 { ret void }
+define void @padded() personality ptr @__CxxFrameHandler3 {
+entry:
+  invoke void @may_throw() to label %ok unwind label %lpad
+ok:
+  ret void
+lpad:
+  %lp = landingpad i32 cleanup
+  ret void
+}
+"#;
+        let module = ctx
+            .parse_ir(ir.as_bytes(), "personality_probe")
+            .expect("the fixture must parse");
+        assert!(
+            module
+                .function("bare")
+                .expect("the fixture defines it")
+                .has_personality(),
+            "the fixture must start with the vestigial personality present"
+        );
+
+        normalize_module_attrs(&module);
+
+        assert!(
+            !module
+                .function("bare")
+                .expect("the fixture defines it")
+                .has_personality(),
+            "a body with no EH pad carries no personality"
+        );
+        assert!(
+            module
+                .function("padded")
+                .expect("the fixture defines it")
+                .has_personality(),
+            "a body with a landingpad keeps its personality"
+        );
     }
 
     /// A name in the exported set keeps its linkage, and the identical

@@ -3,10 +3,14 @@
 //!
 //! ## The fact
 //!
-//! The set is the fixpoint over the call graph of functions declaring at least
-//! one `throws T` clause, functions whose body contains a
+//! The set is the fixpoint over the call graph of bodyless (`extern "C"`,
+//! natives) and `async` functions declaring at least one `throws T` clause — a
+//! function with a body is classified by the body alone, since `fault_lower`
+//! can remove its last throw site — functions whose body contains a
 //! [`HirStmtKind::Throw`], and functions calling a target already in the set.
 //! Any [`FunctionId`] **not** in it is proven never to propagate an exception.
+//!
+//! Computed again after `fault_lower`; the second run only shrinks the set.
 //!
 //! ## What reads it
 //!
@@ -28,7 +32,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, TypeId};
+use axle_hir::{
+    FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, TypeId,
+};
 
 use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::from_hir::{self, TraitPolicy};
@@ -86,7 +92,10 @@ pub(crate) fn compute(program: &mut HirProgram) {
             .unresolved
             .get(node)
             .is_none_or(|edges| edges.iter().any(taints));
-        if !f.throws.is_empty() || local.saw_throw || unresolved_taints {
+        if (declares_only_by_signature(f) && !f.throws.is_empty())
+            || local.saw_throw
+            || unresolved_taints
+        {
             seeds.push(node as u32);
         }
     }
@@ -118,6 +127,11 @@ pub(crate) fn compute(program: &mut HirProgram) {
         f.set_may_throw(set.contains(&f.id));
     }
     program.may_throw = set;
+}
+
+/// Whether the signature is the only account of what `f` raises.
+fn declares_only_by_signature(f: &HirFunction) -> bool {
+    f.is_native || f.is_async
 }
 
 /// The taints a body carries on its own, independent of who it calls.
@@ -195,6 +209,31 @@ mod tests {
         }
     }
 
+    /// A bodyless function declaring a `throws` clause.
+    fn native_throwing(name: &str) -> HirFunction {
+        let mut f = dummy_fn(name, empty_block(), vec![HirType::User(TypeId::new(1))]);
+        f.is_native = true;
+        f
+    }
+
+    /// A body whose one statement is a `throw`.
+    fn raising_block() -> HirBlock {
+        let throw = HirStmt::new(
+            HirStmtKind::Throw(axle_hir::HirThrowStmt {
+                value: HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::Unit,
+                    HirExprKind::IntLiteral(0),
+                ),
+                thrown_class: None,
+                value_owned: false,
+            }),
+            Span::dummy(),
+        );
+        HirBlock::new(vec![throw], Span::dummy())
+    }
+
     fn empty_block() -> HirBlock {
         HirBlock::new(vec![], Span::dummy())
     }
@@ -207,14 +246,46 @@ mod tests {
         assert!(p.may_throw.is_empty());
     }
 
+    /// A body that raises nothing is clean whatever its signature declares.
     #[test]
-    fn function_declaring_throws_is_in_set() {
+    fn test_may_throw_function_declaring_throws_without_a_raise_is_not_in_set() {
         let mut p = HirProgram::new();
         p.push_function(dummy_fn(
-            "throwy",
+            "declares_only",
             empty_block(),
             vec![HirType::User(TypeId::new(1))],
         ));
+        compute(&mut p);
+        assert!(
+            p.may_throw.is_empty(),
+            "a body that cannot raise is not in the set whatever its signature says"
+        );
+    }
+
+    /// Control: the same declaration on a body that raises stays in the set.
+    #[test]
+    fn test_may_throw_function_declaring_throws_with_a_throw_stays_in_set() {
+        let mut p = HirProgram::new();
+        p.push_function(dummy_fn(
+            "raises",
+            raising_block(),
+            vec![HirType::User(TypeId::new(1))],
+        ));
+        compute(&mut p);
+        assert_eq!(p.may_throw.len(), 1);
+    }
+
+    /// An `async` function is classified by its signature.
+    #[test]
+    fn test_may_throw_async_function_declaring_throws_is_in_set() {
+        let mut p = HirProgram::new();
+        let mut f = dummy_fn(
+            "async_throwy",
+            empty_block(),
+            vec![HirType::User(TypeId::new(1))],
+        );
+        f.is_async = true;
+        p.push_function(f);
         compute(&mut p);
         assert_eq!(p.may_throw.len(), 1);
     }
@@ -247,12 +318,8 @@ mod tests {
     #[test]
     fn function_calling_throwing_target_is_in_set() {
         let mut p = HirProgram::new();
-        // f0 throws (declared)
-        let f0_id = p.push_function(dummy_fn(
-            "throwy",
-            empty_block(),
-            vec![HirType::User(TypeId::new(1))],
-        ));
+        // f0 throws (declared on a bodyless contract)
+        let f0_id = p.push_function(native_throwing("throwy"));
         // f1 calls f0
         let call_expr = HirExpr::new(
             HirNodeId::new(0),
@@ -389,7 +456,12 @@ mod tests {
         ctor_throws: Vec<HirType>,
     ) -> (axle_hir::TypeId, FunctionId) {
         let class_id = p.push_type(class_def(name));
-        let ctor_id = p.push_function(dummy_fn(&ctor_of(name), empty_block(), ctor_throws));
+        let body = if ctor_throws.is_empty() {
+            empty_block()
+        } else {
+            raising_block()
+        };
+        let ctor_id = p.push_function(dummy_fn(&ctor_of(name), body, ctor_throws));
         (class_id, ctor_id)
     }
 
@@ -624,11 +696,7 @@ class Derived : Base {
     fn test_compute_is_a_recompute_not_an_accumulation() {
         let mut p = HirProgram::new();
         // `caller` is tainted only through its edge to `throwy`.
-        p.push_function(dummy_fn(
-            "throwy",
-            empty_block(),
-            vec![HirType::User(TypeId::new(1))],
-        ));
+        p.push_function(native_throwing("throwy"));
         let callee = p.functions[0].id;
         let call = HirExpr::new(
             HirNodeId::new(0),

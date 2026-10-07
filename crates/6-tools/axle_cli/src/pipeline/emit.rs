@@ -95,10 +95,10 @@ pub fn compile_to_binary_with_opts(
     opts: PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);
-    let (program, hir) =
+    let (_, hir) =
         run_analysis_pipeline(source, path, opts.opt_level, &opts.target_facts(), &prof)?;
     let mut opts = opts;
-    opts.spend_program_link_libs(&program);
+    opts.spend_program_link_libs(&hir);
 
     // Pass 5: Code generation and emit directly to binary
     let output_path = PathBuf::from(output);
@@ -155,7 +155,7 @@ pub fn compile_emit_unit(
         needs_entry,
     )?;
     let mut opts = opts;
-    opts.spend_program_link_libs(&program);
+    opts.spend_program_link_libs(&hir);
     let Some(entry) = front::entry_frame(&frames) else {
         return Err(());
     };
@@ -266,14 +266,7 @@ pub(super) fn emit_hir(
         EmitKind::Ast => {
             // The tree the analysis was handed, printed as it stands: a
             // re-parse could only differ from it.
-            match Ok::<String, ()>(format!(
-                "{:#?}
-",
-                program
-            )) {
-                Ok(dump) => write_artifact(output, dump),
-                Err(()) => Err(()),
-            }
+            write_artifact(output, format!("{program:#?}\n"))
         }
     }
 }

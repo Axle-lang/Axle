@@ -48,7 +48,7 @@ pub(crate) use free::free_exception;
 pub use native_throw::{axle_native_throw, axle_raise_timeout};
 pub(crate) use native_throw::{capture_native, restash_native, throw_native_str};
 pub use panic::{axle_panic_msg, axle_panic_oob, axle_unhandled_exception};
-pub use registry::axle_register_exception_class;
+pub use registry::{axle_register_exception_class, axle_register_exception_classes};
 pub(crate) use slot::take_exception_full;
 pub use slot::{
     __axle_throw, axle_current_exception_class_id, axle_has_exception, axle_take_exception,

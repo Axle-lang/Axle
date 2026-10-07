@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0011
+// `sometimes` is not a value of `@inline`: refused, with the words it does have,
+// rather than compiled as if nothing were written.
+@inline(sometimes)
+fn f() : i32 {
+    return 1;
+}
+
+fn main() : i32 {
+    return f();
+}

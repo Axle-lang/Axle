@@ -66,7 +66,6 @@ impl Parser {
                     | Token::Pub
                     | Token::Extern
                     | Token::Async
-                    | Token::Inline
                     | Token::At
             ) {
                 return;
@@ -205,7 +204,6 @@ impl Parser {
                 | Token::Pub
                 | Token::Static
                 | Token::Extern
-                | Token::Inline
                 | Token::Async
                 | Token::Const
                 | Token::Readonly

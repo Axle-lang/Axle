@@ -214,7 +214,7 @@ pushed them (`lower_synchronized` for cleanups).
 Routing every clean-exit site through the one `emit_function_exit` funnel is
 what makes the cleanup step impossible to forget. `Throw` is deliberately
 **not** routed through it: the unwind chain
-(`ctx::cleanup::unwind_chain::run`) uses the same cleanups → arena-rewind order,
+(`ctx::cleanup::steps::emit`) runs the same ordered list the clean exit does,
 but the throw site must still branch on try-scope presence (dispatch vs
 propagate) before emitting the chain, so folding it into `ExitReason` would
 obscure that branch without removing it. `unreachable` is outside `ExitReason`

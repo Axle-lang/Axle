@@ -12,7 +12,7 @@
 //! written value through [`AnnotationValue::from_word`] and lists the
 //! accepted ones from [`AnnotationValue::WORDS`] in its diagnostics.
 
-use super::function::{FpMode, Heat};
+use super::function::{FpMode, Heat, InlineRequest};
 use crate::ty::RecordPacking;
 
 /// A HIR enum an axis annotation writes, decoded from the word in the
@@ -45,6 +45,19 @@ impl AnnotationValue for Heat {
     fn from_word(word: &str) -> Option<Self> {
         match word {
             "cold" => Some(Heat::Cold),
+            _ => None,
+        }
+    }
+}
+
+/// `Unmarked` has no word: it is what a function that says nothing gets.
+impl AnnotationValue for InlineRequest {
+    const WORDS: &'static [&'static str] = &["always", "never"];
+
+    fn from_word(word: &str) -> Option<Self> {
+        match word {
+            "always" => Some(InlineRequest::Always),
+            "never" => Some(InlineRequest::Never),
             _ => None,
         }
     }

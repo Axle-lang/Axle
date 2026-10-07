@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 107
 // ANTI-REGRESSION tripwire: correct in-bounds elisions (b.at, get/set loop-carried,
-// quotient) PLUS a data-dependent OOB `buf.set(bad, ...)` (bad = 12 >= size 6) that
+// quotient) PLUS a data-dependent OOB `buf.replace(bad, ...)` (bad = 12 >= size 6) that
 // MUST keep its bounds check. Correct: it throws, the catch returns 107. A wrong
 // over-elision would retarget the set to a raw heap write (returning 200 or
 // corrupting memory), so 107 is the proof the check was kept.
@@ -43,7 +43,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let s : i32 = 0;
     while (s < 6) {
         if (s < buf.size()) {
-            buf.set(s, b.at(s as i64));
+            buf.replace(s, b.at(s as i64));
         } else {
             buf.add(b.at(s as i64));
         }
@@ -60,7 +60,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     // idx = (b.at(0)=0 ... but we force OOB): buf has size 6, set at 6+ must throw.
     let bad : i64 = (b.len * 2) & 15; // 6*2=12, &15 = 12 >= buf.size()=6 → OOB
     try {
-        buf.set(bad as i32, 999); // MUST throw IndexOutOfBounds (over-elision → heap write)
+        buf.replace(bad as i32, 999); // MUST throw IndexOutOfBounds (over-elision → heap write)
         return 200;               // WRONG: only reached if the check was elided
     } catch e : IndexOutOfBoundsException {
         return ((total + 7) % 100) as i32 + 100; // correct path

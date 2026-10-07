@@ -43,6 +43,20 @@ impl BorrowAliases {
         self.of.entry(local).or_default().extend(sources);
     }
 
+    /// Drop from `local`'s sources every one `named_by_no_value` holds.
+    ///
+    /// For a source no value computed from it can name: a `string` accumulator
+    /// is only ever read by copying its bytes, so recording it as a source
+    /// would keep it alive at an exit for a value that does not reach it.
+    pub(super) fn withdraw(&mut self, local: LocalId, named_by_no_value: impl Fn(LocalId) -> bool) {
+        if let Some(sources) = self.of.get_mut(&local) {
+            sources.retain(|source| !named_by_no_value(*source));
+            if sources.is_empty() {
+                self.of.remove(&local);
+            }
+        }
+    }
+
     /// Add to `seed` every local reachable from one already in it.
     ///
     /// The kernel worklist, not a hand-rolled one: it enqueues each local at
@@ -102,6 +116,16 @@ mod tests {
         aliases.record(LocalId::new(1), set(&[2]));
         aliases.record(LocalId::new(2), set(&[1]));
         let mut seed = set(&[1]);
+        aliases.expand(&mut seed);
+        assert_eq!(seed, set(&[1, 2]));
+    }
+
+    #[test]
+    fn test_withdraw_drops_only_the_named_sources() {
+        let mut aliases = BorrowAliases::default();
+        aliases.record(LocalId::new(2), set(&[0, 1]));
+        aliases.withdraw(LocalId::new(2), |source| source == LocalId::new(0));
+        let mut seed = set(&[2]);
         aliases.expand(&mut seed);
         assert_eq!(seed, set(&[1, 2]));
     }

@@ -12,6 +12,7 @@
 //! Wiring only — the rows and what a shape is live in [`table`], the scan that
 //! asks them in [`walk`].
 
+mod function_table;
 mod table;
 mod walk;
 

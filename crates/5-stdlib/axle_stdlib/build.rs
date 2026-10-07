@@ -41,13 +41,14 @@ use axle_ast::expression::Expression;
 use axle_ast::{AxleType, ExternLink, Mutability};
 use axle_common::abi::stdlib_symbol;
 use axle_common::lang::next_enum_discriminant;
+use axle_common::target::{Arch, Platform, TargetFacts};
 use axle_hir::naming;
 use axle_hir::stdlib_metadata::{
     ConstDefault, HirConstExport, HirFunctionExport, HirTraitExport, HirTypeExport, HirTypeRef,
     StdlibMetadata,
 };
 
-use axle_codegen::OptLevel;
+use axle_codegen::{OptLevel, TargetSpec};
 use axle_sema::AnalyzeOptions;
 
 /// Per-module map: HIR-visible function name → declared `throws`
@@ -209,6 +210,7 @@ struct ModuleSource {
 
 fn run_pipeline() -> Result<(), BuildError> {
     let modules = enumerate_stdlib_modules()?;
+    let target = blob_target()?;
     let mut issues: Vec<String> = Vec::new();
     let mut compiled: Vec<(String, axle_hir::HirProgram, ModuleThrows, ModuleRungs)> = Vec::new();
 
@@ -218,7 +220,7 @@ fn run_pipeline() -> Result<(), BuildError> {
     let (discovered_meta, own_by_module) = prediscover_stdlib_classes(&modules, runtime_metadata());
 
     for m in &modules {
-        match parse_axle_file(&m.axle_file, &m.module_path, &discovered_meta) {
+        match parse_axle_file(&m.axle_file, &m.module_path, &discovered_meta, &target) {
             Err(e) => {
                 issues.push(format!("parsing {}: {}", m.axle_file.display(), e));
                 // Keep scanning other modules; skip the coherence
@@ -271,7 +273,7 @@ fn run_pipeline() -> Result<(), BuildError> {
     // so downstream consumers (`axle_cli::pipeline`, soak tests)
     // can `include_bytes!` them.
     if issues.is_empty() {
-        emit_stdlib_artifacts(&compiled, &own_by_module, &docs_by_module)?;
+        emit_stdlib_artifacts(&compiled, &own_by_module, &docs_by_module, &target)?;
         Ok(())
     } else {
         Err(BuildError(format!(
@@ -291,6 +293,7 @@ fn emit_stdlib_artifacts(
     compiled: &[(String, axle_hir::HirProgram, ModuleThrows, ModuleRungs)],
     own_by_module: &HashMap<String, ModuleOwnNames>,
     docs_by_module: &HashMap<String, doc_index::ModuleDocs>,
+    target: &TargetFacts,
 ) -> Result<(), BuildError> {
     use axle_codegen::Compiler;
 
@@ -309,6 +312,7 @@ fn emit_stdlib_artifacts(
         let mut mangled = hir.clone();
         rewrite_stdlib_names(&mut mangled, module_path);
         let bytes = Compiler::new(module_path)
+            .with_target(TargetSpec::new(target.os, target.arch))
             .compile_hir_to_bitcode(&mangled)
             .map_err(|errs| {
                 let preview: Vec<String> =
@@ -324,6 +328,7 @@ fn emit_stdlib_artifacts(
     }
     let refs: Vec<&[u8]> = per_module.iter().map(|(_, v)| v.as_slice()).collect();
     let merged = Compiler::new("axle_stdlib")
+        .with_target(TargetSpec::new(target.os, target.arch))
         .with_opt_level(OptLevel::O3)
         .merge_bitcodes(&refs)
         .map_err(|errs| BuildError(format!("merge_bitcodes failed: {:?}", errs)))?;
@@ -571,6 +576,7 @@ fn parse_axle_file(
     path: &Path,
     module_path: &str,
     discovered_meta: &StdlibMetadata,
+    target: &TargetFacts,
 ) -> Result<(axle_hir::HirProgram, ModuleThrows, ModuleRungs), String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let tokens = axle_lexer::tokenize(&text).map_err(|errs| format!("lex errors: {:?}", errs))?;
@@ -582,7 +588,8 @@ fn parse_axle_file(
     // Name the module so every type declared here carries its declaration
     // site. Each `.axle` compiles to its own bitcode blob and the blobs are
     // merged; a bare class name would let LLVM equate two unrelated layouts.
-    let opts = AnalyzeOptions::for_stdlib_with(discovered_meta).in_module(module_path);
+    let mut opts = AnalyzeOptions::for_stdlib_with(discovered_meta).in_module(module_path);
+    opts.target = Some(target.clone());
     let hir = axle_sema::analyze_with_opts(&program, opts).map_err(|errs| {
         let preview: Vec<String> = errs.iter().take(5).map(|e| format!("{}", e)).collect();
         format!(
@@ -1409,6 +1416,26 @@ fn native_files_for(path: &Path) -> Vec<PathBuf> {
     }
     out
 }
+
+/// The target the blobs are compiled for: the one cargo builds this crate
+/// for, never the machine running this script. A cross-built compiler embeds
+/// them, and a blob compiled for the build host carries that host's triple,
+/// layout and `@target(…)` selection into every program it compiles.
+fn blob_target() -> Result<TargetFacts, BuildError> {
+    let os = env::var(CARGO_TARGET_OS)
+        .map_err(|_| BuildError(format!("missing env var {}", CARGO_TARGET_OS)))?;
+    let arch = env::var(CARGO_TARGET_ARCH)
+        .map_err(|_| BuildError(format!("missing env var {}", CARGO_TARGET_ARCH)))?;
+    Ok(TargetFacts::new(
+        Platform::of_rust_target_os(&os),
+        Arch::of_rust_target_arch(&arch),
+    ))
+}
+
+/// Cargo's `target_os` of the crate being built, handed to its build script.
+const CARGO_TARGET_OS: &str = "CARGO_CFG_TARGET_OS";
+/// Cargo's `target_arch` of the crate being built, handed to its build script.
+const CARGO_TARGET_ARCH: &str = "CARGO_CFG_TARGET_ARCH";
 
 fn env_path(key: &str) -> Result<PathBuf, BuildError> {
     env::var_os(key)

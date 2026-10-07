@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 1
+// A borrowed `Shared<T>` parameter may be returned, as it may be stored into a
+// field: the value handed back is a reference of its own, raised at the
+// `return`, and the caller releases it beside the handle it passed. The borrow
+// rule (E0513) refuses an escaping borrow; a counted handle that is co-owned on
+// the way out does not escape anything.
+//
+// `Point::drop()` bumps a heap cell, so the cell reads exactly 1:
+//   * the return refused → E0513 at compile time
+//   * a missing inc → strong-count underflow abort
+//   * a missing dec → leak (cell 0)
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Point {
+    cell : i64;
+    pub(file) v : i32;
+    constructor(c : i64, v : i32) {
+        self.cell = c;
+        self.v = v;
+    }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn same(s : Shared<Point>) : Shared<Point> {
+    return s;
+}
+
+fn scope(cell : i64) : i32 {
+    let s : Shared<Point> = new shared Point(cell, 3); // strong count 1
+    let s2 : Shared<Point> = same(s);                  // co-own → 2
+    return s2.v + s.v;
+} // s2 → 1 ; s → 0 → Point::drop once
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+    let total : i32 = scope(cell);
+    let seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+    if (total != 6) { return 2; }
+    return seen;
+}

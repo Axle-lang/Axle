@@ -9,7 +9,7 @@ use axle_codegen_kernel::ir::{Int, Pointer};
 
 use super::unwind::emit_unwind_terminator;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::cleanup::unwind_chain;
+use crate::hir_codegen::ctx::cleanup::steps;
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::{read, ProgramCodegen};
@@ -47,6 +47,10 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
             return Ok(());
         }
         cg.emit_cleanups_above_depth(scope.cleanup_depth)?;
+        // A `throw` out of a catch body abandons the handlers inside this try,
+        // so their caught objects are released; a rethrow pushed no owner, and a
+        // throw routed to a `try` nested in the handler sits below the floor.
+        cg.emit_caught_exception_frees_above_depth(scope.caught_exception_depth)?;
         return scope.store_and_branch(cg, ptr, class_id_const(cg, class_id));
     }
 
@@ -57,7 +61,7 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
     if cg.current_block_is_terminated() {
         return Ok(());
     }
-    unwind_chain::run(cg)?;
+    steps::emit(cg)?;
     // Cross-module class identity: a stdlib exception compiled into bitcode
     // carries the stdlib module's local `TypeId`, which never matches the user
     // `catch`'s own. `axle_native_throw(name, message)` resolves the id by name.

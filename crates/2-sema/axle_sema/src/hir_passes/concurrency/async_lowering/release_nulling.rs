@@ -300,6 +300,7 @@ mod tests {
                     atomicity: RefcountAtomicity::default(),
                     nullability: Default::default(),
                     inner: Box::new(frame_field_read(index, frame_ty)),
+                    last_drop: Default::default(),
                 },
             )),
             sp(),
@@ -325,7 +326,11 @@ mod tests {
                 unwind: Default::default(),
             }),
         );
-        unwind::set_node_unwind_cleanups(&mut awaited, &[release_stmt(3, frame_ty)]);
+        unwind::set_node_unwind_cleanups(
+            &mut awaited,
+            &[release_stmt(3, frame_ty)],
+            axle_hir::CleanupSetId::UNSHAREABLE,
+        );
         let body = HirBlock::new(
             vec![HirStmt::new(HirStmtKind::Expression(awaited), sp())],
             sp(),

@@ -1375,6 +1375,7 @@ mod tests {
                 class_id: None,
                 inner: Box::new(dummy_expr(HirType::Unit)),
                 atomicity: RefcountAtomicity::default(),
+                last_drop: Default::default(),
             },
         );
         let mut ids = NodeIdAllocator::new(0);

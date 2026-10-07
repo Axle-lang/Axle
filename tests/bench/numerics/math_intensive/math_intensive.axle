@@ -15,6 +15,9 @@
 
 use std::numeric::math;
 
+// The three accumulated sums below differ from the C++ / Rust siblings in the
+// last digits; the ten sample points and both integer reductions agree. Each
+// language sums floats its own way — that is what is being measured.
 fn main() : void {
     let N : i32 = 3400000;
 

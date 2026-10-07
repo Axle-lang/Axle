@@ -38,6 +38,7 @@ use axle_cli::pipeline::{
     compile_emit_with_opts, compile_to_binary_with_opts, EmitKind, PipelineOptions,
 };
 use axle_codegen::OptLevel;
+use axle_common::abi::runtime_env;
 
 use scratch::ScratchExe;
 
@@ -217,7 +218,7 @@ fn exit_with_llc(rel: &str, tag: &str, llc_bytes: i64) -> Option<i32> {
     )
     .unwrap_or_else(|_| panic!("compiling {rel} to a binary"));
     Command::new(exe.path())
-        .env("AXLE_LLC_BYTES", llc_bytes.to_string())
+        .env(runtime_env::LLC_BYTES_ENV, llc_bytes.to_string())
         .output()
         .expect("the sample binary runs")
         .status
@@ -325,7 +326,7 @@ fn exit_at(rel: &str, tag: &str, opt: OptLevel, llc_bytes: i64) -> Option<i32> {
     )
     .unwrap_or_else(|_| panic!("compiling {rel} to a binary at {opt:?}"));
     Command::new(exe.path())
-        .env("AXLE_LLC_BYTES", llc_bytes.to_string())
+        .env(runtime_env::LLC_BYTES_ENV, llc_bytes.to_string())
         .output()
         .expect("the sample binary runs")
         .status

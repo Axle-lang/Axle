@@ -278,7 +278,7 @@ pub(super) fn resolve_scoped_callee<'a>(
             if !f.kind.is_static_method() || axle_hir::naming::is_synthetic_function(&f.name) {
                 continue;
             }
-            if bare_method_name(&f.name) == name {
+            if f.member_name() == name {
                 return Some(f);
             }
         }
@@ -322,7 +322,7 @@ fn find_instance_method<'a>(
         if f.kind.is_static_method() {
             continue;
         }
-        if bare_method_name(&f.name) == method {
+        if f.member_name() == method {
             return Some(f);
         }
     }
@@ -334,16 +334,4 @@ fn find_instance_method<'a>(
     traits
         .iter()
         .find_map(|iface| find_instance_method(hir, *iface, method, depth + 1))
-}
-
-/// The bare method name from a qualified HIR method key (`Class::method`
-/// or `Class.method` after mangling) — its trailing segment.
-fn bare_method_name(qualified: &str) -> &str {
-    if let Some((_, rest)) = qualified.rsplit_once(axle_hir::naming::LLVM_SEP) {
-        return rest;
-    }
-    if let Some((_, rest)) = qualified.rsplit_once(crate::imports::PATH_SEP) {
-        return rest;
-    }
-    qualified
 }

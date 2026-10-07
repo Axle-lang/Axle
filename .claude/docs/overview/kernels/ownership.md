@@ -96,6 +96,15 @@ filing, leaving the backing claimable) and `rebind` (this name now reaches
 *fresh* storage, leaving the old backing intact, with no origin until the store
 says what it placed).
 
+`close` is the sixth, and it is the only one that consumes the ledger. The
+ceiling needs no closing step — `claim` refusing a second filing is a property
+of every operation, in any order — while the floor is a property of the *walk*:
+a walk that ends without asking reads exactly like a walk that found nothing.
+`close` hands back the two readings of the floor, each backing named by the
+first name interned for it, and `Closed` is `#[must_use]` on a workspace that
+denies `unused_must_use`, so a caller that closes and drops the answer does not
+compile.
+
 `claim` returns four answers, and they are four because they mean different
 things:
 
@@ -235,6 +244,21 @@ storage this body obtained and nobody released — a leak by omission, the set a
 consumer should find empty; `unproven()` is storage nobody vouched for, where
 every claim was refused — the safe direction, and the list of facts a producer
 could still supply.
+
+**What "should find empty" does not mean today.** The set is not an assertion's
+answer yet: a shape whose release happens *elsewhere* but was never filed is in
+it too — storage a `rebind` abandons, the value a call hands back, an `own`
+parameter a body returns — so it holds the decisions a producer still owes
+rather than only defects. Each of those shapes has to file its own answer
+(`withhold`, or the claim the container's teardown stands behind) before what
+remains is a leak, which is the migration the reader of the set runs.
+
+**Who asks.** `ReleaseLedger::close` turns the floor's two readings into a
+`Closed`, each backing named, and `drop_insertion` closes every body it walks
+— at `driver::run`, the one place a walk ends. What it does with a non-empty
+answer is a trace (`AXLE_OWNERSHIP_AUDIT`), not a diagnostic: a release nobody
+filed costs the program a leak, which is memory-safe, so rejecting the program
+would refuse sources that are correct today.
 
 `rebind` puts the shape a store to a place creates into that set: after
 `self.f = malloc(...)` the old allocation is abandoned under no name, and unless

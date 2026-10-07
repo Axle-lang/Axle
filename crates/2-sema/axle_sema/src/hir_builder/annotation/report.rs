@@ -6,6 +6,8 @@
 //! and a field it lacks are E0011, an annotation off its sites E0012, and a
 //! malformed or contradictory one E0001.
 
+use std::collections::HashSet;
+
 use axle_diagnostics::Span;
 
 use axle_sema_kernel::annotation::{Refusal, Suggestion};
@@ -13,6 +15,16 @@ use axle_sema_kernel::annotation::{Refusal, Suggestion};
 use super::site::Site;
 use super::vocabulary::known_list;
 use crate::SemanticError;
+
+/// Keep the first of each diagnostic that says the same thing at the same span.
+///
+/// Each member of an `extern … from` block carries the block's annotations, so
+/// a mistake written once on the block is met once per member. Two different
+/// refusals of one annotation differ in their message and both stay.
+pub(crate) fn dedup_repeated(errors: &mut Vec<SemanticError>) {
+    let mut seen: HashSet<(Span, String)> = HashSet::new();
+    errors.retain(|error| seen.insert((error.span, error.message.clone())));
+}
 
 /// The diagnostic `refusal` earns.
 pub(super) fn refusal_error(refusal: Refusal<'_, Span, Site>) -> SemanticError {

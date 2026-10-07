@@ -24,9 +24,11 @@
 //! generics. Nothing here names an Axle type.
 
 pub mod backing;
+pub mod close;
 pub mod ledger;
 pub mod resource;
 
 pub use backing::{BackingId, Backings, Merge, Moved};
+pub use close::Closed;
 pub use ledger::{Claim, Displaced, Origin, ReleaseLedger, Repointed};
 pub use resource::{Resource, ResourceState};

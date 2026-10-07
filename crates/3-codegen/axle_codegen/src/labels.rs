@@ -538,6 +538,9 @@ pub const LL_REFCOUNT_DEC_UF_PANIC: &str = "rc.dec.uf.panic";
 pub const LL_REFCOUNT_DEC_UF_OK: &str = "rc.dec.uf.ok";
 pub const LL_REFCOUNT_DEC_UF_ABORT: &str = "rc.dec.uf.abort";
 pub const LL_REFCOUNT_IS_LAST_PHI: &str = "rc.dec.is_last";
+/// The `prev <= 1` test the drop diamond branches on: one or zero observed at
+/// the decrement, the only counts whose arm can release the storage.
+pub const LL_REFCOUNT_AT_MOST_LAST: &str = "rc.dec.at_most_last";
 
 // ── own ↔ Shared<T> transitions (alloc/transitions.rs) ───────────────────────
 pub const LL_SHARE_WRAP_FREE: &str = "share.wrap.free";
@@ -1131,6 +1134,9 @@ pub const LL_VEC_STORE_COMPRESSED_MASK: &str = "vec.compress.mask";
 /// (which is a HIR builtin key, not an LLVM label).
 pub const LL_PRINT_CALL: &str = "print";
 pub const LL_CSTR: &str = "cstr";
+/// The `(name_ptr, class_id)` array `main`'s prologue hands to
+/// `axle_register_exception_classes` in one call.
+pub const LL_EXCEPTION_CLASS_TABLE: &str = "exception_class_table";
 
 // ── FFI string ownership cleanup ─────────────────────────────────────────────
 pub const LL_FFI_STR_PTR: &str = "ffi_str.ptr";

@@ -37,7 +37,6 @@ pub(crate) struct FunctionHeader {
     pub generic_params: Vec<axle_ast::GenericParam>,
     pub is_async: bool,
     pub extern_abi: Option<ExternAbi>,
-    pub is_inline: bool,
     pub is_static: bool,
     pub visibility: Visibility,
 }
@@ -100,7 +99,6 @@ impl Parser {
             is_synchronized: false,
             is_async: header.is_async,
             extern_link,
-            is_inline: header.is_inline,
             is_static: header.is_static,
             generic_params: header.generic_params,
             annotations: Vec::new(),
@@ -128,9 +126,6 @@ impl Parser {
         &mut self,
         mods: FnModifiers,
     ) -> Result<DeclarationKind, ParseError> {
-        // Optional `inline` hint (consumed before the `extern` marker and
-        // the `fn`); the dispatchers route a leading `inline` here.
-        let is_inline = self.match_token(&Token::Inline);
         let extern_abi = self.parse_extern_marker()?;
         self.expect(Token::Fn)?;
         let name = self.expect_identifier()?;
@@ -157,7 +152,6 @@ impl Parser {
                 generic_params,
                 is_async: mods.is_async,
                 extern_abi,
-                is_inline,
                 is_static: mods.is_static,
                 visibility: mods.visibility,
             },

@@ -67,7 +67,7 @@ pub use signedness::{
     BoundsCheckPolicy, HirLenSource, IndexSignedness, NarrowingFit, RangeSignedness,
     RefcountAtomicity, ScalarSignedness,
 };
-pub use unwind_edge::{UnwindCleanups, UnwindEdge};
+pub use unwind_edge::{UnwindCleanups, UnwindEdge, UnwindReplay};
 pub use vector_op::VectorOp;
 pub use vector_shape::{VectorElem, VectorShape};
 pub use writes::ExprWrite;
@@ -381,6 +381,14 @@ pub enum HirExprKind {
         /// constructor never wrote is torn down on every instance.
         #[serde(default)]
         nullability: crate::PointerNullability,
+        /// Whether this decrement can be the one that frees its object — see
+        /// [`crate::LastDrop`]. Stamped by `drop_insertion` from the release
+        /// order of the batch about to emit this decrement; codegen reads it
+        /// and emits the decrement alone when another release of the same
+        /// object follows it. Defaults to the absence of a claim, which keeps
+        /// the last-drop test and its diamond.
+        #[serde(default)]
+        last_drop: crate::verdict::LastDrop,
     },
     /// `Shared::wrap(own x)` — consume an `own T` allocation and
     /// move its payload into a freshly-allocated refcounted slot

@@ -10,7 +10,7 @@ Computes for each `HirFunction` whether it **can** throw (directly or
 via a transitive callee) via a worklist fixpoint over the call graph —
 the direct throwers seed `axle_sema_kernel::dataflow::propagate`, which
 taints along the inverse (caller) edges built in one body walk per
-function. The canonical store is `HirProgram::may_throw: HashSet<FunctionId>`
+function. A function with a body is classified by that body alone; only bodyless (`extern "C"`, native) and `async` functions are seeded by a declared `throws`. The pass runs again after `fault_lower` (`may_throw_post_fault`, followed by `call_effects_post_fault`), so a function that lost its last throw site stops being polled; the second run only shrinks the set. The canonical store is `HirProgram::may_throw: HashSet<FunctionId>`
 (queried through `HirProgram::may_throw_for(id)`); the same result is
 mirrored onto each `HirFunction.may_throw: bool` flag, kept strictly in
 lockstep so a consumer can read either representation.
@@ -91,6 +91,18 @@ at most once and no body is re-walked — `O(N + E)` in the function and call-ed
 counts, not quadratic in call-graph depth. Builtins, runtime calls, lambdas and
 imports are added conservatively: they go through call paths that never reach
 `lower_llvm_call`, so they gate no poll.
+
+**Who reads it, and what each turns it into.** The set is not only codegen's
+poll: `hir_analyses::memory::ctor_init` reads it as `ctor_inits_all` — a
+constructor that can unwind keeps its pre-construction zero-fill, one that
+cannot drops it — and `hir_passes::branch_outline` (`&& !f.may_throw`) and
+`licm`'s hoist gate both refuse a call that may raise. A rule that adds or
+removes a member therefore moves a `memset` and two optimisation opportunities
+in the same step as the poll, which is why the seeding rule above is stated
+here rather than only at the reader a change is aimed at. `licm` runs before
+phase 3 and needs the verdict then, so it takes its own snapshot through this
+same `compute`; the phase-3 table recomputes it on the final HIR, superseding
+that snapshot for every reader below.
 
 Codegen uses it to skip the `axle_has_exception()` post-call poll when
 `may_throw == false` (zero hot-path cost). It does **not** decide `nounwind`:

@@ -232,8 +232,8 @@ pub mod annotate {
         ParamAttrPlan, ReturnAttrPlan,
     };
     pub use crate::attributes::{
-        apply_call_param_align, set_call_site_conv, Access, AttrKind, MemoryEffectSpec,
-        MAX_CLAIMABLE_ALIGN,
+        apply_call_param_align, remove_fn_attr, set_call_site_conv, Access, AttrKind,
+        MemoryEffectSpec, MAX_CLAIMABLE_ALIGN,
     };
     pub use crate::metadata::{MdBuilder, MdNode, MdOperand};
 }
@@ -255,7 +255,8 @@ pub mod module {
     pub use crate::ir_module::{Linkage, Module, TlsModel};
     pub use crate::link::{
         import_bitcode_as_available_externally, link_bitcode_module, ModuleLinkError,
-        LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
+        LL_ATTR_PROBE_STACK, LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
+        LL_PROBE_STACK_INLINE_ASM,
     };
     pub use crate::link_needed::{bitcode_in_creation_order, link_bitcodes_by_need, NeededFold};
     pub use crate::native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};

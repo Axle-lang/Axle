@@ -22,6 +22,7 @@ use crate::binary::{
     BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu,
 };
 use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
+use crate::post_link;
 use crate::timings::{EMIT_LINK, IR_BUILD, LLVM_OPT, REACH_PROBE, STAGE_DEPTH};
 use crate::units::{self, EmittedSet, UnitPlan};
 
@@ -232,7 +233,10 @@ impl Compiler {
         let module = blob.compile_module(hir, &context, &UnitPlan::whole_program())?;
         // `compile_hir_to_bitcode` bypasses `prepare_user_module` (it
         // builds the very blobs user compiles later link against), so it
-        // verifies through the same shared helper directly.
+        // stamps the probes and verifies through the same shared helpers
+        // directly: an `--emit bitcode` artefact is linked by a foreign tool
+        // that never runs the post-link pass.
+        post_link::stamp_stack_probes(&module, &blob.effective_target());
         pipeline::verify_module(&module)?;
         blob.run_passes(&module, blob.pass_target_machine()?.as_ref())?;
         // `Module::bitcode` includes the trailing nul terminator the kernel's

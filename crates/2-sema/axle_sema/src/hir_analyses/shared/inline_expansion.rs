@@ -25,7 +25,9 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::limits::{INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD, INLINE_GROWTH_BUDGET};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram};
+use axle_hir::{
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, InlineRequest,
+};
 
 use axle_sema_kernel::dataflow::transitive::accumulate_transitive;
 
@@ -60,7 +62,7 @@ pub(in crate::hir_analyses) fn expanded_sizes(
 
 /// The functions whose fold into every caller would grow the program past
 /// [`INLINE_GROWTH_BUDGET`]: a body above the unconditional threshold, not an
-/// `inline fn`, folded at more sites than its expanded size can pay for.
+/// `@inline(always)` one, folded at more sites than its expanded size can pay for.
 ///
 /// Read against `sizes` computed with every body under the size threshold
 /// folded — an over-estimate of the final expansion, so the set errs towards
@@ -86,7 +88,7 @@ pub(in crate::hir_analyses) fn over_budget(
                 .get(&f.id)
                 .copied()
                 .unwrap_or_else(|| f.body.stmt_count());
-            !f.is_inline
+            f.inline_request != InlineRequest::Always
                 && f.body.stmt_count() > INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD
                 && inline_decision::folds_into_caller(f, recursive)
                 && expanded.saturating_mul(n.saturating_sub(1)) > INLINE_GROWTH_BUDGET

@@ -25,14 +25,16 @@ mod tests;
 use std::fmt::{self, Display, Formatter};
 
 pub use annotation::{
-    link_symbol, Annotation, AnnotationArg, DERIVE, FLOAT, HEAT, LAYOUT, LINK, LINK_FIELDS,
+    link_symbol, Annotation, AnnotationArg, DERIVE, FLOAT, HEAT, INLINE, LAYOUT, LINK, LINK_FIELDS,
     LINK_SYMBOL, TARGET, UPSERT,
 };
 pub use class::{ClassDecl, ClassMember, ConstructorDecl, WhenBlock};
 pub use enum_decl::{EnumDecl, EnumVariant};
 pub use exception::ExceptionDecl;
 pub use extern_abi::{ExternAbi, ExternLink};
-pub use function::{FunctionDecl, GenericParam, Parameter, ReceiverKind, SELF_RECEIVER_NAME};
+pub use function::{
+    ExternBlockOrigin, FunctionDecl, GenericParam, Parameter, ReceiverKind, SELF_RECEIVER_NAME,
+};
 pub use struct_decl::{StructDecl, StructField};
 pub use trait_decl::{ImplSelfBody, ImplSelfBranch, TraitDecl, TraitMethod, TypePattern};
 pub use type_alias::TypeAliasDecl;

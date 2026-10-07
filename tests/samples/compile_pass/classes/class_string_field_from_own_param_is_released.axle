@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A `string` field filled from an `own` constructor parameter releases that
+// buffer at the object's teardown.
+//
+// The constructor stores a parameter, which the classifier reads as borrowed by
+// default: the same `string` type holds a literal into static storage as readily
+// as a fresh buffer, so a store of one proves no possession. `own` is the one
+// exception — the caller relinquished its reference at the transfer, so the
+// field the buffer lands in is its sole holder and the synthesised destructor
+// owes the free. A field stored from a plain (borrowed) parameter keeps the
+// refusal, covered by the classifier's own unit test.
+//
+// The buffer is built by a runtime concatenation and moves through the `own`
+// parameter; the object's destructor releases the field, and the caller never
+// frees what it gave up. `// ALLOC_BALANCED` reads the pair through the
+// allocator's count rather than through the exit code, which a leak would leave
+// unchanged.
+//
+// exit codes:
+//   1 — the field did not carry the transferred text
+//   2 — the field's characters came back wrong
+
+class Box {
+    pub(file) s : string;
+
+    constructor(own s : string) {
+        self.s = s;
+    }
+}
+
+fn build() : Box {
+    let a : string = "x" + "y";
+    return new Box(a);
+}
+
+fn main() : i32 {
+    let b : Box = build();
+    if (!b.s.equals("xy")) { return 1; }
+    if (b.s.length != 2) { return 2; }
+    return 0;
+}

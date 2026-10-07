@@ -148,8 +148,10 @@ fn native_declaration<'ctx>(
 /// An extension trait because [`FnAttrPlan`] is the kernel's, which may name
 /// none of the Axle types these read.
 trait DeclaredAttrs {
-    /// `"target-cpu"` / `"target-features"` from the build's options. Takes
-    /// nothing at `-O0`, where both are `None`.
+    /// `"target-cpu"` / `"target-features"` from the build's options — `None`
+    /// at `-O0`, so neither is filed there. The stack probe is not filed here:
+    /// it covers bodies no declaration plan sees, so it is stamped once on the
+    /// finished module (`post_link::stamp_stack_probes`).
     fn with_target(self, cg: &ProgramCodegen<'_, '_>) -> Self;
 
     /// The inlining attribute sema's stamp earns, if any.
@@ -281,7 +283,14 @@ impl DeclaredAttrs for FnAttrPlan {
     }
 
     fn with_cold(mut self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self {
-        if !read::function::is_native(f) && read::function::is_cold(cg, f.id) {
+        // The entry point is never `cold`: `cold` sinks a function out of the
+        // hot text, and `main` is where the program spends its time. A body
+        // that always throws is cold; an entry point that does is still the
+        // entry point. `normalize_module_attrs` holds the same invariant on
+        // the finished module, where LLVM's inference could otherwise reassert
+        // it after this plan was screened.
+        let is_cold = !read::function::is_native(f) && read::function::is_cold(cg, f.id);
+        if is_cold && !f.is_program_entry() {
             self.fn_attrs.push(AttrKind::Cold);
         }
         self

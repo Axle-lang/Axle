@@ -75,6 +75,10 @@
 //! - [`native_malloc_import_keeps_allocator_attrs_ir`] — a native binding of a
 //!   catalogued symbol shares the allocator's declaration and its attributes,
 //!   and adds none of its own parameter facts to it.
+//! - [`uninit_alloc_while_fill_ir`] — a buffer a counted `while` loop fills
+//!   completely is allocated without the zero-fill, and one read first keeps it.
+//! - [`shared_alloc_fold_keeps_noalias_ir`] — the cache calls the native-leaf
+//!   fold leaves behind `axle_shared_alloc` keep the catalogue's attributes.
 
 #[path = "integration/support.rs"]
 mod support;
@@ -150,6 +154,18 @@ mod field_packing_ir;
 
 #[path = "integration/inlined_child_ir.rs"]
 mod inlined_child_ir;
+
+#[path = "integration/catch_exit_release_ir.rs"]
+mod catch_exit_release_ir;
+
+#[path = "integration/last_drop_ir.rs"]
+mod last_drop_ir;
+
+#[path = "integration/net_zero_pair_ir.rs"]
+mod net_zero_pair_ir;
+
+#[path = "integration/shared_unwind_arm_ir.rs"]
+mod shared_unwind_arm_ir;
 
 #[path = "integration/bool_store_width_ir.rs"]
 mod bool_store_width_ir;
@@ -302,6 +318,12 @@ mod upsert_idiom_ir;
 #[path = "integration/native_malloc_import_keeps_allocator_attrs_ir.rs"]
 mod native_malloc_import_keeps_allocator_attrs_ir;
 
+#[path = "integration/uninit_alloc_while_fill_ir.rs"]
+mod uninit_alloc_while_fill_ir;
+
+#[path = "integration/shared_alloc_fold_keeps_noalias_ir.rs"]
+mod shared_alloc_fold_keeps_noalias_ir;
+
 #[path = "integration/profile_deadline.rs"]
 mod profile_deadline;
 
@@ -336,6 +358,9 @@ mod prologue_init_ir;
 mod autovec_bounds_precheck_ir;
 #[path = "integration/vector_reduce_label_ir.rs"]
 mod vector_reduce_label_ir;
+
+#[path = "integration/array_element_align_ir.rs"]
+mod array_element_align_ir;
 
 #[path = "integration/coro_frame_drop_hir.rs"]
 mod coro_frame_drop_hir;

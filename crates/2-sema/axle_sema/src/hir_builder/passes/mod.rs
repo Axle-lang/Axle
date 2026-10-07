@@ -34,6 +34,7 @@ mod class_statics;
 mod field_layouts;
 mod global_const_eval;
 mod inheritance_check;
+pub(crate) mod link_libs;
 mod lower_decls;
 mod method_tables;
 mod preregister_ids;

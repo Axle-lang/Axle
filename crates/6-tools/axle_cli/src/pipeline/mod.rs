@@ -35,11 +35,11 @@ pub use emit::{
 };
 pub(crate) use profiling::{make_profiler, render};
 
-use axle_ast::Program;
 use axle_common::target::TargetFacts;
 use axle_common::Profiler;
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir::HirProgram;
 
 use axle_codegen::{Compiler, OptLevel, Reloc, TargetSpec};
 use axle_lexer::tokenize_with_source;
@@ -115,6 +115,15 @@ pub struct PipelineOptions {
 }
 
 impl PipelineOptions {
+    /// The triple this build emits against: the one `--target` named, or the
+    /// host. The same answer `axle_codegen`'s compiler reaches on its own
+    /// side, spelled here so a driver that has to resolve something *for* the
+    /// build — a staticlib path, a cache key's link line — asks one question
+    /// rather than re-deciding it.
+    pub fn effective_target(&self) -> TargetSpec {
+        self.target.clone().unwrap_or_else(TargetSpec::host)
+    }
+
     /// What this build *is* — the facts a port's `when` is tested against.
     ///
     /// The same value decides two things that must never disagree: which
@@ -127,15 +136,6 @@ impl PipelineOptions {
     /// its manifest and asked for by the edge that names it. What the
     /// build's flags carry is [`PipelineOptions::features`], addressed to
     /// the root crate alone.
-    /// The triple this build emits against: the one `--target` named, or the
-    /// host. The same answer `axle_codegen`'s compiler reaches on its own
-    /// side, spelled here so a driver that has to resolve something *for* the
-    /// build — a staticlib path, a cache key's link line — asks one question
-    /// rather than re-deciding it.
-    pub fn effective_target(&self) -> TargetSpec {
-        self.target.clone().unwrap_or_else(TargetSpec::host)
-    }
-
     pub fn target_facts(&self) -> TargetFacts {
         match self.target.as_ref() {
             Some(t) => TargetFacts::new(t.platform, t.arch),
@@ -143,22 +143,15 @@ impl PipelineOptions {
         }
     }
 
-    /// Spend the program's own answer to the link line: a crate that writes
-    /// `extern "C" from "user32" { … }` has named the libraries its symbols
-    /// come from, and here that answer joins whatever the manifest and
-    /// `--link-lib` already asked for. A name already on the list keeps its
-    /// first position, so a manifest `[link]` entry and a block naming the same
-    /// library link it once, and the DLL beside the binary is copied once.
+    /// Spend the program's own answer to the link line: the libraries its
+    /// `extern "C" from "…"` blocks named, published by sema on
+    /// [`HirProgram::link_libs`] for this target, join whatever the manifest
+    /// and `--link-lib` asked for, de-duplicated in first-seen order.
     ///
-    /// One door, because the driver reaches it from two: the single-source
-    /// `compile_to_binary_with_opts` and the single-crate
-    /// `compile_emit_unit` both analyse a program and then have to spend the
-    /// libraries it declared. A second `extend` written out at either site
-    /// is a second place to fix and a second place to forget — the workspace
-    /// path, which spends its own `Front::link_libs` aggregate, is the third
-    /// shape of the same step.
-    pub fn spend_program_link_libs(&mut self, program: &Program) {
-        for lib in &program.link_libs {
+    /// One door for the driver's three paths (single source, single crate,
+    /// workspace); the list is taken as sema left it.
+    pub fn spend_program_link_libs(&mut self, hir: &HirProgram) {
+        for lib in &hir.link_libs {
             if !self.link_libs.contains(lib) {
                 self.link_libs.push(lib.clone());
             }
@@ -398,11 +391,11 @@ mod tests {
             link_libs: vec!["SDL2".to_string()],
             ..PipelineOptions::default()
         };
-        let program = Program::with_link_libs(
-            Vec::new(),
-            axle_ast::Span::new(0, 0),
-            vec!["winmm".to_string(), "SDL2".to_string()],
-        );
+        let program = {
+            let mut hir = HirProgram::new();
+            hir.link_libs = vec!["winmm".to_string(), "SDL2".to_string()];
+            hir
+        };
         opts.spend_program_link_libs(&program);
         opts.spend_program_link_libs(&program);
         assert_eq!(

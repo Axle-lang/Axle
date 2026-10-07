@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// A fresh `Shared<Node>` per iteration, aliased once and handed to a handle that
+// outlives it; read by the `shared_alloc_fold_keeps_noalias_ir` test.
+use std::sys::process::argc;
+
+class Node {
+    pub(file) value : i64;
+
+    constructor(v : i64) {
+        self.value = v;
+    }
+}
+
+fn run(n : i64) : i64 {
+    let prev = new shared Node(0);
+    let acc : i64 = 0;
+    let i : i64 = 1;
+    while (i <= n) {
+        let cur = new shared Node(i);
+        let alias = cur;
+        acc = acc + prev.value + alias.value;
+        prev = cur;
+        i = i + 1;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    let n : i64 = 1000 + (argc() as i64);
+    println(run(n));
+    return 0;
+}

@@ -296,27 +296,13 @@ fn test_parse_switch_statement_rejected() {
 }
 
 // ============================================================================
-// `inline fn` — keyword modifier wired onto the AST `is_inline` flag
+// `inline` is not a keyword
 // ============================================================================
 
 #[test]
-fn test_parse_inline_fn_sets_is_inline() {
+fn test_parse_inline_before_fn_is_rejected() {
     let tokens = axle_lexer::tokenize("inline fn f() : i32 { return 0; }").expect("tokenize");
-    let prog = crate::parse(tokens).expect("parse");
-    let DeclarationKind::Function(fd) = &prog.declarations[0].kind else {
-        panic!("expected a function declaration");
-    };
-    assert!(fd.is_inline);
-}
-
-#[test]
-fn test_parse_plain_fn_is_not_inline() {
-    let tokens = axle_lexer::tokenize("fn f() : i32 { return 0; }").expect("tokenize");
-    let prog = crate::parse(tokens).expect("parse");
-    let DeclarationKind::Function(fd) = &prog.declarations[0].kind else {
-        panic!("expected a function declaration");
-    };
-    assert!(!fd.is_inline);
+    assert!(crate::parse(tokens).is_err());
 }
 
 // ============================================================================

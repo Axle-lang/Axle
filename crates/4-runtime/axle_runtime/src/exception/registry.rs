@@ -58,6 +58,47 @@ pub unsafe extern "C" fn axle_register_exception_class(name_ptr: *const c_char, 
     EXCEPTION_REGISTRY.write().insert(name, class_id);
 }
 
+/// One row of the table [`axle_register_exception_classes`] walks: the
+/// `{ ptr, u32 }` C layout, padding included, that codegen builds the array
+/// global with.
+#[repr(C)]
+pub struct ExceptionClassEntry {
+    /// NUL-terminated class name, in `.rodata`.
+    pub name: *const c_char,
+    /// The compile-time `TypeId.0` the name maps to.
+    pub class_id: u32,
+}
+
+/// Bind a whole table of `(name, id)` rows in one call — what `main`'s
+/// prologue uses, so a program pays one call and one array global for its
+/// exception classes rather than one of each per class.
+///
+/// # Safety
+/// `table` must point at `count` consecutive [`ExceptionClassEntry`], each
+/// holding a NUL-terminated UTF-8 name (the codegen-emitted array satisfies
+/// both). A null `table` or a non-positive `count` is a no-op.
+#[no_mangle]
+pub unsafe extern "C" fn axle_register_exception_classes(
+    table: *const ExceptionClassEntry,
+    count: i64,
+) {
+    if table.is_null() || count <= 0 {
+        return;
+    }
+    // One write lock for the batch. The rows are fixed at compile time, so the
+    // per-class take/drop the singular form pays buys nothing here.
+    let mut registry = EXCEPTION_REGISTRY.write();
+    for i in 0..count as usize {
+        let entry = &*table.add(i);
+        if entry.name.is_null() {
+            continue;
+        }
+        if let Ok(name) = CStr::from_ptr(entry.name).to_str() {
+            registry.insert(name.to_string(), entry.class_id);
+        }
+    }
+}
+
 /// Look up the class id for a (possibly module-qualified) class name.
 /// The stdlib uses fully-qualified names like `"std/lang::IOException"` but
 /// codegen registers each class under its short name (`"IOException"`), so the

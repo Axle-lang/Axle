@@ -68,7 +68,7 @@ pub(super) fn assign_into_inlined_field<'ctx, 'hir>(
     let site = match &value.kind {
         HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => allocation::AllocSite::new(a),
         HirExprKind::ArenaAlloc(a) => {
-            allocation::AllocSite::invoked(a.ty, &a.args, a.unwind.cleanups())
+            allocation::AllocSite::invoked(a.ty, &a.args, a.unwind.replay())
         }
         _ => return Err(internal_err(msg::inlined_field_write_is_not_fresh(origin))),
     };

@@ -28,6 +28,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
 use crate::hir_codegen::expr::leaves::string_literal::CStringPtr;
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
+use crate::hir_codegen::optimization::runtime_attrs;
 use crate::labels;
 
 /// Fluent builder — see the module doc. Construct via [`RuntimeCall::new`] or
@@ -114,13 +115,17 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
                 f
             }
         };
-        // A runtime call may run a user callback (comparator, spawn thunk) that
-        // marks the arena cursor, so the bump slot the fast path holds must
-        // reach the global before the call.
-        arena_inline::sync_arena_cursor(cg)?;
+        // A callee may run user code that marks the arena, or swap its chunk:
+        // flush the bump slot before, reload the chunk slots after — unless its
+        // row writes nothing (the exception poll), which can do neither.
+        let may_move_arena = !runtime_attrs::writes_nothing(symbol);
+        if may_move_arena {
+            arena_inline::sync_arena_cursor(cg)?;
+        }
         let site = cg.ir().call(fn_val, &args, label)?;
-        // It may have swapped the active chunk or rewound to its own mark.
-        arena_inline::refill_chunk_slots(cg)?;
+        if may_move_arena {
+            arena_inline::refill_chunk_slots(cg)?;
+        }
         // The callee is opaque to this frame: it may write through a pointer it
         // was handed, and a stdlib native may `realloc` the buffer behind one.
         // A load cached before the call would otherwise answer from memory the
@@ -303,6 +308,7 @@ fn emit_guard_with<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
+    use axle_common::IntBits;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
 
@@ -354,6 +360,66 @@ mod tests {
         assert!(
             matches!(result, Err(CodegenError::Internal { .. })),
             "build_basic on a void callee must be an internal error, got {result:?}"
+        );
+    }
+
+    /// How many instructions of `ir` store to, and load from, the arena global
+    /// `name` — `(stores, loads)`.
+    fn arena_global_traffic(ir: &str, name: &str) -> (usize, usize) {
+        let global = format!("@{name}");
+        let naming = || ir.lines().filter(|line| line.contains(&global));
+        let stores = naming()
+            .filter(|line| line.trim_start().starts_with("store "))
+            .count();
+        let loads = naming().filter(|line| line.contains("= load ")).count();
+        (stores, loads)
+    }
+
+    /// A runtime call whose row writes nothing — the exception poll — can
+    /// neither mark nor swap the arena, so the door neither flushes the cursor
+    /// before it nor reloads the chunk after it. A row that may (`axle_coro_await`,
+    /// which parks) still gets both: the contrast that shows the skip is the
+    /// row's verdict and not a lost sync.
+    #[test]
+    fn test_runtime_call_skips_the_arena_sync_around_a_row_that_writes_nothing() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+        arena_inline::emit_arena_mark(&mut cg).expect("the arena mark must lower");
+        let ir = cg.mcg.module.ir_text();
+        let before_cursor = arena_global_traffic(&ir, symbol::ARENA_CURSOR);
+        let before_base = arena_global_traffic(&ir, symbol::ARENA_CHUNK_BASE);
+
+        RuntimeCall::new(&mut cg, symbol::HAS_EXCEPTION)
+            .build_basic(labels::LL_NOOP)
+            .expect("the exception poll must lower");
+        let ir = cg.mcg.module.ir_text();
+        assert_eq!(
+            arena_global_traffic(&ir, symbol::ARENA_CURSOR),
+            before_cursor,
+            "the poll writes nothing, so the cursor is not flushed before it:\n{ir}"
+        );
+        assert_eq!(
+            arena_global_traffic(&ir, symbol::ARENA_CHUNK_BASE),
+            before_base,
+            "the poll swaps no chunk, so the chunk slots are not reloaded:\n{ir}"
+        );
+
+        let handle = cg.types().int(IntBits::B64).const_zero();
+        RuntimeCall::new(&mut cg, symbol::CORO_AWAIT)
+            .arg(handle)
+            .build_basic(labels::LL_NOOP)
+            .expect("the await must lower");
+        let ir = cg.mcg.module.ir_text();
+        assert_eq!(
+            arena_global_traffic(&ir, symbol::ARENA_CURSOR).0,
+            before_cursor.0 + 1,
+            "a parking call flushes the cursor first:\n{ir}"
+        );
+        assert_eq!(
+            arena_global_traffic(&ir, symbol::ARENA_CHUNK_BASE).1,
+            before_base.1 + 1,
+            "a parking call reloads the chunk base after:\n{ir}"
         );
     }
 

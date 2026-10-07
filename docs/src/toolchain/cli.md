@@ -79,7 +79,10 @@ axle build --incremental      # skip codegen + link when nothing moved
 whole-program artefact by definition.
 
 `--alloc-stats` instruments the program rather than the compiler: each
-allocation costs a call and two atomics, so measure time without it.
+allocation costs a call and two atomics, so measure time without it. The
+program always prints its tally on exit, zero included; what the runtime
+allocates internally is not in it — see
+[Memory placement](../optimisations/memory-placement.md#counting-what-actually-ran).
 
 ## `run`
 

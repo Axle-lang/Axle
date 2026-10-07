@@ -4,7 +4,8 @@
 //! Every per-symbol attribute decision is one keyed table: new attributes land
 //! by adding a column to `RuntimeAttrSet` and a row to `CATALOG` in `catalog`,
 //! and the projection onto the kernel's attribute plan — plus the three doors
-//! that attach it — is `plan`'s.
+//! that attach it, and `writes_nothing`, the one question the runtime-call door
+//! asks of a row — is `plan`'s.
 //!
 //! The columns are `nounwind`, return-position `noalias`, `nofree`, `nosync`,
 //! `willreturn`, `cold`, `speculatable`, `noinline`, `allocsize`, `allockind`,
@@ -16,6 +17,11 @@
 //! column here would be a second answer to a question already settled.
 
 mod catalog;
+#[cfg(test)]
+mod hoist_tests;
 mod plan;
 
-pub(in crate::hir_codegen) use plan::{apply, apply_if_native_producer, apply_if_readonly_query};
+pub(crate) use plan::restamp_folded;
+pub(in crate::hir_codegen) use plan::{
+    apply, apply_if_native_producer, apply_if_readonly_query, writes_nothing,
+};

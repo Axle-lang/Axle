@@ -2,9 +2,9 @@
 //! (`axle_sema::hir_analyses::field_len`) and the constant-length coverage it
 //! unlocks in `axle_sema::hir_analyses::bounds_dom`.
 //!
-//! The two samples are the same class with the same three same-capacity
-//! buffers and the same three stores through one index. They differ in one
-//! thing: where the capacity comes from.
+//! The samples below are the same class with the same three same-capacity
+//! buffers and the same three stores through one index. They differ in where
+//! the capacity comes from.
 //!
 //!   * `field_len_const_capacity.axle` sizes every buffer from a `const`, so
 //!     every write to each field allocates the same compile-time count. The
@@ -13,17 +13,25 @@
 //!     constant-length guard is `icmp uge idx, n` with no base in it, the
 //!     first store's guard covers the other two.
 //!   * `field_len_runtime_capacity.axle` sizes them from a constructor
-//!     argument. No count folds, the stamp stays `Header`, each guard loads
-//!     its own buffer's length, and all three survive.
+//!     argument that is genuinely runtime (read out of a heap buffer). No count
+//!     folds, the stamp stays `Header`, each guard loads its own buffer's
+//!     length, and all three survive.
 //!
-//! A third sample, `field_len_computed_capacity.axle`, is the same class with
+//! A third sample, `field_len_ctor_param_capacity.axle`, is the same class with
+//! the capacity arriving as a constructor argument that **every construction
+//! site supplies as the same constant** — the shape the fold now covers: the
+//! count is a property of the class even though it lives at the sites rather
+//! than in the constructor body. It must reach the same all-folded IR as the
+//! first sample, and one site that passed a runtime value would disqualify it.
+//!
+//! A fourth sample, `field_len_computed_capacity.axle`, is the same class with
 //! the capacity *computed* — `LANES * BLOCK`, `2 * TABLE_SPAN` (which lowering
 //! strength-reduces to a shift) and a literal — so the count fold is exercised
 //! through the interval domain's own transfer rather than on a bare constant
 //! read. It must reach the same all-folded IR as the first sample; the same
 //! literal-shaped capacity is what a corpus never actually writes.
 //!
-//! A fourth sample, `field_len_native_reachable_class_declines.axle`, is the
+//! A fifth sample, `field_len_native_reachable_class_declines.axle`, is the
 //! same const-capacity shape with one `extern "C"` free function taking the
 //! class. The premise the pass stamps is "every write is seen", and such a
 //! function's body is not in the HIR — so the fold must not happen, and the
@@ -43,6 +51,8 @@ use super::support::{emit_ir_raw, workspace_root};
 
 const CONST_CAP: &str = "tests/samples/compile_pass/optimize/field_len_const_capacity.axle";
 const COMPUTED_CAP: &str = "tests/samples/compile_pass/optimize/field_len_computed_capacity.axle";
+const CTOR_PARAM_CAP: &str =
+    "tests/samples/compile_pass/optimize/field_len_ctor_param_capacity.axle";
 const RUNTIME_CAP: &str = "tests/samples/compile_pass/optimize/field_len_runtime_capacity.axle";
 const NATIVE_REACHABLE: &str =
     "tests/samples/compile_pass/optimize/field_len_native_reachable_class_declines.axle";
@@ -128,6 +138,46 @@ fn test_field_len_computed_capacity_folds_like_a_named_constant() {
          named one does: computed = {}, named = {}\ncomputed IR:\n{computed}",
         oob_mentions(&computed),
         oob_mentions(&named),
+    );
+}
+
+/// A capacity that arrives as a constructor argument folds when every
+/// construction site passes the same compile-time constant.
+///
+/// The count is not in the constructor body — it lives at the sites — so the
+/// fold rests on enumerating them: every `new Rows(…)` in the program must
+/// supply the same constant. This sample has one site at `64`, so the field's
+/// length is `64` in every instance that will exist, exactly as the
+/// locally-computed constant is. `field_len_runtime_capacity.axle` is the
+/// control, whose argument is genuinely runtime.
+#[test]
+fn test_field_len_ctor_param_capacity_folds_when_every_site_agrees() {
+    let folded = emit_ir_raw(&workspace_root().join(CTOR_PARAM_CAP), OptLevel::O1)
+        .expect("O1 emit of the constructor-parameter sample");
+    let control = emit_ir_raw(&workspace_root().join(RUNTIME_CAP), OptLevel::O1)
+        .expect("O1 emit of the runtime-capacity sample");
+
+    // Non-vacuity: the control must actually carry the guards and the header
+    // loads this compares against, or a green result would mean "compared
+    // nothing".
+    assert!(
+        header_loads(&control) > 0 && oob_mentions(&control) > 1,
+        "the runtime-capacity control must keep its header loads and its \
+         guards, else this test compares nothing:\n{control}"
+    );
+
+    assert_eq!(
+        header_loads(&folded),
+        0,
+        "a constructor-parameter capacity every site agrees on folds, leaving \
+         no header load to make:\n{folded}"
+    );
+    assert!(
+        oob_mentions(&folded) < oob_mentions(&control),
+        "one constant-length guard must cover the same-length buffers beside \
+         it: folded = {}, control = {}\nfolded IR:\n{folded}",
+        oob_mentions(&folded),
+        oob_mentions(&control),
     );
 }
 

@@ -174,6 +174,11 @@ fn check_assignability(
     slot_ty: &HirType,
     decl_span: Span,
 ) {
+    // A poisoned initializer — an unknown callee, a name that resolved nowhere —
+    // carries a placeholder type and was reported where it failed.
+    if matches!(init.kind, HirExprKind::Error) {
+        return;
+    }
     // A plain `let s : Shared<T> = new T(...)` promotes a non-shared allocation
     // (no refcount header) into a refcounted slot — the unsound tier jump the
     // return path rejects. Give it the dedicated `new shared` hint, not the
@@ -367,6 +372,23 @@ mod tests {
         };
         assert_eq!(v.ty, HirType::Unit);
         assert!(v.init.is_none());
+    }
+
+    /// An initializer whose callee resolved nowhere is reported once, as the
+    /// unknown name: its placeholder type is no second, mismatch, diagnostic.
+    #[test]
+    fn test_var_decl_unknown_callee_initializer_reports_only_the_unknown_name() {
+        let src = "fn main() : i32 {\n    let s : string = nowhereDefined(1);\n    return 0;\n}\n";
+        let errs = crate::tests::analyze_code(src).expect_err("an unknown callee is refused");
+        assert!(
+            errs.iter()
+                .any(|e| e.code == crate::error::ErrorCode::E0002),
+            "{errs:?}"
+        );
+        assert!(
+            !errs.iter().any(|e| e.message.contains("Type mismatch")),
+            "{errs:?}"
+        );
     }
 
     /// The three shapes `promote_array_size` reconciles, and — the half that

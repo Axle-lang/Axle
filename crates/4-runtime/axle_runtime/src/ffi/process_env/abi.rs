@@ -154,6 +154,16 @@ mod tests {
     use super::*;
     use crate::spawn_latch::test_override;
 
+    /// Read `name` through the C entry point into `buf`, the way the `.axle`
+    /// side drives it — the buffer's own length is the capacity.
+    fn env_get(name: &CStr, buf: &mut [u8]) -> i64 {
+        axle_rt_env_get(
+            name.as_ptr(),
+            buf.as_mut_ptr() as *mut c_char,
+            buf.len() as i64,
+        )
+    }
+
     /// Round-trip through the C surface, exactly as the `.axle` side drives it.
     #[test]
     fn test_entry_points_round_trip_a_value_through_the_out_buffer() {
@@ -163,18 +173,14 @@ mod tests {
         assert_eq!(axle_rt_env_set(name.as_ptr(), value.as_ptr()), WRITE_OK);
         assert_eq!(axle_rt_env_is_set(name.as_ptr()), 1);
 
-        let mut buf = [0i8; 64];
-        let len = axle_rt_env_get(name.as_ptr(), buf.as_mut_ptr(), buf.len() as i64);
+        let mut buf = [0u8; 64];
+        let len = env_get(name, &mut buf);
         assert_eq!(len, 9);
-        let written: Vec<u8> = buf[..9].iter().map(|b| *b as u8).collect();
-        assert_eq!(written, b"traversed");
+        assert_eq!(&buf[..9], b"traversed");
 
         assert_eq!(axle_rt_env_unset(name.as_ptr()), WRITE_OK);
         assert_eq!(axle_rt_env_is_set(name.as_ptr()), 0);
-        assert_eq!(
-            axle_rt_env_get(name.as_ptr(), buf.as_mut_ptr(), buf.len() as i64),
-            ENV_UNSET
-        );
+        assert_eq!(env_get(name, &mut buf), ENV_UNSET);
     }
 
     /// A value that does not fit is refused, not cut: a truncated value parses
@@ -186,12 +192,9 @@ mod tests {
         let value = c"0123456789";
         assert_eq!(axle_rt_env_set(name.as_ptr(), value.as_ptr()), WRITE_OK);
 
-        let mut buf = [0i8; 4];
-        assert_eq!(
-            axle_rt_env_get(name.as_ptr(), buf.as_mut_ptr(), buf.len() as i64),
-            ENV_DOES_NOT_FIT
-        );
-        assert_eq!(buf, [0i8; 4], "a refused read must have written nothing");
+        let mut buf = [0u8; 4];
+        assert_eq!(env_get(name, &mut buf), ENV_DOES_NOT_FIT);
+        assert_eq!(buf, [0u8; 4], "a refused read must have written nothing");
         assert_eq!(axle_rt_env_unset(name.as_ptr()), WRITE_OK);
     }
 
@@ -199,10 +202,10 @@ mod tests {
     /// are reached from generated code and must be total.
     #[test]
     fn test_null_arguments_are_refused_rather_than_dereferenced() {
-        let mut buf = [0i8; 8];
+        let mut buf = [0u8; 8];
         let null = ptr::null();
         assert_eq!(
-            axle_rt_env_get(null, buf.as_mut_ptr(), buf.len() as i64),
+            axle_rt_env_get(null, buf.as_mut_ptr() as *mut c_char, buf.len() as i64),
             ENV_UNSET
         );
         assert_eq!(axle_rt_env_is_set(null), 0);

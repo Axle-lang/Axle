@@ -139,6 +139,28 @@ impl<'ctx> Instruction<'ctx> {
         true
     }
 
+    /// `true` when this instruction is or consumes an exception-handling pad.
+    ///
+    /// The set that makes a personality function meaningful: a landing pad
+    /// and its `invoke`, the `catchswitch` / `catchpad` / `cleanuppad` funclet
+    /// forms and the `catchret` / `cleanupret` / `resume` that leave one. A
+    /// body with none of these has no EH edge, so it needs no personality —
+    /// Axle's polling exception model emits exactly none.
+    #[must_use]
+    pub fn is_eh_pad(self) -> bool {
+        matches!(
+            self.0.get_opcode(),
+            InstructionOpcode::Invoke
+                | InstructionOpcode::LandingPad
+                | InstructionOpcode::CatchSwitch
+                | InstructionOpcode::CatchPad
+                | InstructionOpcode::CleanupPad
+                | InstructionOpcode::CatchRet
+                | InstructionOpcode::CleanupRet
+                | InstructionOpcode::Resume
+        )
+    }
+
     /// Detach this instruction from its block without destroying it.
     ///
     /// Test-only, for the same reason [`FnBuilder::position_before`] is: it is

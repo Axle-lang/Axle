@@ -79,6 +79,9 @@ pub enum BranchProfile {
     /// inverse `fits` predicate and attaches via [`attach_flipped`].
     /// (1 / 1000).
     ArenaChunkExhausted,
+    /// The release arm of a strong-count decrement. A uniquely owned object
+    /// releases every time, so no direction is claimed. (1 / 1).
+    LastStrongRelease,
 }
 
 impl BranchProfile {
@@ -99,6 +102,7 @@ impl BranchProfile {
             BranchProfile::NullCheck => (256, 1),
             BranchProfile::UserColdArm => (1, 1000),
             BranchProfile::ArenaChunkExhausted => (1, 1000),
+            BranchProfile::LastStrongRelease => (1, 1),
         }
     }
 }
@@ -242,6 +246,19 @@ mod tests {
 
         let (taken, not_taken) = BranchProfile::RuntimeErrorGuard.weights();
         assert!(not_taken > taken * 100, "runtime guard must be cold");
+    }
+
+    /// The release arm is not an error path.
+    #[test]
+    fn test_last_strong_release_is_not_weighted_cold() {
+        let (taken, not_taken) = BranchProfile::LastStrongRelease.weights();
+        assert!(taken >= not_taken, "the release arm is not the cold edge");
+        let (guard_taken, guard_not_taken) = BranchProfile::RuntimeErrorGuard.weights();
+        assert!(
+            u64::from(taken) * u64::from(guard_not_taken)
+                > u64::from(not_taken) * u64::from(guard_taken),
+            "the release arm must be likelier than an underflow abort"
+        );
     }
 
     #[test]

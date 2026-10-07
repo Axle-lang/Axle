@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// `@target` on an `extern "C" from "<lib>"` block selects the whole block,
+// library included: a block selected away takes its library off the link line.
+// Linking on every host is the proof — a library left behind would be a
+// missing-library error elsewhere.
+//
+// exit codes: 1 — the selected `fabs` answered wrong
+
+@target(os = windows)
+extern "C" from "ucrt" {
+    fn fabs(v : f64) : f64;
+}
+
+@target(os = linux)
+extern "C" from "m" {
+    fn fabs(v : f64) : f64;
+}
+
+@target(os = macos)
+extern "C" from "System" {
+    fn fabs(v : f64) : f64;
+}
+
+fn main() : i32 {
+    unsafe {
+        if (fabs(0.0 - 2.5) != 2.5) { return 1; }
+    }
+    return 0;
+}

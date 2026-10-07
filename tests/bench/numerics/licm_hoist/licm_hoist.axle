@@ -6,6 +6,8 @@
 // the variant additions. Equivalent to licm_hoist.rs (same N, same
 // accumulator, same printed checksum).
 
+use std::sys::process::argc;
+
 // Two statements (not the single `return <leaf>` shape `inline_trivial`
 // substitutes away) so the call survives to LICM as a genuine `Call`
 // node instead of being inlined into `w * h` first.
@@ -15,7 +17,9 @@ fn scale(a : i32, b : i32) : i32 {
 }
 
 fn main() : i32 {
-    let n : i64 = 100000000;
+    // From argv: a constant count lets the backend close the recurrence and
+    // the loop never runs.
+    let n : i64 = 100000000 + (argc() as i64);
     let w : i32 = 7;
     let h : i32 = 6;
     let sum : i64 = 0;

@@ -35,7 +35,8 @@
 //! (equal properties still yield two identities), [`sizes`] (the ABI
 //! measures come out `i64` and a size is not an alignment), [`attr_plan`]
 //! (each attribute lands at the position the plan names), [`scoped_cache`]
-//! (an invalidation empties exactly the scopes it claims).
+//! (an invalidation empties exactly the scopes it claims), [`ir_module`] (the
+//! module carrier itself: the erase door, linkage, flag idempotence).
 
 use axle_common::IntBits;
 
@@ -77,6 +78,7 @@ mod guard_split;
 mod identity;
 mod instruction_of;
 mod int_flags;
+mod ir_module;
 mod layout;
 mod link;
 mod link_needed;

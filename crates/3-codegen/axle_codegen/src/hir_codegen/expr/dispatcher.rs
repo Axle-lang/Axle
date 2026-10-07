@@ -157,7 +157,7 @@ fn lower_kind<'ctx, 'hir>(
         // never rewrites an arena site, so its constructor is always invoked.
         HirExprKind::ArenaAlloc(a) => allocation::arena_alloc(
             cg,
-            allocation::AllocSite::invoked(a.ty, &a.args, a.unwind.cleanups())
+            allocation::AllocSite::invoked(a.ty, &a.args, a.unwind.replay())
                 .with_finalizer(a.finalizer),
         ),
         HirExprKind::SharedAlloc(a) => allocation::shared_alloc(cg, allocation::AllocSite::new(a)),
@@ -181,8 +181,9 @@ fn lower_kind<'ctx, 'hir>(
             class_id,
             atomicity,
             nullability,
+            last_drop,
             inner,
-        } => refcount::refcount_dec(cg, *class_id, *atomicity, *nullability, inner),
+        } => refcount::refcount_dec(cg, *class_id, *atomicity, *nullability, *last_drop, inner),
         HirExprKind::ShareOwned(inner) => transitions::emit_share_owned(cg, inner, &expr.ty),
         HirExprKind::TryUnwrapShared(u) => transitions::emit_try_unwrap(cg, u, &expr.ty),
         HirExprKind::Downgrade(inner) => transitions::emit_downgrade(cg, inner),
@@ -197,12 +198,12 @@ fn lower_kind<'ctx, 'hir>(
         HirExprKind::Spawn(inner) => concurrency::spawn_expr(cg, inner),
         HirExprKind::AsyncBlock(b) => stubs::async_block(cg, b),
         HirExprKind::Await(a) => {
-            concurrency::await_expr(cg, &a.future, a.runtime, &expr.ty, a.unwind.cleanups())
+            concurrency::await_expr(cg, &a.future, a.runtime, &expr.ty, a.unwind.replay())
         }
         HirExprKind::TaskIsAlive(task) => concurrency::task_is_alive(cg, task),
         HirExprKind::FutureIsDone(fut) => concurrency::future_is_done(cg, fut),
         HirExprKind::AwaitTimeout(at) => {
-            concurrency::await_timeout(cg, &at.future, &at.millis, &expr.ty, at.unwind.cleanups())
+            concurrency::await_timeout(cg, &at.future, &at.millis, &expr.ty, at.unwind.replay())
         }
         HirExprKind::CoroCreate(cc) => concurrency::coro_create(cg, cc),
         HirExprKind::JoinCreate(jc) => concurrency::join_create(cg, jc),

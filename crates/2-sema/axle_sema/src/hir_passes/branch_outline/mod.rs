@@ -14,10 +14,12 @@
 //! downstream re-plans them. **Exit**: every split function is unchanged in
 //! behaviour; `region` holds the admission rules and `extract` the move.
 //!
-//! Candidates are the bodies `inline_decision` would fold — marked `inline`, or
-//! no larger than its statement threshold — minus the shapes whose frame a
+//! Candidates are the bodies an inline tier may fold — `@inline(always)`, or no
+//! larger than the inline *hint* threshold — minus the shapes whose frame a
 //! call cannot reproduce: native, async, arena-scoped, templated or carried
-//! bodies, and a body that may throw.
+//! bodies, and a body that may throw. `is_candidate` carries why the gate reads
+//! the body's own count at that threshold rather than `inline_decision`'s
+//! expanded one.
 
 mod extract;
 mod pass;

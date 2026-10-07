@@ -287,6 +287,10 @@ Strict SemVer 2.0.0.
 | `hashI64(v)` (SplitMix64, seed 0) | `(i64) : i64` |
 | `hashCombine(a, b)` (Boost-style) | `(i64, i64) : i64` |
 
+`hashStringSeeded` reads a message's tail without a loop: one overlapping
+`__string_word_at` from eight bytes up, two overlapping `__string_word32_at`
+from four to seven, and first / middle / last `__string_byte_at` below four.
+
 `hashStringSeeded(s, k0, k1)` is the internal `HashMap<string, V>` hash
 backend (routed from the `hash_key` compiler builtin, see
 `axle_codegen::hir_codegen::builtins::hash`). `(k0, k1)` is the process-random 128-bit

@@ -128,7 +128,7 @@ impl Parser {
             return Err(e);
         }
 
-        if self.check(&Token::Extern) || self.check(&Token::Fn) || self.check(&Token::Inline) {
+        if self.check(&Token::Extern) || self.check(&Token::Fn) {
             return Ok(MemberProbe::Method(Box::new(
                 self.parse_fn_function_decl_with_modifiers(FnModifiers {
                     is_static,
@@ -138,7 +138,7 @@ impl Parser {
             )));
         }
         let is_async = self.match_token(&Token::Async);
-        if self.check(&Token::Extern) || self.check(&Token::Fn) || self.check(&Token::Inline) {
+        if self.check(&Token::Extern) || self.check(&Token::Fn) {
             return Ok(MemberProbe::Method(Box::new(
                 self.parse_fn_function_decl_with_modifiers(FnModifiers {
                     is_async,

@@ -24,7 +24,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
     let caughtSet : bool = false;
     try {
-        let w : i32 = l.set(7, 0);
+        let w : i32 = l.replace(7, 0);
     } catch e : IndexOutOfBoundsException {
         caughtSet = true;
     }

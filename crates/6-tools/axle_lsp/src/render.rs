@@ -125,9 +125,6 @@ fn fn_qualifiers(f: &HirFunction) -> String {
     if f.is_async {
         out.push_str("async ");
     }
-    if f.is_inline {
-        out.push_str("inline ");
-    }
     out
 }
 

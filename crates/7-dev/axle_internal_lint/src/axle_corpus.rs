@@ -26,16 +26,19 @@ use std::path::{Path, PathBuf};
 use axle_ast::Program;
 use axle_lexer::tokenize;
 
+/// The stdlib crate's directory, repository-relative.
+pub const STDLIB_CRATE: &str = "crates/5-stdlib/axle_stdlib";
+
+/// The runtime crate's directory, repository-relative.
+pub const RUNTIME_CRATE: &str = "crates/4-runtime/axle_runtime";
+
 /// The trees whose `.axle` sources are the language's own, relative to a crate
 /// directory.
 ///
 /// The stdlib's surface and the runtime's: both are compiled into every user
 /// program, and both are written against conventions a user's source is not
 /// held to. A user's own `.axle` file is nobody's to lint from here.
-const AXLE_TREES: &[(&str, &str)] = &[
-    ("crates/5-stdlib/axle_stdlib", "axle"),
-    ("crates/4-runtime/axle_runtime", "axle"),
-];
+const AXLE_TREES: &[(&str, &str)] = &[(STDLIB_CRATE, "axle"), (RUNTIME_CRATE, "axle")];
 
 /// One parsed `.axle` source.
 pub struct AxleFile {

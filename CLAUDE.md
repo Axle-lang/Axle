@@ -367,8 +367,9 @@ Each rule was paid for by a real bug that a green gate, test or comment hid.
   `umul.with.overflow` — the teardown's, which had never had a ceiling to read.)
 
 ### Cross-cutting tripwires (full list: `reference.md` §14)
-- `stdlib_metadata()` panics on a bad blob; a new serialisable HIR field needs
-  `#[serde(default)]` or `stdlib_meta.bin` breaks.
+- `stdlib_metadata()` panics on a bad blob; a new serialisable HIR field needs a
+  `CURRENT_SCHEMA_VERSION` bump (and its `METADATA_VERSIONS.md` entry), because the blob
+  is positional bincode that `#[serde(default)]` cannot save.
 - `axle_stdlib/build.rs` panics on any FFI-mangling divergence — the `.axle`
   surface and `native/*.rs` stay in lock-step.
 - The LSP runs sema with `inline_trivial` off (`for_lsp()` preset); removing the

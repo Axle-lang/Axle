@@ -52,6 +52,7 @@ mod class;
 mod ctor;
 mod div;
 mod escape;
+mod last_drop;
 mod range;
 
 pub use abi::{PointerNullability, SelfAbiKind};
@@ -60,4 +61,5 @@ pub use class::{ClassOrigin, DtorOrigin, Finalization, RttiLayout};
 pub use ctor::CtorDisposition;
 pub use div::{DivFacts, DivGuard};
 pub use escape::AllocEscape;
+pub use last_drop::LastDrop;
 pub use range::ProvenRange;

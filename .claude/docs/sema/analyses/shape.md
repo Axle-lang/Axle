@@ -89,7 +89,9 @@ back-edge `!prof` weight.
 Checks / promotes the `main` signature:
 - `fn main() : void` → promoted to `fn main() : i32` returning `0`
 - `fn main() : i32` → left as-is
-- `fn main(args : string[]) : i32` → requires argv infra (roadmap)
+- `fn main(args : string[]) : i32` → not an entry: `hir_checks::main_present`
+  reports E0001 at the declaration, naming the signature written and pointing
+  at `std::sys::process` (`argc()` / `argAt(i)`) for the command line
 
 Needed because codegen emits an `__main` wrapper that calls `main` and returns an exit code to the OS.
 

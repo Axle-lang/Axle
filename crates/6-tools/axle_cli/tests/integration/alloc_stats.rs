@@ -23,6 +23,7 @@ use std::{env, fs};
 
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
 use axle_codegen::OptLevel;
+use axle_common::abi::alloc_report::{self, ALLOCS, FREES, LINE_PREFIX};
 
 use super::support::workspace_root;
 
@@ -111,6 +112,13 @@ pub(super) fn build_source_and_run(
     )
 }
 
+/// `true` for the report's tally line: the prefix, then the first key.
+pub(super) fn is_tally_line(line: &str) -> bool {
+    line.strip_prefix(LINE_PREFIX)
+        .and_then(|rest| rest.strip_prefix(ALLOCS))
+        .is_some_and(|rest| rest.starts_with('='))
+}
+
 /// Read `key=<u64>` out of the report line.
 pub(super) fn field(report: &str, key: &str) -> u64 {
     report
@@ -127,10 +135,10 @@ fn test_alloc_stats_build_reports_the_programs_allocations() {
     assert_eq!(code, Some(0), "the program itself must still be correct");
     let report = stderr
         .lines()
-        .find(|l| l.starts_with("axle-alloc-stats: allocs="))
+        .find(|line| is_tally_line(line))
         .unwrap_or_else(|| panic!("no tally on stderr:\n{stderr}"));
 
-    let allocs = field(report, "allocs");
+    let allocs = field(report, ALLOCS);
     assert!(
         allocs >= ITERATIONS,
         "the parent is still one allocation per iteration, got {allocs}: {report}"
@@ -148,14 +156,47 @@ fn test_alloc_stats_build_reports_the_programs_allocations() {
     // Nothing here leaks, so the two counters meet. A gap would be the finding,
     // which is exactly why `free` is redirected alongside the allocators.
     assert_eq!(
-        field(report, "frees"),
+        field(report, FREES),
         allocs,
         "every allocation is freed in this program: {report}"
     );
-    assert!(field(report, "bytes") >= allocs, "{report}");
+    assert!(field(report, alloc_report::BYTES) >= allocs, "{report}");
     assert!(
-        stderr.contains("axle-alloc-stats: hist "),
+        stderr.contains(&format!("{LINE_PREFIX}{} ", alloc_report::HISTOGRAM)),
         "the size histogram is half the answer:\n{stderr}"
+    );
+}
+
+/// A measured build answers even when nothing it can count ran. A program
+/// that makes no allocator call the redirect reaches — here none at all — is
+/// the shape of every program whose memory lives inside the staticlib (a
+/// `Shared<T>` block), and silence there read as a
+/// flag that was never wired.
+///
+/// `allocs=0` is asserted rather than tolerated: it is what makes this the
+/// zero path, and a tally above zero would let the test pass without it.
+#[test]
+fn test_alloc_stats_build_reports_a_zero_tally_rather_than_nothing() {
+    const NOTHING_TO_COUNT: &str = r#"
+fn main() : i32 {
+    return 0;
+}
+"#;
+    let (code, stderr) = build_source_and_run(NOTHING_TO_COUNT, true, "nothing_to_count");
+    assert_eq!(code, Some(0), "the program itself must still be correct");
+    let report = stderr
+        .lines()
+        .find(|line| is_tally_line(line))
+        .unwrap_or_else(|| panic!("a measured build must always report; stderr:\n{stderr}"));
+    assert_eq!(field(report, ALLOCS), 0, "{report}");
+    assert_eq!(
+        field(report, alloc_report::MEAN_BYTES),
+        0,
+        "a zero run reports a zero mean, not a division by zero: {report}"
+    );
+    assert!(
+        stderr.contains(&format!("{LINE_PREFIX}{}", alloc_report::HISTOGRAM)),
+        "the histogram line is printed, empty:\n{stderr}"
     );
 }
 
@@ -167,7 +208,7 @@ fn test_plain_build_reports_nothing() {
     let (code, stderr) = build_and_run(false, "off");
     assert_eq!(code, Some(0));
     assert!(
-        !stderr.contains("axle-alloc-stats"),
+        !stderr.contains(LINE_PREFIX),
         "an ordinary build must not pay for, or print, the tally:\n{stderr}"
     );
 }
@@ -182,14 +223,14 @@ pub(super) fn tally(source: &str, tag: &str) -> (u64, u64) {
     assert_eq!(code, Some(0), "{tag}: the program itself must be correct");
     let report = stderr
         .lines()
-        .find(|l| l.starts_with("axle-alloc-stats: allocs="))
+        .find(|line| is_tally_line(line))
         .unwrap_or_else(|| {
             panic!(
                 "{tag}: no tally on stderr:
 {stderr}"
             )
         });
-    (field(report, "allocs"), field(report, "frees"))
+    (field(report, ALLOCS), field(report, FREES))
 }
 
 /// `own` transfers, so the callee owes the release — and owes it whether or not

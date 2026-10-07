@@ -12,6 +12,148 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-10-07
+
+### Breaking
+
+- **The `inline` keyword is gone.** `inline fn f()` no longer parses: the
+  compiler already folds small bodies on its own and keeps a `@heat(cold)`
+  function out of line, and the manual force was the one request it could not
+  weigh. Migration: drop the keyword, or write `@inline(always)` above the
+  function to keep the force; `@inline(never)` keeps one out of line. The
+  `E0001` now refuses `@inline(always)` beside `@heat(cold)`.
+
+- **`ArrayList.set` no longer raises and no longer hands back the displaced
+  value.** `set(i, v)` answered with the element it replaced, and raised
+  `IndexOutOfBoundsException` when `i` was outside `[0, size)`. It returns
+  `bool` — `false`, and nothing written, for an out-of-range index — which is
+  the shape a caller that only wants to know whether the write landed can use
+  without a `try`. Migration: a caller that wants the displaced value, or the
+  attestation a throw carries, writes `replace(i, v)`, whose contract is the
+  old one unchanged.
+
+### Added
+
+- **`@inline(always | never)` decides a function's inlining.** `always` folds the
+  body into every caller whatever its size; `never` keeps it a call. A function
+  on a call cycle or using the arena keeps an inlining hint instead of the
+  fold, and `@inline(always)` beside `@heat(cold)` is refused (`E0001`).
+
+- **`@target` on an `extern "C" from "…"` block.** `@target` written before the
+  block selects the whole block — its functions and its library. It is the only
+  annotation a block admits: any other one there, `@link(symbol = …)`
+  included, is **E0012**, and goes on the member it describes. A library that
+  exists on one platform only is imported once, under the target that has it,
+  and the other targets' link lines never name it:
+
+  ```axle
+  @target(os = windows)
+  extern "C" from "winmm" { fn timeBeginPeriod(ms : i32) : i32; }
+  ```
+
+  It used to be a parse error (`expected 'fn', found 'from'`). A member's own
+  `@target` narrows the block's: it is selected where both hold. `axle fmt`
+  keeps the annotation on the block, and a library imported under two targets
+  stays two blocks. A block whose every declaration another target drops — an
+  empty block included — no longer puts its library on the link line.
+
+- **`ArrayList`'s accessors answer an out-of-range index with a value.**
+  `getOrDefault(i, default)` returns the default rather than raising,
+  `getUnchecked(i)` and `setUnchecked(i, v)` are the named proven path whose
+  caller answers for `0 <= i < size`, and `replace(i, v)` returns the element it
+  displaced while keeping the throw. `get(i)` stays `T | null`.
+
+### Changed
+
+- **No exception poll after a call that can no longer raise.** A function that
+  declares `! E` but whose faulting calls were proven in bounds is no longer
+  polled by its callers after every call.
+
+- **Fresh buffers filled by a counted `while` skip the zeroing.** `let a = T[N];
+  let i = 0; while (i < N) { a[i] = …; i = i + 1 }` allocates without a
+  `calloc`, as the `for … of` form already did.
+
+- **Hover and signature help spell a stdlib method with its class.** A hover on
+  `pb.start(…)` reads `fn ProcessBuilder.start(…)` rather than `fn start(…)`,
+  the form a method you declare yourself already shows. The stub behind it is
+  the compiler's, and it now carries the qualified key the tooling resolves;
+  the member it is compared by is available as `HirFunction::member_name`.
+
+- **A `Shared<T>` alias that only names the value costs nothing.** A binding that
+  aliases a `Shared<T>` declared **earlier**, is never re-pointed, and is read
+  exactly once through a field — the shape of a throwaway name, `let alias =
+  cur; … alias.value` — takes no reference count of its own: the source keeps
+  the object alive for as long as the alias can reach it, so the retain and the
+  release cancel and both are dropped. The benchmark that exercises it
+  (`shared_rc_micro`) emits three reference-count operations per turn where it
+  emitted five, and one release site for the object where it emitted two. Any
+  use that hands the share on — a second read, an argument, a `return`, a
+  `Shared::try_unwrap` or `downgrade`, re-pointing either name — keeps the full
+  pair. No wall-clock comparison is quoted: the two halves of that benchmark are
+  separately priced, and the copy-elimination this reports is not the same
+  quantity as the allocation it sits on.
+
+- **A capacity that arrives as a constructor argument folds when every
+  construction site agrees.** `field_len` derives a field's element count from
+  the writes to it, and a write inside the constructor that sized its buffer
+  from one of the constructor's own parameters was refused outright: the value
+  is not in the body but at the construction sites. It now folds when **every**
+  `new C(…)` in the program passes the same compile-time constant — the count
+  is then a property of the class however it was spelled — so the accesses stop
+  loading the buffer header and one constant-length guard covers a row of
+  same-length buffers. A single site passing a runtime value, or two sites that
+  disagree, keeps the field as it was.
+
+### Fixed
+
+- **An array whose element is a composite is aligned to that element's ABI
+  alignment.** The alignment was derived from the element's byte count: right
+  for every primitive, whose alignment equals its size, and wrong for a
+  composite — three `i32` fields are twelve bytes and four-aligned, and the
+  buffer claimed `align 1`. That cost the allocation, every `memset` and
+  `memcpy` through it and every load or store LLVM could otherwise widen, and
+  it handed LLVM a non-power-of-two operand its intrinsics reject.
+
+- **`--alloc-stats` always prints its tally.** A program whose allocations all
+  happen inside the runtime — `Shared<T>` objects — printed
+  nothing, which read as a flag that did nothing. It now prints its
+  `axle-alloc-stats:` lines with `allocs=0`. What the runtime allocates
+  internally is still not counted; the
+  [Memory placement](docs/src/optimisations/memory-placement.md#counting-what-actually-ran)
+  page lists what is.
+
+- **An arena past 65 535 chunks or big allocations stops with an out-of-memory
+  error.** The mark that a rewind returns to names each count in 16 bits, so a
+  larger table made the rewind free storage that predated the mark.
+
+- **`fn main(args : string[])` says what is wrong with it.** It was reported as
+  "no `main` function defined"; the diagnostic now names the signature and
+  points at `process::argc()` / `process::argAt(i)` for the command line.
+
+- **One diagnostic for one unknown name.** A call to a function that does not
+  resolve (a stdlib function used without its `use`) no longer adds "Type
+  mismatch: declared …, initializer is void" beside the real error.
+
+- **A `string` rebuilt in a loop no longer leaks every intermediate.**
+  `s = s + x` allocated a new buffer at each step and never released the one it
+  replaced, so a loop growing a string kept every version of it alive — a
+  program building a few-kilobyte string a few thousand times ran out of
+  memory. Each step now releases the value it replaces, and the last one is
+  released at the end of its scope; returned, it is released by the caller.
+  This covers a local that is only ever given a literal, a concatenation or a
+  call returning a new string, and whose value is only read to be copied,
+  compared or passed to a built-in, or returned; any other use keeps the
+  previous behaviour.
+
+- **The Windows release compiles its standard library for Windows.** The
+  shipped Windows compiler is built on a Linux machine, and its embedded
+  standard library and runtime were compiled for that machine: every build
+  printed `Linking two modules of different target triples` warnings, and
+  every `@target(os = …)` declaration in the standard library took its Linux
+  arm — `std::sys::process::pid()` failed to link with
+  `undefined symbol: getpid`. Both are now compiled for the platform the
+  compiler itself is built for.
+
 ## [0.14.1] - 2026-09-29
 
 ### Breaking

@@ -75,13 +75,19 @@ pub extern "C" fn axle_rt_arg_at(index: i32, buf: *mut c_char, cap: i64) -> i64 
 mod tests {
     use super::*;
 
+    /// Read argument `index` through the C entry point into `buf`, the way the
+    /// `.axle` side drives it — the buffer's own length is the capacity.
+    fn arg_at(index: i32, buf: &mut [u8]) -> i64 {
+        axle_rt_arg_at(index, buf.as_mut_ptr() as *mut c_char, buf.len() as i64)
+    }
+
     /// Under the test harness the process has a real command line, so index 0
     /// must read back as a non-empty program name through the out-buffer.
     #[test]
     fn test_arg_at_reads_the_program_name_through_the_out_buffer() {
         assert!(axle_rt_arg_count() >= 1);
-        let mut buf = [0i8; 1024];
-        let len = axle_rt_arg_at(0, buf.as_mut_ptr(), buf.len() as i64);
+        let mut buf = [0u8; 1024];
+        let len = arg_at(0, &mut buf);
         assert!(len > 0, "argv[0] came back as {len}");
     }
 
@@ -89,25 +95,18 @@ mod tests {
     /// past the end.
     #[test]
     fn test_arg_at_refuses_an_index_outside_the_vector() {
-        let mut buf = [0i8; 16];
-        let cap = buf.len() as i64;
-        assert_eq!(axle_rt_arg_at(-1, buf.as_mut_ptr(), cap), ARG_OUT_OF_RANGE);
-        assert_eq!(
-            axle_rt_arg_at(axle_rt_arg_count(), buf.as_mut_ptr(), cap),
-            ARG_OUT_OF_RANGE
-        );
+        let mut buf = [0u8; 16];
+        assert_eq!(arg_at(-1, &mut buf), ARG_OUT_OF_RANGE);
+        assert_eq!(arg_at(axle_rt_arg_count(), &mut buf), ARG_OUT_OF_RANGE);
     }
 
     /// A buffer too small is refused with nothing written, and a null one is a
     /// refusal rather than a crash — these are reached from generated code.
     #[test]
     fn test_arg_at_refuses_a_buffer_that_cannot_hold_the_argument() {
-        let mut buf = [0i8; 1];
-        assert_eq!(
-            axle_rt_arg_at(0, buf.as_mut_ptr(), buf.len() as i64),
-            ARG_DOES_NOT_FIT
-        );
-        assert_eq!(buf, [0i8; 1], "a refused read must have written nothing");
+        let mut buf = [0u8; 1];
+        assert_eq!(arg_at(0, &mut buf), ARG_DOES_NOT_FIT);
+        assert_eq!(buf, [0u8; 1], "a refused read must have written nothing");
         assert_eq!(axle_rt_arg_at(0, ptr::null_mut(), 4096), ARG_DOES_NOT_FIT);
     }
     /// The sentinels **are** the ABI, for the reason

@@ -16,12 +16,16 @@
 //! `ALLOC_STATS_REDIRECTS` table is where the pairing with these names lives),
 //! which is what makes the counting free when it is off: the emitted code calls
 //! `malloc` exactly as before, and the linker drops everything here. Because
-//! the redirect covers the *linked* module, the count includes stdlib and
-//! runtime allocations, not only the user's.
+//! the redirect covers the *linked* module, the count includes the stdlib and
+//! runtime bodies folded into it, not only the user's.
 //!
-//! The corollary is that a non-zero counter means the redirect happened, so
-//! [`report`] needs no flag of its own: it prints when there is something to
-//! print and is silent otherwise.
+//! What it cannot reach is an allocation Rust code makes *inside* the
+//! staticlib, where the module holds no call to rename: a `Shared<T>` block
+//! (the shared cache), a native's own `Vec` or `String`. Those are
+//! not counted, and a program made only of them reports a zero tally.
+//!
+//! [`report`] needs no flag of its own: only a measured build reaches it, and
+//! a measured build always answers.
 //!
 //! # What a counter is worth
 //!
@@ -34,6 +38,8 @@ use core::fmt::{self, Display, Formatter};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use libc::c_void;
+
+use axle_common::abi::alloc_report::{self, LINE_PREFIX};
 
 use crate::alloc_track::{track_alloc, track_free, FOREIGN_FREES};
 use crate::{diag, memory, profile, string_cache};
@@ -228,22 +234,23 @@ pub unsafe extern "C" fn __axle_stats_string_pool_free(base: *mut c_void, total:
     unsafe { string_cache::axle_string_pool_free(base as *mut u8, total) }
 }
 
-/// Write the tally to stderr, or nothing at all when no shim ever ran.
+/// Write the tally to stderr.
 ///
 /// Called from `__axle_stats_exit`, which the same redirect table swaps in for
 /// `__axle_exit` — so a build that did not ask to be measured never names this
 /// function and the linker drops it, with the `eprintln!` formatting and the
 /// panic-with-backtrace path behind it.
 ///
-/// The `calls == 0` early return stays, and is a different guarantee: it is
-/// what makes a *measured* build print nothing when the redirect reached no
-/// allocator. It is not what keeps the cost off an unmeasured one — a runtime
-/// guard cannot, which is why the decision moved to codegen.
+/// A measured build always answers, a zero tally included. A program whose
+/// every allocation happens inside the staticlib (a `Shared<T>` block, a native
+/// string) makes no call the redirect can count, and
+/// silence there reads as a flag that was never wired rather than as the zero
+/// it is.
 ///
-/// Two lines, `key=value` throughout, so a bench harness can parse it without
-/// the format becoming a negotiation. The histogram prints only its non-empty
-/// buckets: a line of thirty zeroes says less than the six numbers that are
-/// not.
+/// `key=value` throughout, the keys spelled in `axle_common::abi::alloc_report`,
+/// so a bench harness can parse it without the format becoming a negotiation.
+/// The histogram prints only its non-empty buckets: a line of thirty zeroes
+/// says less than the six numbers that are not.
 pub fn report() {
     // A profiling build redirects the allocators through these shims to
     // charge each call path, and its own report supersedes this tally. Two
@@ -252,39 +259,80 @@ pub fn report() {
     if profile::is_active() {
         return;
     }
-    let calls = ALLOC_CALLS.load(Ordering::Relaxed);
-    if calls == 0 {
-        return;
-    }
-    let bytes = ALLOC_BYTES.load(Ordering::Relaxed);
     // Through libc's stderr, not `eprintln!`. The codegen redirect keeps this
     // function out of an unmeasured build's *call* graph, and the link graph is
     // a different graph: `__axle_stats_exit` names `report` whether or not
     // anything calls it, so an `std::io::stderr` here is an undefined `std`
     // symbol in every program's link.
-    diag::diag_eprint(format_args!(
-        "axle-alloc-stats: allocs={} bytes={} frees={} reallocs={} mean_bytes={} \
-         sized_freed_bytes={}",
-        calls,
-        bytes,
-        FREE_CALLS.load(Ordering::Relaxed),
-        REALLOC_CALLS.load(Ordering::Relaxed),
-        bytes / calls,
-        FREED_BYTES.load(Ordering::Relaxed),
-    ));
+    diag::diag_eprint(format_args!("{LINE_PREFIX}{}", Tally::read()));
     let foreign = FOREIGN_FREES.load(Ordering::Relaxed);
     if foreign > 0 {
         // Named rather than folded into `frees`: a block returned through a
         // counted shim having never been handed out by one is a fact about
         // *coverage*, not about the program's balance, and reading it as a
         // double free is exactly the mistake this counter exists to prevent.
-        diag::diag_eprint(format_args!("axle-alloc-stats: foreign_frees={foreign}"));
+        diag::diag_eprint(format_args!(
+            "{LINE_PREFIX}{}={foreign}",
+            alloc_report::FOREIGN_FREES
+        ));
     }
     // Built by `Display`, not by pushing onto a `String`: the histogram line
     // travels the same non-allocating path as the one above, and a `String`
     // here would restore the link edge to the allocator that the first line
     // just left.
-    diag::diag_eprint(format_args!("axle-alloc-stats: hist{}", Histogram));
+    diag::diag_eprint(format_args!(
+        "{LINE_PREFIX}{}{}",
+        alloc_report::HISTOGRAM,
+        Histogram
+    ));
+}
+
+/// One reading of the five counters — the report's first line.
+struct Tally {
+    allocs: u64,
+    bytes: u64,
+    frees: u64,
+    reallocs: u64,
+    sized_freed_bytes: u64,
+}
+
+impl Tally {
+    /// The counters as they stand.
+    fn read() -> Self {
+        Self {
+            allocs: ALLOC_CALLS.load(Ordering::Relaxed),
+            bytes: ALLOC_BYTES.load(Ordering::Relaxed),
+            frees: FREE_CALLS.load(Ordering::Relaxed),
+            reallocs: REALLOC_CALLS.load(Ordering::Relaxed),
+            sized_freed_bytes: FREED_BYTES.load(Ordering::Relaxed),
+        }
+    }
+
+    /// Bytes per allocation, `0` for a run that counted none — the reporter
+    /// runs on the way out of the process and must not divide by zero there.
+    fn mean_bytes(&self) -> u64 {
+        self.bytes.checked_div(self.allocs).unwrap_or(0)
+    }
+}
+
+impl Display for Tally {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let pairs = [
+            (alloc_report::ALLOCS, self.allocs),
+            (alloc_report::BYTES, self.bytes),
+            (alloc_report::FREES, self.frees),
+            (alloc_report::REALLOCS, self.reallocs),
+            (alloc_report::MEAN_BYTES, self.mean_bytes()),
+            (alloc_report::SIZED_FREED_BYTES, self.sized_freed_bytes),
+        ];
+        for (index, (key, value)) in pairs.into_iter().enumerate() {
+            if index > 0 {
+                f.write_str(" ")?;
+            }
+            write!(f, "{key}={value}")?;
+        }
+        Ok(())
+    }
 }
 
 /// The non-empty buckets of [`HISTOGRAM`], rendered on demand.
@@ -335,16 +383,37 @@ mod tests {
         assert_eq!(bucket(1 << 40), BUCKETS - 1);
     }
 
-    /// Silence is the contract for an ordinary build: the shims are linked into
-    /// every program and must announce nothing when none of them ran.
+    /// A measured run that counted nothing still answers, every field present
+    /// and the mean a zero rather than a division by zero.
     #[test]
-    fn test_report_is_silent_when_nothing_was_counted() {
+    fn test_tally_renders_a_zero_run_with_a_zero_mean() {
+        let zero = Tally {
+            allocs: 0,
+            bytes: 0,
+            frees: 0,
+            reallocs: 0,
+            sized_freed_bytes: 0,
+        };
         assert_eq!(
-            ALLOC_CALLS.load(Ordering::Relaxed),
-            0,
-            "another test in this binary counted an allocation; the silence \
-             contract can only be observed on a fresh counter"
+            zero.to_string(),
+            "allocs=0 bytes=0 frees=0 reallocs=0 mean_bytes=0 sized_freed_bytes=0"
         );
-        report();
+    }
+
+    /// The first line's shape is the one a bench harness parses: the same keys
+    /// in the same order, the mean truncated as integer division truncates.
+    #[test]
+    fn test_tally_renders_every_key_in_order() {
+        let tally = Tally {
+            allocs: 3,
+            bytes: 32,
+            frees: 2,
+            reallocs: 1,
+            sized_freed_bytes: 16,
+        };
+        assert_eq!(
+            tally.to_string(),
+            "allocs=3 bytes=32 frees=2 reallocs=1 mean_bytes=10 sized_freed_bytes=16"
+        );
     }
 }

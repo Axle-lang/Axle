@@ -56,6 +56,10 @@ pub const UPSERT: &str = "upsert";
 /// line and lay its call sites out as unlikely.
 pub const HEAT: &str = "heat";
 
+/// `@inline(always | never)` — what the function asks of inlining: fold its
+/// body into every caller, or keep it out of all of them.
+pub const INLINE: &str = "inline";
+
 impl Annotation {
     /// The value written for the named argument `field` (`field = value`).
     pub fn field(&self, field: &str) -> Option<&Expression> {

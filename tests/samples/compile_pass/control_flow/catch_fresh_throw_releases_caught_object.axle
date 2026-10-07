@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// A fresh `throw` from inside a `catch` abandons the caught object with no next
+// owner: it is neither rethrown nor carried by the propagation, so the handler's
+// exit must release it. The release runs inside the runtime staticlib, past the
+// `--alloc-stats` redirect, so no counter reads it and the marker is omitted —
+// the IR tests beside the codegen assert the call.
+exception A {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+exception B {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+fn main() : i32 {
+    try {
+        try {
+            throw A("a");
+        } catch e : A {
+            throw B("b");
+        }
+    } catch f : B {
+        return 0;
+    }
+    return 1;
+}

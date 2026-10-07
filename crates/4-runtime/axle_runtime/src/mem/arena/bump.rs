@@ -21,6 +21,7 @@ use std::alloc::{alloc, Layout};
 use std::ptr;
 
 use axle_common::lang::exception_name;
+use axle_common::limits::ARENA_MARK_COUNT_MASK;
 
 use super::chunk::{align_up, ArenaChunk, ALIGN, CHUNK_SIZE};
 use super::state::{with_state, ArenaState};
@@ -62,6 +63,14 @@ fn big_alloc(size: usize) -> *mut u8 {
         );
         return ptr::null_mut();
     };
+    // SAFETY: top-level entry, no reentrancy.
+    if unsafe { with_state(|state| at_mark_capacity(state.big_allocs.len())) } {
+        marshal::raise(
+            exception_name::ILLEGAL_STATE,
+            "arena: too many live big allocations",
+        );
+        return ptr::null_mut();
+    }
     // SAFETY: layout is non-zero.
     let ptr = unsafe { alloc(layout) };
     if ptr.is_null() {
@@ -76,6 +85,17 @@ fn big_alloc(size: usize) -> *mut u8 {
         with_state(|state| state.big_allocs.push((ptr, layout)));
     }
     ptr
+}
+
+/// Whether a table of `len` entries is at the most a packed mark can name.
+///
+/// A mark stores the chunk and big-allocation counts in 16 bits each, so a
+/// table longer than that cannot be rewound to: the mark would name too few
+/// entries and the rewind would pop and free ones that predate it. The runtime
+/// therefore refuses to grow past the field, which turns a silent
+/// use-after-free into an out-of-memory.
+pub(super) fn at_mark_capacity(len: usize) -> bool {
+    len as u64 >= ARENA_MARK_COUNT_MASK
 }
 
 /// Write the live chunk / big-allocation counts back to the codegen-emitted
@@ -173,6 +193,9 @@ pub unsafe extern "C" fn axle_arena_alloc_slow(
             // Recycle from freelist or allocate fresh. A `None` from
             // `ArenaChunk::new` is a leaf OOM — reported as `Oom` and
             // raised after the borrow drops.
+            if at_mark_capacity(state.chunks.len()) {
+                return ArenaAlloc::Oom;
+            }
             let mut chunk = match state.freelist.pop() {
                 Some(c) => c,
                 None => match ArenaChunk::new() {
@@ -247,6 +270,9 @@ pub extern "C" fn axle_arena_allocate(size: usize) -> *mut u8 {
             }
             // Active chunk full: recycle from the freelist (or allocate
             // fresh), serve off the fresh chunk, then push it onto the stack.
+            if at_mark_capacity(state.chunks.len()) {
+                return ArenaAlloc::Oom;
+            }
             let mut fresh = match state.freelist.pop() {
                 Some(c) => c,
                 None => match ArenaChunk::new() {
@@ -267,4 +293,19 @@ pub extern "C" fn axle_arena_allocate(size: usize) -> *mut u8 {
         })
     };
     outcome.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A table may grow until a mark can still name its length exactly: 65 534
+    /// entries may take one more, 65 535 may not.
+    #[test]
+    fn test_at_mark_capacity_refuses_the_entry_a_mark_could_not_name() {
+        assert!(!at_mark_capacity(0));
+        assert!(!at_mark_capacity(ARENA_MARK_COUNT_MASK as usize - 1));
+        assert!(at_mark_capacity(ARENA_MARK_COUNT_MASK as usize));
+        assert!(at_mark_capacity(ARENA_MARK_COUNT_MASK as usize + 1));
+    }
 }

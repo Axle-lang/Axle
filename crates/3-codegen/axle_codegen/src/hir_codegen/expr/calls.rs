@@ -75,7 +75,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // `alloc_and_construct` invoke the ctor. This path always
             // heap-allocates — a stack-promoted construction arrives as
             // `StackAlloc`, so reaching here means the receiver genuinely escapes.
-            let site = allocation::AllocSite::invoked(*ty, args, effect.unwind_cleanups());
+            let site = allocation::AllocSite::invoked(*ty, args, effect.unwind_replay());
             allocation::heap_alloc(cg, site)
         }
         // Indirect call through a function value (a hoisted lambda / function
@@ -136,7 +136,7 @@ fn lower_indirect_call<'ctx, 'hir>(
         (None, HirType::Unit) => cg.unit_placeholder(),
         (None, _) => return Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
     };
-    exceptions::emit_post_call_unwind_check(cg, effect.unwind_cleanups())?;
+    exceptions::emit_post_call_unwind_check(cg, effect.unwind_replay())?;
     Ok(result)
 }
 
@@ -188,7 +188,7 @@ fn lower_llvm_call<'ctx, 'hir>(
         None => false,
     };
     if !skip_check {
-        exceptions::emit_post_call_unwind_check(cg, effect.unwind_cleanups())?;
+        exceptions::emit_post_call_unwind_check(cg, effect.unwind_replay())?;
     }
     Ok(result)
 }

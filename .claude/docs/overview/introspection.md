@@ -154,17 +154,24 @@ shrug, because a half-instrumented binary looks exactly like a whole one and
 reports fewer allocations than were made.
 
 ```
-axle-alloc-stats: allocs=3000 bytes=32000 frees=3000 reallocs=0 mean_bytes=10
+axle-alloc-stats: allocs=3000 bytes=32000 frees=3000 reallocs=0 mean_bytes=10 sized_freed_bytes=32000
 axle-alloc-stats: hist 8=2000 16=1000
 ```
 
-Two lines, fixed shape, so a bench harness can parse them without the format
-becoming a negotiation. The second is a histogram of *requested* sizes over
+Fixed shape, so a bench harness can parse it without the format becoming a
+negotiation: the prefix and every key are constants in
+`axle_common::abi::alloc_report`, which the runtime prints from and the
+integration tests parse with. A third line, `foreign_frees=N`, appears between
+the two only when a block was freed through the counted shim without having
+been handed out by one. The second is a histogram of *requested* sizes over
 32 power-of-two bands (`bucket(size) = 64 - size.leading_zeros()`, saturating at
 the last band); each entry is printed as `band_start=count` and only non-empty
 bands appear, so `8=2000` means two thousand requests in `[8, 16)`. A zero-byte
-request has its own band. `report` needs no flag of its own — it prints when
-there is something to print and is silent otherwise.
+request has its own band. `report` needs no flag of its own — only a measured
+build reaches it — and it always answers, a zero tally included
+(`allocs=0 … mean_bytes=0`, an empty `hist`). A program whose allocations all
+happen inside the staticlib makes no call the redirect can count, and silence
+there read as a flag that was never wired.
 
 One column is a floor rather than a total: `free` alone cannot recover the size
 it releases, so `sized_freed_bytes` counts only the ends that are sized (the
@@ -186,9 +193,9 @@ Three properties are deliberate:
 
 The counts are exact; the **duration is not the program's** — each allocation
 pays a call and two atomics. Time is measured with the flag off, shape with it
-on. Guarded end-to-end by `axle_cli`'s `alloc_stats` integration pair: one test
-that the tally matches what the program did, one that a plain build says
-nothing.
+on. Guarded end-to-end by `axle_cli`'s `alloc_stats` integration tests: one
+that the tally matches what the program did, one that a measured build with
+nothing to count still reports its zero, one that a plain build says nothing.
 
 ## What this does not cover
 
@@ -199,9 +206,14 @@ nothing.
   including the ones inside a native leaf folded into it, which is why a string
   buffer's release is counted rather than invisible. What it cannot reach is an
   allocation performed by Rust code *inside* the staticlib, where the module
-  makes no call to rename: the arena's chunks and `Shared<T>`'s blocks. So
-  `arena_micro` and `shared_rc_micro` report nothing — they are not
-  allocation-free, they are allocation-elsewhere.
+  makes no call to rename: the arena's chunks, `Shared<T>`'s blocks (the
+  shared cache), the buffer `axle_string_concat_n` assembles. So
+  `arena_micro` and `shared_rc_micro` report a zero tally — they are not
+  allocation-free, they are allocation-elsewhere. Counting them needs either a
+  redirect per runtime door or a counter the measured build arms at startup;
+  the shared cache's door is a declaration only where the native leaf was
+  folded (`-O ≥ 2`, host target), so a redirect there would count by
+  optimisation level.
 - **`why ir:` is `-O0` by construction** — SSA names do not survive `-O3`.
 - **Depth follows instrumentation.** Every pass reports *whether* it changed
   anything; a subset reports *why* it refused. The second tier grows one pass at

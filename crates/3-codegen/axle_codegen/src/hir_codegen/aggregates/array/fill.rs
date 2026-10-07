@@ -180,23 +180,25 @@ mod size_inclusion_tests {
     use axle_codegen_kernel::ir::Context;
     use axle_codegen_kernel::types::{FloatBits, Repr};
 
-    use crate::hir_codegen::aggregates::array::layout::align_for_size;
     use crate::hir_codegen::types::HirTypeMapper;
 
     /// The byte extent every array path emits — the alloc request, the
     /// memset length, the folded GEP offset — is `HirType::storage_size_bytes`,
     /// the same function sema's `alloc_routing` sizes the allocation tier
-    /// with. This pins the two halves that make that sound:
+    /// with. This pins the half that makes that sound: the size describes the
+    /// LLVM type the buffer is actually built from, i.e.
+    /// `array_elem_storage_type` maps each primitive to the LLVM type of that
+    /// width (`f32` → `float`, `f64` → `double`, `Bool` → `i8` storage,
+    /// `Char` → `i32`). A row that drifted would size an `f32[N]` buffer as
+    /// `double`s with no other symptom; `l1d_float_array_element_width.axle`
+    /// catches the same drift end to end.
     ///
-    /// 1. the derived alignment view (`align_for_size`) never diverges
-    ///    from that byte size — every primitive sizes to a power of two;
-    /// 2. the size describes the LLVM type the buffer is actually built
-    ///    from, i.e. `array_elem_storage_type` maps each primitive to the
-    ///    LLVM type of that width (`f32` → `float`, `f64` → `double`,
-    ///    `Bool` → `i8` storage, `Char` → `i32`). A row that drifted would
-    ///    size an `f32[N]` buffer as `double`s with no other symptom;
-    ///    `l1d_float_array_element_width.axle` catches the same drift end
-    ///    to end.
+    /// The *alignment* operand is no longer derived from this size — it is the
+    /// element's ABI alignment (`layout::elem_align_bytes`), which equals the
+    /// size for every primitive here and does **not** for a composite. That
+    /// property is guarded end to end instead, by
+    /// `crates/6-tools/axle_cli/tests/integration/array_element_align_ir.rs`,
+    /// which reads the emitted `align` operands off a non-power-of-two element.
     #[test]
     fn test_element_layout_matches_sema_storage_size_bytes() {
         let ctx = Context::new();
@@ -218,11 +220,6 @@ mod size_inclusion_tests {
         for (hir_ty, ll_ty) in &cases {
             let sema = hir_ty.storage_size_bytes();
             assert!(sema.is_some(), "test setup: sema must size {hir_ty:?}");
-            assert_eq!(
-                Some(u64::from(align_for_size(sema))),
-                sema,
-                "align_for_size diverges from storage_size_bytes for {hir_ty:?}"
-            );
             assert_eq!(
                 mapper
                     .array_elem_storage_type(hir_ty)

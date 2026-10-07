@@ -39,6 +39,19 @@ pub const ABI_WRITERS: Scope = Scope(&[
 /// Sema alone — the side that decides.
 pub const SEMA: Scope = Scope(&["axle_sema"]);
 
+/// Every crate that can read the program's name tables: the three compiler
+/// phases, and the editor / introspection surfaces that resolve a name against
+/// them. A rule about what an identity is read from has to see whoever could
+/// read it.
+pub const NAME_TABLE_READERS: Scope = Scope(&[
+    "axle_sema",
+    "axle_hir",
+    "axle_hir_facts",
+    "axle_codegen",
+    "axle_lsp",
+    "axle_mcp",
+]);
+
 /// The two crates that write a fact onto the HIR: the one that declares the
 /// field and its accessors, and the passes that conclude it. A fact is written
 /// from sema and declared in `axle_hir`, so a rule about its writers has to see

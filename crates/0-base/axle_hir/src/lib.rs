@@ -104,11 +104,11 @@ pub use expr::{
     HirReallocSource, HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp,
     IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, NarrowingFit, NodeEffect, OperatorRef,
     OwnedEnvField, PlaceRef, RangeSignedness, RefcountAtomicity, ScalarSignedness, TailPosition,
-    UnwindCleanups, UnwindEdge, VectorElem, VectorOp, VectorShape,
+    UnwindCleanups, UnwindEdge, UnwindReplay, VectorElem, VectorOp, VectorShape,
 };
 pub use ids::{
-    ArenaId, BuiltinId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId,
-    MethodId, ParamId, StringId, TypeId,
+    ArenaId, BuiltinId, CleanupSetId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId,
+    LocalId, MethodId, ParamId, StringId, TypeId,
 };
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
@@ -117,9 +117,9 @@ pub use program::{
     DeclaredKind, FpMode, Heat, HirAccessor, HirAllocStrategy, HirClassInvariant, HirConstValue,
     HirEnumVariant, HirField, HirFieldTerm, HirFunction, HirFunctionKind, HirGlobal, HirLambda,
     HirLocal, HirParameter, HirProgram, HirReturnBound, HirTraitMethod, HirTypeDef, ImplSelfMethod,
-    InlineHint, IntrinsicLowering, MallocRuntimeCheck, MapUpsertOps, NodeIdAllocator,
-    ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl, UpsertRole,
-    WhenMethod,
+    InlineHint, InlineRequest, IntrinsicLowering, MallocRuntimeCheck, MapUpsertOps,
+    NodeIdAllocator, ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl,
+    UpsertRole, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};
@@ -146,7 +146,7 @@ pub use ty::{
 };
 pub use verdict::{
     AllocEscape, ArithExactness, ClassOrigin, CtorDisposition, DivFacts, DivGuard, DtorOrigin,
-    Finalization, PointerNullability, ProvenRange, RttiLayout, SelfAbiKind,
+    Finalization, LastDrop, PointerNullability, ProvenRange, RttiLayout, SelfAbiKind,
 };
 
 pub use axle_common::VectorizeHint;

@@ -19,7 +19,6 @@ fn test_declaration_creation() {
         is_async: false,
         extern_link: None,
         annotations: Vec::new(),
-        is_inline: false,
         is_static: false,
         generic_params: vec![],
     };
@@ -91,7 +90,6 @@ fn test_function_decl() {
         is_async: false,
         extern_link: None,
         annotations: Vec::new(),
-        is_inline: false,
         is_static: false,
         generic_params: vec![],
     };

@@ -18,6 +18,7 @@
 //! | [`LINK`] | fields | `function::declared` | `HirFunction::link_symbol` |
 //! | [`FLOAT`] | axis | `function::declared` | `HirFunction::fp_mode` |
 //! | [`HEAT`] | axis | `function::declared` | `HirFunction::heat` |
+//! | [`INLINE`] | axis | `function::declared` | `HirFunction::inline_request` |
 //! | [`UPSERT`] | free | `function::upsert_role` | `HirFunction::upsert_role` |
 //! | [`LAYOUT`] | axis | `type_def::layout_decl` | the record's layout refuses padding |
 //! | [`DERIVE`](axle_ast::DERIVE) | free | *(the parser, before sema starts)* | synthesised methods + trait conformance |
@@ -49,7 +50,8 @@ mod site;
 mod vocabulary;
 
 pub(crate) use members::{field_annotations, method_annotations};
+pub(crate) use report::dedup_repeated;
 pub(crate) use resolve::{axis, check, read};
 pub(crate) use site::Site;
 pub use vocabulary::declaration_annotations;
-pub(crate) use vocabulary::{FLOAT, HEAT, LAYOUT, LINK, TARGET, UPSERT};
+pub(crate) use vocabulary::{FLOAT, HEAT, INLINE, LAYOUT, LINK, TARGET, UPSERT};

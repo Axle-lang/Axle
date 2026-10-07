@@ -12,11 +12,11 @@
 //! are documented once, in the parent module.
 
 use axle_common::abi::{fn_name, REFCOUNT_DEC_UNDERFLOW_MSG};
-use axle_hir::{HirExpr, HirExprKind, PointerNullability, RefcountAtomicity, TypeId};
+use axle_hir::{HirExpr, HirExprKind, LastDrop, PointerNullability, RefcountAtomicity, TypeId};
 
 use axle_codegen_kernel::atomics::{Ordering, SyncScope};
-use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::ir::{Cond, Pointer, Value};
+use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_kernel::ir::{Cond, Int, Pointer, Value};
 use axle_codegen_kernel::regions::{
     CondGuard, CondGuardLabels, GuardedEdge, NullGuard, NullGuardLabels,
 };
@@ -44,6 +44,7 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     class_id: Option<TypeId>,
     atomicity: RefcountAtomicity,
     nullability: PointerNullability,
+    last_drop: LastDrop,
     inner: &HirExpr,
 ) -> Result<Value<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
@@ -56,8 +57,57 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
         }
     }
     let ptr = val.expect_pointer("refcount_dec")?;
+    // A co-owner released later in the same batch keeps the count above one
+    // here, so the last-drop test would be a constant `false` and its arm a
+    // release the program cannot reach. Emitting the decrement alone is what
+    // makes the release chain terminal: the one remaining free is then the
+    // batch's last release, and nothing follows it that touches the block.
+    if last_drop == LastDrop::RuledOut {
+        emit_dec_only(cg, ptr, atomicity, nullability)?;
+        return Ok(val);
+    }
     emit_refcount_dec_with_drop(cg, ptr, class_id, atomicity, nullability)?;
     Ok(val)
+}
+
+/// The decrement alone: the count drops by one and nothing tests it.
+///
+/// The null guard and the underflow abort stay — a decrement past zero is a
+/// balance bug at any site, not only at the one that can free — so what the
+/// elision removes is the last-drop test and its diamond.
+fn emit_dec_only<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ptr: Pointer<'ctx>,
+    atomicity: RefcountAtomicity,
+    nullability: PointerNullability,
+) -> Result<(), CodegenError> {
+    let guard = open_dec_null_guard(cg, ptr, nullability)?;
+    emit_dec_and_guard_underflow(cg, ptr, atomicity)?;
+    if let Some(guard) = guard {
+        guard.close(&cg.ir())?;
+    }
+    Ok(())
+}
+
+/// The `if ptr != null` region every decrement runs inside — `None` when the
+/// operand is proven non-null.
+fn open_dec_null_guard<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ptr: Pointer<'ctx>,
+    nullability: PointerNullability,
+) -> Result<Option<NullGuard<'ctx>>, CodegenError> {
+    match nullability {
+        PointerNullability::MaybeNull => Ok(Some(NullGuard::open(
+            &cg.ir(),
+            ptr,
+            NullGuardLabels {
+                compare: labels::LL_REFCOUNT_DEC_NULL_CMP,
+                work: labels::LL_REFCOUNT_DEC_DO_BB,
+                join: labels::LL_REFCOUNT_DEC_CONT_BB,
+            },
+        )?)),
+        PointerNullability::NonNull => Ok(None),
+    }
 }
 
 /// Decrement the strong count, returning the `i1` "this was the last strong
@@ -67,10 +117,10 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
 /// typed `HeapShared(T)`, never `Nullable`) skips the null branch — and its
 /// merging φ — entirely.
 ///
-/// The shared prologue of every dec-then-drop site — the single-object drop
-/// and the `FreeArray` per-slot walk (through
-/// [`emit_refcount_dec_with_drop`]) and the `Shared::try_unwrap` recovery —
-/// so the drop sentinel is compared in exactly one place.
+/// Used where the answer is a value — the `Shared::try_unwrap` recovery. The
+/// drop diamond ([`emit_refcount_dec_with_drop`]) branches on the observed count
+/// itself, so its hot path pays one compare instead of materialising this
+/// predicate.
 ///
 /// The null guard is the region the increment opens, closed with `seal`
 /// because it answers a question. The underflow guard splits the do-path and
@@ -83,18 +133,7 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
     atomicity: RefcountAtomicity,
     nullability: PointerNullability,
 ) -> Result<Cond<'ctx>, CodegenError> {
-    let guard = match nullability {
-        PointerNullability::MaybeNull => Some(NullGuard::open(
-            &cg.ir(),
-            ptr,
-            NullGuardLabels {
-                compare: labels::LL_REFCOUNT_DEC_NULL_CMP,
-                work: labels::LL_REFCOUNT_DEC_DO_BB,
-                join: labels::LL_REFCOUNT_DEC_CONT_BB,
-            },
-        )?),
-        PointerNullability::NonNull => None,
-    };
+    let guard = open_dec_null_guard(cg, ptr, nullability)?;
 
     let is_last_do = emit_dec_and_test(cg, ptr, atomicity)?;
 
@@ -126,28 +165,63 @@ fn emit_dec_and_test<'ctx, 'hir>(
     atomicity: RefcountAtomicity,
 ) -> Result<Cond<'ctx>, CodegenError> {
     let count = StrongCount::of(cg, ptr)?;
-    let prev = count.decrement(cg, atomicity)?;
-    // Underflow-abort, mirroring the runtime: a decrement past zero wraps the
-    // count to `u32::MAX`, revives freed data and reports "not last". In correct
-    // codegen the count is ≥ 1 here, so this is a cold balance-bug defence.
-    let zero = count.repr.const_zero();
-    let uf = cg
-        .ir()
-        .int_compare(IntCmp::Eq, prev, zero, labels::LL_REFCOUNT_DEC_UF_CMP)?;
-    emit_runtime_guard(
-        cg,
-        uf,
-        labels::LL_REFCOUNT_DEC_UF_PANIC,
-        labels::LL_REFCOUNT_DEC_UF_OK,
-        labels::LL_REFCOUNT_DEC_UF_ABORT,
-        REFCOUNT_DEC_UNDERFLOW_MSG,
-    )?;
+    let prev = emit_dec_and_guard_underflow(cg, ptr, atomicity)?;
     let sentinel = cg
         .ir()
         .const_exact(count.repr, i128::from(REFCOUNT_LAST_DROP))?;
     Ok(cg
         .ir()
         .int_compare(IntCmp::Eq, prev, sentinel, labels::LL_REFCOUNT_IS_ZERO)?)
+}
+
+/// The decrement and its underflow abort, answering the value the decrement
+/// observed. The half [`emit_dec_and_test`] and the test-less
+/// [`emit_dec_only`] share, so the abort exists on both paths or on neither.
+fn emit_dec_and_guard_underflow<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ptr: Pointer<'ctx>,
+    atomicity: RefcountAtomicity,
+) -> Result<Int<'ctx>, CodegenError> {
+    let prev = StrongCount::of(cg, ptr)?.decrement(cg, atomicity)?;
+    emit_underflow_abort(cg, prev)?;
+    Ok(prev)
+}
+
+/// Abort when the decrement observed zero: past zero the count wraps to
+/// `u32::MAX` and revives freed data.
+fn emit_underflow_abort<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    prev: Int<'ctx>,
+) -> Result<(), CodegenError> {
+    let zero = prev.repr().const_zero();
+    let underflowed =
+        cg.ir()
+            .int_compare(IntCmp::Eq, prev, zero, labels::LL_REFCOUNT_DEC_UF_CMP)?;
+    emit_runtime_guard(
+        cg,
+        underflowed,
+        labels::LL_REFCOUNT_DEC_UF_PANIC,
+        labels::LL_REFCOUNT_DEC_UF_OK,
+        labels::LL_REFCOUNT_DEC_UF_ABORT,
+        REFCOUNT_DEC_UNDERFLOW_MSG,
+    )
+}
+
+/// Whether the decrement observed one or zero: the one test the hot path pays;
+/// the two cases are told apart inside the arm.
+fn observed_count_is_at_most_last<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    prev: Int<'ctx>,
+) -> Result<Cond<'ctx>, CodegenError> {
+    let last = cg
+        .ir()
+        .const_exact(prev.repr(), i128::from(REFCOUNT_LAST_DROP))?;
+    Ok(cg.ir().int_compare(
+        IntCmp::unsigned(OrderRel::Le),
+        prev,
+        last,
+        labels::LL_REFCOUNT_AT_MOST_LAST,
+    )?)
 }
 
 /// The dec-then-conditional-drop diamond documented in the parent module:
@@ -164,22 +238,22 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     atomicity: RefcountAtomicity,
     nullability: PointerNullability,
 ) -> Result<(), CodegenError> {
-    let is_last = emit_dec_is_last(cg, ptr, atomicity, nullability)?;
     let free_sym = runtime_symbol(free_role(cg))?;
+    let null_guard = open_dec_null_guard(cg, ptr, nullability)?;
 
+    let prev = StrongCount::of(cg, ptr)?.decrement(cg, atomicity)?;
+    let at_most_last = observed_count_is_at_most_last(cg, prev)?;
     let guard = CondGuard::open(
         &cg.ir(),
-        is_last,
+        at_most_last,
         GuardedEdge::WhenTrue,
         CondGuardLabels {
             work: labels::LL_REFCOUNT_DROP_BB,
             join: labels::LL_REFCOUNT_END_BB,
         },
     )?;
-    // Tag the last-strong edge (`is_last == true`) as the cold arm: for an aliased
-    // `shared<T>` a decrement is usually *not* the last, so the destructor +
-    // `axle_shared_free` sequence stays off the hot dec path.
-    branch_weights::attach(cg.md(), guard.branch(), BranchProfile::RuntimeErrorGuard)?;
+    branch_weights::attach(cg.md(), guard.branch(), BranchProfile::LastStrongRelease)?;
+    emit_underflow_abort(cg, prev)?;
 
     // Acquire fence on the last-drop edge, mirroring the runtime's `fence(Acquire)`:
     // this dec used `Release`, so it synchronises with every prior release-decrement
@@ -203,6 +277,9 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
         .arg(ptr)
         .build(labels::LL_REFCOUNT_FREE_CALL)?;
     guard.close(&cg.ir())?;
+    if let Some(null_guard) = null_guard {
+        null_guard.close(&cg.ir())?;
+    }
     Ok(())
 }
 

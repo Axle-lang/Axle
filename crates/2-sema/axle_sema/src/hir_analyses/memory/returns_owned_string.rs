@@ -11,11 +11,15 @@
 //!   * a `StringLiteral` (rodata — freeing it no-ops, so it is safe for the
 //!     caller to "free"),
 //!   * a read of a local that *holds owned* — its initialiser is an owning
-//!     producer and it is never reassigned.
+//!     producer and it is never reassigned, or it is an accumulator
+//!     ([`super::string_accumulator`]) every store of which is one.
 //!
 //! Any other return shape (a parameter read, a field, a reassigned or
 //! borrowed local) leaves the function NOT owning, so a caller never frees
-//! a value it does not own. The result feeds
+//! a value it does not own. An accumulator is the one reassigned local
+//! admitted, by the same predicate `drop_insertion` takes it over by: that
+//! pass releases each value a store supersedes and skips the returned one,
+//! which the caller then owns. The result feeds
 //! [`super::ffi_string_ownership`] (which flags `let s = f(...)`) and
 //! `materialize_temps` (which hoists such a call out of a concat).
 //!
@@ -28,12 +32,15 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType,
+    LocalId,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings;
 use axle_sema_kernel::dataflow;
+
+use super::string_accumulator::{accumulator_locals, call_only_reads, StringCallees};
 
 pub(crate) fn compute(program: &mut HirProgram) {
     // Attestation is coupled to the work: the bit is flipped here, in the
@@ -59,6 +66,13 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // Shared resolver so the owning-producer predicate resolves a
     // static-method callee the same way `ffi_string_ownership` does.
     let facts = OwnershipFacts::build(program);
+    // The bodiless callees an accumulator may be handed to and stay its own.
+    let native_fns: HashSet<u32> = program
+        .functions
+        .iter()
+        .filter(|f| f.is_native)
+        .map(|f| f.id.0)
+        .collect();
 
     // Monotone fixpoint: a function joins `owning` once every return path is
     // an owning producer under the current set. The iterate-until-stable
@@ -74,7 +88,13 @@ pub(crate) fn compute(program: &mut HirProgram) {
             f.id.0, id,
             "returns_owned_string indexes functions by FunctionId.0; index/id diverged"
         );
-        fn_returns_owned(f, &native_string_fns, owning, &facts)
+        let callees = Callees {
+            native_string_fns: &native_string_fns,
+            owning,
+            facts: &facts,
+            native_fns: &native_fns,
+        };
+        fn_returns_owned(f, &callees)
     });
 
     for f in program.functions.iter_mut() {
@@ -82,23 +102,36 @@ pub(crate) fn compute(program: &mut HirProgram) {
     }
 }
 
+/// What one round of the fixpoint knows about callees: the native string
+/// shims, the functions proven owning so far, call resolution, and which
+/// functions have no body (CONV-014).
+struct Callees<'a> {
+    native_string_fns: &'a HashSet<u32>,
+    owning: &'a HashSet<u32>,
+    facts: &'a OwnershipFacts,
+    native_fns: &'a HashSet<u32>,
+}
+
+impl StringCallees for Callees<'_> {
+    fn mints(&self, target: &HirCallTarget) -> bool {
+        strings::call_returns_owned_string(target, self.native_string_fns, self.owning, self.facts)
+    }
+
+    fn only_reads(&self, target: &HirCallTarget, index: usize) -> bool {
+        call_only_reads(self.facts, self.native_fns, target, index)
+    }
+}
+
 /// `true` when every return / tail path of `f` is an owning producer.
-fn fn_returns_owned(
-    f: &HirFunction,
-    native_string_fns: &HashSet<u32>,
-    owning: &HashSet<u32>,
-    facts: &OwnershipFacts,
-) -> bool {
-    let holds_owned = holds_owned_locals(f, native_string_fns, owning, facts);
+fn fn_returns_owned(f: &HirFunction, callees: &Callees<'_>) -> bool {
+    let holds_owned = holds_owned_locals(f, callees);
 
     // Walk every value that leaves the function — an explicit `return e` anywhere
     // in the body — checking each against `is_owning_producer` inline (the visitor
     // cannot hand out borrows tied to the body's lifetime). `all_owning` is the verdict.
     struct Returns<'a> {
-        native: &'a HashSet<u32>,
-        owning: &'a HashSet<u32>,
+        callees: &'a Callees<'a>,
         holds_owned: &'a HashSet<u32>,
-        facts: &'a OwnershipFacts,
         any: bool,
         all_owning: bool,
     }
@@ -106,7 +139,7 @@ fn fn_returns_owned(
         fn visit_stmt(&mut self, stmt: &HirStmt) {
             if let HirStmtKind::Return(Some(e)) = &stmt.kind {
                 self.any = true;
-                if !is_owning_producer(e, self.native, self.owning, self.holds_owned, self.facts) {
+                if !is_owning_producer(e, self.callees, self.holds_owned) {
                     self.all_owning = false;
                 }
             }
@@ -114,10 +147,8 @@ fn fn_returns_owned(
         }
     }
     let mut r = Returns {
-        native: native_string_fns,
-        owning,
+        callees,
         holds_owned: &holds_owned,
-        facts,
         any: false,
         all_owning: true,
     };
@@ -125,31 +156,28 @@ fn fn_returns_owned(
     // The body tail (implicit return) leaves the function too.
     if let Some(tail) = f.body.result.as_ref() {
         r.any = true;
-        if !is_owning_producer(tail, native_string_fns, owning, &holds_owned, facts) {
+        if !is_owning_producer(tail, callees, &holds_owned) {
             r.all_owning = false;
         }
     }
     r.any && r.all_owning
 }
 
-/// Locals of `f` that hold an owning producer and are never reassigned —
-/// the only locals whose *read* counts as an owning producer.
-fn holds_owned_locals(
-    f: &HirFunction,
-    native_string_fns: &HashSet<u32>,
-    owning: &HashSet<u32>,
-    facts: &OwnershipFacts,
-) -> HashSet<u32> {
+/// Locals of `f` whose *read* counts as an owning producer: those that hold
+/// an owning producer and are never reassigned, and the accumulators, every
+/// store of which is one.
+fn holds_owned_locals(f: &HirFunction, callees: &Callees<'_>) -> HashSet<u32> {
     let reassigned = reassigned_locals(f);
-    let mut holds: HashSet<u32> = HashSet::new();
+    let mut holds: HashSet<u32> = accumulator_locals(f, callees)
+        .into_iter()
+        .map(|local| local.0)
+        .collect();
     // A single forward pass over declarations: a later `let u = t;` can see
     // that `t` already holds owned. Source order is declaration order, so an
     // initialiser only references earlier locals.
     struct Collect<'a> {
-        native: &'a HashSet<u32>,
-        owning: &'a HashSet<u32>,
+        callees: &'a Callees<'a>,
         reassigned: &'a HashSet<LocalId>,
-        facts: &'a OwnershipFacts,
         holds: &'a mut HashSet<u32>,
     }
     impl HirVisit for Collect<'_> {
@@ -157,13 +185,7 @@ fn holds_owned_locals(
             if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
                 if matches!(decl.ty, HirType::String) && !self.reassigned.contains(&decl.local) {
                     if let Some(init) = decl.init.as_ref() {
-                        if is_owning_producer(
-                            init,
-                            self.native,
-                            self.owning,
-                            self.holds,
-                            self.facts,
-                        ) {
+                        if is_owning_producer(init, self.callees, self.holds) {
                             self.holds.insert(decl.local.0);
                         }
                     }
@@ -173,10 +195,8 @@ fn holds_owned_locals(
         }
     }
     let mut c = Collect {
-        native: native_string_fns,
-        owning,
+        callees,
         reassigned: &reassigned,
-        facts,
         holds: &mut holds,
     };
     walk_hir_block(&mut c, &f.body);
@@ -189,13 +209,7 @@ fn reassigned_locals(f: &HirFunction) -> HashSet<LocalId> {
 }
 
 /// `true` when `expr` produces (or forwards) a freshly-owned string buffer.
-fn is_owning_producer(
-    expr: &HirExpr,
-    native_string_fns: &HashSet<u32>,
-    owning: &HashSet<u32>,
-    holds_owned: &HashSet<u32>,
-    facts: &OwnershipFacts,
-) -> bool {
+fn is_owning_producer(expr: &HirExpr, callees: &Callees<'_>, holds_owned: &HashSet<u32>) -> bool {
     match &expr.kind {
         HirExprKind::StringConcat { .. } => true,
         HirExprKind::StringLiteral(_) => true,
@@ -203,9 +217,7 @@ fn is_owning_producer(
         // native shim or a proven owned-returning fn/method. Method-aware
         // through the shared resolver, in lock-step with
         // `ffi_string_ownership` (else a `return T::toString(n)` leaks).
-        HirExprKind::Call(call) => {
-            strings::call_returns_owned_string(&call.target, native_string_fns, owning, facts)
-        }
+        HirExprKind::Call(call) => callees.mints(&call.target),
         HirExprKind::Local(LocalId(id)) => holds_owned.contains(id),
         _ => false,
     }
@@ -294,5 +306,57 @@ mod tests {
         p.push_function(user_fn(vec![ret(concat(lit(), lit())), ret(local(0))]));
         compute(&mut p);
         assert!(!p.functions[0].returns_owned_string);
+    }
+
+    /// `returns_owned_string` of the function named `name` in `source`.
+    fn owns_its_result(source: &str, name: &str) -> bool {
+        crate::tests::analyze_code_uninlined(source)
+            .functions
+            .iter()
+            .find(|f| f.name == name)
+            .expect("the fixture declares the function")
+            .returns_owned_string
+    }
+
+    /// A returned accumulator holds a buffer of its own at every store, so the
+    /// caller owns what the function hands back. Read as an ordinary
+    /// reassigned local, it proved nothing and the caller leaked one buffer
+    /// per call.
+    #[test]
+    fn test_returns_owned_string_returned_accumulator_is_owned() {
+        assert!(owns_its_result(
+            "fn grow(n : i32) : string {
+    let s : string = \"x\";
+    for (i of 0..n) { s = s + \"y\"; }
+    return s;
+}
+fn main() : i32 {
+    let t : string = grow(3);
+    return t.length - 4;
+}
+",
+            "grow",
+        ));
+    }
+
+    /// A second name on the accumulator is a read that does not copy, so the
+    /// local is not one: its stores may release a buffer the second name
+    /// still holds, and nothing proves what the function hands back.
+    #[test]
+    fn test_returns_owned_string_renamed_accumulator_is_not_owned() {
+        assert!(!owns_its_result(
+            "fn renamed(n : i32) : string {
+    let s : string = \"x\";
+    for (i of 0..n) { s = s + \"y\"; }
+    let t : string = s;
+    return t;
+}
+fn main() : i32 {
+    let r : string = renamed(3);
+    return r.length - 4;
+}
+",
+            "renamed",
+        ));
     }
 }

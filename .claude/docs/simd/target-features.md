@@ -43,10 +43,21 @@ The CLI always populates `simd_capabilities` from `host_simd_capabilities()` (`a
 machine supports, used by sema to gate annotations). The
 **runtime** view — what the host CPU actually executes — lives in
 `axle_runtime::simd_dispatch::cpu_features::CpuLevel` and is
-discovered at process startup via `cpuid`. The two views are
+discovered at process startup from `cpuid` **and** the `XCR0` state
+the OS saves (a feature bit alone is not enough: an AVX instruction on
+a host whose OS has that state off faults with `#UD` — see
+[`cpu-dispatch.md`](cpu-dispatch.md#cpu-level-cpu_featuresrs)). The two views are
 deliberately decoupled: a Baseline-compiled binary running on a V3
 host still picks the V3 kernels through the runtime dispatch table
 without recompilation.
+
+One asymmetry is worth keeping in mind. The compile-time view is
+**LLVM's answer, read back**: `SimdCapabilities` is parsed from the
+feature string `machine::host_cpu()` returns, which is
+`getHostCPUFeatures` — and that function performs its own OS-state
+check before advertising AVX. The runtime probe is the **only** place
+Axle reads the registers itself, and so the only one that had to learn
+about `XCR0` on its own.
 
 ## See also
 

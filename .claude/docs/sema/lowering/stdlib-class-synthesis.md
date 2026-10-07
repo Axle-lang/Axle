@@ -309,6 +309,11 @@ Stdlib traits are stored in `StdlibMetadata.modules[*].hir.traits: Vec<HirTraitE
 
 ## FFI mangling
 
+A synthesised stub's `name` is the qualified `Class.method` — the same key the
+metadata is read by, and the form every other method in the program carries — and
+`link_symbol` holds the mangled symbol codegen emits. A reader that means the
+member asks `HirFunction::member_name`, never the qualified spelling.
+
 Cloned methods carry the mangled name
 `__axle_stdlib_<mod>_<Class>_<dim>_<method>`, where `<dim>` is one of the
 mono-dimension tags `axle_hir::ty::dimension::MONO_DIM_{I32,I64,F64,STRING}`

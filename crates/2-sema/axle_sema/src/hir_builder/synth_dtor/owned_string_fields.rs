@@ -33,15 +33,26 @@
 //! # The rule, and which way it errs
 //!
 //! A field is owned when **every** store into it, anywhere in the program, writes an
-//! owned producer or a sole-use temp holding one — and there is at least one such
-//! store. One store that does not, one field whose value is handed somewhere
-//! outliving the object, or a field nothing writes at all, and the field is
-//! borrowed. Every refusal runs that way deliberately: a borrowed field that was
-//! really owned leaks one buffer per object, while an owned field that was really
-//! borrowed frees static storage or frees twice what another name still reads. A
-//! leak is measurable and memory-safe; the others are neither.
+//! owned producer, a sole-use temp holding one, or an `own` parameter this store is
+//! its sole reader of — and there is at least one such store. One store that does
+//! not, one field whose value is handed somewhere outliving the object, or a field
+//! nothing writes at all, and the field is borrowed. Every refusal runs that way
+//! deliberately: a borrowed field that was really owned leaks one buffer per object,
+//! while an owned field that was really borrowed frees static storage or frees twice
+//! what another name still reads. A leak is measurable and memory-safe; the others
+//! are neither.
+//!
+//! The `own` parameter is the one store a plain borrowed shape would wrongly refuse.
+//! The caller relinquished its reference at the call, so the field the buffer lands
+//! in is its sole holder and owes the release. It still has to be that parameter's
+//! only reader: a second read is a second place the same buffer may be handed, and
+//! the field's release would free it under that place — the same sole-use condition
+//! a temp is held to. A `borrowed` parameter keeps its refusal: the caller still owns
+//! the buffer, and the field is not its to free.
 
 use std::collections::{HashMap, HashSet};
+
+use axle_common::OwnershipKind;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
 use axle_hir::{
@@ -61,7 +72,11 @@ enum Wrote {
     /// A read of one of this function's locals — followed to its initialiser
     /// once the walk knows how many readers that local has.
     Local(u32),
-    /// Anything else: a literal, a parameter, a call nothing proves.
+    /// A read of one of this function's `own` parameters — an owned producer by
+    /// the caller's transfer, confirmed once the walk knows this store is its
+    /// sole reader.
+    OwnedParam(u32),
+    /// Anything else: a literal, a borrowed parameter, a call nothing proves.
     Borrowed,
 }
 
@@ -81,9 +96,16 @@ pub(crate) fn owned_string_fields(program: &HirProgram) -> HashSet<FieldKey> {
     for f in &program.functions {
         let mut scan = Scan {
             facts: &facts,
+            own_params: f
+                .params
+                .iter()
+                .filter(|p| p.ownership == OwnershipKind::Owned)
+                .map(|p| p.id.0)
+                .collect(),
             stores: Vec::new(),
             fresh_locals: HashSet::new(),
             local_reads: HashMap::new(),
+            param_reads: HashMap::new(),
             escaped: HashSet::new(),
         };
         walk_hir_function(&mut scan, f);
@@ -96,6 +118,9 @@ pub(crate) fn owned_string_fields(program: &HirProgram) -> HashSet<FieldKey> {
                 Wrote::Local(id) => {
                     scan.fresh_locals.contains(id) && scan.local_reads.get(id).copied() == Some(1)
                 }
+                // The caller gave the reference up, so the read is an owned
+                // producer — once this store is the parameter's only reader.
+                Wrote::OwnedParam(id) => scan.param_reads.get(id).copied() == Some(1),
                 Wrote::Borrowed => false,
             };
             let entry = confirmed.entry(*key).or_insert(true);
@@ -138,9 +163,14 @@ fn string_typed_fields(program: &HirProgram) -> HashSet<FieldKey> {
 /// fields escape.
 struct Scan<'a> {
     facts: &'a OwnedStringFacts,
+    /// `ParamId.0` of every parameter this function declared `own`. Read off the
+    /// declaration, not the call sites: the caller's transfer is what the
+    /// keyword records, and it holds however the caller spelled the argument.
+    own_params: HashSet<u32>,
     stores: Vec<(FieldKey, Wrote)>,
     fresh_locals: HashSet<u32>,
     local_reads: HashMap<u32, usize>,
+    param_reads: HashMap<u32, usize>,
     escaped: HashSet<FieldKey>,
 }
 
@@ -152,6 +182,7 @@ impl Scan<'_> {
         }
         match &value.kind {
             HirExprKind::Local(id) => Wrote::Local(id.0),
+            HirExprKind::Param(id) if self.own_params.contains(&id.0) => Wrote::OwnedParam(id.0),
             _ => Wrote::Borrowed,
         }
     }
@@ -202,6 +233,13 @@ impl HirVisit for Scan<'_> {
                 *self.local_reads.entry(id.0).or_insert(0) += 1;
             }
         }
+        // Same count for a parameter: an `own` one is followed only while this
+        // store is its sole reader.
+        if let HirExprKind::Param(id) = &expr.kind {
+            if matches!(expr.ty, HirType::String) {
+                *self.param_reads.entry(id.0).or_insert(0) += 1;
+            }
+        }
         match &expr.kind {
             HirExprKind::Assign(a) => match &a.target {
                 HirLValue::Field { origin, index, .. } => {
@@ -237,5 +275,199 @@ impl HirVisit for Scan<'_> {
             _ => {}
         }
         walk_hir_expr(self, expr);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_common::OwnershipKind;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        AccessBytes, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
+        HirFunctionKind, HirLValue, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind,
+        HirType, HirTypeDef, ParamId, StringId, TypeId, Visibility,
+    };
+
+    use super::*;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    /// `Box` with `field_count` `string` fields, so every index is a key the
+    /// classifier can report.
+    fn class_def(field_count: usize) -> HirTypeDef {
+        HirTypeDef::Class {
+            name: "Box".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: (0..field_count)
+                .map(|i| HirField {
+                    name: format!("f{i}"),
+                    ty: HirType::String,
+                    span: sp(),
+                    visibility: Visibility::default(),
+                })
+                .collect(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            facts: Default::default(),
+            span: sp(),
+        }
+    }
+
+    /// `Box::__ctor(self, <ownership> s : string) { body }`.
+    fn ctor(class: TypeId, ownership: OwnershipKind, body: Vec<HirStmt>) -> HirFunction {
+        HirFunction {
+            name: "Box::__ctor".into(),
+            kind: HirFunctionKind::Constructor {
+                class,
+                self_param: ParamId::new(0),
+            },
+            params: vec![
+                HirParameter::self_ptr(class, sp()),
+                HirParameter {
+                    id: ParamId::new(1),
+                    name: "s".into(),
+                    ty: HirType::String,
+                    ownership,
+                    span: sp(),
+                    ..Default::default()
+                },
+            ],
+            return_type: HirType::Unit,
+            body: HirBlock::new(body, sp()),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// `self.<index> = value`.
+    fn store_field(class: TypeId, index: u32, value: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(10 + index),
+                sp(),
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Field {
+                        receiver: Box::new(HirExpr::new(
+                            HirNodeId::new(20 + index),
+                            sp(),
+                            HirType::heap_owned_class(class),
+                            HirExprKind::Param(ParamId::new(0)),
+                        )),
+                        index,
+                        origin: class,
+                        bytes: AccessBytes::default(),
+                    },
+                    value: Box::new(value),
+                }),
+            )),
+            sp(),
+        )
+    }
+
+    /// A read of the constructor's `s` parameter.
+    fn param_value() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(30),
+            sp(),
+            HirType::String,
+            HirExprKind::Param(ParamId::new(1)),
+        )
+    }
+
+    /// `"a" + "b"` — a fresh producer whatever any name holds.
+    fn concat_value() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(40),
+            sp(),
+            HirType::String,
+            HirExprKind::StringConcat {
+                parts: vec![
+                    HirExpr::new(
+                        HirNodeId::new(41),
+                        sp(),
+                        HirType::String,
+                        HirExprKind::StringLiteral(StringId::new(0)),
+                    ),
+                    HirExpr::new(
+                        HirNodeId::new(42),
+                        sp(),
+                        HirType::String,
+                        HirExprKind::StringLiteral(StringId::new(1)),
+                    ),
+                ],
+            },
+        )
+    }
+
+    /// The class id and the fields [`owned_string_fields`] reports for a
+    /// `field_count`-field class whose constructor stores each `(index, value)`
+    /// of `stores` into the field at that index.
+    fn owned_fields(
+        field_count: usize,
+        ownership: OwnershipKind,
+        stores: Vec<(u32, HirExpr)>,
+    ) -> (TypeId, HashSet<FieldKey>) {
+        let mut program = HirProgram::new();
+        let class = program.push_type(class_def(field_count));
+        let body = stores
+            .into_iter()
+            .map(|(index, value)| store_field(class, index, value))
+            .collect();
+        program.push_function(ctor(class, ownership, body));
+        (class, owned_string_fields(&program))
+    }
+
+    /// A plain parameter is the caller's buffer; the field is borrowed and no
+    /// destructor releases it. This is the shape the classification already
+    /// refuses, and the fix must not widen it.
+    #[test]
+    fn test_owned_string_fields_plain_param_store_leaves_the_field_borrowed() {
+        let (class, owned) = owned_fields(1, OwnershipKind::Borrowed, vec![(0, param_value())]);
+        assert!(
+            !owned.contains(&(class, 0)),
+            "a borrowed parameter is still the caller's buffer — the field must not free it"
+        );
+    }
+
+    /// An `own` parameter transferred the buffer, so the field the store lands
+    /// in is its sole holder and the destructor owes the release. This is the
+    /// verdict the fix adds; it is red without it.
+    #[test]
+    fn test_owned_string_fields_own_param_store_makes_the_field_owned() {
+        let (class, owned) = owned_fields(1, OwnershipKind::Owned, vec![(0, param_value())]);
+        assert!(
+            owned.contains(&(class, 0)),
+            "an `own` parameter gives the buffer up, so the field holds it alone and owes a release"
+        );
+    }
+
+    /// A value the constructor builds itself is a fresh buffer, owned whatever
+    /// the parameter keyword — the unchanged half of the rule.
+    #[test]
+    fn test_owned_string_fields_ctor_built_value_leaves_the_field_owned() {
+        let (class, owned) = owned_fields(1, OwnershipKind::Borrowed, vec![(0, concat_value())]);
+        assert!(
+            owned.contains(&(class, 0)),
+            "a value the constructor builds itself is a fresh buffer the field owns"
+        );
+    }
+
+    /// `self.f0 = s; self.f1 = s` — the second read leaves a second name the
+    /// first field's release would free under, so neither field is owned. The
+    /// guard that keeps the fix from turning an alias into a double free.
+    #[test]
+    fn test_owned_string_fields_own_param_read_twice_leaves_the_field_borrowed() {
+        let stores = vec![(0, param_value()), (1, param_value())];
+        let (class, owned) = owned_fields(2, OwnershipKind::Owned, stores);
+        assert!(
+            !owned.contains(&(class, 0)) && !owned.contains(&(class, 1)),
+            "an `own` parameter read twice is not a sole-use producer"
+        );
     }
 }

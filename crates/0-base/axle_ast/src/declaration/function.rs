@@ -39,6 +39,21 @@ pub enum ReceiverKind {
     Own,
 }
 
+/// The `extern "<abi>" from "<lib>" { … }` block an imported function was
+/// written in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternBlockOrigin {
+    /// The library the block named.
+    pub lib: String,
+    /// How many of the function's leading [`FunctionDecl::annotations`] the
+    /// block wrote, ahead of the member's own.
+    ///
+    /// The parser copies the block's annotations onto every member so sema
+    /// reads one shape; this count is what lets a formatter put them back on
+    /// the block head instead of repeating them on each member.
+    pub block_annotation_count: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct FunctionDecl {
     pub name: String,
@@ -61,11 +76,6 @@ pub struct FunctionDecl {
     /// second field, so a declaration cannot be an import under one and an
     /// export under the other.
     pub extern_link: Option<ExternLink>,
-    /// `inline fn` — user request to hint inlining. Sema's
-    /// `inline_decision` escalates the LLVM inline hint to at least
-    /// `Hint` for such functions; ignored on `extern`/`async`
-    /// (nothing to inline).
-    pub is_inline: bool,
     /// Class-level `static fn` — no implicit `self` parameter, dispatched
     /// via the class name (`Math.sqrt(x)`) rather than an instance. Always
     /// `false` for free functions; the parser sets it on class members
@@ -74,8 +84,8 @@ pub struct FunctionDecl {
     /// AST so the future static-dispatch pass has the flag available.
     pub is_static: bool,
     pub generic_params: Vec<GenericParam>,
-    /// The library an `extern "<abi>" from "<lib>" { … }` block named,
-    /// for the imports it expanded to.
+    /// The `extern "<abi>" from "<lib>" { … }` block this function was
+    /// written in, for the imports it expanded to.
     ///
     /// The block is sugar — each member becomes an ordinary
     /// [`ExternLink::Import`](crate::ExternLink) declaration, which is what
@@ -84,7 +94,7 @@ pub struct FunctionDecl {
     /// desugaring is *reversible*: a formatter that could not tell which
     /// block a declaration came from would print the long form and drop
     /// the name, which is the link line's only source.
-    pub extern_from: Option<String>,
+    pub extern_from: Option<ExternBlockOrigin>,
 
     /// Annotations written above this function.
     ///

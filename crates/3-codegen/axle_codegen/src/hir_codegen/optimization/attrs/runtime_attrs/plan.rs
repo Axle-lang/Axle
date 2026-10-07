@@ -22,12 +22,30 @@ use axle_hir::analysis::MemoryEffect;
 
 use axle_codegen_kernel::annotate::{self, AttrKind, FnAttrPlan, ReturnAttrPlan};
 use axle_codegen_kernel::ir::Function;
+use axle_codegen_kernel::module::{Linkage, Module};
 use axle_codegen_kernel::types::Types;
 
 use super::catalog::{RuntimeAttrSet, CATALOG};
 use crate::error::CodegenError;
 use crate::hir_codegen::optimization::attrs;
 use crate::hir_codegen::optimization::attrs::{memory_effect, names};
+
+/// Re-attach the catalogue to the catalogued symbols the foreign-code fold left
+/// in `module` as a declaration or an `available_externally` leaf: the fold
+/// replaces codegen's own declaration with rustc's.
+pub(crate) fn restamp_folded<'ctx>(
+    types: Types<'ctx>,
+    module: &Module<'ctx>,
+) -> Result<(), CodegenError> {
+    for function in module.functions() {
+        let is_folded_in =
+            function.block_count() == 0 || function.linkage() == Linkage::AvailableExternally;
+        if is_folded_in {
+            apply(types, &function.name(), function)?;
+        }
+    }
+    Ok(())
+}
 
 /// Apply the catalogued attribute set for `symbol`. No-op when the
 /// symbol is absent from [`CATALOG`].
@@ -107,6 +125,26 @@ pub(in crate::hir_codegen) fn apply_if_native_producer<'ctx>(
 /// The catalogued row for `symbol`, when it has one.
 fn row(symbol: &str) -> Option<RuntimeAttrSet> {
     CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a)
+}
+
+/// Whether the catalogued row for `symbol` performs **no write** — the one
+/// question the runtime-call door asks of a row before deciding whether a call
+/// can move the bump arena ([`crate::hir_codegen::runtime_call`]).
+///
+/// A call may mark the arena or swap its chunk only if it writes something, so
+/// a row summarised `None` (touches nothing), `ReadOnly` (reads caller memory,
+/// writes none) or `InaccessibleMemRead` (reads runtime-private state only) can
+/// do neither and the caller skips the pre-call cursor flush and the post-call
+/// chunk reload. Every other summary — and every uncatalogued symbol, whose
+/// effect is unknown — may write, so the direction is to synchronise.
+pub(in crate::hir_codegen) fn writes_nothing(symbol: &str) -> bool {
+    match row(symbol) {
+        Some(set) => matches!(
+            set.memory,
+            MemoryEffect::None | MemoryEffect::ReadOnly | MemoryEffect::InaccessibleMemRead
+        ),
+        None => false,
+    }
 }
 
 fn apply_set<'ctx>(
@@ -505,11 +543,11 @@ mod tests {
         }
     }
 
-    /// The frame allocator is malloc-shaped and the readiness peeks read only
-    /// inaccessible memory — the two facts that let LLVM DSE the fresh frame
-    /// and keep frame-field loads live across each re-entry guard.
+    /// The frame allocator is malloc-shaped and the readiness peeks are bounded
+    /// to inaccessible memory, written as well as read: the answer is state
+    /// another thread changes.
     #[test]
-    fn spawn_alloc_is_malloc_shaped_and_peeks_read_inaccessible() {
+    fn spawn_alloc_is_malloc_shaped_and_peeks_write_inaccessible_memory() {
         let a = entry(sym::SPAWN_ARGS_ALLOC);
         assert!(a.returns_noalias, "a fresh frame is noalias");
         assert_eq!(a.allocsize, Some(AllocSizePlan::bytes(0)), "size arg 0");
@@ -517,7 +555,7 @@ mod tests {
         assert!(!entry(sym::SPAWN_ARGS_FREE).nofree, "free frees the frame");
         for s in &[sym::FUTURE_IS_DONE, sym::TASK_IS_ALIVE] {
             let e = entry(s);
-            assert_eq!(e.memory, MemoryEffect::InaccessibleMemRead, "{s}");
+            assert_eq!(e.memory, MemoryEffect::InaccessibleMem, "{s}");
             assert!(e.willreturn && e.nofree, "{s} is a non-driving peek");
         }
     }
@@ -816,6 +854,15 @@ mod tests {
                 },
             ),
             (
+                sym::REGISTER_EXCEPTION_CLASSES,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    cold: true,
+                    memory: argpriv,
+                    ..STUB
+                },
+            ),
+            (
                 sym::EXCEPTION_FREE,
                 RuntimeAttrSet {
                     nounwind: true,
@@ -940,6 +987,27 @@ mod tests {
                     nofree: true,
                     willreturn: true,
                     memory: alloc,
+                    ..STUB
+                },
+            ),
+            // The cache behind it: noalias, no allocator model, its own free.
+            (
+                sym::SHARED_CACHE_ALLOC,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    returns_noalias: true,
+                    nofree: true,
+                    willreturn: true,
+                    memory: alloc,
+                    ..STUB
+                },
+            ),
+            (
+                sym::SHARED_CACHE_FREE,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    willreturn: true,
+                    memory: argpriv,
                     ..STUB
                 },
             ),
@@ -1124,7 +1192,7 @@ mod tests {
                     nounwind: true,
                     nofree: true,
                     willreturn: true,
-                    memory: inacc,
+                    memory: inacc_rw,
                     ..STUB
                 },
             ),
@@ -1134,7 +1202,7 @@ mod tests {
                     nounwind: true,
                     nofree: true,
                     willreturn: true,
-                    memory: inacc,
+                    memory: inacc_rw,
                     ..STUB
                 },
             ),
@@ -1540,6 +1608,7 @@ mod tests {
             sym::THROW,
             sym::NATIVE_THROW,
             sym::REGISTER_EXCEPTION_CLASS,
+            sym::REGISTER_EXCEPTION_CLASSES,
             sym::EXCEPTION_FREE,
             sym::PANIC_MSG,
             sym::PANIC_OOB,
@@ -1577,6 +1646,7 @@ mod tests {
             sym::HUGE_ALLOC,
             sym::HUGE_CALLOC,
             sym::SHARED_ALLOC,
+            sym::SHARED_CACHE_ALLOC,
             sym::ARENA_ALLOC_SLOW,
             sym::SPAWN_ARGS_ALLOC,
             sym::STRING_CONCAT_N,
@@ -1669,12 +1739,7 @@ mod tests {
             sym::STRING_CHAR_COUNT_PREFIX,
         ];
         // Takes no pointer, reports on allocator- or runtime-private state.
-        let inaccessible_read = [
-            sym::ARENA_MARK,
-            sym::ARENA_FINALIZERS_LEN,
-            sym::FUTURE_IS_DONE,
-            sym::TASK_IS_ALIVE,
-        ];
+        let inaccessible_read = [sym::ARENA_MARK, sym::ARENA_FINALIZERS_LEN];
         // Hands out (or takes back) storage the caller could not name before
         // the call — LLVM's own summary for a malloc-shaped callee.
         let allocator = [
@@ -1683,6 +1748,7 @@ mod tests {
             sym::HUGE_ALLOC,
             sym::HUGE_CALLOC,
             sym::SHARED_ALLOC,
+            sym::SHARED_CACHE_ALLOC,
             sym::ARENA_ALLOCATE,
             sym::SPAWN_ARGS_ALLOC,
             sym::ARENA_PUSH_FINALIZER,
@@ -1691,15 +1757,17 @@ mod tests {
         // Same summary, different claim: runtime-private state read AND
         // written, with no storage handed out. The write is what stops two
         // reads of the monotonic clock folding into one.
-        let inaccessible_readwrite = [sym::NOW];
+        let inaccessible_readwrite = [sym::NOW, sym::FUTURE_IS_DONE, sym::TASK_IS_ALIVE];
         // Reaches its pointer arguments and private bookkeeping, and no
         // caller global: releases, the arena's out-parameter writers, the
         // registrar, and the string producers.
         let arg_and_private = [
             sym::FREE,
             sym::HUGE_FREE,
+            sym::SHARED_CACHE_FREE,
             sym::SPAWN_ARGS_FREE,
             sym::REGISTER_EXCEPTION_CLASS,
+            sym::REGISTER_EXCEPTION_CLASSES,
             sym::EXCEPTION_FREE,
             sym::ARENA_ALLOC_SLOW,
             sym::ARENA_RESET,
@@ -1902,6 +1970,66 @@ mod tests {
         assert!(
             !ir.contains("alloc-family"),
             "shared alloc must carry NO alloc-family; got:\n{ir}"
+        );
+    }
+
+    /// The cache allocator's row: a fresh block, nothing freed.
+    #[test]
+    fn test_shared_cache_alloc_row_hands_out_a_fresh_block_and_frees_nothing() {
+        let e = entry(sym::SHARED_CACHE_ALLOC);
+        assert!(
+            e.returns_noalias,
+            "a recycled or fresh block is held by no one else"
+        );
+        assert!(e.nounwind && e.nofree && e.willreturn);
+        assert_eq!(
+            e.memory,
+            MemoryEffect::InaccessibleMem,
+            "its state is the thread's free list"
+        );
+        assert!(
+            e.allocsize.is_none() && e.allockind.is_none() && e.alloc_family.is_none(),
+            "no allocator model: the pair is the cache's own free, not libc's"
+        );
+    }
+
+    /// Unlike its allocator, the cache's free may free.
+    #[test]
+    fn test_shared_cache_free_row_may_free_and_writes_only_its_argument() {
+        let e = entry(sym::SHARED_CACHE_FREE);
+        assert!(!e.nofree, "a full class goes back to the allocator");
+        assert!(e.nounwind && e.willreturn);
+        assert_eq!(e.memory, MemoryEffect::ArgAndInaccessibleMem);
+        assert!(!e.returns_noalias, "it returns nothing");
+    }
+
+    /// A bare declaration the fold left behind comes out carrying its row.
+    #[test]
+    fn test_restamp_folded_attributes_a_declaration() {
+        let ctx = Context::new();
+        let module = ctx.open_module("t");
+        let ptr = ctx.types().pointer();
+        let i64_ty = ctx.types().int(IntBits::B64);
+        module.declare_function(
+            sym::SHARED_CACHE_ALLOC,
+            FnParams::new().and(i64_ty).fn_type(ptr),
+            None,
+        );
+        restamp_folded(ctx.types(), &module).expect("a catalogued declaration restamps");
+        let ir = module.ir_text();
+        let declaration = ir
+            .lines()
+            .find(|l| l.contains(&format!("@{}", sym::SHARED_CACHE_ALLOC)))
+            .unwrap_or_else(|| {
+                panic!(
+                    "the declaration is printed; got:
+{ir}"
+                )
+            });
+        assert!(
+            declaration.contains("noalias"),
+            "the folded-in declaration must carry the row's return noalias; got:
+{ir}"
         );
     }
 

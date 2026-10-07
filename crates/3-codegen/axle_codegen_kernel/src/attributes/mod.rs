@@ -1,15 +1,17 @@
 //! LLVM attribute attachment — Layer 0 (L0 KERNEL).
 //!
-//! The HIR-agnostic **mechanism** for stamping LLVM enum / string /
+//! The HIR-agnostic **mechanism** for stamping or clearing LLVM enum / string /
 //! integer-valued attributes on functions, parameters, return slots and direct
 //! call sites. A back end decides *which* attribute a given function earns
-//! (reading the HIR); these only *attach* the one they are told to, behind a
-//! closed [`AttrKind`] enum so the LLVM spelling can never be a stray literal.
+//! (reading the HIR); these only attach or remove the one they are told to,
+//! behind a closed [`AttrKind`] enum so the LLVM spelling can never be a stray
+//! literal.
 //!
-//! Four files, by what each answers: [`kind`] the spellings and their
+//! Five files, by what each answers: [`kind`] the spellings and their
 //! constructors, [`effects`] the `memory(…)` summary, [`align`] the domain of
-//! an alignment operand, [`declare`] the attachment on a declaration and
-//! [`call_site`] the attachment on a call.
+//! an alignment operand, [`declare`] the attachment (and removal,
+//! [`remove_fn_attr`]) on a declaration and [`call_site`] the attachment on a
+//! call.
 
 mod align;
 mod call_site;
@@ -21,6 +23,7 @@ pub use align::MAX_CLAIMABLE_ALIGN;
 pub(crate) use align::{align_is_representable, claimable_align, ERR_ALIGN_DOMAIN};
 pub use call_site::{apply_call_param_align, set_call_site_conv};
 pub(crate) use call_site::{apply_call_return_align, apply_call_return_dereferenceable_or_null};
+pub use declare::remove_fn_attr;
 pub(crate) use declare::{
     apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect, apply_fn_string, apply_param_align,
     apply_param_attr, apply_param_dereferenceable, apply_return_attr, apply_return_dereferenceable,

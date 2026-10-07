@@ -170,8 +170,10 @@ impl Keep {
     /// A `string` lands on `Retained` though it names heap storage: the
     /// type cannot say whether the store takes possession, because the same
     /// type holds a literal into static storage and a freshly allocated buffer.
-    /// The compiler settles it per **field** instead — a `string` field written
-    /// from a parameter is borrowed, and its class is given no destructor — so a
+    /// The compiler settles it per **field** instead: the string-field ownership
+    /// scan gives a field a destructor only when every store writes an owned
+    /// producer, and a store from an `own` parameter qualifies (the caller gave
+    /// the reference up) while a store from a borrowed one does not — so a
     /// `string` store proves no possession. Reading it as `Sole` rejects every
     /// constructor that parks a `string`, which is the shape every exception
     /// class is built on.
@@ -345,7 +347,7 @@ fn guard() : void {}
     /// A `string` names heap storage and still reads `Retained`: the type holds
     /// a literal into static storage as readily as a fresh buffer, so a store of
     /// one proves no possession. The field-level analysis is what decides, and a
-    /// `string` field written from a parameter is borrowed.
+    /// `string` field written from a borrowed parameter stays borrowed.
     #[test]
     fn test_keep_of_stored_type_reads_a_string_as_retained() {
         let p = program();

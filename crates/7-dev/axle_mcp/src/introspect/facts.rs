@@ -1,9 +1,10 @@
 //! Layer: L4 — Handlers.
 //!
-//! The sema *facts* stamped on each function — exactly what codegen reads
-//! to choose LLVM attributes (the "sema decides, codegen reads" contract).
-//! This is where the agent learns what a function *does at runtime*: does
-//! it throw, allocate in the arena, get inlined, transfer an owned string.
+//! The sema *facts* stamped on each function: the analysis verdicts and the
+//! lowering decisions codegen reads in place of re-deriving them (the "sema
+//! decides, codegen reads" contract). This is where the agent learns what a
+//! function *does at runtime*: does it throw, allocate in the arena, get
+//! inlined, transfer an owned string.
 //!
 //! Entry: `render(unit, fn_filter)` — all functions, or one by name.
 
@@ -28,26 +29,103 @@ fn kind_tag(kind: &HirFunctionKind) -> &'static str {
 }
 
 /// The full fact record codegen consumes for one function.
+///
+/// Taken apart by pattern with no `..`: a field added to [`HirFunction`] fails
+/// this build until it is named on one side of the record or the other, which
+/// is the only thing keeping a hand-written view level with the struct it
+/// reports. Naming a field `_` is the decision that this record does not carry
+/// it.
 fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
     let types = &unit.hir.types;
+    let HirFunction {
+        name,
+        kind,
+        is_async,
+        is_native,
+        is_inline,
+        c_export,
+        may_throw,
+        return_nullability,
+        returns_owned_string,
+        returns_fresh_alloc,
+        uses_arena,
+        uses_arena_finalizers,
+        ctor_inits_all,
+        tail_expr_returns,
+        inline_hint,
+        inline_request,
+        fp_mode,
+        heat,
+        // The lowering stamps: the reads codegen makes in place of a spelling
+        // test.
+        link_symbol,
+        upsert_role,
+        intrinsic,
+        accessor,
+        self_abi,
+        visibility,
+        is_template_body,
+        expanded_size,
+        nonneg_locals,
+        closure_env,
+        async_frame,
+        async_frame_drops,
+        type_params,
+        return_type,
+        effective_return_type,
+        throws,
+        params,
+        locals,
+
+        // Structure the body carries rather than a decision taken about it:
+        // the ids, the span, the node tree (which has its own tools) and the
+        // provenance of the body's arrival.
+        id: _,
+        crate_id: _,
+        body: _,
+        next_local_id: _,
+        span: _,
+        carried_body: _,
+        split_from: _,
+    } = f;
+
     json!({
-        "name": f.name,
-        "kind": kind_tag(&f.kind),
-        "is_async": f.is_async,
-        "is_native": f.is_native,
-        "is_inline": f.is_inline,
-        "may_throw": f.may_throw,
-        "returns_owned_string": f.returns_owned_string,
-        "uses_arena": f.uses_arena,
-        "ctor_inits_all": f.ctor_inits_all,
-        "tail_expr_returns": f.tail_expr_returns,
-        "inline_hint": format!("{:?}", f.inline_hint),
-        "fp_mode": format!("{:?}", f.fp_mode),
-        "return_type": pretty_type(types, &f.return_type),
-        "effective_return_type": pretty_type(types, &f.effective_return_type),
-        "throws": f.throws.iter().map(|t| pretty_type(types, t)).collect::<Vec<_>>(),
-        "params": f.params.len(),
-        "locals": f.locals.len(),
+        "name": name,
+        "kind": kind_tag(kind),
+        "is_async": is_async,
+        "is_native": is_native,
+        "is_inline": is_inline,
+        "c_export": c_export,
+        "may_throw": may_throw,
+        "return_nullability": format!("{return_nullability:?}"),
+        "returns_owned_string": returns_owned_string,
+        "returns_fresh_alloc": returns_fresh_alloc.value,
+        "uses_arena": uses_arena,
+        "uses_arena_finalizers": uses_arena_finalizers,
+        "ctor_inits_all": ctor_inits_all,
+        "tail_expr_returns": tail_expr_returns,
+        "inline_hint": format!("{inline_hint:?}"),
+        "inline_request": format!("{inline_request:?}"),
+        "fp_mode": format!("{fp_mode:?}"),
+        "heat": format!("{heat:?}"),
+        "link_symbol": link_symbol,
+        "upsert_role": format!("{upsert_role:?}"),
+        "intrinsic": format!("{intrinsic:?}"),
+        "accessor": format!("{accessor:?}"),
+        "self_abi": format!("{self_abi:?}"),
+        "visibility": format!("{visibility:?}"),
+        "is_template_body": is_template_body,
+        "expanded_size": expanded_size,
+        "nonneg_locals": nonneg_locals.len(),
+        "closure_env": format!("{closure_env:?}"),
+        "async_frame": format!("{async_frame:?}"),
+        "async_frame_drops": format!("{async_frame_drops:?}"),
+        "type_params": type_params,
+        "return_type": pretty_type(types, return_type),
+        "effective_return_type": pretty_type(types, effective_return_type),
+        "throws": throws.iter().map(|t| pretty_type(types, t)).collect::<Vec<_>>(),
+        "params": params.len(),
+        "locals": locals.len(),
     })
 }
 

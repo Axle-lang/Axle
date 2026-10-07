@@ -17,13 +17,14 @@ use std::collections::HashMap;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, AllocEscape, ArraySize, FunctionId, HirAllocStrategy, HirAllocation,
+    AccessBytes, AllocEscape, ArraySize, CleanupSetId, FunctionId, HirAllocStrategy, HirAllocation,
     HirAssignExpr, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal,
     HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, ParamId,
     PassId, Reason, Stamped, TypeId, UnaryOp,
 };
 
 use super::driver::{run, stamp_node_unwind_cleanups};
+use super::walker::UnwindStamp;
 use crate::error::SemanticError;
 
 fn sp() -> Span {
@@ -1102,8 +1103,14 @@ fn one_cleanup() -> Vec<HirStmt> {
 #[test]
 fn test_stamp_node_unwind_cleanups_copies_a_stamp_onto_a_call() {
     let mut prog = program_with_two_throwing_sites();
-    let mut stamps: HashMap<HirNodeId, Vec<HirStmt>> = HashMap::new();
-    stamps.insert(HirNodeId::new(10), one_cleanup());
+    let mut stamps: HashMap<HirNodeId, UnwindStamp> = HashMap::new();
+    stamps.insert(
+        HirNodeId::new(10),
+        UnwindStamp {
+            stmts: one_cleanup(),
+            set: CleanupSetId::UNSHAREABLE,
+        },
+    );
     stamp_node_unwind_cleanups(&mut prog, &stamps);
     let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
         unreachable!("the fixture's first statement is the call");
@@ -1140,8 +1147,14 @@ fn test_stamp_node_unwind_cleanups_leaves_an_unnamed_call_empty() {
 #[test]
 fn test_stamp_node_unwind_cleanups_reaches_an_allocation_site() {
     let mut prog = program_with_two_throwing_sites();
-    let mut stamps: HashMap<HirNodeId, Vec<HirStmt>> = HashMap::new();
-    stamps.insert(HirNodeId::new(20), one_cleanup());
+    let mut stamps: HashMap<HirNodeId, UnwindStamp> = HashMap::new();
+    stamps.insert(
+        HirNodeId::new(20),
+        UnwindStamp {
+            stmts: one_cleanup(),
+            set: CleanupSetId::UNSHAREABLE,
+        },
+    );
     stamp_node_unwind_cleanups(&mut prog, &stamps);
     let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[1].kind else {
         unreachable!("the fixture's second statement is the allocation");
@@ -1151,7 +1164,7 @@ fn test_stamp_node_unwind_cleanups_reaches_an_allocation_site() {
     };
     assert_eq!(
         a.unwind.cleanups().len(),
-        stamps[&HirNodeId::new(20)].len(),
+        stamps[&HirNodeId::new(20)].stmts.len(),
         "the allocation node must carry exactly the walk's list"
     );
 }

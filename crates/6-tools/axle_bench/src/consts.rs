@@ -80,9 +80,6 @@ pub(crate) const PERF_DATA_FILENAME: &str = "perf.data";
 /// The hidden `axle build` flag that asks for the profiler's hooks.
 pub(crate) const FLAG_PROFILE_HOOKS: &str = "--profile-hooks";
 
-/// Where an instrumented run writes its call tree.
-pub(crate) const ENV_PROFILE_OUT: &str = "AXLE_PROFILE_OUT";
-
 /// What the report names as the backend, when the hooks are the profiler.
 pub(crate) const INSTRUMENTED_BACKEND: &str = "compiler instrumentation";
 

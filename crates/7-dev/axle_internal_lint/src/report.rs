@@ -100,6 +100,13 @@ pub enum Rule {
     /// CONV-005 / CONV-006 / CONV-008 — a `pub` entry of a codegen SSOT table
     /// (`labels.rs` or `error/msg/`) that no call site reads.
     DeadSsotEntry,
+    /// Two `axle_runtime` modules that name each other, outside the listed pairs.
+    RuntimeModuleCycle,
+    /// A function's `name` compared as an identity, off the program's function
+    /// table. The HIR name is a display name — a stdlib method's stub and a user
+    /// function can spell the same one — so a comparison against it decides
+    /// about a spelling, not about a function.
+    FunctionNameAsIdentity,
 }
 
 impl Rule {
@@ -146,6 +153,8 @@ impl Rule {
             Rule::InkwellDoesNotGrow => "inkwell-does-not-grow",
             Rule::RawBuilderInCodegen => "raw-builder-in-codegen",
             Rule::DeadSsotEntry => "dead-ssot-entry",
+            Rule::RuntimeModuleCycle => "runtime-module-cycle",
+            Rule::FunctionNameAsIdentity => "function-name-as-identity",
         }
     }
 
@@ -197,6 +206,8 @@ impl Rule {
             Rule::InkwellDoesNotGrow => "kernel doors",
             Rule::RawBuilderInCodegen => "kernel doors",
             Rule::DeadSsotEntry => "CONV-005 / CONV-006 / CONV-008",
+            Rule::RuntimeModuleCycle => "the runtime's modules import one way",
+            Rule::FunctionNameAsIdentity => "a display name is not an identity",
         }
     }
 
@@ -243,6 +254,7 @@ impl Rule {
         Rule::InkwellDoesNotGrow,
         Rule::RawBuilderInCodegen,
         Rule::DeadSsotEntry,
+        Rule::RuntimeModuleCycle,
     ];
 }
 

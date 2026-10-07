@@ -407,8 +407,10 @@ each physical line separately. Split a multi-row document on `"\n"` first
 ## Regex
 
 `std::text::regex` (alias `std::regex`) is a `Pattern` / `Matcher`
-API : compile a `Pattern` once, reuse it, and `close()` it when
-done (it holds a registry slot, so pair it with `defer`).
+API : compile a `Pattern` once and reuse it. The compiled regex is freed
+when its owning binding leaves scope; `close()` holds no OS resource to give
+back and is there for the `Closeable` contract, so a `defer p.close()` is
+harmless but not required.
 
 ```axle
 use std::text::regex::Pattern;

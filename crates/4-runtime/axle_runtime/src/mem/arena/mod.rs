@@ -173,7 +173,10 @@ pub unsafe extern "C" fn axle_arena_reset(
 ///   bits 32..48 — `big_allocs.len()`
 ///   bits  0..32 — the bump cursor within the active chunk
 ///
-/// The packing trades off "very small per-mark cost" (one u64 load + one u64 store, both ABI-friendly) against the small risk of overflow on a thread that has minted more than 65 535 chunks or big allocations without a reset. Either count is realistic only in pathological code ; debug builds will hit the cap loudly via the `debug_assert!` below.
+/// The packing is one u64 load and one u64 store per mark, both ABI-friendly.
+/// The price is a ceiling of 65 535 on each count: the allocation paths refuse to
+/// grow a table past it (`bump::at_mark_capacity`), so a mark never names fewer
+/// entries than exist and a rewind never frees one that predates it.
 ///
 /// `cursor` is the caller's live bump position — the value of the
 /// codegen-emitted `@axle_arena_cursor` thread-local global, loaded
@@ -197,12 +200,11 @@ pub extern "C" fn axle_arena_mark(cursor: i64) -> u64 {
                 "axle_arena_mark: big_allocs.len() {} exceeds u16 capacity",
                 state.big_allocs.len()
             );
-            // Saturate both counts to the packed field width in every build,
-            // not just the `debug_assert` above: a `chunks.len() > u16::MAX`
-            // would otherwise shift bits past the u64. Over-counting is safe
-            // — `reset_to_mark` clamps to the live lengths.
-            let chunks_len = (state.chunks.len() as u64).min(ARENA_MARK_COUNT_MASK);
-            let bigs_len = (state.big_allocs.len() as u64).min(ARENA_MARK_COUNT_MASK);
+            // Both tables stay within the packed field: the allocation paths
+            // refuse to grow past `ARENA_MARK_COUNT_MASK` (`at_mark_capacity`),
+            // so neither count can shift into its neighbour or off the word.
+            let chunks_len = state.chunks.len() as u64;
+            let bigs_len = state.big_allocs.len() as u64;
             (chunks_len << ARENA_MARK_CHUNKS_SHIFT)
                 | (bigs_len << ARENA_MARK_BIGS_SHIFT)
                 | ((cursor as u64) & ARENA_MARK_CURSOR_MASK)

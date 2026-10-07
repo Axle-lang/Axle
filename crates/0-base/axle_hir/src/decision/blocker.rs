@@ -86,6 +86,8 @@ pub enum Blocker {
     /// The source declared the function rarely run (`@heat(cold)`), so it stays
     /// out of line.
     DeclaredCold,
+    /// The source declared `@inline(never)`, so the function stays out of line.
+    DeclaredNeverInline,
     /// The callee's body is not a single returned owned allocation, which is
     /// the only shape whose splice invents no ownership edge at the caller.
     CalleeIsNotAFactory,
@@ -260,6 +262,7 @@ impl Blocker {
                 "nothing — the branch left its caller so the caller could be folded"
             }
             Blocker::DeclaredCold => "drop `@heat(cold)` if the function is not rare",
+            Blocker::DeclaredNeverInline => "drop `@inline(never)` to let the size rules decide",
             Blocker::EscapesFrame => {
                 "stop the value escaping (do not return or store it), or accept the heap"
             }

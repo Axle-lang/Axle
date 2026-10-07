@@ -147,6 +147,14 @@ pub const STRING_BYTE_LEN: &str = "__string_byte_len";
 /// runs before the loop unroller that would expose the eight loads to it.
 pub const STRING_WORD_AT: &str = "__string_word_at";
 
+/// `__string_word32_at(s, off) : i64` — the four bytes at `s + off` as one
+/// little-endian, zero-extended word, read with byte alignment.
+///
+/// [`STRING_WORD_AT`]'s narrow sibling: the caller guarantees
+/// `off + 4 <= __string_byte_len(s)`. Zero-extended so a logical shift drops
+/// whole bytes.
+pub const STRING_WORD32_AT: &str = "__string_word32_at";
+
 /// Spelling of a method's implicit receiver parameter. `self` is a
 /// reserved keyword, so it can never be an ordinary parameter name.
 /// The single anchor for that string across the pipeline: the parser
@@ -264,4 +272,5 @@ pub const MUTEX_UNLOCK: &str = "mutex_unlock";
 // native FFI code in `axle_stdlib` throws via
 // `axle_native_throw(class_name, message)`.
 pub const REGISTER_EXCEPTION_CLASS: &str = "register_exception_class";
+pub const REGISTER_EXCEPTION_CLASSES: &str = "register_exception_classes";
 pub const NATIVE_THROW: &str = "native_throw";

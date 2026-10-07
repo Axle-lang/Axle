@@ -3,12 +3,12 @@
 //! `mk_dec_stmt` picks the right shape — `StackDtor` for stack-promoted
 //! classes with a `drop()`, `FreeArray` for dynamic `T[]` buffers
 //! (with a per-element cleanup discriminator), `RefcountDec` for
-//! `Shared<T>` bindings.
+//! `Shared<T>` bindings, `StringFree` for a `string` accumulator.
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArrayElementCleanup, ArraySize, EnvTier, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId,
-    NodeBuilder, PointerNullability,
+    ArrayElementCleanup, ArraySize, EnvTier, HirExprKind, HirStmt, HirStmtKind, HirType, LastDrop,
+    LocalId, NodeBuilder, PointerNullability,
 };
 
 use super::Walker;
@@ -58,6 +58,11 @@ impl Walker<'_> {
             );
         }
         let inner = self.build_expr(span, local_ty.clone(), HirExprKind::Local(local));
+        // Only a `string` accumulator registers here (`string_reclaim`); the
+        // string door skips a static literal.
+        if matches!(local_ty, HirType::String) {
+            return HirStmt::new(HirStmtKind::StringFree(inner), span);
+        }
         // A stdlib handle-class owner: `close(handle)` once at scope exit. The
         // teardown `FunctionId` was resolved at registration off
         // `stdlib_handle_teardowns` and copied here, so codegen emits one FFI
@@ -176,6 +181,14 @@ impl Walker<'_> {
             return HirStmt::new(HirStmtKind::Expression(dec), span);
         }
         let class_id = inner.ty.peel_class_id();
+        // A co-owner released later in this same batch keeps the count above
+        // one here, so the last-drop arm is unreachable — see
+        // [`Walker::mark_release_order`]. Read from the batch, never re-derived.
+        let last_drop = if self.ruled_out.contains(&local) {
+            LastDrop::RuledOut
+        } else {
+            LastDrop::Possible
+        };
         let dec = self.build_expr(
             span,
             HirType::Unit,
@@ -186,6 +199,7 @@ impl Walker<'_> {
                 class_id,
                 inner: Box::new(inner),
                 atomicity: Default::default(),
+                last_drop,
             },
         );
         HirStmt::new(HirStmtKind::Expression(dec), span)
@@ -243,6 +257,21 @@ mod tests {
         assert!(
             fx.errors.is_empty(),
             "a declared binding must emit its dec without a diagnostic"
+        );
+    }
+
+    /// A `string` binding is released through `StringFree` — never through
+    /// the `RefcountDec` fallthrough, which would read a refcount header a
+    /// string buffer does not have.
+    #[test]
+    fn test_mk_dec_stmt_string_binding_emits_string_free() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with_locals(&mut fx, vec![(LocalId::new(0), HirType::String)]);
+        let stmt = w.mk_dec_stmt(LocalId::new(0), sp());
+        assert!(
+            matches!(&stmt.kind, HirStmtKind::StringFree(e)
+                if matches!(e.kind, HirExprKind::Local(id) if id == LocalId::new(0))),
+            "a string binding must be released by StringFree over itself"
         );
     }
 

@@ -13,13 +13,13 @@
 //! call site reaches for `builder.build_in_bounds_gep` directly and re-derives
 //! that plumbing — the one hole in an otherwise closed surface.
 //!
-//! This is the sole module allowed `unsafe` in the crate: it exists so the
-//! rest of the back-end never writes a raw inkwell GEP again, and so the
-//! reasoning lives in one audited place instead of at every site.
+//! This is the one module that writes a raw inkwell GEP, so the rest of the
+//! back-end never does and the reasoning lives in one audited place instead of
+//! at every site.
 
-// The crate is `deny(unsafe_code)`; this module is the single documented
-// exemption. `deny` rather than `forbid` at the crate root exists only to
-// make this `allow` expressible — no other module may repeat it.
+// The crate is `deny(unsafe_code)`; this module lifts it because inkwell's
+// general-GEP family is `unsafe`, and each `unsafe` block below carries the
+// `// SAFETY:` that justifies it.
 #![allow(unsafe_code)]
 
 use axle_common::IntBits;

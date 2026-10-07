@@ -94,6 +94,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         stdlib_handle_teardowns,
         stdlib_opaque_returns,
         stdlib_exception_classes,
+        link_libs,
         // The id allocator's high-water mark. Minting an id is not a decision,
         // and the node that carries it is hashed where it lands.
         node_ids: _,
@@ -150,6 +151,10 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(stdlib_handle_teardowns, h);
     unordered(stdlib_opaque_returns, h);
     unordered(stdlib_exception_classes, h);
+    // The libraries the selected AST owes the link line: codegen emits no
+    // reference that resolves them, so this list is the whole fact, and a run
+    // that changed it changed the binary the linker produces.
+    ordered(link_libs, h);
 
     // Effects and purity.
     unordered(may_throw, h);
@@ -263,6 +268,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         return_nullability,
         split_from,
         heat,
+        inline_request,
     } = function;
 
     debug_hash(id, h);
@@ -318,6 +324,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(return_nullability, h);
     debug_hash(split_from, h);
     debug_hash(heat, h);
+    debug_hash(inline_request, h);
 }
 
 /// The same for a lambda: everything but the body, which the walk takes.

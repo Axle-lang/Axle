@@ -243,6 +243,7 @@ pub(crate) fn field_cleanup_stmt_with_receiver(
                     class_id: field.ty.peel_class_id(),
                     inner: Box::new(field_expr),
                     atomicity: Default::default(),
+                    last_drop: Default::default(),
                 },
             );
             HirStmt::new(HirStmtKind::Expression(dec), span)

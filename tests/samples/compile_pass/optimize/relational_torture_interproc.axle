@@ -3,7 +3,7 @@
 // (digest(list, list.size()) → internal get(i<n) elides), a place-rooted class
 // invariant on a Grid parameter (g.cells[i] under i < g.count), a power-of-2
 // masked probe, nested quotient + narrowing-cast reads, AND a data-dependent OOB
-// list.set(bad) (bad = 60 >= size 15) that MUST keep its check → throws → caught.
+// list.replace(bad) (bad = 60 >= size 15) that MUST keep its check → throws → caught.
 // A wrong over-elision returns 200 or corrupts the heap; 128 proves the mix stays sound.
 use std::collections::arraylist::ArrayList;
 
@@ -91,7 +91,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     try {
         let x : i64 = list.get(bad) ?? -1; // get returns null on OOB → -1 (no throw)
         // force a throwing access: index the list out of bounds via set
-        list.set(bad, 0); // MUST throw (bad=60 >= 15)
+        list.replace(bad, 0); // MUST throw (bad=60 >= 15)
         return 200;       // WRONG if elided
     } catch e : IndexOutOfBoundsException {
         return ((total + 3) % 100) as i32 + 100;

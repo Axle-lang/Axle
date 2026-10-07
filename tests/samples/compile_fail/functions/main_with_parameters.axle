@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0001
+// `main` takes no parameters: the diagnostic names the signature written and
+// points at `std::sys::process` for the command line, rather than reporting
+// that no `main` exists.
+
+fn main(args : string[]) : i32 {
+    return 0;
+}

@@ -1,12 +1,12 @@
 // LICM micro-benchmark — equivalent to licm_hoist.axle. Same N, same
-// accumulator, same printed checksum.
+// accumulator, same printed checksum. N comes from argv: see the .axle file.
 fn scale(a: i32, b: i32) -> i32 {
     let p = a * b;
     p
 }
 
 fn main() {
-    let n: i64 = 100_000_000;
+    let n: i64 = 100_000_000 + std::env::args().count() as i64;
     let w: i32 = 7;
     let h: i32 = 6;
     let mut sum: i64 = 0;

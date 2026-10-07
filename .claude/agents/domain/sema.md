@@ -27,7 +27,7 @@ they are not repeated here. Four points decide most calls:
 
 ## Your reading perimeter
 
-Router: `axle-docs-sema` — 72 pages, the largest area. Read
+Router: `axle-docs-sema` — the largest area. Read
 `.claude/docs/sema/README.md` first, then the sub-folder the question names; the
 pages are short and cross-referenced, and reading one without its neighbour is how
 a mechanism gets rebuilt beside the one that already exists.
@@ -36,13 +36,13 @@ a mechanism gets rebuilt beside the one that already exists.
 |---|---|
 | `.claude/docs/sema/README.md` | the six stages and where each lives |
 | `.claude/docs/sema/pipeline/overview.md` | why the order is what it is |
-| `.claude/docs/sema/analyses/lowering-stamps.md` | **the master table of the 26 stamps** — the first page to open |
+| `.claude/docs/sema/analyses/lowering-stamps.md` | **the master table of the stamps** — the first page to open |
 | `crates/2-sema/axle_sema/src/hir_builder/` | AST → HIR, id preregistration |
 | `crates/2-sema/axle_sema/src/hir_checks/` | the blocking checks and their E0xxx codes |
 | `crates/2-sema/axle_sema/src/hir_passes/` | the transforms, by construct |
 | `crates/2-sema/axle_sema/src/hir_analyses/` | the stamping passes + `schedule.rs` (their order) |
 | `crates/2-sema/axle_hir_facts/` | the shared facts (int fold, CFG/unwind) sema and codegen both read |
-| `crates/0-base/axle_hir/src/verdict/` | the total-enum carriers: `abi`, `array`, `async_result`, `call`, `class`, `ctor`, `div`, `escape`, `range`, `vector` |
+| `crates/0-base/axle_hir/src/verdict/` | the total-enum carriers: `abi`, `arith`, `class`, `ctor`, `div`, `escape`, `range` |
 
 ## The facts you alone write
 
@@ -63,8 +63,7 @@ turns into a miscompile rather than a lost optimisation.
 A fact reaches codegen **on the node** (`axle_hir::verdict::*`, a total enum) or
 **in a side table keyed by `HirNodeId`**. The second kind does not survive a copy:
 `inline_trivial` splices a callee body and generic instantiation copies a template,
-both renumbering what they copy. Prefer the enum; the keyed tables are being
-retired one reader at a time.
+both renumbering what they copy. Prefer the enum on the node.
 
 ## Your traps
 
@@ -76,7 +75,7 @@ retired one reader at a time.
 | A constant allocation count that describes no buffer | must be **refused**, not emitted |
 | A pre-check transform emitting HIR a later check would reject | acceptance starts depending on the optimisation level |
 | A post-check transform introducing a diagnostic | same failure, other direction |
-| `stdlib_metadata()` and a new serialisable HIR field | the accessor panics on a bad blob: a new field needs `#[serde(default)]` or `stdlib_meta.bin` breaks |
+| A new serialisable HIR field | the blob is bincode, positional: the field moves every byte after it, and `#[serde(default)]` does not save a stale blob. Bump `CURRENT_SCHEMA_VERSION` and log it in `axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md`, or `decode_checked` cannot reject the mis-decode |
 | `HirFunction { may_throw: false, … }` written by hand | analysis-phase fields absorb their default via `..Default::default()` (CONV-026) |
 
 ## When you stop

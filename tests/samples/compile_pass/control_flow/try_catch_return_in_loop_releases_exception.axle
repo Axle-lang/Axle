@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// A function that returns from inside its `catch`, called in a loop. The fix
+// this guards is that the handler releases the caught object on the abrupt
+// exit; the shape must still answer 0 and must not release it twice.
+//
+// No ALLOC_BALANCED marker, deliberately: the exception object is freed inside
+// the runtime staticlib, which the `--alloc-stats` redirect does not reach, so
+// the counting sweep reads allocations without their releases and
+// `allocs == frees` is unachievable on a program that throws at all (see
+// `unwind_floor_reach.rs` / `literal_buffer_unwind.rs`). The release itself is
+// asserted by the IR test beside the codegen.
+exception Boom {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+fn risky(n : i32) : i32 ! Boom {
+    if (n > 0) {
+        throw Boom("risky");
+    }
+    return n;
+}
+
+fn handle(n : i32) : i32 {
+    try {
+        return risky(n);
+    } catch e : Boom {
+        return e.message.length;
+    }
+}
+
+fn main() : i32 {
+    let total : i32 = 0;
+    for (i of 0..1000) {
+        total = total + handle(1);
+    }
+    return total - 5000;
+}

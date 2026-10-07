@@ -10,7 +10,7 @@ use axle_hir::{
 
 use super::context;
 use crate::document::Document;
-use crate::{imports, render};
+use crate::render;
 
 /// `snippets` is the client's `completionItem.snippetSupport` capability;
 /// when set, each method item carries a `name(${1:p})$0` call snippet.
@@ -204,7 +204,10 @@ fn collect_user_type_members(
                 // symbol as its name (`__axle_stdlib_net_Socket_new`); it isn't
                 // a user-callable instance method, so any `__`-prefixed internal
                 // symbol is hidden rather than leaked as a completion label.
-                if naming::is_internal(&f.name) {
+                // Read the *member*: a native method's key is qualified
+                // (`Socket.__release`), so the prefix is not at the start of the
+                // name.
+                if naming::is_internal(f.member_name()) {
                     continue;
                 }
                 // `instance.` shows instance members only — a `static fn`
@@ -212,7 +215,7 @@ fn collect_user_type_members(
                 if f.kind.is_static_method() {
                     continue;
                 }
-                let bare = bare_method_name(&f.name);
+                let bare = f.member_name();
                 let item = CompletionItem {
                     label: bare.to_string(),
                     kind: Some(CompletionItemKind::METHOD),
@@ -279,22 +282,6 @@ fn collect_user_type_members(
         }
         HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {}
     }
-}
-
-/// Strip the `Class::` / `Class.` prefix off a qualified HIR method key so the
-/// editor sees `method`, not `Class::method`. Shared with the `::` scoped path
-/// in [`super::scoped`].
-pub(super) fn bare_method_name(qualified: &str) -> &str {
-    // HIR method keys are `Class::method` (or `Class.method` after
-    // mangling in a few paths). Strip the prefix so the editor sees
-    // `method`, not `Class::method`.
-    if let Some((_, rest)) = qualified.rsplit_once(naming::LLVM_SEP) {
-        return rest;
-    }
-    if let Some((_, rest)) = qualified.rsplit_once(imports::PATH_SEP) {
-        return rest;
-    }
-    qualified
 }
 
 /// Push a completion item per primitive method, rendering each return type

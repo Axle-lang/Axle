@@ -47,7 +47,7 @@ use axle_ast::{
 };
 use axle_common::target::{Arch, Platform, TargetFacts, TargetPredicate};
 
-use crate::hir_builder::annotation::{method_annotations, TARGET};
+use crate::hir_builder::annotation::{dedup_repeated, method_annotations, TARGET};
 use crate::SemanticError;
 
 /// Drop every declaration `facts` does not select.
@@ -73,6 +73,7 @@ pub(crate) fn apply<'a>(
     for decl in &mut filtered.declarations {
         retain_members(decl, facts, &mut errors);
     }
+    dedup_repeated(&mut errors);
     (Cow::Owned(filtered), errors)
 }
 
@@ -134,20 +135,22 @@ fn retain_members(decl: &mut Declaration, facts: &TargetFacts, errors: &mut Vec<
 
 /// Whether these annotations select `facts` — `true` when none of them is
 /// a `@target`, since an unannotated declaration applies everywhere.
-fn holds(annotations: &[Annotation], facts: &TargetFacts, errors: &mut Vec<SemanticError>) -> bool {
-    let Some(annotation) = named_target(annotations) else {
-        return true;
-    };
-    match predicate_of(annotation, errors) {
-        Some(predicate) => predicate.holds(facts),
-        // A malformed predicate reports itself and keeps the code it sits
-        // on: one bad annotation should not also erase a declaration.
-        None => true,
-    }
-}
-
 fn named_target(annotations: &[Annotation]) -> Option<&Annotation> {
     annotations.iter().find(|a| a.name == TARGET)
+}
+
+fn holds(annotations: &[Annotation], facts: &TargetFacts, errors: &mut Vec<SemanticError>) -> bool {
+    // Every `@target` must hold: a block member carries the block's ahead of its
+    // own, and its own narrows the block's.
+    annotations
+        .iter()
+        .filter(|a| a.name == TARGET)
+        .all(|annotation| match predicate_of(annotation, errors) {
+            Some(predicate) => predicate.holds(facts),
+            // A malformed predicate reports itself and keeps the code it sits
+            // on: one bad annotation should not also erase a declaration.
+            None => true,
+        })
 }
 
 /// Read `@target(os = linux, arch = [x86_64, aarch64])` into a predicate.

@@ -109,12 +109,18 @@ impl AttrKind {
     }
 }
 
+/// The LLVM kind id `kind` resolves to — the same lookup
+/// [`enum_attr`] builds the attribute from, exposed on its own because
+/// removing an attribute needs the id and not a fresh `Attribute`.
+pub(super) fn enum_kind_id(kind: AttrKind) -> u32 {
+    Attribute::get_named_enum_kind_id(kind.spelling())
+}
+
 /// Build the zero-payload enum attribute for `kind` in `context`. The
 /// kind id resolves non-zero for every [`AttrKind`] variant on the pinned
 /// LLVM build, so no fallible / no-op branch exists.
 pub(super) fn enum_attr(context: &Context, kind: AttrKind) -> Attribute {
-    let id = Attribute::get_named_enum_kind_id(kind.spelling());
-    context.create_enum_attribute(id, 0)
+    context.create_enum_attribute(enum_kind_id(kind), 0)
 }
 
 /// Build an integer-valued enum attribute (`spelling(value)`), used by the

@@ -9,8 +9,10 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+use axle_common::abi::runtime_env;
+
 use super::{supervise, ProfileReport, ProfileSpec, Sampler};
-use crate::consts::{ENV_PROFILE_OUT, INSTRUMENTED_BACKEND, PROFILE_MAP_EXTENSION, SCHEMA_VERSION};
+use crate::consts::{INSTRUMENTED_BACKEND, PROFILE_MAP_EXTENSION, SCHEMA_VERSION};
 use crate::error::BenchError;
 
 /// Run the hooked binary at `bin_path` under the supervisor and report the call
@@ -23,7 +25,7 @@ pub(super) fn profile(
     command.args(spec.program_args);
     // Named rather than left to the default, so two profiles in one directory
     // cannot overwrite each other's tree.
-    command.env(ENV_PROFILE_OUT, spec.dump_path);
+    command.env(runtime_env::PROFILE_OUT_ENV, spec.dump_path);
     let run = supervise::run_supervised(&mut command, spec.timeout)?;
     keep_function_table(bin_path, spec.dump_path);
 

@@ -22,7 +22,7 @@ section covers it.
 | `class Foo : Base, Trait` (unified supertype list) | [OOP recipe → Unified class header](../recipes/oop.md#unified-class-header--class-foo--base-trait) |
 | `dyn Trait` (explicit trait-object receiver) | [OOP recipe → dyn Trait](../recipes/oop.md#dyn-trait--explicit-trait-objects) |
 | Default trait method bodies | [OOP recipe → Default method bodies](../recipes/oop.md#default-method-bodies) |
-| `impl Self` (a type satisfies a single-method trait without declaring it) | [OOP recipe → impl Self](../recipes/oop.md#impl-self--equipping-types-without-declaring-a-trait) |
+| `impl Self` (a type satisfies a single-method trait without declaring it) | [OOP recipe → impl Self](../recipes/oop.md#impl-self--a-type-satisfies-a-trait-without-declaring-it) |
 | `when T : Bound` (conditional method group) | [OOP recipe → when T : Bound](../recipes/oop.md#when-t--bound--conditional-method-groups) · [Generics and traits](./generics-and-traits.md#conditional-methods--when-t--bound) |
 | `<T : A + B>` generic bounds | [Generics and traits → Generic bounds](./generics-and-traits.md#generic-bounds--t--a--b) |
 | `match` (value pattern match, exhaustive) | [Pattern matching](./pattern-matching.md) · [Language tour → Control flow](./tour.md#control-flow) |

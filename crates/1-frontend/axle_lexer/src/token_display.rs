@@ -52,7 +52,6 @@ impl Display for Token {
             Token::Void => "void",
             // Qualifiers
             Token::Static => "static",
-            Token::Inline => "inline",
             Token::Mut => "mut",
             Token::Own => "own",
             Token::Extern => "extern",
@@ -208,7 +207,6 @@ mod tests {
         (Token::Void, "`void`"),
         // Qualifiers
         (Token::Static, "`static`"),
-        (Token::Inline, "`inline`"),
         (Token::Mut, "`mut`"),
         (Token::Own, "`own`"),
         (Token::Extern, "`extern`"),
@@ -341,7 +339,7 @@ mod tests {
         // Every unit variant of `Token` but the data-carrying ones (identifier,
         // literals, doc comment), which the dedicated tests below cover. A variant
         // added or removed without updating this table makes the assertion stale.
-        assert_eq!(UNIT_TOKENS.len(), 127);
+        assert_eq!(UNIT_TOKENS.len(), 126);
     }
 
     #[test]

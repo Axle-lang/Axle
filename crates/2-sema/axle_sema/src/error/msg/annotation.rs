@@ -6,9 +6,9 @@
 //! - E0012 — a known annotation on a site it does not concern;
 //! - E0001 — a malformed or contradictory one: two values on one axis, a
 //!   second annotation written once per site, fields that do not say plainly
-//!   what they state, a marker with arguments — and `inline fn` beside
-//!   `@heat(cold)`, which the function builder raises because the keyword is
-//!   not an annotation and the engine never sees it.
+//!   what they state, a marker with arguments, and `@inline(always)` beside
+//!   `@heat(cold)`, which the function builder raises because the two live on
+//!   different axes.
 
 use crate::error::{ErrorCode, SemanticError};
 
@@ -173,15 +173,15 @@ impl SemanticError {
         )
     }
 
-    /// E0001 — an `inline fn` declared `@heat(cold)`: one asks for the body in
-    /// every caller, the other keeps it out of all of them.
-    pub fn inline_declared_cold(span: axle_ast::Span) -> Self {
+    /// E0001 — `@inline(always)` on a function declared `@heat(cold)`: one folds
+    /// the body into every caller, the other keeps it out of all of them.
+    pub fn always_inline_declared_cold(span: axle_ast::Span) -> Self {
         Self::with_hint(
             ErrorCode::E0001,
-            "`inline fn` declared `@heat(cold)`",
+            "`@inline(always)` on a function declared `@heat(cold)`",
             span,
-            "`inline` folds the body into every caller and `@heat(cold)` keeps it out \
-             of line: keep the one you mean.",
+            "`@inline(always)` folds the body into every caller and `@heat(cold)` keeps \
+             it out of line: keep the one you mean.",
         )
     }
 

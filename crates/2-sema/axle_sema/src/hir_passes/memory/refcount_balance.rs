@@ -9,8 +9,13 @@
 //! call or a bounds trap gets no inc and is left to the fresh-allocation
 //! accounting (a `SharedAlloc` / `Shared`-returning call already starts the count
 //! at 1). Reassignment `q = p` balances the same way, inc before dec so a
-//! self-assign never frees transiently, and an `EnumCtor` payload that aliases a
-//! strong ref is co-ownership too.
+//! self-assign never frees transiently, and an `EnumCtor` payload or a struct
+//! literal field that aliases a strong ref is co-ownership too.
+//!
+//! A `return` hands its caller a reference of its own — the caller binds a
+//! call result as a sole owner and releases it — so a returned parameter or
+//! projection is co-owned at the `return`. A returned *local* is not: its
+//! scope-exit dec is skipped at that exit, so its count is the one that moves.
 //!
 //! # Why the verdict is not made here
 //!
@@ -41,7 +46,9 @@ use axle_hir::{
     ParamRcConvention, PointerNullability,
 };
 
-use axle_hir_facts::ownership::rc::{classify_init, is_inc_balanced_shared, RcInitSource};
+use axle_hir_facts::ownership::rc::{
+    classify_init, covered_aliases, is_inc_balanced_shared, RcInitSource,
+};
 
 /// Prepend a `RefcountInc` before every `VariableDecl` whose init aliases
 /// a live `HeapShared`, so each alias's scope-exit `RefcountDec` balances.
@@ -78,14 +85,31 @@ fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
         .filter(|p| p.rc_convention == ParamRcConvention::Borrows)
         .map(|p| p.id)
         .collect();
+    // The bindings whose pair is net-zero are stamped here, once, so
+    // `drop_insertion` reads the answer rather than recomputing it: that pass
+    // folds a first store into a declaration before it walks, so a set computed
+    // on each side would see two different bodies — and a declaration that
+    // gained an initialiser after the fact would take the dec without the inc.
+    let covered = covered_aliases(&f.body, &local_tys);
+    for l in f.locals.iter_mut() {
+        l.set_refcount_pair_is_net_zero(covered.contains(&l.id));
+    }
     let mut walker = Walker {
         ids,
         local_tys: &local_tys,
         local_nullability: &local_nullability,
         param_nullability: &param_nullability,
         borrows_params: &borrows_params,
+        covered: &covered,
     };
     walker.rewrite_block(&mut f.body);
+    // The body's tail is its implicit return; a nested block's tail is not.
+    let tail_inc = f
+        .body
+        .result
+        .as_deref()
+        .and_then(|tail| walker.return_co_own_inc(tail));
+    f.body.stmts.extend(tail_inc);
 }
 
 struct Walker<'a> {
@@ -101,6 +125,9 @@ struct Walker<'a> {
     /// Parameters stamped `Borrows` (proven non-retaining + caller-dominated),
     /// whose co-ownership inc is elided. See [`rewrite_function`].
     borrows_params: &'a HashSet<ParamId>,
+    /// The bindings stamped `refcount_pair_is_net_zero` — an alias of an
+    /// enclosing binding that nothing hands on. See [`covered_aliases`].
+    covered: &'a HashSet<LocalId>,
 }
 
 impl axle_hir::NodeBuilder for Walker<'_> {
@@ -161,6 +188,7 @@ impl<'a> Walker<'a> {
                 class_id,
                 inner: Box::new(inner),
                 atomicity: Default::default(),
+                last_drop: Default::default(),
             },
         );
         HirStmt::new(HirStmtKind::Expression(dec), span)
@@ -246,41 +274,77 @@ impl<'a> Walker<'a> {
     }
 
     /// Emit a co-ownership `RefcountInc` for every strong-refcounted
-    /// (`Shared` / `Nullable<Shared>`) payload an `EnumCtor` reachable in
-    /// `expr` **aliases** — the enum takes a new strong reference the
-    /// scope-exit `DropEnumPayload` will `RefcountDec`, so the inc balances
-    /// the pair (`MovedOutCollector` excludes strong-refcounted enum
-    /// payloads from the move set, so the source keeps its own dec — co-own,
-    /// not a move). A fresh-allocation payload (`new shared T()` /
-    /// `Shared`-returning call) gets none: its strong count already starts
-    /// at 1 and *is* the enum's ownership, exactly like a fresh
-    /// `SharedAlloc` binding.
+    /// (`Shared` / `Nullable<Shared>`) operand an aggregate reachable in
+    /// `expr` **aliases** — an `EnumCtor` payload, released by the scope-exit
+    /// `DropEnumPayload`, or a struct literal field, released by the struct's
+    /// destructor when the value is torn down (`StackDtor`). Either takes a
+    /// new strong reference, so the inc balances the pair; `MovedOutCollector`
+    /// moves neither out, so the source keeps its own dec — co-own, not a
+    /// move. A fresh-allocation operand (`new shared T()` / `Shared`-returning
+    /// call) gets none: its strong count already starts at 1 and *is* the
+    /// aggregate's ownership, exactly like a fresh `SharedAlloc` binding.
+    ///
+    /// A struct literal nothing tears down — a moved-out binding, one whose
+    /// other owning fields were handed in from elsewhere — keeps the inc with
+    /// no matching dec: one count leaked, against the underflow the missing
+    /// inc costs every literal that *is* torn down.
     ///
     /// Descends through `Cast`, an `Assign` value, and the value-out
     /// conditional branches (`match` / `?:` / `??` arms — the positions a
-    /// bound enum local can be constructed at through a runtime branch) via
+    /// bound aggregate can be constructed at through a runtime branch) via
     /// the shared [`axle_hir::HirExpr::as_control_flow`] projection. It does
     /// **not** descend into a nested block's statements (re-emitted by the
     /// statement walk) nor a hoisted-scope body, so no site is counted
     /// twice.
-    fn collect_enum_ctor_incs(&mut self, expr: &HirExpr, out: &mut Vec<HirStmt>) {
+    fn collect_aggregate_incs(&mut self, expr: &HirExpr, out: &mut Vec<HirStmt>) {
         if let HirExprKind::EnumCtor { payload, .. } = &expr.kind {
             for arg in payload {
-                if is_inc_balanced_shared(&arg.ty) {
-                    if let Some(src) = self.aliased_shared_source(arg) {
-                        let inc = self.mk_inc_stmt(src, expr.span);
-                        out.push(inc);
-                    }
-                }
+                self.co_own_operand(arg, expr.span, out);
+            }
+        } else if let HirExprKind::StructInit(literal) = &expr.kind {
+            for field in &literal.fields {
+                self.co_own_operand(&field.value, expr.span, out);
             }
         } else if let HirExprKind::Cast(c) = &expr.kind {
-            self.collect_enum_ctor_incs(&c.expr, out);
+            self.collect_aggregate_incs(&c.expr, out);
         } else if let HirExprKind::Assign(a) = &expr.kind {
-            self.collect_enum_ctor_incs(&a.value, out);
+            self.collect_aggregate_incs(&a.value, out);
         } else if let Some(cf) = expr.as_control_flow() {
             // Value-out conditional branches (`match` / `?:` / `??` arms).
-            cf.for_each_branch(|b| self.collect_enum_ctor_incs(b, out));
+            cf.for_each_branch(|b| self.collect_aggregate_incs(b, out));
         }
+    }
+
+    /// Push the `RefcountInc` an aggregate operand owes when it aliases a live
+    /// strong reference.
+    fn co_own_operand(&mut self, operand: &HirExpr, span: Span, out: &mut Vec<HirStmt>) {
+        if !is_inc_balanced_shared(&operand.ty) {
+            return;
+        }
+        if let Some(src) = self.aliased_shared_source(operand) {
+            let inc = self.mk_inc_stmt(src, span);
+            out.push(inc);
+        }
+    }
+
+    /// The `RefcountInc` a returned strong reference owes, when it aliases a
+    /// parameter or a projection.
+    ///
+    /// The caller binds a call's result as a sole owner and releases it, so
+    /// the value handed back must carry a count of its own. A parameter's is
+    /// its caller's — `own` on a `Shared<T>` lends one more reference, it does
+    /// not give up the caller's — and a projection's is its container's. A bare
+    /// local needs none: `drop_insertion` skips the scope-exit dec of a local
+    /// the exit value reads, so that local's own count is what leaves.
+    fn return_co_own_inc(&mut self, value: &HirExpr) -> Option<HirStmt> {
+        if !is_inc_balanced_shared(&value.ty) {
+            return None;
+        }
+        let src = self.aliased_shared_source(value)?;
+        if matches!(src.kind, HirExprKind::Local(_)) {
+            return None;
+        }
+        Some(self.mk_inc_stmt(src, value.span))
     }
 }
 
@@ -296,12 +360,12 @@ impl HirStmtRewrite for Walker<'_> {
             Some((HirExprKind::Assign(a), span)) => self.balance_assign(a, span),
             _ => Vec::new(),
         };
-        // A tail-**result** `EnumCtor` — `fn make() : Cell { Cell::Full(s) }`
+        // A tail-**result** aggregate — `fn make() : Cell { Cell::Full(s) }`
         // lowers the construction to the block result — co-owns its `Shared`
-        // payload; its inc is appended to `stmts` so it runs before the tail
-        // construction, matching the caller-side `DropEnumPayload` dec.
+        // operand; its inc is appended to `stmts` so it runs before the tail
+        // construction, matching the caller-side teardown dec.
         if let Some(result) = block.result.as_deref() {
-            self.collect_enum_ctor_incs(result, &mut tail_pre);
+            self.collect_aggregate_incs(result, &mut tail_pre);
         }
         block.stmts.extend(tail_pre);
         // `walk_block_rewrite` leaves `block.result` untouched; a tail `match`
@@ -314,11 +378,14 @@ impl HirStmtRewrite for Walker<'_> {
     fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
         // A `let q = p` aliasing a strong-refcount binding gets its `RefcountInc`
         // prepended here; assignments go through `balance_assign`. Each arm also
-        // scans its leading value expression for an enum-built `Shared` payload,
-        // disjoint from the nested-statement and value-block walks, so no
-        // `EnumCtor` is balanced twice.
+        // scans its leading value expression for an aggregate-held `Shared`
+        // operand, disjoint from the nested-statement and value-block walks, so
+        // no aggregate is balanced twice.
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            if is_inc_balanced_shared(&decl.ty) {
+            // A net-zero binding takes no share: the binding it aliases outlives
+            // it, and nothing reads it but a projection. `drop_insertion`
+            // withholds the matching dec from the same stamp.
+            if is_inc_balanced_shared(&decl.ty) && !self.covered.contains(&decl.local) {
                 if let Some(init) = &decl.init {
                     if let Some(src) = self.aliased_shared_source(init) {
                         let inc = self.mk_inc_stmt(src, stmt.span);
@@ -327,16 +394,17 @@ impl HirStmtRewrite for Walker<'_> {
                 }
             }
             if let Some(init) = &decl.init {
-                self.collect_enum_ctor_incs(init, out);
+                self.collect_aggregate_incs(init, out);
             }
         } else if let HirStmtKind::Expression(e) = &stmt.kind {
             if let HirExprKind::Assign(a) = &e.kind {
                 let pre = self.balance_assign(a, stmt.span);
                 out.extend(pre);
             }
-            self.collect_enum_ctor_incs(e, out);
+            self.collect_aggregate_incs(e, out);
         } else if let HirStmtKind::Return(Some(e)) = &stmt.kind {
-            self.collect_enum_ctor_incs(e, out);
+            self.collect_aggregate_incs(e, out);
+            out.extend(self.return_co_own_inc(e));
         }
         // Balance shared aliases inside value-position blocks (a `match` arm
         // body `=> { let q = p; q }`) that `walk_stmt_rewrite` does not reach.
@@ -350,7 +418,7 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_hir::{
         AccessBytes, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirFieldExpr,
-        HirLocal, HirNodeId, HirParameter, HirVariableDecl, TypeId,
+        HirFieldInit, HirLocal, HirNodeId, HirParameter, HirStructInit, HirVariableDecl, TypeId,
     };
 
     use super::*;
@@ -819,5 +887,114 @@ mod tests {
             0,
             "a Borrows Shared param must not be ref-incremented — the pair is net-zero"
         );
+    }
+
+    /// `Holder { s: value }` — a struct literal with one `Shared` field.
+    fn struct_literal(value: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::User(TypeId::new(3)),
+            HirExprKind::StructInit(HirStructInit {
+                ty: TypeId::new(3),
+                fields: vec![HirFieldInit {
+                    index: 0,
+                    value,
+                    span: sp(),
+                }],
+                name_span: sp(),
+            }),
+        )
+    }
+
+    /// `let h = Holder { s: sc };` — the literal's field is a second strong
+    /// reference the struct's destructor releases at `h`'s teardown, while
+    /// `sc` keeps its own dec. Without the inc the count drops twice from one
+    /// and the second decrement aborts on an underflow.
+    #[test]
+    fn test_balance_struct_literal_shared_field_alias_emits_inc() {
+        let prog = run_on(
+            vec![
+                local(0, shared_ty()),
+                local(1, HirType::User(TypeId::new(3))),
+            ],
+            vec![
+                decl(0, shared_ty(), shared_alloc()),
+                decl(
+                    1,
+                    HirType::User(TypeId::new(3)),
+                    struct_literal(local_expr(0, shared_ty())),
+                ),
+            ],
+        );
+        assert_eq!(
+            count_incs(&prog.functions[0].body),
+            1,
+            "a struct literal co-owning a live Shared must raise its count"
+        );
+    }
+
+    /// A field built by `new shared T()` starts its own count at 1, which is
+    /// the struct's — no inc.
+    #[test]
+    fn test_balance_struct_literal_fresh_shared_field_emits_no_inc() {
+        let prog = run_on(
+            vec![local(1, HirType::User(TypeId::new(3)))],
+            vec![decl(
+                1,
+                HirType::User(TypeId::new(3)),
+                struct_literal(shared_alloc()),
+            )],
+        );
+        assert_eq!(count_incs(&prog.functions[0].body), 0);
+    }
+
+    /// A one-function program with a `Consumes` `Shared` parameter whose body
+    /// is `stmts`, ending on `result` when given.
+    fn run_on_param_body(stmts: Vec<HirStmt>, result: Option<HirExpr>) -> HirProgram {
+        let mut body = HirBlock::new(stmts, sp());
+        body.result = result.map(Box::new);
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            params: vec![shared_param(1, ParamRcConvention::Consumes)],
+            return_type: shared_ty(),
+            body,
+            locals: vec![local(0, shared_ty())],
+            span: sp(),
+            ..Default::default()
+        });
+        run(&mut prog);
+        prog
+    }
+
+    /// `return s;` on a `Shared` parameter hands the caller a reference the
+    /// caller releases as a call result; the parameter's own count stays its
+    /// caller's. Without the inc the two releases share one count.
+    #[test]
+    fn test_return_shared_param_emits_inc() {
+        let ret = HirStmt::new(HirStmtKind::Return(Some(param_expr(1))), sp());
+        let prog = run_on_param_body(vec![ret], None);
+        assert_eq!(
+            count_incs(&prog.functions[0].body),
+            1,
+            "a returned Shared parameter must be co-owned at the return"
+        );
+    }
+
+    /// The same parameter as the body's tail — the implicit return.
+    #[test]
+    fn test_tail_shared_param_emits_inc() {
+        let prog = run_on_param_body(Vec::new(), Some(param_expr(1)));
+        assert_eq!(count_incs(&prog.functions[0].body), 1);
+    }
+
+    /// `return local;` moves the local's own count: its scope-exit dec is
+    /// skipped at that exit, so an inc here would leak one reference per call.
+    #[test]
+    fn test_return_shared_local_emits_no_inc() {
+        let ret = HirStmt::new(HirStmtKind::Return(Some(local_expr(0, shared_ty()))), sp());
+        let prog = run_on_param_body(vec![decl(0, shared_ty(), shared_alloc()), ret], None);
+        assert_eq!(count_incs(&prog.functions[0].body), 0);
     }
 }

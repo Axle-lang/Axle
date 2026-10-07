@@ -15,16 +15,24 @@
 //!
 //! The claim holds only if **every** assignment to the field, anywhere in the
 //! program, allocates the same count: one assignment with a different (or
-//! dynamic) count invalidates the whole field, and [`scan`] refuses it. The
-//! direction is conservative — a field with any unaccounted write stays `Header`,
-//! keeping the load and its guard; only a fully-accounted field earns `Const(n)`.
+//! dynamic) count invalidates the whole field, and [`scan`] refuses it. A count
+//! that arrives as a **constructor parameter** adds a second enumeration: the
+//! value lives at the construction sites, so [`constructors`] requires every
+//! site of the class's own constructor to pass the same compile-time constant,
+//! and the class to declare exactly one constructor (a site names no
+//! constructor, so two leave the sites unattributable). One site that passes a
+//! runtime value, or two that disagree, disqualifies the field. The direction
+//! is conservative — a field with any unaccounted write or site stays `Header`,
+//! keeping the load and its guard; only a fully-accounted field earns
+//! `Const(n)`.
 //!
 //! Entry: `len_source` has run, so a field-rooted access already carries
 //! `Header`. Exit: such an access carries `Const(n)` when its field qualifies,
-//! and is untouched otherwise. Submodules: [`candidates`], [`count`], [`scan`],
-//! [`stamp`].
+//! and is untouched otherwise. Submodules: [`candidates`], [`constructors`],
+//! [`count`], [`scan`], [`stamp`].
 
 mod candidates;
+mod constructors;
 mod count;
 mod scan;
 mod stamp;

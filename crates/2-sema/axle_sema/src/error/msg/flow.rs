@@ -317,6 +317,15 @@ impl SemanticError {
     );
 
     def_error!(
+        main_wrong_signature(params: &str, ret: &str) = E0001,
+        "`fn main({params}) : {ret}` is not an entry point — `main` takes no \
+         parameters and returns `i32` or `void`",
+        hint = "Declare `fn main() : i32`. The command line is read through \
+                `std::sys::process`: `process::argc()` counts the arguments and \
+                `process::argAt(i)` reads one."
+    );
+
+    def_error!(
         for_of_non_range_iterable(found: &str) = E0517,
         "`for … of <expr>` iterates a range or an array, and `{found}` is \
          neither",

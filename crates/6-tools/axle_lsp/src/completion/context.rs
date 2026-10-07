@@ -25,9 +25,10 @@ pub(super) enum CompletionContext {
     /// Plain identifier in expression position. `prefix` is the
     /// partial word the user already typed.
     BareIdent { prefix: String },
-    /// Just after an `@` — a doc-comment tag (`@param`, `@return`, …)
-    /// or an annotation name (`@vectorize`, `@inline`, …). The partial
-    /// tag already typed is left to the client to filter on.
+    /// Just after an `@` — a doc-comment tag (`@param`, `@return`, …), a
+    /// loop hint (`@vectorize`, `@unroll`) or a declaration annotation
+    /// (`@heat`, `@float`, …). The partial tag already typed is left to the
+    /// client to filter on.
     AfterAt,
     /// Inside a string literal — suppress completion.
     InString,

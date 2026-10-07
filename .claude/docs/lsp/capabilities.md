@@ -6,8 +6,8 @@ advertised set is declared in one place — `capabilities.rs`
 serving module.
 "Implemented" means the feature ships and the handler covers the
 common cases listed; "Partial" means the handler ships but caveats
-apply; "Planned" means the method will land but has no implementation today; "Not planned"
-means we have no use case today.
+apply; "Planned" means the method will land but has no implementation; "Not planned"
+means it has no use case.
 
 ## Lifecycle
 
@@ -15,17 +15,17 @@ means we have no use case today.
 |---|---|---|
 | `initialize` / `initialized` | Implemented | Advertises every capability listed below. Server name + version reported via `serverInfo`. |
 | `shutdown` / `exit` | Implemented | Delegates to tower-lsp. |
-| `$/cancelRequest` | Partial | tower-lsp processes the message; in-flight handlers don't check cancellation tokens (no long-running pure-Rust work today). |
+| `$/cancelRequest` | Partial | tower-lsp processes the message; in-flight handlers don't check cancellation tokens (no handler runs long-running pure-Rust work). |
 
 ## Text synchronisation
 
 | Method | Status | Notes |
 |---|---|---|
 | `textDocument/didOpen` | Implemented | Inserts the document, kicks off the initial analyse, publishes diagnostics. |
-| `textDocument/didChange` | Implemented (FULL sync) | Sync kind is `TextDocumentSyncKind::FULL`. INCREMENTAL is planned but not yet wired — the rope is reconstructed from the full text on each change. Lex / parse / sema all run in **recovering** mode, so a mid-edit syntax or type error never blanks navigation, completion or semantic tokens — the recovered (partial) HIR is served while the errors publish separately. See [`README.md`](README.md) §"Pipeline integration". |
+| `textDocument/didChange` | Implemented (FULL sync) | Sync kind is `TextDocumentSyncKind::FULL`. INCREMENTAL is planned and not wired — the rope is reconstructed from the full text on each change. Lex / parse / sema all run in **recovering** mode, so a mid-edit syntax or type error never blanks navigation, completion or semantic tokens — the recovered (partial) HIR is served while the errors publish separately. See [`README.md`](README.md) §"Pipeline integration". |
 | `textDocument/didClose` | Implemented | Drops the document; publishes an empty diagnostics list so stale squiggles disappear. |
 | `textDocument/didSave` | Implemented | Advertised via `TextDocumentSyncSaveOptions`; re-analyses the saved document immediately **and refreshes every other open document**, so a saved sibling propagates into cross-file analysis. |
-| `textDocument/willSave[WaitUntil]` | Not planned | Requires a formatter. |
+| `textDocument/willSave[WaitUntil]` | Not planned | The formatter runs on demand through `textDocument/formatting`; no pre-save hook is wired. |
 
 ## Diagnostics
 
@@ -39,11 +39,11 @@ means we have no use case today.
 | Method | Status | Notes |
 |---|---|---|
 | `textDocument/hover` | Implemented | Expression hover + declaration-identifier hover. Renders the type via the `render::render_type` SSOT, appends the symbol's doc comment (user + stdlib) and, for locals/params, a memory-behaviour block read off sema's stamps. See [`hover.md`](hover.md). |
-| `textDocument/definition` | Partial | Locals, parameters, free-function calls, fields, struct literals, scoped paths, casts (`as Type`) and `is` type-checks land. Methods resolve via `HirCallTarget::Method` to the owning class. Type targets land on the declaration head via `HirProgram::type_def_span` (so member-less types are reachable too). **Cross-file** targets resolve: the target URI comes from the span's source in the project-unit source map. Lambda captures are not yet covered. |
+| `textDocument/definition` | Partial | Locals, parameters, free-function calls, fields, struct literals, scoped paths, casts (`as Type`) and `is` type-checks land. Methods resolve via `HirCallTarget::Method` to the owning class. Type targets land on the declaration head via `HirProgram::type_def_span` (so member-less types are reachable too). **Cross-file** targets resolve: the target URI comes from the span's source in the project-unit source map. Lambda captures are not covered. |
 | `textDocument/declaration` | Implemented | Aliased to `definition` — Axle has no header/impl split, so a declaration and a definition are the same site. |
 | `textDocument/typeDefinition` | Implemented (`type_nav.rs`) | Expression / binding under the cursor → its type's declaration head (`type_def_span`). |
 | `textDocument/implementation` | Implemented (`type_nav.rs`) | `trait I` → its implementing classes. |
-| `textDocument/references` | Partial | Locals, parameters, free functions, and **user types** (class / struct / trait / enum — the declaration head plus every `new T()` / `T { … }` / `x as T` / `x is T` / `T::Variant` / `: T` occurrence, collected by `type_refs.rs`), **across project files** (each result's URI resolves from its span's source). Methods and fields not yet covered. |
+| `textDocument/references` | Partial | Locals, parameters, free functions, and **user types** (class / struct / trait / enum — the declaration head plus every `new T()` / `T { … }` / `x as T` / `x is T` / `T::Variant` / `: T` occurrence, collected by `type_refs.rs`), **across project files** (each result's URI resolves from its span's source). Methods and fields are not covered. |
 | `textDocument/documentHighlight` | Implemented (`highlight.rs`) | Single-file occurrences of the binding under the cursor. A local / parameter binding is reported `WRITE`, its uses `READ`; a function header is `TEXT`. (Bare-local assignment writes can't be split out — `HirLValue` carries no source span — so they read as `READ`.) |
 
 ## Symbols + outline
@@ -57,12 +57,12 @@ means we have no use case today.
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/completion` | Implemented (context-aware) | 8 contexts: AfterDot, AfterScope, InImport, AfterColon, AfterNew, BareIdent, InString, InComment. See [`completion.md`](completion.md). |
+| `textDocument/completion` | Implemented (context-aware) | 9 contexts: AfterDot, AfterScope, InImport, AfterColon, AfterNew, BareIdent, AfterAt (a doc-comment tag, or a declaration annotation from the document's own vocabulary), InString, InComment. See [`completion.md`](completion.md). |
 | `completionItem/resolve` | Implemented | Advertised (`resolve_provider: true`). The initial list ships a compact `data` descriptor per item; the stdlib doc text is fetched lazily in `resolve` so a large prelude doesn't pay the doc-render cost up front. |
 | `textDocument/signatureHelp` | Implemented | Locates the enclosing call (receiver-offset aware for method calls) and renders its signature via the shared `render::param_labels`. `active_parameter` counts the top-level commas in the rope between `(` and the cursor. |
-| `textDocument/codeAction` | Partial | Quick-fixes: `E0002` (undefined variable) "did you mean" via Levenshtein over in-scope symbols, stdlib auto-import (`use std::…` insertion), and the `let` → `const` edit for the prefer-const lint. The offending name is read from the diagnostic's structured `SemanticErrorData` payload, falling back to parsing the message text. Other codes (`E0014` undefined type, `E0015` method not found, `E0016` field not found) have no fix. Reads `report.or(last_good_analysis)` so fixes stay live mid-edit. |
+| `textDocument/codeAction` | Partial | Quick-fixes: `E0002` (undefined variable) "did you mean" via Levenshtein over in-scope symbols, stdlib auto-import (`use std::…` insertion), and the `let` → `const` edit for the prefer-const lint. The offending name is read from the diagnostic's structured `SemanticErrorData` payload, falling back to parsing the message text. Other codes (`E0014` undefined type, `E0015` method not found, `E0016` field not found) have no fix. Reads `Document::name_analyses()` — the current analysis, then the last good one — so fixes stay live mid-edit. |
 | `codeAction/resolve` | Not planned | Actions ship fully resolved. |
-| `textDocument/rename` | Partial | Locals, parameters, free functions, and **user types** (class / struct / trait / enum — the rename rewrites the declaration head and every `new T()` / `T { … }` / `x as T` / `x is T` / `T::Variant` / `: T` use, with the synthetic `T::__ctor` key remapped); the `WorkspaceEdit` groups edits **per URI**, so a project-wide rename touches every file that references the symbol. Methods and fields are still refused with a structured error. |
+| `textDocument/rename` | Partial | Locals, parameters, free functions, and **user types** (class / struct / trait / enum — the rename rewrites the declaration head and every `new T()` / `T { … }` / `x as T` / `x is T` / `T::Variant` / `: T` use, with the synthetic `T::__ctor` key remapped); the `WorkspaceEdit` groups edits **per URI**, so a project-wide rename touches every file that references the symbol. Methods and fields are refused with a structured error. |
 | `textDocument/prepareRename` | Implemented | `rename::prepare` returns `RangeWithPlaceholder` from `word_at_offset` over the rope, so the client validates the target before prompting. |
 | `textDocument/formatting` | Implemented | Full-document formatting via `axle_fmt` (`requests::on_formatting`), configured from the project's `axle.toml` `[fmt]` section (`server::fmt_config_for`). |
 | `textDocument/rangeFormatting` / `onTypeFormatting` | Not planned | The formatter reflows whole declarations; partial-range / on-type formatting isn't wired. |
@@ -98,7 +98,7 @@ means we have no use case today.
 | `workspace/didChangeConfiguration` | Not planned | Client-side settings (`axle.inlayHints.*`, `axle.completion.snippets`, …) are applied through VS Code middleware filters; the server has no settings to receive. |
 | `workspace/didChangeWatchedFiles` | Implemented | Registered dynamically in `initialized` for `**/*.axle`. On an external change the server re-analyses every open document so cross-file resolution stays current (same refresh as `didSave`). |
 | `workspace/configuration` | Not planned | Same rationale as `didChangeConfiguration`. |
-| `workspace/executeCommand` | Not planned | No custom commands today. |
+| `workspace/executeCommand` | Not planned | No custom commands. |
 | `workspace/applyEdit` | Not planned (server side) | Server doesn't initiate edits — `rename` returns a `WorkspaceEdit` and the client applies it. |
 
 ## Misc

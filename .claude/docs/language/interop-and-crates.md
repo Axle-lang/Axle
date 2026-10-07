@@ -132,7 +132,8 @@ Expands to exactly the declarations the long form produces — the same AST
 node, under the block's ABI, each member parsing its own annotations — plus
 the one thing the long form cannot say: which library the symbols come
 from. That reaches the link line as
-`Program::link_libs`, beside whatever `axle.toml`'s `[link]` and
+`HirProgram::link_libs` — sema derives the list from the declarations that
+survive target selection — beside whatever `axle.toml`'s `[link]` and
 `--link-lib` already asked for.
 
 The library is the **crate's**, and it travels with it: a dependency whose
@@ -142,9 +143,9 @@ both single-crate entry points in `pipeline::emit` (`compile_to_binary_with_opts
 for one source, `compile_emit_unit` for a resolved unit) and the workspace one
 in `pipeline::workspace`, over every member — because the artefact is one
 binary and the linker is asked once. A path that parses the block and does not
-append `Program::link_libs` to the linker's options loses the answer silently:
-the only symptom is an `undefined symbol` at link time, with no dependency edge
-needed to reach it.
+append `HirProgram::link_libs` to the linker's options loses the answer
+silently: the only symptom is an `undefined symbol` at link time, with no
+dependency edge needed to reach it.
 
 ### Callbacks
 

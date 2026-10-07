@@ -136,15 +136,10 @@ fn lower_named_alloc(
             )
         }
         AllocShape::Heap => {
-            // Stdlib handle classes are i32 registry handles: `new AtomicI32(7)`
-            // lowers to a direct call to the native `_new(7)` returning the
-            // handle verbatim, typed `User(id)` with no `HeapOwned` wrap, so a
-            // declared `let ai : AtomicI32` matches without a cast.
+            // A handle class is the native's own handle, unwrapped, so that
+            // `let ai : AtomicI32 = new AtomicI32(7)` types without a cast.
             if ctx.program.stdlib_handle_classes.contains(&ty_id) {
-                // Validate the user-supplied arg count + types
-                // against the synthetic ctor — without this guard a
-                // stdlib handle class silently accepts a wrong-arity
-                // call.
+                // The ctor is synthetic: nothing else holds the call to its arity.
                 ctor_check::check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
                 return ctx.make_expr(
                     span,

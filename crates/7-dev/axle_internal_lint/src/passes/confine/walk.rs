@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 
 use syn::visit::{self, Visit};
 
+use super::function_table::{FunctionTableBindings, PatIdents};
 use super::table::Shape;
 use crate::passes::hir_fields::NODE_STRUCTS;
 use crate::passes::{impl_item_is_test_gated, item_is_test_gated, line_of};
@@ -53,6 +54,7 @@ pub(super) fn found_in(
         shape,
         subject,
         handles: BTreeSet::new(),
+        fn_table: FunctionTableBindings::default(),
         out: Vec::new(),
     };
     walk.visit_file(&file.ast);
@@ -67,6 +69,9 @@ struct Walk<'a> {
     /// out — through `let`, a `let … else`, or a closure parameter applied to
     /// such a value. A subject field read off one of these is the finding.
     handles: BTreeSet<String>,
+    /// The identifiers bound to a function of the program's function table, for
+    /// [`Shape::FunctionNameAsIdentity`].
+    fn_table: FunctionTableBindings,
     out: Vec<(usize, String)>,
 }
 
@@ -165,7 +170,8 @@ impl Walk<'_> {
             | Shape::HirNodeFieldRead
             | Shape::HirNodeFieldWrite
             | Shape::DistinctMatchArms(_)
-            | Shape::CallArgLiteral { .. } => {}
+            | Shape::CallArgLiteral { .. }
+            | Shape::FunctionNameAsIdentity => {}
         }
     }
 }
@@ -209,6 +215,9 @@ impl<'ast> Visit<'ast> for Walk<'_> {
     /// `let local = cg.current_local(id);` / `let Some(f) = cg.current_fn()
     /// else { … };` — every identifier the binding introduces holds a node.
     fn visit_local(&mut self, local: &'ast syn::Local) {
+        if matches!(self.shape, Shape::FunctionNameAsIdentity) {
+            self.fn_table.bind_local(local);
+        }
         if self.anchors_nodes() {
             if let Some(init) = &local.init {
                 if self.is_hir_node_expr(&init.expr) {
@@ -264,6 +273,9 @@ impl<'ast> Visit<'ast> for Walk<'_> {
     /// The provenance anchor is what keeps the read subject a node rather than
     /// a word.
     fn visit_expr_for_loop(&mut self, f: &'ast syn::ExprForLoop) {
+        if matches!(self.shape, Shape::FunctionNameAsIdentity) {
+            self.fn_table.bind_for(f);
+        }
         if matches!(self.shape, Shape::HirNodeFieldWrite)
             && !matches!(&*f.expr, syn::Expr::Range(_))
         {
@@ -272,6 +284,17 @@ impl<'ast> Visit<'ast> for Walk<'_> {
             self.handles.extend(idents.out);
         }
         visit::visit_expr_for_loop(self, f);
+    }
+
+    /// The finding: `f.name == …` / `… != f.name` where `f` came from the
+    /// program's function table.
+    fn visit_expr_binary(&mut self, b: &'ast syn::ExprBinary) {
+        if matches!(self.shape, Shape::FunctionNameAsIdentity) {
+            for line in self.fn_table.name_comparisons(b) {
+                self.out.push((line, ".name compared".to_string()));
+            }
+        }
+        visit::visit_expr_binary(self, b);
     }
 
     fn visit_expr_field(&mut self, field: &'ast syn::ExprField) {
@@ -330,6 +353,9 @@ impl<'ast> Visit<'ast> for Walk<'_> {
                 self.bind_closure_params(arg);
             }
         }
+        if matches!(self.shape, Shape::FunctionNameAsIdentity) {
+            self.fn_table.bind_closures_applied(call);
+        }
         visit::visit_expr_method_call(self, call);
     }
 
@@ -385,18 +411,6 @@ impl<'ast> Visit<'ast> for PatPaths {
     fn visit_path(&mut self, path: &'ast syn::Path) {
         self.out.push(path.clone());
         visit::visit_path(self, path);
-    }
-}
-
-/// Every identifier a pattern binds.
-struct PatIdents {
-    out: Vec<String>,
-}
-
-impl<'ast> Visit<'ast> for PatIdents {
-    fn visit_pat_ident(&mut self, pat: &'ast syn::PatIdent) {
-        self.out.push(pat.ident.to_string());
-        visit::visit_pat_ident(self, pat);
     }
 }
 

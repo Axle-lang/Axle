@@ -149,8 +149,10 @@ impl Walker<'_> {
             // Each strong binding keeps its own scope-exit dec, balanced by the
             // inc `refcount_balance` prepends at every alias site — no inc, no
             // dec. A call argument is a borrow, so a moved-out skip would still
-            // own its count.
-            if scope_exit_dec_due(decl.init.as_ref(), &self.local_tys)
+            // own its count. A binding `refcount_balance` stamped net-zero took
+            // no share, so it owes no release either.
+            if !self.net_zero_pairs.contains(&decl.local)
+                && scope_exit_dec_due(decl.init.as_ref(), &self.local_tys)
                 && !self.consumed_by_transition(decl.local)
             {
                 self.register_cleanup(decl.local);
