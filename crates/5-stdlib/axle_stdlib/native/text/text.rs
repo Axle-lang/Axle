@@ -64,12 +64,7 @@ fn __axle_stdlib_text___string_concat(a: AxleString, b: AxleString) -> AxleStrin
 fn __axle_stdlib_text___txtFormatDecimal(v: i64) -> AxleString {
     let negative = v < 0;
     let mag: u64 = v.unsigned_abs(); // correct for i64::MIN, unlike `-v`
-    let mut digits = 1usize;
-    let mut t = mag / 10;
-    while t > 0 {
-        digits += 1;
-        t /= 10;
-    }
+    let digits = mag.checked_ilog10().map_or(1, |log| log as usize + 1);
     let len = digits + negative as usize;
     AxleString::build(len, |buf| {
         let mut m = mag;
@@ -287,29 +282,44 @@ impl Write for StackBuf<'_> {
 /// order of 310 (integer digits). 512 bytes covers both with margin.
 const F64_STACK_BUF_LEN: usize = 512;
 
-/// `std/text::__f64ToString(v : f64) : string` — IEEE-754 double formatted
-/// via `Display`, backing `f64ToString`. Formats into a stack buffer (no
-/// intermediate heap `String`) and builds the `AxleString` in a single
-/// allocation from the filled prefix; on the (never observed for a real
-/// `f64`, but never assumed) overflow of `F64_STACK_BUF_LEN` it falls back
-/// to the heap-allocating `to_string()` path rather than truncating the
-/// value.
-#[axle_native]
-fn __axle_stdlib_text___f64ToString(v: f64) -> AxleString {
+/// Stack buffer for the common case: most doubles print in well under this, so
+/// the zero fill the array costs stays small.
+const F64_STACK_BUF_SHORT: usize = 64;
+
+/// Format `v` into an `N`-byte stack buffer and build the string from the
+/// filled prefix, or `None` when the text does not fit.
+///
+/// Built through [`AxleString::build`]: `Display` of a double is digits, sign,
+/// point and `inf` / `NaN` only, so the NUL scan `from_bytes` would run over the
+/// result has nothing to find.
+fn display_f64_in<const N: usize>(v: f64) -> Option<AxleString> {
     use std::fmt::Write as _;
-    let mut stack = [0u8; F64_STACK_BUF_LEN];
+    let mut stack = [0u8; N];
     let mut w = StackBuf {
         buf: &mut stack,
         len: 0,
     };
-    let outcome = write!(w, "{v}");
+    write!(w, "{v}").ok()?;
     // Copy the filled length out and let `w` (which holds `&mut stack`)
     // fall out of use, so the `&stack[..]` read below borrows freely.
     let len = w.len;
-    match outcome {
-        Ok(()) => AxleString::from_bytes(&stack[..len]),
-        Err(_) => AxleString::from_rust(v.to_string()),
-    }
+    Some(AxleString::build(len, |out| {
+        out.copy_from_slice(&stack[..len])
+    }))
+}
+
+/// `std/text::__f64ToString(v : f64) : string` — IEEE-754 double formatted
+/// via `Display`, backing `f64ToString`. Formats into a stack buffer (no
+/// intermediate heap `String`) and builds the `AxleString` in a single
+/// allocation from the filled prefix: a short buffer first, the full-range one
+/// when the text is longer, and on the (never observed for a real `f64`, but
+/// never assumed) overflow of both the heap-allocating `to_string()` path
+/// rather than truncating the value.
+#[axle_native]
+fn __axle_stdlib_text___f64ToString(v: f64) -> AxleString {
+    display_f64_in::<F64_STACK_BUF_SHORT>(v)
+        .or_else(|| display_f64_in::<F64_STACK_BUF_LEN>(v))
+        .unwrap_or_else(|| AxleString::from_rust(v.to_string()))
 }
 
 // `StringBuilder` and the byte-level string operations are pure-Axle
