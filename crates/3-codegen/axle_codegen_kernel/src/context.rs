@@ -46,10 +46,22 @@ impl Context {
     /// because what it says about a line of IR is more than a caller could
     /// reconstruct.
     ///
+    /// **The buffer is copied, not borrowed, and that is load-bearing.** An
+    /// LLVM IR lexer reads one byte past the last as its end-of-input sentinel,
+    /// so the buffer must end in `'\0'`; a bare `&str` hands it no such byte
+    /// (the non-owning `create_from_memory_range` requires none), and the lexer
+    /// then reads whatever the allocator left there — usually zero, which is
+    /// why the bug hides. `create_from_memory_range_copy` allocates an
+    /// LLVM-owned buffer, zero-fills the sentinel and copies the text in, so
+    /// every caller is sentinel-correct without spelling the dance. The buffer
+    /// is then owned by LLVM through the parse, and parsing interns names and
+    /// constants into the context, so the returned module references neither
+    /// the copy nor the caller's `text`.
+    ///
     /// # Errors
     /// LLVM's message when `text` is not well-formed IR.
     pub fn parse_ir(&self, text: &[u8], label: &str) -> Result<Module<'_>, String> {
-        let buffer = MemoryBuffer::create_from_memory_range(text, label);
+        let buffer = MemoryBuffer::create_from_memory_range_copy(text, label);
         self.0
             .create_module_from_ir(buffer)
             .map(Module::adopt)

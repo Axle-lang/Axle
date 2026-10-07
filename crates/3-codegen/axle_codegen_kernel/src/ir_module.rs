@@ -12,6 +12,7 @@
 //! Wrapping removes them from reach rather than asking every reader to know
 //! which are safe here.
 
+use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context as LlvmContext;
 use inkwell::module::{FlagBehavior, Linkage as LlvmLinkage, Module as LlvmModule};
 use inkwell::values::BasicValue;
@@ -177,6 +178,31 @@ impl<'ctx> Module<'ctx> {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.get_first_function().is_none() && self.0.get_first_global().is_none()
+    }
+
+    /// Stamp the string attribute `key = value` on every **definition** in this
+    /// module — every function with a body. A declaration is another module's
+    /// body, so it stays bare; a function already carrying `key` is left as it
+    /// is, so the stamp is idempotent across the sites that reach for it.
+    ///
+    /// The one whole-module sweep for a per-body attribute: a synthesised thunk
+    /// and the folded stdlib bodies never go through a declaration-time plan,
+    /// so a decision that holds for every body has to be stamped here.
+    pub fn stamp_string_attribute_on_definitions(&self, key: &str, value: &str) {
+        let context = self.0.get_context();
+        for f in self.functions() {
+            if f.block_count() == 0 {
+                continue;
+            }
+            if f.llvm()
+                .get_string_attribute(AttributeLoc::Function, key)
+                .is_some()
+            {
+                continue;
+            }
+            let attribute = context.create_string_attribute(key, value);
+            f.llvm().add_attribute(AttributeLoc::Function, attribute);
+        }
     }
 
     /// Record `value` under the module flag `name`, unless one is already
