@@ -20,8 +20,7 @@ use std::{slice, str};
 use axle_common::abi::narrow_trap::Readings;
 
 use super::{native_throw, payload, registry, slot};
-use crate::arena;
-use crate::diag::diag_eprint;
+use crate::{arena, diag};
 
 /// Terminal abort path. Called by the codegen epilogue when an exception
 /// reaches a function with no enclosing try-scope and no outer caller
@@ -44,15 +43,13 @@ pub unsafe extern "C" fn axle_unhandled_exception() -> ! {
     // SAFETY: the pending exception object, read before the free below.
     let message = unsafe { payload::message_of(ptr) };
     match (class, message) {
-        (Some(class), Some(message)) => diag_eprint(format_args!(
-            "Axle runtime: unhandled exception {class}: {message}"
-        )),
-        (Some(class), None) => {
-            diag_eprint(format_args!("Axle runtime: unhandled exception {class}"))
+        (Some(class), Some(message)) => {
+            diag::report(format_args!("unhandled exception {class}: {message}"))
         }
+        (Some(class), None) => diag::report(format_args!("unhandled exception {class}")),
         // Neither the id nor the throw named a class.
-        (None, message) => diag_eprint(format_args!(
-            "Axle runtime: unhandled exception (class_id={class_id}): {}",
+        (None, message) => diag::report(format_args!(
+            "unhandled exception (class_id={class_id}): {}",
             message.unwrap_or("<no message>")
         )),
     }
@@ -87,23 +84,25 @@ pub unsafe extern "C" fn axle_unhandled_exception() -> ! {
 #[no_mangle]
 pub unsafe extern "C" fn axle_panic_msg(msg: *const u8) -> ! {
     const MAX_LEN: usize = 4096;
-    let text = if msg.is_null() {
-        "axle: panic".to_string()
+    // Borrowed pieces only: this path promises not to allocate (`diag`).
+    let (text, truncated) = if msg.is_null() {
+        ("panic", "")
     } else {
         let mut len = 0usize;
         while len < MAX_LEN && *msg.add(len) != 0 {
             len += 1;
         }
         let bytes = slice::from_raw_parts(msg, len);
-        let mut s = str::from_utf8(bytes)
-            .unwrap_or("axle: panic (non-utf8 message)")
-            .to_string();
-        if len == MAX_LEN {
-            s.push_str("\u{2026}(truncated)");
-        }
-        s
+        (
+            str::from_utf8(bytes).unwrap_or("panic (non-utf8 message)"),
+            if len == MAX_LEN {
+                "\u{2026}(truncated)"
+            } else {
+                ""
+            },
+        )
     };
-    diag_eprint(format_args!("axle: {}", text));
+    diag::report(format_args!("{text}{truncated}"));
     // SAFETY: libc's `exit`, which does not return.
     unsafe { libc::exit(1) }
 }
@@ -119,10 +118,7 @@ pub unsafe extern "C" fn axle_panic_msg(msg: *const u8) -> ! {
 /// to match the codegen-declared FFI signature.
 #[no_mangle]
 pub unsafe extern "C" fn axle_panic_oob(index: i64, len: i64) -> ! {
-    diag_eprint(format_args!(
-        "axle: index {} out of bounds for length {}",
-        index, len
-    ));
+    diag::report(format_args!("index {index} out of bounds for length {len}"));
     // SAFETY: libc's `exit`, which does not return.
     unsafe { libc::exit(1) }
 }
@@ -150,9 +146,8 @@ pub unsafe extern "C" fn axle_panic_narrow(value: i64, lo: i64, hi: i64, unsigne
     let value = Word(value, readings.value_is_unsigned());
     let window_unsigned = readings.window_is_unsigned();
     let (lo, hi) = (Word(lo, window_unsigned), Word(hi, window_unsigned));
-    diag_eprint(format_args!(
-        "axle: cannot narrow {} — the target holds {}..={}",
-        value, lo, hi
+    diag::report(format_args!(
+        "cannot narrow {value} — the target holds {lo}..={hi}"
     ));
     // SAFETY: libc's `exit`, which does not return.
     unsafe { libc::exit(1) }

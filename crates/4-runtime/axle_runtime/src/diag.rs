@@ -42,22 +42,68 @@ type DiagLine = StackStr<DIAG_LINE_BYTES>;
 /// Stamped over the tail of a line that did not fit.
 const TRUNCATION_MARKER: &str = " …";
 
+/// What every line the runtime writes on its own account starts with — an
+/// abort, a fault, a trap, an uncaught exception, a throw it narrates — so it
+/// reads apart from whatever the program printed before it. Prepended by
+/// [`abort_with_diag`] and [`report`], once: a caller passes the sentence
+/// alone, and the prefix cannot drift between two spellings of it.
+///
+/// [`diag_eprint`] adds nothing: its callers are report lines a harness parses
+/// under a prefix of their own.
+pub(crate) const RUNTIME_LINE_PREFIX: &str = "axle: ";
+
+/// Format `args` into one bounded line.
+///
+/// `write_str` is infallible, so the only `Err` a formatter can produce here
+/// comes from a `Display` impl the runtime does not use; it is dropped rather
+/// than reported, because a diagnostic path has nowhere to report to. The
+/// marker is stamped, not appended: a line that overran is full, so an appended
+/// marker is the first thing dropped and the clipped line would read as
+/// complete.
+fn compose(args: fmt::Arguments<'_>) -> DiagLine {
+    let mut line = DiagLine::new();
+    let _ = line.write_fmt(args);
+    line.mark_truncated(TRUNCATION_MARKER);
+    line
+}
+
+/// The line the runtime writes on its own account for `args`:
+/// [`RUNTIME_LINE_PREFIX`], then the caller's sentence.
+fn prefixed_line(args: fmt::Arguments<'_>) -> DiagLine {
+    compose(format_args!("{RUNTIME_LINE_PREFIX}{args}"))
+}
+
+/// Write `line` and its terminator to libc's stderr in one write.
+///
+/// One write because stderr is unbuffered: two are two syscalls and a point
+/// where another thread's line lands between them. The terminator takes the
+/// spare last byte of a buffer one byte longer than a line, never a byte of the
+/// line, for the reason [`compose`] stamps its marker: it must not be what the
+/// overrun eats. Without it the next diagnostic — or the shell prompt —
+/// continues this line.
+fn eprint_line(line: &DiagLine) {
+    let bytes = line.as_bytes();
+    let mut out = [0u8; DIAG_LINE_BYTES + 1];
+    let kept = bytes.len().min(DIAG_LINE_BYTES);
+    if let (Some(dst), Some(src)) = (out.get_mut(..kept), bytes.get(..kept)) {
+        dst.copy_from_slice(src);
+    }
+    if let Some(terminator) = out.get_mut(kept) {
+        *terminator = b'\n';
+    }
+    eprint_bytes(out.get(..=kept).unwrap_or(b"\n"));
+}
+
 /// Best-effort stderr write that never panics, unwinds or allocates.
 pub(crate) fn diag_eprint(args: fmt::Arguments<'_>) {
-    let mut line = DiagLine::new();
-    // `write_str` is infallible, so the only `Err` a formatter can produce
-    // here comes from a `Display` impl the runtime does not use. Dropped
-    // rather than reported: a diagnostic path has nowhere to report to.
-    let _ = line.write_fmt(args);
-    // Stamped, not appended: a line that overran is full, so an appended
-    // marker is the first thing dropped and the clipped line would read as
-    // complete.
-    line.mark_truncated(TRUNCATION_MARKER);
-    eprint_bytes(line.as_bytes());
-    // The terminator goes to the stream rather than into the buffer, for the
-    // same reason: it must not be what the overrun eats. Without it the next
-    // diagnostic — or the shell prompt — continues this line.
-    eprint_bytes(b"\n");
+    eprint_line(&compose(args));
+}
+
+/// [`diag_eprint`] of `args` behind [`RUNTIME_LINE_PREFIX`], without stopping:
+/// the line a trap or an uncaught exception writes before its own `exit`, or
+/// one a throw path narrates. `args` is the sentence alone, with no prefix.
+pub(crate) fn report(args: fmt::Arguments<'_>) {
+    eprint_line(&prefixed_line(args));
 }
 
 /// Write `bytes` to libc's stderr and flush, without allocating and without a
@@ -88,10 +134,11 @@ pub fn eprint_bytes(bytes: &[u8]) {
     }
 }
 
-/// [`diag_eprint`] followed by an unconditional abort — the shape for an
-/// unrecoverable runtime failure reached off a C-ABI entry point.
+/// [`diag_eprint`] of `args` behind [`RUNTIME_LINE_PREFIX`], followed by an
+/// unconditional abort — the shape for an unrecoverable runtime failure reached
+/// off a C-ABI entry point. `args` is the sentence alone, with no prefix.
 pub(crate) fn abort_with_diag(args: fmt::Arguments<'_>) -> ! {
-    diag_eprint(args);
+    eprint_line(&prefixed_line(args));
     // Through [`crate::halt`] rather than `libc::abort` directly, so the one
     // place that states why this is not `std::process::abort` stays the one
     // place that has to be right.
