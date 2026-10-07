@@ -5,7 +5,7 @@
 //! where a result was meant would type-check. They are what a *module* holds,
 //! so they are named after that.
 
-use inkwell::values::{BasicValue, FunctionValue, GlobalValue};
+use inkwell::values::{AnyValue, AsValueRef, BasicValue, FunctionValue, GlobalValue};
 
 use super::sealed::Wraps;
 use super::{FnRepr, Pointer, Value};
@@ -86,7 +86,6 @@ impl<'ctx> Function<'ctx> {
     /// would make a substring match answer about a neighbour.
     #[must_use]
     pub fn text(self) -> String {
-        use inkwell::values::AnyValue;
         self.0.print_to_string().to_string()
     }
 
@@ -102,6 +101,49 @@ impl<'ctx> Function<'ctx> {
             .as_pointer_value()
             .get_first_use()
             .is_none()
+    }
+
+    /// `true` when a personality function is attached. Meaningful only beside
+    /// an EH pad — [`Self::has_eh_pad`] — and Axle's polling model emits none.
+    #[must_use]
+    pub fn has_personality(self) -> bool {
+        self.0.has_personality_function()
+    }
+
+    /// `true` when any block holds an exception-handling pad — an `invoke`, a
+    /// `landingpad`, a `catchswitch` / `catchpad` / `cleanuppad` funclet, or the
+    /// `catchret` / `cleanupret` / `resume` that leaves one.
+    #[must_use]
+    pub fn has_eh_pad(self) -> bool {
+        self.blocks().any(|block| {
+            let mut inst = block.first_instruction();
+            while let Some(current) = inst {
+                if current.is_eh_pad() {
+                    return true;
+                }
+                inst = current.next();
+            }
+            false
+        })
+    }
+
+    /// Detach the personality function, leaving the body bare. Idempotent.
+    // The clear has no inkwell door — the read and the write do — so this is
+    // the one raw call here, granted on the item the way `ir_module` and
+    // `lld` grant theirs rather than widening the crate's `deny(unsafe_code)`.
+    #[allow(unsafe_code)]
+    pub fn clear_personality(self) {
+        use inkwell::llvm_sys::core::LLVMSetPersonalityFn;
+
+        if !self.0.has_personality_function() {
+            return;
+        }
+        // SAFETY: `self.0` is a live function value owned by this context;
+        // the C API reads only the value ref it wraps and the operand it is
+        // given (null clears the field), and dereferences no other pointer.
+        unsafe {
+            LLVMSetPersonalityFn(self.0.as_value_ref(), std::ptr::null_mut());
+        }
     }
 }
 

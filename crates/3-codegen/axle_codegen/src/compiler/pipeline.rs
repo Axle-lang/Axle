@@ -115,6 +115,7 @@ impl Compiler {
             // skipped, so this is the sole `globaldce`. Output is unchanged.
             self.strip_dead_globals(&module)?;
         }
+        post_link::stamp_stack_probes(&module, &self.effective_target());
         // ELF only: put each defined symbol in its own section so the linker's
         // `--gc-sections` can drop an unreferenced one — the manual equivalent
         // of `-ffunction-sections`. Runs after internalize/globaldce, and never
@@ -226,7 +227,12 @@ impl Compiler {
         machine: &Machine,
     ) -> Result<(), Vec<CodegenError>> {
         machine::run_pipeline(module, machine, self.opt_level.pipeline())
-            .map_err(|e| vec![CodegenError::from(e)])
+            .map_err(|e| vec![CodegenError::from(e)])?;
+        // The pipeline is the last stage that can contradict a function's
+        // declared shape (inferred `noreturn`, a Windows personality), so the
+        // invariants are re-asserted on its output, not before it runs.
+        post_link::normalize_module_attrs(module);
+        Ok(())
     }
 
     /// Whether this compile may tune for the machine it is running on.

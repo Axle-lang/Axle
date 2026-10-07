@@ -14,8 +14,14 @@ CLI passes stdlib + runtime) by need
 ([`bitcode-fold.md`](bitcode-fold.md)), prunes dead externals, and —
 when stdlib bitcode was merged — internalizes and runs a standalone
 `globaldce` at every level, so no dead stdlib body reaches the pass
-pipeline or object emit. See
-[`../optimization/overview.md`](../optimization/overview.md) for the
+pipeline or object emit. After the `default<O…>` pipeline runs,
+`post_link::normalize_module_attrs` re-asserts two attribute invariants LLVM's
+inference can contradict — the entry point is not `cold`, and a body with no EH
+pad carries no personality (Axle's polling exception model emits no
+`invoke` / `landingpad`). It never strips `noreturn`: the attribute is a fact
+about the body, so a never-returning function keeps it. See
+[`../optimization/attrs-fn.md`](../optimization/attrs-fn.md#invariants-re-asserted-on-the-finished-module).
+See [`../optimization/overview.md`](../optimization/overview.md) for the
 per-level pass pipeline.
 
 Every emission path ends in `module.verify()` (`verify_module`, mapped
