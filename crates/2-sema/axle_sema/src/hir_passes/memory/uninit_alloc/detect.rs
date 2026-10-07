@@ -5,13 +5,18 @@
 //! exhaustive-fill shape the rewrite can target. None of these
 //! functions mutate the HIR.
 
+use std::collections::HashSet;
+
 use axle_hir::{
     HirAssignExpr, HirExpr, HirExprKind, HirForPattern, HirLValue, HirStmt, HirStmtKind, LocalId,
 };
 
+use axle_hir_facts::loops::counted;
+use axle_hir_facts::place::addr_taken::AddressTaken;
+
 use super::local_uses::{
-    block_can_divert, expr_mutates_local, expr_references_local, stmt_references_local,
-    stmts_mutate_local,
+    block_can_divert, expr_mutates_local, expr_references_local, stmt_can_divert,
+    stmt_references_local, stmts_mutate_local,
 };
 use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
 
@@ -100,8 +105,34 @@ pub(super) fn for_loop_writes_all(stmt: &HirStmt, local: LocalId, count: i128) -
     if stmts_mutate_local(&body.stmts, idx_local) {
         return false;
     }
+    if !stores_each_index_once(&body.stmts, local, idx_local) {
+        return false;
+    }
+    if let Some(tail) = &body.result {
+        if expr_references_local(tail, local) {
+            return false;
+        }
+        // The induction-mutation guard above scans only `body.stmts`; a tail
+        // `result` (a block's last expression with no trailing `;`) sits outside
+        // it, so an `idx = …` / `idx++` parked there would slip past and break
+        // the "each index visited once" proof, leaving skipped elements as raw
+        // heap bytes.
+        if expr_mutates_local(tail, idx_local) {
+            return false;
+        }
+    }
+    true
+}
+
+/// `true` when `stmts` hold exactly one top-level `local[idx] = rhs` — over a
+/// read-only `rhs` that never reads `local` — and no other statement touches
+/// `local`.
+///
+/// The body half of the exhaustive-fill proof, shared by every loop form; the
+/// callers prove the range.
+fn stores_each_index_once(stmts: &[HirStmt], local: LocalId, idx_local: LocalId) -> bool {
     let mut total_writes = 0usize;
-    for s in &body.stmts {
+    for s in stmts {
         match top_level_indexed_store(s, local, idx_local) {
             StoreShape::Match { rhs } => {
                 total_writes += 1;
@@ -124,20 +155,45 @@ pub(super) fn for_loop_writes_all(stmt: &HirStmt, local: LocalId, count: i128) -
             StoreShape::Disqualifying => return false,
         }
     }
-    if let Some(tail) = &body.result {
-        if expr_references_local(tail, local) {
-            return false;
-        }
-        // The induction-mutation guard above scans only `body.stmts`; a tail
-        // `result` (a block's last expression with no trailing `;`) sits outside
-        // it, so an `idx = …` / `idx++` parked there would slip past and break
-        // the "each index visited once" proof, leaving skipped elements as raw
-        // heap bytes.
-        if expr_mutates_local(tail, idx_local) {
-            return false;
-        }
-    }
     total_writes == 1
+}
+
+/// `true` when `stmt` is `while (i < count) { …; i = i + 1 }` whose body stores
+/// `local[i]` exactly once and never reads `local`, with `i` known to be `0` when
+/// the loop starts (`zeroed`).
+///
+/// The `while` spelling of [`for_loop_writes_all`]: the bound is the literal
+/// `count`, the induction is written only by its own unit step
+/// ([`counted::of_while`]) and was zero on entry, so the body runs once per
+/// index of `0..count`.
+pub(super) fn while_loop_writes_all(
+    stmt: &HirStmt,
+    local: LocalId,
+    count: i128,
+    zeroed: &HashSet<LocalId>,
+    addr_taken: &AddressTaken,
+) -> bool {
+    let HirStmtKind::While(w) = &stmt.kind else {
+        return false;
+    };
+    let Some(shape) = counted::of_while(w, addr_taken) else {
+        return false;
+    };
+    if shape.step != 1 || !int_literal_eq(shape.limit, count) || !zeroed.contains(&shape.induction)
+    {
+        return false;
+    }
+    // The same split `of_while` just took the step out of — read from it rather
+    // than re-derived, so this body half and the header half cannot come from
+    // two readings of one loop.
+    let Some((_, before_step)) = counted::trailing_step(&w.body) else {
+        return false;
+    };
+    // A body that can leave early is the one way an iteration skips its store.
+    if before_step.iter().any(stmt_can_divert) {
+        return false;
+    }
+    stores_each_index_once(before_step, local, shape.induction)
 }
 
 /// Classify a body statement against the `local[idx] = …` pattern.

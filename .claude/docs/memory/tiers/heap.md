@@ -21,7 +21,7 @@ HirExprKind::HeapAlloc(...) → AllocKind::Heap → emit_struct_malloc (libc::ma
 
 ## `uninit_alloc` — skip the zero-fill
 
-When sema's [`hir_passes::uninit_alloc`](../../sema/transforms/structural.md) proves that a `let arr = T[N];` is immediately overwritten in full by a fill loop, it flips `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen drops the zero-init memset and emits plain `malloc` — removing a write of the whole buffer's bytes (element count × element size), which on a large array dwarfs the allocation bookkeeping.
+When sema's [`hir_passes::uninit_alloc`](../../sema/transforms/structural.md) proves that a `let arr = T[N];` is immediately overwritten in full by a fill loop — a `for-of` over `0..N` or a counted `while (i < N) { …; i++ }` whose counter starts at `0` — it flips `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen drops the zero-init memset and emits plain `malloc` — removing a write of the whole buffer's bytes (element count × element size), which on a large array dwarfs the allocation bookkeeping.
 
 The matching is intentionally narrow: top-level `local[idx] = expr` inside the canonical `for (idx of 0..N)` head, no aliasing of `local`, no nested conditional store. One false positive would expose uninitialised memory.
 
