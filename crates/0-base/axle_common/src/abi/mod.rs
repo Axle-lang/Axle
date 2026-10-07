@@ -33,6 +33,9 @@
 
 use crate::IntKind;
 
+/// The `--alloc-stats` report's line prefix and keys, shared by the runtime
+/// that prints it and the readers that parse it.
+pub mod alloc_report;
 pub mod crate_symbol;
 pub mod fn_name;
 pub mod host_symbol;
@@ -44,6 +47,7 @@ pub mod mod_path;
 pub mod narrow_trap;
 pub mod printf_spec;
 pub mod rtti;
+pub mod runtime_env;
 pub mod runtime_fn;
 pub mod runtime_symbol;
 pub mod stdlib_math;
