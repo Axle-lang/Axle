@@ -36,11 +36,23 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::alloc_stats::{build_source_and_run, field};
+use axle_common::abi::alloc_report::{ALLOCS, FREES};
+
+use super::alloc_stats::{build_source_and_run, field, is_tally_line};
 use super::support::workspace_root;
 
-/// The header a sample writes to enter this sweep.
+/// The header a sample writes to enter this sweep — a line of its own.
 const MARKER: &str = "// ALLOC_BALANCED";
+
+/// Whether a sample opts into the sweep: [`MARKER`] alone on a line, trimmed.
+///
+/// Not a substring test. A sample may *mention* the marker in prose — several
+/// say in their header that they deliberately do not carry it, and give the
+/// reason — and a sample swept in by its own disclaimer is then failed for a
+/// balance it never claimed. The claim is a line, so the reading is one.
+fn is_marked(source: &str) -> bool {
+    source.lines().any(|line| line.trim() == MARKER)
+}
 
 /// A floor on how many samples must carry the marker.
 ///
@@ -71,7 +83,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
         if path.is_dir() {
             collect(&path, out);
         } else if path.extension().is_some_and(|e| e == "axle")
-            && fs::read_to_string(&path).is_ok_and(|s| s.contains(MARKER))
+            && fs::read_to_string(&path).is_ok_and(|s| is_marked(&s))
         {
             out.push(path);
         }
@@ -79,18 +91,17 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The `allocs` / `frees` a stats build of `source` reported, or `None` when
-/// the build produced no tally at all.
+/// it counted no allocation or left without reporting.
 ///
-/// No tally is not a failure: a sample whose allocations all fold away —
-/// promoted to the stack, folded into a parent — allocates nothing, and the
-/// counter prints only when there is something to print. Such a sample has
-/// nothing to be unbalanced about.
+/// A zero tally is not a failure: a sample whose allocations all fold away —
+/// promoted to the stack, folded into a parent — or happen inside the runtime
+/// allocates nothing the counter reaches, and has nothing to be unbalanced
+/// about. That a measured build always reports is `alloc_stats`'s to assert.
 fn tally_of(source: &str, tag: &str) -> Option<(u64, u64)> {
     let (_, stderr) = build_source_and_run(source, true, tag);
-    let report = stderr
-        .lines()
-        .find(|l| l.starts_with("axle-alloc-stats: allocs="))?;
-    Some((field(report, "allocs"), field(report, "frees")))
+    let report = stderr.lines().find(|line| is_tally_line(line))?;
+    let allocs = field(report, ALLOCS);
+    (allocs > 0).then(|| (allocs, field(report, FREES)))
 }
 
 /// Every marked sample releases exactly what it allocates.
@@ -145,4 +156,40 @@ fn every_marked_sample_releases_what_it_allocates() {
         failures.len(),
         failures
     );
+}
+
+/// The reading of [`MARKER`] itself.
+mod marker {
+    use super::{is_marked, MARKER};
+
+    /// The marker is read as a line of its own, whitespace aside.
+    #[test]
+    fn test_is_marked_reads_a_line_of_its_own() {
+        assert!(is_marked(
+            "// EXPECTED_EXIT: 0\n// ALLOC_BALANCED\nfn main() : i32 { return 0; }\n"
+        ));
+        assert!(is_marked("  // ALLOC_BALANCED  \n"));
+    }
+
+    /// A sample that only *talks about* the marker — to say it deliberately
+    /// does not carry it — is not swept in. One such sample exists in the
+    /// corpus, and the substring reading it replaced failed it for a balance
+    /// it never claimed.
+    #[test]
+    fn test_is_marked_ignores_a_mention_in_prose() {
+        assert!(!is_marked("// No `// ALLOC_BALANCED` marker, deliberately: a string pool counts two populations.\n"));
+        assert!(!is_marked(
+            "// ALLOC_BALANCED is what reads it, not the exit code.\n"
+        ));
+        assert!(!is_marked("fn main() : i32 { return 0; }\n"));
+    }
+
+    /// The prefix the sweep's own header carries is not the marker.
+    #[test]
+    fn test_is_marked_refuses_a_longer_line_that_starts_the_same() {
+        assert!(!is_marked(&format!(
+            "// {} — but only for this one\n",
+            MARKER
+        )));
+    }
 }
