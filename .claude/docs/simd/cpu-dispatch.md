@@ -35,17 +35,23 @@ Implements the Red Hat / glibc `x86-64-v{1..4}` levels:
 | `V3` | AVX, AVX2, FMA, BMI1, BMI2 |
 | `V4` | AVX-512 F + BW + CD + DQ + VL |
 
-`detect()` is `#[cfg(target_arch = "x86_64")]` and runs `__cpuid`
-leaves `1` and `7` (sub-leaf 0):
+`detect()` is `#[cfg(target_arch = "x86_64")]`. It reads `__cpuid` leaves `0`
+(the highest basic leaf), `1` and `7` (sub-leaf 0, only when leaf 7 exists) and
+`XCR0`, then hands the registers to the pure `level_of`:
 
-- Leaf 1 ECX bits: SSSE3, SSE4.1, SSE4.2, POPCNT, FMA, AVX.
+- Leaf 1 ECX bits: SSSE3, SSE4.1, SSE4.2, POPCNT, FMA, AVX, and OSXSAVE.
 - Leaf 7 EBX bits: BMI1, AVX2, BMI2, AVX-512 F/DQ/CD/BW/VL.
+- `XCR0` (read with `xgetbv` only when OSXSAVE is set): the state components the
+  OS saves across a context switch. A feature bit says the CPU has the
+  instruction; `XCR0` says the OS will carry the register, and an AVX
+  instruction on a host whose OS has that state off faults with `#UD`. V3 needs
+  the SSE and YMM bits, V4 also the opmask and ZMM bits.
 
 The probe is ~40 cycles. SSE2 is mandated by x86-64 itself, so
 `Baseline` is reached without probing. The V2 path requires
 `SSSE3 + SSE4.1 + SSE4.2 + POPCNT`; V3 additionally requires
-`AVX + FMA + AVX2 + BMI1 + BMI2`; V4 additionally requires the five
-AVX-512 bits above.
+`AVX + FMA + AVX2 + BMI1 + BMI2` with the OS saving YMM state; V4
+additionally requires the five AVX-512 bits above with the OS saving ZMM state.
 
 On every non-x86_64 architecture `detect()` is a hard-coded
 `Baseline` return. NEON-specific kernels would slot into the
