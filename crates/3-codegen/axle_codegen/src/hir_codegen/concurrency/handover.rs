@@ -94,17 +94,21 @@ pub(super) fn release_handed<'ctx, 'hir>(
                     PointerNullability::MaybeNull,
                 )?;
             }
-            ArgHandover::Transferred(release) => release_one(cg, index, arg, release)?,
+            ArgHandover::Transferred(release) => {
+                release_one(cg, &labels::ll_thunk_arg(index), arg, release)?
+            }
         }
     }
     Ok(())
 }
 
 /// The release a transferred argument is owed — the one its launching frame
-/// would have run at scope exit.
-fn release_one<'ctx, 'hir>(
+/// would have run at scope exit. A `Thread` entry's discarded result takes the
+/// same one ([`super::discard`]), its `spill` slot its own: the result is not
+/// an argument, and a shared name would read as one in a dump of the thunk.
+pub(super) fn release_one<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    index: usize,
+    spill: &str,
     arg: &HandedArg<'_, 'ctx>,
     release: &HandedRelease,
 ) -> Result<(), CodegenError> {
@@ -122,9 +126,7 @@ fn release_one<'ctx, 'hir>(
         HandedRelease::Struct(id) => {
             // A destructor takes its receiver by address, and the worker holds
             // the struct as a value: spill it to a slot of this thunk's own frame.
-            let slot = cg
-                .ir()
-                .slot_in_entry(arg.repr, &labels::ll_thunk_arg(index))?;
+            let slot = cg.ir().slot_in_entry(arg.repr, spill)?;
             cg.ir().store_at(slot, arg.value)?;
             dtor::emit_required(cg, *id, slot.ptr())
         }

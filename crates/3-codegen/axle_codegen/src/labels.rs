@@ -1270,6 +1270,15 @@ pub const LL_THUNK_COMPOSITE_THROW_BB: &str = "thunk.composite.throw";
 pub const LL_THUNK_COMPOSITE_MERGE_BB: &str = "thunk.composite.merge";
 /// Phi node merging the boxed pointer or 0 after the exception check.
 pub const LL_THUNK_COMPOSITE_PHI: &str = "thunk_composite_ret";
+/// Work block of a discarded result's release, reached only when the target
+/// returned normally.
+pub const LL_THUNK_RESULT_RELEASE_BB: &str = "thunk.result.release";
+/// Continuation after a discarded result's release.
+pub const LL_THUNK_RESULT_RELEASE_END_BB: &str = "thunk.result.release.end";
+/// Entry slot a discarded struct result is spilled into before its destructor
+/// runs. Named apart from `ll_thunk_arg`: that one numbers a launched argument,
+/// and a dump of the thunk must not read the result as one.
+pub const LL_THUNK_RESULT_SLOT: &str = "thunk.result.slot";
 
 // ── RTTI ─────────────────────────────────────────────────────────────────────
 pub const LL_RTTI_TAG_PTR: &str = "rtti_tag_ptr";
@@ -1656,6 +1665,16 @@ mod tests {
     #[test]
     fn test_ll_thunk_arg_ptr_and_ll_thunk_arg_do_not_collide() {
         assert_ne!(ll_thunk_arg_ptr(0), ll_thunk_arg(0));
+    }
+
+    /// A discarded result is not a launched argument: its spill slot must not
+    /// borrow the shape `ll_thunk_arg` numbers, or a dump of the thunk reads
+    /// the result as an argument.
+    #[test]
+    fn test_ll_thunk_result_slot_is_not_an_argument_slot() {
+        for index in 0..4 {
+            assert_ne!(LL_THUNK_RESULT_SLOT, ll_thunk_arg(index));
+        }
     }
 
     #[test]

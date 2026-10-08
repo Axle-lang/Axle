@@ -806,6 +806,21 @@ pub struct HirSpawn {
     /// compilation before codegen reads it.
     #[serde(skip)]
     pub unclaimed_release: Option<AsyncDropKind>,
+    /// The release a `Thread` entry's discarded value is owed when
+    /// [`Self::result`]'s [`AsyncDropKind`] cannot name it: a `T[]` or a struct
+    /// with a destructor, whose teardown is a walk by element or by address
+    /// rather than a runtime call. The same classification an argument handed to
+    /// a worker gets, kept only when the entry is proven to hand its caller
+    /// ownership of the value. `None` for a task, for a value
+    /// [`SpawnResult::Discarded`] already releases, and for an unproven entry.
+    /// Written through [`Self::set_result_release`] by the escape pass's
+    /// handover stamp, which holds the sole-owner verdict for array and struct
+    /// returns; read by codegen, which releases the value in the worker.
+    ///
+    /// Not persisted: the pass rewrites it on every body of every compilation
+    /// before codegen reads it.
+    #[serde(skip)]
+    pub result_release: Option<HandedRelease>,
     /// The cleanups the frame's unwind edge must replay when the launch is
     /// refused — see [`super::UnwindEdge`]: the task and `Thread::run` doors
     /// raise `IllegalStateException` when the platform cannot give them a
@@ -845,6 +860,7 @@ impl HirSpawn {
             result,
             handover: Vec::new(),
             unclaimed_release: None,
+            result_release: None,
             unwind: super::UnwindEdge::default(),
         }
     }
@@ -866,6 +882,14 @@ impl HirSpawn {
     /// `hir_analyses::thread_result_release`.
     pub fn set_unclaimed_release(&mut self, release: Option<AsyncDropKind>) {
         self.unclaimed_release = release;
+    }
+
+    /// Conclude how a thread's discarded value is released when its
+    /// [`AsyncDropKind`] cannot name the release — the one write door of
+    /// [`Self::result_release`] (CONV-040), called by the escape pass's
+    /// handover stamp.
+    pub fn set_result_release(&mut self, release: Option<HandedRelease>) {
+        self.result_release = release;
     }
 
     /// The handover of argument `index`: [`ArgHandover::Lent`] for a position

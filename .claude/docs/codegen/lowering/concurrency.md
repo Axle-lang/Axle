@@ -128,7 +128,9 @@ share one body; two that differ in any — a lent argument and a handed one —
 get two, since one body would release a lent value or leak a handed one.
 
 The thunk is emitted under a per-function `EmitState` of its own
-(`build_thunk` swaps it in and restores the launching frame's after): the
+(`ProgramCodegen::emit_under_fresh_state` swaps it in and restores the
+launching frame's after; the join-resume machine and the closure adapter ride
+the same door — [`state-carriers.md`](../pipeline/state-carriers.md)): the
 frame's arena cursor slot, load caches and lifetime slots belong to another
 function, and a runtime call or an entry slot emitted against them would name
 that function's values from inside this one.
@@ -171,7 +173,7 @@ consumes the task narrows it against the same `T` the coroutine widened.
 | `SpawnResult` | What the thunk does with the value |
 |---|---|
 | `Handed` (every `spawn`) | a native value goes through `widen_call_result`; a coroutine's `i64` is the slot as it is |
-| `Discarded(release)` (a `Thread` entry — `join` yields nothing) | `discard::release_discarded` releases it on the worker and the slot answers `i64 0` |
+| `Discarded(release)` (a `Thread` entry — `join` yields nothing) | `discard::release_discarded` releases it on the worker and the slot answers `i64 0`. A `T[]` or a struct with a destructor, which `release` cannot name, is released by `HirSpawn::result_release` through `release_one` — the code a transferred argument of that shape gets — behind the `axle_has_exception()` flag, since a struct is a by-value aggregate with no pointer to replace by null when the target raised. The thunk cache key carries both |
 
 `widen_call_result` boxes a result whose `Abi64Encoding` projection says it
 needs a box — a `Tuple`, an `Array`, a non-handle `User` — through
@@ -215,8 +217,10 @@ its caller ownership of that value. Stamped `None` instead:
 
 - an entry that may return an alias of an argument (`return p;`), because the
   launching frame still releases what it passed;
-- a shape no primitive releases — a value struct or tuple with owned fields, an
-  owned array, a handle class.
+- a shape no release is stamped for — a tuple with owned fields, a handle class.
+
+A `Thread` entry's `T[]` or destructor-bearing struct result is released by the
+walk `HirSpawn::result_release` stamps (below); a task's is not.
 
 Each leaks rather than frees storage another owner holds, or frees through the
 wrong primitive.

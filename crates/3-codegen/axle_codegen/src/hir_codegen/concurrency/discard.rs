@@ -3,7 +3,10 @@
 //! A `Thread`'s `join()` yields `void`, so an owned value widened into its
 //! handle slot would never be freed. Sema stamps the release the value is owed
 //! (`SpawnResult::Discarded`); this module transcribes it in the thunk, right
-//! after the target returns, with the runtime's discarded-result primitives.
+//! after the target returns, with the runtime's discarded-result primitives. A
+//! shape those cannot name — a `T[]`, a struct with a destructor — is released
+//! by the code a transferred argument of that shape gets
+//! ([`super::handover::release_one`]).
 //!
 //! Entry: the builder sits in the thunk after the target, holding its raw
 //! value. Exit: the value has been released once, or left alone when the
@@ -16,7 +19,7 @@
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir::{AsyncDropKind, TypeId};
+use axle_hir::{ArgHandover, AsyncDropKind, TypeId};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::IntCmp;
@@ -26,7 +29,9 @@ use axle_codegen_kernel::regions::{
     CondGuard, CondGuardLabels, GuardedEdge, NullGuard, NullGuardLabels,
 };
 
+use super::handover::{self, HandedArg};
 use super::thunk::ThunkValue;
+use super::thunk_cache::WalkedRelease;
 use crate::error::CodegenError;
 use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, FreeDoor};
 use crate::hir_codegen::alloc::dtor;
@@ -35,19 +40,70 @@ use crate::hir_codegen::runtime::returned;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Release `value` through `release`, or emit nothing when `release` is `None`
-/// or the target was `void`.
-///
-/// A target that raised returned an undefined value, so the pointer is
-/// replaced by null on that path, and every release below skips a null.
+/// Release `value` through `release`, or through `walked` for a shape no kind
+/// names, or emit nothing when neither is stamped or the target was `void`.
+/// Sema stamps at most one; the kind wins if both ever arrive.
 pub(super) fn release_discarded<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: ThunkValue<'ctx>,
     release: Option<AsyncDropKind>,
+    walked: Option<&WalkedRelease>,
 ) -> Result<(), CodegenError> {
-    let Some(release) = release else {
+    match (release, walked) {
+        (Some(release), _) => release_by_kind(cg, value, release),
+        (None, Some(walked)) => release_walked(cg, value, walked),
+        (None, None) => Ok(()),
+    }
+}
+
+/// A `T[]` buffer or a struct with a destructor, released by the same code a
+/// transferred argument of that shape gets.
+///
+/// Not selected to null on the raised path: a struct is a by-value aggregate
+/// with no pointer to replace, and a raising target returned an undefined
+/// one. The whole release sits behind the exception flag instead, which covers
+/// the buffer too.
+fn release_walked<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    value: ThunkValue<'ctx>,
+    walked: &WalkedRelease,
+) -> Result<(), CodegenError> {
+    let ThunkValue::Native(Some(value)) = value else {
         return Ok(());
     };
+    let repr = cg.mcg.type_mapper.map(&walked.ty)?;
+    let raised = post_call_check::poll_raised(cg)?;
+    let guard = CondGuard::open(
+        &cg.ir(),
+        raised,
+        GuardedEdge::WhenFalse,
+        CondGuardLabels {
+            work: labels::LL_THUNK_RESULT_RELEASE_BB,
+            join: labels::LL_THUNK_RESULT_RELEASE_END_BB,
+        },
+    )?;
+    let kept = ArgHandover::Lent;
+    let result = HandedArg {
+        handover: &kept,
+        value,
+        ty: &walked.ty,
+        repr,
+    };
+    handover::release_one(cg, labels::LL_THUNK_RESULT_SLOT, &result, &walked.release)?;
+    guard.close(&cg.ir())?;
+    Ok(())
+}
+
+/// Release `value` through `release`, or emit nothing when the target was
+/// `void`.
+///
+/// A target that raised returned an undefined value, so the pointer is
+/// replaced by null on that path, and every release below skips a null.
+fn release_by_kind<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    value: ThunkValue<'ctx>,
+    release: AsyncDropKind,
+) -> Result<(), CodegenError> {
     let Some(ptr) = released_pointer(cg, value)? else {
         return Ok(());
     };
@@ -167,9 +223,9 @@ mod tests {
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AsyncDropKind, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirParameter,
-        HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, SpawnResult,
-        SpawnRuntime, TypeId,
+        ArrayElementCleanup, ArraySize, AsyncDropKind, HandedRelease, HirCallExpr, HirCallTarget,
+        HirExpr, HirExprKind, HirNodeId, HirParameter, HirProgram, HirSpawn, HirStmt, HirStmtKind,
+        HirType, HirTypeDef, ParamId, SpawnResult, SpawnRuntime, TypeId,
     };
 
     use axle_codegen_kernel::ir::Context;
@@ -177,6 +233,7 @@ mod tests {
     use crate::error::CodegenError;
     use crate::hir_codegen::compile_hir_to_module;
     use crate::hir_codegen::test_support::fn_from_stmts;
+    use crate::labels;
 
     fn sp() -> Span {
         Span::dummy()
@@ -236,10 +293,21 @@ mod tests {
     /// launches `worker(p)` through `runtime` with `result` stamped, then
     /// compile the program.
     fn compile_launch(
+        hir: HirProgram,
+        ty: HirType,
+        runtime: SpawnRuntime,
+        result: SpawnResult,
+    ) -> Result<String, Vec<CodegenError>> {
+        compile_launch_walking(hir, ty, runtime, result, None)
+    }
+
+    /// [`compile_launch`] with the node's `result_release` stamped as `walked`.
+    fn compile_launch_walking(
         mut hir: HirProgram,
         ty: HirType,
         runtime: SpawnRuntime,
         result: SpawnResult,
+        walked: Option<HandedRelease>,
     ) -> Result<String, Vec<CodegenError>> {
         let mut worker = fn_from_stmts(
             "worker",
@@ -264,6 +332,7 @@ mod tests {
         );
         let mut spawn = HirSpawn::launch(Box::new(call), runtime);
         spawn.set_result(result);
+        spawn.set_result_release(walked);
         let launch = HirExpr::new(
             HirNodeId::new(0),
             sp(),
@@ -445,6 +514,60 @@ mod tests {
         assert!(
             body.contains(&format!("@{}(ptr", symbol::STRING_FREE)),
             "a discarded string must be freed in the worker:\n{body}"
+        );
+    }
+
+    /// A `T[]` result no runtime kind names is walked and freed by the worker,
+    /// behind the exception flag: the buffer of a target that raised is
+    /// undefined, so the release is skipped rather than handed a null.
+    #[test]
+    fn test_discarded_array_result_is_freed_behind_the_exception_flag() {
+        let (hir, _) = program_with_cell();
+        let array = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        };
+        let walked = HandedRelease::Array(ArrayElementCleanup::None);
+        let body = compile_launch_walking(
+            hir,
+            array,
+            SpawnRuntime::OsThread,
+            SpawnResult::Discarded(None),
+            Some(walked),
+        )
+        .expect("a walked array result must compile");
+        let poll = body
+            .find(&format!("@{}(", symbol::HAS_EXCEPTION))
+            .unwrap_or_else(|| panic!("the release must poll for a raised target:\n{body}"));
+        let release = body
+            .find(labels::LL_THUNK_RESULT_RELEASE_BB)
+            .unwrap_or_else(|| panic!("the buffer must be released in the worker:\n{body}"));
+        assert!(
+            poll < release,
+            "the release must sit behind the exception poll:\n{body}"
+        );
+        assert!(body.contains("ret i64 0"), "the slot carries zero:\n{body}");
+    }
+
+    /// The control: a discarded array with no stamped walk is left alone, which
+    /// is what the stamp's absence means.
+    #[test]
+    fn test_discarded_array_result_without_a_walk_is_left_alone() {
+        let (hir, _) = program_with_cell();
+        let array = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        };
+        let body = compile_launch(
+            hir,
+            array,
+            SpawnRuntime::OsThread,
+            SpawnResult::Discarded(None),
+        )
+        .expect("an unstamped array result must compile");
+        assert!(
+            !body.contains(labels::LL_THUNK_RESULT_RELEASE_BB),
+            "no walk is stamped, so none may be emitted:\n{body}"
         );
     }
 

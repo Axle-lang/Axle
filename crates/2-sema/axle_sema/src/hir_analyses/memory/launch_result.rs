@@ -35,8 +35,10 @@
 
 mod awaited;
 mod proofs;
+mod release;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use awaited::AwaitedValues;
 pub(crate) use proofs::{result_may_borrow_arguments, CalleeVerdicts, ResultProofs};
+pub(crate) use release::{release_of, ReleaseShapes};

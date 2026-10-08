@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A struct a thread's entry returns by value owns the buffer in its field. The
+// value is discarded by `join()`, so the worker runs the struct's destructor on
+// its own copy — the release the launching frame would run for a `let` bound to
+// the same call. The raised path has no value to release: the struct is not
+// behind a pointer the thunk could replace by null, so the release sits behind
+// the exception poll.
+//
+// exit codes:
+//  1 — a launch did not return
+
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+struct Written {
+    pub a : i32[];
+    pub n : i32;
+}
+
+fn forge(v : i32) : Written {
+    let s = Written { a: [v, v + 1], n: v };
+    return s;
+}
+
+fn main() : i32 ! IllegalStateException {
+    let k : i32 = 0;
+    while (k < 200) {
+        let t : Thread = Thread::run(forge, k);
+        t.join();
+        k = k + 1;
+    }
+    if (k != 200) { return 1; }
+    return 0;
+}

@@ -13,8 +13,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{
-    ArgHandover, ArrayElementCleanup, ArraySize, CountSource, ElementOwnership, HandedRelease,
-    HirExpr, HirExprKind, HirType, LocalId, TypeId,
+    ArgHandover, CountSource, HandedRelease, HirExpr, HirExprKind, HirType, LocalId, TypeId,
 };
 
 use axle_hir_facts::ownership::rc::{classify_init, RcInitSource};
@@ -24,7 +23,7 @@ use axle_hir_facts::place::alias::peel_transparent;
 
 use super::last_use::peel_casts;
 use crate::hir_analyses::memory::launch_result::{
-    result_may_borrow_arguments, AwaitedValues, ResultProofs,
+    self, result_may_borrow_arguments, AwaitedValues, ReleaseShapes, ResultProofs,
 };
 use crate::hir_passes::memory::drop_insertion::returns_fresh::ReturnedStorage;
 
@@ -49,36 +48,37 @@ pub(super) struct FateTables<'a> {
 
 impl FateTables<'_> {
     /// The release the launching frame would run for a value of type `ty`, now
-    /// owed by the worker; `None` for a shape with no release of its own.
-    ///
-    /// A `T[]`'s slots are released only where no proof is needed — a
-    /// `Shared<U>` slot always holds a count of its own — because the frame's
-    /// element walk is granted only against a proof the frame no longer holds
-    /// once the buffer has crossed a launch.
+    /// owed by the worker; `None` for a shape with no release of its own. The
+    /// classification is shared with a `Thread` entry's result
+    /// (`release_of` in `launch_result`).
     pub(super) fn release_of(&self, ty: &HirType) -> Option<HandedRelease> {
-        match ty {
-            HirType::String => Some(HandedRelease::String),
-            HirType::Array {
-                size: ArraySize::Dynamic,
-                elem,
-            } => Some(HandedRelease::Array(ArrayElementCleanup::classify(
-                elem,
-                |class| self.destructors.contains(&class),
-                ElementOwnership::borrowed(),
-            ))),
-            HirType::HeapOwned(inner) => match inner.as_ref() {
-                HirType::User(class)
-                    if self.classes.contains(class) && !self.handles.contains(class) =>
-                {
-                    Some(HandedRelease::Object(Some(*class)))
-                }
-                _ => None,
+        launch_result::release_of(
+            ty,
+            ReleaseShapes {
+                destructors: self.destructors,
+                classes: self.classes,
+                structs: self.structs,
+                handles: self.handles,
             },
-            HirType::User(id) if self.structs.contains(id) && self.destructors.contains(id) => {
-                Some(HandedRelease::Struct(*id))
-            }
-            _ => None,
+        )
+    }
+
+    /// The walk a `Thread` entry's discarded result is owed: its `T[]` buffer or
+    /// its struct's destructor, which no `AsyncDropKind` names. Kept only when
+    /// the entry is proven to hand its caller ownership of the value — the proof
+    /// every release of a launch's value reads — so an entry that may return
+    /// storage its caller still holds leaks it rather than releasing it twice.
+    ///
+    /// Asked here, beside the argument handovers, because the sole-owner verdict
+    /// for an array or a struct return is computed by this pass's own tables:
+    /// the `returns_fresh_alloc` stamp the analyses phase reads covers an owned
+    /// object only.
+    pub(super) fn thread_result_walk(&self, launched: &HirExpr) -> Option<HandedRelease> {
+        if !self.results.launched_hands_over(launched) {
+            return None;
         }
+        self.release_of(&launched.ty)
+            .filter(|release| matches!(release, HandedRelease::Array(_) | HandedRelease::Struct(_)))
     }
 
     /// `true` when the launched target keeps argument `index` past its return:

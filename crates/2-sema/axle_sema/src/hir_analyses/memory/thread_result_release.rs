@@ -8,6 +8,11 @@
 //! - a task's value — `HirSpawn::unclaimed_release`. A `.timeout` that gave up
 //!   on the handle leaves the value to the runtime when the task settles.
 //!
+//! A thread's `T[]` or struct result, which no `AsyncDropKind` names, is
+//! stamped beside the argument handovers instead (`HirSpawn::result_release`,
+//! written by the escape pass): the sole-owner verdict for those returns lives
+//! in that pass's tables, not in a `returns_fresh_alloc` stamp.
+//!
 //! Whether either may be released is a question of **ownership**, not of type:
 //! an entry typed `: Payload` or `: string` may hand back an object its caller
 //! still owns (`fn same(p : Payload) : Payload { return p; }`), which that

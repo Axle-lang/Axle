@@ -14,7 +14,7 @@
 //! comparable, and a module holds as many entries as it has distinct launch
 //! shapes.
 
-use axle_hir::{ArgHandover, AsyncDropKind, FunctionId, HirType, TypeId};
+use axle_hir::{ArgHandover, AsyncDropKind, FunctionId, HandedRelease, HirType, TypeId};
 
 use axle_codegen_kernel::ir::Function;
 use axle_codegen_kernel::types::Repr;
@@ -35,8 +35,23 @@ pub(super) enum ThunkTarget<'ctx> {
 pub(super) enum ResultFate {
     /// Widened into the slot as this type.
     Handed(HirType),
-    /// Released in place through this kind, or left alone.
-    Discarded(Option<AsyncDropKind>),
+    /// Released in place, or left alone.
+    Discarded {
+        /// The runtime-named release, when the value has one.
+        release: Option<AsyncDropKind>,
+        /// The element walk or destructor the value needs instead.
+        walked: Option<WalkedRelease>,
+    },
+}
+
+/// A discarded result's release that no [`AsyncDropKind`] names, with the type
+/// that sizes it: a `T[]`'s free reads its element type, and the thunk's key
+/// must tell two arrays of different elements apart.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct WalkedRelease {
+    pub(super) release: HandedRelease,
+    /// The result's type.
+    pub(super) ty: HirType,
 }
 
 /// Everything a thunk body is a function of.

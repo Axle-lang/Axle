@@ -30,8 +30,6 @@
 //! releases) is hand-written here precisely because it can't piggy-back on
 //! the outer EmitState.
 
-use std::mem;
-
 use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_hir::{AsyncDropKind, HirType};
@@ -43,7 +41,7 @@ use axle_codegen_kernel::types::{Repr, StructRepr};
 use axle_codegen_kernel::{calls, downcast};
 
 use super::abi64_map::abi64_encoding_of;
-use super::thunk_cache::{ResultFate, ThunkKey, ThunkTarget};
+use super::thunk_cache::{ResultFate, ThunkKey, ThunkTarget, WalkedRelease};
 use super::{coro_create, discard, handover};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
@@ -59,8 +57,12 @@ use crate::labels;
 pub(super) enum ThunkResult<'a> {
     /// Widen it into the handle slot, as this type, for the consumer to narrow.
     Handed(&'a HirType),
-    /// Release it in place through this kind, or leave it when there is none.
-    Discarded(Option<AsyncDropKind>),
+    /// Release it in place — through the runtime-named kind, or by the walk the
+    /// node stamps for a shape no kind names — or leave it when there is none.
+    Discarded {
+        release: Option<AsyncDropKind>,
+        walked: Option<WalkedRelease>,
+    },
 }
 
 /// What the thunk's target produced, before its fate is applied.
@@ -96,10 +98,8 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     if let Some(built) = cg.mcg.spawn_thunks.find(&key) {
         return Ok(built);
     }
-    let launching_frame = mem::take(&mut cg.state);
-    let built = emit_thunk(cg, kind, result, args_plan, args_struct_size);
-    cg.state = launching_frame;
-    let thunk = built?;
+    let thunk =
+        cg.emit_under_fresh_state(|cg| emit_thunk(cg, kind, result, args_plan, args_struct_size))?;
     cg.mcg.spawn_thunks.record(key, thunk);
     Ok(thunk)
 }
@@ -121,7 +121,10 @@ fn thunk_key<'ctx>(
     };
     let result = match result {
         ThunkResult::Handed(ty) => ResultFate::Handed(HirType::clone(ty)),
-        ThunkResult::Discarded(release) => ResultFate::Discarded(*release),
+        ThunkResult::Discarded { release, walked } => ResultFate::Discarded {
+            release: *release,
+            walked: walked.clone(),
+        },
     };
     ThunkKey {
         target,
@@ -213,8 +216,8 @@ fn emit_thunk<'ctx, 'hir>(
         },
         // Nothing narrows a discarded result, so the slot carries the
         // conventional zero a `void` target leaves there.
-        ThunkResult::Discarded(release) => {
-            discard::release_discarded(cg, produced, release)?;
+        ThunkResult::Discarded { release, walked } => {
+            discard::release_discarded(cg, produced, release, walked.as_ref())?;
             i64_ty.const_zero()
         }
     };

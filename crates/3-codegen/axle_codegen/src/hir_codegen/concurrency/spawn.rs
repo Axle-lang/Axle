@@ -21,6 +21,7 @@ use axle_codegen_kernel::types::{Repr, StructRepr};
 
 use super::handover::{self, HandedArg};
 use super::spawn_door::{self as door, DoorRelease};
+use super::thunk_cache::WalkedRelease;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
@@ -141,7 +142,13 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
             HirType::Future(t) => t.as_ref(),
             t => t,
         }),
-        SpawnResult::Discarded(release) => ThunkResult::Discarded(release),
+        SpawnResult::Discarded(release) => ThunkResult::Discarded {
+            release,
+            walked: spawn.result_release.as_ref().map(|walked| WalkedRelease {
+                release: walked.clone(),
+                ty: target_ty.clone(),
+            }),
+        },
     };
 
     // Evaluate arguments at the spawn site (not inside the thunk) so

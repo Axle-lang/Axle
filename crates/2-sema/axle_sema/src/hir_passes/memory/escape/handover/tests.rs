@@ -266,3 +266,72 @@ fn start() : Future<i32> {
         "{stamped:?}"
     );
 }
+
+/// The `result_release` of every launch in `function`, in walk order.
+fn result_walks(program: &HirProgram, function: &str) -> Vec<Option<HandedRelease>> {
+    struct Launches(Vec<Option<HandedRelease>>);
+    impl HirVisit for Launches {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Spawn(spawn) = &expr.kind {
+                self.0.push(spawn.result_release.clone());
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    let f = tests::user_fn(program, function);
+    let mut launches = Launches(Vec::new());
+    launches.visit_block(&f.body);
+    launches.0
+}
+
+/// A thread's `T[]` result has no runtime release a kind could name: the escape
+/// pass stamps the walk the worker runs, under the entry's sole-owner proof.
+#[test]
+fn test_handover_thread_array_result_is_walked_by_the_worker() {
+    let src = "use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+fn mk(v : i32) : i32[] { return [v, v + 1]; }
+fn start() : i32 ! IllegalStateException {
+    let t : Thread = Thread::run(mk, 1);
+    t.join();
+    return 0;
+}
+";
+    let hir = tests::analyze_code(src).expect("the fixture compiles");
+    let walks = result_walks(&hir, "start");
+    assert!(
+        matches!(walks.first(), Some(Some(HandedRelease::Array(_)))),
+        "the array result must be released by the worker: {walks:?}"
+    );
+}
+
+/// The error side: an entry that may hand back storage its caller holds is not
+/// proven to transfer, so its result is left alone.
+#[test]
+fn test_handover_thread_result_of_an_alias_returning_entry_is_not_walked() {
+    let src = "use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+fn same(a : i32[]) : i32[] { return a; }
+fn start() : i32 ! IllegalStateException {
+    let a : i32[] = [1, 2];
+    let t : Thread = Thread::run(same, a);
+    t.join();
+    return a[0];
+}
+";
+    let hir = tests::analyze_code(src).expect("the fixture compiles");
+    let walks = result_walks(&hir, "start");
+    assert_eq!(walks, vec![None], "{walks:?}");
+}
+
+/// A task hands its value to the `await`: no walk belongs to it.
+#[test]
+fn test_handover_task_result_is_never_walked() {
+    let src = "fn mk(v : i32) : i32[] { return [v, v + 1]; }
+fn start() : Future<i32[]> {
+    return spawn mk(1);
+}
+";
+    let hir = tests::analyze_code(src).expect("the fixture compiles");
+    assert_eq!(result_walks(&hir, "start"), vec![None]);
+}
