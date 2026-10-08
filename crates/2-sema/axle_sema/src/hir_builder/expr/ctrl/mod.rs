@@ -41,9 +41,9 @@ pub(crate) fn block_expr(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> Hir
 
 pub(crate) fn async_block(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> HirExpr {
     let hb = block::convert(ctx, body);
-    // Type the future on the block's actual result expression so
-    // `async { 42 }` resolves to `Future<i32>`; statement-only
-    // blocks fall back to `Future<Unit>`.
+    // Type the handle on the block's actual result expression so
+    // `async { 42 }` resolves to `Future<i32>`; statement-only blocks fall
+    // back to `Future<Unit>`.
     let inner_ty = hb
         .result
         .as_ref()
@@ -139,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn async_block_wraps_in_async_future() {
+    fn async_block_wraps_in_future() {
         let mut ctx = LowerCtx::new();
         let e = async_block(&mut ctx, &AstBlock::empty(sp()), sp());
         let HirType::Future(_) = e.ty else {
@@ -149,8 +149,7 @@ mod tests {
     }
 
     /// `async { 42 }` must surface the trailing expression's type
-    /// as the future's resolution type. Regression guard against
-    /// the earlier hard-coded `Future<Unit>` lowering.
+    /// as the future's resolution type, not `Unit`.
     #[test]
     fn async_block_inner_type_matches_block_result() {
         use axle_ast::statement::{Statement, StatementKind};

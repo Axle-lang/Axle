@@ -66,16 +66,6 @@ pub struct UnwindReplay<'a> {
     pub set: CleanupSetId,
 }
 
-impl UnwindReplay<'_> {
-    /// The replay of a site with nothing to run — what an edge that was never
-    /// stamped stands for, and what a raising site with no owned local around
-    /// it replays.
-    pub const NONE: UnwindReplay<'static> = UnwindReplay {
-        stmts: &[],
-        set: CleanupSetId::UNSHAREABLE,
-    };
-}
-
 /// What a raising node knows about its own unwind edge.
 ///
 /// # Which way "conservative" runs
@@ -103,19 +93,6 @@ pub struct UnwindEdge {
 }
 
 impl UnwindEdge {
-    /// [`Self::cleanups`] with the set it belongs to — the one value an
-    /// unwind-arm emitter takes, so the statements and their identity cannot
-    /// be passed apart.
-    pub fn replay(&self) -> UnwindReplay<'_> {
-        UnwindReplay {
-            stmts: self.cleanups(),
-            set: self
-                .inner
-                .as_ref()
-                .map_or(CleanupSetId::UNSHAREABLE, |c| c.id),
-        }
-    }
-
     /// The cleanups this edge replays; empty when nothing was stamped.
     ///
     /// Consumers read through this rather than reaching for the option, so an
@@ -127,6 +104,18 @@ impl UnwindEdge {
     /// Whether this edge replays nothing — true for every unstamped node.
     pub fn is_empty(&self) -> bool {
         self.cleanups().is_empty()
+    }
+
+    /// The statements this edge replays and the set they belong to, as one
+    /// value — what a consumer that emits the replay is handed.
+    pub fn replay(&self) -> UnwindReplay<'_> {
+        UnwindReplay {
+            stmts: self.cleanups(),
+            set: self
+                .inner
+                .as_ref()
+                .map_or(CleanupSetId::UNSHAREABLE, |c| c.id),
+        }
     }
 
     /// Replace the stamped list and the set it belongs to. An empty list stores

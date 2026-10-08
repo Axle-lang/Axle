@@ -108,7 +108,6 @@ fn type_children(ty: &HirType) -> Vec<&HirType> {
         | HirType::ArenaRef(inner, _)
         | HirType::Array { elem: inner, .. }
         | HirType::Range(inner)
-        | HirType::Task(inner)
         | HirType::Future(inner) => vec![inner],
         HirType::Tuple(items) => items.iter().collect(),
         HirType::Ptr(inner) => inner.iter().map(|b| b.as_ref()).collect(),

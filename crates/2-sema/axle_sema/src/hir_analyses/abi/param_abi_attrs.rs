@@ -245,7 +245,6 @@ pub(crate) fn param_lowers_to_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
         | HirType::Tuple(_)
         | HirType::Range(_)
         | HirType::Vec { .. }
-        | HirType::Task(_)
         | HirType::Future(_)
         | HirType::I8
         | HirType::I16
@@ -299,7 +298,6 @@ pub(crate) fn param_carries_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
         // Scalars, SIMD lanes (scalar-only by construction) and the `i64`
         // concurrency handles hold no address LLVM can alias through.
         HirType::Vec { .. }
-        | HirType::Task(_)
         | HirType::Future(_)
         | HirType::I8
         | HirType::I16
@@ -427,7 +425,7 @@ mod tests {
 
     #[test]
     fn user_class_value_is_not_nonnull() {
-        // Bare `User(id)` is the i32-handle form for stdlib classes
+        // Bare `User(id)` is the i64-handle form for stdlib classes
         // — not a pointer at the LLVM level. `nonnull` doesn't apply.
         let ty = HirType::User(TypeId::new(0));
         assert!(!derive(&ty, PointerNullability::MaybeNull, false).nonnull);

@@ -112,12 +112,8 @@ pub(crate) fn method_call(
             span,
         );
     }
-    // Task / Future receivers — the two concurrency worlds expose a
-    // verb each: a `Task<T>` is joined (`.join()`, one-shot) or
-    // peeked (`.isAlive()`); a `Future<T>` is awaited, so `.join()`
-    // on one gets the cross-world hint. Sits before the primitive
-    // and User-class paths.
-    if matches!(receiver.ty, HirType::Task(_) | HirType::Future(_)) {
+    // Before the primitive and User-class paths: a `Future<T>` has no class.
+    if matches!(receiver.ty, HirType::Future(_)) {
         return task_methods::concurrency_method_call(ctx, receiver, method, args, span);
     }
     // SIMD instance-method dispatch — `v.sum()`, `v.lane(k)`,

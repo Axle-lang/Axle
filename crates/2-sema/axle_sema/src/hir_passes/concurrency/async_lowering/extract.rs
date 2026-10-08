@@ -1,6 +1,6 @@
 //! Suspension-shape helpers — the pure statement analysis the segmenter uses
 //! to recognise an await site (`<lvalue> = await <fut>` / bare `await`) and to
-//! emit the machine's `return;` terminators. Kept beside `segments.rs` so the
+//! emit the machine's `return;` terminators. Kept beside the segmenter so its
 //! dispatch builder stays focused on the state machine itself.
 
 use axle_diagnostics::Span;
@@ -99,9 +99,7 @@ pub(super) fn stmt_contains_await(stmt: &HirStmt) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        AwaitRuntime, FunctionId, HirAwait, HirCallExpr, HirCallTarget, HirNodeId, HirType, LocalId,
-    };
+    use axle_hir::{FunctionId, HirAwait, HirCallExpr, HirCallTarget, HirNodeId, HirType, LocalId};
 
     use super::*;
 
@@ -135,7 +133,6 @@ mod tests {
             HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(fut),
-                runtime: AwaitRuntime::Coro,
                 unwind: Default::default(),
             }),
         )
@@ -155,7 +152,6 @@ mod tests {
             HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(fut),
-                runtime: AwaitRuntime::Coro,
                 unwind,
             }),
         )

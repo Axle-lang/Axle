@@ -147,9 +147,7 @@ fn collect_user_class_refs(r: &HirTypeRef, out: &mut Vec<String>) {
     match r {
         User(name) => out.push(name.clone()),
         HeapOwned(inner) | HeapShared(inner) | ArenaRef(inner) | Borrow(inner)
-        | Nullable(inner) | Range(inner) | Task(inner) | Future(inner) => {
-            collect_user_class_refs(inner, out)
-        }
+        | Nullable(inner) | Range(inner) | Future(inner) => collect_user_class_refs(inner, out),
         Array { elem, .. } => collect_user_class_refs(elem, out),
         Tuple(parts) => parts.iter().for_each(|p| collect_user_class_refs(p, out)),
         // A callback parameter (`cmp : (T, T) => i32`) or a `ptr<Class>` nests named

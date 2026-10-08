@@ -1,0 +1,25 @@
+// EXPECT_ERROR: E0767
+// The reach runs through a constructor: `new Worker()` runs a body like any
+// call, and that body awaits. Building `Worker` in a plain function reached
+// through `spawn` is the legal shape.
+
+use std::concurrent::Async;
+
+class Worker {
+    pub tag : i32;
+
+    constructor() {
+        self.tag = 1;
+        await Async::sleep(1);
+    }
+}
+
+async fn outer() : i32 {
+    await Async::sleep(1);
+    let w : Worker = new Worker();
+    return w.tag;
+}
+
+fn main() : i32 {
+    return 0;
+}

@@ -27,8 +27,8 @@ pub mod pretty;
 mod tests;
 
 pub use error::{ErrorCode, NameKind, SemanticError, SemanticErrorData};
-pub use hir_builder::annotation::declaration_annotations;
-pub use hir_builder::{AnalyzeOptions, CrateInput};
+pub use hir_builder::annotation::DeclaredBinding;
+pub use hir_builder::{declared_bindings, AnalyzeOptions, CrateInput, DeclaredBindings};
 pub use hir_passes::transform::Transform;
 
 use axle_ast::Program;

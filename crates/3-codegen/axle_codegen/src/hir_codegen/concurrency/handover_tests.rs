@@ -1,0 +1,350 @@
+//! IR guards for a launch's argument handover, its one-thunk-per-shape cache,
+//! and the release pair the task door is handed.
+//!
+//! Hand-built HIR: each test states the handover sema would stamp and reads
+//! back what codegen transcribed. The sema half has its own tests beside the
+//! stamp, and the run-time half is the corpus's spawn-argument samples.
+
+use axle_common::abi::{self, symbol};
+use axle_diagnostics::Span;
+use axle_hir::{
+    ArgHandover, AsyncDropKind, CountSource, HandedRelease, HirCallExpr, HirCallTarget, HirExpr,
+    HirExprKind, HirNodeId, HirParameter, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType,
+    HirTypeDef, ParamId, SpawnRuntime, TypeId,
+};
+
+use axle_codegen_kernel::ir::Context;
+
+use crate::hir_codegen::compile_hir_to_module;
+use crate::hir_codegen::test_support::fn_from_stmts;
+
+fn sp() -> Span {
+    Span::dummy()
+}
+
+/// A program declaring `Cell` with a registered destructor. A dummy type is
+/// pushed first so the class never sits on the unresolved sentinel id.
+fn program_with_cell() -> (HirProgram, TypeId) {
+    let mut hir = HirProgram::new();
+    hir.push_type(class_def("Dummy"));
+    let cell = hir.push_type(class_def("Cell"));
+    let mut dtor = fn_from_stmts(
+        "Cell::__dtor",
+        HirType::Unit,
+        vec![HirStmt::new(HirStmtKind::Return(None), sp())],
+    );
+    dtor.params = vec![one_param(HirType::Ptr(None))];
+    hir.push_function(dtor);
+    (hir, cell)
+}
+
+fn class_def(name: &str) -> HirTypeDef {
+    HirTypeDef::Class {
+        name: name.into(),
+        base: None,
+        traits: Vec::new(),
+        fields: Vec::new(),
+        methods: Vec::new(),
+        type_params: Vec::new(),
+        type_args: Vec::new(),
+        template_id: None,
+        span: sp(),
+        facts: Default::default(),
+    }
+}
+
+fn one_param(ty: HirType) -> HirParameter {
+    HirParameter {
+        id: ParamId::new(0),
+        name: "p".into(),
+        ty,
+        ..Default::default()
+    }
+}
+
+fn read_param(ty: HirType) -> HirExpr {
+    HirExpr::new(
+        HirNodeId::new(0),
+        sp(),
+        ty,
+        HirExprKind::Param(ParamId::new(0)),
+    )
+}
+
+fn owned(cell: TypeId) -> HirType {
+    HirType::HeapOwned(Box::new(HirType::User(cell)))
+}
+
+fn shared(cell: TypeId) -> HirType {
+    HirType::HeapShared(Box::new(HirType::User(cell)))
+}
+
+/// One launch of `worker(p)` with the handover `handover` stamped on its one
+/// argument and, for a task, `unclaimed` as its result's release.
+struct Launch {
+    runtime: SpawnRuntime,
+    handover: ArgHandover,
+    unclaimed: Option<AsyncDropKind>,
+}
+
+impl Launch {
+    fn task(handover: ArgHandover) -> Self {
+        Self {
+            runtime: SpawnRuntime::Task,
+            handover,
+            unclaimed: None,
+        }
+    }
+}
+
+/// Add `worker(p : ty)` and `launcher(p : ty)`, whose body runs every launch
+/// in `launches` in order, then compile and return the module's IR.
+fn compile_launches(mut hir: HirProgram, ty: HirType, launches: Vec<Launch>) -> String {
+    let mut worker = fn_from_stmts(
+        "worker",
+        HirType::Unit,
+        vec![HirStmt::new(HirStmtKind::Return(None), sp())],
+    );
+    worker.params = vec![one_param(ty.clone())];
+    let worker = hir.push_function(worker);
+    let mut stmts: Vec<HirStmt> = launches
+        .into_iter()
+        .map(|launch| {
+            let call = HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::Unit,
+                HirExprKind::Call(HirCallExpr {
+                    target: HirCallTarget::Function(worker),
+                    args: vec![read_param(ty.clone())],
+                    callee_span: sp(),
+                    effect: Default::default(),
+                }),
+            );
+            let mut spawn = HirSpawn::launch(Box::new(call), launch.runtime);
+            spawn.set_handover(vec![launch.handover]);
+            spawn.set_unclaimed_release(launch.unclaimed);
+            let node = HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::I64,
+                HirExprKind::Spawn(spawn),
+            );
+            HirStmt::new(HirStmtKind::Expression(node), sp())
+        })
+        .collect();
+    stmts.push(HirStmt::new(HirStmtKind::Return(None), sp()));
+    let mut launcher = fn_from_stmts("launcher", HirType::Unit, stmts);
+    launcher.params = vec![one_param(ty)];
+    hir.push_function(launcher);
+
+    let ctx = Context::new();
+    let module = compile_hir_to_module(&hir, &ctx, "handover")
+        .unwrap_or_else(|errs| panic!("the launches must compile: {errs:?}"));
+    module
+        .verify()
+        .expect("the launches and thunks must verify");
+    module.ir_text()
+}
+
+/// How many thunk bodies the module defines.
+fn thunk_definitions(ir: &str) -> usize {
+    ir.lines()
+        .filter(|l| l.starts_with("define") && l.contains("__axle_spawn_thunk_"))
+        .count()
+}
+
+/// The text of the `n`th thunk definition (1-based, in the order emitted).
+fn thunk_body(ir: &str, n: u32) -> String {
+    let name = format!("@{}(", symbol::spawn_thunk_name(n));
+    let start = ir
+        .match_indices(&name)
+        .map(|(at, _)| at)
+        .find(|&at| {
+            ir[..at]
+                .rsplit('\n')
+                .next()
+                .is_some_and(|line| line.starts_with("define"))
+        })
+        .unwrap_or_else(|| panic!("thunk {n} must be defined — IR:\n{ir}"));
+    let end = ir[start..]
+        .find("\n}\n")
+        .map_or(ir.len(), |len| start + len);
+    ir[start..end].to_string()
+}
+
+/// The text of `launcher`'s definition.
+fn launcher_body(ir: &str) -> String {
+    let start = ir
+        .find("@launcher(")
+        .unwrap_or_else(|| panic!("launcher must be defined — IR:\n{ir}"));
+    let end = ir[start..]
+        .find("\n}\n")
+        .map_or(ir.len(), |len| start + len);
+    ir[start..end].to_string()
+}
+
+/// Two launches of one shape share one body.
+#[test]
+fn test_two_launches_of_one_shape_share_one_thunk() {
+    let (hir, cell) = program_with_cell();
+    let ir = compile_launches(
+        hir,
+        owned(cell),
+        vec![
+            Launch::task(ArgHandover::Lent),
+            Launch::task(ArgHandover::Lent),
+        ],
+    );
+    assert_eq!(
+        thunk_definitions(&ir),
+        1,
+        "two `spawn worker(p)` sites must reuse one thunk:\n{ir}"
+    );
+}
+
+/// The same callee launched with two different argument fates needs two
+/// bodies: sharing one would release the lent object or leak the handed one.
+#[test]
+fn test_launches_differing_in_an_argument_fate_get_two_thunks() {
+    let (hir, cell) = program_with_cell();
+    let ir = compile_launches(
+        hir,
+        owned(cell),
+        vec![
+            Launch::task(ArgHandover::Lent),
+            Launch::task(ArgHandover::Transferred(HandedRelease::Object(Some(cell)))),
+        ],
+    );
+    assert_eq!(thunk_definitions(&ir), 2, "two fates, two bodies:\n{ir}");
+    let lent = thunk_body(&ir, 1);
+    let handed = thunk_body(&ir, 2);
+    assert!(
+        !lent.contains("Cell::__dtor"),
+        "a lent object is the frame's; its thunk must not destruct it:\n{lent}"
+    );
+    assert!(
+        handed.contains("call void @\"Cell::__dtor\"(ptr")
+            && handed.contains(&format!("call void @{}(ptr", symbol::FREE)),
+        "a handed object is destructed and freed by the worker:\n{handed}"
+    );
+}
+
+/// A co-owned `Shared<T>` the frame keeps is raised at the launch and dropped
+/// in the worker; one handed over is only dropped.
+#[test]
+fn test_co_owned_shared_argument_is_raised_by_the_frame_and_dropped_by_the_worker() {
+    let (hir, cell) = program_with_cell();
+    let ir = compile_launches(
+        hir,
+        shared(cell),
+        vec![Launch::task(ArgHandover::CoOwned {
+            class: Some(cell),
+            count: CountSource::Raised,
+        })],
+    );
+    let launcher = launcher_body(&ir);
+    let raise = launcher
+        .find("atomicrmw add")
+        .unwrap_or_else(|| panic!("the frame must raise the count:\n{launcher}"));
+    let door = launcher
+        .find(&format!("@{}(", symbol::TASK_SPAWN_RELEASING))
+        .unwrap_or_else(|| panic!("the launch must reach the task door:\n{launcher}"));
+    assert!(
+        raise < door,
+        "the count is raised before the task can run:\n{launcher}"
+    );
+    let thunk = thunk_body(&ir, 1);
+    assert!(
+        thunk.contains("atomicrmw sub"),
+        "the worker drops its reference once the target returns:\n{thunk}"
+    );
+}
+
+/// A handed-over count is not raised a second time.
+#[test]
+fn test_handed_shared_count_is_not_raised_by_the_frame() {
+    let (hir, cell) = program_with_cell();
+    let ir = compile_launches(
+        hir,
+        shared(cell),
+        vec![Launch::task(ArgHandover::CoOwned {
+            class: Some(cell),
+            count: CountSource::Handed,
+        })],
+    );
+    let launcher = launcher_body(&ir);
+    assert!(
+        !launcher.contains("atomicrmw add"),
+        "a handed count already belongs to the task:\n{launcher}"
+    );
+    assert!(thunk_body(&ir, 1).contains("atomicrmw sub"));
+}
+
+/// The argument block is released before the target runs, and no release
+/// fence precedes the launch.
+#[test]
+fn test_args_block_is_freed_before_the_target_and_no_fence_precedes_the_launch() {
+    let (hir, cell) = program_with_cell();
+    let ir = compile_launches(hir, owned(cell), vec![Launch::task(ArgHandover::Lent)]);
+    let thunk = thunk_body(&ir, 1);
+    let freed = thunk
+        .find(&format!("@{}(", symbol::SPAWN_ARGS_FREE))
+        .unwrap_or_else(|| panic!("the thunk frees the block:\n{thunk}"));
+    let called = thunk
+        .find("@worker(")
+        .unwrap_or_else(|| panic!("the thunk calls the target:\n{thunk}"));
+    assert!(
+        freed < called,
+        "the block is freed before the call:\n{thunk}"
+    );
+    assert!(
+        !launcher_body(&ir).contains("fence release"),
+        "the runtime's publication orders the block; no fence:\n{ir}"
+    );
+}
+
+/// A task launch hands the runtime the release of a result nobody consumes:
+/// the kind's discriminant and the class destructor.
+#[test]
+fn test_task_door_carries_the_unclaimed_result_release() {
+    let (hir, cell) = program_with_cell();
+    let ir = compile_launches(
+        hir,
+        owned(cell),
+        vec![Launch {
+            runtime: SpawnRuntime::Task,
+            handover: ArgHandover::Lent,
+            unclaimed: Some(AsyncDropKind::Owned(Some(cell))),
+        }],
+    );
+    let launcher = launcher_body(&ir);
+    let call = launcher
+        .lines()
+        .find(|l| l.contains(&format!("@{}(", symbol::TASK_SPAWN_RELEASING)))
+        .unwrap_or_else(|| panic!("the task door must be reached:\n{launcher}"));
+    assert!(
+        call.contains(&format!("i64 {}", abi::ASYNC_DROP_OWNED))
+            && call.contains("@\"Cell::__dtor\""),
+        "the door must carry the owned kind and the class destructor: {call}"
+    );
+}
+
+/// An OS-thread launch reaches its own door, which takes no release pair.
+#[test]
+fn test_thread_door_takes_no_release_pair() {
+    let (hir, cell) = program_with_cell();
+    let ir = compile_launches(
+        hir,
+        owned(cell),
+        vec![Launch {
+            runtime: SpawnRuntime::OsThread,
+            handover: ArgHandover::Lent,
+            unclaimed: None,
+        }],
+    );
+    assert!(
+        !ir.contains(&format!("call i64 @{}(", symbol::TASK_SPAWN_RELEASING)),
+        "a thread never reaches the task door:\n{ir}"
+    );
+}

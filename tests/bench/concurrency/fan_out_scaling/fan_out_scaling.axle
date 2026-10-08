@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// Fan-out scaling — one integer workload split over 32 spawned tasks, run at
+// several carrier-pool widths.
+//
+// The workload is deliberately uniform: 32 tasks, each walking the same
+// 8,000,000-step LCG chain and returning its final state, for 256,000,000
+// steps in total. Every task is independent, non-blocking arithmetic, so
+// wall(N)/wall(1) reads the pool and nothing else — there is no lock, no
+// channel and no I/O for a wider pool to spend its time on instead of the
+// work. The tasks are spawned before the first await and never await
+// themselves, so they occupy their carriers for their whole life.
+//
+// Read it with AXLE_CARRIERS set to 1, 2, 4, 8 and then unset (the machine
+// default); the ratio against N is what decides the pool's size. Do not pass
+// --pin: pinning the process to one core measures the absence of the thing
+// this benchmark is about.
+//
+// The total is printed so that a mis-split workload is visible without a
+// profiler.
+
+fn chain(steps : i64) : i64 {
+    let x : i64 = 1;
+    let i : i64 = 0;
+    while (i < steps) {
+        x = x * 6364136223846793005 + 1442695040888963407;
+        i = i + 1;
+    }
+    return x;
+}
+
+fn main() : i32 {
+    let steps : i64 = 8000000;
+    let fs : Future<i64>[] = [
+        spawn chain(steps), spawn chain(steps), spawn chain(steps),
+        spawn chain(steps), spawn chain(steps), spawn chain(steps),
+        spawn chain(steps), spawn chain(steps), spawn chain(steps),
+        spawn chain(steps), spawn chain(steps), spawn chain(steps),
+        spawn chain(steps), spawn chain(steps), spawn chain(steps),
+        spawn chain(steps), spawn chain(steps), spawn chain(steps),
+        spawn chain(steps), spawn chain(steps), spawn chain(steps),
+        spawn chain(steps), spawn chain(steps), spawn chain(steps),
+        spawn chain(steps), spawn chain(steps), spawn chain(steps),
+        spawn chain(steps), spawn chain(steps), spawn chain(steps),
+        spawn chain(steps), spawn chain(steps),
+    ];
+
+    let total : i64 = 0;
+    let k : i32 = 0;
+    while (k < 32) {
+        total = total + await fs[k];
+        k = k + 1;
+    }
+    println(total);
+    return 0;
+}

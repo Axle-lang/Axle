@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 42
+// The legal reach of a parking native from an `async fn`: `spawn` a plain
+// function that receives. The spawned task owns its frame, so the receive
+// parks that task — never the machine — and the machine awaits the handle.
+//
+// exit codes:
+//  1  — the value the consumer received is not the one sent
+//  42 — the machine awaited a task that parked on the channel and was woken
+use std::concurrent::Async;
+use std::concurrent::UnboundedChannel;
+
+fn consume(ch : UnboundedChannel) : i32 ! InterruptedException {
+    return ch.receive();
+}
+
+fn feed(ch : UnboundedChannel, value : i32) : i32 ! InterruptedException {
+    ch.send(value);
+    return 0;
+}
+
+async fn relay(ch : UnboundedChannel) : i32 ! InterruptedException {
+    let reader : Future<i32> = spawn consume(ch);
+    await Async::sleep(5);
+    let writer : Future<i32> = spawn feed(ch, 42);
+    await writer;
+    return await reader;
+}
+
+fn main() : i32 ! InterruptedException {
+    let ch : UnboundedChannel = new UnboundedChannel();
+    let got : i32 = await relay(ch);
+    if (got != 42) { return 1; }
+    return got;
+}

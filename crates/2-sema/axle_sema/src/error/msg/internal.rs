@@ -134,6 +134,19 @@ impl SemanticError {
     );
 
     def_error!(
+        lowering_invariant_broken(pass: &str, detail: &str) = E0001,
+        "internal: `{pass}` found its input breaking an invariant an earlier \
+         stage establishes ({detail}). This is a compiler bug — please report it"
+    );
+
+    def_error!(
+        suspension_graph_unbuildable(detail: &str) = E0001,
+        "internal: the call graph the frame-suspension fact is derived from \
+         could not be built ({detail}); no call from an `async fn` can be \
+         checked against it. This is a compiler bug — please report it"
+    );
+
+    def_error!(
         instantiation_shape_invalid(name: &str) = E0001,
         "internal: instantiating generic template `{name}` produced a type \
          shape that is neither `User` / `HeapOwned` / `HeapShared` nor a \

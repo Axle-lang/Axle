@@ -1,33 +1,29 @@
-//! Method dispatch on the two concurrency handle types —
-//! `Task<T>` (thread world) and `Future<T>` (async world).
+//! Method dispatch on the single concurrency handle type, `Future<T>`.
 //!
-//! The execution stack is read in the verb: a Task is **joined**,
-//! a Future is **awaited**. This module owns the Task surface and
-//! the cross-world diagnostics; the `await` keyword's typing lives
-//! in `expr/dispatch/concurrency.rs`.
+//! A `Future` is consumed by the `await` keyword, which types in
+//! `expr/dispatch/concurrency.rs`; the two methods it keeps are the
+//! non-consuming `isAlive()` peek and the bounded `timeout(ms)`. The
+//! blocking join belongs to the `Thread` class, an ordinary stdlib class
+//! reached through the normal method path — so `.join()` on a future is the
+//! wrong-verb confusion **E0719**, not a not-found.
 
 use axle_ast::Expression as AstExpression;
 use axle_common::lang::exception_name;
 use axle_diagnostics::Span;
-use axle_hir::{AwaitRuntime, HirAwait, HirAwaitTimeout, HirExpr, HirExprKind, HirType};
+use axle_hir::naming::{IS_ALIVE_METHOD, THREAD_JOIN_METHOD, TIMEOUT_METHOD};
+use axle_hir::{HirAwaitTimeout, HirExpr, HirExprKind, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::stdlib_class;
 
-/// Lower `receiver.method(args)` for a `Task<T>` / `Future<T>`
-/// receiver.
+/// Lower `receiver.method(args)` for a `Future<T>` receiver.
 ///
-/// `Task<T>`: `.join()` blocks on the worker and takes its result —
-/// lowered to the same [`HirExprKind::Await`] node the runtime join
-/// rides, so the one-shot linear analysis (E0510) covers joins for
-/// free; `.isAlive()` is a non-consuming liveness peek
-/// ([`HirExprKind::TaskIsAlive`]).
-///
-/// `Future<T>` has no methods — it is consumed by the `await`
-/// keyword. `.join()` on one gets the cross-world E0719 hint
-/// instead of a generic method-not-found.
+/// `timeout(ms)` on a stackful entry raises at runtime — a running task is not
+/// interruptible — and only the runtime can refuse it, since one `Future<T>`
+/// type carries both backings. `isAlive()` is not the re-entry guard's
+/// readiness question.
 pub(crate) fn concurrency_method_call(
     ctx: &mut LowerCtx,
     receiver: HirExpr,
@@ -35,30 +31,14 @@ pub(crate) fn concurrency_method_call(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    // `timeout` consumes its argument below; the no-arg methods still
-    // lower any (erroneous) args so nested errors surface.
-    if !args.is_empty() && method != "timeout" {
+    // `timeout` consumes its argument below; `isAlive` takes none, and an
+    // erroneous method still lowers what it was handed so nested errors
+    // surface.
+    if !args.is_empty() && method != TIMEOUT_METHOD {
         ctx.walk_args_for_errors(args);
     }
     match (&receiver.ty, method) {
-        (HirType::Task(inner), "join") => {
-            let result_ty = (**inner).clone();
-            ctx.make_expr(
-                span,
-                result_ty,
-                HirExprKind::Await(HirAwait {
-                    future: Box::new(receiver),
-                    runtime: AwaitRuntime::Thread,
-                    unwind: Default::default(),
-                }),
-            )
-        }
-        (HirType::Task(_), "isAlive") => ctx.make_expr(
-            span,
-            HirType::Bool,
-            HirExprKind::TaskIsAlive(Box::new(receiver)),
-        ),
-        (HirType::Future(inner), "timeout") => {
+        (HirType::Future(inner), TIMEOUT_METHOD) => {
             let result_ty = (**inner).clone();
             let mut converted: Vec<HirExpr> =
                 args.iter().map(|a| convert_expression(ctx, a)).collect();
@@ -69,10 +49,8 @@ pub(crate) fn concurrency_method_call(
             let millis = converted
                 .pop()
                 .expect("timeout args: len checked == 1 above");
-            // No Axle signature declares the class this expiry raises, so
-            // nothing else puts it in the program — and `main` registers only
-            // what the program holds. Unregistered, the throw matches no
-            // `catch` at all and aborts.
+            // No signature declares the class this expiry raises; unregistered,
+            // the throw would match no `catch` and abort.
             stdlib_class::synthesize(ctx, exception_name::short(exception_name::TIMEOUT), span);
             ctx.make_expr(
                 span,
@@ -84,13 +62,23 @@ pub(crate) fn concurrency_method_call(
                 }),
             )
         }
-        (HirType::Future(_), "join") => {
-            let found = ctx.pretty_type(&receiver.ty);
-            ctx.err(SemanticError::join_on_future(&found, span));
+        (HirType::Future(_), IS_ALIVE_METHOD) => {
+            if !args.is_empty() {
+                ctx.err(SemanticError::is_alive_arity(args.len(), span));
+            }
+            ctx.make_expr(
+                span,
+                HirType::Bool,
+                HirExprKind::HandleIsAlive(Box::new(receiver)),
+            )
+        }
+        // The runtime enforces the same wrong-verb rule.
+        (HirType::Future(_), THREAD_JOIN_METHOD) => {
+            ctx.err(SemanticError::join_on_future(span));
             ctx.make_error(span, HirType::Unit)
         }
-        (HirType::Task(_), other) => {
-            ctx.err(SemanticError::task_method_not_found(other, span));
+        (HirType::Future(_), other) => {
+            ctx.err(SemanticError::future_method_not_found(other, span));
             ctx.make_error(span, HirType::Unit)
         }
         (recv_ty, other) => {

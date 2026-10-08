@@ -8,8 +8,9 @@
 
 use std::collections::BTreeMap;
 
+use axle_runtime::ffi;
 use axle_runtime::marshal::AxleString;
-use axle_runtime::os_time::{monotonic_nanos, sleep_millis, wall_clock_millis};
+use axle_runtime::os_time::{monotonic_nanos, wall_clock_millis};
 use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
 
@@ -52,12 +53,15 @@ fn __axle_stdlib_sys_nanoTime() -> i64 {
 // takes is the one its source names. `gc` is a pure-Axle no-op for the same
 // reason a shim would be pointless — there is nothing for it to call.
 
-/// Block the current thread for `ms` milliseconds. Negative or
-/// zero is a no-op, so a caller's arithmetic slip is not a wait of
-/// roughly five hundred million years.
+/// Pause the caller for `ms` milliseconds: a task parks on a timer, a plain
+/// frame sleeps its thread. Negative or zero is a no-op.
+///
+/// The runtime's entry rather than a sleep of this module's, so the pause has
+/// one implementation and cannot park in one spelling and hold the carrier in
+/// the other.
 #[axle_native]
 fn __axle_stdlib_sys_sleep(ms: i64) {
-    sleep_millis(ms);
+    ffi::__axle_sleep(ms);
 }
 
 // ─── OS version & GC hook ───────────────────────────────────

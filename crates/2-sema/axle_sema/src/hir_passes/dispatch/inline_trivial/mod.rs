@@ -291,12 +291,10 @@ struct TrivialInliner<'a> {
 
 impl<'a> HirVisitMut for TrivialInliner<'a> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
-        // `spawn fn(args)` requires the immediate inner expression to stay a
-        // `Call` — codegen dispatches to the spawn-with-args path by
-        // pattern-matching on it. Walk arg sub-trees for the inner Call so
-        // deeper inlining still happens, but leave the Call untouched.
-        if let HirExprKind::Spawn(inner) = &mut expr.kind {
-            if let HirExprKind::Call(call) = &mut inner.kind {
+        // A spawn's target must stay a `Call` for codegen's spawn-with-args
+        // path; only its arguments are inlined into.
+        if let HirExprKind::Spawn(spawn) = &mut expr.kind {
+            if let HirExprKind::Call(call) = &mut spawn.call.kind {
                 for arg in &mut call.args {
                     self.visit_expr(arg);
                 }
@@ -355,7 +353,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, FunctionId, HirArithBinary, HirBlock, HirCallExpr, HirFunctionKind, HirNodeId,
-        HirParameter, HirStmt, HirType, ParamId, ScalarSignedness, SelfAbiKind,
+        HirParameter, HirSpawn, HirStmt, HirType, ParamId, ScalarSignedness, SelfAbiKind,
     };
 
     use super::*;
@@ -667,7 +665,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Spawn(Box::new(call)),
+            HirExprKind::Spawn(HirSpawn::task(Box::new(call))),
         );
         let main_fn = HirFunction {
             kind: HirFunctionKind::Free,
@@ -692,13 +690,13 @@ mod tests {
         let HirStmtKind::Return(Some(ret)) = &program.functions[1].body.stmts[0].kind else {
             panic!("main body should be a single `return <expr>`");
         };
-        let HirExprKind::Spawn(inner) = &ret.kind else {
+        let HirExprKind::Spawn(spawn) = &ret.kind else {
             panic!("spawn must survive inlining, got {:?}", ret.kind);
         };
         assert!(
-            matches!(inner.kind, HirExprKind::Call(_)),
+            matches!(spawn.call.kind, HirExprKind::Call(_)),
             "the spawn's immediate inner Call must NOT be inlined, got {:?}",
-            inner.kind
+            spawn.call.kind
         );
     }
 

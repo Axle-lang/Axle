@@ -162,9 +162,11 @@ class Wire {
  * holds by handle. The stream classes delegate here, so one read has one
  * FFI symbol and one contract.
  */
+@wait(parks)
 extern "C" fn streamReadInto(handle : i64, buf : ptr, max : i32) : i32 ! IOException;
 
 /** Write exactly `len` bytes to the stream `handle` names. */
+@wait(parks)
 extern "C" fn streamWriteFrom(handle : i64, buf : ptr, len : i32) : void ! IOException;
 
 /**
@@ -393,6 +395,7 @@ class Socket : Closeable {
      * @throws IOException if the host is unreachable or the connection
      *                     is refused
      */
+    @wait(parks)
     pub extern "C" fn connect(self) : void ! IOException;
 
     /**
@@ -419,6 +422,7 @@ class Socket : Closeable {
      * @param millis  the deadline in milliseconds; `0` for the default
      * @throws IOException if the name does not resolve or the peer refuses
      */
+    @wait(parks)
     pub extern "C" fn connectWithin(self, millis : i32) : void ! IOException;
 
     /**
@@ -504,6 +508,7 @@ class ServerSocket : Closeable {
      * Blocks until an inbound connection arrives and returns it as a
      * connected `Socket`.
      */
+    @wait(parks)
     pub extern "C" fn accept(self) : Socket ! IOException;
 
     /**
@@ -554,6 +559,7 @@ class InetAddress {
      * zero — detect via `getHostAddress() == ""`.
      * @param host  hostname or IP literal to resolve
      */
+    @wait(parks)
     pub extern "C" fn getByName(self, host : string) : InetAddress;
 
     /** The local machine's primary address. */
@@ -570,6 +576,7 @@ class InetAddress {
      * unreachable or invalid handle.
      * @param timeoutMillis  reachability probe timeout in milliseconds
      */
+    @wait(parks)
     pub extern "C" fn isReachable(self, timeoutMillis : i32) : bool;
 
     /**

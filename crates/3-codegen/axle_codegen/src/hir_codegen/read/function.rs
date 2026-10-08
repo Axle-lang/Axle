@@ -6,8 +6,9 @@
 
 use axle_hir::analysis::{PurityInfo, TerminationInfo};
 use axle_hir::{
-    AsyncFrameDrop, ClosureEnvLayout, FunctionId, HirBlock, HirFunction, HirFunctionKind,
-    HirParameter, HirType, InlineHint, IntrinsicLowering, PointerNullability, SelfAbiKind, TypeId,
+    AsyncDropKind, AsyncFrameDrop, AtomicLowering, ClosureEnvLayout, FunctionId, HirBlock,
+    HirFunction, HirFunctionKind, HirParameter, HirType, InlineHint, IntrinsicLowering,
+    PointerNullability, SelfAbiKind, TypeId,
 };
 
 use crate::hir_codegen::ProgramCodegen;
@@ -82,6 +83,16 @@ pub(in crate::hir_codegen) fn async_frame(f: &HirFunction) -> Option<TypeId> {
 /// the frame, so the list is read and never rebuilt.
 pub(in crate::hir_codegen) fn async_frame_drops(f: &HirFunction) -> &[AsyncFrameDrop] {
     &f.async_frame_drops
+}
+
+/// How a coroutine's *result* is released when a cancel discards it unawaited,
+/// or `None` when it owns nothing.
+///
+/// Stamped by `async_lowering` beside the frame drops: the result is invisible
+/// to the frame's own teardown, so the release rides in `axle_coro_create`'s
+/// arguments.
+pub(in crate::hir_codegen) fn async_result_drop(f: &HirFunction) -> Option<AsyncDropKind> {
+    f.async_result_drop
 }
 
 /// The kind of function — free, method, constructor, destructor, static method
@@ -205,6 +216,15 @@ pub(in crate::hir_codegen) fn intrinsic(
     id: FunctionId,
 ) -> Option<IntrinsicLowering> {
     definition(cg, id).and_then(|f| f.intrinsic)
+}
+
+/// The hardware atomic a stdlib atomic-cell method lowers to, stamped by sema's
+/// `atomic_lowering`. `None` means "emit an ordinary call".
+pub(in crate::hir_codegen) fn atomic(
+    cg: &ProgramCodegen<'_, '_>,
+    id: FunctionId,
+) -> Option<AtomicLowering> {
+    definition(cg, id).and_then(|f| f.atomic_lowering)
 }
 
 /// The purity summary (`nofree` / `nosync` / the typed `memory(...)` effect),

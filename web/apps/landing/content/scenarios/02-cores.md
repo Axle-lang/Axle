@@ -1,5 +1,5 @@
 ---
-label: Use every core
+label: Split the work, join the results
 file: pool.axle
 notes:
   C: >-
@@ -9,21 +9,37 @@ notes:
   Rust: >-
     Gorgeous — with the rayon crate. The stdlib alone leaves you managing threads.
   Go: >-
-    Goroutines and a channel. Axle hands you a Task you join directly, in order.
+    Goroutines and a channel. Axle hands you a Future you await directly, in order.
   Java: >-
-    Executor, pool sizing, futures, manual shutdown. Axle’s threads clean themselves up.
+    Executor, pool sizing, futures, manual shutdown. Axle has no pool to size and none to shut down.
 ---
 
 ```axle
-// count_primes(lo, hi) does the real work; this splits it eight ways.
+// The per-range work. Each `spawn` is a task on the runtime's carrier pool,
+// which is sized to the machine: the eight ranges can run side by side, and each
+// result comes back typed.
+fn countPrimes(lo : i32, hi : i32) : i32 {
+    let n : i32 = 0;
+    for (i of lo..hi) {
+        let d : i32 = 2;
+        let prime : bool = i > 1;
+        while (d * d <= i && prime) {
+            if (i % d == 0) { prime = false; }
+            d = d + 1;
+        }
+        if (prime) { n = n + 1; }
+    }
+    return n;
+}
+
 fn total() : i32 {
-    let jobs : Task<i32>[8];
+    let jobs : Future<i32>[8];
     for (i of 0..8) {
-        jobs[i] = spawn count_primes(i * 125000, (i + 1) * 125000);
+        jobs[i] = spawn countPrimes(i * 125000, (i + 1) * 125000);
     }
     let sum = 0;
     for (i of 0..8) {
-        sum = sum + jobs[i].join();
+        sum = sum + await jobs[i];
     }
     return sum;
 }

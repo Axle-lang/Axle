@@ -1,0 +1,25 @@
+// EXPECT_ERROR: E0005
+// A task raises where its handle is consumed. Returned out of the `try` that
+// launched it, the handle is awaited in the caller, where that `catch` does
+// not stand: the function has to declare what the handle may raise.
+use std::lang::IllegalStateException;
+
+fn boom(v : i32) : i32 ! IllegalStateException {
+    if (v > 0) { throw IllegalStateException("escaped"); }
+    return v;
+}
+
+fn launch(v : i32) : Future<i32> {
+    try {
+        let f : Future<i32> = spawn boom(v);
+        return f;
+    } catch e : IllegalStateException {
+        println("never reached: the launch raises nothing");
+    }
+    return launch(0);
+}
+
+fn main() : i32 {
+    let r : i32 = await launch(1);
+    return r;
+}

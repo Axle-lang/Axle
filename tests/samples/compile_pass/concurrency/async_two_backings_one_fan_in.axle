@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// One handle type, two backings, one `await`: `slowDouble` raises a coroutine,
+// `spawn` a pooled-stack task, both `Future<i32>`, summed in one expression.
+// They are awaited in reverse creation order, and the tasks' settlement is
+// bounded by polling `.isAlive()` (a `.timeout` would consume the handle), so a
+// task that never settles exits on its own code instead of hanging.
+//
+// exit codes:
+//  1 — the no-suspension task-backed handle lost its value
+//  2 — the mixed coroutine+task sum disagreed with its parts
+//  3 — a task-backed handle never settled inside the poll ceiling
+
+use std::concurrent::Async;
+
+// Longer than any correct task needs, short enough that a lost settlement
+// reports itself instead of stalling the run.
+const SETTLE_CEILING_MS : i32 = 4000;
+
+// Coroutine-backed: a suspension, so the frame's loop drives it.
+async fn slowDouble(n : i32) : i32 {
+    await Async::sleep(5);
+    return n * 2;
+}
+
+// Task-backed, and itself a machine the task's carrier drives.
+async fn slowSquare(n : i32) : i32 {
+    await Async::sleep(5);
+    return n * n;
+}
+
+// Task-backed with no suspension at all: the thunk returns the value directly.
+fn plainInc(n : i32) : i32 {
+    return n + 1;
+}
+
+fn main() : i32 {
+    let fromCoro : Future<i32> = slowDouble(7);
+    let fromTask : Future<i32> = spawn slowSquare(7);
+    let fromPlain : Future<i32> = spawn plainInc(7);
+
+    let waited : i32 = 0;
+    while ((fromTask.isAlive() || fromPlain.isAlive()) && waited < SETTLE_CEILING_MS) {
+        await Async::sleep(10);
+        waited = waited + 10;
+    }
+    if (fromTask.isAlive() || fromPlain.isAlive()) { return 3; }
+
+    let mixed : i32 = (await fromCoro) + (await fromTask);
+    if (mixed != 63) { return 2; } // 7 * 2 + 7 * 7
+    let lifted : i32 = await fromPlain;
+    if (lifted != 8) { return 1; }
+    return 0;
+}

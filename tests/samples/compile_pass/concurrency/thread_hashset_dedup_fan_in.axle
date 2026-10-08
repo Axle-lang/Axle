@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × `HashSet<i64>` × forced rehash × SwissTable probe.
+//
+// Four OS threads each dedupe 300 insertions into their own SwissTable (SIMD
+// probe, several rehashes) down to a prime number of residues. Any state shared
+// between instances would collapse the counts; each size is folded atomically,
+// and the primes (< 300) make each size exactly its modulus.
+//
+// exit codes:
+//  1 — the summed distinct counts disagreed (elements lost or aliased)
+
+use std::collections::HashSet;
+use std::concurrent::{AtomicI32, Thread};
+use std::lang::IllegalStateException;
+
+// 300 insertions of `i % m`; with 300 > m every residue 0..m-1 appears, so the
+// deduped size is exactly `m`.
+fn dedup(n : i64, m : i64, out : AtomicI32) : void {
+    let s : HashSet<i64> = new HashSet<i64>();
+    let i : i64 = 0;
+    while (i < n) {
+        s.add(i % m);
+        i = i + 1;
+    }
+    out.addAndGet(s.size());
+}
+
+fn main() : i32 ! IllegalStateException {
+    let out : AtomicI32 = new AtomicI32(0);
+
+    let a : Thread = Thread::run(dedup, 300, 37, out);
+    let b : Thread = Thread::run(dedup, 300, 41, out);
+    let c : Thread = Thread::run(dedup, 300, 53, out);
+    let d : Thread = Thread::run(dedup, 300, 59, out);
+
+    a.join();
+    b.join();
+    c.join();
+    d.join();
+
+    // 37 + 41 + 53 + 59 = 190.
+    if (out.get() != 190) { return 1; }
+    return 0;
+}

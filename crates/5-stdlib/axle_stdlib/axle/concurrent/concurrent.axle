@@ -1,23 +1,34 @@
 /**
- * std/concurrent — threads, channels, locks, atomics.
+ * std/concurrent — locks, channels, atomics and synchronization aids.
  *
- * Handle-backed classes: every class carries a single `handle : i64`
- * (the registry id on the Rust side) and exposes its construction
- * parameters through an explicit `constructor(...)`. Method calls
- * pass the handle as `self` to the matching
- * `__axle_stdlib_concurrent_<Class>_<m>` native binding.
- * `Thread` and `ThreadPoolExecutor` are the exception: plain Axle classes,
- * since without the Runnable callback ABI they hold nothing on the Rust side.
+ * Handle-backed classes: every class carries a single `handle : i64` — the
+ * address of the boxed Rust value behind it, widened to `i64`, with `0` for
+ * none — except `Thread`, whose handle is a key in the task table of the
+ * thread that started it. Each exposes its construction parameters through an
+ * explicit `constructor(...)`. Method calls pass the handle as `self` to the
+ * matching `__axle_stdlib_concurrent_<Class>_<m>` native binding. `Async` is
+ * the one static facade: it holds no handle.
+ *
+ * The locks and aids below belong to the **task**, not the thread: the holder
+ * of a lock is the running task, and a contended wait parks that task while
+ * its carrier runs the others.
+ *
+ * `! InterruptedException` is the declared error channel of every primitive
+ * that waits. The runtime cannot interrupt a waiter — a parked task wakes on
+ * its own signal, on the close of what it waits on, or not at all — so the
+ * channel is never entered by interruption; it carries the runtime's own
+ * threading faults (a closed channel, a cancelled operation).
  */
 
-// ─── Threads ──────────────────────────────────────────────────
+// ─── Async ────────────────────────────────────────────────────
 
 /**
  * Static facade for the async (coroutine) world. `Async::sleep(ms)`
- * mints a `Future<void>` timer that resolves after `ms` milliseconds;
+ * mints a `Future<void>` resolving after `ms` milliseconds;
  * `await`ing it parks the coroutine cooperatively on the event loop
  * (other machines keep running) — unlike the prelude `sleep(ms)` of
- * `std/sys`, which blocks the OS thread. `Async::all(futures)` (or `await all futures`)
+ * `std/sys`, which pauses the whole frame that calls it and so is refused in
+ * an `async fn`. `Async::all(futures)` (or `await all futures`)
  * joins a `Future<T>[]` into one storable `Future<T[]>` handle.
  */
 class Async {
@@ -25,108 +36,62 @@ class Async {
      * A `Future<void>` resolving after `ms` milliseconds — the event
      * loop's base awaitable. `await Async::sleep(ms)` is a cooperative
      * yield, not a thread block.
-     * @param ms  delay before the future resolves, in milliseconds.
+     * @param ms  delay before the timer resolves, in milliseconds.
      */
-    pub extern "C" fn sleep(self, ms : i64) : Future<void>;
+    pub static extern "C" fn sleep(ms : i64) : Future<void>;
 }
 
-/**
- * A unit of work a `Thread` runs. Implemented by user code; the
- * runtime invokes `run()` once the thread is scheduled.
- */
-trait Runnable {
-    fn run(self) : void;
-}
+// ─── Thread ───────────────────────────────────────────────────
 
 /**
- * An OS-level thread of execution that runs a `Runnable`. Named at
- * construction. Running one needs the Runnable callback ABI (an Axle
- * closure reaching a Rust trampoline), which is not wired, so `start()`
- * refuses and a `Thread` never runs. Every other method answers for a thread
- * that has not started. Use the built-in `spawn fn()` for real OS threads.
+ * A unit of work that owns a platform thread rather than a slot in the
+ * task pool: true parallelism, room for a deep call chain or a blocking
+ * syscall. `Thread::run(f, args…)` starts it, or `Thread::create(f, args…)`
+ * prepares it and `run()` starts it; `join()` waits for it and re-raises
+ * whatever `f` threw, as if the body had thrown at the `join`; `isAlive()`
+ * is a non-blocking liveness peek. The entry is a named function or static
+ * method, not a closure.
+ *
+ * A `Thread` is one-shot and is never cancelled: a second `join` throws
+ * `IllegalStateException`, and dropping the handle detaches the thread —
+ * its work still happens, only the ability to wait for it is gone.
  */
 class Thread {
-    name : string;
-    id : i64;
-    daemon : bool;
+    handle : i64;
 
     /**
-     * @param name  identifier reported by `getName()`.
+     * Start the thread `Thread::create(f, args…)` prepared. `Thread::run`
+     * creates and starts in one call; `create` then `run()` lets a program
+     * hold the handle before the body is running. Throws
+     * `IllegalStateException` on a second `run()`, or on a handle that names
+     * no created thread; a `join()` before `run()` throws too.
      */
-    constructor(name : string) {
-        self.name = name;
-        self.id = __nextThreadId();
-        self.daemon = false;
-    }
+    pub extern "C" fn run(self) : void ! IllegalStateException;
 
     /**
-     * Refuses, for want of the Runnable callback ABI.
-     * @throws UnsupportedOperationException always.
+     * Wait until the thread's body has finished — a task parks, a plain frame
+     * blocks — then re-raise any exception the body captured. Throws
+     * `IllegalStateException` when the thread was already joined, was created
+     * and never `run()`, or was started on another thread.
      */
-    pub fn start(self) : void ! UnsupportedOperationException {
-        throw UnsupportedOperationException("Thread.start(): the Runnable callback ABI is not implemented — use the `spawn fn()` built-in for real OS threads");
-    }
+    @wait(parks)
+    pub extern "C" fn join(self) : void ! IllegalStateException;
 
-    /**
-     * Block the calling thread until this thread finishes. A thread that
-     * never started has nothing to finish, so this returns at once.
-     * @throws InterruptedException if the waiting thread is interrupted.
-     */
-    pub fn join(self) : void ! InterruptedException {
-    }
-
-    /**
-     * Block until this thread finishes or the deadline elapses, whichever
-     * comes first — at once, for a thread that never started.
-     * @param millis  maximum time to wait, in milliseconds.
-     * @throws InterruptedException if the waiting thread is interrupted.
-     */
-    pub fn joinWithTimeout(self, millis : i64) : void ! InterruptedException {
-    }
-
-    /** The thread's name, as given at construction. */
-    pub fn getName(self) : string {
-        return self.name;
-    }
-
-    /** `true` while the thread has started and not yet terminated. */
-    pub fn isAlive(self) : bool {
-        return false;
-    }
-
-    /** The thread's process-unique numeric identifier. */
-    pub fn getId(self) : i64 {
-        return self.id;
-    }
-
-    /** `true` if the thread is marked a daemon (does not keep the process alive). */
-    pub fn isDaemon(self) : bool {
-        return self.daemon;
-    }
-
-    /**
-     * Mark the thread as a daemon or non-daemon. Daemon threads do
-     * not keep the process alive once all non-daemon threads exit.
-     * @param daemon  `true` to make it a daemon, `false` to keep it user-level.
-     */
-    pub fn setDaemon(mut self, daemon : bool) : void {
-        self.daemon = daemon;
-    }
+    /** `true` while the body is still running. Never blocks. */
+    pub extern "C" fn isAlive(self) : bool;
 }
-
-/** The id the next `Thread` receives: process-wide mutable state, so native. */
-extern "C" fn __nextThreadId() : i64;
 
 // ─── Locks & conditions ───────────────────────────────────────
 
 /**
- * Mutual-exclusion lock that the same thread may re-acquire.
+ * Mutual-exclusion lock that the task holding it may re-acquire.
  * Methods take/release explicitly because Axle has no RAII guards.
  */
 class ReentrantLock {
     handle : i64;
 
     /** Acquire the lock, blocking until it is available. */
+    @wait(parks)
     pub extern "C" fn lock(self) : void;
 
     /**
@@ -135,14 +100,18 @@ class ReentrantLock {
      */
     pub extern "C" fn tryLock(self) : bool;
 
-    /** Release one acquisition; must be balanced with `lock` / `tryLock`. */
-    pub extern "C" fn unlock(self) : void;
+    /**
+     * Release one acquisition; must be balanced with `lock` / `tryLock`.
+     * Throws `IllegalStateException` when the caller holds no acquisition:
+     * the lock stays with whoever does.
+     */
+    pub extern "C" fn unlock(self) : void ! IllegalStateException;
 
-    /** `true` if the lock is currently held by any thread. */
+    /** `true` if the lock is currently held by any task. */
     pub extern "C" fn isLocked(self) : bool;
 
     /**
-     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * Hands the boxed value back. Compiler-owned: `drop_insertion`
      * stamps exactly one call at the owning scope exit, so no source
      * calls it and a second release cannot be written.
      */
@@ -150,28 +119,26 @@ class ReentrantLock {
 }
 
 /**
- * Wait/notify primitive paired with a lock: a thread blocks in
+ * Wait/notify primitive paired with a lock: a task parks in
  * `waitFor` until another signals the condition.
  */
 trait Condition {
     /**
      * Atomically release the lock and block until signalled, then
      * re-acquire the lock before returning.
-     * @throws InterruptedException if the waiting thread is interrupted.
      */
     fn waitFor(self) : void ! InterruptedException;
 
     /**
      * Like `waitFor`, but also returns once the deadline elapses.
      * @param millis  maximum time to wait, in milliseconds.
-     * @throws InterruptedException if the waiting thread is interrupted.
      */
     fn waitForMillis(self, millis : i64) : void ! InterruptedException;
 
-    /** Wake one thread waiting on this condition. */
+    /** Wake one task waiting on this condition. */
     fn signal(self) : void;
 
-    /** Wake all threads waiting on this condition. */
+    /** Wake all tasks waiting on this condition. */
     fn signalAll(self) : void;
 }
 
@@ -184,13 +151,11 @@ trait Condition {
 trait Channel : Closeable {
     /**
      * Enqueue a value, blocking if the channel is bounded and full.
-     * @throws InterruptedException if the waiting thread is interrupted.
      */
     fn send(self, value : i32) : void ! InterruptedException;
 
     /**
      * Dequeue the next value, blocking until one is available.
-     * @throws InterruptedException if the waiting thread is interrupted.
      */
     fn receive(self) : i32 ! InterruptedException;
 
@@ -219,15 +184,16 @@ class UnboundedChannel : Channel {
     handle : i64;
 
     /**
-     * Enqueue a value; never blocks on capacity (the queue is unbounded).
+     * Enqueue a value; never blocks on capacity (the queue is unbounded), so
+     * it never parks the caller either.
      * @param value  the `i32` payload to enqueue.
      */
     pub extern "C" fn send(self, value : i32) : void ! InterruptedException;
 
     /**
      * Dequeue the next value, blocking until one is available.
-     * @throws InterruptedException if the waiting thread is interrupted.
      */
+    @wait(parks)
     pub extern "C" fn receive(self) : i32 ! InterruptedException;
 
     /**
@@ -244,7 +210,7 @@ class UnboundedChannel : Channel {
     pub extern "C" fn close(self) : void ! IOException;
 
     /**
-     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * Hands the boxed value back. Compiler-owned: `drop_insertion`
      * stamps exactly one call at the owning scope exit, so no source
      * calls it and a second release cannot be written.
      */
@@ -272,14 +238,14 @@ class BoundedChannel : Channel {
     /**
      * Enqueue a value, blocking while the queue is full (back-pressure).
      * @param value  the `i32` payload to enqueue.
-     * @throws InterruptedException if the waiting thread is interrupted.
      */
+    @wait(parks)
     pub extern "C" fn send(self, value : i32) : void ! InterruptedException;
 
     /**
      * Dequeue the next value, blocking until one is available.
-     * @throws InterruptedException if the waiting thread is interrupted.
      */
+    @wait(parks)
     pub extern "C" fn receive(self) : i32 ! InterruptedException;
 
     /**
@@ -296,81 +262,19 @@ class BoundedChannel : Channel {
     pub extern "C" fn close(self) : void ! IOException;
 
     /**
-     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * Hands the boxed value back. Compiler-owned: `drop_insertion`
      * stamps exactly one call at the owning scope exit, so no source
      * calls it and a second release cannot be written.
      */
     extern "C" fn __release(self) : void;
 }
 
-// ─── Executors ────────────────────────────────────────────────
-
-/**
- * Accepts `Runnable` work for execution on some thread-management
- * policy decided by the implementation.
- */
-trait Executor {
-    /**
-     * Submit a `Runnable` to be run under the executor's threading policy.
-     * @throws UnsupportedOperationException if the implementation cannot
-     *         route the Runnable callback.
-     */
-    fn execute(self, task : Runnable) : void ! UnsupportedOperationException;
-}
-
-/**
- * Pool of worker threads sized between `core` and `max`, draining a
- * shared task queue. Handing a worker a `Runnable` needs the callback ABI,
- * which is not wired, so `execute()` refuses every task: the pool holds no
- * worker and its queue is always drained. Use the `spawn fn()` built-in
- * plus a channel-based work queue.
- */
-class ThreadPoolExecutor : Executor {
-    /**
-     * @param core  number of always-on worker threads.
-     * @param max   upper bound on worker threads under load.
-     */
-    constructor(core : i32, max : i32) {
-    }
-
-    /**
-     * Refuses, for want of the Runnable callback ABI.
-     * @param task  the unit of work to run on a pool worker thread.
-     * @throws UnsupportedOperationException always.
-     */
-    pub fn execute(self, task : Runnable) : void ! UnsupportedOperationException {
-        throw UnsupportedOperationException("ThreadPoolExecutor.execute(): the Runnable callback ABI is not implemented — use the `spawn fn()` built-in for real OS threads");
-    }
-
-    /** Stop accepting new tasks; already-queued work still runs to completion. */
-    pub fn shutdown(self) : void {
-    }
-
-    /**
-     * Block until every queued task completes — at once, since no task was
-     * ever accepted.
-     * @throws InterruptedException if the waiting thread is interrupted.
-     */
-    pub fn waitForTermination(self) : void ! InterruptedException {
-    }
-
-    /**
-     * Bounded wait. Returns `true` if the pool drained within the deadline,
-     * which it always has.
-     * @param millis  maximum time to wait for drain, in milliseconds.
-     * @throws InterruptedException if the waiting thread is interrupted.
-     */
-    pub fn waitForTerminationWithTimeout(self, millis : i64) : bool ! InterruptedException {
-        return true;
-    }
-}
-
 // ─── Atomics ──────────────────────────────────────────────────
 
 /**
  * 32-bit atomic counter with lock-free get / set / increment /
- * add. A reader and a writer on different threads observe a single
- * indivisible transition.
+ * add, plus compare-and-swap and exchange. A reader and a writer on
+ * different threads observe a single indivisible transition.
  */
 class AtomicI32 {
     handle : i64;
@@ -426,7 +330,7 @@ class AtomicI32 {
     pub extern "C" fn swap(self, newValue : i32) : i32;
 
     /**
-     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * Hands the boxed value back. Compiler-owned: `drop_insertion`
      * stamps exactly one call at the owning scope exit, so no source
      * calls it and a second release cannot be written.
      */
@@ -491,7 +395,7 @@ class AtomicI64 {
     pub extern "C" fn swap(self, newValue : i64) : i64;
 
     /**
-     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * Hands the boxed value back. Compiler-owned: `drop_insertion`
      * stamps exactly one call at the owning scope exit, so no source
      * calls it and a second release cannot be written.
      */
@@ -531,7 +435,7 @@ class AtomicBoolean {
     pub extern "C" fn compareAndSet(self, expected : bool, update : bool) : bool;
 
     /**
-     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * Hands the boxed value back. Compiler-owned: `drop_insertion`
      * stamps exactly one call at the owning scope exit, so no source
      * calls it and a second release cannot be written.
      */
@@ -560,23 +464,23 @@ class CountDownLatch {
      * Block until the count reaches zero. `await` is reserved by the
      * async/await sugar; the latch primitive uses `waitFor` (matches
      * `Condition.waitFor`).
-     * @throws InterruptedException if the waiting thread is interrupted.
      */
+    @wait(parks)
     pub extern "C" fn waitFor(self) : void ! InterruptedException;
 
     /**
      * Block until the count reaches zero or the deadline elapses.
      * @param millis  maximum time to wait, in milliseconds.
      * @return `true` if the count reached zero, `false` if it timed out.
-     * @throws InterruptedException if the waiting thread is interrupted.
      */
+    @wait(parks)
     pub extern "C" fn waitForWithTimeout(self, millis : i64) : bool ! InterruptedException;
 
     /** The current remaining count. */
     pub extern "C" fn getCount(self) : i32;
 
     /**
-     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * Hands the boxed value back. Compiler-owned: `drop_insertion`
      * stamps exactly one call at the owning scope exit, so no source
      * calls it and a second release cannot be written.
      */
@@ -586,28 +490,42 @@ class CountDownLatch {
 /**
  * `ReadWriteLock` — readers can run concurrently, the writer
  * holds exclusive access, and a reader arriving while a writer
- * waits queues behind it. Backed by the runtime's own `RwLock`
- * over the platform primitive. Methods take/release explicitly
- * because Axle has no RAII guards.
+ * waits queues behind it. Backed by the runtime's task-aware
+ * read-write lock: a contended acquire parks the task, not its
+ * thread. Methods take/release explicitly because Axle has no RAII
+ * guards.
  */
 class ReadWriteLock {
     handle : i64;
 
-    /** Acquire a shared read lock, blocking while a writer holds it. */
+    /**
+     * Acquire a shared read lock, blocking while a writer holds it or waits
+     * for it. A caller that already holds a read lock takes another at once.
+     */
+    @wait(parks)
     pub extern "C" fn readLock(self) : void;
 
-    /** Release one shared read acquisition. */
-    pub extern "C" fn readUnlock(self) : void;
+    /**
+     * Release one of the caller's shared read acquisitions — the calling
+     * task's, or outside any task the calling thread's. Throws
+     * `IllegalStateException` when the caller holds none; another reader's
+     * acquisition is never released in its place.
+     */
+    pub extern "C" fn readUnlock(self) : void ! IllegalStateException;
 
     /** Acquire the exclusive write lock, blocking until no reader or writer holds it. */
+    @wait(parks)
     pub extern "C" fn writeLock(self) : void;
 
-    /** Release the exclusive write lock. */
-    pub extern "C" fn writeUnlock(self) : void;
+    /**
+     * Release the exclusive write lock. Throws `IllegalStateException` when
+     * the caller does not hold it.
+     */
+    pub extern "C" fn writeUnlock(self) : void ! IllegalStateException;
 
     /**
      * Try to acquire a shared read lock without blocking.
-     * @return `true` if acquired, `false` if a writer holds the lock.
+     * @return `true` if acquired, `false` if a writer holds the lock or waits for it.
      */
     pub extern "C" fn tryReadLock(self) : bool;
 
@@ -618,7 +536,7 @@ class ReadWriteLock {
     pub extern "C" fn tryWriteLock(self) : bool;
 
     /**
-     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * Hands the boxed value back. Compiler-owned: `drop_insertion`
      * stamps exactly one call at the owning scope exit, so no source
      * calls it and a second release cannot be written.
      */
@@ -639,8 +557,8 @@ class Semaphore {
 
     /**
      * Take one permit, blocking until one becomes available.
-     * @throws InterruptedException if the waiting thread is interrupted.
      */
+    @wait(parks)
     pub extern "C" fn acquire(self) : void ! InterruptedException;
 
     /**
@@ -656,7 +574,7 @@ class Semaphore {
     pub extern "C" fn availablePermits(self) : i32;
 
     /**
-     * Hands the registry slot back. Compiler-owned: `drop_insertion`
+     * Hands the boxed value back. Compiler-owned: `drop_insertion`
      * stamps exactly one call at the owning scope exit, so no source
      * calls it and a second release cannot be written.
      */

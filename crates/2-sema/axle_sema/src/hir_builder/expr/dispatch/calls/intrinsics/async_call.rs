@@ -4,20 +4,18 @@
 //! Compiler-intrinsic dispatch, not a real native call: unlike
 //! `Async::sleep(ms)` (a genuine `extern "C" fn` dispatched with a synthesised
 //! `self`), `all` mints a stamped [`axle_hir::HirExprKind::JoinCreate`]
-//! directly. `await all futures` (the language sugar, [`super::super::super`]'s
-//! `concurrency::await_all_expr`) funnels through the same
+//! directly. `await all futures` (the language sugar) funnels through the same
 //! [`build_join_create`] helper, so both surfaces share one recognition
 //! site and one set of checks.
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{ArraySize, HirArraySegment, HirExpr, HirExprKind, HirJoinCreate, HirType};
+use axle_hir::{naming, ArraySize, HirArraySegment, HirExpr, HirExprKind, HirJoinCreate, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::mem::array_concat::build_array_concat;
-use crate::hir_checks::async_check::handle_type_is_portable;
 
 /// Compiler-intrinsic dispatch for `Async::all(futures)`. Returns
 /// `Some(expr)` when `method` is `"all"`; `None` lets the caller fall
@@ -30,17 +28,15 @@ pub(crate) fn async_call(
     args: &[AstExpression],
     span: Span,
 ) -> Option<HirExpr> {
-    match method {
-        "all" => {
-            if args.len() != 1 {
-                ctx.err(SemanticError::async_all_arity(args.len(), span));
-                ctx.walk_args_for_errors(args);
-                return Some(ctx.make_error(span, HirType::Unit));
-            }
-            Some(build_join_create(ctx, &args[0], span))
-        }
-        _ => None,
+    if method != naming::ASYNC_ALL_METHOD {
+        return None;
     }
+    if args.len() != 1 {
+        ctx.err(SemanticError::async_all_arity(args.len(), span));
+        ctx.walk_args_for_errors(args);
+        return Some(ctx.make_error(span, HirType::Unit));
+    }
+    Some(build_join_create(ctx, &args[0], span))
 }
 
 /// Build the `JoinCreate` node shared by `Async::all(x)` and `await all x`.
@@ -55,8 +51,8 @@ pub(crate) fn async_call(
 ///    `Dynamic` — which `JoinCreate` then owns and frees at codegen.
 ///
 /// Typed `Future<T[]>`: a real, storable handle — passable, returnable,
-/// awaitable later exactly like any other `Future`, since it registers a
-/// genuine coroutine-table entry (see
+/// awaitable later exactly like any other `Future<T>`, since it registers a
+/// genuine task-table entry (see
 /// `axle_codegen::hir_codegen::concurrency::join_create`).
 pub(crate) fn build_join_create(
     ctx: &mut LowerCtx,
@@ -77,7 +73,7 @@ pub(crate) fn build_join_create(
             return ctx.make_error(span, HirType::Unit);
         }
     };
-    if !handle_type_is_portable(&elem) {
+    if !elem.is_handle_portable() {
         let found = ctx.pretty_type(&elem);
         ctx.err(SemanticError::handle_type_not_portable(
             "Async::all",
@@ -93,10 +89,7 @@ pub(crate) fn build_join_create(
     // `copy_inc = None` (a handle is a plain `i64`, `is_scalar_elem`).
     let futures_buf = build_array_concat(ctx, vec![HirArraySegment::Spread(operand)], span);
 
-    // The whole `Async::all(...)` expression resolves to `Future<T[]>` — a
-    // future of the RESULT array (`T`, already unwrapped above), never
-    // `futures_buf.ty` (`Future<T>[]`, the materialised handle buffer's own
-    // type, which `JoinCreate.futures` carries separately).
+    // Over the result element `T`, never `futures_buf.ty` (`Future<T>[]`).
     let ty = HirType::Future(Box::new(HirType::Array {
         elem: Box::new(elem.clone()),
         size: ArraySize::Dynamic,
@@ -104,9 +97,6 @@ pub(crate) fn build_join_create(
     ctx.make_expr(
         span,
         ty,
-        HirExprKind::JoinCreate(HirJoinCreate {
-            futures: Box::new(futures_buf),
-            elem_result: elem,
-        }),
+        HirExprKind::JoinCreate(HirJoinCreate::new(Box::new(futures_buf), elem)),
     )
 }

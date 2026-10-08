@@ -30,14 +30,19 @@
 use std::collections::HashSet;
 use std::mem;
 
+use axle_ast::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::naming::async_throw_temp_name;
 use axle_hir::visitor::{self, HirVisit, HirVisitMut};
 use axle_hir::{
     AccessBytes, AsyncDropKind, AsyncFrameDrop, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
-    HirLValue, HirStmt, HirStmtKind, HirType, NodeBuilder, NodeIdAllocator, ParamId, TypeId,
+    HirFunction, HirLValue, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder,
+    NodeIdAllocator, ParamId, TypeId,
 };
 
 use axle_hir_facts::cfg::unwind;
+
+use crate::hir_passes::LocalMinter;
 
 /// Record every owned frame field and null it where the body releases it.
 ///
@@ -122,7 +127,7 @@ impl HirVisitMut for Nuller<'_> {
         // fall-through frees, so it needs the same null — a null missing there
         // lets the frame teardown free the payload a second time.
         let span = expr.span;
-        if let Some(cleanups) = unwind::node_unwind_cleanups_mut(expr) {
+        if let Some(cleanups) = unwind::node_unwind_cleanups_mut_keeping_set(expr) {
             let mut block = HirBlock::new(mem::take(cleanups), span);
             self.visit_block(&mut block);
             *cleanups = block.stmts;
@@ -221,13 +226,13 @@ fn released_field(stmt: &HirStmt, frame_param: ParamId) -> Option<AsyncFrameDrop
             class_id: Some(class),
             ptr,
             ..
-        } => (ptr, AsyncDropKind::Owned(*class)),
+        } => (ptr, AsyncDropKind::Owned(Some(*class))),
         HirStmtKind::Expression(e) => match &e.kind {
             HirExprKind::RefcountDec {
                 class_id: Some(class),
                 inner,
                 ..
-            } => (inner.as_ref(), AsyncDropKind::Shared(*class)),
+            } => (inner.as_ref(), AsyncDropKind::Shared(Some(*class))),
             _ => return None,
         },
         _ => return None,
@@ -254,9 +259,168 @@ fn frame_field_of(expr: &HirExpr, frame_param: ParamId) -> Option<u32> {
     }
 }
 
+/// Hoist every direct read of an owned frame field out of a `throw`'s value and
+/// null the slot before the exception leaves, so the teardown descriptor that
+/// frees the field on the paths that do not throw — and on a cancel — cannot
+/// also free, in the exception's hands, the buffer the exception now owns.
+///
+/// The read is hoisted, not dropped: `throw E(field)` must still build the
+/// exception from the buffer, and the null lands after it does. `owned` is the
+/// set the descriptor frees unconditionally (the `owns_ffi_string` fields of the
+/// layout); a field with a release statement is left to [`handed_on_fields`],
+/// which keeps it off the descriptor. The minted temps are plain locals — they
+/// never cross a suspension — appended to `f.locals`.
+pub(super) fn null_thrown_owned_fields(
+    body: &mut HirBlock,
+    owned: &HashSet<u32>,
+    frame_param: ParamId,
+    frame_ty: TypeId,
+    ids: &mut NodeIdAllocator,
+    f: &mut HirFunction,
+) {
+    let mut hoist = ThrowHoist {
+        owned,
+        frame_param,
+        frame_ty,
+        ids,
+        minter: LocalMinter::for_function(f),
+        capturing: false,
+        caps: Vec::new(),
+    };
+    hoist.visit_block(body);
+    hoist.minter.commit_to(f);
+}
+
+/// A frame-field read lifted out of a `throw`'s value, with the slot it names.
+struct Handoff {
+    index: u32,
+    local: LocalId,
+    read: HirExpr,
+    ty: HirType,
+    span: Span,
+}
+
+struct ThrowHoist<'a> {
+    owned: &'a HashSet<u32>,
+    frame_param: ParamId,
+    frame_ty: TypeId,
+    ids: &'a mut NodeIdAllocator,
+    minter: LocalMinter,
+    /// Set while walking a `throw`'s value, so only its reads are captured.
+    capturing: bool,
+    caps: Vec<Handoff>,
+}
+
+impl NodeBuilder for ThrowHoist<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
+}
+
+impl HirVisitMut for ThrowHoist<'_> {
+    fn visit_block(&mut self, block: &mut HirBlock) {
+        let mut out: Vec<HirStmt> = Vec::with_capacity(block.stmts.len());
+        for mut stmt in block.stmts.drain(..) {
+            if let HirStmtKind::Throw(t) = &mut stmt.kind {
+                self.capturing = true;
+                self.caps.clear();
+                visitor::walk_hir_expr_mut(self, &mut t.value);
+                self.capturing = false;
+                let caps = mem::take(&mut self.caps);
+                out.extend(self.handoff_stmts(caps));
+            }
+            visitor::walk_hir_stmt_mut(self, &mut stmt);
+            out.push(stmt);
+        }
+        block.stmts = out;
+    }
+
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        if self.capturing {
+            if let Some(index) = frame_field_of(expr, self.frame_param) {
+                if self.owned.contains(&index) {
+                    let ty = expr.ty.clone();
+                    let span = expr.span;
+                    let local =
+                        self.minter
+                            .fresh(|id| async_throw_temp_name(id.0), ty.clone(), span);
+                    let read = mem::replace(
+                        expr,
+                        self.build_expr(span, ty.clone(), HirExprKind::Local(local)),
+                    );
+                    self.caps.push(Handoff {
+                        index,
+                        local,
+                        read,
+                        ty,
+                        span,
+                    });
+                    return;
+                }
+            }
+        }
+        visitor::walk_hir_expr_mut(self, expr);
+    }
+}
+
+impl ThrowHoist<'_> {
+    /// The `let __thwN = <field read>;` declarations, then the null stores that
+    /// clear the slots — the throw that follows reads the temps, so clearing
+    /// the frame after the reads is what keeps the exception whole.
+    fn handoff_stmts(&mut self, caps: Vec<Handoff>) -> Vec<HirStmt> {
+        let mut out = Vec::with_capacity(caps.len() * 2);
+        let mut nulls = Vec::with_capacity(caps.len());
+        for cap in caps {
+            let Handoff {
+                index,
+                local,
+                read,
+                ty,
+                span,
+            } = cap;
+            out.push(HirStmt::new(
+                HirStmtKind::VariableDecl(HirVariableDecl {
+                    local,
+                    name: async_throw_temp_name(local.0),
+                    ty,
+                    init: Some(read),
+                    mutability: Mutability::Mutable,
+                }),
+                span,
+            ));
+            nulls.push(self.field_null_store(index, span));
+        }
+        out.extend(nulls);
+        out
+    }
+
+    /// `__frame.<index> = null;` — the store that makes the teardown's walk a
+    /// no-op for a field the exception now holds.
+    fn field_null_store(&mut self, index: u32, span: Span) -> HirStmt {
+        let null = self.build_expr(span, HirType::Ptr(None), HirExprKind::NullLiteral);
+        let frame_ty = HirType::HeapOwned(Box::new(HirType::User(self.frame_ty)));
+        let frame = self.build_expr(span, frame_ty, HirExprKind::Param(self.frame_param));
+        let origin = self.frame_ty;
+        let assign = self.build_expr(
+            span,
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Field {
+                    receiver: Box::new(frame),
+                    index,
+                    origin,
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(null),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(assign), span)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use axle_hir::{AwaitRuntime, HirAwait, HirFieldExpr, HirNodeId, RefcountAtomicity, TypeId};
+    use axle_hir::{HirAwait, HirFieldExpr, HirNodeId, RefcountAtomicity, TypeId};
 
     use super::*;
     use crate::hir_passes::concurrency::async_lowering::FRAME_PARAM;
@@ -322,7 +486,6 @@ mod tests {
                     HirType::Future(Box::new(HirType::I32)),
                     HirExprKind::NullLiteral,
                 )),
-                runtime: AwaitRuntime::Coro,
                 unwind: Default::default(),
             }),
         );

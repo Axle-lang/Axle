@@ -6,6 +6,7 @@
 //! whether a body is still a generic template, whether a call site can be
 //! expanded or an intrinsic lowered in place.
 
+pub(crate) mod atomic_lowering;
 pub(crate) mod inline_decision;
 pub(crate) mod intrinsic_lowering;
 pub(crate) mod subclass_closure;

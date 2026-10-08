@@ -53,13 +53,13 @@ pub use closure::{
 };
 pub use effect::NodeEffect;
 pub use payloads::{
-    AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirArrayLen,
-    HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr,
-    HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirFieldExpr,
-    HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate, HirLayoutQuery, HirLogicBinary,
-    HirMallocArray, HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm, HirMatchTypePattern,
-    HirNullCoalesce, HirRangeBinary, HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr,
-    IncDecOp, LoadAbiAttrs,
+    ArgHandover, CompoundOp, CountSource, HandedRelease, HirAllocation, HirArenaAllocation,
+    HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout,
+    HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional,
+    HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate,
+    HirLayoutQuery, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirMatchType,
+    HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary, HirSpawn, HirStructInit,
+    HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs, SpawnResult, SpawnRuntime,
 };
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
 pub use realloc::{CopyBounds, HirReallocSource};
@@ -381,14 +381,13 @@ pub enum HirExprKind {
         /// constructor never wrote is torn down on every instance.
         #[serde(default)]
         nullability: crate::PointerNullability,
-        /// Whether this decrement can be the one that frees its object — see
-        /// [`crate::LastDrop`]. Stamped by `drop_insertion` from the release
-        /// order of the batch about to emit this decrement; codegen reads it
-        /// and emits the decrement alone when another release of the same
-        /// object follows it. Defaults to the absence of a claim, which keeps
-        /// the last-drop test and its diamond.
+        /// Whether this decrement can be the one that frees the object —
+        /// [`crate::LastDrop`], stamped by `drop_insertion` from the release
+        /// order of the frame that emits it. Read by codegen's
+        /// `alloc::refcount::dec`, which emits the drop diamond only when
+        /// nothing rules this site out.
         #[serde(default)]
-        last_drop: crate::verdict::LastDrop,
+        last_drop: crate::LastDrop,
     },
     /// `Shared::wrap(own x)` — consume an `own T` allocation and
     /// move its payload into a freshly-allocated refcounted slot
@@ -437,21 +436,31 @@ pub enum HirExprKind {
     TypeCheck(HirTypeCheck),
 
     // === Concurrency ===
-    Spawn(Box<HirExpr>),
+    /// A launch carrying the runtime it reaches — `spawn f(args)` (a pooled
+    /// stack) or `Thread::run(f, args…)` (an OS thread). See [`SpawnRuntime`].
+    Spawn(HirSpawn),
     AsyncBlock(Box<HirBlock>),
+    /// `await t` — the single consumption verb for a `Future<T>` handle,
+    /// whatever backing minted it. A `Thread` is consumed with `.join()`;
+    /// `await` on one is E0719, so no `Await` over a thread handle lowers.
     Await(HirAwait),
-    /// `task.isAlive()` — non-consuming liveness peek on a
-    /// `Task<T>` handle. Lowered by sema's Task-method dispatch;
-    /// codegen emits the `axle_task_is_alive` runtime call.
-    TaskIsAlive(Box<HirExpr>),
-    /// Non-driving readiness peek on a `Task<T>` / `Future<T>`
-    /// handle — the re-entry guard the async-lowering transform
-    /// plants before every suspension consume, and nothing else.
-    /// Codegen emits the `axle_future_is_done` runtime call.
-    FutureIsDone(Box<HirExpr>),
-    /// `future.timeout(ms)` — resolve-with-deadline, or throw
-    /// `TimeoutException` on expiry. Minted by sema's Future-method
-    /// dispatch; typed as the future's payload `T`.
+    /// Non-driving readiness peek on a `Future<T>` handle — `true` once
+    /// consuming it would not block. The re-entry guard the async-lowering
+    /// transform plants before every suspension consume, and nothing else.
+    ///
+    /// A handle this thread's table does not hold answers *ready* — a waiting
+    /// guard would re-poll forever, and the consume raises the miss — while
+    /// liveness answers it *alive* when it names the running task itself. So
+    /// [`HirExprKind::HandleIsAlive`] is a second node, not this one negated.
+    HandleIsDone(Box<HirExpr>),
+    /// `t.isAlive()` — non-driving liveness peek on a `Future<T>` handle:
+    /// `true` while the handle is still owed a result, `false` once it has
+    /// settled or been consumed. Minted by the `Future` method dispatch.
+    HandleIsAlive(Box<HirExpr>),
+    /// `t.timeout(ms)` — resolve-with-deadline, or throw
+    /// `TimeoutException` on expiry. It reaches the coroutine backing only;
+    /// a stackful entry raises the runtime's `IllegalStateException` shape.
+    /// Minted by sema's Future-method dispatch; typed as the handle's payload `T`.
     AwaitTimeout(HirAwaitTimeout),
     /// Call site of an `async fn` after the async-lowering transform:
     /// allocate the coroutine frame, move the evaluated `args` into
@@ -461,11 +470,11 @@ pub enum HirExprKind {
     /// pre-transform HIR carries a plain `Call`.
     CoroCreate(HirCoroCreate),
     /// `Async::all(futures)` / `await all futures`'s mint half — register a
-    /// joined-future entry and return its `Future<T[]>` handle without
+    /// joined entry and return its `Future<T[]>` handle without
     /// suspending. Storable, passable, awaitable later exactly like any
     /// other `Future` handle (no dedicated consume node: the ordinary
-    /// `Await` / `FutureIsDone` / `AwaitTimeout` nodes consume it, since it
-    /// is a real handle in the shared handle space). Minted by sema recognising
+    /// `Await` and `AwaitTimeout` nodes consume it, since it is a real handle
+    /// in the shared handle space). Minted by sema recognising
     /// the `Async::all` static method or the `await all` sugar; never
     /// re-derived by codegen (CONV-001).
     JoinCreate(HirJoinCreate),
@@ -521,7 +530,7 @@ pub enum HirExprKind {
     // === Error recovery ===
     /// Sema emitted a diagnostic on this node but kept the tree
     /// walkable. Codegen should not see this in a valid
-    /// [`crate::TypedProgram`].
+    /// [`crate::program::HirProgram`].
     Error,
 }
 

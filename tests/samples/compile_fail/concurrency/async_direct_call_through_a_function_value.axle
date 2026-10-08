@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0767
+// A call through a function value names no body the compiler can read, so
+// whether it suspends cannot be decided and an `async fn` body refuses it. The
+// same call in an ordinary function is fine: that frame runs on a stackful
+// task.
+
+use std::concurrent::Async;
+
+fn dbl(x : i32) : i32 { return x * 2; }
+
+async fn outer() : i32 {
+    await Async::sleep(1);
+    let g : (i32) => i32 = dbl;
+    return g(5);
+}
+
+fn main() : i32 {
+    return 0;
+}

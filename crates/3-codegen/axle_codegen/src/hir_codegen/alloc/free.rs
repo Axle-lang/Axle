@@ -5,8 +5,9 @@ use axle_hir::{HirExpr, TypeId};
 
 use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 
+use super::array_free::{self, FreeDoor};
 use super::tier_resolver::emit_buffer_free;
-use super::{array_free, ProgramCodegen};
+use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::mem::dynamic_array_alloc_base;
@@ -89,7 +90,7 @@ pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
     let v = cg.lower_expr(ptr_expr)?;
     let ptr = v.expect_pointer("drop_owned_object")?;
     if !nullable {
-        return array_free::emit_dtor_then_free(cg, class_id, ptr);
+        return array_free::emit_dtor_then_free(cg, class_id, ptr, FreeDoor::Frame);
     }
     // `if ptr != null { dtor; free; }` — `None` (null) frees nothing.
     let guard = NullGuard::open(
@@ -101,7 +102,7 @@ pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
             join: labels::LL_DROP_OWNED_END_BB,
         },
     )?;
-    array_free::emit_dtor_then_free(cg, class_id, ptr)?;
+    array_free::emit_dtor_then_free(cg, class_id, ptr, FreeDoor::Frame)?;
     guard.close(&cg.ir())?;
     Ok(())
 }

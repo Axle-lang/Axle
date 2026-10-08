@@ -13,7 +13,7 @@ use axle_diagnostics::Span;
 use axle_sema_kernel::annotation::{Refusal, Suggestion};
 
 use super::site::Site;
-use super::vocabulary::known_list;
+use super::vocabulary::Vocabulary;
 use crate::SemanticError;
 
 /// Keep the first of each diagnostic that says the same thing at the same span.
@@ -23,11 +23,16 @@ use crate::SemanticError;
 /// refusals of one annotation differ in their message and both stay.
 pub(crate) fn dedup_repeated(errors: &mut Vec<SemanticError>) {
     let mut seen: HashSet<(Span, String)> = HashSet::new();
+    // The key owns its message because `retain` borrows the list it is
+    // filtering, so a borrowed key could not outlive the closure call.
     errors.retain(|error| seen.insert((error.span, error.message.clone())));
 }
 
 /// The diagnostic `refusal` earns.
-pub(super) fn refusal_error(refusal: Refusal<'_, Span, Site>) -> SemanticError {
+pub(super) fn refusal_error(
+    refusal: Refusal<'_, Span, Site>,
+    vocabulary: Vocabulary,
+) -> SemanticError {
     match refusal {
         Refusal::Unknown {
             name,
@@ -36,7 +41,7 @@ pub(super) fn refusal_error(refusal: Refusal<'_, Span, Site>) -> SemanticError {
         } => SemanticError::unknown_declaration_annotation(
             name,
             suggestion.map(written_form).as_deref(),
-            &known_list(),
+            &vocabulary.known_list(),
             at,
         ),
         Refusal::Misplaced {

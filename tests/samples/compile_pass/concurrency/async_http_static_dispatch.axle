@@ -1,16 +1,14 @@
 // EXPECTED_EXIT: 7
-// Regression: `HttpClient::getAsync` is static, so no receiver is
-// synthesised at the call site. Declared as an instance method it
-// crashed — the receiver was prepended and `url` received it, decoding a
-// handle as a string pointer (misaligned-pointer abort). Here the call
-// must dispatch cleanly, carry the URL intact, and — no server on the
-// port — raise a catchable IOException rather than aborting.
+// `HttpClient::getAsync` is static, so no receiver may be prepended at the
+// call site: one would land in `url` and be decoded as a string pointer. The
+// call must carry the URL intact and, with no server on the port, raise a
+// catchable IOException.
 
 use std::net::HttpClient;
 
 fn fetch() : string ! IOException {
-    let pending : Task<string> = HttpClient::getAsync("http://127.0.0.1:9/regress");
-    return pending.join();
+    let pending : Future<string> = HttpClient::getAsync("http://127.0.0.1:9/regress");
+    return await pending;
 }
 
 fn main() : i32 {

@@ -1,0 +1,153 @@
+// EXPECTED_EXIT: 0
+// The adversarial twin of `async_server_one_acceptor_task_per_connection`: the
+// same one-acceptor / task-per-connection shape, driven by clients that are
+// hostile to it rather than polite. One acceptor, six connections, each a task
+// — and every connection is a case a naive server gets wrong.
+//
+// What each client pins:
+//   * a payload that fills the server's read bound EXACTLY — an inclusive bound
+//     returns all eight bytes; an off-by-one truncates and the echo disagrees;
+//   * two clients whose distinct payloads are in flight at once — a shared read
+//     buffer or a swapped reply trades their echoes;
+//   * a peer that connects, sends nothing and holds its handler parked before
+//     closing — the acceptance of the other connections must not wait on that
+//     parked handler, and the handler must read the close as EOF, not as an
+//     error;
+//   * a peer that hangs up before the echo can reach it — the handler is the
+//     one that observes the failed write, and a peer's hang-up is not allowed
+//     to escape as an IOException that takes the acceptor down with it.
+//
+// Every wait is bounded by `.timeout(ms)` (the handlers' through the
+// acceptor's), so an expired deadline lands on its own exit code, not a hang.
+//
+// exit codes:
+//  1 — a client that read an echo got the wrong one
+//  2 — the acceptor served fewer connections than were dialed
+//  3 — the payload/answer fan-in disagreed (an echo count is off)
+//  4 — the number of EOF reads was not exactly one
+//  5 — a client or the acceptor outlived its deadline (TimeoutException)
+//  6 — an IOException escaped
+
+use std::concurrent::{Async, AtomicI32};
+use std::net::ServerSocket;
+use std::net::Socket;
+
+// The server's read bound; one client sends a payload of exactly this length.
+const READ_BOUND : i32 = 8;
+// The clients' reply bound, comfortably above `READ_BOUND + "echo:".length`.
+const REPLY_BOUND : i32 = 32;
+const ROUND_TRIP_DEADLINE_MS : i32 = 4000;
+
+// Reads one request and echoes it back. Returns 1 for a connection that carried
+// a payload (echoed or not — a peer's hang-up is its own doing), 0 for one that
+// closed without sending, counted through `eofs` so the fan-in can tell them
+// apart.
+fn serve(conn : Socket, eofs : AtomicI32) : i32 ! IOException {
+    let msg : string = await conn.readAsync(READ_BOUND);
+    if (msg.length == 0) {
+        eofs.incrementAndGet();
+        conn.close();
+        return 0;
+    }
+    // A peer that hung up before the echo leaves this connection served: the
+    // read already consumed its payload, so it counts either way. The swallow
+    // is load-bearing — an exception here would cross the acceptor and take the
+    // whole server down with one rude client, which is exactly what exit 6
+    // would report.
+    try {
+        await conn.writeAsync("echo:" + msg);
+    } catch e : IOException {
+    }
+    conn.close();
+    return 1;
+}
+
+// Accepts `n` connections, one per recursion level, each served by its own
+// task, and returns the number accepted. The recursion takes the next
+// connection before awaiting the previous handler, so a handler parked on a
+// silent peer does not hold up acceptance; each handler's answer is summed into
+// `echoed` on the way back.
+async fn acceptLoop(listener : ServerSocket, echoed : AtomicI32, eofs : AtomicI32, n : i32) : i32 ! IOException {
+    if (n == 0) { return 0; }
+    let conn : Socket = await listener.acceptAsync();
+    let handler : Future<i32> = spawn serve(conn, eofs);
+    let rest : i32 = await acceptLoop(listener, echoed, eofs, n - 1);
+    let served : i32 = await handler;
+    echoed.addAndGet(served);
+    return rest + 1;
+}
+
+// One connection, one round trip, checking the reply is exactly the one this
+// client's own payload should have produced.
+async fn oneConversation(port : i32, payload : string, expected : string) : i32 ! IOException {
+    let s : Socket = new Socket("127.0.0.1", port);
+    await s.connectAsync();
+    await s.writeAsync(payload);
+    let reply : string = await s.readAsync(REPLY_BOUND);
+    s.close();
+    if (reply.equals(expected)) { return 1; }
+    return 0;
+}
+
+// Connects, dawdles with nothing to say, then closes: the handler parks on the
+// read until the close turns into EOF.
+async fn lateSilent(port : i32) : i32 ! IOException {
+    let s : Socket = new Socket("127.0.0.1", port);
+    await s.connectAsync();
+    await Async::sleep(100);
+    s.close();
+    return 1;
+}
+
+// Sends a payload and hangs up without reading the echo: the peer is gone by
+// the time the handler answers.
+async fn sendAndHangUp(port : i32) : i32 ! IOException {
+    let s : Socket = new Socket("127.0.0.1", port);
+    await s.connectAsync();
+    await s.writeAsync("bye");
+    s.close();
+    return 1;
+}
+
+fn main() : i32 {
+    try {
+        let srv : ServerSocket = new ServerSocket(0);
+        srv.bind();
+        let port : i32 = srv.getLocalPort();
+
+        let eofs : AtomicI32 = new AtomicI32(0);
+        let echoedCount : AtomicI32 = new AtomicI32(0);
+
+        // Six connections, six cases: normal, exactly-bound, two racing,
+        // silent-then-close, and a peer that hangs up before its echo.
+        let clients : Future<i32>[6];
+        clients[0] = oneConversation(port, "alpha", "echo:alpha");
+        clients[1] = oneConversation(port, "abcdefgh", "echo:abcdefgh");
+        clients[2] = oneConversation(port, "L", "echo:L");
+        clients[3] = oneConversation(port, "R", "echo:R");
+        clients[4] = lateSilent(port);
+        clients[5] = sendAndHangUp(port);
+        let served : Future<i32> = acceptLoop(srv, echoedCount, eofs, 6);
+
+        let ok : i32 = 0;
+        for (i of 0..6) {
+            ok = ok + clients[i].timeout(ROUND_TRIP_DEADLINE_MS);
+        }
+        let accepted : i32 = served.timeout(ROUND_TRIP_DEADLINE_MS);
+        srv.close();
+
+        // Five connections carried a payload (0..3 and 5); the silent one did
+        // not, so its handler returns 0 and the sum is five.
+        if (ok != 6) { return 1; }
+        if (accepted != 6) { return 2; }
+        if (echoedCount.get() != 5) { return 3; }
+        if (eofs.get() != 1) { return 4; }
+        return 0;
+    } catch e : TimeoutException {
+        println(e.message);
+        return 5;
+    } catch e : IOException {
+        println(e.message);
+        return 6;
+    }
+}

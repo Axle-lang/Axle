@@ -68,30 +68,83 @@ fn __axle_stdlib_process_unsetEnv(key: AxleString) {
 
 #[cfg(test)]
 mod tests {
+    use axle_runtime::exception;
+    use axle_runtime::marshal::AxleException;
+    use axle_runtime::spawn_latch::threads_spawned;
+
     use super::*;
 
-    /// The write goes through the runtime's seam, so what it wrote is what
-    /// that seam reads back — the property that would break if this module
-    /// grew a second writer of its own.
+    /// The class the call just made raised, with both slots cleared for the
+    /// next call.
+    fn take_raised_class() -> Option<String> {
+        let raised = AxleException::last_raised().map(|(class, _)| class);
+        AxleException::reset_last_raised();
+        // SAFETY: the take hands this thread's armed exception (or null) to
+        // this frame, its one owner, and the free releases it once; both are
+        // null-safe.
+        unsafe { exception::axle_exception_free(exception::axle_take_exception()) };
+        raised
+    }
+
+    /// The write goes through the runtime's seam, so it obeys that seam's
+    /// latch and what it wrote is what that seam reads back — the property
+    /// that would break if this module grew a second writer of its own.
+    ///
+    /// Both arms are checked because the latch is process-wide and not this
+    /// test's to pin: a sibling test that spawns a task starts the carrier
+    /// pool, which closes the write window for the whole test binary. Once a
+    /// thread exists the latch stays set, so a read before the call that finds
+    /// it set decides the answer; one that finds it clear admits either.
     #[test]
     fn test_set_env_is_visible_through_the_runtime_seam() {
         const NAME: &str = "__AXLE_STDLIB_SET_ENV_TEST";
+        AxleException::reset_last_raised();
+        let latched_before = threads_spawned();
         __axle_stdlib_process_setEnv(
             AxleString::from_rust(NAME.to_string()),
             AxleString::from_rust("written".to_string()),
         );
+        let refusal = take_raised_class();
+        if latched_before || refusal.is_some() {
+            assert!(
+                threads_spawned(),
+                "only an existing thread refuses the write"
+            );
+            assert_eq!(
+                refusal.as_deref(),
+                Some(exception_class_name::ILLEGAL_STATE)
+            );
+            assert!(
+                !process_env::is_set(NAME),
+                "a refused write changed nothing"
+            );
+            return;
+        }
         assert_eq!(process_env::get(NAME).as_deref(), Some("written"));
         __axle_stdlib_process_unsetEnv(AxleString::from_rust(NAME.to_string()));
-        assert!(!process_env::is_set(NAME));
+        if take_raised_class().is_none() {
+            assert!(!process_env::is_set(NAME));
+        }
     }
 
     /// Unsetting a variable nothing set is the postcondition already holding,
-    /// not a failure.
+    /// not a failure — the only refusal it can meet is the thread latch's.
     #[test]
     fn test_unset_of_an_absent_variable_is_not_a_refusal() {
-        __axle_stdlib_process_unsetEnv(AxleString::from_rust(
-            "__AXLE_STDLIB_DEFINITELY_UNSET".to_string(),
-        ));
-        assert!(!process_env::is_set("__AXLE_STDLIB_DEFINITELY_UNSET"));
+        const NAME: &str = "__AXLE_STDLIB_DEFINITELY_UNSET";
+        AxleException::reset_last_raised();
+        let latched_before = threads_spawned();
+        __axle_stdlib_process_unsetEnv(AxleString::from_rust(NAME.to_string()));
+        match take_raised_class() {
+            Some(class) => {
+                assert!(
+                    threads_spawned(),
+                    "only an existing thread refuses the write"
+                );
+                assert_eq!(class, exception_class_name::ILLEGAL_STATE);
+            }
+            None => assert!(!latched_before, "a write after a spawn is refused"),
+        }
+        assert!(!process_env::is_set(NAME));
     }
 }

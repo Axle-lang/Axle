@@ -9,13 +9,14 @@
 //!
 //! ## Why a mark/rewind pair and not a reset
 //!
-//! The arena is one thread-local chunk pool shared by every frame on
-//! the stack. A function that released the whole pool on exit would
-//! reclaim the arena objects its *caller* is still holding — a
-//! use-after-free across the call boundary. Instead each arena-using
-//! frame snapshots the bump position it inherited and rewinds to
-//! exactly that, so a callee returns the allocator to the state its
-//! caller left it in. Nesting is what makes the tier composable.
+//! The arena is one chunk pool, owned by the execution context and
+//! shared by every frame on that context's stack. A function that
+//! released the whole pool on exit would reclaim the arena objects its
+//! *caller* is still holding — a use-after-free across the call
+//! boundary. Instead each arena-using frame snapshots the bump position
+//! it inherited and rewinds to exactly that, so a callee returns the
+//! allocator to the state its caller left it in. Nesting is what makes
+//! the tier composable.
 
 use axle_codegen_kernel::ir::Int;
 

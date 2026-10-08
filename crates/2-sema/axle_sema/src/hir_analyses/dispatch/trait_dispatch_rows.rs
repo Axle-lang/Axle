@@ -69,6 +69,19 @@ pub(crate) fn build_table(program: &HirProgram) -> HashMap<(TypeId, TypeId), Vec
     table
 }
 
+/// The same table re-keyed by **trait**: for one trait, every row (one per
+/// implementing class) in table order.
+///
+/// Re-keyed once, here: two copies could disagree about which rows a trait
+/// call reaches while codegen's `switch` follows only one of them.
+pub(crate) fn build_by_trait(program: &HirProgram) -> HashMap<TypeId, Vec<Vec<FunctionId>>> {
+    let mut by_trait: HashMap<TypeId, Vec<Vec<FunctionId>>> = HashMap::new();
+    for ((trait_id, _class), row) in build_table(program) {
+        by_trait.entry(trait_id).or_default().push(row);
+    }
+    by_trait
+}
+
 /// The dispatch row for `(iface, class_id)`: the concrete `FunctionId`
 /// for each trait method, indexed in contract order. `None` if
 /// `iface` is not a trait; a contract method with no resolvable

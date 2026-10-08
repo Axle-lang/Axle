@@ -150,9 +150,13 @@ pub(super) struct RuntimeAttrSet {
 ///
 /// **Bounded — four shapes.** `ReadOnly`: a pure reader of memory the caller
 /// can name. `InaccessibleMemRead`: takes no pointer, reports on runtime- or
-/// allocator-private state. `InaccessibleMem`: the malloc shape — the storage
-/// it hands out (or takes back into its own pool) is memory no caller could
-/// name before the call, which is LLVM's own summary for `malloc`.
+/// allocator-private state that only this thread's own calls change — a read
+/// summary tells LLVM a loop calling nothing that writes cannot change the
+/// answer, so a value another thread moves never earns it. `InaccessibleMem`:
+/// the malloc shape — the storage it hands out (or takes back into its own
+/// pool) is memory no caller could name before the call, which is LLVM's own
+/// summary for `malloc` — and, read as a claim about state, runtime-private
+/// state written as well as read.
 /// `ArgAndInaccessibleMem`: that, plus the pointer arguments a release or an
 /// out-parameter writer touches — and still no caller global, so a load of one
 /// stays live across the call.
@@ -160,17 +164,18 @@ pub(super) struct RuntimeAttrSet {
 /// **Unbounded — three arguments, and each row that claims one is listed in
 /// `every_row_states_a_memory_verdict_and_every_refusal_is_named`.**
 ///
-/// 1. *Synchronisation edges* (refcount, mutex). Bounding the locations would
-///    let LLVM sink a plain store to a global past a `Release` the program
-///    relies on publishing; the acquiring thread would not see it, and nothing
-///    on the failing path would name this table. The hot refcount path is
-///    emitted inline as IR (`alloc/refcount/`), so the refusal costs the
-///    cold fallback and nothing else.
+/// 1. *Synchronisation edges* (refcount, mutex, the task launch). Bounding the
+///    locations would let LLVM sink a plain store to a global past a `Release`
+///    the program relies on publishing; the acquiring thread would not see it,
+///    and nothing on the failing path would name this table. The hot refcount
+///    path is emitted inline as IR (`alloc/refcount/`), so the refusal costs
+///    the cold fallback and nothing else.
 /// 2. *Drives user code* (await, join, the finalizer drain). It reaches
 ///    whatever that code reaches; a summary would let LLVM forward a load
 ///    across a suspension — a miscompile, not a lost fold.
-/// 3. *Cold* (throw, panic, exit). Ends the program or leaves the frame, with
-///    no hot code around it for a summary to buy anything.
+/// 3. *Cold* (throw, the timeout's raise, panic, exit). Ends the program or
+///    leaves the frame, with no hot code around it for a summary to buy
+///    anything.
 ///
 /// A row deviating from its family says so above itself; a row that follows it
 /// says nothing, because saying it fifty times is how a table stops being read.
@@ -354,8 +359,9 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // `axle_exception_free(ptr)` frees a caught exception object on a catch
-    // handler's cold normal-completion edge. It DOES free — `nofree` stays OFF
+    // `axle_exception_free(ptr)` frees a caught exception object on any catch
+    // handler exit that abandons it — the normal-completion edge, each
+    // `return` / `break` / `continue`, and a `throw` that leaves the body. It DOES free — `nofree` stays OFF
     // so LLVM keeps it on the free/alias graph and never assumes the freed
     // object stays live. Never unwinds (panic = abort), always returns, and
     // sits on the exception path, so `cold`.
@@ -781,11 +787,17 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         },
     ),
     // Non-driving readiness peeks: an `i64` handle in, no caller-nameable
-    // memory reached, only the allocator-private task table read, always
-    // return. `memory(inaccessiblemem: read)` (like `axle_arena_mark`) keeps
-    // the resume fn's frame-field loads live across every re-entry guard.
+    // memory reached, always return. Bounded to `inaccessiblemem`, so the
+    // resume fn's frame-field loads stay live across every re-entry guard.
+    //
+    // Read-WRITE deliberately, like `__axle_now`: the answer is runtime state
+    // another thread writes (a peer carrier settling the task), and the
+    // readiness peek records the handle it parks on. A `read` summary lets LICM
+    // lift the call out of a `while (t.isAlive())` loop that writes nothing,
+    // and the loop spins forever on its first answer. The over-claim costs a
+    // fold; the under-claim is a hang.
     (
-        sym::FUTURE_IS_DONE,
+        sym::CORO_IS_DONE,
         RuntimeAttrSet {
             nounwind: true,
             nofree: true,
@@ -804,6 +816,41 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // The stackful launch: mints a handle and files the task block here or
+    // lends it to a peer carrier, which may start running the body before the
+    // call returns. A synchronisation edge, so unbounded — a summary would let
+    // a plain store the task reads sink past the hand-off. Its refusals raise
+    // through the exception slot and return 0; nothing unwinds.
+    (
+        sym::TASK_SPAWN,
+        RuntimeAttrSet {
+            nounwind: true,
+            memory: MemoryEffect::Unknown,
+            ..STUB
+        },
+    ),
+    // The same launch, carrying the release of a result nobody consumes: the
+    // same hand-off, so the same summary.
+    (
+        sym::TASK_SPAWN_RELEASING,
+        RuntimeAttrSet {
+            nounwind: true,
+            memory: MemoryEffect::Unknown,
+            ..STUB
+        },
+    ),
+    // The expiry edge of `t.timeout(ms)`: stashes a `TimeoutException` in the
+    // thread's slot and returns to the poll that follows, like
+    // `axle_native_throw` — cold, never unwinding, never `noreturn`.
+    (
+        sym::RAISE_TIMEOUT,
+        RuntimeAttrSet {
+            nounwind: true,
+            cold: true,
+            memory: MemoryEffect::Unknown,
+            ..STUB
+        },
+    ),
     // Drives the event loop until a dependency resolves — may park under
     // contention (NOT `willreturn`, like `axle_mutex_lock`) and drives user
     // code that frees (NOT `nofree`). Only the unwind fact is stampable.
@@ -815,8 +862,10 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // `await` for every backing: a park, a drive of the carrier loop, and the
+    // user code that loop reaches.
     (
-        sym::THREAD_AWAIT,
+        sym::AWAIT,
         RuntimeAttrSet {
             nounwind: true,
             memory: MemoryEffect::Unknown,
@@ -824,16 +873,16 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         },
     ),
     (
-        sym::FUTURE_WAIT_FOR,
+        sym::CORO_WAIT_FOR,
         RuntimeAttrSet {
             nounwind: true,
             memory: MemoryEffect::Unknown,
             ..STUB
         },
     ),
-    // Drops an unfinished future (frees the frame → `nofree` OFF); returns.
+    // Drops an unfinished task (frees the frame → `nofree` OFF); returns.
     (
-        sym::FUTURE_CANCEL,
+        sym::CORO_CANCEL,
         RuntimeAttrSet {
             nounwind: true,
             willreturn: true,
@@ -859,7 +908,15 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         },
     ),
     (
-        sym::JOIN_TAKE_RAW,
+        sym::JOIN_COUNT,
+        RuntimeAttrSet {
+            nounwind: true,
+            memory: MemoryEffect::Unknown,
+            ..STUB
+        },
+    ),
+    (
+        sym::JOIN_RESULTS,
         RuntimeAttrSet {
             nounwind: true,
             memory: MemoryEffect::Unknown,

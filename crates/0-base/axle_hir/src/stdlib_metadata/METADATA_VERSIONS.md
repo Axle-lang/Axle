@@ -700,3 +700,230 @@ variant shifts.
 insertion read one position out, and a decrement's trailing verdict taken for the
 next expression's first — a release read as ruled out when it is the one that
 frees, or the reverse, over a generic body the user never sees.
+
+## 63 — one handle type, frames that say whether they park, releases that are stamped
+
+The blob before this one is 54, the one 0.15.0 published. Numbers 55 to 62 named
+intermediate shapes no blob was ever published under — a `foreign_call` field on `HirFunctionExport`
+among them, added and withdrawn before a release carried it — so a 54 blob meets every
+change below at once. Each is listed with its own cost, because each moves the
+bytes on its own.
+
+### `HirTypeRef` dropped `Task`
+
+**What changed:** `HirTypeRef` dropped its `Task(Box<HirTypeRef>)` variant. The
+concurrency surface has one handle type, so a stdlib signature that used to read
+`Task<void>` (the `Async::sleep` timer) now reads `Future<void>`.
+
+**Why the bytes move:** bincode writes an enum variant *index*, so removing a
+variant shifts every variant declared after it — `Future`, `Ptr`, `TypeParam`
+and `Function` all read one index lower. A stale blob containing one of those
+would be decoded as a different type reference. `#[serde(default)]` does not
+save it: the format never reports a missing variant, it reads the next byte as
+whatever the current enum says comes next.
+
+**What the mis-decode would have cost:** a signature's `Task(T)` would decode as
+`Future(T)` and a `Future(T)` as `Ptr(T)` — a stdlib method whose parameter or
+result type is one position out, changing an FFI calling convention with no
+diagnostic at either end.
+
+### The two concurrency peeks swapped places in `HirExprKind`
+
+**What changed:** `HirExprKind`'s two non-consuming peek variants changed which
+question each one asks. The slot that read a handle's *liveness* now reads its
+*readiness*, and the slot that read *readiness* now reads *liveness*:
+`TaskIsAlive` → `HandleIsDone` at the first, `FutureIsDone` → `HandleIsAlive`
+at the second. The variant count is unchanged, and neither was added nor
+removed — only the question at each index.
+
+**Why the bytes move:** bincode writes a variant *index*, and the two indices
+now denote opposite questions. A 54 blob holds a liveness peek where its reader
+expects a readiness peek, and answers the other question. The index is the same
+width, so nothing is read short and nothing raises.
+
+**What the mis-decode would have cost:** readiness is the async-lowering
+transform's re-entry guard — "would consuming block?" — and liveness is a user's
+`t.isAlive()` — "is the handle still owed a result?". Read through the other
+slot, each answers the opposite question: the guard parks on a handle that has
+settled, or consumes one still running, and `t.isAlive()` reports a running
+task finished. The failure is a hang or a premature consume with no diagnostic
+at either end.
+
+**Why the two are separate nodes.** Wherever this thread's table holds the
+handle the two are each other's negation; where it does not, they part. The
+readiness peek (`crates/4-runtime/axle_runtime/src/concurrency/coro/create.rs`)
+answers an absent handle *ready*, so the consume runs and raises the miss; the
+liveness peek (`crates/4-runtime/axle_runtime/src/concurrency/thread/os_pair.rs`)
+answers it *alive* when it names the running task itself, whose block the
+carrier holds rather than the table. So the guard cannot be spelled
+`!isAlive()`, and the pair cannot share a slot.
+
+### `HirSpawn` gained `runtime`
+
+**What changed:** `HirSpawn` gained `runtime: SpawnRuntime`, appended after
+`call`; it records which backing the launch runs on, so `Thread::run`,
+`Thread::create` and a frame-level `spawn` reach codegen as one node. It carries
+`#[serde(default)]` for consistency with its siblings — which, as the preamble
+spells out, is not a wire-compatibility mechanism under bincode.
+
+**Why the bytes move:** a `Spawn` payload inside every embedded body is longer
+by one discriminant, so every field after it — within that payload and in
+everything that follows the node — reads one position out.
+
+**What the mis-decode would have cost:** the next field's first byte read as the
+backing, and everything after the `Spawn` read out of place — a launch routed to
+the wrong runtime door, then a body decoded from the wrong offset.
+
+### `HirSpawn` gained `result`
+
+**What changed:** `HirSpawn` gained `result: SpawnResult`, appended after
+`runtime`; it records what becomes of the launched call's value — `Handed`,
+widened into the handle's slot for a consumer, or `Discarded(Option<AsyncDropKind>)`,
+released in place by the worker through the kind sema read off the result type
+when the entry hands over ownership of the value. A serialised release is a
+value the analysis that writes it (`thread_result_release`) overwrites on every
+compilation that reads the body. It carries `#[serde(default)]` like its sibling,
+which under bincode is not a wire-compatibility mechanism.
+
+**Why the bytes move:** a `Spawn` payload inside every embedded body is longer by
+one discriminant, and by the `Option` tag and kind when the value is discarded,
+so every field after it reads out of place.
+
+**What the mis-decode would have cost:** a discarded result read as handed parks
+a value in a slot nothing consumes — a leak — and a handed one read as discarded
+releases a value its consumer still narrows: a use after free. Either way the
+bytes after the `Spawn` decode from the wrong offset.
+
+### `HirAwait` dropped `runtime`
+
+**What changed:** `HirAwait` no longer carries a `runtime` backing tag. One
+handle space serves every backing, so the consuming `await` is one runtime door
+whatever produced the handle, and the node says nothing a reader acts on.
+
+**Why the bytes move:** an `Await` payload inside every embedded body is shorter
+by the removed field, so whatever follows it reads one position earlier.
+
+**What the mis-decode would have cost:** a 54 blob's tag read as the start of
+the next node — every `Await` in a carried body desynchronising the rest of that
+body.
+
+### `HirSynchronizedStmt::lock` is no longer optional
+
+**What changed:** `HirSynchronizedStmt::lock` went from `Option<HirExpr>` to
+`HirExpr`. A key-less `synchronized` block is a parse error, so every block
+names its lock.
+
+**Why the bytes move:** bincode writes an `Option`'s tag before its value, and
+the tag is gone from every `Synchronized` statement of every embedded body.
+
+**What the mis-decode would have cost:** a 54 blob's tag read as the first byte
+of the lock expression, and the lock and every statement after it decoded one
+position out — a monitor keyed on the wrong address, or a body that fails to
+decode in a place no diagnostic names.
+
+### `HirFunctionExport` and `HirFunction` gained `wait`
+
+**What changed:** `HirFunctionExport` gained `wait: Wait`, appended after
+`returns_fresh_alloc`. The stdlib build writes it from a native's
+`@wait(parks)` declaration and, for a function with a body, from the
+frame-suspension fact computed over the module's lowered HIR — a wrapper around a
+parking native parks too. `HirFunction` gained the same `wait` field, and it
+travels whole inside `generic_body` and a trait method's `default_body`, so those
+records grow by the same discriminant.
+
+**Why the bytes move:** one enum discriminant is appended to every exported
+function of every module, so every export after the first one — and everything
+that follows the function list — reads one position later.
+
+**What the mis-decode would have cost:** a stale reader would take the new byte as
+the first byte of the next export's `name`, and decode every later function from
+the wrong offset. The harm the field prevents is quieter than a crash: a consumer
+that defaulted it would read every stdlib function as one that never parks, so an
+`async fn` calling a channel's `receive` — or a wrapper that reaches one — would
+compile, and the machine would share its stack with a frame that parks its task.
+
+**Why the field exists.** Whether a native waits on another task is a fact about
+its Rust body, which no compilation of Axle source can read; the declaration
+states it. And a user compilation receives every non-generic stdlib function
+bodiless, so the transitive answer — which wrappers reach a parking native — can
+only be computed by the build that has the bodies, and has to cross with the
+export.
+
+### A coroutine's result and a join's element say how they are released
+
+**What changed:** `HirFunction` gained `async_result_drop: Option<AsyncDropKind>`,
+appended after `async_frame_drops`, and `HirJoinCreate` gained
+`elem_drop: Option<AsyncDropKind>`, appended after `elem_result`. Both travel
+whole inside `generic_body` and a trait method's `default_body`.
+
+**Why the bytes move:** an `Option` tag is appended to every function record, and
+to every `JoinCreate` node inside an embedded body, so every field after either
+reads one position later.
+
+**What the mis-decode would have cost:** a stale reader takes the tag as the first
+byte of the next field — `is_template_body`, then everything after it in the
+record — and reads it out of place. A stale `is_template_body` makes codegen emit
+or skip a generic body wrongly; the drop kinds themselves would decode as `None`,
+which leaks a cancelled coroutine's unawaited result rather than freeing it.
+
+**Why the stamps exist.** Which release a discarded result needs is a fact about
+the logical result type, which the lowered frame no longer spells; sema stamps it
+so neither codegen nor the runtime re-derives it from a type they cannot see.
+
+### `AsyncDropKind` carries its class as an `Option<TypeId>`
+
+**What changed:** `AsyncDropKind::Shared` and `AsyncDropKind::Owned` carry the
+class whose destructor the release runs as an `Option<TypeId>` — `None` for a
+referent that is no class. The kind rides every `AsyncFrameDrop` of a carried
+async function, and the two new stamps above.
+
+**Why the bytes move:** an `Option` writes its tag before the id, so every
+frame-drop entry of a carried async body is laid out differently from the one a
+54 blob holds, and every entry after the first reads out of place.
+
+**What the mis-decode would have cost:** a class id read from a tag byte, or a
+tag from an id — a cancelled coroutine's owned field released through the wrong
+class's destructor, or through none.
+
+### `HirFunction` gained `atomic_lowering`
+
+**What changed:** `HirFunction` carries `atomic_lowering: Option<AtomicLowering>`,
+written right after `intrinsic`. `AtomicLowering` is a struct of two fieldless
+enums (`AtomicCell`, `AtomicOperation`).
+
+**Why the bytes move:** a field inserted into a positional record shifts every
+field after it, and an `Option` writes its tag byte even when it is `None`, so
+every function of the blob is one byte longer and everything from `upsert_role`
+on reads one position out.
+
+**What the mis-decode would have cost:** a stale reader takes the new tag as the
+first byte of `upsert_role` and the rest of the record out of place — a method's
+async frame, wait kind and carried body read from the wrong bytes, which is a
+wrong ABI for the coroutine entries and a wrong suspension verdict for the
+waits.
+
+**Why the stamp exists.** Which stdlib methods are one hardware instruction is a
+fact about the stub, settled once by sema, so codegen never recognises an atomic
+by the spelling of its symbol.
+
+### `HirSynchronizedStmt` gained `exclusion`
+
+**What changed:** `HirSynchronizedStmt` carries `exclusion: MonitorExclusion`, a
+fieldless enum written after `body`.
+
+**Why the bytes move:** the statement is a positional record reached from the
+blob through a generic method's carried body
+(`HirFunctionExport::generic_body`), so a tag byte appended to it shifts
+whatever follows that statement in the body. `#[serde(default)]` does not save
+it: bincode reads a positional record by expecting every field, so a short
+record is an error and a long one is read out of phase.
+
+**What the mis-decode would have cost:** a stale reader takes the tag as the
+first byte of the statement following the block and reads every statement from
+there on out of place — a carried body decoded into a different statement list,
+reported by nothing. The size canary cannot see it: `HirSynchronizedStmt` is
+not the largest `HirStmtKind` variant, so its growth moves no pinned size.
+
+**Why the stamp exists.** Whether a `synchronized` block's monitor can be
+observed is settled once, by sema, and read by codegen, which then emits no
+lock.

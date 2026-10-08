@@ -267,8 +267,7 @@ class File : Closeable {
  * Byte-oriented read stream backed by a libc FILE*. Implements
  * `InputStream`, so it can be read as text via `BufferedReader`.
  *
- * `handle` holds the `FILE*` as an `i64` (0 once closed). Async reads
- * offload the blocking call to a worker thread.
+ * `handle` holds the `FILE*` as an `i64` (0 once closed).
  */
 class FileInputStream : InputStream {
     handle : i64; // FILE* held as i64; 0 once closed

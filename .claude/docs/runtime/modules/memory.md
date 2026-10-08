@@ -1,9 +1,11 @@
 # Memory — allocators, refcount, recyclers
 
-Every allocator `axle_runtime` owns. Sema picks the tier and codegen calls the
-symbol; nothing here decides placement.
+Every allocator `axle_runtime` owns.
 
-```
+**Sema picks the tier and codegen calls the symbol; nothing here decides
+placement.**
+
+```text
         sema stamps the tier                     this file provides the symbol
   ┌──────────────────────────┐              ┌──────────────────────────────────┐
   │ StackAlloc  ─▶ alloca    │              │ (none — LLVM)                    │
@@ -17,44 +19,80 @@ symbol; nothing here decides placement.
                                                └─▶ string_cache.rs  (string buffers)
 ```
 
-## `mem/arena/` — thread-local bump allocator
+## Landing map
 
-64 KiB chunks with a chunk free-list and a ≥ 2 MiB big-alloc fallback.
+| Path | Owns | Entry symbols |
+|---|---|---|
+| `mem/arena/` | the bump allocator, one per execution context | `axle_arena_alloc_slow`, `_reset_to_mark`, `_push_finalizer`, `_ops_register`, `_free_all` |
+| `mem/shared/refcount.rs` | strong-count traffic and the weak decrement | `axle_refcount_increment` / `_decrement`, `axle_weak_decrement` |
+| `mem/shared/shared_obj.rs` | the `Shared<T>` block — alloc, free, weak ops | `axle_shared_alloc`, `axle_shared_free`, `axle_shared_downgrade`, `axle_weak_upgrade` |
+| `mem/heap/memory.rs` | the huge tier (Linux THP) | `__axle_runtime_huge_alloc` / `_calloc` / `_free` |
+| `mem/recycle/block_cache.rs` | the recycler mechanism itself | `BlockCache<ALIGN, STEP, N>` |
+| `mem/recycle/shared_cache.rs` | the `Shared<T>` instance of the recycler | `axle_shared_cache_alloc` / `_free` |
+| `mem/recycle/string_cache.rs` | the string-buffer instance of the recycler | `axle_string_pool_alloc` / `_free` |
+| `concurrency/frame_pool.rs` | spawn-args and coroutine frames | `frame_pool::alloc` / `free` |
+| `mem/stats/alloc_stats.rs` | counting stand-ins, linked only under `--alloc-stats` | nine `__axle_stats_*` shims |
+
+## `mem/arena/` — bump allocator, one per execution context
+
+64 KiB chunks with a chunk free-list, and a ≥ 2 MiB big-alloc fallback.
+
+**One arena per execution context** — a thread's own frame, or a stackful task
+running on it:
+
+- `slot.rs` parks the arena on the context's `ctx_extra` while another runs;
+- every switch site moves both halves around `axle_task_switch` (`switch_in`
+  on the way in, `hand_state_back` on the way back, through
+  `arena::switch_arena`) — the five globals through a blob the program
+  registers four operations over, the chunk bookkeeping through the slot.
+
+See the `memory/` arena page.
 
 | Symbol | Role |
 |---|---|
 | `axle_arena_alloc_slow` | the emitted bump; on exhaustion swaps a chunk and writes the five `@axle_arena_*` globals back |
 | `axle_arena_reset_to_mark` | the emitted rewind; the mark/compare/store half is inlined, only the chunk-popping cold edge is a call |
 | `axle_arena_push_finalizer` / `axle_arena_finalizers_len` | the rewind-time destructor list |
-| `@axle_arena_cursor` / `@axle_arena_chunk_base` / `@axle_arena_chunk_end` / `@axle_arena_chunks_len` / `@axle_arena_bigs_len` | the codegen-emitted thread-local globals the inlined fast path reads and writes |
-| `axle_arena_free_all` | teardown; also called by `axle_unhandled_exception` before exit |
-| `axle_arena_allocate` / `axle_arena_mark` / `axle_arena_reset` | legacy / whole-pool — codegen never emits them; see the `memory/` arena page |
+| `axle_arena_ops_register(blob_new, save, load, release)` | the program's four arena operations, registered from the entry prologue; the switch calls through them |
+| `@axle_arena_cursor` / `@axle_arena_chunk_base` / `@axle_arena_chunk_end` / `@axle_arena_chunks_len` / `@axle_arena_bigs_len` | the codegen-emitted globals the inlined fast path reads and writes — thread-local storage, carrying the live context's words |
+| `axle_arena_free_all` | settles the context that is live; also called by `axle_unhandled_exception` before exit |
+| `axle_arena_allocate` / `axle_arena_mark` / `axle_arena_reset` | legacy / whole-pool — **codegen never emits them**; see the `memory/` arena page |
 
-OOM aborts. The slow path raises `IllegalStateException` and returns null, but
-that null goes through the same checked-allocation door as the heap tiers, so
-the raise is never observed — the process aborts with `arena allocation: out of
-memory` before the constructor stores through the pointer. See the Limits
-section below.
+### OOM aborts
+
+The slow path raises `IllegalStateException` and returns null, but **that null
+goes through the same checked-allocation door as the heap tiers**, so the raise
+is never observed — the process aborts with `arena allocation: out of memory`
+before the constructor stores through the pointer. See the Limits section below.
 
 ## `mem/shared/refcount.rs` + `mem/shared/shared_obj.rs` — the `Shared<T>` header
 
-16-byte header: `[ strong: AtomicU32 | weak: AtomicU32 | size: u64 ]`. Arc/Weak
-model — strong drops the payload at 0, and the block is freed when weak (which
-the strong references collectively hold one of) also reaches 0.
+A 16-byte header, Arc/Weak model:
+
+```text
+[ strong: AtomicU32 | weak: AtomicU32 | size: u64 ]
+```
+
+- strong drops the payload at 0;
+- the block is freed when weak (which the strong references collectively hold one
+  of) also reaches 0.
 
 | File | Symbols |
 |---|---|
 | `shared_obj.rs` (alloc + free + weak ops) | `axle_shared_alloc`, `axle_shared_free(ptr)` (reads `size` back from the header so call sites need not thread it through), `axle_shared_downgrade` (weak++), `axle_weak_upgrade` (CAS strong iff non-zero → ptr or null) |
 | `refcount.rs` (strong-count traffic + the weak decrement) | `axle_refcount_increment`, `axle_refcount_decrement`, `axle_weak_decrement` (weak--, dealloc at 0) |
 
-`Acquire` fence on the last drop; saturate-or-abort on counter overflow. OOM in
-`axle_shared_alloc` aborts the process (`handle_alloc_error`, the policy
-`Box::new` / `Rc::new` use) — it never returns null and is not catchable.
+- **`Acquire` fence on the last drop**; saturate-or-abort on counter overflow.
+- **OOM in `axle_shared_alloc` aborts the process** (`handle_alloc_error`, the
+  policy `Box::new` / `Rc::new` use) — it never returns null and is not
+  catchable.
+
+### Single-threaded classes skip the atomics
 
 Sema's `hir_analyses::thread_locality` proves, per class, that a `Shared<T>`
 handle never crosses a `spawn` boundary. Codegen then emits a plain
-load/add/sub/store instead of the `atomicrmw` (and skips the last-drop fence)
-for that class's strong-count traffic — see
+load/add/sub/store instead of the `atomicrmw` (and skips the last-drop fence) for
+that class's strong-count traffic — see
 [`../../sema/analyses/lowering-stamps/layout-and-dispatch.md`](../../sema/analyses/lowering-stamps/layout-and-dispatch.md#thread_locality).
 
 ## `mem/heap/memory.rs` — the huge tier
@@ -62,8 +100,8 @@ for that class's strong-count traffic — see
 `__axle_runtime_huge_alloc` (Linux THP path) and `__axle_runtime_huge_calloc`
 (zero-fill honoured), paired with `__axle_runtime_huge_free`.
 
-The release side discriminates on the pointer's **alignment**, not on the size
-it was handed: only an `mmap` base is 2 MiB-aligned, and the platform axis plus
+**The release side discriminates on the pointer's alignment, not on the size it
+was handed.** Only an `mmap` base is 2 MiB-aligned, and the platform axis plus
 the under-pressure fallback both leave a libc pointer under a huge size. Whether
 *this* pointer came from `mmap` is the one fact sema cannot have, because it is
 decided after sema stamped the tier.
@@ -81,11 +119,15 @@ allocation pops it.
 | OOM policy | `alloc` aborts; `try_alloc` returns null |
 | `ALIGN` / `STEP` | per-instance (a property of what is stored), checked at monomorphisation by `_PARAMS_ARE_SOUND` |
 
-The drain is not optional bookkeeping: in a language whose `spawn` is an OS
-thread, a loop that spawns is otherwise a loop that retains — bounded per
-thread, unbounded over a program's life. Splitting `alloc` from `try_alloc` is
-what lets one mechanism serve two tiers with opposite OOM policies. Full
-treatment: [`../../memory/runtime/block-cache.md`](../../memory/runtime/block-cache.md).
+Two design points the table does not carry:
+
+- **The drain is not optional bookkeeping.** Wherever the runtime creates a
+  thread, a loop over that creation is otherwise a loop that retains — bounded
+  per thread, unbounded over a program's life.
+- **Splitting `alloc` from `try_alloc`** is what lets one mechanism serve two
+  tiers with opposite OOM policies.
+
+Full treatment: [`../../memory/runtime/block-cache.md`](../../memory/runtime/block-cache.md).
 
 ### The two instances
 
@@ -97,43 +139,55 @@ treatment: [`../../memory/runtime/block-cache.md`](../../memory/runtime/block-ca
 | Symbols | `axle_shared_cache_alloc` / `_free` | `axle_string_pool_alloc` / `_free` |
 | OOM | aborts | returns null, so `AxleString::build` can raise |
 
-Both pairs are `#[no_mangle]` so the inlinable leaves can name them across the
-standalone-crate boundary. A cross-thread free lands in the freeing thread's
-cache — sound, because a block reaching that path is already dead. The string
-tier's reuse invariant holds because the layout has exactly one allocation site
-(`marshal::alloc_string_uninit`) and one release site (`axle_string_free`);
-codegen's inlined clone fast path duplicates the *formula*, not the allocator,
-so it calls the same pool symbol.
+Three invariants around them:
+
+- Both pairs are `#[no_mangle]`, so the inlinable leaves can name them across
+  the standalone-crate boundary.
+- **A cross-thread free lands in the freeing thread's cache** — sound, because a
+  block reaching that path is already dead.
+- The string tier's reuse invariant holds because the layout has exactly **one
+  allocation site** (`marshal::alloc_string_uninit`) and **one release site**
+  (`axle_string_free`); codegen's inlined clone fast path duplicates the
+  *formula*, not the allocator, so it calls the same pool symbol.
 
 ## `concurrency/frame_pool.rs` — spawn-args and coroutine frames
 
-Thread-local pool of recycled `spawn_args` / coroutine-frame blocks, keyed by
-exact slab size rather than by rounded class.
+Thread-local pool of recycled `spawn_args` / coroutine-frame blocks, **keyed by
+exact slab size** rather than by rounded class.
 
 | Entry point | Behaviour |
 |---|---|
 | `frame_pool::alloc(size)` | pop a matching slab, else `malloc` |
-| `frame_pool::free(ptr, size)` | push it back |
+| `frame_pool::free(ptr, size)` | push it on the freeing thread's list; a full bucket returns it to the global allocator |
 
-Used by `axle_spawn_args_alloc` / `_free` (thread world) and `axle_coro_create`
-/ `Done`-cleanup (async world). Thread-local, so there is no contention; blocks
-that cross threads are reclaimed on the consuming thread.
+Used by `axle_spawn_args_alloc` / `_free` (thread world) and `axle_coro_create` /
+`Done`-cleanup (async world). Thread-local, so there is no contention. The
+free-list is the *freeing* thread's, and a block freed on another thread than
+the one that minted it parks there too: every block comes from the one global
+allocator with the same `(size, FRAME_ALIGN)` layout, so any thread may hand it
+out again or release it. Crossing costs reuse, not safety, and the retention is
+bounded by `BUCKET_CAP` per size per thread, returned at the thread's teardown.
 
 ## `mem/stats/alloc_stats.rs` — counting stand-ins
 
-Linked only when `axle build --alloc-stats` is on. Nine `__axle_stats_*` shims
-(the libc four, the huge trio, the string-pool pair) feed five atomic counters
-plus a 32-band power-of-two histogram of requested sizes, printed at exit as two
-fixed-shape lines. `report` prints when there is something to print and is
-silent otherwise. See
-[`../../overview/introspection.md`](../../overview/introspection.md).
+**Linked only when `axle build --alloc-stats` is on.**
+
+- nine `__axle_stats_*` shims — the libc four, the huge trio, the string-pool
+  pair;
+- feeding five atomic counters plus a 32-band power-of-two histogram of
+  requested sizes;
+- printed at exit as two fixed-shape lines. `report` always answers in a
+  measured build, a zero tally included — silence read as an unwired flag.
+
+See [`../../overview/introspection.md`](../../overview/introspection.md).
 
 ## Limits
 
 - **`frame_pool` and the arena are invisible to `--alloc-stats`.** The redirect
   renames module-level declarations; an allocation Rust code performs *inside*
-  the staticlib makes no such call. The arena's chunks and `Shared<T>`'s blocks
-  are out of its reach.
+  the staticlib makes no such call. The arena's chunks, `Shared<T>`'s blocks,
+  the frame pool's argument blocks and frames, and task stacks are out of its
+  reach; a program made only of them reports `allocs=0`.
 - **The huge tier is Linux-only.** Every other platform, and every
   under-pressure fallback, returns a libc pointer — which is why release
   discriminates on alignment.

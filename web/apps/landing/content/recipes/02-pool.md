@@ -1,12 +1,12 @@
 ---
 file: pool.axle
-title: 'Use every core you paid for.'
+title: 'Fan out, join in order.'
 note: >-
-  spawn hands back a Task; join() waits for its result. One OS thread per job, and the results come back typed.
+  spawn hands back a typed Future; await takes its result. No pool to size, no shutdown to call, nothing to cast back.
 ---
 
 ```axle
-/** Sum of squares over a half-open range — one job's worth of work. */
+/** Sum of squares over a half-open range. */
 fn squares(lo : i32, hi : i32) : i64 {
     let acc : i64 = 0;
     for (x of lo..hi) {
@@ -16,14 +16,16 @@ fn squares(lo : i32, hi : i32) : i64 {
 }
 
 fn main() : i32 {
-    let jobs : Task<i64>[4];
+    let jobs : Future<i64>[4];
     for (i of 0..4) {
-        jobs[i] = spawn squares(i * 250000, (i + 1) * 250000);   // fan out
+        // Fan out — one job per quarter of the range.
+        jobs[i] = spawn squares(i * 250000, (i + 1) * 250000);
     }
 
     let total : i64 = 0;
     for (i of 0..4) {
-        total = total + jobs[i].join();                          // fan in
+        // Fan in, in order.
+        total = total + await jobs[i];
     }
 
     Console::println(total);

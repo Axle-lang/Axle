@@ -1,0 +1,69 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × `Weak<T>` × `Shared<T>` × an upgrade performed ON a
+// worker while the main thread holds the only strong reference.
+//
+// Four OS threads each upgrade a `Weak<Cell>` while `main` holds the only strong
+// reference, then drop it. `upgrade` is a compare-and-increment that must stay
+// atomic here; since `main`'s reference outlives every join, a null upgrade is
+// a lost race, not a legitimate answer.
+//
+// exit codes:
+//  1 — a worker's upgrade returned null while a strong reference was live
+//  2 — an upgraded reference read the wrong payload
+//  3 — the main thread's own reference did not survive the workers
+
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+class Cell {
+    pub(file) n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
+// Upgrades from the worker; writes the payload, or 0 on a lost upgrade.
+fn touch(w : Weak<Cell>, out : AtomicI32) : void {
+    let r = Weak::upgrade(w);
+    if (r != null) {
+        out.set(r.n);
+    } else {
+        out.set(0);
+    }
+}
+
+fn main() : i32 ! IllegalStateException {
+    let s : Shared<Cell> = new shared Cell(21);
+    let w = Shared::downgrade(s); // Weak<Cell>
+
+    let oa : AtomicI32 = new AtomicI32(0);
+    let ob : AtomicI32 = new AtomicI32(0);
+    let oc : AtomicI32 = new AtomicI32(0);
+    let od : AtomicI32 = new AtomicI32(0);
+
+    let a : Thread = Thread::run(touch, w, oa);
+    let b : Thread = Thread::run(touch, w, ob);
+    let c : Thread = Thread::run(touch, w, oc);
+    let d : Thread = Thread::run(touch, w, od);
+
+    a.join();
+    b.join();
+    c.join();
+    d.join();
+
+    let va : i32 = oa.get();
+    let vb : i32 = ob.get();
+    let vc : i32 = oc.get();
+    let vd : i32 = od.get();
+
+    // `s` is live throughout, so no upgrade may fail.
+    if (va == 0) { return 1; }
+    if (vb == 0) { return 1; }
+    if (vc == 0) { return 1; }
+    if (vd == 0) { return 1; }
+
+    if (va + vb + vc + vd != 84) { return 2; } // 4 × 21
+    if (s.n != 21) { return 3; }
+    return 0;
+}

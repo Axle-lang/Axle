@@ -22,14 +22,16 @@ Source: `crates/4-runtime/axle_runtime/axle/`. Native shims:
 `axle_runtime` produces `libaxle_runtime.a`, statically linked into every user
 binary by `axle_codegen::binary`. Sources live under
 `crates/4-runtime/axle_runtime/src/`, organised by taxonomy into `mem/`,
-`concurrency/`, `ffi/`, `exception/`, `simd_dispatch/` and `host/` — each mapped
-to a flat module name by a `#[path]` attribute in `lib.rs` — plus top-level
-`lib.rs` and `diag.rs`.
+`concurrency/`, `ffi/`, `exception/`, `simd_dispatch/`, `profile/` and `host/` —
+the files under `mem/`, `concurrency/` and `ffi/` mapped to flat module names by
+`#[path]` attributes in `lib.rs` — plus a handful of top-level files: `lib.rs`,
+`diag.rs`, `halt.rs`, `hash.rs`, `lazy_slot.rs`, `stackfmt.rs`,
+`strength_reduce.rs` and `thread_teardown.rs`.
 
 | Page | Modules |
 |---|---|
 | [`modules/memory.md`](modules/memory.md) | `arena`, `refcount` + `shared_obj`, `memory` (huge tier), `block_cache`, `shared_cache`, `string_cache`, `frame_pool`, `alloc_stats` |
-| [`modules/concurrency.md`](modules/concurrency.md) | `thread`, `task_table`, `coro/` (incl. `scheduler` + `round`) + `io_poller`, `mutex` |
+| [`modules/concurrency.md`](modules/concurrency.md) | `carrier` + `carrier_registry` / `carrier_deference` / `injector` / `loan` / `settle` (the carrier pool), `stack/` (blocks, pool, growth, the four switch arms) + `task/` (TCB) + `task_side`, `thread`, `task_table`, `inbox/`, `blocker/`, `wait/`, `channel/`, `coro/` (incl. `scheduler` + `round`) + `io_poller`, `mutex` (`synchronized`), `sync/` |
 | [`modules/ffi-and-exceptions.md`](modules/ffi-and-exceptions.md) | `ffi` + `marshal/`, `fs_shims/`, `exception/`, `axle_native_lang`, `diag` |
 | [`modules/native-ir-leaves.md`](modules/native-ir-leaves.md) | which hot leaves are folded into user code, and why the fold stops where it does |
 
@@ -39,15 +41,51 @@ here: [`../simd/cpu-dispatch.md`](../simd/cpu-dispatch.md).
 ### `host/` — what the compiler cannot know
 
 `host/` answers facts that belong to the machine *running* the program, where a
-compile-time constant would answer with the machine that built it. Its one
-occupant today is `__axle_llc_bytes()`, the size of the host's last-level
-data-carrying cache, read by the gather prefetch's size test — a hint pays above
-that figure and costs by a comparable margin below it, so it decides the sign of
-the feature rather than refining it.
+compile-time constant would answer with the machine that built it. It has two
+occupants.
+
+`__axle_llc_bytes()` is the size of the host's last-level data-carrying cache,
+read by the gather prefetch's size test — a hint pays above that figure and
+costs by a comparable margin below it, so it decides the sign of the feature
+rather than refining it.
+
+`cpu_count` (`host/cpu_count.rs`) is how many threads the machine can run at
+once, and it sizes the **carrier pool**: the threads a spawned task runs on
+(`concurrency/carrier/registry.rs`). A written-in constant would be the machine
+of whoever wrote it, so the runtime asks:
+
+| Step | Unix | Windows |
+|---|---|---|
+| the machine's count | `_SC_NPROCESSORS_ONLN` | `GetActiveProcessorCount` — not `GetSystemInfo`, which caps at 64 and ignores processor groups |
+| narrowed to what the *process* may run on | the affinity mask, `sched_getaffinity` (Linux) | `GetProcessAffinityMask`, on a single-group host |
+
+The narrowing matters because a process pinned to fewer cores than the machine
+has would otherwise oversubscribe them.
+
+From that answer:
+
+- **The pool takes one fewer.** That subtraction and nothing else is what keeps
+  a core for the kernel and the offload pool.
+- **It is held to two at the bottom and sixty-four at the top** — a bound on
+  what a program pays for rather than a core anything reserves.
+- **`AXLE_CARRIERS` replaces the count outright**, which is what a benchmark
+  sweeps to separate the pool's width from everything else. It is held to the
+  ceiling and not to the floor: naming a width answers the question the floor
+  exists to answer, and one carrier is a configuration worth weighing rather
+  than a typo. The name lives in `axle_common::abi::runtime_env`, beside
+  `AXLE_PROFILE_OUT`, so the runtime that reads a variable and the harness or
+  driver that sets it spell it from one constant.
+- **The pool is built once**, on the first frame-level `spawn`, and never
+  resized.
 
 Every query here is **total** (a value or a documented "unknown" sentinel, never
 a failure) and **cached** for the life of the process, and none has an init to
 sequence — which is what distinguishes them from `simd_dispatch`'s tables.
+
+Both reads happen while the process is still single-threaded: they are primed
+from `os_thread::spawn`, the same door the `AXLE_LLC_BYTES` read goes through,
+because a thread creation is the last moment at which reading the environment
+is unambiguously this thread's own act (`ffi/os_env.rs`).
 
 `llc` walks four sources and takes the first plausible one: the `AXLE_LLC_BYTES`
 override (so a host nothing else can read may still be told, and so a test can
@@ -56,9 +94,9 @@ OS), the operating system's own report (`cache_query`, one arm per OS behind a
 single seam — Linux sysfs, which is arch-neutral and therefore what covers
 aarch64, Darwin `sysctlbyname`, Win32 `GetLogicalProcessorInformation`), and
 finally `i64::MAX`. That sentinel names its direction: `table_bytes >= i64::MAX`
-is false for every table, so a host that cannot be read emits no hints and
-behaves exactly as it did before the feature existed — conservative against the
-measured regression below the cache, forfeiting the gain above it.
+is false for every table, so a host that cannot be read emits no hints, as if
+the feature were absent — conservative against the regression below the cache,
+forfeiting the gain above it.
 
 ### Three embedded blobs
 
@@ -72,7 +110,7 @@ measured regression below the cache, forfeiting the gain above it.
 
 `axle_runtime` ships as `crate-type = ["staticlib", "rlib"]`.
 
-```
+```text
                       ┌─ staticlib (libaxle_runtime.a) ─▶ linked into every user
 axle_runtime ─────────┤                                   binary by axle_codegen::binary (lld)
                       └─ rlib ─▶ axle_sema, axle_codegen, axle_cli, axle_stdlib
@@ -87,19 +125,19 @@ side*: every such name flows through `axle_common::abi::*`.
 
 ## No `std` entry point in the leaf
 
-The crate's production code names none of `std::{env, fs, io, net, process,
-thread, time}`. Each of those is an entry point whose body reaches `panic!`,
+The crate's production code names none of
+`std::{env, fs, io, net, process, thread, time}`. Each of those is an entry point whose body reaches `panic!`,
 and a staticlib built with LTO fuses its codegen units into one object — so a
 single undefined `std` symbol here loads `std`'s own unit into **every**
 compiled program, and with it the panic hook, the DWARF backtrace reader and
 the symbol demangler. A `fn main() { return 0; }` pays for a clock it never
 reads.
 
-Each of those modules has its seam instead: `ffi/os_time.rs` (both clocks and
+Each of those modules has its seam instead: `ffi/os_time.rs` and `ffi/os_sleep.rs` (both clocks and
 sleep), `ffi/os_env.rs` (the runtime's own tuning knobs) and
 `ffi/process_env/` (the environment as the *language* exposes it),
 `ffi/process_args/` (the command line), `ffi/fs_shims/` (the filesystem),
-`concurrency/thread/os_thread.rs` (threads), `concurrency/sync/sys_*.rs` (parking),
+`concurrency/thread/os_thread.rs` (threads), `concurrency/sync/platform/*.rs` (parking),
 `diag.rs` and `halt.rs` (stderr and the two early stops). A new need extends a
 seam; there is no exception to grant, which is why
 `axle_internal_lint` `std-in-runtime-leaf` carries no allowlist. `Duration` is the one
@@ -111,8 +149,9 @@ The property is a ratchet, not a measurement: nothing about the binary moves
 until the *last* edge goes, so a re-introduced `std::fs::read` restores the
 whole floor while every size check stays green. [the edge counter under `tools/perf/`](../../../tools/perf/std_edges.sh)
 counts what an archive still names; the gate is what stops the count from
-climbing back. `axle_stdlib` is the archive the linker actually loads first
-and its own list is not yet empty ([`../../roadmap/perf.md`](../../roadmap/perf.md) §6.9).
+climbing back. `axle_stdlib` is the archive the linker actually loads first,
+and its own list is not yet empty: some of its natives still name a `std`
+entry point, so the floor this crate keeps is not yet the floor a program gets.
 
 ## Limits
 
@@ -121,8 +160,9 @@ and its own list is not yet empty ([`../../roadmap/perf.md`](../../roadmap/perf.
   fold reaches. There is no LTO plugin at the `lld` link step.
 - **An allocation made *inside* the staticlib is invisible to `--alloc-stats`.**
   The redirect renames module-level declarations, and Rust code inside the
-  archive makes no such call — the arena's chunks and `Shared<T>`'s blocks stay
-  uncounted.
+  archive makes no such call — the arena's chunks, `Shared<T>`'s blocks, the
+  frame pool's blocks and task stacks stay uncounted, and a program made only
+  of them reports a zero tally.
 - **The huge tier is Linux-only.** Every other platform falls back to libc.
 
 Every `unsafe` block across `arena`, `refcount`, `memory`, `fs_shims`,

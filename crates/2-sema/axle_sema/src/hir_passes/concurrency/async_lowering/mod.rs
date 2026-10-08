@@ -8,7 +8,7 @@
 //! cleanup statements (their `HirExpr` operands travel through the
 //! frame rewrite verbatim), and `async_check` rejected the shapes the
 //! flat machine cannot express (awaits in loops / protected blocks,
-//! arena use, async main, spawn-of-async). Exit invariant: an async
+//! arena use, async main). Exit invariant: an async
 //! fn's sole parameter is its heap frame, its body is the
 //! `while(true)` dispatch machine, `effective_return_type` is `I64`
 //! (the resume ABI), `async_frame` carries the frame `TypeId`, no claim
@@ -27,18 +27,20 @@ mod release_nulling;
 mod rewrite;
 mod segments;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::naming::ASYNC_FRAME_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    FunctionId, HirBlock, HirCallTarget, HirCoroCreate, HirExpr, HirExprKind, HirParameter,
-    HirProgram, HirType, HirTypeDef, MethodId, NodeIdAllocator, ParamId, Stamped, TypeId,
+    AsyncDropKind, AsyncFrameDrop, FunctionId, HirBlock, HirCallTarget, HirCoroCreate, HirExpr,
+    HirExprKind, HirFunction, HirParameter, HirProgram, HirType, HirTypeDef, MethodId,
+    NodeIdAllocator, ParamId, Stamped, TypeId,
 };
 
 use crate::error::SemanticError;
+use crate::hir_analyses::memory::launch_result::result_may_borrow_arguments;
 
 /// The rewritten resume function's sole parameter — the frame
 /// pointer. Original parameter references are all rewritten to frame
@@ -98,6 +100,10 @@ fn lower_one(
     errors: &mut Vec<SemanticError>,
 ) -> TypeId {
     let span = program.functions[idx].span;
+    // Read once, before the body rewrite: the proof the value this fn resolves
+    // to is its consumer's. It decides the result's own release AND whether the
+    // frame takes its moved-in arguments over (step 3c).
+    let result_hands_over = hands_result_over(&program.functions[idx]);
 
     // 1. Every await becomes its own `let __awN = await fut;`.
     normalize::run(&mut program.functions[idx], ids);
@@ -121,13 +127,52 @@ fn lower_one(
     //     the body and in the raising nodes' unwind-cleanup lists — while a
     //     release and its null are still adjacent (`release_nulling`'s `//!`).
     let mut released = release_nulling::run(&mut body, FRAME_PARAM, layout.type_id, ids);
+    // The fields the descriptor frees unconditionally — the `owns_ffi_string`
+    // locals — are the ones a `throw` must clear from the frame as it hands them
+    // to its exception, or the teardown frees the buffer under the caught
+    // exception. A field with a release statement keeps the omission path
+    // (`handed_on_fields`), so only these are cleared here.
+    let sole_owned: HashSet<u32> = layout.sole_owned_fields.iter().map(|d| d.field).collect();
+    release_nulling::null_thrown_owned_fields(
+        &mut body,
+        &sole_owned,
+        FRAME_PARAM,
+        layout.type_id,
+        ids,
+        &mut program.functions[idx],
+    );
     let handed_on = release_nulling::handed_on_fields(&body, FRAME_PARAM);
     released.retain(|d| !handed_on.contains(&d.field));
     // The layout's fields have no release in the body to find.
     let mut frame_drops = mem::take(&mut layout.sole_owned_fields);
     frame_drops.extend(released);
-    frame_drops.sort_by_key(|d| d.field);
-    frame_drops.dedup_by_key(|d| d.field);
+    // 3c. An argument moved into the frame is the frame's to release only when
+    //     the callee's result cannot name it. A result that may alias an
+    //     argument (`return h.n;`) leaves that argument with its caller, who
+    //     keeps and releases it, so the frame files no drop for it — the Lent
+    //     rule `drop_insertion::moved_out` reads from the same predicate at the
+    //     call site, and the reason the two must agree: a field both the caller
+    //     and the teardown release is freed twice.
+    if !result_may_borrow_arguments(&program.functions[idx].return_type, result_hands_over) {
+        let params = &program.functions[idx].params;
+        for p in params {
+            if p.ty.is_strong_refcounted() || layout.self_param == Some(p.id) {
+                continue;
+            }
+            let Some(&field) = layout.params.get(&p.id) else {
+                continue;
+            };
+            if handed_on.contains(&field) {
+                continue;
+            }
+            if let Some(kind @ AsyncDropKind::Owned(_)) =
+                AsyncDropKind::of_value(&p.ty, &program.stdlib_handle_classes)
+            {
+                frame_drops.push(AsyncFrameDrop { field, kind });
+            }
+        }
+    }
+    let frame_drops = one_drop_per_field(frame_drops);
 
     // 4. Split at the awaits and assemble the dispatch machine.
     let machine = segments::build_machine(span, body.stmts, &mut layout, program, ids, errors);
@@ -143,14 +188,54 @@ fn lower_one(
         ..HirParameter::default()
     }];
     f.effective_return_type = HirType::I64;
+    // Read before the freshness stamp below is erased.
+    let result_drop = if result_hands_over {
+        AsyncDropKind::of_value(&f.return_type, &program.stdlib_handle_classes)
+    } else {
+        None
+    };
     // The freshness proof was about the declared return, and the machine
     // emits a resume code in its place: kept, it puts `noalias` on an `i64`,
     // which LLVM rejects. `drop_insertion` read it before this pass ran, so
     // the caller loses nothing.
     f.set_returns_fresh_alloc(Stamped::conservative(false));
     f.async_frame = Some(layout.type_id);
-    f.async_frame_drops = frame_drops;
+    f.set_async_frame_drops(frame_drops);
+    f.set_async_result_drop(result_drop);
     layout.type_id
+}
+
+/// `true` when the value `f` resolves to is its awaiter's to release — the
+/// proof a cancel's release of an unawaited result is kept under.
+///
+/// The rule a launch's consumer is held to (`hir_analyses::memory::launch_result`),
+/// read off `f`'s own stamps: a `Shared<T>` hands over one strong count, a
+/// `string` a buffer `returns_owned_string` proved fresh, an owned object one
+/// `returns_fresh_alloc` proved fresh. Anything else may alias storage its
+/// real owner releases (`return h.n;`), so the cancel leaks it rather than
+/// freeing it a second time.
+fn hands_result_over(f: &HirFunction) -> bool {
+    let value = f.return_type.peel_nullable();
+    value.is_strong_refcounted()
+        || (matches!(value, HirType::String) && f.returns_owned_string)
+        || *f.returns_fresh_alloc
+}
+
+/// `drops` ordered by field, each field named once.
+///
+/// A field both sources name is one payload: a second entry is a double free.
+/// The sources agree on the kind, so the layout's entry (first in the stable
+/// sort) is kept, and the assertion holds that agreement.
+fn one_drop_per_field(mut drops: Vec<AsyncFrameDrop>) -> Vec<AsyncFrameDrop> {
+    drops.sort_by_key(|d| d.field);
+    debug_assert!(
+        drops
+            .windows(2)
+            .all(|pair| pair[0].field != pair[1].field || pair[0].kind == pair[1].kind),
+        "one frame field was given two different release kinds: {drops:?}"
+    );
+    drops.dedup_by_key(|d| d.field);
+    drops
 }
 
 /// The `(class, slot)` index of every frame minted above.
@@ -280,7 +365,6 @@ mod tests {
             HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(g_call),
-                runtime: axle_hir::AwaitRuntime::Coro,
                 unwind: Default::default(),
             }),
         );
@@ -463,7 +547,6 @@ mod tests {
             HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(g_call),
-                runtime: axle_hir::AwaitRuntime::Coro,
                 unwind: Default::default(),
             }),
         );
@@ -656,7 +739,6 @@ fn main() : i32 {
                 HirType::I32,
                 HirExprKind::Await(axle_hir::HirAwait {
                     future: Box::new(g_call),
-                    runtime: axle_hir::AwaitRuntime::Coro,
                     unwind: Default::default(),
                 }),
             )
@@ -729,84 +811,6 @@ fn main() : i32 {
             .parse::<u32>()
             .unwrap();
         assert_eq!(idx1, idx0 + 1, "pend slots must be contiguous");
-    }
-
-    /// `emit_suspension` must stamp `AwaitRuntime::Thread` on the re-entry
-    /// `Await` node when the pend slot holds a `Task<T>` handle. This locks
-    /// the sema→codegen contract that the runtime is read off the HIR
-    /// field, not re-derived.
-    #[test]
-    fn test_async_lowering_task_pend_slot_gets_thread_runtime() {
-        use axle_hir::{AwaitRuntime, HirAwait, HirStmtKind};
-        // Build a program where f awaits a Task<i32> (e.g. a spawn result
-        // that itself produces a Future<i32> — modelled directly as a
-        // Future→Task mix: f is async and holds a `Task<i32>` pend slot).
-        let mut p = two_fn_program();
-        let g_call = HirExpr::new(
-            node(),
-            sp(),
-            // Task<i32> — a joined spawn handle, not a coro future.
-            HirType::Task(Box::new(HirType::I32)),
-            HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Function(FunctionId::new(1)),
-                args: vec![],
-                callee_span: sp(),
-                effect: Default::default(),
-            }),
-        );
-        let awaited = HirExpr::new(
-            node(),
-            sp(),
-            HirType::I32,
-            HirExprKind::Await(HirAwait {
-                future: Box::new(g_call),
-                runtime: AwaitRuntime::Thread, // stamped by sema for Task<T>
-                unwind: Default::default(),
-            }),
-        );
-        let decl = HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
-                local: LocalId::new(0),
-                name: "r".to_string(),
-                ty: HirType::I32,
-                init: Some(awaited),
-                mutability: Mutability::Mutable,
-            }),
-            sp(),
-        );
-        let ret = HirStmt::new(
-            HirStmtKind::Return(Some(HirExpr::new(
-                node(),
-                sp(),
-                HirType::I32,
-                HirExprKind::Local(LocalId::new(0)),
-            ))),
-            sp(),
-        );
-        p.functions[0].body = HirBlock::new(vec![decl, ret], sp());
-        run(&mut p, &mut Vec::new());
-
-        // After lowering, the machine must contain exactly one Await node.
-        // Its AwaitRuntime must be Thread (not Coro) — verifying that
-        // emit_suspension reads Task<T> and stamps Thread, not the
-        // masked `_ => Coro` fallback.
-        struct AwaitRuntimeCollector(Vec<AwaitRuntime>);
-        impl HirVisit for AwaitRuntimeCollector {
-            fn visit_expr(&mut self, e: &HirExpr) {
-                if let HirExprKind::Await(aw) = &e.kind {
-                    self.0.push(aw.runtime);
-                }
-                visitor::walk_hir_expr(self, e);
-            }
-        }
-        let mut collector = AwaitRuntimeCollector(Vec::new());
-        walk_hir_block(&mut collector, &p.functions[0].body);
-        assert_eq!(collector.0.len(), 1, "exactly one Await in the machine");
-        assert_eq!(
-            collector.0[0],
-            AwaitRuntime::Thread,
-            "Task<T> pend slot must produce AwaitRuntime::Thread, not Coro"
-        );
     }
 
     /// An `await` in a value position — here a ternary branch — is NOT
@@ -892,7 +896,6 @@ fn main() : i32 {
             HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(inner_g),
-                runtime: axle_hir::AwaitRuntime::Coro,
                 unwind: Default::default(),
             }),
         );
@@ -914,7 +917,6 @@ fn main() : i32 {
             HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(wrap_call),
-                runtime: axle_hir::AwaitRuntime::Coro,
                 unwind: Default::default(),
             }),
         );
@@ -981,6 +983,89 @@ fn main() : i32 {
         );
     }
 
+    /// A `string` local handed to a `throw`'s exception on one path is still
+    /// the coroutine frame's to release on the path that does not throw.
+    ///
+    /// The FFI-string analysis keeps the flag for an `async` body — the frame
+    /// teardown owns the release, and `async_lowering` clears the slot as the
+    /// throw hands the buffer on — so the local reaches `async_frame_drops`.
+    /// Without that relaxation the analysis reads the exception allocation as
+    /// an ordinary escape and drops the flag, and the descriptor names only the
+    /// object field: the buffer leaks on every call.
+    ///
+    /// `safe` (same local, no `throw`) is the control — the entry it has always
+    /// had must survive, or a fix that merely dropped every handed-on field
+    /// would pass `outer` and leak `safe`.
+    #[test]
+    fn test_async_lowering_string_handed_to_throw_is_recorded() {
+        // A stdlib exception, not a user `exception`: the `analyze_code`
+        // harness carries the stdlib metadata but not the CLI's prelude that
+        // registers the base `Exception` a user declaration would extend, so a
+        // declared `exception Boom` fails E0014 here. `RuntimeException` is
+        // resolved by name, exactly as `tests::same_frame_try_release` does.
+        let src = r#"
+use std::concurrent::Async;
+
+async fn outer(fail : bool, tag : string) : i32 ! RuntimeException {
+    let label : string = tag + "!";
+    await Async::sleep(1);
+    if (fail) {
+        throw RuntimeException(label);
+    }
+    return label.length;
+}
+
+async fn safe(tag : string) : i32 {
+    let label : string = tag + "!";
+    await Async::sleep(1);
+    return label.length;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = outer(false, "x");
+    let g : Future<i32> = safe("y");
+    try {
+        let a : i32 = await f;
+        let b : i32 = await g;
+        return a + b - 4;
+    } catch e : RuntimeException {
+        return 7;
+    }
+}
+"#;
+        let p = analyze_code(src).expect("must analyze");
+        for name in ["outer", "safe"] {
+            let f = p
+                .functions
+                .iter()
+                .find(|f| f.name == name)
+                .unwrap_or_else(|| panic!("{name} must be analysed"));
+            let tid = f.async_frame.unwrap_or_else(|| panic!("{name} is async"));
+            let HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
+                panic!("frame must be a Struct");
+            };
+            // The `label` local, by name: `tag` is also a `String` frame field
+            // (the moved-in parameter), so the first `String` field is the
+            // parameter, not the local the test is about.
+            let label_field = fields
+                .iter()
+                .position(|field| field.name == "label")
+                .unwrap_or_else(|| panic!("{name}'s frame must hold the `label` local"));
+            assert_eq!(
+                fields[label_field].ty,
+                HirType::String,
+                "{name}: `label` must be the String local",
+            );
+            assert!(
+                f.async_frame_drops
+                    .iter()
+                    .any(|d| d.field == label_field as u32 && d.kind == AsyncDropKind::String),
+                "{name}: the owned string local must reach the teardown descriptor: {:?}",
+                f.async_frame_drops
+            );
+        }
+    }
+
     /// A local sema flagged `owns_ffi_string` in an async fn must reach
     /// `async_frame_drops` at its frame-field index. The frame teardown is its
     /// *sole* releaser — nothing in the body frees it — so a missed entry
@@ -1045,7 +1130,6 @@ fn main() : i32 {
             HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(g_call),
-                runtime: axle_hir::AwaitRuntime::Coro,
                 unwind: Default::default(),
             }),
         );

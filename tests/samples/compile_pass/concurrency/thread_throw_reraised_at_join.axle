@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// `.join()` re-raises whatever the body threw at the `catch` around the join;
+// the worker's own slot dies with its thread, so the join is the only place
+// the raise can be recovered.
+//
+// exit codes:
+//  1 — join() returned normally for a body that threw
+//  2 — the caught exception lost the message the body threw it with
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+exception Bloom {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+fn pollinate() : void ! Bloom {
+    throw Bloom("from the thread body");
+}
+
+fn main() : i32 ! IllegalStateException {
+    try {
+        let t : Thread = Thread::run(pollinate);
+        t.join();
+        return 1;
+    } catch e : Bloom {
+        if (e.message != "from the thread body") {
+            return 2;
+        }
+        return 0;
+    }
+}

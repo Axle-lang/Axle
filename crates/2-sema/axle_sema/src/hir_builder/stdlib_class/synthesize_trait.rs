@@ -5,11 +5,10 @@
 //! signatures; bodies live in implementing classes).
 //!
 //! Wired so `lower_type_ref` can resolve `User(name)` references
-//! that name a stdlib trait (`Runnable`, `Closeable`, …) instead
-//! of pushing `stdlib_metadata_unknown_type`. Enables stdlib
-//! functions taking a trait receiver (e.g.
-//! `ThreadPoolExecutor.execute(Runnable)`) to type-check in user
-//! compilation units.
+//! that name a stdlib trait (`Closeable`, `Channel`, …) instead
+//! of pushing `stdlib_metadata_unknown_type`. Enables a user
+//! compilation unit that names a stdlib trait — a `Closeable` in
+//! `try-with-resources`, a `Channel` receiver — to type-check.
 
 use axle_ast::OwnershipKind;
 use axle_diagnostics::Span;

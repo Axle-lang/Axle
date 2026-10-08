@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0767
+// `join()` waits for a platform thread to finish, pausing the calling task
+// between looks. From an `async fn` body that pause would be taken on the
+// machine's stack.
+
+use std::concurrent::Async;
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+fn work(n : i32) : i32 {
+    return n * 2;
+}
+
+async fn joinIt() : i32 ! IllegalStateException {
+    await Async::sleep(1);
+    let t : Thread = Thread::run(work, 21);
+    t.join();
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

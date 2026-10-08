@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0767
+// The write side of a read-write lock waits for every reader to leave — a wait
+// on other tasks, refused from an `async fn` body like any other lock.
+
+use std::concurrent::Async;
+use std::concurrent::ReadWriteLock;
+
+async fn write(rw : ReadWriteLock) : i32 ! IllegalStateException {
+    await Async::sleep(1);
+    rw.writeLock();
+    rw.writeUnlock();
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

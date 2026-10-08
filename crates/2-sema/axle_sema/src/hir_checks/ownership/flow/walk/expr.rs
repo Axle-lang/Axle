@@ -256,11 +256,12 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         }
         HirExprKind::ArrayLen(l) => walk_expr(t, &l.receiver, state),
         HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => walk_expr(t, inner, state),
-        HirExprKind::Spawn(inner) => walk_expr(t, inner, state),
+        HirExprKind::Spawn(spawn) => walk_expr(t, &spawn.call, state),
         HirExprKind::AsyncBlock(b) => walk_block(t, b, state),
         HirExprKind::Await(a) => walk_expr(t, &a.future, state),
-        HirExprKind::TaskIsAlive(task) => walk_expr(t, task, state),
-        HirExprKind::FutureIsDone(fut) => walk_expr(t, fut, state),
+        HirExprKind::HandleIsDone(handle) | HirExprKind::HandleIsAlive(handle) => {
+            walk_expr(t, handle, state)
+        }
         HirExprKind::AwaitTimeout(at) => {
             walk_expr(t, &at.future, state);
             walk_expr(t, &at.millis, state);

@@ -12,7 +12,7 @@ use super::return_policy::{emit_default_return, signature_return_type};
 use super::{main_prologue, prof_hooks};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::exit::ExitReason;
-use crate::hir_codegen::{builtins, dispatch_stmt as stmt, read, EmitFnCtx, ProgramCodegen};
+use crate::hir_codegen::{alloc, builtins, dispatch_stmt as stmt, read, EmitFnCtx, ProgramCodegen};
 use crate::labels::LL_ENTRY_BB;
 
 /// Emit the body of `f`. Walks `f.body.stmts`,
@@ -152,6 +152,10 @@ fn emit_program_entry_prologue(
     // emitted here or its loads read zero.
     if read::program::needs_hash_seed(emit.cg) {
         builtins::emit_hash_seed_init(emit.cg)?;
+    }
+    // Before any user statement can switch contexts (see `arena_ops`).
+    if read::program::needs_arena_ops(emit.cg) {
+        alloc::arena_ops::emit_registration(emit.cg)?;
     }
     Ok(())
 }

@@ -115,14 +115,11 @@ fn optional(row: Row) -> Row {
 pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, FactSet>, KernelError>
 {
     let rows: Vec<Row> = vec![
-        // Which user functions can propagate an exception — drives codegen's
-        // polling-skip optimisation.
+        // Which functions may raise — read by codegen's post-call poll skip.
         analysis!("may_throw", may_throw::compute, flips = may_throw),
-        // Tail-call detector — codegen stamps the LLVM `tail` qualifier on the
-        // sites this set holds.
+        // Tail-call sites — read by codegen's `tail` qualifier.
         analysis!("tail_call", tail_call::compute, flips = tail_call),
-        // Project the tail-call site set onto each `Call` node's
-        // `effect.tail_position`.
+        // Projects both sets above onto each `Call`'s `effect`.
         analysis!(
             "call_effects",
             call_effects::run,
@@ -137,25 +134,15 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         analysis!("cold_fn", cold_fn::run, flips = cold_fn),
         // Per-fn arena usage — drives `emit_arena_reset_if_used`.
         analysis!("arena_usage", arena_usage::compute, flips = arena_usage),
-        // Per-fn call-graph `nofree` — raises `no_free` on every user function
-        // whose transitive callees never free. `arena_usage` is a *correctness*
-        // `requires`: an unstamped `uses_arena` misses its arena-reset free, the
-        // function is stamped `nofree`, and LLVM hoists a load across the reset
-        // (UAF). The pass only adds a `nofree`, so an un-run pass leaves the strict
-        // body-local classification untouched.
+        // Call-graph `nofree`. Optional: it only adds a `nofree`. Requires
+        // `arena_usage` for correctness — a missed arena reset is a UAF.
         optional(analysis!(
             "nofree",
             nofree::run,
             requires = &["purity", "arena_usage"]
         )),
-        // Per-ctor "all fields initialised" — drives the skip-pre-ctor-memset
-        // optimisation. (FFI-string ownership runs earlier, before async
-        // lowering; see `orchestrate`.)
-        //
-        // `may_throw` is a *correctness* dependency: `ctor_inits_all` skips the
-        // memset for a throw-free ctor, so a possibly-throwing ctor stamped first
-        // would skip it and leak garbage into unwritten `Shared<T>` slots — an
-        // unwind-path double-free. Encoded in `requires`.
+        // Per-ctor "all fields initialised" — read by the pre-ctor memset skip.
+        // Requires `may_throw` for correctness: an unwind double-free otherwise.
         analysis!(
             "ctor_init",
             ctor_init::run,
@@ -169,11 +156,10 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             requires = &["ctor_init"],
             flips = zero_init
         ),
-        // Per-loop "body has outer-continue" classification — drives codegen's
-        // increment-folded vs dedicated update-bb choice.
+        // Per-loop outer-continue shape — read by codegen's update-block choice.
         analysis!("loop_shape", loop_shape::run, flips = loop_shape),
-        // Per-allocation-site tier decision — stamps `HirAllocStrategy`. After
-        // the `uninit_alloc` transform, so no intra-phase `requires`.
+        // Per-allocation tier (`HirAllocStrategy`); `uninit_alloc` ran in an
+        // earlier phase.
         analysis!("alloc_routing", alloc_routing::run, flips = alloc_routing),
         // Per-loop arena-scope classification.
         analysis!(
@@ -181,89 +167,43 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             loop_arena_scope::compute,
             flips = loop_arena_scope
         ),
-        // Per-loop trip-count bound, read by codegen's back-edge `!prof` weight
-        // and by `loop_unroll` below (which is why it runs first of the two: a
-        // provably-tiny loop cannot repay a vector body). After the
-        // `auto_vectorize` transform, so it sees the rewritten loop and tail.
+        // Per-loop trip-count bound — read by codegen's `!prof` weight and by
+        // `loop_unroll` below.
         optional(analysis!("trip_count", trip_count::run)),
         // Per-loop unroll/vectorize directive. Reads the trip count above.
         analysis!("loop_unroll", loop_unroll::run, flips = loop_unroll),
-        // Complete the index length-source stamp with the declaring local's const
-        // buffer count — the second source of a length, which lowering cannot see
-        // from the receiver type.
-        //
-        // **Mandatory**, and the absent stamp is *not* the conservative answer:
-        // skipped, an access reaches codegen with no usable length source and
-        // codegen emits **no bounds guard at all** —
-        // `tests/samples/compile_pass/optimize/frontier/bounds_empty_array_index_zero_traps.axle`
-        // reads slot 0 of a zero-length buffer and exits 0 instead of trapping.
+        // Index length source from the local's const buffer count. Mandatory:
+        // unstamped, codegen emits no bounds guard at all —
+        // `tests/samples/compile_pass/optimize/frontier/bounds_empty_array_index_zero_traps.axle`.
         analysis!("len_source", len_source::run),
-        // Drop `HirLocal::static_buf_count` on any rebind local. The count is
-        // stamped from the declaring initialiser and nothing invalidates it, so a
-        // re-bound local keeps the *first* buffer's count — larger than the real
-        // length when the rebind shrank it, which un-guards an overrun. Runs after
-        // `len_source` (which needs the counts) and before every reader of the
-        // field. No `requires` on `len_source`: nothing here reads what that row
-        // wrote, and the row order already states the order.
+        // Drops a rebound local's `static_buf_count`, which would un-guard an
+        // overrun. After `len_source`, before every reader of the field.
         analysis!("buf_count", buf_count::run),
-        // Complete the length stamp for a **field**-rooted receiver that
-        // `len_source` leaves at `Header`: a field every write fills with the same
-        // compile-time count holds it for every instance, so the access reads
-        // `Const(n)` and codegen compares against an integer instead of loading a
-        // header. Placed after `len_source`, before every reader of the field.
+        // `Const(n)` length for a field every write fills alike; else `Header`.
         optional(analysis!("field_len", field_len::run)),
-        // Per-expression signedness stamps on index / range exprs.
+        // Signedness of index / range expressions.
         analysis!(
             "index_signedness",
             index_signedness::run,
             flips = index_signedness
         ),
-        // Per-scalar-op signedness stamp on arithmetic / comparison / cast nodes
-        // (`sdiv`/`udiv`, `S*`/`U*`, `sext`/`zext`, `sitofp`/`uitofp`).
-        //
-        // **Mandatory**: the `Signed` default is the right answer for a signed
-        // operand and the *wrong instruction* for an unsigned one, so skipping
-        // the pass is not a lost optimisation but `4000000000 / 2` answering
-        // -147483648. The IR stays well-formed, which is why nothing downstream
-        // fails.
+        // Signedness of every scalar op. Mandatory: the `Signed` default is the
+        // wrong instruction for an unsigned operand, in well-formed IR.
         analysis!("scalar_signedness", scalar_signedness::run),
-        // Signed div/mod UB-guard elision — stamps
-        // `DivGuard::ProvenPositiveDivisor` on the `ArithBinary` Div/Mod nodes
-        // whose divisor is proven `>= 1`, so codegen drops the dead div-by-zero /
-        // `INT_MIN / -1` guard. An unstamped node keeps its guard.
+        // Div/mod guard elision on a divisor proven `>= 1`; unstamped keeps it.
         optional(analysis!("div_guard", div_guard::compute)),
-        // Value-range bounds-check elision — stamps `BoundsCheckPolicy::Elided`
-        // on array indices proven within `[0, N)` of a static-length receiver (a
-        // forward interval analysis with loop widening). Runs after
-        // `index_signedness` / `div_guard`; an unproven index keeps `Checked`.
+        // Interval bounds-check elision; an unproven index keeps `Checked`.
         optional(analysis!("range", range::run)),
-        // Dominance-based bounds-check elision — stamps
-        // `BoundsCheckPolicy::Elided` on an `arr[i]` guard already covered by an
-        // identical guard earlier on the same straight-line path
-        // (`arr[i] = arr[i] + arr[i-1]`, `a[i] op= a[i]`). Runs after `range` so
-        // it only ever upgrades a still-`Checked` access.
+        // Elides a guard a dominating identical one covers; after `range`.
         optional(analysis!("bounds_dom", bounds_dom::run)),
-        // Dominance + affine-coverage bounds-check elision: an `arr[v + kA]` guard
-        // already covered by an earlier dominating `arr[v + kD]` (`kD >= kA`) on
-        // the same never-rebound base with proven-non-negative `v` — the monotonic
-        // stencil / sweep shape. Runs after `range` / `bounds_dom` and reuses
-        // `index_signedness`'s `nonneg` proof.
+        // Elides `arr[v + kA]` under a dominating `arr[v + kD]`, `kD >= kA`.
         optional(analysis!("bounds_redundancy", bounds_redundancy::run)),
-        // Per-fn "is a generic-template body" stamp, placed before **every**
-        // consumer: a freshly instantiated `Class<T>` method carries the template's
-        // `true` and only this pass corrects it. Read earlier, the flag reports
-        // every monomorphised stdlib container method as a template.
+        // Template-body flag, before every reader: only this pass clears the
+        // template's `true` on an instantiated method.
         analysis!("template_body", template_body::run, flips = template_body),
-        // Fold an allocation / copy / free into one stamped `realloc`. Three
-        // orderings pin it here: the free it subsumes was inserted by
-        // `drop_insertion` (already run); the tier it gates on is `alloc_routing`'s;
-        // and the template stamp it skips on is `template_body`'s, immediately
-        // above — a *correctness* dependency, since on an un-instantiated template
-        // every gate is answered by `TypeParam` on a body codegen never emits.
-        //
-        // Destroys nothing: it maintains the drop plan itself, the folded free
-        // being the very free `drop_insertion` emitted for the allocation it
-        // subsumes.
+        // Folds allocation / copy / free into one `realloc`. Requires
+        // `template_body` for correctness. Destroys nothing: the free it folds is
+        // the one `drop_insertion` emitted for that allocation.
         rewrite!(
             "realloc_idiom",
             realloc_idiom::run,
@@ -271,31 +211,21 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             requires = &["alloc_routing", "template_body"],
             flips = realloc_idiom
         ),
-        // Relational bounds-check elision: an `arr[i]` whose index a chain of
-        // difference relations proves within `[0, len)` where `range`'s
-        // per-value intervals cannot. A forward *must* dataflow over the kernel
-        // difference-bound domain, trusted only on convergence; reads `range`'s
-        // nonneg proof for the lower bound.
+        // Difference-bound elision where `range`'s intervals fall short.
         optional(analysis!(
             "relational",
             relational::run,
             requires = &["range"]
         )),
-        // Recognise which functions are container accessors — a bounded read, a
-        // bounded write, a length accessor — and stamp the shape, general over
-        // the fault-guard shape. Immediately before its only consumer, because
-        // the stamp holds clones of body subtrees. Both readers are optional, so
-        // an un-run pass leaves every conditional fault on its checked path.
+        // Container-accessor shapes; just before its only reader, since the
+        // stamp holds cloned subtrees.
         optional(analysis!(
             "accessor_shape",
             relational::stamp_accessor_shapes,
             requires = &["relational"]
         )),
-        // Conditional-fault elision: retarget a `recv.f(i) ?? d` whose fault the
-        // relational proof discharges (a bounded read proven in bounds) to `f`'s
-        // unchecked happy-path access, dropping the nullable box and the call.
-        // Destroys nothing: it touches no allocation, so no cleanup
-        // `drop_insertion` chose is left aimed at storage that moved.
+        // `recv.f(i) ?? d` proven in bounds → the unchecked access. Destroys
+        // nothing: it touches no allocation.
         optional(rewrite!(
             "fault_lower",
             relational::elide_conditional_faults,
@@ -316,27 +246,18 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             requires = &["may_throw_post_fault"],
             flips = call_effects
         )),
-        // Variable-divisor guard elision: folds `ProvenPositiveDivisor` into every
-        // signed `Div` / `Mod` whose divisor `range` proved `>= 1` (the
-        // `nonneg_values` interval with `lo >= 1`), the variable-divisor case
-        // `div_guard` leaves alone. Runs after `div_guard` (literal half) and
-        // `range` (fills `nonneg_values`).
+        // Div guard elision for a variable divisor `range` proved `>= 1`.
         optional(analysis!(
             "positive_range",
             positive_range::run,
             requires = &["div_guard", "range"]
         )),
-        // Loop-invariant divisor selection: stamps the magic-multiply half of the
-        // plan on a signed `i64` Div/Mod whose divisor is loop-invariant, so
-        // codegen replaces the in-loop `idiv` with a magic-multiply whose prep
-        // LICM hoists out. Purely a profitability gate — the magic is a pure
-        // function of the divisor, so a wrong stamp loses hoisting, never
-        // miscompiles.
+        // Magic-multiply for a loop-invariant divisor; a profitability gate only.
         optional(analysis!(
             "loop_invariant_divisor",
             loop_invariant_divisor::run
         )),
-        // Per-fn effective return type (`void main` → `i32 main`).
+        // Effective return type (`void main` → `i32 main`).
         analysis!(
             "main_signature",
             main_signature::run,
@@ -355,11 +276,8 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             param_abi_attrs::run,
             flips = param_abi_attrs
         ),
-        // Per-parameter `readonly` / `nocapture` bits — a writes-through walk (no
-        // write lvalue roots at the param) plus a conservative escape walk (the
-        // pointer reaches no capturing position). Runs after `param_abi_attrs`,
-        // whose `derive` rebuilds `abi_attrs` and would otherwise clobber these
-        // bits.
+        // Per-parameter `readonly` / `nocapture`; after `param_abi_attrs`, whose
+        // rebuild would clobber them.
         analysis!(
             "param_ref_attrs",
             param_ref_attrs::run,
@@ -378,10 +296,7 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             inline_decision::run,
             flips = inline_decision
         ),
-        // Inheritance closure, one stamp per dispatch circuit: the inclusive
-        // per-exception list a `catch` arm matches, and the strict per-class
-        // descendant list an `x is C` check accepts on top of `C` itself. One bit
-        // covers both because one pass derives both from one index.
+        // Inheritance closure — read by `catch` matching and `x is C`.
         analysis!(
             "subclass_closure",
             subclass_closure::run,
@@ -393,151 +308,127 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             trait_dispatch_rows::run,
             flips = trait_dispatch_rows
         ),
-        // Per-class "does this `Shared<T>` handle ever cross a `spawn`?" — drives
-        // codegen's atomic vs plain refcount. Reads the filled
-        // `trait_dispatch_rows` so a `spawn` through a trait receiver resolves to
-        // every override; an empty set keeps every class atomic.
+        // Per-class "crosses a `spawn`" — read by codegen's refcount atomicity;
+        // unrun, every class stays atomic.
         optional(analysis!(
             "thread_locality",
             thread_locality::run,
             requires = &["trait_dispatch_rows"]
         )),
-        // Primitive→trait coercion boxes. Reads/extends `trait_dispatch_rows`,
-        // which clears and rebuilds the table, so this must run after. Destroys
-        // nothing: it fills a dispatch table, and no fact anyone derived is a
-        // function of what was in it.
+        // Primitive→trait coercion boxes, extending the rebuilt dispatch table.
+        // Destroys nothing: no derived fact reads the table's prior content.
         rewrite!(
             "trait_box_synth",
             trait_box_synth::run,
             destroys = FactSet::NONE,
             requires = &["trait_dispatch_rows"]
         ),
-        // Per-trait concrete-implementer tag set — codegen's `x is Trait`
-        // membership test. Reads the finalised `trait_dispatch_rows` keys, so it
-        // must run after `trait_box_synth`, which extends the table with
-        // value-type coercion boxes.
+        // Per-trait implementer tags — read by `x is Trait`; needs the final table.
         analysis!(
             "trait_impl_closure",
             trait_impl_closure::run,
             requires = &["trait_box_synth"],
             flips = trait_impl_closure
         ),
-        // Per-class "may drop the `__type_id` RTTI header" set. Reads the
-        // finalised trait dispatch tables to keep every tag-read class. Stores
-        // the negative set, so an un-run pass keeps every header.
+        // Classes that may drop the RTTI header; a negative set, so unrun keeps
+        // every header.
         analysis!(
             "rtti_layout",
             rtti_layout::run,
             requires = &["trait_impl_closure"],
             flips = rtti_layout
         ),
-        // Which class-typed fields may live inside their parent. Reads the
-        // class's stamped `RttiLayout` for the monomorphism half of its gate, so
-        // it runs after `rtti_layout`; stores the positive set, whose absent
-        // entry is the pointer field every class had before it.
+        // Class fields stored inline in their parent; absent means a pointer.
         analysis!(
             "field_inline",
             field_inline::run,
             requires = &["rtti_layout"],
             flips = field_inline
         ),
-        // Per-type field permutation, packing by descending alignment. Runs after
-        // `field_inline` and reads its answer: an inlined child is a struct with its
-        // own alignment, and ranking it as a pointer would sort the packing against
-        // a width the field no longer has. A side table, absent entry = identity.
+        // Field permutation by alignment, reading the inlined widths; absent
+        // means identity.
         analysis!(
             "field_layout",
             field_layout::run,
             requires = &["field_inline"],
             flips = field_layout
         ),
-        // Whole-program "creates no `Weak<T>`" proof — lets the last-strong drop
-        // skip the atomic weak decrement.
+        // "Creates no `Weak<T>`" — read by the last-strong drop.
         analysis!(
             "shared_weak_usage",
             shared_weak_usage::run,
             flips = shared_weak_usage
         ),
-        // Loop bounds-check hoisting: replaces a counted loop's per-iteration
-        // `arr[i]` guard with one preheader precheck `n <= arr.length`. Runs after
-        // `template_body` to skip templates by the stamped flag — hoisting one would
-        // flip a guard its clone keeps but whose precheck it drops. Only writes
-        // `Elided`.
+        // One preheader precheck for a counted loop's guard; after
+        // `template_body`, so templates are skipped.
         optional(analysis!("loop_bounds_hoist", loop_bounds_hoist::run)),
-        // Per-fn faithful-libm intrinsic stamp (order-independent).
+        // Faithful-libm intrinsic stamp; order-independent.
         analysis!(
             "intrinsic_lowering",
             intrinsic_lowering::run,
             flips = intrinsic_lowering
         ),
-        // Which functions are referenced indirectly (a `trait_dispatch_rows`
-        // slot, a `spawn` thunk, or an `async` resume) — codegen keeps these on
-        // `ccc` and stamps `fastcc` on every other internal free function. Reads
-        // the filled `trait_dispatch_rows` table, so it must run after it.
+        // Stdlib atomic-cell method stamp; order-independent.
+        analysis!(
+            "atomic_lowering",
+            atomic_lowering::run,
+            flips = atomic_lowering
+        ),
+        // A join's element release — `Lower`: codegen's collector descriptor
+        // reads it, and unstamped leaks on cancel.
+        analysis!("join_release", join_release::run),
+        // A `Thread` entry's value release — `Lower`: the worker thunk reads it,
+        // and unstamped leaks every owned result.
+        analysis!("thread_result_release", thread_result_release::run),
+        // Indirectly referenced functions — read by codegen's `fastcc` choice.
         analysis!(
             "address_taken",
             address_taken::run,
             requires = &["trait_dispatch_rows"],
             flips = address_taken
         ),
-        // Interprocedural parameter non-negativity: seeds each fully-visible free
-        // function's integer parameters with the join of their proven call-site
-        // intervals and re-runs `range` on its body. `range` fills the intervals via
-        // `nonneg_values`; `address_taken` proves every caller is a visible direct
-        // call.
+        // Parameter non-negativity from every visible call site's interval.
         optional(analysis!(
             "nonneg_params",
             nonneg_params::run,
             requires = &["range", "address_taken"]
         )),
-        // Witness the truncation a container's own size accessor returns
-        // (`return self.len as i32`), which no interval reaches (the domain routes a
-        // field read to ⊤): the bound is the accessor's declared width. After
-        // `accessor_shape` (whose stamp is the premise) and `nonneg_params` (which
-        // writes the negative answer through `carry::narrowing_fit`).
+        // A size accessor's truncation, bounded by its declared width.
         optional(analysis!(
             "length_narrowing",
             length_narrowing::run,
             requires = &["accessor_shape", "nonneg_params"]
         )),
-        // Drop the `count < 0` guard of an array allocation whose count `range`
-        // proved non-negative: `alloc_routing` decides the field too early to see
-        // anything but a literal. After `nonneg_params`, the last writer of
-        // `nonneg_values`.
+        // Drops an allocation's `count < 0` guard on a count proven non-negative.
         optional(analysis!(
             "malloc_check_downgrade",
             malloc_check_downgrade::run,
             requires = &["nonneg_params", "alloc_routing"]
         )),
-        // Withhold the `llvm.assume` a callee cannot act on — the subset of
-        // `nonneg_values` call-argument entries whose parameter the callee never
-        // compares, indexes or divides with. After `nonneg_params`, so it filters
-        // the final set. A negative set: an un-run pass leaves every assume. Its
-        // failure mode is a pessimisation, never a miscompile.
+        // Withholds an `llvm.assume` the callee cannot use; unrun keeps them all.
         optional(analysis!(
             "assume_utility",
             assume_utility::run,
             requires = &["range", "nonneg_params"]
         )),
-        // Per-access "may this field / index access say what its bytes hold?"
-        // verdict, read by codegen's alias tag, value range and alignment. After
-        // every row that builds an access; a node it misses keeps the
-        // `Reinterpreted` default, which states nothing.
+        // Per-access byte-meaning verdict — read by codegen's alias tag, range
+        // and alignment; a missed node keeps `Reinterpreted`, which states nothing.
         analysis!("access_bytes", access_bytes::run),
-        // Whole-program "a `hash_key` call survives" proof — gates the
-        // process-random seed draw in `main`'s prologue. Last on purpose: it must
-        // observe the *final* bodies, because a call it fails to see leaves the
-        // two seed globals stored-nowhere and every hash keyed with zero — the
-        // HashDoS hole.
+        // A `synchronized` block whose monitor nothing can contend for — read by
+        // codegen's `synchronized` lowering, which then emits no lock at all.
+        // Unrun keeps every lock, which is the conservative direction and why
+        // the row owes no bit.
+        optional(analysis!("monitor_exclusion", monitor_exclusion::run)),
+        // "A `hash_key` call survives" — gates the seed draw. Last: it must see
+        // the final bodies, or every hash is keyed with zero.
         analysis!(
             "hash_key_usage",
             hash_key_usage::run,
             flips = hash_key_usage
         ),
     ];
-    // The hook has nothing to apply while every row's declared set is empty by
-    // construction. It is wired all the same: the day one of the three rewriting
-    // rows declares what it destroys, the driver already applies it.
+    // Wired although every row's declared set is empty, so a rewriting row that
+    // declares one is applied without touching the driver.
     Pipeline::try_new(rows, Box::new(facts::apply))
 }
 
@@ -608,12 +499,16 @@ mod tests {
         "shared_weak_usage",
         "loop_bounds_hoist",
         "intrinsic_lowering",
+        "atomic_lowering",
+        "join_release",
+        "thread_result_release",
         "address_taken",
         "nonneg_params",
         "length_narrowing",
         "malloc_check_downgrade",
         "assume_utility",
         "access_bytes",
+        "monitor_exclusion",
         "hash_key_usage",
     ];
 

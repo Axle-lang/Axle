@@ -231,7 +231,7 @@ class HttpClient {
     }
 
     /**
-     * `GET url` on a worker thread, answering a joinable task.
+     * `GET url` run as a task, answering a `Future<string>` you `await`.
      *
      * Static, and that is load-bearing: an instance form would make the
      * call site synthesise a receiver the shim has no slot for.
@@ -240,39 +240,39 @@ class HttpClient {
      * response owns a buffer and crossing a thread with it needs an
      * ownership answer this shortcut does not have.
      */
-    pub static fn getAsync(url : string) : Task<string> ! IOException {
+    pub static fn getAsync(url : string) : Future<string> ! IOException {
         return spawn blockingGet(url);
     }
 
     /**
-     * `GET url` on a worker thread, under what `opts` sets for this call.
+     * `GET url` run as a task, under what `opts` sets for this call.
      *
      * The record reaches the async path too, so a caller does not lose the
-     * ability to bound a request by choosing to run it off-thread — which is
+     * ability to bound a request by choosing the asynchronous form — which is
      * the request most worth bounding.
      */
-    pub static fn getAsync(url : string, opts : RequestOptions) : Task<string> ! IOException {
+    pub static fn getAsync(url : string, opts : RequestOptions) : Future<string> ! IOException {
         return spawn blockingGetWith(url, opts);
     }
 
-    /** `POST url` with `body`, on a worker thread. */
-    pub static fn postAsync(url : string, body : string) : Task<string> ! IOException {
+    /** `POST url` with `body`, run as a task. */
+    pub static fn postAsync(url : string, body : string) : Future<string> ! IOException {
         return spawn blockingPost(url, body);
     }
 
-    /** `POST url` with `body`, on a worker thread, under `opts` — see
+    /** `POST url` with `body`, run as a task, under `opts` — see
      *  [`getAsync`]. */
     pub static fn postAsync(
         url : string,
         body : string,
         opts : RequestOptions
-    ) : Task<string> ! IOException {
+    ) : Future<string> ! IOException {
         return spawn blockingPostWith(url, body, opts);
     }
 }
 
 /**
- * The blocking half the two `…Async` statics hand to a worker.
+ * The blocking half the two `…Async` statics hand to a task.
  *
  * A free function and not a closure: `spawn` takes a call, and the work has
  * to be nameable for the task to carry it. The exchange itself is the same

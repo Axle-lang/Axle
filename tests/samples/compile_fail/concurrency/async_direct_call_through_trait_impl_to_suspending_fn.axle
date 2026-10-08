@@ -1,0 +1,34 @@
+// EXPECT_ERROR: E0767
+// A trait slot resolves to one body per implementor, so the reaching set holds
+// the union of the bodies the dispatch can land in. `Relay.step` calls the
+// awaiting `helper`, and the async body dispatches `step` through a trait-typed
+// parameter: whichever body the vtable selects, one of them parks.
+
+use std::concurrent::Async;
+
+trait Step {
+    fn step(self, k : i32) : i32;
+}
+
+fn helper(k : i32) : i32 {
+    await Async::sleep(1);
+    return k + 1;
+}
+
+class Relay : Step {
+    constructor() {}
+
+    fn step(self, k : i32) : i32 {
+        return helper(k);
+    }
+}
+
+async fn outer(s : Step, k : i32) : i32 {
+    let a : i32 = s.step(k);
+    await Async::sleep(1);
+    return a;
+}
+
+fn main() : i32 {
+    return 0;
+}

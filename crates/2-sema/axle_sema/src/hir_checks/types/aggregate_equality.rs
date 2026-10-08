@@ -142,11 +142,10 @@ impl AggregateEquality<'_> {
             | HirType::Function(_)
             // Shapes lowering already refuses to compare, or that never reach
             // a comparison at all: `Unit` is an already-errored operand, a
-            // `Range` / `Task` / `Future` is not `==`-able, a `TypeParam` is
+            // `Range` / `Future` is not `==`-able, a `TypeParam` is
             // gone by the time this runs, and `Error` is a reported node.
             | HirType::Unit
             | HirType::Range(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::TypeParam(_)
             | HirType::Error => false,

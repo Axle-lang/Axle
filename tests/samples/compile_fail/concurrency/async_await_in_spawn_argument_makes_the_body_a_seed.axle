@@ -1,0 +1,26 @@
+// EXPECT_ERROR: E0767
+// `mid`'s only suspension sits in a `spawn`'s argument list, which is evaluated
+// on the spawner's frame before the hand-off — so `mid` parks, and an
+// `async fn` cannot share its stack.
+
+use std::concurrent::Async;
+
+fn helper(k : i32) : i32 {
+    return k + 1;
+}
+
+fn mid(k : i32) : i32 {
+    let f : Future<i32> = spawn helper(k);
+    let _g : Future<i32> = spawn helper(await f);
+    return 0;
+}
+
+async fn outer(k : i32) : i32 {
+    let a : i32 = mid(k);
+    await Async::sleep(1);
+    return a;
+}
+
+fn main() : i32 {
+    return 0;
+}

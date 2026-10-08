@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 42
 // `spawn new Foo(args)` — the thunk runs the allocation + ctor
-// sequence on the worker thread and returns the instance pointer
+// sequence on a peer carrier and returns the instance pointer
 // widened to an i64 handle. `await` narrows back to `Box` and the
 // caller reads the final `value` field.
 
@@ -13,7 +13,7 @@ class Box {
 }
 
 fn main() : i32 {
-    let f : Task<Box> = spawn new Box(42);
-    let b : Box = f.join();
+    let f : Future<Box> = spawn new Box(42);
+    let b : Box = await f;
     return b.value;
 }

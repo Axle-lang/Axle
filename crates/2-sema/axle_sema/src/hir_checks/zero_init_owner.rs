@@ -57,12 +57,11 @@ pub(super) fn zero_init_is_a_dangling_owner(ty: &HirType) -> bool {
         // A raw `T*` carries no ownership and no non-null promise — it is
         // only reachable inside `unsafe`, which owns its own contract.
         HirType::Ptr(_) => false,
-        // Handles (`Task` / `Future`) and closure values are integers /
+        // Handles (`Future`) and closure values are integers /
         // by-value pairs whose zero is inert until used, and a by-value
         // `User` / `Tuple` / `Vec` / struct field is storage this object
         // owns inline — zeroing it is exactly what construction does.
-        HirType::Task(_)
-        | HirType::Future(_)
+        HirType::Future(_)
         | HirType::Function(_)
         | HirType::User(_)
         | HirType::Tuple(_)

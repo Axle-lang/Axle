@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 42
+// The other direction: the parked half is the sender, and it parks on a peer.
+//
+// Capacity one: the producer's second send parks on a peer carrier, and the
+// slot `main`'s first receive frees owes it a wake across the pool. A wake
+// that stayed home would leave `await p` hanging (reported as a timeout).
+//
+// exit codes:
+//  1  — the value sent before the park was not the one at the head
+//  42 — the freed slot reached the parked send across the pool
+use std::concurrent::Async;
+use std::concurrent::AtomicBoolean;
+use std::concurrent::BoundedChannel;
+
+/** Fill the one slot, announce, then park on the second send. */
+fn producer(req : BoundedChannel, ready : AtomicBoolean) : i32 ! InterruptedException {
+    req.send(7);
+    ready.set(true);
+    req.send(42);
+    return 0;
+}
+
+fn main() : i32 ! InterruptedException, IOException {
+    let req : BoundedChannel = new BoundedChannel(1);
+    defer req.close();
+    let ready : AtomicBoolean = new AtomicBoolean(false);
+    let p : Future<i32> = spawn producer(req, ready);
+    while (!ready.get()) {
+        await Async::sleep(1);
+    }
+    await Async::sleep(20);
+    let first : i32 = req.receive();
+    let second : i32 = req.receive();
+    await p;
+    if (first != 7) { return 1; }
+    return second;
+}

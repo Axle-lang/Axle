@@ -1,0 +1,80 @@
+// EXPECTED_EXIT: 0
+// A settled future hands its value to the one consumer that narrows it, so a
+// binding of an awaited object owns it and destroys it at its scope exit —
+// whether the value came through `await`, through `.timeout(ms)`, from an
+// `async fn` called directly or from one launched as a task.
+//
+// Each helper returns before its count is read, so every release it owes has
+// run.
+//
+// exit codes:
+//  1 — `await` on a spawned task: wrong value, or not destroyed exactly once
+//  2 — `.timeout(ms)` on a spawned task: the same
+//  3 — `await` on a directly called `async fn`: the same
+//  4 — `await` on a spawned `async fn`: the same
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Payload {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn make(v : i32, ctr : Shared<Counter>) : Payload {
+    return new Payload(v, ctr);
+}
+
+async fn makeLater(v : i32, ctr : Shared<Counter>) : Payload {
+    await Async::sleep(1);
+    return new Payload(v, ctr);
+}
+
+fn viaAwait(ctr : Shared<Counter>) : i32 {
+    let f : Future<Payload> = spawn make(1, ctr);
+    let p : Payload = await f;
+    return p.v;
+}
+
+fn viaTimeout(ctr : Shared<Counter>) : i32 {
+    let f : Future<Payload> = spawn make(2, ctr);
+    try {
+        let p : Payload = f.timeout(60000);
+        return p.v;
+    } catch e : TimeoutException {
+        return 0;
+    }
+}
+
+fn viaAsync(ctr : Shared<Counter>) : i32 {
+    let p : Payload = await makeLater(3, ctr);
+    return p.v;
+}
+
+fn viaSpawnedAsync(ctr : Shared<Counter>) : i32 {
+    let f : Future<Payload> = spawn makeLater(4, ctr);
+    let p : Payload = await f;
+    return p.v;
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    if (viaAwait(ctr) != 1 || ctr.hits != 1) { return 1; }
+    if (viaTimeout(ctr) != 2 || ctr.hits != 2) { return 2; }
+    if (viaAsync(ctr) != 3 || ctr.hits != 3) { return 3; }
+    if (viaSpawnedAsync(ctr) != 4 || ctr.hits != 4) { return 4; }
+    return 0;
+}

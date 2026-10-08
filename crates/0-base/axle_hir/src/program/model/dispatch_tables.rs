@@ -12,6 +12,14 @@ use crate::{FunctionId, HirType, TypeId};
 /// One lowered `impl Self` branch — a trait method body for a concrete
 /// `receiver` type, held in `function` (its leading param is the receiver,
 /// i.e. `self`). See [`crate::HirProgram::impl_self_methods`].
+///
+/// **One row answers a single-method trait, and only that.** A row names no
+/// method, so a reader that resolves a call must take the row the receiver
+/// selects and trust that there is exactly one method it could belong to: the
+/// row is keyed on `(trait, receiver)` alone, and every reader of
+/// [`crate::HirProgram::impl_self_methods`] is written to that key. A
+/// multi-method trait has no such row — sema lowers no branch for one — so a
+/// reader here cannot be handed a row whose method it would have to guess.
 #[derive(Debug, Clone)]
 pub struct ImplSelfMethod {
     pub trait_id: TypeId,

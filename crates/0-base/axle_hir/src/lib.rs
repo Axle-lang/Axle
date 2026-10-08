@@ -35,6 +35,12 @@
 //! - [`analysis`] — result shapes for the sema analyses
 //!   (`PurityInfo`, `TerminationInfo`, `MemoryEffect`)
 //!   that `HirProgram` carries on typed fields.
+//! - [`decision`] — the decision journal: what each pass concluded *and what
+//!   it refused*, queried by subject rather than streamed to stderr.
+//! - [`suspension`] — what a form does to the native **frame** running it
+//!   (`await` gives it up and takes it back, `spawn` mints its own,
+//!   `synchronized` parks it), exhaustive over each kind so a new form cannot
+//!   read as non-parking in silence.
 //! - [`verdict`] — the total enums a node **carries** for a decision sema makes
 //!   and codegen transcribes (`DivGuard`, `CtorDisposition`, `ClassOrigin`,
 //!   `PointerNullability`, …), each with a documented conservative `Default`. A
@@ -76,6 +82,7 @@ pub mod query;
 mod stamp;
 pub mod stdlib_metadata;
 pub mod stmt;
+pub mod suspension;
 pub mod tables;
 pub mod ty;
 pub mod verdict;
@@ -93,18 +100,19 @@ pub use build::{
     NodeBuilder, NodeIdRemap, PositionalArgs, SpliceMap,
 };
 pub use expr::{
-    AccessBytes, AwaitRuntime, BoundsCheckPolicy, CallEffect, Capture, CaptureMode, CaptureSource,
-    ClosureEnvLayout, CompoundOp, ControlFlowRef, CopyBounds, EnvTier, ExprWrite, HirAllocation,
-    HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
-    HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure,
-    HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind,
-    HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate, HirLValue,
+    AccessBytes, ArgHandover, BoundsCheckPolicy, CallEffect, Capture, CaptureMode, CaptureSource,
+    ClosureEnvLayout, CompoundOp, ControlFlowRef, CopyBounds, CountSource, EnvTier, ExprWrite,
+    HandedRelease, HirAllocation, HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment,
+    HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget,
+    HirCastExpr, HirClosure, HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr,
+    HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate, HirLValue,
     HirLayoutQuery, HirLenSource, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm,
     HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary,
-    HirReallocSource, HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp,
+    HirReallocSource, HirSpawn, HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp,
     IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, NarrowingFit, NodeEffect, OperatorRef,
-    OwnedEnvField, PlaceRef, RangeSignedness, RefcountAtomicity, ScalarSignedness, TailPosition,
-    UnwindCleanups, UnwindEdge, UnwindReplay, VectorElem, VectorOp, VectorShape,
+    OwnedEnvField, PlaceRef, RangeSignedness, RefcountAtomicity, ScalarSignedness, SpawnResult,
+    SpawnRuntime, TailPosition, UnwindCleanups, UnwindEdge, UnwindReplay, VectorElem, VectorOp,
+    VectorShape,
 };
 pub use ids::{
     ArenaId, BuiltinId, CleanupSetId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId,
@@ -113,13 +121,13 @@ pub use ids::{
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    duplicate_node_ids, AnnotationValue, AsyncDropKind, AsyncFrameDrop, ClassFacts, ContainerMove,
-    DeclaredKind, FpMode, Heat, HirAccessor, HirAllocStrategy, HirClassInvariant, HirConstValue,
-    HirEnumVariant, HirField, HirFieldTerm, HirFunction, HirFunctionKind, HirGlobal, HirLambda,
-    HirLocal, HirParameter, HirProgram, HirReturnBound, HirTraitMethod, HirTypeDef, ImplSelfMethod,
-    InlineHint, InlineRequest, IntrinsicLowering, MallocRuntimeCheck, MapUpsertOps,
-    NodeIdAllocator, ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl,
-    UpsertRole, WhenMethod,
+    duplicate_node_ids, AnnotationValue, AsyncDropKind, AsyncFrameDrop, AtomicCell, AtomicLowering,
+    AtomicOperation, ClassFacts, ContainerMove, DeclaredKind, FpMode, Heat, HirAccessor,
+    HirAllocStrategy, HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm,
+    HirFunction, HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram,
+    HirReturnBound, HirTraitMethod, HirTypeDef, ImplSelfMethod, InlineHint, InlineRequest,
+    IntrinsicLowering, MallocRuntimeCheck, MapUpsertOps, NodeIdAllocator, ParamAbiAttrs,
+    ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl, UpsertRole, Wait, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};
@@ -146,7 +154,8 @@ pub use ty::{
 };
 pub use verdict::{
     AllocEscape, ArithExactness, ClassOrigin, CtorDisposition, DivFacts, DivGuard, DtorOrigin,
-    Finalization, LastDrop, PointerNullability, ProvenRange, RttiLayout, SelfAbiKind,
+    Finalization, LastDrop, MonitorExclusion, PointerNullability, ProvenRange, RttiLayout,
+    SelfAbiKind,
 };
 
 pub use axle_common::VectorizeHint;

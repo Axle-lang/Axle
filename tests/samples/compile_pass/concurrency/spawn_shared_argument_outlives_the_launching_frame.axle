@@ -1,0 +1,62 @@
+// EXPECTED_EXIT: 0
+// A task co-owns every `Shared<T>` it is launched with: the launch raises the
+// count, the worker drops it once the target returns. The frame that launched
+// the task may then release its own reference at its scope exit without
+// freeing the object under the task.
+//
+// `open` returns before the task can read anything — the task spins on a gate
+// only `main` opens after `open` has returned — so the object's count is read
+// at a point where the frame's reference is gone and the task's is the only
+// one left.
+//
+// exit codes:
+//  1 — the launching frame's release freed the object the task still holds
+//  2 — the task did not read the value it was launched with
+//  3 — the task's reference was not dropped exactly once
+use std::concurrent::AtomicI32;
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Node {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn reader(n : Shared<Node>, gate : AtomicI32) : i32 {
+    let spins : i64 = 0;
+    while (gate.get() == 0) {
+        spins = spins + 1;
+    }
+    return n.v;
+}
+
+fn open(ctr : Shared<Counter>, gate : AtomicI32) : Future<i32> {
+    let n : Shared<Node> = new shared Node(77, ctr);
+    return spawn reader(n, gate);
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    let gate : AtomicI32 = new AtomicI32(0);
+    let f : Future<i32> = open(ctr, gate);
+    if (ctr.hits != 0) { return 1; }
+    gate.incrementAndGet();
+    let v : i32 = await f;
+    if (v != 77) { return 2; }
+    if (ctr.hits != 1) { return 3; }
+    return 0;
+}

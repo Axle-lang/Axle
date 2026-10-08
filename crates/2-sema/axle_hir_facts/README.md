@@ -63,7 +63,10 @@ Concretely: anything unrecognised widens the retained set, every classifying
 match is total with no wildcard arm (a new HIR variant breaks the build rather
 than falling into "nothing happens"), and a callee this crate cannot *name* has
 its arguments marked retained where they stand. A module that departs from that
-shape says so, and says which failure it opens instead.
+shape says so, and says which failure it opens instead — `call/suspending` is
+the one that does: it gates a **rejection**, so what its unknown answers open is
+a program accepted that should have been refused, and the argument for the
+direction is at its own `//!` rather than here.
 
 ---
 
@@ -89,6 +92,20 @@ to the fact being proven and not to the graph: `may_throw` wants an unknown
 callee to mean *may throw*, `nofree` *may free*, `termination` *may not return*,
 and the parameter store-away scan has no safe answer there at all. One default
 here would hand one pass's direction to all of them.
+
+`suspending/` is the one product of this graph that is a **fact** rather than an
+edge list: `derive` seeds the plain bodies whose own frame leaves it and closes
+the set over the caller edges, so the question it answers — "does this frame
+park?" — is transitive, and the distance between a caller and the suspension is
+irrelevant. `from_hir::build` takes that as a named `EdgeSemantics`: under
+`CallerFrameOnly` a `spawn`'s target is not a successor (the task owns that
+frame) and neither is an `async fn` callee (its suspension belongs to the
+`await` at its caller). A site the program cannot name answers *does not
+suspend*, which refuses nothing an ordinary caller does — and it reaches the
+**second set** the same fixpoint carries: no frame that holds such a site, or
+that calls one, can be vouched for, which is what an `async fn` body refuses
+(`frame_reach`, answering `FrameReach::UnnameableTarget` or `UnnameableFrame`
+beside `Clean` / `Suspends`; `frame_reaches_unnameable` asks it of one body).
 
 ### `cfg/` — control flow inside one body
 
@@ -126,6 +143,11 @@ Four questions that look like syntax and are not.
   The analysis that clears the field runs after every transform, so a transform
   proving a range against a count reads this map instead of the field.
 
+Beside those four, two narrower readers of the same questions:
+`addr_taken` is the whole-function set of bindings whose address escapes — the
+aliasing floor LICM and CSE lean on — and `receiver` the **shallow** root of a
+receiver, with the `(root, field)` key a place is addressed by.
+
 The "which locals does a body re-bind" walk itself derives no place and needs
 nothing above the HIR, so it lives below this crate, once, as
 `axle_hir::collect_binding_writes` — riding `HirVisit` and its exhaustive
@@ -140,7 +162,7 @@ The densest group, and the one where a second opinion is most expensive.
   (`retains_arg`), does an `async` callee frame it (`retains_arg_async`), does it
   move into an owned container slot (`moves_into_container`), does a constructor
   keep it (`ctor_retains_arg`).
-- `param::store_away` derives, from a callee's **body**, whether it parks a
+- `param::store_away` (with `param::keep`, the label it saturates) derives, from a callee's **body**, whether it parks a
   parameter somewhere that outlives the call, and `retention` reads that
   *before* the declared convention. The reason is the crux of the whole model:
   `own` is the right to release, not a statement about where the value goes. A
@@ -178,6 +200,22 @@ the crate: over-approximating the *maths* is not over-approximating the
 *machine*. With `x : i8` in `[0, 127]`, the mathematical interval of `x + 100` is
 `[100, 227]` and the register holds `-29`. A bound that excludes the value it
 bounds is not a wider bound — it is a licence to elide a guard the value needs.
+
+`const_eval` answers the one integer an expression is known to hold, wrap
+included — the value the register holds, never the arithmetic's. It declines the
+three shapes where the machine has no value (a division by zero, a shift past
+the width, `INT_MIN / -1`). It is a fact rather than a policy: it folds nothing
+itself, which is what separates it from sema's `int_eval` below.
+
+### `loops/` — the counted shape of a loop
+
+`counted` is the one recogniser of a counted `for-of`, `while` and C-style `for`
+(`CountedShape`: induction, first value, limit, step, and the types a consumer
+needs to judge whether it wraps); `cursor` the locals a body steps once per
+iteration; `canon` the canonical recurrence of an index over a nest's counters
+(`Canonicalizer`). Each answers only for exactly the shape it describes — an
+extra write, an `&` or a branch around an increment answers `None`, and the
+consumer keeps what it keeps for an unrecognised loop.
 
 ---
 

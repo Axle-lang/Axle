@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// A `.timeout(ms)` that expires on a spawned task gives up the handle, and the
+// task runs on to its end. The value it then returns has no consumer: the
+// runtime releases it, through the release the launch handed it, exactly once.
+//
+// The task waits on a channel only `main` feeds after the catch, so its
+// timeout expires whatever the schedule. Its completion is observed on a
+// second channel; the release runs when its carrier settles the abandoned
+// outcome, which `main` waits for by sleeping in bounded steps.
+//
+// exit codes:
+//  1 — the timeout did not expire
+//  2 — the task did not run on to its end
+//  3 — the abandoned value was not destroyed exactly once
+use std::concurrent::UnboundedChannel;
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Payload {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn late(ch : UnboundedChannel, done : UnboundedChannel, ctr : Shared<Counter>) : Payload ! InterruptedException {
+    let v : i32 = ch.receive();
+    done.send(v);
+    return new Payload(v, ctr);
+}
+
+fn main() : i32 ! InterruptedException {
+    let ctr : Shared<Counter> = new shared Counter();
+    let ch : UnboundedChannel = new UnboundedChannel();
+    let done : UnboundedChannel = new UnboundedChannel();
+    let t : Future<Payload> = spawn late(ch, done, ctr);
+    let expired : bool = false;
+    try {
+        let p : Payload = t.timeout(10);
+        if (p.v != 0) { return 1; }
+    } catch e : TimeoutException {
+        expired = true;
+    }
+    if (!expired) { return 1; }
+    ch.send(7);
+    if (done.receive() != 7) { return 2; }
+    let waited : i32 = 0;
+    while (ctr.hits == 0 && waited < 5000) {
+        await Async::sleep(1);
+        waited = waited + 1;
+    }
+    if (ctr.hits != 1) { return 3; }
+    return 0;
+}

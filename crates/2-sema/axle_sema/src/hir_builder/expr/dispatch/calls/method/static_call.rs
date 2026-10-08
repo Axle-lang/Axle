@@ -22,8 +22,9 @@ use crate::hir_builder::expr::dispatch::calls::method::{
 use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, resolve_overload};
 use crate::hir_builder::expr::dispatch::calls::signature::check_builtin_signature;
 use crate::hir_builder::expr::dispatch::calls::{
-    async_call, shared_call, vector_builtins, weak_call,
+    async_call, shared_call, thread_call, vector_builtins, weak_call,
 };
+use crate::hir_builder::expr::dispatch::concurrency::is_stdlib_thread;
 
 /// True when a bare identifier names a static receiver — a stdlib handle
 /// wrapper (`Shared` / `Weak`), a builtin class, or any declared type. A bare
@@ -73,6 +74,18 @@ pub(crate) fn static_identifier_call(
     // below via the user class table); only `all` is intercepted here.
     if name == ASYNC_RECEIVER_NAME {
         if let Some(call) = async_call::async_call(ctx, method, args, span) {
+            return Some(call);
+        }
+    }
+    // The OS-thread launches, asked of the resolved class so a program's own
+    // `Thread` stays ordinary; only the statics are intercepted.
+    let stdlib_thread = ctx
+        .naming
+        .ids
+        .lookup_type(name)
+        .filter(|id| is_stdlib_thread(ctx, *id));
+    if let Some(thread_class) = stdlib_thread {
+        if let Some(call) = thread_call::thread_run_call(ctx, thread_class, method, args, span) {
             return Some(call);
         }
     }
@@ -144,7 +157,7 @@ fn uninstantiated_type_params(ctx: &LowerCtx, class_id: TypeId) -> Option<String
 /// `static fn` takes the user args verbatim; an instance method desugars
 /// to `(new ClassName()).method(args)`, where a fresh zero-arg allocation
 /// drives the receiver and the regular method dispatch handles the rest.
-/// Allocation is cheap (an i32 handle) and the underlying class methods
+/// Allocation is cheap (a registry handle) and the underlying class methods
 /// (e.g. `Console`) ignore the handle since they act on process-wide
 /// stdio state.
 pub(crate) fn static_method_call(

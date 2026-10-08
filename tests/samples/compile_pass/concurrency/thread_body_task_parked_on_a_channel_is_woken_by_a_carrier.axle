@@ -1,0 +1,56 @@
+// EXPECTED_EXIT: 0
+// A task that a platform thread took back and parked on a channel is woken by a
+// send issued on a carrier.
+//
+// `main` spawns first, which boots the carrier pool; the body of the platform
+// thread then spawns outside the pool and awaits at once, so it takes the task
+// back and runs it on its own thread. The task parks on the empty channel in
+// that thread's table, and the producer — a task on a carrier — sends. The wake
+// has to reach the thread that parked the task: one that stopped at the sender's
+// table would leave the body awaiting for ever, and the corpus timeout is the
+// guard.
+//
+// `ready`, raised before the receive that parks, plus a short sleep, keep the
+// send from racing the park and passing through the local path instead.
+//
+// exit codes:
+//  1 — the value the body received was not the one the producer sent
+use std::concurrent::{Async, AtomicBoolean, AtomicI32, Thread, UnboundedChannel};
+use std::lang::IllegalStateException;
+
+/** Announce, then park: the flag is raised before the receive, never after. */
+fn consumer(ch : UnboundedChannel, ready : AtomicBoolean) : i32 ! InterruptedException {
+    ready.set(true);
+    return ch.receive();
+}
+
+/** Wait for the announcement, let the receive park, then send from a carrier. */
+fn producer(ch : UnboundedChannel, ready : AtomicBoolean) : i32 ! InterruptedException {
+    while (!ready.get()) {
+        await Async::sleep(1);
+    }
+    await Async::sleep(20);
+    ch.send(42);
+    return 0;
+}
+
+/** The platform thread's body: spawn the consumer, await it, publish its value. */
+fn body(ch : UnboundedChannel, ready : AtomicBoolean, out : AtomicI32) : void ! InterruptedException {
+    let c : Future<i32> = spawn consumer(ch, ready);
+    out.set(await c);
+}
+
+fn main() : i32 ! IllegalStateException, InterruptedException, IOException {
+    let ch : UnboundedChannel = new UnboundedChannel();
+    defer ch.close();
+    let ready : AtomicBoolean = new AtomicBoolean(false);
+    let out : AtomicI32 = new AtomicI32(0);
+    let p : Future<i32> = spawn producer(ch, ready);
+    let th : Thread = Thread::run(body, ch, ready, out);
+    th.join();
+    await p;
+    if (out.get() != 42) {
+        return 1;
+    }
+    return 0;
+}

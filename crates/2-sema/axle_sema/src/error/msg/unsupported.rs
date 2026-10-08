@@ -56,6 +56,15 @@ impl SemanticError {
     );
 
     def_error!(
+        function_value_in_launch_operand(found: &str) = E0734,
+        "`{found}` holds a function value, which may carry a captured environment \
+         across `spawn`",
+        hint = "A closure's environment is owned by the frame that built it, and a \
+                field holding the closure crosses with the value. Pass the captured \
+                values, or the name of a function, as explicit arguments instead."
+    );
+
+    def_error!(
         lambda_param_type_unresolved() = E0730,
         "cannot infer the type of a lambda parameter",
         hint = "Annotate the parameters (`(x : i32, y : i32) => …`), or pass \
@@ -67,7 +76,7 @@ impl SemanticError {
         async_block_not_implemented() = E0701,
         "`async {{ ... }}` blocks are not yet implemented at expression position",
         hint = "Use `spawn fn(args)` to schedule work on a worker thread \
-                and `task.join()` to retrieve the result. \
+                and `await` the resulting `Future<T>` to retrieve the result. \
                 Inline `async` blocks require coroutine state-machine \
                 lowering, which is queued."
     );
@@ -112,17 +121,17 @@ impl SemanticError {
     def_error!(
         spawn_handle_class_method() = E0711,
         "`spawn` cannot schedule a method on a stdlib handle class",
-        hint = "Stdlib handle classes use an i32-handle ABI that doesn't \
-                match the spawn thunk's pointer-typed receiver. Wrap the \
-                method call in an Axle function and `spawn` that wrapper."
+        hint = "A stdlib handle class's value is an `i64` registry handle, \
+                not the object pointer the spawn thunk's receiver expects. Wrap \
+                the method call in an Axle function and `spawn` that wrapper."
     );
 
     def_error!(
         spawn_handle_class_ctor() = E0712,
         "`spawn new T(...)` is not supported when `T` is a stdlib handle class",
-        hint = "Stdlib handle classes are constructed via an i32-handle ABI. \
-                Construct the value on the calling thread, then `spawn` an \
-                Axle function that uses it."
+        hint = "A stdlib handle class's constructor answers an `i64` registry \
+                handle, not an object. Construct the value on the calling \
+                thread, then `spawn` an Axle function that uses it."
     );
 
     def_error!(
@@ -139,6 +148,6 @@ impl SemanticError {
         hint = "Wrap the builtin in a named Axle function and spawn that: \
                 `fn task() : void {{ Console::println(...); }}` then \
                 `spawn task()`. Builtins have no thunk-compatible symbol \
-                to schedule on a worker thread."
+                to schedule as a task."
     );
 }

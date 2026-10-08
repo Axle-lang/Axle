@@ -8,7 +8,7 @@ use axle_ast::AxleType;
 
 /// Walk an `AxleType` tree and collect every `Named { name }` it
 /// contains (including nested in `Pointer` / `Array` / `Nullable` /
-/// `Range` / `Task` / `Tuple` / `Function` wrappers).
+/// `Range` / `Future` / `Tuple` / `Function` wrappers).
 pub(super) fn collect_named_refs(ty: &AxleType, out: &mut Vec<String>) {
     match ty {
         AxleType::Named {
@@ -21,10 +21,9 @@ pub(super) fn collect_named_refs(ty: &AxleType, out: &mut Vec<String>) {
         }
         AxleType::Pointer(Some(inner)) => collect_named_refs(inner, out),
         AxleType::Pointer(None) => {}
-        AxleType::Nullable(inner)
-        | AxleType::Range(inner)
-        | AxleType::Task(inner)
-        | AxleType::Future(inner) => collect_named_refs(inner, out),
+        AxleType::Nullable(inner) | AxleType::Range(inner) | AxleType::Future(inner) => {
+            collect_named_refs(inner, out)
+        }
         AxleType::Array { element_type, .. } => collect_named_refs(element_type, out),
         AxleType::Tuple(elems, _) => {
             for e in elems {

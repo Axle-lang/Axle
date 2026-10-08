@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 30
+// Three tasks wait on a latch of two; two sibling tasks count it down. The
+// waiters park rather than hold their threads, so the counters get to run
+// wherever the waiters are, and the second count-down releases all three.
+//
+// exit codes:
+//  1  — a waiter passed before the latch opened
+//  30 — every waiter passed, after the latch reached zero
+use std::concurrent::Async;
+use std::concurrent::AtomicI32;
+use std::concurrent::CountDownLatch;
+
+fn waiter(latch : CountDownLatch, opened : AtomicI32) : i32 ! InterruptedException {
+    latch.waitFor();
+    if (opened.get() == 0) { return 1000; }
+    return 10;
+}
+
+fn counter(latch : CountDownLatch, opened : AtomicI32, last : bool) : i32 {
+    if (last) { opened.set(1); }
+    latch.countDown();
+    return 0;
+}
+
+fn main() : i32 ! InterruptedException {
+    let latch : CountDownLatch = new CountDownLatch(2);
+    let opened : AtomicI32 = new AtomicI32(0);
+    let w1 : Future<i32> = spawn waiter(latch, opened);
+    let w2 : Future<i32> = spawn waiter(latch, opened);
+    let w3 : Future<i32> = spawn waiter(latch, opened);
+    await Async::sleep(10);
+    let c1 : Future<i32> = spawn counter(latch, opened, false);
+    await c1;
+    await Async::sleep(10);
+    let c2 : Future<i32> = spawn counter(latch, opened, true);
+    await c2;
+    let sum : i32 = await w1 + await w2 + await w3;
+    if (sum >= 1000) { return 1; }
+    return sum;
+}

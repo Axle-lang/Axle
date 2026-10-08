@@ -152,7 +152,7 @@ pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
 /// ([`TargetSpec::probes_its_own_stack`]).
 ///
 /// The one stamping point, on the finished module rather than at each
-/// declaration: a synthesised thunk and the folded
+/// declaration: a task's first frame is a synthesised thunk and the folded
 /// stdlib bodies were built for the host, so neither goes through a
 /// declaration-time plan. Called by `prepare_user_module` and, for the bitcode
 /// path that never reaches it, by `compile_hir_to_bitcode`. A function already

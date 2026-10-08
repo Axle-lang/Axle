@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 64
+// The prelude `sleep(ms)` called from a task parks that task on a timer and
+// hands its carrier on; it does not hold the thread. Sixty-four tasks poll a
+// flag with `sleep(1)` between two looks — more pollers than a machine has
+// carriers — and the flag is set by one more task that sleep-polls in turn
+// until every poller has started. If a sleep held its carrier, every carrier
+// would be held by a poller and the task that sets the flag would never run.
+//
+// The outcome does not depend on the schedule: every poller returns 1 once the
+// flag is set, whichever carrier ran it and in whatever order.
+//
+// exit codes:
+//  64 — every poller saw the flag and returned
+use std::concurrent::AtomicI32;
+
+fn poller(flag : AtomicI32, started : AtomicI32) : i32 {
+    started.incrementAndGet();
+    while (flag.get() == 0) {
+        sleep(1);
+    }
+    return 1;
+}
+
+fn setter(flag : AtomicI32, started : AtomicI32, pollers : i32) : i32 {
+    while (started.get() < pollers) {
+        sleep(1);
+    }
+    flag.set(1);
+    return 0;
+}
+
+/** Spawn `n` pollers and answer how many of them returned 1. */
+fn fan(n : i32, flag : AtomicI32, started : AtomicI32) : i32 {
+    if (n == 0) { return 0; }
+    let p : Future<i32> = spawn poller(flag, started);
+    let rest : i32 = fan(n - 1, flag, started);
+    return rest + await p;
+}
+
+fn main() : i32 {
+    let flag : AtomicI32 = new AtomicI32(0);
+    let started : AtomicI32 = new AtomicI32(0);
+    let s : Future<i32> = spawn setter(flag, started, 64);
+    let total : i32 = fan(64, flag, started);
+    return total + await s;
+}

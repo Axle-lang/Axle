@@ -15,7 +15,8 @@
 //! may not read the same rows: [`apply`] for a symbol codegen emits the call
 //! sites of, [`apply_if_readonly_query`] and [`apply_if_native_producer`] for a
 //! native `@link(symbol = …)` binding, where the allocator-shaping columns would
-//! describe an ABI codegen does not control.
+//! describe an ABI codegen does not control. [`writes_nothing`] is the table read
+//! by the runtime-call door instead of by LLVM.
 
 use axle_common::abi::runtime_fn::never_returns;
 use axle_hir::analysis::MemoryEffect;
@@ -122,29 +123,22 @@ pub(in crate::hir_codegen) fn apply_if_native_producer<'ctx>(
     apply_set(types, symbol, fn_val, set)
 }
 
+/// Whether a call to `symbol` writes no memory at all, read off its row's
+/// `memory` verdict. An uncatalogued symbol answers `false`.
+///
+/// A callee that writes nothing can neither mark nor rewind the arena nor swap
+/// its chunk, so the runtime-call door skips the cursor flush and the chunk
+/// refill around it. The direction is the row's: an under-claim here is the
+/// same silent miscompile the attribute itself would be, which is why the
+/// answer is derived from the one verdict LLVM is also handed rather than kept
+/// as a second list.
+pub(in crate::hir_codegen) fn writes_nothing(symbol: &str) -> bool {
+    row(symbol).is_some_and(|set| set.memory.writes_nothing())
+}
+
 /// The catalogued row for `symbol`, when it has one.
 fn row(symbol: &str) -> Option<RuntimeAttrSet> {
     CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a)
-}
-
-/// Whether the catalogued row for `symbol` performs **no write** — the one
-/// question the runtime-call door asks of a row before deciding whether a call
-/// can move the bump arena ([`crate::hir_codegen::runtime_call`]).
-///
-/// A call may mark the arena or swap its chunk only if it writes something, so
-/// a row summarised `None` (touches nothing), `ReadOnly` (reads caller memory,
-/// writes none) or `InaccessibleMemRead` (reads runtime-private state only) can
-/// do neither and the caller skips the pre-call cursor flush and the post-call
-/// chunk reload. Every other summary — and every uncatalogued symbol, whose
-/// effect is unknown — may write, so the direction is to synchronise.
-pub(in crate::hir_codegen) fn writes_nothing(symbol: &str) -> bool {
-    match row(symbol) {
-        Some(set) => matches!(
-            set.memory,
-            MemoryEffect::None | MemoryEffect::ReadOnly | MemoryEffect::InaccessibleMemRead
-        ),
-        None => false,
-    }
 }
 
 fn apply_set<'ctx>(
@@ -529,33 +523,42 @@ mod tests {
             sym::SPAWN_ARGS_FREE,
             sym::CORO_CREATE,
             sym::CORO_AWAIT,
-            sym::THREAD_AWAIT,
-            sym::FUTURE_IS_DONE,
+            sym::AWAIT,
+            sym::CORO_IS_DONE,
             sym::TASK_IS_ALIVE,
-            sym::FUTURE_WAIT_FOR,
-            sym::FUTURE_CANCEL,
+            sym::CORO_WAIT_FOR,
+            sym::CORO_CANCEL,
             sym::JOIN_BEGIN,
             sym::JOIN_STEP,
-            sym::JOIN_TAKE_RAW,
+            sym::JOIN_COUNT,
+            sym::JOIN_RESULTS,
             sym::JOIN_FINISH,
+            sym::TASK_SPAWN,
+            sym::TASK_SPAWN_RELEASING,
+            sym::RAISE_TIMEOUT,
         ] {
             assert!(entry(s).nounwind, "{s} must carry nounwind");
         }
     }
 
-    /// The frame allocator is malloc-shaped and the readiness peeks are bounded
-    /// to inaccessible memory, written as well as read: the answer is state
+    /// The frame allocator is malloc-shaped, and the readiness peeks reach only
+    /// inaccessible memory — which keeps frame-field loads live across each
+    /// re-entry guard — while still *writing* it, because their answer is state
     /// another thread changes.
     #[test]
-    fn spawn_alloc_is_malloc_shaped_and_peeks_write_inaccessible_memory() {
+    fn test_spawn_alloc_is_malloc_shaped_and_peeks_write_inaccessible_memory() {
         let a = entry(sym::SPAWN_ARGS_ALLOC);
         assert!(a.returns_noalias, "a fresh frame is noalias");
         assert_eq!(a.allocsize, Some(AllocSizePlan::bytes(0)), "size arg 0");
         assert_eq!(a.alloc_family, Some(names::ALLOC_FAMILY_AXLE_FRAME));
         assert!(!entry(sym::SPAWN_ARGS_FREE).nofree, "free frees the frame");
-        for s in &[sym::FUTURE_IS_DONE, sym::TASK_IS_ALIVE] {
+        for s in &[sym::CORO_IS_DONE, sym::TASK_IS_ALIVE] {
             let e = entry(s);
             assert_eq!(e.memory, MemoryEffect::InaccessibleMem, "{s}");
+            assert!(
+                !e.memory.writes_nothing(),
+                "{s}: a read-only peek is hoisted out of the loop polling it"
+            );
             assert!(e.willreturn && e.nofree, "{s} is a non-driving peek");
         }
     }
@@ -718,7 +721,8 @@ mod tests {
         // The same LLVM summary read as a claim about state rather than about
         // storage: runtime-private memory, written as well as read, and no
         // block handed out. `__axle_now` carries it so two clock reads cannot
-        // fold into one.
+        // fold into one, the task-table peeks so a loop polling one cannot
+        // lift it out.
         let inacc_rw = MemoryEffect::InaccessibleMem;
         let unbounded = MemoryEffect::Unknown;
 
@@ -1187,7 +1191,7 @@ mod tests {
                 },
             ),
             (
-                sym::FUTURE_IS_DONE,
+                sym::CORO_IS_DONE,
                 RuntimeAttrSet {
                     nounwind: true,
                     nofree: true,
@@ -1206,6 +1210,33 @@ mod tests {
                     ..STUB
                 },
             ),
+            // The stackful launch — a hand-off to a peer, so unbounded.
+            (
+                sym::TASK_SPAWN,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    memory: unbounded,
+                    ..STUB
+                },
+            ),
+            (
+                sym::TASK_SPAWN_RELEASING,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    memory: unbounded,
+                    ..STUB
+                },
+            ),
+            // The timeout's raise — `axle_native_throw`'s shape.
+            (
+                sym::RAISE_TIMEOUT,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    cold: true,
+                    memory: unbounded,
+                    ..STUB
+                },
+            ),
             (
                 sym::CORO_AWAIT,
                 RuntimeAttrSet {
@@ -1215,7 +1246,7 @@ mod tests {
                 },
             ),
             (
-                sym::THREAD_AWAIT,
+                sym::AWAIT,
                 RuntimeAttrSet {
                     nounwind: true,
                     memory: unbounded,
@@ -1223,7 +1254,7 @@ mod tests {
                 },
             ),
             (
-                sym::FUTURE_WAIT_FOR,
+                sym::CORO_WAIT_FOR,
                 RuntimeAttrSet {
                     nounwind: true,
                     memory: unbounded,
@@ -1231,7 +1262,7 @@ mod tests {
                 },
             ),
             (
-                sym::FUTURE_CANCEL,
+                sym::CORO_CANCEL,
                 RuntimeAttrSet {
                     nounwind: true,
                     willreturn: true,
@@ -1256,7 +1287,15 @@ mod tests {
                 },
             ),
             (
-                sym::JOIN_TAKE_RAW,
+                sym::JOIN_COUNT,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    memory: unbounded,
+                    ..STUB
+                },
+            ),
+            (
+                sym::JOIN_RESULTS,
                 RuntimeAttrSet {
                     nounwind: true,
                     memory: unbounded,
@@ -1613,6 +1652,7 @@ mod tests {
             sym::PANIC_MSG,
             sym::PANIC_OOB,
             sym::PANIC_NARROW,
+            sym::RAISE_TIMEOUT,
         ];
         for (name, set) in CATALOG {
             assert_eq!(set.cold, cold_set.contains(name), "{name}: cold");
@@ -1690,15 +1730,20 @@ mod tests {
             sym::REFCOUNT_DECREMENT,
             sym::MUTEX_LOCK,
             sym::MUTEX_UNLOCK,
+            // Hands a task to a peer carrier that may run it before the call
+            // returns — the same publication edge, crossed by a launch.
+            sym::TASK_SPAWN,
+            sym::TASK_SPAWN_RELEASING,
             // Drives user code — a resumed coroutine, a joined thread, a
             // registered destructor — so it reaches whatever that code reaches.
             sym::CORO_AWAIT,
-            sym::THREAD_AWAIT,
-            sym::FUTURE_WAIT_FOR,
-            sym::FUTURE_CANCEL,
+            sym::AWAIT,
+            sym::CORO_WAIT_FOR,
+            sym::CORO_CANCEL,
             sym::JOIN_BEGIN,
             sym::JOIN_STEP,
-            sym::JOIN_TAKE_RAW,
+            sym::JOIN_COUNT,
+            sym::JOIN_RESULTS,
             sym::JOIN_FINISH,
             sym::ARENA_RUN_FINALIZERS_TO,
             // Cold: ends the program or leaves the frame, with no hot code
@@ -1710,6 +1755,7 @@ mod tests {
             sym::PANIC_NARROW,
             sym::UNHANDLED_EXCEPTION,
             sym::EXIT,
+            sym::RAISE_TIMEOUT,
         ];
         for (name, set) in CATALOG {
             if set.memory == MemoryEffect::Unknown {
@@ -1756,8 +1802,10 @@ mod tests {
         ];
         // Same summary, different claim: runtime-private state read AND
         // written, with no storage handed out. The write is what stops two
-        // reads of the monotonic clock folding into one.
-        let inaccessible_readwrite = [sym::NOW, sym::FUTURE_IS_DONE, sym::TASK_IS_ALIVE];
+        // reads of the monotonic clock folding into one, and a loop polling a
+        // task-table peek from lifting it out — that state moves under another
+        // thread's hand.
+        let inaccessible_readwrite = [sym::NOW, sym::CORO_IS_DONE, sym::TASK_IS_ALIVE];
         // Reaches its pointer arguments and private bookkeeping, and no
         // caller global: releases, the arena's out-parameter writers, the
         // registrar, and the string producers.
@@ -2074,6 +2122,32 @@ mod tests {
             !ir.contains("nounwind") && !ir.contains("noalias"),
             "an uncatalogued symbol earns no attributes; got:\n{ir}"
         );
+    }
+
+    /// The runtime-call door's question, answered off the `memory` verdict and
+    /// nothing else: a pure reader writes nothing, a peek whose answer another
+    /// thread writes does, and a name the table does not hold gets the
+    /// conservative answer.
+    #[test]
+    fn test_writes_nothing_follows_the_memory_verdict() {
+        assert!(writes_nothing(sym::HAS_EXCEPTION), "the poll only reads");
+        assert!(writes_nothing(sym::STRING_BYTE_LEN), "a header read");
+        assert!(
+            !writes_nothing(sym::TASK_IS_ALIVE),
+            "the peek's state moves"
+        );
+        assert!(!writes_nothing(sym::AWAIT), "await drives user code");
+        assert!(
+            !writes_nothing("not_a_runtime_symbol"),
+            "an uncatalogued callee may write anything"
+        );
+        for (name, set) in CATALOG {
+            assert_eq!(
+                writes_nothing(name),
+                set.memory.writes_nothing(),
+                "{name}: the answer is the row's verdict"
+            );
+        }
     }
 
     /// The native-producer gate stamps the producer columns on the two native

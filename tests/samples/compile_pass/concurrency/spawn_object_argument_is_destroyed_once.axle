@@ -1,0 +1,62 @@
+// EXPECTED_EXIT: 0
+// An object the launching frame makes and hands to a task is destroyed exactly
+// once, whichever side releases it: the worker, once the target returns, when
+// the target only borrows it; the target itself when it takes it with `own`.
+// Each launch is awaited before the count is read, and the worker's release
+// runs before the task settles, so the count is final when it is read.
+//
+// exit codes:
+//  1 — the borrowing task read the wrong value
+//  2 — the object lent to a borrowing target was not destroyed exactly once
+//  3 — the owning task read the wrong value
+//  4 — the object moved into an `own` target was not destroyed exactly once
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Obj {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn readIt(o : Obj) : i32 {
+    return o.v;
+}
+
+fn keep(own o : Obj) : i32 {
+    return o.v * 2;
+}
+
+fn lent(ctr : Shared<Counter>) : i32 {
+    let o : Obj = new Obj(7, ctr);
+    let f : Future<i32> = spawn readIt(o);
+    return await f;
+}
+
+fn moved(ctr : Shared<Counter>) : i32 {
+    let o : Obj = new Obj(8, ctr);
+    let f : Future<i32> = spawn keep(o);
+    return await f;
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    if (lent(ctr) != 7) { return 1; }
+    if (ctr.hits != 1) { return 2; }
+    if (moved(ctr) != 16) { return 3; }
+    if (ctr.hits != 2) { return 4; }
+    return 0;
+}

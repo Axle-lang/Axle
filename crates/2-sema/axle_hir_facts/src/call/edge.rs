@@ -84,4 +84,14 @@ impl CallEdge {
             | CallEdge::Intrinsic => None,
         }
     }
+
+    /// Whether the miss means a body this program **cannot name** may run.
+    ///
+    /// Only `Opaque` says that: a function value or an import names no body
+    /// `HirProgram` holds. `UnresolvedBody` is a **named** target the index
+    /// missed, `UnresolvedCtor` a class whose ctor runs no body here, and a
+    /// `TraitSlot` is the policy of a consumer holding the dispatch rows.
+    pub(crate) fn is_unnameable_frame(self) -> bool {
+        matches!(self, CallEdge::Opaque)
+    }
 }

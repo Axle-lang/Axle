@@ -243,7 +243,7 @@ pub(super) fn chunk_slots<'ctx, 'hir>(
 /// branch and restores the pre-call chunk. That argument is sound and rests on
 /// four separate invariants, one of which (`axle_arena_reset` zeroing all three
 /// globals) the runtime header marks as bypassable by design. Re-loading costs
-/// exactly the two loads this frame emits today at every call site, and the win
+/// exactly the two loads this frame emits at every call site, and the win
 /// this exists for is the call-free loop, where it costs nothing at all.
 pub(in crate::hir_codegen) fn refill_chunk_slots(
     cg: &mut ProgramCodegen,
@@ -287,7 +287,9 @@ pub(super) fn cursor_slot<'ctx, 'hir>(
 /// global, so between allocations the global is stale. A callee marks the
 /// global, allocates from there, then rewinds to its mark on exit — so it must
 /// mark the *current* cursor, or it would allocate over this frame's live arena
-/// objects. Called before every user / runtime call in an arena-using function.
+/// objects. Called before every user / runtime call in an arena-using function,
+/// and before a park: a park moves the globals onto the context being left, so
+/// an unflushed slot parks a cursor this frame has already bumped past.
 /// `chunk_base` / `chunk_end` need no sync: the runtime (never the inlined fast
 /// path) writes them, so the global stays current. A no-op when the function
 /// took no mark.

@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0719
+// A `Future<T>` is consumed with `await`; `.join()` belongs to `Thread`.
+// Using it on a `Future<T>` is the cross-verb confusion E0719.
+
+fn work() : i32 {
+    return 7;
+}
+
+fn main() : void {
+    let t : Future<i32> = spawn work();
+    let v : i32 = t.join();
+    println(v);
+}

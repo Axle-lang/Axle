@@ -66,7 +66,7 @@ where
 /// mis-decode would have cost — lives beside this file in
 /// `METADATA_VERSIONS.md`. **Read it before bumping, and add an entry when you
 /// do**: the number alone says a blob is stale, not which shape moved under it.
-pub const CURRENT_SCHEMA_VERSION: u32 = 54;
+pub const CURRENT_SCHEMA_VERSION: u32 = 63;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -222,9 +222,9 @@ pub enum ConstDefault {
 /// A module-level `pub const` a stdlib module declares.
 ///
 /// The fourth thing a `use` leaf can name, after a function, a class and a
-/// type. It was missing, so a constant was writable in the module that
-/// declared it and nowhere else — and a sibling that needed the value had to
-/// copy it, which is the drift the constant existed to prevent.
+/// type. Without it a constant is reachable only from the module that
+/// declares it, so a sibling that needs the value copies it — the drift the
+/// constant exists to prevent.
 ///
 /// The value crosses as a [`ConstDefault`], for the reason a field default
 /// does: what the consuming side re-materialises is a literal, and an
@@ -359,8 +359,8 @@ pub struct HirClassExport {
 
 /// A trait declared in a stdlib module — exposes the method
 /// signatures sema needs to validate `class X implements Y` and to
-/// type-check arguments to functions taking the trait
-/// (`ThreadPoolExecutor.execute(Runnable)`).
+/// type-check arguments to functions taking the trait (`Channel`
+/// alongside `Closeable`).
 ///
 /// A defaulted method's body **is** carried, per method, on
 /// [`HirTraitMethodExport::default_body`] (with its companion
@@ -517,6 +517,15 @@ pub struct HirFunctionExport {
     /// builds. Which way the default runs: `false` leaks, it never frees twice.
     #[serde(default)]
     pub returns_fresh_alloc: bool,
+    /// Whether calling the function may park the caller's task — a native's
+    /// `@wait(parks)`, or, for a function with a body, what the stdlib build's
+    /// frame-suspension fact found that body reaching.
+    ///
+    /// The consumer receives the function bodiless, so this is the only way
+    /// the fact reaches its E0767 check. The `Returns` default accepts such a
+    /// call: it can miss a bad program, never refuse a good one.
+    #[serde(default)]
+    pub wait: crate::Wait,
 }
 
 impl HirFunctionExport {
@@ -634,8 +643,8 @@ pub enum HirTypeRef {
     Tuple(Vec<HirTypeRef>),
     /// Half-open or closed range.
     Range(Box<HirTypeRef>),
-    /// Async value.
-    Task(Box<HirTypeRef>),
+    /// Concurrency handle — the one handle type both execution backings
+    /// share.
     Future(Box<HirTypeRef>),
     /// Raw pointer: opaque (`None`) or element-typed (`Some(T)`).
     /// Lowers to LLVM opaque `ptr` regardless of `T` — the inner

@@ -31,7 +31,7 @@ use axle_hir::{ArrayElementCleanup, HirExpr};
 use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 
 use crate::error::CodegenError;
-use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, emit_free_string_slot};
+use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, emit_free_string_slot, FreeDoor};
 use crate::hir_codegen::alloc::refcount::{emit_refcount_dec_with_drop, PointerNullability};
 use crate::hir_codegen::alloc::transitions::emit_weak_dec_slot;
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
@@ -57,9 +57,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     let elem = cg.lower_expr(place)?.expect_pointer("reclaim_slot")?;
 
     // Null slot (an unwritten capacity cell or a cleared tombstone) has
-    // nothing to release — mirror the walk's null-skip. The four
-    // blocks-and-branch lines are the kernel's `NullGuard`, where an inverted
-    // `cond_br` reads exactly like the correct one and so is written once.
+    // nothing to release — mirror the walk's null-skip.
     let guard = NullGuard::open(
         &cg.ir(),
         elem,
@@ -84,7 +82,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
                 PointerNullability::MaybeNull,
             )?
         }
-        ArrayElementCleanup::DtorThenFree(class) => emit_dtor_then_free(cg, Some(*class), elem)?,
+        ArrayElementCleanup::DtorThenFree(class) => {
+            emit_dtor_then_free(cg, Some(*class), elem, FreeDoor::Frame)?
+        }
         // A displaced `Weak<U>` slot: release only its weak reference
         // (null-safe), never a strong dtor/free — the pointed-to `U` a live
         // strong owner still holds must survive the overwrite.

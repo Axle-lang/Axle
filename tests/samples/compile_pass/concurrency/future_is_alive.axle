@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// `.isAlive()` is a non-consuming liveness peek, callable before and after
+// `await`; on a consumed handle it answers false rather than erroring. `hold`
+// spins until `main` releases it, so the first peek cannot race the task
+// finishing on its peer carrier.
+//
+// exit codes:
+//  1 — await returned the wrong value
+//  2 — isAlive() still true after the await consumed the handle
+//  3 — a peek before the await answered false for a registered task
+
+use std::concurrent::AtomicI32;
+
+fn hold(n : i32, release : AtomicI32) : i32 {
+    let open : i32 = release.get();
+    while (open == 0) {
+        open = release.get();
+    }
+    let acc : i32 = 0;
+    for (i of 0..n) {
+        acc = acc + i;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    let release : AtomicI32 = new AtomicI32(0);
+    let t : Future<i32> = spawn hold(100, release);
+
+    // Peek is non-consuming, so asking twice is allowed and the await
+    // below still finds the handle intact. The body is held on `release`,
+    // so both probes see a task that has provably not settled yet.
+    let probe1 : bool = t.isAlive();
+    let probe2 : bool = t.isAlive();
+    if (!probe1 || !probe2) { return 3; } // a registered peek answered false
+
+    release.incrementAndGet();
+
+    let v : i32 = await t; // 0+1+…+99 = 4950
+    if (v != 4950) { return 1; }
+
+    if (t.isAlive()) { return 2; } // consumed ⇒ not alive
+    return 0;
+}

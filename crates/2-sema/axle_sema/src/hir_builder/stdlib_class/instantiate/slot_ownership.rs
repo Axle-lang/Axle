@@ -82,7 +82,6 @@ pub(super) fn classify(
         | HirType::Array { .. }
         | HirType::Tuple(_)
         | HirType::Function(_)
-        | HirType::Task(_)
         | HirType::Future(_)
         | HirType::Nullable(_)
         | HirType::Range(_)

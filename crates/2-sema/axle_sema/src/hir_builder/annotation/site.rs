@@ -13,8 +13,11 @@ pub(crate) enum Site {
     Function,
     /// An `extern "C" fn` with no body: a symbol defined elsewhere.
     ForeignFunction,
-    /// A method of a class, exception, struct or enum.
+    /// A method of a class, exception, struct or enum, with a body.
     Method,
+    /// An `extern "C" fn` method with no body. Its own site because only a
+    /// bodiless declaration may state what no body shows (`@wait(parks)`).
+    ForeignMethod,
     Class,
     Struct,
     Exception,
@@ -29,8 +32,8 @@ pub(crate) enum Site {
     /// An `extern "<abi>" from "<lib>" { … }` block, before its first member.
     /// A site of its own because what is written there is said of every
     /// member at once: a selection (`@target`) means that, a binding
-    /// (`@link(symbol = …)`) names one declaration and would silently name
-    /// them all.
+    /// (`@link(symbol = …)`, `@wait`) names one declaration and would
+    /// silently name them all.
     ExternBlock,
 }
 
@@ -59,12 +62,22 @@ impl Site {
         }
     }
 
+    /// The site a method's annotations sit on, decided as
+    /// [`Site::of_function`] decides it.
+    pub(crate) fn of_method(f: &FunctionDecl) -> Site {
+        match f.extern_link {
+            Some(ExternLink::Import(_)) => Site::ForeignMethod,
+            Some(ExternLink::Export(_)) | None => Site::Method,
+        }
+    }
+
     /// The site as a diagnostic names it.
     pub(crate) fn describe(self) -> &'static str {
         match self {
             Site::Function => "a function",
             Site::ForeignFunction => "a foreign function",
             Site::Method => "a method",
+            Site::ForeignMethod => "a foreign method",
             Site::Class => "a class",
             Site::Struct => "a struct",
             Site::Exception => "an exception",

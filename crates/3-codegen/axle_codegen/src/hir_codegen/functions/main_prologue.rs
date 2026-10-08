@@ -23,7 +23,7 @@
 //!
 //! This enumerates what the program **holds**, not what it can throw. An
 //! exception the compiler raises on its own behalf is in neither until its
-//! lowering materialises the class — `Future.timeout(ms)` does, since no Axle
+//! lowering materialises the class — `t.timeout(ms)` does, since no Axle
 //! signature declares the deadline it enforces. Unregistered, a throw carries
 //! no id and matches no `catch`, `catch e : Exception` included.
 //!

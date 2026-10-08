@@ -332,6 +332,29 @@ pub(super) fn wait_writable(fd: RawSocketHandle, millis: u32) -> Result<bool, i3
     }
 }
 
+/// Wait until the socket is readable — for a listener, until a connection is
+/// queued — or `millis` elapses.
+pub(super) fn wait_readable(fd: RawSocketHandle, millis: u32) -> Result<bool, i32> {
+    let mut watch = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let wait = i32::try_from(millis).unwrap_or(i32::MAX);
+    loop {
+        // SAFETY: one `pollfd` is passed and the count says so.
+        let ready = unsafe { libc::poll(&mut watch, 1, wait) };
+        if ready < 0 {
+            let code = last_error();
+            if code == libc::EINTR {
+                continue;
+            }
+            return Err(code);
+        }
+        return Ok(ready > 0);
+    }
+}
+
 /// The name this machine publishes for itself.
 pub(super) fn hostname() -> Option<String> {
     let mut buf = [0u8; super::HOSTNAME_BYTES];

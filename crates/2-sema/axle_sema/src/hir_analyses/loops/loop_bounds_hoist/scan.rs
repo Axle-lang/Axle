@@ -164,9 +164,7 @@ impl HirVisit for BodyScan<'_> {
             // ordinary statements, so this same walk sees whatever it does.
             NodeEffect::Construct => self.note_relocator("a constructor call in the body"),
             // Another thread or task can reallocate the array at this point.
-            NodeEffect::Suspend => {
-                self.note_relocator("a concurrency suspension point in the body")
-            }
+            NodeEffect::TaskRuntime => self.note_relocator("a task-runtime call in the body"),
             // At the last owner a release runs the class `drop()`, arbitrary
             // code with the same reach as a call.
             NodeEffect::Release => {
@@ -246,7 +244,7 @@ mod tests {
     use axle_hir::{
         AccessBytes, ArraySize, BoundsCheckPolicy, BuiltinId, CallEffect, FunctionId,
         HirAssignExpr, HirExprKind, HirIndexExpr, HirLenSource, HirNodeId, HirSynchronizedStmt,
-        HirType, IndexSignedness, MethodId, TypeId,
+        HirType, IndexSignedness, MethodId, MonitorExclusion, TypeId,
     };
 
     use super::*;
@@ -490,8 +488,9 @@ mod tests {
         let mut body = body_indexing_by(HirLenSource::Header);
         body.stmts.push(HirStmt::new(
             HirStmtKind::Synchronized(HirSynchronizedStmt {
-                lock: Some(local(2)),
+                lock: local(2),
                 body: HirBlock::empty(Span::dummy()),
+                exclusion: MonitorExclusion::default(),
             }),
             Span::dummy(),
         ));

@@ -90,9 +90,14 @@ fn test_widen_narrow_portable_types_round_trip_to_input_llvm_type() {
         HirType::I16,
         HirType::I32,
         HirType::I64,
+        HirType::U8,
+        HirType::U16,
+        HirType::U32,
+        HirType::U64,
         HirType::F32,
         HirType::F64,
         HirType::String,
+        HirType::Ptr(None),
         HirType::HeapOwned(Box::new(HirType::I32)),
         HirType::HeapShared(Box::new(HirType::I32)),
         HirType::HeapWeak(Box::new(HirType::I32)),
@@ -179,6 +184,43 @@ fn test_widen_narrow_stdlib_handle_class_passes_raw_i64_through() {
         .expect("the handle-class round-trip IR must verify — pass-through emits no cast");
 }
 
+/// A handle class **wrapped in an ownership tier** is still the raw `i64`: an
+/// answer of `Pointer` would hand `ptrtoint` a value already an integer.
+#[test]
+fn test_widen_narrow_tier_wrapped_handle_class_passes_raw_i64_through() {
+    let mut hir = HirProgram::new();
+    let id = hir.add_type(HirTypeDef::Class {
+        name: "Socket".into(),
+        base: None,
+        traits: vec![],
+        fields: vec![],
+        methods: vec![],
+        type_params: vec![],
+        type_args: vec![],
+        template_id: None,
+        span: Span::dummy(),
+        facts: Default::default(),
+    });
+    hir.add_stdlib_handle_class(id);
+
+    let context = Context::new();
+    let mut cg = cg_in_probe(&context, &hir);
+    for ty in [
+        HirType::HeapOwned(Box::new(HirType::User(id))),
+        HirType::HeapShared(Box::new(HirType::User(id))),
+        HirType::Borrow(Box::new(HirType::User(id))),
+        HirType::ArenaRef(Box::new(HirType::User(id)), ArenaId::new(0)),
+    ] {
+        assert_round_trip(&mut cg, &ty);
+    }
+
+    cg.ir().ret(None).expect("terminate probe");
+    cg.mcg
+        .module
+        .verify()
+        .expect("the wrapped-handle round-trip IR must verify — pass-through emits no cast");
+}
+
 /// A `HirType` the handle ABI cannot carry must be rejected by BOTH
 /// sides — a one-sided rejection is exactly the asymmetric drift the
 /// symmetry contract forbids. Sema's async return-type gate rejects
@@ -189,7 +231,7 @@ fn test_widen_narrow_unportable_types_are_rejected_by_both_sides() {
     let hir = HirProgram::default();
     let mut cg = cg_in_probe(&context, &hir);
 
-    let unportable = [HirType::Ptr(None), HirType::Range(Box::new(HirType::I64))];
+    let unportable = [HirType::Range(Box::new(HirType::I64))];
     for ty in &unportable {
         let mapped = cg
             .mcg
@@ -240,9 +282,14 @@ fn test_abi64_encoding_of_classifies_each_portable_type() {
         (HirType::I16, Abi64Encoding::SignedInt { bits: 16 }),
         (HirType::I32, Abi64Encoding::SignedInt { bits: 32 }),
         (HirType::I64, Abi64Encoding::SignedInt { bits: 64 }),
+        (HirType::U8, Abi64Encoding::UnsignedInt { bits: 8 }),
+        (HirType::U16, Abi64Encoding::UnsignedInt { bits: 16 }),
+        (HirType::U32, Abi64Encoding::UnsignedInt { bits: 32 }),
+        (HirType::U64, Abi64Encoding::UnsignedInt { bits: 64 }),
         (HirType::F32, Abi64Encoding::FloatBits { bits: 32 }),
         (HirType::F64, Abi64Encoding::FloatBits { bits: 64 }),
         (HirType::String, Abi64Encoding::Pointer),
+        (HirType::Ptr(None), Abi64Encoding::Pointer),
         (
             HirType::HeapOwned(Box::new(HirType::I32)),
             Abi64Encoding::Pointer,
@@ -279,8 +326,10 @@ fn test_abi64_encoding_of_refuses_what_the_slot_cannot_carry() {
     let cg = cg_in_probe(&context, &hir);
 
     for ty in [
-        HirType::U64,
-        HirType::Ptr(None),
+        HirType::Vec {
+            elem: Box::new(HirType::F32),
+            lanes: 4,
+        },
         HirType::Nullable(Box::new(HirType::I32)),
         HirType::Error,
     ] {

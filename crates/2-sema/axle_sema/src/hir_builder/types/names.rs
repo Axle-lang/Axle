@@ -4,7 +4,7 @@
 //! and arity only.
 
 use axle_ast::types::AxleType;
-use axle_hir::naming::{FUTURE_TYPE_NAME, SHARED_TYPE_NAME, TASK_TYPE_NAME, WEAK_TYPE_NAME};
+use axle_hir::naming::{FUTURE_TYPE_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
 use axle_hir::{HirType, VectorElem, VectorShape};
 
 /// Parse a SIMD vector type name (`<scalar>x<lanes>`) into its
@@ -41,7 +41,7 @@ pub(crate) fn parse_simd_vec_name(name: &str) -> Option<HirType> {
 }
 
 /// If `name<generic_args>` spells a builtin single-arg generic
-/// wrapper (`Task<T>`, `Future<T>`, `Shared<T>`), return a
+/// wrapper (`Future<T>`, `Shared<T>`, `Weak<T>`), return a
 /// reference to the inner type argument. Returns `None` for user types
 /// or malformed arities.
 pub(super) fn builtin_generic_wrapper<'a>(
@@ -49,12 +49,7 @@ pub(super) fn builtin_generic_wrapper<'a>(
     generic_args: &'a [AxleType],
 ) -> Option<&'a AxleType> {
     match (name, generic_args) {
-        (n, [inner])
-            if n == TASK_TYPE_NAME
-                || n == FUTURE_TYPE_NAME
-                || n == SHARED_TYPE_NAME
-                || n == WEAK_TYPE_NAME =>
-        {
+        (n, [inner]) if n == FUTURE_TYPE_NAME || n == SHARED_TYPE_NAME || n == WEAK_TYPE_NAME => {
             Some(inner)
         }
         _ => None,
@@ -152,7 +147,6 @@ mod tests {
     fn test_builtin_generic_wrapper_single_arg_recognised() {
         let inner = AxleType::I32;
         let args = [inner.clone()];
-        assert!(builtin_generic_wrapper(TASK_TYPE_NAME, &args).is_some());
         assert!(builtin_generic_wrapper(FUTURE_TYPE_NAME, &args).is_some());
         assert!(builtin_generic_wrapper(SHARED_TYPE_NAME, &args).is_some());
         assert!(builtin_generic_wrapper(WEAK_TYPE_NAME, &args).is_some());
@@ -161,9 +155,9 @@ mod tests {
     #[test]
     fn test_builtin_generic_wrapper_wrong_arity_rejected() {
         let two = [AxleType::I32, AxleType::I32];
-        assert!(builtin_generic_wrapper(TASK_TYPE_NAME, &two).is_none());
+        assert!(builtin_generic_wrapper(FUTURE_TYPE_NAME, &two).is_none());
         let none: [AxleType; 0] = [];
-        assert!(builtin_generic_wrapper(TASK_TYPE_NAME, &none).is_none());
+        assert!(builtin_generic_wrapper(FUTURE_TYPE_NAME, &none).is_none());
     }
 
     #[test]

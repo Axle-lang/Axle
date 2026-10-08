@@ -1,0 +1,163 @@
+// EXPECTED_EXIT: 0
+// Wake hops — where an empty fan-out's time goes, one hop at a time.
+//
+//   wake_hops                 both variants
+//   wake_hops <thread|task>   one variant
+//
+// Eleven workers park on one semaphore; `main` releases it eleven times and
+// collects eleven releases of another. Over 1000 empty passes it prints, as
+// means relative to the pass start: how long `main`'s eleven releases took,
+// when the first, median and last worker came out of its acquire, when the
+// last worker had released, and how long after that `main` was back.
+//
+// thread : the workers are Thread::run bodies — plain frames on the wait list.
+// task   : the workers are spawned tasks — parked tasks on the wait list.
+//
+// Read it with AXLE_CARRIERS swept (12, 16, the default, 32, 48): a wake whose
+// cost grows with the number of carriers is a wake that reaches all of them.
+// The workers start in a burst and never run long, so this measures the wake
+// path and nothing else; crew_fanout is the same crew with work in it.
+
+use std::concurrent::{ AtomicBoolean, AtomicI32, Semaphore, Thread };
+use std::lang::{ IllegalStateException, InterruptedException, IndexOutOfBoundsException };
+use std::sys::process::{ argAt };
+use std::time::monotonicNanos;
+
+const WORKERS : i32 = 11;
+const WARMUP : i32 = 100;
+const PASSES : i32 = 1000;
+
+class Crew {
+    pub begin : Semaphore = new Semaphore(0),
+    pub ended : Semaphore = new Semaphore(0),
+    pub ticket : AtomicI32 = new AtomicI32(0),
+    pub alive : AtomicBoolean = new AtomicBoolean(true),
+    pub woke : i64[],
+    pub done : i64[],
+
+    constructor() {
+        self.woke = malloc<i64>(WORKERS);
+        self.done = malloc<i64>(WORKERS);
+    }
+}
+
+fn take(s : Semaphore) : void {
+    let got : bool = false;
+    while (!got) {
+        try {
+            s.acquire();
+            got = true;
+        } catch e : InterruptedException {
+            got = false;
+        }
+    }
+}
+
+fn crewLoop(c : Crew) : i32 {
+    while (true) {
+        take(c.begin);
+        let now : i64 = monotonicNanos();
+        if (!c.alive.get()) {
+            return 0;
+        }
+        let k : i32 = c.ticket.incrementAndGet() - 1;
+        c.woke[k] = now;
+        c.done[k] = monotonicNanos();
+        c.ended.release();
+    }
+    return 0;
+}
+
+fn sortInPlace(a : i64[], n : i32) : void {
+    for (i of 1..n) {
+        let v : i64 = a[i];
+        let j : i32 = i - 1;
+        while (j >= 0 && a[j] > v) {
+            a[j + 1] = a[j];
+            j = j - 1;
+        }
+        a[j + 1] = v;
+    }
+}
+
+fn measure(kind : string) : void ! IllegalStateException {
+    let c : Crew = new Crew();
+    let threads : Thread[11];
+    let tasks : Future<i32>[11];
+    for (i of 0..WORKERS) {
+        if (kind == "thread") {
+            threads[i] = Thread::run(crewLoop, c);
+        } else {
+            tasks[i] = spawn crewLoop(c);
+        }
+    }
+
+    let released : i64 = 0;
+    let first : i64 = 0;
+    let median : i64 = 0;
+    let last : i64 = 0;
+    let lastDone : i64 = 0;
+    let back : i64 = 0;
+    let order : i64[] = malloc<i64>(WORKERS);
+    for (p of 0..(WARMUP + PASSES)) {
+        c.ticket.set(0);
+        let s : i64 = monotonicNanos();
+        for (i of 0..WORKERS) {
+            c.begin.release();
+        }
+        let r : i64 = monotonicNanos();
+        for (i of 0..WORKERS) {
+            take(c.ended);
+        }
+        let e : i64 = monotonicNanos();
+        if (p >= WARMUP) {
+            let latestDone : i64 = c.done[0];
+            for (k of 0..WORKERS) {
+                order[k] = c.woke[k] - s;
+                if (c.done[k] > latestDone) {
+                    latestDone = c.done[k];
+                }
+            }
+            sortInPlace(order, WORKERS);
+            released = released + (r - s);
+            first = first + order[0];
+            median = median + order[WORKERS / 2];
+            last = last + order[WORKERS - 1];
+            lastDone = lastDone + (latestDone - s);
+            back = back + (e - latestDone);
+        }
+    }
+    let n : i64 = (PASSES as i64) * 1000;
+    println("${kind}: 11 releases take ${released / n} us | workers wake: first +${first / n}, median +${median / n}, last +${last / n} us"
+        + " | last worker done +${lastDone / n} us | main back ${back / n} us after it");
+
+    c.alive.set(false);
+    for (i of 0..WORKERS) {
+        c.begin.release();
+    }
+    for (i of 0..WORKERS) {
+        if (kind == "thread") {
+            threads[i].join();
+        } else {
+            let d : i32 = await tasks[i];
+        }
+    }
+}
+
+fn arg(i : i32) : string {
+    try {
+        return argAt(i);
+    } catch e : IndexOutOfBoundsException {
+        return "";
+    }
+}
+
+fn main() : i32 ! IllegalStateException {
+    if (arg(1) == "thread" || arg(1) == "task") {
+        measure(arg(1));
+        return 0;
+    }
+    measure("thread");
+    measure("task");
+    return 0;
+}

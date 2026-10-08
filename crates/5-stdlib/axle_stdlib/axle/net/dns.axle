@@ -19,6 +19,7 @@ use std::lang::IOException;
  * @return the first resolved IP as a string, or `""` if none resolved
  * @throws IOException on a resolver failure
  */
+@wait(parks)
 extern "C" fn dnsResolve(host : string) : string ! IOException;
 
 /**
@@ -35,6 +36,7 @@ extern "C" fn dnsResolveAsync(host : string) : Future<string> ! IOException;
  * @param host  hostname or IP literal to probe
  * @return `true` if at least one address resolves, `false` otherwise
  */
+@wait(parks)
 extern "C" fn dnsResolveAny(host : string) : bool;
 
 // ─── Reachability ──────────────────────────────────────────────
@@ -48,6 +50,7 @@ extern "C" fn dnsResolveAny(host : string) : bool;
  * @param timeoutMillis  connection timeout in milliseconds
  * @return `true` if the TCP connection succeeded within the deadline
  */
+@wait(parks)
 extern "C" fn isReachable(host : string, port : i32, timeoutMillis : i32) : bool;
 
 // ─── IP-literal classification ─────────────────────────────────

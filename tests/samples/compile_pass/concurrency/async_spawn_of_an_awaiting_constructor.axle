@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 42
+// `spawn new Worker(42)` where `Worker`'s constructor awaits: the constructor
+// runs on the task's own stack, so the `async fn` is legal. A bare
+// `new Worker(42)` in the same body would be E0767.
+
+class Worker {
+    pub(file) value : i32;
+
+    constructor(v : i32) {
+        await Async::sleep(1);
+        self.value = v;
+    }
+}
+
+async fn outer(v : i32) : i32 {
+    let f : Future<Worker> = spawn new Worker(v);
+    let w : Worker = await f;
+    return w.value;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = outer(42);
+    let n : i32 = await f;
+    return n;
+}

@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 3
+// A task that finds no permit parks until a sibling releases one. With one
+// permit and three tasks that each hold it across a park, they pass through
+// one at a time — the wait parks the task, so the holder's own resume is never
+// held off by a waiter that blocked its thread.
+//
+// exit codes:
+//  1 — two tasks held the one permit at once
+//  3 — all three went through, one at a time
+use std::concurrent::Async;
+use std::concurrent::AtomicI32;
+use std::concurrent::Semaphore;
+
+fn holder(permits : Semaphore, inside : AtomicI32, most : AtomicI32) : i32 ! InterruptedException {
+    permits.acquire();
+    let now : i32 = inside.incrementAndGet();
+    if (now > most.get()) { most.set(now); }
+    await Async::sleep(5);
+    inside.decrementAndGet();
+    permits.release();
+    return 1;
+}
+
+fn main() : i32 ! InterruptedException {
+    let permits : Semaphore = new Semaphore(1);
+    let inside : AtomicI32 = new AtomicI32(0);
+    let most : AtomicI32 = new AtomicI32(0);
+    let a : Future<i32> = spawn holder(permits, inside, most);
+    let b : Future<i32> = spawn holder(permits, inside, most);
+    let c : Future<i32> = spawn holder(permits, inside, most);
+    let done : i32 = await a + await b + await c;
+    if (most.get() != 1) { return 1; }
+    return done;
+}

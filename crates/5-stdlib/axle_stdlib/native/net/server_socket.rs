@@ -10,17 +10,27 @@
 //! `accept()` hands back a connected [`Socket`] built by
 //! `Socket::from_accepted`; the async twin `acceptAsync` lives in
 //! [`super::async_io`], which drives the same listener through
-//! [`ServerSocket::with_listener_nonblocking`].
+//! [`ServerSocket::accept_target`].
 //!
 //! # Entry / exit invariants
 //!
 //! Entry: a `ServerSocket` holds no descriptor until `bind()` lands, and
-//! `listening` moves with the presence of that descriptor.
+//! `listening` moves with the presence of that descriptor. A bound listener is
+//! **non-blocking** from `bind()` on, whichever verb accepts on it: no accept
+//! ever sleeps inside `accept(2)`, where a `close()` cannot reach it.
 //!
-//! Exit: `accept()` on an unbound listener is a typed error, never a wait
-//! that cannot end. `close()` drops the descriptor, which releases the port.
+//! Exit: `accept()` on an unbound or closed listener is a typed error naming
+//! which, never a wait that cannot end. `close()` clears the table; the
+//! descriptor and the reactor registration armed on it — which `acceptAsync`
+//! puts there — go at the **last** owner's drop, so a parked `accept` holding
+//! a clone keeps them until it returns, which a blocking one does within one
+//! readiness slice of the close ([`sys::accept_until_closed`]).
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
+
+use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use axle_common::lang::exception_name as exception_class_name;
 
@@ -28,16 +38,13 @@ use axle_runtime::marshal::AxleException;
 use axle_stdlib_macros::axle_native;
 
 use super::addr::{IpAddr, SocketAddr};
-use super::socket::{LockedServerSocket, Socket, SERVER_SOCKET_CLASS};
-use super::sys::{Sock, SysResult};
+use super::blocking;
+use super::refusal::{self, Refusal, Subject};
+use super::socket::{LockedServerSocket, Socket};
+use super::sys::{self, Sock};
+use crate::native::class_names::SERVER_SOCKET;
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
-
-/// How many completed connections the kernel queues before it starts
-/// refusing them. Deep enough that a burst of clients is absorbed while the
-/// program is between `accept()` calls, and shallow enough that a server
-/// which has stopped accepting stops promising.
-const ACCEPT_BACKLOG: i32 = 128;
 
 /// The loopback interface, which is the only one a `ServerSocket` binds: a
 /// listener reachable from the network is a decision a program states rather
@@ -46,72 +53,109 @@ const BIND_INTERFACE: IpAddr = IpAddr::V4([127, 0, 0, 1]);
 
 /// TCP server socket.
 pub struct ServerSocket {
-    listener: Option<Sock>,
+    /// The listening descriptor as a shared owner: an `accept` parked in the
+    /// kernel holds a clone of it, so `close()` can clear this table without
+    /// releasing the descriptor under the worker.
+    listener: Option<Arc<Sock>>,
+    /// Set by `close()` and read by every accept waiting on the listener — a
+    /// blocking one a worker is in ([`sys::accept_until_closed`]) and an async
+    /// one the reactor attempts — which is how the close reaches them.
+    closed: Arc<AtomicBool>,
     port: u16,
     listening: bool,
-    /// `true` once the async accept path has switched the listener to
-    /// non-blocking — the same one-syscall-per-socket gate as [`Socket`].
-    nonblocking: bool,
+}
+
+/// What an accept holds while it waits: its own share of the listener, so a
+/// `close()` clearing the table does not release the descriptor under it, and
+/// the flag that close sets.
+pub(crate) struct AcceptTarget {
+    /// The listening descriptor, non-blocking.
+    pub(crate) listener: Arc<Sock>,
+    /// Set once the server socket is closed.
+    pub(crate) closed: Arc<AtomicBool>,
+}
+
+/// Why a `ServerSocket` has no listener to accept on — two different mistakes,
+/// worded apart so the message names the one the program made.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum NotAccepting {
+    /// `bind()` never landed.
+    Unbound,
+    /// `close()` ran.
+    Closed,
+}
+
+impl fmt::Display for NotAccepting {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NotAccepting::Unbound => {
+                write!(f, "{} is not listening (call bind() first)", SERVER_SOCKET)
+            }
+            NotAccepting::Closed => write!(f, "{} is closed", SERVER_SOCKET),
+        }
+    }
 }
 
 impl ServerSocket {
-    /// Run `f` on the live listener, switching it non-blocking on the first
-    /// call only — the async accept path. `None` when not listening.
-    pub(crate) fn with_listener_nonblocking<R>(
-        &mut self,
-        f: impl FnOnce(&Sock) -> Option<R>,
-    ) -> Option<R> {
-        let listener = self.listener.as_ref()?;
-        if !self.nonblocking {
-            listener.set_nonblocking(true).ok()?;
-            self.nonblocking = true;
+    /// The live listener with the close flag — what every accept, blocking or
+    /// async, waits on.
+    pub(crate) fn accept_target(&self) -> Result<AcceptTarget, NotAccepting> {
+        match self.listener.as_ref() {
+            Some(listener) => Ok(AcceptTarget {
+                listener: Arc::clone(listener),
+                closed: Arc::clone(&self.closed),
+            }),
+            None if self.closed.load(Ordering::Acquire) => Err(NotAccepting::Closed),
+            None => Err(NotAccepting::Unbound),
         }
-        f(listener)
-    }
-
-    /// One accept attempt on the listener. `None` means not listening; an
-    /// inner error whose `is_would_block()` holds means no peer has arrived
-    /// yet.
-    pub(crate) fn try_accept_nonblocking(&self) -> Option<SysResult<(Sock, SocketAddr)>> {
-        Some(self.listener.as_ref()?.accept())
     }
 
     /// Create a new server socket.
     pub fn new(port: u16) -> AxleResult<Self> {
         Ok(Self {
             listener: None,
+            closed: Arc::new(AtomicBool::new(false)),
             port,
             listening: false,
-            nonblocking: false,
         })
     }
 
     /// Bind and start listening. Port `0` requests an ephemeral port from the
     /// OS — `self.port` is updated to the real bound port so
     /// `getLocalPort()` reports something connectable.
+    ///
+    /// The listener is switched non-blocking here, once, for every accept that
+    /// follows — see the module header.
     pub fn bind(&mut self) -> AxleResult<()> {
+        let port = self.port;
+        let bind_error = |e: sys::SysError| {
+            AxleError::Network(refusal::message(
+                Subject::Bind,
+                Refusal::Bind { port, cause: &e },
+            ))
+        };
         let want = SocketAddr::new(BIND_INTERFACE, self.port);
-        let listener = Sock::bind_listen(&want, ACCEPT_BACKLOG)
-            .map_err(|e| AxleError::Network(format!("bind port {}: {}", self.port, e)))?;
-        let bound = listener
-            .local_addr()
-            .map_err(|e| AxleError::Network(format!("bind port {}: {}", self.port, e)))?;
+        let listener = Sock::bind_listen(&want, sys::LISTEN_BACKLOG_MAX).map_err(bind_error)?;
+        listener.set_nonblocking(true).map_err(bind_error)?;
+        let bound = listener.local_addr().map_err(bind_error)?;
         self.port = bound.port;
-        self.listener = Some(listener);
+        self.listener = Some(Arc::new(listener));
         self.listening = true;
         Ok(())
     }
 
+    /// The accept target as the blocking verb reports a refusal.
+    fn blocking_accept_target(&self) -> AxleResult<AcceptTarget> {
+        self.accept_target()
+            .map_err(|refusal| AxleError::Network(refusal.to_string()))
+    }
+
     /// Accept an incoming connection, blocking until one arrives.
+    ///
+    /// The wait leaves the carrier — see [`super::blocking`].
+    #[cfg(test)]
     pub fn accept(&self) -> AxleResult<Socket> {
-        let listener = self
-            .listener
-            .as_ref()
-            .ok_or_else(|| AxleError::Network("ServerSocket not listening".to_string()))?;
-        let (peer, addr) = listener
-            .accept()
-            .map_err(|e| AxleError::Network(format!("accept: {}", e)))?;
-        Ok(Socket::from_accepted(peer, addr))
+        accept_offloaded(self.blocking_accept_target()?)
     }
 
     /// The port this listener is bound to.
@@ -119,12 +163,33 @@ impl ServerSocket {
         self.port
     }
 
-    /// Close the listener, releasing the port.
+    /// Close the listener, releasing the port. A parked accept — blocking or
+    /// async — finds the flag set and answers an error; it is then the last
+    /// owner, and its return drops the descriptor and its registration.
     pub fn close(&mut self) -> AxleResult<()> {
+        self.closed.store(true, Ordering::Release);
         self.listening = false;
-        self.listener = None;
+        if let Some(listener) = self.listener.take() {
+            if Arc::strong_count(&listener) > 1 {
+                listener.abandon();
+            }
+        }
         Ok(())
     }
+}
+
+/// Accept one connection on `target`, off the carrier.
+///
+/// The frame owns the shared listener across the park, so a sibling's
+/// `close()` cannot release the descriptor under the worker's wait. The
+/// connection comes back blocking — the seam's accept states the mode rather
+/// than inheriting the listener's.
+fn accept_offloaded(target: AcceptTarget) -> AxleResult<Socket> {
+    let AcceptTarget { listener, closed } = target;
+    let raw = listener.raw();
+    let (peer, addr) = blocking::offload(move || sys::accept_until_closed(raw, &closed))?
+        .map_err(|e| AxleError::Network(refusal::message(Subject::Accept, Refusal::Failed(&e))))?;
+    Ok(Socket::from_accepted(peer, addr))
 }
 
 // ============================================================================
@@ -146,7 +211,7 @@ fn __axle_stdlib_net_ServerSocket_new(port: i32, _err: *mut AxleException) -> i6
 fn __axle_stdlib_net_ServerSocket_bind(handle: i64, _err: *mut AxleException) {
     handles::with_or_raise::<LockedServerSocket, _, _>(
         handle,
-        handles::HandleRaise::io(SERVER_SOCKET_CLASS),
+        handles::HandleRaise::io(SERVER_SOCKET),
         (),
         |s| s.lock().bind(),
     );
@@ -156,9 +221,14 @@ fn __axle_stdlib_net_ServerSocket_bind(handle: i64, _err: *mut AxleException) {
 fn __axle_stdlib_net_ServerSocket_accept(handle: i64, _err: *mut AxleException) -> i64 {
     handles::with_or_raise::<LockedServerSocket, _, _>(
         handle,
-        handles::HandleRaise::io(SERVER_SOCKET_CLASS),
+        handles::HandleRaise::io(SERVER_SOCKET),
         0,
-        |s| s.lock().accept().map(handles::register_locked),
+        |s| {
+            // The lock is let go before the offload — see
+            // `blocking::offload`.
+            let target = s.lock().blocking_accept_target()?;
+            accept_offloaded(target).map(handles::register_locked)
+        },
     )
 }
 
@@ -182,14 +252,23 @@ fn __axle_stdlib_net_ServerSocket___release(handle: i64) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
     use super::*;
+
+    /// A bound loopback listener.
+    fn bound_server() -> ServerSocket {
+        let mut server = ServerSocket::new(0).expect("ServerSocket::new should succeed");
+        server.bind().expect("bind a loopback listener");
+        server
+    }
 
     /// An ephemeral bind reports the port the OS actually gave it — the
     /// number a client is then told to connect to.
     #[test]
     fn test_bind_port_zero_reports_the_ephemeral_port() {
-        let mut server = ServerSocket::new(0).expect("ServerSocket::new should succeed");
-        server.bind().expect("bind a loopback listener");
+        let server = bound_server();
         assert_ne!(
             server.get_local_port(),
             0,
@@ -198,10 +277,95 @@ mod tests {
     }
 
     /// Accepting on a listener that was never bound is an error rather than
-    /// a wait that cannot end.
+    /// a wait that cannot end, and it says that `bind()` is what is missing.
     #[test]
-    fn test_accept_before_bind_is_an_error() {
+    fn test_accept_before_bind_is_an_unbound_error() {
         let server = ServerSocket::new(0).expect("ServerSocket::new should succeed");
+        assert!(matches!(server.accept_target(), Err(NotAccepting::Unbound)));
         assert!(server.accept().is_err());
+    }
+
+    /// Accepting on a listener the program closed says it is closed — not
+    /// that `bind()` was never called.
+    #[test]
+    fn test_accept_after_close_is_a_closed_error() {
+        let mut server = bound_server();
+        server.close().expect("close is infallible");
+        assert!(matches!(server.accept_target(), Err(NotAccepting::Closed)));
+        let message = server
+            .accept()
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        assert!(
+            message.contains("is closed") && !message.contains("bind()"),
+            "an accept after close() named the wrong mistake: {message:?}"
+        );
+    }
+
+    /// A `close()` reaches an accept that is already waiting: the accept
+    /// answers an error within a poll slice instead of holding its worker and
+    /// the port until a client happens to connect.
+    #[test]
+    fn test_close_ends_an_accept_already_waiting() {
+        let mut server = bound_server();
+        let target = server.accept_target().expect("a bound listener");
+        let waiting = std::thread::spawn(move || {
+            let start = Instant::now();
+            let answer = accept_offloaded(target);
+            (answer.is_err(), start.elapsed())
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        server.close().expect("close is infallible");
+        let (refused, waited) = waiting.join().expect("the accepting thread ends");
+        assert!(
+            refused,
+            "an accept on a closed listener must answer an error"
+        );
+        assert!(
+            waited < Duration::from_secs(5),
+            "the close took {waited:?} to reach the waiting accept"
+        );
+    }
+
+    /// Two accepts wait on one listener and one client connects: readiness
+    /// wakes both and one takes the connection. The other must still end at
+    /// the close — on a blocking listener it sleeps inside `accept(2)`, where
+    /// the close never reaches it, keeping the port and taking the next client.
+    #[test]
+    fn test_close_ends_the_accept_that_lost_the_race_for_a_connection() {
+        let mut server = bound_server();
+        let port = server.get_local_port();
+        let (answers, answered) = mpsc::channel();
+        for _ in 0..2 {
+            let target = server.accept_target().expect("a bound listener");
+            let answers = answers.clone();
+            std::thread::spawn(move || {
+                let accepted = accept_offloaded(target).is_ok();
+                answers
+                    .send(accepted)
+                    .expect("the test still listens for the answer");
+            });
+        }
+        // Both accepts reach their readiness wait before the client dials.
+        std::thread::sleep(Duration::from_millis(200));
+        let client = Sock::connect_timeout(
+            &SocketAddr::new(BIND_INTERFACE, port),
+            Duration::from_secs(5),
+        )
+        .expect("connect to the loopback listener");
+        let winner = answered.recv_timeout(Duration::from_secs(5));
+        assert_eq!(winner, Ok(true), "one accept must take the connection");
+        // Let the loser of the race reach whatever it does next.
+        std::thread::sleep(Duration::from_millis(200));
+
+        server.close().expect("close is infallible");
+        let loser = answered.recv_timeout(Duration::from_secs(5));
+        assert_eq!(
+            loser,
+            Ok(false),
+            "the accept that lost the race was never reached by the close"
+        );
+        drop(client);
     }
 }

@@ -328,6 +328,74 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
     );
 }
 
+/// **Invariant**: a `spawn` carries the same per-site owned-local unwind
+/// cleanup stamp as a throwing `Call`, on the node itself (`HirSpawn::unwind`).
+/// `holder` owns `r` when `spawn worker(n)` runs, and a refused launch throws,
+/// so without the list `r` leaks on that edge.
+#[test]
+fn spawn_launch_carries_unwind_cleanup_stamp() {
+    let src = r#"
+        class Res {
+            pub(file) tag : i32;
+
+            constructor(t : i32) {
+                self.tag = t;
+            }
+        }
+
+        fn worker(n : i32) : i32 {
+            return n;
+        }
+
+        async fn holder(n : i32) : i32 {
+            let r : Res = new Res(n);
+            let t : Future<i32> = spawn worker(n);
+            let v : i32 = await t;
+            return v + r.tag;
+        }
+
+        fn main() : i32 {
+            let f : Future<i32> = holder(7);
+            return (await f) - 14;
+        }
+    "#;
+    let tokens = tokenize(src).expect("lex");
+    let program = Parser::new(tokens).parse_program().expect("parse");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
+
+    use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirVisit};
+    struct SpawnSites {
+        sites: Vec<(HirNodeId, usize)>,
+    }
+    impl HirVisit for SpawnSites {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Spawn(s) = &expr.kind {
+                self.sites.push((expr.id, s.unwind.cleanups().len()));
+            }
+            axle_hir::walk_hir_expr(self, expr);
+        }
+    }
+    let holder = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "holder")
+        .expect("holder must exist");
+    let mut scan = SpawnSites { sites: Vec::new() };
+    axle_hir::walk_hir_function(&mut scan, holder);
+    assert_eq!(
+        scan.sites.len(),
+        1,
+        "holder must contain exactly one spawn site"
+    );
+    let (_spawn_id, stamped_len) = scan.sites[0];
+    assert!(
+        stamped_len > 0,
+        "the spawn node must carry the stamped cleanups themselves — codegen \
+         reads `HirSpawn::unwind`, not a program-level table"
+    );
+}
+
 /// **Invariant**: `refcount_balance` emits a matching `RefcountInc` for
 /// an aliased `Nullable<Shared<T>>` binding — the strong-refcount tier
 /// `Weak.upgrade` recovers — exactly as it does for a strict `Shared<T>`.

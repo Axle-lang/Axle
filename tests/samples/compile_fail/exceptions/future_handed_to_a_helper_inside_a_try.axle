@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0005
+// A handle passed to another function is consumed out of this function's
+// sight — `get` declares nothing, and could keep the handle past the call —
+// so the `catch` around the call does not answer for it. What the task may
+// raise has to be declared by the function letting the handle go.
+use std::lang::IllegalStateException;
+
+fn boom(v : i32) : i32 ! IllegalStateException {
+    if (v > 0) { throw IllegalStateException("from the task"); }
+    return v;
+}
+
+fn get(f : Future<i32>) : i32 {
+    return await f;
+}
+
+fn main() : i32 {
+    try {
+        let f : Future<i32> = spawn boom(1);
+        return get(f);
+    } catch e : IllegalStateException {
+        return 0;
+    }
+}

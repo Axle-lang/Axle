@@ -28,7 +28,7 @@ use axle_codegen_kernel::types::{Packing, Repr};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, lower_free_array_ptr};
+use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, lower_free_array_ptr, FreeDoor};
 use crate::hir_codegen::alloc::refcount::{emit_refcount_dec_with_drop, PointerNullability};
 use crate::hir_codegen::alloc::transitions::emit_weak_dec_slot;
 use crate::hir_codegen::ctx::resolve::ctx_hint;
@@ -162,7 +162,9 @@ fn emit_field_teardown<'ctx>(
                 .arg(sv)
                 .build(labels::LL_FFI_STR_FREE_CALL)?;
         }
-        EnumPayloadDrop::Object(class) => emit_dtor_then_free(cg, Some(class), sv)?,
+        EnumPayloadDrop::Object(class) => {
+            emit_dtor_then_free(cg, Some(class), sv, FreeDoor::Frame)?
+        }
         EnumPayloadDrop::SharedDec => emit_shared_dec(cg, field.ty, sv)?,
         // A non-owning weak reference: release the weak count only, never a
         // strong dtor/free — a live strong owner still holds the payload.
@@ -175,14 +177,11 @@ fn emit_field_teardown<'ctx>(
 /// Strong drop of a co-owned `Shared<T>` payload: the `refcount_balance`
 /// increment raised at the `EnumCtor` pairs with this decrement.
 ///
-/// The class id — for atomicity and the last-drop destructor — is read off the
-/// field type, this being a node-less site, so atomicity resolves through
-/// `refcount_atomicity` exactly as the array-slot walk does.
+/// The class id is read off the field type, this being a node-less site, as
+/// the array-slot walk does.
 ///
-/// The payload slot is guarded whatever the field type says: an enum living in
-/// a class field the pre-constructor `memset` zeroed reads back tag 0 with a
-/// zero payload, so the first variant's `Shared<T>` is null and the type denies
-/// it — the same reading the array walk applies to unwritten capacity.
+/// The slot is null-guarded whatever the type says: an enum in a class field
+/// the pre-constructor `memset` zeroed reads back tag 0 with a null payload.
 fn emit_shared_dec<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     field_ty: &HirType,
@@ -220,13 +219,10 @@ fn emit_dyn_array_free<'ctx>(
 /// Every variant holding at least one owning field. A variant whose fields all
 /// classify as [`EnumPayloadDrop::None`] is skipped.
 ///
-/// The classification is `HirType::enum_payload_drop`'s, not this module's,
-/// and that is the whole point. The declaration gate, the `drop_insertion`
-/// collector and this one must partition the same way; each deriving its own
-/// answer makes them agree only by convention, and a field classified as
-/// owning upstream but unmatched here frees nothing — a silent leak no
-/// release build asserts against. Reading one shape makes the disagreement
-/// unrepresentable.
+/// The classification is `HirType::enum_payload_drop`'s, read by the
+/// declaration gate and the `drop_insertion` collector too, so the three cannot
+/// partition differently — a field owning upstream but unmatched here would be
+/// a silent leak.
 fn collect_owning_variants<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     enum_ty: TypeId,

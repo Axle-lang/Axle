@@ -1,0 +1,268 @@
+//! The consumer-side proof: which handles of one function are followed to a
+//! launch proven to hand its value over.
+//!
+//! An `await` holds a handle, and a handle says nothing about the launch
+//! behind it. This follows one through the function's locals — those every
+//! write of which is such a launch — and answers no for a handle that came
+//! from anywhere else.
+//!
+//! Entry: one function body, read-only. Exit: [`AwaitedValues`], which owns
+//! what it computed and borrows nothing of the body.
+
+use std::collections::{HashMap, HashSet};
+
+use axle_hir::visitor::{
+    walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_lvalue, walk_hir_stmt, HirVisit,
+};
+use axle_hir::{
+    CaptureSource, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
+    HirType, LocalId,
+};
+
+use axle_hir_facts::place::addr_taken;
+use axle_hir_facts::place::alias::peel_transparent;
+
+use super::proofs::{ResultProofs, Sources};
+
+/// The handles of one function whose launch is proven to hand its value to
+/// the consumer.
+pub(crate) struct AwaitedValues<'a> {
+    proofs: ResultProofs<'a>,
+    /// Locals every value of which is such a handle, or an array of them.
+    proven: HashSet<LocalId>,
+}
+
+impl<'a> AwaitedValues<'a> {
+    /// No local followed: only a launch written at the consuming site is seen.
+    pub(crate) fn untraced(proofs: ResultProofs<'a>) -> Self {
+        Self {
+            proofs,
+            proven: HashSet::new(),
+        }
+    }
+
+    /// Follow every handle-carrying local of `f`.
+    ///
+    /// A greatest fixpoint: every local with a recorded write starts proven,
+    /// and one is dropped once a write into it is not — a launch nothing
+    /// proves, or a local already dropped. A value can only enter a local
+    /// through a write, so what survives holds proven handles alone. A local
+    /// written in any other way — an address taken, a capture, a compound
+    /// store, a call argument a `mut` parameter may write back through — and
+    /// an array of handles that appears anywhere but as an indexed or measured
+    /// receiver or a join's operand is dropped up front: its contents could
+    /// change where no write is recorded.
+    pub(crate) fn of(f: &HirFunction, proofs: ResultProofs<'a>) -> Self {
+        let handle_arrays = f
+            .locals
+            .iter()
+            .filter(|l| is_handle_array(&l.ty))
+            .map(|l| l.id)
+            .collect();
+        let mut scan = Writes {
+            proofs,
+            handle_arrays,
+            sources: HashMap::new(),
+            poisoned: HashSet::new(),
+        };
+        walk_hir_function(&mut scan, f);
+        scan.poisoned.extend(addr_taken::collect(&f.body).locals);
+        let mut table = Self {
+            proofs,
+            proven: scan
+                .sources
+                .keys()
+                .copied()
+                .filter(|local| !scan.poisoned.contains(local))
+                .collect(),
+        };
+        loop {
+            let kept: HashSet<LocalId> = table
+                .proven
+                .iter()
+                .copied()
+                .filter(|local| {
+                    scan.sources
+                        .get(local)
+                        .is_some_and(|writes| writes.iter().all(|w| table.holds(w)))
+                })
+                .collect();
+            if kept.len() == table.proven.len() {
+                return table;
+            }
+            table.proven = kept;
+        }
+    }
+
+    fn holds(&self, sources: &Sources) -> bool {
+        sources.launches_proven && sources.locals.iter().all(|l| self.proven.contains(l))
+    }
+
+    /// `true` when every handle `future` evaluates to — or holds, for an array
+    /// of them — resolves to a value its consumer owns.
+    pub(crate) fn hands_over(&self, future: &HirExpr) -> bool {
+        let mut sources = Sources::default();
+        self.proofs.summarise(future, &mut sources);
+        self.holds(&sources)
+    }
+
+    /// `true` when `value` is an `await` or a `.timeout(ms)` whose result this
+    /// frame owns.
+    ///
+    /// A join's result array is minted by the join as it narrows the children,
+    /// so its buffer is the awaiter's whatever the children were; whether its
+    /// slots are is [`Self::join_slots_owned`]'s question.
+    pub(crate) fn awaited_owned(&self, value: &HirExpr) -> bool {
+        awaited_future(value)
+            .is_some_and(|future| joined(future).is_some() || self.hands_over(future))
+    }
+
+    /// `true` when `value` awaits a join minted at the site and every child it
+    /// joins hands its value over, so each slot of the result is the
+    /// awaiter's.
+    pub(crate) fn join_slots_owned(&self, value: &HirExpr) -> bool {
+        awaited_future(value)
+            .and_then(joined)
+            .is_some_and(|futures| self.hands_over(futures))
+    }
+}
+
+/// The handle an `await` or a `.timeout(ms)` consumes.
+pub(super) fn awaited_future(value: &HirExpr) -> Option<&HirExpr> {
+    match &peel_transparent(value).kind {
+        HirExprKind::Await(awaited) => Some(&awaited.future),
+        HirExprKind::AwaitTimeout(awaited) => Some(&awaited.future),
+        _ => None,
+    }
+}
+
+/// The futures array of the join `future` mints right here.
+fn joined(future: &HirExpr) -> Option<&HirExpr> {
+    match &peel_transparent(future).kind {
+        HirExprKind::JoinCreate(join) => Some(&join.futures),
+        _ => None,
+    }
+}
+
+/// `true` for an array whose elements are handles, at any depth.
+fn is_handle_array(ty: &HirType) -> bool {
+    match ty.peel_nullable() {
+        HirType::Array { elem, .. } => {
+            matches!(elem.peel_nullable(), HirType::Future(_)) || is_handle_array(elem)
+        }
+        _ => false,
+    }
+}
+
+/// Records every write into a local, and every local whose contents could
+/// change without one.
+struct Writes<'a> {
+    proofs: ResultProofs<'a>,
+    handle_arrays: HashSet<LocalId>,
+    sources: HashMap<LocalId, Vec<Sources>>,
+    poisoned: HashSet<LocalId>,
+}
+
+impl Writes<'_> {
+    fn record(&mut self, local: LocalId, value: &HirExpr) {
+        let mut sources = Sources::default();
+        self.proofs.summarise(value, &mut sources);
+        self.sources.entry(local).or_default().push(sources);
+    }
+
+    /// The handle array a bare read names, when it names one.
+    fn handle_array(&self, expr: &HirExpr) -> Option<LocalId> {
+        match expr.kind {
+            HirExprKind::Local(local) if self.handle_arrays.contains(&local) => Some(local),
+            _ => None,
+        }
+    }
+}
+
+impl HirVisit for Writes<'_> {
+    /// A block yielding a handle array hands it to whatever binds the block —
+    /// the shape an array literal lowers to — and its scope ends there, so
+    /// the yield is not an exposure.
+    fn visit_block(&mut self, block: &HirBlock) {
+        match block.result.as_deref() {
+            Some(tail) if self.handle_array(tail).is_some() => {
+                block.stmts.iter().for_each(|stmt| self.visit_stmt(stmt));
+            }
+            _ => walk_hir_block(self, block),
+        }
+    }
+
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            if let Some(init) = &decl.init {
+                self.record(decl.local, init);
+            }
+        }
+        walk_hir_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        match &expr.kind {
+            HirExprKind::Assign(assign) => {
+                if let Some(local) = assign.target.local_root() {
+                    self.record(local, &assign.value);
+                }
+            }
+            // A write the table cannot read the value of.
+            HirExprKind::Compound(_) | HirExprKind::IncDec(_) => {
+                if let Some(local) = expr.lvalue_write_target().and_then(HirLValue::local_root) {
+                    self.poisoned.insert(local);
+                }
+            }
+            // The cleared positions of a handle array: read through, never
+            // handed on.
+            HirExprKind::Index(index) if self.handle_array(&index.receiver).is_some() => {
+                self.visit_expr(&index.idx);
+                return;
+            }
+            HirExprKind::ArrayLen(len) if self.handle_array(&len.receiver).is_some() => return,
+            HirExprKind::JoinCreate(join) => {
+                if let HirExprKind::ArrayConcat { segments, .. } = &join.futures.kind {
+                    for segment in segments {
+                        if self.handle_array(segment.inner()).is_none() {
+                            self.visit_expr(segment.inner());
+                        }
+                    }
+                    return;
+                }
+            }
+            HirExprKind::Local(local) if self.handle_arrays.contains(local) => {
+                self.poisoned.insert(*local);
+            }
+            // A callee may write back through a `mut` parameter, a store this
+            // walk never sees.
+            HirExprKind::Call(call) => {
+                for arg in &call.args {
+                    if let HirExprKind::Local(local) = peel_transparent(arg).kind {
+                        self.poisoned.insert(local);
+                    }
+                }
+            }
+            _ => {}
+        }
+        walk_hir_expr(self, expr);
+    }
+
+    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
+        // The receiver of an element store is the store's target, recorded
+        // with its value; only the index is a read.
+        if let HirLValue::Index { receiver, idx, .. } = lvalue {
+            if self.handle_array(receiver).is_some() {
+                self.visit_expr(idx);
+                return;
+            }
+        }
+        walk_hir_lvalue(self, lvalue);
+    }
+
+    fn visit_capture_source(&mut self, source: &CaptureSource) {
+        if let CaptureSource::Local(local) = source {
+            self.poisoned.insert(*local);
+        }
+    }
+}

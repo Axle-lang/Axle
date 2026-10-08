@@ -1,8 +1,20 @@
-//! Handle-consumption lowering: `await` / `.join()` call the
-//! verb's runtime entry (`axle_coro_await` for a `Future<T>`,
-//! `axle_thread_await` for a `Task<T>`) and narrow the resulting
-//! `i64` back to the expression's HIR type. Also hosts the
-//! non-consuming `task.isAlive()` peek.
+//! Handle-consumption lowering: `await` on a `Future<T>` calls the one door
+//! `axle_await` — which parks or drives by what the *caller* is, whatever
+//! backs the handle — and narrows the resulting `i64` back to the
+//! expression's HIR type.
+//! (A `Thread` is consumed by `.join()`, a native on the class reaching
+//! `axle_thread_await`; `.join()` on a `Future<T>` is E0719, so no such node
+//! arrives here.) Also hosts the two non-consuming handle peeks: the
+//! machine's readiness guard and `t.isAlive()`.
+//!
+//! Every entry that can park the caller (`axle_await`, `axle_coro_wait_for`)
+//! goes through [`RuntimeCall`]: a context switch is where another task moves
+//! the cached arena chunk and reallocates a buffer a cached load points into,
+//! and the door flushes the one and forgets the other around the call. The two
+//! peeks touch only the task table and never park, so they are a plain call
+//! that keeps the cursor and the cached loads. Their catalogue row still says
+//! they *write* that table: the answer moves under another thread, and a
+//! read-only summary would let LLVM lift a peek out of the loop polling it.
 //!
 //! Named `await_op` rather than `await` because the latter is a
 //! reserved keyword in Rust 2018+ and can't be used as an
@@ -10,10 +22,9 @@
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir::{AwaitRuntime, HirExpr, HirType, UnwindReplay};
+use axle_hir::{HirExpr, HirType, UnwindReplay};
 
 use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Cond, Int, Value};
 use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
 use axle_codegen_kernel::widths::Abi64Encoding;
@@ -21,6 +32,8 @@ use axle_codegen_kernel::widths::Abi64Encoding;
 use super::abi64_map::abi64_encoding_of;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::exceptions::emit_post_call_unwind_check;
+use crate::hir_codegen::runtime::call_builder::RuntimeCall;
+use crate::hir_codegen::runtime::returned;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
@@ -36,86 +49,83 @@ fn require_int_handle(v: Value<'_>) -> Result<Int<'_>, CodegenError> {
 pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fut: &HirExpr,
-    runtime: AwaitRuntime,
     result_ty: &HirType,
     unwind: UnwindReplay<'_>,
 ) -> Result<Value<'ctx>, CodegenError> {
     let handle = cg.lower_expr(fut)?;
     let handle_i64 = require_int_handle(handle)?;
 
-    // The execution stack is read off the sema-stamped `runtime` field
-    // (stamped by sema at HIR construction; codegen never re-inspects the
-    // future type — CONV-001).
-    let (sym, label) = match runtime {
-        AwaitRuntime::Coro => (symbol::CORO_AWAIT, labels::LL_CORO_AWAIT_CALL),
-        AwaitRuntime::Thread => (symbol::THREAD_AWAIT, labels::LL_AWAIT_CALL),
-    };
-    let await_fn = cg.declare_runtime(sym)?;
-
-    let site = cg
-        .ir()
-        .call(await_fn, &CallArgs::new().and(handle_i64), label)?;
-    let raw_i64 = downcast::expect_int(
-        cg.call_basic_value(site, "the await runtime entry must return an i64")?,
-        "await runtime entry returns an i64",
-    )?;
-    // The consume can surface an exception: a coroutine / offload that finished
-    // exceptionally is re-stashed into this thread's slot, and the verb itself
-    // raises on a consumed / wrong-kind handle. Same post-call poll a may-throw
-    // Call gets, or the throw is silently swallowed.
+    // The backing (stackful task or state machine) is a run-time fact of the
+    // handle table, so one door serves every `Future<T>`.
+    let raw_i64 = consume(cg, handle_i64)?;
     emit_post_call_unwind_check(cg, unwind)?;
 
     narrow_i64_to_hir_type(cg, raw_i64, result_ty)
 }
 
-/// `task.isAlive()` — non-consuming liveness peek. Lowers the task
+/// Emit the consuming `axle_await(handle)` and answer the widened result,
+/// through the runtime-call door because the verb may park this context.
+fn consume<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    handle: Int<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
+    let raw = RuntimeCall::new(cg, symbol::AWAIT)
+        .arg(handle)
+        .build_basic(labels::LL_HANDLE_AWAIT_CALL)?;
+    returned::narrow(raw, symbol::AWAIT)
+}
+
+/// The async machine's re-entry guard — `true` once consuming the handle
+/// would not block. Calls `axle_coro_is_done(handle) -> i1`.
+///
+/// Read as `if !is_done { yield }`. The peek also records the parked-on handle
+/// during a resume, which parks the machine instead of re-resuming it each
+/// round.
+pub(in crate::hir_codegen) fn handle_is_done<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    handle: &HirExpr,
+) -> Result<Value<'ctx>, CodegenError> {
+    peek(cg, handle, symbol::CORO_IS_DONE, labels::LL_HANDLE_IS_DONE)
+}
+
+/// `t.isAlive()` — non-consuming liveness peek. Lowers the `Future<T>`
 /// handle and calls `axle_task_is_alive(handle) -> i1`.
-pub(in crate::hir_codegen) fn task_is_alive<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn handle_is_alive<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    task: &HirExpr,
+    handle: &HirExpr,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let handle = require_int_handle(cg.lower_expr(task)?)?;
-    let alive_fn = cg.declare_runtime(symbol::TASK_IS_ALIVE)?;
-    let site = cg.ir().call(
-        alive_fn,
-        &CallArgs::new().and(handle),
-        labels::LL_TASK_IS_ALIVE,
-    )?;
-    // Non-throwing by design: `axle_task_is_alive` only reads the task
-    // state from the task_table, never raising. No `emit_post_call_unwind_check`
-    // is emitted — unlike the consuming `await`/`join` verbs, this peek
-    // cannot leave an exception in the thread slot.
-    cg.call_basic_value(site, "axle_task_is_alive must return an i1")
+    peek(
+        cg,
+        handle,
+        symbol::TASK_IS_ALIVE,
+        labels::LL_HANDLE_IS_ALIVE,
+    )
 }
 
-/// `is_done(handle)` — the machine re-entry guard: a non-driving
-/// readiness peek on a Task / Future handle.
-pub(in crate::hir_codegen) fn future_is_done<'ctx, 'hir>(
+/// Emit one non-driving `handle -> i1` peek, labelled per question.
+///
+/// No unwind poll: a peek touches only the handle's task-table row and cannot
+/// leave an exception in the thread slot.
+fn peek<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    fut: &HirExpr,
+    handle: &HirExpr,
+    runtime_symbol: &str,
+    label: &str,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let handle = require_int_handle(cg.lower_expr(fut)?)?;
-    let is_done_fn = cg.declare_runtime(symbol::FUTURE_IS_DONE)?;
-    let site = cg.ir().call(
-        is_done_fn,
-        &CallArgs::new().and(handle),
-        labels::LL_FUTURE_IS_DONE,
-    )?;
-    // Non-throwing by design: `axle_future_is_done` only reads the
-    // readiness flag off the handle without driving the machine, never
-    // raising. No `emit_post_call_unwind_check` is emitted — this peek
-    // cannot leave an exception in the thread slot.
-    cg.call_basic_value(site, "axle_future_is_done must return an i1")
+    let handle = require_int_handle(cg.lower_expr(handle)?)?;
+    let peek_fn = cg.declare_runtime(runtime_symbol)?;
+    let site = cg.ir().call(peek_fn, &CallArgs::new().and(handle), label)?;
+    cg.call_basic_value(site, msg::runtime_basic_call_returned_void(runtime_symbol))
 }
 
-/// `fut.timeout(ms)` — drive the event loop until the future resolves
-/// (consume + narrow the value) or the deadline hits, in which case the
-/// future is cancelled and `TimeoutException` is raised. The consume
-/// path is polled for a coroutine throw *before* narrowing — a composite
-/// result must not dereference the thunk's null-on-throw box — while the
-/// expiry path's raised timeout surfaces through the post-merge poll, so
-/// an enclosing `try`/`catch` catches either with no second control
-/// channel.
+/// `fut.timeout(ms)` — wait until the handle resolves (consume + narrow the
+/// value) or the deadline hits, in which case the handle is cancelled and
+/// `TimeoutException` is raised. Cancelling a spawned task stops waiting on it
+/// while it runs on; only an OS thread handle is refused, by a raise from
+/// `axle_coro_wait_for`. The consume path is polled *before* narrowing — a
+/// composite result must not dereference the thunk's null-on-throw box — and
+/// the expiry path's raise surfaces through the post-merge poll, so an
+/// enclosing `try`/`catch` catches either with no second control channel.
 pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fut: &HirExpr,
@@ -132,17 +142,15 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         cg.ir()
             .int_s_extend(ms_raw, i64_ty, labels::LL_TIMER_MS_SEXT)?
     };
-    let wait_fn = cg.declare_runtime(symbol::FUTURE_WAIT_FOR)?;
-    let site = cg.ir().call(
-        wait_fn,
-        &CallArgs::new().and(handle).and(ms),
-        labels::LL_FUTURE_WAIT_FOR,
-    )?;
+    let waited = RuntimeCall::new(cg, symbol::CORO_WAIT_FOR)
+        .arg(handle)
+        .arg(ms)
+        .build_basic(labels::LL_CORO_WAIT_FOR)?;
     // The callee's ABI declares an `i1`, which is what the assumption rests on.
-    let done = Cond::assume(downcast::expect_int(
-        cg.call_basic_value(site, "axle_future_wait_for must return an i1")?,
-        "axle_future_wait_for returns an i1",
-    )?);
+    let done = Cond::assume(returned::narrow::<Int>(waited, symbol::CORO_WAIT_FOR)?);
+    // A refused OS thread handle answers `true` with a raise in flight: poll
+    // before the consume edge calls `axle_await` on it.
+    emit_post_call_unwind_check(cg, unwind)?;
 
     let region = CondBranch::open(
         &cg.ir(),
@@ -154,38 +162,21 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         },
     )?;
 
-    // ── the future settled in time: consume it ───────────────────────────────
-    let await_fn = cg.declare_runtime(symbol::CORO_AWAIT)?;
-    let v_site = cg.ir().call(
-        await_fn,
-        &CallArgs::new().and(handle),
-        labels::LL_CORO_AWAIT_CALL,
-    )?;
-    let raw = downcast::expect_int(
-        cg.call_basic_value(v_site, "the await runtime entry must return an i64")?,
-        "await runtime entry returns an i64",
-    )?;
-    // Poll BEFORE narrowing: a coroutine that finished exceptionally re-stashes
-    // its exception and the thunk hands back `i64 0`, so a composite `narrow`
-    // would `inttoptr(0)`. The poll diverts to the unwind landing pad first.
+    // ── the handle settled in time: consume it ──────────────────────────────
+    let raw = consume(cg, handle)?;
     emit_post_call_unwind_check(cg, unwind)?;
     let resolved = narrow_i64_to_hir_type(cg, raw, result_ty)?;
     let region = region.otherwise(&cg.ir(), Some(resolved))?;
 
     // ── the wait expired: cancel, then raise ─────────────────────────────────
-    let cancel_fn = cg.declare_runtime(symbol::FUTURE_CANCEL)?;
-    cg.ir().call(
-        cancel_fn,
-        &CallArgs::new().and(handle),
-        labels::LL_FUTURE_CANCEL,
-    )?;
+    RuntimeCall::new(cg, symbol::CORO_CANCEL)
+        .arg(handle)
+        .build(labels::LL_CORO_CANCEL)?;
     // The expiry edge raises `TimeoutException` into the thread slot; the
     // single post-merge poll below routes it to an enclosing catch or
     // propagates it. This edge's φ value is an `undef` the poll guarantees is
     // never read, the slot being non-empty by then.
-    let raise_fn = cg.declare_runtime(symbol::RAISE_TIMEOUT)?;
-    cg.ir()
-        .call(raise_fn, &CallArgs::new(), labels::LL_RAISE_TIMEOUT)?;
+    RuntimeCall::new(cg, symbol::RAISE_TIMEOUT).build(labels::LL_RAISE_TIMEOUT)?;
     let expired = cg.undef_of(resolved.repr())?;
 
     let joined = region.seal(
@@ -251,11 +242,95 @@ fn unbox_composite_result<'ctx, 'hir>(
         .map_err(|_| internal_err(msg::AWAIT_COMPOSITE_NO_SIZEOF))?;
     let box_ptr = cg.ir().int_to_ptr(raw, ptr_ty, labels::LL_AWAIT_TO_PTR)?;
     let value = cg.ir().load(llvm_ty, box_ptr, labels::LL_AWAIT_BOX_LOAD)?;
-    let free_fn = cg.declare_runtime(symbol::SPAWN_ARGS_FREE)?;
-    cg.ir().call(
-        free_fn,
-        &CallArgs::new().and(box_ptr).and(size_const),
-        labels::LL_AWAIT_BOX_FREE,
-    )?;
+    RuntimeCall::new(cg, symbol::SPAWN_ARGS_FREE)
+        .arg(box_ptr)
+        .arg(size_const)
+        .build(labels::LL_AWAIT_BOX_FREE)?;
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir::{HirExprKind, HirNodeId, HirProgram};
+
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
+
+    use super::*;
+    use crate::hir_codegen::CodegenOptions;
+
+    /// A `ProgramCodegen` over an empty program, positioned in a host function,
+    /// holding a cached load of local 7.
+    fn cg_with_cached_load<'ctx, 'hir>(
+        context: &'ctx Context,
+        hir: &'hir HirProgram,
+    ) -> ProgramCodegen<'ctx, 'hir> {
+        let mut cg = ProgramCodegen::new_with_opts(
+            context,
+            "await_op_test",
+            StdlibMetadata::empty(),
+            hir,
+            CodegenOptions::default(),
+        )
+        .expect("ProgramCodegen::new_with_opts must succeed for an empty HIR program");
+        let host_ty = FnParams::new().fn_type_void(context.types());
+        let host = cg
+            .mcg
+            .module
+            .declare_function("await_op_host", host_ty, None);
+        let entry = cg.ir().append_in(host, "entry");
+        cg.ir().position(entry);
+        let seed = cg.unit_placeholder();
+        cg.record_local_load(7, seed);
+        cg
+    }
+
+    fn handle_expr() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::IntLiteral(1),
+        )
+    }
+
+    /// A peek reads a row of the task table and runs no user code, so the loads
+    /// this frame cached stay valid across it.
+    #[test]
+    fn test_peek_keeps_the_loads_cached_before_it() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = cg_with_cached_load(&context, &hir);
+
+        handle_is_done(&mut cg, &handle_expr()).expect("the readiness peek must lower");
+        handle_is_alive(&mut cg, &handle_expr()).expect("the liveness peek must lower");
+
+        assert!(
+            cg.cached_local_load(7).is_some(),
+            "a peek must not drop the cached loads"
+        );
+    }
+
+    /// The consuming verb may park this context while another task runs, so it
+    /// drops every cached load — the contrast that gives the peek test meaning.
+    #[test]
+    fn test_consume_drops_the_loads_cached_before_it() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = cg_with_cached_load(&context, &hir);
+        let handle = cg
+            .lower_expr(&handle_expr())
+            .expect("the handle literal must lower")
+            .as_int()
+            .expect("a handle is an integer");
+
+        consume(&mut cg, handle).expect("the consuming await must lower");
+
+        assert!(
+            cg.cached_local_load(7).is_none(),
+            "a call that can park must drop the cached loads"
+        );
+    }
 }

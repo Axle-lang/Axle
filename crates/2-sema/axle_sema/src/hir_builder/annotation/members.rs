@@ -1,33 +1,48 @@
-//! The annotation lists a declaration holds besides its own: one per method,
-//! one per field.
+//! The methods and fields a declaration holds besides its own annotations.
 //!
-//! Where an `@<name>` may sit is one fact, read by the pass that judges every
-//! annotation (`passes::annotation_check`) and by the one that acts on
-//! `@target` (`passes::target_filter`). A member one of them missed would be
-//! an annotation the other judged and nobody honoured — which is why a `when`
+//! Which members a declaration carries is one fact, enumerated once here for
+//! every walk that reads a member's annotations: the pass that judges them
+//! (`passes::annotation_check`), the one that acts on `@target`
+//! (`passes::target_filter`) and the stdlib prediscovery's reading
+//! (`passes::declared_bindings`). A member one of them missed would be an
+//! annotation another judged and nobody honoured — which is why a `when`
 //! block's methods are enumerated here with the class's own.
 
 use axle_ast::{Annotation, ClassMember, Declaration, DeclarationKind, FunctionDecl};
 
-/// Every method's annotation list: a class's (its `when` blocks' included),
-/// an exception's, a struct's and an enum's. A trait's methods carry none.
-pub(crate) fn method_annotations(decl: &Declaration) -> Vec<&[Annotation]> {
-    let methods: Vec<&FunctionDecl> = match &decl.kind {
-        DeclarationKind::Class(c) => class_methods(&c.members)
-            .chain(c.when_blocks.iter().flat_map(|w| &w.methods))
-            .collect(),
-        DeclarationKind::Exception(e) => class_methods(&e.members).collect(),
-        DeclarationKind::Struct(s) => s.methods.iter().collect(),
-        DeclarationKind::Enum(e) => e.methods.iter().collect(),
+/// A method, with the type it is declared on.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Method<'a> {
+    /// The class, exception, struct or enum the method belongs to — the first
+    /// half of the name it lowers under.
+    pub(crate) owner: &'a str,
+    /// The declaration: its annotations, and the `extern_link` that classifies
+    /// it bodied or foreign ([`Site::of_method`](super::Site::of_method)).
+    pub(crate) decl: &'a FunctionDecl,
+}
+
+/// Every method of `decl`: a class's (its `when` blocks' included), an
+/// exception's, a struct's and an enum's. A trait's methods carry none.
+pub(crate) fn methods(decl: &Declaration) -> Vec<Method<'_>> {
+    let (owner, methods): (&str, Vec<&FunctionDecl>) = match &decl.kind {
+        DeclarationKind::Class(c) => (
+            c.name.as_str(),
+            class_methods(&c.members)
+                .chain(c.when_blocks.iter().flat_map(|w| &w.methods))
+                .collect(),
+        ),
+        DeclarationKind::Exception(e) => (e.name.as_str(), class_methods(&e.members).collect()),
+        DeclarationKind::Struct(s) => (s.name.as_str(), s.methods.iter().collect()),
+        DeclarationKind::Enum(e) => (e.name.as_str(), e.methods.iter().collect()),
         DeclarationKind::Function(_)
         | DeclarationKind::Variable(_)
         | DeclarationKind::Trait(_)
         | DeclarationKind::TypeAlias(_)
-        | DeclarationKind::Use(_) => Vec::new(),
+        | DeclarationKind::Use(_) => return Vec::new(),
     };
     methods
         .into_iter()
-        .map(|f| f.annotations.as_slice())
+        .map(|f| Method { owner, decl: f })
         .collect()
 }
 

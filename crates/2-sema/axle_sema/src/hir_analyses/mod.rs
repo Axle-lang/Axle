@@ -61,8 +61,8 @@ pub(crate) use arithmetic::{
 };
 pub(crate) use bounds::{bounds_dom, bounds_redundancy, range, relational};
 pub(crate) use dispatch::{
-    inline_decision, intrinsic_lowering, subclass_closure, template_body, trait_box_synth,
-    trait_dispatch_rows, trait_impl_closure,
+    atomic_lowering, inline_decision, intrinsic_lowering, subclass_closure, template_body,
+    trait_box_synth, trait_dispatch_rows, trait_impl_closure,
 };
 pub(crate) use effects::{
     arena_usage, call_effects, cold_fn, may_throw, nofree, purity, tail_call, tail_expr,
@@ -72,8 +72,9 @@ pub(crate) use layout::{access_bytes, field_inline, field_layout, hash_key_usage
 pub(crate) use length::{buf_count, field_len, len_source, length_narrowing};
 pub(crate) use loops::{loop_bounds_hoist, loop_shape, loop_unroll, trip_count};
 pub(crate) use memory::{
-    address_taken, alloc_routing, ctor_init, ffi_string_ownership, loop_arena_scope,
-    returns_owned_string, shared_weak_usage, thread_locality, zero_init,
+    address_taken, alloc_routing, ctor_init, ffi_string_ownership, join_release, loop_arena_scope,
+    monitor_exclusion, returns_owned_string, shared_weak_usage, thread_locality,
+    thread_result_release, zero_init,
 };
 pub(crate) use shared::{enumerated_calls, inline_expansion, mul_induction, nonneg_facts};
 

@@ -588,11 +588,11 @@ fn weak_upgrade_returns_nullable_shared() {
     );
 }
 
-/// Cross-world: `.join()` on a `Future<T>` (the async world's handle)
-/// is rejected with the E0719 cross-world hint — a future is awaited,
-/// not joined.
+/// `.join()` is not a `Future` verb: a future is consumed with `await`, and a
+/// blocking join names `Thread`. The diagnostic must say both, so a user who
+/// reached for the wrong verb is redirected rather than left guessing.
 #[test]
-fn concurrency_join_on_future_emits_e0719() {
+fn concurrency_join_on_future_is_the_wrong_verb() {
     use axle_hir::{HirExpr, HirNodeId, HirType};
 
     let mut ctx = LowerCtx::new();
@@ -607,28 +607,33 @@ fn concurrency_join_on_future_emits_e0719() {
     let codes: Vec<_> = ctx.errors.iter().map(|d| d.code).collect();
     assert!(
         codes.contains(&ErrorCode::E0719),
-        "join on a Future must emit the cross-world E0719 hint, got {:?}",
+        "join on a Future must be E0719 (the wrong consumption verb), got {:?}",
         codes
     );
 }
 
-/// Happy path: `.join()` on a `Task<T>` (the thread world's handle)
-/// lowers to an `Await` node typed by the task's result type.
+/// `.isAlive()` is a `Future` method — the non-consuming liveness peek. It
+/// lowers to `HandleIsAlive` typed `Bool`, over the untouched handle, and
+/// raises nothing.
 #[test]
-fn concurrency_join_on_task_returns_result_type() {
+fn concurrency_is_alive_on_future_is_a_peek() {
     use axle_hir::{HirExpr, HirNodeId, HirType};
 
     let mut ctx = LowerCtx::new();
     let receiver = HirExpr::new(
         HirNodeId::new(0),
         sp(),
-        HirType::Task(Box::new(HirType::I32)),
+        HirType::Future(Box::new(HirType::I32)),
         HirExprKind::Error,
     );
-    let e = task_methods::concurrency_method_call(&mut ctx, receiver, "join", &[], sp());
-    assert!(matches!(e.kind, HirExprKind::Await(_)));
-    assert_eq!(e.ty, HirType::I32, "Task<i32>.join() must yield i32");
-    assert!(ctx.errors.is_empty(), "a clean join emits no diagnostic");
+    let e = task_methods::concurrency_method_call(&mut ctx, receiver, "isAlive", &[], sp());
+    assert!(matches!(e.kind, HirExprKind::HandleIsAlive(_)));
+    assert_eq!(e.ty, HirType::Bool);
+    assert!(
+        ctx.errors.is_empty(),
+        "isAlive is a Future method and must not diagnose: {:?}",
+        ctx.errors
+    );
 }
 
 #[test]

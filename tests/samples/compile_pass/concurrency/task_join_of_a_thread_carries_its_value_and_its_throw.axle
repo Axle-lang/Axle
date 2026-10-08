@@ -1,0 +1,67 @@
+// EXPECTED_EXIT: 0
+// A spawned task joins two platform threads: one publishes a value into a
+// shared cell, the other throws. The join parks the task until each body ends
+// and is woken by that end, and the throw of the second body re-raises at the
+// join inside the task, then at the `await` of the task's own future.
+//
+// exit codes:
+//  1 — the task's future settled without the throw
+//  2 — the first body's value was not visible after its join
+//  3 — the throw arrived with another message
+use std::concurrent::AtomicI32;
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+exception Bloom {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+const STEPS : i32 = 3000000;
+
+/** `join` hands no value back, so the first body publishes into `out`. */
+fn grind(out : AtomicI32) : void {
+    let acc : i32 = 0;
+    for (i of 0..STEPS) {
+        acc = acc + (i % 7);
+    }
+    out.set(acc);
+}
+
+fn grindThenThrow() : void ! Bloom {
+    let acc : i32 = 0;
+    for (i of 0..STEPS) {
+        acc = acc + (i % 7);
+    }
+    if (acc > 0) {
+        throw Bloom("from the body");
+    }
+}
+
+fn joinsBoth(out : AtomicI32) : i32 ! Bloom, IllegalStateException {
+    let first : Thread = Thread::run(grind, out);
+    first.join();
+    let second : Thread = Thread::run(grindThenThrow);
+    second.join();
+    return 0;
+}
+
+fn main() : i32 ! IllegalStateException {
+    let out : AtomicI32 = new AtomicI32(0);
+    try {
+        let joiner : Future<i32> = spawn joinsBoth(out);
+        let settled : i32 = await joiner;
+        return 1;
+    } catch e : Bloom {
+        if (out.get() != 8999994) {
+            return 2;
+        }
+        if (e.message != "from the body") {
+            return 3;
+        }
+        return 0;
+    }
+}

@@ -1,5 +1,5 @@
 //! The values an axis annotation names — `@float(fast)`, `@heat(cold)`,
-//! `@layout(packed)`.
+//! `@layout(packed)`, `@wait(parks)`.
 //!
 //! An axis is one question a declaration may answer, with a closed set of
 //! answers: the floating-point mode, how often the function runs. Writing the
@@ -12,8 +12,11 @@
 //! written value through [`AnnotationValue::from_word`] and lists the
 //! accepted ones from [`AnnotationValue::WORDS`] in its diagnostics.
 
-use super::function::{FpMode, Heat, InlineRequest};
+use super::function::{FpMode, Heat, InlineRequest, Wait};
 use crate::ty::RecordPacking;
+
+/// The `@wait` word for a native whose call may park its caller.
+const WAIT_PARKS: &str = "parks";
 
 /// A HIR enum an axis annotation writes, decoded from the word in the
 /// annotation's parentheses.
@@ -63,6 +66,18 @@ impl AnnotationValue for InlineRequest {
     }
 }
 
+/// `Returns` has no word: it is what a function that says nothing gets.
+impl AnnotationValue for Wait {
+    const WORDS: &'static [&'static str] = &[WAIT_PARKS];
+
+    fn from_word(word: &str) -> Option<Self> {
+        match word {
+            WAIT_PARKS => Some(Wait::Parks),
+            _ => None,
+        }
+    }
+}
+
 /// `Padded` has no word: it is what a record that says nothing gets.
 impl AnnotationValue for RecordPacking {
     const WORDS: &'static [&'static str] = &["packed"];
@@ -104,6 +119,12 @@ mod tests {
     fn test_record_packing_words_decode_to_distinct_values() {
         assert_words_decode_to_distinct_values::<RecordPacking>();
         assert_eq!(RecordPacking::from_word("padded"), None);
+    }
+
+    #[test]
+    fn test_wait_words_decode_to_distinct_values() {
+        assert_words_decode_to_distinct_values::<Wait>();
+        assert_eq!(Wait::from_word("returns"), None);
     }
 
     #[test]

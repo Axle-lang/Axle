@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 7
+// `ReentrantLock` belongs to the task that took it. The owner takes it twice
+// (the re-entrance a lock of its kind allows), parks inside on a channel, and a
+// sibling asks for it meanwhile: the sibling waits until the owner's second
+// `unlock`, never walking in on the owner's hold.
+//
+// exit codes:
+//  1 — the sibling held the lock while the owner was inside
+//  7 — the sibling ran after the owner, and saw the owner's write
+use std::concurrent::Async;
+use std::concurrent::AtomicI32;
+use std::concurrent::ReentrantLock;
+use std::concurrent::UnboundedChannel;
+
+fn owner(lock : ReentrantLock, gate : UnboundedChannel, inside : AtomicI32, value : AtomicI32) : i32 ! InterruptedException, IllegalStateException {
+    lock.lock();
+    lock.lock();
+    inside.set(1);
+    value.set(gate.receive());
+    inside.set(0);
+    lock.unlock();
+    lock.unlock();
+    return 0;
+}
+
+fn sibling(lock : ReentrantLock, inside : AtomicI32, value : AtomicI32, bad : AtomicI32) : i32 ! IllegalStateException {
+    lock.lock();
+    if (inside.get() != 0) { bad.set(1); }
+    let v : i32 = value.get();
+    lock.unlock();
+    return v;
+}
+
+fn main() : i32 ! InterruptedException, IllegalStateException {
+    let lock : ReentrantLock = new ReentrantLock();
+    let gate : UnboundedChannel = new UnboundedChannel();
+    let inside : AtomicI32 = new AtomicI32(0);
+    let value : AtomicI32 = new AtomicI32(0);
+    let bad : AtomicI32 = new AtomicI32(0);
+    let a : Future<i32> = spawn owner(lock, gate, inside, value);
+    while (inside.get() == 0) {
+        await Async::sleep(1);
+    }
+    let b : Future<i32> = spawn sibling(lock, inside, value, bad);
+    await Async::sleep(20);
+    gate.send(7);
+    await a;
+    let seen : i32 = await b;
+    if (bad.get() != 0) { return 1; }
+    return seen;
+}

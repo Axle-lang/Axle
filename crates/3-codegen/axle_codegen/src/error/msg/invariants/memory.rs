@@ -44,6 +44,11 @@ pub fn literal_slot_not_in_its_own_buffer(index: usize, count: usize) -> String 
 pub const ARENA_FINALIZERS_LEN_NO_VALUE: &str =
     "internal: the arena finalizer-count query must answer an i64";
 
+/// One of the program's four arena operations was declared taking something
+/// other than the blob pointer the runtime calls it with (`*mut u8`).
+pub const ARENA_OPS_BLOB_PARAM_NOT_PTR: &str =
+    "internal: an arena operation's blob parameter must be a pointer";
+
 /// A `Prefetch` node whose child is not an indexed access.
 ///
 /// `hir_passes::gather_prefetch` is the only minter, and it builds the child

@@ -327,9 +327,11 @@ class Process : Closeable {
     handle : i64;
 
     /**
-     * Block until the child exits.
+     * Wait until the child exits. A task parks and its carrier keeps running
+     * the tasks that share it.
      * @return the child's exit status.
      */
+    @wait(parks)
     pub extern "C" fn waitFor(self) : i32;
 
     /** The child's exit status; only meaningful after it has exited. */

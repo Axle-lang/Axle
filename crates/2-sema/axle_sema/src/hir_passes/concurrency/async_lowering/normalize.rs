@@ -9,7 +9,7 @@
 //! and every original use site reads `__awN` instead. The segmenter
 //! then has exactly one suspension shape to split on. Hoisting moves
 //! the await's evaluation before the rest of its host expression —
-//! the documented MVP evaluation-order trade for `g() + await f`
+//! the documented evaluation-order trade for `g() + await f`
 //! shapes.
 
 use std::mem;
@@ -202,7 +202,6 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
             })
             .collect(),
         HirExprKind::StructInit(s) => s.fields.iter_mut().map(|f| &mut f.value).collect(),
-        HirExprKind::TaskIsAlive(t) => vec![t],
         // `.timeout(ms)` itself stays inline (it is not segmented — see
         // `async_check`'s loop/protected gates), but a nested `await` in
         // its future or deadline must still be hoisted ahead of it.
@@ -267,7 +266,8 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         | HirExprKind::Spawn(_)
         | HirExprKind::AsyncBlock(_)
         | HirExprKind::Await(_)
-        | HirExprKind::FutureIsDone(_)
+        | HirExprKind::HandleIsDone(_)
+        | HirExprKind::HandleIsAlive(_)
         | HirExprKind::CoroCreate(_)
         // The futures buffer is a fresh `ArrayConcat`/array-literal built from
         // plain `Future<T>`-returning calls — no await can occur inside it —

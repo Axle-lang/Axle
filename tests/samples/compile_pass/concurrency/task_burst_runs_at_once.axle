@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// A burst of spawned tasks that compute — none of them parks — runs at once,
+// each on a carrier of its own. Every task announces itself and then spins until
+// the whole burst has announced; a burst piled onto one carrier would run its
+// tasks one after the other, so no task would ever see the others started, and
+// each would give up at its deadline.
+//
+// The program prints how many tasks saw the whole burst start. The count is
+// printed rather than asserted here, because it depends on how many carriers
+// the host runs; `axle_cli`'s `task_crew_spread` test fixes the pool and
+// requires every task.
+use std::concurrent::AtomicI32;
+use std::time::monotonicNanos;
+
+const BURST : i32 = 4;
+
+/** How long a task waits for the others before it gives up, in nanoseconds. */
+const PATIENCE : i64 = 2000000000;
+
+fn meet(started : AtomicI32) : i32 {
+    started.incrementAndGet();
+    let deadline : i64 = monotonicNanos() + PATIENCE;
+    while (started.get() < BURST) {
+        if (monotonicNanos() > deadline) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+fn main() : i32 {
+    let started : AtomicI32 = new AtomicI32(0);
+    let tasks : Future<i32>[4];
+    for (i of 0..BURST) {
+        tasks[i] = spawn meet(started);
+    }
+    let together : i32 = 0;
+    for (i of 0..BURST) {
+        together = together + await tasks[i];
+    }
+    println("together ${together}");
+    return 0;
+}

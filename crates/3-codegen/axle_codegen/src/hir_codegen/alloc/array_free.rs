@@ -18,12 +18,13 @@
 //! header with its top bit set ends the walk at once, where an unsigned compare
 //! reads the same bits as a huge count and walks off the end.
 
-use axle_common::abi::fn_name;
+use axle_common::abi::{fn_name, symbol};
 use axle_common::limits::{ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE};
 use axle_common::IntBits;
 use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
 
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
+use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::Signedness;
 use axle_codegen_kernel::ir::{ElemGep, Pointer};
 use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels, NullGuard, NullGuardLabels};
@@ -58,11 +59,9 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
 /// `FreeArray` lowering from an already-materialised array pointer plus the
 /// array's static `HirType` (an `Array { elem, .. }`). The `element_cleanup`
 /// tag drives the per-slot release shape ; the trailing tier-correct buffer
-/// free is always emitted. Split out from [`lower_free_array`] so a caller
-/// holding the raw union pointer of a `T[]` enum payload
-/// (`stmt::drop_enum`) can reuse the exact per-element walk without an HIR
-/// expression to lower — the pointer is loaded straight out of the variant's
-/// storage slot.
+/// free is always emitted. Apart from [`lower_free_array`] so a caller holding
+/// the raw union pointer of a `T[]` enum payload (`stmt::drop_enum`) reuses the
+/// exact per-element walk with no HIR expression to lower.
 pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arr_ptr: Pointer<'ctx>,
@@ -96,7 +95,7 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
         ArrayElementCleanup::DtorThenFree(class) => {
             let class = *class;
             emit_element_walk(cg, arr_ptr, move |cg, slot_ptr| {
-                emit_dtor_then_free(cg, Some(class), slot_ptr)
+                emit_dtor_then_free(cg, Some(class), slot_ptr, FreeDoor::Frame)
             })?;
         }
         ArrayElementCleanup::FreeString => {
@@ -168,8 +167,7 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
     }
     // The capacity slot *is* the allocation base: `base` is `arr_ptr` less
     // `ARRAY_HEADER_SIZE`, and `limits.rs` pins `ARRAY_HEADER_SIZE ==
-    // -ARRAY_CAP_OFFSET` with a `const _` assert. Reading through `base` keeps one
-    // address under one name — the two GEPs were byte-identical.
+    // -ARRAY_CAP_OFFSET` with a `const _` assert, so one address keeps one name.
     let cap_ty = cg.ir().int_type_of(ARRAY_HEADER_KIND);
     let cap = cg.ir().load(cap_ty, base, labels::LL_ARR_FREE_CAP)?;
     let n = array_total_bytes(
@@ -209,12 +207,22 @@ pub(in crate::hir_codegen) fn emit_free_string_slot<'ctx, 'hir>(
     Ok(())
 }
 
+/// How the trailing `free` of [`emit_dtor_then_free`] is called.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::hir_codegen) enum FreeDoor {
+    /// Through [`RuntimeCall`], which keeps the enclosing function's arena
+    /// cursor in step around the call — every site inside a lowered body.
+    Frame,
+    /// A plain declared call, for a function holding no arena frame (a spawn
+    /// thunk, whose cursor belongs to the launching function).
+    Detached,
+}
+
 /// `<class>::__dtor(ptr)` (when `class` is `Some` and a destructor is
-/// registered) then `libc::free(ptr)`. The single dtor-then-free path,
-/// shared by the `FreeArray` per-slot walk (always `Some(class)` — only
-/// `DtorThenFree` reaches it) and the single-object `DropOwnedObject`
-/// teardown ([`super::free::lower_drop_owned_object`], where `class` may
-/// be `None` for a destructor-less `HeapOwned<T>`).
+/// registered) then `libc::free(ptr)`. The single dtor-then-free path: the
+/// `FreeArray` per-slot walk, the `DropOwnedObject` teardown
+/// ([`super::free::lower_drop_owned_object`], `class` possibly `None`), and a
+/// spawn thunk's discarded owned result ([`FreeDoor::Detached`]).
 ///
 /// The dtor lookup is silent when the class has none registered — only
 /// classes with a dtor reach `DtorThenFree`, so a missing entry would
@@ -223,14 +231,24 @@ pub(in crate::hir_codegen) fn emit_dtor_then_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     class: Option<axle_hir::TypeId>,
     ptr: Pointer<'ctx>,
+    door: FreeDoor,
 ) -> Result<(), CodegenError> {
     if let Some(class) = class {
         dtor::emit_if_any(cg, class, ptr)?;
     }
-    let free_sym = runtime_symbol(fn_name::FREE)?;
-    RuntimeCall::new(cg, free_sym)
-        .arg(ptr)
-        .build(labels::LL_FREE_CALL)?;
+    match door {
+        FreeDoor::Frame => {
+            let free_sym = runtime_symbol(fn_name::FREE)?;
+            RuntimeCall::new(cg, free_sym)
+                .arg(ptr)
+                .build(labels::LL_FREE_CALL)?;
+        }
+        FreeDoor::Detached => {
+            let free_fn = cg.declare_runtime(symbol::FREE)?;
+            cg.ir()
+                .call(free_fn, &CallArgs::new().and(ptr), labels::LL_FREE_CALL)?;
+        }
+    }
     Ok(())
 }
 

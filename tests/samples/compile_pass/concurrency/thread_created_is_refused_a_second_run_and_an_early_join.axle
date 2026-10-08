@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// A created thread starts once. A `join()` before its `run()` has nothing to
+// wait for and raises `IllegalStateException` rather than blocking forever; a
+// second `run()` raises too, rather than running the body twice over the
+// argument block the first run frees.
+//
+// exit codes:
+//  1 — join() before run() returned instead of raising
+//  2 — the first run() raised
+//  3 — the second run() returned instead of raising
+//  4 — the join() after run() raised
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+fn work() : void {
+}
+
+fn main() : i32 {
+    let t : Thread = Thread::create(work);
+    try {
+        t.join();
+        return 1;
+    } catch e : IllegalStateException {
+    }
+    try {
+        t.run();
+    } catch e : IllegalStateException {
+        return 2;
+    }
+    try {
+        t.run();
+        return 3;
+    } catch e : IllegalStateException {
+    }
+    try {
+        t.join();
+    } catch e : IllegalStateException {
+        return 4;
+    }
+    return 0;
+}

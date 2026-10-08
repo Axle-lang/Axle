@@ -186,14 +186,14 @@ fn is_heapable_elem(ctx: &LowerCtx, elem: &HirType) -> bool {
 }
 
 /// `true` when `elem` is an element a collection stores **by value**:
-/// a value primitive, or a concurrency handle (`Task` / `Future`), which
-/// is an `i64` in the handle space and copies the same way.
+/// a value primitive, or a `Future<T>` handle, which is an `i64` in the
+/// handle space and copies the same way.
 ///
 /// Deliberately wider than [`HirType::is_value_primitive`] by exactly
 /// those two — an element that owns something needs the refcount and
 /// teardown bookkeeping this answer says is unnecessary.
 pub(super) fn is_scalar_elem(elem: &HirType) -> bool {
-    elem.is_value_primitive() || elem.is_concurrency_handle()
+    elem.is_value_primitive() || elem.is_future_handle()
 }
 
 /// `true` when `ty` is a bare trait reference — the element type of a

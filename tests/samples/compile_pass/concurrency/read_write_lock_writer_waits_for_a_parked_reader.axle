@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 9
+// A reader takes the read side and parks on a channel; a writer asks for the
+// write side and must wait for the reader to leave — even on the reader's own
+// carrier, where a lock that blocked the thread would hold the reader's resume
+// off forever.
+//
+// exit codes:
+//  1 — the writer got in while the reader was inside
+//  9 — the writer waited, then wrote
+use std::concurrent::Async;
+use std::concurrent::AtomicI32;
+use std::concurrent::ReadWriteLock;
+use std::concurrent::UnboundedChannel;
+
+fn reader(rw : ReadWriteLock, gate : UnboundedChannel, inside : AtomicI32) : i32 ! InterruptedException, IllegalStateException {
+    rw.readLock();
+    inside.set(1);
+    let v : i32 = gate.receive();
+    inside.set(0);
+    rw.readUnlock();
+    return v;
+}
+
+fn writer(rw : ReadWriteLock, inside : AtomicI32, bad : AtomicI32) : i32 ! IllegalStateException {
+    rw.writeLock();
+    if (inside.get() != 0) { bad.set(1); }
+    rw.writeUnlock();
+    return 9;
+}
+
+fn main() : i32 ! InterruptedException, IllegalStateException {
+    let rw : ReadWriteLock = new ReadWriteLock();
+    let gate : UnboundedChannel = new UnboundedChannel();
+    let inside : AtomicI32 = new AtomicI32(0);
+    let bad : AtomicI32 = new AtomicI32(0);
+    let r : Future<i32> = spawn reader(rw, gate, inside);
+    while (inside.get() == 0) {
+        await Async::sleep(1);
+    }
+    let w : Future<i32> = spawn writer(rw, inside, bad);
+    await Async::sleep(20);
+    gate.send(0);
+    await r;
+    let wrote : i32 = await w;
+    if (bad.get() != 0) { return 1; }
+    return wrote;
+}

@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// The array `await all` produces owns the objects in its slots: each is the
+// value one child handed over when it settled, and no other name reaches it.
+// The array's teardown destroys every one of them exactly once.
+//
+// exit codes:
+//  1 — the joined values were not the ones the children produced
+//  2 — the joined objects were not each destroyed exactly once
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Box {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn mk(v : i32, ctr : Shared<Counter>) : Box {
+    return new Box(v, ctr);
+}
+
+fn joined(ctr : Shared<Counter>) : i32 {
+    let fs : Future<Box>[] = [ spawn mk(1, ctr), spawn mk(2, ctr), spawn mk(3, ctr) ];
+    let r : Box[] = await all fs;
+    return r[0].v + r[1].v + r[2].v;
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    if (joined(ctr) != 6) { return 1; }
+    if (ctr.hits != 3) { return 2; }
+    return 0;
+}

@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0767
+// The unnameable call one frame out: `apply` holds a call through a function
+// value, and the reach is transitive. Reaching `apply` through `spawn` is the
+// legal shape: the spawned task owns the frame the chain runs on.
+
+use std::concurrent::Async;
+
+fn dbl(x : i32) : i32 { return x * 2; }
+
+fn apply(f : (i32) => i32, x : i32) : i32 {
+    return f(x);
+}
+
+async fn outer() : i32 {
+    await Async::sleep(1);
+    return apply(dbl, 5);
+}
+
+fn main() : i32 {
+    return 0;
+}

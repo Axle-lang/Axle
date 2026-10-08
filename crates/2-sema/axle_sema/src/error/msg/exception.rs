@@ -1,5 +1,6 @@
-//! Exception-related diagnostics — unhandled throws, stdlib metadata
-//! drift.
+//! Exception-related diagnostics — unhandled throws (at a call, at a throw,
+//! at the verb consuming a handle, and where a handle leaves its function),
+//! stdlib metadata drift.
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;
@@ -11,6 +12,26 @@ impl SemanticError {
          nor declared in this function's `!` error set",
         hint = "Catch it with `try {{ … }} catch e : {exception} {{ … }}`, or add \
                 `! {exception}` to the enclosing function's return type."
+    );
+
+    def_error!(
+        unhandled_exception_from_await(callee: &str, exception: &str) = E0005,
+        "consuming this handle may raise `{exception}`, thrown by `{callee}`, which \
+         is neither caught here nor declared in this function's `!` error set",
+        hint = "A task or an `async fn` raises where its handle is consumed, not where \
+                it was launched. Wrap the `await` (or `.timeout(ms)`) in \
+                `try {{ … }} catch e : {exception} {{ … }}`, or add `! {exception}` to \
+                the enclosing function's return type."
+    );
+
+    def_error!(
+        handle_exception_escapes(callee: &str, exception: &str) = E0005,
+        "a handle that may raise `{exception}`, thrown by `{callee}`, leaves this \
+         function, which does not declare `{exception}` in its `!` error set",
+        hint = "The exception surfaces wherever the handle is consumed, out of this \
+                function's sight, so no `catch` here covers it. Add `! {exception}` to \
+                the function's return type so its callers answer for it, or consume \
+                the handle here."
     );
 
     def_error!(

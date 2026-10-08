@@ -1,0 +1,26 @@
+// EXPECT_ERROR: E0767
+// An `async fn` body calling an awaiting plain function: called straight from
+// the machine, the two would share one stack with no suspend point between
+// them. `spawn helper(k)` is the legal reach, and so is `helper(k)` from a
+// synchronous caller.
+
+use std::concurrent::Async;
+
+fn helper(k : i32) : i32 {
+    let acc : i32 = 0;
+    for (i of 0..k) {
+        await Async::sleep(1);
+        acc = acc + 1;
+    }
+    return acc;
+}
+
+async fn outer(k : i32) : i32 {
+    let a : i32 = helper(k);
+    await Async::sleep(1);
+    return a;
+}
+
+fn main() : i32 {
+    return 0;
+}

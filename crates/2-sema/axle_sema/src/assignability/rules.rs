@@ -67,6 +67,9 @@ pub(super) fn is_assignable_dyn(
     if let Some(verdict) = pointer_wrapper_compatible(from, to, ctx, class_base) {
         return verdict;
     }
+    if let (HirType::Future(a), HirType::Future(b)) = (from, to) {
+        return class_owning_layer_peeled(a) == class_owning_layer_peeled(b);
+    }
     if let Some(verdict) = array_compatible_for_init(from, to, ctx, class_base) {
         return verdict;
     }
@@ -125,6 +128,23 @@ fn pointer_wrapper_compatible(
         // a slot whose `Checked` index and `.length` read a
         // `[ capacity | length ]` header those do not have.
         _ => None,
+    }
+}
+
+/// `ty` with the owning layer a class name resolves to taken off — `Cls*`
+/// reads as `Cls` — and any other type as itself.
+///
+/// What a `Future<T>` payload is compared under. A class written as a type
+/// argument resolves to its owning pointer in a stdlib signature and to the
+/// bare class in a program's annotation, and the two name one value: the
+/// `Future<Socket>` `acceptAsync` declares is the `Future<Socket>` a binding
+/// writes. Nothing else is peeled, the payload being what `await` hands back:
+/// a widened payload would hand back a value of another width, and a subclass
+/// one a value the future's producer never promised.
+fn class_owning_layer_peeled(ty: &HirType) -> &HirType {
+    match ty {
+        HirType::HeapOwned(inner) if matches!(inner.as_ref(), HirType::User(_)) => inner.as_ref(),
+        other => other,
     }
 }
 

@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// Worlds compose: an async machine spawns a Future and awaits it
+// across a suspension — the pend slot holds a Future handle and the
+// re-entry consumes it through the runtime's unified door.
+
+fn crunch(n : i32) : i32 {
+    let acc : i32 = 0;
+    for (i of 0..n) {
+        acc = acc + i;
+    }
+    return acc;
+}
+
+async fn orchestrate(n : i32) : i32 {
+    let t : Future<i32> = spawn crunch(n);
+    let v : i32 = await t;
+    return v + 1;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = orchestrate(100);
+    return (await f) - 4951; // 0+1+…+99 = 4950, +1
+}

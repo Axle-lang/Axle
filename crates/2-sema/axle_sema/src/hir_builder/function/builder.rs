@@ -233,8 +233,6 @@ impl<'a> HirFunctionBuilder<'a> {
             type_params,
         } = self;
 
-        // The two requests contradict each other, and neither is the
-        // compiler's to drop.
         if declared.inline_request == InlineRequest::Always && declared.heat == Heat::Cold {
             ctx.err(SemanticError::always_inline_declared_cold(span));
         }
@@ -335,10 +333,6 @@ impl<'a> HirFunctionBuilder<'a> {
             is_async,
             is_native,
             c_export,
-            // The source fact `is_inline` records is the `always` request: a
-            // body the source asked to fold into every caller. A `never`
-            // request is carried whole in `inline_request`.
-            is_inline: declared.inline_request == InlineRequest::Always,
             visibility,
             locals,
             // Carry the lowering counter forward: it knows the `for-of`
@@ -346,11 +340,12 @@ impl<'a> HirFunctionBuilder<'a> {
             next_local_id: ctx.fn_ctx.next_local_id.high_water(),
             span,
             self_abi,
-            link_symbol: declared.link_symbol,
+            link_symbol: declared.binding.link_symbol,
             fp_mode: declared.fp_mode,
             upsert_role: declared.upsert_role,
             heat: declared.heat,
             inline_request: declared.inline_request,
+            wait: declared.binding.wait,
             type_params,
             ..Default::default()
         }

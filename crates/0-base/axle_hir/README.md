@@ -36,6 +36,16 @@ families; `ids.rs` every newtype id (CONV-016); `naming.rs` the internal name
 conventions, so codegen never invents a symbol; `stdlib_metadata/` the codec for
 the serialised export blob that crosses from build time to user-compile time.
 
+`suspension.rs` is the one classification the node kinds carry themselves —
+`HirExpr::suspension_point` answers whether the expression gives the evaluating
+frame up (`await`), hands its callee a frame of its own (`spawn`), is a body none
+of which runs here (`async { }`), or none of these, and
+`HirStmt::suspension_point` the same for the one statement form that parks
+(`synchronized`) — so every consumer of that question reads a total match over
+the node's own kind rather than re-deciding which variants suspend. That the two
+are total is what makes a newly added parking form a compile error here instead
+of a chain that silently starts nowhere.
+
 **The proven facts** — and this is the part that distinguishes the HIR from a
 tidier AST:
 

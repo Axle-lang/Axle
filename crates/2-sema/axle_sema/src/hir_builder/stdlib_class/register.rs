@@ -18,7 +18,7 @@ use axle_hir::stdlib_metadata::{HirClassExport, HirTypeRef};
 use axle_hir::{AccessBytes, FunctionId, HirParameter, HirType, MethodId, TypeId};
 
 use super::ctor_shape::{ctor_self_abi, ctor_self_param, ctor_table_key, push_ctor_arg_params};
-use super::free_function::{build_native_hir_function, with_saved_fn_counters};
+use super::free_function::{build_native_hir_function, with_saved_fn_counters, NativeFnSpec};
 use super::type_ref::resolve_throws_names;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 
@@ -73,8 +73,13 @@ pub(super) fn register_synthetic_ctor(
         };
         push_ctor_arg_params(ctx, &mut params, param_tys, span);
         let return_type = HirType::User(class_id);
-        let mut hf =
-            build_native_hir_function(ffi_symbol.clone(), params, return_type, throws, span);
+        let mut hf = build_native_hir_function(NativeFnSpec {
+            ffi_symbol: ffi_symbol.clone(),
+            params,
+            return_type,
+            throws,
+            span,
+        });
         hf.self_abi = ctor_self_abi(ctx, class_id);
         let fid = ctx.program.push_function(hf);
         ctx.naming.ids.insert_function(ffi_symbol.clone(), fid);

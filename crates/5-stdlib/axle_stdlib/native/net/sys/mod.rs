@@ -5,11 +5,12 @@
 //!
 //! Everything above this module (`socket`, `server_socket`, `stream`, `dns`,
 //! `inet`, `async_io`) speaks in [`Sock`] and [`super::addr::SocketAddr`] and
-//! names no operating-system type at all. **The platform lives in the two
-//! `sys_*` folders and nowhere else**, the shape `axle_runtime::os_time` and
-//! `axle_runtime::sync` already follow, so `check_platform_cross.sh` can hold
-//! the line: a unix-only call outside the seam breaks Windows silently, and a
-//! Windows-only one breaks unix just as silently.
+//! names no operating-system type at all. The owned socket itself is [`sock`];
+//! **the platform lives in the two `sys_*` folders and nowhere else**, the
+//! shape `axle_runtime::os_time` and `axle_runtime::sync` already follow, so
+//! `check_platform_cross.sh` can hold the line: a unix-only call outside the
+//! seam breaks Windows silently, and a Windows-only one breaks unix just as
+//! silently.
 //!
 //! `std::net::{TcpStream, TcpListener}` answer the same questions. What
 //! naming them costs is not the code they run but the **link edge**: the
@@ -21,11 +22,12 @@
 //! # Entry / exit invariants
 //!
 //! Entry: a [`Sock`] owns its handle for its whole life. It is created only
-//! by the constructors here, so no path holds a handle it did not open, and
+//! by the seam's constructors, so no path holds a handle it did not open, and
 //! none of them ever answers the platform's invalid handle as a live socket.
 //!
 //! Exit: every operation answers a [`SysResult`] — no operation panics, and
-//! the descriptor is released exactly once, by [`Sock`]'s `Drop`. A blocking
+//! the descriptor is released exactly once, by [`Sock`]'s `Drop`, which drops
+//! the reactor registration armed on it before it closes the handle. A blocking
 //! call interrupted by a signal is retried rather than surfaced, because
 //! `EINTR` is not a failure of the operation the caller asked for.
 
@@ -35,7 +37,8 @@ use std::ffi::CString;
 
 use axle_runtime::coro::RawSocketHandle;
 
-use super::addr::{IpAddr, SocketAddr};
+use super::addr::SocketAddr;
+use super::refusal::Refusal;
 
 #[cfg(windows)]
 #[path = "sys_windows/mod.rs"]
@@ -51,6 +54,14 @@ mod sys;
 compile_error!(
     "axle_stdlib: net has no socket primitives for this target — add a `sys_*.rs` seam beside the windows and unix ones"
 );
+
+mod blocking_wait;
+mod sock;
+
+// The seam's owned socket is named `sys::Sock` above it: the modules that use
+// it ask the seam for a socket, not for the file that defines one.
+pub(crate) use blocking_wait::BlockingWait;
+pub(crate) use sock::Sock;
 
 /// How much of a connection a `shutdown` closes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -99,6 +110,14 @@ pub(crate) enum SysError {
     /// slow resolver, and this is a machine out of threads, where the same
     /// retry loop is what makes it worse.
     NoWorker,
+    /// The socket was closed while the operation waited on it.
+    Closed,
+    /// The socket was already closed when the operation reached it.
+    ///
+    /// Its own variant rather than [`SysError::Closed`]: a call that never
+    /// waited was made on a socket its program had already given up, which is
+    /// a different mistake to look for than a close racing a wait.
+    AlreadyClosed,
 }
 
 /// The result every operation in this module answers.
@@ -129,177 +148,100 @@ impl fmt::Display for SysError {
             SysError::NoWorker => {
                 f.write_str("the platform refused a thread to bound the lookup with")
             }
+            SysError::Closed => write!(f, "{}", Refusal::ClosedWhileWaiting),
+            SysError::AlreadyClosed => write!(f, "{}", Refusal::AlreadyClosed),
         }
     }
 }
 
-/// A socket this crate owns: the handle is closed exactly once, when the
-/// value is dropped.
+/// Take the next pending connection on `raw`, with the peer's address.
 ///
-/// The invalid-handle value never reaches here — every constructor turns the
-/// platform's failure into a [`SysError`] before a `Sock` exists — so a live
-/// `Sock` always names an open descriptor.
-#[derive(Debug)]
-pub(crate) struct Sock {
+/// Free on the handle rather than a method: a worker must not receive the
+/// owning [`Sock`], whose `Drop` closes the descriptor and disarms the reactor.
+/// Both accept paths reach this retry loop, so either absorbs a signal.
+pub(crate) fn accept_raw(raw: RawSocketHandle) -> SysResult<(Sock, SocketAddr)> {
+    loop {
+        match sys::accept(raw) {
+            Ok((peer, peer_addr)) => return Ok((Sock::owning(peer), peer_addr)),
+            Err(code) if sys::is_interrupted(code) => continue,
+            Err(code) => return Err(SysError::Os(code)),
+        }
+    }
+}
+
+/// How long a blocking call a worker runs waits for readiness before it looks
+/// again at its owner's close mark — the listener's for an accept, the
+/// socket's for a read or a write ([`BlockingWait`]).
+///
+/// A design bound on how long a `close()` takes to reach a call a worker is
+/// parked in — and so on how long the port stays taken after it.
+const POLL_SLICE_MILLIS: u32 = 50;
+
+/// How many completed connections a listener asks the kernel to queue: the
+/// platform's own ceiling.
+///
+/// Every platform reads a backlog above its ceiling as that ceiling — this is
+/// Winsock's `SOMAXCONN` itself, and a unix kernel clamps it to its configured
+/// maximum (`net.core.somaxconn`, `kern.ipc.somaxconn`) — so one value asks
+/// each for the most it will give. A fixed small backlog refuses a burst of
+/// clients the machine was configured to absorb.
+pub(crate) const LISTEN_BACKLOG_MAX: i32 = i32::MAX;
+
+/// Accept the next connection on `raw`, waiting for one until `closed` is set.
+///
+/// `raw` must be a **non-blocking** listener. Readiness wakes every acceptor
+/// waiting on it and only one takes the connection: on a blocking listener the
+/// others would enter `accept(2)` and sleep in the kernel, where neither a
+/// `close()` nor the closed mark reaches them, holding the port and accepting
+/// the next client after the close. Non-blocking, a lost race answers "would
+/// block" and goes back to the sliced readiness wait, which reads the mark.
+pub(crate) fn accept_until_closed(
     raw: RawSocketHandle,
+    closed: &core::sync::atomic::AtomicBool,
+) -> SysResult<(Sock, SocketAddr)> {
+    if closed.load(core::sync::atomic::Ordering::Acquire) {
+        return Err(SysError::AlreadyClosed);
+    }
+    loop {
+        if closed.load(core::sync::atomic::Ordering::Acquire) {
+            return Err(SysError::Closed);
+        }
+        if !sys::wait_readable(raw, POLL_SLICE_MILLIS).map_err(SysError::Os)? {
+            continue;
+        }
+        match accept_raw(raw) {
+            Err(e) if e.is_would_block() => continue,
+            accepted => return accepted,
+        }
+    }
 }
 
-impl Drop for Sock {
-    fn drop(&mut self) {
-        sys::close(self.raw);
+/// Read into `buf` on `raw`, retrying a call a signal interrupted.
+///
+/// Free on the handle for the same reason as [`accept_raw`], and the contract
+/// is [`Sock::recv`]'s — a short read is what arrived, `0` is the peer's own
+/// end of stream.
+pub(crate) fn recv_raw(raw: RawSocketHandle, buf: &mut [u8]) -> SysResult<usize> {
+    loop {
+        match sys::recv(raw, buf) {
+            Ok(read) => return Ok(read),
+            Err(code) if sys::is_interrupted(code) => continue,
+            Err(code) => return Err(SysError::Os(code)),
+        }
     }
 }
 
-impl Sock {
-    /// The handle, for the reactor to arm. Borrowed, never transferred: the
-    /// `Sock` stays the owner and the registration never outlives it.
-    pub(crate) fn raw(&self) -> RawSocketHandle {
-        self.raw
-    }
-
-    /// Open a blocking TCP socket of the family `addr` belongs to.
-    fn open_for(addr: &SocketAddr) -> SysResult<Sock> {
-        sys::prime();
-        let v6 = matches!(addr.ip, IpAddr::V6(_));
-        sys::open(v6).map(|raw| Sock { raw }).map_err(SysError::Os)
-    }
-
-    /// Connect to `addr`, giving up after `timeout`.
-    ///
-    /// The socket is non-blocking for the attempt and blocking again once it
-    /// lands, so a deadline can be enforced at all: a blocking `connect` is
-    /// bounded only by the kernel's own retransmission schedule, which is far
-    /// longer than any deadline a caller sets.
-    pub(crate) fn connect_timeout(addr: &SocketAddr, timeout: Duration) -> SysResult<Sock> {
-        let sock = Sock::begin_connect(addr)?;
-        if !sock.wait_writable(timeout)? {
-            return Err(SysError::TimedOut);
+/// Hand `data` to the kernel on `raw`, retrying a call a signal interrupted.
+///
+/// Free on the handle for the same reason as [`accept_raw`]; [`Sock::send`] is
+/// the contract.
+pub(crate) fn send_raw(raw: RawSocketHandle, data: &[u8]) -> SysResult<usize> {
+    loop {
+        match sys::send(raw, data) {
+            Ok(sent) => return Ok(sent),
+            Err(code) if sys::is_interrupted(code) => continue,
+            Err(code) => return Err(SysError::Os(code)),
         }
-        // Writability alone does not mean success: a refused connection is
-        // reported the same way, and the verdict is the pending error.
-        if let Some(code) = sock.take_error()? {
-            return Err(SysError::Os(code));
-        }
-        sock.set_nonblocking(false)?;
-        Ok(sock)
-    }
-
-    /// Start a non-blocking connect and answer the socket while it is still
-    /// in flight — the readiness-driven `connectAsync` path, which watches
-    /// the handle writable and then reads `SO_ERROR`.
-    pub(crate) fn begin_connect(addr: &SocketAddr) -> SysResult<Sock> {
-        let sock = Sock::open_for(addr)?;
-        sock.set_nonblocking(true)?;
-        match sys::connect(sock.raw, addr) {
-            Ok(()) => Ok(sock),
-            Err(code) if sys::is_in_progress(code) || sys::is_would_block(code) => Ok(sock),
-            Err(code) => Err(SysError::Os(code)),
-        }
-    }
-
-    /// Bind `addr` and start listening.
-    pub(crate) fn bind_listen(addr: &SocketAddr, backlog: i32) -> SysResult<Sock> {
-        let sock = Sock::open_for(addr)?;
-        sys::bind(sock.raw, addr).map_err(SysError::Os)?;
-        sys::listen(sock.raw, backlog).map_err(SysError::Os)?;
-        Ok(sock)
-    }
-
-    /// Take the next pending connection, with the peer's address.
-    pub(crate) fn accept(&self) -> SysResult<(Sock, SocketAddr)> {
-        loop {
-            match sys::accept(self.raw) {
-                Ok((raw, peer)) => return Ok((Sock { raw }, peer)),
-                Err(code) if sys::is_interrupted(code) => continue,
-                Err(code) => return Err(SysError::Os(code)),
-            }
-        }
-    }
-
-    /// The address this socket is bound to — the port an ephemeral bind was
-    /// actually given.
-    pub(crate) fn local_addr(&self) -> SysResult<SocketAddr> {
-        sys::local_addr(self.raw).map_err(SysError::Os)
-    }
-
-    /// Whether the connection has completed: `Ok(true)` once the peer's
-    /// address is readable, `Ok(false)` while the handshake is still running.
-    pub(crate) fn is_connected(&self) -> SysResult<bool> {
-        match sys::peer_addr(self.raw) {
-            Ok(_) => Ok(true),
-            Err(code) if sys::is_not_connected(code) => Ok(false),
-            Err(code) => Err(SysError::Os(code)),
-        }
-    }
-
-    /// Read and clear the pending socket error, if any.
-    pub(crate) fn take_error(&self) -> SysResult<Option<i32>> {
-        sys::take_error(self.raw).map_err(SysError::Os)
-    }
-
-    /// Read into `buf`, answering how many bytes arrived. `0` means the peer
-    /// closed its write side — end of stream, not an error.
-    pub(crate) fn recv(&self, buf: &mut [u8]) -> SysResult<usize> {
-        loop {
-            match sys::recv(self.raw, buf) {
-                Ok(read) => return Ok(read),
-                Err(code) if sys::is_interrupted(code) => continue,
-                Err(code) => return Err(SysError::Os(code)),
-            }
-        }
-    }
-
-    /// Hand `data` to the kernel, answering how much it accepted. A short
-    /// write is normal and is the caller's to resume.
-    pub(crate) fn send(&self, data: &[u8]) -> SysResult<usize> {
-        loop {
-            match sys::send(self.raw, data) {
-                Ok(sent) => return Ok(sent),
-                Err(code) if sys::is_interrupted(code) => continue,
-                Err(code) => return Err(SysError::Os(code)),
-            }
-        }
-    }
-
-    /// Send every byte of `data`, blocking until the kernel has taken them
-    /// all. A peer that stops accepting mid-write is reported rather than
-    /// looped on forever: a zero-length send on a blocking socket means the
-    /// connection is gone.
-    pub(crate) fn send_all(&self, data: &[u8]) -> SysResult<()> {
-        let mut sent = 0usize;
-        while sent < data.len() {
-            let chunk = data.get(sent..).unwrap_or(&[]);
-            match self.send(chunk)? {
-                0 => return Err(SysError::Os(sys::CONNECTION_RESET)),
-                wrote => sent += wrote,
-            }
-        }
-        Ok(())
-    }
-
-    /// Close one or both directions without releasing the handle.
-    pub(crate) fn shutdown(&self, how: Shutdown) -> SysResult<()> {
-        sys::shutdown(self.raw, how).map_err(SysError::Os)
-    }
-
-    /// Put the socket in non-blocking mode, or take it out of it.
-    pub(crate) fn set_nonblocking(&self, on: bool) -> SysResult<()> {
-        sys::set_nonblocking(self.raw, on).map_err(SysError::Os)
-    }
-
-    /// Bound how long a blocking read or write may wait. `None` restores the
-    /// platform default, which is to wait indefinitely.
-    ///
-    /// Both directions, because a peer that stops reading hangs a write
-    /// exactly as a peer that stops writing hangs a read.
-    pub(crate) fn set_timeouts(&self, wait: Option<Duration>) -> SysResult<()> {
-        sys::set_timeouts(self.raw, wait.map(millis_of)).map_err(SysError::Os)
-    }
-
-    /// Wait until the socket is writable or `timeout` elapses; `false` when
-    /// the deadline came first.
-    fn wait_writable(&self, timeout: Duration) -> SysResult<bool> {
-        sys::wait_writable(self.raw, millis_of(timeout)).map_err(SysError::Os)
     }
 }
 
@@ -357,6 +299,7 @@ pub(crate) fn hostname() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::native::net::addr::IpAddr;
 
     /// A loopback listener reports the ephemeral port it was actually given,
     /// and a client connects to it — the round trip every socket verb above

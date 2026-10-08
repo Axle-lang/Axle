@@ -1,7 +1,9 @@
 //! Declaration-level passes, plus the shared table helpers they reach for.
 //!
 //! `annotation_check` and `target_filter` run first, over the raw AST
-//! (`hir_builder::api::vet_and_select`); then `build_with_ctx` drives three
+//! (`hir_builder::api::vet_and_select`) — `declared_bindings` is the same
+//! selection and the same reading, for a caller holding the AST alone; then
+//! `build_with_ctx` drives three
 //! sequential passes, each a `DeclarationVisitor` walked across the AST:
 //!
 //! 1. [`preregister_ids`] — seed `FunctionId` / `TypeId` slots so
@@ -31,6 +33,7 @@ use super::tables;
 
 pub(crate) mod annotation_check;
 mod class_statics;
+pub(crate) mod declared_bindings;
 mod field_layouts;
 mod global_const_eval;
 mod inheritance_check;

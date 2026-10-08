@@ -47,7 +47,6 @@ pub(crate) fn map_user_ids(ty: &HirType, f: &impl Fn(TypeId) -> TypeId) -> HirTy
         }
         HirType::Nullable(inner) => HirType::Nullable(Box::new(map_user_ids(inner, f))),
         HirType::Range(inner) => HirType::Range(Box::new(map_user_ids(inner, f))),
-        HirType::Task(inner) => HirType::Task(Box::new(map_user_ids(inner, f))),
         HirType::Future(inner) => HirType::Future(Box::new(map_user_ids(inner, f))),
         HirType::Array { elem, size } => HirType::Array {
             elem: Box::new(map_user_ids(elem, f)),
@@ -127,7 +126,6 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
         }
         HirType::Nullable(inner) => HirType::Nullable(Box::new(substitute(inner, args))),
         HirType::Range(inner) => HirType::Range(Box::new(substitute(inner, args))),
-        HirType::Task(inner) => HirType::Task(Box::new(substitute(inner, args))),
         HirType::Future(inner) => HirType::Future(Box::new(substitute(inner, args))),
         HirType::Array { elem, size } => HirType::Array {
             elem: Box::new(substitute(elem, args)),

@@ -1,7 +1,8 @@
 //! Structural gates on `async fn` bodies (and their callers) — the
 //! restrictions the coroutine state machine cannot express.
 //!
-//! Runs as a blocking check (after `DoubleAwait`); the async-lowering
+//! Runs as a blocking check (after `DoubleAwait` and `drop_insertion`, whose
+//! synthesized cleanups the async rules see); the async-lowering
 //! transform that rewrites the bodies relies on every rule here
 //! having already rejected the unsupported shapes:
 //!
@@ -23,332 +24,105 @@
 //!   at every function exit, and a suspension IS an exit — an
 //!   arena-backed value would dangle across the await.
 //! * **E0726** — an `async fn` with no suspension point (`await`,
-//!   `.join()`, `.timeout(...)`): the machine would be a single state,
+//!   `.timeout(...)`): the machine would be a single state,
 //!   i.e. a plain function paying frame + handle overhead for nothing —
 //!   drop the `async`.
+//! * **E0729** — a `spawn` or `await` result whose type has no defined
+//!   transport across the uniform `i64` handle ABI the thunk widens
+//!   into. The set is [`HirType::is_handle_portable`]'s, which codegen's
+//!   widen / narrow round-trip reads too.
+//! * **E0767** — an `async fn` body reaches an ordinary function whose own
+//!   frame suspends, by any number of direct calls (a constructor run by
+//!   `new T(args)` included): the shapes E0721 / E0722 refuse inline, since
+//!   the callee's frame and the machine would share one stack. The fact is
+//!   the callee body's (`axle_hir_facts::call::suspending`); a `spawn`'s
+//!   target, of any shape, is exempt — it runs on the task's own frame. A
+//!   target the program cannot name, or a callee whose frame holds one, is
+//!   refused too: whether it leaves the stack cannot be decided.
+//! * **E0769** — in any body, a task's handle leaves the frame while the task
+//!   borrows a local the frame keeps (`lent_launch`, read off the launch's
+//!   `ArgHandover::Lent` stamp).
+//!
+//! The walker itself lives in `async_rules`, the diagnostic's subject in
+//! `async_callee_name`; this module derives the shared facts and wires the
+//! walks.
 
-use axle_common::abi::fn_name::MAIN;
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType};
+mod async_callee_name;
+mod async_rules;
+mod lent_launch;
+
+use std::collections::HashMap;
+
+use axle_hir::{FunctionId, HirProgram, TypeId};
+
+use axle_hir_facts::call::from_hir::TraitPolicy;
+use axle_hir_facts::call::suspending::{self, SuspendingFrames};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+
+use axle_sema_kernel::graph::cfg::CfgError;
 
 use crate::error::SemanticError;
+use crate::hir_analyses::trait_dispatch_rows::build_by_trait;
 use crate::hir_checks::harness;
-use crate::pretty;
-
-/// Whether a `spawn` result / `await` result type can ride the uniform
-/// `i64` task/future handle ABI. Mirrors the cases the codegen
-/// `thunk::widen_value_to_i64` ↔ `await_op::narrow_i64_to_hir_type`
-/// round-trip handles: integer / float scalars, heap / borrow / arena /
-/// string pointers, stdlib handle classes, and boxable composites
-/// (tuple / user struct / fixed-size array). Everything else (raw
-/// `Ptr`, SIMD `Vec`, first-class `Function`, `Range`, `Nullable`,
-/// nested `Task` / `Future`, unresolved `TypeParam`) has no defined
-/// transport and is rejected with E0729.
-///
-/// This predicate is the sema gate for the codegen widen/narrow set: any
-/// type it admits must round-trip through
-/// `axle_codegen::hir_codegen::concurrency::thunk::widen_value_to_i64` and
-/// `…::await_op::narrow_i64_to_hir_type`. A reviewer adding a portable
-/// type on the codegen side must extend this match in lock-step, or the
-/// program is E0729-clean yet miscompiles on the `into_int_value` narrow.
-pub(crate) fn handle_type_is_portable(ty: &HirType) -> bool {
-    match ty {
-        HirType::I8
-        | HirType::I16
-        | HirType::I32
-        | HirType::I64
-        | HirType::U8
-        | HirType::U16
-        | HirType::U32
-        | HirType::U64
-        | HirType::F32
-        | HirType::F64
-        | HirType::Bool
-        | HirType::Char
-        | HirType::Unit
-        | HirType::String
-        | HirType::HeapOwned(_)
-        | HirType::HeapShared(_)
-        | HirType::HeapWeak(_)
-        | HirType::ArenaRef(..)
-        | HirType::Borrow(_)
-        | HirType::Tuple(_)
-        | HirType::Array { .. } => true,
-        // A user class rides the handle ABI either as a boxed composite
-        // (plain class instance) or as a raw i64 (stdlib handle class);
-        // both round-trip.
-        HirType::User(_) => true,
-        // Raw pointers, SIMD vectors, function values, ranges, nullable
-        // wrappers, nested handles, and unresolved type parameters have
-        // no defined i64 transport.
-        HirType::Ptr(_)
-        | HirType::Vec { .. }
-        | HirType::Function(_)
-        | HirType::Range(_)
-        | HirType::Nullable(_)
-        | HirType::Task(_)
-        | HirType::Future(_)
-        | HirType::TypeParam(_)
-        | HirType::Error => false,
-    }
-}
 
 /// Walk the program and push an error per violated async rule.
+///
+/// A suspension graph that cannot be built is a compiler bug, never a
+/// verdict: E0767 is then undecidable, so every `async fn` — the only bodies
+/// that ask it — carries the internal error at its own span, and every other
+/// rule still runs, since none of them reads the graph.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
+    // Derived once for every body walk; the rows are built, not read, since
+    // `program.trait_dispatch_rows` is assigned after this check.
+    let rows = build_by_trait(program);
+    let derived = suspending::derive(program, TraitPolicy::Expand(&rows));
+    check_under(program, errors, &rows, derived);
+}
+
+/// [`check`] once the suspension fact has been derived, or has failed to be.
+///
+/// Apart from the derivation so a test can hand it a failed one: no real
+/// program makes the graph unbuildable.
+fn check_under(
+    program: &HirProgram,
+    errors: &mut Vec<SemanticError>,
+    rows: &HashMap<TypeId, Vec<Vec<FunctionId>>>,
+    derived: Result<SuspendingFrames, CfgError>,
+) {
+    let (frames, unbuildable) = match derived {
+        Ok(frames) => (Some(frames), None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    let ownership = OwnershipFacts::build(program);
     harness::for_each_user_function(program, errors, |f, errors| {
-        // E0729 (spawn/await of a non-portable handle type) can appear in ANY
-        // body; the body-shape rules only apply to async bodies.
-        let mut v = AsyncRules {
-            program,
-            errors,
-            in_async_body: f.is_async,
-            loop_depth: 0,
-            protected: None,
-            has_suspension: false,
-        };
-        if f.is_async && f.name == MAIN {
-            v.errors.push(SemanticError::async_main(f.span));
+        if let Some(detail) = unbuildable.as_deref().filter(|_| f.is_async) {
+            errors.push(SemanticError::suspension_graph_unbuildable(detail, f.span));
         }
-        // The single body walk gates the async rules and records whether a
-        // suspension was seen (`has_suspension`).
-        walk_hir_block(&mut v, &f.body);
-        // E0723 (async main) is the primary diagnosis for `async fn main`;
-        // don't also fire E0726 (no suspension) on the same function.
-        if f.is_async && f.name != MAIN && !v.has_suspension {
-            v.errors.push(SemanticError::async_without_await(f.span));
-        }
+        async_rules::run(program, errors, frames.as_ref(), rows, f);
+        lent_launch::run(&ownership, errors, f);
     });
-}
-
-struct AsyncRules<'a> {
-    program: &'a HirProgram,
-    errors: &'a mut Vec<SemanticError>,
-    in_async_body: bool,
-    loop_depth: u32,
-    /// The innermost protected construct's display name, when inside
-    /// one (`defer` / `try` / `synchronized`).
-    protected: Option<&'static str>,
-    /// Set the first time an `await` / `.timeout(ms)` suspension is seen
-    /// in an async body — so the E0726 "no suspension" verdict is reached
-    /// in this single walk rather than a separate pre-scan of the body.
-    has_suspension: bool,
-}
-
-impl HirVisit for AsyncRules<'_> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        match &stmt.kind {
-            HirStmtKind::While(_)
-            | HirStmtKind::DoWhile(_)
-            | HirStmtKind::ForLoop(_)
-            | HirStmtKind::ForOf(_) => {
-                self.loop_depth += 1;
-                walk_hir_stmt(self, stmt);
-                self.loop_depth -= 1;
-            }
-            // A bare `try`/`catch` is suspension-safe: the resume function
-            // re-establishes the catch block on every entry, so an `await` inside
-            // routes its throw to the catch within the same invocation. A
-            // `finally` (or a `try`-with-resources, whose `close()` is one) would
-            // have to replay on the suspend/resume edges, so those stay gated.
-            HirStmtKind::TryCatch(tc) if tc.finally_block.is_none() => {
-                walk_hir_stmt(self, stmt);
-            }
-            HirStmtKind::TryCatch(_) => self.scoped("try/finally", stmt),
-            HirStmtKind::TryResources(_) => self.scoped("try-with-resources", stmt),
-            HirStmtKind::Synchronized(_) => self.scoped("synchronized", stmt),
-            HirStmtKind::Defer(_) => self.scoped("defer", stmt),
-            // Not a loop and not a suspend-protected scope: plain descent.
-            // Enumerated (not `_`) so a new loop-bearing statement (a missed
-            // `loop_depth` bump) or a new cleanup-bearing scope (a missed
-            // `scoped()`) breaks the build and forces a decision.
-            HirStmtKind::VariableDecl(_)
-            | HirStmtKind::Expression(_)
-            | HirStmtKind::Return(_)
-            | HirStmtKind::Free(_)
-            | HirStmtKind::If(_)
-            | HirStmtKind::Block(_)
-            | HirStmtKind::ArrayFill(_)
-            | HirStmtKind::ArrayCopy(_)
-            | HirStmtKind::ArrayMove(_)
-            | HirStmtKind::Break
-            | HirStmtKind::Continue
-            | HirStmtKind::Throw(_)
-            | HirStmtKind::SuperCall(_)
-            | HirStmtKind::NestedItem(_)
-            | HirStmtKind::FreeArray { .. }
-            | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
-            | HirStmtKind::CloseStdlibHandle { .. }
-            | HirStmtKind::ReclaimSlot { .. }
-            | HirStmtKind::StackDtor { .. }
-            | HirStmtKind::DropOwnedObject { .. }
-            | HirStmtKind::DropEnumPayload { .. }
-            | HirStmtKind::DropArray { .. }
-            | HirStmtKind::DropClosureEnv { .. }
-            | HirStmtKind::Error => walk_hir_stmt(self, stmt),
-        }
-    }
-
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.in_async_body {
-            match &expr.kind {
-                HirExprKind::Prefetch(_) => {}
-                // `.timeout(ms)` (`AwaitTimeout`) is a suspension just like
-                // `await`: the flat loop+dispatch machine cannot re-enter a
-                // structured loop, and a protected scope would replay its
-                // cleanup at the suspend. Gate both the same way.
-                HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
-                    // The body suspends at least once — E0726 will not fire.
-                    self.has_suspension = true;
-                    if self.loop_depth > 0 {
-                        self.errors
-                            .push(SemanticError::async_await_in_loop(expr.span));
-                    }
-                    if let Some(ctx) = self.protected {
-                        self.errors
-                            .push(SemanticError::async_await_in_protected(ctx, expr.span));
-                    }
-                }
-                HirExprKind::ArenaAlloc(_) => {
-                    self.errors
-                        .push(SemanticError::async_arena_alloc(expr.span));
-                }
-                // Not a suspension point and not an arena alloc: no async gate
-                // here. Enumerated (not `_`) so a new await-like suspension form,
-                // or a new per-frame arena allocation, cannot reach an async body
-                // ungated.
-                HirExprKind::IntLiteral(_)
-                | HirExprKind::LayoutQuery(_)
-                | HirExprKind::FloatLiteral(_)
-                | HirExprKind::BoolLiteral(_)
-                | HirExprKind::CharLiteral(_)
-                | HirExprKind::StringLiteral(_)
-                | HirExprKind::NullLiteral
-                | HirExprKind::Local(_)
-                | HirExprKind::Param(_)
-                | HirExprKind::Global(_)
-                | HirExprKind::Field(_)
-                | HirExprKind::SafeField(_)
-                | HirExprKind::Index(_)
-                | HirExprKind::ScopedPath { .. }
-                | HirExprKind::SelfExpr
-                | HirExprKind::ArithBinary(_)
-                | HirExprKind::CmpBinary(_)
-                | HirExprKind::LogicBinary(_)
-                | HirExprKind::BitBinary(_)
-                | HirExprKind::RangeBinary(_)
-                | HirExprKind::StringConcat { .. }
-                | HirExprKind::Unary(_)
-                | HirExprKind::MallocArray(_)
-                | HirExprKind::TupleAccess { .. }
-                | HirExprKind::Block(_)
-                | HirExprKind::Ternary(_)
-                | HirExprKind::Match(_)
-                | HirExprKind::MatchType(_)
-                | HirExprKind::NullCoalesce(_)
-                | HirExprKind::IncDec(_)
-                | HirExprKind::Deref(_)
-                | HirExprKind::ArrayLen(_)
-                | HirExprKind::AddrOf(_)
-                | HirExprKind::TryUnwrapShared(_)
-                | HirExprKind::Downgrade(_)
-                | HirExprKind::UpgradeWeak(_)
-                | HirExprKind::WeakDec(_)
-                | HirExprKind::Cast(_)
-                | HirExprKind::TypeCheck(_)
-                | HirExprKind::AsyncBlock(_)
-                | HirExprKind::TaskIsAlive(_)
-                | HirExprKind::FutureIsDone(_)
-                | HirExprKind::CoroCreate(_)
-                | HirExprKind::JoinCreate(_)
-                | HirExprKind::Lambda(_)
-                | HirExprKind::FnValue(_)
-                | HirExprKind::Closure(_)
-                | HirExprKind::EnvCapture(_)
-                | HirExprKind::Call(_)
-                | HirExprKind::HeapAlloc(_)
-                | HirExprKind::StackAlloc(_)
-                | HirExprKind::SharedAlloc(_)
-                | HirExprKind::StructInit(_)
-                | HirExprKind::EnumCtor { .. }
-                | HirExprKind::ArrayInit(_)
-                | HirExprKind::HeapArrayInit { .. }
-                | HirExprKind::ArrayConcat { .. }
-                | HirExprKind::TupleInit(_)
-                | HirExprKind::ArrayRepeat { .. }
-                | HirExprKind::Assign(_)
-                | HirExprKind::Compound(_)
-                | HirExprKind::Spawn(_)
-                | HirExprKind::RefcountInc { .. }
-                | HirExprKind::RefcountDec { .. }
-                | HirExprKind::ShareOwned(_)
-                | HirExprKind::Error => {}
-            }
-        }
-        if let HirExprKind::Spawn(inner) = &expr.kind {
-            // `spawn asyncFn()` is allowed: the worker thread drives the
-            // coroutine on its own event loop. async-lowering rewrites the inner
-            // async call to `CoroCreate` and codegen emits the
-            // `coro_create + axle_coro_await` thunk, so only E0729 stays — the
-            // spawn thunk widens the target's result to the uniform i64 handle
-            // ABI, which a non-portable type cannot round-trip. For a spawned
-            // `async fn` the worker DRIVES the coroutine, so gate the future's
-            // `T` (peel one layer); a sync spawn's `inner.ty` is already `T`.
-            let result_ty = match &inner.ty {
-                HirType::Future(t) => t.as_ref(),
-                other => other,
-            };
-            if !handle_type_is_portable(result_ty) {
-                let found = pretty::pretty_type(&self.program.types, result_ty);
-                self.errors.push(SemanticError::handle_type_not_portable(
-                    "spawn", &found, expr.span,
-                ));
-            }
-        }
-        // `await` / `.timeout(ms)` narrow the i64 handle back to the
-        // result type; gate the same portable set as `spawn`.
-        if matches!(
-            &expr.kind,
-            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_)
-        ) && !handle_type_is_portable(&expr.ty)
-        {
-            let found = pretty::pretty_type(&self.program.types, &expr.ty);
-            self.errors.push(SemanticError::handle_type_not_portable(
-                "await", &found, expr.span,
-            ));
-        }
-        walk_hir_expr(self, expr);
-    }
-}
-
-impl AsyncRules<'_> {
-    /// Walk `stmt` with `protected` set to `ctx`, restoring the
-    /// previous (outer) protected context afterwards.
-    fn scoped(&mut self, ctx: &'static str, stmt: &HirStmt) {
-        let prev = self.protected;
-        self.protected = Some(ctx);
-        walk_hir_stmt(self, stmt);
-        self.protected = prev;
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArenaId, AwaitRuntime, FunctionId, HirAllocStrategy, HirAwait, HirBlock, HirFunction,
-        HirNodeId, HirStmt, HirType, HirWhileStmt, LocalId, TypeId,
+        ArenaId, FunctionId, HirAllocStrategy, HirAwait, HirBlock, HirExpr, HirExprKind,
+        HirFunction, HirNodeId, HirSpawn, HirStmt, HirStmtKind, HirType, HirWhileStmt, LocalId,
+        TypeId,
     };
+    use axle_hir_facts::call::suspending::FrameSuspension;
 
     use super::*;
     use crate::error::ErrorCode;
+    use crate::tests::analyze_code_recovering;
 
     fn sp() -> Span {
         Span::new(0, 1)
     }
 
     fn await_expr() -> HirExpr {
-        let fut = HirExpr::new(
+        let future = HirExpr::new(
             HirNodeId::new(0),
             sp(),
             HirType::Future(Box::new(HirType::I32)),
@@ -359,8 +133,7 @@ mod tests {
             sp(),
             HirType::I32,
             HirExprKind::Await(HirAwait {
-                future: Box::new(fut),
-                runtime: AwaitRuntime::Coro,
+                future: Box::new(future),
                 unwind: Default::default(),
             }),
         )
@@ -409,6 +182,57 @@ mod tests {
         assert!(errors.iter().any(|e| e.code == ErrorCode::E0721));
     }
 
+    /// With no suspension graph, `check`'s own failure branch reports the
+    /// internal error once per `async fn`, at that function's span, and nowhere
+    /// else; E0767 goes unasked and nothing else does — the body rules read no
+    /// graph, so they still refuse what they refuse.
+    #[test]
+    fn test_async_check_unbuildable_graph_reports_each_async_fn_and_keeps_the_body_rules() {
+        let body = vec![HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::Bool,
+                    HirExprKind::BoolLiteral(true),
+                ),
+                body: HirBlock {
+                    stmts: vec![HirStmt::new(HirStmtKind::Expression(await_expr()), sp())],
+                    result: None,
+                    span: sp(),
+                },
+                bounds_prechecks: Vec::new(),
+                meta: Default::default(),
+            }),
+            sp(),
+        )];
+        let mut p = async_fn_with(body);
+        p.push_function(HirFunction {
+            id: FunctionId::new(1),
+            name: "plain".to_string(),
+            span: Span::new(5, 9),
+            ..Default::default()
+        });
+        let unbuildable = Err(CfgError::EdgeNodeOutOfRange {
+            node: 9,
+            node_count: 2,
+        });
+        let mut errors = Vec::new();
+        check_under(&p, &mut errors, &HashMap::new(), unbuildable);
+        let mut found = codes(&errors);
+        found.sort_by_key(|code| format!("{code:?}"));
+        assert_eq!(
+            found,
+            vec![ErrorCode::E0001, ErrorCode::E0721],
+            "{errors:?}"
+        );
+        let internal = errors
+            .iter()
+            .find(|e| e.code == ErrorCode::E0001)
+            .expect("the async fn carries the internal error");
+        assert_eq!(internal.span, sp(), "at the async fn's own span");
+    }
+
     #[test]
     fn test_async_check_top_level_await_is_clean() {
         let body = vec![HirStmt::new(HirStmtKind::Expression(await_expr()), sp())];
@@ -423,7 +247,7 @@ mod tests {
     /// throw routes to the catch within one invocation.
     #[test]
     fn test_async_check_await_in_bare_try_is_clean() {
-        use axle_hir::{HirCatchClause, HirTryCatchStmt, LocalId};
+        use axle_hir::{HirCatchClause, HirTryCatchStmt};
         let try_body = HirBlock {
             stmts: vec![HirStmt::new(HirStmtKind::Expression(await_expr()), sp())],
             result: None,
@@ -501,9 +325,9 @@ mod tests {
         assert!(errors.iter().any(|e| e.code == ErrorCode::E0723));
     }
 
-    /// `spawn async_fn()` is ALLOWED (thread-per-core): the spawned worker
-    /// drives the coroutine on its own event loop. async-lowering rewrites
-    /// the inner async call to `CoroCreate` and codegen emits the
+    /// `spawn async_fn()` is ALLOWED: the spawned task drives the coroutine on
+    /// its own carrier's event loop, on the task's own stack. async-lowering
+    /// rewrites the inner async call to `CoroCreate` and codegen emits the
     /// `coro_create + await` thunk — so no async gate fires here. Only E0729
     /// (portability of the widened result) still applies; the `i32` result
     /// below is portable, so the program is clean.
@@ -540,7 +364,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::I32,
-            HirExprKind::Spawn(Box::new(call)),
+            HirExprKind::Spawn(HirSpawn::task(Box::new(call))),
         );
         p.push_function(HirFunction {
             id: FunctionId::new(1),
@@ -558,7 +382,7 @@ mod tests {
         check(&p, &mut errors);
         assert!(
             !errors.iter().any(|e| e.code == ErrorCode::E0724),
-            "spawn of an async fn is allowed — E0724 is retired: {errors:?}"
+            "spawn of an async fn is allowed — E0724 must not fire: {errors:?}"
         );
         assert!(
             errors.is_empty(),
@@ -612,6 +436,282 @@ mod tests {
         );
     }
 
+    /// A plain (non-`async`) function whose body awaits: the shape the
+    /// inline gates forbid and that `spawn` exists to reach.
+    fn suspending_helper(p: &mut HirProgram) -> FunctionId {
+        p.push_function(HirFunction {
+            name: "helper".to_string(),
+            body: HirBlock {
+                stmts: vec![HirStmt::new(HirStmtKind::Expression(await_expr()), sp())],
+                result: None,
+                span: sp(),
+            },
+            span: sp(),
+            ..Default::default()
+        })
+    }
+
+    fn call_to(callee: FunctionId) -> HirExpr {
+        use axle_hir::{HirCallExpr, HirCallTarget};
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(callee),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// A call whose target is a function **value**: the callee expression is
+    /// whatever sits in a function-typed place, and no body is named by it.
+    /// The callee's own type is not read by the verdict, so `Unit` is the
+    /// placeholder the sibling scans in this crate already use.
+    fn call_through_a_function_value() -> HirExpr {
+        use axle_hir::{HirCallExpr, HirCallTarget};
+        let callee = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Local(LocalId::new(7)),
+        );
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Indirect(Box::new(callee)),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    fn spawn_of(call: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Spawn(HirSpawn::task(Box::new(call))),
+        )
+    }
+
+    /// A one-statement function pushed under `name`.
+    fn fn_body_expr(p: &mut HirProgram, name: &str, is_async: bool, expr: HirExpr) {
+        p.push_function(HirFunction {
+            name: name.to_string(),
+            is_async,
+            body: HirBlock {
+                stmts: vec![HirStmt::new(HirStmtKind::Expression(expr), sp())],
+                result: None,
+                span: sp(),
+            },
+            span: sp(),
+            ..Default::default()
+        });
+    }
+
+    fn codes(errors: &[crate::error::SemanticError]) -> Vec<ErrorCode> {
+        errors.iter().map(|e| e.code).collect()
+    }
+
+    /// The bypass this gate closes: an `async fn` body reaching an
+    /// await-ing plain function by a direct call puts the callee's native
+    /// frame inside the machine, which is the inline shape E0721 / E0722
+    /// exist to refuse.
+    #[test]
+    fn test_async_check_direct_call_to_suspending_plain_fn_emits_e0767() {
+        let mut p = HirProgram::new();
+        let helper = suspending_helper(&mut p);
+        fn_body_expr(&mut p, "outer", true, call_to(helper));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0767),
+            "an async body calling an await-ing plain fn must gate: {:?}",
+            codes(&errors)
+        );
+    }
+
+    /// `spawn` is the legal way to reach such a function: the spawned task
+    /// owns the callee's frame, so nothing of this body's machine shares
+    /// it. The corpus shape is `spawn acceptOne(srv)`.
+    #[test]
+    fn test_async_check_async_body_spawning_suspending_plain_fn_is_clean() {
+        let mut p = HirProgram::new();
+        let helper = suspending_helper(&mut p);
+        fn_body_expr(&mut p, "outer", true, spawn_of(call_to(helper)));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            !errors.iter().any(|e| e.code == ErrorCode::E0767),
+            "a spawned await-ing plain fn is not a direct call: {:?}",
+            codes(&errors)
+        );
+    }
+
+    /// Transitive: `outer` (async) calls `mid`, which has no `await` of its own
+    /// but calls the await-ing `helper` from the machine's stack.
+    #[test]
+    fn test_async_check_two_hop_direct_call_emits_e0767() {
+        let mut p = HirProgram::new();
+        let helper = suspending_helper(&mut p);
+        fn_body_expr(&mut p, "mid", false, call_to(helper));
+        let mid = FunctionId::new(1);
+        fn_body_expr(&mut p, "outer", true, call_to(mid));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0767),
+            "an async body reaching an await-ing fn two calls out must gate: {:?}",
+            codes(&errors)
+        );
+    }
+
+    /// A call through a function value names no readable body, so only the
+    /// `async fn` body refuses it; an ordinary frame keeps making it.
+    #[test]
+    fn test_async_check_call_through_a_function_value_emits_e0767() {
+        let body = vec![
+            HirStmt::new(HirStmtKind::Expression(await_expr()), sp()),
+            HirStmt::new(
+                HirStmtKind::Return(Some(call_through_a_function_value())),
+                sp(),
+            ),
+        ];
+        let p = async_fn_with(body);
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        let refused: Vec<&crate::error::SemanticError> = errors
+            .iter()
+            .filter(|e| e.code == ErrorCode::E0767)
+            .collect();
+        assert_eq!(
+            refused.len(),
+            1,
+            "one call through a function value earns exactly one E0767: {:?}",
+            codes(&errors)
+        );
+        assert!(
+            refused[0]
+                .message
+                .contains("not a body the compiler can name"),
+            "the refusal says the target cannot be named, not that it \
+             suspends: {}",
+            refused[0].message
+        );
+    }
+
+    /// One call out: a named callee whose frame calls through a function value
+    /// is refused, and the diagnostic names that callee.
+    #[test]
+    fn test_async_check_call_to_a_frame_holding_a_function_value_emits_e0767() {
+        let mut p = HirProgram::new();
+        fn_body_expr(&mut p, "apply", false, call_through_a_function_value());
+        let apply = FunctionId::new(0);
+        p.push_function(HirFunction {
+            name: "outer".into(),
+            is_async: true,
+            body: HirBlock {
+                stmts: vec![
+                    HirStmt::new(HirStmtKind::Expression(await_expr()), sp()),
+                    HirStmt::new(HirStmtKind::Return(Some(call_to(apply))), sp()),
+                ],
+                result: None,
+                span: sp(),
+            },
+            span: sp(),
+            ..Default::default()
+        });
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        let refused: Vec<&crate::error::SemanticError> = errors
+            .iter()
+            .filter(|e| e.code == ErrorCode::E0767)
+            .collect();
+        assert_eq!(
+            refused.len(),
+            1,
+            "the callee holding the unnameable site earns one E0767: {:?}",
+            codes(&errors)
+        );
+        assert!(
+            refused[0]
+                .message
+                .contains("`apply` runs a call the compiler cannot name"),
+            "the refusal names the callee, not the site behind it: {}",
+            refused[0].message
+        );
+    }
+
+    /// The same chain reached through `spawn` is legal at every depth: the
+    /// task owns the frame it runs on.
+    #[test]
+    fn test_async_check_spawned_suspending_callee_is_clean() {
+        let mut p = HirProgram::new();
+        let helper = suspending_helper(&mut p);
+        fn_body_expr(&mut p, "mid", false, call_to(helper));
+        let mid = FunctionId::new(1);
+        fn_body_expr(&mut p, "outer", true, spawn_of(call_to(mid)));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            !errors.iter().any(|e| e.code == ErrorCode::E0767),
+            "a spawned chain runs on the task's own frame, at any depth: {:?}",
+            codes(&errors)
+        );
+    }
+
+    /// A **synchronous** caller — `main`, or any plain function — drives the
+    /// event loop from its own frame, so calling an await-ing function is legal.
+    #[test]
+    fn test_async_check_sync_caller_of_suspending_plain_fn_is_clean() {
+        let mut p = HirProgram::new();
+        let helper = suspending_helper(&mut p);
+        fn_body_expr(&mut p, "oneRound", false, call_to(helper));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            !errors.iter().any(|e| e.code == ErrorCode::E0767),
+            "a synchronous caller of an await-ing fn is not gated: {:?}",
+            codes(&errors)
+        );
+    }
+
+    /// The exemption is the spawned *target*, not its whole sub-tree: an
+    /// argument is a call this body makes, and stays gated.
+    #[test]
+    fn test_async_check_suspending_call_in_spawn_argument_emits_e0767() {
+        use axle_hir::{HirCallExpr, HirCallTarget};
+        let mut p = HirProgram::new();
+        let helper = suspending_helper(&mut p);
+        let outer_helper = suspending_helper(&mut p);
+        let inner = call_to(helper);
+        let target = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(outer_helper),
+                args: vec![inner],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        fn_body_expr(&mut p, "outer", true, spawn_of(target));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0767),
+            "a suspending call in a spawn's arguments is this body's own: {:?}",
+            codes(&errors)
+        );
+    }
+
     /// Build a `caller` fn whose body spawns a call returning `ret_ty`.
     fn spawn_returning(ret_ty: HirType) -> HirProgram {
         use axle_hir::{HirCallExpr, HirCallTarget};
@@ -630,8 +730,8 @@ mod tests {
         let spawn = HirExpr::new(
             HirNodeId::new(0),
             sp(),
-            HirType::Task(Box::new(ret_ty)),
-            HirExprKind::Spawn(Box::new(call)),
+            HirType::Future(Box::new(ret_ty)),
+            HirExprKind::Spawn(HirSpawn::task(Box::new(call))),
         );
         p.push_function(HirFunction {
             id: FunctionId::new(0),
@@ -691,34 +791,229 @@ mod tests {
         );
     }
 
-    /// The portability predicate is the SSOT shared by the codegen
-    /// `widen_value_to_i64` ↔ `narrow_i64_to_hir_type` round-trip: a
-    /// scalar / pointer / composite is portable, a SIMD vector / raw
-    /// pointer / function value is not.
+    /// A `Future` handed to `spawn` — as the argument itself, or in a field of
+    /// the `Shared` object the argument is — would be consumed through another
+    /// carrier's table. Both launches are refused at their operand; the plain
+    /// scalar launch beside them is not.
     #[test]
-    fn test_handle_type_is_portable_matches_round_trip_set() {
-        for ty in [
-            HirType::I32,
-            HirType::I64,
-            HirType::F64,
-            HirType::Bool,
-            HirType::Char,
-            HirType::String,
-            HirType::HeapOwned(Box::new(HirType::I32)),
-            HirType::Tuple(vec![HirType::I32, HirType::I32].into()),
-        ] {
-            assert!(handle_type_is_portable(&ty), "{ty:?} must be portable");
-        }
-        for ty in [
-            HirType::Ptr(None),
-            HirType::Vec {
-                elem: Box::new(HirType::F32),
-                lanes: 4,
+    fn test_async_check_future_handed_to_a_launch_emits_e0729() {
+        let (_hir, errors) = analyze_code_recovering(
+            "fn id(i : i32) : i32 { return i; }\n\
+             fn waiter(f : Future<i32>) : i32 { return await f; }\n\
+             class Holder {\n\
+                 pub(file) f : Future<i32>;\n\
+                 pub(file) ready : i32;\n\
+                 constructor() { self.ready = 0; }\n\
+             }\n\
+             fn reads(h : Shared<Holder>) : i32 { return h.ready; }\n\
+             fn main() : i32 {\n\
+                 let f : Future<i32> = spawn id(1);\n\
+                 let g : Future<i32> = spawn waiter(f);\n\
+                 let h : Shared<Holder> = new shared Holder();\n\
+                 h.f = spawn id(2);\n\
+                 let r : Future<i32> = spawn reads(h);\n\
+                 return await g + await r;\n\
+             }\n",
+        );
+        assert_eq!(
+            errors.iter().filter(|e| e.code == ErrorCode::E0729).count(),
+            2,
+            "{:?}",
+            codes(&errors)
+        );
+    }
+
+    /// Build a `caller` fn whose body launches, through `Thread::run`, a call
+    /// typed `call_ty` — a launch whose fate construction seeds as discarded.
+    fn thread_launching(call_ty: HirType) -> HirProgram {
+        use axle_hir::{HirCallExpr, HirCallTarget, SpawnRuntime};
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            call_ty,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(7)),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let launch = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Spawn(HirSpawn::launch(Box::new(call), SpawnRuntime::OsThread)),
+        );
+        let mut p = HirProgram::new();
+        p.push_function(HirFunction {
+            id: FunctionId::new(0),
+            name: "caller".into(),
+            body: HirBlock {
+                stmts: vec![HirStmt::new(HirStmtKind::Expression(launch), sp())],
+                result: None,
+                span: sp(),
             },
-            HirType::Range(Box::new(HirType::I32)),
-            HirType::Nullable(Box::new(HirType::I32)),
-        ] {
-            assert!(!handle_type_is_portable(&ty), "{ty:?} must NOT be portable");
-        }
+            span: sp(),
+            ..Default::default()
+        });
+        p
+    }
+
+    /// A synchronous `Thread` entry's result is released on the worker and
+    /// crosses no slot, so a type with no transport is admitted.
+    #[test]
+    fn test_async_check_thread_entry_range_result_is_clean() {
+        let p = thread_launching(HirType::Range(Box::new(HirType::I32)));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            !errors.iter().any(|e| e.code == ErrorCode::E0729),
+            "a discarded synchronous result crosses no slot: {:?}",
+            codes(&errors)
+        );
+    }
+
+    /// An `async fn` entry's result crosses the coroutine's own handle before
+    /// the worker reads it, so a discarded launch of one is still gated.
+    #[test]
+    fn test_async_check_thread_coroutine_entry_range_result_emits_e0729() {
+        let range = HirType::Range(Box::new(HirType::I32));
+        let p = thread_launching(HirType::Future(Box::new(range)));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0729),
+            "a coroutine entry's result rides its handle: {:?}",
+            codes(&errors)
+        );
+    }
+
+    /// `new T()` runs its constructor from an **allocation, not a call**, so an
+    /// awaiting constructor puts its frame on the machine's stack. Both halves
+    /// are asserted — the fact (the ctor suspends) and the site (the gate fires
+    /// on the allocation) — since either alone reads as a proof.
+    #[test]
+    fn test_async_check_allocating_a_class_whose_ctor_awaits_emits_e0767() {
+        let (hir, errors) = analyze_code_recovering(
+            "use std::concurrent::Async;\n\
+             class Worker {\n\
+                 constructor() {\n\
+                     await Async::sleep(1);\n\
+                 }\n\
+             }\n\
+             async fn outer() : i32 {\n\
+                 await Async::sleep(1);\n\
+                 let w = new Worker();\n\
+                 return 0;\n\
+             }\n",
+        );
+        let ctor = hir
+            .functions
+            .iter()
+            .find(|f| f.name.ends_with(&axle_hir::naming::ctor_of("Worker")))
+            .map(|f| f.id)
+            .expect("the fixture declares `Worker`'s constructor");
+        let frames =
+            suspending::derive(&hir, TraitPolicy::Opaque).expect("the test graph is well formed");
+        assert_eq!(
+            frames.frame_suspension(ctor),
+            FrameSuspension::Suspends,
+            "a constructor whose body awaits leaves its own frame"
+        );
+        assert_eq!(
+            errors.iter().filter(|e| e.code == ErrorCode::E0767).count(),
+            1,
+            "the allocation site is a call the machine makes: {:?}",
+            codes(&errors)
+        );
+    }
+
+    /// The same constructor **through a `spawn`** runs on the task's stack: the
+    /// exemption is the spawned *position*, not the target's shape. The
+    /// derivation half holds the exemption **transitive** — a filed ctor edge
+    /// would mark the spawner's frame suspending and refuse its callers.
+    #[test]
+    fn test_async_check_spawning_a_class_whose_ctor_awaits_emits_nothing() {
+        let (hir, errors) = analyze_code_recovering(
+            "use std::concurrent::Async;\n\
+             class Worker {\n\
+                 constructor() {\n\
+                     await Async::sleep(1);\n\
+                 }\n\
+             }\n\
+             async fn outer() : i32 {\n\
+                 let f = spawn new Worker();\n\
+                 await Async::sleep(1);\n\
+                 return 0;\n\
+             }\n",
+        );
+        let ctor = hir
+            .functions
+            .iter()
+            .find(|f| f.name.ends_with(&axle_hir::naming::ctor_of("Worker")))
+            .map(|f| f.id)
+            .expect("the fixture declares `Worker`'s constructor");
+        let outer = hir
+            .functions
+            .iter()
+            .find(|f| f.name == "outer")
+            .map(|f| f.id)
+            .expect("the fixture declares `outer`");
+        let frames =
+            suspending::derive(&hir, TraitPolicy::Opaque).expect("the test graph is well formed");
+        assert_eq!(
+            frames.frame_suspension(ctor),
+            FrameSuspension::Suspends,
+            "a constructor whose body awaits leaves its own frame"
+        );
+        assert_eq!(
+            frames.frame_suspension(outer),
+            FrameSuspension::DoesNotSuspend,
+            "the spawned constructor runs on the task's frame, not the spawner's"
+        );
+        assert_eq!(
+            errors.iter().filter(|e| e.code == ErrorCode::E0767).count(),
+            0,
+            "the spawned allocation is the exempt target, whatever its shape: {:?}",
+            codes(&errors)
+        );
+    }
+
+    /// The graph and the per-site reader have to answer the same question.
+    ///
+    /// A call to an `async fn` is no edge; a reader skipping that filter would
+    /// refuse `await b()` too — the shape E0767's hint prescribes — and count
+    /// one too many. `b` is the one defect (it awaits, so no E0726 either).
+    #[test]
+    fn test_async_check_async_callee_in_the_chain_emits_one_e0767() {
+        let (_hir, errors) = analyze_code_recovering(
+            "use std::concurrent::Async;\n\
+             fn helper() : i32 {\n\
+                 await Async::sleep(1);\n\
+                 return 1;\n\
+             }\n\
+             async fn b() : i32 {\n\
+                 await Async::sleep(1);\n\
+                 return helper();\n\
+             }\n\
+             async fn a() : i32 {\n\
+                 return await b();\n\
+             }\n",
+        );
+        let e0767: Vec<_> = errors
+            .iter()
+            .filter(|e| e.code == ErrorCode::E0767)
+            .collect();
+        assert_eq!(
+            e0767.len(),
+            1,
+            "`a`'s call to the async `b` mints a machine, not a shared frame: {:?}",
+            codes(&errors)
+        );
+        assert!(
+            e0767[0].message.contains("helper"),
+            "the one rejection is `b`'s own call: {}",
+            e0767[0].message
+        );
     }
 }

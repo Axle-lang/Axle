@@ -93,8 +93,8 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         type_modules,
         stdlib_handle_teardowns,
         stdlib_opaque_returns,
+        reraises_captured_exception,
         stdlib_exception_classes,
-        link_libs,
         // The id allocator's high-water mark. Minting an id is not a decision,
         // and the node that carries it is hashed where it lands.
         node_ids: _,
@@ -119,10 +119,14 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         requires_zero_init,
         uses_simd,
         uses_hash_key,
+        uses_arena,
         uses_exceptions,
         has_buffer_realloc,
         program_weak_free,
         is_stdlib_build,
+        // Published by the sema entry point after the schedule this hash
+        // brackets, so no pass can have changed it.
+        link_libs: _,
         impl_self_methods,
         trait_default_impls,
         class_when_methods,
@@ -150,11 +154,11 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(type_modules, h);
     unordered(stdlib_handle_teardowns, h);
     unordered(stdlib_opaque_returns, h);
+    // A lowering fact that feeds `may_throw`, so it is hashed like one: a
+    // verb's registration moves the seed set, and that moves every caller's
+    // poll.
+    unordered(reraises_captured_exception, h);
     unordered(stdlib_exception_classes, h);
-    // The libraries the selected AST owes the link line: codegen emits no
-    // reference that resolves them, so this list is the whole fact, and a run
-    // that changed it changed the binary the linker produces.
-    ordered(link_libs, h);
 
     // Effects and purity.
     unordered(may_throw, h);
@@ -211,6 +215,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     // Whole-program modes.
     debug_hash(uses_simd, h);
     debug_hash(uses_hash_key, h);
+    debug_hash(uses_arena, h);
     debug_hash(uses_exceptions, h);
     debug_hash(has_buffer_realloc, h);
     debug_hash(program_weak_free, h);
@@ -238,7 +243,6 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         is_async,
         is_native,
         c_export,
-        is_inline,
         visibility,
         accessor,
         locals,
@@ -257,9 +261,11 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         inline_hint,
         link_symbol,
         intrinsic,
+        atomic_lowering,
         upsert_role,
         async_frame,
         async_frame_drops,
+        async_result_drop,
         is_template_body,
         carried_body,
         type_params,
@@ -269,6 +275,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         split_from,
         heat,
         inline_request,
+        wait,
     } = function;
 
     debug_hash(id, h);
@@ -284,7 +291,6 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     // Which linkage the definition keeps — an export survives the
     // post-link internalisation, an ordinary function does not.
     debug_hash(c_export, h);
-    debug_hash(is_inline, h);
     debug_hash(visibility, h);
     debug_hash(accessor, h);
     // A local is where `slot_class`, the FFI-string ownership stamp and the
@@ -306,6 +312,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(inline_hint, h);
     debug_hash(link_symbol, h);
     debug_hash(intrinsic, h);
+    debug_hash(atomic_lowering, h);
     // The part this method plays in its container's lookup-then-update. Read
     // by `hir_passes::upsert_idiom`, which fuses nothing when it is `None` —
     // so it is a stamp the pipeline acts on, and a pass that sets one is a
@@ -313,6 +320,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(upsert_role, h);
     debug_hash(async_frame, h);
     ordered(async_frame_drops, h);
+    debug_hash(async_result_drop, h);
     debug_hash(is_template_body, h);
     debug_hash(carried_body, h);
     ordered(type_params, h);
@@ -325,6 +333,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(split_from, h);
     debug_hash(heat, h);
     debug_hash(inline_request, h);
+    debug_hash(wait, h);
 }
 
 /// The same for a lambda: everything but the body, which the walk takes.
@@ -641,6 +650,7 @@ mod tests {
     fn test_fingerprint_moves_when_a_program_flag_flips() {
         moves("uses_simd", |p| p.uses_simd = true);
         moves("uses_hash_key", |p| p.uses_hash_key = true);
+        moves("uses_arena", |p| p.uses_arena = true);
         moves("uses_exceptions", |p| p.uses_exceptions = true);
         moves("has_buffer_realloc", |p| p.has_buffer_realloc = true);
     }

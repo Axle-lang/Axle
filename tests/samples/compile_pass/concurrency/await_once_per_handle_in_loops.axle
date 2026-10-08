@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// Each handle below is consumed once, though a loop body runs the `await`:
+// a `for … of` binds a fresh element on every iteration, and a body that
+// always breaks never reaches a second iteration.
+//
+// exit codes:
+//  1 — the elements' values did not all come back
+//  2 — the handle awaited before the break lost its value
+//  0 — every handle answered once
+fn sq(i : i32) : i32 { return i * i; }
+
+fn main() : i32 {
+    let fs : Future<i32>[] = [ spawn sq(1), spawn sq(2), spawn sq(3) ];
+    let t : i32 = 0;
+    for (f of fs) {
+        t = t + await f;
+    }
+    if (t != 14) { return 1; }
+
+    let g : Future<i32> = spawn sq(7);
+    let v : i32 = 0;
+    while (true) {
+        v = await g;
+        break;
+    }
+    if (v != 49) { return 2; }
+    return 0;
+}

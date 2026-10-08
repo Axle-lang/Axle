@@ -9,7 +9,7 @@
 
 use axle_ast::{AxleType, ExternAbi};
 use axle_diagnostics::Span;
-use axle_hir::naming::{FUTURE_TYPE_NAME, SHARED_TYPE_NAME, TASK_TYPE_NAME, WEAK_TYPE_NAME};
+use axle_hir::naming::{FUTURE_TYPE_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
 use axle_hir::{
     naming, ArraySize, FnAbi, FunctionSig, HirType, TupleShape, VectorElem, VectorShape,
 };
@@ -66,7 +66,6 @@ impl<'a> ResolveCtx<'a> {
 
             AxleType::Nullable(inner) => HirType::Nullable(Box::new(self.resolve(inner))),
             AxleType::Range(inner) => HirType::Range(Box::new(self.resolve(inner))),
-            AxleType::Task(inner) => HirType::Task(Box::new(self.resolve(inner))),
             AxleType::Future(inner) => HirType::Future(Box::new(self.resolve(inner))),
 
             // The written names ride through resolution: they are what
@@ -153,7 +152,7 @@ impl<'a> ResolveCtx<'a> {
 
     /// `Name<G…>` — three sub-cases:
     ///
-    /// 1. Builtin single-arg wrappers (`Task<T>`, `Future<T>`)
+    /// 1. Builtin single-arg wrappers (`Future<T>`)
     ///    surfaced as `HirType` variants directly.
     /// 2. Known user type id — looked up in `IdTable`. Class types
     ///    auto-wrap in `HeapOwned` because Axle classes are reference
@@ -192,7 +191,6 @@ impl<'a> ResolveCtx<'a> {
     fn resolve_builtin_generic(&mut self, name: &str, inner: &AxleType) -> HirType {
         let resolved_inner = Box::new(self.resolve(inner));
         match name {
-            TASK_TYPE_NAME => HirType::Task(resolved_inner),
             FUTURE_TYPE_NAME => HirType::Future(resolved_inner),
             // `Shared<T>` / `Weak<T>` take the bare `User(id)` element — peel
             // the owning wrap a class name resolves to so annotation and value

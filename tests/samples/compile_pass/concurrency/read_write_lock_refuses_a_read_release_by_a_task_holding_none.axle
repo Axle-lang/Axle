@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 7
+// A task holding no read lock releases one while another task reads: the
+// release is refused with IllegalStateException, and the reader's hold still
+// keeps a writer out until the reader itself lets go.
+//
+// exit codes:
+//  1 — the stranger's release was obeyed instead of refused
+//  2 — a writer got the lock while the reader was still inside
+//  3 — the reader's own release was refused
+//  4 — the lock was not free once the reader left
+//  7 — every release went to its own holder
+use std::concurrent::Async;
+use std::concurrent::AtomicI32;
+use std::concurrent::ReadWriteLock;
+use std::concurrent::UnboundedChannel;
+
+fn reader(rw : ReadWriteLock, gate : UnboundedChannel, inside : AtomicI32) : i32 ! InterruptedException {
+    rw.readLock();
+    inside.set(1);
+    let v : i32 = gate.receive();
+    inside.set(0);
+    try { rw.readUnlock(); } catch e : IllegalStateException { return 3; }
+    return v;
+}
+
+fn stranger(rw : ReadWriteLock) : i32 {
+    try { rw.readUnlock(); } catch e : IllegalStateException { return 0; }
+    return 1;
+}
+
+fn main() : i32 ! InterruptedException, IllegalStateException {
+    let rw : ReadWriteLock = new ReadWriteLock();
+    let gate : UnboundedChannel = new UnboundedChannel();
+    let inside : AtomicI32 = new AtomicI32(0);
+    let r : Future<i32> = spawn reader(rw, gate, inside);
+    while (inside.get() == 0) {
+        await Async::sleep(1);
+    }
+    let s : Future<i32> = spawn stranger(rw);
+    let refused : i32 = await s;
+    let writerIn : bool = rw.tryWriteLock();
+    if (writerIn) { rw.writeUnlock(); }
+    gate.send(7);
+    let readerAnswer : i32 = await r;
+    if (refused != 0) { return 1; }
+    if (writerIn) { return 2; }
+    if (readerAnswer != 7) { return readerAnswer; }
+    if (!rw.tryWriteLock()) { return 4; }
+    rw.writeUnlock();
+    return 7;
+}

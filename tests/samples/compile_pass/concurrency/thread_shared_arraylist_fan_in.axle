@@ -1,0 +1,58 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × `Shared<T>` × `ArrayList<T>` × loop.
+//
+// Four OS threads each grow their own `ArrayList<Shared<Node>>` with live
+// refcounted blocks: atomic refcounts (a `Thread::run` is present), the store
+// inc on `add`, the grow copy as a move, the per-slot dec at scope exit. A
+// missing inc crashes; a stray one leaks. Each worker folds its sum atomically,
+// computed before the add.
+//
+// exit codes:
+//  1 — the fan-in total disagreed (a worker lost elements or values)
+
+use std::collections::ArrayList;
+use std::concurrent::{AtomicI32, Thread};
+use std::lang::IllegalStateException;
+
+class Node {
+    pub(file) v : i32;
+
+    constructor(val : i32) {
+        self.v = val;
+    }
+}
+
+// Worker body: 25 shared nodes into a growing list; folds Σ of their values into
+// `out`, or leaves it untouched if the list lost an element.
+fn buildAndSum(base : i32, n : i32, out : AtomicI32) : void {
+    let list : ArrayList<Shared<Node>> = new ArrayList<Shared<Node>>();
+    let acc : i32 = 0;
+    for (i of 0..n) {
+        let node : Shared<Node> = new shared Node(base + i);
+        acc = acc + node.v;
+        list.add(node);
+    }
+    if (list.size() != n) {
+        return;
+    }
+    out.addAndGet(acc);
+}
+
+fn main() : i32 ! IllegalStateException {
+    let out : AtomicI32 = new AtomicI32(0);
+
+    let a : Thread = Thread::run(buildAndSum, 0, 25, out);
+    let b : Thread = Thread::run(buildAndSum, 100, 25, out);
+    let c : Thread = Thread::run(buildAndSum, 200, 25, out);
+    let d : Thread = Thread::run(buildAndSum, 300, 25, out);
+
+    a.join();
+    b.join();
+    c.join();
+    d.join();
+
+    // Worker t sums (100·t + i) for i in 0..25 = 2500·t + 300.
+    // Σ over t = 0..3: 2500·(0+1+2+3) + 4·300 = 15000 + 1200 = 16200.
+    if (out.get() != 16200) { return 1; }
+    return 0;
+}

@@ -128,11 +128,10 @@ pub(crate) fn vector_builtin_return_type(shape: VectorShape, op: VectorOp) -> Hi
 /// `HirFunction`; pre-pass 2 (`preregister_signatures`) overwrites
 /// the slot's `return_type` with the resolved type.
 ///
-/// An `async fn f() : T` call types as `Future<T>` — calling it
-/// mints the async world's promise, it does not run the body. The
-/// declaration side keeps the bare `T` (the body's `return e` is
-/// checked against it), so the wrap lives here, at the one helper
-/// every call-typing site goes through.
+/// An `async fn f() : T` call types as `Future<T>` — calling it mints the
+/// handle, it does not run the body. The declaration side keeps the bare `T`
+/// (the body's `return e` is checked against it), so the wrap lives here, at
+/// the one helper every call-typing site goes through.
 ///
 /// Falls back to `Unit` when the slot is missing — the caller is
 /// expected to have already diagnosed the situation.

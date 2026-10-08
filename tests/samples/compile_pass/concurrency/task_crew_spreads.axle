@@ -1,0 +1,102 @@
+// EXPECTED_EXIT: 0
+// A crew of tasks that park at once lands on as many carriers as there are
+// tasks: a task is placed once and stays on that carrier for life, so a carrier
+// that took two of a burst would run them one after the other for the rest of
+// the program. Each worker records the OS thread it started on and then parks on
+// a semaphore; the program prints how many distinct threads the crew started on.
+//
+// The count is printed rather than asserted here, because it depends on how many
+// carriers the host runs; `axle_cli`'s `task_crew_spread` test fixes the pool at
+// five and requires the count to equal the crew.
+use std::concurrent::Semaphore;
+use std::lang::InterruptedException;
+
+@target(os = windows)
+extern "C" fn GetCurrentThreadId() : i32;
+
+@target(os = linux)
+extern "C" fn gettid() : i32;
+
+@target(os = macos)
+extern "C" fn pthread_self() : i64;
+
+@target(os = windows)
+fn osThread() : i64 {
+    return GetCurrentThreadId() as i64;
+}
+
+@target(os = linux)
+fn osThread() : i64 {
+    return gettid() as i64;
+}
+
+@target(os = macos)
+fn osThread() : i64 {
+    return pthread_self();
+}
+
+const WORKERS : i32 = 4;
+
+class Crew {
+    pub begin : Semaphore = new Semaphore(0),
+    pub started : Semaphore = new Semaphore(0),
+    pub home : i64[],
+
+    constructor() {
+        self.home = malloc<i64>(WORKERS);
+    }
+}
+
+fn takePermit(s : Semaphore) : void {
+    let got : bool = false;
+    while (!got) {
+        try {
+            s.acquire();
+            got = true;
+        } catch e : InterruptedException {
+            got = false;
+        }
+    }
+}
+
+fn worker(c : Crew, me : i32) : i32 {
+    c.home[me] = osThread();
+    c.started.release();
+    takePermit(c.begin);
+    return 0;
+}
+
+fn distinctHomes(c : Crew) : i32 {
+    let n : i32 = 0;
+    for (k of 0..WORKERS) {
+        let seen : bool = false;
+        for (j of 0..k) {
+            if (c.home[j] == c.home[k]) {
+                seen = true;
+            }
+        }
+        if (!seen) {
+            n = n + 1;
+        }
+    }
+    return n;
+}
+
+fn main() : i32 {
+    let c : Crew = new Crew();
+    let tasks : Future<i32>[4];
+    for (i of 0..WORKERS) {
+        tasks[i] = spawn worker(c, i);
+    }
+    for (i of 0..WORKERS) {
+        takePermit(c.started);
+    }
+    println("distinct ${distinctHomes(c)}");
+    for (i of 0..WORKERS) {
+        c.begin.release();
+    }
+    for (i of 0..WORKERS) {
+        let d : i32 = await tasks[i];
+    }
+    return 0;
+}

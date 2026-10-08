@@ -41,7 +41,7 @@ use axle_ast::expression::Expression;
 use axle_ast::{AxleType, ExternLink, Mutability};
 use axle_common::abi::stdlib_symbol;
 use axle_common::lang::next_enum_discriminant;
-use axle_common::target::{Arch, Platform, TargetFacts};
+use axle_common::target::TargetFacts;
 use axle_hir::naming;
 use axle_hir::stdlib_metadata::{
     ConstDefault, HirConstExport, HirFunctionExport, HirTraitExport, HirTypeExport, HirTypeRef,
@@ -49,7 +49,7 @@ use axle_hir::stdlib_metadata::{
 };
 
 use axle_codegen::{OptLevel, TargetSpec};
-use axle_sema::AnalyzeOptions;
+use axle_sema::{declared_bindings, AnalyzeOptions, DeclaredBinding, DeclaredBindings};
 
 /// Per-module map: HIR-visible function name → declared `throws`
 /// class names. Built from the **AST** (where `throws` entries are
@@ -109,6 +109,12 @@ pub(crate) struct ModuleOwnNames {
     /// `HirConstValue` whose string payload is a `StringId` into *this*
     /// build's table, which means nothing on the other side.
     pub(crate) consts: Vec<HirConstExport>,
+    /// The `@wait` / `@link` each function this module declares states, read
+    /// by sema off the AST alone (`axle_sema::declared_bindings`) and keyed by
+    /// the HIR-visible name [`Self::functions`] uses — what `function_export`
+    /// exports for each declaration, and what `build_modules::wait_export`'s
+    /// agreement lock holds the lowered `HirFunction::wait` to.
+    pub(crate) bindings: DeclaredBindings,
 }
 
 #[path = "build_modules/doc_index.rs"]
@@ -124,6 +130,8 @@ mod generic_body_refs;
 mod metadata;
 #[path = "build_modules/native_scan.rs"]
 mod native_scan;
+#[path = "build_modules/wait_export.rs"]
+mod wait_export;
 
 fn main() {
     // One list drives both cargo's rebuild trigger and the staleness
@@ -210,14 +218,15 @@ struct ModuleSource {
 
 fn run_pipeline() -> Result<(), BuildError> {
     let modules = enumerate_stdlib_modules()?;
-    let target = blob_target()?;
+    let target = TargetFacts::of_cargo_build_env().map_err(|e| e.to_string())?;
     let mut issues: Vec<String> = Vec::new();
     let mut compiled: Vec<(String, axle_hir::HirProgram, ModuleThrows, ModuleRungs)> = Vec::new();
 
     // Each module is sema'd in isolation, so a sibling's classes must be
     // discoverable first — otherwise a pure Axle body that throws a class
     // another module declares cannot resolve it.
-    let (discovered_meta, own_by_module) = prediscover_stdlib_classes(&modules, runtime_metadata());
+    let (discovered_meta, own_by_module) =
+        prediscover_stdlib_classes(&modules, runtime_metadata(), &target);
 
     for m in &modules {
         match parse_axle_file(&m.axle_file, &m.module_path, &discovered_meta, &target) {
@@ -708,6 +717,7 @@ fn collect_member_rungs(program: &axle_ast::Program) -> ModuleRungs {
 fn prediscover_stdlib_classes(
     modules: &[ModuleSource],
     base: Option<&StdlibMetadata>,
+    target: &TargetFacts,
 ) -> (StdlibMetadata, HashMap<String, ModuleOwnNames>) {
     use axle_ast::{ClassMember, DeclarationKind};
     use axle_hir::stdlib_metadata::{
@@ -757,22 +767,26 @@ fn prediscover_stdlib_classes(
         let mut consts: Vec<HirConstExport> = Vec::new();
         let mut traits: Vec<HirTraitExport> = Vec::new();
         let own = own_by_module.entry(m.module_path.clone()).or_default();
+        // Read with the module's own vocabulary and `@target` selection, so a
+        // sibling is told what the lowering stamps (`build_modules::wait_export`).
+        let mut opts = AnalyzeOptions::for_stdlib();
+        opts.target = Some(target.clone());
+        own.bindings = declared_bindings(&program, &opts);
 
         for decl in &program.declarations {
-            // Capture free functions + traits too — these are
-            // needed by `build_stdlib_metadata` to filter out
-            // synthesised stubs that sema dropped into a consuming
-            // module's HIR (see `ModuleOwnNames`).
+            // `own` is what tells this module's declarations apart from the
+            // stubs sema synthesises into its HIR for a sibling's
+            // (`ModuleOwnNames`).
             match &decl.kind {
                 DeclarationKind::Function(f) => {
                     own.functions.insert(f.name.clone());
-                    // Exported so a sibling can `use std::this::fn` and
-                    // resolve it to a real call at this same build pass,
-                    // letting `ffi/libc/*` bindings be shared.
+                    // Exported in this pass so a sibling's `use std::this::fn`
+                    // resolves to a real call rather than an unresolved import,
+                    // which is what lets `ffi/libc/*` bindings be shared.
                     functions.push(function_export(
                         f,
                         f.name.clone(),
-                        axle_ast::link_symbol(&decl.annotations).map(str::to_string),
+                        own.bindings.of(&f.name),
                         None,
                     ));
                 }
@@ -853,12 +867,12 @@ fn prediscover_stdlib_classes(
             own.classes.insert(c.name.to_string());
             for memb in c.members {
                 if let ClassMember::Method(f) = memb {
-                    let qualified = format!("{}.{}", c.name, f.name);
+                    let qualified = naming::llvm_name(c.name, &f.name);
                     own.functions.insert(qualified.clone());
-                    // Exported (instance methods carry a synthetic `self` at
-                    // index 0) so a sibling synthesising this class resolves
-                    // its methods at this build pass via `lookup_function`.
-                    functions.push(function_export(f, qualified, None, Some(c.name)));
+                    // Exported (with the synthetic `self` at index 0) so a
+                    // sibling's `register_methods` resolves it in this pass.
+                    let binding = own.bindings.of(&qualified);
+                    functions.push(function_export(f, qualified, binding, Some(c.name)));
                 }
             }
             // The explicit constructor, found once. Everything the export says
@@ -1059,11 +1073,13 @@ pub(crate) fn exported_rung(
 /// shipped metadata's method shape (where the HIR method already carries
 /// `self`). A free function or a `static fn` carries only its declared
 /// params. The FFI symbol is recomputed downstream from `link_symbol` or the
-/// module mangling, so `ffi_symbol` stays `None`.
+/// module mangling, so `ffi_symbol` stays `None`. `binding` is the
+/// declaration's own `@link` and `@wait` (`axle_sema::declared_bindings`); the
+/// lowered export in `build_modules::metadata` adds what a body reaches.
 fn function_export(
     f: &axle_ast::FunctionDecl,
     name: String,
-    link_symbol: Option<String>,
+    binding: &DeclaredBinding,
     receiver: Option<&str>,
 ) -> HirFunctionExport {
     use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef};
@@ -1114,7 +1130,7 @@ fn function_export(
         is_native: matches!(f.extern_link, Some(ExternLink::Import(_))),
         is_static: f.is_static,
         ffi_symbol: None,
-        link_symbol,
+        link_symbol: binding.link_symbol.clone(),
         visibility: exported_rung(receiver.is_some().then_some(f.visibility)),
         doc: None,
         // Prediscovery exports are AST-shallow (no lowered HIR body here);
@@ -1129,6 +1145,7 @@ fn function_export(
         returns_borrowed_field: false,
         // Same supersession: the freshness verdict needs the lowered body.
         returns_fresh_alloc: false,
+        wait: binding.wait,
     }
 }
 
@@ -1334,22 +1351,18 @@ fn ast_type_to_shallow_ref(t: &axle_ast::AxleType) -> HirTypeRef {
         AxleType::F64 => HirTypeRef::F64,
         AxleType::Char => HirTypeRef::Char,
         AxleType::String => HirTypeRef::String,
-        // `Future<T>` / `Task<T>` are builtin generics with refs of their
-        // own; collapsing them to `User("Future")` makes a sibling naming a
-        // class that carries one fail to resolve it, blaming a stale
+        // `Future<T>` is a builtin generic with a ref of its own; collapsing
+        // it to `User("Future")` makes a sibling naming a class that carries
+        // one fail to resolve it, blaming a stale
         // `stdlib_meta.bin` for something the blob never held.
         AxleType::Named {
             name, generic_args, ..
-        } if name == "Future" || name == "Task" => {
+        } if name == naming::FUTURE_TYPE_NAME => {
             let inner = generic_args
                 .first()
                 .map(ast_type_to_shallow_ref)
                 .unwrap_or(HirTypeRef::Void);
-            if name == "Future" {
-                HirTypeRef::Future(Box::new(inner))
-            } else {
-                HirTypeRef::Task(Box::new(inner))
-            }
+            HirTypeRef::Future(Box::new(inner))
         }
         AxleType::Named { name, .. } => HirTypeRef::User(name.clone()),
         AxleType::Nullable(inner) => HirTypeRef::Nullable(Box::new(ast_type_to_shallow_ref(inner))),
@@ -1416,26 +1429,6 @@ fn native_files_for(path: &Path) -> Vec<PathBuf> {
     }
     out
 }
-
-/// The target the blobs are compiled for: the one cargo builds this crate
-/// for, never the machine running this script. A cross-built compiler embeds
-/// them, and a blob compiled for the build host carries that host's triple,
-/// layout and `@target(…)` selection into every program it compiles.
-fn blob_target() -> Result<TargetFacts, BuildError> {
-    let os = env::var(CARGO_TARGET_OS)
-        .map_err(|_| BuildError(format!("missing env var {}", CARGO_TARGET_OS)))?;
-    let arch = env::var(CARGO_TARGET_ARCH)
-        .map_err(|_| BuildError(format!("missing env var {}", CARGO_TARGET_ARCH)))?;
-    Ok(TargetFacts::new(
-        Platform::of_rust_target_os(&os),
-        Arch::of_rust_target_arch(&arch),
-    ))
-}
-
-/// Cargo's `target_os` of the crate being built, handed to its build script.
-const CARGO_TARGET_OS: &str = "CARGO_CFG_TARGET_OS";
-/// Cargo's `target_arch` of the crate being built, handed to its build script.
-const CARGO_TARGET_ARCH: &str = "CARGO_CFG_TARGET_ARCH";
 
 fn env_path(key: &str) -> Result<PathBuf, BuildError> {
     env::var_os(key)

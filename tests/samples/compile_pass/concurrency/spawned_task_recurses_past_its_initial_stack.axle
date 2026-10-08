@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// A task's stack starts with a small committed top and grows as the task
+// descends. Two descents must come back with the right answer — on Windows the
+// growth is the memory manager's, answering the guard page the stack is laid
+// out with; on unix it is the runtime's fault handler:
+//
+// * `deep` recurses far past the initial commit with frames of a few hundred
+//   bytes, so each level touches the page below the last one;
+// * `wide` has a frame larger than a page, so its prologue moves the stack
+//   pointer past a whole page at once — the frame the inline stack probe walks
+//   down one page at a time rather than skipping the guard.
+//
+// Each reads its buffer at an index the recursive call's result decides, so the
+// recursion cannot be folded into a loop and the frames are really there.
+//
+// exit codes:
+//  0 — both descents returned the sum they should
+//  1 — `deep` returned something else
+//  2 — `wide` returned something else
+fn deep(n : i32) : i64 {
+    let pad : i64[32] = i64[32];
+    for (let i : i32 = 0; i < 32; i = i + 1) {
+        pad[i] = n as i64;
+    }
+    if (n == 0) { return 0; }
+    let below : i64 = deep(n - 1);
+    return pad[(below % 32) as i32] + below;
+}
+
+fn wide(n : i32) : i64 {
+    let pad : i64[1024] = i64[1024];
+    for (let i : i32 = 0; i < 1024; i = i + 1) {
+        pad[i] = n as i64;
+    }
+    if (n == 0) { return 0; }
+    let below : i64 = wide(n - 1);
+    return pad[(below % 1024) as i32] + below;
+}
+
+fn main() : i32 {
+    let d : Future<i64> = spawn deep(2000);
+    let deepSum : i64 = await d;
+    if (deepSum != 2001000) { return 1; }
+    let w : Future<i64> = spawn wide(64);
+    let wideSum : i64 = await w;
+    if (wideSum != 2080) { return 2; }
+    return 0;
+}

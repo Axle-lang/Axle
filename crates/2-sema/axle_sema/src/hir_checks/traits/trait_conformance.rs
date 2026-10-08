@@ -386,7 +386,6 @@ fn subst_self(ty: &HirType, iface_id: TypeId, self_ty: &HirType) -> HirType {
         HirType::HeapWeak(inner) => HirType::HeapWeak(rec(inner)),
         HirType::Borrow(inner) => HirType::Borrow(rec(inner)),
         HirType::Nullable(inner) => HirType::Nullable(rec(inner)),
-        HirType::Task(inner) => HirType::Task(rec(inner)),
         HirType::Future(inner) => HirType::Future(rec(inner)),
         HirType::Range(inner) => HirType::Range(rec(inner)),
         HirType::Ptr(Some(inner)) => HirType::Ptr(Some(rec(inner))),

@@ -1,5 +1,6 @@
 // EXPECTED_EXIT: 0
-// THE threading torture — OS threads (`spawn` → `Task<T>`) crossed with the
+// THE threading torture — worker bodies on real OS threads (`Thread::run` →
+// `join()`) crossed with the
 // bounds-elision machinery, shared atomics, and a lock-guarded critical section.
 //
 // # Why threading belongs in an elision torture at all
@@ -8,16 +9,16 @@
 // body. The moment a second thread exists, two questions open that the
 // per-function proof never asked: does a fact proven about a container survive
 // another thread touching it, and does a value carried into a worker keep the
-// bound its caller proved? A worker that reads `a[i]` under a bound its spawner
+// bound its caller proved? A worker that reads `a[i]` under a bound its launcher
 // established is exactly the shape where an over-eager interprocedural fact
 // would turn into an out-of-bounds read on a thread the analysis never modelled.
 //
 // So the workers here are deliberately given real work over real buffers, with
-// indices bounded by values that cross the spawn boundary — and every result is
+// indices bounded by values that cross the thread boundary — and every result is
 // checked against a closed form, because a torn read or a wrongly-elided bound
 // shows up as a wrong total, not as a crash.
 //
-// # The two rules, unchanged
+// # The two rules
 //
 //   * every slot is written before it is read (`malloc<T>` does not zero);
 //   * no explicit `free()` — memory management is compiler-inferred, and an
@@ -26,19 +27,21 @@
 // Determinism is a requirement, not an accident: each worker owns a disjoint
 // slice, or accumulates through an atomic whose final value is order-independent
 // (addition commutes). Nothing here depends on scheduling order, so the exit
-// code is stable run to run.
+// code is stable run to run. Where only one worker writes a slot the result is
+// `set`; where several fold into one slot the guard is the atomic add, and the
+// exact total is the property precisely because that guard makes it exact.
 //
 // exit codes:
 //   0 — every claim held
-//  10..19 — a single spawned worker returning a computed value
-//  20..29 — several workers over disjoint slices of one array
-//  30..39 — shared AtomicI32 across threads (order-independent total)
+//  10..19 — a single worker thread returning a computed value
+//  20..29 — several worker threads over disjoint slices of one array
+//  30..39 — shared AtomicI32 across the main thread and its workers (order-independent total)
 //  40..49 — a lock-guarded critical section
-//  50..59 — workers whose index bound crossed the spawn boundary
-//  60..69 — threads crossed with a container built on the main thread
+//  50..59 — workers whose index bound crossed the thread boundary
+//  60..69 — worker threads crossed with a container built on the main thread
 use std::collections::ArrayList;
-use std::concurrent::AtomicI32;
-use std::concurrent::ReentrantLock;
+use std::concurrent::{AtomicI32, AtomicI64, ReentrantLock, Thread};
+use std::lang::IllegalStateException;
 
 // ---------------------------------------------------------------------------
 // A worker over a bounded prefix. `n` is the caller's promise; the callee still
@@ -67,16 +70,16 @@ class Slice {
     }
 }
 
-fn square(n : i64) : i64 {
-    return n * n;
+fn square(n : i64, out : AtomicI64) : void {
+    out.set(n * n);
 }
 
-// A worker with a loop whose bound crossed the spawn boundary.
-fn triangle(n : i64) : i64 {
+// A worker with a loop whose bound crossed the thread boundary.
+fn triangle(n : i64, out : AtomicI64) : void {
     let t : i64 = 0;
     let i : i64 = 0;
     while (i <= n) { t = t + i; i = i + 1; }
-    return t;
+    out.set(t);
 }
 
 fn bumpAtomic(ai : AtomicI32, times : i32) : void {
@@ -89,27 +92,37 @@ fn lockedBump(lock : ReentrantLock, ai : AtomicI32, times : i32) : void {
     while (i < times) {
         lock.lock();
         ai.incrementAndGet();
-        lock.unlock();
+        try {
+            lock.unlock();
+        } catch e : IllegalStateException {
+            return;
+        }
         i = i + 1;
     }
 }
 
-fn sliceWorker(s : Slice, lo : i64, hi : i64) : i64 {
-    return s.sumRange(lo, hi);
+fn sliceWorker(s : Slice, lo : i64, hi : i64, out : AtomicI64) : void {
+    out.set(s.sumRange(lo, hi));
 }
 
-fn main() : i32 {
+fn main() : i32 ! IllegalStateException {
     // ======================================================================
-    // 10s — one spawned worker returning a computed value
+    // 10s — one worker thread returning a computed value
     // ======================================================================
-    let t1 : Task<i64> = spawn square(12);
-    if (t1.join() != 144) { return 10; }
+    let o1 : AtomicI64 = new AtomicI64(0);
+    let t1 : Thread = Thread::run(square, 12, o1);
+    t1.join();
+    if (o1.get() != 144) { return 10; }
 
-    let t2 : Task<i64> = spawn triangle(100);
-    if (t2.join() != 5050) { return 11; }            // 100*101/2
+    let o2 : AtomicI64 = new AtomicI64(0);
+    let t2 : Thread = Thread::run(triangle, 100, o2);
+    t2.join();
+    if (o2.get() != 5050) { return 11; }             // 100*101/2
 
-    let t3 : Task<i64> = spawn triangle(0);
-    if (t3.join() != 0) { return 12; }
+    let o3 : AtomicI64 = new AtomicI64(0);
+    let t3 : Thread = Thread::run(triangle, 0, o3);
+    t3.join();
+    if (o3.get() != 0) { return 12; }
 
     // ======================================================================
     // 20s — several workers over DISJOINT slices of one array
@@ -118,14 +131,23 @@ fn main() : i32 {
     let s : Slice = new Slice(64);
     if (s.size() != 64) { return 20; }
 
-    let q0 : Task<i64> = spawn sliceWorker(s, 0, 16);
-    let q1 : Task<i64> = spawn sliceWorker(s, 16, 32);
-    let q2 : Task<i64> = spawn sliceWorker(s, 32, 48);
-    let q3 : Task<i64> = spawn sliceWorker(s, 48, 64);
-    let a0 : i64 = q0.join();
-    let a1 : i64 = q1.join();
-    let a2 : i64 = q2.join();
-    let a3 : i64 = q3.join();
+    let q0o : AtomicI64 = new AtomicI64(0);
+    let q1o : AtomicI64 = new AtomicI64(0);
+    let q2o : AtomicI64 = new AtomicI64(0);
+    let q3o : AtomicI64 = new AtomicI64(0);
+    let q0 : Thread = Thread::run(sliceWorker, s, 0, 16, q0o);
+    let q1 : Thread = Thread::run(sliceWorker, s, 16, 32, q1o);
+    let q2 : Thread = Thread::run(sliceWorker, s, 32, 48, q2o);
+    let q3 : Thread = Thread::run(sliceWorker, s, 48, 64, q3o);
+    q0.join();
+    q1.join();
+    q2.join();
+    q3.join();
+
+    let a0 : i64 = q0o.get();
+    let a1 : i64 = q1o.get();
+    let a2 : i64 = q2o.get();
+    let a3 : i64 = q3o.get();
 
     if (a0 != 120) { return 21; }                    // 0+1+..+15
     if (a1 != 376) { return 22; }                    // 16+..+31 = 16*16 + 120
@@ -145,10 +167,10 @@ fn main() : i32 {
     // value does not depend on interleaving: this is deterministic.
     // ======================================================================
     let ai : AtomicI32 = new AtomicI32(0);
-    let b0 : Task<void> = spawn bumpAtomic(ai, 250);
-    let b1 : Task<void> = spawn bumpAtomic(ai, 250);
-    let b2 : Task<void> = spawn bumpAtomic(ai, 250);
-    let b3 : Task<void> = spawn bumpAtomic(ai, 250);
+    let b0 : Thread = Thread::run(bumpAtomic, ai, 250);
+    let b1 : Thread = Thread::run(bumpAtomic, ai, 250);
+    let b2 : Thread = Thread::run(bumpAtomic, ai, 250);
+    let b3 : Thread = Thread::run(bumpAtomic, ai, 250);
     b0.join();
     b1.join();
     b2.join();
@@ -156,8 +178,8 @@ fn main() : i32 {
     if (ai.get() != 1000) { return 30; }
 
     // A second round on the same handle keeps accumulating.
-    let c0 : Task<void> = spawn bumpAtomic(ai, 12);
-    let c1 : Task<void> = spawn bumpAtomic(ai, 8);
+    let c0 : Thread = Thread::run(bumpAtomic, ai, 12);
+    let c1 : Thread = Thread::run(bumpAtomic, ai, 8);
     c0.join();
     c1.join();
     if (ai.get() != 1020) { return 31; }
@@ -169,38 +191,52 @@ fn main() : i32 {
     // ======================================================================
     let lock : ReentrantLock = new ReentrantLock();
     let la : AtomicI32 = new AtomicI32(0);
-    let l0 : Task<void> = spawn lockedBump(lock, la, 100);
-    let l1 : Task<void> = spawn lockedBump(lock, la, 100);
-    let l2 : Task<void> = spawn lockedBump(lock, la, 100);
+    let l0 : Thread = Thread::run(lockedBump, lock, la, 100);
+    let l1 : Thread = Thread::run(lockedBump, lock, la, 100);
+    let l2 : Thread = Thread::run(lockedBump, lock, la, 100);
     l0.join();
     l1.join();
     l2.join();
     if (la.get() != 300) { return 40; }
 
     // ======================================================================
-    // 50s — workers whose loop bound crossed the spawn boundary
+    // 50s — workers whose loop bound crossed the thread boundary
     // ======================================================================
-    let w0 : Task<i64> = spawn triangle(10);
-    let w1 : Task<i64> = spawn triangle(20);
-    let w2 : Task<i64> = spawn triangle(30);
-    let r0 : i64 = w0.join();
-    let r1 : i64 = w1.join();
-    let r2 : i64 = w2.join();
+    let r0o : AtomicI64 = new AtomicI64(0);
+    let r1o : AtomicI64 = new AtomicI64(0);
+    let r2o : AtomicI64 = new AtomicI64(0);
+    let w0 : Thread = Thread::run(triangle, 10, r0o);
+    let w1 : Thread = Thread::run(triangle, 20, r1o);
+    let w2 : Thread = Thread::run(triangle, 30, r2o);
+    w0.join();
+    w1.join();
+    w2.join();
+
+    let r0 : i64 = r0o.get();
+    let r1 : i64 = r1o.get();
+    let r2 : i64 = r2o.get();
+
     if (r0 != 55) { return 50; }                     // 10*11/2
     if (r1 != 210) { return 51; }                    // 20*21/2
     if (r2 != 465) { return 52; }                    // 30*31/2
     if (r0 + r1 + r2 != 730) { return 53; }
 
-    // Squares of a spread of magnitudes, each on its own thread.
-    let sq0 : Task<i64> = spawn square(0);
-    let sq1 : Task<i64> = spawn square(-7);
-    let sq2 : Task<i64> = spawn square(100000);
-    if (sq0.join() != 0) { return 54; }
-    if (sq1.join() != 49) { return 55; }
-    if (sq2.join() != 10000000000) { return 56; }    // 1e10 fits in i64
+    // Squares of a spread of magnitudes, each its own worker thread.
+    let s0o : AtomicI64 = new AtomicI64(0);
+    let s1o : AtomicI64 = new AtomicI64(0);
+    let s2o : AtomicI64 = new AtomicI64(0);
+    let sq0 : Thread = Thread::run(square, 0, s0o);
+    let sq1 : Thread = Thread::run(square, -7, s1o);
+    let sq2 : Thread = Thread::run(square, 100000, s2o);
+    sq0.join();
+    sq1.join();
+    sq2.join();
+    if (s0o.get() != 0) { return 54; }
+    if (s1o.get() != 49) { return 55; }
+    if (s2o.get() != 10000000000) { return 56; }     // 1e10 fits in i64
 
     // ======================================================================
-    // 60s — threads crossed with a container built on the main thread
+    // 60s — worker threads crossed with a container built on the main thread
     // ======================================================================
     let buf : ArrayList<i64> = new ArrayList<i64>();
     let bi : i64 = 0;
@@ -212,19 +248,23 @@ fn main() : i32 {
     while (bk < 16) { bsum = bsum + (buf.get(bk) ?? -1); bk = bk + 1; }
     if (bsum != 360) { return 61; }
 
-    // Spawn work alongside the container, then re-read it: the container's
+    // Worker threads alongside the container, then re-read it: the container's
     // proven size must survive the threads existing at all.
-    let p0 : Task<i64> = spawn triangle(15);
-    let p1 : Task<i64> = spawn square(9);
-    if (p0.join() != 120) { return 62; }             // 15*16/2
-    if (p1.join() != 81) { return 63; }
+    let p0o : AtomicI64 = new AtomicI64(0);
+    let p1o : AtomicI64 = new AtomicI64(0);
+    let p0 : Thread = Thread::run(triangle, 15, p0o);
+    let p1 : Thread = Thread::run(square, 9, p1o);
+    p0.join();
+    p1.join();
+    if (p0o.get() != 120) { return 62; }             // 15*16/2
+    if (p1o.get() != 81) { return 63; }
     if (buf.size() != 16) { return 64; }
     let bsum2 : i64 = 0;
     let bk2 : i32 = 0;
     while (bk2 < 16) { bsum2 = bsum2 + (buf.get(bk2) ?? -1); bk2 = bk2 + 1; }
     if (bsum2 != 360) { return 65; }
 
-    // The slice is still intact after every worker that read it has joined.
+    // The slice is still intact after every worker that read it was joined.
     if (s.sumRange(0, 64) != 2016) { return 66; }
 
     return 0;

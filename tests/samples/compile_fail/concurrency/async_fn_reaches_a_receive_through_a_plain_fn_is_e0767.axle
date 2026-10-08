@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0767
+// The parking call is one frame away: `take` is a plain function whose own
+// frame parks at the `receive`, and the `async fn` calls `take` directly. The
+// distance does not change what shares the machine's stack.
+
+use std::concurrent::Async;
+use std::concurrent::UnboundedChannel;
+
+fn take(ch : UnboundedChannel) : i32 ! InterruptedException {
+    return ch.receive() + 1;
+}
+
+async fn outer(ch : UnboundedChannel) : i32 ! InterruptedException {
+    await Async::sleep(1);
+    return take(ch);
+}
+
+fn main() : i32 {
+    return 0;
+}

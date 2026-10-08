@@ -16,7 +16,7 @@ use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{CrateId, HirProgram};
 
 use super::ctx::{LowerCtx, LoweringOptions};
-use super::passes::{annotation_check, target_filter};
+use super::passes::{annotation_check, link_libs, target_filter};
 use super::pipeline::{CrateFront, SemaPipeline};
 use crate::{SemanticError, Transform};
 
@@ -52,7 +52,8 @@ pub struct AnalyzeOptions<'a> {
     /// `true` when compiling a stdlib `.axle` source file.
     /// Suppresses `E0014` for exception types like `IOException`
     /// that are referenced in `throws` clauses but not declared as
-    /// classes in the same file.
+    /// classes in the same file, and holds the source's annotations to
+    /// the stdlib's vocabulary, where `@wait` exists.
     pub is_stdlib_module: bool,
     /// The module path this source declares its types under (`"std/net"`).
     ///
@@ -153,6 +154,15 @@ impl<'a> AnalyzeOptions<'a> {
         self.target.clone().unwrap_or_else(TargetFacts::host)
     }
 
+    /// Every annotation a source analysed under these options may write, with
+    /// its one-line description, for an editor: the vocabulary the check holds
+    /// that source to, chosen where the check's is (`LoweringOptions::annotations`).
+    pub fn declaration_annotations(&self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        LoweringOptions::from_analyze(self)
+            .annotations()
+            .described()
+    }
+
     /// Standard CLI / codegen path: no stdlib metadata, all checks
     /// at their default permissivity, inliner on. Equivalent to
     /// [`AnalyzeOptions::default`] but easier to read at call sites.
@@ -234,6 +244,16 @@ impl<'a> AnalyzeOptions<'a> {
             .with_require_main(false)
     }
 
+    /// Like [`Self::for_lsp`], for a document the editor opened inside the
+    /// stdlib's own `.axle` source tree, held to the stdlib vocabulary
+    /// (`@wait(parks)` included) rather than a program's.
+    pub fn for_lsp_stdlib(meta: &'a StdlibMetadata) -> Self {
+        Self {
+            is_stdlib_module: true,
+            ..Self::for_lsp(meta)
+        }
+    }
+
     /// Builder-style toggle for the pass profiler. The verbose CLI
     /// path sets this; every other caller leaves it `None`.
     pub fn with_profiler(mut self, profiler: &'a axle_common::Profiler) -> Self {
@@ -277,12 +297,22 @@ pub fn build_hir_with_opts(
     ast: &Program,
     opts: AnalyzeOptions<'_>,
 ) -> Result<HirProgram, Vec<SemanticError>> {
-    let (ast, pre_lower_errors) = vet_and_select(ast, &opts);
+    let ctx = ctx_from_opts(&opts);
+    let (ast, pre_lower_errors) = vet_and_select(ast, &ctx.opts);
     if !pre_lower_errors.is_empty() {
         return Err(pre_lower_errors);
     }
-    let ctx = ctx_from_opts(&opts);
-    build_with_ctx(&ast, ctx, opts.profiler)
+    let libs = link_libs::named_by([&*ast]);
+    build_with_ctx(&ast, ctx, opts.profiler).map(|hir| with_link_libs(hir, libs))
+}
+
+/// Publish the libraries the selected programs import on `hir`.
+///
+/// Written once, after the pass schedule, by the entry point that owns the
+/// selection, so no pass sees a half-written list.
+fn with_link_libs(mut hir: HirProgram, libs: Vec<String>) -> HirProgram {
+    hir.set_link_libs(libs);
+    hir
 }
 
 /// Refuse any unknown `@<name>`, then drop the declarations this build's target
@@ -290,13 +320,15 @@ pub fn build_hir_with_opts(
 ///
 /// The one door for every entry path, so one source cannot compile to two
 /// programs. The vocabulary check reads the *unfiltered* `ast`: a misspelling
-/// is wrong on every target.
+/// is wrong on every target. It reads the options lowering reads, so the
+/// vocabulary a refusal is judged against and the target a declaration is
+/// selected for are the ones every lowering after it sees.
 fn vet_and_select<'a>(
     ast: &'a Program,
-    opts: &AnalyzeOptions<'_>,
+    options: &LoweringOptions,
 ) -> (Cow<'a, Program>, Vec<SemanticError>) {
-    let mut errors = annotation_check::check(ast);
-    let (filtered, target_errors) = target_filter::apply(ast, &opts.target_facts());
+    let mut errors = annotation_check::check(ast, options.annotations());
+    let (filtered, target_errors) = target_filter::apply(ast, &options.target_facts);
     errors.extend(target_errors);
     (filtered, errors)
 }
@@ -320,11 +352,12 @@ pub fn build_hir_recovering_with_opts(
     ast: &Program,
     opts: AnalyzeOptions<'_>,
 ) -> (HirProgram, Vec<SemanticError>) {
-    let (ast, mut pre_lower_errors) = vet_and_select(ast, &opts);
     let ctx = ctx_from_opts(&opts);
+    let (ast, mut pre_lower_errors) = vet_and_select(ast, &ctx.opts);
+    let libs = link_libs::named_by([&*ast]);
     let (hir, errors) = SemaPipeline::new(&ast, ctx, opts.profiler).run_recovering();
     pre_lower_errors.extend(errors);
-    (hir, pre_lower_errors)
+    (with_link_libs(hir, libs), pre_lower_errors)
 }
 
 /// Workspace entry point — lower N dependency-ordered crates into one
@@ -358,7 +391,7 @@ pub fn build_workspace_with_opts(
     let mut selected = Vec::with_capacity(crates.len());
     let mut pre_lower_errors = Vec::new();
     for c in crates {
-        let (ast, errors) = vet_and_select(&c.program, &opts);
+        let (ast, errors) = vet_and_select(&c.program, &ctx.opts);
         pre_lower_errors.extend(errors);
         selected.push(ast);
     }
@@ -374,7 +407,11 @@ pub fn build_workspace_with_opts(
             ast,
         })
         .collect();
-    SemaPipeline::new_workspace(fronts, crate_names, root_bin, ctx, opts.profiler).run()
+    // Every crate's: one binary, one link line.
+    let libs = link_libs::named_by(selected.iter().map(|ast| &**ast));
+    SemaPipeline::new_workspace(fronts, crate_names, root_bin, ctx, opts.profiler)
+        .run()
+        .map(|hir| with_link_libs(hir, libs))
 }
 
 #[cfg(test)]
@@ -406,5 +443,18 @@ mod tests {
             "expected NoMainFunction diagnostic, got {:?}",
             err
         );
+    }
+
+    /// The editor is shown what the check accepts: `@wait` to a stdlib
+    /// module, never to a program.
+    #[test]
+    fn test_declaration_annotations_follow_the_compilation() {
+        let proposes_wait = |options: AnalyzeOptions<'_>| {
+            options
+                .declaration_annotations()
+                .any(|(name, _)| name == axle_ast::WAIT)
+        };
+        assert!(!proposes_wait(AnalyzeOptions::for_user()));
+        assert!(proposes_wait(AnalyzeOptions::for_stdlib()));
     }
 }

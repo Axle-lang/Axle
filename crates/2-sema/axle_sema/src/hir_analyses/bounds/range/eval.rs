@@ -362,9 +362,9 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         | HirExprKind::Downgrade(inner)
         | HirExprKind::UpgradeWeak(inner)
         | HirExprKind::WeakDec(inner)
-        | HirExprKind::Spawn(inner)
-        | HirExprKind::TaskIsAlive(inner)
-        | HirExprKind::FutureIsDone(inner) => descend_opaque(ctx, env, inner, stamp),
+        | HirExprKind::HandleIsDone(inner)
+        | HirExprKind::HandleIsAlive(inner) => descend_opaque(ctx, env, inner, stamp),
+        HirExprKind::Spawn(spawn) => descend_opaque(ctx, env, &mut spawn.call, stamp),
         HirExprKind::TryUnwrapShared(u) => descend_opaque(ctx, env, &mut u.inner, stamp),
         HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
             descend_opaque(ctx, env, inner, stamp)

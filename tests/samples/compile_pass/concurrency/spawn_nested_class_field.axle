@@ -1,16 +1,16 @@
 // EXPECTED_EXIT: 42
 // A `spawn` that captures a *class-typed field* of a heap object composed in
-// a narrower scope. `spawn worker(job.dayState)` extracts the `DayState*` out
-// of `job`'s field into the thunk's capture struct; the worker reads
-// `ds.x` from another thread after the inner scope has exited.
+// a narrower scope. `spawn worker(job.dayState, released)` extracts the
+// `DayState*` out of `job`'s field into the thunk's capture struct; the worker
+// reads `ds.x` from another thread after the inner scope has exited.
 //
-// Regression guard: escape analysis must peel the `job.dayState` field read
-// to its receiver and mark `job` as escaping, so `job` is NOT stack/arena
-// promoted and its destructor does not fire at the inner-scope exit — which
-// would free the `DayState` the worker still points at (a use-after-free that
-// surfaced as a garbage exit code / SIGSEGV). The receiver-peel lives in
-// `escape::collector::mark_if_heap` and `escape::arena::FrameWalker`.
-// The worker burns a long loop so the inner scope exits well before `join`.
+// Escape analysis must peel the `job.dayState` read to its receiver and mark
+// `job` escaping, or `job` is promoted and its destructor frees the `DayState`
+// the worker still reads (`escape::collector::mark_if_heap`,
+// `escape::arena::FrameWalker`). `worker` spins on `released`, set only after
+// the inner scope closes, so the read provably follows that exit.
+
+use std::concurrent::AtomicI32;
 
 class DayState {
     pub(file) x : i32;
@@ -28,21 +28,21 @@ class Job {
     }
 }
 
-fn worker(ds : DayState) : i32 {
-    let s : i64 = 0;
-    let i : i64 = 0;
-    while (i < 10000000) {
-        s = s + i;
-        i = i + 1;
+fn worker(ds : DayState, released : AtomicI32) : i32 {
+    let open : i32 = released.get();
+    while (open == 0) {
+        open = released.get();
     }
     return ds.x;
 }
 
 fn main() : i32 {
-    let f : Task<i32>;
+    let released : AtomicI32 = new AtomicI32(0);
+    let f : Future<i32>;
     {
         let job : Job = new Job(new DayState(42));
-        f = spawn worker(job.dayState);
+        f = spawn worker(job.dayState, released);
     }
-    return f.join();
+    released.incrementAndGet();
+    return await f;
 }

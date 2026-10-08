@@ -41,6 +41,15 @@ pub(in crate::hir_codegen) fn needs_hash_seed(cg: &ProgramCodegen<'_, '_>) -> bo
     cg.hir.uses_hash_key
 }
 
+/// Whether a function of the final HIR allocates in the arena, so `main` must
+/// hand the runtime the four operations that move this program's arena globals
+/// in and out of the context that owns them — sema's
+/// [`axle_hir::HirProgram::uses_arena`], which says which way a wrong answer
+/// fails.
+pub(in crate::hir_codegen) fn needs_arena_ops(cg: &ProgramCodegen<'_, '_>) -> bool {
+    cg.hir.uses_arena
+}
+
 /// Whether a heap array's `[capacity | length]` header, once written at
 /// allocation, is never rewritten at that address — the premise
 /// `!invariant.load` asserts to LLVM about a length load

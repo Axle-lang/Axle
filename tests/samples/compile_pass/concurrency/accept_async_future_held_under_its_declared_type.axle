@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// `acceptAsync()` is declared to answer a `Future<Socket>`, and a binding
+// written with that very type holds it: the class's handle representation is
+// the compiler's business, not a second spelling of the type the program must
+// match. The future is held while a client dials, then awaited.
+//
+// exit codes:
+//  1 — the accepted socket is not connected
+use std::net::ServerSocket;
+use std::net::Socket;
+
+fn main() : i32 ! IOException {
+    let srv : ServerSocket = new ServerSocket(0);
+    srv.bind();
+    let pending : Future<Socket> = srv.acceptAsync();
+    let client : Socket = new Socket("127.0.0.1", srv.getLocalPort());
+    client.connect();
+    let peer : Socket = await pending;
+    let connected : bool = peer.isConnected();
+    peer.close();
+    client.close();
+    srv.close();
+    if (!connected) {
+        return 1;
+    }
+    return 0;
+}

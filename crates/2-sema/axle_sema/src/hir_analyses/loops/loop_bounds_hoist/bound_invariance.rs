@@ -55,9 +55,10 @@ fn disqualifies(expr: &HirExpr) -> bool {
         NodeEffect::ReadField => place_key(expr).is_none(),
         // Control handed to code that can store anywhere — a constructor
         // included — or that releases a buffer and can run a destructor.
-        NodeEffect::Call(_) | NodeEffect::Construct | NodeEffect::Release | NodeEffect::Suspend => {
-            true
-        }
+        NodeEffect::Call(_)
+        | NodeEffect::Construct
+        | NodeEffect::Release
+        | NodeEffect::TaskRuntime => true,
         // The bound is re-evaluated every iteration, so a write inside it
         // (`while (i < n++)`) moves it every time — and the `mutated` set is
         // built from the loop *body* alone, so it never sees this write.

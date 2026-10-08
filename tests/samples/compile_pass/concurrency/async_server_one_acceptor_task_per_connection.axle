@@ -1,0 +1,96 @@
+// EXPECTED_EXIT: 0
+// The accepted server shape, reduced to its two load-bearing rules: ONE
+// coroutine awaits the listener, and every accepted connection is handed to
+// its own `spawn`ed task that reads, echoes and closes on a handle no other
+// task shares.
+//
+// One acceptor is this sample's layout, not a reactor limit: a ready
+// descriptor wakes every task awaiting it. Accepting recurses rather than
+// loops (a loop `await` in an `async fn` is E0721); serving is concurrent
+// because each level hands its connection to a task and takes the next.
+//
+// Every wait is bounded by `.timeout(ms)` (the tasks' through the acceptor's),
+// so an expired deadline lands on its own exit code, not a hang.
+//
+// exit codes:
+//  1 — a client's echo was wrong
+//  2 — the acceptor served fewer connections than it was asked for
+//  3 — the shared served counter disagrees with the connection count
+//  4 — a client or the acceptor outlived its deadline (TimeoutException)
+//  5 — an IOException escaped
+
+use std::concurrent::AtomicI32;
+use std::net::ServerSocket;
+use std::net::Socket;
+
+// Generous, because the corpus runs on a loaded machine: the deadline exists to
+// turn a deadlock into a code, not to time a correct round trip.
+const ROUND_TRIP_DEADLINE_MS : i32 = 4000;
+
+// Reads one request, echoes it back and records the connection as served.
+// Returns 1, so the fan-in over the handlers adds up to their count.
+fn serveConnection(conn : Socket, served : AtomicI32) : i32 ! IOException {
+    let request : string = await conn.readAsync(64);
+    await conn.writeAsync("echo:" + request);
+    conn.close();
+    served.incrementAndGet();
+    return 1;
+}
+
+// Accepts `n` connections, one per recursion level, each served by its own
+// task. `conn` stays owned here for the whole recursion, so the task that reads
+// it outlives the iteration that accepted it without a close underneath.
+async fn acceptLoop(listener : ServerSocket, served : AtomicI32, n : i32) : i32 ! IOException {
+    if (n == 0) { return 0; }
+    let conn : Socket = await listener.acceptAsync();
+    let handler : Future<i32> = spawn serveConnection(conn, served);
+    let rest : i32 = await acceptLoop(listener, served, n - 1);
+    return (await handler) + rest;
+}
+
+// One connection, one round trip, run as a coroutine the caller drains.
+async fn oneClient(port : i32, payload : string) : i32 ! IOException {
+    let s : Socket = new Socket("127.0.0.1", port);
+    await s.connectAsync();
+    await s.writeAsync(payload);
+    let reply : string = await s.readAsync(64);
+    s.close();
+    if (reply.equals("echo:" + payload)) { return 1; }
+    return 0;
+}
+
+fn main() : i32 {
+    try {
+        let srv : ServerSocket = new ServerSocket(0);
+        srv.bind();
+        let port : i32 = srv.getLocalPort();
+
+        let served : AtomicI32 = new AtomicI32(0);
+
+        // The clients first: each waits for its own echo, so all four are in
+        // flight while the acceptor below runs.
+        let clients : Future<i32>[4];
+        for (i of 0..4) {
+            clients[i] = oneClient(port, "req-" + i.toString());
+        }
+        let handlers : Future<i32> = acceptLoop(srv, served, 4);
+
+        let echoed : i32 = 0;
+        for (i of 0..4) {
+            echoed = echoed + clients[i].timeout(ROUND_TRIP_DEADLINE_MS);
+        }
+        let handled : i32 = handlers.timeout(ROUND_TRIP_DEADLINE_MS);
+        srv.close();
+
+        if (echoed != 4) { return 1; }
+        if (handled != 4) { return 2; }
+        if (served.get() != 4) { return 3; }
+        return 0;
+    } catch e : TimeoutException {
+        println(e.message);
+        return 4;
+    } catch e : IOException {
+        println(e.message);
+        return 5;
+    }
+}

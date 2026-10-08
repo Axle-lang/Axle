@@ -1,15 +1,10 @@
 // EXPECTED_EXIT: 0
-// A `throw` inside a spawned function must propagate to the joiner's
-// catch. The throw arms the worker thread's exception slot and returns
-// normally (the polling model), but that slot dies with the thread —
-// so the worker captures the raise into a StashedException and
-// `axle_thread_await` re-stashes it on the joiner, where the `.join()`
-// site's post-call poll routes it to the catch (the same single channel
-// coroutines use). Before the fix the worker's slot died unread and the
-// catch never fired.
+// A `throw` inside a spawned function reaches the awaiter's catch: the task
+// captures the raise before its slot dies, `axle_await` re-stashes it on the
+// awaiting frame, and the `await` site's post-call poll routes it.
 //
 // exit codes: 1 — a non-throwing spawn lost its value;
-//             2 — the throw was swallowed (join returned instead of catching)
+//             2 — the throw was swallowed (await returned instead of catching)
 
 fn answer() : i32 {
     return 42;
@@ -20,17 +15,17 @@ fn boom() : i32 ! ArithmeticException {
 }
 
 fn main() : i32 {
-    // A non-throwing spawn still hands its value back through join.
-    let ok : Task<i32> = spawn answer();
-    if (ok.join() != 42) {
+    // A non-throwing spawn still hands its value back through await.
+    let ok : Future<i32> = spawn answer();
+    if (await ok != 42) {
         return 1;
     }
 
-    // A throwing spawn surfaces its exception at the join, inside the try.
+    // A throwing spawn surfaces its exception at the await, inside the try.
     try {
-        let bad : Task<i32> = spawn boom();
-        let r : i32 = bad.join();
-        return 2; // unreachable: join must throw
+        let bad : Future<i32> = spawn boom();
+        let r : i32 = await bad;
+        return 2; // unreachable: await must throw
     } catch e : ArithmeticException {
         return 0;
     }

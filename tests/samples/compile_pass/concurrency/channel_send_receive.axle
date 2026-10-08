@@ -11,7 +11,7 @@ fn producer(ch : UnboundedChannel) : void ! InterruptedException {
 fn main() : i32 ! InterruptedException, IOException {
     let ch : UnboundedChannel = new UnboundedChannel();
     defer ch.close();
-    let p : Task<void> = spawn producer(ch);
-    p.join();
+    let p : Future<void> = spawn producer(ch);
+    await p;
     return ch.tryReceive();
 }

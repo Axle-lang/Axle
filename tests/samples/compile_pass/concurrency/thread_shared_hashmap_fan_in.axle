@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × `Shared<T>` × `HashMap<K, Shared<V>>` × rehash.
+//
+// The `ArrayList` sibling's map twin: `put` incs, while `__insertRaw` reached
+// from `__rehashInto` with a moved value must not. Forty entries per worker
+// force a rehash with live refcounted values, on four OS threads on the atomic
+// path. A wrong inc frees a value early; each sum is folded atomically.
+//
+// exit codes:
+//  1 — the fan-in total disagreed (a worker lost entries across its rehash)
+
+use std::collections::HashMap;
+use std::concurrent::{AtomicI32, Thread};
+use std::lang::IllegalStateException;
+
+class Node {
+    pub(file) v : i32;
+
+    constructor(val : i32) {
+        self.v = val;
+    }
+}
+
+// Worker body: 40 shared nodes under 40 distinct keys; folds Σ of their
+// values into `out`, or leaves it untouched if the map lost an entry.
+fn buildAndSum(base : i32, n : i32, out : AtomicI32) : void {
+    let m : HashMap<i64, Shared<Node>> = new HashMap<i64, Shared<Node>>();
+    let acc : i32 = 0;
+    for (i of 0..n) {
+        let node : Shared<Node> = new shared Node(base + i);
+        acc = acc + node.v;
+        m.put(i as i64, node);
+    }
+    if (m.size() != n) {
+        return;
+    }
+    out.addAndGet(acc);
+}
+
+fn main() : i32 ! IllegalStateException {
+    let out : AtomicI32 = new AtomicI32(0);
+
+    let a : Thread = Thread::run(buildAndSum, 0, 40, out);
+    let b : Thread = Thread::run(buildAndSum, 100, 40, out);
+    let c : Thread = Thread::run(buildAndSum, 200, 40, out);
+    let d : Thread = Thread::run(buildAndSum, 300, 40, out);
+
+    a.join();
+    b.join();
+    c.join();
+    d.join();
+
+    // Thread t sums (100·t + i) for i in 0..40 = 4000·t + 780.
+    // Σ over t = 0..3: 4000·(0+1+2+3) + 4·780 = 24000 + 3120 = 27120.
+    if (out.get() != 27120) { return 1; }
+    return 0;
+}

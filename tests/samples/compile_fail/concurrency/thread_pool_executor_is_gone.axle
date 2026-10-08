@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0756
+// The task model owns worker scheduling, so no executor class is exposed to
+// source. `std::concurrent::ThreadPoolExecutor` must not resolve — a refusal at
+// the `use` line, not a failure two phases later.
+use std::concurrent::ThreadPoolExecutor;
+
+fn main() : void {
+}

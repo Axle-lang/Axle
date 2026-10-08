@@ -377,7 +377,7 @@ mod tests {
 
     /// A runtime call whose row writes nothing — the exception poll — can
     /// neither mark nor swap the arena, so the door neither flushes the cursor
-    /// before it nor reloads the chunk after it. A row that may (`axle_coro_await`,
+    /// before it nor reloads the chunk after it. A row that may (`axle_await`,
     /// which parks) still gets both: the contrast that shows the skip is the
     /// row's verdict and not a lost sync.
     #[test]
@@ -406,7 +406,7 @@ mod tests {
         );
 
         let handle = cg.types().int(IntBits::B64).const_zero();
-        RuntimeCall::new(&mut cg, symbol::CORO_AWAIT)
+        RuntimeCall::new(&mut cg, symbol::AWAIT)
             .arg(handle)
             .build_basic(labels::LL_NOOP)
             .expect("the await must lower");

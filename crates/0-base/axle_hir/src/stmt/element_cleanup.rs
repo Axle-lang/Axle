@@ -60,8 +60,11 @@ pub enum ArrayElementCleanup {
     /// Owned `string` element — `axle_string_free(slot)` runs on every non-null
     /// slot before the buffer is freed (bare type, no class id — CONV-016; safe
     /// on a literal's static tag and on a zeroed unwritten slot). Stamped only
-    /// for a collection's backing element-owning `string[]` field, never a plain
-    /// user `string[]` whose elements may alias or be borrowed.
+    /// where every slot is proven the array's own: a collection's backing
+    /// element-owning `string[]` field, a local `string[]` whose every store is
+    /// a fresh owner (`ffi_string_ownership`'s array pass), and the `string[]`
+    /// an awaited join mints. Never a `string[]` whose elements may alias or be
+    /// borrowed.
     FreeString,
     /// `Weak<U>` element — a **non-owning** weak reference. Codegen emits the
     /// null-safe `axle_weak_decrement(slot)` on every non-null slot, never a
@@ -210,10 +213,8 @@ impl ArrayElementCleanup {
             // is not one of these — it is a `HeapOwned` of a buffer, above.
             HirType::Array { .. } | HirType::Vec { .. } | HirType::Tuple(_) => Self::None,
             // A handle whose storage the runtime owns — the coroutine frame
-            // behind a `Task`/`Future`, a function's code, a range's bounds.
-            HirType::Task(_) | HirType::Future(_) | HirType::Function(_) | HirType::Range(_) => {
-                Self::None
-            }
+            // behind a `Future`, a function's code, a range's bounds.
+            HirType::Future(_) | HirType::Function(_) | HirType::Range(_) => Self::None,
             // Scalars, and the two types no slot holds a live value of.
             HirType::I8
             | HirType::I16
@@ -431,7 +432,6 @@ mod tests {
                 elem: Box::new(HirType::F32),
                 lanes: 4,
             },
-            HirType::Task(Box::new(HirType::I32)),
             HirType::Future(Box::new(HirType::I32)),
             HirType::Range(Box::new(HirType::I64)),
             HirType::TypeParam(0),

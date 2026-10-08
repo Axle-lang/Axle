@@ -39,7 +39,6 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
@@ -80,7 +79,6 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
@@ -123,52 +121,11 @@ impl HirType {
             | HirType::String
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::Ptr(_)
             | HirType::TypeParam(_) => None,
-        }
-    }
-
-    /// The result type carried by a concurrency handle: `Some(&T)` for
-    /// `Task<T>` (thread world) and `Future<T>` (async world), `None`
-    /// for any other type. Single accessor for the "unwrap a handle's
-    /// inner" model operation the spawn / await / segmenter paths share,
-    /// so a third concurrency world would extend one match, not several.
-    pub fn handle_inner(&self) -> Option<&HirType> {
-        match self {
-            HirType::Task(inner) | HirType::Future(inner) => Some(inner),
-            HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::U8
-            | HirType::U16
-            | HirType::U32
-            | HirType::U64
-            | HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-            | HirType::Unit
-            | HirType::String
-            | HirType::ArenaRef(..)
-            | HirType::HeapOwned(_)
-            | HirType::HeapShared(_)
-            | HirType::HeapWeak(_)
-            | HirType::Borrow(_)
-            | HirType::Ptr(_)
-            | HirType::Array { .. }
-            | HirType::Tuple(_)
-            | HirType::Function(_)
-            | HirType::Nullable(_)
-            | HirType::Range(_)
-            | HirType::Vec { .. }
-            | HirType::User(_)
-            | HirType::TypeParam(_)
-            | HirType::Error => None,
         }
     }
 
@@ -208,7 +165,6 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
@@ -253,7 +209,6 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
@@ -298,7 +253,6 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
@@ -341,7 +295,6 @@ impl HirType {
             | HirType::String
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
@@ -536,33 +489,6 @@ mod tests {
     fn test_peel_nullable_does_not_reach_inside_another_wrapper() {
         let t = HirType::HeapOwned(Box::new(HirType::Nullable(Box::new(cls()))));
         assert_eq!(*t.clone().peel_nullable(), t);
-    }
-
-    // ── handle_inner ────────────────────────────────────────────────────────
-
-    #[test]
-    fn test_handle_inner_answers_for_a_task_and_a_future() {
-        assert_eq!(
-            HirType::Task(Box::new(HirType::I32)).handle_inner(),
-            Some(&HirType::I32)
-        );
-        assert_eq!(
-            HirType::Future(Box::new(HirType::I32)).handle_inner(),
-            Some(&HirType::I32)
-        );
-    }
-
-    #[test]
-    fn test_handle_inner_declines_everything_that_is_not_a_handle() {
-        for t in non_class() {
-            assert!(t.handle_inner().is_none(), "{t:?} is not a handle");
-        }
-        assert!(cls().handle_inner().is_none());
-        assert!(
-            HirType::Nullable(Box::new(HirType::Task(Box::new(HirType::I32))))
-                .handle_inner()
-                .is_none()
-        );
     }
 
     // ── with_class_id ───────────────────────────────────────────────────────

@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0767
+// The chain runs through a method body. `Relay.mid` is the frame that calls the
+// awaiting `helper`, so the machine and `mid`'s frame share one stack exactly as
+// if the call had been written in `outer` — the receiver changes the addressing,
+// not the frame.
+
+use std::concurrent::Async;
+
+fn helper(k : i32) : i32 {
+    await Async::sleep(1);
+    return k + 1;
+}
+
+class Relay {
+    constructor() {}
+
+    pub fn mid(self, k : i32) : i32 {
+        return helper(k);
+    }
+}
+
+async fn outer(relay : Relay, k : i32) : i32 {
+    let a : i32 = relay.mid(k);
+    await Async::sleep(1);
+    return a;
+}
+
+fn main() : i32 {
+    return 0;
+}

@@ -1,6 +1,6 @@
 // EXPECT_ERROR: E0510
-// `Task<T>` is one-shot: the runtime drains the slot on the first
-// `.join()`. A second join would read through a drained promise —
+// `Future<T>` is one-shot: the runtime drains the slot on the first
+// `await`. A second await would read through a drained promise —
 // the linear analyser tracks the handle binding and rejects the
 // re-consumption.
 
@@ -9,8 +9,8 @@ fn work() : i32 {
 }
 
 fn main() : void {
-    let f : Task<i32> = spawn work();
-    let a : i32 = f.join();
-    let b : i32 = f.join();
+    let f : Future<i32> = spawn work();
+    let a : i32 = await f;
+    let b : i32 = await f;
     println(a + b);
 }

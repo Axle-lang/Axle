@@ -161,7 +161,10 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
                     f(Field::bare("arg_range", format!("#{index} {range:?}")));
                 }
                 if !site.unwind_cleanups.stmts.is_empty() {
-                    f(Field::bare("unwind", format!("{:?}", site.unwind_cleanups)));
+                    f(Field::bare(
+                        "unwind",
+                        format!("{:?}", site.unwind_cleanups.stmts),
+                    ));
                 }
             }
         }
@@ -228,12 +231,17 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
 
         // ── concurrency ─────────────────────────────────────────────────────
         HirExprKind::Await(a) => {
-            f(Field::bare("runtime", format!("{:?}", a.runtime)));
             f(Field::bare("unwind", format!("{:?}", a.unwind.cleanups())));
         }
         HirExprKind::AwaitTimeout(a) => {
             f(Field::bare("unwind", format!("{:?}", a.unwind.cleanups())));
         }
+        HirExprKind::Spawn(s) => {
+            f(Field::bare("runtime", format!("{:?}", s.runtime)));
+            f(Field::bare("result", format!("{:?}", s.result)));
+            f(Field::bare("unwind", format!("{:?}", s.unwind.cleanups())));
+        }
+        HirExprKind::JoinCreate(j) => f(Field::bare("elem_drop", format!("{:?}", j.elem_drop))),
         HirExprKind::Closure(c) => {
             f(Field::bare("tier", format!("{:?}", c.env_tier)));
             f(Field::bare("escape", format!("{:?}", c.escape)));
@@ -273,12 +281,10 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
         | HirExprKind::UpgradeWeak(_)
         | HirExprKind::WeakDec(_)
         | HirExprKind::TypeCheck(_)
-        | HirExprKind::Spawn(_)
         | HirExprKind::AsyncBlock(_)
-        | HirExprKind::TaskIsAlive(_)
-        | HirExprKind::FutureIsDone(_)
+        | HirExprKind::HandleIsDone(_)
+        | HirExprKind::HandleIsAlive(_)
         | HirExprKind::CoroCreate(_)
-        | HirExprKind::JoinCreate(_)
         | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
         | HirExprKind::EnvCapture(_)
@@ -291,7 +297,10 @@ mod tests {
     use axle_diagnostics::Span;
 
     use crate::decision::fields::for_each;
-    use crate::{HirExpr, HirExprKind, HirNodeId, HirType};
+    use crate::{
+        AsyncDropKind, HirExpr, HirExprKind, HirNodeId, HirSpawn, HirType, SpawnResult,
+        SpawnRuntime,
+    };
 
     /// A node with nothing stamped on it yields nothing — the enumeration is
     /// the decisions, not the shapes.
@@ -311,5 +320,34 @@ mod tests {
         let mut seen = 0;
         for_each(&e, |_| seen += 1);
         assert_eq!(seen, 0);
+    }
+
+    /// A launch carries three stamps codegen reads — its runtime door, its
+    /// result's fate and its unwind edge — so a pass that changes any of them
+    /// is visible to the dump and the fingerprint alike.
+    #[test]
+    fn test_for_each_spawn_yields_its_runtime_result_and_unwind() {
+        let call = HirExpr {
+            id: HirNodeId(1),
+            kind: HirExprKind::IntLiteral(7),
+            ty: HirType::I64,
+            span: Span::dummy(),
+        };
+        let mut spawn = HirSpawn::launch(Box::new(call), SpawnRuntime::OsThread);
+        spawn.set_result(SpawnResult::Discarded(Some(AsyncDropKind::String)));
+        let e = HirExpr {
+            id: HirNodeId(2),
+            kind: HirExprKind::Spawn(spawn),
+            ty: HirType::Unit,
+            span: Span::dummy(),
+        };
+        let mut seen = Vec::new();
+        for_each(&e, |field| seen.push((field.name, field.value)));
+        let names: Vec<&str> = seen.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names, ["runtime", "result", "unwind"]);
+        assert!(
+            seen.iter().any(|(_, value)| value.contains("String")),
+            "the stamped release is part of the answer: {seen:?}"
+        );
     }
 }

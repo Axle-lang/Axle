@@ -1,6 +1,6 @@
 ---
 label: Fetch two at once
-file: async.axle
+file: both.axle
 notes:
   C: >-
     No async runtime and no HTTP — you bring threads or an event loop, plus a client, by hand.
@@ -17,10 +17,14 @@ notes:
 ```axle
 use std::net::HttpClient;
 
-async fn both(a : string, b : string) : i32 ! IOException {
-    // One suspension point, both requests in flight, results in array order.
-    let pages = await all [ HttpClient::getAsync(a), HttpClient::getAsync(b) ];
-    return pages[0].length + pages[1].length;
+// Every call is an ordinary function; there is no runtime to start and
+// nothing to poll. Starting a request files it as a task on the carrier pool
+// and gives back a Future<string>; starting the second one does not wait for
+// the first, so the two exchanges overlap while `both` waits on the first.
+fn both(a : string, b : string) : i32 ! IOException {
+    let fa : Future<string> = HttpClient::getAsync(a);
+    let fb : Future<string> = HttpClient::getAsync(b);
+    return (await fa).length + (await fb).length;
 }
 ```
 

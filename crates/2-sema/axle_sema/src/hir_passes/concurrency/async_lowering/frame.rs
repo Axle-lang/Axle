@@ -6,7 +6,7 @@
 //! ```text
 //! field 0                __state : i64
 //! fields 1..=P           the function's parameters, moved in by CoroCreate
-//! fields P+1..=P+L       every body local (MVP: all hoisted)
+//! fields P+1..=P+L       every body local
 //! fields P+L+1..         __pend_k, one per await site (the inner handle)
 //! ```
 
@@ -45,9 +45,8 @@ pub(super) struct FrameLayout {
 }
 
 impl FrameLayout {
-    /// Append a `__pend_k` slot of `handle_ty` (the awaited
-    /// `Task<T>` / `Future<T>`) to the frame struct and return its
-    /// field index.
+    /// Append a `__pend_k` slot of `handle_ty` (the awaited `Future<T>`) to
+    /// the frame struct and return its field index.
     ///
     /// The index is committed only when the push succeeds: `next_index`
     /// advances after the field lands, so a returned index always names a
@@ -227,7 +226,7 @@ mod tests {
         let mut p = program_with_async_fn();
         let mut layout = build_for(&mut p, 0, sp());
         let first = layout.add_pend_slot(&mut p, HirType::Future(Box::new(HirType::I32)), sp());
-        let second = layout.add_pend_slot(&mut p, HirType::Task(Box::new(HirType::I32)), sp());
+        let second = layout.add_pend_slot(&mut p, HirType::Future(Box::new(HirType::I64)), sp());
         assert_eq!(first, Some(3), "first pend slot lands past the locals");
         assert_eq!(second, Some(4), "the second is contiguous with the first");
         let HirTypeDef::Struct { fields, .. } = p.type_def(layout.type_id) else {

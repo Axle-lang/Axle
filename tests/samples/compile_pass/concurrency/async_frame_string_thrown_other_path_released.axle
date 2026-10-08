@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A heap string local live across a suspension is released by the coroutine
+// frame's teardown on the path that returns. A sibling path that hands the same
+// local to a `throw` must not take that release away: the throw clears the frame
+// slot as the exception takes the buffer, so the descriptor still frees it on
+// completion while the exception stays whole for the catch. Before the fix the
+// frame's `@axle.frame.drops` named neither path's release for the string, and
+// the buffer leaked on every call.
+//
+// exit codes:
+//  1 — the string was not released on the returning path
+//  2 — an unexpected exception escaped
+use std::concurrent::Async;
+
+exception Boom {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+async fn outer(fail : bool, tag : string) : i32 ! Boom {
+    let label : string = tag + "!";
+    await Async::sleep(1);
+    if (fail) {
+        throw Boom(label);
+    }
+    return label.length;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = outer(false, "x");
+    try {
+        let n : i32 = await f;
+        if (n != 2) { return 1; }
+        return 0;
+    } catch e : Boom {
+        return 2;
+    }
+}

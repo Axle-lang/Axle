@@ -28,4 +28,10 @@ pub enum AxleError {
     /// A thread or lock operation that did not complete.
     #[error("Threading error: {0}")]
     Threading(String),
+
+    /// The operation failed and its exception is already in flight on this
+    /// thread — the class and message the failing code raised, which is what a
+    /// `catch` is written against. The raising helpers leave it as it is.
+    #[error("the operation raised")]
+    AlreadyRaised,
 }

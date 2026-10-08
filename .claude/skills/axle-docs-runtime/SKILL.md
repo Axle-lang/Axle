@@ -10,7 +10,7 @@ the Rust crate that becomes `libaxle_runtime.a`.
 
 ## Read first
 
-- @.claude/docs/runtime/README.md — both halves: the auto-imported `.axle` prelude, the `src/` taxonomy (`mem/`, `concurrency/`, `ffi/`, `exception/`, `simd_dispatch/`, `host/`) and the `#[path]` mapping to flat module names.
+- @.claude/docs/runtime/README.md — both halves: the auto-imported `.axle` prelude, the `src/` taxonomy (`mem/`, `concurrency/`, `ffi/`, `exception/`, `simd_dispatch/`, `profile/`, `host/`) and the `#[path]` mapping to flat module names.
 
 ## The `.axle` side
 
@@ -20,7 +20,7 @@ the Rust crate that becomes `libaxle_runtime.a`.
 ## The Rust side
 
 - @.claude/docs/runtime/modules/memory.md — every allocator the runtime owns; sema picks the tier, codegen calls the symbol, nothing here decides placement.
-- @.claude/docs/runtime/modules/concurrency.md — OS threads behind `Task<T>`, the per-thread cooperative event loop behind `Future<T>`, and the handle table.
+- @.claude/docs/runtime/modules/concurrency.md — the stackful-task and coroutine backings behind `Future<T>`, the OS-thread backing behind `Thread`, the carrier pool and its injector, the stack substrate and its fault path, the wait primitives, the handle table, and a thread's teardown order.
 - @.claude/docs/runtime/modules/ffi-and-exceptions.md — how a `string` and an exception cross the C boundary, the filesystem shims, class-table exception dispatch.
 - @.claude/docs/runtime/modules/native-ir-leaves.md — how a few hot Rust leaves cross the opaque staticlib boundary and get inlined into generated code, and why the fold stops where it does.
 

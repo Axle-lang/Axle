@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0767
+// `acquire` on a semaphore out of permits parks the calling task until a
+// release — the same wait a lock makes, refused from an `async fn` body.
+
+use std::concurrent::Async;
+use std::concurrent::Semaphore;
+
+async fn limited(permits : Semaphore) : i32 ! InterruptedException {
+    await Async::sleep(1);
+    permits.acquire();
+    permits.release();
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

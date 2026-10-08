@@ -195,9 +195,31 @@ pub enum ErrorCode {
     /// transition (`try_unwrap`) that copies a class payload. Raised by
     /// `hir_builder::expr::dispatch::calls::shared_call`.
     E0766,
+    /// An `async fn` body calls an ordinary function whose frame suspends,
+    /// directly or through a call of its own.
+    ///
+    /// The callee's frame and the caller's machine would share one stack with
+    /// no suspend point between them — the shapes E0721 / E0722 refuse
+    /// inline, reached through a call. Raised by `hir_checks::async_check`.
+    E0767,
+    // E0768 is reserved: no variant carries it, so the slot is not reused.
+    /// A task borrows a local its launching function keeps — the launch could
+    /// not take the value over — and the task's handle leaves that function:
+    /// returned, stored outside its locals, put in a struct, or handed to a
+    /// callee that keeps it. Whoever awaits the handle does so after the
+    /// function that owns the value is gone, while the task may still read it.
+    /// Raised by `hir_checks::async_check`.
+    E0769,
+    /// A `synchronized` block's operand is not a reference to an object. The
+    /// monitor is keyed on the **address** the operand evaluates to, so an
+    /// operand that is not a reference names no address to key it on, and a
+    /// block taken on a temporary slot the value is spilled into would exclude
+    /// nothing while looking like it does.
+    /// Raised by the `synchronized` lowering.
+    E0770,
     // E0295 (unprovable index) is unused: sema's `range_check` accepts
     // silently when the bound can't be proven. The slot is reserved
-    // for a future opt-in strict-mode bounds check.
+    // for an opt-in strict-mode bounds check.
     // ── Flow-sensitive ownership diagnostics.
     /// `own<T>` consumed multiple times along a control-flow path.
     /// Refines E0280 with branch-awareness.
@@ -220,11 +242,11 @@ pub enum ErrorCode {
     /// `__release(x)` calls (or vice versa) on a binding.
     E0508,
     /// `spawn fn(&local, …)` — argument captures the address of a
-    /// caller-local. The spawned thread can outlive the caller's
+    /// caller-local. The spawned task can outlive the caller's
     /// stack frame, so the borrow would dangle.
     E0509,
-    /// Double-await on the same handle — a `Task<T>` / `Future<T>`
-    /// handle is a one-shot consumable, drained on the first await.
+    /// Double-await on the same handle — a `Future<T>` handle is a one-shot
+    /// consumable, drained on the first await.
     E0510,
     /// A local of a `Closeable`-implementing class went out of scope
     /// without a visible `close()` call. The runtime resource (file
@@ -323,7 +345,7 @@ pub enum ErrorCode {
     /// span before codegen sees the expression.
     E0700,
     /// Async block at expression position not yet implemented.
-    /// `spawn fn(...)` and `future.await()` are supported; `async {
+    /// `spawn f(...)` and `await t` are supported; `async {
     /// … }` blocks are not.
     E0701,
     /// `try (resource) { body }` (try-with-resources) not yet
@@ -359,11 +381,12 @@ pub enum ErrorCode {
     /// unpack.
     E0710,
     /// `spawn` cannot schedule a method on a stdlib handle class
-    /// (the receiver is an i32 registry handle, not a pointer).
+    /// (the receiver is the class's `i64` registry handle, not an object
+    /// pointer).
     E0711,
     /// `spawn new T(...)` is not supported when `T` is a stdlib
-    /// handle class — the i32-handle constructor ABI doesn't match
-    /// the spawn thunk.
+    /// handle class — its constructor answers an `i64` registry handle,
+    /// which the spawn thunk's constructor sequence does not build.
     E0712,
     /// `spawn` requires a direct function / method call or
     /// `new ClassName(...)`. Constructor / builtin / lambda / import
@@ -387,15 +410,15 @@ pub enum ErrorCode {
     /// `SIMD_FMA_INTEGER_VECTOR` `internal_err` to a sema-time
     /// diagnostic.)
     E0718,
-    /// Wrong consumption verb across the two concurrency worlds:
-    /// `await` on a `Task<T>` (a thread is joined) or `.join()` on a
-    /// `Future<T>` (an async machine is awaited).
+    /// Wrong consumption verb for the handle: `await` on a `Thread`, or
+    /// `.join()` on a `Future<T>` — the compile-time half of the runtime's
+    /// `IllegalStateException` on either mismatch.
     E0719,
     /// A top-level global (`const` / `let`) lacks a constant initializer,
     /// or its initializer is not a constant expression. Top-level
     /// constants must be initialised by a literal (optionally negated).
     E0720,
-    // ── async state-machine structural gates (E0721 .. E0725) ────────────────
+    // ── async state-machine structural gates (E0721 .. E0726) ────────────────
     /// `await` inside a loop in an `async fn` body — the flat
     /// loop+dispatch machine cannot re-enter a structured loop.
     E0721,
@@ -405,8 +428,9 @@ pub enum ErrorCode {
     E0722,
     /// `async fn main` — the entry point cannot be a coroutine.
     E0723,
-    /// `spawn` of an `async fn` — thread + coroutine composition is
-    /// not lowered.
+    /// Reserved and never emitted: `spawn` of an `async fn` is supported (the
+    /// thunk drives the coroutine on the task's stack). Kept so the id is not
+    /// reused; `async_check`'s test asserts it does not fire.
     E0724,
     /// Arena allocation in an `async fn` body — the arena resets at
     /// every exit and a suspension is an exit.
@@ -421,11 +445,12 @@ pub enum ErrorCode {
     /// resume over a value with no future handle.
     E0728,
     /// `spawn` / `await` of a value whose result type cannot ride the
-    /// uniform `i64` task/future handle ABI — the spawn thunk widens the
-    /// target's return to `i64` and `await` narrows it back, so a raw
-    /// pointer, SIMD vector, function value, range, or nullable would
-    /// have no defined round-trip. Gated in sema so codegen never has to
-    /// reject the type with an internal error.
+    /// uniform `i64` handle ABI — the spawn thunk widens the
+    /// target's return to `i64` and `await` narrows it back, so a SIMD
+    /// vector, function value, range, nullable, nested `Future` or
+    /// unresolved type parameter would have no defined round-trip
+    /// (`HirType::is_handle_portable` is the list). Gated in sema so codegen
+    /// never has to reject the type with an internal error.
     E0729,
     /// A lambda parameter's type cannot be inferred: it is untyped and the
     /// lambda is not in a position that supplies an expected function type
@@ -620,7 +645,7 @@ error_code_wire!(
     E0727, E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737, E0738, E0739,
     E0740, E0741, E0742, E0743, E0744, E0745, E0746, E0747, E0748, E0749, E0750, E0751, E0752,
     E0753, E0754, E0755, E0756, E0757, E0758, E0759, E0760, E0761, E0762, E0763, E0764, E0765,
-    E0766,
+    E0766, E0767, E0769, E0770,
 );
 
 impl fmt::Display for ErrorCode {

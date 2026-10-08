@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 5
+// A task joins a platform thread whose body waits on a flag a sibling task
+// sets. The join must leave the carrier to its other tasks — a join that held
+// the thread would keep the sibling from ever setting the flag when the two
+// share a carrier, and the thread would wait out its bound.
+//
+// exit codes:
+//  1 — the thread never saw the flag (it gave up after its bound)
+//  5 — the sibling ran while the join waited, and the thread finished
+use std::concurrent::Async;
+use std::concurrent::AtomicBoolean;
+use std::concurrent::AtomicI32;
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+/** The thread's verdict goes into `verdict`: `join` hands no value back. */
+fn waitForFlag(flag : AtomicBoolean, verdict : AtomicI32) : i32 {
+    let tries : i64 = 0;
+    while (!flag.get()) {
+        tries = tries + 1;
+        if (tries > 4000000000) {
+            verdict.set(1);
+            return 1;
+        }
+    }
+    verdict.set(5);
+    return 5;
+}
+
+fn joiner(flag : AtomicBoolean, verdict : AtomicI32) : i32 ! IllegalStateException {
+    let t : Thread = Thread::run(waitForFlag, flag, verdict);
+    t.join();
+    return 0;
+}
+
+fn setter(flag : AtomicBoolean) : i32 {
+    flag.set(true);
+    return 0;
+}
+
+fn main() : i32 ! IllegalStateException {
+    let flag : AtomicBoolean = new AtomicBoolean(false);
+    let verdict : AtomicI32 = new AtomicI32(0);
+    let j : Future<i32> = spawn joiner(flag, verdict);
+    await Async::sleep(5);
+    let s : Future<i32> = spawn setter(flag);
+    await s;
+    await j;
+    return verdict.get();
+}

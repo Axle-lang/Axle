@@ -1,17 +1,15 @@
 //! The join-resume machine's result-conversion walk.
 //!
-//! `axle_join_take_raw` hands back an `i64[count]` scratch buffer — every
-//! child result boxed through the uniform 64-bit coroutine slot. Turning that
+//! `axle_join_results` exposes an `i64[count]` buffer — every child result
+//! boxed through the uniform 64-bit coroutine slot. Turning that
 //! into the `T[]` the program asked for is a per-element narrowing only
 //! codegen can perform, because only codegen knows `T` (CONV-001).
 //!
-//! Split from [`super::join_resume`], which owns the state machine: this is
-//! the one phase that is about converting values rather than about which state
-//! the machine is in.
+//! [`super::join_resume`] owns the state machine; this is the one phase about
+//! converting values rather than about machine state.
 //!
-//! Entry: the builder positioned wherever the caller left it, with both
-//! buffers live — the loop's blocks are appended to whatever function that
-//! position names, so the caller does not have to say which. Exit: the
+//! Entry: the builder anywhere in the resume function, both buffers live (the
+//! loop's blocks are appended to the function the position names). Exit: the
 //! builder sits in the walk's exit block, the destination buffer filled.
 
 use axle_common::IntBits;
@@ -31,8 +29,8 @@ use crate::labels;
 
 /// The narrowing walk's two buffers and the element type it converts through.
 pub(super) struct NarrowWalk<'ctx, 'a> {
-    /// The `i64[count]` scratch buffer `axle_join_take_raw` handed over.
-    pub(super) raw: Pointer<'ctx>,
+    /// The collector's `i64[count]` results, read in place.
+    pub(super) results: Pointer<'ctx>,
     /// The freshly allocated `T[count]` the walk fills.
     pub(super) dst: Pointer<'ctx>,
     /// How many children settled.
@@ -79,11 +77,11 @@ pub(super) fn narrow_children_into<'ctx>(
     let in_raw = InBounds::assume_static(
         jv,
         "the counted loop's own header keeps the induction variable in 0..count, the length of \
-         the i64 buffer axle_join_take_raw built",
+         the i64 buffer axle_join_results exposes",
     );
     let raw_gep = cg.ir().element_addr(
         ElemGep::Flat(i64_ty.into()),
-        walk.raw,
+        walk.results,
         jv,
         IndexProof::Bounded(in_raw),
         labels::LL_JOIN_RESUME_RAW_GEP,

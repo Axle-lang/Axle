@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 42
+// A program may declare a class of its own named `Thread`. It is an ordinary
+// class: `Thread::run(40, 2)` calls the static it declares, with the arguments
+// it was given. Only the stdlib's `Thread` — the class
+// `use std::concurrent::Thread` brings in — is the platform-thread launch the
+// compiler lowers itself, and a class is that one by what it is, not by how it
+// is spelled.
+//
+// exit codes:
+//  42 — the program's own static ran with its two arguments
+class Thread {
+    pub(file) id : i32;
+
+    constructor(id : i32) {
+        self.id = id;
+    }
+
+    pub static fn run(base : i32, extra : i32) : i32 {
+        return base + extra;
+    }
+}
+
+fn main() : i32 {
+    return Thread::run(40, 2);
+}

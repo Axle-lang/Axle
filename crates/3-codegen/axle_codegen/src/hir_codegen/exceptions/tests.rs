@@ -8,9 +8,9 @@
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::{
-    CleanupSetId, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirExpr,
-    HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType, LocalId,
-    TypeId, UnwindCleanups,
+    FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirExpr, HirExprKind,
+    HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirThrowStmt, HirTryCatchStmt, HirType,
+    LocalId, TypeId,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -83,8 +83,8 @@ fn catch_clause(exception_ty: HirType, body: HirBlock) -> HirCatchClause {
         body,
         span: sp(),
         frame_field: None,
-        // Existing IR-shape tests keep the pre-free behaviour; the free-emission
-        // path is exercised by its own dedicated test below.
+        // No handler built here is analysed for escape, so the conservative
+        // default applies and the caught object stays unfreed.
         binding_owned: false,
     }
 }
@@ -244,6 +244,216 @@ fn test_catch_owned_binding_frees_object_may_escape_does_not() {
     );
 }
 
+/// An abrupt exit out of a catch body abandons the caught object, and the exit
+/// decides its fate. A `return` (and, by the same sweep, `break` / `continue`)
+/// hands it to no one, so the handler must release it — the same
+/// `axle_exception_free` the normal-completion edge emits. A `throw` of a *fresh*
+/// exception takes the propagation path without re-taking the binding, so the
+/// caught object dies with the frame and must be released there too. A `throw e`
+/// rethrow is the opposite: it re-stashes that very pointer, handing the object
+/// on, so it must NOT free.
+///
+/// The rethrow needs no special throw-edge code to stay unfreed: `throw e` reads
+/// the binding bare, so `value_escapes_block` makes it escape and sema stamps
+/// `binding_owned = false` — no owner is pushed, and the sweep has nothing to
+/// release. The cases below carry those stamps.
+#[test]
+fn test_catch_abrupt_exit_frees_object_rethrow_does_not() {
+    fn catch_body_ir(body_stmt: HirStmt, binding_owned: bool) -> String {
+        let catch = HirCatchClause {
+            exception_types: vec![owned_class_ty(1)],
+            variable: LocalId::new(0),
+            variable_name: "e".into(),
+            body: block(vec![body_stmt]),
+            span: sp(),
+            frame_field: None,
+            binding_owned,
+        };
+        compile_try(HirTryCatchStmt {
+            try_block: block(vec![]),
+            catches: vec![catch],
+            finally_block: None,
+        })
+    }
+    fn fresh_throw(class: u32) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Throw(HirThrowStmt {
+                value: HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    owned_class_ty(class),
+                    HirExprKind::Local(LocalId::new(0)),
+                ),
+                thrown_class: Some(TypeId::new(class)),
+                value_owned: false,
+            }),
+            sp(),
+        )
+    }
+    // fn f() : i32 { try {} catch e : E { return 1; } return 0; }
+    let returned = catch_body_ir(
+        HirStmt::new(HirStmtKind::Return(Some(int_lit(1))), sp()),
+        true,
+    );
+    assert!(
+        returned.contains(symbol::EXCEPTION_FREE),
+        "a `return` out of a catch body must free the caught object — IR:\n{returned}"
+    );
+    // fn f() : i32 { try {} catch e : E { throw Other(); } return 0; }
+    // (class 2, so the thrown value is not the binding's class 1)
+    let fresh = catch_body_ir(fresh_throw(2), true);
+    assert!(
+        fresh.contains(symbol::EXCEPTION_FREE),
+        "a fresh `throw` out of a catch body abandons the caught object with no \
+         next owner, so it must be freed — IR:\n{fresh}"
+    );
+    // fn f() : i32 { try {} catch e : E { throw e; } return 0; }
+    // `binding_owned = false` is what sema stamps for a rethrow (the binding
+    // escapes), so no owner is pushed and the throw edge releases nothing.
+    let rethrown = catch_body_ir(
+        HirStmt::new(
+            HirStmtKind::Throw(HirThrowStmt {
+                value: HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    owned_class_ty(1),
+                    HirExprKind::Local(LocalId::new(0)),
+                ),
+                thrown_class: Some(TypeId::new(1)),
+                value_owned: false,
+            }),
+            sp(),
+        ),
+        false,
+    );
+    assert!(
+        !rethrown.contains(symbol::EXCEPTION_FREE),
+        "a rethrow hands the caught object on, so it must NOT be freed — IR:\n{rethrown}"
+    );
+}
+
+/// A throw routed to a `try` nested **inside** a catch handler stays inside that
+/// handler, so it must release the inner handler's object and *not* the outer
+/// handler's — the per-`TryScope` floor's whole job.
+///
+/// Shape: an outer handler owns `outer_e`; its body holds a `try` (`T_B`) whose
+/// body holds a `try` (whose handler `inner_x` owns an object) that throws a
+/// fresh exception; `T_B`'s clause accepts it, so control stays inside the outer
+/// handler. At that throw, `T_B`'s floor is `1` (the outer owner), so only
+/// `inner_x` is released; without the floor both are, and the outer object is
+/// then released a *second* time at the outer handler's own exit — a double free
+/// no counter can see. The counts are the assertion: `2` is correct, `3` is the
+/// double free, `1` is the throw edge releasing nothing.
+#[test]
+fn test_throw_to_a_try_inside_a_handler_leaves_the_outer_object_alone() {
+    let i32ret = |v: i128| HirStmt::new(HirStmtKind::Return(Some(int_lit(v))), sp());
+    let inner_x = HirCatchClause {
+        exception_types: vec![owned_class_ty(3)],
+        variable: LocalId::new(0),
+        variable_name: "inner_x".into(),
+        body: block(vec![HirStmt::new(
+            HirStmtKind::Throw(HirThrowStmt {
+                value: HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    owned_class_ty(2),
+                    HirExprKind::Local(LocalId::new(0)),
+                ),
+                thrown_class: Some(TypeId::new(2)),
+                value_owned: false,
+            }),
+            sp(),
+        )]),
+        span: sp(),
+        frame_field: None,
+        binding_owned: true,
+    };
+    let t_c = HirTryCatchStmt {
+        try_block: block(vec![]),
+        catches: vec![inner_x],
+        finally_block: None,
+    };
+    // `q` is stamped non-owning, as sema would for a body that lets the binding
+    // escape, so it releases nothing and the count stays a clean 2 (inner_x +
+    // outer_e) rather than 3. A real-front-end IR test in `axle_cli`'s
+    // integration suite pairs the fresh-throw case; this shape exists to pin the
+    // per-`TryScope` floor, which no sample can read off a counter.
+    let q = HirCatchClause {
+        exception_types: vec![owned_class_ty(2)],
+        variable: LocalId::new(1),
+        variable_name: "q".into(),
+        body: block(vec![]),
+        span: sp(),
+        frame_field: None,
+        binding_owned: false,
+    };
+    let t_b = HirTryCatchStmt {
+        try_block: block(vec![HirStmt::new(HirStmtKind::TryCatch(t_c), sp())]),
+        catches: vec![q],
+        finally_block: None,
+    };
+    let outer_e = HirCatchClause {
+        exception_types: vec![owned_class_ty(1)],
+        variable: LocalId::new(2),
+        variable_name: "outer_e".into(),
+        body: block(vec![
+            HirStmt::new(HirStmtKind::TryCatch(t_b), sp()),
+            i32ret(0),
+        ]),
+        span: sp(),
+        frame_field: None,
+        binding_owned: true,
+    };
+    let t_a = HirTryCatchStmt {
+        try_block: block(vec![]),
+        catches: vec![outer_e],
+        finally_block: None,
+    };
+    let stmts = vec![HirStmt::new(HirStmtKind::TryCatch(t_a), sp()), i32ret(0)];
+    let mut hir = HirProgram::new();
+    hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
+    let ctx = Context::new();
+    let module = compile_hir_to_module(&hir, &ctx, "t").expect("the nested shape must compile");
+    module.verify().expect("emitted IR must verify");
+    let ir = module.ir_text();
+
+    assert_eq!(
+        frees_outside_rethrow_blocks(&ir),
+        2,
+        "inner_x's object is released at its throw and outer_e's at the outer \
+         handler's exit — `3` means the throw released the outer object too (a \
+         double free), `1` means the throw released nothing — IR:\n{ir}"
+    );
+}
+
+/// `axle_exception_free` call sites outside every `try.rethrow` block. The
+/// rethrow tail of `T_B` (unreachable in the shape above, since its clause
+/// accepts the fresh class) frees the outer object on the propagate path, which
+/// is correct and would confound a whole-module count; the reachable exits are
+/// what this guard reads.
+fn frees_outside_rethrow_blocks(ir: &str) -> usize {
+    let mut in_rethrow = false;
+    let mut frees = 0;
+    for line in ir.lines() {
+        // A block label sits at column 0, is not a `;` comment, and carries a
+        // `:`; the same line may trail a `; preds = …`. Any other column-0 line
+        // (`define`, `declare`, an attribute group) leaves the flag as it was.
+        let is_label = !line.starts_with(' ')
+            && !line.starts_with('\t')
+            && !line.starts_with(';')
+            && line.contains(':');
+        if is_label {
+            in_rethrow = line.starts_with(labels::LL_TRY_RETHROW);
+        } else if !in_rethrow
+            && line.trim_start().starts_with("call ")
+            && line.contains(symbol::EXCEPTION_FREE)
+        {
+            frees += 1;
+        }
+    }
+    frees
+}
+
 /// A polled unwind with no enclosing try-scope but an active `finally`
 /// must (1) take the exception into SSA — clearing the runtime
 /// thread-local — BEFORE the finally body runs, so a call inside the
@@ -368,9 +578,9 @@ fn test_post_call_unwind_into_same_frame_try_replays_stamped_releases() {
     hir.may_throw.insert(thrower);
     let mut call = unit_call(0);
     if let HirExprKind::Call(c) = &mut call.kind {
-        c.effect.site_mut().unwind_cleanups = UnwindCleanups {
+        c.effect.site_mut().unwind_cleanups = axle_hir::UnwindCleanups {
             stmts: vec![expr_stmt(unit_call(1))],
-            id: CleanupSetId::UNSHAREABLE,
+            id: axle_hir::CleanupSetId::UNSHAREABLE,
         };
     }
     let try_stmt = HirTryCatchStmt {
@@ -393,6 +603,57 @@ fn test_post_call_unwind_into_same_frame_try_replays_stamped_releases() {
     let unwind_at = ir.find(&unwind_label).unwrap_or_else(|| {
         panic!("the may-throw call must emit a `{unwind_label}` block — IR:\n{ir}")
     });
+    let tail = &ir[unwind_at..];
+    pos_of(tail, "@cleanup_marker", &ir);
+}
+
+/// A `spawn` replays the owned-local releases sema stamped on its own node
+/// before the exception propagates.
+///
+/// A launch raises when the platform refuses it a stack or a thread, and its
+/// stamp rides `HirSpawn::unwind`, not a `CallEffect`: an edge reading `&[]`
+/// would leave the caller's owned locals with no owner.
+#[test]
+fn test_post_call_unwind_replays_spawn_stamped_releases() {
+    // fn worker() { return; }         — the launch target.
+    // fn cleanup_marker() { return; } — stands in for the stamped release.
+    // fn f() {
+    //   spawn worker(); /* stamped: [cleanup_marker()] */
+    // }
+    let mut hir = HirProgram::new();
+    let worker = hir.push_function(unit_fn("worker"));
+    hir.push_function(unit_fn("cleanup_marker"));
+    let mut spawn = HirExpr::new(
+        HirNodeId::new(0),
+        sp(),
+        HirType::Unit,
+        HirExprKind::Spawn(HirSpawn::task(Box::new(unit_call(worker.0)))),
+    );
+    if let HirExprKind::Spawn(s) = &mut spawn.kind {
+        s.unwind.set(
+            vec![expr_stmt(unit_call(1))],
+            axle_hir::CleanupSetId::UNSHAREABLE,
+        );
+    }
+    hir.push_function(fn_from_stmts(
+        "f",
+        HirType::Unit,
+        vec![
+            expr_stmt(spawn),
+            HirStmt::new(HirStmtKind::Return(None), sp()),
+        ],
+    ));
+
+    let ctx = Context::new();
+    let module = compile_hir_to_module(&hir, &ctx, "t")
+        .expect("a spawn carrying a stamped unwind edge must compile");
+    module.verify().expect("emitted IR must verify");
+    let ir = module.ir_text();
+
+    let unwind_label = format!("{}:", labels::LL_POST_CALL_UNWIND);
+    let unwind_at = ir
+        .find(&unwind_label)
+        .unwrap_or_else(|| panic!("the spawn must emit a `{unwind_label}` block — IR:\n{ir}"));
     let tail = &ir[unwind_at..];
     pos_of(tail, "@cleanup_marker", &ir);
 }

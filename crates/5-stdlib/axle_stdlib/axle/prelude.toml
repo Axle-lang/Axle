@@ -99,9 +99,9 @@ ParseException                = "std/lang"
 #       → `use std::core::util::Pair;`
 #   Path
 #       → `use std::io::path::Path;`
-#   Task / Future
-#       (built-in type wrappers — `spawn` mints Task<T>, an
-#       `async fn` call mints Future<T>; no `use` needed)
+#   Future
+#       (a built-in type wrapper — `spawn` and an `async fn` call
+#       both mint Future<T>; no `use` needed)
 
 # Classes the compiler treats as built-in.
 #

@@ -407,7 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn async_lambda_has_async_future_type() {
+    fn async_lambda_has_future_type() {
         let mut ctx = LowerCtx::new();
         let body_expr = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
         let body = LambdaBody::Expression(Box::new(body_expr));
@@ -464,7 +464,7 @@ mod tests {
     fn capturing_scalar_lambda_yields_closure() {
         // A lambda reading an enclosing *scalar* local captures it by value:
         // the value is a `Closure` carrying the single capture, and the
-        // hoisted body no longer reads the outer local (it reads its env).
+        // hoisted body reads its env, not the outer local.
         let (ctx, e) = check_capturing(HirType::I32);
         let HirExprKind::Closure(c) = &e.kind else {
             panic!("expected a Closure, got {:?}", e.kind);
