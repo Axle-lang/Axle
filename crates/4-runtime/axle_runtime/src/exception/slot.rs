@@ -95,6 +95,16 @@ pub(crate) fn take_exception_full() -> ExceptionSlot {
     ExceptionSlot { class_id, ptr }
 }
 
+/// The slot's empty value — what a context that has nothing in flight parks.
+pub(crate) const EMPTY_SLOT: (*mut u8, u32) = (null_mut(), NO_CLASS_ID);
+
+/// Exchange this thread's in-flight exception with `saved` — one half of the
+/// swap a context switch performs, so a throw pending in one context is never
+/// what a sibling's post-call poll finds.
+pub(crate) fn swap_pending(saved: &mut (*mut u8, u32)) {
+    CURRENT_EXCEPTION.with(|c| *saved = c.replace(*saved));
+}
+
 /// Propagate `exception`. Stashes the pointer + its compile-time class id
 /// into the thread-local slots and **returns normally** — the
 /// codegen-emitted post-call `axle_has_exception` check is what surfaces

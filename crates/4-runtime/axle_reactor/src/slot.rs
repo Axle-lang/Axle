@@ -2,10 +2,10 @@
 //!
 //! # Pipeline role
 //!
-//! The carrier both of this crate's per-thread pieces ride: the event queue
-//! and its event buffer. Each is minted on first use and released by
-//! [`Slot::clear`], which the reactor's teardown calls at the end of a thread
-//! body.
+//! The carrier every per-thread piece of this crate rides: the event queue, its
+//! event buffer, the waiter index and the set-aside keys. Each is minted on
+//! first use and released by [`Slot::clear`], which the reactor's teardown calls
+//! at the end of a thread body.
 //!
 //! # Why not a plain `thread_local!` holding the value
 //!

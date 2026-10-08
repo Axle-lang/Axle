@@ -23,6 +23,9 @@
 //! - [`native_throw`] — the `#[axle_native]` throw bridge
 //!   (`axle_native_throw` for C-ABI callers, `throw_native_str` for
 //!   same-crate callers that already own `(class, message)` as `&str`).
+//!   Also the read-back a thread other than the thrower needs:
+//!   `take_pending_exception_pair` renders the pending throw into the two
+//!   strings an offload outcome can carry across.
 //! - [`payload`] — the per-thread `ExceptionPayload` placeholder and its
 //!   recycled message buffer: the storage a native throw writes into.
 //! - [`free`] — the single owner of a caught / discarded exception object's
@@ -31,13 +34,20 @@
 //! - [`panic`] — the terminal abort paths (`axle_unhandled_exception`,
 //!   `axle_panic_msg`, `axle_panic_oob`).
 //! - [`verbose`] — the `AXLE_VERBOSE` gate the throw diagnostics read.
+//! - [`context`] — the three per-thread cells above as one execution
+//!   context's state, exchanged at every task switch so a context's raise and
+//!   its caught message stay its own.
+//! - [`stash`] — `StashedException`, a raise captured off one context's slot
+//!   and carried to the context that consumes it.
 
+pub(crate) mod context;
 mod free;
 pub(crate) mod native_throw;
 mod panic;
 pub(crate) mod payload;
 mod registry;
 mod slot;
+mod stash;
 pub(crate) mod verbose;
 
 // Public C-ABI surface. The `#[no_mangle]` symbols are exported by the
@@ -46,10 +56,13 @@ pub(crate) mod verbose;
 pub use free::axle_exception_free;
 pub(crate) use free::free_exception;
 pub use native_throw::{axle_native_throw, axle_raise_timeout};
-pub(crate) use native_throw::{capture_native, restash_native, throw_native_str};
+pub(crate) use native_throw::{
+    capture_native, restash_native, take_pending_exception_pair, throw_native_str,
+};
 pub use panic::{axle_panic_msg, axle_panic_oob, axle_unhandled_exception};
 pub use registry::{axle_register_exception_class, axle_register_exception_classes};
 pub(crate) use slot::take_exception_full;
 pub use slot::{
     __axle_throw, axle_current_exception_class_id, axle_has_exception, axle_take_exception,
 };
+pub(crate) use stash::StashedException;

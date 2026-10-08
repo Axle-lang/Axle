@@ -22,10 +22,10 @@ use std::str;
 use axle_common::abi::NO_CLASS_ID;
 use axle_common::lang::exception_name;
 
-use super::slot::__axle_throw;
+use super::free::free_exception;
+use super::slot::{__axle_throw, current_class_id, current_exception_ptr, take_exception_full};
 use super::{payload, registry, verbose};
-use crate::diag::diag_eprint;
-use crate::marshal;
+use crate::{diag, marshal};
 
 /// Longest class name [`UnplacedClass`] keeps whole; the stdlib's longest is
 /// `ConcurrentModificationException`, and a name past this is truncated rather
@@ -90,8 +90,8 @@ fn resolve_class_id(class_name: &str) -> u32 {
         None => {
             set_unplaced_class(short);
             if !registry::is_empty() {
-                diag_eprint(format_args!(
-                    "axle: `{short}` is not in this program's class table — no catch matches it"
+                diag::report(format_args!(
+                    "`{short}` is not in this program's class table — no catch matches it"
                 ));
             }
             NO_CLASS_ID
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn axle_native_throw(
             }
         }
     };
-    // Mirror the diagnostic on stderr only under AXLE_VERBOSE. A caught
+    // Mirror the diagnostic on stderr only under the verbose gate. A caught
     // throw stays silent; the unhandled path still
     // prints unconditionally, so a genuinely-uncaught exception always
     // surfaces.
@@ -174,7 +174,7 @@ pub unsafe extern "C" fn axle_native_throw(
         } else {
             CStr::from_ptr(message_ptr).to_str().unwrap_or("")
         };
-        diag_eprint(format_args!("axle: [{}] {}", class, msg));
+        diag::report(format_args!("[{class}] {msg}"));
     }
     let msg_bytes: &[u8] = if message_ptr.is_null() {
         &[]
@@ -199,13 +199,13 @@ pub unsafe extern "C" fn axle_native_throw(
 pub(crate) unsafe fn throw_native_str(class_name: &str, message: &str) {
     let class_id = resolve_class_id(class_name);
     if verbose::enabled() {
-        diag_eprint(format_args!("axle: [{}] {}", class_name, message));
+        diag::report(format_args!("[{class_name}] {message}"));
     }
     stash_native_throw(class_id, message.as_bytes());
 }
 
 /// Stash a `TimeoutException` in this thread's exception slot. The
-/// expiry edge of `Future.timeout(ms)` calls it after cancelling the
+/// expiry edge of `t.timeout(ms)` calls it after cancelling the
 /// unfinished future; the codegen post-call poll that follows routes
 /// the throw into an enclosing `catch` or propagates it out of the
 /// machine. Timeout is the async world's single error channel —
@@ -262,6 +262,56 @@ pub(crate) unsafe fn restash_native(capture: &NativeCapture, class_id: u32) {
         None => set_unplaced_class(""),
     }
     stash_native_throw(class_id, &capture.message);
+}
+
+/// Take this thread's pending throw as the `(class, message)` pair a consumer on
+/// another thread can raise, or `None` when the slot is empty. The slot is
+/// cleared, and a heap-thrown object is freed, since no catch on this thread
+/// will bind it.
+///
+/// The pair rather than the object: an offload worker's exception slot dies
+/// with the job, so the carrier settling the row re-raises the two strings with
+/// [`crate::marshal::raise`].
+///
+/// # Why the capture comes first
+///
+/// A native throw the registry missed carries its name in the stash and no id,
+/// so [`registry::name_for_id`] alone would report a class-less `Exception`;
+/// [`capture_native`] reads the name while the slot still holds it. Any other
+/// throw captures no name and falls through to the id.
+///
+/// # Safety
+/// Reads and clears this thread's exception slot; [`payload::message_of`]'s
+/// contract on the pending object, which this frees before returning.
+pub(crate) unsafe fn take_pending_exception_pair() -> Option<(String, String)> {
+    let ptr = current_exception_ptr();
+    if ptr.is_null() {
+        return None;
+    }
+    let class_id = current_class_id();
+    // SAFETY: the caller's contract — the snapshot precedes the take below.
+    let native = unsafe { capture_native() };
+    let class = native
+        .as_ref()
+        .and_then(|capture| capture.class_name.clone())
+        .or_else(|| registry::name_for_id(class_id))
+        .or_else(unplaced_class_name)
+        .unwrap_or_else(|| exception_name::BASE.to_string());
+    let message = match &native {
+        Some(capture) => String::from_utf8_lossy(&capture.message).into_owned(),
+        // SAFETY: the pending object, read before the take and its free below.
+        None => unsafe { payload::message_of(ptr) }
+            .unwrap_or_default()
+            .to_string(),
+    };
+    // Last, because both reads above went through the slot: this clears it.
+    let taken = take_exception_full();
+    if native.is_none() {
+        // SAFETY: a user heap exception, independently owned, and this is its
+        // last owner — the pair above is what the carrier raises from.
+        unsafe { free_exception(taken.ptr) };
+    }
+    Some((class, message))
 }
 
 #[cfg(test)]
@@ -393,10 +443,10 @@ mod tests {
     }
 
     /// `crate::marshal::raise` truncates a message containing an interior
-    /// NUL at the first NUL byte and appends an ellipsis — the same
-    /// fallback a NUL-terminated C string boundary applies —
-    /// preserving `snapshot_if_native`'s "no interior NUL" invariant even
-    /// though `raise` no longer routes the message through a `CString`.
+    /// NUL at the first NUL byte and appends an ellipsis — the same fallback a
+    /// NUL-terminated C string boundary applies — preserving
+    /// `snapshot_if_native`'s "no interior NUL" invariant although `raise`
+    /// hands the message over without a `CString` round trip.
     #[test]
     fn raise_truncates_message_with_interior_nul() {
         unsafe {
@@ -480,6 +530,52 @@ mod tests {
             __axle_throw(0xcafe as *mut u8, 7);
             assert!(capture_native().is_none());
             slot::axle_take_exception();
+        }
+    }
+
+    /// A handoff runs the call on a worker whose exception slot dies with the
+    /// job, so what crosses to the carrier is the `(class, message)` pair — and
+    /// taking it must leave no pending throw behind, or the carrier would poll a
+    /// second time and dispatch the same throw into an unrelated frame.
+    #[test]
+    fn test_take_pending_exception_pair_yields_class_and_message_and_clears_slot() {
+        unsafe {
+            slot::reset();
+            registry::axle_register_exception_class(c"HalfPairProbe".as_ptr(), 641);
+            axle_native_throw(c"HalfPairProbe".as_ptr(), c"the message".as_ptr());
+            let (class, message) = take_pending_exception_pair().expect("a pending throw");
+            assert_eq!(class, "HalfPairProbe");
+            assert_eq!(message, "the message");
+            assert!(
+                !slot::axle_has_exception(),
+                "the pair is the throw's last owner — the slot must be empty after"
+            );
+        }
+    }
+
+    /// A throw the registry could not place carries its class name in the stash
+    /// and no id at all, so the pair has to read the name before the take — the
+    /// `capture_native`-first ordering this function rests on. Reading the id
+    /// alone would report the base class against a throw that named its own.
+    #[test]
+    fn test_take_pending_exception_pair_names_a_class_the_registry_missed() {
+        unsafe {
+            slot::reset();
+            axle_native_throw(c"HalfUnplacedProbe".as_ptr(), c"the message".as_ptr());
+            let (class, message) = take_pending_exception_pair().expect("a pending throw");
+            assert_eq!(class, "HalfUnplacedProbe");
+            assert_eq!(message, "the message");
+        }
+    }
+
+    /// An empty slot is the ordinary state of a worker whose call returned
+    /// normally, and it must read as "no throw" rather than as a class-less
+    /// exception the carrier would raise into a caller that never saw one.
+    #[test]
+    fn test_take_pending_exception_pair_on_empty_slot_is_none() {
+        unsafe {
+            slot::reset();
+            assert!(take_pending_exception_pair().is_none());
         }
     }
 }
