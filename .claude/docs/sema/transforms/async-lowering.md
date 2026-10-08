@@ -106,6 +106,14 @@ which drops two kinds of callee:
 - an `async fn` callee — its suspension belongs to the `await` at *its* caller,
   so its machine is never a frame a caller shares a stack with.
 
+It also adds one kind of callee no call expression names: the destructor or
+native release a teardown statement `drop_insertion` left in the body runs
+(`StackDtor`, `DropOwnedObject`, `CloseStdlibHandle`, a class `RefcountDec`),
+resolved through the class → destructor index. Those edges exist under this
+semantics only — `EverySite`, shared with `may_throw` and `nofree`, has none —
+and are why `async_check` requires `drop_insertion`
+(see [`../../errors/codes/concurrency.md`](../../errors/codes/concurrency.md)).
+
 **A call site is read through `frame_reach`**, which resolves the target's body
 the same way the edge scan does — a method to its own body, a trait slot to
 every implementor row — and answers:

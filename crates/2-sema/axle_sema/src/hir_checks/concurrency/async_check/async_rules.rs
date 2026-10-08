@@ -11,6 +11,11 @@
 //! stackful-task body `spawn` runs. E0729 fires in any body, on a result
 //! with no handle transport and on a launch operand holding a `Future<T>`.
 //!
+//! E0767 also reads the teardown `drop_insertion` leaves in the body — a
+//! stack or owned object's destructor, a handle's release, a `Shared<T>`
+//! decrement — as a call on this frame, since it runs the class destructor
+//! there at a scope exit no source token marks.
+//!
 //! A `spawn`'s target is exempt **positionally**, whatever its shape: it runs
 //! on the task's frame. Its arguments are calls this body makes, and stay gated.
 //! Every arm list is enumerated rather than `_`, so a new loop, cleanup scope,
@@ -33,6 +38,7 @@ use axle_hir_facts::call::from_hir::TraitPolicy;
 use axle_hir_facts::call::suspending::{FrameReach, SuspendingFrames};
 
 use super::async_callee_name::{callee_display_name, class_display_name, function_display_name};
+use super::async_cleanup as cleanup;
 use crate::error::msg::async_rules::ProtectedScope;
 use crate::error::SemanticError;
 use crate::hir_checks::concurrency::type_reach;
@@ -97,6 +103,11 @@ impl HirVisit for AsyncRules<'_> {
         if self.in_async_body && stmt.suspension_point() == SuspensionKind::LeavesFrame {
             self.errors
                 .push(SemanticError::async_synchronized_parks(stmt.span));
+        }
+        if self.in_async_body {
+            if let Some(frames) = self.frames {
+                cleanup::refuse_statement(self.program, frames, stmt, self.errors);
+            }
         }
         match &stmt.kind {
             HirStmtKind::While(_)
@@ -186,6 +197,13 @@ impl HirVisit for AsyncRules<'_> {
                     }
                 }
             }
+            // Dropping the last reference runs the class destructor on this
+            // frame, at a release site no source token marks.
+            HirExprKind::RefcountDec { class_id, .. } => {
+                if let (true, Some(frames), Some(class)) = (gated, self.frames, class_id) {
+                    cleanup::refuse_release(self.program, frames, expr, *class, self.errors);
+                }
+            }
             HirExprKind::Spawn(inner) => {
                 if gated {
                     self.spawn_target_exempt = true;
@@ -250,7 +268,6 @@ impl HirVisit for AsyncRules<'_> {
             | HirExprKind::Assign(_)
             | HirExprKind::Compound(_)
             | HirExprKind::RefcountInc { .. }
-            | HirExprKind::RefcountDec { .. }
             | HirExprKind::ShareOwned(_)
             | HirExprKind::Error => {}
         }

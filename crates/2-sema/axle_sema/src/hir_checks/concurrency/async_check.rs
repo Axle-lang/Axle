@@ -38,16 +38,20 @@
 //!   the callee body's (`axle_hir_facts::call::suspending`); a `spawn`'s
 //!   target, of any shape, is exempt — it runs on the task's own frame. A
 //!   target the program cannot name, or a callee whose frame holds one, is
-//!   refused too: whether it leaves the stack cannot be decided.
-//! * **E0769** — in any body, a task's handle leaves the frame while the task
-//!   borrows a local the frame keeps (`lent_launch`, read off the launch's
-//!   `ArgHandover::Lent` stamp).
+//!   refused too: whether it leaves the stack cannot be decided. A destructor
+//!   or handle release that `drop_insertion` runs at a scope exit counts as a
+//!   call on that frame, which is why this check follows it.
+//! * **E0769** — in any body, a task's handle leaves the frame, or dies with it
+//!   unread on some path out, while the task borrows a local the frame keeps
+//!   (`lent_launch`, read off the launch's `ArgHandover::Lent` stamp, or, for a
+//!   direct `async fn` call, off the caller's own release predicate).
 //!
 //! The walker itself lives in `async_rules`, the diagnostic's subject in
-//! `async_callee_name`; this module derives the shared facts and wires the
+//! `async_callee_name`, the teardown rule in `async_cleanup`; this module derives the shared facts and wires the
 //! walks.
 
 mod async_callee_name;
+mod async_cleanup;
 mod async_rules;
 mod lent_launch;
 
@@ -94,12 +98,13 @@ fn check_under(
         Err(e) => (None, Some(e.to_string())),
     };
     let ownership = OwnershipFacts::build(program);
+    let launches = lent_launch::LaunchFacts::build(program, &ownership);
     harness::for_each_user_function(program, errors, |f, errors| {
         if let Some(detail) = unbuildable.as_deref().filter(|_| f.is_async) {
             errors.push(SemanticError::suspension_graph_unbuildable(detail, f.span));
         }
         async_rules::run(program, errors, frames.as_ref(), rows, f);
-        lent_launch::run(&ownership, errors, f);
+        lent_launch::run(&launches, errors, f);
     });
 }
 
@@ -1014,6 +1019,116 @@ mod tests {
             e0767[0].message.contains("helper"),
             "the one rejection is `b`'s own call: {}",
             e0767[0].message
+        );
+    }
+
+    /// A class whose `drop()` parks, as an `async fn` local.
+    const PARKING_DESTRUCTOR: &str = "use std::concurrent::Async;\n\
+         class Guard {\n\
+             pub(file) n : i32;\n\
+             constructor() { self.n = 0; }\n\
+             drop() { sleep(1); }\n\
+         }\n";
+
+    /// The destructor is inserted at the scope exit, so no call in the source
+    /// names it: the graph has to read the teardown statement. Both halves are
+    /// asserted — the class destructor's frame parks (the fact), and the
+    /// `async fn` holding the teardown is refused (the site).
+    #[test]
+    fn test_async_check_stack_local_with_a_parking_destructor_emits_e0767() {
+        let (hir, errors) = analyze_code_recovering(&format!(
+            "{PARKING_DESTRUCTOR}\
+             async fn f() : i32 {{\n\
+                 let g : Guard = new Guard();\n\
+                 await Async::sleep(1);\n\
+                 return g.n;\n\
+             }}\n"
+        ));
+        let dtor = hir
+            .functions
+            .iter()
+            .find(|f| f.name == axle_hir::naming::dtor_of("Guard"))
+            .map(|f| f.id)
+            .expect("the fixture declares `Guard`'s destructor");
+        let frames =
+            suspending::derive(&hir, TraitPolicy::Opaque).expect("the test graph is well formed");
+        assert_eq!(
+            frames.frame_suspension(dtor),
+            FrameSuspension::Suspends,
+            "a destructor whose body parks leaves its own frame"
+        );
+        let refused: Vec<_> = errors
+            .iter()
+            .filter(|e| e.code == ErrorCode::E0767)
+            .collect();
+        assert!(
+            !refused.is_empty(),
+            "the scope exit is a call the machine makes: {:?}",
+            codes(&errors)
+        );
+        assert!(
+            refused[0].message.contains("`Guard`"),
+            "the refusal names the dropped class: {}",
+            refused[0].message
+        );
+    }
+
+    /// A `Shared<T>` release runs the destructor when it is the last reference.
+    #[test]
+    fn test_async_check_shared_release_with_a_parking_destructor_emits_e0767() {
+        let (_hir, errors) = analyze_code_recovering(&format!(
+            "{PARKING_DESTRUCTOR}\
+             async fn f() : i32 {{\n\
+                 let g : Shared<Guard> = new shared Guard();\n\
+                 await Async::sleep(1);\n\
+                 return g.n;\n\
+             }}\n"
+        ));
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0767),
+            "the release site is a call the machine makes: {:?}",
+            codes(&errors)
+        );
+    }
+
+    /// The teardown sits in a plain function: its frame parks, and the
+    /// `async fn` calling it shares that frame.
+    #[test]
+    fn test_async_check_call_to_a_plain_fn_holding_a_parking_teardown_emits_e0767() {
+        let (_hir, errors) = analyze_code_recovering(&format!(
+            "{PARKING_DESTRUCTOR}\
+             fn scoped() : i32 {{\n\
+                 let g : Guard = new Guard();\n\
+                 return g.n;\n\
+             }}\n\
+             async fn f() : i32 {{\n\
+                 await Async::sleep(1);\n\
+                 return scoped();\n\
+             }}\n"
+        ));
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0767),
+            "a plain frame whose cleanup parks is a parking frame: {:?}",
+            codes(&errors)
+        );
+    }
+
+    /// The same teardown in a plain function that nothing async reaches is
+    /// legal: an ordinary frame drives the event loop from its own stack.
+    #[test]
+    fn test_async_check_parking_destructor_in_a_plain_fn_is_clean() {
+        let (_hir, errors) = analyze_code_recovering(&format!(
+            "{PARKING_DESTRUCTOR}\
+             fn scoped() : i32 {{\n\
+                 let g : Guard = new Guard();\n\
+                 return g.n;\n\
+             }}\n\
+             fn main() : i32 {{ return scoped(); }}\n"
+        ));
+        assert!(
+            !errors.iter().any(|e| e.code == ErrorCode::E0767),
+            "only an `async fn` body is gated: {:?}",
+            codes(&errors)
         );
     }
 }

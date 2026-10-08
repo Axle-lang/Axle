@@ -80,6 +80,7 @@ pub fn derive_with_known_parks(
         suspends: ids_of(&reaches),
         unnameable: ids_of(&unnameable_reaches),
         ctors: sites.ctors,
+        dtors: sites.dtors,
     })
 }
 

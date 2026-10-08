@@ -8,6 +8,12 @@
 //! builds the graph, the `seed` walk names the bodies that park in their own right, and
 //! the kernel's [`propagate`](axle_sema_kernel::dataflow::propagate) walks it.
 //!
+//! A destructor or a handle's native release that a compiler-inserted teardown runs
+//! (`StackDtor`, `DropOwnedObject`, `CloseStdlibHandle`, a `RefcountDec`) is a call
+//! on the frame that holds the cleanup, and an edge of this graph like any other.
+//! The fact is only complete on a program whose teardown statements are inserted,
+//! which is why the E0767 check runs after `drop_insertion`.
+//!
 //! # Which way "conservative" runs
 //!
 //! The fact gates a **rejection**, and the two ways to be wrong are two sets.
@@ -26,11 +32,13 @@ pub use derive::{derive, derive_with_known_parks};
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FunctionId, HirCallExpr, HirExpr, HirProgram, TypeId};
+use axle_hir::{FunctionId, HirCallExpr, HirExpr, HirProgram, HirStmt, TypeId};
 
 use crate::call::edge::CallEdge;
 use crate::call::from_hir::{shares_caller_frame, EdgeSemantics, TraitPolicy};
-use crate::call::resolve::{resolve_alloc, resolve_target, CtorIndex};
+use crate::call::resolve::{
+    resolve_alloc, resolve_cleanup_expr, resolve_cleanup_stmt, resolve_target, CtorIndex, DtorIndex,
+};
 
 /// Whether a function's own frame reaches a suspension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +77,8 @@ pub struct SuspendingFrames {
     /// The class → constructor index the graph resolved through, so the
     /// per-site readers resolve a constructor by the very same one.
     ctors: CtorIndex,
+    /// The class → destructor index, for the per-site reading of a teardown.
+    dtors: DtorIndex,
 }
 
 impl SuspendingFrames {
@@ -122,6 +132,25 @@ impl SuspendingFrames {
         // mangled symbol, and an ordinary class without one has nothing to run.
         resolve_alloc(program, &self.ctors, expr)
             .and_then(CallEdge::callee)
+            .map_or(FrameReach::Clean, |fid| self.verdict(program, &[fid]))
+    }
+
+    /// What a compiler-inserted teardown statement reaches on the frame that
+    /// executes it.
+    ///
+    /// `new T(args)` has its constructor visible at the allocation; the
+    /// destructor, by contrast, runs at a scope exit no source token marks, and
+    /// only the class names it. A statement that runs no body is
+    /// [`FrameReach::Clean`].
+    pub fn statement_cleanup_reach(&self, program: &HirProgram, stmt: &HirStmt) -> FrameReach {
+        resolve_cleanup_stmt(&self.dtors, &stmt.kind)
+            .map_or(FrameReach::Clean, |fid| self.verdict(program, &[fid]))
+    }
+
+    /// What a compiler-inserted `Shared<T>` release reaches on the frame that
+    /// executes it: the class destructor, were this the last reference.
+    pub fn expression_cleanup_reach(&self, program: &HirProgram, expr: &HirExpr) -> FrameReach {
+        resolve_cleanup_expr(&self.dtors, &expr.kind)
             .map_or(FrameReach::Clean, |fid| self.verdict(program, &[fid]))
     }
 

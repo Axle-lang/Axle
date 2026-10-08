@@ -1,0 +1,26 @@
+// EXPECT_ERROR: E0767
+// The destructor is a call the compiler inserts where `g` goes out of scope,
+// on the machine's own stack. `Guard.drop()` parks the calling task, so the
+// scope exit of `f` would park with the machine's frame on that stack and no
+// suspend point between them — the same shape as calling `sleep` inline, with
+// no call written in the source to point at.
+
+use std::concurrent::Async;
+
+class Guard {
+    pub(file) n : i32;
+
+    constructor() { self.n = 0; }
+
+    drop() { sleep(1); }
+}
+
+async fn f() : i32 {
+    let g : Guard = new Guard();
+    await Async::sleep(1);
+    return g.n;
+}
+
+fn main() : i32 {
+    return 0;
+}

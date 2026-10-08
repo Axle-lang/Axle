@@ -1,0 +1,25 @@
+// EXPECT_ERROR: E0767
+// A `Shared<Guard>` runs `Guard.drop()` when its last reference is released,
+// and the release is a decrement the compiler inserts at the scope exit — on the
+// machine's stack. Whether this one is the last is decided at run time, so the
+// check refuses the release, not the proof.
+
+use std::concurrent::Async;
+
+class Guard {
+    pub(file) n : i32;
+
+    constructor() { self.n = 0; }
+
+    drop() { sleep(1); }
+}
+
+async fn f() : i32 {
+    let g : Shared<Guard> = new shared Guard();
+    await Async::sleep(1);
+    return g.n;
+}
+
+fn main() : i32 {
+    return 0;
+}

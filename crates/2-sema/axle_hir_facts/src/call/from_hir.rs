@@ -63,7 +63,10 @@ use axle_hir::{
 use axle_sema_kernel::graph::cfg::{CfgError, CfgGraph};
 
 use super::edge::CallEdge;
-use super::resolve::{resolve_alloc, resolve_target, CtorIndex, FunctionIndex};
+use super::resolve::{
+    resolve_alloc, resolve_cleanup_expr, resolve_cleanup_stmt, resolve_target, CtorIndex,
+    DtorIndex, FunctionIndex,
+};
 
 /// How a vtable slot is treated.
 #[derive(Debug)]
@@ -91,6 +94,9 @@ pub enum EdgeSemantics {
     /// Not a `spawn`'s target, which gets a frame of its own, nor an
     /// `async fn`, whose call mints a machine that runs elsewhere. A `spawn`'s
     /// **arguments** are evaluated here before the hand-off, so they are walked.
+    ///
+    /// The destructors and native releases a compiler-inserted teardown runs
+    /// are edges here too: they execute on the frame holding the cleanup.
     CallerFrameOnly,
 }
 
@@ -130,6 +136,9 @@ pub struct CallSites {
     /// The class → constructor index the edges were resolved through, handed
     /// on so a per-site reader resolves `new T(...)` by the same one.
     pub ctors: CtorIndex,
+    /// The class → destructor index the cleanup edges were resolved through,
+    /// handed on for the same reason as `ctors`.
+    pub dtors: DtorIndex,
 }
 
 /// Build the direct-call graph over resolved bodies, one walk per body.
@@ -158,12 +167,14 @@ pub fn build(
     let index_of = FunctionIndex::new(program);
 
     let ctors = CtorIndex::build_with(program, &index_of);
+    let dtors = DtorIndex::build(program);
     let mut unresolved: Vec<Vec<CallEdge>> = vec![Vec::new(); program.functions.len()];
     for (caller, f) in program.functions.iter().enumerate() {
         let mut scan = EdgeScan {
             program,
             semantics,
             ctors: &ctors,
+            dtors: &dtors,
             traits: &traits,
             class: if let HirFunctionKind::Constructor { class, .. } = f.kind {
                 Some(class)
@@ -196,6 +207,7 @@ pub fn build(
         graph,
         unresolved,
         ctors,
+        dtors,
     })
 }
 
@@ -204,6 +216,7 @@ struct EdgeScan<'a> {
     program: &'a HirProgram,
     semantics: EdgeSemantics,
     ctors: &'a CtorIndex,
+    dtors: &'a DtorIndex,
     traits: &'a TraitPolicy<'a>,
     /// The class whose constructor this body is, when it is one — where a
     /// `super(...)` looks for the base constructor it runs.
@@ -229,6 +242,16 @@ impl EdgeScan<'_> {
             base = self.program.class_base(class);
         }
         false
+    }
+
+    /// Whether a compiler-inserted teardown is an edge of this graph.
+    ///
+    /// Only for `CallerFrameOnly`: the destructor runs on the frame that holds
+    /// the cleanup, which is the relation that semantics draws. `EverySite` is
+    /// shared with `may_throw` and `nofree`, whose verdicts an added edge would
+    /// move.
+    fn files_cleanup_edges(&self) -> bool {
+        self.semantics == EdgeSemantics::CallerFrameOnly
     }
 
     /// The graph's own reading of [`shares_caller_frame`].
@@ -327,6 +350,11 @@ impl HirVisit for EdgeScan<'_> {
                 None => {}
             }
         }
+        if self.files_cleanup_edges() {
+            if let Some(fid) = resolve_cleanup_stmt(self.dtors, &s.kind) {
+                self.file(CallEdge::Body(fid));
+            }
+        }
         walk_hir_stmt(self, s);
     }
 
@@ -355,6 +383,11 @@ impl HirVisit for EdgeScan<'_> {
         };
         if let Some(edge) = edge {
             self.file(edge);
+        }
+        if self.files_cleanup_edges() {
+            if let Some(fid) = resolve_cleanup_expr(self.dtors, &e.kind) {
+                self.file(CallEdge::Body(fid));
+            }
         }
         walk_hir_expr(self, e);
     }
@@ -582,6 +615,44 @@ fn ask(s : Speaker) : i64 {
                 .iter()
                 .any(|e| matches!(e, CallEdge::TraitSlot { .. })),
             "an expanded slot must leave no TraitSlot unresolved"
+        );
+    }
+
+    /// The destructor a scope exit runs is an edge only for the relation that
+    /// asks where a body runs: `EverySite` serves `may_throw` and `nofree`,
+    /// whose verdicts it must not move.
+    #[test]
+    fn test_build_files_a_scope_exit_destructor_only_under_caller_frame_semantics() {
+        let src = "class Guard {
+    pub(file) n : i64;
+
+    constructor() {
+        self.n = 0;
+    }
+
+    drop() {
+        self.n = 1;
+    }
+}
+fn scoped() : i64 {
+    let g : Guard = new Guard();
+    return g.n;
+}
+";
+        let hir = analyze_code(src).expect("the guard program must compile");
+        let scoped = node(&hir, "scoped");
+        let dtor = node(&hir, "Guard::__dtor");
+        let frame = build(&hir, EdgeSemantics::CallerFrameOnly, TraitPolicy::Opaque)
+            .expect("the graph must build");
+        assert!(
+            frame.graph.succ()[scoped].contains(&dtor),
+            "the teardown runs the destructor on this frame"
+        );
+        let every = build(&hir, EdgeSemantics::EverySite, TraitPolicy::Opaque)
+            .expect("the graph must build");
+        assert!(
+            !every.graph.succ()[scoped].contains(&dtor),
+            "the every-site relation reads call expressions only"
         );
     }
 
