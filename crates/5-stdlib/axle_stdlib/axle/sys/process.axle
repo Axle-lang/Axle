@@ -328,7 +328,8 @@ class Process : Closeable {
 
     /**
      * Wait until the child exits. A task parks and its carrier keeps running
-     * the tasks that share it.
+     * the tasks that share it. A second `waitFor` from another task waits for
+     * the first to record the status and answers the same one.
      * @return the child's exit status.
      */
     @wait(parks)
@@ -340,7 +341,10 @@ class Process : Closeable {
     /** True while the child is still running. */
     pub extern "C" fn isAlive(self) : bool;
 
-    /** Forcibly terminate the child (`SIGKILL` on Unix). */
+    /**
+     * Forcibly terminate the child (`SIGKILL` on Unix). Reaches it whoever is
+     * waiting for it — a `waitFor` parked on the child returns its status.
+     */
     pub extern "C" fn destroy(self) : void;
 
     /** The child's process ID. */

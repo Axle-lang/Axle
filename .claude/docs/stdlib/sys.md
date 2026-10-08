@@ -152,6 +152,13 @@ permission) the platform does not distinguish.
 | `getStdout` / `getStderr` | `() : string` | — |
 | `close` (kills child if still running) | `() : void` | `IOException` |
 
+`destroy()` ends the child through a kill handle the process state keeps
+apart from the child, so it reaches a child a `waitFor` is parked on (the wait
+returns the killed status); a second `waitFor` waits for the first to record
+the status and answers it. On unix the handle names the pid only while it is
+unreaped — the wait blocks in `waitid(WNOWAIT)` and reaps under the lock a
+kill reads — and on Windows it is a share of the process handle.
+
 `close()` is pure Axle delegating to `destroy()` — the two are the same act,
 and a second FFI symbol for it would be a second place that could stop being
 true. It releases the *resource* and never the registration: the handle stays

@@ -20,6 +20,9 @@ mod marshal;
 use std::ffi::CString;
 use std::os::raw::{c_char, c_int};
 use std::ptr;
+use std::sync::Arc;
+
+use axle_runtime::sync::Mutex;
 
 use super::{Captured, SpawnPlan, SpawnRefusal, Stdio, NO_STATUS, READ_CHUNK_BYTES};
 use actions::{pipe, Fd, FileActions};
@@ -69,6 +72,36 @@ pub(super) struct Child {
     /// The exit status once this child has been reaped. `Some` is also what
     /// marks the pid as no longer nameable.
     status: Option<i32>,
+    /// Whether the pid has been reaped, for the [`Killer`]s that outlive a wait.
+    /// Set in the same critical section as the reap itself.
+    reaped: Arc<Mutex<bool>>,
+}
+
+/// Terminates a child by signal, for as long as its pid still names it.
+///
+/// A reaped pid names nothing and may name another process by the time a signal
+/// lands. So the reap and the flag that says it happened are one critical
+/// section, and a kill reads the flag inside the same one: the child is either
+/// unreaped — alive or a zombie, the pid still ours — or the kill does nothing.
+#[derive(Clone)]
+pub(super) struct Killer {
+    pid: libc::pid_t,
+    reaped: Arc<Mutex<bool>>,
+}
+
+impl Killer {
+    pub(super) fn kill(&self) {
+        let reaped = self.reaped.lock();
+        if *reaped {
+            return;
+        }
+        // SAFETY: the pid belongs to a child of this process that has not been
+        // reaped — the flag is read under the lock the reap takes — so the
+        // number still names it and cannot have been reused.
+        unsafe {
+            libc::kill(self.pid, libc::SIGKILL);
+        }
+    }
 }
 
 pub(super) fn spawn(plan: &SpawnPlan<'_>) -> Result<Child, SpawnRefusal> {
@@ -146,6 +179,7 @@ pub(super) fn spawn(plan: &SpawnPlan<'_>) -> Result<Child, SpawnRefusal> {
         stdout,
         stderr,
         status: None,
+        reaped: Arc::new(Mutex::new(false)),
     })
 }
 
@@ -157,55 +191,49 @@ impl Child {
         }
     }
 
+    /// Wait for the child to end without reaping it, then reap. The blocking
+    /// half holds no lock, so a [`Killer`] stays free to end the child while this
+    /// waits; only the reap, which no longer blocks, is a critical section.
     pub(super) fn wait(&mut self, out: &mut Captured) -> i32 {
         self.drain(out);
-        if let Some(status) = self.status {
-            return status;
-        }
-        let mut raw: c_int = 0;
         loop {
-            // SAFETY: `self.pid` is a child of this process; `raw` is a live
-            // local the call writes the status into.
-            let reaped = unsafe { libc::waitpid(self.pid, &mut raw, 0) };
-            if reaped >= 0 {
-                let code = exit_code(raw);
-                self.status = Some(code);
-                return code;
+            if let Some(status) = self.status {
+                return status;
             }
-            if errno() != libc::EINTR {
-                self.status = Some(NO_STATUS);
-                return NO_STATUS;
-            }
+            await_exit(self.pid);
+            self.reap_if_ended();
         }
     }
 
     pub(super) fn is_running(&mut self) -> bool {
-        if self.status.is_some() {
-            return false;
-        }
-        let mut raw: c_int = 0;
-        // SAFETY: as in `wait`; `WNOHANG` makes the call return at once.
-        let reaped = unsafe { libc::waitpid(self.pid, &mut raw, libc::WNOHANG) };
-        if reaped == 0 {
-            return true;
-        }
-        self.status = Some(if reaped > 0 {
-            exit_code(raw)
-        } else {
-            NO_STATUS
-        });
-        false
+        self.reap_if_ended();
+        self.status.is_none()
     }
 
-    pub(super) fn kill(&mut self) {
+    pub(super) fn killer(&self) -> Killer {
+        Killer {
+            pid: self.pid,
+            reaped: Arc::clone(&self.reaped),
+        }
+    }
+
+    /// Reap the child if it has ended, recording its status and marking the pid
+    /// as no longer nameable in one critical section. Never blocks.
+    fn reap_if_ended(&mut self) {
         if self.status.is_some() {
             return;
         }
-        // SAFETY: `self.pid` is a child of this process that has not been
-        // reaped, so the number still names it and cannot have been reused.
-        unsafe {
-            libc::kill(self.pid, libc::SIGKILL);
+        let mut reaped = self.reaped.lock();
+        let mut raw: c_int = 0;
+        // SAFETY: `self.pid` is a child of this process that this lock keeps
+        // un-reaped by anyone else; `raw` is a live local the call writes the
+        // status into, and `WNOHANG` makes the call return at once.
+        let ended = unsafe { libc::waitpid(self.pid, &mut raw, libc::WNOHANG) };
+        if ended == 0 || (ended < 0 && errno() == libc::EINTR) {
+            return;
         }
+        *reaped = true;
+        self.status = Some(if ended > 0 { exit_code(raw) } else { NO_STATUS });
     }
 
     /// Read both pipes to end-of-file, alternating between them.
@@ -277,17 +305,68 @@ impl Drop for Child {
     /// a reason to terminate a process the program deliberately started, and
     /// its table entry is reclaimed when this process exits.
     fn drop(&mut self) {
-        if self.status.is_some() {
+        self.reap_if_ended();
+    }
+}
+
+/// Block until the child has ended, leaving it unreaped so that its pid still
+/// names it while a [`Killer`] may run.
+///
+/// An error that is not an interruption — nothing to wait for — returns after a
+/// pause rather than at once, so the caller's loop cannot spin on it.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_vendor = "apple",
+    target_os = "freebsd"
+))]
+fn await_exit(pid: libc::pid_t) {
+    loop {
+        // SAFETY: `siginfo_t` is plain data with no invalid bit pattern.
+        let mut info: libc::siginfo_t = unsafe { core::mem::zeroed() };
+        // SAFETY: `info` is a live local the call writes into; `WNOWAIT` leaves
+        // the child waitable, so nothing is reaped here.
+        let waited = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                pid as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOWAIT,
+            )
+        };
+        if waited == 0 {
             return;
         }
-        let mut raw: c_int = 0;
-        // SAFETY: as in `is_running` — `WNOHANG` never blocks, and a failure
-        // means there was nothing to reap.
-        unsafe {
-            libc::waitpid(self.pid, &mut raw, libc::WNOHANG);
+        if errno() != libc::EINTR {
+            pause_before_looking_again();
+            return;
         }
     }
 }
+
+/// The same wait on a platform without `waitid` and `WNOWAIT`: a short pause
+/// between two looks, since there is nothing to block on without reaping.
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_vendor = "apple",
+    target_os = "freebsd"
+)))]
+fn await_exit(_pid: libc::pid_t) {
+    pause_before_looking_again();
+}
+
+/// A pause between two looks at a child that has not been seen to end.
+fn pause_before_looking_again() {
+    // SAFETY: `usleep` takes its duration by value.
+    unsafe {
+        libc::usleep(PAUSE_MICROS);
+    }
+}
+
+/// The pause of [`pause_before_looking_again`]. A design bound on the latency
+/// of a wait on a platform that can only poll.
+const PAUSE_MICROS: libc::useconds_t = 1000;
 
 /// One `read` of `fd`, appending whatever arrived to `sink`.
 fn read_once(fd: c_int, buf: &mut [u8], sink: &mut Vec<u8>) -> ReadStep {

@@ -170,8 +170,37 @@ impl Child {
         self.0.is_running()
     }
 
+    /// The means to terminate this child, which outlives the `Child` itself.
+    ///
+    /// A `wait` owns the child for as long as it blocks, so whoever must be
+    /// able to end the process meanwhile holds this instead of the child.
+    pub(crate) fn killer(&self) -> Killer {
+        Killer(self.0.killer())
+    }
+}
+
+/// Terminates a child from any thread, whoever holds the [`Child`] and whatever
+/// it is doing with it.
+///
+/// Cloneable: every clone ends the same process. It never names a process other
+/// than the one it was made for — a handle on Windows, a pid not yet reaped on
+/// unix — so a kill that arrives after the child's end is a no-op, not a signal
+/// to whoever took the pid next.
+#[derive(Clone)]
+pub(crate) struct Killer(sys::Killer);
+
+// SAFETY: a `Killer` is a kernel process handle (Windows) or a pid plus the
+// lock that says whether it is still nameable (unix). Terminating through
+// either is valid from any thread and concurrently with a wait on the same
+// process; the lock orders a unix kill against the reap.
+unsafe impl Send for Killer {}
+// SAFETY: as above; `kill` takes `&self` and every use is a thread-safe system
+// call, so shared references to one `Killer` race on nothing.
+unsafe impl Sync for Killer {}
+
+impl Killer {
     /// Terminate the child immediately. A no-op once it has exited.
-    pub(crate) fn kill(&mut self) {
+    pub(crate) fn kill(&self) {
         self.0.kill()
     }
 }

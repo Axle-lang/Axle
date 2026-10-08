@@ -26,7 +26,7 @@ mod handles;
 use core::slice;
 use std::os::raw::c_void;
 use std::ptr;
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use super::{Captured, SpawnPlan, SpawnRefusal, Stdio, NO_STATUS, READ_CHUNK_BYTES};
 use ffi::{
@@ -75,7 +75,9 @@ fn parent_environment() -> Vec<Vec<u16>> {
 }
 
 pub(super) struct Child {
-    process: Owned,
+    /// Shared with every [`Killer`], so the handle outlives a wait that has
+    /// finished with the child.
+    process: Arc<Owned>,
     pid: u32,
     stdout: Option<Owned>,
     stderr: Option<Owned>,
@@ -198,12 +200,33 @@ pub(super) fn spawn(plan: &SpawnPlan<'_>) -> Result<Child, SpawnRefusal> {
         None => (None, None),
     };
     Ok(Child {
-        process,
+        process: Arc::new(process),
         pid: info.process_id,
         stdout,
         stderr,
         status: None,
     })
+}
+
+/// Terminates a child through the process handle it shares with the [`Child`].
+///
+/// A handle names one process for as long as it is open, even after that process
+/// has ended, so a kill that comes late reaches nothing: the call fails on a
+/// process that is gone, and no other process can take its place.
+#[derive(Clone)]
+pub(super) struct Killer {
+    process: Arc<Owned>,
+}
+
+impl Killer {
+    pub(super) fn kill(&self) {
+        // SAFETY: `self.process` is an open process handle this `Killer` shares
+        // ownership of, so the request cannot reach a process this one did not
+        // start.
+        unsafe {
+            TerminateProcess(self.process.raw(), 1);
+        }
+    }
 }
 
 /// A stream the drain is reading, so a pipe result maps back to the buffer it
@@ -267,15 +290,9 @@ impl Child {
         false
     }
 
-    pub(super) fn kill(&mut self) {
-        if self.status.is_some() {
-            return;
-        }
-        // SAFETY: `self.process` is an open process handle owned by this
-        // `Child`, so the request cannot reach a process this one did not
-        // start.
-        unsafe {
-            TerminateProcess(self.process.raw(), 1);
+    pub(super) fn killer(&self) -> Killer {
+        Killer {
+            process: Arc::clone(&self.process),
         }
     }
 

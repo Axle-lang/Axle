@@ -24,6 +24,7 @@ use axle_common::lang::exception_name as exception_class_name;
 
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_runtime::sync::Mutex;
+use axle_runtime::wait::TaskLatch;
 use axle_stdlib_macros::axle_native;
 
 use crate::native::handles;
@@ -31,7 +32,7 @@ use crate::native::net::blocking;
 
 mod spawn;
 
-use spawn::{Captured, Child, SpawnPlan, Stdio, NO_STATUS};
+use spawn::{Captured, Child, Killer, SpawnPlan, Stdio, NO_STATUS};
 
 /// What a `ProcessBuilder` has accumulated so far.
 ///
@@ -53,9 +54,13 @@ pub struct ProcessBuilderState {
 ///
 /// While a `waitFor` is in progress the child is out of this state, on the
 /// worker that waits for it — `waiting` says so, and `pid` keeps the answer
-/// the child would give.
+/// the child would give. `killer` is what stays: it ends the process from
+/// here whoever holds the child, and `exited` is what a second `waitFor`
+/// waits on until the first has recorded the status.
 pub struct ProcessState {
     child: Option<Child>,
+    killer: Killer,
+    exited: Arc<TaskLatch>,
     output: Captured,
     exit_code: Option<i32>,
     pid: i64,
@@ -178,6 +183,8 @@ fn __axle_stdlib_process_ProcessBuilder_start(handle: i64, _err: *mut AxleExcept
 fn register_process(child: Child) -> i64 {
     let state = ProcessState {
         pid: child.id(),
+        killer: child.killer(),
+        exited: Arc::new(TaskLatch::new(1)),
         child: Some(child),
         output: Captured::default(),
         exit_code: None,
@@ -197,11 +204,11 @@ fn __axle_stdlib_process_Process_new() -> i64 {
 /// The wait leaves the carrier ([`blocking`]): the child moves to the worker
 /// with the capture so far and comes back as a status and the full capture.
 /// The state's lock is never held across the park, so a sibling's `isAlive` or
-/// `exitValue` answers meanwhile; a `destroy` then has no child to reach and is
-/// a no-op, as after the exit.
+/// `exitValue` answers meanwhile, and a `destroy` ends the process through the
+/// state's [`Killer`], which the waiting worker does not hold.
 ///
-/// A second `waitFor` while the first is parked finds no child and answers the
-/// "no status yet" `-1`.
+/// A second `waitFor` while the first is parked waits for the first to record
+/// the status and answers it; after the exit it answers at once.
 #[axle_native]
 fn __axle_stdlib_process_Process_waitFor(handle: i64) -> i32 {
     let Some(process) = handles::with::<SharedProcess, SharedProcess>(handle, Arc::clone) else {
@@ -216,8 +223,7 @@ fn __axle_stdlib_process_Process_waitFor(handle: i64) -> i32 {
         child.map(|child| (child, mem::take(&mut state.output)))
     };
     let Some((mut child, mut output)) = taken else {
-        // Already waited for: the status is the one it ended with.
-        return process.lock().exit_code.unwrap_or(NO_STATUS);
+        return status_once_recorded(&process);
     };
     // Dropping the child at the end of the job closes the pipes and reaps it;
     // the captured bytes and the status outlive it in the state.
@@ -228,14 +234,33 @@ fn __axle_stdlib_process_Process_waitFor(handle: i64) -> i32 {
         },
         None,
     );
-    let mut state = process.lock();
-    state.waiting = Waiting::No;
-    let Some((code, output)) = waited else {
-        return NO_STATUS;
+    let (code, exited) = {
+        let mut state = process.lock();
+        state.waiting = Waiting::No;
+        let code = match waited {
+            Some((code, output)) => {
+                state.output = output;
+                state.exit_code = Some(code);
+                code
+            }
+            None => NO_STATUS,
+        };
+        (code, Arc::clone(&state.exited))
     };
-    state.output = output;
-    state.exit_code = Some(code);
+    // After the status is recorded, on every path: a second `waitFor` is
+    // parked on this, and one left waiting for a status that never comes would
+    // never return.
+    exited.count_down();
     code
+}
+
+/// The status a `waitFor` that did not take the child answers: the one the
+/// waiter that did take it records, awaited without the state's lock.
+fn status_once_recorded(process: &SharedProcess) -> i32 {
+    let exited = Arc::clone(&process.lock().exited);
+    // The latch is never closed, so the wait ends only by opening.
+    let _opened = exited.wait();
+    process.lock().exit_code.unwrap_or(NO_STATUS)
 }
 
 #[axle_native]
@@ -260,8 +285,8 @@ fn __axle_stdlib_process_Process_isAlive(handle: i64) -> bool {
 #[axle_native]
 fn __axle_stdlib_process_Process_destroy(handle: i64) {
     with_process(handle, (), |state| {
-        if let Some(child) = state.child.as_mut() {
-            child.kill();
+        if state.exit_code.is_none() {
+            state.killer.kill();
         }
     })
 }
@@ -466,6 +491,101 @@ mod tests {
         );
 
         assert_eq!(waiter.join().expect("the waiting thread ends"), 0);
+        handles::release::<Mutex<ProcessBuilderState>>(builder);
+        handles::release::<SharedProcess>(child);
+    }
+
+    /// A builder for `program` run directly with `args`, no shell between: a
+    /// shell is a parent the kill would reach while the program it started keeps
+    /// the child's pipes open, and the wait would then outlast the kill.
+    fn direct_builder(program: &str, args: &[&str]) -> i64 {
+        let handle = __axle_stdlib_process_ProcessBuilder_new(axle(program));
+        for arg in args {
+            __axle_stdlib_process_ProcessBuilder_addArg(handle, axle(arg));
+        }
+        handle
+    }
+
+    /// A child that outlives every bound in these tests unless it is killed.
+    fn long_running_builder() -> i64 {
+        #[cfg(windows)]
+        {
+            direct_builder("ping", &["-n", "60", "127.0.0.1"])
+        }
+        #[cfg(unix)]
+        {
+            direct_builder("sleep", &["60"])
+        }
+    }
+
+    /// A `destroy` from a sibling ends a child a `waitFor` is parked on: the
+    /// wait returns long before the child would have ended on its own, with the
+    /// status of a killed process rather than a success.
+    #[test]
+    fn test_destroy_during_wait_for_ends_the_child_within_a_bound() {
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+
+        const BOUND: Duration = Duration::from_secs(20);
+
+        let builder = long_running_builder();
+        let child = __axle_stdlib_process_ProcessBuilder_start(builder, ptr::null_mut());
+        assert!(child != 0, "the child must spawn");
+        let (tx, rx) = mpsc::channel();
+        let waiter = thread::spawn(move || {
+            let _ = tx.send(__axle_stdlib_process_Process_waitFor(child));
+        });
+        thread::sleep(Duration::from_millis(300));
+
+        let asked = Instant::now();
+        __axle_stdlib_process_Process_destroy(child);
+        let status = rx
+            .recv_timeout(BOUND)
+            .expect("destroy left the waitFor waiting for the whole life of the child");
+        assert!(asked.elapsed() < BOUND);
+        assert_ne!(status, 0, "a killed child does not exit cleanly");
+        assert_eq!(__axle_stdlib_process_Process_exitValue(child), status);
+        waiter.join().expect("the waiting thread ends");
+        handles::release::<Mutex<ProcessBuilderState>>(builder);
+        handles::release::<SharedProcess>(child);
+    }
+
+    /// Two `waitFor`s on one child, the second arriving while the first is
+    /// parked, both answer the status the child ended with.
+    #[test]
+    fn test_two_concurrent_wait_for_calls_answer_the_same_status() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        const BOUND: Duration = Duration::from_secs(30);
+
+        #[cfg(windows)]
+        let script = "ping -n 3 127.0.0.1 > nul & exit 7";
+        #[cfg(unix)]
+        let script = "sleep 1; exit 7";
+        let builder = builder_for(script);
+        let child = __axle_stdlib_process_ProcessBuilder_start(builder, ptr::null_mut());
+        assert!(child != 0, "the host shell must spawn");
+        let (tx, rx) = mpsc::channel();
+        let mut waiters = Vec::new();
+        for _ in 0..2 {
+            let tx = tx.clone();
+            waiters.push(thread::spawn(move || {
+                let _ = tx.send(__axle_stdlib_process_Process_waitFor(child));
+            }));
+            thread::sleep(Duration::from_millis(300));
+        }
+        drop(tx);
+        for _ in 0..2 {
+            assert_eq!(
+                rx.recv_timeout(BOUND).ok(),
+                Some(7),
+                "a concurrent waitFor did not answer the child's status"
+            );
+        }
+        for waiter in waiters {
+            waiter.join().expect("the waiting thread ends");
+        }
         handles::release::<Mutex<ProcessBuilderState>>(builder);
         handles::release::<SharedProcess>(child);
     }

@@ -26,6 +26,14 @@ use super::{encode, SpawnRefusal};
 /// A kernel object handle this module owns. Closed on drop.
 pub(super) struct Owned(Handle);
 
+// SAFETY: a kernel object handle names the object, not a thread: the Win32 calls
+// this module makes on it (`TerminateProcess`, `WaitForSingleObject`, reads on a
+// pipe end) are valid from any thread, and `CloseHandle` runs once, in `Drop`.
+unsafe impl Send for Owned {}
+// SAFETY: see the `Send` impl; `raw()` hands out the handle by value and no `&self`
+// method mutates the wrapper.
+unsafe impl Sync for Owned {}
+
 impl Owned {
     /// Take ownership of `raw`, or `None` when the call that produced it
     /// answered with one of the two values that mean "nothing" — which the
