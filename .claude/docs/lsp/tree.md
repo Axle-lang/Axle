@@ -37,7 +37,10 @@ honoured by hand.
 identifier does not sit where the user typed it, and hover, goto-definition
 and signature help all resolve by position. Removing the toggle breaks hover on
 every inlined identifier, which is why
-`crates/6-tools/axle_lsp/tests/hover_kinds.rs` pins the LSP side of it.
+`crates/6-tools/axle_lsp/tests/hover_kinds.rs` pins the LSP side of it. A
+document inside the stdlib's own source tree gets `AnalyzeOptions::for_lsp_stdlib`
+instead — the same preset held to the stdlib's annotation vocabulary
+(`@wait`) — and `analysis::options_for` is the one place the choice is made.
 
 ## What the server rebuilds
 
@@ -99,7 +102,7 @@ subdirectories. One block per crate, in the order the registry declares them.
 
 ```
 src/
-  analysis.rs                                167
+  analysis.rs                                187
   call_hierarchy.rs                          190
   capabilities.rs                            107
   code_actions.rs                            350
@@ -133,23 +136,23 @@ src/
   server.rs                                  441
   stdlib.rs                                   93
   type_hierarchy.rs                          186
-  type_nav.rs                                107
+  type_nav.rs                                105
   type_refs.rs                               285
   workspace_symbols.rs                       121
   bin/                                        22  (1 fichiers)
     axle-lsp.rs                               22
   code_actions/                              160  (1 fichiers)
     unused.rs                                160
-  completion/                               1944  (9 fichiers)
+  completion/                               1971  (9 fichiers)
     context.rs                               211
-    doc_tags.rs                               64
+    doc_tags.rs                               70
     import.rs                                242
     members.rs                               336
     mod.rs                                   258
     scope.rs                                 430
-    scoped.rs                                141
+    scoped.rs                                163
     snippets.rs                              206
-    type_ref.rs                               56
+    type_ref.rs                               55
   hover/                                     214  (2 fichiers)
     arguments.rs                              84
     kinds.rs                                 130

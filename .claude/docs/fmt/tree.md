@@ -118,8 +118,8 @@ src/
     mod.rs                                   238
     punct.rs                                  89
     sequence.rs                              268
-    stmts.rs                                 383
-    types.rs                                  98
+    stmts.rs                                 384
+    types.rs                                  97
     decls/                                   940  (4 fichiers)
       aggregates.rs                          267
       extern_block.rs                        233
