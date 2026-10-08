@@ -1,9 +1,10 @@
-// EXPECT_ERROR: E0601
+// EXPECT_ERROR: E0771
 // A MULTI-method trait's `impl Self` table cannot supply a dispatchable body
-// (the flat table maps one body per type, with no per-method mapping). A
-// `<T : Two>` bound on `i32` is therefore rejected with E0601 at the
-// instantiation, rather than reaching codegen with no body and ICEing on the
-// primitive receiver.
+// (the flat table maps one body per type, with no per-method mapping), so the
+// declaration itself is refused with E0771. The table is dropped, so a
+// `<T : Two>` bound on `i32` is also rejected with E0601 at the instantiation,
+// rather than reaching codegen with no body and ICEing on the primitive
+// receiver.
 trait Two {
     fn a(self) : i32;
     fn b(self) : i32;

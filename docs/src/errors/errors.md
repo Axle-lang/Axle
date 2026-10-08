@@ -143,9 +143,10 @@ The catalogue is organised by concern, not by phase:
 | `E0763`         | A word access (`getU32BE`, `setU16LE`, …) whose buffer is not a `u8[]` / `i8[]` named by a variable or field. Pass a byte array, or bind a computed one to a local first |
 | `E0765`         | A field of `self` handed to a new owner (`new Holder(self.store)` into an `own` parameter) while `self` still owns it — both would release it |
 | `E0766`         | A shared array the language cannot hold: `Shared::wrap` of an array allocated earlier (write `Shared::wrap(malloc<T>(n))`), elements that own something or hold a SIMD vector wider than 16 bytes, or `Shared::try_unwrap` on one |
-| `E0767`         | An `async fn` body that reaches an ordinary function whose frame parks — at an `await`, or in a wait on a channel, a lock, a latch, a semaphore, a `Thread.join`, a blocking socket call, a blocking name lookup, the prelude `sleep(ms)` or `Process.waitFor` — its own, one of a function it calls at any distance, or a class constructor it runs through `new T(…)`; that enters `synchronized`; or that calls a target the compiler cannot name, such as a function value. Reach the work through `spawn`, use its `…Async` form and `await` it, or take it out of the `async` body |
+| `E0767`         | An `async fn` body that reaches an ordinary function whose frame parks — at an `await`, or in a wait on a channel, a lock, a latch, a semaphore, a `Thread.join`, a blocking socket call, a blocking name lookup, the prelude `sleep(ms)` or `Process.waitFor` — its own, one of a function it calls at any distance, or a class constructor it runs through `new T(…)`, or a `drop()` the compiler runs at a scope exit; that enters `synchronized`; or that calls a target the compiler cannot name, such as a function value. Reach the work through `spawn`, use its `…Async` form and `await` it, or take it out of the `async` body |
 | `E0769`         | A task borrowing a value its launching function keeps and owns — once whose handle leaves that function (returned, stored outside it, passed to a function that keeps it), or whose handle dies with it unread on some path out (an early `return`, a `throw` outside a `try`, the end of the body). A direct call to an `async fn` counts as a launch. Declare the target's parameter `own`, or `await` the handle on every path out |
 | `E0770`         | A `synchronized` operand that is not a reference to an object — a primitive, a `string`, an array slot, or a stdlib lock object (`ReentrantLock`, `ReadWriteLock`, `Semaphore`), whose class is a handle rather than a reference. The monitor is keyed on the operand's address, so such a block would exclude nothing. Guard the object itself, or take a lock through its own `lock()` |
+| `E0771`         | An `impl Self { … }` table on a trait that does not declare exactly one method. A branch names a type and a body, never a method, so the table can only answer for a one-method trait. Split the trait, or implement the methods on a class |
 | `W01xx`         | *(reserved)* warning channel — the compiler emits no warnings                      |
 
 The full per-code catalogue is maintained alongside the compiler
@@ -384,6 +385,30 @@ captures anything or not. The value names no body, so whether the call parks
 cannot be checked. Call the function by name, or `spawn` a plain function that
 makes the call through the value.
 
+**A destructor is a call too.** The cleanup the compiler inserts where a value
+goes out of scope runs the class's `drop()` on the machine's stack. A `drop()`
+that parks — it takes a lock, waits on a channel — is refused at the scope exit
+of the `async fn` that would run it, the same way a direct call is:
+
+```axle
+use std::concurrent::ReentrantLock;
+
+class Guard {
+    l : ReentrantLock;
+    constructor(l : ReentrantLock) { self.l = l; }
+    fn drop(self) : void { self.l.lock(); }   // parks
+}
+
+async fn f(l : ReentrantLock) : i32 {
+    let g : Guard = new Guard(l);            // ✗ E0767 — `g`'s `drop()` parks at the end of `f`
+    await Async::sleep(1);
+    return 0;
+}
+```
+
+**Fix:** make `drop()` non-parking, or build and drop the value in a plain
+function reached through `spawn`.
+
 ### E0769 — a task that outlives a value it borrows
 
 A task borrows an argument the launching function keeps — the function names it
@@ -480,6 +505,25 @@ cannot leave the frame that allocated it — a plain local, never re-pointed,
 whose address never escapes — the compiler proves no thread, task or coroutine
 can name it and emits **no lock at all**. Guarding anything shared keeps the
 real lock.
+
+### E0771 — an `impl Self` table on a trait with other than one method
+
+A trait's `impl Self { Type => body }` table gives a primitive or a type its
+implementation of the trait. A branch names a type and a body, never a method,
+so the table can only answer for a trait that declares **exactly one** method:
+
+```axle
+trait Two {
+    fn a(self) : i32;
+    fn b(self) : i32;
+    impl Self {                     // ✗ E0771 — which method does `i32 => 1` answer?
+        i32 => 1,
+    }
+}
+```
+
+**Fix:** split the trait so the method the table answers is alone in its trait,
+or implement the methods on a class that declares `: Two`.
 
 ### E0011 — an unrecognised declaration annotation
 

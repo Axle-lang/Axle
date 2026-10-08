@@ -217,6 +217,12 @@ pub enum ErrorCode {
     /// nothing while looking like it does.
     /// Raised by the `synchronized` lowering.
     E0770,
+    /// An `impl Self { … }` block on a trait that does not declare exactly one
+    /// method. A branch is `Type => body` and names no method, so it can only
+    /// stand for the single method of a one-method trait; on any other trait
+    /// the table would be dropped without a word.
+    /// Raised by `hir_builder::passes::lower_decls`.
+    E0771,
     // E0295 (unprovable index) is unused: sema's `range_check` accepts
     // silently when the bound can't be proven. The slot is reserved
     // for an opt-in strict-mode bounds check.
@@ -645,7 +651,7 @@ error_code_wire!(
     E0727, E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737, E0738, E0739,
     E0740, E0741, E0742, E0743, E0744, E0745, E0746, E0747, E0748, E0749, E0750, E0751, E0752,
     E0753, E0754, E0755, E0756, E0757, E0758, E0759, E0760, E0761, E0762, E0763, E0764, E0765,
-    E0766, E0767, E0769, E0770,
+    E0766, E0767, E0769, E0770, E0771,
 );
 
 impl fmt::Display for ErrorCode {

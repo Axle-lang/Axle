@@ -52,6 +52,25 @@ Enforced by `hir_checks::trait_conformance` (the trait contract lowers to the sh
 | E0029 | A class method's signature does not match the trait contract (parameter / return types differ) |
 | E0030 | A method called through a trait-typed receiver is not in the trait's contract |
 
+### E0771 — an `impl Self` table on a trait with other than one method
+
+A trait's `impl Self { Type => body, … }` table is flat: a branch names a type and a
+body, never a method. So it can answer for exactly one method — the single method of a
+one-method trait — and `lower_decls` (`on_trait`), `preregister_ids` and `trait_def`
+all gate on `methods.len() == 1`. On a trait declaring two methods, or none, nothing of
+the table survives: no function slot is reserved, no body lowered, no entry in the
+bound-satisfaction table, and the offer to box a value into the trait disappears. The
+errors that follow (`E0601` at a bound site, `E0015` at a direct call) point at the
+use, never at the declaration the reader wrote.
+
+E0771 is raised in `on_trait`, once per trait, at the **first branch**, naming the trait
+and its method count. The fix is to split the trait so the method the table answers is
+alone in its own trait, or to implement the methods on a class declaring `: Trait`. Giving
+a branch a method name would be a grammar change, not a diagnostic. Guards: the
+`tests/samples/compile_fail/oop/impl_self_on_multi_method_trait_is_e0771.axle` sample and the
+`crates/2-sema/axle_sema/src/tests/core/declarations.rs` unit tests (the one-method trait keeps its table). `E0768` stays
+reserved; `E0771` took the next free slot after `E0770`.
+
 ## Cross-crate resolution (E0028, E0036)
 
 Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reaches into a declared dependency.

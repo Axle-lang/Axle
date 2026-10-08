@@ -439,3 +439,37 @@ fn test_impl_self_unresolved_receiver_slot_is_written_with_an_error_body() {
         "an unresolved receiver dispatches nothing"
     );
 }
+
+/// A branch names no method, so the table can only serve a one-method trait.
+/// On any other trait the declaration is refused, at the first branch, naming
+/// the trait and its method count — a dropped table is never silent.
+#[test]
+fn test_impl_self_on_a_multi_method_trait_errors_e0771() {
+    let (_program, errors) = analyze_code_recovering(
+        "trait Two { fn a(self) : i32; fn b(self) : i32; impl Self { i32 => 1 } } \
+         fn main() : void { }",
+    );
+    let refused: Vec<_> = errors
+        .iter()
+        .filter(|e| e.code == ErrorCode::E0771)
+        .collect();
+    assert_eq!(refused.len(), 1, "one declaration, one error: {errors:?}");
+    assert!(
+        refused[0].message.contains("`Two`") && refused[0].message.contains("2 methods"),
+        "the message names the trait and its method count: {}",
+        refused[0].message
+    );
+}
+
+/// The one-method trait is the shape the table is for: no E0771.
+#[test]
+fn test_impl_self_on_a_one_method_trait_is_accepted() {
+    let (_program, errors) = analyze_code_recovering(
+        "trait One { fn a(self) : i32; impl Self { i32 => 1 } } \
+         fn main() : void { }",
+    );
+    assert!(
+        !errors.iter().any(|e| e.code == ErrorCode::E0771),
+        "a one-method trait keeps its table: {errors:?}"
+    );
+}

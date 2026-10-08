@@ -39,6 +39,16 @@ impl SemanticError {
     );
 
     def_error!(
+        impl_self_on_multi_method_trait(trait_name: &str, methods: usize) = E0771,
+        "the `impl Self` table of trait `{trait_name}` is ignored: the trait declares \
+         {methods} methods, and the table serves only a trait with exactly one",
+        hint = "A branch `Type => body` names no method, so it can only stand for the \
+                single method of a one-method trait. Split `{trait_name}` so the \
+                method the table answers is alone in its trait, or implement the \
+                methods on a class that declares `: {trait_name}`."
+    );
+
+    def_error!(
         relies_on_structural_default(class: &str, trait_name: &str, method: &str) = E0606,
         "class `{class}` relies on trait `{trait_name}`'s default method \
          `{method}` through structural conformance",
