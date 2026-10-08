@@ -34,6 +34,16 @@ impl HirProgram {
                 "LambdaId({}) at index {} — lambda IDs must be dense",
                 l.id.0, i
             );
+            // A lambda that is not `async` is hoisted into a `HirFunction`, so
+            // the only body left here is one sema refuses (E0700). That is
+            // what lets every pass that stamps or checks per function leave
+            // `lambdas` unread: a body listed here and accepted would run
+            // with none of their verdicts.
+            assert!(
+                l.is_async,
+                "LambdaId({}) is not async yet was not hoisted into a function",
+                l.id.0
+            );
         }
         for (i, (type_id, _)) in self.types.iter().enumerate() {
             assert_eq!(
@@ -157,5 +167,41 @@ fn contains_error(ty: &HirType) -> bool {
         | HirType::String
         | HirType::User(_)
         | HirType::TypeParam(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+
+    use super::*;
+    use crate::{HirBlock, HirLambda, LambdaId};
+
+    fn program_with_lambda(is_async: bool) -> HirProgram {
+        let span = Span::new(0, 1);
+        let mut program = HirProgram::new();
+        program.push_lambda(HirLambda {
+            id: LambdaId::new(0),
+            params: Vec::new(),
+            return_type: HirType::Unit,
+            body: HirBlock::new(Vec::new(), span),
+            is_async,
+            span,
+        });
+        program
+    }
+
+    /// The one kind of lambda sema leaves listed is the async one it refuses.
+    #[test]
+    fn test_assert_well_formed_accepts_an_async_lambda() {
+        program_with_lambda(true).assert_well_formed();
+    }
+
+    /// A non-async lambda still listed means the hoisting missed it, and the
+    /// body would run with none of the per-function verdicts.
+    #[test]
+    #[should_panic(expected = "was not hoisted into a function")]
+    fn test_assert_well_formed_refuses_a_non_async_lambda() {
+        program_with_lambda(false).assert_well_formed();
     }
 }

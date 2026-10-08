@@ -18,8 +18,8 @@ use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirArraySegment, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
-    HirStmt, HirStmtKind,
+    CaptureSource, HirArraySegment, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+    HirLValue, HirStmt, HirStmtKind,
 };
 
 use super::flow::{meet, Binding, Flow, Target};
@@ -32,6 +32,8 @@ use crate::error::SemanticError;
 struct LoopExits {
     breaks: Option<Flow>,
     continues: Option<Flow>,
+    /// Every binding read anywhere in the body, nested loops included.
+    read: HashSet<Binding>,
 }
 
 /// One function's walk. `summaries` says which parameters a callee drains on
@@ -44,8 +46,16 @@ pub(super) struct DoubleConsume<'a> {
     /// before it drained what it was handed, so its summary is not read.
     try_depth: u32,
     loops: Vec<LoopExits>,
+    /// The bindings the loops walked so far read in their bodies, until the
+    /// loop that read them ends and settles them.
+    loop_read: HashSet<Binding>,
     /// The join of the states at every `return`.
     returns: Option<Flow>,
+    /// The join of the states at every `throw` outside a `try`.
+    throws: Option<Flow>,
+    /// Whether a value is a launch whose handle must be read before the frame
+    /// exits; `None` when the walk is not asked.
+    marks_launch: Option<&'a dyn Fn(&HirExpr) -> bool>,
     /// Every binding written a new value somewhere in the body.
     rebound: HashSet<Binding>,
     reported: HashSet<(Binding, u32, u32)>,
@@ -59,6 +69,9 @@ pub(super) struct Outcome {
     /// The state every normal exit — a `return`, or the end of the body —
     /// joins in; `None` when the body never returns normally.
     pub(super) exits: Option<Flow>,
+    /// The state every `throw` outside a `try` leaves in; `None` when there is
+    /// none.
+    pub(super) throws: Option<Flow>,
     /// The bindings written a new value somewhere: a parameter among them no
     /// longer holds what the caller handed over.
     pub(super) rebound: HashSet<Binding>,
@@ -72,17 +85,28 @@ impl<'a> DoubleConsume<'a> {
             state: Some(Flow::default()),
             try_depth: 0,
             loops: Vec::new(),
+            loop_read: HashSet::new(),
             returns: None,
+            throws: None,
+            marks_launch: None,
             rebound: HashSet::new(),
             reported: HashSet::new(),
             errors: Vec::new(),
         }
     }
 
+    /// Track, besides double consumption, the handles minted from a launch
+    /// `marks_launch` recognises: each is `pending` until the binding is read.
+    pub(super) fn tracking_launches(mut self, marks_launch: &'a dyn Fn(&HirExpr) -> bool) -> Self {
+        self.marks_launch = Some(marks_launch);
+        self
+    }
+
     pub(super) fn run(mut self, body: &HirBlock) -> Outcome {
         self.visit_block(body);
         Outcome {
             exits: meet(self.returns.take(), self.state.take()),
+            throws: self.throws.take(),
             errors: self.errors,
             rebound: self.rebound,
         }
@@ -153,8 +177,15 @@ impl<'a> DoubleConsume<'a> {
         }
         self.rebound.insert(b);
         let copy_of = value.and_then(|v| self.handles.binding(v));
+        let minted = copy_of.is_none()
+            && value.is_some_and(|v| self.marks_launch.is_some_and(|marks| marks(v)));
         if let Some(flow) = self.state.as_mut() {
             flow.rebind(b, copy_of);
+            if minted {
+                flow.mint_pending(b);
+            } else {
+                flow.settle_pending(b);
+            }
         }
     }
 
@@ -197,6 +228,13 @@ fn join_buffer_operand(futures: &HirExpr) -> &HirExpr {
 }
 
 impl HirVisit for DoubleConsume<'_> {
+    /// A closure captures its source by reading it in the creating frame.
+    fn visit_capture_source(&mut self, source: &CaptureSource) {
+        if let CaptureSource::Local(id) = source {
+            self.read(Binding::Local(*id));
+        }
+    }
+
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
             HirStmtKind::If(i) => {
@@ -229,7 +267,12 @@ impl HirVisit for DoubleConsume<'_> {
             }
             HirStmtKind::Throw(_) => {
                 walk_hir_stmt(self, stmt);
-                self.state = None;
+                let state = self.state.take();
+                // A throw inside a `try` may be caught here and the frame go
+                // on, so only one outside every `try` is an exit.
+                if self.try_depth == 0 {
+                    self.throws = meet(self.throws.take(), state);
+                }
             }
             HirStmtKind::Break => {
                 let state = self.state.take();
@@ -296,6 +339,7 @@ impl HirVisit for DoubleConsume<'_> {
                 walk_hir_expr(self, expr);
                 self.assign(&a.target, &a.value);
             }
+            HirExprKind::Local(id) => self.read(Binding::Local(*id)),
             HirExprKind::Ternary(c) => {
                 self.visit_expr(&c.cond);
                 let entry = self.state.clone();
@@ -336,7 +380,6 @@ impl HirVisit for DoubleConsume<'_> {
             | HirExprKind::CharLiteral(_)
             | HirExprKind::StringLiteral(_)
             | HirExprKind::NullLiteral
-            | HirExprKind::Local(_)
             | HirExprKind::Param(_)
             | HirExprKind::Global(_)
             | HirExprKind::Field(_)

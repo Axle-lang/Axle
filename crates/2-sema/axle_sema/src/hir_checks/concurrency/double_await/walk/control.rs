@@ -7,6 +7,7 @@
 //! too, where the loop may run zero times) and every `break`. A body that
 //! always leaves has no back edge, and no second iteration.
 
+use std::mem;
 use std::slice;
 
 use axle_hir::visitor::HirVisit;
@@ -19,12 +20,38 @@ use super::{DoubleConsume, LoopExits};
 use crate::hir_checks::concurrency::double_await::flow::{meet, Binding, Flow};
 
 impl DoubleConsume<'_> {
+    /// `b` is read: a handle it held that was waiting on a reading is settled.
+    /// Any reading counts — an `await`, a hand-over to a call, a copy, a
+    /// return — because each leaves the handle with someone, and only a handle
+    /// nothing touches again is abandoned.
+    pub(super) fn read(&mut self, b: Binding) {
+        for exits in &mut self.loops {
+            exits.read.insert(b);
+        }
+        if let Some(flow) = self.state.as_mut() {
+            flow.settle_pending(b);
+        }
+    }
+
+    /// After a loop: a handle its body reads may have been read on an
+    /// iteration this walk does not tell apart from a zero-trip, so the paths
+    /// that skip the body do not leave it unread.
+    fn settle_loop_reads(&mut self) {
+        let read = mem::take(&mut self.loop_read);
+        if let Some(flow) = self.state.as_mut() {
+            for b in read {
+                flow.settle_pending(b);
+            }
+        }
+    }
+
     /// Walk a loop body with its early exits collected; the state its back
     /// edge carries, and the join of its `break`s.
     fn loop_body(&mut self, body: &HirBlock) -> (Option<Flow>, Option<Flow>) {
         self.loops.push(LoopExits::default());
         self.visit_block(body);
         let exits = self.loops.pop().unwrap_or_default();
+        self.loop_read.extend(exits.read);
         (meet(self.state.take(), exits.continues), exits.breaks)
     }
 
@@ -38,6 +65,7 @@ impl DoubleConsume<'_> {
             self.state = back;
         }
         self.state = out;
+        self.settle_loop_reads();
     }
 
     pub(super) fn walk_do_while(&mut self, dw: &HirDoWhileStmt) {
@@ -50,6 +78,7 @@ impl DoubleConsume<'_> {
             out = meet(out, self.state.clone());
         }
         self.state = out;
+        self.settle_loop_reads();
     }
 
     pub(super) fn walk_for(&mut self, fl: &HirForLoopStmt) {
@@ -71,6 +100,7 @@ impl DoubleConsume<'_> {
             }
         }
         self.state = out;
+        self.settle_loop_reads();
     }
 
     pub(super) fn walk_for_of(&mut self, fo: &HirForOfStmt) {
@@ -86,6 +116,7 @@ impl DoubleConsume<'_> {
             self.state = back;
         }
         self.state = out;
+        self.settle_loop_reads();
     }
 
     /// A catch runs from a point the `try` reached, at the latest the state
@@ -98,6 +129,9 @@ impl DoubleConsume<'_> {
         let mut out = self.state.take();
         for c in &tc.catches {
             self.state = entry.clone();
+            if let Some(flow) = self.state.as_mut() {
+                flow.forget_pending();
+            }
             self.visit_block(&c.body);
             out = meet(out, self.state.take());
         }

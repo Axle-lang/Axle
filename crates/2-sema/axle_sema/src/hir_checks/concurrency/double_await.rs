@@ -32,10 +32,13 @@ mod summary;
 mod tests;
 mod walk;
 
-use axle_hir::{HirFunction, HirProgram};
+use std::collections::HashSet;
+
+use axle_hir::{HirExpr, HirFunction, HirProgram, LocalId};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
+use flow::Binding;
 use handles::Handles;
 use summary::ParamSummaries;
 use walk::DoubleConsume;
@@ -46,6 +49,39 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     harness::for_each_user_function(program, errors, |f, errors| {
         check_function(&summaries, f, errors);
     });
+}
+
+/// The handle locals of `f` minted from a launch `marks_launch` recognises that
+/// some exit of the function reaches without the binding being read since.
+///
+/// An exit is a `return`, the end of the body, or a `throw` outside every
+/// `try`. The question is deliberately weaker than "never drained": any reading
+/// of the binding — an `await`, a hand-over to a callee, a copy, a store, a
+/// return — settles it, because each leaves the handle with someone who can
+/// drain it, and what is refused is a handle that dies with the frame untouched.
+/// The walk is the one E0510 runs, so its branches, loops and `try` are the same
+/// paths.
+pub(in crate::hir_checks) fn handles_unread_at_exit(
+    f: &HirFunction,
+    marks_launch: &dyn Fn(&HirExpr) -> bool,
+) -> HashSet<LocalId> {
+    let handles = Handles::of(f);
+    if handles.is_empty() {
+        return HashSet::new();
+    }
+    let none = ParamSummaries::new();
+    let outcome = DoubleConsume::new(&handles, &none)
+        .tracking_launches(marks_launch)
+        .run(&f.body);
+    [outcome.exits, outcome.throws]
+        .iter()
+        .flatten()
+        .flat_map(|flow| flow.pending())
+        .filter_map(|binding| match binding {
+            Binding::Local(id) => Some(id),
+            Binding::Param(_) => None,
+        })
+        .collect()
 }
 
 fn check_function(summaries: &ParamSummaries, f: &HirFunction, errors: &mut Vec<SemanticError>) {

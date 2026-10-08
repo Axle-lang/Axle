@@ -1,0 +1,41 @@
+// EXPECT_ERROR: E0769
+// `aliasing` hands back a field of its argument, so the call cannot take `h`
+// over: `escape` keeps and owns it, while the coroutine frame the call builds
+// keeps reading it. The handle is returned, and `main` awaits it after `escape`
+// has released `h`.
+use std::concurrent::Async;
+
+class Node {
+    pub(file) v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Holder {
+    pub(file) n : Node;
+
+    constructor(own n : Node) {
+        self.n = n;
+    }
+}
+
+fn makeHolder(v : i32) : Holder {
+    return new Holder(new Node(v));
+}
+
+async fn aliasing(h : Holder) : Node {
+    await Async::sleep(1);
+    return h.n;
+}
+
+fn escape() : Future<Node> {
+    let h : Holder = makeHolder(4);
+    return aliasing(h);
+}
+
+fn main() : i32 {
+    let n : Node = await escape();
+    return n.v - 4;
+}

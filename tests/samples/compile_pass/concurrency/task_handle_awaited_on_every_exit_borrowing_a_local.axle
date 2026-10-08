@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// The counterpart of the refused abandoned handle: the same launch on a value
+// the frame keeps, with the handle awaited on the branch that returns early and
+// on the one that falls through. No path leaves the frame with the task
+// unjoined, so the frame may release `h` on its way out.
+//
+// exit codes:
+//  1 — the early path read the wrong value
+//  2 — the fall-through path read the wrong value
+
+class Node {
+    pub(file) v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Holder {
+    pub(file) n : Node;
+
+    constructor(own n : Node) {
+        self.n = n;
+    }
+}
+
+fn makeHolder(v : i32) : Holder {
+    return new Holder(new Node(v));
+}
+
+fn child(h : Holder) : Node {
+    return h.n;
+}
+
+fn both(skip : bool) : i32 {
+    let h : Holder = makeHolder(2);
+    let f : Future<Node> = spawn child(h);
+    if (skip) {
+        let n : Node = await f;
+        return n.v;
+    }
+    let m : Node = await f;
+    return m.v;
+}
+
+fn main() : i32 {
+    if (both(true) != 2) { return 1; }
+    if (both(false) != 2) { return 2; }
+    return 0;
+}

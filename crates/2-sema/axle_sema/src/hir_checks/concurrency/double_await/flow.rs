@@ -73,9 +73,38 @@ pub(super) struct Flow {
     /// A binding that holds a copy of another's handle, mapped to the binding
     /// that owns it — always an owner, never another copy, so one hop ends it.
     copies: HashMap<Binding, Binding>,
+    /// The bindings minted from a launch a caller marked, and not read since
+    /// on **some** path reaching here. The opposite polarity to `drained`:
+    /// a join keeps what either arm still owes, because one path that never
+    /// touches the handle again is enough for the handle to be abandoned.
+    pending: HashSet<Binding>,
 }
 
 impl Flow {
+    /// `b` holds a marked handle nothing has read yet.
+    pub(super) fn mint_pending(&mut self, b: Binding) {
+        self.pending.insert(b);
+    }
+
+    /// `b` is read, or overwritten by a value that is not a marked handle:
+    /// either way it owes no reading.
+    pub(super) fn settle_pending(&mut self, b: Binding) {
+        self.pending.remove(&b);
+    }
+
+    /// Owe no reading from here on. A `catch` starts from a point the `try`
+    /// body may have left after reading any handle it names, so none is known
+    /// to be unread there.
+    pub(super) fn forget_pending(&mut self) {
+        self.pending.clear();
+    }
+
+    /// The bindings holding a marked handle that some path reaching here never
+    /// read.
+    pub(super) fn pending(&self) -> impl Iterator<Item = Binding> + '_ {
+        self.pending.iter().copied()
+    }
+
     fn owner(&self, b: Binding) -> Binding {
         self.copies.get(&b).copied().unwrap_or(b)
     }
@@ -166,6 +195,7 @@ pub(super) fn meet(a: Option<Flow>, b: Option<Flow>) -> Option<Flow> {
                 .into_iter()
                 .filter(|(copy, owner)| b.copies.get(copy) == Some(owner))
                 .collect(),
+            pending: a.pending.union(&b.pending).copied().collect(),
         }),
     }
 }

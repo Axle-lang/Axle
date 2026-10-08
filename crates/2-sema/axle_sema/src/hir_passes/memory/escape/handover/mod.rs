@@ -12,11 +12,12 @@
 //! down — what outlives the scope that made it — and because its readers come
 //! after it: `drop_insertion` withholds the frame's release of what the task
 //! takes, `async_check` refuses a lent argument whose handle leaves the frame
-//! (E0769), codegen raises and releases.
+//! or dies with it unread (E0769), codegen raises and releases.
 //!
 //! Entry: every body as lowered, before `drop_insertion`. Exit: every launch in
-//! every function body carries one handover per argument. A lambda body is
-//! left unstamped, which reads as every argument lent.
+//! every function body carries one handover per argument. A lambda that is not
+//! `async` is a function body by then, and an `async` lambda is refused before
+//! any launch in it is read.
 //!
 //! [`entry`] gathers the tables, [`fate`] answers per argument, [`last_use`]
 //! per statement, and [`stamp`] writes.

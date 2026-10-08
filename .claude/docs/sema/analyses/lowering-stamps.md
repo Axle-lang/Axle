@@ -124,6 +124,7 @@ dereference for an answer it discards.
 | `HirSpawn::runtime` | [concurrency lowering](../../codegen/lowering/concurrency.md) | written at construction — `HirSpawn::task` for `spawn`, `HirSpawn::launch` for `Thread::run` / `Thread::create` (`hir_builder::expr::dispatch::calls::thread_call`) | codegen `concurrency::spawn` (`spawn_door`) | — (no node exists without it) |
 | `HirSpawn::result` | [concurrency lowering](../../codegen/lowering/concurrency.md) | two halves, two writers — see [below](#spawn-result-fate-and-release) | codegen `concurrency::spawn` → `thunk` / `discard`; sema `async_check` (E0729) | `Discarded(None)` for a thread (a leak, never a release of storage another owner still holds) |
 | `HirSpawn::unclaimed_release` | [concurrency lowering](../../codegen/lowering/concurrency.md) | `hir_analyses::thread_result_release` — see [below](#spawn-arguments-and-the-unconsumed-result) | codegen `concurrency::spawn` (`spawn_door`) | `None` (a leak of an abandoned value, never a release of an alias) |
+| `HirSpawn::result_release` | [concurrency lowering](../../codegen/lowering/concurrency.md) | the escape pass's handover stamp (`hir_passes::escape::handover`), through `HirSpawn::set_result_release` — see [below](#spawn-result-fate-and-release) | codegen `concurrency::spawn` → `thunk` / `discard` (`release_one`) | `None` (a leak of a thread's `T[]` or destructor-bearing struct, never a release of an alias) |
 | `HirSpawn::unwind` | [exceptions](../../codegen/lowering/exceptions.md) | `hir_passes::memory::drop_insertion` (a spawn is a raising site in `axle_hir_facts::cfg::unwind`) | codegen `concurrency::spawn` (the post-call unwind poll) | no cleanups (the owned locals leak on a refused launch) |
 | `HirFunction::wait` | [E0767](../../errors/codes/concurrency.md) | the declaration's `@wait(parks)` at synthesis; for a stdlib import, `HirFunction::set_wait` from the export's derived fact (`stdlib_class::free_function`) | `axle_hir_facts::call::suspending` (E0767) | `Returns` |
 | `HirProgram::uses_arena` | [shape](shape.md) | `hir_analyses::arena_usage`, through `HirProgram::set_uses_arena` (any function using the arena or its finalizers) | codegen `read::program` | `false` |
@@ -199,6 +200,18 @@ every release of a launch's value reads:
 back, a trait-slot or function-value entry, and an `async fn` entry (async
 lowering erased its proof with its signature).
 
+A `T[]` and a struct with a destructor have no `AsyncDropKind`: their teardown
+is an element walk or a call by address, not a runtime primitive. For an OS-thread
+launch the escape pass's handover stamp writes `HirSpawn::result_release`
+(`Option<HandedRelease>`) with the classification an argument handed to a worker
+gets — one function, `release_of`, read by both — under the same
+ownership proof. It is written there rather than by `thread_result_release`
+because the sole-owner verdict for an array or struct return is that pass's own
+table: the `returns_fresh_alloc` stamp the analyses phase reads is set for an
+owned-object return only. The field is `None` for a task and for an unproven
+entry. It is `#[serde(skip)]`: the pass rewrites it on every compilation, so no
+schema bump rides it.
+
 The analysis runs in the analyses phase, after instantiation and after
 `drop_insertion` stamped `returns_fresh_alloc`. The field is
 `#[serde(default)]` (`Handed`).
@@ -213,13 +226,17 @@ Two more `HirSpawn` stamps, on every function body at every level:
 
 | Field | Writer, setter | Value | Readers |
 |---|---|---|---|
-| `handover` | the escape pass (`hir_passes::escape::handover`, pre-check `escape_analyse` row), `HirSpawn::set_handover` | one `ArgHandover` per launch argument — `Lent`, `CoOwned { class, count }`, `Transferred(HandedRelease)`, `Abandoned` | `drop_insertion`'s `moved_out` withholds the frame's release of a `Transferred` / `Abandoned` local; `ffi_string_ownership` withholds the scope-exit free of every `string` named as a launch argument; `async_check` (E0769) refuses a `Lent` local under a handle that leaves the frame; codegen raises and releases |
+| `handover` | the escape pass (`hir_passes::escape::handover`, pre-check `escape_analyse` row), `HirSpawn::set_handover` | one `ArgHandover` per launch argument — `Lent`, `CoOwned { class, count }`, `Transferred(HandedRelease)`, `Abandoned` | `drop_insertion`'s `moved_out` withholds the frame's release of a `Transferred` / `Abandoned` local; `ffi_string_ownership` withholds the scope-exit free of every `string` named as a launch argument; `async_check` (E0769) refuses a `Lent` local under a handle that leaves the frame or dies with it unread; codegen raises and releases |
 | `unclaimed_release` | `hir_analyses::thread_result_release`, `HirSpawn::set_unclaimed_release` | `AsyncDropKind::of_value(T)` of a **task**'s result, kept under the same proof as the `Discarded` release above; `None` for an alias-returning target and for an OS-thread launch | codegen passes it to `axle_task_spawn_releasing` |
 
 Both are `#[serde(skip)]`: their writers rewrite them on every compilation,
-carried bodies included, before either reader runs. A body the escape row
-leaves unstamped (a lambda) reads `Lent` for every argument through
-`HirSpawn::arg_handover`. The rule behind each handover is
+carried bodies included, before either reader runs. No accepted body is left
+unstamped: a lambda that is not `async` is hoisted into a function before the
+escape row runs, and an `async` one is refused (E0700) and never compiles.
+`HirProgram::assert_well_formed` holds that every entry of
+`HirProgram::lambdas` is async. `HirSpawn::arg_handover` still reads `Lent` past
+the end of the vector, the safe answer for a node nothing stamped. The rule
+behind each handover is
 [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md#the-task-owns-its-arguments-for-its-whole-run).
 
 ### No stamp for the runtime an `await` reaches

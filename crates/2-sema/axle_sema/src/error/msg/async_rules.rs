@@ -130,6 +130,19 @@ impl SemanticError {
     );
 
     def_error!(
+        async_destructor_suspends(name: &str) = E0767,
+        "dropping `{name}` runs a destructor that suspends, and an `async fn` \
+         cannot run it directly",
+        hint = "The compiler runs the destructor where `{name}` goes out of \
+                scope, on this machine's stack. One that parks — in a wait on a \
+                channel, a lock, a latch or a blocking call — would leave the \
+                machine's frame on that stack with no suspend point between \
+                them. Make the destructor non-parking, or build and drop \
+                `{name}` in a plain function and reach that function through \
+                `spawn`."
+    );
+
+    def_error!(
         async_call_through_an_unnameable_target() = E0767,
         "this call's target is not a body the compiler can name, and an \
          `async fn` cannot make it",
@@ -161,6 +174,17 @@ impl SemanticError {
                 function — is gone, while the task may still read it. Hand \
                 `{name}` to the task — declare the parameter it fills `own` — or \
                 `await` the handle before returning."
+    );
+
+    def_error!(
+        task_handle_abandoned_while_borrowing(name: &str) = E0769,
+        "the task borrows `{name}`, which this function keeps, and its handle is \
+         never read on a path that leaves the function",
+        hint = "The frame releases `{name}` on its way out while the task may \
+                still read it, and a handle nothing awaits has no one to join \
+                the task. Hand `{name}` to the task — declare the parameter it \
+                fills `own` — or `await` the handle on every path out of the \
+                function, the early `return` and the `throw` included."
     );
 
     def_error!(

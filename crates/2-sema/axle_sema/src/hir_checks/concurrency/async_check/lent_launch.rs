@@ -16,41 +16,108 @@
 //! Keying on a release statement therefore silenced the refusal on every
 //! leaving handle; reading [`ArgHandover::Lent`] reads the fact itself.
 //!
+//! A handle that **never leaves** is refused too when some path out of the
+//! function — an early `return`, a `throw`, the end of the body — reaches it
+//! without the binding being read: it dies with the frame, nobody joins the
+//! task, and the frame releases what the task still reads.
+//!
+//! A direct call to an `async fn` is a launch as well. The coroutine frame it
+//! builds keeps a pointer to a caller-owned argument for as long as the handle
+//! lives, and when the result may name that argument the frame cannot be given
+//! it — the predicate `drop_insertion` uses to leave the argument with the
+//! caller.
+//!
 //! Entry: one user function after the escape pass (its launches carry their
-//! handover). Exit: one E0769 per leaving site and lent local. Read-only.
+//! handover) and `drop_insertion` (the freshness stamps the call proofs read).
+//! Exit: one E0769 per leaving site and lent local, and one per lent local an
+//! abandoned handle borrows. Read-only.
 //!
 //! Which way it errs: a lent local whose handle leaves is refused even when the
 //! frame may not own it — the handles are traced flow-insensitively — so the
 //! failure is a rejected program, never a dangling read. A handle reached
-//! through a field is not refused.
+//! through a field is not refused, nor one read anywhere before the exit.
 
 use std::collections::HashSet;
 
+use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    naming, ArgHandover, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirSpawn, HirStmt,
-    HirStmtKind, LocalId, SpawnRuntime,
+    naming, ArgHandover, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
+    HirSpawn, HirStmt, HirStmtKind, HirType, LocalId, SpawnRuntime, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::can_carry_storage;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use axle_hir_facts::place::alias::peel_transparent;
 use axle_hir_facts::place::root::{root_binding_of_expr, RootBinding};
 
 use crate::error::SemanticError;
+use crate::hir_analyses::memory::launch_result::{
+    result_may_borrow_arguments, CalleeVerdicts, ResultProofs,
+};
+use crate::hir_checks::concurrency::double_await;
 use crate::hir_checks::exceptions::handle_origins::{carries_handle, HandleOrigins, LaunchOrigins};
 
-/// Refuse every handle of `f` that leaves the frame while its task borrows a
-/// local the frame keeps.
-pub(super) fn run(ownership: &OwnershipFacts, errors: &mut Vec<SemanticError>, f: &HirFunction) {
-    let launches = LentLaunches;
+/// What a launch is read under, derived once for the whole program.
+pub(super) struct LaunchFacts<'a> {
+    ownership: &'a OwnershipFacts,
+    /// The classes whose instances are a registry index, not storage.
+    handle_classes: &'a HashSet<TypeId>,
+    strings: OwnedStringProducers,
+    callees: CalleeVerdicts,
+}
+
+impl<'a> LaunchFacts<'a> {
+    pub(super) fn build(program: &'a HirProgram, ownership: &'a OwnershipFacts) -> Self {
+        Self {
+            ownership,
+            handle_classes: &program.stdlib_handle_classes,
+            strings: OwnedStringProducers::build(program),
+            callees: CalleeVerdicts::from_stamps(program),
+        }
+    }
+
+    fn proofs(&self) -> ResultProofs<'_> {
+        ResultProofs {
+            ownership: self.ownership,
+            strings: &self.strings,
+            callees: &self.callees,
+        }
+    }
+
+    /// Whether argument `index` of `target`, of type `ty`, stays with the
+    /// caller while the coroutine frame of the call keeps reading it.
+    ///
+    /// The callee captures it only because it is `async`: a parameter it takes
+    /// with `own` or parks somewhere is the callee's to release, a `Shared<T>`
+    /// is co-owned and a handle class is an index — each answered by
+    /// [`OwnershipFacts::retains_arg`], which is what the caller's release
+    /// reads as well.
+    fn async_frame_borrows(&self, target: &HirCallTarget, index: usize, ty: &HirType) -> bool {
+        let names_handle = ty
+            .sole_owned_class_id()
+            .is_some_and(|id| self.handle_classes.contains(&id));
+        can_carry_storage(ty)
+            && !ty.is_strong_refcounted()
+            && !names_handle
+            && self.ownership.retains_arg_async(target, index)
+            && !self.ownership.retains_arg(target, index)
+    }
+}
+
+/// Refuse every handle of `f` that leaves the frame, or dies with it, while its
+/// task borrows a local the frame keeps.
+pub(super) fn run(facts: &LaunchFacts<'_>, errors: &mut Vec<SemanticError>, f: &HirFunction) {
+    let launches = LentLaunches { facts };
     let origins = HandleOrigins::traced(&launches, f);
     let mut leaving = LeavingHandles {
         launches: &launches,
         origins: &origins,
-        ownership,
+        facts,
         f,
         errors,
+        refused: HashSet::new(),
     };
     leaving.visit_block(&f.body);
     // The tail is the function's value, so it leaves like a `return`.
@@ -59,15 +126,18 @@ pub(super) fn run(ownership: &OwnershipFacts, errors: &mut Vec<SemanticError>, f
             leaving.leaving(tail);
         }
     }
+    leaving.abandoned();
 }
 
-/// What a task launch stands for here: the locals it borrows, read off the
-/// launch's handover stamp.
-struct LentLaunches;
+/// What a task launch stands for here: the locals it borrows.
+struct LentLaunches<'a> {
+    facts: &'a LaunchFacts<'a>,
+}
 
-impl LaunchOrigins for LentLaunches {
+impl LaunchOrigins for LentLaunches<'_> {
     type Origin = LocalId;
 
+    /// Read off the launch's handover stamp.
     fn of_spawn(&self, spawn: &HirSpawn, out: &mut HashSet<LocalId>) {
         if !matches!(spawn.runtime, SpawnRuntime::Task) {
             return;
@@ -84,17 +154,37 @@ impl LaunchOrigins for LentLaunches {
         }
     }
 
-    /// An `async fn` call's arguments carry no handover to read.
-    fn of_future_call(&self, _call: &HirCallExpr, _out: &mut HashSet<LocalId>) {}
+    /// A direct call to an `async fn` carries no handover stamp, so the
+    /// arguments the caller keeps are derived from the same two facts the
+    /// caller's release is: the callee captures the argument only for being
+    /// `async`, and its result may name storage the argument owns.
+    fn of_future_call(&self, expr: &HirExpr, call: &HirCallExpr, out: &mut HashSet<LocalId>) {
+        let hands_over = self.facts.proofs().launched_hands_over(expr);
+        if !result_may_borrow_arguments(&expr.ty, hands_over) {
+            return;
+        }
+        for (index, arg) in call.args.iter().enumerate() {
+            if !self.facts.async_frame_borrows(&call.target, index, &arg.ty) {
+                continue;
+            }
+            if let Some(RootBinding::Local(id)) = root_binding_of_expr(peel_transparent(arg)) {
+                out.insert(LocalId::new(id));
+            }
+        }
+    }
 }
 
-/// Finds where a traced handle leaves the frame and refuses it.
+/// Finds where a traced handle leaves the frame, or is left behind by it, and
+/// refuses it.
 struct LeavingHandles<'a> {
-    launches: &'a LentLaunches,
+    launches: &'a LentLaunches<'a>,
     origins: &'a HandleOrigins<LocalId>,
-    ownership: &'a OwnershipFacts,
+    facts: &'a LaunchFacts<'a>,
     f: &'a HirFunction,
     errors: &'a mut Vec<SemanticError>,
+    /// The borrowed locals already refused, so a local is named once however
+    /// many ways its task is lost.
+    refused: HashSet<LocalId>,
 }
 
 impl LeavingHandles<'_> {
@@ -110,12 +200,51 @@ impl LeavingHandles<'_> {
             .collect();
         borrowed.sort();
         for local in borrowed {
+            if !self.refused.insert(local) {
+                continue;
+            }
             let name = self.local_name(local);
             self.errors
                 .push(SemanticError::task_borrows_a_value_its_frame_frees(
                     &name, value.span,
                 ));
         }
+    }
+
+    /// Refuse every borrowed local behind a handle that some path out of the
+    /// function never reads.
+    fn abandoned(&mut self) {
+        let (origins, launches) = (self.origins, self.launches);
+        let marks = |value: &HirExpr| {
+            carries_handle(&value.ty) && !origins.reached(launches, value).is_empty()
+        };
+        let mut handles: Vec<LocalId> = double_await::handles_unread_at_exit(self.f, &marks)
+            .into_iter()
+            .collect();
+        handles.sort();
+        for handle in handles {
+            let mut borrowed: Vec<LocalId> = origins.of_local(handle).collect();
+            borrowed.sort();
+            for local in borrowed {
+                if !self.refused.insert(local) {
+                    continue;
+                }
+                let name = self.local_name(local);
+                let span = self.local_span(handle);
+                self.errors
+                    .push(SemanticError::task_handle_abandoned_while_borrowing(
+                        &name, span,
+                    ));
+            }
+        }
+    }
+
+    fn local_span(&self, local: LocalId) -> Span {
+        self.f
+            .locals
+            .iter()
+            .find(|l| l.id == local)
+            .map_or(self.f.span, |l| l.span)
     }
 
     fn local_name(&self, local: LocalId) -> String {
@@ -131,7 +260,7 @@ impl LeavingHandles<'_> {
     /// every one in its frame.
     fn kept_call_args(&mut self, call: &HirCallExpr) {
         for (index, arg) in call.args.iter().enumerate() {
-            if self.ownership.retains_arg_async(&call.target, index) {
+            if self.facts.ownership.retains_arg_async(&call.target, index) {
                 self.leaving(arg);
             }
         }
@@ -143,7 +272,7 @@ impl LeavingHandles<'_> {
         let class = alloc.allocation_ctor_type();
         for (index, arg) in alloc.allocation_args().unwrap_or(&[]).iter().enumerate() {
             let kept = match class {
-                Some(class) => self.ownership.ctor_retains_arg(class.0, index),
+                Some(class) => self.facts.ownership.ctor_retains_arg(class.0, index),
                 None => true,
             };
             if kept {
@@ -310,6 +439,129 @@ mod tests {
                     }\n\
                     fn main() : i32 { return 0; }\n";
         assert_eq!(e0769_count(body), 1);
+    }
+
+    /// [`e0769_count`] over a fixture that imports `Async`, which a `use`
+    /// cannot do after a declaration.
+    fn e0769_count_async(body: &str) -> usize {
+        let source = format!("use std::concurrent::Async;\n{HOLDER}{ASYNC_BODY}{body}");
+        let (_hir, errors) = analyze_code_recovering(&source);
+        errors.iter().filter(|e| e.code == ErrorCode::E0769).count()
+    }
+
+    /// An `async fn` whose result names its argument, and one whose result is
+    /// minted by the call.
+    const ASYNC_BODY: &str = "async fn aliasing(h : Holder) : Node {\n\
+                                  await Async::sleep(1);\n\
+                                  return h.n;\n\
+                              }\n\
+                              async fn minting(h : Holder) : Node {\n\
+                                  await Async::sleep(1);\n\
+                                  return new Node(h.n.v);\n\
+                              }\n";
+
+    /// The coroutine frame of a direct call keeps a pointer to `h`; the handle
+    /// is returned, so it is awaited after `h`'s owner is gone.
+    #[test]
+    fn test_lent_launch_direct_async_call_returned_emits_e0769() {
+        let body = "fn escape() : Future<Node> {\n\
+                        let h : Holder = makeHolder(4);\n\
+                        return aliasing(h);\n\
+                    }\n\
+                    fn main() : i32 { let n : Node = await escape(); return n.v - 4; }\n";
+        assert_eq!(e0769_count_async(body), 1);
+    }
+
+    /// The same call awaited before the frame exits: `h` is still there.
+    #[test]
+    fn test_lent_launch_direct_async_call_awaited_in_its_frame_is_clean() {
+        let body = "fn here() : i32 {\n\
+                        let h : Holder = makeHolder(4);\n\
+                        let n : Node = await aliasing(h);\n\
+                        return n.v;\n\
+                    }\n\
+                    fn main() : i32 { return here() - 4; }\n";
+        assert_eq!(e0769_count_async(body), 0);
+    }
+
+    /// The control that bounds the refusal: a result the call mints names none
+    /// of the arguments, so the frame takes the argument over and nothing is
+    /// borrowed from the caller.
+    #[test]
+    fn test_lent_launch_direct_async_call_minting_its_result_is_clean() {
+        let body = "fn escape() : Future<Node> {\n\
+                        let h : Holder = makeHolder(5);\n\
+                        return minting(h);\n\
+                    }\n\
+                    fn main() : i32 { let n : Node = await escape(); return n.v - 5; }\n";
+        assert_eq!(e0769_count_async(body), 0);
+    }
+
+    /// An early `return` between the launch and the `await`: the frame frees
+    /// `h` while the task, joined by no one, may still read it.
+    #[test]
+    fn test_lent_launch_abandoned_on_an_early_return_emits_e0769() {
+        let body = "fn early(skip : bool) : i32 {\n\
+                        let h : Holder = makeHolder(1);\n\
+                        let f : Future<Node> = spawn child(h);\n\
+                        if (skip) { return 0; }\n\
+                        let n : Node = await f;\n\
+                        return n.v;\n\
+                    }\n\
+                    fn main() : i32 { return early(false) - 1; }\n";
+        assert_eq!(e0769_count(body), 1);
+    }
+
+    /// A `throw` outside every `try` leaves the frame just as a `return` does.
+    #[test]
+    fn test_lent_launch_abandoned_by_a_throw_emits_e0769() {
+        let body = "exception Boom : IOException {\n\
+                        constructor(message : string) { super(message); }\n\
+                    }\n\
+                    fn thrower(fail : bool) : i32 ! Boom {\n\
+                        let h : Holder = makeHolder(1);\n\
+                        let f : Future<Node> = spawn child(h);\n\
+                        if (fail) { throw Boom(\"x\"); }\n\
+                        let n : Node = await f;\n\
+                        return n.v;\n\
+                    }\n\
+                    fn main() : i32 { return 0; }\n";
+        let (_hir, errors) = analyze_code_recovering(&format!("{HOLDER}{body}"));
+        let found: Vec<_> = errors.iter().map(|e| e.code).collect();
+        assert_eq!(
+            found.iter().filter(|c| **c == ErrorCode::E0769).count(),
+            1,
+            "{found:?}"
+        );
+    }
+
+    /// A handle nothing reads before the end of the body dies with its frame.
+    #[test]
+    fn test_lent_launch_abandoned_at_the_end_of_the_body_emits_e0769() {
+        let body = "fn dropped() : i32 {\n\
+                        let h : Holder = makeHolder(3);\n\
+                        let f : Future<Node> = spawn child(h);\n\
+                        return 0;\n\
+                    }\n\
+                    fn main() : i32 { return dropped(); }\n";
+        assert_eq!(e0769_count(body), 1);
+    }
+
+    /// Awaited on each branch that leaves, so no path out abandons it.
+    #[test]
+    fn test_lent_launch_awaited_on_every_path_is_clean() {
+        let body = "fn both(skip : bool) : i32 {\n\
+                        let h : Holder = makeHolder(2);\n\
+                        let f : Future<Node> = spawn child(h);\n\
+                        if (skip) {\n\
+                            let n : Node = await f;\n\
+                            return n.v;\n\
+                        }\n\
+                        let m : Node = await f;\n\
+                        return m.v;\n\
+                    }\n\
+                    fn main() : i32 { return both(true) - 2; }\n";
+        assert_eq!(e0769_count(body), 0);
     }
 
     /// Awaited before the frame exits, the task is done with `h` when the

@@ -144,7 +144,7 @@ The catalogue is organised by concern, not by phase:
 | `E0765`         | A field of `self` handed to a new owner (`new Holder(self.store)` into an `own` parameter) while `self` still owns it — both would release it |
 | `E0766`         | A shared array the language cannot hold: `Shared::wrap` of an array allocated earlier (write `Shared::wrap(malloc<T>(n))`), elements that own something or hold a SIMD vector wider than 16 bytes, or `Shared::try_unwrap` on one |
 | `E0767`         | An `async fn` body that reaches an ordinary function whose frame parks — at an `await`, or in a wait on a channel, a lock, a latch, a semaphore, a `Thread.join`, a blocking socket call, a blocking name lookup, the prelude `sleep(ms)` or `Process.waitFor` — its own, one of a function it calls at any distance, or a class constructor it runs through `new T(…)`; that enters `synchronized`; or that calls a target the compiler cannot name, such as a function value. Reach the work through `spawn`, use its `…Async` form and `await` it, or take it out of the `async` body |
-| `E0769`         | A task borrowing a value its launching function keeps and owns, whose handle leaves that function — returned, stored outside it, or passed to a function that keeps it. Declare the target's parameter `own`, or `await` the handle before returning |
+| `E0769`         | A task borrowing a value its launching function keeps and owns — once whose handle leaves that function (returned, stored outside it, passed to a function that keeps it), or whose handle dies with it unread on some path out (an early `return`, a `throw` outside a `try`, the end of the body). A direct call to an `async fn` counts as a launch. Declare the target's parameter `own`, or `await` the handle on every path out |
 | `E0770`         | A `synchronized` operand that is not a reference to an object — a primitive, a `string`, an array slot, or a stdlib lock object (`ReentrantLock`, `ReadWriteLock`, `Semaphore`), whose class is a handle rather than a reference. The monitor is keyed on the operand's address, so such a block would exclude nothing. Guard the object itself, or take a lock through its own `lock()` |
 | `W01xx`         | *(reserved)* warning channel — the compiler emits no warnings                      |
 
@@ -407,6 +407,35 @@ fn start() : Future<Node> {
 
 **Fix:** hand the value to the task — declare the target's parameter `own` — or
 `await` the handle before the function returns.
+
+**A handle that never leaves is the same defect.**
+Nothing joins a task whose handle is read on no path out of the function: the
+handle dies with the frame, and the frame releases the borrowed value on its way
+out while the task may still be reading it. An early `return`, a `throw` outside
+every `try` and the end of the body each end the frame, so the handle must be
+read on all of them — one `await` per path is enough, and a branch that returns
+early needs its own:
+
+```axle
+fn early(skip : bool) : i32 {
+    let h : Holder = makeHolder(1);
+    let f : Future<Node> = spawn child(h);
+    if (skip) { return 0; }           // ✗ E0769 — this path abandons `f`, and `h` with it
+    let n : Node = await f;
+    return n.v;
+}
+```
+
+Any reading settles the handle — an `await`, a hand-over to a callee, a copy, a
+store, a `return` — because each leaves it with someone who can join the task.
+What is refused is a handle nothing touches again. A handle held only in a
+field, and a task that borrows nothing, are not refused: the first cannot be
+traced, and the second owns what it holds.
+
+**A direct call to an `async fn` is a launch too.** It carries no handover stamp,
+but the coroutine frame the call builds keeps a pointer to an argument the
+caller still owns for as long as the handle lives. Returning that handle is the
+same defect as returning a `spawn`'s, and the same `Fix` applies.
 
 ### E0770 — a `synchronized` operand that is not a reference
 

@@ -47,8 +47,9 @@ pub(in crate::hir_checks) trait LaunchOrigins {
     /// Fold what `spawn` contributes into `out`.
     fn of_spawn(&self, spawn: &HirSpawn, out: &mut HashSet<Self::Origin>);
 
-    /// Fold what a call typed `Future<T>` contributes into `out`.
-    fn of_future_call(&self, call: &HirCallExpr, out: &mut HashSet<Self::Origin>);
+    /// Fold what a call typed `Future<T>` contributes into `out`. `expr` is the
+    /// call expression itself, whose type is the handle's.
+    fn of_future_call(&self, expr: &HirExpr, call: &HirCallExpr, out: &mut HashSet<Self::Origin>);
 }
 
 /// The callees whose `!` sets a handle carries: a task's launched callee, and
@@ -68,7 +69,7 @@ impl LaunchOrigins for Minters<'_, '_> {
         }
     }
 
-    fn of_future_call(&self, call: &HirCallExpr, out: &mut HashSet<FunctionId>) {
+    fn of_future_call(&self, _expr: &HirExpr, call: &HirCallExpr, out: &mut HashSet<FunctionId>) {
         out.extend(call_fid(self.program, self.indices, &call.target));
     }
 }
@@ -161,6 +162,12 @@ impl<O: Copy + Eq + Hash> HandleOrigins<O> {
         }
     }
 
+    /// The origins of the launches the handle `local` holds may stand for,
+    /// unordered.
+    pub(in crate::hir_checks) fn of_local(&self, local: LocalId) -> impl Iterator<Item = O> + '_ {
+        self.by_local.get(&local).into_iter().flatten().copied()
+    }
+
     /// The origins of every launch the handle `expr` evaluates to may stand
     /// for, unordered.
     pub(in crate::hir_checks) fn reached<L>(&self, launches: &L, expr: &HirExpr) -> HashSet<O>
@@ -239,7 +246,7 @@ fn collect<L: LaunchOrigins>(launches: &L, expr: &HirExpr, out: &mut Sources<L::
         HirExprKind::Spawn(s) => launches.of_spawn(s, &mut out.launches),
         HirExprKind::Call(c) => {
             if expr.ty.is_future_handle() {
-                launches.of_future_call(c, &mut out.launches);
+                launches.of_future_call(expr, c, &mut out.launches);
             }
         }
         HirExprKind::JoinCreate(j) => collect(launches, &j.futures, out),

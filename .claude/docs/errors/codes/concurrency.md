@@ -86,9 +86,32 @@ parameter `own`, or `await` the handle before returning. Samples:
 `compile_fail/concurrency/task_borrowing_a_freed_local_returned_is_e0769.axle`,
 `compile_pass/concurrency/task_borrowing_a_local_awaited_in_its_frame.axle`.
 
-Not refused: a handle dropped unawaited inside the function, and a call to an
-`async fn` whose coroutine borrows a freed local — neither carries a launch
-handover to read.
+A **direct call to an `async fn`** is a launch too, though it carries no handover
+stamp: the coroutine frame it builds keeps a pointer to a caller-owned argument
+for as long as the handle lives. The borrowed locals are derived from the two
+facts the caller's release is decided by — the callee captures the argument only
+because it is `async` (`retains_arg_async` without `retains_arg`; a `Shared<T>`
+and a stdlib handle are answered by the latter and never borrowed), and the call's
+result may name storage the argument owns (`result_may_borrow_arguments`; a result
+the callee provably mints leaves the frame the owner). Sample:
+`tests/samples/compile_fail/concurrency/async_call_borrowing_a_freed_local_returned_is_e0769.axle`.
+
+E0769 also refuses the handle that **dies with the function unread**: a local
+minted from such a launch which some path out — an early `return`, the end of the
+body, a `throw` outside every `try` — reaches without the binding being read
+since. Nobody joins the task, and the function releases the borrowed local on its
+way out while the task may still read it. The walk is the one E0510 runs, so its
+branches, loops and `try` are the same paths. Any reading settles the handle — an
+`await`, a hand-over to a callee, a copy, a store, a `return` — because each leaves
+it with someone who can join the task; what is refused is a handle nothing
+touches again. A borrowed local is named once per function, whichever way its task
+is lost. Samples:
+`tests/samples/compile_fail/concurrency/abandoned_task_handle_borrowing_a_local_is_e0769.axle`,
+`tests/samples/compile_pass/concurrency/task_handle_awaited_on_every_exit_borrowing_a_local.axle`.
+
+Not refused: a handle held only in a field, a throw inside a `try` (the frame may
+go on), an exception a call raises between the launch and the `await`, and an
+abandoned task that borrows nothing — its owned result leaks.
 
 ## Async structural gates (E0721-E0723, E0725-E0726, E0767)
 
@@ -107,7 +130,7 @@ in an ordinary function. See
 | E0723 | `async fn main` — the entry point cannot be a lazily-pumped coroutine |
 | E0725 | Arena allocation in an `async fn` body — the arena resets at every exit and a suspension is an exit |
 | E0726 | `async fn` without a suspension point (`await` / `.timeout`) — a one-state machine is a plain function paying coroutine overhead |
-| E0767 | An `async fn` body calls an ordinary function whose frame **parks** — at an `await`, in a `synchronized` entry or in a native declared `@wait(parks)` — its own, or one of a function it calls in its own right, at any distance; or enters `synchronized` itself (see below) |
+| E0767 | An `async fn` body calls an ordinary function whose frame **parks** — at an `await`, in a `synchronized` entry or in a native declared `@wait(parks)` — its own, or one of a function it calls in its own right, at any distance, or a destructor the compiler runs at a scope exit; or enters `synchronized` itself (see below) |
 
 ### E0767 — the async reach
 
@@ -136,6 +159,28 @@ Where the annotation may be written:
 - it sits on a native alone — on a function or a method with a body it is
   E0012, the body's own calls being what answers;
 - and so is it on an `extern` block, whose members each state their own.
+
+#### Teardown the compiler inserts is a call
+
+A destructor runs where a value leaves scope, and no source token marks the
+site. The check runs after `drop_insertion` (it requires it), so the statements
+that pass leaves in the body are there to read: `StackDtor` and
+`DropOwnedObject` run the class destructor, `CloseStdlibHandle` the handle
+class's native release, and `RefcountDec{class}` the class destructor when it
+drops the last reference — an over-approximation, since which release is the last
+is decided at run time. Under `EdgeSemantics::CallerFrameOnly` each is an edge to
+that body (`resolve_cleanup_stmt` / `resolve_cleanup_expr` in
+`axle_hir_facts::call::resolve`, over the class → destructor index `DtorIndex`), so a plain function whose scope exit runs a
+parking destructor is itself a parking frame, and its `async fn` callers are
+refused like any caller of one. `EdgeSemantics::EverySite` is shared with
+`may_throw` and `nofree` and gets no such edge. In the `async fn` body the walker
+refuses the teardown at its own site, once per site and subject
+(`SuspendingFrames::statement_cleanup_reach` / `expression_cleanup_reach`;
+factory `async_destructor_suspends`, still E0767). Guards:
+`tests/samples/compile_fail/concurrency/async_fn_drops_a_parking_destructor_is_e0767.axle`,
+`tests/samples/compile_fail/concurrency/async_fn_releases_a_shared_with_a_parking_destructor_is_e0767.axle`,
+`tests/samples/compile_fail/concurrency/async_fn_calls_a_plain_fn_that_drops_a_parking_destructor_is_e0767.axle`
+and the `async_check` unit tests.
 
 #### Across the stdlib boundary
 
