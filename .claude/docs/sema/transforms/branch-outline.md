@@ -35,6 +35,14 @@ a carried body, not arena-scoped (folding and splitting both move arena scopes),
 not a body that may throw (the new call would need an unwind poll the caller
 does not have). A body already split out is never split again.
 
+Those three verdicts (`is_template_body`, `uses_arena`, `may_throw`) are official
+stamps of `run_analyses`, which runs after this pass. The pass computes them
+itself on entry, from the same analyses (`template_body`, `arena_usage`,
+`may_throw`), as `licm` does for `may_throw`: it stays `Optimise`, declares no
+inter-phase `requires`, and does not depend on which earlier transform happened
+to have computed them. The final stamps supersede the entry ones for every
+later reader.
+
 ## The region
 
 Two forms, the first admitted one wins, in statement order:
@@ -100,7 +108,9 @@ see [`../analyses/tail-call-inline.md`](../analyses/tail-call-inline.md).
 
 - `branch_outline/tests.rs` — the growth tail leaves `reserve`, allocates in
   the new function, which is `Never` and declares its receiver; a light tail, a
-  tail holding a `return` and a branch that loops without allocating stay.
+  tail holding a `return` and a branch that loops without allocating stay; with
+  `licm` disabled a throwing callee and a generic template body still keep their
+  region.
 - `tests/samples/compile_pass/functions/outlined_tail_writes_through_self.axle`
   — a split tail writing through the receiver and reading a caller local,
   checked byte for byte across a thousand growths.

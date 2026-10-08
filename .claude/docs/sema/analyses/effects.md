@@ -117,9 +117,9 @@ cannot drops it — and `hir_passes::branch_outline` (`&& !f.may_throw`) and
 `licm`'s hoist gate both refuse a call that may raise. A rule that adds or
 removes a member therefore moves a `memset` and two optimisation opportunities
 in the same step as the poll, which is why the seeding rule above is stated
-here rather than only at the reader a change is aimed at. `licm` runs before
-phase 3 and needs the verdict then, so it takes its own snapshot through this
-same `compute`; the phase-3 table recomputes it on the final HIR, superseding
+here rather than only at the reader a change is aimed at. `licm` and
+`branch_outline` run before phase 3 and need the verdict then, so each takes its
+own snapshot through this same `compute`; the phase-3 table recomputes it on the final HIR, superseding
 that snapshot for every reader below.
 
 Codegen uses it to skip the `axle_has_exception()` post-call poll when

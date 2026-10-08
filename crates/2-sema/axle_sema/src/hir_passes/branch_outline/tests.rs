@@ -1,6 +1,8 @@
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, InlineHint};
 
+use crate::Transform;
+
 fn function<'p>(program: &'p HirProgram, name: &str) -> Option<&'p HirFunction> {
     program.functions.iter().find(|f| f.name == name)
 }
@@ -223,6 +225,68 @@ fn test_branch_outline_region_writing_an_outer_local_stays() {
     assert!(
         function(&program, "Sink.reserve$tail").is_none(),
         "a write to an outer local must keep the region"
+    );
+}
+
+/// The pass takes its own `may_throw` verdicts: with `licm` — the other
+/// transform that computes them early — switched off, a callee that raises
+/// still keeps the region where it is.
+#[test]
+fn test_branch_outline_throwing_callee_stays_without_licm() {
+    let src = format!(
+        "exception Boom : IOException {{
+    constructor(message : string) {{
+        super(message);
+    }}
+}}
+fn check(n : i32) : i32 ! Boom {{
+    if (n > 1000) {{ throw Boom(\"too many\"); }}
+    return n;
+}}
+{}",
+        GROWABLE
+            .replace(
+                "pub fn reserve(mut self, count : i32) : void {",
+                "pub fn reserve(mut self, count : i32) : void ! Boom {"
+            )
+            .replace(
+                "malloc<u8>(needed * 2)",
+                "malloc<u8>(check(needed * 2))"
+            )
+            .replace(
+                "s.reserve(9);\n    return s.length;",
+                "try {\n        s.reserve(9);\n    } catch e : Boom {\n        return 1;\n    }\n    return s.length;"
+            )
+    );
+    let program = crate::tests::analyze_code_without_transforms(&src, &[Transform::Licm])
+        .expect("the fixture compiles");
+    assert!(
+        function(&program, "Sink.reserve$tail").is_none(),
+        "a body that may throw is not split, whichever transforms ran before"
+    );
+}
+
+/// The pass takes its own template verdicts: a generic template body is never
+/// split, `licm` or not.
+#[test]
+fn test_branch_outline_generic_template_body_stays_without_licm() {
+    let src = GROWABLE
+        .replace("class Sink {", "class Sink<T> {")
+        .replace("pub bytes : u8[];", "pub bytes : T[];")
+        .replace("malloc<u8>", "malloc<T>")
+        .replace("let grown : u8[]", "let grown : T[]")
+        .replace("new Sink()", "new Sink<u8>()")
+        .replace("let s : Sink", "let s : Sink<u8>");
+    let program = crate::tests::analyze_code_without_transforms(&src, &[Transform::Licm])
+        .expect("the fixture compiles");
+    let split_from_template = program.functions.iter().any(|f| {
+        f.split_from
+            .and_then(|parent| program.try_function(parent))
+            .is_some_and(|parent| parent.is_template_body)
+    });
+    assert!(
+        !split_from_template,
+        "a template body carries unsubstituted type parameters and cannot be split"
     );
 }
 
