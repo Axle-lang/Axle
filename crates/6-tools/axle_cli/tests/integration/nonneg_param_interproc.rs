@@ -20,14 +20,14 @@
 //!   is the non-vacuity control: it stays signed with or without the fix, while
 //!   the stamped half flips.
 
-use std::path::Path;
-use std::process::{self, Command};
+use std::process;
 use std::time::{self, SystemTime};
 use std::{env, fs};
 
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
 use axle_codegen::OptLevel;
 
+use super::run::{run_under_watchdog, RunOutcome, RUN_TIMEOUT};
 use super::scratch::ScratchExe;
 use super::support::{emit_ir, emit_ir_raw, workspace_root};
 
@@ -140,7 +140,13 @@ fn nonneg_param_samples_run_zero_at_o0_and_o3() {
         let source_path = path.to_string_lossy().to_string();
         for opt in [OptLevel::O1, OptLevel::O3] {
             let exe = build_at(name, &source, &source_path, opt);
-            let status = run_exe(exe.path());
+            let status = match run_under_watchdog(exe.path(), RUN_TIMEOUT) {
+                RunOutcome::Exited { code, .. } => code,
+                RunOutcome::TimedOut => panic!(
+                    "{name} did not terminate within {}s and was killed",
+                    RUN_TIMEOUT.as_secs()
+                ),
+            };
             assert_eq!(
                 status,
                 Some(0),
@@ -148,13 +154,6 @@ fn nonneg_param_samples_run_zero_at_o0_and_o3() {
             );
         }
     }
-}
-
-fn run_exe(exe: &Path) -> Option<i32> {
-    Command::new(exe)
-        .status()
-        .unwrap_or_else(|e| panic!("run {}: {e}", exe.display()))
-        .code()
 }
 
 /// The seed reaches a parameter **three** calls deep, not one.

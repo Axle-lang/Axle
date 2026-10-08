@@ -17,22 +17,17 @@
 //! comparison and the same exclusion of stderr as
 //! [`opt_floor_equivalence`](super::opt_floor_equivalence).
 
-use std::time::Duration;
 use std::{env, fs, process};
 
 use axle_cli::pipeline::PipelineOptions;
 
 use crate::parallel::{parallel_map_self_bounded, worker_count};
-use crate::run::{run_under_watchdog, RunOutcome};
+use crate::run::{run_under_watchdog, RunOutcome, RUN_TIMEOUT};
 use crate::scratch::ScratchExe;
 use crate::support::{
     collect_axle_files, compile_sample_to_exe_with, expected_exit_code, live_log,
     normalize_exit_code, workspace_root,
 };
-
-/// Per-run watchdog, matching the run-only corpus's ceiling: a deadlocking
-/// sample would otherwise freeze its worker forever.
-const RUN_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The split count this guard compares against one. Four rather than two
 /// because three of the hazards — a body owned by no unit, a shared global with

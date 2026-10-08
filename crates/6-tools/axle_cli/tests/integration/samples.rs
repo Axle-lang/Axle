@@ -7,16 +7,23 @@
 //! bounded [`crate::parallel`] pool so the suite scales with the host's
 //! cores. Keeping coverage test-file-driven means new runtime features
 //! ship as `.axle` samples rather than extra Rust tests.
+//!
+//! A sample that misses its exit code is re-run ([`REPEATS_ON_FAILURE`])
+//! before the miss is believed: one run cannot tell a wrong program from one
+//! racing on shared state. The repeats compare exit code and output together:
+//! a program wrong the same way every time is charged to the compiler, and one
+//! that disagrees with itself is reported as unstable — a race in the sample or
+//! in the compiled code, which the harness cannot tell apart.
 
 use std::env;
 use std::fs;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use axle_cli::pipeline::{analyze_capturing, run_check_pipeline, AnalysisOutcome};
 
 use crate::parallel::{parallel_map, parallel_map_self_bounded, worker_count};
-use crate::run::{run_under_watchdog, RunOutcome};
+use crate::run::{run_under_watchdog, RunOutcome, RUN_TIMEOUT};
 use crate::support::{
     collect_axle_files, compile_sample_to_exe, expected_error_code, expected_exit_code,
     expected_stderr, live_log, normalize_exit_code, outcome_matches_expected, outcome_summary,
@@ -34,15 +41,26 @@ struct ExitTarget {
     expected_stderr: Option<String>,
 }
 
-/// Per-sample run watchdog ceiling. A deadlocking spawn/await/
-/// synchronized sample would otherwise freeze its worker forever. The
-/// bound is generous because the suite runs the samples under a full
-/// core fan-out: a correct but CPU-starved binary on an oversubscribed
-/// host can take far longer than its own runtime, while a true infinite
-/// loop never terminates regardless of the ceiling — so a high bound
-/// costs nothing on a real bug yet removes the false positive on a
-/// merely contended host.
-const RUN_TIMEOUT: Duration = Duration::from_secs(120);
+/// How many further times a sample that missed its expectation is run before
+/// the miss is believed. Only the failing path repeats, so a passing corpus
+/// pays one execution per sample.
+const REPEATS_ON_FAILURE: usize = 4;
+
+/// What one execution of a sample answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Observed {
+    exit: Option<i32>,
+    stdout: Vec<u8>,
+}
+
+/// What the repeats decided about a first run that missed its expectation.
+enum RepeatVerdict {
+    /// Every repeat answered what the first run did: the compiler's to answer.
+    ConsistentlyWrong,
+    /// A repeat answered something else: the program has no stable answer,
+    /// whether the sample or the compiled code is what races.
+    Unstable { repeat: Option<Observed> },
+}
 
 /// Compile + run outcome for one [`ExitTarget`], carrying the timings
 /// and (on mismatch) the captured output for the failure report.
@@ -62,6 +80,62 @@ enum ExitOutcome {
         stdout: Vec<u8>,
         stderr: Vec<u8>,
     },
+    /// The sample answered differently from one run to the next — a race in
+    /// the sample, or one in the compiler or runtime (a double free and a
+    /// scheduler race answer nondeterministically too).
+    Unstable {
+        compile_ms: u128,
+        run_ms: u128,
+        first: String,
+        repeat: String,
+    },
+}
+
+/// What a run answered, or `None` for one that did not answer at all.
+///
+/// A timeout is not an exit code: a hang is reported on its own before the
+/// repeats are reached.
+fn answer_of(outcome: &RunOutcome) -> Option<Observed> {
+    match outcome {
+        RunOutcome::TimedOut => None,
+        RunOutcome::Exited { code, stdout, .. } => Some(Observed {
+            exit: normalize_exit_code(*code),
+            stdout: stdout.clone(),
+        }),
+    }
+}
+
+/// Render one answer for a failure report: the exit code, then whatever the
+/// sample printed — lossy and truncated, so a chatty program cannot bury the
+/// line that differs.
+fn render_answer(answer: Option<&Observed>) -> String {
+    const LIMIT: usize = 200;
+    let Some(observed) = answer else {
+        return "no answer (timed out)".to_string();
+    };
+    let text = String::from_utf8_lossy(&observed.stdout);
+    let text = text.trim_end();
+    if text.is_empty() {
+        format!("exit {:?}", observed.exit)
+    } else if text.chars().count() <= LIMIT {
+        format!("exit {:?}, stdout {}", observed.exit, text)
+    } else {
+        let head: String = text.chars().take(LIMIT).collect();
+        format!("exit {:?}, stdout {}…", observed.exit, head)
+    }
+}
+
+/// The whole rule of [`REPEATS_ON_FAILURE`], over answers already taken.
+///
+/// Separate from the running so the rule can be tested on answers no sample
+/// exhibits on demand, such as a program disagreeing with itself.
+fn judge_repeats(first: &Option<Observed>, repeats: &[Option<Observed>]) -> RepeatVerdict {
+    match repeats.iter().find(|repeat| *repeat != first) {
+        Some(repeat) => RepeatVerdict::Unstable {
+            repeat: repeat.clone(),
+        },
+        None => RepeatVerdict::ConsistentlyWrong,
+    }
 }
 
 /// Does stderr carry what the sample said it would?
@@ -78,35 +152,63 @@ fn stderr_matches(t: &ExitTarget, stderr: &[u8]) -> bool {
 /// Compile a sample to a fresh exe, run it under the [`RUN_TIMEOUT`]
 /// watchdog, and classify the result. Pure per-sample work — safe to
 /// call from any worker thread.
+///
+/// A miss is re-run [`REPEATS_ON_FAILURE`] times; only a first answer the
+/// repeats agree with reaches `WrongExit`.
 fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
     let started = Instant::now();
     let exe = compile_sample_to_exe(&t.name, &t.source, &t.source_path);
     let compile_ms = started.elapsed().as_millis();
 
     let run_started = Instant::now();
-    let outcome = run_under_watchdog(exe.path(), RUN_TIMEOUT);
-    let run_ms = run_started.elapsed().as_millis();
+    let first = run_under_watchdog(exe.path(), RUN_TIMEOUT);
 
-    match outcome {
+    if let RunOutcome::Exited { code, stderr, .. } = &first {
+        if normalize_exit_code(*code) == Some(t.expected) && stderr_matches(t, stderr) {
+            return ExitOutcome::Pass {
+                compile_ms,
+                run_ms: run_started.elapsed().as_millis(),
+            };
+        }
+    }
+    // A hang costs the whole watchdog, so it is reported here rather than paid
+    // for once per repeat.
+    if matches!(first, RunOutcome::TimedOut) {
+        return ExitOutcome::Timeout {
+            compile_ms,
+            run_ms: run_started.elapsed().as_millis(),
+        };
+    }
+
+    let first_answer = answer_of(&first);
+    let repeats: Vec<Option<Observed>> = (0..REPEATS_ON_FAILURE)
+        .map(|_| answer_of(&run_under_watchdog(exe.path(), RUN_TIMEOUT)))
+        .collect();
+    if let RepeatVerdict::Unstable { repeat } = judge_repeats(&first_answer, &repeats) {
+        return ExitOutcome::Unstable {
+            compile_ms,
+            run_ms: run_started.elapsed().as_millis(),
+            first: render_answer(first_answer.as_ref()),
+            repeat: render_answer(repeat.as_ref()),
+        };
+    }
+
+    let run_ms = run_started.elapsed().as_millis();
+    match first {
+        // Unreachable: a timeout returned above. Named rather than wildcarded
+        // so a new `RunOutcome` variant stops this compiling.
         RunOutcome::TimedOut => ExitOutcome::Timeout { compile_ms, run_ms },
         RunOutcome::Exited {
             code,
             stdout,
             stderr,
-        } => {
-            let actual = normalize_exit_code(code);
-            if actual == Some(t.expected) && stderr_matches(t, &stderr) {
-                ExitOutcome::Pass { compile_ms, run_ms }
-            } else {
-                ExitOutcome::WrongExit {
-                    compile_ms,
-                    run_ms,
-                    actual,
-                    stdout,
-                    stderr,
-                }
-            }
-        }
+        } => ExitOutcome::WrongExit {
+            compile_ms,
+            run_ms,
+            actual: normalize_exit_code(code),
+            stdout,
+            stderr,
+        },
     }
 }
 
@@ -171,6 +273,15 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
                 expected,
             });
         }
+    }
+
+    // A harness that found nothing passes everything. An empty filter selects
+    // everything, so it gets the full-corpus question too.
+    if env::var_os(SAMPLE_FILTER_VAR).is_none_or(|filter| filter.is_empty()) {
+        assert!(
+            !targets.is_empty(),
+            "no sample under tests/samples/compile_pass declares EXPECTED_EXIT"
+        );
     }
 
     let total_start = Instant::now();
@@ -239,6 +350,28 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
                     t.name, t.expected, actual
                 ));
             }
+            ExitOutcome::Unstable {
+                compile_ms,
+                run_ms,
+                first,
+                repeat,
+            } => {
+                live_log(&format!(
+                    "  FAIL build {:>5} ms | run {:>4} ms | {} (NOT DETERMINISTIC)",
+                    compile_ms, run_ms, t.name
+                ));
+                live_log(&format!("      first run: {first}"));
+                live_log(&format!("      a rerun:   {repeat}"));
+                failures.push(format!(
+                    "{}: no stable answer — one run answered {first} and a rerun \
+                     answered {repeat}, so the declared exit {} describes what this \
+                     program does only sometimes. Either the sample races on a \
+                     schedule it does not control, or the compiler or runtime does: \
+                     a double free, a use after free or a scheduler race shows the \
+                     same way. Rule out the second before rewriting the sample",
+                    t.name, t.expected
+                ));
+            }
         }
     }
 
@@ -267,6 +400,14 @@ fn compile_pass_samples_pass_full_pipeline() {
     }
 
     let files = narrowed(collect_axle_files(&samples_dir));
+    // The non-vacuity question the executable corpus asks.
+    if env::var_os(SAMPLE_FILTER_VAR).is_none_or(|filter| filter.is_empty()) {
+        assert!(
+            !files.is_empty(),
+            "no sample under tests/samples/compile_pass — this suite would pass \
+             vacuously"
+        );
+    }
     let total_start = Instant::now();
     live_log(&format!(
         "[compile_pass] {} sample(s) ({} workers)",
@@ -325,6 +466,14 @@ fn compile_fail_samples_fail_as_expected() {
     }
 
     let files = narrowed(collect_axle_files(&samples_dir));
+    // The non-vacuity question the two compile_pass suites ask.
+    if env::var_os(SAMPLE_FILTER_VAR).is_none_or(|filter| filter.is_empty()) {
+        assert!(
+            !files.is_empty(),
+            "no sample under tests/samples/compile_fail — this suite would pass \
+             vacuously"
+        );
+    }
     let total_start = Instant::now();
     live_log(&format!(
         "[compile_fail] {} sample(s) ({} workers)",
@@ -399,4 +548,73 @@ fn compile_fail_samples_fail_as_expected() {
         "compile_fail samples failed expectations: {:#?}",
         failures
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{judge_repeats, Observed, RepeatVerdict};
+
+    /// A run that exited with `exit` and printed nothing.
+    fn answered(exit: i32) -> Option<Observed> {
+        Some(Observed {
+            exit: Some(exit),
+            stdout: Vec::new(),
+        })
+    }
+
+    /// A run that never answered: `answer_of` maps a hang to `None`.
+    fn hung() -> Option<Observed> {
+        None
+    }
+
+    /// A program wrong the same way every time is charged to the compiler.
+    #[test]
+    fn test_judge_repeats_a_stable_wrong_answer_charges_the_compiler() {
+        let first = answered(3);
+        let repeats = [answered(3), answered(3), answered(3)];
+        assert!(matches!(
+            judge_repeats(&first, &repeats),
+            RepeatVerdict::ConsistentlyWrong
+        ));
+    }
+
+    /// A sample answering two ways is reported unstable, not as a stable miss.
+    #[test]
+    fn test_judge_repeats_a_different_answer_is_unstable() {
+        let first = answered(3);
+        let repeats = [answered(3), answered(0), answered(3)];
+        match judge_repeats(&first, &repeats) {
+            RepeatVerdict::Unstable { repeat } => {
+                assert_eq!(repeat, answered(0), "the verdict carries what differed");
+            }
+            RepeatVerdict::ConsistentlyWrong => {
+                panic!("a sample that answered two ways was reported as a stable miss")
+            }
+        }
+    }
+
+    /// A hang is not an exit code: a first run that exited and a repeat that
+    /// hung disagree.
+    #[test]
+    fn test_judge_repeats_a_repeat_that_hung_is_a_disagreement() {
+        let first = answered(3);
+        let repeats = [answered(3), hung(), answered(3)];
+        assert!(
+            matches!(
+                judge_repeats(&first, &repeats),
+                RepeatVerdict::Unstable { .. }
+            ),
+            "a repeat that hung agreed with a run that exited"
+        );
+    }
+
+    /// With no repeat to contradict it, the one run stands and charges the
+    /// compiler.
+    #[test]
+    fn test_judge_repeats_no_repeats_charges_the_compiler() {
+        assert!(matches!(
+            judge_repeats(&answered(3), &[]),
+            RepeatVerdict::ConsistentlyWrong
+        ));
+    }
 }

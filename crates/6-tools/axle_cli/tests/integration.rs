@@ -155,14 +155,20 @@ mod field_packing_ir;
 #[path = "integration/inlined_child_ir.rs"]
 mod inlined_child_ir;
 
-#[path = "integration/catch_exit_release_ir.rs"]
-mod catch_exit_release_ir;
+#[path = "integration/atomic_inline_ir.rs"]
+mod atomic_inline_ir;
 
-#[path = "integration/last_drop_ir.rs"]
-mod last_drop_ir;
+#[path = "integration/synchronized_monitor_ir.rs"]
+mod synchronized_monitor_ir;
+
+#[path = "integration/array_element_align_ir.rs"]
+mod array_element_align_ir;
 
 #[path = "integration/net_zero_pair_ir.rs"]
 mod net_zero_pair_ir;
+
+#[path = "integration/last_drop_ir.rs"]
+mod last_drop_ir;
 
 #[path = "integration/shared_unwind_arm_ir.rs"]
 mod shared_unwind_arm_ir;
@@ -300,6 +306,9 @@ mod raw_pointer_access_ir;
 #[path = "integration/thrown_exception_release_ir.rs"]
 mod thrown_exception_release_ir;
 
+#[path = "integration/catch_exit_release_ir.rs"]
+mod catch_exit_release_ir;
+
 #[path = "integration/struct_alloc_size_ir.rs"]
 mod struct_alloc_size_ir;
 
@@ -358,9 +367,6 @@ mod prologue_init_ir;
 mod autovec_bounds_precheck_ir;
 #[path = "integration/vector_reduce_label_ir.rs"]
 mod vector_reduce_label_ir;
-
-#[path = "integration/array_element_align_ir.rs"]
-mod array_element_align_ir;
 
 #[path = "integration/coro_frame_drop_hir.rs"]
 mod coro_frame_drop_hir;
