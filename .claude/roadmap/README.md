@@ -191,17 +191,11 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§148` | Un `spawn` réparti suivi d'un `await` coûte ~44× le même aller-retour local | [`perf.md`](perf.md) |
 | `§149` | Le porteur qui boote ne court aucune des tâches qu'il lance | [`perf.md`](perf.md) |
 | `§150` | Le garde du seam d'environnement ne voit pas un lecteur qui ne cache pas | [`tooling.md`](tooling.md) |
-| `§151` | Un `impl Self` sur un trait à plusieurs méthodes est jeté sans un mot | [`bugs.md`](bugs.md) |
-| `§154` | Un local dont la réassignation change de palier n'est ni réclamé ni détruit | [`bugs.md`](bugs.md) |
 | `§165` | Un handle de tâche est un `i64` nu dans tout le runtime | [`refactor.md`](refactor.md) |
 | `§168` | Depuis la réservation des porteurs, une équipe de tâches lancée en rafale se tasse de nouveau | [`perf.md`](perf.md) |
-| `§169` | Le porteur 0 né d'un `Thread::run` perd, à sa sortie, les tâches empruntées qu'il tient parquées | [`bugs.md`](bugs.md) |
-| `§170` | Une primitive relâchée pendant qu'une tâche l'attend la laisse parquée pour toujours | [`bugs.md`](bugs.md) |
-| `§172` | `Process.waitFor` parqué : `destroy()` ne fait rien, et un second `waitFor` rend `-1` | [`bugs.md`](bugs.md) |
-| `§173` | E0767 ne voit pas un destructeur ni un `close()` inséré par le compilateur | [`bugs.md`](bugs.md) |
-| `§174` | Le résultat d'une entrée de `Thread` que `of_value` ne sait pas libérer fuit | [`bugs.md`](bugs.md) |
+| `§174` | Le résultat d'une entrée de `Thread` qu'aucune libération ne couvre fuit | [`bugs.md`](bugs.md) |
 | `§177` | Sur Windows, la pile de contextes d'activation est partagée entre les tâches d'un porteur | [`bugs.md`](bugs.md) |
-| `§178` | Un handle de tâche abandonné sans `await` laisse son résultat et ses arguments prêtés au frame | [`bugs.md`](bugs.md) |
+| `§178` | Un handle de tâche abandonné qui n'emprunte rien laisse fuir son résultat | [`bugs.md`](bugs.md) |
 | `§179` | La fin d'un job d'offload ne réveille pas un porteur parqué sur sa file d'événements | [`perf.md`](perf.md) |
 | `§180` | Une échéance de tâche n'est pas retirée quand la tâche repart avant elle | [`perf.md`](perf.md) |
 | `§181` | Un `close()` diffuse l'abandon à tous les fils qui ont une boucle d'événements | [`perf.md`](perf.md) |
@@ -219,13 +213,9 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§193` | Rien ne refuse une image qui active les piles d'ombre (CET) | [`tooling.md`](tooling.md) |
 | `§194` | Aucun test de bout en bout ne voit le `probe-stack` d'un thunk de `spawn` ou de `join` | [`tooling.md`](tooling.md) |
 | `§195` | Une méthode de classe stdlib portant `@link` échapperait à l'export des attentes | [`tooling.md`](tooling.md) |
-| `§196` | Sur Windows, une écriture bloquante peut encore dormir dans le noyau au milieu d'un morceau | [`bugs.md`](bugs.md) |
-| `§197` | Une tâche démontée en pleine attente bloquante laisse une fenêtre de réutilisation du descripteur | [`bugs.md`](bugs.md) |
-| `§198` | Sur Windows, `SocketInputStream.close()` ne lève pas la marque de fermeture | [`bugs.md`](bugs.md) |
 | `§199` | Une lecture ou une écriture de flux en mode bloquant réveille son ouvrier toutes les `POLL_SLICE_MILLIS` au repos | [`perf.md`](perf.md) |
 | `§200` | Le graphe des modules du runtime n'est tenu qu'en paires : ses cycles longs ne sont vus par rien | [`refactor.md`](refactor.md) |
 | `§201` | Des modules racine du runtime vivent dans un dossier qui a son `mod.rs` | [`refactor.md`](refactor.md) |
-| `§202` | Un porteur pair dont le chemin de faute est refusé avant la publication du registre perd son retrait | [`bugs.md`](bugs.md) |
 | `§203` | `fact-write-outside-setter` ne connaît que les setters de `HirLocal` / `HirParameter` / `HirFunction` | [`tooling.md`](tooling.md) |
 | `§204` | Une construction croisée plie le stdlib et le runtime de l'hôte dans le module de la cible | [`tooling.md`](tooling.md) |
 | `§208` | L'injecteur cherche la plus ancienne tâche d'un porteur en balayant la file | [`perf.md`](perf.md) |
@@ -234,17 +224,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§211` | Rien ne peut demander à LLVM de ne pas inliner : un module, tout `internal`, aucune barrière | [`perf.md`](perf.md) |
 | `§212` | Le moteur d'invariants n'a pas de forme « un champ ≤ une constante » | [`perf.md`](perf.md) |
 | `§213` | Le noyau de différences ne sait pas énoncer un invariant de produit | [`perf.md`](perf.md) |
-| `§214` | Un `Future<T>` d'un appel direct à `async fn` qui s'échappe n'est pas refusé | [`bugs.md`](bugs.md) |
-| `§215` | Un fil hors du pool dont une tâche attend une primitive parque sur le tic de sondage : un réveil croisé arrive jusqu'à 50 ms en retard | [`bugs.md`](bugs.md) |
 | `§217` | Cinq branches de garde de refcount par itération, et pourquoi LLVM les garde | [`perf.md`](perf.md) |
-| `§218` | La reprise d'un `await all` est construite avec l'état d'émission du frame appelant | [`bugs.md`](bugs.md) |
-| `§219` | Un alias `Shared` net-zéro dont la projection est retournée lit l'objet après sa libération | [`bugs.md`](bugs.md) |
-| `§220` | `spawn` ne retient pas un paramètre emprunté : l'argument est libéré, ou son `synchronized` éludé, sous une tâche vivante | [`bugs.md`](bugs.md) |
-| `§221` | Une sortie de batch par un `defer` perd le test de dernière libération d'une release qui le précède | [`bugs.md`](bugs.md) |
-| `§222` | `branch_outline` lit trois faits avant que leurs analyses aient tourné | [`bugs.md`](bugs.md) |
-| `§223` | Un corps de lambda n'a ni stamp de handover ni E0769 | [`bugs.md`](bugs.md) |
-| `§224` | Les résultats d'une tâche abandonnée en attente de libération sont perdus à la fin du fil | [`bugs.md`](bugs.md) |
-| `§225` | Trois gardes de la branche tasks ne verrouillent que la moitié de ce qu'ils annoncent | [`tooling.md`](tooling.md) |
+| `§226` | Le tampon `message` d'une exception attrapée n'est libéré par personne | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

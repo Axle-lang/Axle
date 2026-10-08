@@ -279,252 +279,45 @@ Gardes : `tests/samples/compile_pass/ownership/returned_element_of_a_borrowed_co
 
 ---
 
-### 151. Un `impl Self` sur un trait à plusieurs méthodes est jeté sans un mot 🟠
+### 174. Le résultat d'une entrée de `Thread` qu'aucune libération ne couvre fuit 🟡
 
-La table `impl Self` est plate : `ImplSelfBranch { pattern, body, span }` — une
-branche est `Type => corps` et **ne nomme aucune méthode**. Le compilateur résout
-l'ambiguïté en refusant d'en avoir une : `preregister_ids`, `trait_def` et
-`lower_decls` testent tous les trois `methods.len() != 1` et rendent la main.
+Les `T[]` et les structs à destructeur sont libérés par le thunk
+(`HirSpawn::result_release`). Fuient encore : une classe handle du stdlib (veut
+`close` puis `__release`, pas `free`), un tuple à champs possédés, et toute forme
+dont l'entrée ne prouve pas qu'elle cède la propriété (retour d'alias, paramètre
+`own` rendu, entrée par slot de trait ou valeur de fonction, entrée `async fn`).
 
-Pour un trait à plusieurs méthodes il ne reste donc **rien** : aucun emplacement
-réservé (la passe 1 rend avant d'en poser), aucun corps abaissé ni vérifié, aucune
-ligne dans `impl_self_methods`, aucune entrée dans `trait_impl_self`. La
-conformance tombe avec la table : le site de borne rend `E0601`, un appel direct
-`prim.m()` rend `E0015` par `method.rs`, et l'offre de boxage valeur→trait
-disparaît (`has_impl_self` lit la table vide). **Aucun de ces diagnostics ne
-mentionne la table ignorée** : le lecteur voit une erreur sur son appel, jamais la
-déclaration qu'il a écrite et que personne n'a lue.
+**Repro** : `Thread::run(openHandle).join();` en boucle, avec
+`fn openHandle() : SomeStdlibHandle`.
 
-**Repro** : un trait à deux méthodes portant un `impl Self { i32 => 1 }`, et un
-appel `1.m()`. Attendu : un diagnostic à la déclaration. Constaté : `E0015`
-« method not found », qui envoie le lecteur chercher le défaut dans son appel.
+**Ce qui bloque** : une libération de handle depuis le thunk
+(`program.stdlib_handle_teardowns` existe, aucune variante de `HandedRelease` ne
+la porte), et un fait « ce retour cède la propriété » plus fin que
+`returns_fresh_alloc` (`CalleeVerdicts::from_stamps` exclut `SoleOwner`).
 
-**Ce qui le fermerait** : un diagnostic typé à la déclaration
-(`lower_decls::on_trait`, quand `impl_self` est non vide et `methods.len() != 1`),
-nommant le trait et le nombre de méthodes. La table par méthode n'est pas un
-correctif à cette échelle : `ImplSelfBranch` n'a pas de dimension de méthode, donc
-la nommer est un changement de **grammaire**, et les six lecteurs keyés sur
-`(trait, receiver)` devraient grandir d'un coup — `trait_box/synth.rs`
-`resolve_body` ignore `name` entièrement et boxerait le même corps pour chaque
-méthode.
-
-**Garde** : un test unitaire dans
-`crates/2-sema/axle_sema/src/tests/core/declarations.rs` — `analyze` une source à
-deux méthodes et asserter le nouveau code. Un `compile_fail` ne peut pas le
-porter : le programme échoue déjà, avec le mauvais diagnostic, donc le sample
-serait vert sans le correctif.
-
-### 154. Un local dont la réassignation change de palier n'est ni réclamé ni détruit 🟠
-
-```axle
-fn worker(tag : i64, ctr : Shared<Counter>) : i64 {
-    let prev : Tracker = new Tracker(tag, ctr);   // pile
-    let i : i64 = 1;
-    while (i <= 3) {
-        prev = new Tracker(tag + i, ctr);         // arène
-        i = i + 1;
-    }
-    return prev.id;
-}
-```
-
-Le local est déclaré par une valeur allouée sur la **pile**, puis réassigné trois
-fois par des valeurs allouées dans l'**arène**. Le palier de la déclaration est
-celui que `mk_dec_stmt` relit pour construire la libération, et aucun reclaim
-n'est émis sur les trois stores : la valeur de la déclaration n'est donc ni
-libérée à l'écrasement, ni détruite à la sortie de portée. Son `drop()` ne court
-jamais, et le `Shared<T>` qu'elle retient garde son incrément — le compteur
-qu'elle partage ne redescend plus à zéro.
-
-Le corps de la boucle n'a pas de `StackDtor` non plus : la libération de portée
-est « abandonnée », l'issue que la doctrine de `drop_insertion` nomme déjà quand
-aucun nom ne reprend le backing.
-
-**Repro, et il est mesuré par le corpus lui-même** :
-`tests/samples/compile_pass/concurrency/arena_across_suspend.axle` construit
-quatre `Tracker` par worker — la déclaration et trois réassignations — donc huit,
-et asserte `ctr.hits == 6`. Le sample est vert : six destructeurs sur huit
-constructions.
-
-```bash
-cargo run -p axle_cli -- build \
-  tests/samples/compile_pass/concurrency/arena_across_suspend.axle --emit=hir
-# worker : `let prev : Tracker* = stack Tracker(…)` puis, dans la boucle,
-# `local#0 = arena Tracker(…)` — et aucun statement de reclaim dans le corps.
-
-cargo run -p axle_cli -- build \
-  tests/samples/compile_pass/concurrency/arena_across_suspend.axle --emit=llvm
-# `Tracker::__dtor` n'apparaît qu'à sa définition et dans les trois
-# `axle_arena_push_finalizer` de la boucle : aucun appel direct, donc les deux
-# valeurs de déclaration ne sont jamais détruites.
-```
-
-**Ce qui est ouvert n'est pas la fuite, c'est lequel des deux ment.** L'éligibilité
-du reclaim local est un plancher flow-insensible — type possédé, initialiseur
-fraîchement alloué, réassigné, jamais aliéné, chaque valeur assignée une
-allocation fraîche — et ce local satisfait les cinq. Le seul test de palier que
-le scan fasse est `is_huge_tier_alloc`, qui disqualifie *tout le local* quand une
-valeur franchit la frontière mmap : la raison donnée est exactement la nôtre —
-`mk_dec_stmt` reprend le plan de la **déclaration**, donc un store qui franchit
-un palier serait libéré par le mauvais allocateur partout où le reclaim
-tirerait. Un franchissement pile ↔ arène a la même forme, et rien ne le refuse.
-
-**Pour le fermer** : décider où le plan doit être lu. Émettre le reclaim avec le
-plan de *la valeur écrasée* plutôt qu'avec celui de la déclaration ferme le fond
-du problème — c'est ce qui rend un franchissement de palier sûr, et ce qui
-permettrait alors d'élargir `wrong_tier_def` au-delà du seul palier mmap au lieu
-de le laisser être le seul garde. L'alternative — tester l'égalité de plan par
-site et laisser la valeur à un cleanup de portée quand le site franchit — ferme
-la fuite en renonçant au reclaim sur ces sites.
-
-**Garde** : le compteur du sample
-`tests/samples/compile_pass/concurrency/arena_across_suspend.axle`, dont la ligne
-`if (ctr.hits != 6) { return 4; }` est à porter à `!= 8` — huit constructions,
-huit destructeurs — puisqu'il mesure déjà exactement cette propriété : il est
-vert à six, son commentaire nomme les deux valeurs de déclaration perdues, et le
-correctif le fait passer au rouge (code 4) tant que la ligne n'est pas basculée. Le second garde est un test de sema qui asserte la
-présence du statement de reclaim sur un local déclaré pile et réassigné arène :
-le compteur seul ne dit pas *quel* palier a été libéré.
+**Garde** : un cas `ALLOC_BALANCED` sur le repro handle.
 
 ---
 
-### 169. Le porteur 0 né d'un `Thread::run` perd, à sa sortie, les tâches empruntées qu'il tient parquées 🟠
+### 226. Le tampon `message` d'une exception attrapée n'est libéré par personne 🟡
 
-Quand le premier `spawn` d'un programme est fait dans un corps de
-`Thread::run`, c'est ce fil qui boote le pool et devient le porteur 0. À la fin
-du corps, `thread_teardown::run` retire sa ligne (`carrier_registry::retire`)
-puis appelle `thread::teardown`, qui détruit sa table de tâches — y compris les
-tâches **empruntées** à un autre propriétaire et parquées là. Le propriétaire
-garde une ligne `OnLoan` que plus rien ne réglera : son `await` ne rend jamais
-la main. `thread_teardown::run` jette déjà les résultats en file vers ce fil
-(`loan::discard_unsettled`), `inbox_of` refuse une ligne retirée et
-`lend_target` ne prête plus depuis elle ; ce qui reste est la tâche **déjà
-courue**, qui ne peut pas migrer.
+`axle_exception_free` (`crates/4-runtime/axle_runtime/src/exception/free.rs`) ne
+fait qu'un `free` de l'objet exception : une classe d'exception dont un champ
+`string` possède son tampon (`message` rempli depuis une chaîne construite, par
+exemple `tag + "!"`) le laisse fuir à chaque levée attrapée. La libération d'un
+`catch` à binding possédé (`hir_codegen/exceptions/dispatch.rs`, autour de
+`:188-200`) devrait exécuter la libération des champs `string` possédés de la
+classe avant `axle_exception_free` — comme le fait le destructeur synthétisé
+(`HirProgram::owned_string_array_fields`, `synth_dtor`).
 
-**Repro** (non exécuté, trouvaille de lecture) : `main` lance
-`Thread::run(boot)` ; `boot` fait le premier `spawn` du programme, puis rend
-la main ; une tâche que le porteur de `boot` a empruntée se parque sur un canal
-que `main` alimente ensuite ; l'`await` de son propriétaire ne revient pas.
+**Repro** : `tests/samples/compile_pass/concurrency/async_frame_string_thrown_is_caught_whole.axle`
+mesuré avec `--alloc-stats` : une allocation, zéro libération.
 
-**Ce qui bloque** : une décision de conception — le porteur sortant sert ses
-tâches empruntées jusqu'à leur fin avant `thread::teardown`, ou poste à chaque
-propriétaire un `Completed` portant une exception (« carrier exited »), ou le
-porteur 0 n'emprunte jamais. Un bloc qui a tourné ne se re-loge pas ailleurs.
+**Ce qui bloque** : sema doit marquer les champs `string` possédés d'une classe
+d'exception pour que le `catch` les libère ; sans cela le codegen ne peut pas
+décider (CONV-001).
 
-**Garde** : un test de `carrier/tests.rs` avec un pool booté depuis un fil de
-`Thread::run`, la tâche empruntée parquée au moment où le corps rend ; il faut
-pour cela un pool démarrable par test, que le harnais actuel (un pool par
-processus de test) n'offre pas.
-
----
-
-### 170. Une primitive relâchée pendant qu'une tâche l'attend la laisse parquée pour toujours 🟠
-
-`CountDownLatch`, `ReentrantLock`, `ReadWriteLock` et `Semaphore` s'enregistrent
-en `Arc<T>` (`native/handles.rs::shared_or_raise`) : une tâche parquée attend
-sur sa propre part, donc le `__release` du propriétaire ne libère plus la
-mémoire sous elle. Mais rien ne la **réveille** : la primitive n'a pas de
-fermeture, et l'attente reste inscrite sur une liste que plus personne ne
-libérera. Un canal, lui, se ferme et réveille ses attentes
-(`InterruptedException`).
-
-**Repro** (non exécuté) : une fonction crée `new CountDownLatch(1)`, `spawn`
-une tâche qui y fait `waitFor()`, et rend sans `countDown()` ; `main` fait
-`await` sur la tâche → blocage.
-
-**Ce qui bloque** : un `close()` sur les primitives d'attente du runtime
-(`concurrency/wait/{latch,lock,rwlock,semaphore}.rs`) qui marque la primitive
-fermée, réveille toute la liste et fait répondre l'attente `Err(Closed)` ;
-puis `latch.rs` / `locks.rs` ferment la primitive dans `__release` avant de
-lâcher leur part, comme `channels.rs`.
-
-**Garde** : le repro en sample, l'attente sous `.timeout(…)`, attendu :
-`InterruptedException` dans la tâche avant l'échéance.
-
----
-
-### 172. `Process.waitFor` parqué : `destroy()` ne fait rien, et un second `waitFor` rend `-1` 🟡
-
-`waitFor` sort l'enfant de l'état du processus sous le verrou et l'attend sur un
-ouvrier d'offload (`native/sys/subprocess.rs`, `Waiting::OnWorker`) : le verrou
-n'est plus tenu pendant l'attente, mais l'enfant non plus. Un `destroy()` d'une
-tâche sœur pendant ce temps ne trouve rien à tuer — l'attente dure autant que
-l'enfant — et un second `waitFor` concurrent répond `-1` au lieu d'attendre le
-premier.
-
-**Repro** : `waitFor()` dans une tâche sur un enfant `sleep 30`, `destroy()`
-depuis `main` 100 ms plus tard ; `waitFor` ne revient qu'au bout des 30 s.
-
-**Ce qui le fermerait** : scinder l'enfant en une poignée de mise à mort
-partagée avec l'ouvrier qui attend, et faire attendre un second `waitFor` sur
-le résultat du premier.
-
-**Garde** : le repro, `waitFor` borné par un `.timeout(…)` sur sa tâche,
-attendu : la réponse avant l'échéance.
-
----
-
-### 173. E0767 ne voit pas un destructeur ni un `close()` inséré par le compilateur 🟠
-
-```axle
-use std::concurrent::ReentrantLock;
-
-class Guard {
-    l : ReentrantLock;
-    constructor(l : ReentrantLock) { self.l = l; }
-    fn drop(self) : void { self.l.lock(); }
-}
-
-async fn f(l : ReentrantLock) : i32 {
-    let g : Guard = new Guard(l);
-    await Async::sleep(1);
-    return 0;
-}
-```
-
-Compile sans E0767, et le destructeur parque la pile de la machine à la sortie
-de portée. `async_check` et `suspending::derive` tournent **avant**
-`drop_insertion` : le graphe (`EdgeScan`) ne classe que les arêtes d'appel et
-d'allocation, donc il est aveugle aux appels de destructeur et de `close()`
-pour toute trame, pas seulement les corps `async`.
-
-**Ce qui bloque** : soit un fait « le destructeur de cette classe peut se
-parquer » par classe, dérivé du `FunctionId` du destructeur via
-`SuspendingFrames::verdict` et lu pour chaque local possédé de type classe d'un
-`async fn` (une sur-approximation, la propriété étant décidée plus tard), soit
-le contrôle déplacé après `drop_insertion`. C'est un choix d'ordonnancement des
-passes.
-
-**Garde** : ce repro en `compile_fail`, `EXPECT_ERROR: E0767`. *Repro non
-exécuté.*
-
----
-
-### 174. Le résultat d'une entrée de `Thread` que `of_value` ne sait pas libérer fuit 🟡
-
-Le thunk d'un `Thread::run` / `Thread::create` libère la valeur de l'entrée
-selon `HirSpawn::result` (`SpawnResult::Discarded`) : `string`, objet possédé
-nu, `Shared<T>`. `AsyncDropKind::of_value` répond `None` pour tout le reste —
-une struct ou un tuple à champs possédés, un `T[]`, une classe handle du stdlib
-(qui veut `close` puis `__release`, pas `free`) — et le thunk ne libère alors
-rien.
-
-Fuit aussi, par choix, une forme libérable dont l'entrée ne prouve pas qu'elle
-cède la propriété : `hir_analyses::thread_result_release` ne stampe
-`Discarded(Some)` que sur `returns_fresh_alloc` / `returns_owned_string` /
-`Shared`, et laisse `None` à un retour d'alias, un paramètre `own` rendu, une
-entrée par slot de trait ou valeur de fonction, une entrée `async fn`. Un fait
-« ce retour cède la propriété » plus fin que `returns_fresh_alloc` (qui
-couvrirait le paramètre `own` rendu) fermerait ce volet.
-
-**Repro** : `fn mk() : i32[] { return [1, 2, 3]; }` puis
-`Thread::run(mk).join();` dans une boucle : le tampon fuit à chaque tour.
-
-**Ce qui bloque** : aucune forme de libération runtime / ABI pour ces formes
-depuis le thunk ; la teardown d'un `T[]` est la marche par slot que
-`lower_free_array` émet, pas un appel.
-
-**Garde** : un cas `alloc_balanced` de l'intégration sur le repro.
+**Garde** : ajouter `ALLOC_BALANCED` au sample ci-dessus.
 
 ---
 
@@ -550,302 +343,27 @@ TEB sur un contexte et vérifie qu'elle fait l'aller-retour, comme
 
 ---
 
-### 178. Un handle de tâche abandonné sans `await` laisse son résultat et ses arguments prêtés au frame 🟡
+### 178. Un handle de tâche abandonné qui n'emprunte rien laisse fuir son résultat 🟡
 
-Le résultat d'une tâche que personne ne consomme est relâché quand l'abandon
-est un `.timeout(ms)` expiré. Un handle **jamais attendu** — sortie anticipée,
-`throw` entre le `spawn` et l'`await`, ou handle qui meurt avec son frame —
-n'a pas d'abandon : le résultat possédé (`string`, objet, `T[]`) fuit, et
-l'argument que la tâche empruntait (`Lent`) est relâché par le frame à la sortie
-de portée pendant que la tâche peut encore le lire.
+E0769 refuse l'abandon d'un handle dont la tâche emprunte un local. Un handle
+jamais attendu qui n'emprunte rien (sortie anticipée, `throw`, handle qui meurt
+avec son frame) laisse encore fuir le résultat possédé (`string`, objet, `T[]`) :
+le runtime n'a pas de primitive de « mort du handle », seul `.timeout(ms)` expiré
+passe par `AbandonedOutcome`.
 
-**Repro** (non exécuté) : `let h : Future<string> = spawn slow(label);` suivi
-d'un `return` avant tout `await h`, `slow` attendant sur un canal ; `--alloc-stats`
-montre le `string` jamais libéré, et `label` est libéré sous la tâche.
+Le refus lui-même est plus faible que « non drainé sur tous les chemins » : le test
+est « binding jamais relu avant une sortie » — toute lecture le règle. Restent hors
+de sa portée : un `throw` à l'intérieur d'un `try`, un handle écrasé sans lecture,
+un tableau de handles drainé en partie.
 
-**Ce qui bloque** : décider entre refuser (E0769 étendu à « handle non consommé
-sur un chemin de sortie ») et lier la vie de l'argument au handle, qui doit alors
-joindre ou abandonner à sa mort. `.claude/docs/errors/codes/concurrency.md` dit
-aujourd'hui « Not refused: a handle dropped unawaited ».
+**Repro** (non exécuté) : `let h : Future<string> = spawn slow(label);` suivi d'un
+`return` avant tout `await h`, `slow` attendant sur un canal ; `--alloc-stats`
+montre le `string` jamais libéré.
 
-**Garde** : le repro en `compile_pass` marqué `ALLOC_BALANCED`, ou en
-`compile_fail` si le refus est choisi.
+**Ce qui bloque** : une primitive runtime d'abandon à la mort du handle, ou un
+refus étendu (résumés de drain sous `try`).
 
----
-
-### 218. La reprise d'un `await all` est construite avec l'état d'émission du frame appelant 🟠
-
-`build_join_resume` (`hir_codegen/concurrency/join_resume.rs`) ouvre un `SynthFn`
-sans échanger `cg.state`, là où `build_thunk` fait un `mem::take`.
-`unbox_composite_result` passe désormais par `RuntimeCall`, dont la porte
-synchronise le curseur d'arène (`alloc/arena_inline.rs`) à partir des allocas du
-frame englobant : elle émet un `load`/`store` sur une alloca d'une autre fonction.
-
-**Repro** (non exécuté) : un `main` qui marque l'arène (`new Pair(1, 2)` routé en
-arène) et contient `await all` sur des `async fn … : i32[]` ; `module.verify()`
-répond « Referring to an instruction in another function ».
-
-**Ce qui bloque** : rien — reprendre le `mem::take` de `build_thunk`, idéalement
-dans un helper « émettre sous un état neuf » que les deux partagent.
-
-**Garde** : le repro en `compile_pass`, plus un test codegen qui pose un
-`arena_cursor_slot` avant de lowerer un `JoinCreate` à élément en boîte puis vérifie.
+**Garde** : le repro en `compile_pass` marqué `ALLOC_BALANCED`.
 
 ---
 
-### 219. Un alias `Shared` net-zéro dont la projection est retournée lit l'objet après sa libération 🟠
-
-```axle
-class Leaf { pub(file) v : i64; constructor(v : i64) { self.v = v; } }
-class Node { pub(file) child : Shared<Leaf>; constructor(c : Shared<Leaf>) { self.child = c; } }
-fn pick() : Shared<Leaf> {
-    let cur : Shared<Node> = new shared Node(new shared Leaf(7));
-    let alias : Shared<Node> = cur;
-    return alias.child;
-}
-```
-
-`covered_aliases` (`axle_hir_facts/ownership/rc.rs`) accepte l'alias lu une seule
-fois comme receveur de projection ; `drop_insertion` n'enregistre aucune release
-pour lui et `release_is_a_count` ne note pas `alias → cur` dans `borrow_aliases`.
-`reads_freeable_owning_binding` répond donc faux : le `RefcountDec` de `cur` est
-émis **avant** `alias.child`. Même trou pour une queue de bloc (`kept_alive_by`).
-
-**Ce qui bloque** : traiter un local net-zéro lu en position de sortie comme une
-lecture de sa source (hoist de la valeur avant le dec), ou refuser l'alias à
-`covered_aliases` dans ce cas.
-
-**Garde** : un sample `compile_pass/memory` du repro, plus un test HIR qui affirme
-que le `return` lit un temporaire déclaré avant le `RefcountDec` de `cur`.
-
----
-
-### 220. `spawn` ne retient pas un paramètre emprunté : l'argument est libéré, ou son `synchronized` éludé, sous une tâche vivante 🟠
-
-`store_away` traite un `Spawn` comme un appel ordinaire, donc un paramètre
-emprunté passé à `spawn` n'est pas « retenu » : chez l'appelant l'objet reste
-`Confined`, est promu en pile ou libéré à la sortie du frame, et
-`monitor_exclusion` (qui fait confiance à `Confined`) déclare `Vacuous` le
-`synchronized` d'un objet que la tâche verrouille aussi. E0769 ne collecte que
-les `RootBinding::Local`, jamais un `Param`.
-
-**Repro** (non exécuté) :
-
-```axle
-fn start(h : Holder) : Future<Node> { return spawn child(h); }
-fn outer() : Future<Node> { let h = makeHolder(1); return start(h); }
-```
-
-`h` est libéré (ou dépilé) pendant que la tâche lit `h.n` ; et un `Counter`
-verrouillé par `synchronized` dans `main` et dans `bump(c)` lancé via
-`launch(c) { return spawn bump(c); }` perd son exclusion mutuelle.
-
-**Ce qui bloque** : `store_away` doit marquer `Keep::Retained` chaque paramètre à
-la racine des arguments d'un `Spawn` (fuite plutôt que use-after-free), ou E0769
-doit couvrir `Param`. La page `memory/tiers/shared-refcount.md` dit déjà qu'un
-passage à `spawn` capture le paramètre : c'est vrai de la marche de capture, pas
-de l'analyse d'échappement.
-
-**Garde** : un test `store_away` « spawn d'un paramètre ⇒ `retains()` » et le repro
-`synchronized` en compile-and-run, plus un test HIR `exclusion == Observable`.
-
----
-
-### 221. Une sortie de batch par un `defer` perd le test de dernière libération d'une release qui le précède 🟡
-
-`mark_release_order` calcule la marque `RuledOut` sur tout le batch, mais
-`push_entry` s'arrête au premier `Defer` qui sort (`return`, `throw`). Une
-release placée avant ce `defer`, marquée `RuledOut` parce qu'un co-propriétaire la
-suit dans le batch, perd son test alors que ce co-propriétaire ne sera jamais
-émis : fuite, pas de double free.
-
-**Ce qui bloque** : tronquer `entries` au premier `Defer` sortant avant
-`mark_release_order`. **Garde** : un test `release_order` avec un `defer` qui
-retourne au milieu d'un batch de deux co-propriétaires.
-
----
-
-### 222. `branch_outline` lit trois faits avant que leurs analyses aient tourné 🟡
-
-`hir_passes/branch_outline/pass.rs` lit `uses_arena`, `may_throw` et
-`is_template_body` (et `region.rs` lit `callee.may_throw`), mais
-`run_post_check` — qui contient la passe — précède `run_analyses` dans
-`pipeline/orchestrate.rs`, seul écrivain de ces trois champs. `uses_arena` et
-`is_template_body` valent toujours `false` à ce moment, et `may_throw` n'est
-rempli qu'incidemment par l'instantané de `licm` : avec `licm` désactivé, un
-appelé qui lève est lu comme sûr, et un corps de template générique peut être
-découpé.
-
-**Ce qui bloque** : déplacer la passe après les analyses, lui faire calculer ses
-faits comme `licm`, ou lui déclarer un `requires` inter-phase. **Garde** : un test
-avec `licm` désactivé et un appelé qui lève, et un template générique.
-
----
-
-### 223. Un corps de lambda n'a ni stamp de handover ni E0769 🟡
-
-`handover/mod.rs` laisse un corps de lambda non tamponné, ce qui se lit « tout est
-prêté », et `async_check` ne parcourt que `iter_user_functions`. Un `spawn` accepté
-dans une lambda dont le handle sort du frame libère l'argument prêté sous une
-tâche vivante.
-
-**Repro** (non exécuté) : une lambda qui fait `return spawn child(x)` sur une capture.
-**Ce qui bloque** : tamponner aussi `program.lambdas` et y lancer E0769, ou refuser
-`spawn` dans une lambda. **Garde** : un `compile_fail` du repro.
-
----
-
-### 224. Les résultats d'une tâche abandonnée en attente de libération sont perdus à la fin du fil 🟡
-
-`TaskTable::released_later` (`task/table.rs`) garde des `AbandonedOutcome` que
-`wake_parked_tasks` libère ; si le fil se termine avant, `thread::teardown()`
-détruit le `Vec` sans `Drop` : le résultat possédé et l'exception capturée fuient.
-Voisin de §169.
-
-**Ce qui bloque** : vider `take_released_later()` et appeler `release()` avant le
-`clear` dans `thread::teardown`. **Garde** : un test qui pose un `AbandonedOutcome`
-à `ResultDrop::Owned(Some(compteur))`, lance le teardown et vérifie `compteur == 1`.
-
----
-
-### 196. Sur Windows, une écriture bloquante peut encore dormir dans le noyau au milieu d'un morceau 🟡
-
-`BlockingWait::send_all` (`native/net/sys/blocking_wait.rs`) attend que le
-descripteur soit inscriptible avant chaque `send`, mais sur un descripteur en
-mode bloquant l'inscriptibilité ne garantit pas que **tout** le morceau tienne
-dans le tampon d'envoi : le `send` peut se bloquer dans le noyau sur le reste.
-Le `shutdown` de Winsock ne réveille pas un appel déjà bloqué, donc un `close()`
-d'une tâche sœur n'y arrive pas ; l'écriture ne finit qu'à `SO_SNDTIMEO` ou quand
-le pair vide son tampon. Sur unix le `shutdown` réveille l'appel.
-
-**Repro** (non exécuté) : sur Windows, un pair qui ne lit jamais ; l'écrivain
-envoie quelques Mio par `SocketOutputStream.writeFrom` sans délai ; une tâche
-sœur appelle `close()` ; l'écriture ne rend pas la main.
-
-**Ce qui bloque** : un `send` non bloquant **par appel** dans le seam — passer
-le descripteur en non bloquant pour les écritures de flux (c'est déjà l'état
-que `Sock::nonblocking` suit), ou borner chaque morceau à la place libre que le
-socket rapporte. Même prérequis que §183.
-
-**Garde** : le jumeau côté écriture de
-`test_input_stream_read_into_releases_the_socket_lock_while_parked`
-(`native/net/stream.rs`) : un pair muet, un `writeFrom` assez gros pour remplir
-le tampon, un `close()` qui doit finir l'écriture en erreur en moins d'une
-tranche.
-
----
-
-### 197. Une tâche démontée en pleine attente bloquante laisse une fenêtre de réutilisation du descripteur 🟡
-
-Le worker d'une lecture ou d'une écriture bloquante tient le numéro brut du
-descripteur, pas le `Sock`. Quand la dernière part du `Sock` tombe sous lui — sa
-tâche démontée pendant l'attente — `Drop` lève d'abord la marque de fermeture,
-et le worker s'arrête à sa prochaine vérification. Reste la fenêtre entre cette
-dernière vérification et le `recv` / `send` : le descripteur a pu être fermé et
-son numéro rendu à une ouverture concurrente, et le worker lit ou écrit alors
-un autre socket.
-
-**Repro** : non déterministe — une tâche démontée pendant un `readInto` parqué,
-une ouverture de socket concurrente qui reçoit le même numéro dans la fenêtre.
-
-**Ce qui bloque** : une part non possédante que le worker tienne et qui diffère
-le `sys::close` (pas la libération du réacteur, qui appartient au fil qui la
-fait) jusqu'au retour du worker.
-
-**Garde** : un test unitaire qui laisse tomber la dernière part du `Sock`
-pendant qu'un `BlockingWait` attend et vérifie qu'il rend `Ok(0)` sans avoir
-appelé `recv` sur un numéro fermé.
-
----
-
-### 198. Sur Windows, `SocketInputStream.close()` ne lève pas la marque de fermeture 🟢
-
-`SocketInputStream.close()` ne ferme que la direction lecture
-(`shutdown(Read)`) et ne lève pas la marque que lit le worker d'une lecture
-bloquante. Une lecture parquée ne finit alors qu'avec des données, à l'échéance,
-ou par `WSAESHUTDOWN` si `select` rapporte le socket lisible — pas de façon sûre
-par la fin de flux (`0`) que `Socket.close()` garantit.
-
-**Repro** (non exécuté) : sur Windows, `readInto` parqué sur un pair muet, puis
-`close()` du `SocketInputStream` depuis une autre tâche ; la lecture ne rend pas
-`0` dans la tranche.
-
-**Ce qui bloque** : décider si fermer le flux d'entrée doit finir une lecture en
-cours comme le fait la fermeture du socket — la marque est aujourd'hui celle du
-socket entier, et une écriture ne doit pas la voir.
-
-**Garde** : le repro en test de `native/net/stream.rs`, attendu `Ok(0)` en moins
-de deux tranches.
-
----
-
-### 202. Un porteur pair dont le chemin de faute est refusé avant la publication du registre perd son retrait 🟢
-
-Les pairs sont créés pendant que `Registry::build` tourne, avant que le registre
-soit publié. Un pair dont `carrier::arm_once` échoue appelle
-`carrier_registry::retire` tout de suite ; si la construction n'a pas encore
-publié la table, `with_own_row` lit `started()` à `None` et le retrait ne
-s'écrit nulle part. La ligne reste `Starting`, que la règle de déférence compte
-comme en attente : un porteur chargé peut lui laisser une tâche, réveillée sur
-une boîte que personne ne vide — jusqu'à ce que le propriétaire la reprenne après
-`RECLAIM_AFTER`. Un coût de latence par tâche publiée, pas une tâche perdue.
-
-**Repro** (non exécuté, trouvaille de lecture) : une plateforme qui refuse
-`sigaltstack` / le gestionnaire vectoriel à un pair, et un pair qui démarre
-avant la fin de la boucle de création des autres.
-
-**Ce qui bloque** : choisir où attendre la publication — `serve` qui attend
-`started()` avant de se retirer (borné par la fin du build, qui ne fait que
-créer des fils), ou `build` qui crée les lignes `Retired` d'emblée pour un pair
-signalant son échec par un canal de démarrage.
-
-**Garde** : un test de `carrier/registry.rs` qui appelle `retire` depuis un fil
-lié à une ligne d'un registre non publié, puis publie, et attend la ligne
-`Retired`.
-
----
-
-### 214. Un `Future<T>` d'un appel direct à `async fn` qui s'échappe n'est pas refusé : l'argument qu'il aliase fuit 🟢
-
-```axle
-class Holder { pub(file) n : Node; constructor(own n : Node) { self.n = n; } }
-async fn aliasing(h : Holder) : Node { await Async::sleep(1); return h.n; }
-fn escape(ctr : Shared<Counter>) : Future<Node> {
-    let h : Holder = makeHolder(4, ctr);
-    return aliasing(h);
-}
-```
-
-Le frame de la coroutine stocke le pointeur de `h` ; `escape` rend le `Future`,
-donc `h` meurt à son retour alors que la coroutine lit encore `h.n`. La bonne
-réponse est de refuser le programme — la faute que E0769 attrape pour un
-`spawn` (`task_borrowing_a_freed_local_returned_is_e0769.axle`) — mais
-`LentLaunches::of_future_call` ne collecte aucune origine pour un appel direct,
-si bien que le handle qui s'échappe n'est pas vu. En attendant, `collect_exit_
-escaping_locals` retient la libération de `h` (le résultat de l'appel peut
-nommer un opérande) et le frame ne dépose rien pour un argument que le résultat
-peut aliaser : le programme compile, laisse fuir `h` — jamais un pointeur
-dangling, jamais une double libération.
-
-**Pour le fermer** : donner une origine à `of_future_call` (les arguments d'un
-appel direct, lus depuis le résultat de l'appel) pour que `leaving` refuse le
-handle. **Garde** : ce repro en `compile_fail`.
-
-### 215. Un fil hors du pool dont une tâche attend une primitive parque sur le tic de sondage, donc un réveil croisé arrive jusqu'à 50 ms en retard
-
-Un `Thread::run` qui a repris une tâche (`take_back`) et la parque sur un
-`WaitList` n'est compté par aucun `has_outstanding` de sa boîte : `idle_park`
-choisit la porte `PollTick` et dort `MAX_PARK` (50 ms) si une minuterie est
-posée. Le réveil posté dans sa boîte (`wake_task_homed`) ne perd rien — il est
-appliqué à la boucle suivante — mais il notifie une condvar sur laquelle
-personne n'attend, d'où `wait_by_polling` (`wait/drive.rs`) que `thread/finish.rs`
-garde pour un handle sans propriétaire.
-
-**Pour le fermer** : compter dans la boîte du fil les tâches que `park_waiting`
-y range, comme `frame_waiting` compte les trames, pour que `inbox_work` choisisse
-la porte `Inbox` ; `wait_by_polling` et `TIMED_WAIT_SLICE` n'ont alors plus
-d'appelant. **Garde** : une tâche d'un fil `Thread::run` parquée sur un canal,
-réveillée depuis un porteur avec une minuterie lointaine posée, qui reprend en
-bien moins que `MAX_PARK`.
-
----

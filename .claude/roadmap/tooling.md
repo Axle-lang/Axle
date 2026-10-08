@@ -1015,15 +1015,3 @@ qu'`axle_doctor` (ou chaque outil) refuse, plutôt que de répondre.
 
 ---
 
-### 225. Trois gardes de la branche tasks ne verrouillent que la moitié de ce qu'ils annoncent 🟡
-
-- `integration/atomic_inline_ir.rs` vérifie la présence de `atomicrmw`, `cmpxchg`
-  et `load atomic`, jamais `seq_cst` : un `Ordering::Relaxed` dans `ops/atomic.rs`
-  le laisserait vert. Asserter `seq_cst` (et `seq_cst seq_cst` pour `cmpxchg`).
-- `integration/synchronized_monitor_ir.rs::test_a_shared_monitor_keeps_its_lock`
-  cherche `@axle_mutex_lock` dans tout le module, `declare` compris : filtrer sur
-  `call`.
-- `compile_pass/concurrency/async_frame_string_thrown_other_path_released.axle` ne
-  joue que `outer(false, "x")` ; le chemin `throw Boom(label)` — celui que le
-  correctif doit laisser intact — ne s'exécute jamais. Ajouter `outer(true, "y")`
-  attrapé, sous `ALLOC_BALANCED`.
