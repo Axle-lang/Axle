@@ -1,13 +1,20 @@
-//! The bounded worker pool and the loop each of its threads runs.
+//! The worker pool and the loop each of its threads runs.
+//!
+//! The pool keeps [`OFFLOAD_POOL_SIZE`] workers for good and grows past them on
+//! demand: a job queued while no worker is idle starts one more, up to
+//! [`OFFLOAD_POOL_MAX`], and a worker beyond the core count that stays idle for
+//! [`IDLE_RETIRE`] leaves. A fixed pool is the wrong shape for what it runs —
+//! blocking calls of unbounded length, an `accept` with no client, a read from
+//! a peer that says nothing — because enough of them hold every worker, and the
+//! next call, however short, queues behind calls that may never return.
 //!
 //! Entry: [`Pool::start`] hands back an independently owned instance and its
-//! workers' join handles — it names no process-wide state, which is what lets a
-//! test drive queuing and shutdown without touching the singleton [`super::gate`]
-//! keeps. Exit: every submitted job publishes an outcome into its slot exactly
-//! once, panicking or not, and the worker that ran it survives to take the
-//! next one.
+//! core workers' join handles — it names no process-wide state, which is what
+//! lets a test drive queuing, growth and shutdown without touching the
+//! singleton [`super::gate`] keeps. Exit: every submitted job publishes an
+//! outcome into its slot exactly once, panicking or not, and the worker that
+//! ran it survives to take the next one.
 
-use core::fmt::Write as _;
 use core::time::Duration;
 use std::collections::VecDeque;
 use std::panic::{self, AssertUnwindSafe};
@@ -18,19 +25,23 @@ use axle_common::lang::exception_name as exception_class_name;
 
 use super::outcome::{OffloadOutcome, OffloadSlot};
 use crate::coro_scheduler;
+use crate::inbox::CarrierInbox;
 use crate::os_thread::{self, JoinHandle};
 use crate::stackfmt::StackStr;
 use crate::sync::{Condvar, Mutex};
-use crate::{diag, thread, thread_teardown};
+use crate::{diag, spawn_latch, thread_names, thread_teardown};
 
-/// Persistent worker-thread count for the blocking-offload pool. Matches
-/// libuv's `UV_THREADPOOL_SIZE` default: enough concurrent blocking ops
-/// (file/DNS/HTTP) in flight to keep the event loop's own thread free,
-/// without paying for an OS thread per call. Internal to this pool, not a
-/// routing threshold shared between sema and codegen, so it stays a local
-/// `const` rather than an `axle_common::limits` entry (CONV-007 governs the
-/// cross-phase case only).
+/// Workers the pool keeps for good — libuv's `UV_THREADPOOL_SIZE` default.
+/// Local to this pool, not a threshold sema and codegen share.
 pub(super) const OFFLOAD_POOL_SIZE: usize = 4;
+
+/// The most workers the pool grows to. A design bound on the threads a program
+/// can pin in blocking calls at once: past it, a call queues behind the ones
+/// in flight rather than asking the platform for another thread.
+pub(super) const OFFLOAD_POOL_MAX: usize = 256;
+
+/// How long a worker beyond the core count stays idle before it leaves.
+pub(super) const IDLE_RETIRE: Duration = Duration::from_secs(10);
 
 /// Room for a worker's name: the fixed prefix and a pool index. Built on the
 /// stack rather than with `format!`, whose symbol the linker follows into
@@ -39,85 +50,191 @@ const WORKER_NAME_BYTES: usize = 32;
 
 pub(super) type Job = Box<dyn FnOnce() -> OffloadOutcome + Send + 'static>;
 
-/// A queued job paired with the slot its result lands in.
-struct JobEnvelope {
-    job: Job,
-    slot: Arc<OffloadSlot>,
+/// Where a completed job's outcome lands, and who is told about it.
+///
+/// The pool's two clients differ in exactly this: a coroutine client's result
+/// is re-checked by whoever parked on the process-wide completion condvar,
+/// where a handoff's wakes one carrier's own inbox by handle.
+enum Completion {
+    /// [`crate::coro::register_offload`]'s client: publish, then broadcast the
+    /// process-wide completion condvar.
+    Broadcast(Arc<OffloadSlot>),
+    /// [`crate::blocker::handoff::submit`]'s client: publish, then push `handle` onto
+    /// the submitting carrier's inbox and notify it.
+    Kick {
+        slot: Arc<OffloadSlot>,
+        inbox: Arc<CarrierInbox>,
+        handle: i64,
+    },
 }
 
-/// A bounded pool of persistent worker threads draining a shared job queue.
-/// Owns no global state itself — [`pool()`] lazily starts the one instance
-/// production code uses, and a test may [`Pool::start`] its own to exercise
-/// queuing or shutdown in isolation.
+impl Completion {
+    /// Whether this completion is announced on [`Pool::completed`].
+    ///
+    /// A kick wakes one inbox instead, so counting it in `in_flight` would
+    /// leave [`Pool::has_pending`] true with nobody to notify — the condvar it
+    /// names is not the one that fires.
+    fn broadcasts(&self) -> bool {
+        matches!(self, Completion::Broadcast(_))
+    }
+
+    /// Publish the outcome, then announce it. In that order, so whoever wakes
+    /// on the announcement already has a result to read.
+    fn finish(self, outcome: OffloadOutcome) {
+        match self {
+            Completion::Broadcast(slot) => slot.publish(outcome),
+            Completion::Kick {
+                slot,
+                inbox,
+                handle,
+            } => {
+                slot.publish(outcome);
+                inbox.kick(handle);
+            }
+        }
+    }
+}
+
+/// A queued job paired with where its result goes.
+struct JobEnvelope {
+    job: Job,
+    completion: Completion,
+}
+
+/// The jobs waiting for a worker, and the counts growth decides on — under one
+/// lock, so the question "is anyone free to take this job?" is answered by the
+/// same state the workers change as they take one.
+struct Queue {
+    jobs: VecDeque<JobEnvelope>,
+    /// Workers alive, the core and the extra ones both.
+    workers: usize,
+    /// Workers waiting for a job right now.
+    idle: usize,
+}
+
+/// A pool of worker threads draining a shared job queue — see the module
+/// header for its shape. Owns no global state itself: [`pool()`] lazily starts
+/// the one instance production code uses, and a test may [`Pool::start`] its
+/// own to exercise queuing, growth or shutdown in isolation.
 pub(super) struct Pool {
-    queue: Mutex<VecDeque<JobEnvelope>>,
+    queue: Mutex<Queue>,
     has_work: Condvar,
     completed_lock: Mutex<()>,
     completed: Condvar,
     shutdown: AtomicBool,
-    /// Jobs submitted but not yet published — queued or currently running.
-    /// Incremented by [`Pool::submit`], decremented by [`worker_loop`] right
-    /// after it publishes. A heuristic only (nothing depends on its exact
-    /// value for correctness, unlike [`OffloadSlot`]'s own lock), so
-    /// `Relaxed` traffic is enough.
+    /// **Broadcast** jobs submitted but not yet published. A heuristic for the
+    /// idle park, so `Relaxed`. A handoff is not counted: it never notifies
+    /// `completed`, and [`Pool::has_pending`] would read true with nobody to
+    /// satisfy it.
     in_flight: AtomicUsize,
 }
 
 impl Pool {
     /// Start `size` persistent workers draining a fresh, empty queue.
     /// Returns the pool handle plus its workers' join handles — the caller
-    /// decides whether to ever join them (see [`Pool::request_shutdown`]).
+    /// decides whether to ever join them: production never does, and a test
+    /// that stops its own pool joins them after asking it to stop.
     pub(super) fn start(size: usize) -> (Arc<Self>, Vec<JoinHandle<()>>) {
         let pool = Arc::new(Pool {
-            queue: Mutex::new(VecDeque::new()),
+            queue: Mutex::new(Queue {
+                jobs: VecDeque::new(),
+                workers: 0,
+                idle: 0,
+            }),
             has_work: Condvar::new(),
             completed_lock: Mutex::new(()),
             completed: Condvar::new(),
             shutdown: AtomicBool::new(false),
             in_flight: AtomicUsize::new(0),
         });
-        // Latch the multi-threading flag before any worker can run, so the
-        // single-threaded fast paths take the synchronised path from the first
-        // offloaded operation. A refused worker aborts below, so it is never
-        // withdrawn.
-        let _ = thread::mark_threads_spawned();
+        // Latched before any worker runs; never withdrawn, since an empty pool
+        // aborts below.
+        let _ = spawn_latch::mark_threads_spawned();
         let handles: Vec<JoinHandle<()>> = (0..size)
             .filter_map(|i| {
-                let p = pool.clone();
-                let mut name = StackStr::<WORKER_NAME_BYTES>::new();
-                // Infallible: `StackStr` truncates instead of failing, and a
-                // clipped worker name is a diagnostic detail, not a fault.
-                let _ = write!(name, "axle-offload-{i}");
-                // A worker the platform refuses shrinks the pool, and a
-                // smaller pool drains the same queue correctly, only with
-                // less concurrency — the constant is a ceiling on threads,
-                // not a promise the queue depends on.
-                os_thread::spawn(name.as_str(), move || worker_loop(p))
+                // Counted before the thread exists, so a job queued in the
+                // meantime does not read an empty pool and start one more.
+                pool.queue.lock().workers += 1;
+                // A refused worker shrinks the pool; the queue drains all the
+                // same.
+                let started = spawn_worker(&pool, i);
+                if started.is_none() {
+                    pool.queue.lock().workers -= 1;
+                }
+                started
             })
             .collect();
         if handles.is_empty() {
-            // No worker is a queue nothing will drain: every offloaded
-            // operation would park its awaiter forever. Unlike `spawn`'s
-            // recoverable thread-limit raise, this one is reached by an `await`
-            // with no handle to refuse.
+            // No worker drains the queue, and the `await` that reaches here
+            // has no handle to refuse.
             diag::abort_with_diag(format_args!(
-                "Axle runtime: the operating system refused to create any offload pool worker"
+                "the operating system refused to create any offload pool worker"
             ));
         }
         (pool, handles)
     }
 
     /// Queue `job`/`slot` and wake one worker.
-    pub(super) fn submit(&self, job: Job, slot: Arc<OffloadSlot>) {
-        self.in_flight.fetch_add(1, Ordering::Relaxed);
-        {
-            let mut q = self.queue.lock();
-            q.push_back(JobEnvelope { job, slot });
-        }
-        self.has_work.notify_one();
+    pub(super) fn submit(self: &Arc<Self>, job: Job, slot: Arc<OffloadSlot>) {
+        self.enqueue(job, Completion::Broadcast(slot));
     }
 
-    /// `true` while at least one submitted job hasn't published yet.
+    /// Queue a handoff: `job`'s outcome is published into `slot`, and `handle`
+    /// is then kicked onto `inbox` — the submitting carrier's own, which is the
+    /// only place a completion of this job can be delivered.
+    pub(super) fn submit_handoff(
+        self: &Arc<Self>,
+        job: Job,
+        slot: Arc<OffloadSlot>,
+        inbox: Arc<CarrierInbox>,
+        handle: i64,
+    ) {
+        self.enqueue(
+            job,
+            Completion::Kick {
+                slot,
+                inbox,
+                handle,
+            },
+        );
+    }
+
+    /// Queue a job, wake one worker, and start one more when none was idle to
+    /// take it.
+    ///
+    /// Decided under the queue lock the workers' idle count lives under, and
+    /// the worker count raised before the thread exists: two submissions can
+    /// neither claim one idle worker nor both grow for one job.
+    fn enqueue(self: &Arc<Self>, job: Job, completion: Completion) {
+        // A kick never notifies `completed`, so it is not counted.
+        if completion.broadcasts() {
+            self.in_flight.fetch_add(1, Ordering::Relaxed);
+        }
+        let grow = {
+            let mut q = self.queue.lock();
+            q.jobs.push_back(JobEnvelope { job, completion });
+            let grow = q.idle < q.jobs.len() && q.workers < OFFLOAD_POOL_MAX;
+            if grow {
+                q.workers += 1;
+            }
+            grow
+        };
+        self.has_work.notify_one();
+        if grow && spawn_worker(self, usize::MAX).is_none() {
+            // Refused: the job waits for a worker that exists, which is the
+            // fixed pool's behaviour and never a lost job.
+            self.queue.lock().workers -= 1;
+        }
+    }
+
+    /// Workers alive right now — what the growth tests observe.
+    #[cfg(test)]
+    pub(super) fn worker_count(&self) -> usize {
+        self.queue.lock().workers
+    }
+
+    /// `true` while at least one **broadcast** job hasn't published yet — a
+    /// handoff has an inbox to wake instead (see `in_flight`).
     pub(super) fn has_pending(&self) -> bool {
         self.in_flight.load(Ordering::Relaxed) > 0
     }
@@ -132,14 +249,12 @@ impl Pool {
 
     /// Tell every worker to exit once its queue empties, and wake any
     /// currently parked on the empty-queue wait so none is left blocked.
-    /// Does not join — the caller (a test; see the module doc) decides when
-    /// to wait on the handles [`Pool::start`] returned.
+    /// Does not join — the test decides when to wait on the handles
+    /// [`Pool::start`] returned.
     ///
-    /// Only the isolated-pool tests drive this: the process-wide `pool()`
-    /// singleton is never torn down — its workers idle-block on `has_work`
-    /// and are reaped by the OS at process exit — so the graceful-shutdown
-    /// path exists for deterministic test teardown, not production.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// A test's door: the process-wide pool is never torn down — its workers
+    /// idle-block on `has_work` and are reaped by the OS at process exit.
+    #[cfg(test)]
     pub(super) fn request_shutdown(&self) {
         self.shutdown.store(true, Ordering::Release);
         let guard = self.queue.lock();
@@ -150,72 +265,110 @@ impl Pool {
 
 /// Whether a worker parked on an empty queue should keep waiting: only while
 /// the queue is empty AND shutdown hasn't been requested. A queued job is
-/// always drained before a worker exits, even mid-shutdown. Pulled out as a
-/// pure predicate — tested directly below — for the same reason
-/// `coro_scheduler::is_known_not_ready` is: driving a real worker pool
-/// through every branch would be slower and, for the shared global pool,
-/// unsafe to interleave with sibling tests.
+/// always drained before a worker exits, even mid-shutdown. Pure, so every
+/// branch is tested without a real pool.
 fn should_keep_waiting(queue_is_empty: bool, shutdown_requested: bool) -> bool {
     queue_is_empty && !shutdown_requested
 }
 
+/// Start one worker on `pool`, named by `index` — `usize::MAX` for one the
+/// pool grew, which has no fixed place in it.
+fn spawn_worker(pool: &Arc<Pool>, index: usize) -> Option<JoinHandle<()>> {
+    let p = Arc::clone(pool);
+    let mut name = StackStr::<WORKER_NAME_BYTES>::new();
+    // Infallible: `StackStr` truncates instead of failing, and a clipped worker
+    // name is a diagnostic detail, not a fault.
+    let _ = if index == usize::MAX {
+        thread_names::write_offload_extra_worker(&mut name)
+    } else {
+        thread_names::write_offload_worker(&mut name, index)
+    };
+    os_thread::spawn(name.as_str(), move || worker_loop(p))
+}
+
+/// What a worker waiting on an empty queue does next.
+enum Idle {
+    /// A job is there: run it.
+    Run(JobEnvelope),
+    /// Leave the pool: shutdown was asked for, or this worker is one the pool
+    /// grew and has been idle for [`IDLE_RETIRE`].
+    Leave,
+}
+
+/// Wait for the next job, or for the reason to leave.
+fn next_job(pool: &Pool) -> Idle {
+    let mut q = pool.queue.lock();
+    loop {
+        if let Some(envelope) = q.jobs.pop_front() {
+            return Idle::Run(envelope);
+        }
+        let shutdown = pool.shutdown.load(Ordering::Acquire);
+        if !should_keep_waiting(true, shutdown) {
+            q.workers -= 1;
+            return Idle::Leave;
+        }
+        q.idle += 1;
+        let since = crate::os_time::Monotonic::now();
+        pool.has_work.wait_for(&mut q, IDLE_RETIRE);
+        q.idle -= 1;
+        let idled = crate::os_time::Monotonic::now().saturating_duration_since(since);
+        if q.jobs.is_empty() && idled >= IDLE_RETIRE && q.workers > OFFLOAD_POOL_SIZE {
+            q.workers -= 1;
+            return Idle::Leave;
+        }
+    }
+}
+
 /// One worker's lifetime: block for a job, run it, publish the outcome,
-/// repeat. Reused across many jobs — see the module doc for why the
-/// exception slot is drained on both sides of the call.
+/// repeat. The exception slot is drained on both sides of each job, so no job
+/// starts under another's raise.
 ///
-/// A worker is a thread the runtime created, so it owes what every such
-/// thread owes on the way out: the per-thread caches its jobs filled. The
-/// jobs here are stdlib natives — a DNS lookup, an HTTP exchange, a file
-/// read — and they allocate through the string and block recyclers exactly
-/// as any other Axle code does. [`thread_teardown::run`] is the explicit
-/// stand-in for the destructors these thread-locals deliberately do not have,
-/// and without the call a worker's share of them is simply lost.
+/// A panic escaping a job is caught and funnelled into an error outcome:
+/// unwinding would lose the worker for good and leave the slot unpublished,
+/// its awaiter waiting forever. The outcome is published before the notify,
+/// so a woken waiter always finds it; a missed notify costs at most the park's
+/// `MAX_PARK` cap.
+///
+/// On the way out a worker runs [`thread_teardown::run`], the stand-in for the
+/// destructors its thread-local recyclers deliberately lack.
 fn worker_loop(pool: Arc<Pool>) {
     loop {
-        let envelope = {
-            let mut q = pool.queue.lock();
-            while should_keep_waiting(q.is_empty(), pool.shutdown.load(Ordering::Acquire)) {
-                pool.has_work.wait(&mut q);
-            }
-            match q.pop_front() {
-                Some(e) => e,
-                // Empty queue and told to stop: exit instead of parking on
-                // `has_work` again — the shutdown path's correctness
-                // property (see `should_keep_waiting`'s tests).
-                None => {
-                    thread_teardown::run();
-                    return;
-                }
+        let JobEnvelope { job, completion } = match next_job(&pool) {
+            Idle::Run(envelope) => envelope,
+            Idle::Leave => {
+                thread_teardown::run();
+                return;
             }
         };
-        // Drain a stray raise left by a PREVIOUS job on this worker before
-        // starting a new one — belt-and-braces alongside the post-job drain
-        // below, so no job ever starts under another job's exception state.
-        let _ = coro_scheduler::capture_pending();
-        // A job resolves its own errors, so a panic escaping it is already a
-        // bug; but unwinding out of `worker_loop` kills this worker for good and
-        // never publishes the slot, stranding the awaiter. Funnel it into the
-        // ordinary error outcome the consume path already raises from.
-        let outcome = match panic::catch_unwind(AssertUnwindSafe(|| (envelope.job)())) {
+        discard_stray_raise();
+        let outcome = match panic::catch_unwind(AssertUnwindSafe(job)) {
             Ok(outcome) => outcome,
             Err(_) => OffloadOutcome::err(
                 exception_class_name::ILLEGAL_STATE,
                 "async offload worker panicked".to_string(),
             ),
         };
-        // A well-formed `work` closure resolves its own errors into
-        // `OffloadOutcome::err` (every `net/` call site does), so this capture
-        // is a defensive reset: a worker reused for the next job never starts it
-        // with this job's exception slot still armed.
-        let _ = coro_scheduler::capture_pending();
-        envelope.slot.publish(outcome);
-        pool.in_flight.fetch_sub(1, Ordering::Relaxed);
-        // Publish-then-notify: the outcome is behind `slot.result`'s lock before
-        // this wakes a park on `completed`, so a woken waiter always finds a
-        // real completion. A missed notify only costs bounded latency — the park
-        // is capped and every caller re-checks readiness after it wakes.
-        let _guard = pool.completed_lock.lock();
-        pool.completed.notify_all();
+        discard_stray_raise();
+        let broadcasts = completion.broadcasts();
+        completion.finish(outcome);
+        if broadcasts {
+            // Falls with the notify, never before: `has_pending` reads true
+            // until the wake it promises has been sent.
+            pool.in_flight.fetch_sub(1, Ordering::Relaxed);
+            let _guard = pool.completed_lock.lock();
+            pool.completed.notify_all();
+        }
+    }
+}
+
+/// Take whatever raise this worker's slot holds and free it: no awaiter will
+/// ever be shown it, and dropping the capture unfreed would leak a user
+/// exception object.
+fn discard_stray_raise() {
+    if let Some(stray) = coro_scheduler::capture_pending() {
+        // SAFETY: just taken off this worker's own slot, so it is neither
+        // re-stashed nor delivered to a catch — it is abandoned.
+        unsafe { stray.discard() };
     }
 }
 
@@ -255,6 +408,59 @@ mod tests {
                 "a worker must exit cleanly once shutdown is requested, not stay blocked on the empty queue",
             );
         }
+    }
+
+    /// Jobs that wait on each other all run: a pool of one grows a worker per
+    /// job no idle worker could take, so three jobs that each wait for the
+    /// other two to have started finish instead of queueing forever behind the
+    /// first.
+    #[test]
+    fn test_pool_grows_past_its_core_when_every_worker_is_busy() {
+        use core::sync::atomic::AtomicUsize;
+        use std::time::Instant;
+
+        static STARTED: AtomicUsize = AtomicUsize::new(0);
+        const JOBS: usize = 3;
+
+        let (pool, _handles) = Pool::start(1);
+        let slots: Vec<Arc<OffloadSlot>> =
+            (0..JOBS).map(|_| Arc::new(OffloadSlot::new())).collect();
+        for slot in &slots {
+            pool.submit(
+                Box::new(|| {
+                    STARTED.fetch_add(1, Ordering::SeqCst);
+                    let start = Instant::now();
+                    while STARTED.load(Ordering::SeqCst) < JOBS {
+                        if start.elapsed() > Duration::from_secs(10) {
+                            return OffloadOutcome::ok(0);
+                        }
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    OffloadOutcome::ok(1)
+                }),
+                slot.clone(),
+            );
+        }
+        let start = Instant::now();
+        while slots.iter().any(|s| !s.is_finished()) {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "the jobs never all finished"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+        for slot in &slots {
+            assert_eq!(
+                slot.take().map(|o| o.result),
+                Some(1),
+                "a job ran without the others running beside it"
+            );
+        }
+        assert!(
+            pool.worker_count() >= JOBS,
+            "the pool did not grow to the demand"
+        );
+        pool.request_shutdown();
     }
 
     #[test]

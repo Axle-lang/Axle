@@ -22,3 +22,4 @@
 pub mod llc;
 
 mod cache_query;
+pub(crate) mod cpu_count;

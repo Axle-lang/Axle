@@ -1,24 +1,30 @@
 //! Blocking-IO offload — the libuv-style worker-pool side of the event loop.
 //!
 //! Regular files, DNS lookups and full HTTP round-trips have no readiness fd
-//! `poll(2)` can subscribe to, so each operation runs on a bounded pool of
-//! persistent worker threads and registers an awaitable handle with the
-//! runtime. An error outcome is raised on the **consuming** thread when the
-//! future is awaited — `try { await op } catch` behaves exactly like the
-//! sync variants.
+//! `poll(2)` can subscribe to, so each operation runs on the runtime's elastic
+//! worker pool and registers an awaitable handle with the runtime. An error
+//! outcome is raised on the **consuming** thread when the future is awaited —
+//! `try { await op } catch` behaves exactly like the sync variants.
 //!
 //! ## Pool
 //!
-//! [`OFFLOAD_POOL_SIZE`] persistent workers drain a `Mutex<VecDeque<Job>>`,
-//! parked on a `Condvar` while the queue is empty. [`register_offload`]
-//! submits a job and wakes one worker; [`worker_loop`] publishes the job's
+//! Workers drain one queue, parked on a `Condvar` while it is empty; the pool
+//! keeps a few workers for good, grows one when a job finds none idle, up to
+//! its cap, and retires a grown one that stayed idle (`pool`).
+//! [`register_offload`] submits a job and wakes one worker; the worker
+//! publishes the job's
 //! [`OffloadOutcome`] into that job's [`OffloadSlot`] and then broadcasts a
 //! second, process-wide completion `Condvar` — [`wait_for_completion`] — so
 //! `crate::coro_scheduler`'s idle park can block on a real wakeup instead of
 //! re-polling every `crate::coro::THREAD_POLL_TICK`.
 //!
-//! A worker is shared across many jobs over its lifetime, unlike the
-//! thread-per-op model this replaces: [`worker_loop`] drains this thread's
+//! [`submit_handoff`] is the pool's **second door** and shares all of the
+//! above: same workers, same queue, same write-once slot. It differs only in
+//! where the completion is announced — one carrier's inbox rather than the
+//! process-wide condvar, because a handle filed in a thread-local task table
+//! can only be settled by the thread that filed it. See [`crate::blocker`].
+//!
+//! A worker is shared across many jobs over its lifetime: it drains its
 //! exception slot both before and after running a job, so a raise a job
 //! leaves armed can never leak into the next job scheduled on the same
 //! worker.
@@ -28,19 +34,16 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`outcome`] | [`OffloadOutcome`] and the [`OffloadSlot`] a worker publishes into |
-//! | [`pool`] | the bounded worker pool and [`worker_loop`](pool), which owns no process-wide state |
+//! | [`pool`] | the elastic, capped worker pool and [`worker_loop`](pool), which owns no process-wide state |
 //! | [`gate`] | the first-call gate in front of the one pool production uses |
 //!
 //! This file is the surface the rest of the runtime reaches: submit a job,
 //! probe whether any is outstanding, park until one completes.
 //!
-//! **Submitting starts the pool; probing does not.** [`register_offload`] is
-//! the only caller of `gate::pool`; [`has_pending`] — which the idle park runs
-//! on every round — and [`wait_for_completion`] go through `gate::started_pool`,
-//! which reads the slot without building. A probe that started the pool would
-//! give an async program with no offload in it four OS threads and would latch
-//! the process's multi-threaded flag, taking every collection handle off its
-//! single-threaded path, with nothing in the program's behaviour to say so.
+//! **Submitting starts the pool; probing does not.** [`register_offload`] and
+//! [`submit_handoff`] are the callers of `gate::pool`; [`has_pending`] — which
+//! the idle park runs on every round — and [`wait_for_completion`] go through
+//! `gate::started_pool`, which reads the slot without building (see there).
 
 mod gate;
 mod outcome;
@@ -54,20 +57,39 @@ use gate::{pool, started_pool};
 pub use outcome::OffloadOutcome;
 pub(crate) use outcome::OffloadSlot;
 
-use crate::os_time;
+use crate::handle_bind::{mint_handle, HandleOwner};
+use crate::inbox::CarrierInbox;
+use crate::os_sleep;
 use crate::task_table::TaskEntry;
-use crate::thread::{file_into_tasks, next_handle};
+use crate::thread::file_into_tasks;
 
 /// Offload a blocking operation (file read, DNS lookup, HTTP round-trip) onto
-/// the worker pool and return an awaitable `Future<T>` handle. Unlike a user
-/// `spawn` `Task<T>`, the result is consumed with `await`, and a worker error
-/// is raised on the consuming thread.
+/// the worker pool and return an awaitable `Future<T>` handle. The handle is a
+/// `TaskEntry::Offload` filed in the same space a `spawn` uses, so `await`
+/// consumes it like any other; a worker error is raised on the consuming
+/// thread.
 pub fn register_offload(work: impl FnOnce() -> OffloadOutcome + Send + 'static) -> i64 {
-    let id = next_handle();
+    let id = mint_handle(HandleOwner::current());
     let slot = Arc::new(OffloadSlot::new());
     pool().submit(Box::new(work), slot.clone());
     file_into_tasks(|t| t.insert_plain(id, TaskEntry::Offload(slot)));
     id
+}
+
+/// Hand a blocking foreign call to the pool on behalf of a task that has
+/// parked on its result — the second submit door, used only by
+/// [`crate::blocker`].
+///
+/// Only the announcement differs from [`register_offload`]: the worker pushes
+/// `handle` onto the carrier's own inbox, so it wakes on its own kick and on
+/// no other offload in the process.
+pub(crate) fn submit_handoff(
+    work: impl FnOnce() -> OffloadOutcome + Send + 'static,
+    slot: Arc<OffloadSlot>,
+    inbox: Arc<CarrierInbox>,
+    handle: i64,
+) {
+    pool().submit_handoff(Box::new(work), slot, inbox, handle);
 }
 
 /// `true` while at least one offload job has been submitted but not yet
@@ -75,30 +97,23 @@ pub fn register_offload(work: impl FnOnce() -> OffloadOutcome + Send + 'static) 
 /// while this holds, so `crate::coro_scheduler`'s idle park checks it before
 /// deciding whether the wait can pay off.
 ///
-/// Peeks rather than starting the pool (see [`started`]): a pool that does not
-/// exist has submitted nothing, so `false` is the true answer and not a
-/// fallback.
+/// Peeks rather than starting the pool: one that does not exist has submitted
+/// nothing.
 pub fn has_pending() -> bool {
     started_pool().is_some_and(|p| p.has_pending())
 }
 
 /// Block the calling thread on the pool's completion `Condvar`, capped at
-/// `timeout`. Called only from `crate::coro_scheduler`'s idle park, and only
-/// when [`has_pending`] observed at least one outstanding job: a worker
-/// publishing its result always notifies this condvar afterward (see
-/// [`worker_loop`]), so a genuine completion wakes the park well before
-/// `timeout` in the common case. `timeout` is the bound that keeps a
-/// completion racing narrowly ahead of this call (published just before
-/// anyone started waiting) a bounded-latency event, never a hang — the
-/// caller's own loop always re-checks readiness after every park regardless
-/// of why it woke.
+/// `timeout` — the idle park's door when [`has_pending`] holds. `timeout`
+/// bounds a completion published just before the wait began, which no notify
+/// reaches; the caller re-checks readiness after every park.
 pub(crate) fn wait_for_completion(timeout: Duration) {
     match started_pool() {
         Some(p) => p.wait_for_completion(timeout),
         // No pool is no outstanding job, so nothing will notify. The caller
         // asked for a park of this length; serve it as a plain sleep rather
         // than return at once, which would turn its idle round into a spin.
-        None => os_time::sleep_at_least(timeout),
+        None => os_sleep::sleep_at_least(timeout),
     }
 }
 

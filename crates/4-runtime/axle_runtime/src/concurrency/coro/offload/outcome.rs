@@ -7,7 +7,9 @@
 //! the slot's own `Drop` (which releases it) reaches the payload, which is what
 //! makes a cancelled offload neither leak nor double-free.
 
-use crate::coro::types::ResultDrop;
+use crate::coro::types::{ResultDrop, StashedException};
+use crate::coro_scheduler::capture_pending;
+use crate::marshal;
 use crate::sync::Mutex;
 
 /// What a blocking offload produced. Errors carry the exception class +
@@ -20,7 +22,10 @@ use crate::sync::Mutex;
 /// carries how to release it. Whoever builds one says which it is by choosing
 /// the constructor — see [`Self::ok`] and [`Self::ok_string`].
 pub struct OffloadOutcome {
+    /// The widened value the job produced; `0` for an error outcome.
     pub result: i64,
+    /// The exception class and message the consuming `await` raises, when the
+    /// job failed.
     pub error: Option<(String, String)>,
     /// How `result` must be released if nothing consumes it. Read only by
     /// [`OffloadSlot`]'s `Drop`; a normal `await` takes the outcome and hands
@@ -65,6 +70,23 @@ impl OffloadOutcome {
             result_drop: ResultDrop::None,
         }
     }
+
+    /// The three parts a settled row wants from a published outcome: the
+    /// widened result, the exception to re-raise on the consuming thread, and
+    /// how `result` must be released if nothing consumes it.
+    ///
+    /// The raise is armed and captured **here**, on the consuming thread, since
+    /// the worker's slot died with its TLS. Both consumers share it: `await` and
+    /// the handoff's drain.
+    pub(crate) fn into_parts(self) -> (i64, Option<StashedException>, ResultDrop) {
+        match self.error {
+            Some((class, message)) => {
+                marshal::raise(&class, &message);
+                (self.result, capture_pending(), self.result_drop)
+            }
+            None => (self.result, None, self.result_drop),
+        }
+    }
 }
 
 /// One job's completion slot: `None` until its worker publishes, `Some`
@@ -76,7 +98,9 @@ pub struct OffloadSlot {
 }
 
 impl OffloadSlot {
-    pub(super) fn new() -> Self {
+    /// An empty slot. `pub(crate)` because the handoff's door
+    /// ([`crate::blocker::handoff::submit`]) mints one too.
+    pub(crate) fn new() -> Self {
         Self {
             result: Mutex::new(None),
         }
@@ -88,7 +112,7 @@ impl OffloadSlot {
         *self.result.lock() = Some(outcome);
     }
 
-    /// Non-consuming readiness peek — `axle_future_is_done` and the
+    /// Non-consuming readiness peek — `axle_coro_is_done` and the
     /// consume path may call this any number of times before taking.
     pub(crate) fn is_finished(&self) -> bool {
         self.result.lock().is_some()
@@ -106,7 +130,7 @@ impl OffloadSlot {
 ///
 /// # Why the release lives here and not on the cancel path
 ///
-/// `axle_future_cancel` drops the runtime's `Arc` while the pool worker may
+/// `axle_coro_cancel` drops the runtime's `Arc` while the pool worker may
 /// still hold its own, so **either side can be the last one out** and the two
 /// orderings are both ordinary:
 ///
@@ -114,17 +138,10 @@ impl OffloadSlot {
 /// - the cancel removed the entry first, and the worker publishes into a slot
 ///   only it still references, then drops it.
 ///
-/// A release written into the cancel arm would close the first and miss the
-/// second. `Drop` runs for whichever `Arc` is last, so it closes both with one
-/// statement — and `take()` on the `await` path empties the slot before it can
-/// ever get here, which is what makes this a release and not a double free.
-///
-/// What it releases is the same payload class [`TaskEntry::Done`] documents:
-/// `result` is a widened `i64` with no `Drop` of its own, so a `Future<string>`
-/// offload — `dnsResolveAsync`, the async HTTP fetches — leaks its buffer if
-/// nothing does this. `ResultDrop::None` (every scalar job) is a no-op, and
-/// every underlying primitive is null-safe, so a slot that never published
-/// costs nothing.
+/// `Drop` runs for whichever `Arc` is last, so it closes both; `take()` on the
+/// `await` path empties the slot first, so this is never a double free.
+/// `ResultDrop::None` is a no-op and every primitive is null-safe, so an
+/// unpublished slot costs nothing.
 impl Drop for OffloadSlot {
     fn drop(&mut self) {
         // `get_mut` rather than `lock`: `&mut self` proves no other reference

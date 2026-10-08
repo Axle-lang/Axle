@@ -17,11 +17,12 @@ use std::{mem, os::raw, ptr};
 
 use axle_common::abi;
 
-use crate::coro::types::ResultDrop;
+use crate::coro::types::SlotDrop;
 use crate::{diag, frame_pool};
 
 /// 8-byte-aligned raw heap allocation used by the codegen to ferry
-/// an args struct from a spawn site into its worker thread. Mirror
+/// an args struct from a spawn site into the thunk that unpacks it on the
+/// task's own stack. Mirror
 /// of `std::alloc::alloc` with a C-stable signature.
 ///
 /// # Safety
@@ -38,12 +39,10 @@ pub unsafe extern "C" fn axle_spawn_args_alloc(size: i64) -> *mut u8 {
     // available and falling through to `std::alloc` otherwise.
     let p = frame_pool::alloc(size as usize);
     if p.is_null() {
-        // Codegen writes through this block immediately (the `__state` store),
-        // so a null would be an unconditional segfault. Allocator failure here
-        // is unrecoverable — abort deterministically, like `next_handle`'s
-        // overflow guard, rather than hand back a null.
+        // Codegen writes through the block at once: abort rather than hand back
+        // a null to segfault on.
         diag::abort_with_diag(format_args!(
-            "Axle runtime: out of memory allocating a {size}-byte coroutine/spawn frame"
+            "out of memory allocating a {size}-byte coroutine/spawn frame"
         ));
     }
     p
@@ -66,6 +65,10 @@ pub unsafe extern "C" fn axle_spawn_args_free(ptr: *mut u8, size: i64) {
     // parks it for reuse or releases it when its bucket is full.
     frame_pool::free(ptr, size as usize);
 }
+
+/// The width of one descriptor-named frame slot: a pointer, or the `i64` a
+/// scalar result is widened to.
+const SLOT: i64 = mem::size_of::<i64>() as i64;
 
 /// Tear down a finished or cancelled coroutine frame: release every owned
 /// field it still holds, then release the shell. The single teardown path —
@@ -94,20 +97,35 @@ pub(crate) unsafe fn teardown_coro_frame(
 ) {
     if !frame.is_null() && !drops.is_null() && count > 0 {
         for i in 0..count as u64 {
-            let entry = drops.add((i * abi::ASYNC_FRAME_DROP_STRIDE) as usize);
-            let off = read_word(entry, abi::ASYNC_FRAME_DROP_OFFSET);
-            // Bound `off` against the frame: a drifted descriptor outside the
-            // allocation would make `frame.add(off)` out-of-bounds and the
-            // release a free of an arbitrary address. `checked_add` stops an
-            // `off` near `i64::MAX` wrapping past the test.
-            if off < 0 || off.checked_add(8).is_none_or(|end| end > frame_size) {
+            // SAFETY: `i < count` and the caller guarantees `drops` addresses
+            // `count` entries of `ASYNC_FRAME_DROP_STRIDE` bytes, so the entry
+            // start stays inside the descriptor.
+            let entry = unsafe { drops.add((i * abi::ASYNC_FRAME_DROP_STRIDE) as usize) };
+            // SAFETY: `entry` addresses a whole entry (above) and the offset
+            // field is one of the `ASYNC_FRAME_DROP_*` offsets.
+            let off = unsafe { read_word(entry, abi::ASYNC_FRAME_DROP_OFFSET) };
+            // A drifted offset outside the frame would free an arbitrary
+            // address (`checked_add`, so a huge one cannot wrap past the test);
+            // offset 0 is the live state word.
+            if off <= 0 || off.checked_add(SLOT).is_none_or(|end| end > frame_size) {
                 continue;
             }
-            let slot = frame.add(off as usize) as *mut i64;
-            let kind = read_word(entry, abi::ASYNC_FRAME_DROP_KIND);
-            let dtor = read_dtor(entry);
-            ResultDrop::from_abi(kind, dtor).release(*slot);
-            *slot = 0;
+            // SAFETY: `0 < off` and `off + SLOT <= frame_size` (checked above),
+            // and the frame is a `frame_size`-byte allocation, so the slot is
+            // inside it.
+            let slot = unsafe { frame.add(off as usize) } as *mut i64;
+            // SAFETY: as for `off` above.
+            let kind = unsafe { read_word(entry, abi::ASYNC_FRAME_DROP_KIND) };
+            // SAFETY: as for `off` above; the dtor field is a whole entry word.
+            let dtor = unsafe { read_dtor(entry) };
+            // SAFETY: `slot` is in-bounds and 8-byte aligned by the frame's
+            // 8-aligned allocation and codegen's word-sized slots; its content
+            // is null or the payload the descriptor's kind names, released here
+            // exactly once and nulled straight after.
+            unsafe {
+                SlotDrop::from_abi(kind, dtor).release(*slot);
+                *slot = 0;
+            }
         }
     }
     axle_spawn_args_free(frame, frame_size);
@@ -123,7 +141,10 @@ pub(crate) unsafe fn teardown_coro_frame(
 /// `entry` must address an entry of at least [`abi::ASYNC_FRAME_DROP_STRIDE`]
 /// readable bytes, and `field` must be one of the `ASYNC_FRAME_DROP_*` offsets.
 unsafe fn read_word(entry: *const u8, field: u64) -> i64 {
-    ptr::read_unaligned(entry.add(field as usize) as *const i64)
+    // SAFETY: the caller's contract — `entry` addresses a whole entry and
+    // `field` is one of its word offsets, so eight bytes are readable; the read
+    // is unaligned, so no alignment is assumed.
+    unsafe { ptr::read_unaligned(entry.add(field as usize) as *const i64) }
 }
 
 /// The class destructor an entry carries, `None` when the entry's dtor
@@ -132,9 +153,14 @@ unsafe fn read_word(entry: *const u8, field: u64) -> i64 {
 /// # Safety
 /// As [`read_word`].
 unsafe fn read_dtor(entry: *const u8) -> Option<extern "C" fn(*mut u8)> {
-    let raw = ptr::read_unaligned(
-        entry.add(abi::ASYNC_FRAME_DROP_DTOR as usize) as *const *const raw::c_void
-    );
+    // SAFETY: the caller's contract — `entry` addresses a whole entry, whose
+    // dtor word sits at `ASYNC_FRAME_DROP_DTOR`; unaligned read, as in
+    // `read_word`.
+    let raw = unsafe {
+        ptr::read_unaligned(
+            entry.add(abi::ASYNC_FRAME_DROP_DTOR as usize) as *const *const raw::c_void
+        )
+    };
     if raw.is_null() {
         None
     } else {
@@ -253,6 +279,26 @@ mod tests {
             assert!(axle_spawn_args_alloc(0).is_null());
             assert!(axle_spawn_args_alloc(-1).is_null());
         }
+    }
+
+    /// An entry naming offset 0 addresses the state word the resume function
+    /// reads, so its content must never be released as a payload.
+    #[test]
+    fn test_teardown_refuses_the_state_word_offset() {
+        reset_dtor_calls();
+        unsafe {
+            let frame_size = 16i64;
+            let frame = axle_spawn_args_alloc(frame_size);
+            ptr::write_bytes(frame, 0, frame_size as usize);
+            // A real allocation, because a wrongly-followed entry would free it.
+            let word = libc::malloc(32) as i64;
+            ptr::write_unaligned(frame as *mut i64, word);
+
+            let d = entry(0, abi::ASYNC_DROP_OWNED, Some(recording_dtor));
+            teardown_coro_frame(frame, frame_size, d.as_ptr(), 1);
+            libc::free(word as *mut libc::c_void);
+        }
+        assert_eq!(dtor_calls(), 0, "the state word is not a payload");
     }
 
     #[test]

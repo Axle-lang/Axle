@@ -2,30 +2,19 @@
 //!
 //! Entry: every thread creator announces through [`mark_threads_spawned`]
 //! **before** creating the thread. Exit: [`threads_spawned`] answers `true`
-//! from that announcement on, and the fast paths that elide synchronisation
-//! while the process is provably single-threaded (`handles::with_mut` in the
-//! stdlib, the thread-local `frame_pool`) read it to know whether they may
-//! still run. [`retract_threads_spawned`] is the one clearing move, sound in
+//! from that announcement on, and the paths that are sound only while the
+//! process is provably single-threaded (`handles::with_mut` in the stdlib,
+//! `process_env`'s writer) read it to know whether they may still run. [`retract_threads_spawned`] is the one clearing move, sound in
 //! exactly the case [`SpawnLatch::retract`] states.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// `true` once the process has announced an OS thread.
 ///
-/// Set by every thread creator — [`axle_thread_spawn`] and the offload
-/// worker pool — *before* the thread is launched. Single-threaded programs
-/// leave it `false` forever: `axle_stdlib`'s collection handles read it to
-/// skip `Mutex` locking entirely while the process is provably
-/// single-threaded (see `handles::with_mut`), and the thread-local
-/// `frame_pool` reads it to decide whether a block may be parked. Once a
-/// thread is announced, every such access takes the synchronised path, so
-/// the fast path is only ever taken when no second thread can exist to
-/// race with.
-///
-/// The latch is cleared in exactly one case: the platform refused the
-/// thread that was announced, and no thread had been announced before it.
-/// See [`SpawnLatch::retract`] for why that case, and only that case, is
-/// sound to undo.
+/// Set by every thread creator — `axle_thread_spawn`, the carrier registry
+/// and the offload pool — *before* the thread is launched, so the fast paths
+/// that read it never race a second thread. Cleared only by
+/// [`SpawnLatch::retract`].
 static THREADS_SPAWNED: SpawnLatch = SpawnLatch::new();
 
 /// The single-threaded latch behind [`threads_spawned`], with the two moves
@@ -38,7 +27,7 @@ struct SpawnLatch(AtomicBool);
 /// refused spawn needs to undo the announcement soundly.
 #[must_use = "a spawn the platform refuses hands this back to `retract_threads_spawned`"]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LatchBefore {
+pub(crate) enum LatchBefore {
     /// No thread had ever been announced: the announcing thread was alone.
     Clear,
     /// A thread had been announced before this one.
@@ -71,15 +60,10 @@ impl SpawnLatch {
 
     /// Undo an announcement whose thread the platform refused.
     ///
-    /// Sound only when `before` is [`LatchBefore::Clear`], and that is the
-    /// whole argument: every thread creator announces *before* creating, so
-    /// a latch that was clear says no thread has ever been created — the
-    /// announcing thread is the only one, nothing else could have read the
-    /// `true` it stored, and the refused spawn created no thread that could
-    /// read it later. Clearing then restores exactly the state the process
-    /// was in before the announcement. When `before` is `Set`, another
-    /// thread exists (or existed) and may have taken the synchronised path
-    /// on the strength of the latch; the store stays.
+    /// Sound only when `before` is [`LatchBefore::Clear`]: every creator
+    /// announces *before* creating, so a clear latch means no thread ever
+    /// existed to read the `true`. When `before` is `Set`, another thread may
+    /// have taken the synchronised path on its strength; the store stays.
     fn retract(&self, before: LatchBefore) {
         if before == LatchBefore::Clear {
             self.0.store(false, Ordering::Release);
@@ -96,14 +80,10 @@ pub fn threads_spawned() -> bool {
     THREADS_SPAWNED.get()
 }
 
-/// Latch [`THREADS_SPAWNED`] to `true`. Any code that creates an OS thread
-/// calls this **before** creating it — `axle_thread_spawn` and the offload
-/// worker pool alike — so the single-threaded fast paths that elide
-/// synchronisation (`handles::with_mut`, the thread-local `frame_pool`) stop
-/// doing so before a second thread runs. The answer is what
-/// [`retract_threads_spawned`] needs should the platform then refuse the
-/// thread.
-pub fn mark_threads_spawned() -> LatchBefore {
+/// Latch [`THREADS_SPAWNED`] to `true`, **before** creating an OS thread. The
+/// answer is what [`retract_threads_spawned`] needs should the platform refuse
+/// the thread.
+pub(crate) fn mark_threads_spawned() -> LatchBefore {
     THREADS_SPAWNED.mark()
 }
 
@@ -111,7 +91,7 @@ pub fn mark_threads_spawned() -> LatchBefore {
 /// that backs off from a thread limit and stays single-threaded keeps the
 /// fast paths it never left. Clears the latch only when `before` says no
 /// thread had ever been announced — see [`SpawnLatch::retract`].
-pub fn retract_threads_spawned(before: LatchBefore) {
+pub(crate) fn retract_threads_spawned(before: LatchBefore) {
     THREADS_SPAWNED.retract(before);
 }
 
