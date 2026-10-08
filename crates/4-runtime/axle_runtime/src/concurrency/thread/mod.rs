@@ -60,4 +60,6 @@ mod tests;
 #[cfg(test)]
 pub(crate) use os_pair::axle_thread_spawn;
 pub use os_pair::{axle_task_is_alive, axle_thread_await, start_created_thread};
-pub(crate) use tasks::{file_into_tasks, holds_unsettled_rows, teardown, with_tasks};
+pub(crate) use tasks::{
+    file_into_tasks, holds_unsettled_rows, release_abandoned, teardown, with_tasks,
+};

@@ -2,6 +2,7 @@
 //! `axle_task_is_alive` — the OS thread behind `Thread::run` and
 //! `Thread::create`, and the liveness peek every handle answers.
 
+use crate::carrier_registry;
 use crate::handle_bind::{mint_handle, HandleOwner};
 use crate::os_time::Monotonic;
 use crate::refusal::{self, Door, Refusal};
@@ -94,6 +95,9 @@ fn launch(door: Door, id: i64, f: extern "C" fn(*mut u8) -> i64, arg: *mut u8) -
     // A pointer is not `Send`; the target object is the thunk's contract.
     let arg_addr = arg as usize;
     let spawned = ThreadHandle::spawn(thread_names::WORKER, move || {
+        // Before the body can spawn: a worker that booted the pool would be its
+        // carrier 0 and take its borrowed tasks out with it when it ends.
+        carrier_registry::mark_worker_thread();
         let p = arg_addr as *mut u8;
         let result = f(p);
         // The last point this worker's slot is readable; the joiner re-stashes.

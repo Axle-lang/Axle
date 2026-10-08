@@ -50,6 +50,21 @@ impl<T: 'static> PublishOnce<T> {
         unsafe { published.as_ref() }
     }
 
+    /// The value, waiting for a build in progress to publish it — `None` when
+    /// nobody is building and nothing is published.
+    ///
+    /// For a thread the build itself creates: it starts while the builder holds
+    /// the gate, so taking the gate waits for the publication and no longer. A
+    /// plain [`get`](Self::get) there answers `None` for a value that is about to
+    /// exist.
+    pub(crate) fn wait_published(&self) -> Option<&'static T> {
+        if let Some(value) = self.get() {
+            return Some(value);
+        }
+        let _build_over = self.gate.lock();
+        self.get()
+    }
+
     /// The value, built by `build` on the first call.
     ///
     /// The gate spans `build` and the pointer is read again under it, so a
@@ -120,6 +135,39 @@ mod tests {
         );
         let peeked = thread::spawn(move || cell.get().map(|v| ptr::from_ref(v) as usize));
         assert_eq!(peeked.join().expect("the peek returns"), Some(built));
+    }
+
+    /// A reader created by the build waits for the publication, and a cell
+    /// nobody is building answers `None` rather than waiting for ever.
+    #[test]
+    fn test_wait_published_waits_for_the_build_in_progress() {
+        let cell: &'static PublishOnce<u32> = Box::leak(Box::new(PublishOnce::new()));
+        assert!(cell.wait_published().is_none(), "nothing is building");
+
+        let (building_tx, building_rx) = std::sync::mpsc::channel();
+        let (finish_tx, finish_rx) = std::sync::mpsc::channel::<()>();
+        let builder = thread::spawn(move || {
+            cell.get_or_build(|| {
+                let _ = building_tx.send(());
+                let _ = finish_rx.recv_timeout(GATE_DEADLINE);
+                leaked(9)
+            });
+        });
+        building_rx
+            .recv_timeout(GATE_DEADLINE)
+            .expect("the build starts");
+        let (read_tx, read_rx) = std::sync::mpsc::channel();
+        let reader = thread::spawn(move || {
+            let _ = read_tx.send(cell.wait_published().copied());
+        });
+        assert!(
+            read_rx.recv_timeout(Duration::from_millis(100)).is_err(),
+            "the reader answered before the build published"
+        );
+        let _ = finish_tx.send(());
+        assert_eq!(read_rx.recv_timeout(GATE_DEADLINE).ok(), Some(Some(9)));
+        builder.join().expect("the builder completes");
+        reader.join().expect("the reader completes");
     }
 
     /// The first call builds, and a later one is handed the same value.

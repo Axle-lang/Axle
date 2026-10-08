@@ -116,6 +116,10 @@ lock — so it abandons the handle instead (`TaskTable::abandon`):
 2. the task runs on to its end;
 3. the outcome it then settles is diverted by `insert_done` to a release the
    next round runs with the table borrow dropped (`task/table_abandon.rs`).
+   A thread that ends before that round releases what it holds in its
+   teardown, before the table goes (`thread::release_abandoned`, the same call
+   the round makes), so an owned result and a captured exception are not lost
+   with the vector that held them.
 
 The result is released through the `ResultDrop` a task settles with, decoded
 from the release pair its spawn passed (`axle_task_spawn_releasing`, an

@@ -131,9 +131,9 @@ pub(crate) struct CarrierInbox {
     /// The count of [`Queues::woken`]. Two writers — a peer posting, this
     /// carrier taking — so a hint: a lagged read only picks the park ceiling.
     wake_pending: AtomicUsize,
-    /// Plain frames of this thread registered on a primitive right now; this
-    /// thread alone writes and reads it.
-    frames_waiting: AtomicUsize,
+    /// Waits of this thread registered on a primitive right now, a plain
+    /// frame's or a parked task's; this thread alone writes and reads it.
+    waiting: AtomicUsize,
     /// OS threads this thread filed whose body has not ended; ordered by the
     /// body's finish lock and read as a hint like [`Self::wake_pending`].
     threads_running: AtomicUsize,
@@ -154,7 +154,7 @@ impl CarrierInbox {
             outstanding: AtomicUsize::new(0),
             lent: AtomicUsize::new(0),
             wake_pending: AtomicUsize::new(0),
-            frames_waiting: AtomicUsize::new(0),
+            waiting: AtomicUsize::new(0),
             threads_running: AtomicUsize::new(0),
         }
     }
@@ -185,7 +185,7 @@ impl CarrierInbox {
     }
 
     /// Whether anything is on its way to this inbox: a handoff submitted, a
-    /// task lent out, a wake carried here by a peer, a frame registered on a
+    /// task lent out, a wake carried here by a peer, a wait registered on a
     /// primitive, or an OS thread this thread filed still running.
     ///
     /// Each is something only **this** thread can act on, arriving here, so any
@@ -194,7 +194,7 @@ impl CarrierInbox {
         self.outstanding.load(Ordering::Relaxed) > 0
             || self.lent.load(Ordering::Relaxed) > 0
             || self.wake_pending.load(Ordering::Relaxed) > 0
-            || self.frames_waiting.load(Ordering::Relaxed) > 0
+            || self.waiting.load(Ordering::Relaxed) > 0
             || self.threads_running.load(Ordering::Relaxed) > 0
     }
 
@@ -214,12 +214,13 @@ impl CarrierInbox {
         queues.signal(&self.arrived);
     }
 
-    /// Note a plain frame of this thread registered on a primitive, for as long
-    /// as the returned guard lives. The release that satisfies it nudges this
-    /// inbox, so the park waits here, not on the poll tick.
-    pub(crate) fn frame_waiting(&self) -> FrameWaiting<'_> {
-        self.frames_waiting.fetch_add(1, Ordering::Relaxed);
-        FrameWaiting(self)
+    /// Note a wait of this thread registered on a primitive — a plain frame's,
+    /// or a task's parked on it — for as long as the returned guard lives. The
+    /// release that satisfies it nudges this inbox or posts a wake to it, so the
+    /// park waits here, not on the poll tick.
+    pub(crate) fn waiting(&self) -> Waiting<'_> {
+        self.waiting.fetch_add(1, Ordering::Relaxed);
+        Waiting(self)
     }
 
     /// Wake the plain frame parked on this inbox: a primitive it registered on
@@ -363,13 +364,13 @@ impl CarrierInbox {
     }
 }
 
-/// A plain frame registered on a primitive, counted on its thread's inbox for
-/// the guard's lifetime — see [`CarrierInbox::frame_waiting`].
-pub(crate) struct FrameWaiting<'a>(&'a CarrierInbox);
+/// A wait registered on a primitive, counted on its thread's inbox for the
+/// guard's lifetime — see [`CarrierInbox::waiting`].
+pub(crate) struct Waiting<'a>(&'a CarrierInbox);
 
-impl Drop for FrameWaiting<'_> {
+impl Drop for Waiting<'_> {
     fn drop(&mut self) {
-        self.0.frames_waiting.fetch_sub(1, Ordering::Relaxed);
+        self.0.waiting.fetch_sub(1, Ordering::Relaxed);
     }
 }
 

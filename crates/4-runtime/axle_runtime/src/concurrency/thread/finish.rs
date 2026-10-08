@@ -18,11 +18,9 @@
 
 use std::sync::Arc;
 
-use crate::handle_bind::{self, HandleOwner};
 use crate::inbox::CarrierInbox;
 use crate::os_thread::{self, JoinHandle, Panicked};
 use crate::sync::Mutex;
-use crate::task::tcb::current_task_handle;
 use crate::wait::{self, wait_until, Poll, WaitList};
 
 /// Who is owed a body's end.
@@ -88,14 +86,11 @@ impl<T> ThreadHandle<T> {
     /// inbox, so the end reaches either as soon as it happens and neither holds
     /// a thread a carrier needs.
     ///
-    /// A task no carrier owns has no route a wake from this body's thread could
-    /// take to it ([`HandleOwner::Unbound`]), so it polls the end on a timer
-    /// instead: a lost wake there would be a join that never returns.
+    /// A task whose handle names no carrier ([`crate::handle_bind::HandleOwner::Unbound`])
+    /// is reached like any other: the waiter names the inbox of the thread that
+    /// parked it, and that inbox counts the wait, so the thread's idle park waits
+    /// on the inbox the end's wake is posted to.
     pub(crate) fn wait_finished(&self) {
-        if current_task_handle().is_some_and(|handle| !is_carrier_owned(handle)) {
-            wait::wait_by_polling(|| self.is_finished());
-            return;
-        }
         wait_until(
             Arc::as_ref(&self.finish),
             |state| &mut state.waiters,
@@ -127,11 +122,6 @@ fn announce_end(finish: &Mutex<FinishState>) {
     if let Some(filer) = filer {
         filer.thread_ended();
     }
-}
-
-/// Whether a wake for `handle` can be routed to its row from any thread.
-fn is_carrier_owned(handle: i64) -> bool {
-    matches!(handle_bind::owner_of(handle), Some(HandleOwner::Carrier(_)))
 }
 
 #[cfg(test)]

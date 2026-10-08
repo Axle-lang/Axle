@@ -33,6 +33,9 @@ pub(crate) fn serve(id: CarrierId, inbox: Arc<CarrierInbox>, stopping: &'static 
     let _installed = inbox::install(inbox);
     // The thread's first statement: its thread-locals are live.
     carrier_registry::bind_current_thread(id);
+    // This thread was created by the build that has not published the table yet;
+    // a retirement written before it would land nowhere.
+    carrier_registry::wait_published();
     if !carrier::arm_once() {
         carrier_registry::retire();
         thread_teardown::run();

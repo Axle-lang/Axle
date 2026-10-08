@@ -55,10 +55,10 @@ use crate::{
 /// The order runs one way: whatever can still run user code goes first, and a
 /// participant that releases *into* another's cache goes before that cache.
 ///
-/// - **The carrier row before anything.** A thread that is a carrier — a
-///   `Thread::run` worker that booted the pool is one — retires its row before
-///   its table is destroyed, so no peer defers to it, leaves it a task or posts
-///   it a result while that happens. On any other thread it does nothing.
+/// - **The carrier row before anything.** A thread that is a carrier — a peer,
+///   or a booting thread that is not a `Thread::run` worker — retires its row
+///   before its table is destroyed, so no peer defers to it, leaves it a task or
+///   posts it a result while that happens. On any other thread it does nothing.
 /// - **The task registry next.** A parked task's block releases its arena as
 ///   it drops, running its registered destructors — user code, which may throw
 ///   natively, drop a socket or allocate into the recyclers. Every cache below

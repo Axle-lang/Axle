@@ -94,8 +94,10 @@ What does cross a carrier is the block of a task that has **not yet run**:
 A thread that runs tasks is a carrier.
 
 - **Boot.** The first `spawn` from a frame boots the pool: the calling thread
-  becomes carrier 0, and its peers are created as OS threads running
-  `carrier::serve::serve`, the booting thread counted with them.
+  becomes carrier 0 — unless it is a `Thread::run` worker, below — and its peers
+  are created as OS threads running `carrier::serve::serve`, the booting thread
+  counted with them. A peer waits for the registry's publication before it
+  arms its fault path, so a refusal there retires its published row.
 - **Size.** Read from the machine by `cpu_count::carrier_count` and built once:
   `cpus - 1` clamped to between two and sixty-four, unless `AXLE_CARRIERS`
   names a positive count (honoured down to one, clamped at sixty-four).
@@ -131,12 +133,18 @@ or, when it runs a task of its own table first, at that task: the claim is
 given up and the wake passed to another taker, so a carrier busy with its own
 work does not hold a published task for nobody.
 
-**A carrier 0 that ends.** The booting thread is whatever thread made the first
-frame-level spawn, so a `Thread::run` body can be carrier 0, and it ends with
-its body. Its teardown retires its row before its table goes and drops the
-results still posted to it; no peer posts to a retired row again. Borrowed
-tasks parked in its table when it ends cannot be re-homed — a block that has
-run never migrates — and are dropped with the table.
+**A `Thread::run` body is never carrier 0.** The booting thread is whatever
+thread made the first frame-level spawn, and a `Thread::run` body ends with its
+body, taking the tasks parked in its table with it — a block that has run never
+migrates — and leaving their owners awaiting a result no thread produces. So the
+body marks its thread a worker as its first statement, and a pool booted from a
+worker reserves row 0 as retired and creates its full count of peers beyond it;
+the worker lends its spawns as a thread outside the pool.
+
+**A carrier 0 that ends.** Any other booting thread is carrier 0, and if it ends
+its teardown retires its row before its table goes and drops the results still
+posted to it; no peer posts to a retired row again. Borrowed tasks parked in
+its table cannot be re-homed and are dropped with the table.
 
 ### The arena is per execution context, not per thread
 

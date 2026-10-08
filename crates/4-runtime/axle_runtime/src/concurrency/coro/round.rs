@@ -13,7 +13,7 @@ use crate::os_time::Monotonic;
 use crate::resume_cells::CANCEL_REQUESTS;
 use crate::spawn_args::teardown_coro_frame;
 use crate::task_table::{RunnableCoro, TaskEntry};
-use crate::thread::{file_into_tasks, with_tasks};
+use crate::thread::{file_into_tasks, release_abandoned, with_tasks};
 
 /// One resumed coroutine's settlement, computed with the table released
 /// during the resume loop and applied once the whole pass is drained. The
@@ -298,15 +298,7 @@ impl CancelledRelease {
 /// The clock is read only when some task is owed a wake: most rounds owe none,
 /// and the table borrow the round already takes answers that for free.
 fn wake_parked_tasks() -> bool {
-    let (woke, released) = with_tasks(|t| {
-        let woke = t.owes_wakes() && t.wake_due(Monotonic::now());
-        (woke, t.take_released_later())
-    })
-    .unwrap_or_default();
-    for outcome in released {
-        // SAFETY: each outcome left the table when `take_released_later`
-        // drained it, and the borrow has ended.
-        unsafe { outcome.release() };
-    }
+    let woke = with_tasks(|t| t.owes_wakes() && t.wake_due(Monotonic::now())).unwrap_or_default();
+    release_abandoned();
     woke
 }

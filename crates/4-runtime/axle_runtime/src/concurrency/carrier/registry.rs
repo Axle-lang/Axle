@@ -38,10 +38,14 @@
 //! [`PeerBody`] the first spawn hands in — the registry names no loop of its
 //! own, so the loop can name the registry.
 //!
-//! A program whose first spawn happens on a `Thread::run` body gets that worker
-//! as carrier 0 and `main` as a thread that files locally: the runtime cannot
-//! tell a worker from an entry point. Such a carrier 0 ends with its body, and
-//! its teardown ([`crate::thread_teardown::run`]) retires its row and drops the
+//! A `Thread::run` body is never carrier 0 ([`mark_worker_thread`], the first
+//! statement of the body): it ends with its body, and the tasks it had borrowed
+//! and parked in its table end with it, leaving their owners awaiting a result no
+//! thread will produce. A program whose first spawn happens on such a body gets
+//! a pool with row 0 reserved and retired, the full count of peers beyond it, and
+//! the worker as a thread outside the pool, lending what it spawns like `main`.
+//! Any other thread that boots the pool is carrier 0, and if it ends its
+//! teardown ([`crate::thread_teardown::run`]) retires its row and drops the
 //! results still posted to it, so nothing is posted to an inbox no thread
 //! drains.
 //!
@@ -67,9 +71,11 @@
 //! That is safe because nothing can reach a peer through the table before it
 //! is published: work is routed only through [`crate::injector::publish`], which
 //! runs after `boot` returned, so a peer starts, finds nothing to take, and
-//! parks. The one write a peer can lose there is its own retirement, when the
-//! platform refuses its fault path before the table exists — its row then stays
-//! counted as starting, which the deference rule reads as waiting.
+//! parks. The one write a peer could lose there is its own retirement, when the
+//! platform refuses its fault path before the table exists — its row would stay
+//! counted as starting, which the deference rule reads as waiting. So a peer's
+//! loop waits for the publication ([`wait_published`]) before it arms its fault
+//! path: the wait is bounded by the build, which only creates threads.
 //!
 //! # Exit
 //!
@@ -153,6 +159,32 @@ impl CarrierHandle {
             phase: AtomicPhase::new(phase),
         }
     }
+
+    /// Row 0 for the thread that boots the pool: its own inbox — the one it
+    /// already has, or a fresh one it adopts — and the thread bound to the row.
+    ///
+    /// The inbox must be the thread's own: a kick posted to an inbox this thread
+    /// never drains is a wake nobody receives.
+    fn booting_row() -> Self {
+        let inbox = match inbox::with_existing_inbox(Arc::clone) {
+            Some(existing) => existing,
+            None => inbox::install(Arc::new(CarrierInbox::new())),
+        };
+        // The booting thread is spawning, so its thread-locals are live.
+        bind_current_thread(CarrierId::new(0));
+        Self::new(CarrierId::new(0), inbox, CarrierPhase::Busy)
+    }
+
+    /// Row 0 when the booting thread must not be a carrier: it holds the index
+    /// every id is read against, and is retired from the start so nothing is
+    /// posted to an inbox no thread drains.
+    fn reserved_row() -> Self {
+        Self::new(
+            CarrierId::new(0),
+            Arc::new(CarrierInbox::new()),
+            CarrierPhase::Retired,
+        )
+    }
 }
 
 /// The process-global pool: the carriers that exist, and whether they are
@@ -174,6 +206,36 @@ thread_local! {
     /// a pool. A plain cell, because it is written once per thread by that
     /// thread alone.
     static CARRIER: core::cell::Cell<Option<CarrierId>> = const { core::cell::Cell::new(None) };
+
+    /// Whether this thread is a `Thread::run` body, which ends with its body and
+    /// so must not become carrier 0. A plain cell, written once by the thread.
+    static WORKER: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+/// Record that this thread is a `Thread::run` worker: the first statement of its
+/// body, before any spawn could boot a pool from it.
+pub(crate) fn mark_worker_thread() {
+    let _ = WORKER.try_with(|flag| flag.set(true));
+}
+
+fn is_worker_thread() -> bool {
+    WORKER.try_with(core::cell::Cell::get).unwrap_or(false)
+}
+
+/// Return once the build in progress has published the registry.
+///
+/// A peer is created by the build, before it publishes: a peer that retires
+/// without waiting finds no table to write to and its row stays `Starting`,
+/// which the deference rule reads as waiting. Returns at once when nothing is
+/// building. The wait is bounded by the build, which only creates threads.
+pub(crate) fn wait_published() {
+    let _ = wait_published_in(&REGISTRY);
+}
+
+/// [`wait_published`] on a given cell, answering what it found, so a test reads
+/// the wait on a registry of its own.
+fn wait_published_in(cell: &PublishOnce<Registry>) -> Option<&'static Registry> {
+    cell.wait_published()
 }
 
 /// Which carrier this thread is, without booting anything.
@@ -209,32 +271,28 @@ impl Registry {
     /// **parked** task back — the work-stealing a narrower pool would want —
     /// breaks all three at once: it is the second switch, and the block it
     /// hands over has already run on the first.
+    ///
+    /// A `Thread::run` worker is never carrier 0: it ends with its body, taking
+    /// the tasks parked in its table with it. Its row is reserved and born
+    /// retired, and the pool gets its full count of peers beyond it.
     fn build(peer_body: PeerBody) -> &'static Registry {
-        // Carrier 0's inbox is the one this thread already has, or a fresh one
-        // it adopts. It must be the thread's own: a kick posted to an inbox
-        // this thread never drains is a wake nobody receives.
-        let inbox = match inbox::with_existing_inbox(Arc::clone) {
-            Some(existing) => existing,
-            None => inbox::install(Arc::new(CarrierInbox::new())),
-        };
-        // The booting thread is spawning, so its thread-locals are live.
-        bind_current_thread(CarrierId::new(0));
-
+        let worker = is_worker_thread();
         let stopping: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
         // Read here, once, and never again: the pool is built once per process
         // and is never resized, which is what lets every carrier below take its
         // size from the same figure.
         let count = carrier_count();
-        let mut carriers = Vec::with_capacity(count);
-        carriers.push(CarrierHandle::new(
-            CarrierId::new(0),
-            inbox,
-            CarrierPhase::Busy,
-        ));
+        let mut carriers = Vec::with_capacity(count + 1);
+        let peers_end = if worker { count + 1 } else { count };
+        carriers.push(if worker {
+            CarrierHandle::reserved_row()
+        } else {
+            CarrierHandle::booting_row()
+        });
         // Announced before the first peer exists, and withdrawn only when none
         // ever did: see the module header.
         let announced = spawn_latch::mark_threads_spawned();
-        for index in 1..count {
+        for index in 1..peers_end {
             let id = CarrierId::new(index as u32);
             let peer_inbox = Arc::new(CarrierInbox::new());
             let for_thread = Arc::clone(&peer_inbox);
@@ -475,6 +533,87 @@ mod tests {
             registry.inbox_of(CarrierId::new(1)).is_some(),
             "a serving carrier is still posted to"
         );
+    }
+
+    fn quiet_peer(_: CarrierId, _: Arc<CarrierInbox>, _: &'static AtomicBool) {}
+
+    /// A `Thread::run` worker that boots the pool is not carrier 0: it ends with
+    /// its body and would take the tasks parked in its table with it. Its row is
+    /// reserved retired and the peers all stand beyond it.
+    #[test]
+    fn test_a_worker_thread_that_boots_the_pool_is_never_carrier_zero() {
+        let built = std::thread::spawn(|| {
+            mark_worker_thread();
+            let registry = Registry::build(quiet_peer);
+            let reserved = registry.carriers.first().map(|row| row.phase.load());
+            (
+                peek_carrier(),
+                reserved,
+                registry.inbox_of(CarrierId::new(0)).is_some(),
+                registry.carriers.len() > 1,
+            )
+        })
+        .join()
+        .expect("the booting worker completes");
+        assert_eq!(built.0, None, "the worker was bound as a carrier");
+        assert_eq!(built.1, Some(CarrierPhase::Retired));
+        assert!(!built.2, "a completion could be posted to the worker");
+        assert!(built.3, "the pool has no peer beyond the reserved row");
+    }
+
+    /// A thread that is no worker and boots the pool is carrier 0, as before.
+    #[test]
+    fn test_a_thread_that_is_no_worker_boots_as_carrier_zero() {
+        let built = std::thread::spawn(|| {
+            let registry = Registry::build(quiet_peer);
+            let own = registry.carriers.first().map(|row| row.phase.load());
+            (peek_carrier(), own)
+        })
+        .join()
+        .expect("the booting thread completes");
+        assert_eq!(built.0, Some(CarrierId::new(0)));
+        assert_eq!(built.1, Some(CarrierPhase::Busy));
+    }
+
+    static BUILDING: PublishOnce<Registry> = PublishOnce::new();
+    static PEER_RETIRED: AtomicBool = AtomicBool::new(false);
+
+    /// A peer that retires as the first thing it does — the platform refused its
+    /// fault path — once the build has published, as `serve` does.
+    fn retiring_peer(id: CarrierId, _: Arc<CarrierInbox>, _: &'static AtomicBool) {
+        if let Some(registry) = wait_published_in(&BUILDING) {
+            if let Some(row) = registry.carriers.get(id.index()) {
+                row.phase.retire();
+                PEER_RETIRED.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
+    /// A peer retiring before the build published still finds its row: waiting
+    /// for the publication is what makes the retirement land.
+    #[test]
+    fn test_a_peer_retiring_before_publication_is_retired_in_the_published_row() {
+        let registry = std::thread::spawn(|| {
+            mark_worker_thread();
+            BUILDING.get_or_build(|| Registry::build(retiring_peer))
+        })
+        .join()
+        .expect("the builder completes");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !PEER_RETIRED.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert!(
+            PEER_RETIRED.load(Ordering::SeqCst),
+            "no peer saw the registry"
+        );
+        let retired = registry
+            .carriers
+            .iter()
+            .skip(1)
+            .filter(|row| row.phase.load() == CarrierPhase::Retired)
+            .count();
+        assert!(retired > 0, "the retirement landed in no row");
     }
 
     /// A stop request reaches every carrier: the flag is up, and each inbox

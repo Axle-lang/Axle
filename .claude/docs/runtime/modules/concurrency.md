@@ -559,7 +559,7 @@ and a block that has run never moves.
 
 - `Carrier(id)`;
 - `Unbound` — a handle minted by a thread that is not a carrier (`main` before
-  a `spawn` booted the pool, a `Thread::run` body that is not carrier 0). Its
+  a `spawn` booted the pool, a `Thread::run` body — never carrier 0). Its
   row stays on that thread. Its block leaves only as a loan, which records the
   thread's inbox as the result's home (`loan::lend`) and whose wakes reach the
   thread that parked it through the inbox its waiter names, like any task's.
@@ -588,11 +588,11 @@ task is a **borrower**, and a borrower never touches a foreign table.
 
 ### Boot
 
-Boot makes the calling thread carrier 0 and creates the peers: `carrier_count()`
-carriers in all, the booting one counted, each peer a thread of its own running
-the `PeerBody` the first spawn hands in
-(`carrier::serve::serve`). The registry names no loop of its own, because the
-loop calls back into it.
+Boot makes the calling thread carrier 0 — unless it is a `Thread::run` worker,
+below — and creates the peers: `carrier_count()` carriers in all, the booting
+one counted, each peer a thread of its own running the `PeerBody` the first
+spawn hands in (`carrier::serve::serve`). The registry names no loop of its own,
+because the loop calls back into it.
 
 The peers are created *before* the finished table is published, and that
 window is harmless:
@@ -602,9 +602,13 @@ window is harmless:
   every question it asks answers as on a thread outside any pool;
 - nothing can be routed through the table until `injector::publish` runs, which
   is after boot returned — so a peer starts, finds nothing, and parks;
-- the one write a peer can lose there is its own retirement, when the platform
-  refuses its fault path before the table exists: its row then stays
-  `Starting`, which the deference rule reads as waiting.
+- the one write a peer could lose there is its own retirement, when the platform
+  refuses its fault path before the table exists. So `serve` waits for the
+  publication (`carrier_registry::wait_published`, which takes the builder's
+  gate: the build holds it from before the first peer exists until it has
+  published) before it arms the fault path, and the retirement lands in the
+  published row. The wait is bounded by the build, which only creates threads,
+  and answers at once when nobody is building.
 
 The `THREADS_SPAWNED` latch is set before the first peer exists — peers run user
 code — and withdrawn if the platform refused every one of them, which leaves a
@@ -619,11 +623,22 @@ serialise the carriers the pool exists to spread work across. Nothing ends a
 carrier in production; the stop flag every peer's loop reads is raised by a
 test alone (`Registry::request_shutdown`, compiled for tests).
 
+### A `Thread::run` body is never carrier 0
+
+The booting thread is whatever thread made the first frame-level spawn — and a
+`Thread::run` body ends with its body, taking with it the tasks it had borrowed
+and left parked in its table: their owners would await a result no thread
+produces. So the body the OS-thread door launches marks its thread as a worker
+(`mark_worker_thread`, its first statement), and a pool booted from a worker
+reserves row 0 as `Retired` — `inbox_of` and `lend_target` refuse it, and no
+peer defers to it — and creates its full count of peers beyond it. The worker
+is a thread outside the pool, lending what it spawns as `OutsideThePool`, like
+`main`.
+
 ### A carrier 0 that ends
 
-The booting thread is whatever thread made the first frame-level spawn, so a
-program whose first spawn runs in a `Thread::run` body gets that worker as
-carrier 0, and it ends when its body does. Its teardown:
+Any other thread that boots the pool is carrier 0, and ends when its body does
+(a foreign thread that spawned first, say). Its teardown:
 
 1. retires its row first — before its task table is destroyed, so no peer
    defers to it, leaves it a task or posts it a result meanwhile;
@@ -1037,10 +1052,9 @@ over `FinishState { waiters, filer }`, both in `thread/finish.rs`):
 - a plain frame registers its inbox and drives its loop;
 - the body's end wakes every waiter, so neither holds the carrier the joined
   body may be waiting on;
-- a task no carrier owns (`HandleOwner::Unbound`) polls the end on
-  `wait::wait_by_polling` instead: the wake reaches it through its waiter's inbox,
-  but the idle park of a thread outside the pool does not listen on that inbox
-  while a task of its own waits, so the post can arrive a park late.
+- a task no carrier owns (`HandleOwner::Unbound`) is reached the same way: the
+  waiter names the inbox of the thread that parked it, and that inbox counts the
+  wait, so the thread's idle park listens where the end's wake is posted.
 
 "The body has ended" is **one fact**: the join handle's own `done` flag, published
 by `os_thread` after the outcome and *before* the end hook takes the finish lock.
@@ -1192,7 +1206,9 @@ Storage and indices:
 - the abandoned handles and the outcomes their tasks settled
   (`task/table_abandon.rs`): a verb reads a row through `TaskTable::row`, which
   hides an abandoned task, and `insert_done` diverts its outcome to a release
-  the round runs once the table borrow is dropped;
+  the round runs once the table borrow is dropped (`thread::release_abandoned`),
+  and the thread's teardown runs before it destroys the table — the outcomes
+  sit beside the rows, so dropping the table would free them unreleased;
 - the threads `Thread::create` prepared and nothing has started yet.
 
 **The two runnable queues are separate** because the two engines drain them
@@ -1473,7 +1489,7 @@ before draining (above), and five counters:
 | `outstanding` | handoffs in flight |
 | `lent` | tasks of this carrier's a peer is running |
 | `wake_pending` | wakes a peer carried here and the drain has not taken |
-| `frames_waiting` | plain frames of this thread registered on a primitive |
+| `waiting` | waits of this thread registered on a primitive — a plain frame's, or a parked task's |
 | `threads_running` | OS threads this thread filed whose body has not ended |
 
 **One lock for the queues is the point rather than an economy**: a park tests
@@ -1533,12 +1549,13 @@ exactly as `await` is:
   registers its thread's inbox (`Waiter::Frame`) on the same list and runs its
   thread's loop between two looks at the predicate, parking on that inbox. The
   release wakes the entry by nudging the inbox, so a frame sees a release as it
-  happens; `frames_waiting` on the inbox keeps the park on the inbox rather than
-  on a tick.
+  happens; `waiting` on the inbox keeps the park on the inbox rather than on a
+  tick — and counts a parked task's wait the same way.
 
 | File | What it is |
 |---|---|
-| `drive.rs` | `wait_until` / `wait_until_deadline` over a primitive's `Mutex`, its predicate and the list a waiter registers on; `wait_until_spinning`, the locks' bounded spin before that wait; `wait_by_polling` for a task whose thread's park does not listen for a post; `sleep_in_task`, the one task-side sleep — a timer awaited, which the polling wait and the program's own `sleep` (`ffi::__axle_sleep`) both reach |
+| `drive.rs` | `wait_until` / `wait_until_deadline` over a primitive's `Mutex`, its predicate and the list a waiter registers on; `wait_until_spinning`, the locks' bounded spin before that wait; `sleep_in_task`, the one task-side sleep — a timer awaited, which the program's own `sleep` (`ffi::__axle_sleep`) reaches |
+| `closed.rs` | `Closed`, the answer of a wait whose primitive was released, and `or_closed`, the one rule that a satisfied wait outranks the closure |
 | `holder.rs` | `Holder`: who holds or waits — a task by its handle, a plain frame by its thread |
 | `list.rs` | `WaitList` and the `wake` / `wake_all` that release it after the lock is dropped |
 | `lock.rs` | `TaskLock` — re-entrant, task-owned; what `synchronized` and `ReentrantLock` are |
@@ -1600,12 +1617,31 @@ than its deadline. A task is owed a wake at the deadline as well
 (`TaskTable::wake_at`, registered before the switch like the list entry), so
 whichever comes first — the release or the deadline — makes it runnable.
 
-The one wait that polls is a thread join from a task no carrier owns
-(`HandleOwner::Unbound`, `ThreadHandle::wait_finished`): the idle park of the
-thread outside the pool that runs it does not listen on the inbox its waiter
-would name, so it polls the end through `wait_by_polling`, one
-`TIMED_WAIT_SLICE` timer at a time, registering nowhere, so no wake can be
-lost.
+**Nothing polls.** A task's wait is counted on its thread's inbox for as long as
+it is parked (`CarrierInbox::waiting`, held across the park beside the list
+registration), exactly as a frame's is: `has_outstanding` is then true, the
+thread's idle park picks the inbox door, and the wake `wake_task_homed` posts to
+the waiter's home ends the park at once. That includes a thread join from a task
+no carrier owns (`HandleOwner::Unbound`, `ThreadHandle::wait_finished`) — a
+thread outside the pool that has taken its task back and parks it on a list. A
+wait whose park did not listen on the inbox would sleep the idle park's tick
+before it saw the post, which is the cost the count removes.
+
+**A primitive closes when its owner lets go.** `TaskLock`, `TaskRwLock`,
+`TaskSemaphore` and `TaskLatch` each carry a `closed` flag and a `close()` shaped
+like `Channel::close`: set once under the lock, every list drained, the wakes
+issued with the lock released, idempotent. A wait answers
+`Result<_, Closed>`, and the predicate says *satisfied first*: a wait whose
+condition holds is answered even on a closed primitive, so a closure takes
+nothing away; one that is not satisfied answers `Closed` instead of registering
+again. A write waiter that leaves the line without the lock gives its place
+back, or the readers it was stopping would stay stopped. The stdlib's `__release`
+closes before it drops the registration's share
+(`native/concurrent/{latch,locks}.rs`): a task parked on the primitive holds a
+share of its own, so the release frees nothing under it, and with its owner gone
+nothing would ever satisfy it. The verbs declaring `InterruptedException`
+(`waitFor`, `waitForWithTimeout`, `acquire`) raise it on `Closed`; `lock`,
+`readLock` and `writeLock` declare nothing and return without the hold.
 
 ## `concurrency/synchronized.rs` — the `synchronized` registry
 

@@ -262,7 +262,8 @@ src/
       tests.rs                               116  [test]
       thread_names.rs                         36
       wake.rs                                 38
-    wait/                                   1042  (9 fichiers)
+    wait/                                   1042  (10 fichiers)
+      closed.rs                               27
       drive.rs                               236
       holder.rs                               29
       latch.rs                                84

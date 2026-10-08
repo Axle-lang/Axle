@@ -43,9 +43,13 @@ pub(crate) fn wait_until<S, T>(
     }
     match current_task_handle() {
         Some(handle) => {
+            let home = inbox::current_inbox();
+            // Counted on the inbox the release posts its wake to, so the thread
+            // that idles with this task parked waits there and not on a tick.
+            let _counted = home.waiting();
             let me = Waiter::Task {
                 handle,
-                home: inbox::current_inbox(),
+                home: home.clone(),
             };
             // Nothing of this thread runs between the registration and the
             // carrier filing the task back, so no wake finds the handle absent.
@@ -56,7 +60,7 @@ pub(crate) fn wait_until<S, T>(
             // nudges; between two looks it runs a step of its thread's loop, so
             // a task of its own carrier makes the progress it may be waiting for.
             let own = inbox::current_inbox();
-            let _counted = own.frame_waiting();
+            let _counted = own.waiting();
             let me = Waiter::Frame(own.clone());
             wait_registered(state, waiters, poll, &me, || {
                 if !run_step() {
@@ -149,9 +153,11 @@ pub(crate) fn wait_until_deadline<S, T>(
     }
     match current_task_handle() {
         Some(handle) => {
+            let home = inbox::current_inbox();
+            let _counted = home.waiting();
             let me = Waiter::Task {
                 handle,
-                home: inbox::current_inbox(),
+                home: home.clone(),
             };
             // Registered on the deadline before the switch, for the reason the
             // list registration is: nothing of this thread runs between the two
@@ -163,7 +169,7 @@ pub(crate) fn wait_until_deadline<S, T>(
         }
         None => {
             let own = inbox::current_inbox();
-            let _counted = own.frame_waiting();
+            let _counted = own.waiting();
             // The list holds its own reference to the inbox the release nudges.
             let me = Waiter::Frame(own.clone());
             wait_registered_until(state, waiters, deadline, poll, &me, || {
@@ -203,29 +209,12 @@ fn wait_registered_until<S, T>(
     }
 }
 
-/// Wait, from a task, until `ready` answers `true`, looking again after each
-/// [`TIMED_WAIT_SLICE`] on a timer.
-///
-/// For a release nothing can announce to this task: it registers nowhere, so no
-/// wake is owed and none can be lost.
-pub(crate) fn wait_by_polling(mut ready: impl FnMut() -> bool) {
-    while !ready() {
-        sleep_in_task(TIMED_WAIT_SLICE);
-    }
-}
-
-/// The longest a polling task sleeps before it looks again.
-///
-/// A design bound on the latency a release reaches such a waiter with: prompt,
-/// but a timer wake per slice rather than a spin.
-pub(crate) const TIMED_WAIT_SLICE: core::time::Duration = core::time::Duration::from_millis(2);
-
 /// Park the running task for `slice`, on a timer whose deadline this thread's
 /// loop wakes it at, so the other tasks sharing the thread run through the
 /// pause. A slice under a millisecond still parks one.
 ///
-/// The one task-side sleep: the polling waits above and the program's own
-/// `sleep` ([`crate::ffi::__axle_sleep`]) both come here.
+/// The one task-side sleep: the program's own `sleep`
+/// ([`crate::ffi::__axle_sleep`]) comes here.
 pub(crate) fn sleep_in_task(slice: core::time::Duration) {
     let millis = i64::try_from(slice.as_millis()).unwrap_or(i64::MAX).max(1);
     // SAFETY: a timer handle minted just above and consumed exactly once here.

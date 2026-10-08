@@ -203,6 +203,34 @@ mod tests {
         assert_eq!(with_offload.door(), ParkDoor::Inbox, "the inbox wins");
     }
 
+    /// A task parked on a primitive makes the thread's idle park wait on its
+    /// inbox, where the release posts its wake — not on the poll tick, which
+    /// would hold the wake back for as long as the tick.
+    #[test]
+    fn test_park_door_a_task_parked_on_a_primitive_parks_on_the_inbox() {
+        use crate::carrier::{axle_await, axle_task_spawn, run_step};
+        use crate::wait::TaskLatch;
+
+        static LATCH: TaskLatch = TaskLatch::new(1);
+
+        extern "C" fn waits(_arg: *mut u8) -> i64 {
+            i64::from(LATCH.wait().is_ok())
+        }
+
+        // SAFETY: the entry reads only the `'static` above and ignores its argument.
+        let waiter = unsafe { axle_task_spawn(waits, core::ptr::null_mut()) };
+        while run_step() {}
+        assert_eq!(ParkSignals::read().door(), ParkDoor::Inbox);
+        LATCH.count_down();
+        // SAFETY: `waiter` was minted above on this thread.
+        assert_eq!(unsafe { axle_await(waiter) }, 1);
+        assert_ne!(
+            ParkSignals::read().door(),
+            ParkDoor::Inbox,
+            "the wait's count outlived the wait"
+        );
+    }
+
     /// An armed fd parks on the event queue whatever else is pending; a thread
     /// nothing can notify sleeps the poll tick.
     #[test]

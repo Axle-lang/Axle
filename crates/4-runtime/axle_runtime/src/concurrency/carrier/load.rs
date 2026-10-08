@@ -80,8 +80,9 @@ impl Drop for WaitingForWork {
 /// from here on.
 ///
 /// Called by the peer loop on every exit, and by the teardown of any carrier
-/// thread the runtime ends — the booting carrier included, when it was a
-/// `Thread::run` worker. A row that stayed a candidate after its thread was gone
+/// thread the runtime ends — the booting carrier included, when it is a thread
+/// other than a `Thread::run` worker, which is never carrier 0. A thread that is
+/// no carrier retires nothing. A row that stayed a candidate after its thread was gone
 /// would read as the least loaded idle carrier for ever, and every loaded peer
 /// would defer to it; a retired row is also one no result or wake is posted to
 /// any more ([`super::inbox_of`]).
