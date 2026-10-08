@@ -56,9 +56,14 @@ pub const UPSERT: &str = "upsert";
 /// line and lay its call sites out as unlikely.
 pub const HEAT: &str = "heat";
 
-/// `@inline(always | never)` — what the function asks of inlining: fold its
-/// body into every caller, or keep it out of all of them.
+/// `@inline(always | never)` — fold the function into every caller, or keep it
+/// out of line, whatever its size.
 pub const INLINE: &str = "inline";
+
+/// `@wait(parks)` — calling the native may park the calling task until
+/// another task, or the kernel, releases it. Written by the stdlib only: sema
+/// refuses it in a program, which ships no native to vouch for.
+pub const WAIT: &str = "wait";
 
 impl Annotation {
     /// The value written for the named argument `field` (`field = value`).

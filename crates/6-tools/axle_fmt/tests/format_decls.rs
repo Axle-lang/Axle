@@ -105,9 +105,9 @@ fn test_derive_annotated_class_is_reemitted_verbatim() {
 }
 
 #[test]
-fn test_task_future_and_range_generic_types_render_with_surface_spelling() {
-    let out = fmt("fn f():Task<i32>{return spawn g();}\nfn h():Range<i32>{return 0..10;}\n");
-    let expected = "fn f() : Task<i32> {\n    return spawn g();\n}\nfn h() : Range<i32> {\n    return 0..10;\n}\n";
+fn test_future_and_range_generic_types_render_with_surface_spelling() {
+    let out = fmt("fn f():Future<i32>{return spawn g();}\nfn h():Range<i32>{return 0..10;}\n");
+    let expected = "fn f() : Future<i32> {\n    return spawn g();\n}\nfn h() : Range<i32> {\n    return 0..10;\n}\n";
     assert_eq!(out, expected);
     assert_eq!(fmt(&out), out);
 }
@@ -377,6 +377,76 @@ fn test_two_blocks_over_one_library_are_not_merged() {
         2,
         "a declaration between two blocks ends the run: {out}"
     );
+}
+
+/// The parser copies a block's annotations onto every member, so a printer
+/// that read only the members would move `@target` off the block and onto each
+/// function — selecting the same declarations, but no longer as a block.
+#[test]
+fn test_extern_block_annotation_stays_on_the_block_head() {
+    let src = "@target(os = windows)\n\
+               extern \"C\" from \"k\" {\n\
+               \x20   fn a() : i32;\n\
+               \x20   fn b() : i32;\n\
+               }\n";
+    let out = fmt(src);
+    let annotation_at = out.find("@target").expect("the annotation survives");
+    let head_at = out
+        .find("extern \"C\" from \"k\" {")
+        .expect("the block survives");
+    let first_member_at = out.find("fn a()").expect("the member survives");
+    assert!(
+        annotation_at < head_at && head_at < first_member_at,
+        "the annotation leads the block head: {out}"
+    );
+    assert_eq!(
+        out.matches("@target").count(),
+        1,
+        "the annotation is not repeated on each member: {out}"
+    );
+    assert_eq!(fmt(&out), out, "the block form is a fixed point");
+}
+
+/// A member's own annotation is the member's: it stays inside the block, and
+/// the block gains none it did not write.
+#[test]
+fn test_extern_block_member_annotation_stays_on_the_member() {
+    let src = "extern \"C\" from \"k\" {\n\
+               \x20   @target(os = windows)\n\
+               \x20   fn a() : i32;\n\
+               \x20   fn b() : i32;\n\
+               }\n";
+    let out = fmt(src);
+    let head_at = out
+        .find("extern \"C\" from \"k\" {")
+        .expect("the block survives");
+    let annotation_at = out.find("@target").expect("the annotation survives");
+    assert!(head_at < annotation_at, "the annotation is inside: {out}");
+    assert_eq!(out.matches("@target").count(), 1, "{out}");
+    assert_eq!(fmt(&out), out, "the block form is a fixed point");
+}
+
+/// Two adjacent blocks over one library that select differently are two
+/// blocks: merging them would apply one block's `@target` to the other's
+/// members.
+#[test]
+fn test_adjacent_blocks_with_different_targets_are_not_merged() {
+    let src = "@target(os = windows)\n\
+               extern \"C\" from \"k\" {\n\
+               \x20   fn a() : i32;\n\
+               }\n\
+               @target(os = linux)\n\
+               extern \"C\" from \"k\" {\n\
+               \x20   fn b() : i32;\n\
+               }\n";
+    let out = fmt(src);
+    assert_eq!(
+        out.matches("extern \"C\" from \"k\" {").count(),
+        2,
+        "different selections keep the blocks apart: {out}"
+    );
+    assert_eq!(out.matches("@target").count(), 2, "{out}");
+    assert_eq!(fmt(&out), out, "the block form is a fixed point");
 }
 
 /// Formatting is idempotent: the second pass changes nothing. Without

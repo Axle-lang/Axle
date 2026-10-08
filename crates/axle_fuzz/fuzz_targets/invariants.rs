@@ -65,7 +65,6 @@ fn contains_error_type(ty: &HirType) -> bool {
         | HirType::Borrow(inner)
         | HirType::Nullable(inner)
         | HirType::Future(inner)
-        | HirType::Task(inner)
         | HirType::Range(inner) => contains_error_type(inner),
         HirType::ArenaRef(inner, _) => contains_error_type(inner),
         _ => false,

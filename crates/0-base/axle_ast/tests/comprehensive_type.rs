@@ -66,10 +66,10 @@ fn test_type_named() {
 }
 
 #[test]
-fn test_type_task() {
+fn test_type_future() {
     let inner = Box::new(AxleType::I32);
-    let ty = AxleType::Task(inner);
-    assert!(matches!(ty, AxleType::Task(_)));
+    let ty = AxleType::Future(inner);
+    assert!(matches!(ty, AxleType::Future(_)));
 }
 
 #[test]

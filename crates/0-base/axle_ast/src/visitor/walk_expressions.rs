@@ -225,9 +225,6 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
                 walk_type(visitor, arg);
             }
         }
-        AxleType::Task(inner) => {
-            walk_type(visitor, inner);
-        }
         AxleType::Future(inner) => {
             walk_type(visitor, inner);
         }
@@ -1238,18 +1235,12 @@ mod tests {
     }
 
     #[test]
-    fn test_walk_type_task_and_future_visit_their_inner_type() {
+    fn test_walk_type_future_visits_its_inner_type() {
         let mut v = TaggingVisitor::default();
-        walk_type(&mut v, &AxleType::Task(Box::new(AxleType::I32)));
-        walk_type(&mut v, &AxleType::Future(Box::new(AxleType::Boolean)));
+        walk_type(&mut v, &AxleType::Future(Box::new(AxleType::I32)));
         assert_eq!(
             v.events,
-            vec![
-                "t:Task<i32>".to_string(),
-                "t:i32".to_string(),
-                "t:Future<bool>".to_string(),
-                "t:bool".to_string(),
-            ]
+            vec!["t:Future<i32>".to_string(), "t:i32".to_string()]
         );
     }
 

@@ -151,13 +151,13 @@ impl Parser {
         }
     }
 
-    /// Parse `await expr` — block until the future resolves. Also
-    /// recognises the `await all <expr>` sugar (join every future in
+    /// Parse `await expr` — block until the handle resolves. Also
+    /// recognises the `await all <expr>` sugar (join every handle in
     /// `<expr>`): `all` is a
     /// **contextual** keyword, never reserved, recognised only right after
     /// `await` when it is itself followed by a token that can start an
-    /// expression. The one theoretical collision — a bare `Future`
-    /// variable literally named `all`, written as `await all` with
+    /// expression. The one theoretical collision — a handle variable
+    /// literally named `all`, written as `await all` with
     /// nothing after — falls through to the plain-await arm below, since
     /// `all` is then not followed by an expression.
     pub(super) fn parse_await_expr(&mut self, start: Span) -> Result<Expression, ParseError> {

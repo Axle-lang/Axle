@@ -60,10 +60,8 @@ pub enum AxleType {
     /// rule is enforced.
     Tuple(Vec<AxleType>, Vec<Option<String>>),
 
-    /// Task<T> — return type of spawn (thread pool native)
-    Task(Box<AxleType>),
-
-    /// Future<T> — return type of async fn (state machine, I/O-bound)
+    /// Future<T> — the one concurrency handle type: the result of `spawn`
+    /// (stackful task) and of calling an `async fn` (coroutine).
     Future(Box<AxleType>),
 
     /// Range<T> — result of `a..b` / `a..=b`. Iterable in for-loops.
@@ -232,7 +230,6 @@ impl fmt::Display for AxleType {
             AxleType::Tuple(types, labels) => {
                 write!(f, "{}", tuple_syntax(types, labels, |t| t.to_string()))
             }
-            AxleType::Task(inner) => write!(f, "Task<{}>", inner),
             AxleType::Future(inner) => write!(f, "Future<{}>", inner),
             AxleType::Range(inner) => write!(f, "Range<{}>", inner),
             AxleType::Function {
@@ -368,14 +365,14 @@ mod tests {
     }
 
     #[test]
-    fn test_task_type_is_not_primitive() {
+    fn test_future_type_is_not_primitive() {
         let i32_type = AxleType::Named {
             name: "i32".to_string(),
             generic_args: vec![],
             is_dyn: false,
         };
-        let task = AxleType::Task(Box::new(i32_type));
-        assert!(!task.is_primitive());
+        let future = AxleType::Future(Box::new(i32_type));
+        assert!(!future.is_primitive());
     }
 
     #[test]
@@ -546,14 +543,10 @@ mod tests {
     }
 
     #[test]
-    fn test_display_task_future_range_wrap_their_inner_type() {
+    fn test_display_future_range_wrap_their_inner_type() {
         assert_eq!(
-            AxleType::Task(Box::new(AxleType::I32)).to_string(),
-            "Task<i32>"
-        );
-        assert_eq!(
-            AxleType::Future(Box::new(AxleType::Boolean)).to_string(),
-            "Future<bool>"
+            AxleType::Future(Box::new(AxleType::I32)).to_string(),
+            "Future<i32>"
         );
         assert_eq!(
             AxleType::Range(Box::new(AxleType::I64)).to_string(),

@@ -6,6 +6,7 @@ use axle_ast::{Statement, StatementKind};
 use axle_lexer::Token;
 
 use crate::error::ParseError;
+use crate::messages::ERR_SYNCHRONIZED_REQUIRES_LOCK;
 use crate::parser::Parser;
 
 impl Parser {
@@ -62,17 +63,21 @@ impl Parser {
         let start = self.current_span();
         self.expect(Token::Synchronized)?;
 
-        let lock = if self.match_token(&Token::LParen) {
-            let expr = self.parse_expression()?;
-            self.expect(Token::RParen)?;
-            Some(Box::new(expr))
-        } else {
-            None
-        };
+        if !self.match_token(&Token::LParen) {
+            return Err(self.error(ERR_SYNCHRONIZED_REQUIRES_LOCK));
+        }
+        let lock = self.parse_expression()?;
+        self.expect(Token::RParen)?;
 
         let body = self.parse_block()?;
 
-        Ok(self.make_stmt(StatementKind::Synchronized { lock, body }, start))
+        Ok(self.make_stmt(
+            StatementKind::Synchronized {
+                lock: Box::new(lock),
+                body,
+            },
+            start,
+        ))
     }
 
     pub(super) fn parse_free(&mut self) -> Result<Statement, ParseError> {

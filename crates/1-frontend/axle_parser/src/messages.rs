@@ -160,6 +160,13 @@ pub const ERR_TUPLE_CHAINED_ACCESS_AMBIGUOUS: &str =
 pub const ERR_EXPECTED_LAMBDA_PARAM_NAME: &str = "Expected parameter name in lambda";
 pub const ERR_NOT_A_LAMBDA: &str = "Not a lambda expression";
 
+// === `synchronized` lock ===
+// The lock expression is part of the statement's shape, not a decoration:
+// a key-less block would share one implicit mutex with every other, so a
+// missing `(` is refused here rather than folded onto a global lock.
+pub const ERR_SYNCHRONIZED_REQUIRES_LOCK: &str =
+    "`synchronized` requires a lock expression — write `synchronized (lock) { … }`";
+
 // === Statement terminator ===
 // The language has no automatic semicolon insertion: every statement ends with
 // `;`. A missing terminator is a local error the parser recovers from, parsing the

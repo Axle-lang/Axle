@@ -110,10 +110,11 @@ pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
         } => try_catch(cx, try_block, catches, finally_block),
         StatementKind::TryResources { resources, body } => try_resources(cx, resources, body),
         StatementKind::Synchronized { lock, body } => {
-            let head = match lock {
-                Some(e) => concat(vec![text("synchronized ("), lower_expr(cx, e), text(")")]),
-                None => text("synchronized"),
-            };
+            let head = concat(vec![
+                text("synchronized ("),
+                lower_expr(cx, lock),
+                text(")"),
+            ]);
             with_block(cx, head, body)
         }
         StatementKind::Block(b) => lower_block(cx, b),

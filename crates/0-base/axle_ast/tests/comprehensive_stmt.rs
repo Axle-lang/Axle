@@ -357,7 +357,7 @@ fn test_statement_synchronized_with_lock() {
     let body = Block::empty(Span::new(20, 22));
     let stmt = Statement::new(
         StatementKind::Synchronized {
-            lock: Some(Box::new(lock)),
+            lock: Box::new(lock),
             body,
         },
         Span::new(0, 22),
@@ -365,21 +365,7 @@ fn test_statement_synchronized_with_lock() {
     );
     assert!(matches!(
         stmt.kind,
-        StatementKind::Synchronized { lock: Some(_), .. }
-    ));
-}
-
-#[test]
-fn test_statement_synchronized_no_lock() {
-    let body = Block::empty(Span::new(13, 15));
-    let stmt = Statement::new(
-        StatementKind::Synchronized { lock: None, body },
-        Span::new(0, 15),
-        NodeId::new(0),
-    );
-    assert!(matches!(
-        stmt.kind,
-        StatementKind::Synchronized { lock: None, .. }
+        StatementKind::Synchronized { lock, .. } if matches!(lock.kind, ExpressionKind::Identifier(_))
     ));
 }
 

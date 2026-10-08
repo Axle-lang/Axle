@@ -276,6 +276,37 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_synchronized_with_lock_parses_to_synchronized() {
+        use axle_ast::StatementKind;
+
+        use axle_lexer::tokenize;
+
+        use crate::Parser;
+
+        let tokens = tokenize("synchronized (counter) { bump(); }").expect("Tokenize failed");
+        let stmt = Parser::new(tokens)
+            .parse_statement()
+            .expect("a locked block must parse");
+        assert!(matches!(stmt.kind, StatementKind::Synchronized { .. }));
+    }
+
+    #[test]
+    fn test_parse_synchronized_without_lock_is_refused_with_canonical_message() {
+        use axle_lexer::tokenize;
+
+        use crate::messages;
+        use crate::Parser;
+
+        // A block with nothing to lock has no monitor to enter: the refusal
+        // names the spelling that supplies one.
+        let tokens = tokenize("synchronized { bump(); }").expect("Tokenize failed");
+        let err = Parser::new(tokens)
+            .parse_statement()
+            .expect_err("a synchronized block without a lock must be refused");
+        assert_eq!(err.message, messages::ERR_SYNCHRONIZED_REQUIRES_LOCK);
+    }
+
+    #[test]
     fn test_parse_try_catch_name_first() {
         use axle_ast::StatementKind;
 

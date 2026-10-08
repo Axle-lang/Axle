@@ -52,7 +52,6 @@ pub fn type_str(ty: &AxleType) -> String {
         // The names are re-rendered: they are what the author wrote, and
         // dropping them would turn a formatting pass into an edit.
         AxleType::Tuple(types, labels) => axle_ast::tuple_syntax(types, labels, type_str),
-        AxleType::Task(inner) => format!("Task<{}>", type_str(inner)),
         AxleType::Future(inner) => format!("Future<{}>", type_str(inner)),
         AxleType::Range(inner) => format!("Range<{}>", type_str(inner)),
         AxleType::Function {

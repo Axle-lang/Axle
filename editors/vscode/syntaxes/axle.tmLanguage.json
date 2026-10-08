@@ -152,7 +152,7 @@
                 {
                     "comment": "Reserved modifiers — mirrors the lexer KEYWORDS SSOT (crates/1-frontend/axle_lexer/src/keywords.rs). Inheritance / trait conformance is expressed with `:` (supertype list), not `extends` / `implements`, and there is no `abstract` keyword — those are not reserved words and must not be coloured here.",
                     "name": "storage.modifier.axle",
-                    "match": "\\b(pub|static|inline|readonly|volatile|async|extern|new|shared|own|mut|dyn|const|let)\\b"
+                    "match": "\\b(pub|static|readonly|volatile|async|extern|new|shared|own|mut|dyn|const|let)\\b"
                 },
                 {
                     "name": "constant.language.axle",
@@ -178,7 +178,7 @@
                 },
                 {
                     "name": "support.type.builtin.axle",
-                    "match": "\\b(Shared|Weak|Task|Future|AsyncFuture|Range|Nullable|ArenaRef|Borrow)\\b"
+                    "match": "\\b(Shared|Weak|Future|Thread|Range|Nullable|ArenaRef|Borrow)\\b"
                 },
                 {
                     "comment": "PascalCase identifier in a type position. The LSP semantic-tokens layer (when running) classifies these more precisely as class/interface/enum; this rule is a fallback for when the server isn't up yet or isn't available.",
