@@ -194,7 +194,7 @@ behaviour change.
 - **Unified function epilogue** (A-5). Replace the N `ret`
   blocks per function (one per exit path) with a single
   `epilogue` block all paths branch to. Reuses the now-unified
-  `ctx/cleanup/unwind_chain` machinery on the clean side.
+  `ctx/cleanup/steps` machinery on the clean side.
   Risk : the spawn thunk (`concurrency/thunk.rs`)
   **deliberately** bypasses the chain (see its top doc) ; any
   unified-epilogue implementation must preserve that escape
@@ -377,7 +377,10 @@ c'était un canal de dérive à côté du champ sur lequel codegen dispatche).
 | trappes après pipeline `-O2` | 1 424 | **611** (−57 %) |
 
 `Endpoints.copySlot` passe de 48 à 2. `Rhythm.copyFrom` reste à 10 : sa capacité
-est un **paramètre** de constructeur, correctement disqualifiée.
+est un **paramètre** de constructeur. Le relevé précède le fold des paramètres de
+constructeur, donc il ne dit plus *pourquoi* le champ décline ; à remesurer pour
+nommer la prémisse qui manque — un site non constant, ou deux sites qui
+divergent.
 
 Deux trous trouvés en chemin : **une constante nommée défait tout le chemin des
 comptes constants** — `malloc<i64>(MAX_ENDPOINTS as i64)` s'abaisse en
@@ -725,3 +728,613 @@ laisse le `malloc` émis par codegen sur libc et déplace le seul tas de Rust.
 **Garde qui le tiendrait fermé** : `crates/4-runtime/axle_runtime/tests/allocator_stability.rs`
 — une charge qui alloue et libère selon une distribution stable, RSS échantillonné
 dans la durée, et un plafond de dérive.
+
+---
+
+#### 125. `Console::print*` paie un aller-retour par appel, et la moitié numérique n'en paie aucun
+
+Les trois écritures de `crates/4-runtime/axle_runtime/axle/console.axle`
+(`puts`, `fputs`, `fflush`) bloquent sur un descripteur — une écriture qui remplit
+un tube que personne ne draine bloque par la progression d'un tiers exactement
+comme une lecture, et la règle tourne sur la nature du descripteur, pas sur le
+sens du transfert. La couche en dessous n'est pas dimensionnée pour elles :
+**un appel natif par `Console::print`**, c'est-à-dire pour l'appel de débogage le
+plus fréquent du langage.
+
+**Et la moitié de la surface imprime par un autre chemin.** `Console::println("x")`
+résout vers le `static fn` du fichier ci-dessus et franchit donc la frontière ;
+`Console::println(42)` — et `i64`, `f64`, `bool` avec lui — passe par le builtin
+de codegen (`axle_codegen::hir_codegen::builtins::print`), qui émet un appel
+direct à `axle_printf_*`. Ce chemin n'est **pas une déclaration `extern "C"`** :
+les deux bloquent le porteur, mais par deux chemins d'émission que rien ne réunit.
+
+**Le coût est attribué à l'envers.** Le chemin numérique est le seul qui flushe :
+`write_stream` (`crates/4-runtime/axle_runtime/src/ffi/printf.rs`) fait `fwrite`
+puis `libc::fflush` à **chaque** appel sur stdout. La moitié chaîne passe par
+`libc_puts` / `libc_fputs` (`crates/4-runtime/axle_runtime/axle/console.axle`) et
+ne flushe pas elle-même : elle se repose sur le tampon de libc, vidé à la ligne
+sur un terminal et au remplissage sur un tube. Rien côté programme ne dimensionne
+ce tampon, donc le débit d'un programme qui imprime dépend d'un réglage qu'il ne
+nomme pas.
+
+**Ce qui le ferme** : une écriture tamponnée pour les deux chemins — un
+`axle_print_flush` appelé quand le tampon se vide, plutôt qu'un appel natif par
+appel. Le builtin et le `static fn` doivent alors atterrir sur le **même**
+mécanisme, ce qui est aussi la façon de réunir les deux chemins.
+
+**Repro** : `Console::println(42)` en boucle dans une tâche pendant qu'une tâche
+sœur incrémente un compteur, et le même programme avec `Console::println("x")`.
+Le comptage des appels natifs distingue les deux chemins au premier appel.
+
+**Garde** : un test d'IR sur `Console::println(42)` et `Console::println("x")`
+qui exige le même appel tamponné pour les deux — ni `axle_printf_*` direct ni
+`libc_puts` —, doublé d'un test de `ffi/printf.rs` qui compte les `fflush` :
+aucun tant que le tampon n'est pas plein.
+
+---
+
+#### 145. L'injecteur est un `Mutex<VecDeque>` unique, pris par chaque `spawn` de trame
+
+`injector::publish` (`crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/`)
+prend un verrou unique sur une file unique, et `take` le reprend : c'est le point
+de passage de **tout** `spawn` réparti. Le coût est nul à un ou deux porteurs ; à
+N il devient le seul objet sur lequel tous se sérialisent, et il est traversé deux
+fois par tâche — une au `publish` du propriétaire, une au `take` du preneur.
+
+**Rien n'est faux, et c'est pourquoi ce n'est pas une entrée `bugs.md`.** Le
+verrou est correct, sa fenêtre est courte, et le réveil ciblé qui suit chaque
+publication (`carrier_registry::wake_a_taker`, qui pousse la boîte d'un seul
+porteur) est ce qui empêche un porteur de tourner à vide. Ce qui manque est un fait : *le porteur qui
+publie ne sait pas quel pair prendra*, donc il n'a personne à qui donner le bloc
+sans passer par un rendez-vous commun.
+
+**Ce qui le fermerait** : un injecteur par porteur cible — le propriétaire tire un
+pair et écrit dans sa file — ce qui suppose de lire la charge, donc un compteur de
+profondeur par porteur et une politique de choix. Un cran plus simple :
+`scc::Queue` ou une `deque` en verrou tournant par seau, qui échange un verrou
+global contre un `atomic` sur le chemin chaud.
+
+**Mesuré, et la réponse est non** : le facteur ne plafonne pas sur le verrou. Le
+banc de scalabilité (`tests/bench/concurrency/fan_out_scaling`) donne un rapport
+qui suit le nombre d'**ouvriers** — 2,90 à 4 porteurs, 6,23 à 8, ~7,8 à 11 —
+c'est-à-dire presque linéaire jusqu'à ce que la granularité des 32 tâches morde
+(§149 donne la trace complète). Un verrou global qui sérialiserait tout `spawn`
+aurait produit une courbe plate. L'entrée reste donc **théorique**, et le
+prérequis qui la retient n'est pas le verrou mais l'absence de politique de
+choix de pair.
+
+**Garde** : `fan_out_scaling` à `AXLE_CARRIERS` = 4 et 8, avec un plancher sur
+le rapport au porteur seul (au moins celui de la trace §149) — la courbe plate
+d'un rendez-vous qui sérialise tout `spawn` est ce qui doit rougir — et
+`spawn_burst check` toujours vert, pour que le choix de pair ne défasse pas la
+répartition des rafales.
+
+---
+
+#### 146. La fin d'un job d'offload coroutine réveille tous les porteurs parqués sur sa condvar
+
+`offload/pool.rs` signale la fin d'un job d'un client coroutine
+(`Completion::Broadcast`) par `completed.notify_all()` sur un `Condvar`
+**process-global**, et `Pool::has_pending` décide s'il reste du travail en vol
+en lisant un `in_flight` global. Les deux sont des faits partagés par tous les
+porteurs parqués sur cette condvar : un réveil de masse à chaque job terminé, et
+une lecture globale sur un chemin consulté par chaque attente. Un job de
+`blocker::handoff` (`Completion::Kick`) ne réveille, lui, que la boîte du
+porteur qui l'a soumis, et n'entre pas dans `in_flight`.
+
+**Rien n'est faux non plus ici** — c'est le même partage que §139 décrit, vu par
+le coût plutôt que par la famine. Noter les deux ensemble est le point : élargir
+`OFFLOAD_POOL_SIZE` sans toucher au `notify_all` déplace le coût, il ne le
+supprime pas.
+
+**Ce qui le fermerait** : une file par ouvrier (`work-stealing`) et un compteur
+par seau, donc plus de réveil de masse — le même remède que §145, ce qui donne à
+penser qu'ils se construisent ensemble ou pas du tout.
+
+**À mesurer** : le même banc, avec `OFFLOAD_POOL_SIZE` balayé à 1, 4, 8 en même
+temps que `AXLE_CARRIERS`.
+
+**Garde** : un test de `concurrency/coro/tests.rs` qui parque plusieurs porteurs
+sur l'attente d'offload, termine un seul job `Completion::Broadcast` et compte
+les réveils : un seul porteur repart, pas tous.
+
+---
+
+#### 148. Un `spawn` réparti suivi d'un `await` coûte ~44× le même aller-retour local
+
+`tests/bench/concurrency/spawn_await_throughput` mesure 50 000 allers-retours
+`spawn`/`await`, une seule tâche en vol à la fois, corps de trois opérations. Au
+porteur seul — donc **local**, sans franchissement — l'exécution vaut **26,7 ms**
+(0,53 µs par aller-retour). Dès qu'un pair existe, elle vaut **1 160 ms**
+(23,2 µs par aller-retour), et **1 004 ms de ce total est du temps système** :
+c'est le noyau qui est appelé, pas le programme qui calcule.
+
+Ce n'est pas une régression d'`AXLE_CARRIERS` : le `spawn` d'une trame ordinaire
+partait **déjà** chez un pair avant, la garde retirée ne concernait que les
+`spawn` imbriqués. Le banc est neuf, le coût ne l'est pas — personne ne l'avait
+mesuré.
+
+**Le mécanisme**, deux réveils croisés par aller-retour : la trame appelante
+publie le bloc, se parke sur le handle ; un pair est réveillé sur l'injecteur,
+prend le bloc, l'exécute, poste le résultat dans l'inbox du propriétaire, puis se
+rendort — et le propriétaire doit être réveillé à son tour. Quatre objets de
+synchronisation traversés pour trois additions, et le pair qui ne trouve plus
+rien rappelle l'attente à échéance.
+
+**Rien n'est faux.** C'est le prix de la répartition, et il est payé sur un
+chemin que rien n'obligeait à distribuer : une trame qui `spawn` puis `await`
+immédiatement n'a aucun parallélisme à y gagner.
+
+**Ce qui le fermerait** : garder local l'aller-retour **quand le résultat est
+demandé par la trame qui l'a lancé** — le fait manquant n'est pas « qui possède
+le handle » mais « la trame appelante va-t-elle se parker dessus ». Aucune forme
+actuelle ne l'exprime : `spawn` et `await` sont deux nœuds HIR séparés et rien
+ne les apparie. Une piste qui n'exige pas ce fait : un `await` sur un handle
+dont le bloc est encore dans l'injecteur le **retire** au lieu de se parker —
+c'est le même chemin que `take`, donc une course à trancher, mais elle supprime
+le réveil du pair entièrement.
+
+**Remesuré** une fois le réveil ciblé en place (un `publish` ne réveille plus que
+le porteur qu'il choisit, pas tout le pool) : **852 ms** d'exécution, dont
+**~540 ms** de temps système, contre 15 ms au porteur seul — ~55× au lieu de
+~44×, parce que le chemin local a lui aussi gagné. Le coût restant est bien celui
+décrit plus haut : deux réveils croisés par aller-retour, que seul un `spawn`
+gardé local supprime.
+
+**Repro** : `AXLE_CARRIERS=1 ./target/debug/axle bench
+tests/bench/concurrency/spawn_await_throughput/spawn_await_throughput.axle`
+contre le même sans la variable. L'écart est dans la colonne `system`.
+
+**Garde** : `spawn_await_throughput` avec un plafond sur le rapport entre le
+défaut et `AXLE_CARRIERS=1` — quelques fois, pas des dizaines — et une colonne
+`system` qui ne domine plus l'exécution ; le même banc à `AXLE_CARRIERS=1`
+inchangé, pour que le chemin local ne paie pas la reprise.
+
+---
+
+#### 149. Le porteur qui boote ne court aucune des tâches qu'il lance
+
+`fan_out_scaling` (32 tâches égales, 256 M de pas au total) donne, en ms
+d'exécution : **269,0** à 1 porteur, **268,8** à 2, **92,8** à 4, **43,2** à 8,
+**34,4** à 11, **30,7** à 12. Le détail explique la marche plutôt qu'une courbe
+lisse : une tâche vaut 8,4 ms, et 32 tâches se répartissent en `ceil(32/W)`
+tours sur `W` ouvriers. À 2 porteurs le rapport vaut **1,00** — deux porteurs
+achètent exactement zéro — parce qu'il n'y a qu'**un** ouvrier.
+
+**Le fait** : `injector::takeable` refuse au propriétaire sa propre tâche, ce qui
+est ce qui rend vraie la migration « au plus une fois, et seulement avant d'avoir
+tourné ». Le porteur 0 possède tout ce que `main` lance, donc il n'en prend
+aucune ; il attend. Un pool de N porteurs est un pool de **N−1 ouvriers**, et le
+défaut `cœurs − 1` en laisse donc un de plus sur la table.
+
+**À remesurer** : depuis ces chiffres, le propriétaire **reprend** une tâche
+qu'aucun pair n'a prise dans `RECLAIM_AFTER` quand aucun pair ne peut plus la
+prendre (`injector::reclaim`, `carrier_registry::a_peer_may_take`). Une tâche
+qui n'a pas tourné ne lie aucun fil, donc la reprise ne touche pas à la
+garantie qui tient `TASKS` sans verrou, l'arène non partagée et `unsafe impl
+Send for SendBlock` — l'interdit est le vol d'une tâche **parquée**. Sur ce banc,
+où tous les pairs sont occupés, le porteur 0 doit donc maintenant courir une
+part des 32 tâches, et le palier « 2 porteurs = 1,00 » n'est plus établi.
+
+**Ce qui le fermerait**, si la remesure montre encore le palier : **retirer le
+porteur 0 du décompte** — démarrer `cœurs` porteurs pour obtenir `cœurs − 1`
+ouvriers, ce que la mesure ci-dessus chiffrait à ~11 % sur ce banc (30,7
+contre 34,4).
+
+**Mesuré sur ce banc seulement.** Sa trame `main` ne fait que lancer et attendre,
+ce qui est le cas qui **maximise** l'inactivité du porteur 0 : une trame qui
+travaille elle-même ne le paie pas. L'argument inverse — le pool d'offload et le
+réacteur se disputent déjà les cœurs — n'est pas mesuré ici, et c'est lui qui a
+tranché le défaut.
+
+**Repro** : `for n in 1 2 4 8 11 12; do AXLE_CARRIERS=$n ./target/debug/axle
+bench tests/bench/concurrency/fan_out_scaling/fan_out_scaling.axle; done`.
+
+**Garde** : `fan_out_scaling` à `AXLE_CARRIERS=2` avec un rapport au porteur
+seul strictement au-dessus de 1 — le palier « 2 porteurs = 1,00 » est
+exactement ce qui doit rougir — et les tests de reprise de
+`distribute/injector/` (`test_reclaimable_waits_out_the_grace_and_names_the_owner_only`)
+toujours verts, qui tiennent l'interdit du vol d'une tâche parquée.
+
+---
+
+#### 168. Depuis la réservation des porteurs, une équipe de tâches lancée en rafale se tasse de nouveau
+
+**Portée** : une **équipe persistante** lancée par `spawn` en rafale serrée —
+N tâches qui se parquent aussitôt sur une primitive et y vivent (la forme de
+`crew_fanout task`, d'un pool de workers en `spawn`). Pas les fork/join de
+trame : une rafale de `spawn` suivie d'`await` se répartit (`spawn_burst check`
+vert sur 11 lancements de 12 ; le douzième a vu 2 jobs sur 1 500 partir après
+la part de l'appelant, résidu non expliqué), et voxel-axle fait mieux que 0.14
+sur ses quatre passes. Pas voxel-axle non plus aujourd'hui : l'équipe du pool
+de smalt est en `Thread::run`. **Régression introduite par la réservation des
+porteurs** (`CarrierPhase::Claimed`, `AtomicPhase::claim`, le relais de
+`take_from`) — le correctif qui a fait qu'une rafale de `spawn` réveille un
+porteur différent par publication au lieu du même : juste avant elle,
+`crew_fanout task 0` donnait **11/11** fils sur six lancements sur six
+(quatre matrices, `check`, `check fine`).
+
+**Non remesuré depuis** : une réservation se dépense désormais aussi quand le
+porteur réservé prend une tâche de sa propre table
+(`AtomicPhase::spend_claim`, `injector::pass_on_claim`, qui réveille un autre
+preneur), le propriétaire qui voit sa reprise refusée attend au moins
+`RECLAIM_AFTER` au lieu de boucler (`reclaim_wait`), et les deux pistes 1 et 2
+ci-dessous ont été appliquées telles que leur « ce qui le fermerait » les
+décrit. Les tables qui suivent ont été mesurées avant tout cela : l'entrée
+reste ouverte jusqu'à ce que son critère de fin soit relu sur une mesure neuve.
+
+**Garde** : `crates/6-tools/axle_cli/tests/task_crew_spread.rs` court le
+corpus d'équipe sous le watchdog. Ses deux tests
+(`test_task_crew_sample_finishes_with_a_spread_bounded_by_the_crew`,
+`test_task_burst_sample_finishes_with_an_overlap_bounded_by_the_burst`) ne
+tiennent, sans configuration, que des affirmations indépendantes de
+l'ordonnancement — fin sous le watchdog, sortie 0, compte au plus égal au
+groupe — et **ne gardent donc pas cette entrée** : l'assertion de placement
+exact (chaque ouvrier sur son porteur, toute la rafale en même temps) n'est
+armée que sous `AXLE_ASSERT_TASK_PLACEMENT` non vide. La fermeture de cette
+entrée est le jour où cette variable peut être posée en CI.
+
+**Le fait mesuré** — AMD Ryzen 9 9900X (23 porteurs au défaut), Windows 11
+build 26200, `-O 3`, compilateur et staticlibs construits depuis la branche.
+`crew_fanout task 0`, ligne « workers on N/11 OS threads » (fil relevé
+une fois par ouvrier, à son démarrage — une tâche ne migre plus ensuite) :
+
+| pool | fils OS de l'équipe | parts en même temps | passe chargée | fan-out vide |
+|---|---|---|---|---|
+| défaut (23 porteurs), 4 lancements | **8, 9, 8, 9** / 11 | ×6,1 – ×6,6 | 315 – 320 µs | 13 – 15 µs |
+| `AXLE_CARRIERS=12`, 3 lancements | **4, 3, 5** / 11 | ×3,2 – ×4,9 | 463 – 621 µs | 4 – 6 µs |
+| référence : avant la réservation | 11 / 11 (6 / 6) | ×7,8 – ×8,8 | 376 – 386 µs | 73 – 88 µs |
+
+`crew_fanout check` sort **1** : « FAIL task crew on 6 OS threads, wanted 11 »
+au défaut (un lancement sur deux), et à `AXLE_CARRIERS=12` « FAIL task loaded
+pass: 466 us, limit 400 us » **et** « FAIL task crew on 4 OS threads, wanted
+11 ». Aucun ouvrier sur le fil de `main` (relevé par un banc de travail qui
+compare aussi au fil de l'appelant : 0 sur tous les lancements). Le fan-out
+vide **baisse** à 12 porteurs (4 – 6 µs) : plusieurs ouvriers partagent un
+porteur, et réveiller une tâche du porteur qu'on vient de réveiller est moins
+cher — ce n'est pas un gain, c'est le symptôme.
+
+**L'expérience qui localise** : le même banc, avec une attente active de *g* µs
+**entre deux `spawn`** de l'équipe (trois lancements par ligne ; le banc de
+travail qui l'a mesuré ajoute seulement, dans la boucle de lancement,
+`let until = monotonicNanos() + g * 1000; while (monotonicNanos() < until) {}`
+après chaque `spawn crewLoop(…)`) :
+
+| écart entre deux `spawn` | défaut (23 porteurs) | `AXLE_CARRIERS=12` |
+|---|---|---|
+| 0 µs | 9, 11, 9 fils — ×6,0 – ×8,5 | **4, 4, 4** fils — ×3,9 |
+| 20 µs | **11, 11, 11** — ×9,5 – ×10,2 | 10, 11, 11 — ×6,2 – ×9,9 |
+| 100 µs | 11, 11, 11 — ×8,5 – ×9,3 | 11, 11, 11 — ×8,1 – ×9,5 |
+| 1 000 / 5 000 µs | 11, 11, 11 — ×8,9 – ×10,3 | — |
+
+Le tassement est donc une **course pendant la rafale de lancement** — il
+disparaît dès que les publications sont plus espacées que le temps d'un réveil
+de porteur — et il est **déterministe** quand il y a juste autant de porteurs
+libres que d'ouvriers (12 porteurs : 11 pairs pour 11 ouvriers).
+
+**Ce que le code en cours prévoit contre** (`carrier/deference.rs`,
+`carrier/load.rs`, `distribute/injector/`) : un porteur `Claimed` n'est plus
+candidat au choix mais **attire toujours la déférence** — le commentaire de
+`attracts_deference` décrit exactement ce cas (« a burst claims every idle
+carrier, and a carrier whose task just parked must not read that as nobody to
+leave the next task to ») ; `take_from` défère (`defers_to_peer(owner)`) quand
+un pair `Starting` / `Waiting` / `Claimed` tient moins de tâches que lui, et
+passe le relais s'il reste une tâche après la sienne. Sur le papier, un porteur
+dont l'ouvrier vient de se parquer (`held` = 1) doit donc laisser la tâche
+suivante à un pair réservé qui n'en tient aucune. **La mesure dit que ce n'est
+pas ce qui se passe** ; la lecture seule ne suffit pas à dire où.
+
+**Pistes** — les deux premières sont appliquées, la troisième reste à vérifier :
+
+1. **une réservation effacée par la sortie d'attente** — *appliquée*. Le `drop`
+   du garde `WaitingForWork` (`carrier/load.rs`) appelait
+   `phase.enter(CarrierPhase::Busy)` sans condition, ce qui écrasait une
+   réservation posée pendant l'attente. Il appelle maintenant
+   `AtomicPhase::stop_waiting`, un compare-and-swap `Waiting` → `Busy` qui
+   laisse `Claimed` en place ; la réservation se dépense à la file ou au premier
+   pas qui court une tâche du porteur (`give_up_claim`) ;
+2. **un `held` qui arrive trop tard** — *appliquée*. L'incrément était fait
+   après le retour de `injector::take()`, hors du verrou et après le relais de
+   `take_from`. Il est maintenant fait par `carrier_registry::note_taken`, sous
+   le verrou de l'injecteur, au retrait, avec le passage à `Busy` ;
+3. **`Starting` au démarrage du pool.** L'équipe est souvent lancée tôt, quand
+   des porteurs sont encore `Starting` : une réservation sur un porteur dont le
+   fil n'a pas atteint sa boucle ne le réveille qu'à son arrivée. Moins
+   probable : l'écart de 20 µs suffit à tout répartir, ce qui est court pour un
+   démarrage de fil, mais à exclure en relançant la mesure après un premier
+   fan-out qui a déjà réveillé tout le pool.
+
+**Si la remesure montre encore le tassement** : des compteurs par porteur, lus
+à la fin du processus sous une variable d'environnement — réservations reçues,
+réservations dépensées par `give_up_claim`, `take` faits avec `held` > 0,
+`defers_to_peer` vrai / faux, relais émis par `take_from` et porteur visé — sur
+`crew_fanout task 0` à `AXLE_CARRIERS=12`, où le tassement était
+déterministe ; puis la piste 3. Toute correction se fait sans rétablir un réveil
+de masse (`notify_all`), et sans défaire la répartition des rafales de `spawn` —
+un porteur réservé par une publication n'est plus choisi par la suivante.
+
+**Critère de fin** : `crew_fanout check` vert au défaut **et** à
+`AXLE_CARRIERS=12`, sans écart entre les `spawn` : équipe sur 11 fils sur 11 à
+chaque lancement ; `task_crew_spread` vert sous `AXLE_ASSERT_TASK_PLACEMENT=1` ;
+**et** `spawn_burst check` toujours vert, `wake_hops` toujours ~16 µs pour 11
+réveils et plat de 12 à 48 porteurs, voxel-axle toujours au niveau de 0.14 ou
+mieux.
+
+**Repro** :
+
+```bash
+cargo build --release -p axle_cli -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
+./target/release/axle build -O 3 tests/bench/concurrency/crew_fanout/crew_fanout.axle
+./crew_fanout task 0                          # « workers on N/11 OS threads »
+AXLE_CARRIERS=12 ./crew_fanout task 0         # le cas déterministe
+AXLE_CARRIERS=12 ./crew_fanout check          # sort 1 aujourd'hui
+```
+
+Même piège que les entrées voisines : les quatre staticlibs avec le
+compilateur, et l'exécutable déposé à côté de la source à supprimer après.
+L'expérience de l'écart n'est pas dans le banc versionné : la reproduire demande
+les deux lignes d'attente active ci-dessus dans sa boucle de lancement.
+
+---
+
+#### 179. La fin d'un job d'offload ne réveille pas un porteur parqué sur sa file d'événements
+
+Une tâche qui attend un job d'offload est réveillée par le regard de chaque tour
+(`TaskTable::wake_due`, la surveillance des réglages), pas par l'ouvrier. Quand
+le porteur n'a rien d'armé, son parcage inactif attend sur la condvar d'offload
+(`ParkDoor::OffloadCompletion`) et la fin du job le réveille aussitôt. Quand il
+a aussi un descripteur armé, le parcage attend sur la file d'événements, que la
+condvar ne notifie pas : la tâche repart avec jusqu'à `MAX_PARK` de retard.
+
+**Repro** : une tâche qui `await dnsResolveAsync("localhost")` (un job
+d'offload court) sur un porteur qui garde un socket armé sans trafic ; mesurer
+l'écart entre la fin du job et la reprise.
+
+**Ce qui bloque** : un réveil poussé à la fin du job demande un message de boîte
+neuf (« libère les surveillants du dép X ») transporté avec le job —
+`post_wake(handle)` réveille la tâche nommée, pas celles qui surveillent — et il
+ne peut que **s'ajouter** au regard de chaque tour, qui reste nécessaire contre
+la course publication-avant-inscription (`wake_when_settled` s'inscrit après la
+soumission).
+
+**Garde** : un test de porteur avec un fd armé et un offload rapide, réveil
+attendu bien sous `MAX_PARK`.
+
+---
+
+#### 180. Une échéance de tâche n'est pas retirée quand la tâche repart avant elle
+
+`park_until` (le `.timeout(ms)` d'une tâche) et le bras tâche de
+`wait_until_deadline` posent `TaskTable::wake_at(deadline, me)` à chaque tour de
+leur boucle et ne retirent jamais l'entrée quand le handle ou la primitive
+réveille la tâche d'abord. L'entrée restante réveille plus tard la tâche là où
+elle est parquée à ce moment-là — dans une autre attente. Toutes les boucles
+d'attente revérifient leur prédicat, donc c'est une bascule perdue, jamais une
+mauvaise réponse ; mais `run_step` la compte comme un progrès.
+
+**Repro** : une tâche fait `f.timeout(10000)` sur un futur rapide, puis se
+parque sur un canal ; 10 s plus tard elle est basculée une fois sans rien à
+lire.
+
+**Ce qui le fermerait** : retirer l'entrée de `task_deadlines` au réveil par la
+dépendance (ou la garder sous une clé qui identifie l'attente, pas la tâche).
+
+**Garde** : un test de `task/table_wake.rs` qui vérifie qu'une tâche réveillée
+par sa dépendance n'est plus dans `task_deadlines`.
+
+---
+
+#### 181. Un `close()` diffuse l'abandon à tous les fils qui ont une boucle d'événements
+
+Quand `close()` trouve le descripteur partagé par une opération en vol, il poste
+le socket à la boîte de **chaque** fil enregistré et réveille chaque réacteur
+(`concurrency/coro/io_abandon.rs`), faute de savoir quel porteur l'a armé. Le
+coût croît avec le nombre de porteurs, une fois par `close()` concerné. La purge
+de la dernière libération (`purge_retired`) paie la même diffusion : elle passe
+par chaque boîte dès qu'un avis est en attente quelque part, et se réduirait avec
+le même enregistrement.
+
+**Ce qui le fermerait** : un enregistrement par socket du porteur qui l'a armé,
+côté réacteur, pour ne poster qu'à lui.
+
+**Garde** : un compteur de réveils de réacteur par `close()`, lu par un test du
+contrat `io_poller`.
+
+---
+
+#### 182. Un `ServerSocket.accept()` bloquant garde un ouvrier d'offload et se réveille toutes les 50 ms
+
+L'`accept` synchrone part sur un ouvrier d'offload qui attend la disponibilité
+par tranches de `POLL_SLICE_MILLIS` (`native/net/sys/mod.rs`) : un serveur qui
+attend un client pendant une heure tient un ouvrier pendant une heure et le
+réveille vingt fois par seconde. C'est aussi ce qui rend le plafond de §139
+atteignable.
+
+**Ce qui le fermerait** : `accept` comme futur du réacteur, attendu depuis le
+natif.
+
+**Ce qui bloque** : il n'existe aucune porte publique du runtime pour attendre
+un handle depuis Rust (`carrier::axle_await` est interne au crate).
+
+**Garde** : un sample `accept` qui lit l'occupation du pool pendant l'attente
+(même porte de lecture que celle que §139 demande).
+
+---
+
+#### 183. Une lecture ou une écriture sur un socket en mode bloquant prend toujours un ouvrier, un `Vec` et une copie
+
+Un socket non bloquant essaie d'abord sur place (`native/net/stream.rs`) ; un
+socket resté en mode bloquant passe à chaque appel par un ouvrier d'offload, un
+tampon alloué et une copie vers le tampon de l'appelant.
+
+**Ce qui bloque** : un essai sur place demande un `recv` / `send` non bloquant
+**par appel** dans le seam (`MSG_DONTWAIT` ; sur Windows, `FIONREAD` ou un
+passage temporaire en non bloquant) ; et la copie reste tant qu'une tâche
+démontée en pleine attente peut libérer le tampon de l'appelant sous l'ouvrier.
+
+**Garde** : un compteur d'appels d'offload par lecture, à zéro pour une lecture
+qui trouve déjà ses octets.
+
+---
+
+#### 184. Une résolution de nom bornée coûte un ouvrier, un fil détaché et un canal
+
+`timeout::resolve_with_timeout` (`native/net/timeout.rs`) borne une résolution
+en la confiant à un fil détaché attendu depuis un ouvrier d'offload avec un
+canal à un coup : deux fils et une allocation par recherche, pour que l'attente
+ne tienne aucun porteur et ne dure pas au-delà du délai réseau.
+
+**Ce qui bloque** : un transfert runtime avec échéance (un job d'offload que
+l'on peut abandonner à l'échéance) qui rendrait le fil détaché inutile.
+
+**Garde** : un compteur de fils créés par `dnsResolve` sur un banc de N
+recherches.
+
+---
+
+#### 185. Une tâche qui n'alloue rien dans l'arène mint quand même son `ArenaSlot`
+
+`mem/arena/slot.rs::slot_of` alloue un `Box<ArenaSlot>` à la première entrée de
+chaque tâche, que le programme utilise l'arène ou non : un programme sans arène
+paie une allocation par tâche.
+
+**Repro** : N `spawn` dans un programme dont `HirProgram::uses_arena` est faux ;
+compter les allocations.
+
+**Ce qui bloque** : les deux sites (`carrier/step.rs`, `task/side.rs`) passent
+le résultat de `slot_of` directement à `switch_arena`, et `CURRENT` (`slot.rs`)
+devrait suivre le contexte d'une tâche dont le slot est nul — sinon
+`current_or_mint` rendrait le slot de la trame du porteur à une boucle imbriquée
+dans la tâche, une corruption. Il faut une variante « minter au premier usage »
+keyée sur l'adresse du champ de la tâche, à travers ces trois fichiers.
+
+**Garde** : les tests de bascule de `carrier/tests.rs` et un test de comptage
+sur `slot_of`.
+
+---
+
+#### 186. `build_by_trait` est dérivé trois fois par compilation
+
+`async_check::check` et `may_throw::compute` appellent chacun
+`build_by_trait`, et `trait_dispatch_rows::run` refait la même dérivation sous
+une autre clé (`build_table`, par paire trait × classe) : trois constructions de
+la table trait → implémenteurs par compilation.
+
+**Ce qui bloque** : le programme change entre les trois (transformations,
+`trait_box_synth`, instanciation) ; une valeur partagée n'est sûre que si
+chaque passe de l'intervalle laisse les tables de classes, de traits et de
+méthodes inchangées — une preuve qui est une décision d'ordonnancement.
+
+**Garde** : un run `opt_floor_equivalence` et un test qui asserte
+`build_by_trait(avant) == build_by_trait(après)` sur l'intervalle.
+
+---
+
+#### 187. La taille du pool de porteurs ignore le quota CPU d'un cgroup
+
+`host/cpu_count.rs` lit l'affinité du processus (`sched_getaffinity`,
+`GetProcessAffinityMask`) mais pas `cpu.max` : dans un conteneur dont le quota
+est plus petit que l'ensemble de CPU visibles, le pool démarre plus de porteurs
+que le quota n'en fait tourner, et ils se disputent les tranches.
+
+**Ce qui bloque** : lire `/sys/fs/cgroup/cpu.max` depuis un module du runtime
+qui n'a pas `std` à cet endroit — il faut une lecture de fichier sans `std` dans
+le seam hôte.
+
+**Garde** : un test unitaire de l'analyse de `cpu.max` (`max 100000`,
+`200000 100000`), et la règle de taille qui prend le minimum.
+
+---
+
+#### 199. Une lecture ou une écriture de flux en mode bloquant réveille son ouvrier toutes les `POLL_SLICE_MILLIS` au repos
+
+Pour qu'un `close()` atteigne une lecture ou une écriture bloquante sur toutes
+les plateformes, le worker attend la disponibilité par tranches de
+`POLL_SLICE_MILLIS` (`BlockingWait`, `native/net/sys/blocking_wait.rs`) au lieu
+d'un `recv` / `send` qui dort dans le noyau. Une connexion inactive tient donc
+un ouvrier qui se réveille vingt fois par seconde — le même coût que l'`accept`
+de §182, étendu à chaque flux en mode bloquant.
+
+**Ce qui le fermerait** : la même chose que §182 — une disponibilité attendue
+par le réacteur depuis le natif, que la fermeture réveille par l'abandon du
+socket plutôt que par un sondage.
+
+**Ce qui bloque** : la porte publique du runtime pour attendre un handle depuis
+Rust, absente (§182).
+
+**Garde** : un sample qui laisse une connexion inactive et lit le nombre de
+réveils de l'ouvrier pendant l'attente (la même porte de lecture que §139).
+
+---
+
+#### 208. L'injecteur cherche la plus ancienne tâche d'un porteur en balayant la file
+
+Trois regards de `concurrency/distribute/injector/route.rs` parcourent la file
+entière sous son verrou : `reclaim` (la première tâche que le porteur a publiée
+et que personne n'a prise), `own_reclaim_in` (l'échéance la plus proche parmi les
+siennes, pris à **chaque** parcage du porteur) et le balayage d'un `take` dont
+les entrées sont au fond. Le compteur par propriétaire (`super::Queues::owned`)
+rend exacte la sortie rapide « ce porteur n'a rien ici » — le cas courant, et le
+seul que `own_reclaim_in` rencontre dans un programme bien réparti — mais pas
+celui où il a des entrées et que la plus ancienne est derrière celles des
+autres : le balayage reste O(N) par regard, donc O(N²) sur une rafale que les
+pairs ne prennent pas.
+
+**Ce qui le fermerait** : une file par propriétaire — le pair qui prend n'a plus
+qu'à choisir une file non vide, un coût borné par le nombre de porteurs (≤ 64) —
+la même forme que §145 propose pour le verrou, et elle règle les deux coûts d'un
+coup.
+
+**Garde** : un test qui pousse N tâches d'un porteur derrière celles d'un autre
+et asserte que `own_reclaim_in` ne touche qu'un nombre borné d'entrées (la forme
+de `test_churn_without_a_release_keeps_the_queue_bounded` dans `wait/list.rs`).
+
+---
+
+#### 211. Rien ne peut demander à LLVM de ne pas inliner : un module, tout `internal`, aucune barrière
+
+Le compilateur émet **un seul module LLVM** où 133 des 134 fonctions sont `internal`, avec zéro `optnone`, zéro `noinline` (sauf les trois trampolines `$tail`) et aucun découpage en unités de compilation. L'inliner de LLVM n'a donc aucune frontière où s'arrêter, et l'unroller duplique les boucles à compte constant qu'il vient d'absorber : dans la build Voxel `-O2`, `@GpuBackend.draw` — **une méthode de 347 lignes** — fait **132 657 lignes d'IR, 12,4 Mo, 36,3 % du module**, 14 893 blocs de base, avec **100 sites d'appel à `VkMeshes_fill`** dans la même fonction (cinquante copies du chemin de création, cinquante de la mise à jour). `@AudioManager::__ctor`, 307 lignes de source, fait 2,8 Mo avec sa boucle de 8 variantes déroulée en 138 `fopen`/`fread`/`decode`. Le coût est l'icache de la fonction qui tourne à chaque image, plus le temps de compilation et d'édition de liens.
+
+**Ce qui le fermerait** : un moyen de marquer une frontière — un `@noinline` de langage, un niveau d'optimisation par fonction, ou une politique de découpage en unités (`--codegen-units` existe déjà, mais l'option n'est pas un défaut ni une décision par fonction). Aucun des trois n'existe aujourd'hui ; c'est une décision de conception, pas un correctif d'une passe.
+
+**Garde** : une fois le mécanisme choisi, un test IR qui asserte qu'une fonction marquée conserve son `define` distinct dans le module émis (la mesure qui compte étant la taille de la fonction après `-O2`, pas la présence de l'attribut).
+
+---
+
+#### 212. Le moteur d'invariants n'a pas de forme « un champ ≤ une constante »
+
+Le palier d'invariants de classe (`bounds/relational/invariant/`) dérive et vérifie des relations **entre deux champs** (`len ≤ cap`, `cap == data.length`). Il n'a aucune forme pour un champ borné par une **constante** : `Scene` n'a pas de champ `cap` valant `MAX_POINT_LIGHTS = 8`, `LightFlood` n'a pas de champ valant `QUEUE_CAP = 65536`. Tout ce qui incrémente ces champs les garde (`addLight` fait `if (self.lampCount >= MAX) return false;` avant d'écrire) — le fait manquant est exactement `lampCount ≤ 8`, et il est écrit à chaque site d'écriture.
+
+**Repro** (lecture, build Voxel `-O2`) : 38 sites `axle_panic_oob(…, i64 65536)` dans `@LightFlood.floodAdd`/`floodRemove` (l'indice est `lqn - 1`, borné par la constante) et 50 sites à littéral `8|16|32` dans `smalt` (`Scene.lightAt` bouclant sous `lightCount()`, `addLight` gardant l'écriture).
+
+**Ce qui le fermerait** : une moitié « un seul champ ≤ constante » dans `field_edges`, dont la source est le garde présent à **chaque** site d'écriture du champ — la forme exacte que `addLight` et `lpush`/`rpush` donnent déjà. Le plafond est un littéral ou une constante de classe, pas un autre champ.
+
+**Garde** : un test unitaire sur la dérivation (un champ borné par une constante à tous ses sites d'écriture produit la relation), plus un échantillon dont l'IR perd la borne.
+
+---
+
+#### 213. Le noyau de différences ne sait pas énoncer un invariant de produit
+
+`RenderTarget.depthAt` lit `depth[(y as i64)*self.w + x]` sous un test explicite `x < w && y < h`. Avec `x ∈ [0,w)` et `y ∈ [0,h)`, l'indice vaut au plus `h*w - 1` : la borne disparaîtrait si le moteur tenait `depth.length == w * h`, ce que font pourtant les deux seuls sites qui allouent le tampon (le constructeur et `resize`, `count = (w as i64)*h`). Le domaine raisonne en différences et en égalités de longueur entre champs ; **un produit de deux champs** n'y est pas une forme qu'il sait écrire.
+
+**Repro** (lecture, build Voxel `-O2`) : `smalt/src/render/soft/target.axle:143-147`, inliné dans `@GpuBackend.draw`.
+
+**Ce qui le fermerait** : une forme produit dans le domaine, ou — moins ambitieux et peut-être suffisant — faire de `length` un **champ** du tampon écrit à chaque allocation, de sorte que la relation redevienne `len == champ` là où le produit serait évalué une fois à l'écriture.
+
+**Garde** : un test du domaine sur `len == w*h` sous `x < w && y < h`, plus l'échantillon dont l'IR perd la borne.
+
+---
+
+#### 217. Cinq branches de garde de refcount par itération, et pourquoi LLVM les garde
+
+Le corps de boucle de `shared_rc_micro` porte deux vérifications de débordement (une par inc fusionné) et trois `switch` de sous-débordement, chacun avec un bras `0 → axle_panic_msg`. Aucune n'est éliminable aujourd'hui : `axle_shared_alloc` est un **appel opaque**, donc LLVM ne peut pas savoir que le bloc qu'il rend porte `strong == 1` et ne peut prouver aucune des vérifications fausse.
+
+Ce n'est pas un défaut à corriger — les gardes sont justes, pondérées froides, et bon marché devant l'allocation. C'est consigné parce que c'est la *raison* pour laquelle les comptes restent improuvables, et parce que ça borne ce que §215 peut rapporter : même la paire éliminée, il reste une décrémentation et son `switch`.
+
+**Repro** : le même banc à `-O3` — `grep -c axle_panic_msg` sur `fn:run`.
+
+**Ce qui le fermerait** : une métadonnée `!range` sur la valeur rendue par l'allocation, ou une porte qui dise à LLVM le compte initial — aucune des deux n'existe. Le repli (`axle_shared_alloc` est délibérément hors du fold native-IR, son `thread_local!` ne franchit pas la frontière) est la contrainte à lever d'abord.
+
+**Garde** : compter les branches de garde par itération dans l'IR de `run`.
+
+

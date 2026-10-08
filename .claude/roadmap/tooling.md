@@ -114,17 +114,8 @@ Source : `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md`.
 
 ### 16. Testing infrastructure
 
-Beyond the resumption checklist in §12, three coverage gaps need
+Beyond the resumption checklist in §12, two coverage gaps need
 dedicated infrastructure :
-
-#### 16.1 Concurrency / race fixtures
-
-Zero fixtures today exercising the runtime under multi-thread
-load. Need : refcount drop race (1k threads dec'ing the same
-ptr), mutex contention (100 threads on one key), spawn-join race
-(10k spawn+join cycles), arena re-entrance guard
-(`C-01`/`H-04`). Likely under `tests/stress/concurrency/` with
-manual `cargo test --release -p axle_runtime`.
 
 #### 16.2 Property-based tests (proptest)
 
@@ -452,10 +443,18 @@ Conséquence : le compteur sous-compte systématiquement les `frees`, et
 La signature dit que ce ne sont pas 55 bugs distincts — 48 des déficits sont à
 delta=1, et tout le sous-système `async` est à `N/0` (`async_fn_basic.axle` :
 `allocs=1 bytes=4 frees=0`, le slot de résultat de coroutine que
-`coro/types.rs:102` libère avec `libc::free`).
+`coro/types.rs:126` libère avec `libc::free`).
 
-**Ce que ça bloque.** Un gate d'équilibre sur tout le corpus, qui est ce qui
-aurait attrapé §39 et attraperait §41 sans que personne ait à deviner la forme.
+**Remesure requise.** Le partage ci-dessus vient d'une exécution ponctuelle, et le
+corpus a grandi depuis : c'est un balayage `--alloc-stats` sur tout le corpus
+qu'il faut refaire. Ce que la mesure doit montrer, pour que l'entrée tienne :
+`frees == allocs` reste un gate incorrect aujourd'hui, le compte actuel
+d'équilibrés / en déficit / sans allocation, et la signature `N/0` du sous-système
+`async`.
+
+**Ce que ça bloque.** Un gate d'équilibre sur tout le corpus : c'est la forme
+qui nomme une fuite d'elle-même, là où chaque cas a été trouvé en le cherchant
+un par un.
 Le compteur reste juste en **différentiel** — une forme contre son contrôle sur
 le même programme, ce que font les tests d'`alloc_stats` — et c'est la seule
 lecture sur laquelle s'appuyer d'ici là.
@@ -562,7 +561,7 @@ de ceux qu'une seule plateforme ne voit pas (§25, §57).
 Hors des cibles supportées aujourd'hui (Windows, Linux) : à reprendre le jour où
 macOS en devient une.
 
-`concurrency/sync/sys_unix.rs` ne parque un thread que sous Linux
+`concurrency/sync/platform/unix_futex.rs` ne parque un thread que sous Linux
 (`SYS_futex`). Le repli des autres unix — macOS d'abord — est une sieste de
 `FALLBACK_NAP` (200 µs) et un `wake` vide. `Condvar::wait` sans borne revient
 donc toutes les 200 µs : les workers du pool d'offload, une fois parqués,
@@ -578,6 +577,8 @@ sur aucune plateforme que la CI exerce, donc rien ne peut le vérifier avant
 qu'elle en exerce une (§88). Le garde à poser alors : un test du runtime qui
 compte les tours de `worker_loop` sur un pool sans travail pendant une durée
 fixe, sur la matrice macOS.
+
+---
 
 ### 94. Un symbole étranger lié deux fois, des deux côtés d'une frontière 🟡
 
@@ -681,3 +682,348 @@ racine écrit par `new_workspace_command` dans un répertoire temporaire. Il est
 rouge aujourd'hui quelle que soit la résolution choisie, et il reste la seule
 chose qui empêche la table `[workspace]` du scaffold de redevenir morte la
 prochaine fois qu'un des deux côtés bouge.
+
+---
+
+## §121 — Des sites attendent un enfant hors du watchdog, donc un échantillon qui ne rend pas la main fige encore la suite
+
+`crates/6-tools/axle_cli/tests/integration/run.rs` porte déjà la bonne garde :
+`run_under_watchdog(exe, RUN_TIMEOUT)` borne l'attente, draine les deux tuyaux,
+tue et récolte l'enfant à l'échéance, et rend un `RunOutcome::TimedOut` distinct
+d'un code de sortie. Ce qui manquait n'était donc pas la garde, mais les sites
+qui l'ignoraient en attendant l'enfant par un `Command::new(...).status()` ou un
+`.output()` nu.
+
+Le mode d'échec a été observé sur `net/http_loopback_chunked` construit en
+`-O3` depuis `tbaa_o3.rs` : `utime=0 stime=0`, `wchan=wait_woken`, CPU figé sur
+toute la fenêtre d'observation — un interblocage, pas une lenteur. Deux
+orphelins du même échantillon, à 8514 s et 6136 s écoulées, établissent que ça
+se reproduit. Le silence est le pire des symptômes : un échantillon qui ne
+termine pas ne fait pas échouer un test, il fige le binaire d'intégration
+entier, sans verdict et sans nommer l'échantillon — exactement ce à quoi
+ressemble une suite qui tourne encore.
+
+La cause de *cet* échantillon est `§117`, et c'est ce qui rend cette entrée
+nécessaire plutôt que redondante : réparer `§117` ne répare pas la garde. Le
+prochain échantillon qui ne rend pas la main reproduit exactement ceci, sur un
+sujet sans rapport.
+
+**Repro** : lancer la suite d'intégration avec un échantillon qui ne termine
+pas ; elle ne rend jamais la main, et il faut tuer le binaire à la main. Pire,
+le processus enfant survivant tient le verrou de `target/`, donc la course
+suivante attend un verrou détenu par un test mort — deux pannes pour une.
+
+**Ce qui reste** : les sites qui attendent encore un enfant sans échéance, tous
+par `.output()` — `stdlib_uses.rs`, `alloc_stats.rs`, `incremental_workspace.rs`,
+`print_nullable.rs`, `gather_prefetch_opt.rs`, `param_ref_attrs_opt.rs`, et
+`profile_deadline.rs`. Ce dernier mesure l'écoulé et le compare à `PATIENCE`,
+mais l'attente elle-même n'est pas bornée : le `--timeout` qu'il passe va au
+binaire mesuré, il ne protège pas le test. La plupart de ces fichiers sont hors
+de la suite du *definition of done*, donc le prix d'un blocage y est plus bas
+que dans `tbaa_o3.rs` — c'est le même défaut, et il se referme de la même façon.
+
+**La garde qui reste à poser** : router ces sites par `run_under_watchdog` et
+faire du repli d'un `TimedOut` un échec qui nomme l'échantillon. Le meurtre n'est
+pas un détail de politesse, c'est la moitié de la garde : sans lui l'orphelin
+garde le verrou et la course suivante ne démarre pas.
+
+---
+
+## §129 — Un chemin cité hors des racines du gate échappe à `axle_doccheck` 🟡
+
+`axle_doccheck` ne retient comme *claim* un span entre backticks que s'il
+commence par l'une des sept racines du dépôt — `crates/`, `tools/`, `tests/`,
+`docs/`, `web/`, `.claude/`, `.github/` (`crates/7-dev/axle_doccheck/src/checks/paths.rs:121`).
+C'est ce qui rend la vérification **close** : un span qui commence par l'une
+d'elles affirme sans ambiguïté qu'un fichier existe, là où `foo/bar` en prose
+n'affirme rien.
+
+Le coût est apparu en clair : trois citations d'un fichier qui n'a jamais existé
+ont survécu à un run vert — `crates/4-runtime/axle_runtime/src/concurrency/coro/io.rs`,
+`crates/4-runtime/axle_runtime/src/concurrency/thread/os.rs`, et
+`.claude/docs/concurrency/README.md`, toutes nommant `native/net/async_io_sys.rs`
+(le vrai découpage est `native/net/async_io.rs` +
+`native/net/sys/{sys_unix,sys_windows}/`). Les trois sont corrigées ; rien ne
+tient la correction. Repère qui les a laissées passer : aucun de ces spans ne
+commence par une racine, donc aucun n'a été examiné.
+
+**L'asymétrie, et c'est elle qui rend le trou surprenant.** Le résolveur sait
+déjà lire un chemin relatif à une crate : `paths.rs:43-50` essaie le répertoire
+de la crate en second, pour la raison que « a comment inside a crate addresses
+its own crate too ». Mais `as_path_claim` refuse ces spans **avant** que le
+résolveur les voie — la moitié qui résout accepte ce que la moitié qui détecte
+ne reconnaît pas.
+
+**Pourquoi ce n'est pas un simple élargissement.** Admettre tout span qui résout
+sous la crate crierait au loup sur la prose module-relative : un commentaire dans
+`axle_runtime/src/` qui écrit `concurrency/task.rs` désigne
+`src/concurrency/task.rs`, et le gate le signalerait comme absent. C'est
+précisément l'échec que la page de doc-integrity dit vouloir éviter — un gate qui
+crie au loup est un gate que quelqu'un fait taire.
+
+**Ce qu'il faut trancher avant d'écrire la garde** : quelles formes sont des
+claims (une extension de fichier source ? un premier segment qui existe déjà
+quelque part dans le dépôt ?) et lesquelles restent de la prose. La garde doit se
+voir rouge sur les trois sites ci-dessus, et **verte** sur un commentaire
+module-relatif légitime — les deux moitiés, ou elle ne vaut rien.
+
+## §138 — Le garde du contrat de slot ABI ne voit pas une variante classifiée mais absente de sa liste 🟡
+
+`contract_tests.rs` tient le contrat de transport par une liste :
+`every_hir_type_variant` rend les trente représentants que les balayages
+parcourent. Trois gardes l'entourent : les discriminants doivent être distincts,
+chaque représentant doit s'accorder avec la SSOT `HirType::is_handle_portable`,
+et le compte rendu doit valoir trente.
+
+**Le trou** : une variante ajoutée à `HirType` et **oubliée** dans la liste. Les
+trois gardes restent verts : les trente représentants sont distincts, chacun
+s'accorde avec la SSOT — la question n'est posée que sur ceux qui sont là —, et
+le compte vaut toujours trente. La variante n'est jamais balayée, et rien ne le
+dit.
+
+**Repro** : ajouter une variante à `HirType` en lui donnant ses deux bras
+obligatoires — `ty::classify::is_handle_portable`, qui est un `match` total, et
+le mapper de types —, ne pas toucher `every_hir_type_variant`, puis
+`cargo test -p axle_codegen hir_codegen::concurrency::contract_tests` — vert.
+
+**Ce qui le bloque** : aucun construit stable ne relie la taille de la liste au
+nombre de variantes de l'énumération. `core::mem::variant_count` est la réponse
+exacte et n'est **pas stable** — vérifié sur la toolchain pinned du dépôt, où le
+compilateur Rust rend l'erreur de fonctionnalité instable de la bibliothèque
+(`rust-lang/rust#73662`). Une macro qui générerait les deux depuis une source
+unique demanderait de capturer un *pattern* et une *valeur* par ligne, et le
+`matches!` qui les recollerait est une seconde orthographe à tenir — de la
+complexité pour garder un garde.
+
+**Ce qui le fermerait** : l'absence de construit stable ne ferme pas la question,
+parce que la mécanique maison du dépôt est la passe `axle_internal_lint`, dont le
+corpus contient tous les fichiers, tests compris, et qui parse chaque source une
+fois. Une règle d'**égalité d'arité** — les bras du `match` nommant une variante
+de `HirType` valent la longueur du `vec!` de `every_hir_type_variant` — rejette le
+trou : une variante correctement portée ailleurs mais absente de la liste fait
+trente-et-un bras contre trente entrées.
+
+**Garde qui le tiendrait fermé** : la règle d'arité, avec un fixture qu'elle doit
+rejeter et un qu'elle doit accepter. Si la transcription doit rester, le littéral
+trente avec le commentaire qui dit **pourquoi il n'est pas dérivable** — sans quoi
+le prochain lecteur le juge redondant avec `variants.len()` et le supprime, ce qui
+retire le seul garde du trou.
+
+---
+
+## §150 — Le garde du seam d'environnement ne voit pas un lecteur qui ne cache pas 🟡
+
+`env_read_is_primed` tient deux moitiés : aucun fichier hors de sa table n'appelle
+`os_env::{is_set, read_ascii}`, et `os_thread::spawn` appelle le `prime` de chaque
+ligne. Une ligne est une **paire** — le fichier lecteur, et le prime qui répond de
+lui — précisément pour qu'on ne puisse pas ajouter l'un sans l'autre.
+
+**Le trou** : une ligne dont le fichier appelle bien `os_env`, dont le `prime` est
+bien appelé, et qui **relit** pourtant l'environnement à chaque fois. Les deux
+moitiés restent vertes et l'invariant du seam — chaque lecteur cache, puis plus
+personne n'interroge l'environnement — est violé : `prime()` force un appel à la
+fonction de lecture, il ne force pas cette fonction à cacher.
+
+**Repro** : donner à `host/cpu_count.rs` un `from_env()` qui appelle
+`os_env::read_ascii` sans consulter de cache, garder `cpu_count::prime()` dans
+`concurrency/thread/os_thread.rs`, puis `cargo test -p axle_internal_lint` — vert. La
+première création de fil lit, et chacune des suivantes refait un parcours de
+`environ` : la fenêtre de `setenv` que le seam existe pour fermer est rouverte
+au moment précis où le processus a le plus de fils.
+
+**Ce qui le bloque** : « cette fonction cache-t-elle ? » est une propriété de
+flux, pas de forme. Le proxy structurel — l'appel au seam doit être précédé du
+chargement d'un `static` dans le même corps — décrit la forme que les quatre
+lecteurs ont aujourd'hui et se tairait sur un cinquième écrit autrement. Un proxy
+qui se tait sur une écriture correcte finit par être élargi jusqu'à ne plus rien
+dire.
+
+**Ce qui le fermerait** : déplacer la garde de la porte vers la **forme**, comme
+le dépôt le fait déjà pour les tables gelées. `os_env` expose une lecture qui rend
+la valeur *avec* son cache — `os_env::cached(name, |buf| …)`, le `static` porté par
+la fonction elle-même — et le seam cesse d'offrir un `read_ascii` nu. Un lecteur
+ne peut alors plus s'écrire sans cache : il n'y a pas d'appel qui le permette.
+
+**Garde qui le tiendrait fermé** : les quatre lecteurs réécrits sur
+`os_env::cached`, l'ancien `read_ascii` retiré du seam, et les deux moitiés
+d'`env_read_is_primed` inchangées. Supprimer la porte est ce qui rend la règle
+tenable, là où une troisième passe ne peut que décrire la forme qu'elle espère.
+
+## §193 — Rien ne refuse une image qui active les piles d'ombre (CET) 🟡
+
+La bascule de tâche est un `ret` sur une pile que le matériel n'a pas vue
+appeler : avec les piles d'ombre utilisateur de CET actives, le premier retour
+de bascule lève `#CP` et tue le processus. L'invariant est écrit (en-tête de
+`stack/switch/mod.rs` : l'image ne doit pas porter `/CETCOMPAT` sur Windows, ni
+la propriété `SHSTK` sur Linux), et rien ne le vérifie — le runtime ne sonde
+pas, la CLI n'a aucune garde sur sa ligne de lien.
+
+**Repro** : lier un programme Axle avec `/CETCOMPAT` sur une machine Windows 11
+compatible CET (ou, sous Linux, glibc avec SHSTK actif et tous les objets
+porteurs de la propriété), puis faire un `spawn` → `#CP` à la première bascule.
+
+**Ce qui bloque** : les deux gardes bon marché sont hors du runtime — (a) un
+gate qui vérifie que la CLI ne passe jamais `/CETCOMPAT` ni `-z shstk` ; (b) une
+sonde au démarrage du porteur (Windows : `GetProcessMitigationPolicy`,
+`ProcessUserShadowStackPolicy` ; Linux : `arch_prctl(ARCH_SHSTK_STATUS)`) qui
+abandonne avec un diagnostic nommé — dont les constantes restent à établir.
+
+**Garde** : pour (a), un fixture que le gate doit rejeter (une ligne de lien
+avec `/CETCOMPAT`) et un qu'il doit accepter.
+
+## §194 — Aucun test de bout en bout ne voit le `probe-stack` d'un thunk de `spawn` ou de `join` 🟡
+
+`post_link::stamp_stack_probes` pose l'attribut `probe-stack` sur chaque
+définition du module après le pliage, décidé par
+`TargetSpec::probes_its_own_stack` ; le test de `post_link` le vérifie sur un
+module construit à la main. Aucun test ne le vérifie sur les corps que le
+compilateur synthétise vraiment — le thunk de `spawn`, la reprise d'un join, les
+opérations d'arène — à partir d'une source.
+
+**Ce qui bloque** : construire à la main le HIR d'un programme avec `spawn` et
+`join` est lourd ; la voie raisonnable est un sample.
+
+**Garde** : un `compile_pass` émis en `--emit=llvm` pour une cible Linux, où
+chaque ligne `define` porte un groupe d'attributs contenant `"probe-stack"`.
+
+## §195 — Une méthode de classe stdlib portant `@link` échapperait à l'export des attentes 🟢
+
+`build_modules/wait_export.rs` retrouve le propriétaire d'une fonction importée
+par `link_symbol ?? mangle(chemin, nom)`. Pour une méthode, l'importeur
+synthétise son symbole par `mangle_method` et ignore le `link_symbol` de
+l'export : une méthode de classe du stdlib qui porterait `@link` ne serait pas
+retrouvée, et son fait `@wait(parks)` ne se propagerait pas à ses appelants. Il
+n'en existe aucune aujourd'hui.
+
+**Ce qui le fermerait** : soit une assertion dans `wait_export` qu'aucune
+méthode propre ne porte de `link_symbol`, soit la synthèse de méthode native
+qui honore le `link_symbol` de l'export.
+
+**Garde** : l'assertion, rouge sur une méthode `@link` ajoutée à un fixture du
+build.
+
+## §203 — `fact-write-outside-setter` ne connaît que les setters de `HirLocal` / `HirParameter` / `HirFunction` 🟢
+
+La règle CONV-040 d'`axle_internal_lint` dérive son sujet des méthodes
+`set_<fait>` déclarées par un `impl` inhérent sur `NODE_STRUCTS`
+(`impl_target_is_node` dans `crates/7-dev/axle_internal_lint/src/passes/hir_fields.rs`),
+et ne voit une écriture que sur une expression qu'elle sait être un nœud — un
+appel `current_local` / `current_param` / `current_fn` ou un identifiant lié à
+l'un d'eux (`is_hir_node_expr` dans
+`crates/7-dev/axle_internal_lint/src/passes/confine/walk.rs`). Trois setters existent hors de
+ces trois structs : `HirSpawn::set_result` (écrit par
+`hir_analyses::thread_result_release`), `HirJoinCreate::set_elem_drop`
+(`hir_analyses::join_release`) et `HirProgram::set_uses_arena`
+(`hir_analyses::arena_usage`). Une affectation nue `spawn.result = …` hors de
+ces passes passerait sans rouge ; seule la relecture la tient.
+
+**Ce qui bloque** : le sujet est un ensemble de **noms de champ**, pas de
+couples (struct, champ). Ajouter `HirSpawn` / `HirJoinCreate` / `HirProgram` à
+`NODE_STRUCTS` ferait de chaque `.result` / `.elem_drop` / `.uses_arena` un
+fait, quel que soit le type du receveur, et élargirait du même coup les deux
+autres règles qui lisent cette liste (CONV-001, CONV-004). Et l'ancre ne
+reconnaît pas ces nœuds : un `HirSpawn` arrive par un motif
+`HirExprKind::Spawn(spawn)`, un `HirProgram` par un paramètre `&mut
+HirProgram`, ni l'un ni l'autre par un accesseur. Il faut une table de setters
+par struct et une ancre par struct (motif de variante, paramètre typé).
+
+**Garde** : dans `tests/passes.rs`, une source qui écrit `spawn.result = …` sous
+`if let HirExprKind::Spawn(spawn) = &mut e.kind` hors du dossier déclarant,
+que la règle doit refuser, et la même écriture par `spawn.set_result(…)`
+qu'elle doit accepter.
+
+## §204 — Une construction croisée plie le stdlib et le runtime de l'hôte dans le module de la cible 🟡
+
+`stdlib.bc` et `runtime.bc` sont compilés une fois, pour la cible du
+compilateur qui les embarque. `axle build --target x86_64-unknown-linux-gnu` sur
+un hôte Windows les plie tels quels dans un module Linux : les avertissements de
+triplet et de data layout s'affichent, et chaque `@target(os = …)` du stdlib
+garde le bras de l'hôte — le `.ll` appelle `@_getpid` sur Linux.
+
+**Repro** : `pidrepro.axle` contenant
+`use std::sys::process::pid; fn main() : i32 { if pid() > 0 { return 0; } return 1; }`,
+puis `axle build pidrepro.axle --target x86_64-unknown-linux-gnu --emit=llvm` sur
+Windows ; le module émis appelle `@_getpid`.
+
+**Ce qui bloque** : un seul blob par build du compilateur. Une construction
+croisée demande des blobs par cible, ou une compilation du stdlib par cible.
+Refuser un blob dont le triplet n'est pas celui de `--target` dans
+`compiler/fold.rs` casserait toutes les constructions croisées d'aujourd'hui.
+
+**Garde** : un test d'émission qui construit pour une `--target` autre que
+l'hôte et vérifie que les appels du module plié sont ceux de cette cible.
+
+---
+
+#### 209. La table « les dix plus gros fichiers » de `sema/tree.md` est tenue à la main et ne se régénère pas
+
+`.claude/docs/sema/tree.md` porte le même fait deux fois : une table écrite à la
+main (les dix plus gros fichiers de `src/`) et, plus bas, le bloc d'inventaire
+généré. Seul le second est vérifié — `stale-inventory` ne lit que les blocs
+encadrés, et `axle_doccheck -- --write` ne réécrit que ceux-là. La table avait
+donc dérivé sans que rien ne rougisse : `error/code.rs` y portait 631 quand le
+fichier en mesurait 649, `async_lowering/segments.rs` y portait un chemin devenu
+faux (le fichier est passé dossier), et sa légende affirmait « as the watchdog
+measures it » alors qu'elle comptait « les lignes au-dessus du premier module de
+test en ligne » — la mesure que l'en-tête de `file_length.rs` décrit
+explicitement comme fausse.
+
+**Ce qui a été corrigé** : les dix lignes et la légende, qui dit maintenant
+quelle mesure elle rapporte et que l'autorité est le gate.
+
+**Ce qui reste** : rien ne la régénère, donc la même dérive recommencera au
+prochain fichier qui grossit. La générer (une seconde passe sur le même registre
+que l'inventaire) ou la supprimer au profit du seul inventaire, qui porte déjà
+les comptes.
+
+**Garde** : une fois générée, la calibration habituelle de l'inventaire (un
+fichier ajouté, une ligne de plus) ; aujourd'hui aucun gate ne lit cette table.
+
+---
+
+#### 210. Le serveur MCP tourne sur le binaire release, et la recette de rebuild documentée construit le debug
+
+`~/.claude.json` lance le serveur `axle` par `./target/release/axle-mcp`. Or
+l'outil `axle_restart` documente « Rebuild first (`cargo build -p axle_mcp`) » —
+cargo construit alors `target/debug/axle-mcp`, que **personne ne lance**. Le
+serveur ne se rafraîchit donc jamais par cette voie : il faut
+`cargo build --release -p axle_mcp`.
+
+C'est un piège silencieux, pas une simple tracasse : le compilateur est **lié
+dans le binaire**, donc un serveur en retard rend des verdicts qui ont l'air
+normaux et sont faux. Constaté de première main — un `axle-mcp` du 2026-09-30
+servi alors que HEAD était du 2026-10-06, soit après le commit `one Future<T>` :
+le serveur typait `spawn` en `Task<i32>` (nom qui n'existe plus dans l'arbre,
+`E0014 Undefined type: Task`) et refusait `await` sur des handles qu'il croyait
+être des threads, ce qui faisait « échouer » tout `compile_pass/concurrency/`.
+Le CLI, lui, refuse de rendre un verdict quand sa stdlib est périmée (sortie 1,
+« built from an older standard library ») — donc la voie MCP est la seule à
+mentir en silence.
+
+**Repro** : `ps -eo cmd | grep axle-mcp` montre `./target/release/axle-mcp` ;
+`stat -c %y target/release/axle-mcp` contre `git log -1 --format=%ci`.
+
+**Ce qui le fermerait** : que `axle_restart` construise le **release** (ou lise
+le chemin réellement lancé depuis la config et reconstruise celui-là), et — la
+moitié qui compte — que le serveur **refuse** de répondre quand son binaire est
+plus vieux que HEAD, au lieu de rendre un verdict périmé. Un serveur qui se
+déclare périmé (`axle_doctor` le détecte déjà pour la stdlib) doit faire échouer
+les outils d'analyse, pas les laisser répondre.
+
+**Garde** : un test qui reconstruit un binaire factice en retard et vérifie
+qu'`axle_doctor` (ou chaque outil) refuse, plutôt que de répondre.
+
+---
+
+### 225. Trois gardes de la branche tasks ne verrouillent que la moitié de ce qu'ils annoncent 🟡
+
+- `integration/atomic_inline_ir.rs` vérifie la présence de `atomicrmw`, `cmpxchg`
+  et `load atomic`, jamais `seq_cst` : un `Ordering::Relaxed` dans `ops/atomic.rs`
+  le laisserait vert. Asserter `seq_cst` (et `seq_cst seq_cst` pour `cmpxchg`).
+- `integration/synchronized_monitor_ir.rs::test_a_shared_monitor_keeps_its_lock`
+  cherche `@axle_mutex_lock` dans tout le module, `declare` compris : filtrer sur
+  `call`.
+- `compile_pass/concurrency/async_frame_string_thrown_other_path_released.axle` ne
+  joue que `outer(false, "x")` ; le chemin `throw Boom(label)` — celui que le
+  correctif doit laisser intact — ne s'exécute jamais. Ajouter `outer(true, "y")`
+  attrapé, sous `ALLOC_BALANCED`.

@@ -14,14 +14,32 @@
 #### 10.1 Oversize files (> 450 LoC) — split needed
 
 The cap is `axle_internal_lint` `file-too-long`'s (CONV-017), which scans only
-`.rs`; the rows below are the `.axle` files it cannot see, so this list is read
-off the stdlib rather than derived from the rule.
+`.rs`; a `.axle` file over the cap is invisible to the rule, so the ones taken up
+here are read off the stdlib by hand. The demo programs under `tests/programs/`
+also exceed the cap and are not listed: they are sample sources, not shipped
+surface.
+
+Repro for the whole table: `for f in $(find crates/5-stdlib/axle_stdlib/axle -name '*.axle'); do n=$(wc -l < "$f"); [ "$n" -gt 450 ] && echo "$n $f"; done | sort -rn`.
+
+A verdict of **one subject** means the file reads as a single responsibility the
+cap misprices; a verdict naming a seam is a CONV-018 split, and is soft
+(judgement, not a rule the lint can hold).
 
 | Fichier                                       | LoC | Recommandation |
 |-----------------------------------------------|-----|----------------|
-| `axle_stdlib/axle/io/io.axle`                 | 1058 | CONV-018 split: 9 classes in one file (File, File{Input,Output}Stream, ByteArray{Input,Output}Stream, Buffered{Reader,Writer}, PrintWriter, Scanner) → `io/streams/`, `io/buffered/`, `io/scanner.axle`. Soft/judgment item. |
-
-(Track new oversize as they appear.)
+| `axle_stdlib/axle/text/text.axle`             | 1330 | One subject: the free functions over the primitive `string` its module doc names. Its single class, `StringBuilder` (a mutable byte buffer, the last third), is where a seam would be if one were wanted; the free functions are not. |
+| `axle_stdlib/axle/io/io.axle`                 | 1066 | CONV-018 split: 9 classes in one file (File, File{Input,Output}Stream, ByteArray{Input,Output}Stream, Buffered{Reader,Writer}, PrintWriter, Scanner) → `io/streams/`, `io/buffered/`, `io/scanner.axle`. Soft/judgment item. |
+| `axle_stdlib/axle/text/json.axle`             | 843 | CONV-018 split along the two surfaces its own module doc names: validation (`jsonValidate` + the recursive-descent parse) and the stringification helpers (escape / quote / primitive converters). Soft/judgment item. |
+| `axle_stdlib/axle/collections/hashmap.axle`   | 656 | One subject: one pure-Axle SwissTable `HashMap<K, V>`; the private `__*` helpers are its own internals. |
+| `axle_stdlib/axle/net/net.axle`               | 615 | One subject: the TCP transport (`Wire`, `Socket`, `ServerSocket`, `InetAddress`) plus the two stream adapters, whose whole job is to carry `std/io`'s method shapes exactly so conformance stays a one-word change — adapters beside the socket that mints them. |
+| `axle_stdlib/axle/collections/arraylist.axle` | 597 | One subject: one `ArrayList<T>`; the `__introsort*` / `__radixSort` family is the private sort backend of the same buffer. |
+| `axle_stdlib/axle/text/boxing.axle`           | 581 | One subject: the radix (binary / hex / octal) surface the primitive-method table has no row for, plus the two static-utility facades (`Float`, `Char`) it likewise does not admit. |
+| `axle_stdlib/axle/io/path.axle`               | 572 | One subject: `Path` and the lexical helpers it is built from; the ISO C stdio bindings are a confinement inside it, not a second subject. |
+| `axle_stdlib/axle/concurrent/concurrent.axle` | 569 | CONV-018 split along the five groups its section banners name (async, locks & conditions, channels, atomics, synchronization aids): 10 classes + 2 traits in one file. Soft/judgment item. |
+| `axle_stdlib/axle/time/datetime.axle`         | 508 | One subject: UTC calendar time over `i64` millis, with `LocalDateTime` as its single class. |
+| `axle_stdlib/axle/text/version.axle`          | 489 | One subject: SemVer 2.0.0 parse / validate / compare — free functions over one grammar, no class. |
+| `axle_stdlib/axle/text/url.axle`              | 455 | One subject: RFC 3986 percent-encoding plus best-effort component decomposition — free functions, no class. |
+| `axle_stdlib/axle/net/httpcall.axle`          | 451 | One subject: one request built and sent, with `HttpRequest` as its single class. |
 
 #### 10.2 Folder re-clustering proposed
 
@@ -116,18 +134,17 @@ quatre endroits où la même décision est prise plusieurs fois.
   rendre un pointeur aligné). Un bit de tier dans l'en-tête fermerait la
   question, comme `STRING_STATIC_LEN_TAG` le fait déjà pour les chaînes.
 - **Trois arrondis à la puissance de deux, deux disciplines d'overflow** :
-  `mem/arena.rs::align_up` (plain `+`, borné par `CHUNK_SIZE` — argumenté en
+  `mem/arena/chunk.rs::align_up` (plain `+`, borné par `CHUNK_SIZE` — argumenté en
   commentaire), `mem/recycle/block_cache.rs::class_bytes` et
   `mem/heap/memory.rs::round_up_to_huge` (saturants tous les deux). Un helper commun
   paramétré par la discipline retirerait le risque qu'une quatrième copie
   choisisse au hasard.
-- **Trois caches thread-local divergents** — `mem/arena.rs`
+- **Trois caches thread-local divergents** — `mem/arena/chunk.rs`
   (`MAX_FREELIST_CHUNKS = 8`), `mem/recycle/block_cache.rs` (`DEPTH_CAP = 64`, servant
-  `shared_cache`), `concurrency/frame_pool.rs` (`BUCKET_CAP = 1024`), avec des
-  politiques cross-thread différentes (`frame_pool` se désactive dès qu'un
-  thread est spawné, le cache de blocs laisse n'importe quel thread recycler).
-  Un `BoundedFreeList` commun rendrait la politique explicite par site au lieu
-  d'implicite.
+  `shared_cache`), `concurrency/frame_pool.rs` (`BUCKET_CAP = 1024`), trois
+  plafonds et trois structures pour une même politique (n'importe quel thread
+  recycle dans son propre cache, borné). Un `BoundedFreeList` commun rendrait
+  la politique explicite par site au lieu d'implicite.
 - **La classe de taille de `shared_alloc` est recalculée à l'exécution**
   (`mem/recycle/block_cache.rs::class_bytes` / `class_index`) alors que `sizeof(T)` est
   une constante LLVM au site d'appel (`alloc/heap.rs`). Les deux sont déjà des
@@ -626,4 +643,155 @@ que par une valeur `own` / `new` — un emprunt est E0513). L'argument tient pou
 valeur du champ ; il n'est vérifié pour aucun de ses **slots**. Aucune forme
 mesurée ne le casse aujourd'hui (`a.items[0] = b.items[0]` entre deux classes rend
 un seul `drop()`) : la même analyse deny-par-défaut, portée sur un champ, la
-remplacerait par une preuve.
+remplacerait par une preuve. **Remesure requise** pour ce témoignage : c'est un
+compteur de `drop()` sur une forme, à refaire contre un corpus qui a grandi, et
+un seul `drop()` reste ce que la mesure doit montrer.
+
+## §165 — Un handle de tâche est un `i64` nu dans tout le runtime 🟢
+
+CONV-016 veut un newtype pour tout identifiant ; le runtime passe le handle d'une
+tâche, d'une coroutine, d'un timer ou d'une opération d'IO comme un `i64` nu —
+`TaskTable`, `WaitList` (`Waiter::Task { handle, home }`), `wake_task_homed`, `handle_bind`, le
+réacteur (la clé d'armement), les entrées `extern "C"` que le codegen appelle. Un
+`i64` de résultat élargi et un handle sont donc interchangeables pour le
+compilateur Rust, et l'échange n'est visible qu'à l'exécution.
+
+**Ce qui bloque** : la frontière C. Le codegen passe et reçoit des `i64`, et le
+réacteur garde la clé dans le mot utilisateur du noyau. Un `TaskHandle(i64)`
+`#[repr(transparent)]` traverse l'ABI sans coût, mais le changement touche chaque
+signature `extern "C"` du runtime et chaque module de `concurrency/` : il se fait
+en une passe dédiée, pas au détour d'un correctif.
+
+**Garde qui le tiendrait fermé** : une passe d'`axle_internal_lint` qui refuse
+un paramètre ou un champ nommé `handle` / `*_handle` de type `i64` sous
+`axle_runtime/src/concurrency/` hors des `extern "C"`.
+
+## §188 — `io_abandon` tient un index socket → clés à côté de celui du réacteur 🟢
+
+`concurrency/coro/io_abandon.rs` garde, par fil, l'ensemble des clés que ce fil
+a armées pour chaque socket — à l'armement, au réarmement, au désarmement, à
+l'oubli des clés abandonnées et à la teardown — pour savoir quoi rendre quand un
+`close()` d'un autre fil lui poste le socket. Le réacteur tient déjà la même
+information dans sa propre table : deux index du même fait, écrits à cinq
+endroits.
+
+**Ce qui le fermerait** : une entrée du réacteur
+`axle_reactor_disarm_into(socket, out, cap) -> i64` (compter puis remplir, comme
+`forget_dropped`, mais en supprimant l'inscription noyau), qui laisserait
+`io_abandon` lire les clés au réacteur au lieu de les suivre.
+
+**Garde** : les tests de contrat de `io_poller_contract_tests.rs` sur l'abandon,
+inchangés, et la disparition de l'index.
+
+## §189 — La règle d'export des attentes est écrite une fois par script de build 🟢
+
+Le stdlib dérive le fait `@wait(parks)` de ses fonctions par point fixe sur ses
+modules (`crates/5-stdlib/axle_stdlib/build_modules/wait_export.rs`) ; le
+runtime, lui, exporte la déclaration seule depuis son propre `build.rs`. Les deux
+répondent pareil tant qu'aucun corps de `runtime/lang` n'atteint un natif qui se
+parque, mais la règle vit en deux endroits. Et les lignes de dispatch par trait
+sont re-clées deux fois : `build_by_trait` dans `axle_sema` (`pub(crate)`) et
+`rows_by_trait` dans `wait_export.rs`.
+
+**Ce qui le fermerait** : une porte
+`suspending::exported_waits(&[HirProgram], …)` dans `axle_hir_facts`, qui
+construit ses propres lignes de trait, appelée par les deux scripts de build.
+
+**Garde** : un test unitaire de cette porte, qui fasse exporter `Parks` à une
+fonction de bibliothèque atteignant un natif parqué par un récepteur de trait.
+
+## §190 — La politique de taille du pool de porteurs vit dans `host/cpu_count.rs` 🟢
+
+`AXLE_CARRIERS`, `MIN_CARRIER_COUNT`, `MAX_CARRIER_COUNT` et `carrier_count`
+sont dans `host/cpu_count.rs`, dont le fait hôte est `hardware_threads` ; la
+politique (combien de porteurs pour ce matériel) appartient au registre des
+porteurs.
+
+**Ce qui bloque** : le déplacement touche `carrier/registry.rs`,
+`thread/os_thread.rs`, et la passe `env_read_is_primed` d'`axle_internal_lint`,
+qui nomme `host/cpu_count.rs` et `cpu_count` comme site d'amorçage de la
+variable d'environnement — la passe et son test bougent avec.
+
+**Garde** : `env_read_is_primed` vert après le déplacement, sans entrée de liste
+blanche nouvelle.
+
+## §191 — Des noms de symboles runtime écrits en clair dans des messages d'invariant 🟢
+
+Six sites hors de la concurrence écrivent encore le nom du symbole dans le
+message de leur `expect_*` : `alloc/arena_finalizer.rs` (« axle_arena_finalizers_len
+answers an i64 count »), `alloc/transitions.rs` et `mem/malloc_array.rs`
+(« axle_shared_alloc returns a pointer »), `builtins/string_clone.rs`,
+`mem/prefetch.rs` (`__axle_llc_bytes`), `ops/magic_div.rs` (`axle_sdiv_magic`,
+un retour struct). Le symbole vient de `axle_common::abi`, le message le
+recopie : un renommage laisse un message qui ment.
+
+**Ce qui le fermerait** : lire la valeur par `hir_codegen::runtime::returned`
+(`of_call` / `narrow`), qui prend la constante `symbol::*` et refuse par
+`msg::runtime_return_wrong_kind` ; `magic_div` demande en plus un genre
+`Struct` dans `RuntimeReturn`.
+
+**Garde** : une passe de lint sur `"axle_` / `"__axle_` dans l'argument
+`invariant` d'un `downcast::expect_*` ou le message d'un `call_basic_value`.
+
+## §192 — `axle_coro_is_done` ne dit pas la question qu'il pose 🟢
+
+`axle_coro_is_done` (`symbol::CORO_IS_DONE`) répond « consommer ce handle
+est-il libre de bloquer ? » — la garde de réentrée de la machine — ce qui est
+plus étroit que ce que nomme `HandleIsDone`, le nœud HIR qui l'appelle, et que
+ce que dit le mot « done » : un handle absent répond prêt. Le nom n'en dit rien ;
+seul le doc de `TASK_IS_ALIVE` (`abi/symbol.rs`) le rappelle.
+
+**Ce qui le fermerait** : renommer le symbole (et le nœud) avec la question
+qu'il pose — un renommage ABI, donc le catalogue `runtime_fn`, la
+définition runtime et le lowering dans le même changement.
+
+**Garde** : le catalogue `runtime_fn` vert après le renommage, et aucune
+occurrence de l'ancien nom.
+
+## §200 — Le graphe des modules du runtime n'est tenu qu'en paires : ses cycles longs ne sont vus par rien 🟡
+
+La règle `runtime-module-cycle` d'`axle_internal_lint`
+(`passes/runtime_module_cycle.rs`) refuse un cycle de **deux** modules du
+runtime hors de sa liste `LISTED`, qui ne fait que rétrécir. Elle ne voit pas
+un cycle de trois modules ou plus, et il en reste : `carrier → thread →
+thread_finish → wait → carrier` (le drain du porteur lit la table de tâches,
+`os_pair` crée un `ThreadHandle`, la fin d'un fil attend par `wait_until`, et la
+conduite d'une attente fait un pas de porteur), et l'amas `coro` / `thread` /
+`task_table` hérité. Une composante fortement connexe peut donc grandir sans
+qu'aucune paire nouvelle n'apparaisse.
+
+**Repro** : extraire le graphe (`runtime_module_graph.rs`) et calculer ses
+composantes fortement connexes ; `carrier`, `wait`, `thread_finish`, `thread`
+et `coro` en partagent une.
+
+**Ce qui bloque** : une décision d'`@arch` sur le chemin chaud du parc —
+l'inversion `wait → carrier` (l'attente recevrait sa primitive de parc / de
+conduite par un contrat au lieu de nommer `carrier::run_step`) coûte-t-elle
+quelque chose sur le chemin rapide du parc ? Sans elle, un plafond de taille de
+composante ne pourrait que lister l'état actuel.
+
+**Garde** : une règle de lint sur la taille des composantes, avec une fixture
+`alpha → beta → gamma → alpha` qu'elle doit refuser et une fixture acyclique
+qu'elle doit accepter.
+
+## §201 — Des modules racine du runtime vivent dans un dossier qui a son `mod.rs` 🟢
+
+`lib.rs` déclare à la racine du crate, par `#[path]`, des fichiers qui sont
+dans un dossier dont le `mod.rs` est un autre module : `carrier_id`,
+`carrier_registry`, `carrier_deference` (dans `concurrency/carrier/`),
+`task_side`, `task_table`, `handle_bind` (dans `concurrency/task/`),
+`coro_round`, `coro_scheduler`, `io_poller` (dans `concurrency/coro/`),
+`thread_finish`, `spawn_args`, `spawn_latch`, `os_thread` (dans
+`concurrency/thread/`). Le dossier dit « sous-module », le chemin du module dit
+« voisin » : un lecteur qui suit `crate::carrier::…` ne trouve pas
+`carrier_registry`, et un lien `[`crate::carrier::registry`]` ne résout pas.
+
+**Ce qui bloque** : replier chacun comme enfant de son dossier peut recréer une
+paire que la règle `runtime-module-cycle` refuse — `task_side` devenu enfant de
+`task` refait `carrier ↔ task`, puisque le porteur nomme la face tâche — donc
+chaque déplacement demande de revérifier le graphe module par module, et
+certains devront rester voisins (ou sortir du dossier).
+
+**Garde** : `cargo run -p axle_internal_lint` vert après chaque déplacement,
+sans ligne nouvelle dans `LISTED` ; et, une fois tous traités, une passe qui
+refuse un `#[path]` de `lib.rs` pointant dans un dossier qui a son `mod.rs`.
