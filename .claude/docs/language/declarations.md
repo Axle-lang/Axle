@@ -46,12 +46,12 @@ The rule, its module key and its exemptions are in
 | Modifier | Effect |
 |---|---|
 | `pub` … `pub(crate)` … `pub(file)` … `pub(derived)` | **The visibility ladder** — `pub` optionally narrowed, never a `public` / `private` / `protected` keyword. On a top-level item, `pub` exports it **across the crate boundary** and its absence keeps it crate-private. On a class **member** — field or method alike — the rungs nest: the declaring class (a `struct`'s or `enum`'s: its file), `pub(derived)`, `pub(file)`, `pub(crate)`, `pub`. Sema enforces them at the one point each kind of access is built; the full rule, the module key and the exemptions are in [`sema/checks/visibility.md`](../sema/checks/visibility.md). See also [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
-| `static` | **Class-level, not per instance.** On a method: no receiver, called `Class::method(…)`. On a **class** field: one slot for the class, read as `Class::FIELD`, taking no space in any instance and no GEP offset. It requires a constant initialiser — nothing constructs a class-level slot per object, so there is no later moment at which it could be given a value — and today that value is materialised at each use, so a static field is a class-scoped **constant**. A `struct` field and an `enum` variant refuse it at parse: a struct is a value with no class behind it, and a variant is not storage. Written after the visibility, like every other field modifier. |
+| `static` | **Class-level, not per instance.** On a method: no receiver, called `Class::method(…)`. On a **class** field: one slot for the class, read as `Class::FIELD`, taking no space in any instance and no GEP offset. It requires a constant initialiser — nothing constructs a class-level slot per object, so there is no later moment at which it could be given a value — and that value is materialised at each use, so a static field is a class-scoped **constant**. A `struct` field and an `enum` variant refuse it at parse: a struct is a value with no class behind it, and a variant is not storage. Written after the visibility, like every other field modifier. |
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `self`); any other write is **E0004**. |
 | `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
 | `volatile` | (PARTIAL — not observed by codegen) |
 | `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`../memory/tiers/shared-refcount.md`](../memory/tiers/shared-refcount.md)) |
-| `async` | `async fn` only — the body is rewritten into a coroutine state machine (`hir_passes/concurrency/async_lowering`); calling it mints `Future<T>` and `await` drives the cooperative event loop of the awaiting thread (N machines interleave there; another thread runs its own loop over its own task table and reactor). Gates, each scoped to an `async fn` **body** — the same shapes are legal in an ordinary function: E0721 (no awaits in loops), E0722 (no awaits in `defer` / `synchronized` / `try`-with-`finally` / `try`-with-resources — a **bare `try`/`catch` around an `await` is allowed**, the NodeJS model), E0723 (no async main), E0725 (no arena), E0726 (a body must contain a suspension point). E0724 (spawn-of-async) is **retired** — `spawn` of an `async fn` runs the coroutine on the worker thread's own loop, and an `async fn` may `spawn` a `Task<T>` and `.join()` it across a suspension. Error handling is single-channel — a `throw` re-raises at the awaiting site and is caught by an in-body `try`/`catch`. `Async::sleep(ms) : Future<void>` is the base awaitable; `fut.timeout(ms)` resolves with a deadline or throws `TimeoutException` (caught by the same `try`/`catch`). `Async::all(futures)` / `await all futures` joins a `Future<T>[]` into one storable `Future<T[]>` (E0738 operand shape, E0739 arity). The awaitable stdlib IO surface: `Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.acceptAsync` (reactor: the OS event queue behind `io_poller` — epoll / kqueue / event ports / IOCP), `dnsResolveAsync` (a 4-worker blocking-offload pool). HTTP is not among them: `HttpClient::getAsync/postAsync` are written in Axle and `spawn` the exchange, answering a `Task<string>` whose `join()` is itself a suspension point. File IO has no async verbs yet — `readFileAsync` / `writeFileAsync` are not implemented. |
+| `async` | `async fn` only — the body is rewritten into a coroutine state machine; calling it mints `Future<T>`. See [`async fn`](#async-fn) below. |
 
 These modifiers span **three orthogonal channels** — keep them distinct:
 
@@ -63,6 +63,50 @@ These modifiers span **three orthogonal channels** — keep them distinct:
 3. **Writability of a binding/field** — `const` (binding) and `readonly`
    (field) reject post-init writes (E0004); `volatile` marks a field's reads
    ordered. They govern *mutation*, not ownership or sharing.
+
+### `async fn`
+
+The body is rewritten into a coroutine state machine
+(`hir_passes/concurrency/async_lowering`). Calling it mints a `Future<T>` and
+runs nothing; `await` drives the cooperative event loop of the awaiting thread,
+where several machines interleave. Another thread runs its own loop over its own
+task table and reactor.
+
+**What the body refuses.** Each gate is scoped to an `async fn` body — the same
+shapes are legal in an ordinary function:
+
+| Code | Refuses |
+|---|---|
+| E0721 | `await` inside a loop |
+| E0722 | `await` inside `defer` / `synchronized` / `try`-with-`finally` / `try`-with-resources — a bare `try`/`catch` around an `await` is allowed (the NodeJS model) |
+| E0723 | `async fn main` |
+| E0725 | an arena allocation |
+| E0726 | a body with no suspension point |
+| E0767 | anything that parks the task driving the machine: a `synchronized` block, or a call reaching a function that waits |
+
+E0724 (`spawn` of an `async fn`) is reserved and never emitted: `spawn` of an
+`async fn` drives the coroutine on the spawned task, and an `async fn` may
+`spawn` a `Future<T>` and `await` it across a suspension.
+
+**One error channel.** A `throw` re-raises at the awaiting site and is caught by
+an in-body `try`/`catch`.
+
+**The awaitables.**
+
+- `Async::sleep(ms) : Future<void>` is the base awaitable.
+- `t.timeout(ms)` resolves with a deadline or throws `TimeoutException`, caught
+  by the same `try`/`catch`.
+- `Async::all(futures)` / `await all futures` joins a `Future<T>[]` into one
+  storable `Future<T[]>` (E0738 operand shape, E0739 arity).
+- The awaitable stdlib IO: `Socket.connectAsync` / `readAsync` / `writeAsync`
+  and `ServerSocket.acceptAsync` arm the OS event queue behind `io_poller`
+  (epoll / kqueue / event ports / IOCP); `dnsResolveAsync` runs on the
+  runtime's elastic offload worker pool.
+- HTTP is not among them: `HttpClient::getAsync` / `postAsync` are written in
+  Axle and `spawn` the exchange, answering a `Future<string>` whose `await` is
+  itself a suspension point.
+- File IO has no async verbs: `readFileAsync` / `writeFileAsync` are not
+  implemented.
 
 ## Statement termination
 
@@ -160,8 +204,7 @@ fn name(p1 : T1, p2 : T2 = default) : R ! Exc1, Exc2 {
 - `! Exc1, Exc2` error set in the return type — see [§Exceptions](exceptions.md#exceptions)
 - Ownership prefixes on params: `mut name: T` (mutable borrow), `own name: T` (move/consume), nothing (read-only borrow)
 - Refcounted handles use the `Shared<T>` type (not a prefix): `fn f(x: Shared<Cell>)`
-- `inline fn name() : T { … }` forces inlining (`alwaysinline`); a function on
-  a call cycle or using the arena keeps `inlinehint`
+- `@inline(always | never)` on a function or method overrides the size-based inlining decision (`HirFunction::inline_request`); `always` beside `@heat(cold)` is **E0001**
 - Two parameters cannot share a name (**E0003**), except `_`: a `_` parameter
   binds no name, so it may repeat and the body cannot read it
 

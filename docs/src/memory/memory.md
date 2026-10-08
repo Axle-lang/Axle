@@ -16,6 +16,12 @@ user.
 If you only remember one sentence: **you write `new T(...)`
 everywhere, and the compiler proves the cheapest place to put it.**
 
+**What this page covers:** why there is no GC and no borrow checker · the four
+storage tiers and what each costs · how the compiler routes one `new T(...)`
+to one of them · the ownership keywords on parameters · the runtime
+guarantees you can rely on · `defer` for ad-hoc cleanup · the surprises to
+expect.
+
 ---
 
 ## First, the two classic places memory lives
@@ -109,7 +115,7 @@ don't choose — the compiler proves the right one.
 | **Stack**        | The object provably never escapes its declaring scope.                                           | free (frame reservation) | Frame pop. Zero `malloc`, zero `free`.                                        |
 | **Arena**        | The object escapes its scope but not the function — no `return` / `throw` / `spawn` / store into an escaping owner, and the class has no user destructor. | one bump of a pointer | Function exit resets the arena. **All** its objects released in `O(chunks)` time. |
 | **Heap (owned)** | The object outlives its scope but only one owner ever holds it.                                  | one `malloc`       | Single owner is dropped → `free`.                                                   |
-| **Shared**       | You wrote `new shared T(...)` (or the binding type is `Shared<T>`). Refcounted, cross-thread safe. | `malloc` + a 16-byte header | Atomic refcount decrement; last drop runs the destructor and frees.            |
+| **Shared**       | You wrote `new shared T(...)` (or the binding type is `Shared<T>`). Refcounted; the counter is atomic when another thread can reach it. | `malloc` + a 16-byte header | Refcount decrement; last drop runs the destructor and frees.            |
 
 The tiers form a ladder from cheapest to most flexible. The
 compiler always tries the cheapest tier that is provably safe and
@@ -119,15 +125,15 @@ walks up only when it has to:
    cheapest ───────────────────────────────────► most flexible
    Stack          Arena           Heap (owned)        Shared
    never escapes  escapes scope,  outlives scope,     multiple owners /
-   the scope      not the fn      single owner        crosses threads
-   frame pop      bulk reset      one free            atomic refcount
+   the scope      not the fn      single owner        another thread
+   frame pop      bulk reset      one free            reaches it
 ```
 
 The first three tiers are pure compiler decisions — you write
 `new T()` and the right one is picked, invisibly. The **Shared**
 tier is the one place you opt in explicitly, because a refcounted
-handle costs a reference-count update per copy — atomic when the
-value crosses a thread — and you should know when you're paying for
+handle costs a reference-count update per copy — atomic when another
+thread can reach the value — and you should know when you're paying for
 it. See [`Shared<T>` reference
 counting](./shared.md) for the full treatment.
 
@@ -203,7 +209,7 @@ fn make() : Point {
     return p;                          // one owner, freed at its drop
 }
 
-// (3) SHARED: you asked for a refcounted, cross-thread handle.
+// (3) SHARED: you asked for a refcounted handle another owner can hold.
 fn shared_use() : i64 {
     let p = new shared Point(3, 4);    // HIR: shared Point(3, 4)
     return p.x + p.y;                  // atomic dec at scope exit → free
@@ -297,7 +303,7 @@ still compiles to one pointer regardless. Only the *contract*
 differs, and that contract is what lets escape analysis work:
 
 - **Borrowed (default)** params cannot be stored, returned, or
-  sent to threads — they end with the call. Because the callee
+  sent to a task — they end with the call. Because the callee
   *cannot retain* a borrow, an allocation passed through a
   borrowed parameter is **proven not to escape the caller's
   frame** and can be stack-promoted.
@@ -305,9 +311,11 @@ differs, and that contract is what lets escape analysis work:
   ownership — same non-retention guarantee as a borrow.
 - **`own`** consumes the value; using it after the call is a
   compile-time error. Moving a value *into a field* also requires
-  `own` — storing a user object, enum value, or `Shared<T>` handle
-  into a field needs ownership, so a borrowed parameter cannot be
-  stored (**E0513**).
+  `own` — storing a user object or enum value into a field needs
+  ownership, so a borrowed parameter cannot be stored (**E0513**). A
+  `Shared<T>` handle is the exception: storing or returning one takes a
+  counted reference of its own, so a borrowed `Shared<T>` parameter may
+  be stored into a field or returned.
 - **Storing an owned buffer into an object moves it.** `h.w = mine`
   and `new Holder(mine)` give `mine`'s buffer to the object, whose
   teardown frees it, so reading `mine` afterwards is a compile-time
@@ -362,7 +370,8 @@ These properties hold for every program; no user opt-in.
 - **Arena allocations are bulk-released** at function return (and
   per-iteration when the compiler proves the body's allocations
   don't escape).
-- **`Shared<T>` is thread-safe** — the refcount inc/dec are atomic
+- **The `Shared<T>` counter is safe against a second thread** — when
+  the compiler cannot rule one out, the refcount inc/dec are atomic
   ops whose ordering guarantees the destructor on the last drop
   sees every write any prior holder made.
 - **Refcount overflow aborts** the process — reaching the 32-bit cap
@@ -450,8 +459,8 @@ see a `close()` for.
 ## Common surprises
 
 - **`Shared<T>` is not free.** Each refcount inc/dec is a
-  reference-count update — an atomic one when the value can cross a
-  thread, a plain read-modify-write otherwise. If you can prove
+  reference-count update — an atomic one when another thread can
+  reach the value, a plain read-modify-write otherwise. If you can prove
   single ownership, drop the `Shared` wrapper and let the compiler
   stack- or arena-promote the allocation.
 - **Arena objects do not run destructors.** The arena release is a
@@ -476,6 +485,20 @@ see a `close()` for.
   bug and exits.
 
 ---
+
+## Limitations
+
+| Limit | Why it holds |
+|---|---|
+| There is no garbage collector and no borrow checker | placement is a compile-time decision, so there is nothing to collect at run time and nothing for a user to annotate |
+| The tier of an object is not written in the source | `new T(...)` says *a new object*, never *which region*; the compiler picks |
+| An arena is freed only as a whole | an individual object inside one cannot be released early |
+| `defer` is per-block, not per-function | it fires when the block holding it exits, so a `defer` in a loop body registers and runs once per iteration, and one in a nested block runs before the block around it |
+| A cycle of strong `Shared<T>` references leaks | reference counting cannot detect a cycle; break one edge with `Weak<T>` |
+
+The limits a *specific* construct imposes — the escape analysis's refusals, the
+refcount transitions, the shared-ownership rules — belong to their own pages,
+linked below.
 
 ## See also
 

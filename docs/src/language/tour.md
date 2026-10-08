@@ -80,7 +80,8 @@ The class header places the base class and any traits in one
 The `:` list is the only supertype syntax. A trait may
 carry **default method bodies** (inherited by an implementer that omits
 the method) and an `impl Self` table that equips primitives with the trait
-without a `: Trait` clause. Pass a trait parameter as `dyn Trait` to
+without a `: Trait` clause — a table serves a single-method trait, since a
+branch names a type and not a method. Pass a trait parameter as `dyn Trait` to
 make the dynamic dispatch explicit:
 `fn process(r : dyn Reader) : i32 { return r.read(); }`.
 
@@ -165,7 +166,8 @@ Composite shapes :
 T[N]            fixed-size array, count known at compile time
 T[]             dynamic array (`malloc<T>(n)`), header carries length
 Shared<T>       refcounted handle — see the dedicated chapter
-Task<T>         result of `spawn expr` — consumed with `.join()`
+Future<T>       handle for spawned or async work — consumed once with `await`
+Thread          handle for a platform thread — consumed once with `.join()`
 ptr<T>          unsafe raw pointer for FFI (gated behind `unsafe { }`)
 ```
 
@@ -187,20 +189,23 @@ Two declaration forms:
 - `const` — immutable binding. Reassignment is rejected at compile
   time with **E0004 "Cannot assign to immutable variable"**, whether
   the write is direct (`x = …`), through a field (`x.f = …`), an
-  index (`x[0] = …`), or a deref (`*x = …`).
+  index (`x[0] = …`), or a deref (`*x = …`). The diagnostic is the one a
+  write through a `readonly` class field raises too.
 
 ```axle
-const MAX_LINES : i32 = 1000;        // immutable
+const MAX_LINES : i32 = 1000;        // immutable, module scope
 const pi  = 3.14159;                 // type inferred → f64
 
 fn main() : i32 {
     let count : i32 = 0;             // mutable
     count = 1;                       // ✓ allowed
-    // MAX_LINES = 0;                // ✗ E0004
+
+    const LIMIT : i32 = 10;          // a const may be local, too
+    // LIMIT = 0;                    // ✗ E0004
 
     let name = "Alice";              // type inferred → string
     println(name);
-    return count;
+    return count + MAX_LINES;
 }
 ```
 
@@ -625,11 +630,11 @@ constructor at all:
 
 ```axle
 class Holder {
-    r : Shared<Leaf>,      // E0740 — nothing ever assigns it
+    r : string,            // E0740 — nothing ever assigns it
 }
 
 class Holder {
-    r : Shared<Leaf> | null,   // ✓ genuinely optional, and the null is checked
+    r : string | null,          // ✓ genuinely optional, and the null is checked
 }
 
 class Holder {
@@ -644,16 +649,17 @@ the type already admits.
 The choice between the two is **value semantics vs identity**. A
 `struct` *is its fields* — copying it copies the data, and two copies
 with equal fields are interchangeable (think a 2-D point, an RGB colour,
-a size). A `class` *has an identity* — a binding refers to one object,
-assigning it shares that object, and it can carry methods, a
-constructor, and a base class:
+a size). A `class` *has an identity* — a binding refers to one object, and
+assigning it shares that object:
 
 | | `struct` | `class` |
 |---|---|---|
 | Assignment (`let b = a`) | copies the data | shares the object |
 | Identity | none — equal fields are equal | each `new` is a distinct object |
-| Methods / constructor | no | yes |
-| Inheritance / traits | no | yes |
+| Methods (`fn m(self)`) | yes | yes |
+| Constructor | no — the `{ … }` literal is how one is built | yes, `constructor(…)` |
+| Traits (`: TraitName`) | yes | yes |
+| Base class (`: Base`) | no | yes |
 | Created with | a `{ … }` literal | `new T(…)` |
 | Reach for it when | small plain data | behaviour, identity, or a lifecycle |
 
@@ -778,9 +784,14 @@ for the refcount lifecycle in detail.
 A parameter named `_` is the discard marker: it still takes its slot in the
 signature, but binds no name the body can read, so `fn f(_: u32, _: u32) : void { … }`
 is legal — two `_` parameters are not a name collision, since neither is
-reachable by name. A lambda's parameter list follows the same rule
-(`(_, _) => …` is fine), but repeating any other name, in a function's
-parameter list or a lambda's, is an error (E0003).
+reachable by name. A lambda's parameter list follows the same rule, but
+each parameter still carries its **type** — `(_ : i32, _ : i32) => 1`. An
+unannotated parameter takes its type from the function type the lambda is
+written against (the call site, or the `let`); `E0730` is the diagnostic
+for the case where no such type is available and the parameter stays
+unresolved. Repeating any name other
+than `_`, in a function's parameter list or a lambda's, is an error
+(E0003).
 
 ## Naming arguments at the call site
 
@@ -1014,24 +1025,40 @@ acquisition with a `defer` for its release.
 
 ## Concurrency
 
+Axle backs one handle type, `Future<T>`, with two execution surfaces, plus
+a platform thread for the case that wants a core of its own. The two surfaces
+are distinguished by **what carries the suspended work**, not by
+threads versus coroutines.
+
+### The task world — a stack you switch into
+
 ```axle
 fn heavyWork(x : i32) : i32 { return x * 2; }
 fn quickWork() : i32 { return 1; }
 
 fn main() : i32 {
-    let t : Task<i32> = spawn heavyWork(42);   // runs on a new OS thread
+    let t : Future<i32> = spawn heavyWork(42);   // a stack, handed to the pool
     let other : i32 = quickWork();
-    if (t.isAlive()) { /* still running */ }   // non-consuming peek
-    let result : i32 = t.join();               // block + take the result
+    if (t.isAlive()) { println("still running"); }   // non-consuming peek
+    let result : i32 = await t;                // waits for the end, takes the result
     return result + other;
 }
 ```
 
-`spawn f(args)` runs the call on a worker thread and returns a
-`Task<T>`. The execution model is read in the verb: a **Task is
-joined** (`.join()` blocks and takes the result, one-shot), a
-**Future is awaited**. The second world is `async fn` — its body
-compiles to a coroutine state machine, lazy until awaited:
+`spawn f(args)` takes a **function call** — never a block — and mints a
+stackful task: a stack taken from the thread's pool, switched into by hand.
+It returns a `Future<T>`, consumed once with `await`, which waits for the task
+to end and hands back its result. `.isAlive()` peeks without consuming
+— and without advancing anything: it answers `true` while the task is still
+owed a result. A `spawn` is handed to a **peer carrier** — another OS thread
+of the pool the first spawn boots — so the task and the frame that spawned it
+can run at the same instant. That holds from a plain frame and from inside a
+task alike: the pool is sized to the machine, and a task that spawns publishes
+its children to it. A task yields to the other tasks of its carrier at an
+`await` and at any wait the runtime owns — a channel, a lock, a latch, a
+`Thread.join`, `sleep`, a blocking socket call.
+
+### The async world — a state machine the loop drives
 
 ```axle
 async fn partA(x : i32) : i32 {
@@ -1050,10 +1077,54 @@ fn main() : i32 {
 }
 ```
 
+Calling an `async fn` runs no code: it registers a coroutine state machine
+and returns a `Future<T>`. `await` drives the cooperative event loop until
+that machine resolves. Nothing is blocked while it waits — the loop is free
+to advance every other pending coroutine.
+
+### Reading the verb
+
+One verb consumes a `Future<T>` — `await` — and the backing that answers it is
+a property of the handle, never a choice the consuming site makes: sema
+stamps no choice on the `await`, codegen emits one call, and the runtime
+reads the handle's own entry. A `Thread` is the third handle, and the one
+whose verb blocks:
+
+| Handle | Mint | Consume | Also | Carried by |
+|---|---|---|---|---|
+| `Future<T>` | `spawn f(args)` | `await t` | `t.isAlive()` — non-driving peek · `t.timeout(ms)` — bounded wait, returns `T` | a stack from the thread's pool |
+| `Future<T>` | call an `async fn` | `await t` | `t.isAlive()` · `t.timeout(ms)` | a saved state machine on the heap |
+| `Thread` | `Thread::run(f, args…)`, or `Thread::create(f, args…)` then `t.run()` | `t.join()` | `t.isAlive()` | a real platform thread |
+
+`t.timeout(ms)` is **not** an `await`: it waits for the handle with a
+deadline and returns the value directly, throwing `TimeoutException` on
+expiry. Writing `await t.timeout(ms)` is a type error. On expiry a coroutine
+is cancelled, while a `spawn`ed task runs on to its end with nobody waiting
+for its value.
+
+The wrong verb is a compile error in both directions: `.join()` on a
+`Future<T>` and `await` on a `Thread` are both **E0719**.
+
+`Thread` lives in `std::concurrent`, so a file that names it needs
+`use std::concurrent::Thread;` — the statics `Thread::run` and
+`Thread::create` are members of the class, not prelude words. The two surfaces
+give **concurrency** — how readily each gives the thread back is where they
+differ: a coroutine suspends at every `await`, so thousands share one loop,
+while a stackful task yields at an `await` or a runtime-owned wait, so a
+spawned function that makes neither runs to completion with the carrier to
+itself. A `spawn` reaches a core beyond the frame it came from — a peer
+carrier runs it beside the frame that spawned it, and the pool is sized from
+the machine — while a
+`Thread` buys a platform thread, and a core, per call, which is why it is
+proportionate to that one job rather than a third task world. See
+[Tasks and async](../concurrency/multithreading.md) for which surface a given
+problem wants, and what a `spawn` actually costs.
+
 The synchronisation primitives (`ReentrantLock`, `AtomicI32`,
 `BoundedChannel`, …) live in `std::concurrent` — see
-[Multithreading](../concurrency/multithreading.md) for the patterns
-and the async restrictions.
+[Concurrency primitives](../concurrency/concurrency-primitives.md) for the
+surface, and the [async restrictions](../concurrency/multithreading.md#restrictions)
+that apply inside an `async fn` body.
 
 ## Modules and imports
 
@@ -1175,6 +1246,36 @@ fn main() : i32 {
 See [SIMD and auto-vectorisation](../vectorisation/simd.md) for what each one
 maps to and how target-feature detection caps the permitted
 widths.
+
+## Limitations
+
+Places where the surface stops short of what the syntax may suggest:
+
+- **A `for … of` head iterates a range or an array only.** `for (v of xs)`
+  over a `T[]` or `T[N]` is fine; over an `ArrayList` or a `string` it is
+  `E0517`. Index a collection over `0..items.size()` instead.
+- **A `struct` pattern destructures a `class`, not a `struct`.** Sema
+  admits a value-type scrutinee and codegen stops with an internal error.
+  See [Pattern matching → Limitations](./pattern-matching.md#limitations).
+- **`@derive` takes a non-generic class.** Deriving on a generic class is
+  unsupported, and `@derive` on an `exception` is rejected outright — an
+  exception implements no trait.
+- **A `struct` default must be a constant.** `field : T = v` on a struct is
+  evaluated at each literal that omits the field, so it may only be a
+  literal, operators over literals, or a `::` path (`E0760`). A **class**
+  field initialiser has no such restriction: it is prepended to every
+  constructor body, one scope.
+- **A class field of a reference type must be assigned on every path that
+  completes.** Leaving an owned object, array, `string`, `Shared<T>` or
+  `Weak<T>` field unwritten — or declaring such a field on a class with no
+  constructor at all — is `E0740`. Numbers, booleans and `T | null` fields
+  are exempt.
+- **A float→int `as` conversion is rejected.** The rounding must be named:
+  `round`, `truncToInt`, `floorToInt`, `ceilToInt`.
+- **No glob import.** `use std::collections::*;` does not parse; list every
+  name.
+- **`Thread` is not a prelude word.** A file that names it needs
+  `use std::concurrent::Thread;`.
 
 ---
 

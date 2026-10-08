@@ -1,6 +1,7 @@
 # ABI attributes and call effects
 
-Four stamps encode calling-convention attributes and call-site behavior facts.
+Five stamps encode calling-convention attributes, access facts and call-site
+behaviour.
 
 ## `param_abi_attrs`
 
@@ -73,7 +74,7 @@ be a miscompile. The walk is a conservative over-approximation of
 - **`nocapture`** — the pointer never reaches a capturing position
   (returned, thrown, stored, passed to a call, spawned, closure-captured,
   `&p`) **and** its type is an escapable-ref shape (`Array` / `Function` /
-  `Task` / `Future` / `Ptr` excluded).
+  `Future` / `Ptr` excluded).
 
 A wrong `readonly` lets `-O2` delete a store, a wrong `writeonly` drop a
 load, a wrong `nocapture` reuse a live allocation — all silent
@@ -86,12 +87,12 @@ disagree about what escapes. It classifies *positions a parameter occurs in* —
 and one call in the language occurs nowhere: `super(args)` carries the
 arguments only, the `self` pointer being synthesised by codegen at the call
 site. A constructor that delegates and stores nothing of its own therefore
-contains no occurrence of `self` at all, read as clean, and was stamped
-`readonly` on the pointer the *base* constructor writes its fields through.
-LLVM answered a later read of an inherited field with the zero-initialiser:
-`-O0` and `-O1` gave 7, `-O2` gave 0, for one program. The walk captures the
-receiver on the statement itself, because the fact is that the pointer reaches
-a callee, not that a `SelfExpr` node appears in an argument list.
+contains no occurrence of `self` at all; read as clean, it would be stamped
+`readonly` on the pointer the *base* constructor writes its fields through, and
+LLVM would answer a later read of an inherited field with the zero-initialiser
+at `-O2`. The walk captures the receiver on the statement itself, because the
+fact is that the pointer reaches a callee, not that a `SelfExpr` node appears
+in an argument list.
 
 ## `load_abi_attrs`
 
@@ -111,7 +112,7 @@ via the `HirType::is_nonnull_pointer` predicate shared with
 - **Local loads** — `HirLocal::load_nonnull: bool`. The bare `Local(id)`
   read carries no access-node payload, so the fact lives on the binding;
   codegen reads `cg.current_local(id).load_nonnull` and stamps `!nonnull`
-  on the local-load instruction (mirror of the field-load path, §6.2). The
+  on the local-load instruction (mirror of the field-load path). The
   type alone is not the answer here either: a pointer local bound from a
   zeroed slot (`let x = cells[i]`) holds a null its type denies — a
   `Shared<T>` and an owned object alike, since a container read reaches both —
@@ -185,11 +186,11 @@ Stamps two per-call-site facts on `HirCallExpr.effect`:
 This is a per-call-site fact (it depends on *this* call's args), not a
 per-function one — hence it belongs on the node, not the callee. Sema
 stamps it so codegen reads the field instead of re-deriving the alias
-safety (CONV-001, §6.2). Must run after `tail_call` and `may_throw`.
+safety (CONV-001). Must run after `tail_call` and `may_throw`.
 
 ## See also
 
-- `../lowering-stamps.md` — the master index
+- [`../lowering-stamps.md`](../lowering-stamps.md) — the master index
 - [`../tail-call-inline.md`](../tail-call-inline.md) — full `call_effects` context
 - [`../../../codegen/optimization/attrs-param.md`](../../../codegen/optimization/attrs-param.md) — codegen parameter ABI lowering
 - [`../../../codegen/optimization/metadata.md`](../../../codegen/optimization/metadata.md) — codegen load ABI lowering

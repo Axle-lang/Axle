@@ -1,6 +1,6 @@
 # Async lowering — `async fn` → coroutine state machine
 
-`hir_passes/concurrency/async_lowering/{mod,normalize,frame,rewrite,segments}.rs`
+`hir_passes/concurrency/async_lowering/{mod,normalize,frame,rewrite,segments,extract,release_nulling}.rs`
 — the transform that makes the async world real. A dedicated pipeline
 stage (`SemaPipeline::lower_async`) between `run_blocking_checks` and
 `run_post_check`; skipped on the LSP path (hover wants source-shaped
@@ -13,17 +13,23 @@ HIR) and whenever a blocking check errored.
   `drop_insertion` materialises its cleanup statements — whose
   `HirExpr` operands then travel through the frame rewrite verbatim.
   A frame that runs to completion has already released everything its
-  body owned, so frame disposal is a raw `axle_spawn_args_free` — no
-  frame destructor exists.
-- The **caller** of an async fn surrenders every argument to the
-  callee's coroutine frame (fields `1..=P`, *moved in* by `CoroCreate`,
+  body owned — each release nulls its field, so the frame's teardown
+  descriptor (`async_frame_drops`) finds nothing left and disposal
+  releases the block alone. No frame destructor exists.
+- The **caller** of an async fn surrenders an argument to the callee's
+  coroutine frame (fields `1..=P`, *moved in* by `CoroCreate`,
   outliving the synchronous dispatch and owned by the returned
-  `Future`). So `drop_insertion` must treat each argument local as
-  moved-out and emit **no** scope-exit teardown for it — the awaiting
-  callee owns it now. This is the async reading `OwnershipFacts::
-  retains_arg_async` encodes; the escape pass and
-  `moved_out::collect_moved_out` both take it, so the two never
-  diverge.
+  `Future<T>`) only when the callee's result cannot name it. When it
+  can — `async fn a(h : Holder) : Node { await …; return h.n; }` hands
+  back an alias into `h` — the frame would release the object under the
+  value it resolved to. Such an argument stays with the caller, which
+  keeps and releases it: `drop_insertion` emits its scope-exit teardown
+  and `async_lowering` files no descriptor entry for it. The predicate
+  `launch_result::result_may_borrow_arguments` decides, and both passes
+  read it from the same call, so a field cannot be released twice. For
+  the surrenderable arguments this is the async reading
+  `OwnershipFacts::retains_arg_async` encodes; the escape pass and
+  `moved_out::collect_moved_out` both take it.
 - **Two kinds of argument are copied into the frame, not moved**, and for
   them `collect_moved_out` reads the narrower `retains_arg` instead. A
   strong-refcounted argument is co-owned and rides `refcount_balance`'s
@@ -57,11 +63,79 @@ the transform by `hir_checks/concurrency/async_check` (E0721 await-in-loop, E072
 await-in-`defer`/`synchronized`/`try`-with-`finally`/`try`-with-resources
 — a **bare `try`/`catch` is allowed**, see
 [`async-exceptions.md`](async-exceptions.md), E0723 async main,
-E0725 arena-in-async, E0726 async-fn-no-suspension). Each of those is
+E0725 arena-in-async, E0726 async-fn-no-suspension, E0767 direct call to
+an awaiting plain function — or to a call target the compiler cannot name, or
+to a frame holding one — or `new T(…)` of a class whose constructor
+awaits). Each of those is
 scoped to an `async fn` body; E0729 (non-portable handle payload) applies
 to any body. `spawn` of an `async fn` is **not** gated — the spawn thunk
-emits `axle_coro_create` + `axle_coro_await` on the worker thread, so the
-retired E0724 slot stays unused.
+builds the coroutine on the task's own stack and drives it with
+`axle_coro_await`, so the E0724 slot stays unused.
+
+E0767 closes the indirection the two body shapes are blind to. A plain
+function may await: it is the body of a **stackful task**, driven from its
+own native frame — which is what `spawn` gives it (`spawn acceptOne(srv)`)
+and what the synchronous `main` frame is (`fetch()`, `oneRound(seed)`, and
+`main`'s own loop all await from a non-async frame). What has no defined
+frame is a **direct call** to such a function from an `async fn`'s machine:
+the callee's frame and the machine would share one stack with no suspend
+point between them.
+
+The fact is **transitive** and is derived once per compilation by
+`axle_hir_facts::call::suspending::derive` — a fixpoint over the calls a body
+makes in its own right. The distance between the machine and the suspension is
+therefore irrelevant: the fixpoint has already answered at the site, and the
+gate reads only the call sites the `async fn`'s own body writes.
+
+**The seeds** are the plain bodies whose own frame parks:
+
+- an `await` anywhere in the body — a `spawn`'s **arguments** included, since
+  those are evaluated on the spawning frame before the hand-off;
+- a `synchronized` entry, which waits for the monitor;
+- a native declared `@wait(parks)` (`HirFunction::wait`), which has no body to
+  read.
+
+The walk stops at an `async { }` block, whose `await` parks its own frame
+(`SuspensionKind::IsAnotherBody`), and so does the edge scan.
+
+**The edges** are the caller edges built with `EdgeSemantics::CallerFrameOnly`,
+which drops two kinds of callee:
+
+- a `spawn`'s target — the task owns that frame, and reaching a suspending
+  function that way is the whole point of `spawn`;
+- an `async fn` callee — its suspension belongs to the `await` at *its* caller,
+  so its machine is never a frame a caller shares a stack with.
+
+**A call site is read through `frame_reach`**, which resolves the target's body
+the same way the edge scan does — a method to its own body, a trait slot to
+every implementor row — and answers:
+
+| Answer | When |
+|---|---|
+| `Suspends` | the resolved body parks |
+| `Clean` | it does not |
+| `UnnameableTarget` (refused) | a callee this program **cannot name** — a function value, an imported body: whether the body behind it leaves the stack cannot be decided, and a machine may not share a stack with a body it cannot vouch for |
+| `UnnameableFrame` (refused) | a callee this program names whose own frame holds such a call; the diagnostic names that callee rather than the site behind it |
+
+`UnnameableTarget` is read at the site itself; `UnnameableFrame` rides the
+**second set** the fixpoint carries beside the suspending one
+(`SuspendingFrames::frame_reaches_unnameable`). Neither touches
+`frame_suspension`, so an ordinary frame keeps the reading it wants: a call
+through a function value answers not-suspending there, which is what lets
+`main` make one.
+
+The per-site readers answer the question **the way the graph answers it**: a
+resolved callee's verdict is filtered through the same `shares_caller_frame`
+predicate the edge scan cuts with, so a call to an `async fn` reads
+`DoesNotSuspend` at the site exactly as it contributes no edge to the fixpoint.
+A reader that consulted the raw set instead would refuse `await someAsyncFn()`
+— the shape E0767's own hint prescribes.
+
+`new T(…)` is the same reach in another spelling: the walk sees an allocation
+where the construction happens, and `allocation_frame_reach` resolves the
+constructor from `HirExpr::allocation_ctor_type` (the SSOT of the allocation
+forms) and reads it through the same filter. An `ArenaAlloc` is excluded — that
+site is E0725's, and one site carries one diagnostic.
 
 ## The four passes (per async fn)
 
@@ -86,9 +160,9 @@ retired E0724 slot stays unused.
    ```text
    field 0          __state : i64    ← the event loop reads ONLY this word
    fields 1..=P     the parameters, moved in by CoroCreate
-   fields P+1..=P+L every body local (all hoisted; liveness minimisation
-                    is a sized follow-up)
-   fields P+L+1..   __pend_k, one Task/Future handle slot per await site
+   fields P+1..=P+L every body local (all hoisted; no liveness
+                    minimisation)
+   fields P+L+1..   __pend_k, one Future<T> handle slot per await site
    ```
 3. **`rewrite`** (`RefRewriter`) — every `Local` / `Param` / `self`
    reference (expressions AND assignment lvalues) becomes a frame field
@@ -107,7 +181,11 @@ retired E0724 slot stays unused.
    reads onto the frame. The edge travels with the node it is stamped
    on, so the rewrite is scoped to THIS function's body by construction:
    `LocalId` is scoped per function (`LocalMinter::for_function` restarts
-   every counter at 0), and no other function's body is walked.
+   every counter at 0), and no other function's body is walked. The edit is
+   applied to every site of an interned cleanup set alike — it is a function
+   of the binding a `Local` names — so it goes through the door that keeps the
+   set's `CleanupSetId` (`unwind::node_unwind_cleanups_mut_keeping_set`); the
+   same holds for `release_nulling`.
 4. **`segments`** — split the stream at suspensions and assemble
    `while(true) { if (__state == k) {arm k} else if … }`:
    - suspension: `frame.__pend_j = <fut>; __state = next; return;`
@@ -118,12 +196,14 @@ retired E0724 slot stays unused.
      queries;
    - re-entry arm: a **guard** first —
      `if (!is_done(frame.__pend_j)) { return; }`
-     (`HirExprKind::FutureIsDone` → `axle_future_is_done`, a
-     non-driving peek) so a machine whose dependency is pending
+     (`HirExprKind::HandleIsDone` → `axle_coro_is_done`, a
+     non-driving peek on the *readiness* question) so a machine whose
+     dependency is pending
      yields right back to the event loop; then
      `<slot> = await frame.__pend_j; …continuation…` — instant by
-     construction, dispatching THREAD_AWAIT or CORO_AWAIT off the
-     pend slot's stamped type;
+     construction, and reaching the one `axle_await` door: the node
+     carries no static backing choice, and the runtime dispatches on
+     the pend handle's entry kind (`TaskEntry`);
    - an `if` whose branches suspend ends its arm: each branch inlines
      up to its first suspension, branch continuations are their own
      arms ending in a join transition (`__state = join`, fall out,
@@ -131,6 +211,16 @@ retired E0724 slot stays unused.
      the join arm;
    - bare scope blocks flatten (post-drop-insertion braces carry no
      semantics).
+
+Between the frame rewrite and the segmenter, `release_nulling` decides which
+fields the frame's teardown owns. A field a `throw` hands to its exception is
+hoisted into a temp and its slot nulled (`null_thrown_owned_fields`) so the
+descriptor entry survives: the non-throwing path and a cancel still release it,
+the throwing path leaves it with the exception. This is the one hand-off the
+frame's own teardown survives — a `return p` still keeps the field off the
+descriptor outright. The FFI-string analysis keeps its flag on such a local for
+an `async` body, since the frame, not the exit sweep, is its releaser. See
+[`../../concurrency/async-world.md`](../../concurrency/async-world.md#frame-teardown).
 
 Then the signature mutates in place (FunctionId / symbol preserved):
 params → `__frame : HeapOwned<User(frame_tid)>`, `return_type` stays
@@ -172,26 +262,31 @@ sides, matching the frame's first promoted field.
 
 ## Execution model — the event loop
 
-`await` enters `axle_coro_await`'s **cooperative event loop** on the
-calling thread: every registered coroutine — not just the awaited
-one — is resumed round-robin; the re-entry guards make
-pending-blocked machines yield instantly, so N machines interleave
-on ONE thread (sleepers parked on the same deadline complete in the
-time of one wait rather than the sum of their sleeps — pinned by
-`async_thousand_one_thread.axle`). A finished machine
-parks its result (or its captured in-flight exception, re-stashed at
-consumption) in a `Done` entry; its frame is freed at completion.
-When a full round makes no progress the loop parks until the nearest
-timer deadline (`Async::sleep`) or a short poll tick for OS-thread
-joins. Promise.all semantics fall out for free: awaiting futures one
-by one still advances all of them.
+`await` enters the **cooperative event loop** on the calling thread, through
+the coroutine step of the `axle_await` door:
 
-`Future.timeout(ms)` (`HirExprKind::AwaitTimeout`) drives the loop with
-a deadline: resolved → consume. Expired → `axle_future_cancel` (frame
-shell freed, owned strings freed, other field contents not destructed —
-the documented cancellation limit), then `throw TimeoutException` via
-`axle_raise_timeout`. Timeout is the single error channel — no
-value-on-expiry form. See
+- **Every registered coroutine** — not just the awaited one — is resumed
+  round-robin. The re-entry guards make pending-blocked machines yield
+  instantly, so N machines interleave on ONE thread: every sleeper is armed
+  before the first deadline fires, so the population completes in one timer
+  period, not one wait each (pinned by `async_thousand_one_thread.axle`).
+- **A finished machine** parks its result (or its captured in-flight
+  exception, re-stashed at consumption) in a `Done` entry; its frame is freed
+  at completion.
+- **A round with no progress parks the loop** — until the nearest timer
+  deadline (`Async::sleep`), or until a dependency settles: a machine parked
+  on an awaited handle is a waiter of it, woken when it settles (see
+  [`../../concurrency/handle-space.md`](../../concurrency/handle-space.md)).
+- **Promise.all semantics fall out for free**: awaiting futures one by one
+  still advances all of them.
+
+`Future.timeout(ms)` (`HirExprKind::AwaitTimeout`) drives the loop with a
+deadline: resolved → consume. Expired → `axle_coro_cancel`, which tears the
+frame down — releasing every owned field the frame's teardown descriptor names
+(see [`../../concurrency/async-world.md`](../../concurrency/async-world.md#frame-teardown);
+a `T[]` field is the one shape with no runtime release, and leaks) — then
+`throw TimeoutException` via `axle_raise_timeout`. Timeout is the single error
+channel — no value-on-expiry form. See
 [`async-exceptions.md`](async-exceptions.md) for the model.
 
 `AwaitTimeout` is lowered **inline** (it is not split into its own
@@ -212,19 +307,19 @@ Two table entry kinds make every stdlib IO resource awaitable
   `writeAsync`, impls in `axle_stdlib/native/net/async_io.rs`). The fd
   is armed once on the thread's OS event queue (`io_poller`); a round
   attempts only the handles the queue reported ready — the reactor
-  proper. unix `cfg`; elsewhere connect falls back to a bounded
-  blocking call on an offload worker.
+  proper. The pending connect takes the same path on every platform
+  (started non-blocking, watched writable, judged by `SO_ERROR`; see
+  [`../../concurrency/io-reactor.md`](../../concurrency/io-reactor.md)).
 - **`Offload(Arc<OffloadSlot>)`** — blocking work with no readiness fd
-  (`dnsResolveAsync`, and a hostname `connectAsync`) is queued to a
-  bounded pool of 4 persistent
-  workers, each publishing into the job's slot; an error outcome is
-  raised on the CONSUMING thread at the await (the worker's exception
-  slot dies with its TLS).
+  (`dnsResolveAsync`, and a hostname `connectAsync`) is queued to the
+  elastic offload pool (`OFFLOAD_POOL_SIZE` workers kept, growing to
+  `OFFLOAD_POOL_MAX`), each worker publishing into the job's slot; an
+  error outcome is raised on the CONSUMING thread at the await (the
+  worker's exception slot dies with its TLS).
 
 Consume-side polls matter: `await` / `timeout` lowerings emit
 the same `emit_post_call_unwind_check` a may-throw Call gets —
-without it a re-stashed exception is silently swallowed (found by
-the ghost-file regression). And `preregister_signatures` records
+without it a re-stashed exception is silently swallowed. And `preregister_signatures` records
 `is_async` on the placeholder so RECURSIVE / forward async calls
 already type as `Future<T>` (the await-server-by-recursion pattern
 depends on it).
@@ -234,9 +329,9 @@ depends on it).
 | Pass | Resolution |
 |---|---|
 | escape stack/arena promotion | skips `is_async` bodies (a promotion would die at every suspend-return) |
-| `may_throw` | taints `Await` (the runtime entries can raise; a coroutine re-raises its body's pending exception) |
+| `may_throw` | taints `Await` / `AwaitTimeout` (the runtime entries can raise; the consumed handle re-raises its body's pending exception) and `Spawn` (a refused launch raises) |
 | `inline_trivial` / `inline_decision` / TRE | skip `is_async` |
-| `double_await` / E0510 | runs before the transform on user futures; `join` lowers to the same Await node so it participates |
+| `double_await` / E0510 | runs before the transform on `Future<T>` handles; `await` lowers to the Await node it tracks |
 | arena | explicit use rejected by E0725; promotion skipped |
 
 ## Spans
@@ -250,6 +345,8 @@ Every synthesised node carries
 - [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md) —
   the CoroCreate / resume / verb-dispatch codegen half.
 - `crates/4-runtime/axle_runtime/src/concurrency/coro/` — the event loop (`mod.rs` + `consume.rs`)
-  and the task table (`axle_runtime/src/concurrency/task_table.rs`).
-- `tail-call-tre.md` — the structural-rewrite precedent this pass is
-  modeled on.
+  and the task table (`axle_runtime/src/concurrency/task/table.rs`); the waits
+  the lowered code calls (`axle_coro_await`, `axle_coro_wait_for`) are in
+  `crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs`.
+- [`tail-call-tre.md`](tail-call-tre.md) — the structural-rewrite precedent
+  this pass is modelled on.

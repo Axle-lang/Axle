@@ -6,8 +6,9 @@ tags: ["recipes", "examples", "how-to", "cookbook"]
 
 # Recipes
 
-Task-oriented examples. Each page focuses on one theme and shows
-patterns you can paste into a `.axle` file and run.
+Task-oriented examples. Each page takes one job — hold records, read a
+file, parse text, build a CLI — and shows the idiomatic Axle for it,
+with the reason each shape is the right one.
 
 If you're new, read the [Language tour](../language/tour.md) and
 [Conventions](../language/conventions.md) first — they cover the
@@ -17,20 +18,22 @@ shape of the language and the style every recipe assumes.
 
 | Recipe | What you'll learn |
 |---|---|
-| [Collections](./collections.md) | `ArrayList`, `HashMap`, `HashSet`, iteration patterns |
-| [Object-oriented programming](./oop.md) | classes, inheritance, traits, generics |
-| [Files and I/O](./io-files.md) | `File`, `BufferedReader` / `Writer`, streams |
-| [Strings and text](./strings-text.md) | string ops, `StringBuilder`, parsing, regex, JSON |
-| [Numeric and time](./numeric-time.md) | `Math`, `Random`, `LocalDateTime`, timestamps |
-| [CLI tools and system](./cli-system.md) | argv, env, paths, child processes, logging |
+| [Collections](./collections.md) | `ArrayList`, `HashMap`, `HashSet`, fixed arrays, iteration patterns |
+| [Object-oriented programming](./oop.md) | classes, inheritance, traits, generics, `is` / `as` |
+| [Files and I/O](./io-files.md) | `Path`, `File`, `BufferedReader` / `BufferedWriter`, `Scanner`, in-memory streams |
+| [Strings and text](./strings-text.md) | the `string` surface, `StringBuilder`, parsing, JSON, CSV, regex, encoding |
+| [Numeric and time](./numeric-time.md) | primitive methods, `math::`, `Random`, `LocalDateTime`, durations |
+| [CLI tools and system](./cli-system.md) | argv, env, standard paths, child processes, logging |
 
-The concurrency and error-handling patterns have their own
-chapters next to the language features they exercise :
+Concurrency and error handling have their own chapters next to the
+language features they exercise:
 
 | Pattern | Chapter |
 |---|---|
-| `spawn` / `await` / `Shared<T>` / `synchronized` | [Concurrency → Multithreading](../concurrency/multithreading.md) |
-| atomics, locks, channels, latches, semaphores | [Concurrency → Concurrency primitives](../concurrency/concurrency-primitives.md) |
+| `spawn` / `Future<T>` / `await` — the stackful task | [Concurrency → Tasks and async](../concurrency/multithreading.md) |
+| `async fn` / `Future<T>` / `await` — the coroutine backing | [Concurrency → Tasks and async](../concurrency/multithreading.md) |
+| `Thread::run` / `Thread` / `.join()` — a platform thread | [Concurrency → The third backing](../concurrency/multithreading.md#the-third-backing--thread) |
+| locks, channels, atomics, `synchronized`, `Shared<T>` | [Concurrency → Concurrency primitives](../concurrency/concurrency-primitives.md) |
 | `try` / `catch` / `throw`, `defer`, custom exceptions | [Errors → Error handling](../errors/error-handling.md) |
 
 ## How to read these
@@ -44,7 +47,7 @@ Throws clauses are listed when they're non-obvious — the compiler
 will tell you if you miss one.
 
 Most examples don't show error handling for `IOException` /
-`IndexOutOfBoundsException` etc. ; in real code, propagate or
+`IndexOutOfBoundsException` etc.; in real code, propagate or
 catch them per [error-handling.md](../errors/error-handling.md).
 
 ## See also
@@ -56,7 +59,7 @@ catch them per [error-handling.md](../errors/error-handling.md).
 - [Memory model](../memory/memory.md) — how `new T(...)` is
   routed to stack / arena / heap / shared.
 - [`Shared<T>` reference counting](../memory/shared.md) —
-  the refcount lifecycle behind the multithreading recipes.
+  the refcount lifecycle behind the task-world recipes.
 - [Standard library overview](../stdlib/overview.md) — the
   module map every recipe pulls from.
 - [Concept index](../language/concept-index.md) — every concept on one

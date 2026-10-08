@@ -9,12 +9,12 @@ These are sema-side rejections with a precise span for shapes the parser accepts
 | Code | Trigger | Status |
 |---|---|---|
 | E0700 | A lambda that is `async`, references `self`, or is itself a nested capturing closure — the one shape still rejected outright. A non-async lambda otherwise lowers fully: non-capturing hoists to a plain `HirFunction` (`HirExprKind::FnValue`), and one capturing only by-value scalars / `Shared<T>` hoists to a closure (`HirExprKind::Closure` + `EnvCapture`) — see E0731/E0733/E0734 for the capture-shape rejections on that accepted path. | PARTIAL (async lambda unlowered) |
-| E0701 | `async { … }` block at expression position (`spawn fn(...)` + `future.await()` are supported) | SPEC ONLY |
+| E0701 | `async { … }` block at expression position (`spawn fn(...)` and awaiting the `Future<T>` it mints are supported) | SPEC ONLY |
 | E0703 | `try (resource) { … }` (try-with-resources) | SPEC ONLY |
-| E0704 | Retired — was the `unset(x)` placeholder; `unset` is not a keyword. The slot is not reused | RETIRED |
-| E0705 | Nested type declaration (nested `class` / `struct` / `trait` — only nested `fn` is lifted today) | SPEC ONLY |
+| E0704 | Not a slot — `ErrorCode` has no variant for it; the number once named an `unset(x)` placeholder, and `unset` is not a keyword | NOT A SLOT |
+| E0705 | Nested type declaration (nested `class` / `struct` / `trait` — only nested `fn` is lifted) | SPEC ONLY |
 | E0707 | Raw-pointer operation outside `unsafe` — dereference of a `ptr<T>` or an `i64 ↔ ptr<T>` cast performed outside an `unsafe { … }` block | ENFORCED |
-| E0708 | `getUnchecked(arr, i)` / `setUnchecked(arr, i, v)` used outside an `unsafe { … }` block | ENFORCED |
+| E0708 | `getUnchecked(arr, i)` / `setUnchecked(arr, i, v)`, or an unchecked word access (`getU32BEUnchecked`, …), used outside an `unsafe { … }` block | ENFORCED |
 | E0709 | A **trait-typed field** (`source : Trait`, incl. the `own` / `shared` spellings) whose trait has a genuine (non-box) **class implementer**. The field storage lowers to a plain object pointer, but the ownership qualifier is dropped in lowering (the parser collapses `own` / `shared` onto a `StructField.is_shared` bool sema never reads), so a class object stored in it would **leak** — an `own` field is never freed, a `shared` one never refcount-balanced. A **boxed value** field (a primitive / `struct` / `enum` coerced into the trait) is memory-safe (conservatively leaked) and **compiles** — only the class case is rejected, before the silent resource leak ships. Raised by `hir_checks::trait_field_gate`, gated off the LSP / stdlib paths. Told apart from a box by `HirProgram::trait_box_rows` (`box_class`). Partitioned against **E0605** (a trait with no implementor at all in a value position). Hint: hold a concrete class type, or a `Shared<SomeClass>`. | ENFORCED |
 
 E0707 and E0708 are not unimplemented-feature placeholders: they are the

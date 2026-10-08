@@ -18,9 +18,9 @@ substring search cannot answer.
 
 | Attribute | When | Source |
 |---|---|---|
-| `alwaysinline` | `inline_hint == Always` | `hir_analyses::inline_decision` — a source `inline fn`, or a body within `INLINE_ALWAYS_STMT_THRESHOLD`; both refused on a call cycle or an arena body |
-| `inlinehint` | `inline_hint == Hint` | `hir_analyses::inline_decision` — expanded size within `INLINE_HINT_STMT_THRESHOLD`, or an `inline fn` the `Always` gates refused |
-| `noinline` | `inline_hint == Never` | `hir_analyses::inline_decision` — a body `branch_outline` split out of its caller, or one declared `@heat(cold)` (`kept_out_of_line`) |
+| `alwaysinline` | `inline_hint == Always` | `hir_analyses::inline_decision` — a body within `INLINE_ALWAYS_STMT_THRESHOLD`, or any body declared `@inline(always)`; refused on a call cycle or an arena body |
+| `inlinehint` | `inline_hint == Hint` | `hir_analyses::inline_decision` — expanded size within `INLINE_HINT_STMT_THRESHOLD`, or a small body the `Always` gates refused |
+| `noinline` | `inline_hint == Never` | `hir_analyses::inline_decision` — a body `branch_outline` split out of its caller, or one declared `@heat(cold)` or `@inline(never)` (`kept_out_of_line`) |
 | `cold` | function always throws (+ transitive callers), never the entry point | `hir_analyses::cold_fn` (`HirProgram::cold_functions`), gated by `is_program_entry` |
 | `noreturn` | a runtime helper on `abi::never_returns`, or LLVM's inference on a body whose every path leaves without returning (value-returning included) | `axle_common::abi::runtime_fn::never_returns`; never stripped — a fact about the body |
 | `nounwind` | every function | the polling exception model: a throw returns, and a native `extern "C"` aborts on panic — no function unwinds |
@@ -29,16 +29,17 @@ substring search cannot answer.
 | `memory(...)` | `purity.memory_effect` (any non-default variant) | `hir_analyses::purity` |
 | `nofree` | `purity.no_free` | `hir_analyses::purity` (+ the call-graph `hir_analyses::nofree`) |
 | `nosync` | `purity.no_sync` | `hir_analyses::purity` |
-| `"probe-stack"="inline-asm"` | every **defined** function, on a target whose stack grows on a fault — stamped on the finished module, not by the plan | `TargetSpec::probes_its_own_stack` — a target fact, not a sema one |
+| `"probe-stack"="inline-asm"` | every **defined** function, on a target whose task stacks grow on a fault — stamped on the finished module, not by the plan | `TargetSpec::probes_its_own_stack` — a target fact, not a sema one |
 
 **`probe-stack` is stamped on the finished module, never at declaration.**
-The stack's next page down is a guard; on unix it grows one fault at a time,
-and a frame larger than a page that moves the stack pointer past the guard in
-one step writes into whatever is mapped below with no fault at all. The
+A task's stack is a reservation whose next page down is a guard; on unix the
+runtime's fault handler grows it one fault at a time, and a frame larger than a
+page that moves the stack pointer past the guard in one step writes into
+whatever is mapped below — another task's stack — with no fault at all. The
 probe walks the frame down a page at a time, so the first touch below the
 committed top is the guard's. Windows needs nothing: its targets call
 `__chkstk` for every frame larger than a page, the same walk. The declaration
-plan does not carry the attribute: a synthesised thunk
+plan does not carry the attribute: a task's first frame is a synthesised thunk
 and the stdlib bodies folded in were compiled for the host, so neither goes
 through it, and a second stamping point would only be a second answer to keep
 in step. `post_link::stamp_stack_probes` is the one stamping point: it stamps

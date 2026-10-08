@@ -6,32 +6,30 @@ Module paths mirror the on-disk layout: `axle/text/regex.axle` → `std/text/reg
 
 ## When a module needs a Rust native at all
 
-**Crossing the OS boundary is not the answer.** It used to read that way — the
-native half was "for the OS-boundary modules" — and that is no longer where the
-line falls, because `@target(os = …)` puts the platform split inside the
-language. A `.axle` declaration gated on a target is *removed before any name is
-registered*, so it is never typechecked against the other target's world and may
-bind that platform's own syscall directly
+**Crossing the OS boundary is not the answer.** The line does not fall at "the
+OS-boundary modules", because `@target(os = …)` puts the platform split inside
+the language. A `.axle` declaration gated on a target is *removed before any
+name is registered*, so it is never typechecked against the other target's
+world and may bind that platform's own syscall directly
 ([`../overview/ports.md`](../overview/ports.md)). Two gated `extern "C"`
-declarations and one Axle body above them express what a pair of `#[cfg]` blocks
-used to.
+declarations and one Axle body above them express what would otherwise be a
+pair of `#[cfg]` blocks.
 
 So the rule is the narrower one: **a Rust native exists for what the language
-cannot express**, and for nothing else. Today that is
+cannot express**, and for nothing else:
 
 - **mutable global state** — a level threshold, a cached table, an atomic
   counter. Axle has no writable global, so a module holding one keeps a native.
 - **a callback crossing the FFI boundary** — an Axle closure reaching a Rust
-  trampoline. The Runnable ABI is not wired, so `Thread.start()` and
-  `ThreadPoolExecutor.execute()` refuse. Both classes are pure Axle; `Thread`
-  keeps one native, its id counter.
+  trampoline. No stdlib class needs one: a language-level `spawn fn()` reaches
+  the runtime through codegen, not through a stdlib native.
 - **a Rust-side type the marshalling layer owns** — anything that must construct
   an `AxleString` or an `AxleException` from Rust rather than return a value.
 
 Everything else — parsing, formatting, buffering, framing, argument assembly,
 error mapping — is computation over bytes and belongs in `.axle`, whether or not
-it sits above a syscall. `axle/io/io.axle` is the worked example: a thousand
-lines of stream classes, buffering and error paths over `@link(symbol = …)` bindings to
+it sits above a syscall. `axle/io/io.axle` is the worked example: the whole
+stream-class surface, its buffering and its error paths over `@link(symbol = …)` bindings to
 `fopen` / `fread` / `fwrite`, with no native pair.
 
 **And the choice has a link-time consequence, which is why it is not taste.** A
@@ -108,15 +106,16 @@ The rule, its prelude gate, and the cases that argue (`Random` / `Async`,
 ## Conventions
 
 - `new Foo()` direct — no `xxxNew` factory.
-- A class earns its place by holding state ([`surface-convention.md`](surface-convention.md)); an OS-boundary one holds it as a single `handle : i64` field (§2.2 layout marker — the root `Object` in `runtime/lang` is the only `i32` case), which `axle_internal_lint` `vestigial-handle` requires a constructor or a method to populate. An explicit `constructor(...)` is required **only** when the ctor takes parameters; sema synthesises an implicit zero-arg ctor when none is declared (the `new Foo()` call then routes to the native `_new` directly). Exception classes carry zero fields.
+- A class earns its place by holding state ([`surface-convention.md`](surface-convention.md)); an OS-boundary one holds it as a single `handle : i64` field (the root `Object` in `runtime/lang`, a layout marker, is the only `i32` case), which `axle_internal_lint` `vestigial-handle` requires a constructor or a method to populate. An explicit `constructor(...)` is required **only** when the ctor takes parameters; sema synthesises an implicit zero-arg ctor when none is declared (the `new Foo()` call then routes to the native `_new` directly). Exception classes carry zero fields.
 - Throwing ABI: `(args..., err : *mut AxleException) -> T` with direct return. `err` is kept for binary compat but ignored — exceptions flow through `AxleException::raise`.
 - Naming: `handle` (not `inner`/`placeholder`); `max` (not `maximum`); `removeAt(index)` on lists, `remove(arg)` on sets/maps; `from(s)` for string factories (`of` is reserved).
 
 ## Sema-level enforcement
 
 - `throw X(...)` requires `X` to descend from `Exception` (E0001 with hint when not). Bare classes are rejected.
-- Checked exceptions (`IOException` / `ParseException` / `InterruptedException` / `TimeoutException` families) require an enclosing `!` error-set declaration or a `catch`; the `RuntimeException` family and bare unchecked classes propagate silently (E0005).
+- Every thrown or propagated exception — the `RuntimeException` family included — requires an enclosing `!` error-set declaration or a `catch` (E0005), and a stdlib `.axle` source is held to the same rule as a program.
 - `resolve_type` lazy-synthesises stdlib classes referenced by `Named { name }` in a `!` error set / `catch` / `:` supertype clause — no `use` needed for exception types.
+- A native that may park its caller's task is declared `@wait(parks)` — a word only a stdlib module may write, refused (E0011) in a program. The build carries the fact to every consumer on `HirFunctionExport::wait`, for a wrapper that reaches such a native too, so an `async fn` calling one is E0767.
 
 ## Modules
 
@@ -130,7 +129,7 @@ The rule, its prelude gate, and the cases that argue (`Random` / `Async`,
 | [`numeric.md`](numeric.md) | `std/numeric/math` + `std/numeric/random` + `std/numeric/ieee` (the IEEE-754 encoding primitives both widths share) |
 | [`time.md`](time.md) | `std/time` + `std/time/datetime` (`LocalDateTime`) |
 | [`sys.md`](sys.md) | `std/sys` + `process` + `cli` + `env` + `sysinfo` + `target`, and `std/system/log` |
-| [`concurrent.md`](concurrent.md) | Threads / locks / channels / atomics / latches / semaphores |
+| [`concurrent.md`](concurrent.md) | The two built-in concurrency worlds / locks / channels / atomics / latches / semaphores |
 | [`net.md`](net.md) | `std/net` (TCP + HTTP + TLS + InetAddress) + `std/net/dns` |
 | [`collections.md`](collections.md) | Monomorphised `ArrayList<T>` / `HashSet<T>` / `HashMap<K, V>` |
 
@@ -169,9 +168,9 @@ Four sections, plus one vocabulary that is not in the file at all:
   `String` (`std/text`), and the exception hierarchy (`Object` and the
   throwable root `Exception` from `runtime/lang`, the rest from `std/lang`).
   `Pair` / `Optional` / `Array` / `ArrayList` / `HashMap` / `HashSet` / `Path`
-  are library types and need an explicit `use`; `Task` / `Future` are built-in
-  type wrappers (`spawn` mints `Task<T>`, an `async fn` call mints
-  `Future<T>`) needing no `use`.
+  are library types and need an explicit `use`; `Future` is the built-in
+  handle-type wrapper (`spawn` mints `Future<T>`, and so does an `async fn`
+  call) needing no `use`.
 - `[builtin_classes]` — auto-synthesised, with `Class.method(args)` routed to
   a `__`-prefixed dispatch id when one exists and to the regular handle FFI
   when it does not. Seven entries, each earning its place under the surface
@@ -193,7 +192,7 @@ Four sections, plus one vocabulary that is not in the file at all:
 
 `axle_stdlib/build.rs` compiles every `axle/**.axle` module with the in-tree compiler (build-time dogfood), embeds the resulting bitcode into the crate as `STDLIB_BITCODE`, and bincode-serialises the per-class metadata into `STDLIB_METADATA`. Both blobs are surfaced as `pub const` byte slices.
 
-**The blobs are compiled for the crate's target, not for the machine running the build script.** A build script runs on the host, and the release's Windows compiler is cross-built on Linux, so the host is the wrong answer. `blob_target()` reads cargo's `CARGO_CFG_TARGET_OS` / `CARGO_CFG_TARGET_ARCH` through `Platform::of_rust_target_os` / `Arch::of_rust_target_arch` — the mapping behind `Platform::host()`, so the blob's target is the one the compiler embedding it calls its host — and hands it to both sema (`AnalyzeOptions::target`, which decides every `@target(…)` arm) and `Compiler::with_target` (triple and data layout). `axle_runtime/build.rs` does the same for `runtime.bc`. A blob compiled for the build host carries that host's triple into every fold (LLVM's "Linking two modules of different target triples" warning) and that host's `@target` selection into every program. `check_platform_cross.sh` reads the triple back out of each blob it cross-builds.
+**The blobs are compiled for the crate's target, not for the machine running the build script.** A build script runs on the host, and the release's Windows compiler is cross-built on Linux, so the host is the wrong answer. `TargetFacts::of_cargo_build_env()` in `axle_common::target` reads cargo's `CARGO_CFG_TARGET_OS` / `CARGO_CFG_TARGET_ARCH` through `Platform::of_rust_target_os` / `Arch::of_rust_target_arch` — the mapping behind `Platform::host()`, so the blob's target is the one the compiler embedding it calls its host — and the build script hands it to both sema (`AnalyzeOptions::target`, which decides every `@target(…)` arm) and `Compiler::with_target` (triple and data layout). An unset variable is a typed `CargoTargetVarMissing` that fails the build, never a fallback to the host. `axle_runtime/build.rs` calls the same function for `runtime.bc`, so the two blobs cannot disagree on how a target is read. A blob compiled for the build host carries that host's triple into every fold (LLVM's "Linking two modules of different target triples" warning) and that host's `@target` selection into every program. `check_platform_cross.sh` reads the triple back out of each blob it cross-builds.
 
 `axle_cli::pipeline` deserialises `STDLIB_METADATA` (+ `RUNTIME_METADATA`) **once per process** behind a `OnceLock` — through `StdlibMetadata::decode_checked`, which verifies each blob's `schema_version` against `CURRENT_SCHEMA_VERSION` (a stale or corrupt embedded blob is a typed `MetaDecodeError`, surfaced as the "binary is corrupt, reinstall" case rather than a raw bincode panic) — and feeds the merged class table to `AnalyzeOptions::with_stdlib`. `axle_codegen::Compiler::link_with_stdlib` links the user bitcode against `STDLIB_BITCODE` before `lld` runs.
 

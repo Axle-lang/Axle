@@ -96,7 +96,7 @@ the function's exit `axle_arena_reset` reclaims it in bulk, with no individual
 
 | Row | Tier | Answers |
 |---|---|---|
-| `escape_analyse` | `Lower` | does this allocation outlive its scope? Stamps `AllocEscape` on every `HeapAlloc` and every `Closure`, in **every** body. |
+| `escape_analyse` | `Lower` | does this allocation outlive its scope? Stamps `AllocEscape` on every `HeapAlloc` and every `Closure`, in **every** body. Also stamps each launch's argument handover (`hir_passes::escape::handover`) — what a task keeps alive past its scope, which `drop_insertion` reads beside the verdict. The unconsumed-result release is `thread_result_release`'s, in the analyses phase, where the target's ownership proof is stamped. |
 | `escape_promote` | `Lower` | should a confined one live on the stack instead? Rewrites the kind. |
 
 Written as one pass, the rewrite *was* the fact: a surviving `HeapAlloc` meant

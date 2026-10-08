@@ -72,8 +72,9 @@ the same door.
 ## Reading the value at a kind — `runtime/returned.rs`
 
 A site that reads a runtime call's value as an integer or a pointer goes
-through `returned::narrow::<K>(value, symbol)` (a value `build_basic` handed
-back), `K` being `Int` or `Pointer`. Both take the symbol from `axle_common::abi`, and
+through `returned::of_call::<K>(site, symbol)` (a call it emitted itself) or
+`returned::narrow::<K>(value, symbol)` (a value `build_basic` handed back),
+`K` being `Int` or `Pointer`. Both take the symbol from `axle_common::abi`, and
 the two refusals — a call that returned nothing
 (`msg::runtime_basic_call_returned_void`), one that returned another kind
 (`msg::runtime_return_wrong_kind`) — are worded once and name it. A per-site

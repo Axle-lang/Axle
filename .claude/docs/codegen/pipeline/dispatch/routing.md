@@ -15,7 +15,7 @@ Two entry points:
   for its value/side effects.
 - `lower(cg, stmt)` — the `match HirStmtKind` router itself.
 
-`lower_block` is re-exported as `dispatch_stmt`.
+The module is re-exported to the rest of `hir_codegen` as `dispatch_stmt`.
 
 | `HirStmtKind` | Lowerer module | Handler |
 |---|---|---|
@@ -106,7 +106,7 @@ Routing by family:
 | Ownership transitions | `ShareOwned` `TryUnwrapShared` `Downgrade` `UpgradeWeak` `WeakDec` | `transitions::emit_*` |
 | Range value | `RangeBinary(r)` | `range_value::range_binary` |
 | String concat | `StringConcat` | `strings::string_concat` |
-| Concurrency | `Spawn` `Await` `AwaitTimeout` `CoroCreate` `JoinCreate` `TaskIsAlive` `FutureIsDone` | `concurrency::*` |
+| Concurrency | `Spawn` `Await` `AwaitTimeout` `CoroCreate` `JoinCreate` `HandleIsDone` `HandleIsAlive` | `concurrency::*` |
 | Async block | `AsyncBlock` | `stubs::async_block` (`internal_err`, E0701) |
 | RTTI | `TypeCheck(t)` | `rtti::type_check`; the tag address comes from `rtti_tag::tag_slot_ptr` |
 | Match | `Match(m)` | `match_expr::match_expr` |
@@ -238,6 +238,25 @@ The `intrinsic` field is stamped by sema's `intrinsic_lowering`. When
 (`sqrt` / `fabs` / `floor` / `ceil` / `trunc`) on the single `f64` argument
 instead of a `call @<sym>` into libm — one native `sqrtsd` / `vroundsd` in the
 hot loop. Codegen reads the stamped fact, never the symbol name (CONV-001).
+
+### Atomic-cell redirect
+
+`AtomicI32`, `AtomicI64` and `AtomicBoolean` keep their value in a boxed cell
+whose address is the handle the object carries, so each method is one hardware
+atomic on that address. Sema's `atomic_lowering` stamps
+`HirFunction::atomic_lowering` on the method's `extern "C"` stub, and the call
+lowerer reads it **in both arms that can reach a callee**: `Function`, and
+`Method`, which is the arm a class method arrives through — a read in `Function`
+alone would never fire for a stdlib class.
+
+`ops::atomic` emits the instruction in place of the call, behind a null guard
+because the shim answers `0` / `false` (and a store does nothing) for a
+default-constructed object. Every access is sequentially consistent, a counter
+step answers the new value derived from the old with a plain wrapping add or
+sub, and a flag cell is one byte, widened on the way in and narrowed on the way
+out because LLVM has no atomic `i1`. The stamp is a sibling of `intrinsic`, not a
+variant of it: the pure-call whitelist is derived from the intrinsic table, which
+an operation on shared memory must not join.
 
 ### A primitive method is an ordinary `Function` call
 

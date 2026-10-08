@@ -4,13 +4,14 @@
 > no GPU codegen, no PTX / SPIR-V / AMDGPU path, no GPU runtime, and the
 > HIR has no GPU variants. A generic annotation parser exists
 > (`axle_parser::declarations::annotations`, used by `@link`),
-> so `@gpu` would parse as an ordinary annotation, but nothing consumes it
-> and no sema rule enforces kernel restrictions. This folder records intent
+> so `@gpu` parses as an ordinary annotation, and sema refuses it as a name
+> outside its closed vocabulary (E0011); no sema rule enforces kernel
+> restrictions. This folder records intent
 > for a future implementation phase — not a contract.
 
 ## Intent
 
-Axle should expose GPU compute via **one annotation** (`@gpu`) and **one stdlib call** (`gpu_enqueue`). No new keyword. No new type. The `Future<T>` from the thread-spawn model ([`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md)) is reused.
+Axle should expose GPU compute via **one annotation** (`@gpu`) and **one stdlib call** (`gpu_enqueue`). No new keyword. No new type. The `Future<T>` handle of the spawn model ([`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md)) is reused.
 
 Design tension to resolve: GPU kernels have severe restrictions (no alloc, no virtual dispatch, no exceptions, restricted control flow). The goal is to express those restrictions as sema rules on `@gpu` fns, **not** as a separate sub-language.
 

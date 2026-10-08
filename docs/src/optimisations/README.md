@@ -68,6 +68,7 @@ than repeating them.
 |---|---|
 | **Inlining and tail calls** — small bodies inline; self-tail-recursion becomes a constant-stack loop; the LLVM `tail` qualifier is stamped where it's safe. | [Inlining, tail calls, and whole-program merge](./inlining-and-lto.md) |
 | **Whole-program merge** — the standard library and the hottest runtime leaves are compiled *into your module* before the optimiser runs, so a stdlib call isn't a wall the optimiser stops at. | [Runtime and stdlib inlining](../internals/runtime-inlining.md) |
+| **Atomic cells** — an `AtomicI32` / `AtomicI64` / `AtomicBoolean` method is a hardware `atomicrmw` / `cmpxchg` / atomic load-store emitted *at the call site*; no call into the shim survives, and every access stays `seq_cst`. | [Atomic cells lower to one instruction](./atomics.md) |
 
 ### What the compiler tells LLVM
 

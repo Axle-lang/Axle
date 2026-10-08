@@ -23,7 +23,7 @@ This page is the index. Each area below is its own page under
 | Paradigm | Imperative + OOP (classes, traits, single inheritance) + optional low-level |
 | Inspirations | TypeScript (syntax), Kotlin (OOP, exceptions, generics) |
 | Memory | Stack/RAII by default, arena, refcount (`Shared<T>`), manual `malloc`/`free` |
-| Concurrency | `spawn` → `Task<T>` (OS thread, `.join()`) + `async fn` → `Future<T>` (coroutine state machine, `await`) |
+| Concurrency | `spawn` → `Future<T>` (stackful task) + `async fn` → `Future<T>` (coroutine state machine); one handle type, one consuming verb `await` — plus the `Thread` class, an OS thread consumed by `.join()` |
 | Typing | Strict static, types explicit on signatures and fields |
 
 ## The surface, by area
@@ -37,10 +37,10 @@ This page is the index. Each area below is its own page under
 | [`language/enums-and-matching.md`](language/enums-and-matching.md) | Payload-bearing enums as inline tagged unions; `match` forms, guards, exhaustiveness |
 | [`language/expressions-and-control-flow.md`](language/expressions-and-control-flow.md) | Operator table and precedence, short-circuit rules, `if` / `while` / `for` / `defer` / `synchronized` |
 | [`language/exceptions.md`](language/exceptions.md) | `!` error sets, `?` propagation, `throw` / `catch` / `finally`, the exception hierarchy |
-| [`language/concurrency-and-closures.md`](language/concurrency-and-closures.md) | `spawn` → `Task<T>`, `async fn` → `Future<T>`, `await`; lambda syntax and capture rules |
+| [`language/concurrency-and-closures.md`](language/concurrency-and-closures.md) | `spawn` → `Future<T>`, `async fn` → `Future<T>`, `await`, the `async fn` gates; `Thread`; lambda syntax and capture rules |
 | [`language/resources-and-annotations.md`](language/resources-and-annotations.md) | `Closeable` and the E0511 release contract; `@upsert` container-method hints |
 | [`language/modules-and-imports.md`](language/modules-and-imports.md) | `use` — symbol imports, module aliases, the checked stdlib path rule (E0756), `pub use` re-exports, what the prelude gives for free |
-| [`language/interop-and-crates.md`](language/interop-and-crates.md) | `extern "C" fn`, `@link(symbol = …)`, `ptr<T>`, `unsafe`; `axle.toml`, crates and workspaces |
+| [`language/interop-and-crates.md`](language/interop-and-crates.md) | `extern "C" fn`, `extern … from` blocks, `@link(symbol = …)`, `ptr<T>`, `unsafe`, C callbacks; `axle.toml`, crates and workspaces |
 | [`language/unimplemented.md`](language/unimplemented.md) | Surface the parser accepts and sema rejects (E0700–E0709) — reserved shapes, not bugs |
 
 ## Limits — what this spec does not cover

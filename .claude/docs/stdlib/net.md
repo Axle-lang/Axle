@@ -9,7 +9,7 @@
 | `getInputStream` | `() : SocketInputStream` | `IOException` |
 | `getOutputStream` | `() : SocketOutputStream` | `IOException` |
 | `isConnected` | `() : bool` | — |
-| `getInetAddress` | `() : string` | — |
+| `getInetAddress` | `() : string` — the peer's address as the connection reached it (`getpeername`), whatever name the connect was given; the host as written before a connection lands | — |
 | `getPort` | `() : i32` | — |
 | `setTimeoutMillis(millis)` | `(i32) : void` — bounds every later blocking read and write; `0` restores the OS default | `IOException` |
 | `connectWithin(millis)` | `(i32) : void` — connect under a deadline covering the name resolution **and** the connect; `0` keeps the default network deadline | `IOException` |
@@ -23,13 +23,53 @@ verbs (libuv-style): the socket is put in non-blocking mode and its handle is
 armed on the thread's OS event queue (`io_poller`: epoll / kqueue / event
 ports / IOCP) while the awaiting machine is parked — IO never blocks the
 loop's thread. Impl in `axle_stdlib/native/net/async_io.rs`, with the pending
-connect in `connect.rs`: **one strategy on every platform** — the connect is
-started non-blocking and watched writable, and the verdict is the socket's own
-`SO_ERROR`, never the readiness alone. A `connectAsync` on a *hostname* still
-resolves and connects on an offload worker, because a name lookup must not run
-on the event-loop thread. See
-[`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)
+connect in `connect.rs`.
+
+- **One connect strategy on every platform.** The connect is started
+  non-blocking and watched writable, and the verdict is the socket's own
+  `SO_ERROR`, never the readiness alone.
+- **A hostname is resolved on an offload worker.** A `connectAsync` on a
+  *hostname* resolves and connects there, because a name lookup must not run
+  on the event-loop thread — under the same network deadline the blocking
+  verbs use (`timeout::resolve_with_timeout`), as `dnsResolveAsync` is.
+
+See [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)
 §"IO as futures".
+
+**A socket's connection is its table.** A `Socket` holds the connection in a
+shared slot: connected means the slot holds a `Sock`, and a connect — blocking
+or async, by address or by name — installs into that slot when it lands, never
+through the handle it started from, so a program that releases the handle
+while the connect is in flight leaves the connect nothing to write through.
+Whether the descriptor is non-blocking is the `Sock`'s own fact, not its
+holder's. A pending async op holds its own `Arc<Sock>` rather than reading the
+handle on every attempt.
+
+**`close()` ends a parked async op.** A `Socket.close()` or
+`ServerSocket.close()` that finds the descriptor still shared — a `readAsync`
+or an `acceptAsync` parked on it, on any carrier — tells the runtime
+(`Sock::abandon` → `axle_io_abandon_socket`): every carrier that armed the
+socket attempts its futures again, they find it closed and settle with an
+`IOException`, and the last of them to drop the `Sock` closes the descriptor.
+The reactor registration is always released on the thread whose queue holds
+it, since the last owner of a socket a pending future holds is that future,
+dropped by the carrier that settles it
+([`../concurrency/io-reactor.md`](../concurrency/io-reactor.md)).
+
+**A refusal is worded once.** Every refusal a socket verb or a byte stream
+raises reads `<subject>: <reason>` — the subject the verb (`connect`,
+`readAsync`, `bind`, `accept`, `flush`, `dnsResolve`) or the stream class
+(`SocketOutputStream`) the program called, the reason one entry of the
+`Refusal` table in `axle_stdlib/native/net/refusal.rs`: the socket was closed,
+it is closed or not connected, the peer closed the connection, an invalid
+handle, a lookup, connect or bind failure carrying the host or port, or a
+failure carrying the layer's own wording. The blocking `connect()` and the
+async `connectAsync()` word a lookup or a connect failure through the same
+entries, the blocking one against `host:port`. The class names a refusal or an
+invalid-handle message carries are the table in
+`axle_stdlib/native/class_names.rs`. `SysError`'s two close errors render
+through the same table, so "the socket was closed" is spelled in one place
+whichever path meets it.
 
 ## Where the operating system is, and where it is not
 
@@ -45,7 +85,10 @@ a socket.
 |---|---|
 | `native/net/sys/sys_unix/` | every unix socket call, `sockaddr` layout, `getaddrinfo`, `errno` wording |
 | `native/net/sys/sys_windows/` | the same for Winsock, plus `WSAStartup` |
-| `native/net/sys/mod.rs` | `Sock` — an owned handle closed once, on `Drop` — and the operations above the seam |
+| `native/net/sys/mod.rs` | the operations above the seam, and `SysError` |
+| `native/net/sys/sock.rs` | `Sock` — an owned handle closed once, on `Drop`, carrying its close mark |
+| `native/net/sys/blocking_wait.rs` | `BlockingWait` — the sliced readiness wait a worker runs |
+| `native/net/blocking.rs` | routing the blocking calls — the four socket verbs, name lookups, reachability probes, `Process.waitFor` — off the carrier |
 | `native/net/addr.rs` | addresses as octets, and their canonical RFC 5952 text |
 | `axle/net/dns.axle` | reading an address *out of* text — arithmetic over bytes, so it needs no native shim at all |
 
@@ -58,6 +101,99 @@ alive after the program that opened it is gone; and a write to a closed peer
 reports an error instead of raising `SIGPIPE`, whose default disposition ends
 the process.
 
+## Blocking calls leave the carrier
+
+Four verbs block in the kernel: `Socket.connect` / `connectWithin` (a name
+lookup, then the handshake), `SocketInputStream.readInto` and everything above
+it, `SocketOutputStream.writeFrom` and everything above it, and
+`ServerSocket.accept`. On a **carrier** the calling thread runs several tasks,
+so a call made in place starves every sibling until the kernel answers — the
+client task of a loopback server never reaches its `connect`.
+
+Each of the four is handed to the runtime's worker pool through
+`axle_runtime::blocker::hand_off_blocking`: the submitting task parks and the
+carrier keeps running its other tasks.
+
+- The routing lives in `native/net/blocking.rs` and nowhere else, so a new
+  blocking verb cannot route differently by accident.
+- The connect's body — resolve, walk the addresses, wait out the handshake —
+  sits in `native/net/connect.rs` beside the in-flight one, so that a reader
+  who follows the verb finds both.
+- A thread with nothing else filed — a synchronous `main`, a unit test — makes
+  the call in place.
+
+The `…Async` verbs are deliberately **not** routed: they drive the reactor on an
+already non-blocking descriptor, and handing each readiness poll to a worker
+would spend a worker per tick.
+
+**A blocking wait holds its worker for as long as it waits.** The sliced wait
+below keeps the worker between slices, so an `accept()` with no client or a
+read from a silent peer occupies one for as long as the peer takes. Past
+`OFFLOAD_POOL_MAX` such waits every later blocking call queues behind them — a
+write included, so a blocking-socket server holding more idle connections than
+the ceiling stalls with the bytes that would wake its readers still queued.
+The `…Async` verbs hold no worker, which is the shape a server with that many
+connections needs. Parking a blocking verb's task on reactor readiness instead
+of a worker is open work.
+
+**A non-blocking descriptor is tried in place first.** A socket an async verb
+switched to non-blocking may be read or written through the streams too, and
+there `readInto` / `writeFrom` attempt the call on the carrier before anything
+else: what has already arrived, or what the send buffer takes now, needs no
+worker and no copy, and only a would-block leaves the carrier.
+
+**On the worker, every blocking read and write waits in slices**, whatever the
+descriptor's mode (`sys::BlockingWait`, `native/net/sys/blocking_wait.rs`). It
+waits for readiness for at most `POLL_SLICE_MILLIS` at a time — `select` on
+Windows, `poll` on unix — and enters `recv` or `send` only once the descriptor
+reports ready, so no call sits in the kernel where a close cannot reach it:
+Winsock's `shutdown` does not wake a `recv` already blocked in another thread,
+and the descriptor itself is not closed while a call still holds it. A
+"would block" after readiness — another reader took the bytes — waits again.
+
+- **The close mark.** `Socket.close()` raises the socket's close mark
+  (`Sock::mark_closed`) before it shuts the descriptor down, and the last
+  owner's `Drop` raises it too. The worker reads it between slices and again
+  just before the syscall: a read it reaches ends as **end of stream (`0`)**, a
+  write with an error (`SysError::Closed`, an `IOException` at the surface —
+  `SysError::AlreadyClosed`, worded "the socket is closed", when the mark was
+  up before the write began, so a call made on a socket already given up is
+  not reported as a close that interrupted a wait). A
+  read error the close explains is end of stream as well — Winsock answers a
+  shut-down socket with `WSAESHUTDOWN` rather than `0`, and the answer must not
+  depend on whether `select` reports a locally shut-down socket as readable.
+- **The timeout.** The bound `setTimeoutMillis` sets is counted by the worker's
+  loop, not left to the kernel, because a readiness wait does not honour
+  `SO_RCVTIMEO` / `SO_SNDTIMEO`. Expiry is `SysError::TimedOut`; a write's bound
+  restarts after each partial send, as the kernel's own send deadline does — a
+  peer draining slowly is not a peer that stopped.
+
+### What crosses to the worker
+
+The closure, the raw handle it names, the close mark (a shared flag) and the
+bound — never the `Sock`: the last owner's drop releases the reactor
+registrations of the thread it runs on, and a worker armed none.
+
+- **The descriptor's owner stays in the task's frame.** The shared owner — an
+  `Arc<Sock>` — is cloned out of the stream's table under the lock, and the
+  **lock is released before the park**. The clone lives in the task's own
+  frame, which survives the parking, so the descriptor cannot be freed while a
+  worker is inside its `recv` or `send`.
+- **The lock is held for the pointer copy only.** The exclusion with a sibling
+  `close()` never spans the wait: a sibling that wants the same socket runs on
+  the thread the park stopped, and that same thread is the one whose round
+  would settle the call — so a lock held across the park is a lock no one left
+  can release.
+- **`close(2)` happens when the last owner goes**, with the reactor disarm that
+  goes with it: the plain `Socket.close()` when no call is in flight, the
+  parked call's own frame when one is.
+- **Only the count comes back.** The handle is the scalar a `Sock` answers
+  with, never the `Sock` itself, so the worker hands nothing back but the
+  count.
+- **The buffer is copied.** A borrowed buffer cannot cross a `'static` closure,
+  so a read or a write owns a copy of it — one allocation and one copy per
+  call, against the syscall it wraps.
+
 ## `class SocketInputStream : Closeable` / `class SocketOutputStream : Closeable`
 
 The blocking socket byte streams, obtained from `Socket.getInputStream()`
@@ -66,26 +202,32 @@ The blocking socket byte streams, obtained from `Socket.getInputStream()`
 They carry `std/io`'s `InputStream` / `OutputStream` method shapes exactly
 but do not declare conformance: **a handle-backed class cannot implement a
 trait**, because trait dispatch hands the receiver as a pointer while a
-handle class's methods take the `i64`. Matching the shapes makes the
-conformance a one-word change once that seam is fixed, and stops a second
-byte-stream contract from being invented here meanwhile.
+handle class's methods take the `i64`. Matching the shapes keeps conformance a
+one-word change when handle classes can implement a trait, and stops a second
+byte-stream contract from being invented here.
 
-The native boundary is `readInto` / `writeFrom` — `ptr` + count, so a payload
-crosses it as the bytes it is. The `string` forms are Axle wrappers over that
-boundary and are the only place bytes are read as text: a text read is lossy
-by construction (a byte >= 0x80 that is not valid UTF-8 becomes U+FFFD), which
-is why it is a named verb a caller asks for rather than what a read does.
+The native boundary is two free functions taking the stream's handle,
+`streamReadInto(handle, buf, max)` and `streamWriteFrom(handle, buf, len)` —
+`ptr` + count, so a payload crosses it as the bytes it is. Both are
+`@wait(parks)`. They are free rather than methods because `Wire` reads and
+writes through the same two symbols by handle; `readInto` / `writeFrom` are
+Axle methods that delegate to them through `rawHandle()`, so one read has one
+FFI symbol. The `string` forms are Axle wrappers too, and the only place bytes
+are read as text: a text read is lossy by construction (a byte >= 0x80 that is
+not valid UTF-8 becomes U+FFFD), which is why it is a named verb a caller asks
+for rather than what a read does.
 
 | Class | Method | Signature | Throws |
 |---|---|---|---|
-| `SocketInputStream` | `readInto(buf, max)` | `(ptr, i32) : i32` — native; count read, `0` = EOF, `-1` after a raise. `max` clamped to 65536 | `IOException` |
+| both | `rawHandle()` | `() : i64` — native; the stream's own handle, which a method body cannot otherwise name | — |
+| `SocketInputStream` | `readInto(buf, max)` | `(ptr, i32) : i32` — count read, `0` = EOF, `-1` after a raise. `max` clamped to 65536 | `IOException` |
 | `SocketInputStream` | `read()` | `() : i32` — next byte 0..255, `-1` at EOF | `IOException` |
 | `SocketInputStream` | `readBytes(buf, offset, len)` | `(i8[], i64, i64) : i64` — count read, `-1` at EOF | `IOException` |
 | `SocketInputStream` | `skip(n)` | `(i64) : i64` — reads and discards; a socket cannot seek | `IOException` |
 | `SocketInputStream` | `available()` | `() : i64` — always `0`, the honest lower bound (no `FIONREAD` at the boundary) | — |
 | `SocketInputStream` | `readString(max)` | `(i32) : string` — UTF-8 view, lossy by construction; `""` at EOF | `IOException` |
 | `SocketInputStream` | `close` | `() : void` (shuts the read side) | `IOException` |
-| `SocketOutputStream` | `writeFrom(buf, len)` | `(ptr, i32) : void` — native; blocks until the OS accepts every byte | `IOException` |
+| `SocketOutputStream` | `writeFrom(buf, len)` | `(ptr, i32) : void` — blocks until the OS accepts every byte | `IOException` |
 | `SocketOutputStream` | `write(b)` | `(i32) : void` — low 8 bits as one byte | `IOException` |
 | `SocketOutputStream` | `writeBytes(buf, offset, len)` | `(i8[], i64, i64) : void`; a `len` past `i32` is refused, not wrapped | `IOException` |
 | `SocketOutputStream` | `writeString(data)` | `(string) : void` — the text convenience; a length past `i32` is refused, not wrapped | `IOException` |
@@ -104,6 +246,30 @@ is why it is a named verb a caller asks for rather than what a read does.
 | `close` | `() : void` | `IOException` |
 
 `bind()` with port 0 reports the real ephemeral port through `getLocalPort()` (the standard bind(0)+connect pattern).
+
+**The listen backlog is the platform's ceiling** (`sys::LISTEN_BACKLOG_MAX`):
+every platform reads a backlog above its maximum as that maximum — Winsock's
+`SOMAXCONN` is the value itself, and a unix kernel clamps it to
+`net.core.somaxconn` / `kern.ipc.somaxconn` — so a burst of clients is
+absorbed as far as the machine is configured to, instead of being refused past
+a fixed small queue while the program is between two `accept()` calls.
+
+**The listener is non-blocking from `bind()` on**, whichever verb accepts on
+it, and every accepted connection is handed up blocking — the seam's `accept`
+states the mode on both platforms rather than letting Winsock copy the
+listener's. Readiness wakes every accept waiting on a listener and only one
+takes the connection; on a blocking listener the others would enter
+`accept(2)` and sleep in the kernel, where neither `close()` nor the close flag
+reaches them — holding the port and taking the next client after the close. A
+blocking `accept()` therefore waits like a blocking read
+(`sys::accept_until_closed`): readiness in `POLL_SLICE_MILLIS` slices, the
+close flag read between them, and a lost race answered "would block" and sent
+back to the wait. `close()` reaches every waiting accept within one slice, and
+the descriptor — so the port — goes with the last of them.
+
+**An accept on a listener that is not there names why.** `accept()` and
+`acceptAsync()` on a socket never bound say to call `bind()`; on one the
+program closed, that it is closed (`server_socket::NotAccepting`).
 
 ## `class HttpClient`
 
@@ -132,10 +298,10 @@ wrote. Eight modules, split by what each one is responsible for:
 | `post` / `put` / `patch` | `(string, string) : HttpResponse` | `IOException` |
 | `get` / `head` / `delete` / `options` | `(string, RequestOptions) : HttpResponse` — the same, under what the record sets for this call | `IOException` |
 | `post` / `put` / `patch` | `(string, string, RequestOptions) : HttpResponse` | `IOException` |
-| `static getAsync(url)` | `(string) : Task<string>` | `IOException` |
-| `static getAsync(url, opts)` | `(string, RequestOptions) : Task<string>` | `IOException` |
-| `static postAsync(url, body)` | `(string, string) : Task<string>` | `IOException` |
-| `static postAsync(url, body, opts)` | `(string, string, RequestOptions) : Task<string>` | `IOException` |
+| `static getAsync(url)` | `(string) : Future<string>` | `IOException` |
+| `static getAsync(url, opts)` | `(string, RequestOptions) : Future<string>` | `IOException` |
+| `static postAsync(url, body)` | `(string, string) : Future<string>` | `IOException` |
+| `static postAsync(url, body, opts)` | `(string, string, RequestOptions) : Future<string>` | `IOException` |
 
 The four statics are on the **client** and take no receiver, so they read
 nothing an instance configures: a deadline for one of them is written into the
@@ -229,6 +395,8 @@ HttpClient::request(url)
     .get();
 ```
 
+### The record and the chain refuse at different moments
+
 The two forms refuse a splitting value at different moments, and the
 difference is visible to a caller. On the chain, `header()` refuses CR, LF or
 NUL where the header is *set*, as an `IllegalArgumentException`. Through the
@@ -236,12 +404,16 @@ record there is no such moment: the refusal is the request's, at the point it
 would go out, and it is an `IOException` — the one the verb already declares.
 That is the whole point of the one-call form: one `catch`, not two.
 
+### The client's setters answer the client
+
 The setters mutate and answer the client, so a caller writes
 `new HttpClient().timeoutMillis(3000).get(url)` rather than three statements
 over a binding that exists only to be configured. The receiver is a
 reference, so what comes back *is* this client and not a copy — the shape
 `StringBuilder::append` already uses — and dropping the returned value is
 not a lost configuration.
+
+### What the client refuses to read or send
 
 A message that declares its length twice is refused: `Transfer-Encoding`
 beside `Content-Length`, or two `Content-Length` values that disagree, is
@@ -251,12 +423,13 @@ authority carries a space or a tab is refused before a connection is opened,
 for the same reason CR and LF are: they delimit the request line, so one
 inside a target moves the bytes after it into another part of the line.
 
-`getAsync` / `postAsync` `spawn` the exchange onto a worker thread; the
-error outcome is raised on the consuming thread at `join()`. They answer a
-`Task<string>`, not a `Future<string>`: a `Future` is minted by calling an
-`async fn`, and the stdlib metadata carries no coroutine frame across the
-library boundary — so the joinable form is the one that exists. Inside an
-`async fn`, `join()` is a suspension point like any other.
+### The async statics, and the transport
+
+`getAsync` / `postAsync` `spawn` the exchange as a task; the
+error outcome is raised at the `await` that consumes the handle. They answer a
+`Future<string>`, the one handle type an `async fn` call and a `spawn` both
+mint. Inside an `async fn`, `await`ing one is a suspension point like any
+other.
 
 **`https://` works**, over `axle_tls` — rustls with the `ring` provider and
 the compiled-in `webpki-roots` trust anchors. The same roots on every
@@ -284,8 +457,10 @@ line and pulled by nothing but a program that names one of its symbols —
 the linker's unit of inclusion is the object. So a program that never
 touches `HttpClient` pays zero. A program that does links the TLS stack
 whole, because `Wire` names both transports and there is no way to
-reference one without the other. Making that opt-in is
-`.claude/roadmap/perf.md`'s open item.
+reference one without the other. Making that opt-in is an open
+limitation.
+
+### Reading a response
 
 What the client holds against a hostile server, each bounded by a named
 constant in `httpbytes.axle`: the status line's length, the header block's
@@ -356,7 +531,7 @@ A connection opening on a message passes `noSpill()` and `0`.
 `HttpClient` passes the empty spill: it sends `Connection: close` and opens one
 connection per exchange, so nothing precedes a response on its wire. Reuse is a
 separate subject — connection lifetime, `Keep-Alive`, a peer that closes
-between two requests — and the parser no longer blocks it.
+between two requests — and nothing in the parser stands in its way.
 `tests/samples/compile_pass/net/http_loopback_pipelined_two_messages.axle`
 drives two complete messages off one connection, through both readers.
 
@@ -394,10 +569,18 @@ that same allocation would be a second owner of it.
 | fn | sig | throws |
 |---|---|---|
 | `dnsResolve(host)` | `(string) : string` | `IOException` |
-| `dnsResolveAsync(host)` | `(string) : Future<string>` | `IOException` (async twin; lookup runs on an `Offload` worker) |
+| `dnsResolveAsync(host)` | `(string) : Future<string>` | `IOException` (async twin; lookup runs on an `Offload` worker, under the same deadline as the blocking verbs) |
 | `dnsResolveAny(host)` | `(string) : bool` | — |
 | `isReachable(host, port, timeoutMs)` | `(string, i32, i32) : bool` | — |
 | `isIpv4Literal(s)` / `isIpv6Literal(s)` / `isLoopback(host)` | `(string) : bool` | — |
+
+The blocking lookups leave the carrier through `native/net/blocking.rs`. What
+happens when the worker produced no value depends on the surface:
+
+| The surface | Example | On a raise |
+|---|---|---|
+| declares a raise | `dnsResolve` | propagates the armed exception |
+| declares none | `dnsResolveAny`, `isReachable`, the `InetAddress` factories | answers its fallback and takes the armed raise off the thread's slot, so no later unrelated call polls it as its own |
 
 The three classifiers are **written in Axle**, in `axle/net/dns.axle`, over
 `byteAt`: reading an address out of text is arithmetic on bytes and asks the

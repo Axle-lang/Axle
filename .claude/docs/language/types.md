@@ -103,8 +103,7 @@ are moved to where the hole was written and its node ids are minted from the
 enclosing parser's counter — so a diagnostic about `${user.nmae}` underlines
 that name, and no two nodes in one program answer to the same id. Where an
 escape earlier in the literal makes the two coordinate spaces impossible to
-line up — `
-` is two bytes written and one byte decoded, and the parser holds
+line up — `\n` is two bytes written and one byte decoded, and the parser holds
 only the decoded content — the hole takes the span of the whole literal, which
 is coarse and true rather than precise and wrong.
 
@@ -234,8 +233,13 @@ confined".
     that does not cover the tuple is `E0755`; a non-tuple initialiser is
     `E0754`.
 - `a..b` / `a..=b` — ranges (gated as first-class type)
-- `Task<T>` — OS-thread work unit minted by `spawn`; consumed with `.join()`, probed with `.isAlive()`
-- `Future<T>` — async state-machine promise (minted by calling an `async fn`); consumed with `await`
+- `Future<T>` — a claim on a value in the shared handle space: `spawn` mints a
+  stackful one, calling an `async fn` mints a coroutine-backed one. Consumed
+  with `await`, probed with `.isAlive()`.
+- `Thread` — the handle of an OS thread, and a type of its own: `Thread::run(f,
+  args…)` mints a started one, `Thread::create(f, args…)` one that `t.run()`
+  starts; `t.join()` consumes it, `t.isAlive()` probes it. A
+  `Future<T>` and a `Thread` do not take each other's verbs (E0719).
 
 ### Generic
 - `class Box<T> { … }` / `fn id<T>(v : T) : T` — **fully monomorphised**: each

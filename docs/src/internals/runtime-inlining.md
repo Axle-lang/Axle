@@ -65,6 +65,18 @@ release-build win. (One leaf, `axle_weak_decrement`, is also kept
 out-of-line on purpose — it would otherwise collide with a sibling under
 LLVM's function-merging pass.)
 
+The fold is one of two ways a standard-library call stops being a call.
+The other does not wait for the backend at all: an **atomic cell**
+method — `AtomicI32.get`, `AtomicI64.compareAndSet`,
+`AtomicBoolean.set` and their siblings — is a single hardware atomic,
+and the compiler emits that instruction *at the call site* itself, at
+any optimisation level. The stamp naming which cell and which
+operation is decided in the analysis phase and read by the call
+lowerer, which never inspects a symbol name; the whole table of
+methods, the exact instructions, and the shim behaviours the
+instruction has to keep are on
+[Atomic cells lower to one instruction](../optimisations/atomics.md).
+
 ## Watch it happen
 
 Emit the IR for a string-heavy program at `-O2` and look for the length
@@ -84,7 +96,7 @@ on optimization, exactly as described above.
 Some runtime work was never a call to begin with. The `Shared<T>`
 reference-count increment and decrement are emitted directly as a
 guarded `atomicrmw` — or as a plain `load`/`add`/`store` when the
-compiler has proven the class never crosses a thread (see
+compiler has proven the class never reaches another thread (see
 [Refcount and transitions](../memory/refcount-and-transitions.md)). The
 arena bump-allocation fast path is emitted inline too, calling into the
 runtime only on the rare slow path where a fresh chunk is needed. So the
@@ -95,15 +107,6 @@ The result is that "the runtime" and "the standard library" are not a
 black box the optimizer has to route around. They are ordinary IR in
 your module, optimized together with your code.
 
-## See also
-
-- [Inlining, tail calls, and whole-program merge](../optimisations/inlining-and-lto.md)
-  — the user-facing view of this merge, in the optimisations census.
-- [Refcount and transitions](../memory/refcount-and-transitions.md) —
-  the atomic-vs-plain reference count these leaves sit alongside.
-- [Memory model](../memory/memory.md) — where the arena and `Shared<T>`
-  tiers come from.
-- [Inlining and tail calls](./inlining-and-tail-calls.md) — how the
 ## Limitations
 
 - **The fold is a release-build optimisation.** The runtime leaves fold
@@ -118,6 +121,15 @@ your module, optimized together with your code.
   `release_weak` shape with `axle_shared_free`, so folding both in would
   let LLVM's function-merging pass collapse them into one definition.
 
+## See also
+
+- [Inlining, tail calls, and whole-program merge](../optimisations/inlining-and-lto.md)
+  — the user-facing view of this merge, in the optimisations census.
+- [Refcount and transitions](../memory/refcount-and-transitions.md) —
+  the atomic-vs-plain reference count these leaves sit alongside.
+- [Memory model](../memory/memory.md) — where the arena and `Shared<T>`
+  tiers come from.
+- [Inlining and tail calls](./inlining-and-tail-calls.md) — how the
   same inliner treats *your* function bodies.
 - [Loop and idiom rewrites](./loop-and-idiom-rewrites.md) — the
   sema-level rewrites that run before this pipeline.

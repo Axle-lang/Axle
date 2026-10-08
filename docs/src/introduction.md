@@ -51,8 +51,9 @@ compiler does the optimisations a hand-tuned C version would.
   Every `new T(...)` lands in the right storage tier automatically. The compiler proves the
   cheapest safe home for each object across four tiers — **stack**
   (never escapes), **arena** (request-scoped, bulk-reset),
-  **heap** (single owner), and **`Shared<T>`** (refcounted,
-  cross-thread) — with no GC pauses and no lifetime annotations.
+  **heap** (single owner), and **`Shared<T>`** (refcounted, the one
+  tier that may cross to a `spawn` target) — with no GC pauses and no
+  lifetime annotations.
   See [Memory model](./memory/memory.md) for the rules you can
   rely on.
 - **Error sets in the type.** A function's failure set is part of its
@@ -63,20 +64,31 @@ compiler does the optimisations a hand-tuned C version would.
   escapes, and no unchecked exemption. A value that may be absent is a nullable `T | null`; a value
   that may fail carries an error set `T ! E`. See
   [Error handling](./errors/error-handling.md).
-- **First-class SIMD.** `a.fma(b, c)`, `v.sum()`,
-  vector arithmetic `a + b`, with the same binary running
-  AVX2+FMA on Haswell and the SSE2 fallback on Westmere. See
-  [SIMD and auto-vectorisation](./vectorisation/simd.md).
+- **First-class SIMD.** `a.fma(b, c)`, `v.sum()`, vector arithmetic
+  `a + b` — and one binary that adapts to the CPU under it. SIMD kernels
+  are multi-versioned: the first thing `main` does is probe the host's
+  microarchitecture level and wire each kernel to the widest variant it
+  can run, with no per-call cost. Auto-vectorised loops are the other half:
+  they are compiled for the build's `target-features`, so their lane width is
+  whatever the machine **compiling** them executes — `--target` names the
+  output and does not widen it. See [SIMD and
+  auto-vectorisation](./vectorisation/simd.md) and
+  [SIMD CPU dispatch](./vectorisation/simd-cpu-dispatch.md).
 - **Deterministic cleanup with `defer`.** No try-with-resources
   ceremony — `defer f.close();` runs on every exit path.
-- **Two worlds of concurrency, one language.** Threads and
-  coroutines are separate, deliberate surfaces. `spawn f(x)` runs
-  `f` on its own OS thread and hands back a `Task<T>` you settle
-  with `t.join()`; `async fn` / `await` run cooperative coroutines
-  on an event loop and yield a `Future<T>`. The compiler keeps the
-  two apart — `await` on a `Task` is rejected with a hint pointing
-  you at `.join()` — so you always know whether a call costs a
-  thread or a coroutine. See [Multithreading](./concurrency/multithreading.md).
+- **One handle, two task surfaces, plus a thread.** `Future<T>` is what a
+  `spawn` and an `async fn` call hand back, and `await` is the one verb that
+  consumes it — the handle says which surface it came from, so the call site
+  does not have to. `Thread::run` hands back a `Thread`, consumed with
+  `.join()`.
+
+  | Launch | Surface | Cost |
+  |---|---|---|
+  | `spawn f(x)` | a stackful task — its own stack, switched into by hand | cheap, many per thread |
+  | `f(x)` where `f` is `async fn` | a coroutine state machine, run by the cooperative event loop | cheap, no thread of its own |
+  | `Thread::run(f, args…)` | a real platform thread, waited on with `.join()` | a core of its own |
+
+  See [Tasks and async](./concurrency/multithreading.md).
 - **Familiar stdlib.** `ArrayList<T>`, `HashMap<K,V>`, `println`,
   `IOException` — the names you already know, in the
   [Standard library](./stdlib/overview.md).
@@ -93,7 +105,7 @@ Pick the entry point that matches what you're doing right now:
 | Set up your editor (VS Code, or any LSP client) | [Editor support](./getting-started/editor.md) |
 | See the surface syntax in one pass | [Language tour](./language/tour.md) |
 | Understand when objects live on the stack vs heap | [Memory model](./memory/memory.md) |
-| Share state across threads | [`Shared<T>`](./memory/shared.md) → [Multithreading](./concurrency/multithreading.md) |
+| Share state between tasks | [`Shared<T>`](./memory/shared.md) → [Tasks and async](./concurrency/multithreading.md) |
 | Write SIMD kernels | [SIMD and auto-vectorisation](./vectorisation/simd.md) |
 | Call libc / OS APIs | [FFI](./interop/ffi.md) |
 | Read every error code | [Reading compiler errors](./errors/errors.md) |
@@ -116,8 +128,11 @@ that documents it.
   and the escape / refcount analyses that pick and free them.
 - **Vectorisation** — manual SIMD, `@vectorize` / `@unroll`, and
   the CPU dispatch that adapts one binary to the host.
-- **Concurrency** — `spawn` / `await` and the synchronisation
-  primitives (mutexes, atomics, channels).
+- **Concurrency** — the two surfaces behind one handle type, `Future<T>`:
+  the stackful task (`spawn`) and the coroutine (`async fn`), plus
+  `Thread::run` when the work wants a core of its own; the async I/O
+  they drive, and
+  the synchronisation primitives (locks, atomics, channels).
 - **Errors and exceptions** — reading diagnostics, the checked
   exception model, and how `throw` / `catch` dispatch underneath.
 - **Interop (C / FFI)** — calling libc / OS APIs from Axle.

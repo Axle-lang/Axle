@@ -108,6 +108,15 @@ The LSP uses `AnalyzeOptions::for_lsp(stdlib())` (`analysis.rs`), the
 single source of truth for the preset, defined in
 `hir_builder/api.rs` as
 `with_stdlib(meta).with_inline_trivial(false).with_require_main(false)`.
+A document inside the stdlib crate this server was built from
+(`axle_stdlib::STDLIB_SOURCE_DIR`) is analysed with
+`AnalyzeOptions::for_lsp_stdlib(stdlib())` instead — the same preset with
+`is_stdlib_module` on — so it is held to what the stdlib build holds it to:
+the stdlib's annotation vocabulary (`@wait`), `__`-prefixed names, implicit
+exception classes. `analysis::options_for` is the one place the choice is
+made, and `@` completion asks the same options for the annotation names it
+proposes. An installed server has no such tree on disk, and every document is
+then a program.
 The stdlib metadata is deserialised once (via
 `StdlibMetadata::decode_checked`, which verifies the blob's
 `schema_version` against `CURRENT_SCHEMA_VERSION`) and borrowed per
@@ -141,17 +150,17 @@ set in one place; `dispatch.rs` carries the re-analysis machinery.
 `didOpen` and `didSave` re-analyse **immediately**
 (`Settle::Immediate`; save also refreshes every other open document so
 cross-file edits propagate), `didChange` is debounced per URI
-(`Settle::Debounced`) and runs off the async reactor on a rope
-snapshot. Generation + version guards drop a stale re-analysis result
+(`Settle::Debounced`) and runs on a rope snapshot in a
+`tokio::task::spawn_blocking` task, off the server's async reactor. Generation + version guards drop a stale re-analysis result
 when a newer edit superseded it.
 
 ## What's planned (not implemented)
 
-- **Incremental (Salsa) layer.** Re-analysis still runs the full
-  pipeline on a rope snapshot — no Salsa-style memoisation. Acceptable
-  up to ~3 kLOC.
+- **Incremental (Salsa) layer.** Re-analysis runs the full pipeline on a
+  rope snapshot — no Salsa-style memoisation — so its cost grows with the
+  project unit.
 - **`semanticTokens/full/delta`** responses — the full token vector is
-  always sent today. Type hierarchy, call hierarchy, formatting (via
+  always sent. Type hierarchy, call hierarchy, formatting (via
   `axle_fmt`), code lens, document links, semantic-token `range`, hover,
   completion, signature help, inlay hints, code actions, rename,
   references, document/workspace symbols, folding, selection, and pull

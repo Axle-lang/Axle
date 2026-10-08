@@ -383,6 +383,27 @@ The same declarations the long form produces, plus the library name — which
 goes on the link line beside `axle.toml`'s `[link]`. The block saves the
 library name and the ABI; the symbol name stays each member's own.
 
+A library that exists on one platform only is imported under `@target`, which
+applies to the whole block — its declarations and its library:
+
+```axle
+@target(os = windows)
+extern "C" from "winmm" {
+    fn timeBeginPeriod(ms : i32) : i32;
+}
+```
+
+On any other target the block is gone, and so is `winmm` from the link line.
+A member may carry a `@target` of its own; it narrows the block's, so the
+member is selected only where both predicates hold. `@target` is the only
+annotation a block admits: any other one written before it — `@link`
+included, which names a single declaration — is **E0012**, and goes on the
+member it describes instead.
+
+A library reaches the link line through the declarations that import from it,
+so a block with no member — or whose every member another target drops — names
+nothing to link.
+
 ## Where a pointer comes from
 
 A `ptr<T>` is *raw C memory* — it does not point into a safe Axle value.
@@ -585,7 +606,8 @@ shape of the surface itself has these limits:
 | An Axle `string` is not a C `char*` | it carries a length and is not guaranteed NUL-terminated |
 | An Axle array does not decay to a pointer | a managed value is not a bare address; allocate through the C allocator instead |
 | Only primitives, `ptr` / `ptr<T>`, `extern "C"` records **by pointer**, static arrays and thin function pointers may cross | any other type has no representation the other side can build or read |
-| An exported function's library name is not its symbol name | the block's `from "…"` names the library; each member keeps its own symbol, or pins one with `@link` |
+| An `extern "C" from "…"` block's library name is not a member's symbol name | the block's `from "…"` names the library; each member keeps its own symbol, or pins one with `@link` |
+| A blocking C call made from a `spawn`ed task holds its carrier | nothing routes a foreign call's wait to the scheduler, so every task on that carrier waits with it; put it on `Thread::run` |
 
 ## See also
 

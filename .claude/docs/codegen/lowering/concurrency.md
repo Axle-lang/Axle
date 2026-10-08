@@ -1,13 +1,17 @@
 # Concurrency lowering — spawn thunk, coroutine create, verb dispatch
 
-`hir_codegen/concurrency/` — lowering of the two concurrency worlds:
-`spawn fn(args)` → `Task<T>` (OS thread) and `CoroCreate` →
-`Future<T>` (async state machine), plus their consumption verbs.
+`hir_codegen/concurrency/` — lowering of the two concurrency backings:
+`spawn fn(args)` → `Future<T>` (stackful task) and `CoroCreate` →
+a coroutine state machine, both under the one handle type `Future<T>`, plus
+their consumption verb. Two more launches share the first one's lowering and
+differ only in the runtime entry they call and in what becomes of the target's
+value: `Thread::run(f, args…)` and `Thread::create(f, args…)` → `Thread`, on an
+OS thread.
 
-## Thread world — `spawn` lowering
+## Task world — `spawn` lowering
 
 ```axle
-let t : Task<i32> = spawn computeFn(42, "hello");
+let t : Future<i32> = spawn computeFn(42, "hello");
 ```
 
 1. **Allocate args struct**:
@@ -22,61 +26,238 @@ let t : Task<i32> = spawn computeFn(42, "hello");
    define i64 @__axle_spawn_thunk_N(ptr %arg) {
      %a = load i32, ptr %arg
      %b = load ptr, ptr (gep %arg, 4)
-     %result = call i64 @computeFn(i32 %a, ptr %b)
      call void @axle_spawn_args_free(ptr %arg, i64 sizeof_ArgsStruct)
+     %result = call i64 @computeFn(i32 %a, ptr %b)
+     ; the releases the arguments' handovers name
      ret i64 %result
    }
    ```
 
-3. **Spawn the thunk**:
+3. **Spawn the thunk**, handing the runtime the release of a result nobody
+   consumes (below):
    ```llvm
-   %t = call i64 @axle_thread_spawn(ptr @__axle_spawn_thunk_N, ptr %args)
+   %t = call i64 @axle_task_spawn_releasing(ptr @__axle_spawn_thunk_N, ptr %args,
+                                            i64 %result_kind, ptr %result_dtor)
    ```
 
-### Fence before spawn
-Before `axle_thread_spawn`, codegen emits a `Release` fence so the
-parent's pre-spawn writes are visible to the worker.
+### No fence before the launch
+
+The argument block reaches another thread only through the runtime's own
+publication: a peer carrier takes a task from the injector's mutex-guarded
+queue (`axle_runtime::injector`), an OS thread starts after its block is
+written, and a task filed in this thread's own table runs on this thread. Each
+orders the stores before it, and every launch door's `memory` summary is
+unbounded (`runtime_attrs/catalog.rs`), so the compiler cannot sink a store
+past the call either. A fence of codegen's own would order nothing the
+publication does not.
 
 ```
- parent thread                          │  worker thread (thunk::build_thunk)
+ parent stack                           │  the task's stack (thunk::build_thunk)
 ─────────────────────────────────────── │ ───────────────────────────────────
+ evaluate args                          │
+ raise each co-owned Shared<T>          │
  axle_spawn_args_alloc + arg stores     │
- fence release                          │
- axle_thread_spawn(@thunk, %args) ──────┼──▶ __axle_spawn_thunk_N(%arg):
-                                         │      unpack args (same shape for
-                                         │      all three SpawnKind bodies)
+ axle_task_spawn_releasing(@thunk, ─────┼──▶ __axle_spawn_thunk_N(%arg):
+   %args, kind, dtor)                   │      unpack args, axle_spawn_args_free
                                          │      dispatch on SpawnKind:
                                          │        Function      → call, widen
                                          │        Constructor   → alloc+ctor, widen
                                          │        AsyncCoroutine → build_coro_frame_
                                          │          and_register HERE, then
                                          │          axle_coro_await to completion
-                                         │      axle_spawn_args_free
-                                         │      ret i64 <widened result>
- t.join() / await ──────────────────────┼──▶ (see "Consumption — verb dispatch")
+                                         │      settle by HirSpawn::result:
+                                         │        Handed    → widen into slot
+                                         │        Discarded → release, slot 0
+                                         │      release the handed arguments
+                                         │      ret i64 <slot>
+ await t ───────────────────────────────┼──▶ (see "Consumption — one door")
 ```
 
-`AsyncCoroutine`'s frame is built and registered on the **worker** thread
-deliberately: the coroutine's task table and reactor must be the worker's own,
-not the spawning thread's.
+The block is freed as soon as the arguments are loaded: every argument is a
+value from then on, so the block would only stay pinned for the task's life.
+
+### The task owns its arguments for its whole run
+
+A task outlives the statement that launched it, and may outlive the frame. An
+argument the frame releases at its scope exit would be released under the
+task, so every argument carries an `ArgHandover`, stamped on the `Spawn` node
+by the escape pass (`hir_passes::escape::handover`) and read by two
+consumers: `drop_insertion`, which withholds the frame's release of what the
+task takes (`moved_out`), and codegen (`concurrency/handover.rs`), which
+raises and releases. One stamp, so the frame and the worker cannot disagree
+about who releases.
+
+| Argument | Handover | Frame | Worker, once the target returns |
+|---|---|---|---|
+| a `Shared<T>` the frame names (`AliasIncDue` / `AliasIncImpossible`) | `CoOwned { count: Raised }` | raises the count before packing; keeps its own dec | drops the reference (atomic: a launched class is seeded escaping by `thread_locality`) |
+| a fresh `Shared<T>` (`SoleOwner`: an allocation, a call) | `CoOwned { count: Handed }` | nothing — it held no reference | drops the reference |
+| an owned value the frame obtained (an allocation, a call proven fresh, a `+` concatenation, an awaited result whose launch is proven to hand it over), declared in the launch's own block, never rebound, named by the launch once and never after it, and only borrowed in between — a `string` included | `Transferred(release)` | withholds its release | runs that release: an object's dtor + `free`, a `T[]`'s element walk + buffer free, a struct's destructor over a spilled copy, `axle_string_free` |
+| a fresh owned rvalue (`spawn f(new Obj())`, a fresh call result, a `+` concatenation) | `Transferred(release)` | — | runs the release |
+| either of the two rows above, when the target may return a value naming storage an argument owns (`fn child(h : Holder) : Node { return h.n; }` — a value result not proven to hand its caller ownership) | `Lent` | releases at its scope exit, after its own `await` | nothing — releasing the argument would release the field the task resolved to |
+| a stdlib handle the frame names | `Abandoned` | stops closing it | nothing |
+| a value the target keeps (`own`, a parameter it stores, a constructor argument it parks), or anything else | `Lent` | unchanged | nothing |
+
+Which way each refusal runs:
+
+- **`Lent` keeps today's behaviour** for an owned value the frame reads after
+  the launch: the frame releases it at its scope exit, which is correct only
+  when the task is awaited before then. Handing it over would need the use
+  after the launch rejected, which the ownership check does not do.
+- **`Abandoned` leaks** the handle's registry entry. A handle is an `i64`
+  index any number of tasks may name and nothing counts them, so no release
+  point is provably the last.
+- **A `string` local's scope-exit free is withheld whenever it is a launch
+  argument**, handed or lent: that release is `ffi_string_ownership`'s, which
+  runs after this stamp, so it refuses the free to every `string` a launch
+  names rather than read the handover. A lent one leaks; a handed one is the
+  worker's.
+- **A path that leaves the block between the declaration and the launch**
+  releases nothing for a transferred local — the frame's release is withheld
+  for the whole function: a leak on that path, never a second release.
+
+The struct is the one release that needs an address: a destructor takes its
+receiver by pointer, and the worker holds the struct as a value, so it is
+spilled to a slot of the thunk's own entry block first.
+
+### One thunk per launch shape
+
+`thunk_cache.rs` keys each thunk on what its body is a function of: the
+target, the result's fate, the argument block's field types, each argument's
+type and each argument's handover. Two launch sites agreeing on all of them
+share one body; two that differ in any — a lent argument and a handed one —
+get two, since one body would release a lent value or leak a handed one.
+
+The thunk is emitted under a per-function `EmitState` of its own
+(`build_thunk` swaps it in and restores the launching frame's after): the
+frame's arena cursor slot, load caches and lifetime slots belong to another
+function, and a runtime call or an entry slot emitted against them would name
+that function's values from inside this one.
+
+### A task's value nobody consumes
+
+A `.timeout(ms)` that expires gives up the handle while the task runs on. The
+value it settles with later has no consumer, so the task door is handed the
+release beside the thunk: `HirSpawn::unclaimed_release`, the
+`AsyncDropKind::of_value` of the task's result type, kept only when the target
+is proven to hand its caller ownership of the value — a target returning a
+field of its argument leaves the value to its holder — stamped by
+`hir_analyses::thread_result_release` and passed as its `ASYNC_DROP_*`
+discriminant and the class `__dtor` (null when none). The runtime decodes it
+through `ResultDrop::of_task` and runs it when the abandoned outcome settles.
+An OS-thread launch never reaches a handle, so its door takes no pair
+(`DoorRelease::NotOwed`).
+
+`AsyncCoroutine`'s frame is built and registered on the **task's own stack**
+deliberately: the coroutine's task table and reactor must be those of the
+carrier the task runs on, not the spawning frame's.
 
 ### The three thunk bodies — `SpawnKind`
 
 `thunk::build_thunk` unpacks the args struct the same way for all three,
-then diverges on the stamped `SpawnKind` before the common
-`axle_spawn_args_free` + `ret` tail:
+diverges on the stamped `SpawnKind` for what the target produces
+(`ThunkValue`: a native value, or a coroutine's already-widened `i64`), then
+settles that value by the node's stamped `HirSpawn::result` (`ThunkResult`)
+before the common `axle_spawn_args_free` + `ret` tail:
 
 | `SpawnKind` | Body |
 |---|---|
-| `Function(target)` | plain `call`, then `widen_call_result` |
-| `Constructor { ctor, struct_ty, class_id }` | `emit_ctor_alloc_call` (malloc + memset + ctor), then `widen_call_result` |
-| `AsyncCoroutine { resume, frame_type }` | `spawn` of an `async fn`: build and register the coroutine frame **on the worker thread** (`coro_create::build_coro_frame_and_register`, so the worker's own thread-local task table and reactor are the ones created here), then `axle_coro_await` it to completion. No `widen_value_to_i64` — `axle_coro_await` already returns the widened `i64`, so the `.join()` narrow round-trips against the same `T`. |
+| `Function(target)` | plain `call` |
+| `Constructor { ctor, struct_ty, class_id }` | `emit_ctor_alloc_call` (malloc + memset + ctor) |
+| `AsyncCoroutine { resume, frame_type }` | `coro_create::build_coro_frame_and_register` on the task's own stack, then `axle_coro_await` to completion; the value is already the widened `i64` |
 
-`widen_call_result` boxes a composite result (`Tuple` / `User` / `Array`)
-through `axle_spawn_args_alloc`, guarded by an `axle_has_exception()` poll:
-with a throw pending the runtime discards the return value, so boxing would
-orphan the allocation — that path returns `i64 0` instead. A scalar or
-pointer goes straight through `widen_value_to_i64`.
+The `AsyncCoroutine` value needs no second widening: the `await` that
+consumes the task narrows it against the same `T` the coroutine widened.
+
+| `SpawnResult` | What the thunk does with the value |
+|---|---|
+| `Handed` (every `spawn`) | a native value goes through `widen_call_result`; a coroutine's `i64` is the slot as it is |
+| `Discarded(release)` (a `Thread` entry — `join` yields nothing) | `discard::release_discarded` releases it on the worker and the slot answers `i64 0` |
+
+`widen_call_result` boxes a result whose `Abi64Encoding` projection says it
+needs a box — a `Tuple`, an `Array`, a non-handle `User` — through
+`axle_spawn_args_alloc`, guarded by an `axle_has_exception()` poll
+(`exceptions::post_call_check::poll_raised`, the one emission of that poll the
+post-call check also rides): with a throw pending the runtime discards the
+return value, so boxing would orphan the allocation — that path returns `i64 0`
+instead. Every
+other encoding goes straight through `widen_value_to_i64`. Whether a box is
+needed is the projection's answer, never the type's shape: a stdlib handle
+class is a `User` type whose value already *is* the `i64` registry handle.
+
+#### The discarded value's release — `concurrency/discard.rs`
+
+It emits the release directly, with the three primitives the runtime's
+discarded-coroutine-result release reaches:
+
+| Value | Release |
+|---|---|
+| `String` | `axle_string_free` |
+| `Owned` object | a null guard, then `array_free::emit_dtor_then_free` through `FreeDoor::Detached` (the class destructor, then libc `free`) |
+| `Shared` reference | `axle_refcount_decrement`, then on the last-drop edge the destructor and `axle_shared_free` |
+
+- **A raise nulls the pointer first.** A target that raised returned an
+  undefined value, so the pointer is `select`ed to null when
+  `axle_has_exception` is set, and every release skips a null.
+- **Plain declared calls, not `RuntimeCall`s.** The thunk is a function of its
+  own, and the arena cursor `RuntimeCall` syncs around a call belongs to the
+  frame that holds the launch. The exception poll is the one call through the
+  door: its row writes nothing, so the door syncs no arena around it.
+- **A runtime value is read through `hir_codegen::runtime::returned`.** Every call whose
+  value the lowering reads (`axle_refcount_decrement`, the join and coroutine
+  entries, `axle_spawn_args_alloc`) narrows it there, so a void or wrong-kind
+  return is refused with a message naming the `axle_common::abi` symbol rather
+  than a per-site text.
+
+**Whether there is a release at all comes from sema**
+(`hir_analyses::thread_result_release`): the kind `AsyncDropKind::of_value`
+reads off the entry's result type, kept only when the entry is proven to hand
+its caller ownership of that value. Stamped `None` instead:
+
+- an entry that may return an alias of an argument (`return p;`), because the
+  launching frame still releases what it passed;
+- a shape no primitive releases — a value struct or tuple with owned fields, an
+  owned array, a handle class.
+
+Each leaks rather than frees storage another owner holds, or frees through the
+wrong primitive.
+
+### Three doors — `spawn`, `Thread::run`, `Thread::create`
+
+`Thread::run(f, args…)` and `Thread::create(f, args…)` mint the **same**
+`HirExprKind::Spawn` node, with `SpawnRuntime::OsThread` /
+`SpawnRuntime::OsThreadCreated` stamped on it where `spawn` leaves
+`SpawnRuntime::Task`. Steps 1–2 above are the same code on the same node: the
+args are evaluated in the caller, packed, and the thunk built by
+`thunk::build_thunk` for the identical `SpawnKind`. Only step 3's entry differs
+— `axle_task_spawn_releasing`, `axle_thread_spawn`, `axle_thread_create` — and
+`spawn_door` reads which one off the stamp, together with whether the door
+takes a result's release pair (`DoorRelease`); the node's shape does not say,
+and must not be asked (CONV-001). A `Thread` launch also carries
+`SpawnResult::Discarded`, which `HirSpawn::launch` seeds for an OS-thread
+runtime and sema's `thread_result_release` analysis refines with the release
+the value is owed.
+
+This is the one place the stamp is load-bearing rather than descriptive. The
+two thread entries are `(ptr thunk, ptr args) -> i64` and the task entry adds
+only the release pair, so a site that reached the wrong one could compile, link
+and run; a `Thread::run` launched onto
+the pooled task carrier is a silent loss of a genuine OS thread. The match is
+therefore exhaustive, and the symbol and the call-site label leave `spawn_door`
+together so an IR dump can say which backing a handle came from.
+
+Every door goes through `RuntimeCall` and is followed by the post-call unwind
+poll: the task and `Thread::run` doors raise `IllegalStateException` on a
+platform refusal. `Thread::create` asks the platform for nothing — it files the
+prepared entry and its argument block — so it never raises; its poll is never
+taken and stays so the three lower alike.
+
+The node is typed `User(Thread)`, never `Future<T>`. `Thread` is a stdlib **handle
+class** — a native instance surface plus a `handle : i64` field — so a reference
+to it lowers to the bare `i64` the runtime answered with, which is the same
+value the class's `run` / `join` / `isAlive` shims take as their receiver.
+Nothing narrows it and nothing boxes it. The handle is waited on with `join()`
+— a stdlib native over `axle_thread_await`, which codegen never calls — and
+`await` on one is E0719, the mirror of `.join()` on a `Future<T>`.
 
 ## Async world — `CoroCreate` lowering (`coro_create.rs`)
 
@@ -93,95 +274,171 @@ store i32 %arg0, ptr (gep %frame, 1)             ; params → fields 1..=N
                                   i64 %result_kind, ptr %result_dtor)
 ```
 
-`axle_coro_create(resume, frame, frame_size, frame_drops, drop_count,
-result_kind, result_dtor)` takes the resume fn, the owned frame, its byte
-size, and the frame's **teardown descriptor**: `drop_count` entries of
-`{ i64 byte_offset; i64 kind; ptr dtor }`, one per field the coroutine is the
-last owner of. The runtime releases each still-live slot on every teardown
-path — completion, exception, and cancel — which is the only thing that frees
-a payload a frame cancelled mid-suspend still holds. The entry layout is
-`axle_common::abi`'s `ASYNC_FRAME_DROP_*`, stated there because both sides read
-the same bytes with no type between them. The trailing `(result_kind, result_dtor)` pair,
-built by `coro_create.rs::result_drop_descriptor` from the `async fn`'s
-logical return type, tells the runtime how to release a
-resolved-but-cancelled `Future<T>`'s payload on teardown: `result_kind` is
-one of the `axle_common::abi::ASYNC_DROP_*` discriminants — the same set a
-descriptor entry's `kind` uses, read through the same
-`ResultDrop::from_abi` door (`NONE` —
-a plain scalar, or a shape the descriptor does not model; `STRING` — `axle_string_free`;
-`SHARED` — `axle_refcount_decrement` then, on the last strong drop, the
-class destructor and `axle_shared_free`; `OWNED` — the class destructor
-then `libc::free`), and `result_dtor` is the resolved class `__dtor`
-function pointer for the `SHARED`/`OWNED` kinds (`ptr_ty.const_null()`
-when the class has none, or the kind doesn't use one). The runtime never
-re-derives the kind — see `axle_runtime::coro::types::ResultDrop`.
-The descriptor is emitted as a constant global named via
-`labels::ll_frame_drops(resume_fid)`, and codegen also nulls every field it
-names at frame creation — `frame_pool` recycles frames, so a stale pointer
-there would be released twice. The frame layout (word-0 `__state`, then params,
-locals, pend slots) is sema's contract — codegen GEPs the indices it is given.
-When an owned field index resolves to no byte offset in the LLVM frame struct —
-sema's and codegen's frame layouts have drifted — the lowering bails with a
-typed `internal_err(msg::CORO_FRAME_DROP_FIELD_OUT_OF_RANGE)` rather than
-emitting a bad table. The resume
-function is the rewritten `async fn` itself: its `i64 (ptr)` LLVM
-signature falls out of `effective_return_type = I64` + the sole
-`HeapOwned` frame param; a suspension `return;` produces `ret i64 0`
-via the effective-type zero substitution in the exit chain, and every
-valued `return` widens through the spawn thunk's shared
-`widen_value_to_i64` (`exit/clean.rs::async_resume_logical_ty`).
+| Argument | What it is |
+|---|---|
+| `resume` | the resume fn |
+| `frame`, `frame_size` | the owned frame, and its byte size |
+| `frame_drops`, `drop_count` | the frame's **teardown descriptor** (below) |
+| `result_kind`, `result_dtor` | how to release a resolved-but-cancelled `Future<T>`'s payload on teardown (below) |
 
-## Consumption — verb dispatch (`await_op.rs`)
+### The teardown descriptor
 
-Both `await f` and `task.join()` lower to a single `HirExprKind::Await`
-(`HirAwait { future, runtime }`). Sema stamps `runtime: AwaitRuntime` at
-HIR construction — `Thread` for a `Task<T>` handle, `Coro` for a
-`Future<T>` handle — and codegen reads **that scalar**, never re-inspecting
-the handle's `HirType` (CONV-001 — switching on the type here would
-re-derive a fact sema already settled):
+`drop_count` entries of `{ i64 byte_offset; i64 kind; ptr dtor }`, one per
+field the coroutine is the last owner of. The runtime releases each still-live
+slot on every teardown path — completion, exception, and cancel — which is the
+only thing that frees a payload a frame cancelled mid-suspend still holds. An
+argument moved into the frame is one such field when the callee's result cannot
+name it (an owned object parameter of an `async fn` returning a scalar); one
+the result may alias stays with the caller and gets no entry.
 
-| `HirAwait.runtime` | Stamped from | Runtime entry | Source verb |
-|---|---|---|---|
-| `AwaitRuntime::Thread` | `Task<T>` handle | `axle_thread_await` (join the OS thread) | `t.join()` |
-| `AwaitRuntime::Coro` | `Future<T>` handle | `axle_coro_await` (drive the event loop) | `await f` |
+- **The layout is `axle_common::abi`'s `ASYNC_FRAME_DROP_*`**, stated there
+  because both sides read the same bytes with no type between them.
+- **One builder lays it out**, `concurrency/drop_table.rs`, for the coroutine
+  and the join alike. Its `SlotRelease` is the one place an entry's kind is
+  spelled: `Value(AsyncDropKind)` for a coroutine's fields, `JoinCollector` for
+  the join's slot. The runtime never re-derives a kind — see
+  `axle_runtime::coro::types::ResultDrop`.
+- **It is a constant global** named via `labels::ll_frame_drops(resume_fid)`.
+- **Codegen nulls every field it names at frame creation**: `frame_pool`
+  recycles frames, so a stale pointer there would be released twice.
+- **A drifted layout is refused.** The frame layout (word-0 `__state`, then
+  params, locals, pend slots) is sema's contract — codegen GEPs the indices it
+  is given. When an owned field index resolves to no byte offset in the LLVM
+  frame struct — sema's and codegen's frame layouts have drifted — the lowering
+  bails with a typed `internal_err(msg::CORO_FRAME_DROP_FIELD_OUT_OF_RANGE)`
+  rather than emitting a bad table.
 
-Two more lowerings round out the async surface:
-`HirExprKind::FutureIsDone` → `axle_future_is_done` (the machine
-re-entry guard), and `HirExprKind::AwaitTimeout` (`fut.timeout(ms)`) →
-`axle_future_wait_for` + branch (consume via CORO_AWAIT, or cancel via
-`axle_future_cancel` + `axle_raise_timeout` on the expiry edge — the
-single-channel `TimeoutException`). `Async::sleep(ms)` is a
-`std/concurrent` native (`__axle_stdlib_concurrent_Async_sleep`) that
-calls `axle_timer_create`, not a codegen builtin.
+### The result pair
 
-Both return the widened `i64`; `narrow_i64_to_hir_type` converts back
-(trunc / bitcast / inttoptr / composite unbox). `task.isAlive()` is a
-separate non-consuming peek (`HirExprKind::TaskIsAlive` →
-`axle_task_is_alive(handle) -> i1`).
+The kind is sema's: `HirFunction::async_result_drop`, an `AsyncDropKind` the
+async lowering reads off the `async fn`'s logical return type
+(`AsyncDropKind::of_value`), kept only when the function is proven to hand its
+awaiter ownership of the value. It is the same vocabulary a descriptor entry's
+kind is spelled in, passed as its `axle_common::abi::ASYNC_DROP_*`
+discriminant and read back through the `ResultDrop::from_abi` value door:
+
+| Kind | Release |
+|---|---|
+| `NONE` | nothing — a plain scalar, a shape with no runtime release, or a value that may alias storage another owner releases |
+| `STRING` | `axle_string_free` |
+| `SHARED` | `axle_refcount_decrement`, then on the last strong drop the class destructor and `axle_shared_free` |
+| `OWNED` | the class destructor, then `libc::free` |
+
+`result_dtor` is the class `__dtor` for the kind's class, null when there is
+none.
+
+A join frame's descriptor names one further kind the result pair never uses:
+`JOIN_STATE`, the collector that owns the whole join. Only the frame teardown
+decodes it (`SlotDrop::from_abi`, wrapping the value door); a result or
+join-element kind carrying it decodes to `NONE`, so a value is never treated as
+a collector. See [`../../concurrency/join-all.md`](../../concurrency/join-all.md).
+
+### The resume function
+
+The resume function is the rewritten `async fn` itself:
+
+- its `i64 (ptr)` LLVM signature falls out of `effective_return_type = I64` +
+  the sole `HeapOwned` frame param;
+- a suspension `return;` produces `ret i64 0` via the effective-type zero
+  substitution in the exit chain;
+- every valued `return` widens through the spawn thunk's shared
+  `widen_value_to_i64` (`exit/clean.rs::async_resume_logical_ty`).
+
+## Consumption — one door (`await_op.rs`)
+
+`await t` lowers to a single `HirExprKind::Await`
+(`HirAwait { future, unwind }`), which emits one runtime call:
+
+| Node | Runtime entry | Source verb |
+|---|---|---|
+| `HirExprKind::Await` | `axle_await` (the one consuming door) | `await t` |
+| `HirExprKind::AwaitTimeout` | `axle_coro_wait_for` then `axle_await` | `t.timeout(ms)` |
+| `HirExprKind::HandleIsDone` | `axle_coro_is_done` (non-consuming readiness peek) | the async machine's re-entry guard |
+| `HirExprKind::HandleIsAlive` | `axle_task_is_alive` (non-consuming liveness peek) | `t.isAlive()` |
+
+The two peeks are one question asked twice and are **not** each other's
+negation: on a handle this thread's table does not hold they disagree, and
+the guard's answer there is the one that keeps a pending dependency pending
+(see [`../../concurrency/handle-space.md`](../../concurrency/handle-space.md#two-peeks-one-per-question)). Both are emitted by `concurrency/await_op.rs`
+through one `peek` helper — a label names which question the call asks
+(`handle.is_done`, `handle.is_alive`; the consume is `handle.await`), so an IR
+dump says which one it shows, and none names a backing, since nothing at the
+call site knows one.
+
+**The peeks are plain declared calls; every entry that can park goes through
+`RuntimeCall`.**
+
+- `axle_await`, `axle_coro_wait_for` and `axle_coro_cancel` switch contexts or
+  run user code. A switch is where another task moves the arena chunk this
+  frame cached and reallocates a buffer a cached load points into, so the
+  runtime-call door flushes and refills the cursor and drops the local load
+  cache around them.
+- The two peeks touch only the task table — they never park and run no user
+  code. Sending them through the door would flush the cursor and drop every
+  cached load at each re-entry guard for a callee that touches neither; their
+  catalogue row's `inaccessiblemem` summary is the claim that lets LLVM keep
+  those loads. The summary is read-*write*: the answer is state a peer carrier
+  moves, and a read summary let LICM lift `t.isAlive()` out of the loop polling
+  it (see [`../optimization/runtime-attrs.md`](../optimization/runtime-attrs.md#a-read-summary-is-a-loop-invariance-claim)).
+
+`axle_await` chooses its wait by the caller, not by the handle: a frame on a
+task's stack parks the task on the handle, and a frame with no task to park
+(`main`, an OS thread's body) runs the carrier's step — the coroutine round
+and one stackful task — until the handle resolves. The handle's backing is a
+run-time row of the task table. Nothing in the HIR discriminates, so codegen
+has no fact to re-derive (CONV-001);
+`axle_coro_await` stays reachable behind the door and is called directly
+only from a `spawn asyncFn()` thunk, which drives the coroutine it just
+created on the task's own carrier.
+
+`HirExprKind::AwaitTimeout` lowers to `axle_coro_wait_for` + branch:
+
+- consume via `axle_await`;
+- or, on the expiry edge, cancel via `axle_coro_cancel` + `axle_raise_timeout`
+  — the single-channel `TimeoutException`.
+
+Every backing a `Future<T>` can have waits there: a caller on a task's stack
+parks on the handle and the deadline, a plain frame drives its loop, and
+cancelling a spawned task stops waiting on it while it runs on.
+
+Only an OS-thread handle is refused: `axle_coro_wait_for` raises and answers
+`true`, and that raise is polled right after the wait, before either edge, so
+it never reaches the consume.
+
+`Async::sleep(ms)` is a `std/concurrent` native
+(`__axle_stdlib_concurrent_Async_sleep`) that calls `axle_timer_create`, not a
+codegen builtin.
+
+Both consuming entries return the widened `i64`; `narrow_i64_to_hir_type`
+converts back (trunc / bitcast / inttoptr / composite unbox).
 
 ### Poll before narrowing a composite result
 
 A coroutine that finished **exceptionally** re-stashes its exception in
-the thread-local slot and the consume thunk hands back `i64 0`. A
+the thread-local slot and the consuming entry hands back `i64 0`. A
 composite `narrow` on that raw `0` would `inttoptr(0)` and load from
 null. So both `await_expr` and `await_timeout` (`await_op.rs`) emit the
 post-call unwind check (`exceptions::emit_post_call_unwind_check`)
 **before** `narrow_i64_to_hir_type` — the `axle_has_exception` poll
 diverts the throwing path to the unwind landing pad before any box is
-dereferenced. On `fut.timeout(ms)` the expiry edge's raised
+dereferenced. On `t.timeout(ms)` the expiry edge's raised
 `TimeoutException` is routed through the same post-call check on the
 merge path; the consume edge was already polled before its narrow, so it
 reaches the merge exception-free.
 
 ## Uniform widen/narrow ABI
 
-Thunk results, resume returns and both awaits share one convention:
+Handed thunk results, resume returns and both awaits share one convention:
 scalars sext/zext, floats bitcast through f64, pointers
 ptrtoint/inttoptr, composites boxed via `axle_spawn_args_alloc` and
 unboxed+freed on the consumption side. On the thunk's composite-box
 path a `None` result — the target returned void yet the HIR result type
 is composite — bails with `internal_err(msg::SPAWN_COMPOSITE_RESULT_NONE)`
-(sema's async return-type gate E0729 should already have rejected it).
+(sema's async return-type gate E0729 should already have rejected it). E0729
+gates every value that crosses a slot: a handed result, and the result of an
+`async fn` `Thread` entry, whose coroutine widens it into its own handle before
+the worker reads it back. A synchronous `Thread` entry's discarded value never
+rides a slot, so its type need not have an encoding.
 
 **Which encoding a type gets is decided once**, in `abi64_map.rs`: the single
 projection from `HirType` onto the kernel's `Abi64Encoding`, and
@@ -198,13 +455,15 @@ a caller is drift and both callers surface it as a typed internal error.
 
 `JoinCreate` (`await all` / `Async::all`) is the third `SynthFn` site beside
 the spawn thunk and a closure's code pointer, and it splits three ways:
-`join_create.rs` lowers the entry and builds the `{ state, children, count }`
+`join_create.rs` lowers the entry and builds the `{ state, collector }`
 frame, `join_resume.rs` emits the state machine the frame is registered with,
 and `join_narrow.rs` converts its result. The machine reads
 `axle_join_step`'s status through `CondGuard` regions rather than blocks it
-appends itself, and the narrowing is a `CountedLoop` over the raw `i64[count]`
-buffer that reuses `await_op::narrow_i64_to_hir_type` — so a joined child and
-an awaited one cannot disagree about what a 64-bit slot held. The protocol,
+appends itself, and the narrowing is a `CountedLoop` over the collector's own
+`i64[count]` results (`axle_join_results`, read in place and freed with the
+collector, never by codegen) that reuses `await_op::narrow_i64_to_hir_type`
+— so a joined child and an awaited one cannot disagree about what a 64-bit
+slot held. The protocol,
 the parking discipline and the raise-first order are
 [`../../concurrency/join-all.md`](../../concurrency/join-all.md).
 
@@ -216,9 +475,7 @@ through `widen_value_to_i64` (`build_ptr_to_int`) with **no** exception
 poll after the ctor call in `thunk.rs::emit_ctor_alloc_call`, so a
 throwing ctor never frees the allocation. A correct fix gates a
 `symbol::FREE` on `axle_has_exception()` immediately after the ctor call
-(a CFG-diamond change carrying S1 double-free risk). Deferred, and recorded
-as F-01 under sprint-11 remediation in
-[`roadmap/reference.md`](../../../roadmap/reference.md).
+(a CFG-diamond change carrying a double-free risk). The leak is open.
 
 ## See also
 

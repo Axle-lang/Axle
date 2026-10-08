@@ -560,6 +560,22 @@ two differ by whether other threads observe the ordering at all, which is the
 whole question a fence is emitted to settle. The same door takes no `name`,
 because a fence is void-typed and naming a void instruction is invalid IR.
 
+## `builder::atomics` — ordered access to a cell
+
+`Ordering` names the five orderings the back end emits (`Relaxed`, `Release`,
+`Acquire`, `AcquireRelease`, `SequentiallyConsistent`); `Unordered` and
+`NotAtomic` are absent because `atomicrmw` refuses them. The doors are
+`atomicrmw` (`Add`, `Sub`, `Xchg`, answering the old value), `atomic_load`,
+`atomic_store` and `cmpxchg`, which answers a `CmpxchgOutcome` — the old value
+and a `Cond` for whether it was swapped — rather than LLVM's `{T, i1}` pair.
+
+A pairing LLVM has no instruction for (a load that releases, a store that
+acquires) is refused as an `IrError::Shape` at the door. `cmpxchg` takes one
+ordering and derives the failure half from it, since a failure may not release.
+An atomic access keeps its type's natural alignment and is never narrowed to
+what allocated storage guarantees: an access less aligned than its width is not
+atomic, so the alignment is the caller's contract.
+
 ## `attr_plan` — attribute set as data
 
 An LLVM attribute set as **data**, computed before it is applied. Attributes come

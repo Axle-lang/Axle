@@ -3,7 +3,7 @@
 A family of sema analyses whose only job is to stamp a field on a
 HIR node so codegen can read it at lowering time without
 re-inspecting the HIR shape. The **decision** lives in sema; codegen
-is a strict transcripteur (`match variant → emit IR`).
+is a strict transcriber (`match variant → emit IR`).
 
 The stamp pipeline:
 
@@ -46,9 +46,8 @@ subtree. `inline_trivial` splices a callee body into a call site and generic
 instantiation copies a template body, both renumbering what they copy — so a
 keyed entry does not follow the copy. Depending on the fact's polarity, the
 copy then reads as "not proven" (safe, an optimisation is lost) or as "proven"
-on an unrelated node (not safe). The remaining keyed tables are listed in
-[`../../../roadmap/tooling.md`](../../../roadmap/tooling.md) §16.6 with the
-hazard spelled out; they are being retired one reader at a time.
+on an unrelated node (not safe). Every keyed table that remains carries that
+hazard, and moving its fact onto the node it describes is what removes it.
 
 The enum shape carries a second guarantee a set of booleans cannot: a new
 variant breaks every exhaustive `match` in codegen, so extending a
@@ -113,8 +112,131 @@ dereference for an answer it discards.
 | `shared_weak_usage` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::shared_weak_usage` | codegen `alloc::refcount::emit_refcount_dec_with_drop` | `false` (weak-aware free) |
 | `address_taken` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::address_taken` | codegen `functions::declare`, `expr::calls` | all functions use `ccc` (conservative) |
 | `intrinsic_lowering` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::intrinsic_lowering` | codegen `expr::calls` | `None` (call libm) |
+| `atomic_lowering` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::atomic_lowering` | codegen `expr::calls` (both the `Function` and the `Method` arm) | `None` (call the native shim) |
+| `HirSynchronizedStmt::exclusion` | [concurrency lowering](../../codegen/runtime-interface/synchronized.md) | `hir_analyses::monitor_exclusion` | codegen `runtime::synchronized` | `Observable` (take the monitor) |
+| `HirLocal::refcount_pair_is_net_zero` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::refcount_balance` (via `axle_hir_facts::ownership::rc::covered_aliases`) | `hir_passes::refcount_balance` (skips the inc), `drop_insertion::handle_decl` (skips the dec) | `false` (both halves emitted) |
+| `RefcountDec::last_drop` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::drop_insertion` (from the exit batch's release order) | codegen `alloc::refcount::dec` (emits the decrement alone) | `Possible` (the last-drop test and its diamond) |
 | `upsert_role` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_builder::function::upsert_role` (from `@upsert` annotation) | sema `hir_passes::upsert_idiom` | `None` (no idiom fusion) |
 | `ffi_string_ownership` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::ffi_string_ownership` | codegen `functions::emit_body::lower_body` | `false` (no scope-exit free) |
+| `async_frame_drops` / `async_result_drop` | [coroutines](../transforms/async-exceptions.md) | `hir_passes::async_lowering` — see [below](#coroutine-frame-and-result-drops) | codegen `concurrency::coro_create` | empty / `None` (a leak on cancel, never a double free) |
+| `HirJoinCreate::elem_drop` | [join-all](../../concurrency/join-all.md) | `hir_analyses::join_release` — see [below](#join-element-release) | codegen `concurrency::join_create` → runtime collector | `None` (a leak on a discarded value, never a double free) |
+| `HirJoinCreate::collected` | [join-all](../../concurrency/join-all.md) | `drop_insertion::join_ownership` — see [below](#join-element-release) | `hir_analyses::join_release` | `Borrowed` (a leak on a discarded value, never a release of an alias) |
+| `HirSpawn::runtime` | [concurrency lowering](../../codegen/lowering/concurrency.md) | written at construction — `HirSpawn::task` for `spawn`, `HirSpawn::launch` for `Thread::run` / `Thread::create` (`hir_builder::expr::dispatch::calls::thread_call`) | codegen `concurrency::spawn` (`spawn_door`) | — (no node exists without it) |
+| `HirSpawn::result` | [concurrency lowering](../../codegen/lowering/concurrency.md) | two halves, two writers — see [below](#spawn-result-fate-and-release) | codegen `concurrency::spawn` → `thunk` / `discard`; sema `async_check` (E0729) | `Discarded(None)` for a thread (a leak, never a release of storage another owner still holds) |
+| `HirSpawn::unclaimed_release` | [concurrency lowering](../../codegen/lowering/concurrency.md) | `hir_analyses::thread_result_release` — see [below](#spawn-arguments-and-the-unconsumed-result) | codegen `concurrency::spawn` (`spawn_door`) | `None` (a leak of an abandoned value, never a release of an alias) |
+| `HirSpawn::unwind` | [exceptions](../../codegen/lowering/exceptions.md) | `hir_passes::memory::drop_insertion` (a spawn is a raising site in `axle_hir_facts::cfg::unwind`) | codegen `concurrency::spawn` (the post-call unwind poll) | no cleanups (the owned locals leak on a refused launch) |
+| `HirFunction::wait` | [E0767](../../errors/codes/concurrency.md) | the declaration's `@wait(parks)` at synthesis; for a stdlib import, `HirFunction::set_wait` from the export's derived fact (`stdlib_class::free_function`) | `axle_hir_facts::call::suspending` (E0767) | `Returns` |
+| `HirProgram::uses_arena` | [shape](shape.md) | `hir_analyses::arena_usage`, through `HirProgram::set_uses_arena` (any function using the arena or its finalizers) | codegen `read::program` | `false` |
+| `HirProgram::reraises_captured_exception` | [effects](effects.md) | `hir_builder::stdlib_class::native_fn`, where the `Thread.join` native is synthesised | `hir_analyses::may_throw` (seeds the throw fact the declaration cannot carry) | empty (the joined body's exception dies with the worker) |
+| `HirProgram::link_libs` | — | `hir_builder::api::with_link_libs`, through `HirProgram::set_link_libs`, the entry point that owns the target selection, **after** the pass schedule — the list is a fact of the filtered AST, written once, so no pass sees a half-written one | the CLI's link line (de-duplicated by `spend_program_link_libs`) | empty |
+
+## The concurrency stamps in detail
+
+### Coroutine frame and result drops
+
+`async_frame_drops` / `async_result_drop` are written by
+`hir_passes::async_lowering`, through `HirFunction::set_async_frame_drops` /
+`set_async_result_drop`:
+
+- the frame's entries come from `release_nulling`, plus one `Owned` entry per
+  argument the frame takes over — an owned object parameter whose callee result
+  cannot name it (`result_may_borrow_arguments` is false). An argument the
+  result may alias stays with the caller, which releases it; the frame files
+  nothing for it, and `drop_insertion::moved_out` reads the same predicate to
+  withhold the caller's release only when the frame takes the argument over;
+- the result's kind is `AsyncDropKind::of_value` over the logical return type,
+  kept only when the function hands its awaiter ownership of the value — a
+  `Shared<T>`, a `string` `returns_owned_string` proved fresh, an object
+  `returns_fresh_alloc` proved fresh (read before async lowering erases that
+  stamp). An async fn returning an alias (`return h.n;`) gets `None`: a cancel
+  leaks the value rather than freeing what its real owner frees. The same rule
+  `hir_analyses::memory::launch_result` holds a launch's consumer to.
+
+They are not stale: every generic instantiation and type-id rewrite finishes
+during lowering, before this pass reads `return_type`.
+
+### Join element release
+
+`HirJoinCreate::elem_drop` is written by `hir_analyses::join_release`, through
+`HirJoinCreate::set_elem_drop` (`AsyncDropKind::of_value` over `elem_result`),
+kept only when `HirJoinCreate::collected` is `Owned` — a child whose target may
+return an alias fills the collector with an object its holder still owns.
+
+`HirJoinCreate::collected` is written by `drop_insertion`
+(`drop_insertion::join_ownership`, through `HirJoinCreate::set_collected`) on
+the natural body: `Owned` when every child is a launch the function can see and
+whose target is proven to hand its value over
+(`hir_analyses::memory::launch_result`, `AwaitedValues::hands_over`),
+`Borrowed` otherwise and on every body the pass does not walk. It is asked
+there because async lowering later turns each `async fn` child into a
+coroutine creation and erases the proof with its signature. `#[serde(skip)]`.
+
+- **A pass of its own, not `async_lowering`**, because a join sits in functions
+  that pass never visits (a program with no `async fn`, the LSP preset).
+- **In the analyses phase**, after every instantiation, type-id rewrite and
+  node-cloning transform.
+- **It overwrites unconditionally**, so a value carried in from a serialised
+  program cannot survive.
+
+### Spawn result: fate and release
+
+`HirSpawn::result` has two halves, and two writers:
+
+| Half | Writer | Value |
+|---|---|---|
+| the **fate** | the constructor, from the runtime; never changes | `Handed` for a task, `Discarded(None)` for an OS thread |
+| the **release** inside `Discarded` | `hir_analyses::thread_result_release`, through `HirSpawn::set_result` | `Some(AsyncDropKind::of_value(T))` only when the entry is proven to hand its caller ownership of the value; `None` otherwise |
+
+Ownership is proven by `ResultProofs` (`hir_analyses::memory::launch_result`), the proof
+every release of a launch's value reads:
+
+- `returns_fresh_alloc`, for an owned object;
+- the owned-string producers (`returns_owned_string`, a native shim), for a
+  `string`;
+- the strong count every `Shared`-returning call hands over.
+
+`None` covers an alias return such as `return p;`, an `own` parameter handed
+back, a trait-slot or function-value entry, and an `async fn` entry (async
+lowering erased its proof with its signature).
+
+The analysis runs in the analyses phase, after instantiation and after
+`drop_insertion` stamped `returns_fresh_alloc`. The field is
+`#[serde(default)]` (`Handed`).
+
+`async_check` reads it too: E0729 gates a result that crosses a slot — a
+`Handed` one, or a discarded one whose entry is a coroutine — read before the
+release is stamped.
+
+### Spawn arguments and the unconsumed result
+
+Two more `HirSpawn` stamps, on every function body at every level:
+
+| Field | Writer, setter | Value | Readers |
+|---|---|---|---|
+| `handover` | the escape pass (`hir_passes::escape::handover`, pre-check `escape_analyse` row), `HirSpawn::set_handover` | one `ArgHandover` per launch argument — `Lent`, `CoOwned { class, count }`, `Transferred(HandedRelease)`, `Abandoned` | `drop_insertion`'s `moved_out` withholds the frame's release of a `Transferred` / `Abandoned` local; `ffi_string_ownership` withholds the scope-exit free of every `string` named as a launch argument; `async_check` (E0769) refuses a `Lent` local under a handle that leaves the frame; codegen raises and releases |
+| `unclaimed_release` | `hir_analyses::thread_result_release`, `HirSpawn::set_unclaimed_release` | `AsyncDropKind::of_value(T)` of a **task**'s result, kept under the same proof as the `Discarded` release above; `None` for an alias-returning target and for an OS-thread launch | codegen passes it to `axle_task_spawn_releasing` |
+
+Both are `#[serde(skip)]`: their writers rewrite them on every compilation,
+carried bodies included, before either reader runs. A body the escape row
+leaves unstamped (a lambda) reads `Lent` for every argument through
+`HirSpawn::arg_handover`. The rule behind each handover is
+[`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md#the-task-owns-its-arguments-for-its-whole-run).
+
+### No stamp for the runtime an `await` reaches
+
+There is deliberately **no** stamp for which runtime an `await` reaches. Both
+execution backings share the one `Future<T>` handle type, so sema cannot tell
+which one minted an entry and does not pretend to: an `Await` node lowers to a
+single handle-consuming call, and the runtime door dispatches on the entry's
+own kind (`TaskEntry`). The launch side does carry a stamp — `SpawnRuntime`,
+which distinguishes `spawn f(args)` from `Thread::run(f, args…)` — but that is a
+fact about the *launch*, written once at construction and read by codegen's
+`concurrency::spawn_expr`; nothing on the consume side re-reads it.
+`async_check` holds the portability half: the vocabulary of values that may
+cross a suspension point is checked against the resolved types, through
+`HirType::is_handle_portable` — the one predicate sema's gate and codegen's
+widen / narrow projection both read
+(`crates/2-sema/axle_sema/src/hir_checks/concurrency/async_check/async_rules.rs`).
 
 ## See also
 

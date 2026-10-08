@@ -46,7 +46,7 @@ struct RuntimeAttrSet {
                                     // named, because the two indices swap between the shapes
     allockind: Option<&'static str>,// "alloc,uninitialized" / "alloc,zeroed"
     alloc_family: Option<&'static str>,
-                                    // "malloc" / "axle_shared" / "axle_huge" / "axle_arena"
+                                    // "malloc" / "axle_huge" / "axle_arena" / "axle_frame"
     memory: MemoryEffect,           // typed memory(...) summary — a REQUIRED verdict
     native_producer: bool,          // gates `apply_if_native_producer` (allocating-side rows)
 }
@@ -93,21 +93,50 @@ The three refusal families, and the argument for each:
 
 | family | why it cannot be bounded |
 |---|---|
-| `REFCOUNT_INCREMENT` / `_DECREMENT`, `MUTEX_LOCK` / `_UNLOCK` | synchronisation edges. Bounding the locations would let LLVM sink a plain store to a global *past* a release the program relies on publishing — the store would then not be visible to the acquiring thread, and nothing on the failing path would name the row |
-| `CORO_AWAIT`, `THREAD_AWAIT`, `FUTURE_*`, `JOIN_*`, `ARENA_RUN_FINALIZERS_TO` | they drive user code — a resumed coroutine, a joined thread, a registered destructor — which reaches whatever the program can name |
-| `THROW`, `NATIVE_THROW`, `PANIC_*`, `UNHANDLED_EXCEPTION`, `EXIT` | cold: ends the program or leaves the frame, with no hot code around it for a summary to buy anything |
+| `REFCOUNT_INCREMENT` / `_DECREMENT`, `MUTEX_LOCK` / `_UNLOCK`, `TASK_SPAWN` | synchronisation edges. Bounding the locations would let LLVM sink a plain store to a global *past* a release the program relies on publishing — the store would then not be visible to the acquiring thread, and nothing on the failing path would name the row. The launch hands its task to a peer carrier that may run it before the call returns |
+| `AWAIT`, `CORO_AWAIT`, `CORO_WAIT_FOR`, `CORO_CANCEL`, `JOIN_*`, `ARENA_RUN_FINALIZERS_TO` | they drive user code — a resumed coroutine, a task run by the carrier step, a registered destructor — which reaches whatever the program can name |
+| `THROW`, `NATIVE_THROW`, `RAISE_TIMEOUT`, `PANIC_*`, `UNHANDLED_EXCEPTION`, `EXIT` | cold: ends the program or leaves the frame, with no hot code around it for a summary to buy anything |
 
 Everything else is bounded, and the bounded half partitions into four shapes:
 `ReadOnly` (pure readers of caller-nameable memory), `InaccessibleMemRead`
-(takes no pointer, reports on runtime-private state), `InaccessibleMem` (a
-malloc-shaped callee — LLVM's own summary for one: the storage it hands out is
-memory no caller could name before the call), and `ArgAndInaccessibleMem` (its
-pointer arguments plus private bookkeeping, and no caller global — releases, the
-arena's out-parameter writers, the registrar, the string producers).
+(takes no pointer, reports on runtime-private state only this thread's own calls
+change), `InaccessibleMem` (a malloc-shaped callee — LLVM's own summary for one:
+the storage it hands out is memory no caller could name before the call — or
+runtime-private state written as well as read: the clock, the task-table
+peeks), and `ArgAndInaccessibleMem` (its pointer arguments plus private
+bookkeeping, and no caller global — releases, the arena's out-parameter writers,
+the registrar, the string producers).
+
+### A read summary is a loop-invariance claim
+
+`memory(read)` and `memory(inaccessiblemem: read)` tell LLVM that a loop which
+calls nothing that writes cannot change the call's answer — so LICM lifts the
+call into the preheader. That is sound for state only this thread moves (the
+exception slot, the arena's counts) and a miscompile for state another thread
+moves. `axle_task_is_alive` / `axle_coro_is_done` report on a task a peer
+carrier settles, so they carry `inaccessiblemem: readwrite`: with `read`,
+`while (t.isAlive()) { n = n + 1; }` was compiled to one peek and an infinite
+loop at `-O2`. The `rw` over-claim costs a fold and keeps every frame-field
+load live, since it still names no caller memory. Guarded by
+`runtime_attrs::hoist_tests`, which runs `default<O2>` over a spin loop per
+peek and asks whether the call still sits in a block the loop branches back to
+— beside the contrast that `axle_has_exception` *is* lifted from the same loop.
+
+### What the runtime-call door reads from a row
+
+`RuntimeCall::build` flushes the arena cursor before a runtime call and reloads
+the chunk slots after it, because a callee may run user code that marks the
+arena, or swap its chunk. `plan.rs`'s `writes_nothing` — the row's `memory`
+verdict read through `MemoryEffect::writes_nothing` — lifts both for a callee
+that can do neither: the exception poll, the string header reads, the pure
+`memory(none)` helpers. An uncatalogued symbol answers `false` and keeps the
+sync. The local load cache is still dropped around every runtime call.
 
 ## What lands per symbol
 
-The table below is the full row set. `memory` reads `—` for none of them:
+The table below covers the core and concurrency rows; the catalogue also holds
+the arena-finalizer helpers, the huge tier's release, the exception registrar
+and release, and the string producers. `memory` reads `—` for none of them:
 every row states a verdict, and `unbounded` is the written refusal.
 
 `noreturn` is in the matrix because it is stamped, but it is **not** a catalog
@@ -134,7 +163,7 @@ themselves in `catalog.rs`.
 | `free` | ✓ | — | — | — | — | ✓ | — | — | — | — | `argmem+inaccessiblemem: rw` |
 | `__axle_runtime_huge_alloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_huge` | `inaccessiblemem: rw` |
 | `__axle_runtime_huge_calloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(1, 0)` | `alloc,zeroed` | `axle_huge` | `inaccessiblemem: rw` |
-| `axle_shared_alloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_shared` | `inaccessiblemem: rw` |
+| `axle_shared_alloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | — | — | — | `inaccessiblemem: rw` |
 | `axle_arena_alloc_slow` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_arena` | `argmem+inaccessiblemem: rw` |
 | `axle_refcount_increment` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | **unbounded** |
 | `axle_refcount_decrement` | ✓ | — | — | — | — | ✓ | — | — | — | — | **unbounded** |
@@ -144,8 +173,23 @@ themselves in `catalog.rs`.
 | `axle_arena_reset_to_mark` | ✓ | — | — | — | — | ✓ | — | — | — | — | `argmem+inaccessiblemem: rw` |
 | `axle_mutex_lock` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |
 | `axle_mutex_unlock` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | **unbounded** |
-| `__axle_now` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `inaccessiblemem: read` |
+| `__axle_now` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `inaccessiblemem: rw` |
 | `__axle_exit` | ✓ | ✓ | — | — | — | — | — | — | — | — | **unbounded** |
+| `axle_panic_narrow` | ✓ | ✓ | — | — | — | — | ✓ | — | — | — | **unbounded** |
+| `axle_spawn_args_alloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_frame` | `inaccessiblemem: rw` |
+| `axle_spawn_args_free` | ✓ | — | — | — | — | ✓ | — | — | — | — | `argmem+inaccessiblemem: rw` |
+| `axle_coro_create` | ✓ | — | — | — | — | ✓ | — | — | — | — | `argmem+inaccessiblemem: rw` |
+| `axle_coro_is_done` / `axle_task_is_alive` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `inaccessiblemem: rw` |
+| `axle_task_spawn` / `axle_task_spawn_releasing` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |
+| `axle_raise_timeout` | ✓ | — | — | — | — | — | ✓ | — | — | — | **unbounded** |
+| `axle_await` / `axle_coro_await` / `axle_coro_wait_for` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |
+| `axle_coro_cancel` | ✓ | — | — | — | — | ✓ | — | — | — | — | **unbounded** |
+| `axle_join_begin` / `_step` / `_count` / `_results` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |
+| `axle_join_finish` | ✓ | — | — | — | — | ✓ | — | — | — | — | **unbounded** |
+
+The two OS-thread launch doors — `axle_thread_spawn`, `axle_thread_create` —
+have no row: they are declared without a summary or `nounwind`, which reads as
+the full clobber they are. The stackful launch has one, for `nounwind` alone.
 
 The row set here is a reading aid, not the authority: that is
 `catalog_matches_golden_attribute_matrix_exactly`, which mirrors every row
@@ -173,7 +217,7 @@ Memory effects are emitted as the typed `memory(...)` attribute. The catalog's `
 
 - `returns_noalias` lets LLVM prove two freshly-allocated buffers don't alias — critical for vectorisation and inter-allocation CSE.
 - `allocsize` lets LLVM know the returned buffer's size at the call site without re-deriving from the allocator body (CSE / DCE / hoist of allocator calls).
-- `alloc-family` partitions the allocator graph so LLVM knows e.g. `axle_shared_alloc` returns can't be `free`d, `__axle_runtime_huge_alloc` returns can't be `axle_shared_free`'d.
+- `alloc-family` partitions the allocator graph so LLVM knows e.g. a `__axle_runtime_huge_alloc` block is not `free`d and an `axle_spawn_args_alloc` block is released only by its own family. `axle_shared_alloc` carries no family and no allocator model at all: it returns a payload pointer offset past its block's base, which `allocsize` / `allockind` would misdescribe (`allocator_model_is_carried_by_exactly_the_base_pointer_allocators`).
 - `cold` on throw / panic / abort paths lets the block-layout pass keep their bodies off the hot icache line and discourages inlining.
 
 ## Extensibility
@@ -182,7 +226,7 @@ To add a new runtime fn:
 
 1. Add a row to `CATALOG` keyed by the `axle_common::abi::symbol::*` constant.
 2. Attributes are applied at declaration time by `declare_named`, the half `declare_runtime` and `declare_shaped_fn` share — whichever door declares the symbol, including a native `@link(symbol = …)` FFI binding whose linked name the row also describes (see [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md)).
-3. Lock the invariant with a regression test in `runtime_attrs::plan::tests` (one test per family: allocator allocsize, alloc-family, exception-path cold, exception-poller readonly, arena-mark `inaccessiblemem: read` vs mutators, `free` is NOT `nofree`).
+3. Lock the invariant with a regression test in `runtime_attrs::plan::tests` (one test per family: allocator allocsize, alloc-family, exception-path cold, exception-poller readonly, arena-mark `inaccessiblemem: read` vs mutators, `free` is NOT `nofree`). A row polled in a loop whose answer another thread moves also gets a case in `runtime_attrs::hoist_tests`.
 
 ## See also
 

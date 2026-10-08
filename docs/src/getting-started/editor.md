@@ -7,14 +7,15 @@ tags: ["lsp", "editor", "vscode", "tooling"]
 # Editor support
 
 Axle ships a language server (`axle-lsp`) and an official VS Code
-extension. Together they give you syntax highlighting, type-aware
-hover, goto-definition, find references, rename, contextual
-completion, inline diagnostics, code actions, and one-click
-`axle build` / `axle run` tasks.
+extension. Any editor that speaks the Language Server Protocol can drive
+`axle-lsp` directly; VS Code is the one with the polished client.
 
-Any editor that speaks the Language Server Protocol can drive
-`axle-lsp` directly — VS Code is the one with the polished
-client.
+This page covers:
+
+- installing the extension and reading the status-bar badge;
+- what each language feature does;
+- the settings, the colour overrides, the tasks, and the snippets;
+- the rough edges worth knowing before you file a bug.
 
 ## VS Code
 
@@ -32,8 +33,10 @@ shows the server state:
 | Badge | Meaning |
 |---|---|
 | `$(loading~spin) Axle` | The language server is starting. |
-| `$(check) Axle` | Running — hover the badge for the version. |
+| `$(check) Axle` | Running — hover the badge for the version; click it for the log. |
+| `$(warning) Axle` | The server is older than the extension — rebuild or reinstall it. |
 | `$(error) Axle` | Stopped or crashed — click to restart. |
+| `$(question) Axle` | The client has not learned the server's state yet. |
 
 ### What you get
 
@@ -43,17 +46,23 @@ shows the server state:
 | **Contextual completion** | After `.` you only see fields and methods of the receiver type. After `::` you see enum variants or module exports. After `use std::` you walk the stdlib path tree. In a type position (`let x : `, `fn f(x : `) you only see types — never statement keywords like `if` or `let`. |
 | **Hover** | The expression's type plus a kind classification, the symbol's doc-comment (yours or the stdlib's), and — on locals and parameters — a **memory-behaviour summary**: which storage tier the compiler chose, the ownership contract, whether the binding is reassigned. |
 | **Goto definition** | Lands on the declaration head — `class Foo`, `fn bar`, the original `let x = …` for a local, the `Variant` in an enum declaration — **across project files**. `Go to Type Definition` and `Go to Implementations` (trait → implementing classes) work too. |
-| **Find references** | Locals, parameters, and free functions — across project files. |
-| **Rename** | Locals, parameters, and free functions, project-wide: the edit touches every file that references the symbol. |
+| **Find references** | Locals, parameters, free functions, methods, fields, and types — across project files. |
+| **Rename** | The same set: locals, parameters, functions, methods, fields, and types (class / struct / trait / enum), project-wide — the edit touches every file that references the symbol. `T::__ctor` follows the type name on the next analysis, so no edit of its own. |
+| **Document highlight** | The other occurrences of the symbol under the cursor, in the current file. |
 | **Document outline** | Tree of every class, struct, trait, enum, and free function in the current file — navigable through `Outline:` view and `Ctrl+Shift+O`. |
 | **Workspace symbols** | Substring search via `Ctrl+T` — covers the whole project once any of its files is open. |
+| **Call hierarchy** | Incoming and outgoing calls around the function under the cursor. |
+| **Type hierarchy** | Super- and subtypes of a class or trait. |
+| **Code lens** | Reference counts above declarations, computed lazily as the lens scrolls into view. |
+| **Document links** | Clickable paths in `use` lines and import strings. |
+| **Formatting** | Whole-document formatting through the same `axle fmt` the CLI runs — `Shift+Alt+F`. |
 | **Inline diagnostics** | Lexing, parsing, and semantic errors with hint lines. Each error keeps its catalogue code (`E0014`, `E0511`, …) so you can cross-reference [Reading compiler errors](../errors/errors.md). |
 | **Editor lints** | Unused variables / parameters are greyed out; a `let` that's never reassigned gets a "consider `const`" hint — both with one-click fixes. |
 | **Signature help** | The current call's parameter list as you type, with the active parameter highlighted. |
 | **Code actions** | Quick-fix lightbulbs: "did you mean …?" on a typo (`E0002`), auto-`use` insertion for stdlib types, `let` → `const`. |
 | **Folding & smart select** | Fold functions, types and blocks; `Shift+Alt+→` expands the selection through enclosing expressions. |
 | **Inlay hints** | Inferred types beside `let` bindings without an explicit type annotation. Toggle them off with `axle.inlayHints.enable` if you find them noisy. |
-| **Snippets** | `fn main`, `class`, `try / catch`, `defer`, `spawn` / `join`, `@vectorize` / `@unroll` loops, `extern "C" fn`, struct literal, multi-arm `match`, generic class / function, doc-comment template, … |
+| **Snippets** | `fn main`, `class`, `try / catch`, `defer`, `spawn` / `await all`, `@vectorize` / `@unroll` loops, `extern "C" fn`, struct literal, multi-arm `match`, generic class / function, doc-comment template, … |
 | **Tasks** | `axle: build`, `axle: run`, `axle: check`, `axle: bench`, `axle: profile` are surfaced under "Tasks: Run Task". `Ctrl+Shift+B` runs `axle build ${file}` by default. |
 | **CodeLens** | An "N references" lens above each function, and an "N implementors" lens above each class or trait; clicking one lists the locations. Toggle with `axle.codeLens.enable`. |
 
@@ -146,23 +155,31 @@ Type the prefix and hit Tab. The most-used ones:
 
 | Prefix | Expands to |
 |---|---|
-| `main` | `fn main() : i32 { … return 0; }` |
-| `fn` | `fn name(args) : void { … }` |
+| `main` / `mainv` | `fn main() : i32 { … return 0; }` / `fn main() : void { … }` |
+| `fn` / `fnt` | `fn name(args) : void { … }` / the same with a `! E` error set |
+| `gfn` | Generic free function |
 | `class` | Class with one field + constructor |
 | `gclass` | Generic class skeleton |
+| `trait` | Trait declaration |
+| `method` | Method body |
 | `struct` | Struct declaration |
 | `slit` | Struct literal `Type { field: value }` |
+| `enum` | Enum with three variants |
+| `let` / `const` | `let name : i32 = 0;` / `const NAME : i32 = 0;` |
 | `if` / `ife` | `if (cond) { … }` / `if … else …` |
-| `for` | `for (i of 0..n) { … }` |
+| `while` / `for` | `while (cond) { … }` / `for (i of 0..n) { … }` |
 | `match` / `matchm` | Two-arm / multi-arm `match` |
-| `try` | `try { … } catch e : Exception { … }` |
+| `try` / `throw` / `catche` | `try … catch`, a `throw`, and the inline-catch expression |
 | `defer` | `defer cleanup();` |
-| `spawn` | `let t : Task<T> = spawn work(args);`, then `let r : T = t.join();` |
+| `spawn` / `awaitall` | A spawn + await pair / `await all` over `Future<T>[]` |
+| `sync` / `shared` | `synchronized (lock) { … }` / `new shared T(…)` |
+| `vfor` / `ufor` | `@vectorize` / `@unroll(n)` over a loop |
 | `doc` | Doc-comment skeleton |
 | `extern` | `extern "C" fn` under its own symbol name |
 | `externas` | `@link(…)` + `extern "C" fn`, when the names differ |
 | `use` | `use std::…;` |
 | `println` | `Console::println(value);` |
+| `spread` | `[ ...a, ...b ]` — concatenate two arrays |
 
 ## Other editors
 
@@ -190,16 +207,17 @@ copied into any editor that consumes the TextMate format.
 
 The language server is pre-1.0. A few rough edges :
 
-- **Semantic-token colours on non-ASCII lines.** Highlighting may
-  paint slightly shifted on a line containing multi-byte characters
-  before the token. Diagnostics, hover and navigation are not
-  affected.
-- **Rename targets.** Methods, fields, and type names refuse the
-  rename with an explanatory message — locals, parameters and free
-  functions are the supported targets.
-- **Sibling edits propagate on save.** Other project files are read
-  from disk; an unsaved change in file B becomes visible to file A
-  when B is saved.
+- **Rename leaves the stdlib alone.** Stdlib symbols and imports are
+  refused — they live outside your source, which the rename pass does
+  not rewrite. Everything you declare is a valid target.
+- **A sibling edit propagates on save.** Other project files are read
+  from disk, so an unsaved change in file B becomes visible to file A
+  only when B is saved. A file watched outside the editor refreshes the
+  open documents the same way.
+- **Semantic tokens are single-line.** A token spanning several lines
+  is dropped from highlighting rather than split — LSP's delta format
+  cannot encode one. Columns and lengths count UTF-16 code units, so a
+  multi-byte character before a token shifts nothing.
 
 ## See also
 

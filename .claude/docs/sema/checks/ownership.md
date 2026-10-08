@@ -154,8 +154,7 @@ out of a field read (`new Wrapper(h.buf)`, `w.w = h.buf`) charges the **field**.
 The difference is what survives: a charged binding is gone, while a charged field
 leaves the object readable, its remaining fields usable, and a field written
 again holding a value again — so an object refilled field by field is accepted.
-That refill is the second half of the fault: charging the **root** instead
-refused a legitimate read of it.
+Charging the **root** instead would refuse that legitimate read.
 
 A field still charged at the end of the function is a block two owners will
 release — the object's synthesised destructor and the new owner — which is
@@ -210,6 +209,20 @@ refused in those **store** positions as E0513, worded for the field. A
 admits, answered at the caller by `drop_insertion`. `Shared<T>` / `Weak<T>`
 fields are refcounted and stay out.
 
+Which parameter types the check tracks is the exhaustive `HirType::is_escapable_ref`
+predicate, minus the value types that own nothing: `HeapOwned`, `HeapShared`,
+`HeapWeak`, `Borrow`, `ArenaRef` and `User` qualify (peeling `Nullable`), while
+every scalar, `string`, `TypeParam`, raw `Ptr`, `Tuple`, `Range` and `Vec` is
+passed by value and is excluded. A `User` value type that owns no resource at
+any depth (`HirProgram::is_inert_value_ty`) is copied into its slot, so no
+borrow addresses the caller's and `borrow_escape.rs` drops it too. Three
+exclusions are **deliberate**, enumerated (no wildcard) so they cannot be
+"fixed" into the gate: `Array` (`T[]`) — the stdlib routinely forwards and
+stores array params as an ownership transfer, governed by the four-tier / owned-
+field model, not this gate; and `Function` / `Future` — an escaping
+closure or concurrency handle is governed by capture-ownership and the handle
+model, not the second-class-borrow escape gate.
+
 ## Receiver move E0765 (`receiver_move.rs`)
 
 The flow lattice charges a transfer to the binding it comes from: `own o.store`
@@ -228,17 +241,6 @@ through the local: handing `s` on is refused as handing `self.store` on, until
 `s` is rebound. A field moved out and refilled before any read is refused too:
 the field's own liveness is not modelled for a `self` field — the flow lattice
 tracks fields of a local or a parameter, not of `self`, which has no binding.
-
-Which parameter types the check tracks is the exhaustive `HirType::is_escapable_ref`
-predicate: the owning / borrowing / arena pointer wrappers and `User(class)`
-qualify (peeling `Nullable`), while every scalar, `string`, `TypeParam`, raw
-`Ptr`, `Tuple`, `Range`, and `Vec` is passed by value and is excluded. Three
-exclusions are **deliberate**, enumerated (no wildcard) so they cannot be
-"fixed" into the gate: `Array` (`T[]`) — the stdlib routinely forwards and
-stores array params as an ownership transfer, governed by the four-tier / owned-
-field model, not this gate; and `Function` / `Task` / `Future` — an escaping
-closure or concurrency handle is governed by capture-ownership and the handle
-model, not the second-class-borrow escape gate.
 
 ## See also
 

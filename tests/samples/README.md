@@ -30,10 +30,50 @@ emitting `E0280`.
 ### `pending_features/`
 
 Kept as live documentation of features tracked but not yet fully
-implemented (async/spawn, malloc/free, destructuring in for-of, type
-checks `is`/`as`, local multi-file import resolution). These files are
+implemented (destructuring in for-of, type operations, nested classes,
+try-with-resources, local multi-file import resolution, a throw out of a
+`synchronized` body in a spawned task). These files are
 skipped by sema/codegen tests but still lex + parse — they ensure the
 surface syntax remains parseable while the backends catch up.
+
+## Executable samples
+
+A `compile_pass/` sample whose header carries `// EXPECTED_EXIT: N` is not only
+analysed: the harness compiles it to a binary, runs it, and asserts the exit
+code. `// EXPECTED_STDERR: <text>` additionally asserts the program wrote that
+text, for the samples whose exit code another guard shares.
+
+**Such a sample must be a function of its inputs**, and the harness holds that
+requirement as far as a green run can be held to it. It re-runs a sample that
+missed its expectation and reports a disagreement between the runs as a defect
+in the sample, not as a compiler failure: one run cannot tell a program that is
+wrong from a program that is a coin flip, and charging the second to the
+compiler is the one mistake this corpus is shaped to make. "The same answer"
+means the exit code and the output together, since either half moving says the
+same thing.
+
+What the harness cannot see is a race that lands right the first time: a sample
+answering what it declared is not re-run, so the repetition proves the rule only
+on the path where it was broken. A sample is therefore written to *be* a
+function of its inputs — by asserting an invariant, or by arranging the order it
+needs — and not merely to have answered correctly once.
+
+A concurrent sample satisfies this one of two ways, both already practised
+under `compile_pass/concurrency/`:
+
+- **assert an invariant** — a total, a sum, a sorted structure, or a counter the
+  program guards with `synchronized` or an atomic, so every interleaving reaches
+  the same value (`synchronized_shared_counter_threads.axle`,
+  `torture_threads_and_shared_state.axle`);
+- **force the order** with an explicit rendezvous, when the sample genuinely
+  needs one (`thread_run_two_bodies_rendezvous.axle`).
+
+What a sample may not do is *assume* an order it never arranged. `spawn` files
+its task on a peer carrier, so which carrier runs what — and whether two tasks
+share one at all — follows the width of the pool, which follows the machine.
+Unsynchronised concurrent mutation of shared state is the other half of the same
+mistake: two tasks of one carrier lose an update across a suspension point, and
+nothing in the compiler prevents it.
 
 ## Canonical syntax reminders
 
@@ -42,8 +82,8 @@ surface syntax remains parseable while the backends catch up.
 - Control flow: `for (i of 0..n) { ... }`, `while (cond) { ... }`,
   `match x { 0 => ..., _ => ... }`
 - Struct init: `Point { x: 10, y: 20 }` (classes use `new ClassName(...)`)
-- Methods: `impl Person { fn new(...) { ... } }` (Rust-style) or inline
-  in a `class` / `struct` body
+- Methods: declared inside the `class` / `struct` body, the receiver named
+  first (`fn area(self) : f64 { ... }`)
 - Exceptions: `fn foo() : T ! E`, `catch e : E { ... }`
 
 ## Adding a new sample

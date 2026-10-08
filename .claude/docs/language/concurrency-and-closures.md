@@ -1,32 +1,65 @@
 # Concurrency and closures
 
-The two concurrency worlds (`spawn` -> `Task<T>`, `async` -> `Future<T>`) and the lambda surface, whose capture rules are what tie the two together.
+The two concurrency backings (`spawn` → a stackful task, `async` → a coroutine state machine) behind one handle type, `Future<T>`; the `Thread` class for a unit of work that owns a platform thread; and the lambda surface, whose capture rules are what tie them together.
 
 ## Concurrency
 
-Two typed worlds; the execution stack is read in the verb:
+One handle type, two backings; the backing is read at run time, never in the verb:
 
 ```axle
-// Thread world — spawn = task on a fresh OS thread
-let t1 : Task<i32> = spawn computeFn(42);
-let t2 : Task<i32> = spawn anotherFn(13);
+// Stackful backing — spawn = a task on a stack out of the carrier's pool
+let t1 : Future<i32> = spawn computeFn(42);
+let t2 : Future<i32> = spawn anotherFn(13);
 if (t1.isAlive()) { /* non-consuming peek */ }
-let r1 = t1.join();          // block + take the result (one-shot)
-let r2 = t2.join();
+let r1 : i32 = await t1;     // consume the handle (one-shot)
+let r2 : i32 = await t2;
 
-// Async world — coroutine state machine
+// Coroutine backing — a state machine pumped by this thread's event loop
 async fn fetch(x : i32) : i32 {
     let r : i32 = await partA(x);   // genuine suspension point
     return r + 1;
 }
-let f : Future<i32> = fetch(1);     // lazy — registers the machine
-let v = await f;                    // pumps it on this thread
+let f : Future<i32> = fetch(1);       // lazy — registers the machine
+let v : i32 = await f;              // pumps it on this thread
 ```
 
-A `Task<T>` is **joined**, never awaited (`await t` → E0719 with a
-`.join()` hint); a `Future<T>` is **awaited**, never joined. Both
-handles are one-shot (E0510 covers `join` and `await`); `.isAlive()`
-does not consume. See
+| Handle | Consumed by | Peeked by |
+|---|---|---|
+| `Future<T>`, whichever backing minted it | `await t`, `t.timeout(ms)` | `.isAlive()` |
+| `Thread` | `.join()` | `.isAlive()` |
+
+- **Wrong verb.** A `Future<T>` has **no** `.join()`. Pointing either verb at
+  the other handle is **E0719**, and the runtime raises `IllegalStateException`
+  behind it.
+- **One-shot.** E0510 covers a second consumption of a `Future<T>`, by
+  `await f` or `f.timeout(ms)`, both of which drain it; `.isAlive()` does not
+  consume.
+- **Timeout.** `f.timeout(ms)` waits on either backing; on expiry it raises
+  `TimeoutException`, and a spawned task, which nothing can stop from outside,
+  runs on to its end with its outcome released rather than handed to anyone.
+- **What an `async fn` body refuses.** `await` in a loop (E0721) or under
+  `defer` / `synchronized` / a `try` with `finally` or resources (E0722);
+  `async fn main` (E0723); an arena allocation (E0725); no suspension point at
+  all (E0726); and anything that would park the task driving the machine — a
+  `synchronized` block, or a call reaching a function that waits (E0767). The
+  same shapes are legal in an ordinary function, which is what `spawn` runs.
+
+### `Thread`
+
+A `Thread` is launched by `Thread::run(f, args…)` (started at once) or
+`Thread::create(f, args…)` (started by the handle's `run()`).
+
+`join()` yields nothing, so what the entry returns is never transported:
+
+- released on the worker when the entry hands over a value it made;
+- left to its owner when the entry may return one it was handed.
+
+So a synchronous entry's result type is unrestricted (E0729 does not apply).
+An `async fn` entry's result crosses its coroutine's own handle on the worker,
+so E0729 gates it as for `spawn`.
+
+`Thread` here is the stdlib's class, recognised by its identity — a program's
+own class named `Thread` is an ordinary class. See
 [`codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
 
 ## Closures
@@ -56,9 +89,9 @@ fn make_adder(n : i32) : (i32) => i32 {
 }
 ```
 
-Captures are restricted to **by-value scalars** (Stage 1) and `Shared<T>`
-handles (Stage 2 — co-owned into the closure's environment, its refcount
-balanced like any other alias). Each restriction below has its own
+Captures are restricted to **by-value scalars** and `Shared<T>` handles
+(co-owned into the closure's environment, their refcount balanced like any
+other alias). Each restriction below has its own
 diagnostic:
 
 | Rejected shape | Error |

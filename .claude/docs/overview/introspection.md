@@ -207,7 +207,8 @@ nothing to count still reports its zero, one that a plain build says nothing.
   buffer's release is counted rather than invisible. What it cannot reach is an
   allocation performed by Rust code *inside* the staticlib, where the module
   makes no call to rename: the arena's chunks, `Shared<T>`'s blocks (the
-  shared cache), the buffer `axle_string_concat_n` assembles. So
+  shared cache), a spawn's argument block and a coroutine frame (the frame
+  pool), a task's stack, the buffer `axle_string_concat_n` assembles. So
   `arena_micro` and `shared_rc_micro` report a zero tally — they are not
   allocation-free, they are allocation-elsewhere. Counting them needs either a
   redirect per runtime door or a counter the measured build arms at startup;

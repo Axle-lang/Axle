@@ -15,7 +15,7 @@ and [`../../overview/ports.md`](../../overview/ports.md).
 
 **Gating.** `run()` drives one method per phase behind two `errors.is_empty()` gates:
 - **First gate** — guards the pre-check / escape half; runs only when lowering left no errors.
-- **Second gate** — guards async lowering, post-check transforms, analyses, and debug invariants; runs only when blocking checks left no errors.
+- **Second gate** — guards the owned-`string[]` element upgrade, async lowering, post-check transforms, analyses, debug invariants and the late trait checks; runs only when blocking checks left no errors.
 
 No phase ever runs on a HIR a preceding check has rejected. The order below is non-negotiable — each step's position is justified by an invariant a later step depends on. Each phase method documents its rationale in a doc comment.
 
@@ -78,7 +78,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    → peephole + abs_idiom + array_idioms                   │
 │    → factory_inline                                        │
 │    → ctor_inline                                           │
-│    → escape::promote_stack_allocations                     │
+│    → escape_analyse (stamps AllocEscape on every alloc)    │
+│    → escape_promote = escape::promote_stack_allocations    │
 │      (which chains escape::promote_arena_allocations)      │
 │    Plus, run directly by orchestrate::run before checks:   │
 │    returns_owned_string::compute  (string-return ownership)│
@@ -120,7 +121,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    ⟂ return_widening::run   — widen return exprs           │
 │    range_check::check       — E0517 / E0518               │
 │    double_await::check      — E0510                        │
-│    async_check::check       — E0721-E0726 / E0729          │
+│    async_check::check       — E0721-E0726/E0729/E0767/E0769│
 │    closeable_check::check   — E0511 / E0014                │
 │    closure_capture::check   — E0734                        │
 │    trait_conformance::check — E0026 / E0029 / E0030        │
@@ -138,6 +139,10 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │ 3.5 ffi_string_ownership::compute                          │
 │     (stamps HirLocal::owns_ffi_string before async         │
 │      lowering can hide the `let x = <native call>` shape)  │
+├────────────────────────────────────────────────────────────┤
+│ 3.6 (second gate passed) ffi_string_ownership::            │
+│     compute_array_elems — a local `string[]`'s release     │
+│     becomes a per-slot free where the scope owns them all  │
 ├────────────────────────────────────────────────────────────┤
 │ 4a. Async lowering (lower_async, gated on inline_trivial)  │
 │     async_lowering::run — every `async fn` → coroutine     │
@@ -167,21 +172,24 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    thread_locality · trait_box_synth · trait_impl_closure  │
 │    rtti_layout · field_inline · field_layout              │
 │    shared_weak_usage · loop_bounds_hoist                  │
-│    intrinsic_lowering · address_taken · nonneg_params      │
+│    intrinsic_lowering · atomic_lowering · join_release     │
+│    thread_result_release · address_taken · nonneg_params   │
 │    length_narrowing · malloc_check_downgrade               │
-│    assume_utility · access_bytes · hash_key_usage         │
+│    assume_utility · access_bytes · hash_key_usage          │
 ├────────────────────────────────────────────────────────────┤
 │ 6. Debug invariants (assert_invariants, debug builds only) │
 │    program.assert_well_formed / assert_analyses_ran        │
 │    / validate_references                                   │
-│    then value_trait_use::check — E0605, and               │
+├────────────────────────────────────────────────────────────┤
+│ 7. Late trait checks (every build; need trait_dispatch_rows)│
+│    value_trait_use::check — E0605, and                     │
 │    trait_field_gate::check — E0709; both gated on          │
-│    require_main && !is_stdlib_module (need trait_dispatch_rows) │
+│    require_main && !is_stdlib_module                       │
 │    trait_handle_dispatch::check — E0610, ungated           │
 └────────────────────────────────────────────────────────────┘
 ```
 
-Several diagnostics are raised during AST→HIR lowering rather than by a blocking-check pass, so they do not appear in the stage-3 list above: bounds analysis stamps E0293 / E0294 while lowering an index; a trait call to a method outside the contract raises E0030; the two-worlds verb mismatch raises E0719 / E0728 during call dispatch; and a raw-pointer op outside `unsafe` raises E0707 in the lowering of `Deref` / `Cast`.
+Several diagnostics are raised during AST→HIR lowering rather than by a blocking-check pass, so they do not appear in the stage-3 list above: bounds analysis stamps E0293 / E0294 while lowering an index; a trait call to a method outside the contract raises E0030; the wrong consumption verb raises E0719 / E0728 during call dispatch (`await` on a `Thread`, `.join()` on a `Future<T>`, `await` on a plain value); and a raw-pointer op outside `unsafe` raises E0707 in the lowering of `Deref` / `Cast`.
 
 Two read-only analyses run **outside** `hir_analyses::run_all`, earlier in
 `orchestrate::run`, because their matcher needs a pre-rewrite HIR shape:
@@ -276,7 +284,9 @@ Async lowering sits **between** the blocking checks and the post-check transform
 
 The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: twenty-six table rows — twenty read-only checks plus six interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
-The six interleaved transforms sit inside the check block by design :
+The six interleaved transforms sit inside the check block by design — listed
+here with `exception_check`, the one check whose position depends on one of
+them:
 
 - `param_rc_convention` `requires: ["ownership"]`: runs **after** `ownership::check` has settled the moves it reads (own vs borrow, escape shapes) and **before** `refcount_balance`, stamping each `Shared<T>` parameter's refcount calling convention (`Consumes` default / proven `Borrows`) so the balancer can skip the co-ownership inc of a `Borrows` slot.
 - `own_arg_temps` `requires: ["ownership"]`: binds an owned rvalue argument to a local, so the release machinery — which recognises every provenance of sole ownership in *initialiser* position, against a local — can reach a value that would otherwise never become one. Decides nothing about ownership itself: after `ownership`, whose move discipline the hoisted binding is then read under, and before `drop_insertion`, whose vocabulary it widens.
@@ -287,6 +297,26 @@ The six interleaved transforms sit inside the check block by design :
 - `return_widening` `requires: ["return_type"]`: widens return expressions only once the return type has been validated.
 
 One further `requires` edge orders the diagnostics without a hard data dependency: `async_check requires: ["double_await"]` (groups the concurrency diagnostics).
+
+`async_check` settles E0767 off the shared call edges rather than off a body's
+text:
+
+- **Seeds and closure.** `axle_hir_facts::call::suspending` seeds the plain
+  bodies whose own frame leaves it — an `await` anywhere in the body, a
+  `spawn` argument's included — and closes the set over the caller edges, so
+  the gate reads the same `from_hir` graph `may_throw` and `nofree` build.
+- **Unnameable sites.** A second set rides the same edges for the sites the
+  program cannot name — no frame holding one, or calling one, can be vouched
+  for — while `frame_suspension` keeps answering not-suspending there, so an
+  ordinary caller goes on calling through a function value.
+- **Constructors.** A `new T(args)` runs a body on the caller's frame, so the
+  allocation site is resolved through `HirExpr::allocation_ctor_type` and read
+  through the same relation the graph is built with. A resolved callee whose
+  body is `async` contributes no edge, and the per-site reader drops it for the
+  same reason.
+
+The full rule is
+[`../../errors/codes/concurrency.md`](../../errors/codes/concurrency.md#e0767--the-async-reach).
 
 `main_present` is the one gated row (`gate_main_present`): it executes only when `require_main && !is_stdlib_module`, so stdlib modules and LSP / partial-edit analysis skip it.
 

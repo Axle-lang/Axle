@@ -9,6 +9,10 @@ tags: ["errors", "diagnostics", "compiler", "troubleshooting"]
 Axle's compiler is built around five rules for error messages.
 Knowing them up front makes the messages much easier to scan.
 
+**What this page covers:** the shape of one diagnostic and how to read it ·
+severity · the error-code ranges by concern · a worked example for each of
+the codes you meet first · what to do when a message is not enough.
+
 ## The five rules
 
 1. **No jargon.** "type mismatch" is rendered as "the variable
@@ -95,7 +99,7 @@ The catalogue is organised by concern, not by phase:
 | `E0292`         | `@vectorize(width: N)` requests a lane width the compiling machine cannot execute (`N` exceeds the host CPU's maximum lane count, whichever `--target` is given) |
 | `E0293`–`E0294` | Bounds analysis (compile-time index out of bounds, negative index)                |
 | `E0501`–`E0508` | Ownership flow lattice (use-after-move, double-move, move-out-of-borrow, refcount imbalance, …). `E0502` flags a field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice; it points at the transfer, and a read of the vacated field afterwards is `E0501` |
-| `E0509`–`E0510` | Concurrency (`spawn` capturing a local borrow, double `await`)                    |
+| `E0509`–`E0510` | Concurrency (`spawn` capturing a local borrow; a handle consumed twice, by `await`, `.timeout(ms)` or `await all` — through a copy, an array element, or a function that awaits its parameter) |
 | `E0511`         | Closeable local went out of scope without a visible `close()`                     |
 | `E0513`         | A `borrowed` / `mut` reference — or an owning field read out of one, like `m.store` — escapes its owner: returned from the function, or stored into a field, an array element, or through a pointer (only `own` / `Shared<T>` may outlive the call) |
 | `E0514`         | `free(p)` where `p` is a parameter the callee only borrowed — the caller still owns the buffer and releases it too, so the callee's call is a double free |
@@ -128,18 +132,21 @@ The catalogue is organised by concern, not by phase:
 | `E0710`–`E0713` | `spawn` dispatch — ABI mismatch, stdlib handle method, handle constructor, non-supported call shape |
 | `E0714`–`E0718` | SIMD vector method dispatch — unknown method (or the static spelling of an instance op), wrong arity, wrong arg type (a shuffle index out of range, a conversion breaking its width rule), literal lane mismatch, wrong-lane-family op (`fma` on integer lanes, an integer-only op on float lanes, `abs` on unsigned lanes) |
 | `E0727`         | Retired — a 64-lane `movemask` answers an `i64` |
-| `E0719`         | Wrong concurrency verb — `await` on a `Task<T>` (threads are joined) or `.join()` on a `Future<T>` (async machines are awaited) |
+| `E0719`         | Wrong concurrency verb — `.join()` on a `Future<T>`, which is consumed with `await`, or `await` on a `Thread`, which is consumed with `.join()`. Refused at compile time, in both directions |
 | `E0720`         | Top-level `const` / `let` with a missing or non-constant initialiser (the initialiser must be a literal, optionally negated) |
 | `E0721`–`E0726` | Async structural gates inside an `async fn` body — `await` in a loop / in `defer`-`try`-`synchronized`, `async fn main`, arena use, async fn without any suspension point. (`E0724`, once `spawn` of an `async fn`, is retired — that composition is supported.) |
-| `E0728`–`E0729` | `await` of a non-`Future` value; `spawn` / `await` of a result type that cannot ride the uniform handle |
-| `E0730`–`E0734` | Lambdas and closures — uninferable parameter, non-scalar capture, write to a capture, a capturing closure into `spawn` or live across an `await` (`E0734`) |
+| `E0728`–`E0729` | `await` of a non-`Future` value; `spawn` / `await` / `t.timeout(ms)` of a result type that cannot ride the uniform handle, or a `Future<T>` handed to `spawn` / `Thread::run` |
+| `E0730`–`E0734` | Lambdas and closures — uninferable parameter, non-scalar capture, write to a capture, a capturing closure into `spawn` (directly or in a field of a value handed to it) or live across an `await` (`E0734`) |
 | `E0738`–`E0739` | `Async::all` / `await all` — operand is not a `Future<T>[]`; wrong argument count |
 | `E0761`         | `a == b` on a value compared as a whole — a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector. Compare the parts, or `@derive(Eq)` on a class |
 | `E0762`         | An allocation whose compile-time element count describes no buffer — negative, or too large for the addressable size. Clamp the count, or allocate fewer elements |
 | `E0763`         | A word access (`getU32BE`, `setU16LE`, …) whose buffer is not a `u8[]` / `i8[]` named by a variable or field. Pass a byte array, or bind a computed one to a local first |
 | `E0765`         | A field of `self` handed to a new owner (`new Holder(self.store)` into an `own` parameter) while `self` still owns it — both would release it |
 | `E0766`         | A shared array the language cannot hold: `Shared::wrap` of an array allocated earlier (write `Shared::wrap(malloc<T>(n))`), elements that own something or hold a SIMD vector wider than 16 bytes, or `Shared::try_unwrap` on one |
-| `W01xx`         | *(reserved)* warning channel — no warnings are emitted today                      |
+| `E0767`         | An `async fn` body that reaches an ordinary function whose frame parks — at an `await`, or in a wait on a channel, a lock, a latch, a semaphore, a `Thread.join`, a blocking socket call, a blocking name lookup, the prelude `sleep(ms)` or `Process.waitFor` — its own, one of a function it calls at any distance, or a class constructor it runs through `new T(…)`; that enters `synchronized`; or that calls a target the compiler cannot name, such as a function value. Reach the work through `spawn`, use its `…Async` form and `await` it, or take it out of the `async` body |
+| `E0769`         | A task borrowing a value its launching function keeps and owns, whose handle leaves that function — returned, stored outside it, or passed to a function that keeps it. Declare the target's parameter `own`, or `await` the handle before returning |
+| `E0770`         | A `synchronized` operand that is not a reference to an object — a primitive, a `string`, an array slot, or a stdlib lock object (`ReentrantLock`, `ReadWriteLock`, `Semaphore`), whose class is a handle rather than a reference. The monitor is keyed on the operand's address, so such a block would exclude nothing. Guard the object itself, or take a lock through its own `lock()` |
+| `W01xx`         | *(reserved)* warning channel — the compiler emits no warnings                      |
 
 The full per-code catalogue is maintained alongside the compiler
 source in the repository's contributor-side documentation. It is
@@ -283,7 +290,7 @@ fn main() : i32 {
 ### E0031 — `new shared` of a stdlib handle class
 
 Stdlib handle classes (locks, channels, atomics, …) are integer
-registry handles, not heap structs, so they can't be wrapped in a
+handles onto state the stdlib's native half owns, not heap structs, so they can't be wrapped in a
 refcounted `Shared<…>`:
 
 ```axle
@@ -296,7 +303,7 @@ fn main() : i32 {
 ```
 
 **Fix:** allocate it plainly and share it by passing the handle
-directly — handle methods are already thread-safe:
+directly — a handle method is safe to call from a task:
 
 ```axle
 use std::concurrent::AtomicI32;
@@ -307,8 +314,8 @@ fn worker(a : AtomicI32) : void {
 
 fn main() : i32 {
     let a = new AtomicI32(0);
-    let t = spawn worker(a);           // pass the handle across threads
-    t.join();
+    let t = spawn worker(a);           // pass the handle to the task
+    await t;
     println(a.get().toString());
     return 0;
 }
@@ -317,13 +324,17 @@ fn main() : i32 {
 (`Shared<UserClass>` of your own class is fine — the restriction is
 specific to stdlib handle classes.)
 
-### E0729 — you can only `await` / `spawn` a portable result
+### E0729 — you can only `spawn` / `await` / `t.timeout(ms)` a portable result
 
-`spawn` and `await` carry a result across a thread or coroutine
-boundary, so the result type must fit the uniform task/future
-transport — integers, floats, strings, heap pointers, stdlib
-handles, and boxable composites all round-trip; a raw `ptr`, a SIMD
-vector, a function value, or a nested `Task` / `Future` does not:
+`spawn`, `await` and `t.timeout(ms)` carry a result across a task or coroutine
+boundary, so the result type must fit the uniform handle transport — integers,
+floats, strings, every pointer (heap, borrow, arena, raw), class values, stdlib
+handles, tuples and arrays all round-trip; a SIMD vector, a function value, a
+`Range`, a nullable, or a nested `Future<T>` does not. An ordinary
+`Thread::run` / `Thread::create` entry is not checked: `.join()` hands no value
+back, so the entry's result never crosses the handle. An `async fn` entry is
+checked: the thread drives the coroutine, whose result does cross its own
+handle on the way.
 
 ```axle
 fn computeVector() : f32x4 {
@@ -339,6 +350,107 @@ fn main() : i32 {
 
 **Fix:** box the value behind a heap pointer (or a small class) and
 spawn / await that.
+
+The same code refuses a `Future<T>` handed to `spawn` or `Thread::run` — as
+an argument, or inside an object passed to it, such as a field of a
+`Shared<T>`. A handle is a key into the table of the task that minted it, and
+the spawned task may run on another carrier. Await it where it was launched
+and pass the value instead.
+
+### E0767 — an `async fn` that reaches a wait which parks its frame
+
+An `async fn` body is a state machine running on the stack of whoever resumes
+it. A call that parks — a lock, a channel, a latch, a `Thread.join`, a blocking
+socket call or name lookup, the prelude `sleep(ms)`, `Process.waitFor`, or any
+function that reaches one of them at any distance — would park that stack with
+the machine on it:
+
+```axle
+async fn tick() : i32 {
+    sleep(10);                       // ✗ E0767 — `sleep` parks the frame
+    await Async::sleep(10);
+    return 0;
+}
+```
+
+**Fix:** use the `…Async` form and `await` it (`await Async::sleep(10)`),
+reach the call through `spawn`, which gives it a task and a stack of its own,
+or move it out of the `async` body. A plain function — `main` included — may
+make any of these calls.
+
+The same code refuses **every call through a function value** in an `async
+fn` body — a lambda or a named function held in a variable, whether it
+captures anything or not. The value names no body, so whether the call parks
+cannot be checked. Call the function by name, or `spawn` a plain function that
+makes the call through the value.
+
+### E0769 — a task that outlives a value it borrows
+
+A task borrows an argument the launching function keeps — the function names it
+again, or the task may hand back part of it. The function owns that value, and
+the task may still be reading it after the function returns. If the task's
+handle leaves the function — returned, stored in a field or in an array the
+caller holds, put in a struct, or passed to a function that keeps it — whoever
+awaits it does so after the owner is gone, while the task may still be reading
+the value:
+
+```axle
+fn child(h : Holder) : Node {
+    return h.n;
+}
+
+fn start() : Future<Node> {
+    let h : Holder = makeHolder(7);
+    return spawn child(h);            // ✗ E0769 — `h` outlives `start` in the task
+}
+```
+
+**Fix:** hand the value to the task — declare the target's parameter `own` — or
+`await` the handle before the function returns.
+
+### E0770 — a `synchronized` operand that is not a reference
+
+A `synchronized` block's monitor is keyed on the **address** its operand
+evaluates to, so the operand has to be something with an address: an object.
+A primitive, a `string` or an array slot has none, and the block would take a
+monitor nothing else can reach — exclusion that looks real and is not:
+
+```axle
+fn bump(n : i32) : i32 {
+    synchronized (n) {              // ✗ E0770 — `n` names no address
+        n = n + 1;
+    }
+    return n;
+}
+```
+
+The same mistake is easy to make with a lock object, and is worth knowing
+about because it *looks* right. `ReentrantLock`, `ReadWriteLock` and
+`Semaphore` are handle classes: their value is a handle, not a reference, so
+`synchronized (myLock)` would key on the handle rather than on the lock that
+`myLock.lock()` takes. Two such blocks in two functions would be two different
+monitors, and neither would be the lock:
+
+```axle
+use std::concurrent::ReentrantLock;
+
+fn main() : i32 {
+    let m : ReentrantLock = new ReentrantLock();
+    synchronized (m) {              // ✗ E0770 — take `m.lock()` instead
+        println("held");
+    }
+    return 0;
+}
+```
+
+**Fix:** guard the object the section protects — `synchronized (self.counter)`
+— or, for a lock object, take it through its own `lock()` / `unlock()`.
+
+**And a monitor nothing can reach costs nothing.** When the guarded object
+cannot leave the frame that allocated it — a plain local, never re-pointed,
+whose address never escapes — the compiler proves no thread, task or coroutine
+can name it and emits **no lock at all**. Guarding anything shared keeps the
+real lock.
 
 ### E0011 — an unrecognised declaration annotation
 
@@ -395,6 +507,19 @@ Nothing would read the annotation there, so the program would compile as if it
 were absent. The [annotations reference](../vectorisation/annotations.md) lists
 where each one applies.
 
+An `extern "C" from "…"` block is a site of its own, and it admits `@target`
+alone: any other annotation written before the block is refused with
+**E0012**. `@link(symbol = …)` names one declaration, so it is never bound to
+every member at once; write it on the member it describes:
+
+```axle
+@target(os = windows)
+extern "C" from "winmm" {
+    @link(symbol = "timeBeginPeriod")
+    fn beginPeriod(ms : i32) : i32;
+}
+```
+
 **Fix:** move it onto the kind of declaration it names, or remove it.
 
 ## When the message isn't enough
@@ -404,6 +529,17 @@ actionable, that's a bug — report it on the project tracker
 with the source snippet, the exact compiler version
 (`axle --version`), and what you expected. The error UX is
 considered a feature, not an afterthought.
+
+---
+
+## Limitations
+
+| Limit | Why it holds |
+|---|---|
+| Only `error` severity is produced | the `warning` and `note` channels exist in the diagnostic type, but no pass constructs one |
+| Several catalogue slots are reserved and never emitted | they are marked `*(reserved, not emitted)*` in the ranges table, kept so an id is not reused for a different subject |
+| The number of messages is not the number of mistakes | one root cause is reported and its dependents are suppressed |
+| An error code is stable, but its wording is not | the code is what a script or a search keys on |
 
 ## See also
 

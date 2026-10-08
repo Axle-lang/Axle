@@ -126,7 +126,7 @@ The walk is a conservative over-approximation of "written-through",
 - **`nocapture`** — stamped only when the pointer never reaches a capturing
   position (returned, thrown, stored into memory / an aggregate, passed to
   a call, spawned, captured by a closure, `&p`) **and** the type is an
-  escapable-ref shape (`HirType::is_escapable_ref`): `Array` / `Function` / `Task` /
+  escapable-ref shape (`HirType::is_escapable_ref`): `Array` / `Function` /
   `Future` / `Ptr` are excluded, their capture semantics the attribute
   would misstate.
 
@@ -204,8 +204,8 @@ returned value. Stamping `noundef` on such a function's return slot would
 be a contract its own body breaks — reaching that `ret undef` is then UB
 by LLVM's rules, and at `-O1`+ the optimizer is entitled to delete
 everything control-dependent on it, including the caller's catch dispatch
-(observed as a `SIGSEGV` on a throwing constructor before this gate was
-added). So both `nonnull` and `noundef` are withheld whenever
+(a throwing constructor then faults). So both `nonnull` and `noundef` are
+withheld whenever
 `may_throw` is true, regardless of the return type.
 
 Native (`@link(symbol = …)`) declarations are excluded by the call site

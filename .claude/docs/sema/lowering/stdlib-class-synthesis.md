@@ -79,7 +79,9 @@ without `use std::lang::IOException`. Sema must therefore synthesise a class ref
 
 Same for the auto-imported classes listed in `prelude.toml::[builtin_classes]` —
 the few that hold state between calls (`Random`, `Async`, `ProcessBuilder` /
-`Process`) plus `Console`. A class earns that slot by holding state; an
+`Process`) plus `Console`, and the two conversion facades `Float` / `Char`
+whose receivers the primitive method surface cannot reach. A class earns that
+slot by holding state; an
 operation about a single value is a method on the value
 ([`../../language/types.md`](../../language/types.md#methods-on-primitive-values)),
 and one with no receiver to invent is a free function of its module.
@@ -88,7 +90,7 @@ and one with no receiver to invent is a free function of its module.
 
 1. When `resolve_type` or a `catch e : X` encounters a `Named { "IOException" }` not resolved locally, `type_ref::lower_type_ref` checks `stdlib_meta.find_class_any_module("IOException")`.
 2. If found, `synthesize::synthesize` materialises a type-def in the current program — a `HirTypeDef::Exception` when the export carries `is_exception` (or its parent is already throwable), a `HirTypeDef::Class` otherwise — registers it in the `IdTable` at a new `TypeId`, and returns `HirType::User(id)`. The flag is the `exception` keyword's verdict, written by the stdlib / runtime build; the circuit is read, never re-derived from the class's name. `HirProgram::class_is_throwable` reads the variant directly.
-3. If no class matches, the same path falls back to `stdlib_meta.find_trait_any_module(name)` and calls `synthesize_trait::synthesize_trait` — stdlib functions taking a trait receiver (`ThreadPoolExecutor.execute(Runnable)`, `try-with-resources` on `Closeable`, …) reach this fallback. Only after both lookups miss does sema raise `stdlib_metadata_unknown_type`.
+3. If no class matches, the same path falls back to `stdlib_meta.find_trait_any_module(name)` and calls `synthesize_trait::synthesize_trait` — stdlib functions taking a trait receiver (`try-with-resources` on `Closeable`, a `Channel` receiver, …) reach this fallback. Only after both lookups miss does sema raise `stdlib_metadata_unknown_type`.
 4. **Inheritance.** `synthesize` prepends the immediate base class's field layout to the child's own:
 
    - Re-declared names dedupe; `own` fields shadow inherited ones.
@@ -182,7 +184,7 @@ The **handle-vs-regular** verdict is `declares_native_instance_method` (see "The
   regular-heap ctor does, and `axle_stdlib/build.rs` refuses a handle class
   whose constructor declares one: the `_new` edge misses the ctor index by
   construction and `may_throw` exempts it only while that set is empty
-  (`.claude/docs/sema/analyses/effects.md`).
+  ([`../analyses/effects.md`](../analyses/effects.md)).
 - **Exception heap class** — declared with the `exception` keyword (`is_exception_heap`),
   stamped as the distinct `HirTypeDef::Exception` variant. A heap struct;
   `register_exception_ctor` synthesises a real `self.message = message` ctor
@@ -200,7 +202,7 @@ The **handle-vs-regular** verdict is `declares_native_instance_method` (see "The
   already resolves to `HeapOwned(User)`, so a metadata `HeapOwned<Class>`
   return must not stack a second wrapper). The external-ctor path covers
 non-generic classes; a generic class with a compiled body is synthesised
-through the Phase 2 monomorphisation path below.
+through the monomorphisation path below.
 
 ### The handle discriminator
 
@@ -220,9 +222,9 @@ Two discriminators are wrong, in the two opposite dangerous directions:
   builder needs — `setMethod(m : HttpMethod)` delegating to
   `setMethodRaw(m : i32)`) is an Axle body, so it would flip a handle class
   onto the struct-alloc path and let `new C()` hand codegen a struct whose
-  handle slot is never written by the native factory. `static fn` bodies are
-  the same trap: `Process` pairs eight native instance methods with two
-  `static fn` delegates.
+  handle slot is never written by the native factory. An Axle-bodied
+  instance method is the same trap: `Process` pairs eight native instance
+  methods with an Axle-bodied `close`.
 - *the field shape* misses in the **handle→regular** direction: a regular
   class may itself carry a lone `handle : i64` — `FileInputStream` holds its
   libc `FILE*` there — while every method is a compiled Axle body.
@@ -298,7 +300,7 @@ such as `class Bad<T> { x: Bad<Box<T>>; }` is rejected with
 
 ## Traits
 
-Stdlib traits are stored in `StdlibMetadata.modules[*].hir.traits: Vec<HirTraitExport>` and are reachable via `lookup_trait(module, name)` / `find_trait_any_module(name)`. Implementing-class metadata holds trait names in `HirClassExport.implements`, so `class X : Runnable` validates against the actual stdlib `Runnable` signature, not opaquely.
+Stdlib traits are stored in `StdlibMetadata.modules[*].hir.traits: Vec<HirTraitExport>` and are reachable via `lookup_trait(module, name)` / `find_trait_any_module(name)`. Implementing-class metadata holds trait names in `HirClassExport.implements`, so `class X : Closeable` validates against the actual stdlib `Closeable` signature, not opaquely.
 
 `synthesize_trait` mirrors class synthesis:
 

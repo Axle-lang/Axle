@@ -37,12 +37,13 @@
 - [Bounds-check elimination](./optimisations/bounds-checks.md)
 - [Arithmetic strength reduction](./optimisations/arithmetic.md)
 - [Inlining, tail calls, and whole-program merge](./optimisations/inlining-and-lto.md)
+- [Atomic cells lower to one instruction](./optimisations/atomics.md)
 - [What the compiler tells LLVM](./optimisations/llvm-attributes.md)
 
 # Concurrency
 
-- [Multithreading and async](./concurrency/multithreading.md)
-- [Async I/O — sockets, files, HTTP](./concurrency/async-io.md)
+- [Tasks and async](./concurrency/multithreading.md)
+- [Async I/O — sockets and HTTP](./concurrency/async-io.md)
 - [Concurrency primitives](./concurrency/concurrency-primitives.md)
 
 # Errors and exceptions

@@ -10,6 +10,11 @@ tags: ["memory", "escape-analysis", "stack", "optimization"]
 The compiler decides where it actually lives — and most of the
 time, that's not the heap.
 
+**What this page covers:** what "escape" means · the pass that answers it ·
+the four things that force an object out of the stack tier · how the routing
+strategies pick between arena and owned heap · what the analysis refuses to
+decide · how to watch the decision in the emitted HIR and IR.
+
 ## What "escape" means
 
 An object **escapes** a function when something outside that
@@ -22,15 +27,15 @@ live there.
 An object escapes when it is:
 
 ```text
-   returned            stored in an        sent to a
-   from the fn         escaping owner      thread (spawn)
+   returned            stored in an        handed to a
+   from the fn         escaping owner      spawn target
    ┌────────┐          ┌────────┐          ┌────────┐
    │  new T │──return─►│  new T │──field──►│  new T │──spawn──►
    └────────┘          └────────┘          └────────┘  ▲
         ▲                   ▲                           │
-        │                   │                    another thread
-   caller keeps it    outer object keeps    reads it after this
-   after we return    it after we return    fn returns
+        │                   │                    the task reads it
+   caller keeps it    outer object keeps    after this fn returns
+   after we return    it after we return
 ```
 
 If **none** of those can happen — the object is created, used, and
@@ -77,7 +82,7 @@ questions :
 
 Allocations that fail both checks (returned, thrown, stored into
 a field of an escaping object, passed to a function that retains
-them, spawned across a thread boundary) stay on the heap — plain
+them, handed to a `spawn` target) stay on the heap — plain
 `malloc` for owned bindings, the shared allocator (with its
 16-byte refcount header) for `Shared<T>`.
 
@@ -161,11 +166,10 @@ escapes, its children stay on the heap with it, freed by the destructor.
      synthesised destructor dropped                   frees each owned child
 ```
 
-Stdlib **handle classes** (registry-backed integer handles like
-`ReentrantLock`, `BoundedChannel`, `ThreadPoolExecutor`) also
-bypass the arena : the handle integer is registered with a
-separate thread-local table that owns the actual underlying
-state.
+Stdlib **handle classes** (integer handles like `ReentrantLock`,
+`BoundedChannel`) also bypass the arena: the handle is the address of
+the underlying state, which the stdlib's native half allocates and
+releases at the owner's scope exit.
 
 ## The eight array-routing strategies
 
@@ -185,9 +189,9 @@ allocation sizes, types, or escape state.
 | **Huge `calloc`** | Same as `calloc` but the total allocation is ≥ 2 MiB | `__axle_runtime_huge_calloc(count, size)` — `mmap` + `MADV_HUGEPAGE` + zero-fill |
 | **`malloc`** | Dynamic-count `malloc<T>(n)`, or constant-count above the stack threshold but below huge-page, **or** any allocation where the compiler proved the buffer is fully overwritten before the first read (so the zero-fill is skipped) | `libc::malloc(N)` — uninitialised |
 | **Huge `malloc`** | Allocation ≥ 2 MiB with the zero-init proven unnecessary | `__axle_runtime_huge_alloc(size)` — `mmap` + `MADV_HUGEPAGE`, no zero-fill |
-| **Arena bump** | `new T(...)` that escapes the local but not the per-function arena scope, and the class has no user-declared destructor | Inline bump of the per-thread `@axle_arena_cursor`, dropping to `axle_arena_alloc_slow` only when the active chunk is full |
+| **Arena bump** | `new T(...)` that escapes the local but not the per-function arena scope, and the class has no user-declared destructor | Inline bump of the calling execution context's `@axle_arena_cursor`, dropping to `axle_arena_alloc_slow` only when the active chunk is full |
 | **Shared allocator** | `new shared T(...)` (or any `Shared<T>` binding) | `axle_shared_alloc(size)` — 16-byte refcount header + 16-aligned payload |
-| **Stdlib FFI handle** | `new ClassName(args)` on a stdlib handle class (`ReentrantLock`, `BoundedChannel`, `ThreadPoolExecutor`, …) | `__axle_stdlib_<module>_<Class>_new(args)` — e.g. `__axle_stdlib_io_File_new` — returns an `i64` handle into a thread-local registry; no `malloc` runs on the Axle side |
+| **Stdlib FFI handle** | `new ClassName(args)` on a stdlib handle class (`ReentrantLock`, `BoundedChannel`, `Semaphore`, …) | `__axle_stdlib_<module>_<Class>_new(args)` — e.g. `__axle_stdlib_io_File_new` — returns an `i64` handle — the address of the state the native half allocated; no `malloc` runs on the Axle side |
 
 The most conservative strategy (`malloc`) is the default — it's
 always correct, never always fastest. Every other strategy is an
@@ -221,6 +225,25 @@ upgrade applied when the analysis can prove the upgrade is safe.
   shared object behaves like a plain pointer through the rest of
   the pipeline — header offsets are baked into the access
   patterns at compile time.
+
+---
+
+## Limitations
+
+The analysis is a proof, not a guess: when it cannot prove an object does not
+escape, it sends the object to the next tier up. What it refuses to decide is
+enumerated under [Restrictions](#restrictions) — call an unknown function,
+store through a raw pointer, hand the object to a `spawn`, and the object
+leaves the cheap tier rather than being miscompiled.
+
+Two consequences are worth stating here, because they are permanent:
+
+- **The tier is a result, not a promise.** Two versions of the same source may
+  place an object differently as the analysis improves; correctness does not
+  depend on which tier a program got.
+- **You cannot request a tier.** There is no annotation that pins an object to
+  the stack or the arena — only the workarounds the analysis recognises
+  (`Shared::wrap(malloc<T>(n))`, a constant-size `[T; N]`, and so on).
 
 ## See also
 

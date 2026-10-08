@@ -118,6 +118,10 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `axle_internal_lint` `no-unwrap` | No bare `.unwrap()` in production, anywhere in the workspace |
 | `axle_internal_lint` `no-panic-family` | No `panic!` / `unreachable!` / `todo!` / `unimplemented!` (or empty `.expect("")`) in production code — a `const` initialiser excepted, where the compiler evaluates it |
 | `axle_internal_lint` `temporal-marker` | No temporal / process markers in a production comment anywhere in the workspace but the two crates that carry the vocabulary to forbid it (audit IDs, `in this commit`, `TODO`/`FIXME`/`XXX`/`WIP`, `for now`) |
+| `axle_internal_lint` `process-document-pointer` | No production comment points at the process documents (a `.claude/…` path, a `§N`, a ledger or audit reference) — the reason is stated in the comment's own words |
+| `axle_internal_lint` `hir-fact-call-in-codegen` | No codegen **call** to an `axle_hir` helper that derives a fact from a `&HirExpr`; the helper names are read off `axle_hir`'s own signatures |
+| `axle_internal_lint` `fact-write-outside-setter` | A fact a `set_<fact>` declares is never assigned bare outside the declaring folder (CONV-040) |
+| `check_program_tables_pushed_through_one_door.sh` | `HirProgram::{functions,types,globals}` grow only through `push_*` (the append-only half of CONV-027) |
 | `check_no_raw_ptr_outside_unsafe.sh` | Every `… as ptr` cast in the stdlib `.axle` surface is confined to an `unsafe { … }` block (early-warning mirror of the sema E0707 gate) |
 | `axle_internal_lint` `handwritten-hir-function` | Test fixtures use `HirFunction::default()` + targeted overrides ; full struct literals would drift as fields are stamped by new analyses |
 | `axle_internal_lint` `static-fn-self-arg` | `static fn` dispatch goes through the documented resolution path, no dummy `self` |
@@ -125,23 +129,24 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `axle_internal_lint` `single-libc-binding` | Every libc/libm symbol has exactly one `@link(symbol = …)` binding, under `ffi/`; consumers go through `use std::ffi::…` |
 | `axle_internal_lint` `vestigial-handle` | A `handle : i64` field only lives on a real handle class (one with a constructor or methods that populate it) |
 | `check_hash_seed_before_use.sh` | The seed store's predicate stays wired: `HirProgram::uses_hash_key` is written only by the whole-program `hir_analyses::hash_key_usage` (never by an AST-lowering site, which is blind to the container templates), the analysis is scheduled, `emit_hash_seed_init` stays in `main`'s prologue, and no pre-main static initialiser is emitted — so no `hash_key` ever hashes against the zero key (the HashDoS guard at the codegen boundary) |
-| `check_platform_cross.sh` | The platform-bearing crates (`axle_runtime`, `axle_stdlib`) must `cargo check` for **both** `x86_64-pc-windows-gnu` and `x86_64-unknown-linux-gnu`; every OS-specific lives behind a single seam, so an import outside it fails the gate instead of breaking the other platform; the `stdlib.bc` / `runtime.bc` each cross build writes must carry that target's triple, not the host's. `axle_tls` is out of scope: `ring` compiles C, so cross-checking it needs a cross `cc` |
+| `check_platform_cross.sh` | The platform-bearing crates (`axle_runtime`, `axle_stdlib`) must `cargo check` for each of `x86_64-pc-windows-gnu`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` and `aarch64-pc-windows-msvc`; every OS-specific lives behind a single seam, so an import outside it fails the gate instead of breaking the other platform; the `stdlib.bc` / `runtime.bc` each cross build writes must carry that target's triple, not the host's. `axle_tls` is out of scope: `ring` compiles C, so cross-checking it needs a cross `cc` |
 | `check_l0_purity.sh` | The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_kernel`) reference no Axle domain type and depend only on `axle_common` / `inkwell` (R-09) |
 | `axle_internal_lint` `raw-builder-in-codegen` | Every codegen IR op goes through the kernel's guarded `FnBuilder` (`cg.ir()`); no raw `cg.mcg.builder` use except the `unsafe` GEP builders the kernel cannot wrap |
 | `axle_internal_lint` `panicking-downcast` | No panicking LLVM `into_*_value()` / `into_*_type()` downcast in codegen — the kernel's fallible `downcast::expect_*` / `expect_*_type` families surface a typed `IrError::Shape` instead |
-| `axle_internal_lint` `alloca-outside-entry` | Every stack allocation is emitted in the function entry block (`ProgramCodegen::entry_slot` → `FnBuilder::slot_in_entry`); a body-positioned alloca re-allocates per loop iteration |
-| `axle_internal_lint` `std-in-runtime-leaf` | `axle_runtime`'s production code names none of `std::{env, fs, io, net, process, thread, time}` — each is an entry point whose body reaches `panic!`, and a staticlib fuses its codegen units into one object, so a single edge loads `std`'s unit (panic hook, backtrace reader, demangler) into every compiled program. Every one of them has a seam in the runtime already (`ffi/os_time.rs`, `ffi/os_env.rs`, `ffi/fs_shims/`, `concurrency/thread/os_thread.rs`, `concurrency/sync/sys_*.rs`, `diag.rs`), so the gate carries no allowlist. `Duration` is `core`'s and is spelled `core::time::Duration` for that reason |
+| `axle_internal_lint` `alloca-outside-entry` | Every stack allocation is emitted in the function entry block (`ProgramCodegen::entry_slot` → `FnBuilder::alloca_in_entry`; `FnBuilder::slot_in_entry` for a caller that wants the typed `Addr` straight); a body-positioned alloca re-allocates per loop iteration |
+| `axle_internal_lint` `std-in-runtime-leaf` | `axle_runtime`'s production code names none of `std::{env, fs, io, net, process, thread, time}` — each is an entry point whose body reaches `panic!`, and a staticlib fuses its codegen units into one object, so a single edge loads `std`'s unit (panic hook, backtrace reader, demangler) into every compiled program. Every one of them has a seam in the runtime already (`ffi/os_time.rs`, `ffi/os_env.rs`, `ffi/fs_shims/`, `concurrency/thread/os_thread.rs`, `concurrency/sync/platform/*.rs`, `diag.rs`), so the gate carries no allowlist. `Duration` is `core`'s and is spelled `core::time::Duration` for that reason |
 | `axle_internal_lint` `lld-reached-outside-door` + `linker-spawned-as-subprocess` | LLD is reached through `axle_codegen_kernel::machine::lld_link` and nowhere else. Two ways back: a second caller naming the shim's `axle_lld_link_*` symbol, which skips the poison flag that stops a link running on state LLD declared spent; and a `Command::new` naming a linker again, which silently puts `lld-link` back on the user's `PATH` as a requirement. The Unix `cc` driver is exempt — it is not a linker, it supplies `crt1.o` and the sysroot paths |
 
-The authoritative script → rule mapping is the §11 table of
-`.claude/rules/CONVENTIONS.md`; this table mirrors it.
+The authoritative script → rule mapping is the `Enforcement:` line each rule
+carries in `.claude/rules/CONVENTIONS.md`; this table mirrors it.
 `report_large_files.sh` and `track_hardcoded_strings.sh` are
 informational (no CI gate).
 
 The line-scanning watchdogs share `tools/watchdogs/lib/test_boundary.sh`, which
-treats a `#[cfg(test)]` as the inline-test boundary only when it is
-immediately followed by a `mod …` declaration, so a mid-file
-`#[cfg(test)] use …;` does not hide the production code below it.
+computes the inline-test **regions** to exclude: a region opens at a
+`#[cfg(test)]` whose next item is a `mod … {` and closes with that module, so a
+mid-file `#[cfg(test)] use …;` hides nothing and production code after a test
+module is still scanned.
 
 In addition, sema's debug-only post-conditions run under
 `#[cfg(debug_assertions)]` — `assert_well_formed()`, `assert_analyses_ran()` and
@@ -156,7 +161,7 @@ without being checked.
 
 - **Refcount overflow.** Strong-count increment saturates-or-aborts; the runtime never silently wraps.
 - **Refcount last-drop.** An `Acquire` fence is emitted before the destructor / free, so readers on other threads cannot observe a freed object.
-- **Handle table.** `NEXT_HANDLE` is overflow-checked.
+- **Handle sequence.** `NEXT_SEQUENCE` is overflow-checked.
 - **Shared allocator size math.** `axle_shared_alloc` uses `checked_add(HEADER_SIZE, user_size)` so the header offset can never wrap.
 - **Shared free is size-free at the call site.** `axle_shared_free(ptr)` recovers the original allocation size from the header — the codegen call site cannot pass a stale size and trigger a `Layout` mismatch in the `dealloc`.
 - **Allocator OOM.** `AxleString::from_rust` raises `IllegalStateException` and returns null on allocation failure rather than panicking the process. An object allocation **aborts** on every tier: `axle_shared_alloc` inside the runtime (`handle_alloc_error`, the `Box::new` / `Rc::new` policy — the reason it can fold in as an inlinable native-IR leaf with no post-alloc poll), and `malloc` and the arena's `axle_arena_alloc_slow` behind codegen's checked-allocation door, which aborts on the null they answer with.
@@ -219,7 +224,7 @@ The HIR-level passes that run by default:
 
 ## Runtime safety hygiene
 
-Every `unsafe` block across `axle_runtime::{arena, refcount, memory, exception, mutex, ffi, thread, marshal, simd_dispatch}` carries an explicit `// SAFETY:` comment documenting the invariants relied on (alignment, header presence, single-writer, …).
+Every `unsafe` block across `axle_runtime` — its `mem/`, `concurrency/` and `ffi/` families, `exception` and `simd_dispatch` — carries an explicit `// SAFETY:` comment documenting the invariants relied on (alignment, header presence, single-writer, …).
 
 ## See also
 

@@ -18,6 +18,11 @@ shared allocation and copies the owned payload in;
 `Shared::try_unwrap` emits the speculative atomic decrement and
 the unique-branch recovery.
 
+**What this page covers:** the 16-byte header's layout · the memory ordering
+of each refcount operation · when the counter is atomic and when it is a plain
+load and add · the overflow guard · the exact emission of `Shared::wrap` and
+`Shared::try_unwrap`.
+
 ## Header layout
 
 Every `Shared<T>` allocation is a single contiguous block :
@@ -74,18 +79,24 @@ than a CAS loop : it's cheaper on every architecture we target
 (one atomic op vs a retry loop), and the rarely-taken last-drop
 branch is colder than the common `count > 1` path.
 
-## Atomic only when the object can cross a thread
+## Atomic only when another thread can reach the object
 
 The ordering table above describes the **atomic** variant. You do not
 always pay for it. Atomicity is elected **per class**, at compile time,
 by a thread-locality analysis in sema:
 
 - A `Shared<T>` class is **thread-local** unless one of its instances can
-  reach a second thread. Sema seeds "reaches another thread" from every
-  `spawn` (its arguments and the resolved target's parameters / return /
-  receiver) plus — conservatively — every `extern "C"` FFI boundary, then
-  closes the set over class field graphs by fixpoint: if a thread-reachable
-  class owns a `Shared`/`Weak` field, that field's class escapes too.
+  be reached from another thread. Sema seeds that set from every `spawn`
+  and `Thread::run` site (its arguments and the resolved target's parameters /
+  return / receiver)
+  plus — conservatively — every `extern "C"` FFI boundary, then closes the
+  set over class field graphs by fixpoint: if a thread-reachable class owns
+  a `Shared`/`Weak` field, that field's class escapes too.
+
+  Both seeds are asked of the **site**, not of a proof that a second thread
+  is really reached: a `spawn` whose task never touches the object from
+  another thread still pays for the atomic counter. Over-approximating is
+  the direction a missing proof must fail in.
 - For a class in the thread-local set, `inc`/`dec` lower to a plain
   `load` / `add` / `store` with **no** `lock` prefix and **no** `Acquire`
   fence on the last drop. For every other class, you get the atomic
@@ -106,9 +117,12 @@ $ axle build shared_local.axle --emit=llvm | grep -c atomicrmw
 ```
 
 Send the same graph through a `spawn` and the counter goes atomic again —
-the `lock`-prefixed `atomicrmw` and the last-drop `fence` reappear, exactly
-where correctness needs them and nowhere else. In other words: you pay for
-atomic reference counting only when the object actually crosses a thread.
+the `lock`-prefixed `atomicrmw` and the last-drop `fence` reappear at every
+`inc` / `dec` of that class, and of no class the seed does not reach. In
+other words: you pay for
+atomic reference counting when a `spawn` target or an FFI boundary can
+reach the object — the analysis is asked of the site, so it errs toward
+paying.
 
 ## Overflow
 
@@ -188,6 +202,18 @@ no value), so the two branches merge in a single `phi`. The value
 recovered on the unique branch is an ordinary owned heap object :
 its scope-exit cleanup frees it exactly once, unless you move it
 on (return it, store it, re-wrap it).
+
+---
+
+## Limitations
+
+| Limit | Why it holds |
+|---|---|
+| The counter is 32 bits per direction | a program with more than 2³² live references to one object is already broken; the `inc` path aborts rather than wrapping |
+| There is no cycle collector | the counts are the only reachability information the runtime keeps |
+| Thread-locality is per class, not per value | two handles to one object always share the class, hence the same atomicity |
+| Both transitions consume their source | `Shared::wrap` consumes the owned value; `Shared::try_unwrap` consumes the handle on either outcome |
+| The class identity is copied bit-for-bit, not reconstructed | no constructor runs during either transition |
 
 ## See also
 
