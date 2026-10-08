@@ -24,12 +24,13 @@ use std::mem;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{self, HirStmtRewrite};
 use axle_hir::{
-    CleanupSetId, FunctionId, HirBlock, HirNodeId, HirStmt, HirType, HirTypeDef, LocalId,
-    NodeBuilder, NodeIdAllocator, ParamId, PointerNullability, TypeId,
+    CleanupSetId, FunctionId, HirBlock, HirFunction, HirLocal, HirNodeId, HirStmt, HirType,
+    HirTypeDef, LocalId, NodeBuilder, NodeIdAllocator, ParamId, PointerNullability, TypeId,
+    UnwindCleanups,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
-use axle_sema_kernel::ownership::ReleaseLedger;
+use axle_sema_kernel::ownership::{Closed, ReleaseLedger};
 
 use super::borrow_alias;
 use super::closure_env::ClosureEnvDrop;
@@ -43,7 +44,17 @@ use super::sole_use_temps;
 use super::string_reclaim::StringAccumulators;
 use super::unwind_reach::{Raised, TryFrame};
 use crate::error::SemanticError;
+use crate::hir_analyses::memory::launch_result::AwaitedValues;
 use crate::hir_passes::LocalMinter;
+
+/// The ids of the locals of `f` whose `stamp` reads `true`.
+///
+/// The shape every `LocalId`-keyed verdict the walker is handed takes: read off
+/// each binding's own field, so the fact travels with the node rather than being
+/// looked up by id in a table a later re-materialisation would leave behind.
+pub(super) fn stamped_local_ids(f: &HirFunction, stamp: fn(&HirLocal) -> bool) -> HashSet<LocalId> {
+    f.locals.iter().filter(|l| stamp(l)).map(|l| l.id).collect()
+}
 
 pub(super) struct Walker<'a> {
     pub(super) ids: &'a mut NodeIdAllocator,
@@ -76,6 +87,27 @@ pub(super) struct Walker<'a> {
     /// `LocalId → nullability` stamped by `local_nullability`, so a scope-exit
     /// dec keeps the null guard its co-owning inc kept.
     pub(super) local_nullability: HashMap<LocalId, PointerNullability>,
+    /// The bindings `refcount_balance` stamped `refcount_pair_is_net_zero`: an
+    /// alias of an enclosing binding that nothing hands on, which owes no
+    /// release because it took no share. Read off the stamp rather than
+    /// recomputed — that pass runs before the `first_store` fold above, so the
+    /// two see different bodies and a recomputation could take the dec without
+    /// the inc.
+    pub(super) net_zero_pairs: HashSet<LocalId>,
+    /// The source of each `Shared<T>` alias's share — see
+    /// [`shared_alias_roots`]. Read by [`Self::mark_release_order`].
+    pub(super) shared_roots: HashMap<LocalId, LocalId>,
+    /// The releases of the batch being emitted that cannot be the one that
+    /// frees their object, because a co-owner's release follows them in the
+    /// same batch. Refilled per batch by [`Self::mark_release_order`], which
+    /// [`Self::batch`] is the only caller of — so the set always describes the
+    /// batch being emitted and never an earlier one.
+    pub(super) ruled_out: HashSet<LocalId>,
+    /// The identity of each unwind cleanup list already interned for this
+    /// function — keyed by the releases it is built from, so two sites with the
+    /// same live owned locals take the same [`CleanupSetId`] and codegen emits
+    /// one unwind arm for both.
+    pub(super) unwind_sets: HashMap<Vec<LocalId>, CleanupSetId>,
     pub(super) errors: &'a mut Vec<SemanticError>,
     /// Span anchoring `cleanup_local_type_missing` diagnostics when
     /// the per-function local-type table loses a binding registered
@@ -88,12 +120,6 @@ pub(super) struct Walker<'a> {
     /// allocation each loop iteration owned releases before the
     /// branch out of the loop.
     pub(super) loop_scope_depth: Vec<usize>,
-    /// The bindings `refcount_balance` stamped `refcount_pair_is_net_zero`: an
-    /// alias of an enclosing binding that nothing hands on, which owes no
-    /// release because it took no share. Read off the stamp rather than
-    /// recomputed: that pass runs before the `first_store` fold, so the two see
-    /// different bodies and a recomputation could take the dec without the inc.
-    pub(super) net_zero_pairs: HashSet<LocalId>,
     /// The enclosing `try` bodies, innermost last: where each one's scopes
     /// start, and which classes it receives. An exception a frame receives is
     /// handled in this frame, so it releases only the bindings registered
@@ -222,13 +248,19 @@ pub(super) struct Walker<'a> {
     /// by the `Call` expression's `HirNodeId`. Written by
     /// [`Self::stamp_throwing_calls`]; stamped onto the raising nodes it
     /// names after the walk.
-    pub(super) unwind_stamps: &'a mut HashMap<HirNodeId, UnwindStamp>,
+    pub(super) unwind_stamps: &'a mut HashMap<HirNodeId, UnwindCleanups>,
     /// Reassigned owned locals whose superseded value is safe to reclaim
     /// before EVERY overwrite — the flow-insensitive floor
     /// ([`super::local_reclaim::eligible_reassigned_locals`]). At a `s = V` store of
     /// such a local `handle_stmt` prepends `mk_dec_stmt(s)`, freeing the old
-    /// value; scope-exit frees the final one — a disjoint set.
+    /// value; scope-exit frees the final one — a disjoint set. A `string` is
+    /// never in it: its superseded value is released *after* the store, which
+    /// may read it — see [`Walker::string_accumulators`].
     pub(super) reclaim_locals: HashSet<LocalId>,
+    /// The reassigned `string` locals whose every store releases the value it
+    /// superseded, and whose final value is released at scope exit
+    /// ([`super::string_reclaim`]).
+    pub(super) string_accumulators: StringAccumulators,
     /// Flow-sensitive EXTRA reclaim sites (assignment-expression ids): stores
     /// where a local aliased elsewhere is nonetheless uniquely owned
     /// ([`super::local_reclaim::flow_extra_sites`], solved with the kernel
@@ -245,42 +277,23 @@ pub(super) struct Walker<'a> {
     /// value, so no claim can be filed against it and the arity has to be
     /// proven about the buffer instead.
     pub(super) sole_object_owners: HashSet<LocalId>,
-    /// The releases of the exit batch currently being emitted that cannot be
-    /// the one that frees their object — see [`super::release_order`]. Written
-    /// by [`Self::batch`] immediately before the batch is emitted and read by
-    /// [`Self::mk_dec_stmt`], so the answer describes the batch in hand rather
-    /// than an earlier one.
-    pub(super) ruled_out: HashSet<LocalId>,
-    /// The `Shared<T>` allocation each alias's share came from, following bare
-    /// local initialisers — see [`super::release_order::shared_alias_roots`].
-    /// Read to decide which releases of one batch target the same object.
-    pub(super) shared_roots: HashMap<LocalId, LocalId>,
-    /// The cleanup-set ids already interned for a given release list — see
-    /// [`Self::cleanup_set_of`]. Two unwind sites replaying the same statements
-    /// share the id, so codegen emits one arm for both.
-    pub(super) unwind_sets: HashMap<Vec<LocalId>, CleanupSetId>,
-    /// The `string` locals taken over as accumulators this function — see
-    /// [`super::string_reclaim`]. A store into one releases the value it
-    /// supersedes, and its declaration is registered for its final release.
-    pub(super) string_accumulators: StringAccumulators,
+    /// Which awaited values this frame owns: those whose launch is proven to
+    /// hand its result over, followed through the function's locals. A
+    /// result awaited from a launch nothing proves may be an alias its real
+    /// owner releases, and stays unreleased here.
+    pub(super) awaited: AwaitedValues<'a>,
 }
 
-/// One raising site's unwind stamp: the cleanups the edge replays and the set
-/// they belong to, as one value.
-///
-/// The two travel together because codegen emits **one arm per set**: two sites
-/// whose statements carry the same [`CleanupSetId`] branch to the arm emitted
-/// once, and a statement list loosened from its set would replay under an arm
-/// that does not match it. So the walker interns the set from the release list
-/// it is about to emit ([`Walker::cleanup_set_of`]) and files both here, and
-/// `driver` copies the pair onto the node.
-#[derive(Debug)]
-pub(super) struct UnwindStamp {
-    /// The owned-local scope-exit cleanups live at this site, in the order they
-    /// must run when the exception leaves the frame.
-    pub(super) stmts: Vec<HirStmt>,
-    /// The set those statements belong to — see [`CleanupSetId`].
-    pub(super) set: CleanupSetId,
+impl<'a> Walker<'a> {
+    /// The ledger's closing answer, in the names this pass files — see
+    /// [`ReleaseLedger::close`].
+    ///
+    /// The ledger is taken rather than borrowed: the answer is the walk's last
+    /// word, so the report and the ledger it came from cannot come to disagree
+    /// afterwards.
+    pub(super) fn close_releases(&mut self) -> Closed<Backed> {
+        mem::replace(&mut self.releases, ReleaseLedger::new()).close()
+    }
 }
 
 impl NodeBuilder for Walker<'_> {
@@ -296,16 +309,12 @@ impl HirStmtRewrite for Walker<'_> {
     /// (a trailing dec after `return` / `throw` / `break` / `continue`
     /// would be unreachable IR).
     fn rewrite_block(&mut self, block: &mut HirBlock) {
+        self.settle_accumulator_tail(block);
         self.scopes.push(CleanupScope {
             serial: self.next_scope_serial,
             entries: Vec::new(),
         });
         self.next_scope_serial = self.next_scope_serial.next();
-
-        // A tail store parked in `block.result` is moved into the statements so
-        // the accumulator handler below reaches it — a single-expression
-        // `s = s + x` store would otherwise never release what it supersedes.
-        self.settle_accumulator_tail(block);
 
         let mut rewritten: Vec<HirStmt> = Vec::with_capacity(block.stmts.len() + 2);
         let stmts = mem::take(&mut block.stmts);
@@ -342,10 +351,6 @@ impl HirStmtRewrite for Walker<'_> {
     }
 
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
-        // A `string` accumulator store is taken over before the ordinary
-        // statement handler sees it, so the value it displaces is released;
-        // every other statement routes straight through — see
-        // [`super::string_reclaim`].
         self.handle_accumulator_stmt(stmt, out);
     }
 }

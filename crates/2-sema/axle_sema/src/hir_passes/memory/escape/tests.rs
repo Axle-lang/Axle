@@ -6,8 +6,8 @@ use axle_diagnostics::Span;
 use axle_hir::expr::HirCallTarget;
 use axle_hir::{
     AccessBytes, ArraySize, BoundsCheckPolicy, FunctionId, HirAllocStrategy, HirBlock, HirExpr,
-    HirExprKind, HirFunction, HirFunctionKind, HirLenSource, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, HirType, IndexSignedness, TypeId,
+    HirExprKind, HirFunction, HirFunctionKind, HirLenSource, HirNodeId, HirProgram, HirSpawn,
+    HirStmt, HirStmtKind, HirType, IndexSignedness, TypeId,
 };
 
 use super::{promote_stack_allocations, stamp_escapes};
@@ -1130,8 +1130,8 @@ fn test_escape_spawned_heap_alloc_stays_heap_alloc() {
     let spawn = HirExpr::new(
         HirNodeId::new(67),
         sp(),
-        HirType::Task(Box::new(HirType::Unit)),
-        HirExprKind::Spawn(Box::new(call)),
+        HirType::Future(Box::new(HirType::Unit)),
+        HirExprKind::Spawn(HirSpawn::task(Box::new(call))),
     );
     let kind = single_stmt_alloc_kind(HirStmt::new(HirStmtKind::Expression(spawn), sp()), |s| {
         let HirStmtKind::Expression(e) = &s.kind else {
@@ -1139,10 +1139,10 @@ fn test_escape_spawned_heap_alloc_stays_heap_alloc() {
         };
         e
     });
-    let HirExprKind::Spawn(inner) = &kind else {
+    let HirExprKind::Spawn(spawn) = &kind else {
         panic!("expected Spawn; got {kind:?}");
     };
-    let HirExprKind::Call(c) = &inner.kind else {
+    let HirExprKind::Call(c) = &spawn.call.kind else {
         panic!("expected Call inside Spawn");
     };
     assert!(

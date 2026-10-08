@@ -72,8 +72,8 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirExprKind, HirFunction,
-        HirFunctionKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId,
-        TypeId,
+        HirFunctionKind, HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType,
+        HirTypeDef, LocalId, TypeId,
     };
 
     use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -681,7 +681,7 @@ mod tests {
             HirNodeId::new(2),
             sp(),
             HirType::Unit,
-            HirExprKind::Spawn(Box::new(heap_node(1, ty))),
+            HirExprKind::Spawn(HirSpawn::task(Box::new(heap_node(1, ty)))),
         );
         let body = HirBlock::new(
             vec![HirStmt::new(HirStmtKind::Expression(spawn), sp())],
@@ -692,13 +692,13 @@ mod tests {
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
             unreachable!("fixture inserted an Expression");
         };
-        let HirExprKind::Spawn(inner) = &e.kind else {
+        let HirExprKind::Spawn(spawn) = &e.kind else {
             unreachable!("spawn expression");
         };
         assert!(
-            matches!(inner.kind, HirExprKind::HeapAlloc(_)),
+            matches!(spawn.call.kind, HirExprKind::HeapAlloc(_)),
             "a spawned alloc must stay HeapAlloc; got {:?}",
-            inner.kind
+            spawn.call.kind
         );
     }
 

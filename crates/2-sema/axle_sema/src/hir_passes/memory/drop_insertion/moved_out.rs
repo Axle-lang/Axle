@@ -25,6 +25,8 @@ use axle_hir::{
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
+use crate::hir_analyses::memory::launch_result::{result_may_borrow_arguments, ResultProofs};
+
 /// Collect every local that is *moved out* of its scope — passed to an
 /// `own` parameter of a call, stored into a field / array slot / through
 /// a pointer, or spawned. Its new owner is responsible for freeing it, so
@@ -41,11 +43,13 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 pub(super) fn collect_moved_out(
     body: &HirBlock,
     facts: &OwnershipFacts,
+    results: ResultProofs<'_>,
     teardown: TeardownFacts<'_>,
 ) -> HashSet<LocalId> {
     let mut v = MovedOutCollector {
         moved: HashSet::new(),
         facts,
+        results,
         teardown,
         declaring: None,
     };
@@ -74,6 +78,9 @@ pub(super) struct TeardownFacts<'a> {
 struct MovedOutCollector<'a> {
     moved: HashSet<LocalId>,
     facts: &'a OwnershipFacts,
+    /// What a call's result hands its consumer — read to tell an `async`
+    /// argument the frame takes over from one it leaves with the caller.
+    results: ResultProofs<'a>,
     teardown: TeardownFacts<'a>,
     /// The local this allocation is being bound to, when the site is a
     /// declaration's initialiser.
@@ -89,10 +96,11 @@ impl MovedOutCollector<'_> {
     }
 
     /// `true` when the call through `target` keeps argument `index`, of type
-    /// `ty`, past the call: a sync `own` param, or any param of an `async`
-    /// callee — captured by value into the coroutine frame the `Future` owns,
-    /// which is the reading the escape pass takes via `retains_arg_async` and
-    /// which this pass must not diverge from.
+    /// `ty`, past the call: a sync `own` param, or a param of an `async` callee
+    /// captured by value into the coroutine frame the `Future` owns. The async
+    /// capture is [`OwnershipFacts::retains_arg_async`], the reading the escape
+    /// pass takes; below, the frame is shown not to take over the argument when
+    /// its result may name it.
     ///
     /// Two kinds answer the narrower `retains_arg` instead, because what the
     /// frame captures is a **copy of a scalar**: the storage behind it gained
@@ -100,12 +108,40 @@ impl MovedOutCollector<'_> {
     /// co-owned; a handle class is an `i64` registry index. Reading either as
     /// moved gives the slot to nobody — the caller withholds, the callee never
     /// adopts.
-    fn call_keeps_arg(&self, target: &HirCallTarget, index: usize, ty: &HirType) -> bool {
+    ///
+    /// An `async` callee whose result may name storage an argument owns takes
+    /// that argument over no more than a sync one does: the frame would release
+    /// the object under the alias it resolved to. The argument stays with the
+    /// caller — the frame files no drop for it
+    /// ([`crate::hir_passes::concurrency::async_lowering`] reads the same
+    /// predicate) — so the caller must not withhold its release here.
+    ///
+    /// The refinement touches the **async-only** capture alone. A parameter the
+    /// callee declares `own` keeps its argument as it always did, sync or async
+    /// (`retains_arg` is the rung that says so), because the callee's body
+    /// releases what it took.
+    fn call_keeps_arg(
+        &self,
+        call: &HirExpr,
+        target: &HirCallTarget,
+        index: usize,
+        ty: &HirType,
+    ) -> bool {
         if ty.is_strong_refcounted() || self.is_handle_class(ty) {
-            self.facts.retains_arg(target, index)
-        } else {
-            self.facts.retains_arg_async(target, index)
+            return self.facts.retains_arg(target, index);
         }
+        let kept = self.facts.retains_arg_async(target, index);
+        if !kept || self.facts.retains_arg(target, index) {
+            return kept;
+        }
+        !self.result_may_borrow_arguments(call)
+    }
+
+    /// `true` when the value `call` resolves to may name storage one of its
+    /// arguments owns, read off the call's own result type and the proof it
+    /// hands a fresh value over.
+    fn result_may_borrow_arguments(&self, call: &HirExpr) -> bool {
+        result_may_borrow_arguments(&call.ty, self.results.launched_hands_over(call))
     }
 }
 
@@ -193,7 +229,7 @@ impl HirVisit for MovedOutCollector<'_> {
             HirExprKind::Call(c) => {
                 for (i, a) in c.args.iter().enumerate() {
                     if let HirExprKind::Local(id) = a.kind {
-                        if self.call_keeps_arg(&c.target, i, &a.ty) {
+                        if self.call_keeps_arg(expr, &c.target, i, &a.ty) {
                             self.moved.insert(id);
                         }
                     }
@@ -207,9 +243,18 @@ impl HirVisit for MovedOutCollector<'_> {
             | HirExprKind::StackAlloc(a)
             | HirExprKind::SharedAlloc(a) => self.note_ctor_args(a.ty, &a.args),
             HirExprKind::ArenaAlloc(a) => self.note_ctor_args(a.ty, &a.args),
-            HirExprKind::Spawn(inner) => {
-                if let HirExprKind::Local(id) = inner.kind {
+            // An argument handed to the task (or left open for it) is the
+            // worker's to release; codegen reads the same stamp.
+            HirExprKind::Spawn(spawn) => {
+                if let HirExprKind::Local(id) = spawn.call.kind {
                     self.moved.insert(id);
+                }
+                for (index, arg) in spawn.launch_args().iter().enumerate() {
+                    if let HirExprKind::Local(id) = arg.kind {
+                        if spawn.arg_handover(index).frame_gives_up() {
+                            self.moved.insert(id);
+                        }
+                    }
                 }
             }
             // A local moved into an enum payload is owned by the enum value and
@@ -300,8 +345,8 @@ impl HirVisit for MovedOutCollector<'_> {
             | HirExprKind::TypeCheck(_)
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
-            | HirExprKind::TaskIsAlive(_)
-            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_)
@@ -321,8 +366,10 @@ impl HirVisit for MovedOutCollector<'_> {
 #[cfg(test)]
 mod ctor_arg_tests {
     use axle_hir::TypeIndices;
+    use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
     use super::*;
+    use crate::hir_analyses::memory::launch_result::CalleeVerdicts;
     use crate::tests;
 
     /// The source of `tests/samples/compile_pass/memory/
@@ -497,9 +544,16 @@ fn main() : i32 {
             .copied()
             .collect();
         let (rebound_locals, _) = axle_hir::collect_binding_writes(&f.body);
+        let strings = OwnedStringProducers::build(program);
+        let callees = CalleeVerdicts::new(program, HashSet::new());
         collect_moved_out(
             &f.body,
             facts,
+            ResultProofs {
+                ownership: facts,
+                strings: &strings,
+                callees: &callees,
+            },
             TeardownFacts {
                 destructors: &destructors,
                 rebound_locals: &rebound_locals,

@@ -163,9 +163,9 @@ pub fn scope_exit_dec_due(init: Option<&HirExpr>, local_tys: &HashMap<LocalId, H
 /// it" means reasoning about the callee, so the rule admits only the uses that
 /// hand nothing on at all: exactly one, and a projection receiver. A spawn
 /// argument, a `return`, a store and a reassignment are each excluded by that
-/// count — which is also what keeps the escape analysis's call-argument
-/// classifier, the third reader of [`classify_init`], out of the change: it
-/// classifies call arguments, and a covered alias is never one.
+/// count — which is also what keeps `escape::handover::fate`, the third reader
+/// of [`classify_init`], out of the change: it classifies call arguments, and a
+/// covered alias is never one.
 pub fn covered_aliases(body: &HirBlock, local_tys: &HashMap<LocalId, HirType>) -> HashSet<LocalId> {
     let mut walk = Coverage {
         local_tys,

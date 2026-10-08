@@ -10,8 +10,8 @@
 //! that allocates a fresh buffer this scope owns ([`produces_owned_string`]):
 //! a `+` concatenation (the concat runtime mallocs fresh), a native `String`
 //! shim, a user function proven to transfer ownership of its result
-//! (`returns_owned_string`), or an `await` resolving to a `String`. The callee
-//! resolves through [`OwnershipFacts::resolve`], so a static-method native
+//! (`returns_owned_string`), or an `await` of a launch proven to hand its
+//! `String` over (`launch_result`). The callee resolves through [`OwnershipFacts::resolve`], so a static-method native
 //! (`I64::toString`) is recognised exactly like a free-function shim; an
 //! unresolvable target (trait method / builtin / lambda) conservatively does
 //! not qualify.
@@ -19,8 +19,9 @@
 //! ## The disqualifiers — which way "conservative" runs
 //!
 //! A candidate is **refused** the flag when it is reassigned, returned, or
-//! otherwise leaves the scope, and when it is moved into a callee `own`
-//! parameter. Dropping the flag leaks the buffer, which is memory-safe; keeping
+//! otherwise leaves the scope, and when it is handed to a callee that retains
+//! it ([`OwnedStringFacts`]'s `arg_is_moved`). Dropping the flag leaks the
+//! buffer, which is memory-safe; keeping
 //! it would free a buffer a second owner also releases — a double free. So the
 //! analysis errs toward leaking, never toward a double free, and the stamp is
 //! applied only on the remaining, provably-local candidates.
@@ -54,9 +55,9 @@ use disqualify::disqualified_locals;
 pub(crate) use facts::OwnedStringFacts;
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType,
-};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType};
+
+use super::launch_result::AwaitedValues;
 
 pub(crate) fn compute(program: &mut HirProgram) {
     // Attestation is coupled to the work: the bit is flipped here, in the
@@ -83,7 +84,7 @@ pub(crate) fn compute_array_elems(program: &mut HirProgram) {
 
 fn annotate(f: &mut HirFunction, facts: &OwnedStringFacts) {
     let mut candidates: HashSet<u32> = HashSet::new();
-    collect_candidates(&f.body, facts, &mut candidates);
+    collect_candidates(f, facts, &mut candidates);
     if candidates.is_empty() {
         return;
     }
@@ -98,12 +99,13 @@ fn annotate(f: &mut HirFunction, facts: &OwnedStringFacts) {
 /// Walk the body once to find every `let x : String = <owning producer>`
 /// declaration ([`produces_owned_string`]: a native `String` call, an
 /// owned-returning user fn/method, a `+` concat, or an awaited
-/// `Future<String>`) and record the LocalId. Catches the candidate set
-/// without committing — disqualification (reassignment / return) happens in
-/// a second pass.
-fn collect_candidates(body: &HirBlock, facts: &OwnedStringFacts, out: &mut HashSet<u32>) {
+/// `Future<String>` whose launch is proven) and record the LocalId. Catches
+/// the candidate set without committing — disqualification (reassignment /
+/// return) happens in a second pass.
+fn collect_candidates(f: &HirFunction, facts: &OwnedStringFacts, out: &mut HashSet<u32>) {
     struct Collector<'a> {
         facts: &'a OwnedStringFacts,
+        awaited: &'a AwaitedValues<'a>,
         out: &'a mut HashSet<u32>,
     }
     impl<'a> HirVisit for Collector<'a> {
@@ -111,7 +113,7 @@ fn collect_candidates(body: &HirBlock, facts: &OwnedStringFacts, out: &mut HashS
             if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
                 if matches!(decl.ty, HirType::String) {
                     if let Some(init) = decl.init.as_ref() {
-                        if produces_owned_string(init, self.facts) {
+                        if produces_owned_string_in(init, self.facts, self.awaited) {
                             self.out.insert(decl.local.0);
                         }
                     }
@@ -120,17 +122,22 @@ fn collect_candidates(body: &HirBlock, facts: &OwnedStringFacts, out: &mut HashS
             walk_hir_stmt(self, stmt);
         }
     }
-    let mut c = Collector { facts, out };
-    axle_hir::visitor::walk_hir_block(&mut c, body);
+    let awaited = AwaitedValues::of(f, facts.result_proofs());
+    let mut c = Collector {
+        facts,
+        awaited: &awaited,
+        out,
+    };
+    axle_hir::visitor::walk_hir_block(&mut c, &f.body);
 }
 
 /// `true` when `expr` allocates a fresh `String` buffer this scope owns:
 /// a `+` concatenation (the concat runtime always mallocs fresh), a call
 /// to a native `String` shim, a call to a user function proven to transfer
 /// ownership of its result (`returns_owned_string`), or an `await` /
-/// `.timeout(ms)` resolving to a `String`. The disqualifier pass still
-/// excludes any such local that is reassigned or returned, so the buffer
-/// is freed exactly once.
+/// `.timeout(ms)` of a launch proven to hand its `String` over. The
+/// disqualifier pass still excludes any such local that is reassigned or
+/// returned, so the buffer is freed exactly once.
 ///
 /// The callee is resolved through [`OwnershipFacts::resolve`], so a
 /// static-method native (`I64::toString`, dispatched as a `Method`
@@ -139,22 +146,32 @@ fn collect_candidates(body: &HirBlock, facts: &OwnedStringFacts, out: &mut HashS
 /// lambda) conservatively does not qualify: a missed owned temp leaks
 /// (memory-safe), never a double-free.
 ///
-/// Awaiting a `Future<String>` hands the awaiter a buffer the runtime
-/// freshly allocated and transfers to the frame slot — the async analogue
-/// of `let s = native()`. An `async fn : string` (or a native
-/// `readAsync : Future<string>`) owns its result exactly as a sync
-/// owned-string return does, so the result type (not the future's shape)
-/// settles ownership: without flagging it the awaited request/response
-/// string never enters the frame teardown descriptor and leaks one buffer
-/// per suspension.
+/// Awaiting a `Future<String>` hands the awaiter the buffer its launch
+/// returned — the async analogue of `let s = f()`, and owned under the same
+/// proof: an `async fn : string` or a task whose target is proven to mint
+/// its string, or a native `readAsync : Future<string>`. A launch whose
+/// target may hand back a string someone else holds (`return self.name;`)
+/// leaves the awaited value unflagged: freeing it would release the
+/// holder's buffer. Here only a launch written at the `await` is followed;
+/// [`collect_candidates`] follows a handle through the function's locals.
 pub(crate) fn produces_owned_string(expr: &HirExpr, facts: &OwnedStringFacts) -> bool {
+    produces_owned_string_in(expr, facts, &AwaitedValues::untraced(facts.result_proofs()))
+}
+
+/// [`produces_owned_string`], following an awaited handle through what
+/// `awaited` knows of the function's locals.
+fn produces_owned_string_in(
+    expr: &HirExpr,
+    facts: &OwnedStringFacts,
+    awaited: &AwaitedValues<'_>,
+) -> bool {
     match &expr.kind {
         HirExprKind::StringConcat { .. } => true,
         HirExprKind::Call(call) => facts
             .producers
             .call_returns_owned(&call.target, &facts.ownership),
         HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
-            matches!(expr.ty, HirType::String)
+            matches!(expr.ty, HirType::String) && awaited.awaited_owned(expr)
         }
         _ => false,
     }
@@ -166,10 +183,10 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, AwaitRuntime, FunctionId, HirAssignExpr, HirAwait, HirBlock, HirCallExpr,
-        HirCallTarget, HirConditional, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal,
-        HirNodeId, HirNullCoalesce, HirParameter, HirStmt, HirStmtKind, HirTypeDef,
-        HirVariableDecl, LocalId, MethodId, ParamId, StringId, TypeId,
+        AccessBytes, FunctionId, HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget,
+        HirConditional, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal, HirNodeId,
+        HirNullCoalesce, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, LocalId,
+        MethodId, ParamId, StringId, TypeId,
     };
 
     use super::*;
@@ -291,12 +308,19 @@ mod tests {
         assert!(prog.functions[1].locals[0].owns_ffi_string);
     }
 
-    /// `let s : String = await f;` — a String obtained by awaiting a
-    /// `Future<string>`, never reassigned, never returned. The runtime
-    /// allocates its buffer and transfers it to the awaiter, so the scope
-    /// owns it and MUST be flagged for the frame teardown free (else the
-    /// awaited request/response string leaks one buffer per suspension).
-    fn await_str_expr() -> HirExpr {
+    /// A bodiless `readAsync() : Future<string>` — the runtime mints the
+    /// string its future resolves to. Pushed first, so it is `FunctionId(0)`.
+    fn future_string_shim() -> HirFunction {
+        dummy_fn(
+            "readAsync",
+            HirBlock::new(vec![], sp()),
+            true,
+            HirType::Future(Box::new(HirType::String)),
+        )
+    }
+
+    /// `await <future>` resolving to a `String`.
+    fn await_of(future: HirExprKind) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(30),
             sp(),
@@ -305,18 +329,33 @@ mod tests {
                 future: Box::new(HirExpr::new(
                     HirNodeId::new(31),
                     sp(),
-                    HirType::String,
-                    HirExprKind::StringLiteral(StringId::new(0)),
+                    HirType::Future(Box::new(HirType::String)),
+                    future,
                 )),
-                runtime: AwaitRuntime::Coro,
                 unwind: Default::default(),
             }),
         )
     }
 
+    /// `await readAsync()` — the shim at `FunctionId(0)`.
+    fn await_str_expr() -> HirExpr {
+        await_of(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(0)),
+            args: vec![],
+            callee_span: sp(),
+            effect: Default::default(),
+        }))
+    }
+
+    /// `let s : String = await readAsync();` — never reassigned, never
+    /// returned. The runtime allocates the buffer and transfers it to the
+    /// awaiter, so the scope owns it and MUST be flagged for the frame
+    /// teardown free (else the awaited request/response string leaks one
+    /// buffer per suspension).
     #[test]
     fn flags_owned_await_string() {
         let mut prog = HirProgram::new();
+        prog.push_function(future_string_shim());
         let body = HirBlock::new(
             vec![local_decl_stmt(0, await_str_expr(), HirType::String)],
             sp(),
@@ -326,8 +365,27 @@ mod tests {
         prog.push_function(user);
         compute(&mut prog);
         assert!(
-            prog.functions[0].locals[0].owns_ffi_string,
+            prog.functions[1].locals[0].owns_ffi_string,
             "an awaited String is owned by the awaiting scope and must be freed at frame teardown"
+        );
+    }
+
+    /// A handle that names no launch this function can see — here a value
+    /// of no producer at all — may resolve to a string its real owner still
+    /// holds (a task returning `self.name`), so the awaited value is left
+    /// unflagged: a leak, never the holder's buffer freed under it.
+    #[test]
+    fn await_of_an_unproven_handle_is_not_flagged() {
+        let mut prog = HirProgram::new();
+        let awaited = await_of(HirExprKind::StringLiteral(StringId::new(0)));
+        let body = HirBlock::new(vec![local_decl_stmt(0, awaited, HirType::String)], sp());
+        let mut user = dummy_fn("handle", body, false, HirType::Unit);
+        user.locals.push(user_local(0, HirType::String));
+        prog.push_function(user);
+        compute(&mut prog);
+        assert!(
+            !prog.functions[0].locals[0].owns_ffi_string,
+            "an awaited String whose launch proves nothing must not be freed by the awaiter"
         );
     }
 
@@ -339,6 +397,7 @@ mod tests {
     #[test]
     fn returned_await_string_not_flagged() {
         let mut prog = HirProgram::new();
+        prog.push_function(future_string_shim());
         let body = HirBlock::new(
             vec![
                 local_decl_stmt(0, await_str_expr(), HirType::String),
@@ -359,7 +418,7 @@ mod tests {
         prog.push_function(user);
         compute(&mut prog);
         assert!(
-            !prog.functions[0].locals[0].owns_ffi_string,
+            !prog.functions[1].locals[0].owns_ffi_string,
             "an awaited String that is returned transfers ownership — must not be freed at scope exit"
         );
     }
@@ -377,6 +436,7 @@ mod tests {
     #[test]
     fn address_taken_string_not_flagged() {
         let mut prog = HirProgram::new();
+        prog.push_function(future_string_shim());
         let take = HirStmt::new(
             HirStmtKind::Expression(HirExpr::new(
                 HirNodeId::new(41),
@@ -400,7 +460,7 @@ mod tests {
         prog.push_function(user);
         compute(&mut prog);
         assert!(
-            !prog.functions[0].locals[0].owns_ffi_string,
+            !prog.functions[1].locals[0].owns_ffi_string,
             "a String local whose address is handed out may be rebound through the pointer — freeing it at scope exit releases storage the local no longer owns"
         );
     }

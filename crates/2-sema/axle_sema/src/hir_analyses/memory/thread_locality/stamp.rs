@@ -44,7 +44,7 @@ pub(super) fn collect_universe(program: &HirProgram) -> HashSet<TypeId> {
     for (_, def) in &program.types {
         for ty in type_field_types(def) {
             // Every class named by a `Shared<D>` / `Weak<D>` field, through the
-            // pointer / array wrappers and the `Tuple` / `Task` / `Future`
+            // pointer / array wrappers and the `Tuple` / `Future`
             // composites — the same descent the escape closure uses, so the
             // universe never omits a class the closure can mark escaping.
             let mut ids = Vec::new();
@@ -201,7 +201,7 @@ impl HirVisitMut for AtomicityStamper<'_> {
         // codegen emits verbatim on the unwind edge. The ordinary descent does not
         // reach them, so without this they keep the `Atomic` default while their
         // normal-exit twins are `Plain`.
-        if let Some(cleanups) = unwind::node_unwind_cleanups_mut(expr) {
+        if let Some(cleanups) = unwind::node_unwind_cleanups_mut_keeping_set(expr) {
             for stmt in cleanups.iter_mut() {
                 self.visit_stmt(stmt);
             }
@@ -231,8 +231,8 @@ impl HirVisitMut for AtomicityStamper<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, AwaitRuntime, FunctionId, HirAllocStrategy, HirArraySegment, HirAwait, HirBlock,
-        HirNodeId, HirType, HirTypeDef, Visibility,
+        ArraySize, FunctionId, HirAllocStrategy, HirArraySegment, HirAwait, HirBlock, HirNodeId,
+        HirType, HirTypeDef, Visibility,
     };
 
     use super::*;
@@ -319,13 +319,13 @@ mod tests {
                 nullability: Default::default(),
                 class_id: Some(node),
                 atomicity: RefcountAtomicity::default(),
+                last_drop: Default::default(),
                 inner: Box::new(HirExpr::new(
                     HirNodeId::new(id + 1),
                     sp(),
                     HirType::HeapShared(Box::new(HirType::User(node))),
                     HirExprKind::NullLiteral,
                 )),
-                last_drop: Default::default(),
             },
         )
     }
@@ -362,7 +362,6 @@ mod tests {
                     HirType::Future(Box::new(HirType::I32)),
                     HirExprKind::NullLiteral,
                 )),
-                runtime: AwaitRuntime::Coro,
                 unwind: Default::default(),
             }),
         );

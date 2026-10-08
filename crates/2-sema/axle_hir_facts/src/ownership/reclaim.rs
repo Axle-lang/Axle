@@ -130,7 +130,7 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
         HirExprKind::StructInit(literal) => literal
             .fields
             .iter()
-            .filter(|f| field_can_carry_storage(&f.value.ty))
+            .filter(|f| can_carry_storage(&f.value.ty))
             .all(|f| is_fresh_owned_alloc_with(&f.value, temps)),
         // The temp between the producer and its taker. `NoTemps` answers
         // `false`, so this arm is inert for every caller that holds only an
@@ -156,7 +156,10 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
 /// `User` covers an enum and a class-by-value as well as a struct, and asking
 /// about them costs a teardown this pass then declines to file — a leak, which
 /// is the direction the whole module errs in.
-fn field_can_carry_storage(ty: &HirType) -> bool {
+///
+/// The same reading answers what a launch argument hands the task: storage,
+/// rather than a scalar copied into the argument block.
+pub fn can_carry_storage(ty: &HirType) -> bool {
     ty.names_heap_storage() || matches!(ty, HirType::User(_))
 }
 

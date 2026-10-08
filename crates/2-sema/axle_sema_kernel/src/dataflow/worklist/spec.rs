@@ -106,3 +106,120 @@ impl<S> Solved<S> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A spec at the recommended widening delay, so a test that is not about
+    /// the delay does not accidentally exercise it.
+    fn spec(lattice_height: u32, latency_cap: Option<u32>) -> FixpointSpec {
+        FixpointSpec {
+            lattice_height,
+            latency_cap,
+            widen_delay: crate::error::defaults::WIDEN_DELAY,
+        }
+    }
+
+    /// The bound is a proof, not a margin: exactly `nodes · (height + 1) + 1`,
+    /// which is one re-evaluation past the `height + 1` states a node can hold —
+    /// the final one that changes nothing and ends the solve.
+    #[test]
+    fn test_budget_is_one_past_the_ascents_a_monotone_solve_can_spend() {
+        assert_eq!(spec(3, None).budget(1), 5);
+        assert_eq!(spec(0, None).budget(4), 5);
+        assert_eq!(spec(7, None).budget(100), 801);
+    }
+
+    /// An empty graph still gets its one re-evaluation, so a budget of zero
+    /// never comes from the arithmetic — only from an explicit cap.
+    #[test]
+    fn test_budget_over_an_empty_graph_is_one_not_zero() {
+        assert_eq!(spec(5, None).budget(0), 1);
+    }
+
+    /// A graph large enough to overflow the count saturates to `u32::MAX`
+    /// rather than wrapping, and `u32::MAX` is the conservative direction: the
+    /// solve is refused at the cap, never truncated into a wrong state.
+    #[test]
+    fn test_budget_saturates_rather_than_wrapping_on_a_huge_graph() {
+        assert_eq!(spec(u32::MAX, None).budget(usize::MAX), u32::MAX);
+        assert_eq!(spec(u32::MAX, None).budget(usize::MAX / 2), u32::MAX);
+    }
+
+    /// The theoretical bound is lowered to the cap when the cap is smaller —
+    /// that is the whole of what a latency cap is for.
+    #[test]
+    fn test_latency_cap_lowers_the_budget_when_it_is_the_smaller_of_the_two() {
+        assert_eq!(spec(100, Some(10)).budget(100), 10);
+    }
+
+    /// A cap larger than the bound changes nothing: past the bound, extra
+    /// re-evaluations would only let a broken invariant run longer.
+    #[test]
+    fn test_latency_cap_above_the_bound_does_not_raise_it() {
+        assert_eq!(spec(3, Some(u32::MAX)).budget(1), 5);
+    }
+
+    /// A cap of zero is a refusal to spend anything, and it must reach the
+    /// solve as `0` — not as the theoretical bound — so the first re-evaluation
+    /// is already `Capped`.
+    #[test]
+    fn test_latency_cap_of_zero_admits_no_re_evaluation() {
+        assert_eq!(spec(3, Some(0)).budget(1000), 0);
+    }
+
+    // `trusted` and `require` both consume the outcome, so each assertion is
+    // handed its own: a builder rather than a shared binding.
+    fn converged() -> Solved<i32> {
+        Solved::Converged {
+            state: 5,
+            rounds: 3,
+        }
+    }
+
+    fn capped() -> Solved<i32> {
+        Solved::Capped {
+            state: 5,
+            rounds: 9,
+            budget: 9,
+        }
+    }
+
+    /// A converged solve is the one outcome whose state may be read.
+    #[test]
+    fn test_converged_state_is_trusted() {
+        assert_eq!(converged().trusted(), Some(5));
+        assert_eq!(converged().require(), Ok(5));
+        assert_eq!(converged().rounds(), 3);
+    }
+
+    /// A capped solve holds a state and no analysis is entitled to read it:
+    /// returning it behind an ignorable flag is how a truncated ascent becomes
+    /// a fact the program does not support.
+    #[test]
+    fn test_capped_state_is_refused_by_both_doors() {
+        assert_eq!(capped().trusted(), None);
+        assert_eq!(
+            capped().require(),
+            Err(KernelError::NotConverged {
+                rounds: 9,
+                budget: 9
+            })
+        );
+        assert_eq!(capped().rounds(), 9);
+    }
+
+    /// A descent is its own refusal, reported apart from the cap: the fix for a
+    /// caller invariant broken is a different one from a budget set too low.
+    #[test]
+    fn test_non_monotone_state_is_refused_and_names_the_node() {
+        let non_monotone = || Solved::<i32>::NonMonotone { node: 2, round: 5 };
+        assert_eq!(non_monotone().trusted(), None);
+        assert_eq!(
+            non_monotone().require(),
+            Err(KernelError::NonMonotone { node: 2, round: 5 })
+        );
+        assert_eq!(non_monotone().rounds(), 5);
+    }
+}

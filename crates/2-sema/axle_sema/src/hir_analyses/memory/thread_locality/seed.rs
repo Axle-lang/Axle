@@ -32,7 +32,7 @@ fn seed_class(
 }
 
 /// [`seed_class`] for a type annotation: seed **every** class nested in `ty`
-/// (through the pointer / array wrappers and the `Tuple` / `Task` / `Future`
+/// (through the pointer / array wrappers and the `Tuple` / `Future`
 /// composites — see [`collect_nested_class_ids`]), so a spawn argument or a
 /// signature slot of type `(Shared<D>, own E)` escapes both `D` and `E`, not
 /// just a single peeled class. A non-class shape seeds nothing.
@@ -121,14 +121,14 @@ struct SpawnWalker<'p> {
 
 impl HirVisit for SpawnWalker<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Spawn(inner) = &expr.kind {
-            for arg in spawn_call_args(inner) {
+        if let HirExprKind::Spawn(spawn) = &expr.kind {
+            for arg in spawn_call_args(&spawn.call) {
                 seed_ty(&arg.ty, self.escaping, self.reachable, self.worklist);
             }
             seed_spawn_target(
                 self.program,
                 self.ownership,
-                inner,
+                &spawn.call,
                 self.escaping,
                 self.reachable,
                 self.worklist,
@@ -140,14 +140,14 @@ impl HirVisit for SpawnWalker<'_> {
 
 /// The argument list a `spawn` handed to its callee/allocation, or empty
 /// for a shape sema's spawn checks (E0710-E0713) already excluded.
+///
+/// The allocation half goes through [`HirExpr::allocation_args`], not a list
+/// of tiers here: a tier such a list missed would seed nothing, silently.
 fn spawn_call_args(inner: &HirExpr) -> &[HirExpr] {
-    match &inner.kind {
-        HirExprKind::Call(call) => &call.args,
-        HirExprKind::HeapAlloc(alloc)
-        | HirExprKind::StackAlloc(alloc)
-        | HirExprKind::SharedAlloc(alloc) => &alloc.args,
-        _ => &[],
+    if let HirExprKind::Call(call) = &inner.kind {
+        return &call.args;
     }
+    inner.allocation_args().unwrap_or(&[])
 }
 
 /// Resolve `inner`'s call/allocation target and seed every concrete body's
@@ -209,7 +209,7 @@ fn seed_spawn_target(
 /// The class ids one field-graph hop from `class_id`: every class nested in a
 /// field of the class and its inherited bases (via [`HirProgram::base_chain`])
 /// or an enum-variant payload — through the pointer / array wrappers and the
-/// `Tuple` / `Task` / `Future` composites ([`collect_nested_class_ids`]). This
+/// `Tuple` / `Future` composites ([`collect_nested_class_ids`]). This
 /// is the successor relation the reachability taint follows.
 fn field_successors(program: &HirProgram, class_id: TypeId) -> Vec<u32> {
     let mut children = Vec::new();
@@ -245,7 +245,7 @@ pub(super) fn close_over_field_graph(
             for ty in type_field_types(program.type_def(base)) {
                 // Every class under a `Shared` / `Weak` layer in the field co-owns a block
                 // reachable from this escaping class — through pointer / array wrappers and
-                // the `Tuple` / `Task` / `Future` composites. A single-class peel would
+                // the `Tuple` / `Future` composites. A single-class peel would
                 // promote a nested `Shared<D>` to a non-atomic count shared across threads.
                 let mut shared = Vec::new();
                 collect_shared_weak_class_ids(ty, &mut shared);

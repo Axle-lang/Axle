@@ -1,6 +1,15 @@
-# Arena — thread-local bump allocator
+# Arena — bump allocator, one per execution context
 
-Bump allocator with a freelist, 64 KiB chunks by default, thread-local. Designed for request-scoped workloads: an HTTP handler serves N requests by bumping in the same chunk, never hitting `malloc` after warm-up.
+Bump allocator with a freelist, 64 KiB chunks by default, **one per execution
+context**. Designed for request-scoped workloads: an HTTP handler serves N
+requests by bumping in the same chunk, never hitting `malloc` after warm-up.
+
+An execution context is a thread's own frame or a stackful task running on it.
+A switch is between two contexts of **one** thread, so an arena is only ever
+entered on the thread whose live globals it belongs to: the block of a task
+another carrier is to run crosses before the task has allocated anything, and from
+its first instruction the task stays on that carrier. What a task adds is that
+a thread hosts *several* live contexts at once, and each takes its own.
 
 ## Public ABI
 
@@ -25,12 +34,24 @@ FFI, never emitted by codegen
                                        65 535th chunk or big allocation, so a mark never names fewer
                                        entries than exist and a rewind never frees one that predates it)
   axle_arena_reset()                 → whole-pool release
-  axle_arena_free_all()              → thread-shutdown teardown (also called by axle_unhandled_exception)
+  axle_arena_free_all()              → settles the context that is live (also called by axle_unhandled_exception)
+
+FFI, emitted once
+  axle_arena_ops_register(blob_new, save, load, release)
+                                     → the program's four arena operations, registered from the
+                                       entry prologue; the runtime calls through them around a switch
+
+internal, emitted
+  __axle_program_arena_ops_blob_new()   → one zeroed blob: the five globals as the program spells them
+  __axle_program_arena_ops_save(blob)   → the live globals into the blob
+  __axle_program_arena_ops_load(blob)   → the blob's globals back into the live state
+  __axle_program_arena_ops_blob_release(blob) → hand one blob back
 ```
 
 Source: `axle_runtime/src/mem/arena/` (the `axle_runtime::arena` module path
 stays flat via a `#[path]` alias in `lib.rs`) — `mod.rs` holds the C surface
-above, `state.rs` this thread's arena and the one borrow that reaches it,
+above, `state.rs` the running context's arena and the one borrow that reaches
+it, `slot.rs` the arena a context parks while it is not the one running,
 `chunk.rs` the fixed-size block, `bump.rs` the cursor and the two ways an
 oversized request is served, and `finalizers.rs` the destructors a rewind runs
 before recycling the bytes under them.
@@ -50,6 +71,65 @@ globals, so each slow-path call is handed their addresses.
 `axle_arena_reset` is a whole-pool release and **codegen never emits
 it**: see the nesting contract below.
 
+## The arena travels with the context
+
+### Why both halves move on every switch
+
+A rewind reclaims chunks the *globals* name. A context that yields without
+giving them up leaves its objects in the very state the next context
+accumulates into: the next one's mark sits above them, and its rewind drains
+the parked context's registered destructors and pops the chunk it lives in — a
+use-after-free of objects its owner still holds.
+
+So both halves of an arena move on every switch, and either alone is corrupt:
+
+| Half | Moved alone, it hands the incoming context… |
+|---|---|
+| the five globals | a cursor into the outgoing one's chunk table |
+| the runtime bookkeeping (`chunks` / `freelist` / `big_allocs` / `finalizers`) | a cursor into chunks the outgoing one has since returned to the freelist |
+
+### The pair rides `ctx_extra`
+
+The context carries the pair on one word the switch leaves untouched,
+`ctx_extra` (see `TaskContext`, defined beside the switch in
+`concurrency/stack/switch/context.rs`). It holds an `ArenaSlot`: the blob — the
+five globals as the program spells them — and the `ArenaState`.
+
+The blob is opaque to the runtime, which is why the program offers four
+operations over it (`axle_arena_ops_register`, emitted from the entry prologue)
+rather than four named symbols: the globals carry `internal` linkage the
+runtime could not reach. `save` moves the live globals into one context's blob,
+`load` moves another's back, and the pair is an involution.
+
+### Where each slot lives, and when it is released
+
+| Context | Slot minted | Slot lives | Released |
+|---|---|---|---|
+| a thread's own frame | at the first switch-in, unconditionally | a thread-local, not the frame's `TaskContext` (which the carrier rebuilds at every switch site) | at thread teardown, beside every other per-thread cache |
+| a parked task | with its control block | its control block | when that block is dropped — when the task finishes, or at thread end when the task table that files a still-parked block is cleared, which is also where those parked destructors run |
+
+A thread's frame mints its slot unconditionally because the switch is the last
+moment the question can be answered: a slot created only when an allocation
+demanded one would be created by the context that found it missing, by which
+time this frame's arena is already the live one with nowhere left to park.
+
+The live arena's own registered finalizers run right after the task table is
+cleared and before the reactor, the handoff inbox and the sleep object are
+released, since they are user code that may reach any of them; the arena's
+memory goes later.
+
+### Registration is a whole-program question
+
+Does any function of the final HIR allocate in the arena (`uses_arena` /
+`uses_arena_finalizers`)? It is asked of the program rather than of `main`,
+because the function that allocates is rarely the one that hosts the switch.
+A false negative leaves the runtime holding no operations table: the switch
+then moves the chunk bookkeeping while the five globals stay where they were —
+an arena a parked context cannot get back, silently.
+
+Source: `axle_runtime/src/mem/arena/slot.rs` is the context's half;
+`axle_codegen/src/hir_codegen/alloc/arena_ops.rs` is the program's.
+
 ## Hot path: `reset_to_mark`
 
 `axle_arena_reset_to_mark(mark)` rewinds the thread's arena to a
@@ -67,10 +147,10 @@ No `malloc` after warm-up.
 
 ## The nesting contract
 
-One thread-local chunk pool is shared by **every live frame**. A frame
-that released the whole pool on exit would reclaim the arena objects the
-frames below it are still holding — a use-after-free across the call
-boundary, silent and unchecked.
+One chunk pool is shared by **every live frame of one execution context**. A
+frame that released the whole pool on exit would reclaim the arena objects the
+frames below it are still holding — a use-after-free across the call boundary,
+silent and unchecked.
 
 So an arena-using frame captures the bump position it *inherited* and
 rewinds to exactly that: it returns the allocator to the state it found
@@ -101,8 +181,11 @@ Sema runs two escape passes back-to-back inside
    field writes through a local-receiver). An alloc whose only escape
    paths terminate in scope-only positions — never `return`, `throw`,
    `spawn`, a `Param`/`Deref` lvalue write, or a callee taking ownership
-   — is rewritten to `ArenaAlloc`. Classes carrying **any** destructor,
-   and stdlib handle classes, are skipped.
+   — is rewritten to `ArenaAlloc`. A class with a destructor is promoted
+   with a registered finalizer (see
+   [Destructors on rewind](#destructors-on-rewind--a-registration-not-a-walk));
+   a stdlib handle class, and a class whose non-trivial verdict names no
+   destructor function, are skipped.
 
 A **borrow read-through** constructor argument (the container reads its
 fields and stores no reference) is NOT an arena trigger — it stack-promotes,
@@ -138,12 +221,13 @@ scope-only → `ArenaAlloc`.
 
 ### The owned object graph — the child's tier follows the container's
 
-A container that **owns** its children (`a : Wrap` as a field) does *not*
-reach the arena: it earns a *synthesised* destructor, and the arena
-promoter skips every class with a dtor. So the container is either
-`StackAlloc` (non-escaping) or `HeapAlloc` (escaping) — never arena — and
-its owned children must **follow its tier**: stack with a stack container,
-heap with an escaping one. This is a stack story, not an arena one.
+A container that **owns** its children (`a : Wrap` as a field) earns a
+*synthesised* destructor that frees each child with `libc::free`, so an owned
+child can never be an arena object: the arena walker force-marks a
+`HeapOwned<class>` value stored into a field as frame-escaping. Its owned
+children must therefore **follow the container's tier** when it is stack —
+stack with a stack container — and stay heap otherwise. This is a stack story,
+not an arena one.
 
 The children are allocated inside the constructor, where the write target
 is `self` — a receiver parameter — so the per-function escape walker would
@@ -230,8 +314,8 @@ destructor **function** is not promoted — there would be nothing to push, and
 refusing the tier is the direction that cannot skip an effect.
 
 `defer obj.close()` remains available and still flushes LIFO **before** the
-rewind (see [`../runtime/destructors.md`](../runtime/destructors.md)); it is now
-a choice rather than the only way to get cleanup out of an arena.
+rewind (see [`../runtime/destructors.md`](../runtime/destructors.md)); it is a
+choice, not the only way to get cleanup out of an arena.
 
 ## Scoping
 
@@ -270,10 +354,29 @@ a choice rather than the only way to get cleanup out of an arena.
   header φ and so builds its own blocks (`loops::range::for_of_range`)
   rather than riding `HirLoopBuilder`, but it wires the same mark/rewind
   pair around the body and reads the same stamped flag.
-- **Per-thread isolation.** A value produced in thread A's arena and
-  referenced from thread B must be re-allocated as `Shared<T>`. Sema
-  detects the flow and either rejects the cross-thread arena
-  reference or (planned) auto-promotes.
+- **Per-context isolation.** A context holds its own globals and its own
+  bookkeeping while another runs; the pair moves at every switch, so a task
+  that parks leaves its objects live in a chunk nothing else rewinds past.
+  Three guards, at three distances. `slot.rs`'s
+  `test_switch_arena_parks_one_contexts_arena_and_restores_the_others` drives
+  the switch itself and asserts each context comes back holding the
+  destructors it registered. The carrier's own test module reaches the same
+  property through a real driver, in
+  `test_a_neighbours_rewind_leaves_a_parked_contexts_arena_alone`: a task parks
+  with a registered destructor, a neighbour runs on that carrier and rewinds
+  its own arena, and the parked context's destructor is still there — until
+  that context resumes and exits, where it runs. So "two contexts on one
+  thread" is held deterministically by the runtime, which owns that schedule.
+  `tests/samples/compile_pass/concurrency/arena_across_suspend.axle` drives the
+  same invariant end to end through `spawn` and `await`; which task reaches its
+  rewind first is the pool's to decide, so the sample asserts nothing about the
+  order, only that both contexts' destructors run.
+- **Cross-context references.** A value produced in one execution context's
+  arena and referenced from another must be re-allocated as `Shared<T>` — a
+  sibling task on the same thread is as foreign as another thread. The arena
+  walker keeps every allocation that reaches a context boundary — a `spawn`
+  argument, a returned or thrown value — off the arena, so no arena pointer
+  is handed across one.
 
 Nested `arena { … }` user-block syntax is not exposed; per-loop
 scoping covers the dominant per-iteration allocation pattern.
@@ -282,9 +385,9 @@ scoping covers the dominant per-iteration allocation pattern.
 
 A chunk is the full `CHUNK_SIZE` (64 KiB) backing allocation with **no in-band header** — metadata lives out of band in the Rust-side `ArenaChunk { ptr, layout, legacy_cursor }`, so the entire 64 KiB is usable. The inlined fast path tracks its own bump cursor in the codegen-emitted thread-local globals `@axle_arena_cursor` / `@axle_arena_chunk_base` / `@axle_arena_chunk_end`, plus `@axle_arena_chunks_len` / `@axle_arena_bigs_len` (the live table counts the inlined mark packs and the inlined reset compares); the legacy `axle_arena_allocate` entry point uses the per-chunk `legacy_cursor`.
 
-The fast path does not *read* those three globals per allocation. All three live in entry-block slots whose address never escapes, so `mem2reg` promotes them to φs and a call-free allocation loop is register arithmetic with no thread-local traffic at all. LLVM cannot do this on its own at any level: the globals' addresses are handed to `axle_arena_alloc_slow`, and the loop stores through arena pointers, so alias analysis must assume a store may have written them. The cursor flows one way (the fast path bumps the slot; `sync_arena_cursor` flushes it to the global before every call, so a callee's mark sees the current position) and the chunk base / cap flow the other (the runtime is their only writer; `refill_chunk_slots` reloads them after the inlined slow path, after the cold reset branch, and after any call). Base and cap are created and refilled as a pair — a base cached against a cap that is not its own would allocate past the end of a chunk.
+The fast path does not *read* those three globals per allocation. All three live in entry-block slots whose address never escapes, so `mem2reg` promotes them to φs and a call-free allocation loop is register arithmetic with no thread-local traffic at all. LLVM cannot do this on its own at any level: the globals' addresses are handed to `axle_arena_alloc_slow`, and the loop stores through arena pointers, so alias analysis must assume a store may have written them. The cursor flows one way (the fast path bumps the slot; `sync_arena_cursor` flushes it to the global before every call, so a callee's mark sees the current position) and the chunk base / cap flow the other (the runtime is their only writer; `refill_chunk_slots` reloads them after the inlined slow path, after the cold reset branch, and after any call). The one exception is a runtime call whose catalogue row writes nothing — the exception poll, a string header read: it can neither mark nor swap a chunk, so the runtime-call door neither flushes before it nor refills after it. Base and cap are created and refilled as a pair — a base cached against a cap that is not its own would allocate past the end of a chunk.
 
-Chunks are kept in a per-thread freelist; a rewind returns them to it — capped at `MAX_FREELIST_CHUNKS` (8, ≈ 512 KiB resident per thread) rather than to libc, beyond which the chunk's backing alloc is dropped.
+Chunks are kept in a per-context freelist; a rewind returns them to it — capped at `MAX_FREELIST_CHUNKS` (8, ≈ 512 KiB resident per context) rather than to libc, beyond which the chunk's backing alloc is dropped.
 
 **Oversized** requests (> 64 KiB) bypass the pool and fall through to direct `malloc` — not pooled, so they don't disrupt the bump cursor.
 

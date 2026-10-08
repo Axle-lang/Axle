@@ -218,12 +218,12 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                 // heap-resident.
                 self.mark_if_heap(inner);
             }
-            HirExprKind::Spawn(inner) => {
+            HirExprKind::Spawn(spawn) => {
                 // The spawned expression and — when the target is a
                 // direct call — each of its arguments escape: the
                 // thunk captures them past the current frame.
-                self.mark_if_heap(inner);
-                if let HirExprKind::Call(call) = &inner.kind {
+                self.mark_if_heap(&spawn.call);
+                if let HirExprKind::Call(call) = &spawn.call.kind {
                     for arg in &call.args {
                         self.mark_if_heap(arg);
                     }
@@ -277,8 +277,8 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirExprKind::TypeCheck(_)
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
-            | HirExprKind::TaskIsAlive(_)
-            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_)

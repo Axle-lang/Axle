@@ -10,10 +10,10 @@
 //!
 //! Acquired: an allocation made here (`is_fresh_owned_alloc` — a stack or arena
 //! `new`, a `Shared` recovery, a `downgrade`, an enum constructor, a closure
-//! literal, an awaited result); a call proven to hand back solely-owned storage
-//! (the `returns_fresh` verdict, or a native minting a stdlib handle no shim can
-//! hand back borrowed — `stdlib_opaque_returns`); an `own` parameter's entry
-//! binding. A projection out of a container is **held** — the container releases
+//! literal, an awaited result whose launch is proven to hand it over); a call
+//! proven to hand back solely-owned storage (the `returns_fresh` verdict, or a
+//! native minting a stdlib handle no shim can hand back borrowed —
+//! `stdlib_opaque_returns`); an `own` parameter's entry binding. A projection out of a container is **held** — the container releases
 //! it, a name here claims it only to say so. Everything else (a borrowed
 //! parameter, a global, a call nothing proves) originates nothing, so the claim
 //! comes back unproven, erring towards leaking.
@@ -119,9 +119,13 @@ impl Walker<'_> {
             | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::Downgrade(_)
             | HirExprKind::EnumCtor { .. }
-            | HirExprKind::Closure(_)
-            | HirExprKind::Await(_)
-            | HirExprKind::AwaitTimeout(_) => Some(Acquisition::Allocated),
+            | HirExprKind::Closure(_) => Some(Acquisition::Allocated),
+            // A settled task's value is this body's only when its launch is
+            // proven to hand it over; an alias stays its real owner's.
+            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => self
+                .awaited
+                .awaited_owned(leaf)
+                .then_some(Acquisition::Allocated),
             HirExprKind::Field(_) | HirExprKind::SafeField(_) | HirExprKind::Index(_) => {
                 Some(Acquisition::Container)
             }

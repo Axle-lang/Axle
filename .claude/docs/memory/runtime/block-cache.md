@@ -44,8 +44,8 @@ whole point of preferring it to a growing pool.
 
 The cap bounds one **live** thread. It says nothing about a thread that **ends**,
 and that is the other half: whatever a dying thread still holds is reachable from
-nothing afterwards. In a language whose `spawn` is an OS thread, a loop that
-spawns is then a loop that retains — bounded per thread, unbounded over a
+nothing afterwards. Wherever the runtime creates a thread, a loop over that
+creation is then a loop that retains — bounded per thread, unbounded over a
 program's life. `BlockCache::drain` closes it. It is idempotent (heads nulled
 and depths zeroed as the walk goes), so a teardown may run twice and a thread
 may keep allocating after one.
@@ -53,8 +53,8 @@ may keep allocating after one.
 **The drain is called, never a destructor.** `BlockCache` has no `Drop`: a
 `thread_local!` whose value must be dropped emits a TLS teardown callback the
 linker keeps as a root, and that root reaches std's panic printer in every
-binary the compiler produces
-([`.claude/roadmap/perf.md`](../../../roadmap/perf.md) §6.9). It would also have
+binary the compiler produces (`thread_teardown.rs` states the chain). It would
+also have
 nowhere to run from — the string pool is reached *during* teardown, since the
 native-throw message buffer releases into it, and a thread-local being dropped
 cannot be reached with `with`.

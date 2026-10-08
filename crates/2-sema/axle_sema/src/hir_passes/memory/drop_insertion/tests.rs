@@ -20,11 +20,10 @@ use axle_hir::{
     AccessBytes, AllocEscape, ArraySize, CleanupSetId, FunctionId, HirAllocStrategy, HirAllocation,
     HirAssignExpr, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal,
     HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, ParamId,
-    PassId, Reason, Stamped, TypeId, UnaryOp,
+    PassId, Reason, Stamped, TypeId, UnaryOp, UnwindCleanups,
 };
 
 use super::driver::{run, stamp_node_unwind_cleanups};
-use super::walker::UnwindStamp;
 use crate::error::SemanticError;
 
 fn sp() -> Span {
@@ -1103,12 +1102,12 @@ fn one_cleanup() -> Vec<HirStmt> {
 #[test]
 fn test_stamp_node_unwind_cleanups_copies_a_stamp_onto_a_call() {
     let mut prog = program_with_two_throwing_sites();
-    let mut stamps: HashMap<HirNodeId, UnwindStamp> = HashMap::new();
+    let mut stamps: HashMap<HirNodeId, UnwindCleanups> = HashMap::new();
     stamps.insert(
         HirNodeId::new(10),
-        UnwindStamp {
+        UnwindCleanups {
             stmts: one_cleanup(),
-            set: CleanupSetId::UNSHAREABLE,
+            id: CleanupSetId::UNSHAREABLE,
         },
     );
     stamp_node_unwind_cleanups(&mut prog, &stamps);
@@ -1147,12 +1146,12 @@ fn test_stamp_node_unwind_cleanups_leaves_an_unnamed_call_empty() {
 #[test]
 fn test_stamp_node_unwind_cleanups_reaches_an_allocation_site() {
     let mut prog = program_with_two_throwing_sites();
-    let mut stamps: HashMap<HirNodeId, UnwindStamp> = HashMap::new();
+    let mut stamps: HashMap<HirNodeId, UnwindCleanups> = HashMap::new();
     stamps.insert(
         HirNodeId::new(20),
-        UnwindStamp {
+        UnwindCleanups {
             stmts: one_cleanup(),
-            set: CleanupSetId::UNSHAREABLE,
+            id: CleanupSetId::UNSHAREABLE,
         },
     );
     stamp_node_unwind_cleanups(&mut prog, &stamps);

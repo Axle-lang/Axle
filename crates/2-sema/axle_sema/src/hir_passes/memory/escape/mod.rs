@@ -25,6 +25,7 @@
 
 mod arena;
 mod collector;
+mod handover;
 mod origin;
 mod owned_stack;
 mod owned_util;
@@ -92,19 +93,26 @@ pub(in crate::hir_passes) fn peel_escape_receiver(
 /// declines to rewrite: the fact is what `drop_insertion` reads to decide who
 /// owes a release, and an unanswered site leaves it choosing between a leak and
 /// a double free with nothing to choose on. See [`stamp`].
+///
+/// The same row writes each launch's argument handover ([`handover`]): what a
+/// task keeps alive past the launching statement is the other half of what
+/// outlives its scope, and `drop_insertion` reads both.
 pub(crate) fn stamp_escapes(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
-    let HirProgram {
-        functions, lambdas, ..
-    } = &mut *program;
-    for function in functions.iter_mut() {
-        let escaped = collect_escaped_block(&function.body, &facts);
-        EscapeStamper::new(escaped).visit_block(&mut function.body);
+    {
+        let HirProgram {
+            functions, lambdas, ..
+        } = &mut *program;
+        for function in functions.iter_mut() {
+            let escaped = collect_escaped_block(&function.body, &facts);
+            EscapeStamper::new(escaped).visit_block(&mut function.body);
+        }
+        for lambda in lambdas.iter_mut() {
+            let escaped = collect_escaped_block(&lambda.body, &facts);
+            EscapeStamper::new(escaped).visit_block(&mut lambda.body);
+        }
     }
-    for lambda in lambdas.iter_mut() {
-        let escaped = collect_escaped_block(&lambda.body, &facts);
-        EscapeStamper::new(escaped).visit_block(&mut lambda.body);
-    }
+    handover::stamp_handovers(program, &facts);
 }
 
 pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {

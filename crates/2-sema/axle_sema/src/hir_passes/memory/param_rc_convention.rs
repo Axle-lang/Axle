@@ -167,8 +167,8 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirFieldExpr, HirFunction,
-        HirLValue, HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
-        TypeId,
+        HirLValue, HirNodeId, HirParameter, HirSpawn, HirStmt, HirStmtKind, HirType, LocalId,
+        ParamId, TypeId,
     };
 
     use super::*;
@@ -345,14 +345,14 @@ mod tests {
     }
 
     /// Spawning the `Shared` param moves it into a coroutine frame the
-    /// caller's `Task` owns — an escape past return. Must stay `Consumes`.
+    /// caller's `Future` owns — an escape past return. Must stay `Consumes`.
     #[test]
     fn test_stamp_spawned_param_is_consumes() {
         let spawn = HirExpr::new(
             HirNodeId::new(0),
             sp(),
-            HirType::Task(Box::new(HirType::Unit)),
-            HirExprKind::Spawn(Box::new(param_read(0))),
+            HirType::Future(Box::new(HirType::Unit)),
+            HirExprKind::Spawn(HirSpawn::task(Box::new(param_read(0)))),
         );
         assert_eq!(
             stamp_callee(vec![expr_stmt(spawn)], param_read(0)),

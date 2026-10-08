@@ -14,14 +14,14 @@ use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
 use axle_hir::{
     build, naming, CleanupSetId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, LocalId,
+    HirStmtKind, HirType, HirVariableDecl, LocalId, UnwindCleanups,
 };
 
 use axle_hir_facts::cfg::unwind;
 
 use super::collectors::collect_locals;
 use super::unwind_reach::{self, Raised};
-use super::{terminates, CleanupEntry, UnwindStamp, Walker};
+use super::{terminates, CleanupEntry, Walker};
 
 /// The id-derived name a hoisted return-value temp carries. Single-sourced
 /// so [`Walker::hoist_into_temp`] reconstructs it from the id alone instead
@@ -128,22 +128,16 @@ impl Walker<'_> {
 
     /// The scope-exit cleanups active at a site raising `raised`, down to the
     /// floor [`super::unwind_reach::floor_for`] gives it, built rather than
-    /// emitted, together with the set they belong to. Codegen replays them on
-    /// the post-call unwind edge, which either dispatches into a `try` of this
-    /// frame or propagates out of it — the floor is what makes the one list
-    /// right for both. Each call mints fresh node ids, so two sites get
-    /// independent statement copies.
-    ///
-    /// The set is [`Walker::cleanup_set_of`] over the release entries, so two
-    /// sites replaying the same releases intern the same id and codegen emits
-    /// one arm for both; a batch carrying a `defer` body, or nothing at all,
-    /// answers `UNSHAREABLE` and gets an arm of its own.
+    /// emitted. Codegen replays them on the post-call unwind edge, which
+    /// either dispatches into a `try` of this frame or propagates out of it —
+    /// the floor is what makes the one list right for both. Each call mints
+    /// fresh node ids, so two sites get independent statement copies.
     fn active_unwind_decs(&mut self, raised: &Raised, span: Span) -> (Vec<HirStmt>, CleanupSetId) {
         let floor = unwind_reach::floor_for(&self.try_frames, raised, self.types);
-        let entries = self.batch(self.entries_to_emit(floor, |_| true));
+        let entries = self.entries_to_emit(floor, |_| true);
         let set = self.cleanup_set_of(&entries);
         let mut out = Vec::new();
-        for entry in entries {
+        for entry in self.batch(entries) {
             if self.push_entry(&mut out, entry, span) {
                 break;
             }
@@ -171,12 +165,14 @@ impl Walker<'_> {
             }
             let raised = self.raised_at(raised);
             let (stmts, set) = self.active_unwind_decs(&raised, span);
-            self.unwind_stamps.insert(id, UnwindStamp { stmts, set });
+            self.unwind_stamps
+                .insert(id, UnwindCleanups { stmts, id: set });
         }
     }
 
     /// What a collected site can raise: a call's callee declares it, and every
-    /// other raising shape — a constructor, an `await` — names nothing.
+    /// other raising shape — a constructor, an `await`, a `spawn` — names
+    /// nothing.
     fn raised_at(&self, target: Option<HirCallTarget>) -> Raised {
         target
             .and_then(|t| self.facts.resolve(&t))
@@ -348,16 +344,15 @@ impl Walker<'_> {
 /// double-free; see `stamp_throwing_calls`).
 struct CallIdCollector {
     /// Each site, with the call target that names what it raises — `None` for
-    /// the raising shapes that name nothing (a constructor, an `await`).
+    /// the raising shapes that name nothing (a constructor, an `await`, a
+    /// `spawn`).
     ids: Vec<(HirNodeId, Option<HirCallTarget>)>,
 }
 
 impl HirVisit for CallIdCollector {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        // A raising shape here — an allocation (a throwing ctor) or an `Await`
-        // polling for a throw — carries the same cleanup stamp as a throwing
-        // call, or the locals live across it leak on the unwind edge. The shape
-        // set is `axle_hir_facts::cfg::unwind`'s, so sites never diverge.
+        // Every raising shape `axle_hir_facts::cfg::unwind` names carries the
+        // cleanup stamp a throwing call does, or its live locals leak.
         if unwind::carries_unwind_edge(expr) {
             let target = match &expr.kind {
                 HirExprKind::Call(c) => Some(c.target.clone()),
@@ -372,8 +367,8 @@ impl HirVisit for CallIdCollector {
 #[cfg(test)]
 mod tests {
     use axle_hir::{
-        AwaitRuntime, CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirAwait,
-        HirCallExpr, HirCallTarget, TypeId,
+        CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirAwait, HirCallExpr,
+        HirCallTarget, TypeId,
     };
 
     use super::super::ScopeSerial;
@@ -426,7 +421,6 @@ mod tests {
             HirType::I32,
             HirExprKind::Await(HirAwait {
                 future: Box::new(future),
-                runtime: AwaitRuntime::Coro,
                 unwind: Default::default(),
             }),
         )

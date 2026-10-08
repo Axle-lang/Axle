@@ -34,7 +34,8 @@
 //!
 //! The set is `ArrayElementCleanup::classify`'s evidence, not a decision of its
 //! own: this pass names the qualifying bindings, and the release shape
-//! (`DtorThenFree`) follows from the element type.
+//! (`DtorThenFree`, or `FreeString` for the `string[]` an awaited join mints)
+//! follows from the element type.
 
 use std::collections::{HashMap, HashSet};
 
@@ -51,18 +52,22 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::alias::peel_transparent;
 
 use super::returns_fresh::ReturnedStorage;
+use crate::hir_analyses::memory::launch_result::AwaitedValues;
 
-/// Every local whose `T[]` slots hold objects nothing else can reach.
+/// Every local whose `T[]` slots hold objects — or, for an awaited join, owned
+/// strings — nothing else can reach.
 ///
 /// `has_dtor` is the destructor registry: an element class without one owes no
 /// per-slot release, so asking about it costs a walk and buys nothing.
+/// `awaited` says which joins hand every child's value over.
 pub(super) fn sole_object_owners(
     f: &HirFunction,
     facts: &OwnershipFacts,
     returns_fresh: &[ReturnedStorage],
     has_dtor: &HashSet<TypeId>,
+    awaited: &AwaitedValues<'_>,
 ) -> HashSet<LocalId> {
-    let candidates = candidates(f, has_dtor);
+    let candidates = candidates(f, has_dtor, awaited);
     if candidates.is_empty() {
         return HashSet::new();
     }
@@ -94,10 +99,19 @@ pub(super) fn sole_object_owners(
 /// names for one object and a per-slot walk frees it N times. `ArrayConcat`
 /// copies element pointers out of two source arrays, which is the same
 /// aliasing one level removed.
-fn candidates(f: &HirFunction, has_dtor: &HashSet<TypeId>) -> HashSet<u32> {
+///
+/// A `string[]` is a candidate through an awaited join alone: its other
+/// producers are `ffi_string_ownership`'s array half, which runs once this
+/// pass has emitted the release it upgrades.
+fn candidates(
+    f: &HirFunction,
+    has_dtor: &HashSet<TypeId>,
+    awaited: &AwaitedValues<'_>,
+) -> HashSet<u32> {
     let mut out = HashSet::new();
     let mut c = Candidates {
         has_dtor,
+        awaited,
         out: &mut out,
     };
     walk_hir_function(&mut c, f);
@@ -106,17 +120,23 @@ fn candidates(f: &HirFunction, has_dtor: &HashSet<TypeId>) -> HashSet<u32> {
 
 struct Candidates<'a> {
     has_dtor: &'a HashSet<TypeId>,
+    awaited: &'a AwaitedValues<'a>,
     out: &'a mut HashSet<u32>,
 }
 
 impl HirVisit for Candidates<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
-            if element_class_with_dtor(&d.ty, self.has_dtor).is_some() {
-                if let Some(init) = d.init.as_ref() {
-                    if allocates_fresh_buffer(init) {
-                        self.out.insert(d.local.0);
-                    }
+            if let Some(init) = d.init.as_ref() {
+                let candidate = if element_class_with_dtor(&d.ty, self.has_dtor).is_some() {
+                    allocates_fresh_buffer(init, self.awaited)
+                } else {
+                    d.ty.is_dynamic_array()
+                        && matches!(d.ty.array_element(), Some(HirType::String))
+                        && self.awaited.join_slots_owned(init)
+                };
+                if candidate {
+                    self.out.insert(d.local.0);
                 }
             }
         }
@@ -148,9 +168,17 @@ fn element_class_with_dtor(ty: &HirType, has_dtor: &HashSet<TypeId>) -> Option<T
 
 /// `true` when `init` mints the buffer here — see [`candidates`] for the two
 /// buffer producers deliberately left out.
-fn allocates_fresh_buffer(init: &HirExpr) -> bool {
+///
+/// An awaited join (`await all fs`, `Async::all(fs).timeout(ms)`) mints its
+/// result array as it narrows the collected values, and each slot holds the
+/// value one child handed over when it settled — a value no other name
+/// reaches, the evidence a slot filled with `new` gives, when every child's
+/// launch is proven to hand its value over. A child whose target may return
+/// an alias fills a slot with an object its real owner still releases.
+fn allocates_fresh_buffer(init: &HirExpr, awaited: &AwaitedValues<'_>) -> bool {
     match &peel_transparent(init).kind {
         HirExprKind::MallocArray(_) => true,
+        HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => awaited.join_slots_owned(init),
         // A literal fills its slots at construction, so each element
         // expression is a store and answers the same question a later
         // `arr[i] = …` does.

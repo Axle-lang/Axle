@@ -203,8 +203,8 @@ impl HirVisit for ParamCaptureWalk<'_> {
             | K::WeakDec(_)
             | K::Spawn(_)
             | K::Await(_)
-            | K::TaskIsAlive(_)
-            | K::FutureIsDone(_)
+            | K::HandleIsDone(_)
+            | K::HandleIsAlive(_)
             | K::AwaitTimeout(_)
             | K::CoroCreate(_)
             | K::JoinCreate(_) => walk_hir_expr(self, expr),

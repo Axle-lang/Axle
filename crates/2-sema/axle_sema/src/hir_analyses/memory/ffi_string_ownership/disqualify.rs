@@ -14,8 +14,8 @@ use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
-    ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
-    LocalId,
+    ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt,
+    HirStmtKind, LocalId,
 };
 
 use axle_hir_facts::place::addr_taken;
@@ -109,6 +109,16 @@ pub(super) fn disqualified_locals(
     struct Disqualifier<'a> {
         candidates: &'a HashSet<u32>,
         facts: &'a OwnedStringFacts,
+        /// The body is an `async fn`, whose coroutine frame owns the release
+        /// through its teardown descriptor rather than a function-exit free.
+        is_async: bool,
+        /// Node id of every allocation built directly as a `throw`'s value.
+        /// Its arguments are the exception's fields, and an `async` frame
+        /// nulls the slot a throw hands on before the exception leaves, so a
+        /// candidate read only here keeps its flag (the frame frees it on the
+        /// paths that do not throw). A sync frame's exit free would dangle the
+        /// exception, so the arm still disqualifies there.
+        throw_allocs: HashSet<HirNodeId>,
         out: HashSet<u32>,
     }
     impl<'a> HirVisit for Disqualifier<'a> {
@@ -139,6 +149,21 @@ pub(super) fn disqualified_locals(
                     if self.candidates.contains(id) {
                         self.out.insert(*id);
                     }
+                }
+            }
+            // `throw E(local)` in a body that owns its release through a
+            // coroutine frame is the case the allocation arm below must not
+            // refuse — see `throw_allocs`.
+            if let HirStmtKind::Throw(t) = &stmt.kind {
+                if self.is_async
+                    && matches!(
+                        t.value.kind,
+                        HirExprKind::StackAlloc(_)
+                            | HirExprKind::HeapAlloc(_)
+                            | HirExprKind::SharedAlloc(_)
+                    )
+                {
+                    self.throw_allocs.insert(t.value.id);
                 }
             }
             walk_hir_stmt(self, stmt);
@@ -207,8 +232,14 @@ pub(super) fn disqualified_locals(
                 HirExprKind::StackAlloc(a)
                 | HirExprKind::HeapAlloc(a)
                 | HirExprKind::SharedAlloc(a) => {
-                    for arg in &a.args {
-                        collect_candidate_reads(arg, self.candidates, &mut self.out);
+                    // An allocation built as a `throw`'s value in an `async`
+                    // frame hands its arguments to the exception, but the
+                    // frame's teardown descriptor still owns them on the paths
+                    // that do not throw — see `throw_allocs`.
+                    if !self.throw_allocs.contains(&expr.id) {
+                        for arg in &a.args {
+                            collect_candidate_reads(arg, self.candidates, &mut self.out);
+                        }
                     }
                 }
                 HirExprKind::ArenaAlloc(a) => {
@@ -228,6 +259,16 @@ pub(super) fn disqualified_locals(
                         collect_candidate_reads(el, self.candidates, &mut self.out);
                     }
                 }
+                // A task may read a launch argument after this frame's exit.
+                HirExprKind::Spawn(spawn) => {
+                    for arg in spawn.launch_args() {
+                        if let HirExprKind::Local(LocalId(id)) = arg.kind {
+                            if self.candidates.contains(&id) {
+                                self.out.insert(id);
+                            }
+                        }
+                    }
+                }
                 _ => {}
             }
             walk_hir_expr(self, expr);
@@ -236,6 +277,8 @@ pub(super) fn disqualified_locals(
     let mut d = Disqualifier {
         candidates,
         facts,
+        is_async: f.is_async,
+        throw_allocs: HashSet::new(),
         out: HashSet::new(),
     };
     walk_hir_function(&mut d, f);

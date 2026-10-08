@@ -1,0 +1,268 @@
+//! The handover stamp read back off real front-end output, and the release the
+//! frame gives up because of it.
+
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{
+    ArgHandover, CountSource, HandedRelease, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+};
+
+use crate::tests;
+
+/// Every launch's handover in `function`, in walk order.
+fn handovers(program: &HirProgram, function: &str) -> Vec<Vec<ArgHandover>> {
+    struct Launches(Vec<Vec<ArgHandover>>);
+    impl HirVisit for Launches {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Spawn(spawn) = &expr.kind {
+                let args = spawn.launch_args().len();
+                self.0
+                    .push((0..args).map(|i| spawn.arg_handover(i).clone()).collect());
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    let f = tests::user_fn(program, function);
+    let mut launches = Launches(Vec::new());
+    launches.visit_block(&f.body);
+    launches.0
+}
+
+/// How many array releases `function`'s body carries.
+fn array_releases(program: &HirProgram, function: &str) -> usize {
+    struct Releases(usize);
+    impl HirVisit for Releases {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if matches!(
+                stmt.kind,
+                HirStmtKind::FreeArray { .. } | HirStmtKind::DropArray { .. }
+            ) {
+                self.0 += 1;
+            }
+            walk_hir_stmt(self, stmt);
+        }
+    }
+    let f = tests::user_fn(program, function);
+    let mut releases = Releases(0);
+    releases.visit_block(&f.body);
+    releases.0
+}
+
+const SUM: &str = "fn sum(a : i32[]) : i32 {
+    let t : i32 = 0;
+    for (i of 0..a.length) { t = t + a[i]; }
+    return t;
+}
+";
+
+/// A buffer the frame fills and then launches with, naming it no more, is
+/// the task's: the worker releases it and the frame does not.
+#[test]
+fn test_handover_buffer_last_used_by_the_launch_is_transferred() {
+    let src = format!(
+        "{SUM}fn start(n : i32) : Future<i32> {{
+    let a : i32[] = malloc<i32>(n);
+    for (i of 0..n) {{ a[i] = 1; }}
+    return spawn sum(a);
+}}
+"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    let stamped = handovers(&hir, "start");
+    assert!(
+        matches!(
+            stamped.first().and_then(|h| h.first()),
+            Some(ArgHandover::Transferred(HandedRelease::Array(_)))
+        ),
+        "the buffer must be handed to the task: {stamped:?}"
+    );
+    assert_eq!(
+        array_releases(&hir, "start"),
+        0,
+        "the frame must not release a buffer it handed to a task"
+    );
+}
+
+/// The error side: a buffer the frame reads after the launch stays the
+/// frame's, released at its scope exit as before.
+#[test]
+fn test_handover_buffer_read_after_the_launch_stays_with_the_frame() {
+    let src = format!(
+        "{SUM}fn start(n : i32) : i32 {{
+    let a : i32[] = malloc<i32>(n);
+    a[0] = 1;
+    let f : Future<i32> = spawn sum(a);
+    let r : i32 = await f;
+    return r + a[0];
+}}
+"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    let stamped = handovers(&hir, "start");
+    assert_eq!(
+        stamped.first().and_then(|h| h.first()),
+        Some(&ArgHandover::Lent),
+        "a buffer the frame still reads is not the task's: {stamped:?}"
+    );
+    assert!(
+        array_releases(&hir, "start") > 0,
+        "the frame keeps its release"
+    );
+}
+
+/// A `Shared<T>` the frame keeps is co-owned: raised for the task.
+#[test]
+fn test_handover_shared_name_is_co_owned_and_raised() {
+    let src = "class Cell { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+fn read(c : Shared<Cell>) : i32 { return c.v; }
+fn start() : Future<i32> {
+    let c : Shared<Cell> = new shared Cell(4);
+    return spawn read(c);
+}
+";
+    let hir = tests::analyze_code(src).expect("the fixture compiles");
+    let stamped = handovers(&hir, "start");
+    assert!(
+        matches!(
+            stamped.first().and_then(|h| h.first()),
+            Some(ArgHandover::CoOwned {
+                count: CountSource::Raised,
+                ..
+            })
+        ),
+        "a named strong reference is raised for the task: {stamped:?}"
+    );
+}
+
+/// A stdlib handle stays open for the task rather than closed under it.
+#[test]
+fn test_handover_stdlib_handle_is_abandoned_by_the_frame() {
+    let src = "use std::concurrent::AtomicI32;
+fn bump(a : AtomicI32) : i32 { return a.incrementAndGet(); }
+fn start() : Future<i32> {
+    let a : AtomicI32 = new AtomicI32(1);
+    let f : Future<i32> = spawn bump(a);
+    a.incrementAndGet();
+    return f;
+}
+";
+    let hir = tests::analyze_code(src).expect("the fixture compiles");
+    let stamped = handovers(&hir, "start");
+    assert_eq!(
+        stamped.first().and_then(|h| h.first()),
+        Some(&ArgHandover::Abandoned),
+        "{stamped:?}"
+    );
+}
+
+/// `owns_ffi_string` of the local named `name` in `function`.
+fn owns_string(program: &HirProgram, function: &str, name: &str) -> bool {
+    program
+        .functions
+        .iter()
+        .find(|f| f.name == function)
+        .and_then(|f| f.locals.iter().find(|l| l.name == name))
+        .unwrap_or_else(|| panic!("the fixture declares `{name}` in `{function}`"))
+        .owns_ffi_string
+}
+
+/// A `string` the frame builds and last uses as a launch argument is the
+/// task's, and the frame's scope-exit free is withheld: the task may run on
+/// after the frame returns, reading the buffer.
+#[test]
+fn test_handover_string_last_used_by_the_launch_is_transferred() {
+    let src = "fn measure(s : string) : i32 { return s.length; }
+fn start(x : string) : Future<i32> {
+    let s : string = x + \"!\";
+    return spawn measure(s);
+}
+";
+    let hir = tests::analyze_code(src).expect("the fixture compiles");
+    let stamped = handovers(&hir, "start");
+    assert_eq!(
+        stamped.first().and_then(|h| h.first()),
+        Some(&ArgHandover::Transferred(HandedRelease::String)),
+        "{stamped:?}"
+    );
+    assert!(
+        !owns_string(&hir, "start", "s"),
+        "the frame must not free a string a task reads"
+    );
+}
+
+const HOLDER: &str = "class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+class Holder {
+    pub(file) n : Node;
+    constructor(own n : Node) { self.n = n; }
+}
+fn child(h : Holder) : Node { return h.n; }
+fn readNode(n : Node) : i32 { return n.v; }
+fn makeHolder() : Holder { return new Holder(new Node(3)); }
+";
+
+/// A target that may hand back a field of its argument keeps the argument
+/// with the frame, last use or not: released by the worker, it would take the
+/// field the task resolved to with it.
+#[test]
+fn test_handover_argument_of_an_alias_returning_target_stays_with_the_frame() {
+    let src = format!(
+        "{HOLDER}fn start() : i32 {{
+    let h : Holder = makeHolder();
+    let f : Future<Node> = spawn child(h);
+    let n : Node = await f;
+    return n.v;
+}}
+"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    let stamped = handovers(&hir, "start");
+    assert_eq!(
+        stamped.first().and_then(|h| h.first()),
+        Some(&ArgHandover::Lent),
+        "{stamped:?}"
+    );
+}
+
+/// An awaited value whose launch proves nothing is not this frame's to give
+/// away: handing it to a second task would release an object its holder
+/// still owns.
+#[test]
+fn test_handover_awaited_alias_is_not_handed_on() {
+    let src = format!(
+        "{HOLDER}fn start() : i32 {{
+    let h : Holder = makeHolder();
+    let f : Future<Node> = spawn child(h);
+    let n : Node = await f;
+    let g : Future<i32> = spawn readNode(n);
+    let r : i32 = await g;
+    return r + h.n.v;
+}}
+"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    let stamped = handovers(&hir, "start");
+    assert_eq!(
+        stamped.get(1).and_then(|h| h.first()),
+        Some(&ArgHandover::Lent),
+        "{stamped:?}"
+    );
+}
+
+/// An object made at the launch and named nowhere is the task's.
+#[test]
+fn test_handover_fresh_object_argument_is_transferred() {
+    let src = "class Box { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+fn read(b : Box) : i32 { return b.v; }
+fn start() : Future<i32> {
+    return spawn read(new Box(3));
+}
+";
+    let hir = tests::analyze_code(src).expect("the fixture compiles");
+    let stamped = handovers(&hir, "start");
+    assert!(
+        matches!(
+            stamped.first().and_then(|h| h.first()),
+            Some(ArgHandover::Transferred(HandedRelease::Object(Some(_))))
+        ),
+        "{stamped:?}"
+    );
+}

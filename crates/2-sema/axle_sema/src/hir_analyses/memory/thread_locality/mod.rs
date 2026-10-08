@@ -96,7 +96,7 @@ pub(in crate::hir_analyses) fn type_field_types(def: &HirTypeDef) -> Vec<&HirTyp
 /// successor / seed relation the thread-locality taint follows. Descends the
 /// pointer / nullable / arena wrappers, one or more `Array` levels, **and**
 /// the composite value carriers that genuinely hold instances: `Tuple`
-/// elements and a concurrency handle's result (`Task<T>` / `Future<T>`).
+/// elements and a concurrency handle's result (`Future<T>`).
 ///
 /// This is the multi-class generalisation of `peel_class_id_through_array`,
 /// which yields at most one class and stops at a composite: a `Shared<D>`
@@ -117,7 +117,6 @@ pub(in crate::hir_analyses) fn collect_nested_class_ids(ty: &HirType, out: &mut 
         | HirType::HeapWeak(inner)
         | HirType::Borrow(inner)
         | HirType::Nullable(inner)
-        | HirType::Task(inner)
         | HirType::Future(inner) => collect_nested_class_ids(inner, out),
         HirType::ArenaRef(inner, _) => collect_nested_class_ids(inner, out),
         HirType::Array { elem, .. } => collect_nested_class_ids(elem, out),
@@ -153,7 +152,7 @@ pub(in crate::hir_analyses) fn collect_nested_class_ids(ty: &HirType, out: &mut 
 /// `HeapWeak` layer** anywhere in `ty` — the classes whose shared block is
 /// co-owned along `ty` and must therefore stay on the atomic refcount path
 /// when `ty` escapes. Descends the same wrapper / array / `Tuple` /
-/// `Task` / `Future` carriers as [`collect_nested_class_ids`], so a
+/// `Future` carriers as [`collect_nested_class_ids`], so a
 /// `(Shared<D>, i32)` tuple field or a `Future<Shared<D>>` still taints `D`.
 ///
 /// The critical soundness edge: an under-collection here (a `Shared<D>`
@@ -173,7 +172,6 @@ pub(in crate::hir_analyses) fn collect_shared_weak_class_ids(ty: &HirType, out: 
         HirType::HeapOwned(inner)
         | HirType::Borrow(inner)
         | HirType::Nullable(inner)
-        | HirType::Task(inner)
         | HirType::Future(inner) => collect_shared_weak_class_ids(inner, out),
         HirType::ArenaRef(inner, _) => collect_shared_weak_class_ids(inner, out),
         HirType::Array { elem, .. } => collect_shared_weak_class_ids(elem, out),
@@ -212,8 +210,8 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         ArraySize, FnAbi, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-        HirFunction, HirFunctionKind, HirNodeId, HirParameter, HirStmt, HirStmtKind, ParamId,
-        Visibility,
+        HirFunction, HirFunctionKind, HirNodeId, HirParameter, HirSpawn, HirStmt, HirStmtKind,
+        ParamId, Visibility,
     };
 
     use super::*;
@@ -342,8 +340,8 @@ mod tests {
         let spawn = HirExpr::new(
             HirNodeId::new(2),
             sp(),
-            HirType::Task(Box::new(HirType::Unit)),
-            HirExprKind::Spawn(Box::new(call)),
+            HirType::Future(Box::new(HirType::Unit)),
+            HirExprKind::Spawn(HirSpawn::task(Box::new(call))),
         );
         // A `RefcountInc` site elsewhere in the program puts `Node` in the
         // universe — otherwise the assertion below would pass trivially
@@ -417,8 +415,8 @@ mod tests {
         let spawn = HirExpr::new(
             HirNodeId::new(1),
             sp(),
-            HirType::Task(Box::new(HirType::Unit)),
-            HirExprKind::Spawn(Box::new(call)),
+            HirType::Future(Box::new(HirType::Unit)),
+            HirExprKind::Spawn(HirSpawn::task(Box::new(call))),
         );
         p.push_function(HirFunction {
             id: FunctionId::new(1),
@@ -538,16 +536,16 @@ mod tests {
     /// A `Future<Shared<D>>` field holds a handle whose result co-owns `D` — a
     /// real escape edge the single-class peel also dropped.
     #[test]
-    fn test_collect_shared_weak_through_future_finds_class() {
+    fn test_collect_shared_weak_through_future_result_finds_class() {
         let ty = HirType::Future(Box::new(HirType::HeapShared(Box::new(user(5)))));
         assert_eq!(shared_ids(&ty), vec![TypeId::new(5)]);
     }
 
-    /// `Task<own Shared<D>>` — the composite-then-wrapper nesting must peel
+    /// `Future<own Shared<D>>` — the composite-then-wrapper nesting must peel
     /// fully to `D`.
     #[test]
-    fn test_collect_shared_weak_through_task_owned_shared_finds_class() {
-        let ty = HirType::Task(Box::new(HirType::HeapOwned(Box::new(HirType::HeapShared(
+    fn test_collect_shared_weak_through_future_owned_shared_finds_class() {
+        let ty = HirType::Future(Box::new(HirType::HeapOwned(Box::new(HirType::HeapShared(
             Box::new(user(8)),
         )))));
         assert_eq!(shared_ids(&ty), vec![TypeId::new(8)]);

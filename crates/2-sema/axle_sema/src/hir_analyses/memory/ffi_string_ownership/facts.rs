@@ -12,6 +12,8 @@ use axle_hir_facts::ownership::param::capture::captured_params_with;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
+use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
+
 /// The callee facts the candidate and disqualifier walks share, snapshotted
 /// once per program under a shared borrow before the mutable per-function
 /// loop. They travel together through every step of this pass, so they are
@@ -29,6 +31,9 @@ pub(crate) struct OwnedStringFacts {
     native_fns: HashSet<u32>,
     /// Shared call-target resolution + per-parameter `own` lookup.
     pub(super) ownership: OwnershipFacts,
+    /// What a launch's proof reads for a value other than a `string` — read
+    /// off the stamps `drop_insertion` left, when it has run.
+    callees: CalleeVerdicts,
     /// Per `FunctionId.0` → per parameter position: `true` when that
     /// parameter's pointer is **proven** not to escape the callee's frame.
     ///
@@ -58,6 +63,16 @@ impl OwnedStringFacts {
             native_fns,
             non_retaining,
             ownership,
+            callees: CalleeVerdicts::from_stamps(program),
+        }
+    }
+
+    /// What decides whether an awaited value is the awaiter's.
+    pub(super) fn result_proofs(&self) -> ResultProofs<'_> {
+        ResultProofs {
+            ownership: &self.ownership,
+            strings: &self.producers,
+            callees: &self.callees,
         }
     }
 
@@ -94,39 +109,39 @@ impl OwnedStringFacts {
     /// Ownership resolution is shared through [`OwnershipFacts`]; this adds
     /// the FFI-string-specific *policy* on top, per kind of callee:
     ///
-    /// * A **builtin** never retains. Every entry of `axle_hir::tables::
-    ///   builtins::BUILTINS` lowers to an LLVM intrinsic or a `printf`-style
-    ///   write that reads its operand and keeps nothing — there is no builtin
-    ///   with a store. So a candidate handed to `Console::print(s)` stays
-    ///   owned by this scope. Routing a builtin through the unresolved
-    ///   default instead would silently drop the flag and leak one buffer per
-    ///   call — the measured `print`-in-a-loop leak.
+    /// * A **builtin** is answered by its append-only retention row
+    ///   (`builtins::builtin_retains_arg`) — every builtin reads its operand
+    ///   and keeps nothing, so a candidate handed to `Console::print(s)` stays
+    ///   owned by this scope. Routing a builtin through the unresolved default
+    ///   instead would drop the flag and leak one buffer per call.
     ///
-    /// * A **method with an Axle body** is conservatively retained. It can
-    ///   park a borrowed argument in a field it owns (`Box.set(v)` →
-    ///   `self.s = v`) with no ownership annotation to capture it; only
-    ///   stdlib collection mutators carry the precise `container_move` stamp,
-    ///   so absent a per-method retention analysis the safe reading is
-    ///   "assume retained". Keeping the flag would let the scope-exit /
-    ///   per-iteration free release a pointer the callee still holds — a
-    ///   use-after-free (proven: a `Box` reading its stored string after a
-    ///   build loop). An unresolved method resolves to no body at all and is
-    ///   retained for the same reason.
+    /// * A declared `own` parameter — and **any** `async` callee, whose frame
+    ///   keeps every argument it is handed — moves the buffer out.
     ///
-    /// * Every other resolvable callee — a free function, and a **native**
-    ///   method — reads the precise `own`-parameter fact (the same
-    ///   [`OwnershipFacts::retains_arg`] the escape / drop passes read), so a
-    ///   borrowed, non-retaining argument (`__stringByteAt`, …) stays
-    ///   freeable and gets its per-iteration free. A native shim spelled as a
-    ///   class method (`peer.writeAsync(body)`) is the same kind of callee as
-    ///   one spelled as a free function (`__stringRepeat(s, n)`) — a shim
-    ///   with no body — so the retention rule must not turn on the
-    ///   call-target *spelling*. A native shim's `AxleString` parameter is a
-    ///   borrowed view it copies out of when it retains anything (`setBody` →
-    ///   `body.as_str().to_string()`); the async writer states the contract
-    ///   outright ("the borrowed `data` is freed by the caller once this shim
-    ///   returns"). This is the same declared-signature trust that already
-    ///   lets `let s = nativeCall()` conclude the *result* is owned.
+    /// * A callee with **no body** (a native shim, whichever call-target
+    ///   spelling) is answered by its declared signature: a borrowed
+    ///   `AxleString` parameter is a view it copies out of when it retains
+    ///   anything (`setBody` → `body.as_str().to_string()`), so the candidate
+    ///   keeps its flag and its per-iteration free. Reading the same shim two
+    ///   ways because one site spells it `Method` and another `Function` is
+    ///   the spelling question the rule must not turn on.
+    ///
+    /// * A callee **with a body** moves the buffer unless a per-parameter
+    ///   proof ([`Self::param_proven_non_retaining`]) clears it. Only stdlib
+    ///   collection mutators carry the precise `container_move` stamp, so a
+    ///   bodied method that parks a borrowed argument in an owned field
+    ///   (`Box.set(v)` → `self.s = v`) has nothing else to capture it; a
+    ///   blanket "a bodied callee retains", though, is an assumption that
+    ///   leaks one buffer per call at every method that merely reads its
+    ///   argument.
+    ///
+    /// When no proof exists — an async body, a carried stdlib body, an
+    /// unresolvable target (which [`Self::callee_has_body`] treats as *having*
+    /// a body, there being no signature to trust) — the buffer is treated as
+    /// retained, so the flag drops. Dropping the flag
+    /// leaks, which is memory-safe; keeping it would free a pointer the callee
+    /// still holds — a use-after-free. The conservative direction is always to
+    /// drop.
     pub(crate) fn arg_is_moved(&self, target: &HirCallTarget, i: usize) -> bool {
         // Read the per-builtin retention off the SSOT table rather than the
         // `Builtin` spelling — the append-only `BUILTINS` table means a future

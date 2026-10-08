@@ -25,7 +25,7 @@ use axle_hir::visitor::{self, HirStmtRewrite, HirVisitMut};
 use axle_hir::{
     collect_binding_writes, naming, FunctionId, HirExpr, HirFunction, HirFunctionKind, HirNodeId,
     HirProgram, HirType, HirTypeDef, LocalId, NodeIdAllocator, PassId, PointerNullability, Reason,
-    Stamped, TypeId, TypeIndices,
+    Stamped, TypeId, TypeIndices, UnwindCleanups,
 };
 use axle_hir_facts::cfg::unwind;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -37,16 +37,19 @@ use super::collectors::collect_owning_enums;
 use super::field_plan::FieldPlan;
 use super::field_store::FieldStoreRule;
 use super::moved_out::{collect_moved_out, TeardownFacts};
+use super::release_audit;
+use super::release_order::shared_alias_roots;
 use super::returns_fresh::{self, ReturnedStorage};
 use super::scope::ScopeSerial;
 use super::string_reclaim::{CalleeFacts, StringAccumulators};
 use super::unwind_reach::Raised;
-use super::walker::{UnwindStamp, Walker};
+use super::walker::{stamped_local_ids, Walker};
 use super::withheld::{withheld_by_name, withheld_ledger};
 use super::{
-    elem_ownership, first_store, local_reclaim, own_params, release_order, sole_use_temps,
+    elem_ownership, first_store, join_ownership, local_reclaim, own_params, sole_use_temps,
 };
 use crate::error::SemanticError;
+use crate::hir_analyses::memory::launch_result::{AwaitedValues, CalleeVerdicts, ResultProofs};
 use crate::hir_passes::LocalMinter;
 
 pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
@@ -117,6 +120,12 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // exit to tell a `string` result the callee minted from one it read out of
     // an operand — the borrower's operand must outlive the value.
     let strings = OwnedStringProducers::build(program);
+    // What an awaited value's launch is asked under: the same verdicts a
+    // `Call`-initialised binding is released under.
+    let callees = CalleeVerdicts::new(
+        program,
+        returns_fresh::sole_owner_fids(&returns_owned_fresh),
+    );
     // Persist the per-function freshness verdict so codegen can stamp
     // return-position `noalias` — the same SSOT the `Call`-init teardown
     // consumes, stamped before the rewrite loop skips destructors / carried
@@ -177,11 +186,16 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         returns_owned_closure: &returns_owned_closure,
         strings: &strings,
         handle_teardowns,
+        results: ResultProofs {
+            ownership: &facts,
+            strings: &strings,
+            callees: &callees,
+        },
     };
     // Per-call-site owned-local cleanup snapshots, collected across the
     // function loop and stamped onto the raising nodes once the (mutable)
     // loop borrow ends.
-    let mut unwind_stamps: HashMap<HirNodeId, UnwindStamp> = HashMap::new();
+    let mut unwind_stamps: HashMap<HirNodeId, UnwindCleanups> = HashMap::new();
     for f in &mut program.functions {
         // A destructor must not decrement `self` — it would re-enter
         // the free path. Codegen invokes dtors with the receiver as
@@ -200,22 +214,21 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     }
     program.restore_node_id_allocator(ids);
     // A site decided with nothing to release carries no entry past the walk.
-    unwind_stamps.retain(|_, stamp| !stamp.stmts.is_empty());
+    unwind_stamps.retain(|_, cleanups| !cleanups.stmts.is_empty());
     stamp_node_unwind_cleanups(program, &unwind_stamps);
 }
 
 /// Copy each unwind-cleanup snapshot onto the raising node it was keyed by.
 ///
 /// The working set is keyed by every raising *site* — a call, a constructor
-/// allocation, an `Await` / `AwaitTimeout` — and each of those node shapes
-/// carries the list itself ([`axle_hir_facts::cfg::unwind`]). The pair is
-/// copied whole, statements and the set they belong to, so two sites the walker
-/// gave one set id branch to one arm. A node the walk never reaches keeps the
-/// unstamped state, which replays nothing: a leak on the throwing path, never a
-/// second release of a binding the normal path already dropped.
+/// allocation, an `Await` / `AwaitTimeout`, a `spawn` — and each of those node
+/// shapes carries the list itself ([`axle_hir_facts::cfg::unwind`]). A node the
+/// walk never reaches keeps the unstamped state, which replays nothing: a leak on
+/// the throwing path, never a second release of a binding the normal path
+/// already dropped.
 pub(super) fn stamp_node_unwind_cleanups(
     program: &mut HirProgram,
-    stamps: &HashMap<HirNodeId, UnwindStamp>,
+    stamps: &HashMap<HirNodeId, UnwindCleanups>,
 ) {
     if stamps.is_empty() {
         return;
@@ -227,13 +240,13 @@ pub(super) fn stamp_node_unwind_cleanups(
 }
 
 struct UnwindStamper<'a> {
-    stamps: &'a HashMap<HirNodeId, UnwindStamp>,
+    stamps: &'a HashMap<HirNodeId, UnwindCleanups>,
 }
 
 impl HirVisitMut for UnwindStamper<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
-        if let Some(stamp) = self.stamps.get(&expr.id) {
-            unwind::set_node_unwind_cleanups(expr, &stamp.stmts, stamp.set);
+        if let Some(cleanups) = self.stamps.get(&expr.id) {
+            unwind::set_node_unwind_cleanups(expr, &cleanups.stmts, cleanups.id);
         }
         visitor::walk_hir_expr_mut(self, expr);
     }
@@ -276,6 +289,9 @@ pub(super) struct ProgramTables<'a> {
     /// ([`HirProgram::stdlib_handle_teardowns`]). Gates the scope-exit
     /// `CloseStdlibHandle` a handle local receives.
     handle_teardowns: &'a HashMap<TypeId, FunctionId>,
+    /// What decides whether an awaited value is the awaiter's — see
+    /// [`Walker::awaited`].
+    results: ResultProofs<'a>,
 }
 
 pub(super) fn rewrite_function(
@@ -283,7 +299,7 @@ pub(super) fn rewrite_function(
     ids: &mut NodeIdAllocator,
     errors: &mut Vec<SemanticError>,
     tables: ProgramTables,
-    unwind_stamps: &mut HashMap<HirNodeId, UnwindStamp>,
+    unwind_stamps: &mut HashMap<HirNodeId, UnwindCleanups>,
 ) {
     // Before any fact is read off the body: every one of them is asked of a
     // declaration's initialiser, and a `let a : T[];` has none to ask.
@@ -293,34 +309,17 @@ pub(super) fn rewrite_function(
     let local_nullability: HashMap<LocalId, PointerNullability> =
         f.locals.iter().map(|l| (l.id, l.nullability)).collect();
     // Container locals whose destructor the escape passes elided (their owned
-    // graph is fully off the heap) — read off each binding's own stamp, so the
-    // fact travels with the node rather than being looked up by id in a table
-    // a later re-materialisation would leave behind.
-    let dtor_elided_containers: HashSet<LocalId> = f
-        .locals
-        .iter()
-        .filter(|l| l.frame_reclaims_owned_graph)
-        .map(|l| l.id)
-        .collect();
+    // graph is fully off the heap).
+    let dtor_elided_containers = stamped_local_ids(f, |l| l.frame_reclaims_owned_graph);
     // Computed before the Walker literal below, and once: both reclaim gates
     // read this set, so they must see one answer. A local already given away
     // (an `own` argument, a store into an outliving place, a `spawn` operand)
     // must not have its superseded value reclaimed while its holder still reads it.
     let (rebound_locals, _) = collect_binding_writes(&f.body);
-    // The bindings `refcount_balance` stamped net-zero: their retain/release
-    // pair is elided, so a release of one is not a share the object's count
-    // waits for. Read off the binding rather than recomputed, because
-    // `first_store` has already folded declarations and a set derived from the
-    // rewritten body would see a different program.
-    let net_zero: HashSet<LocalId> = f
-        .locals
-        .iter()
-        .filter(|l| l.refcount_pair_is_net_zero)
-        .map(|l| l.id)
-        .collect();
     let moved_out = collect_moved_out(
         &f.body,
         tables.facts,
+        tables.results,
         TeardownFacts {
             destructors: tables.destructors,
             rebound_locals: &rebound_locals,
@@ -349,12 +348,6 @@ pub(super) fn rewrite_function(
         &moved_out,
         &value_dtors,
     );
-    // The alias roots over the already-folded body, with the net-zero and
-    // rebound bindings excluded. Computed here rather than in the `Walker`
-    // literal because that literal moves `local_tys`; the borrow has to happen
-    // first.
-    let shared_roots = release_order::shared_alias_roots(f, &local_tys, &net_zero, &rebound_locals);
-    let net_zero_pairs = net_zero.clone();
     // Read off the source, before the entry bindings below exist — which is
     // what makes "the body hands this parameter on" a statement about what the
     // author wrote.
@@ -363,12 +356,17 @@ pub(super) fn rewrite_function(
     // Read off the body before a single cleanup is inserted: the walk below
     // asks which appearances the *author* wrote, and a synthesised release
     // naming the buffer is not one of them.
+    let awaited = AwaitedValues::of(f, tables.results);
+    join_ownership::stamp_collected(&mut f.body, &awaited);
     let sole_object_owners = elem_ownership::sole_object_owners(
         f,
         tables.facts,
         tables.returns_owned_fresh,
         tables.destructors,
+        &awaited,
     );
+    let net_zero_pairs = stamped_local_ids(f, |l| l.refcount_pair_is_net_zero);
+    let shared_roots = shared_alias_roots(f, &local_tys, &net_zero_pairs, &rebound_locals);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
@@ -380,8 +378,11 @@ pub(super) fn rewrite_function(
         errors,
         fn_span: f.span,
         dtor_elided_containers,
-        loop_scope_depth: Vec::new(),
         net_zero_pairs,
+        shared_roots,
+        ruled_out: HashSet::new(),
+        unwind_sets: HashMap::new(),
+        loop_scope_depth: Vec::new(),
         try_frames: Vec::new(),
         declared_throws: tables.declared_throws,
         types: tables.types,
@@ -413,14 +414,6 @@ pub(super) fn rewrite_function(
         opaque_returns: tables.opaque_returns,
         unwind_stamps,
         reclaim_locals,
-        reclaim_flow_sites,
-        sole_object_owners,
-        // The batch currently being emitted has not been read yet, so nothing
-        // is ruled out; `batch` fills this immediately before each emission.
-        ruled_out: HashSet::new(),
-        shared_roots,
-        // Interning starts empty; the first shared cleanup set is id `1`.
-        unwind_sets: HashMap::new(),
         string_accumulators: StringAccumulators::of(
             f,
             CalleeFacts {
@@ -429,6 +422,9 @@ pub(super) fn rewrite_function(
                 native_fns: tables.native_fns,
             },
         ),
+        reclaim_flow_sites,
+        sole_object_owners,
+        awaited,
     };
     // Every `own` parameter's verdict, filed against its backing before the
     // walk: a withholding for one the body hands on, a claim plus its entry
@@ -441,6 +437,11 @@ pub(super) fn rewrite_function(
     f.body.stmts.splice(0..0, entry.stmts);
     walker.reclaim_retargeted_params(f, &moved_out, &value_dtors, &entry.retargeted);
     walker.rewrite_block(&mut f.body);
+    // The ledger's closing answer, asked of every body: the ceiling (never two
+    // releases) is a property of the operations, so nothing has to check it,
+    // while the floor (never *no* release) is a property of the walk and is
+    // only answered here. See `release_audit`.
+    release_audit::report(f, walker.close_releases());
     // Register any return-value temps minted during the walk so codegen
     // allocates a slot for them and the later analyses see them.
     walker.minter.commit_to(f);

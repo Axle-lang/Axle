@@ -60,9 +60,9 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
 
 - Returned from the function (return / throw payload) or a block tail
 - Passed to a callee whose parameter could retain it: an `own` param, an
-  unknown target (a constructor / vector / lambda / import, with no static
-  `HirParameter` list), or **any** argument of an `async` callee
-  (moved into the heap coroutine frame the caller's `Future` owns). The
+  unknown target (a constructor / builtin / vector / lambda / import, with
+  no static `HirParameter` list), or **any** argument of an `async` callee
+  (moved into the heap coroutine frame the caller's `Future<T>` owns). The
   decision is `OwnershipFacts::retains_arg_async` — a borrow / `mut` param
   of a known synchronous callee does not retain, **unless the callee's body
   writes it somewhere that outlives the call**. A builtin has no parameter
@@ -88,7 +88,7 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   *container's* ownership: the container owns the field's allocation, so it
   must stay heap-resident — a stack/arena promotion would fire its
   destructor at scope exit and free the allocation the escapee still points
-  at (a worker thread reading `job.dayState` after `job` was dropped). The
+  at (a spawned task reading `job.dayState` after `job` was dropped). The
   shared helper `escape::peel_escape_receiver` peels the receiver; the
   stack collector (`mark_if_heap` and its reassignment classifier
   `reassign_source`) and the arena `FrameWalker`
@@ -182,8 +182,9 @@ HeapAlloc(node_id, ty), not already frame-escaped by the fixpoint below
 
 So the promoter does **not** refuse every class with a destructor: a
 `FieldRelease` or `UserEffecting` class is promoted with a registered
-finalizer — see [`../tiers/arena.md`](../tiers/arena.md) §"Destructors on
-rewind" for what the finalizer registration and the rewind-time drain do.
+finalizer — see
+[`../tiers/arena.md`](../tiers/arena.md#destructors-on-rewind--a-registration-not-a-walk)
+for what the finalizer registration and the rewind-time drain do.
 Only a class whose non-trivial verdict names no destructor function, a
 frame-escaping allocation, or a stdlib handle class stays on the heap.
 
@@ -193,7 +194,7 @@ Constructor arguments follow the constructor's own ownership. A
 (`arena/escape.rs`) consults the `ctor_ownership` table of
 `axle_hir_facts::ownership::retention` and ties the argument to its container
 instead of marking it frame-escaping. An `own` parameter — the constructor
-stores the argument in a field — keeps the old refusal.
+stores the argument in a field — keeps the refusal.
 
 `FrameWalker` (`arena/escape.rs`) decides which allocations must stay
 heap-resident (`collect_frame_escape`). A field/index store
@@ -299,12 +300,11 @@ settled, which loses a retention rather than inventing one; it is the same gap
 That gap is the one place in the compiler where an unresolved call site has no
 safe answer, which is why the shared resolution reports a miss rather than
 picking a direction for everyone: the four analyses reading the same graph each
-have a conservative side to fall on, and this one does not. It is also why the
-resolution being shared closed a real hole rather than merely deduplicating
-code — the private table it replaced indexed methods for classes and exceptions
-only, so an inherent method on a `struct` or an `enum` resolved to nothing and a
-parameter it parked away was silently never marked. `resolve_target` goes
-through `HirProgram::resolve_method`, which indexes those too.
+have a conservative side to fall on, and this one does not. The resolution
+must also cover every receiver kind: `resolve_target` goes through
+`HirProgram::resolve_method`, which indexes inherent methods on a `struct` or an
+`enum` as well as on a class, so a parameter such a method parks away is
+marked.
 
 The order matters because the two failures are not symmetric, and the doctrine
 demands that a defaulting rule name both. Answering *retained* when it is not
@@ -375,8 +375,8 @@ storage:
   nothing frees), so the result names none of the operands.
 - **Everything else holds.** A `string` nothing proved to mint, a `T | null`, a
   `Shared<U>`, a raw pointer, an array, a struct, an owned object. Which way it
-  errs: towards **holding**, so towards leaking — the leak is a whole entry,
-  [`bugs.md` §103](../../../roadmap/bugs.md).
+  errs: towards **holding**, so towards leaking — an open leak, described
+  below.
 
 Neither verdict the callee carries answers the question, and reading either as
 an answer released storage the caller had just been handed:
@@ -410,8 +410,8 @@ return new Wire(inp.rawHandle(), false);
 result provably is not `sock`. Pruning `sock` on that ground releases the
 socket at the exit, and the `Wire` built from its handle then reads a closed
 descriptor — an `IOException` out of a program that had none. Freshness is not
-independence, and nothing computes independence today; the leak stands as
-[`bugs.md` §103](../../../roadmap/bugs.md).
+independence, and nothing computes independence, so the receiver is held and
+the leak stays open.
 
 The corpus covers the withholding from both sides:
 `tests/samples/compile_pass/ownership/returned_field_of_a_borrowed_arg_outlives_the_call.axle`
@@ -423,7 +423,7 @@ argument — the exit that pruned it on the argument's convention).
 
 ## Limits
 
-- Doesn't analyse across call boundaries (no inter-procedural escape) — function-local. A value passed to a function we don't have the source for is considered escaped.
+- Promotion is decided per function. What crosses a call is read off the callee's retention facts (above), and a value passed to a callee the compiler cannot name is considered retained.
 - Doesn't handle dynamic arrays (`MallocArray`) — always heap.
 - Classes with a `drop()` destructor stay stack-promotable; this pass does not itself emit the cleanup — `hir_passes::drop_insertion` pairs the binding with a `HirStmtKind::StackDtor` so the destructor runs at frame pop (a direct `<class>::__dtor(ptr)`, no `free`). The arena sub-pass promotes a dtor-bearing class too, with a registered finalizer (`Finalization::FieldRelease` / `UserEffecting` → `axle_arena_push_finalizer(ptr, dtor)`, drained LIFO at the rewind); a non-trivial verdict that names no destructor function is the one case that stays on the heap.
 
