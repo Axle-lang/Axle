@@ -19,15 +19,17 @@
 //! platform's invalid handle as a live socket.
 //!
 //! Exit: every operation answers a [`SysResult`] — no operation panics, and the
-//! descriptor is released exactly once, by `Drop`, which drops the reactor
-//! registration armed on it before it closes the handle.
+//! descriptor is released exactly once — by `Drop` when no worker holds a
+//! lease on it, by the last lease's drop otherwise — and `Drop` releases the
+//! reactor registration armed on the descriptor before the handle can close.
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use core::time::Duration;
+use std::sync::Arc;
 
 use axle_runtime::coro::RawSocketHandle;
 
-use super::blocking_wait::CloseFlag;
+use super::sock_shared::SockShared;
 use super::{
     accept_raw, millis_of, recv_raw, send_raw, sys, BlockingWait, Shutdown, SysError, SysResult,
 };
@@ -58,9 +60,9 @@ pub(crate) struct Sock {
     /// descriptor's: a connection installed into a socket after an earlier one
     /// was switched starts blocking whatever its holder last saw.
     nonblocking: AtomicBool,
-    /// Set once the owner closed the socket; shared with every worker waiting
-    /// on the descriptor, which holds the handle and not this value.
-    closed: CloseFlag,
+    /// The close marks and the right to close the descriptor, shared with every
+    /// worker waiting on it: a worker holds a lease, not this value.
+    shared: Arc<SockShared>,
     /// The bound [`Sock::set_timeouts`] put on one blocking read or write, in
     /// milliseconds, `0` for none — kept here because a worker's readiness
     /// wait does not honour the one the kernel holds.
@@ -68,7 +70,8 @@ pub(crate) struct Sock {
 }
 
 impl Drop for Sock {
-    /// Releases the descriptor **and the reactor registration armed on it**.
+    /// Releases the descriptor **and the reactor registration armed on it**;
+    /// the descriptor's close itself waits for any lease a worker still holds.
     ///
     /// The registration goes first: the handle is an integer, and a concurrent
     /// open can take that number the moment `close` releases it, so a release
@@ -79,15 +82,16 @@ impl Drop for Sock {
     /// so the last drop happens on the carrier whose queue held the key.
     fn drop(&mut self) {
         // A worker still waiting on the handle — its task torn down under it —
-        // stops at its next slice instead of reading a number a later open
-        // may reuse.
-        self.closed.set();
+        // stops at its next slice; its lease keeps the number from being
+        // reused until it has.
+        self.shared.mark_read_closed();
+        self.shared.mark_write_closed();
         // SAFETY: a scalar naming a handle this `Sock` still owns; the runtime
         // borrows it to look the registration up and dereferences nothing. A
         // thread that armed no handle has no registration to find and returns
         // without a syscall.
         unsafe { axle_io_release_socket(self.raw as i64) };
-        sys::close(self.raw);
+        self.shared.release_owner();
     }
 }
 
@@ -97,33 +101,51 @@ impl Sock {
         Sock {
             raw,
             nonblocking: AtomicBool::new(false),
-            closed: CloseFlag::default(),
+            shared: SockShared::new(raw),
             wait_limit_millis: AtomicU32::new(0),
         }
     }
 
-    /// Mark the socket closed by its owner. A blocking read waiting on it then
-    /// ends as end of stream, and a blocking write as [`SysError::Closed`],
-    /// within one readiness slice — whatever the platform does to a call
-    /// already in the kernel.
+    /// Mark the socket closed in both directions by its owner. A blocking read
+    /// waiting on it then ends as end of stream, and a blocking write as
+    /// [`SysError::Closed`], within one readiness slice — whatever the platform
+    /// does to a call already in the kernel.
     pub(crate) fn mark_closed(&self) {
-        self.closed.set();
+        self.mark_read_closed();
+        self.mark_write_closed();
     }
 
-    /// Whether the owner closed the socket.
-    pub(crate) fn is_closed(&self) -> bool {
-        self.closed.is_set()
+    /// Mark reads closed: a blocking read waiting on the socket ends as end of
+    /// stream, and a write is left alone.
+    pub(crate) fn mark_read_closed(&self) {
+        self.shared.mark_read_closed();
+    }
+
+    /// Mark writes closed: a blocking write waiting on the socket ends as
+    /// [`SysError::Closed`], and a read is left alone.
+    pub(crate) fn mark_write_closed(&self) {
+        self.shared.mark_write_closed();
+    }
+
+    /// Whether reads on the socket were closed by its owner.
+    pub(crate) fn is_read_closed(&self) -> bool {
+        self.shared.is_read_closed()
+    }
+
+    /// Whether writes on the socket were closed by its owner.
+    pub(crate) fn is_write_closed(&self) -> bool {
+        self.shared.is_write_closed()
     }
 
     /// What a worker needs to run a blocking read or write on this socket
-    /// without holding it: the handle, the close mark and the current bound.
+    /// without owning it: a lease that keeps the descriptor open, the close
+    /// marks it reads, and the current bound.
     pub(crate) fn blocking_wait(&self) -> BlockingWait {
         let millis = self.wait_limit_millis.load(Ordering::Acquire);
-        BlockingWait {
-            raw: self.raw,
-            closed: self.closed.clone(),
-            limit: (millis > 0).then(|| Duration::from_millis(u64::from(millis))),
-        }
+        BlockingWait::new(
+            self.shared.lease(),
+            (millis > 0).then(|| Duration::from_millis(u64::from(millis))),
+        )
     }
 
     /// The handle, for the reactor to arm. Borrowed, never transferred: the

@@ -86,7 +86,8 @@ a socket.
 | `native/net/sys/sys_unix/` | every unix socket call, `sockaddr` layout, `getaddrinfo`, `errno` wording |
 | `native/net/sys/sys_windows/` | the same for Winsock, plus `WSAStartup` |
 | `native/net/sys/mod.rs` | the operations above the seam, and `SysError` |
-| `native/net/sys/sock.rs` | `Sock` — an owned handle closed once, on `Drop`, carrying its close mark |
+| `native/net/sys/sock.rs` | `Sock` — an owned handle closed once, carrying its close marks |
+| `crates/5-stdlib/axle_stdlib/native/net/sys/sock_shared.rs` | the per-direction close marks, and the `Lease` that keeps a descriptor open for a worker |
 | `native/net/sys/blocking_wait.rs` | `BlockingWait` — the sliced readiness wait a worker runs |
 | `native/net/blocking.rs` | routing the blocking calls — the four socket verbs, name lookups, reachability probes, `Process.waitFor` — off the carrier |
 | `native/net/addr.rs` | addresses as octets, and their canonical RFC 5952 text |
@@ -147,21 +148,31 @@ descriptor's mode (`sys::BlockingWait`, `native/net/sys/blocking_wait.rs`). It
 waits for readiness for at most `POLL_SLICE_MILLIS` at a time — `select` on
 Windows, `poll` on unix — and enters `recv` or `send` only once the descriptor
 reports ready, so no call sits in the kernel where a close cannot reach it:
-Winsock's `shutdown` does not wake a `recv` already blocked in another thread,
-and the descriptor itself is not closed while a call still holds it. A
-"would block" after readiness — another reader took the bytes — waits again.
+Winsock's `shutdown` does not wake a `recv` already blocked in another thread.
+A "would block" after readiness — another reader took the bytes — waits again.
 
-- **The close mark.** `Socket.close()` raises the socket's close mark
+A blocking write is made non-blocking first: `SocketOutputStream.writeFrom`
+switches the descriptor to non-blocking (the mode `Sock` tracks) before it
+sends, so the kernel takes what fits and the rest waits in the sliced loop. A
+blocking `send` of more than the send buffer holds would sleep inside the
+kernel until the peer drained it, out of reach of the close mark.
+
+- **The close marks, one per direction.** `Socket.close()` raises both
   (`Sock::mark_closed`) before it shuts the descriptor down, and the last
-  owner's `Drop` raises it too. The worker reads it between slices and again
-  just before the syscall: a read it reaches ends as **end of stream (`0`)**, a
-  write with an error (`SysError::Closed`, an `IOException` at the surface —
-  `SysError::AlreadyClosed`, worded "the socket is closed", when the mark was
-  up before the write began, so a call made on a socket already given up is
-  not reported as a close that interrupted a wait). A
-  read error the close explains is end of stream as well — Winsock answers a
-  shut-down socket with `WSAESHUTDOWN` rather than `0`, and the answer must not
-  depend on whether `select` reports a locally shut-down socket as readable.
+  owner's `Drop` raises both too. `SocketInputStream.close()` raises the read
+  mark alone and `SocketOutputStream.close()` the write mark alone, each with
+  its `shutdown` — the write mark because Winsock's `shutdown(Send)` does not
+  wake a write parked on a peer that never reads, and a closed output stream is
+  owed the end of the writes under it. The worker reads its direction's mark
+  between slices and again just before the syscall: a read it reaches ends as
+  **end of stream (`0`)**, a write with an error (`SysError::Closed`, an
+  `IOException` at the surface — `SysError::AlreadyClosed`, worded "the socket
+  is closed", when the mark was up before the write began, so a call made on a
+  socket already given up is not reported as a close that interrupted a wait).
+  A read error the read mark explains is end of stream as well — Winsock
+  answers a shut-down socket with `WSAESHUTDOWN` rather than `0`, and the
+  answer must not depend on whether `select` reports a locally shut-down socket
+  as readable.
 - **The timeout.** The bound `setTimeoutMillis` sets is counted by the worker's
   loop, not left to the kernel, because a readiness wait does not honour
   `SO_RCVTIMEO` / `SO_SNDTIMEO`. Expiry is `SysError::TimedOut`; a write's bound
@@ -170,9 +181,20 @@ and the descriptor itself is not closed while a call still holds it. A
 
 ### What crosses to the worker
 
-The closure, the raw handle it names, the close mark (a shared flag) and the
-bound — never the `Sock`: the last owner's drop releases the reactor
+The closure, a lease on the descriptor (which also reads the close marks) and
+the bound — never the `Sock`: the last owner's drop releases the reactor
 registrations of the thread it runs on, and a worker armed none.
+
+- **A lease keeps the descriptor open without owning it.** `Sock::blocking_wait`
+  takes one from the state `Sock` shares with its workers (`SockShared`).
+  When the last `Sock` part drops under a worker — its task torn down mid-wait —
+  `Drop` still raises the marks and releases the reactor registration on its own
+  thread, but leaves `close(2)` to the last lease. Without that, the handle
+  number returned to the system while the worker could still pass it to a `recv`
+  or a `send`, and a concurrent open that reused it had a stranger read or write
+  its socket. The owner bit and the lease count are one atomic word, so the
+  owner's release and the last lease's drop decide on a single read-modify-write
+  which of them closes, once.
 
 - **The descriptor's owner stays in the task's frame.** The shared owner — an
   `Arc<Sock>` — is cloned out of the stream's table under the lock, and the
@@ -184,9 +206,10 @@ registrations of the thread it runs on, and a worker armed none.
   the thread the park stopped, and that same thread is the one whose round
   would settle the call — so a lock held across the park is a lock no one left
   can release.
-- **`close(2)` happens when the last owner goes**, with the reactor disarm that
-  goes with it: the plain `Socket.close()` when no call is in flight, the
-  parked call's own frame when one is.
+- **`close(2)` happens when the last holder goes**: the reactor disarm with the
+  last `Sock` part (the plain `Socket.close()` when no call is in flight, the
+  parked call's own frame when one is), the descriptor's close with the last
+  lease when a worker is still inside its wait.
 - **Only the count comes back.** The handle is the scalar a `Sock` answers
   with, never the `Sock` itself, so the worker hands nothing back but the
   count.

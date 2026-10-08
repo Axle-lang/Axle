@@ -57,6 +57,7 @@ compile_error!(
 
 mod blocking_wait;
 mod sock;
+mod sock_shared;
 
 // The seam's owned socket is named `sys::Sock` above it: the modules that use
 // it ask the seam for a socket, not for the file that defines one.

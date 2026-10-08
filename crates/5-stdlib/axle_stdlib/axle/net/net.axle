@@ -273,7 +273,11 @@ class SocketInputStream : Closeable {
         return bytesToString(buf, got as i64);
     }
 
-    /** Shuts down the read side and releases this stream handle. */
+    /**
+     * Shuts down the read side and releases this stream handle. A read
+     * already waiting on it answers end of stream; the write side is left
+     * open.
+     */
     pub extern "C" fn close(self) : void ! IOException;
 
     /**
@@ -357,7 +361,11 @@ class SocketOutputStream : Closeable {
      */
     pub extern "C" fn flush(self) : void ! IOException;
 
-    /** Shuts down the write side and releases this stream handle. */
+    /**
+     * Shuts down the write side and releases this stream handle. A write
+     * already waiting on it ends with an `IOException`, later writes are
+     * refused, and the read side is left open.
+     */
     pub extern "C" fn close(self) : void ! IOException;
 
     /**
@@ -471,7 +479,11 @@ class Socket : Closeable {
     /** Remote port this socket is connected to. */
     pub extern "C" fn getPort(self) : i32;
 
-    /** Closes the connection and releases the socket handle. */
+    /**
+     * Closes the connection and releases the socket handle. Both directions
+     * end: a read already waiting answers end of stream, a write already
+     * waiting ends with an `IOException`.
+     */
     pub extern "C" fn close(self) : void ! IOException;
 
     /**
