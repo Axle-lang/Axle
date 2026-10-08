@@ -80,8 +80,9 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   `Ternary` / `If` branch, a `Match` / `MatchType` arm body, or either
   operand of `??` (NullCoalesce) — routed through
   `HirExpr::as_control_flow` / `for_each_branch`
-- Passed to `spawn` (crosses the task boundary; each arg of a direct call
-  target escapes too)
+- Passed to `spawn` (crosses the task boundary; each launch argument escapes
+  too — `HirSpawn::launch_args`, whichever form the launch takes: a call, a
+  coroutine creation or a constructor)
 - **Read out through a field / index of a container, where that value
   then escapes.** A `obj.field` / `arr[i]` read whose value reaches an
   escape position (returned, thrown, `spawn`-captured) carries the
@@ -119,6 +120,18 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   container, not the child, is what a stack promotion would free under the
   returned pointer. Conservative: a slot that does not escape leaves its
   reassigned value free to promote.
+- **Stored from a loop into a slot declared outside it.** A fresh allocation
+  assigned to a local from inside a loop the local outlives stays off the stack
+  (one reused alloca would let the next iteration re-initialise the object the
+  reader holds) — and the allocation the slot was **declared** with stays off it
+  too (`keep_declaration_with_stores`, `escape/collector/mod.rs`). A reassigned
+  local's release is planned from its declaration's tier, so a declaration value
+  left alone on the stack beside heap- or arena-tier stores is neither reclaimed
+  at the overwrite nor destroyed at scope exit: its `drop()` never runs and the
+  `Shared<T>` it holds keeps its count. One tier for every value the slot holds
+  lets the later stages treat them alike; the arena sub-pass then promotes the
+  declaration value with its finalizer like the stores. The cost is a stack
+  promotion the declaration could have had.
 
 Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays a stack candidate.
 
@@ -237,6 +250,22 @@ A `new Holder(..)` node carries no call target, so it is answered by
 projected onto `TypeId` with the implicit `self` receiver peeled so the index
 lines up with the node's `args`. Both readers consult the body before the
 convention, or the two spellings of one program would get opposite verdicts.
+
+### A launch keeps its arguments too
+
+A `spawn` hands its arguments to a task that reads them for its whole run —
+longer than the frame that borrowed them. So a parameter this body passes to a
+launch is **retained** in the same table, whatever the launched body does with
+it (`crates/2-sema/axle_hir_facts/src/ownership/param/store_away/launch.rs`): left at "keeps nothing", the caller of this function
+would release, or stack-promote and pop, an object the task still reads, and
+`monitor_exclusion` would read its allocation as confined and drop the lock the
+task also takes. The rung is `Retained`, never `Sole` — the task does not take
+possession of what this body only borrowed — and three kinds of argument are not
+held: a `Shared<T>` (the launch raises its own count), a stdlib handle (an index
+the launch leaves open) and a type with no storage behind it. The price is a leak
+at the caller, where the other reading is a use after free under a live task. The
+*capture* the `spawn` walk performs on a local is another mechanism: it answers
+for the frame's own bindings, and a parameter has none.
 
 ### The fact does not stop at the function boundary
 

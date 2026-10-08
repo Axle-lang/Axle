@@ -56,6 +56,8 @@ use crate::place::alias;
 
 use super::keep::Keep;
 
+mod launch;
+
 /// `FunctionId.0` → parameter index → the rung of what the callee does with
 /// that parameter once it outlives the call.
 pub(crate) type StoreAwayTable = Vec<Vec<Keep>>;
@@ -373,6 +375,7 @@ impl HirVisit for Scan<'_> {
         match &e.kind {
             HirExprKind::Assign(a) => self.note(&a.target, &a.value),
             HirExprKind::Compound(c) => self.note(&c.target, &c.value),
+            HirExprKind::Spawn(spawn) => self.note_launch(spawn.launch_args()),
             // A parameter handed to a callee that retains it is retained here
             // too, and no reading of this body alone can say so.
             HirExprKind::Call(c) => {
@@ -937,6 +940,64 @@ fn link(n : Shared<Node>) : Node {
             vec![Keep::Retained],
             "the constructor co-owns, so `link` does not take `n`"
         );
+    }
+
+    const LAUNCH_FIXTURE: &str = "class Holder {
+    pub(file) n : i64;
+    constructor(n : i64) { self.n = n; }
+}
+fn read(h : Holder) : i64 { return h.n; }
+fn readShared(h : Shared<Holder>) : i64 { return h.n; }
+fn readNumber(n : i64) : i64 { return n; }
+fn readBuffer(xs : i32[]) : i64 { return xs.length; }
+fn direct(h : Holder) : i64 { return read(h); }
+fn start(h : Holder) : Future<i64> { return spawn read(h); }
+fn startShared(h : Shared<Holder>) : Future<i64> { return spawn readShared(h); }
+fn startNumber(n : i64) : Future<i64> { return spawn readNumber(n); }
+fn startBuffer(xs : i32[]) : Future<i64> { return spawn readBuffer(xs); }
+fn forward(h : Holder) : Future<i64> { return start(h); }
+";
+
+    /// A task reads the object it was launched on for its whole run, so the
+    /// borrowed parameter handed to a `spawn` is kept past the call — and not
+    /// taken: `Retained`, since the caller still owns the binding.
+    #[test]
+    fn test_build_marks_a_borrowed_parameter_handed_to_a_spawn_as_retained() {
+        let hir = analyze_code(LAUNCH_FIXTURE).expect("the guard program must compile");
+        assert_eq!(stored_keeps(&hir, "start"), vec![Keep::Retained]);
+    }
+
+    /// The control: the same callee reached by a plain call keeps nothing, so
+    /// the rung comes from the launch and not from the callee's body.
+    #[test]
+    fn test_build_leaves_a_parameter_handed_to_a_direct_call_unmarked() {
+        let hir = analyze_code(LAUNCH_FIXTURE).expect("the guard program must compile");
+        assert_eq!(stored_keeps(&hir, "direct"), vec![Keep::Nothing]);
+    }
+
+    /// A `Shared<T>` launch raises its own count, and a scalar has no storage
+    /// behind it: neither is something the caller must keep alive.
+    #[test]
+    fn test_build_leaves_a_shared_and_a_scalar_launch_argument_unmarked() {
+        let hir = analyze_code(LAUNCH_FIXTURE).expect("the guard program must compile");
+        assert_eq!(stored_keeps(&hir, "startShared"), vec![Keep::Nothing]);
+        assert_eq!(stored_keeps(&hir, "startNumber"), vec![Keep::Nothing]);
+    }
+
+    /// A buffer is stored by a field as the thing itself (`Sole`); a launch
+    /// only borrows it for the task's run, so the rung stops at `Retained`.
+    #[test]
+    fn test_build_reads_a_buffer_handed_to_a_spawn_as_retained_not_sole() {
+        let hir = analyze_code(LAUNCH_FIXTURE).expect("the guard program must compile");
+        assert_eq!(stored_keeps(&hir, "startBuffer"), vec![Keep::Retained]);
+    }
+
+    /// The retention crosses a forwarding edge: `forward` launches nothing
+    /// itself, and the caller of `forward` is still freed from under the task.
+    #[test]
+    fn test_build_carries_a_launch_retention_along_a_forwarding_edge() {
+        let hir = analyze_code(LAUNCH_FIXTURE).expect("the guard program must compile");
+        assert_eq!(stored_keeps(&hir, "forward"), vec![Keep::Retained]);
     }
 
     /// The store-away row of the function named `name`, which must exist.

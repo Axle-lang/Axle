@@ -219,14 +219,12 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                 self.mark_if_heap(inner);
             }
             HirExprKind::Spawn(spawn) => {
-                // The spawned expression and — when the target is a
-                // direct call — each of its arguments escape: the
-                // thunk captures them past the current frame.
+                // The spawned expression and each launch argument escape: the
+                // thunk captures them past the current frame, whichever form
+                // the launch takes.
                 self.mark_if_heap(&spawn.call);
-                if let HirExprKind::Call(call) = &spawn.call.kind {
-                    for arg in &call.args {
-                        self.mark_if_heap(arg);
-                    }
+                for arg in spawn.launch_args() {
+                    self.mark_if_heap(arg);
                 }
             }
             // No stack-escape decision here: leaves and reads carry no

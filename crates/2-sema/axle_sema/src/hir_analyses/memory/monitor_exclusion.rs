@@ -125,3 +125,64 @@ impl HirVisitMut for Stamper<'_> {
         walk_hir_stmt_mut(self, stmt);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use axle_hir::HirStmtKind;
+
+    use super::*;
+    use crate::tests::{analyze_code_uninlined, count_stmts};
+
+    const COUNTER: &str = "class Counter {
+    pub(file) n : i32;
+    constructor() { self.n = 0; }
+}
+";
+
+    fn vacuous_monitors(source: &str) -> usize {
+        let program = analyze_code_uninlined(source);
+        count_stmts(&program, "main", |kind| {
+            matches!(kind, HirStmtKind::Synchronized(s)
+                if matches!(s.exclusion, MonitorExclusion::Vacuous))
+        })
+    }
+
+    /// The object is handed to a function that launches a task on its borrowed
+    /// parameter, so the task locks it too: the exclusion is observable. Read as
+    /// confined, the caller's monitor is dropped and the two bodies race.
+    #[test]
+    fn test_a_monitor_on_an_object_launched_through_a_parameter_stays_observable() {
+        let source = format!(
+            "{COUNTER}
+fn bump(c : Counter) : i32 {{
+    synchronized (c) {{ c.n = c.n + 1; }}
+    return 0;
+}}
+fn launch(c : Counter) : Future<i32> {{ return spawn bump(c); }}
+fn main() : i32 {{
+    let c : Counter = new Counter();
+    let f : Future<i32> = launch(c);
+    synchronized (c) {{ c.n = c.n + 1; }}
+    return await f;
+}}
+"
+        );
+        assert_eq!(vacuous_monitors(&source), 0);
+    }
+
+    /// The control: the same monitor on an object nothing launches stays elided,
+    /// so the test above is about the launch and not about every monitor.
+    #[test]
+    fn test_a_monitor_on_an_object_no_task_reaches_is_still_vacuous() {
+        let source = format!(
+            "{COUNTER}
+fn main() : i32 {{
+    let c : Counter = new Counter();
+    synchronized (c) {{ c.n = c.n + 1; }}
+    return c.n;
+}}
+"
+        );
+        assert_eq!(vacuous_monitors(&source), 1);
+    }
+}

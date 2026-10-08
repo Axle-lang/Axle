@@ -416,15 +416,13 @@ impl<'a> HirVisit for FrameWalker<'a> {
             HirExprKind::Assign(a) => self.handle_assign(&a.target, &a.value),
             HirExprKind::Compound(c) => self.handle_assign(&c.target, &c.value),
             HirExprKind::Spawn(spawn) => {
-                // The spawned expression (and a direct call's args) crosses the
+                // The spawned expression and each launch argument cross the
                 // thread boundary: an arena is per-frame, so another thread
                 // would read it after the frame resets. Mirror of the stack
                 // pass, which marks the same set.
                 self.mark_frame(&spawn.call);
-                if let HirExprKind::Call(call) = &spawn.call.kind {
-                    for arg in &call.args {
-                        self.mark_frame(arg);
-                    }
+                for arg in spawn.launch_args() {
+                    self.mark_frame(arg);
                 }
             }
             HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {

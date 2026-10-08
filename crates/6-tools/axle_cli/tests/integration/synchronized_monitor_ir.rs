@@ -26,6 +26,11 @@ const CONFINED: &str =
 const SHARED: &str =
     "tests/samples/compile_pass/concurrency/synchronized_shared_counter_threads.axle";
 
+/// A counter `main` locks and also hands, through a borrowing parameter, to a
+/// task that locks it — the exclusion is observable.
+const LAUNCHED: &str =
+    "tests/samples/compile_pass/concurrency/synchronized_on_an_object_launched_through_a_parameter.axle";
+
 /// The body of `main`, so a shim `declare` elsewhere in the module is not read
 /// as a call.
 fn main_body(ir: &str) -> String {
@@ -78,6 +83,19 @@ fn test_the_confined_sample_still_does_its_work() {
     );
 }
 
+/// A task launched through a parameter the launching function borrows still
+/// contends for the object: the monitor in `main` is taken, not elided as if
+/// the allocation were confined to the frame.
+#[test]
+fn test_a_monitor_on_an_object_launched_through_a_parameter_keeps_its_lock() {
+    let body = raw_main_of(LAUNCHED);
+    assert!(
+        body.lines()
+            .any(|l| l.contains(" call ") && l.contains("@axle_mutex_lock")),
+        "the monitor on an object a task also locks was elided:\n{body}"
+    );
+}
+
 /// The elision must not reach a monitor another thread can contend for. Four
 /// `Thread::run` workers guard one `Shared<Counter>`, so the lock is load
 /// bearing and must survive in the worker's body.
@@ -85,8 +103,10 @@ fn test_the_confined_sample_still_does_its_work() {
 fn test_a_shared_monitor_keeps_its_lock() {
     let path = workspace_root().join(SHARED);
     let ir = emit_ir_raw(&path, OptLevel::O1).expect("the shared sample compiles");
+    // A `declare` names the symbol without anything calling it.
     assert!(
-        ir.contains("@axle_mutex_lock"),
+        ir.lines()
+            .any(|l| l.contains(" call ") && l.contains("@axle_mutex_lock")),
         "a `Shared<T>` monitor lost its lock — the elision went too far"
     );
 }
