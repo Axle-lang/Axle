@@ -51,19 +51,28 @@ fn test_atomic_methods_do_not_call_their_native_shim() {
     );
 }
 
-/// The instructions are there, so the absence above is not an empty body.
+/// The instructions are there, so the absence above is not an empty body — and
+/// every one carries the strongest ordering, since a weaker one would still
+/// answer right on a test machine and race on another.
 #[test]
-fn test_atomic_methods_emit_the_hardware_instructions() {
+fn test_atomic_methods_emit_the_hardware_instructions_sequentially_consistent() {
     let body = raw_main();
-    for needle in [
-        "atomicrmw add",
-        "atomicrmw sub",
-        "atomicrmw xchg",
-        "cmpxchg",
-        "load atomic",
-        "store atomic",
+    for (needle, ordering) in [
+        ("atomicrmw add", "seq_cst"),
+        ("atomicrmw sub", "seq_cst"),
+        ("atomicrmw xchg", "seq_cst"),
+        ("cmpxchg", "seq_cst seq_cst"),
+        ("load atomic", "seq_cst"),
+        ("store atomic", "seq_cst"),
     ] {
-        assert!(body.contains(needle), "main holds no `{needle}`:\n{body}");
+        let sites: Vec<&str> = body.lines().filter(|l| l.contains(needle)).collect();
+        assert!(!sites.is_empty(), "main holds no `{needle}`:\n{body}");
+        for site in sites {
+            assert!(
+                site.contains(ordering),
+                "`{needle}` is not `{ordering}`:\n{site}"
+            );
+        }
     }
 }
 

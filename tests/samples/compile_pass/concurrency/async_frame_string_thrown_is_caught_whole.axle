@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// A heap string local live across a suspension and handed to a `throw` reaches
+// the catch whole: the throw clears the frame slot as the exception takes the
+// buffer, and the catch reads the thrown string intact. Not marked
+// ALLOC_BALANCED: the exception object's `message` buffer is not released when
+// the caught exception is freed, so the count cannot balance yet.
+//
+// exit codes:
+//  1 — the throwing call returned
+//  2 — the caught exception no longer carried the thrown string
+use std::concurrent::Async;
+
+exception Boom {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+async fn outer(tag : string) : i32 ! Boom {
+    let label : string = tag + "!";
+    await Async::sleep(1);
+    throw Boom(label);
+}
+
+fn main() : i32 {
+    let g : Future<i32> = outer("y");
+    try {
+        let m : i32 = await g;
+        return 1;
+    } catch e : Boom {
+        if (e.message != "y!") { return 2; }
+    }
+    return 0;
+}
