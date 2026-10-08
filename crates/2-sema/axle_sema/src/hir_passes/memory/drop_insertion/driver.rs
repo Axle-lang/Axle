@@ -21,13 +21,12 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir::visitor::{self, HirStmtRewrite, HirVisitMut};
+use axle_hir::visitor::HirStmtRewrite;
 use axle_hir::{
-    collect_binding_writes, naming, FunctionId, HirExpr, HirFunction, HirFunctionKind, HirNodeId,
+    collect_binding_writes, naming, FunctionId, HirFunction, HirFunctionKind, HirNodeId,
     HirProgram, HirType, HirTypeDef, LocalId, NodeIdAllocator, PassId, PointerNullability, Reason,
     Stamped, TypeId, TypeIndices, UnwindCleanups,
 };
-use axle_hir_facts::cfg::unwind;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
@@ -37,12 +36,14 @@ use super::collectors::collect_owning_enums;
 use super::field_plan::FieldPlan;
 use super::field_store::FieldStoreRule;
 use super::moved_out::{collect_moved_out, TeardownFacts};
+use super::net_zero_alias::NetZeroSources;
 use super::release_audit;
 use super::release_order::shared_alias_roots;
 use super::returns_fresh::{self, ReturnedStorage};
 use super::scope::ScopeSerial;
 use super::string_reclaim::{CalleeFacts, StringAccumulators};
 use super::unwind_reach::Raised;
+use super::unwind_stamp::stamp_node_unwind_cleanups;
 use super::walker::{stamped_local_ids, Walker};
 use super::withheld::{withheld_by_name, withheld_ledger};
 use super::{
@@ -218,40 +219,6 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     stamp_node_unwind_cleanups(program, &unwind_stamps);
 }
 
-/// Copy each unwind-cleanup snapshot onto the raising node it was keyed by.
-///
-/// The working set is keyed by every raising *site* — a call, a constructor
-/// allocation, an `Await` / `AwaitTimeout`, a `spawn` — and each of those node
-/// shapes carries the list itself ([`axle_hir_facts::cfg::unwind`]). A node the
-/// walk never reaches keeps the unstamped state, which replays nothing: a leak on
-/// the throwing path, never a second release of a binding the normal path
-/// already dropped.
-pub(super) fn stamp_node_unwind_cleanups(
-    program: &mut HirProgram,
-    stamps: &HashMap<HirNodeId, UnwindCleanups>,
-) {
-    if stamps.is_empty() {
-        return;
-    }
-    let mut w = UnwindStamper { stamps };
-    for f in &mut program.functions {
-        visitor::walk_hir_block_mut(&mut w, &mut f.body);
-    }
-}
-
-struct UnwindStamper<'a> {
-    stamps: &'a HashMap<HirNodeId, UnwindCleanups>,
-}
-
-impl HirVisitMut for UnwindStamper<'_> {
-    fn visit_expr(&mut self, expr: &mut HirExpr) {
-        if let Some(cleanups) = self.stamps.get(&expr.id) {
-            unwind::set_node_unwind_cleanups(expr, &cleanups.stmts, cleanups.id);
-        }
-        visitor::walk_hir_expr_mut(self, expr);
-    }
-}
-
 /// The read-only, program-level lookup tables every per-function rewrite
 /// shares: the destructor registry, per-callee parameter ownership +
 /// method-dispatch table (move/borrow-aware `moved_out`), and the
@@ -367,6 +334,7 @@ pub(super) fn rewrite_function(
     );
     let net_zero_pairs = stamped_local_ids(f, |l| l.refcount_pair_is_net_zero);
     let shared_roots = shared_alias_roots(f, &local_tys, &net_zero_pairs, &rebound_locals);
+    let net_zero_sources = NetZeroSources::of_function(f, &net_zero_pairs);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
@@ -379,6 +347,7 @@ pub(super) fn rewrite_function(
         fn_span: f.span,
         dtor_elided_containers,
         net_zero_pairs,
+        net_zero_sources,
         shared_roots,
         ruled_out: HashSet::new(),
         unwind_sets: HashMap::new(),

@@ -149,6 +149,8 @@ the target returns (`hir_codegen/concurrency/discard.rs`, reading the stamped
 | an `Owned` object | its class destructor then `libc::free`, behind a null guard (`array_free::emit_dtor_then_free` — the same dtor-then-free path the slot walk and `DropOwnedObject` take — through its `FreeDoor::Detached` door) |
 | a `Shared<T>` | `axle_refcount_decrement`, then on the last drop the destructor and `axle_shared_free` |
 | a `string` | `axle_string_free` |
+| a dynamic `T[]` | the element walk, then the buffer (`HirSpawn::result_release`, `release_one`), behind the exception flag |
+| a struct with a destructor | the destructor over a spill of the returned value (same stamp and door), behind the exception flag |
 
 The release is owed only when the entry hands its caller ownership of the
 value — `hir_analyses::thread_result_release` reads `returns_fresh_alloc` /
@@ -157,8 +159,8 @@ leaves it to the frame that passed it, released once. An object argument never
 reaches this question: a class parameter is borrowed, and returning it is
 rejected as an escape from its owner.
 
-Left alone: a shape with no runtime release (a value struct with owned fields,
-an owned array, a handle class), and an entry not proven to transfer. That is a
+Left alone: a shape with no stamped release (a tuple with owned fields, a handle
+class), and an entry not proven to transfer. That is a
 leak, never a second release or a free through the wrong primitive.
 
 **Generic stdlib collections — owned element teardown.**
@@ -337,6 +339,8 @@ The returned expression is evaluated *after* the exit chain runs, so an owning l
 | **POD** value reading an owning local | `return buf.length` | hoist the scalar into a temp, free **every** owning local, return the temp | a scalar can't alias freed storage |
 | **non-POD**, reads a local *not aliasing it* — a scratch passed as a **borrowed** argument to a callee **proven to mint its own buffer** (an `OwnedStringProducers` callee, such as `bytesToString`, which copies the bytes) | `return bytesToString(buffer, n)` | hoist the result into a temp, free every owning local except the genuinely-escaping ones (`collect_exit_escaping_locals`), return the temp | a result that reaches no operand's storage leaves `buffer` freeable — without this the scratch leaks on every call |
 | otherwise — the read may alias the result | `return buffer` | skip the free (kept live past the cleanup), return the value directly | freeing would risk returning a dangling pointer |
+
+"Reads a local" includes a read through a **net-zero** `Shared<T>` alias (`let alias = cur;` read once as a projection receiver): the alias owes no release, but the value it projects lives in the object `cur` releases, so returning a field of the alias hoists the value into a temp ahead of the source's decrement (the block-tail exit does the same). Guard: `tests/samples/compile_pass/memory/net_zero_alias_projection_returned.axle`.
 
 ## Owned-local cleanup on a propagated exception
 

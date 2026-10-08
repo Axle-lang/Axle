@@ -83,6 +83,7 @@ impl Fixture {
             local_tys: HashMap::new(),
             local_nullability: HashMap::new(),
             net_zero_pairs: HashSet::new(),
+            net_zero_sources: Default::default(),
             shared_roots: HashMap::new(),
             ruled_out: HashSet::new(),
             unwind_sets: HashMap::new(),

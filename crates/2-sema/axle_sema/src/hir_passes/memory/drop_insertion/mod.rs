@@ -24,7 +24,7 @@
 //! - **the shared-borrow fact tables** — `collectors` (the program-level
 //!   collectors), `owned_object`, `closure_env`, `field_plan` / `field_store`,
 //!   `own_params`, `returns_fresh`, `moved_out`, `elem_ownership`,
-//!   `join_ownership`, `borrow_alias`, `withheld`, `unwind_reach` /
+//!   `join_ownership`, `borrow_alias`, `net_zero_alias`, `withheld`, `unwind_reach` /
 //!   `terminates`, `realias`;
 //! - **the per-function walk** — `walker` plus the `impl Walker` steps:
 //!   `handle_stmt`, `handle_decl`, `handle_return`, `walker_ops`, `block_tail`,
@@ -77,6 +77,7 @@ mod local_cfg;
 mod local_flow;
 mod local_reclaim;
 mod moved_out;
+mod net_zero_alias;
 mod own_params;
 mod owned_object;
 mod realias;
@@ -95,6 +96,7 @@ mod test_support;
 mod tests;
 mod transferred;
 mod unwind_reach;
+mod unwind_stamp;
 mod walker;
 mod walker_ops;
 mod withheld;

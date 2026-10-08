@@ -37,6 +37,7 @@ use super::closure_env::ClosureEnvDrop;
 use super::collectors::PlaceRoot;
 use super::field_plan::FieldPlan;
 use super::field_store::FieldStoreRule;
+use super::net_zero_alias::NetZeroSources;
 use super::release::{Backed, FieldReaders, ReleasePlan, Withheld};
 use super::returns_fresh::ReturnedStorage;
 use super::scope::{CleanupScope, ScopeSerial};
@@ -94,6 +95,10 @@ pub(super) struct Walker<'a> {
     /// two see different bodies and a recomputation could take the dec without
     /// the inc.
     pub(super) net_zero_pairs: HashSet<LocalId>,
+    /// What each of those aliases reads through, so an exit that reads one also
+    /// reads the binding whose release would free it — see
+    /// [`Self::reads_through`].
+    pub(super) net_zero_sources: NetZeroSources,
     /// The source of each `Shared<T>` alias's share — see
     /// [`shared_alias_roots`]. Read by [`Self::mark_release_order`].
     pub(super) shared_roots: HashMap<LocalId, LocalId>,

@@ -10,14 +10,12 @@
 // a worker registered, 103 or 203 by which rewound first; any other value means
 // a context rewound a mark not its own.
 //
-// `hits` is six of eight constructions, and the two missing are a known leak,
-// not a contract: `prev` is declared by a stack-tier value and overwritten by
-// arena-tier stores, the release is planned from the declaration's tier, and no
-// reclaim is emitted at the stores — so each worker's declaration value (100,
-// 200) is neither freed nor destroyed. The three arena values per worker run
-// their finalizers in the task's rewind. The check pins six so that a change to
-// that leak goes red here; once the overwritten value is released by its own
-// tier, every destructor runs and the check must read eight.
+// `hits` is eight: four constructions per worker, the declaration value and the
+// three stores. `prev` is overwritten from a loop it outlives, so the stores
+// cannot sit on the stack, and the declaration value is kept off it too — one
+// tier for every value the slot holds. All four are arena objects, so all four
+// run their finalizers in the task's rewind. A declaration value left on the
+// stack beside arena stores is released by no one, and the count reads six.
 
 class Counter {
     pub(file) hits : i64;
@@ -73,7 +71,7 @@ fn main() : i32 {
     let y : i64 = await b;
     if (x != 410) { return 1; }
     if (y != 810) { return 2; }
-    if (ctr.hits != 6) { return 4; }
+    if (ctr.hits != 8) { return 4; }
     if (ctr.first != 103 && ctr.first != 203) { return 3; }
     return 0;
 }

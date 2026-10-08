@@ -19,7 +19,6 @@ use axle_hir::{
 
 use axle_hir_facts::cfg::unwind;
 
-use super::collectors::collect_locals;
 use super::unwind_reach::{self, Raised};
 use super::{terminates, CleanupEntry, Walker};
 
@@ -276,12 +275,13 @@ impl Walker<'_> {
     /// the value it produces (`escaping`) — a scratch passed borrowed into
     /// the returned call. Such a binding is freeable, but only once the
     /// value is evaluated, so its presence drives the return-value hoist.
+    /// A net-zero alias counts as a read of the binding it stands for.
     pub(super) fn reads_freeable_owning_binding(
         &self,
         expr: &HirExpr,
         escaping: &HashSet<LocalId>,
     ) -> bool {
-        let read = collect_locals(expr);
+        let read = self.reads_through(expr);
         self.scopes
             .iter()
             .flat_map(|s| s.releases())

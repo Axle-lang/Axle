@@ -20,8 +20,8 @@ use axle_hir::{
 };
 
 use super::{
-    collectors::{collect_exit_escaping_locals, collect_locals},
-    terminates, CleanupEntry, CleanupScope, ScopeSerial, Walker,
+    collectors::collect_exit_escaping_locals, terminates, CleanupEntry, CleanupScope, ScopeSerial,
+    Walker,
 };
 use crate::error::SemanticError;
 
@@ -70,7 +70,7 @@ impl Walker<'_> {
         let (Some(result), Some(frame)) = (&block.result, self.scopes.last()) else {
             return false;
         };
-        let read = collect_locals(result);
+        let read = self.reads_through(result);
         let reads_something = !read.is_empty() || self.exit_may_read_adopted();
         let releases_something = frame.releases().next().is_some();
 
