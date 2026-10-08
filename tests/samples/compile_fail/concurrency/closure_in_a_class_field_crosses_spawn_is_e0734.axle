@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0734
+// A capturing closure stored in a field crosses `spawn` inside the object
+// holding it, and its environment is the creating frame's: `start` returns
+// before the task calls it.
+
+class Cell {
+    pub(file) v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+class FBox {
+    pub(file) f : () => i32;
+    constructor(f : () => i32) { self.f = f; }
+}
+
+fn apply(b : FBox) : i32 {
+    let g = b.f;
+    return g();
+}
+
+fn start(k : i32) : Future<i32> {
+    let c : Shared<Cell> = new shared Cell(k);
+    let b : FBox = new FBox(() => k * 10 + c.v);
+    return spawn apply(b);
+}
+
+fn main() : i32 {
+    let f = start(3);
+    return await f - 33;
+}

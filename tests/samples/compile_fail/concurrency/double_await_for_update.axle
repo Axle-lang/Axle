@@ -1,6 +1,6 @@
 // EXPECT_ERROR: E0510
-// A C-style `for` update runs on every iteration. Joining the same
-// one-shot `Task<T>` handle in the update drains it on the first pass and
+// A C-style `for` update runs on every iteration. Awaiting the same
+// one-shot `Future<T>` handle in the update drains it on the first pass and
 // re-reads a drained promise on the second — a double-await. The linear
 // analyser must visit the `for` update (not only the body), so the
 // second-iteration re-consume is rejected.
@@ -10,9 +10,9 @@ fn work() : i32 {
 }
 
 fn main() : void {
-    let f : Task<i32> = spawn work();
+    let f : Future<i32> = spawn work();
     let acc : i32 = 0;
-    for (let i : i32 = 0; i < 2; acc = acc + f.join()) {
+    for (let i : i32 = 0; i < 2; acc = acc + await f) {
         acc = acc + 1;
     }
     println(acc);

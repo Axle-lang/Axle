@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0734
+// A struct copies its fields into the task's argument block, the closure
+// among them — and the closure's environment stays the creating frame's.
+
+struct FBox {
+    pub(file) f : () => i32;
+}
+
+fn apply(b : FBox) : i32 {
+    let g = b.f;
+    return g();
+}
+
+fn start(k : i32) : Future<i32> {
+    let b : FBox = FBox { f: () => k * 10 };
+    return spawn apply(b);
+}
+
+fn main() : i32 {
+    let f = start(3);
+    return await f - 30;
+}

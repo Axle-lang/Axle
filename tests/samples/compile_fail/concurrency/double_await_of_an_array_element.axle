@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0510
+// An element of a handle array at a constant index is its own one-shot slot:
+// awaiting `fs[0]` twice drains it twice.
+
+fn id(i : i32) : i32 { return i; }
+
+fn main() : i32 {
+    let fs : Future<i32>[2];
+    fs[0] = spawn id(1);
+    fs[1] = spawn id(2);
+    let a : i32 = await fs[0];
+    let b : i32 = await fs[0];
+    return a + b + await fs[1];
+}

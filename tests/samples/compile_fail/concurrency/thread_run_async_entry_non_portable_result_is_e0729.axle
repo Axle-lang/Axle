@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0729
+// A `Thread` entry that is an `async fn` is driven to its result by the
+// thread, and that result crosses the coroutine's own handle on the way: it
+// needs the uniform `i64` transport every awaited value rides. A SIMD vector
+// has none, so the launch is refused here rather than by the code generator.
+use std::concurrent::Async;
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+async fn makeVec() : i32x4 {
+    await Async::sleep(1);
+    return i32x4.splat(1);
+}
+
+fn main() : i32 ! IllegalStateException {
+    let t : Thread = Thread::run(makeVec);
+    t.join();
+    return 0;
+}
