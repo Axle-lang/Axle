@@ -289,7 +289,7 @@ impl AxleString {
     /// pointer and the replacement codepoint `"\u{FFFD}"` on invalid
     /// UTF-8 so callers can distinguish "empty" from "corrupt".
     /// Hand the string's pointer off as an `i64` — the widened
-    /// `Future<string>` payload an IO future resolves to. Ownership
+    /// `Future<string>` payload an IO wait resolves to. Ownership
     /// transfers to the consumer (the await side reads it as a
     /// regular Axle string).
     pub fn into_raw_i64(self) -> i64 {

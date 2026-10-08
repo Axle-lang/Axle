@@ -19,7 +19,7 @@
 //! Every destructor runs **outside** the single-mutator state borrow: it is
 //! user code and may allocate in this very arena.
 
-use super::state::with_state;
+use super::state::{with_state, ArenaState};
 use super::ArenaFinalizer;
 
 /// Register `dtor` to run on `ptr` before the arena recycles the chunk it
@@ -110,6 +110,26 @@ pub(super) fn run_finalizers_above(watermark: usize) {
             state.finalizers.split_off(at)
         })
     };
+    run_pending(pending);
+}
+
+/// Run every destructor a parked context's arena still holds, and drain them.
+///
+/// The list is a property of the *state*, not of the thread's live one: a
+/// context that yielded with resources registered takes them with it, and a
+/// state dropped without this call skips exactly the teardowns the list exists
+/// to preserve — the same debt [`super::state::teardown`] settles for the
+/// thread's own arena.
+pub(super) fn run_all_finalizers(state: &mut ArenaState) {
+    run_pending(core::mem::take(&mut state.finalizers));
+}
+
+/// Run a drained list, most recent first.
+///
+/// Drained before the first call, and run outside every state borrow: a
+/// destructor is user code and may allocate in the very arena being rewound —
+/// see [`axle_arena_run_finalizers_to`].
+fn run_pending(pending: Vec<(*mut u8, ArenaFinalizer)>) {
     for (ptr, dtor) in pending.into_iter().rev() {
         // `dtor` is a safe `extern "C" fn` value resolved by codegen for the
         // class of the object at `ptr`; calling it needs no `unsafe` of its

@@ -27,6 +27,8 @@ use core::fmt::Write as _;
 use crate::halt;
 use crate::printf::axle_libc_stderr;
 use crate::stackfmt::StackStr;
+#[cfg(windows)]
+use crate::win32;
 
 /// How much of one diagnostic line is kept.
 ///
@@ -45,8 +47,9 @@ const TRUNCATION_MARKER: &str = " …";
 /// What every line the runtime writes on its own account starts with — an
 /// abort, a fault, a trap, an uncaught exception, a throw it narrates — so it
 /// reads apart from whatever the program printed before it. Prepended by
-/// [`abort_with_diag`] and [`report`], once: a caller passes the sentence
-/// alone, and the prefix cannot drift between two spellings of it.
+/// [`abort_with_diag`], [`abort_from_fault`] and [`report`], once: a caller
+/// passes the sentence alone, and the prefix cannot drift between two
+/// spellings of it.
 ///
 /// [`diag_eprint`] adds nothing: its callers are report lines a harness parses
 /// under a prefix of their own.
@@ -67,20 +70,20 @@ fn compose(args: fmt::Arguments<'_>) -> DiagLine {
     line
 }
 
-/// The line the runtime writes on its own account for `args`:
-/// [`RUNTIME_LINE_PREFIX`], then the caller's sentence.
+/// The line the runtime writes on its own account for `args`: [`RUNTIME_LINE_PREFIX`],
+/// then the caller's sentence.
 fn prefixed_line(args: fmt::Arguments<'_>) -> DiagLine {
     compose(format_args!("{RUNTIME_LINE_PREFIX}{args}"))
 }
 
 /// Write `line` and its terminator to libc's stderr in one write.
 ///
-/// One write because stderr is unbuffered: two are two syscalls and a point
-/// where another thread's line lands between them. The terminator takes the
-/// spare last byte of a buffer one byte longer than a line, never a byte of the
-/// line, for the reason [`compose`] stamps its marker: it must not be what the
-/// overrun eats. Without it the next diagnostic — or the shell prompt —
-/// continues this line.
+/// One write because stderr is unbuffered: two are two syscalls and a point where
+/// another thread's line lands between them. The terminator takes the spare last
+/// byte of a buffer one byte longer than a line, never a byte of the line, for
+/// the reason [`compose`] stamps its marker: it must not be what the overrun
+/// eats. Without it the next diagnostic — or the shell prompt — continues this
+/// line.
 fn eprint_line(line: &DiagLine) {
     let bytes = line.as_bytes();
     let mut out = [0u8; DIAG_LINE_BYTES + 1];
@@ -99,9 +102,9 @@ pub(crate) fn diag_eprint(args: fmt::Arguments<'_>) {
     eprint_line(&compose(args));
 }
 
-/// [`diag_eprint`] of `args` behind [`RUNTIME_LINE_PREFIX`], without stopping:
-/// the line a trap or an uncaught exception writes before its own `exit`, or
-/// one a throw path narrates. `args` is the sentence alone, with no prefix.
+/// [`diag_eprint`] of `args` behind [`RUNTIME_LINE_PREFIX`], without stopping: the
+/// line a trap or an uncaught exception writes before its own `exit`, or one a
+/// throw path narrates. `args` is the sentence alone, with no prefix.
 pub(crate) fn report(args: fmt::Arguments<'_>) {
     eprint_line(&prefixed_line(args));
 }
@@ -145,6 +148,40 @@ pub(crate) fn abort_with_diag(args: fmt::Arguments<'_>) -> ! {
     halt::abort()
 }
 
+/// [`abort_with_diag`] for a caller inside a fault handler: the line is written
+/// with the platform's raw write instead of through libc's stream.
+///
+/// The stream's lock may be held by the very code the fault interrupted — a
+/// `printf` that recursed off the end of a task's stack — so writing through it
+/// deadlocks instead of stopping. The raw write takes no lock and is
+/// async-signal-safe; the buffered bytes it skips are ones an abort discards.
+///
+/// The line carries [`RUNTIME_LINE_PREFIX`] like every other abort's; composing it
+/// stays on the stack, so the fault path still allocates nothing.
+pub(crate) fn abort_from_fault(args: fmt::Arguments<'_>) -> ! {
+    let line = prefixed_line(args);
+    raw_eprint(line.as_bytes());
+    raw_eprint(b"\n");
+    halt::abort()
+}
+
+/// Write `bytes` to the process's error descriptor with no lock and no buffer.
+#[cfg(unix)]
+fn raw_eprint(bytes: &[u8]) {
+    // SAFETY: `write(2)` on the standard error descriptor with a live buffer of
+    // `bytes.len()` bytes; a short or failed write is dropped, for the reason
+    // `eprint_bytes` gives.
+    unsafe {
+        libc::write(libc::STDERR_FILENO, bytes.as_ptr().cast(), bytes.len());
+    }
+}
+
+/// Write `bytes` to the process's error handle with no lock and no buffer.
+#[cfg(windows)]
+fn raw_eprint(bytes: &[u8]) {
+    win32::write_stderr_unbuffered(bytes);
+}
+
 #[cfg(test)]
 mod tests {
     use core::str;
@@ -153,12 +190,32 @@ mod tests {
 
     /// What [`diag_eprint`] hands [`eprint_bytes`], without the stream.
     fn composed(args: fmt::Arguments<'_>) -> Vec<u8> {
-        let mut line = DiagLine::new();
-        let _ = line.write_fmt(args);
-        line.mark_truncated(TRUNCATION_MARKER);
-        let mut out = line.as_bytes().to_vec();
+        let mut out = compose(args).as_bytes().to_vec();
         out.push(b'\n');
         out
+    }
+
+    /// An abort line carries the prefix exactly once, ahead of the caller's
+    /// sentence — the caller passes none of its own.
+    #[test]
+    fn test_prefixed_line_prefixes_the_sentence_once() {
+        let line = prefixed_line(format_args!("task {} left its stack", 7));
+        assert_eq!(
+            line.as_str(),
+            format!("{RUNTIME_LINE_PREFIX}task 7 left its stack"),
+            "the abort prefix is the runtime's to add, once"
+        );
+    }
+
+    /// The prefix counts against the bound like the sentence does, so an
+    /// over-long abort sentence is still clipped and still marked.
+    #[test]
+    fn test_prefixed_line_keeps_the_bound_and_the_marker() {
+        let long = "x".repeat(DIAG_LINE_BYTES * 2);
+        let line = prefixed_line(format_args!("{long}"));
+        assert!(line.as_str().starts_with(RUNTIME_LINE_PREFIX));
+        assert!(line.as_str().ends_with(TRUNCATION_MARKER));
+        assert!(line.as_bytes().len() <= DIAG_LINE_BYTES);
     }
 
     /// A line that fits is written whole, terminated, with no marker.

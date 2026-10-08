@@ -21,7 +21,7 @@ use std::{env, fs};
 
 use axle_ast::{AxleType, DeclarationKind, Program};
 use axle_common::abi::runtime_symbol;
-use axle_common::target::{Arch, Platform, TargetFacts};
+use axle_common::target::TargetFacts;
 use axle_hir::query::borrowed_return::returns_receiver_field;
 use axle_hir::stdlib_metadata::{
     HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
@@ -402,7 +402,7 @@ fn run_pipeline() -> Result<(), String> {
             .map_err(|e| format!("write {}: {}", native_ir_path.display(), e))?;
     }
 
-    let target = blob_target()?;
+    let target = TargetFacts::of_cargo_build_env().map_err(|e| e.to_string())?;
     let mut modules: Vec<String> = Vec::new();
     let mut compiled: Vec<RuntimeModule> = Vec::new();
 
@@ -459,24 +459,6 @@ fn run_pipeline() -> Result<(), String> {
 
     Ok(())
 }
-
-/// The target `runtime.bc` is compiled for: the one cargo builds this crate
-/// for, never the machine running this script. A cross-built compiler embeds
-/// the blob, and one compiled for the build host carries that host's triple,
-/// layout and `@target(…)` selection into every program it compiles.
-fn blob_target() -> Result<TargetFacts, String> {
-    let os = env::var(CARGO_TARGET_OS).map_err(|_| format!("{} not set", CARGO_TARGET_OS))?;
-    let arch = env::var(CARGO_TARGET_ARCH).map_err(|_| format!("{} not set", CARGO_TARGET_ARCH))?;
-    Ok(TargetFacts::new(
-        Platform::of_rust_target_os(&os),
-        Arch::of_rust_target_arch(&arch),
-    ))
-}
-
-/// Cargo's `target_os` of the crate being built, handed to its build script.
-const CARGO_TARGET_OS: &str = "CARGO_CFG_TARGET_OS";
-/// Cargo's `target_arch` of the crate being built, handed to its build script.
-const CARGO_TARGET_ARCH: &str = "CARGO_CFG_TARGET_ARCH";
 
 fn parse_to_hir(
     path: &Path,
@@ -627,6 +609,9 @@ fn exported_functions(hir: &HirProgram) -> Vec<HirFunctionExport> {
             // body exists.
             returns_borrowed_field: returns_receiver_field(f),
             returns_fresh_alloc: *f.returns_fresh_alloc,
+            // `@wait(parks)` or its `Returns` default: as above, the consumer
+            // receives the function bodiless.
+            wait: f.wait,
         })
         .collect()
 }
@@ -820,7 +805,6 @@ fn hir_type_to_ref_with_hir(hir: &HirProgram, ty: &HirType) -> HirTypeRef {
                 .collect(),
         ),
         T::Range(inner) => R::Range(Box::new(hir_type_to_ref_with_hir(hir, inner))),
-        T::Task(inner) => R::Task(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::Future(inner) => R::Future(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::I8 => R::I8,
         T::I16 => R::I16,

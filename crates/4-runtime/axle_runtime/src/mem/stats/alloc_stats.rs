@@ -21,7 +21,8 @@
 //!
 //! What it cannot reach is an allocation Rust code makes *inside* the
 //! staticlib, where the module holds no call to rename: a `Shared<T>` block
-//! (the shared cache), a native's own `Vec` or `String`. Those are
+//! (the shared cache), a spawn's argument block and a coroutine frame (the
+//! frame pool), a task's stack, a native's own `Vec` or `String`. Those are
 //! not counted, and a program made only of them reports a zero tally.
 //!
 //! [`report`] needs no flag of its own: only a measured build reaches it, and
@@ -242,8 +243,8 @@ pub unsafe extern "C" fn __axle_stats_string_pool_free(base: *mut c_void, total:
 /// panic-with-backtrace path behind it.
 ///
 /// A measured build always answers, a zero tally included. A program whose
-/// every allocation happens inside the staticlib (a `Shared<T>` block, a native
-/// string) makes no call the redirect can count, and
+/// every allocation happens inside the staticlib (a `Shared<T>` block, a task's
+/// argument block, a native string) makes no call the redirect can count, and
 /// silence there reads as a flag that was never wired rather than as the zero
 /// it is.
 ///

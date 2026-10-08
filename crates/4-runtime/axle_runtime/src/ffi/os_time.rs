@@ -1,7 +1,8 @@
-//! Wall clock, monotonic clock and thread sleep, from the operating system.
+//! Wall clock and monotonic clock, from the operating system; thread sleep is
+//! [`crate::os_sleep`]'s.
 //!
 //! `std::time::SystemTime`, `std::time::Instant` and `std::thread::sleep`
-//! answer the same three questions, and all are `std` entry points that reach
+//! answer three questions, and all are `std` entry points that reach
 //! `panic!` inside their own bodies. What that costs is not the panic — it is
 //! the **link edge**: the object holding the runtime's `extern "C"` entry
 //! points names them as undefined symbols, so the linker pulls `std`'s codegen
@@ -23,27 +24,26 @@
 //! clock silently.
 //!
 //! Entry: nothing — every query is callable at any point, from any thread.
-//! Exit: all three are **total**, and each names the direction its failure
+//! Exit: both clocks are **total**, and each names the direction its failure
 //! runs. The wall clock the OS refuses answers `0`, the epoch, because its
 //! caller reports a timestamp nobody can act on. The monotonic clock the OS
 //! refuses answers [`Monotonic::UNREADABLE`], the *far future*, because its
 //! callers compare it against deadlines: an unreadable clock that answered
 //! zero would put every deadline forever ahead and hang the event loop, while
 //! one that answers the maximum puts every deadline already behind — the loop
-//! spins where it would have slept, which is wasteful and still answers. A
-//! negative sleep is a no-op.
+//! spins where it would have slept, which is wasteful and still answers.
 
 use core::time::Duration;
 
-const NANOS_PER_SEC: u64 = 1_000_000_000;
-const NANOS_PER_MILLI: u64 = 1_000_000;
+pub(crate) const NANOS_PER_SEC: u64 = 1_000_000_000;
+pub(crate) const NANOS_PER_MILLI: u64 = 1_000_000;
 
 /// A `Duration` as a nanosecond count, clamped rather than widened.
 ///
 /// `Duration` counts seconds in a `u64` and so spans further than a `u64` of
 /// nanoseconds can; the clamp is what keeps that gap from wrapping into a
 /// small number, which every caller here would read as "already elapsed".
-fn duration_nanos(d: Duration) -> u64 {
+pub(crate) fn duration_nanos(d: Duration) -> u64 {
     d.as_secs()
         .saturating_mul(NANOS_PER_SEC)
         .saturating_add(u64::from(d.subsec_nanos()))
@@ -170,34 +170,6 @@ fn timespec_unix_millis(secs: i64, nanos: i64) -> i64 {
         .saturating_add(nanos / (NANOS_PER_MILLI as i64))
 }
 
-/// Block the calling thread for `millis` milliseconds.
-///
-/// A negative duration is a no-op, not a hang: the sign bit widened into an
-/// unsigned count is a wait of roughly five hundred million years, and the
-/// clamp is what keeps a caller's arithmetic slip from looking like a
-/// deadlock.
-pub fn sleep_millis(millis: i64) {
-    if millis <= 0 {
-        return;
-    }
-    sys::sleep_millis(millis as u64);
-}
-
-/// Block the calling thread for at least `at_least`.
-///
-/// The underlying sleep is millisecond-granular on both platforms, so a
-/// sub-millisecond request is rounded **up** to one millisecond rather than
-/// down to zero: down, a caller asking for a short pause between polls would
-/// get no pause at all, and the park it wrote would be a busy loop.
-pub(crate) fn sleep_at_least(at_least: Duration) {
-    let nanos = duration_nanos(at_least);
-    if nanos == 0 {
-        return;
-    }
-    let millis = nanos.div_ceil(NANOS_PER_MILLI);
-    sleep_millis(millis.min(i64::MAX as u64) as i64);
-}
-
 #[cfg(windows)]
 mod sys {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -215,12 +187,10 @@ mod sys {
         high: u32,
     }
 
-    // Declared here rather than taken from `windows-sys`: the runtime's
-    // platform surface is four calls wide, and a dependency whose own crate
-    // graph the linker must then walk is a poor trade for four declarations.
+    // Declared here rather than taken from `windows-sys`: a dependency whose
+    // crate graph the linker must walk is a poor trade for a handful of calls.
     extern "system" {
         fn GetSystemTimeAsFileTime(out: *mut Filetime);
-        fn Sleep(millis: u32);
         fn QueryPerformanceCounter(out: *mut i64) -> i32;
         fn QueryPerformanceFrequency(out: *mut i64) -> i32;
     }
@@ -296,23 +266,11 @@ mod sys {
             None => 0,
         }
     }
-
-    pub(super) fn sleep_millis(millis: u64) {
-        // `Sleep` takes a `u32`; a longer wait is served by repeating it
-        // rather than by truncating, which would return early.
-        let mut left = millis;
-        while left > 0 {
-            let slice = left.min(u64::from(u32::MAX - 1));
-            // SAFETY: a scalar-argument call with no failure mode.
-            unsafe { Sleep(slice as u32) };
-            left -= slice;
-        }
-    }
 }
 
 #[cfg(unix)]
 mod sys {
-    use super::{timespec_unix_millis, NANOS_PER_MILLI, NANOS_PER_SEC};
+    use super::{timespec_unix_millis, NANOS_PER_SEC};
 
     pub(super) fn wall_clock_millis() -> i64 {
         let mut ts = libc::timespec {
@@ -352,45 +310,18 @@ mod sys {
                 .saturating_add(ts.tv_nsec as u64),
         )
     }
-
-    pub(super) fn sleep_millis(millis: u64) {
-        let total_nanos = (millis as i64).saturating_mul(NANOS_PER_MILLI as i64);
-        let mut req = libc::timespec {
-            tv_sec: (total_nanos / (NANOS_PER_SEC as i64)) as libc::time_t,
-            tv_nsec: (total_nanos % (NANOS_PER_SEC as i64)) as _,
-        };
-        let mut rem = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        // Resume with the remainder after a signal, so this is a sleep of the
-        // requested length, not of "however long until the first signal". The
-        // loop tests the remainder, not errno — `EINTR` is the only failure
-        // that leaves one, and its slot's spelling is per-platform.
-        loop {
-            // SAFETY: both structs are live for the call, which writes only
-            // `rem`.
-            let rc = unsafe { libc::nanosleep(&req, &mut rem) };
-            if rc == 0 || (rem.tv_sec == 0 && rem.tv_nsec == 0) {
-                return;
-            }
-            req = rem;
-            rem = libc::timespec {
-                tv_sec: 0,
-                tv_nsec: 0,
-            };
-        }
-    }
 }
 
 #[cfg(not(any(windows, unix)))]
 compile_error!(
-    "axle_runtime::os_time has no clock or sleep for this target — widen the \
-     `sys` blocks in this module, the way `os_thread` names its own seam."
+    "axle_runtime::os_time has no clock for this target — widen the `sys` \
+     blocks in this module, the way `os_thread` names its own seam."
 );
 
 #[cfg(test)]
 mod tests {
+    use crate::os_sleep::sleep_millis;
+
     use super::*;
 
     /// A clock that has not been set reads negative on unix and answers the
@@ -449,24 +380,6 @@ mod tests {
         assert!(
             wall_clock_millis() - before < 200,
             "a negative sleep must not block"
-        );
-    }
-
-    /// A sub-millisecond wait still waits.
-    ///
-    /// The platform sleep is millisecond-granular, so a duration below one
-    /// millisecond rounded *down* is no wait at all — and the caller is the
-    /// event loop's idle park, whose whole purpose is to stop spinning. The
-    /// assertion is on the clock rather than on the return, because a park
-    /// that returned instantly would pass an "it was called" test.
-    #[test]
-    fn test_sleep_at_least_rounds_a_sub_millisecond_wait_up() {
-        let started = Monotonic::now();
-        sleep_at_least(Duration::from_micros(200));
-        let waited = Monotonic::now().saturating_duration_since(started);
-        assert!(
-            waited >= Duration::from_micros(200),
-            "a 200 us park returned after {waited:?} — rounded down to nothing"
         );
     }
 

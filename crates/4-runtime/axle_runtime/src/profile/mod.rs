@@ -12,7 +12,7 @@
 //! has folded most functions into their callers, so they have no symbol, and
 //! the compiler emits no DWARF — deliberately, because a release binary is not
 //! the place to carry a profiler's needs. `perf` also needs a kernel that
-//! allows unprivileged sampling, and the machine this was written on does not.
+//! allows unprivileged sampling, which is not a given.
 //!
 //! The compiler, on the other hand, knows every function's name before the
 //! optimiser touches anything. So the names come from it, and the hooks
@@ -43,10 +43,10 @@
 //! program whose `main` is `return 0`.
 
 mod dump;
+mod interrupt;
 
 use core::cell::Cell;
 use core::ptr;
-use core::sync::atomic::{AtomicBool, Ordering};
 use std::collections::HashMap;
 
 use crate::hash::FxBuildHasher;
@@ -85,6 +85,56 @@ struct Frame {
     /// node keeps *self* time.
     child_ns: u64,
 }
+
+/// The shadow stack of one execution context, parked while another context
+/// runs on the thread.
+///
+/// The thread's tree is shared by every context it runs, but the **stack** is
+/// not: one stack for interleaved tasks would have one task's exit unwind
+/// another's frames. So the switch trades stacks ([`swap_frames`]).
+pub(crate) struct ContextFrames(Vec<Frame>);
+
+impl ContextFrames {
+    /// The stack of a context that has entered nothing yet.
+    pub(crate) const fn new() -> ContextFrames {
+        ContextFrames(Vec::new())
+    }
+}
+
+/// Exchange this thread's live shadow stack with `saved` — called on both
+/// sides of a context switch with the same value, like the exception state.
+///
+/// A thread that never ran a hook has no tree, and nothing to trade: the swap
+/// neither creates one nor touches `saved`.
+pub(crate) fn swap_frames(saved: &mut ContextFrames) {
+    let tree = TREE.try_with(Cell::get).unwrap_or(ptr::null());
+    if tree.is_null() {
+        return;
+    }
+    // SAFETY: a non-null `TREE` was published from a `Box::leak`, so the
+    // referent lives for the process.
+    let tree = unsafe { &*tree };
+    core::mem::swap(&mut tree.lock().stack, &mut saved.0);
+}
+
+/// Which node of which thread's tree an allocation was charged to — what a
+/// free, on whichever thread it happens, is credited back to.
+///
+/// The tree travels with the node because an index means nothing outside its
+/// own tree: a block freed on another carrier would credit an unrelated node.
+#[derive(Clone, Copy)]
+pub(crate) struct Charged {
+    tree: &'static Mutex<ThreadTree>,
+    node: u32,
+}
+
+impl PartialEq for Charged {
+    fn eq(&self, other: &Self) -> bool {
+        ptr::eq(self.tree, other.tree) && self.node == other.node
+    }
+}
+
+impl Eq for Charged {}
 
 /// One thread's tree and its live stack.
 pub(crate) struct ThreadTree {
@@ -204,7 +254,7 @@ thread_local! {
 /// poison, so a thread that dies holding it is not a case this has to answer
 /// for — and the tree is leaked rather than owned, so there is no allocation
 /// whose release could be missed.
-fn with_tree<R>(f: impl FnOnce(&Mutex<ThreadTree>) -> R) -> R {
+fn with_tree<R>(f: impl FnOnce(&'static Mutex<ThreadTree>) -> R) -> R {
     TREE.with(|slot| {
         let cached = slot.get();
         if !cached.is_null() {
@@ -219,10 +269,6 @@ fn with_tree<R>(f: impl FnOnce(&Mutex<ThreadTree>) -> R) -> R {
         f(tree)
     })
 }
-
-/// Set once the exit paths are armed, so arming happens on the first call and
-/// not on every one.
-static ARMED: AtomicBool = AtomicBool::new(false);
 
 /// Enter `fn_id`. Returns the stack depth to unwind to on the way out.
 ///
@@ -239,7 +285,7 @@ static ARMED: AtomicBool = AtomicBool::new(false);
 /// else.
 #[no_mangle]
 pub extern "C" fn __axle_prof_enter(fn_id: i64) -> i64 {
-    arm_once();
+    interrupt::arm_once();
     with_tree(|tree| {
         let mut tree = tree.lock();
         let depth = tree.stack.len() as i64;
@@ -273,9 +319,9 @@ pub extern "C" fn __axle_prof_exit(depth: i64) {
 /// Called from the allocation shims of a profiling build. An allocation made
 /// before any instrumented function ran — the runtime's own start-up — has no
 /// path to charge and is dropped rather than attributed to whatever ran first.
-pub(crate) fn note_alloc(bytes: u64) -> Option<u32> {
-    with_tree(|tree| {
-        let mut tree = tree.lock();
+pub(crate) fn note_alloc(bytes: u64) -> Option<Charged> {
+    with_tree(|owner| {
+        let mut tree = owner.lock();
         let node = tree.stack.last()?.node;
         let n = tree.nodes.get_mut(node as usize)?;
         n.alloc_bytes = n.alloc_bytes.saturating_add(bytes);
@@ -283,7 +329,7 @@ pub(crate) fn note_alloc(bytes: u64) -> Option<u32> {
         if n.live_bytes > 0 && n.live_bytes as u64 > n.peak_live {
             n.peak_live = n.live_bytes as u64;
         }
-        Some(node)
+        Some(Charged { tree: owner, node })
     })
 }
 
@@ -294,106 +340,11 @@ pub(crate) fn note_alloc(bytes: u64) -> Option<u32> {
 /// make the two cancel out in the wrong places and leave every long-lived
 /// allocation looking like a leak in whichever function happened to release
 /// something else.
-pub(crate) fn note_free(node: u32, bytes: u64) {
-    with_tree(|tree| {
-        let mut tree = tree.lock();
-        if let Some(n) = tree.nodes.get_mut(node as usize) {
-            n.live_bytes = n.live_bytes.saturating_sub(bytes as i64);
-        }
-    });
-}
-
-/// Arm the two ways a profiled program ends.
-///
-/// `atexit` covers a program that returns from `main`. The `SIGINT` handler
-/// covers the one that does not — a game, a server, anything with a main loop
-/// — which is stopped by the profiler's deadline or by the user's Ctrl-C, and
-/// which would otherwise die with everything it measured still in memory.
-/// That is the ordinary way to profile such a program, so it is not an edge
-/// case to leave out.
-fn arm_once() {
-    if ARMED.swap(true, Ordering::SeqCst) {
-        return;
+pub(crate) fn note_free(charged: Charged, bytes: u64) {
+    let mut tree = charged.tree.lock();
+    if let Some(n) = tree.nodes.get_mut(charged.node as usize) {
+        n.live_bytes = n.live_bytes.saturating_sub(bytes as i64);
     }
-    // Before the interrupt writer below exists, and before any user thread
-    // can: the destination comes from the environment, and that read is only
-    // sound while this process is single-threaded.
-    dump::prime();
-    // SAFETY: `dump::at_exit` is an `extern "C"` fn taking no arguments, which
-    // is what `atexit` requires, and it only reads this module's statics.
-    unsafe {
-        libc::atexit(dump::at_exit);
-    }
-    #[cfg(unix)]
-    {
-        // Through a pointer, not straight to an integer: a function *item* is
-        // zero-sized, so casting it directly is a coercion the compiler has to
-        // infer rather than a value the code names.
-        let handler = on_sigint as *const ();
-        // SAFETY: `on_sigint` sets one atomic and returns — the only thing a
-        // handler may safely do here.
-        unsafe {
-            libc::signal(libc::SIGINT, handler as libc::sighandler_t);
-        }
-        spawn_interrupt_writer();
-    }
-}
-
-/// Set by the `SIGINT` handler, read by the writer thread.
-#[cfg(unix)]
-static INTERRUPTED: AtomicBool = AtomicBool::new(false);
-
-/// How often the writer thread asks whether the interrupt arrived.
-///
-/// A bound on how long a Ctrl-C takes to produce a file, traded against a
-/// relaxed load this often for the life of a profiled run.
-#[cfg(unix)]
-const POLL_INTERVAL_MS: i64 = 20;
-
-/// The `SIGINT` handler: one atomic store, and nothing else.
-///
-/// **It must not write the dump itself.** A handler runs on whichever thread
-/// took the signal, interrupting it wherever it was — and writing the dump
-/// allocates, opens a file and formats. A signal that arrived while that
-/// thread was inside `malloc` would deadlock against the allocator's own
-/// lock, which is exactly what happened: the profile of a program stopped by
-/// its deadline was empty, and the process sat until it was killed.
-///
-/// So the handler only says *that* it happened, and a thread with a stack of
-/// its own does the work.
-#[cfg(unix)]
-extern "C" fn on_sigint(_sig: libc::c_int) {
-    INTERRUPTED.store(true, Ordering::SeqCst);
-}
-
-/// A thread that waits for the interrupt and writes the dump.
-///
-/// Polling rather than a self-pipe: the poll costs one relaxed load every
-/// 20 ms for the life of a profiled run, and a pipe would need a file
-/// descriptor and a write from the handler — one more thing that can fail
-/// inside a signal.
-#[cfg(unix)]
-fn spawn_interrupt_writer() {
-    // Imported here rather than at file scope: the writer is the only user,
-    // and it is unix-only — at file scope they would read as dependencies of
-    // a module that has none of them on Windows.
-    use crate::{os_thread, os_time};
-
-    // Through the runtime's own thread seam, not `std::thread::Builder`.
-    // `std`'s spawn reaches its child-spawn hooks, its thread-name table and
-    // `__rust_begin_short_backtrace` — the backtrace printer — from a function
-    // the compiler emits into every instrumented build, and the linker follows
-    // that edge whether or not a program is ever profiled.
-    let _ = os_thread::spawn("axle-prof-writer", || loop {
-        if INTERRUPTED.load(Ordering::SeqCst) {
-            dump::write_dump();
-            // The interrupted program has no reason to carry on, and `_exit`
-            // skips the `atexit` hook that would write the dump a second time.
-            // SAFETY: ends the process; the dump is already on disk.
-            unsafe { libc::_exit(130) };
-        }
-        os_time::sleep_millis(POLL_INTERVAL_MS);
-    });
 }
 
 /// Resolve everything this module reads from the environment, once, before a
@@ -413,17 +364,15 @@ pub(crate) fn prime() {
 /// this profile are two readings of the same run, and printing both puts
 /// noise on top of an answer.
 pub fn is_active() -> bool {
-    ARMED.load(Ordering::SeqCst)
+    interrupt::armed()
 }
 
 /// Every thread's tree, for the dump. Locks each in turn.
 ///
-/// Open frames are closed first, as of now. A program stopped by its deadline
-/// or by Ctrl-C has its whole stack still live — for a game, that is `main`
-/// and everything under it, which is to say all of the work — and their time
-/// was never accounted because their exit hooks never ran. Reading the tree
-/// without closing them gives a profile in which nothing took any time, which
-/// is what the first version of this produced.
+/// Open frames are closed first, at the snapshot's instant. A program stopped
+/// by its deadline or by Ctrl-C has its whole stack still live — for a game,
+/// all of the work — and those frames' exit hooks never ran: unclosed, they
+/// give a profile in which nothing took any time.
 pub(crate) fn snapshot() -> Vec<Vec<Node>> {
     let all = REGISTRY.lock();
     all.iter()
@@ -435,4 +384,92 @@ pub(crate) fn snapshot() -> Vec<Vec<Node>> {
             tree.nodes.clone()
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Push one frame for `fn_id` onto this thread's live stack, the way the
+    /// entry hook does, without arming the interrupt writer the hook arms.
+    fn enter(fn_id: u32) {
+        with_tree(|tree| {
+            let mut tree = tree.lock();
+            let node = tree.child(fn_id);
+            tree.stack.push(Frame {
+                node,
+                entered: Monotonic::now(),
+                child_ns: 0,
+            });
+        });
+    }
+
+    fn live_depth() -> usize {
+        with_tree(|tree| tree.lock().stack.len())
+    }
+
+    /// Each context keeps its own stack across a switch: the entering one
+    /// starts from its own frames, and the leaving one finds its frames again
+    /// when it comes back — none of them unwound or re-parented by the other.
+    #[test]
+    fn test_swap_frames_keeps_each_contexts_stack_its_own() {
+        std::thread::spawn(|| {
+            enter(1);
+            let mut parked = ContextFrames::new();
+            swap_frames(&mut parked);
+            assert_eq!(
+                live_depth(),
+                0,
+                "the entering context starts with its own, empty stack"
+            );
+            enter(2);
+            enter(3);
+            swap_frames(&mut parked);
+            assert_eq!(live_depth(), 1, "the first context's one frame is back");
+            assert_eq!(parked.0.len(), 2, "and the second context's two are parked");
+        })
+        .join()
+        .expect("the test thread ends");
+    }
+
+    /// A thread that never ran a hook has no tree, and a switch on it neither
+    /// makes one nor touches what it is handed.
+    #[test]
+    fn test_swap_frames_on_a_thread_with_no_tree_changes_nothing() {
+        std::thread::spawn(|| {
+            let mut saved = ContextFrames::new();
+            swap_frames(&mut saved);
+            assert!(TREE.with(Cell::get).is_null(), "no tree was created");
+            assert!(saved.0.is_empty());
+        })
+        .join()
+        .expect("the test thread ends");
+    }
+
+    /// A block freed on another thread is credited to the node, in the tree,
+    /// that allocated it — not to whatever node of the freeing thread's tree
+    /// has the same index.
+    #[test]
+    fn test_a_free_on_another_thread_credits_the_allocating_tree() {
+        let charged = std::thread::spawn(|| {
+            enter(7);
+            note_alloc(64).expect("a frame is on the stack")
+        })
+        .join()
+        .expect("the allocating thread ends");
+        std::thread::spawn(move || {
+            enter(9);
+            let _ = note_alloc(64);
+            note_free(charged, 64);
+            let mine = with_tree(|tree| tree.lock().nodes[0].live_bytes);
+            assert_eq!(
+                mine, 64,
+                "the free was credited to the freeing thread's node"
+            );
+        })
+        .join()
+        .expect("the freeing thread ends");
+        let origin = charged.tree.lock().nodes[charged.node as usize].live_bytes;
+        assert_eq!(origin, 0, "the allocating node got its bytes back");
+    }
 }

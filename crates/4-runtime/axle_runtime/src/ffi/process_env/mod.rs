@@ -50,7 +50,7 @@
 //!   rare crash. It also still needs a lock, for the overlay a writer updates.
 //! - **Refusing the write once a second thread exists** — what this module
 //!   does. [`set`] and [`unset`] answer [`WriteRefused::ThreadsExist`] once
-//!   [`crate::thread::threads_spawned`] reports a thread was created, so the
+//!   [`crate::spawn_latch::threads_spawned`] reports a thread was created, so the
 //!   only writer the language offers cannot run concurrently with any reader.
 //!   The window in which writes are allowed is single-threaded by construction,
 //!   which is the same property `os_env` obtains by priming, stated as a
@@ -66,7 +66,7 @@
 
 pub mod abi;
 
-use crate::thread::threads_spawned;
+use crate::spawn_latch::threads_spawned;
 
 /// Why a write to the environment was refused. No variant is a failure of the
 /// platform: each is this module declining before it reaches one.

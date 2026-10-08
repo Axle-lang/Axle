@@ -14,13 +14,12 @@
 extern crate axle_reactor as _;
 
 use axle_runtime::coro::{has_pending, pool_is_started};
-use axle_runtime::thread::threads_spawned;
+use axle_runtime::spawn_latch::threads_spawned;
 
 /// `coro_scheduler::park_with_cap` calls `has_pending()` on every idle round.
-/// A probe that started the pool would give a program that never offloads four
-/// OS threads, and would latch the multi-threaded flag — taking every
-/// collection handle in the process off its single-threaded path for the rest
-/// of the run.
+/// A probe that started the pool would give a program that never offloads the
+/// pool's OS threads, and latch the multi-threaded flag — taking every
+/// collection handle off its single-threaded path for the rest of the run.
 #[test]
 fn test_the_idle_park_probe_does_not_start_the_offload_pool() {
     assert!(

@@ -33,7 +33,10 @@ enum Slot {
     /// that retains — could not be computed at all. The node is `None` when
     /// no instrumented function was on the stack, which is the runtime's own
     /// start-up.
-    Live { node: Option<u32>, bytes: u64 },
+    Live {
+        node: Option<profile::Charged>,
+        bytes: u64,
+    },
     /// Returned. Kept rather than erased, because an erased address and an
     /// address never seen are the same absence — and they are opposite
     /// answers: the first is a double free, the second is a block this
@@ -136,11 +139,11 @@ pub(crate) fn track_free(ptr: *mut c_void) {
         // was made, and charging the release to the releasing path would let
         // the two cancel in the wrong places.
         if let Some(Slot::Live {
-            node: Some(node),
+            node: Some(charged),
             bytes,
         }) = previous
         {
-            profile::note_free(node, bytes);
+            profile::note_free(charged, bytes);
         }
         match verdict(previous) {
             Release::Balanced => {}
@@ -150,7 +153,7 @@ pub(crate) fn track_free(ptr: *mut c_void) {
                 // and it allocates, here, while this thread already holds
                 // both the tracker's lock and its re-entrance guard.
                 diag::abort_with_diag(format_args!(
-                    "axle-alloc-stats: DOUBLE FREE of {ptr:p} — this block was already returned to the allocator. Aborting at the second release."
+                    "DOUBLE FREE of {ptr:p} — this block was already returned to the allocator. Aborting at the second release."
                 ));
             }
             Release::Foreign => {
