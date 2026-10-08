@@ -9,6 +9,7 @@ use super::{HirBlock, HirBoundsPrecheck, HirStmt, LoopUnrollDirective};
 use crate::expr::{HirExpr, HirLenSource, HirRangeBinary};
 use crate::ids::{FunctionId, LocalId, TypeId};
 use crate::ty::HirType;
+use crate::verdict::MonitorExclusion;
 
 /// `throw expr;` payload. `thrown_class` is the resolved class id
 /// after sema peels pointer/nullable wrappers off `value.ty` — the
@@ -295,11 +296,29 @@ pub struct HirTryResourcesStmt {
     pub body: HirBlock,
 }
 
-/// `synchronized (lock) { body }` payload.
+/// `synchronized (lock) { body }` payload — the parenthesised lock is
+/// required, so the field is never absent.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirSynchronizedStmt {
-    pub lock: Option<HirExpr>,
+    pub lock: HirExpr,
     pub body: HirBlock,
+    /// Whether the exclusion this block asks for can be observed by anything —
+    /// written through [`Self::set_exclusion`] by
+    /// `hir_analyses::memory::monitor_exclusion` alone.
+    ///
+    /// The monitor is keyed on the address `lock` evaluates to, so it buys
+    /// nothing when that address cannot leave the frame that made it. The
+    /// analysis proves the operand is one; codegen then emits neither the lock
+    /// nor its cleanup. Defaults to [`MonitorExclusion::Observable`], so a site
+    /// no analysis reached takes the monitor.
+    pub exclusion: MonitorExclusion,
+}
+
+impl HirSynchronizedStmt {
+    /// Stamp [`Self::exclusion`] — the fact's one write door (CONV-040).
+    pub fn set_exclusion(&mut self, exclusion: MonitorExclusion) {
+        self.exclusion = exclusion;
+    }
 }
 
 /// `super(args);` payload — inside a derived-class constructor.

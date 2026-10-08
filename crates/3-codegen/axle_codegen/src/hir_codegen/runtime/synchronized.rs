@@ -6,9 +6,16 @@
 //! it runs both on normal block exit AND on early `return` / `throw`
 //! that escape the synchronized body — without that, an early-exit
 //! path would leak the mutex permanently.
+//!
+//! Entry: the statement payload carries [`MonitorExclusion`], sema's verdict on
+//! whether anything can observe the exclusion. A `Vacuous` block lowers its body
+//! alone — no lock, no cleanup frame, because a monitor nothing can contend for
+//! is two FFI calls around work that needed neither. Exit: the body is emitted
+//! and, on the `Observable` path, the lock is released exactly once on every way
+//! out.
 
 use axle_common::abi::symbol;
-use axle_hir::HirExpr;
+use axle_hir::{HirExpr, MonitorExclusion};
 
 use axle_codegen_kernel::ir::Pointer;
 
@@ -20,13 +27,19 @@ use crate::labels;
 
 pub(in crate::hir_codegen) fn lower_synchronized<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    lock: Option<&HirExpr>,
+    lock: &HirExpr,
     body: &axle_hir::HirBlock,
+    exclusion: MonitorExclusion,
 ) -> Result<(), CodegenError> {
-    let lock_val = match lock {
-        Some(l) => cg.lower_expr(l)?,
-        None => cg.pointer_type().const_null().into(),
-    };
+    // A vacuous monitor takes nothing: no lock call, and no cleanup frame to
+    // release it. Returning before the push is what keeps the pop below honest
+    // — it is a tripwire that reports an unbalanced stack, so a site that
+    // skipped the push and reached it would turn a working program into an
+    // internal error.
+    if exclusion == MonitorExclusion::Vacuous {
+        return dispatch_stmt::lower_block(cg, body);
+    }
+    let lock_val = cg.lower_expr(lock)?;
     let lock_ptr = cg.as_ptr_or_spill(lock_val, labels::LL_SYNC_LOCK)?;
     mutex_call(cg, symbol::MUTEX_LOCK, lock_ptr)?;
     cg.state

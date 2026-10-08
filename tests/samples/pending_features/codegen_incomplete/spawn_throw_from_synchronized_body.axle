@@ -1,29 +1,19 @@
-// PENDING — a `throw` raised FROM INSIDE a `synchronized` body, on a spawned
-// worker thread.
+// PENDING — a `throw` raised FROM INSIDE a `synchronized` body, in a spawned
+// task.
 //
-// The compile_pass twin `concurrency/spawn_defer_synchronized_throw_chain.axle`
-// deliberately raises AFTER the critical section, so the mutex is already
-// released on the unwind edge. This file is the version that raises WITH THE LOCK
-// HELD: the exit chain (defer → `axle_mutex_unlock` → arena reset → unwind) must
-// run in that order on an exceptional edge, on a thread whose exception slot is
-// captured into a `StashedException` for the joiner.
+// The `control_flow/*_synchronized*.axle` samples leave the section by an
+// early exit, and `defer_with_throw.axle` throws with no lock held. Here the
+// raise happens WITH THE LOCK HELD, in a task: defer → `axle_mutex_unlock` →
+// arena reset → unwind must run in that order on the exceptional edge.
 //
-// Why it is parked rather than promoted: the failure mode is a DEADLOCK, not a
-// wrong answer. If the unwind edge skips `axle_mutex_unlock`, the lock is never
-// released and the third worker below parks forever — the sample would burn the
-// harness's full 120s per-sample watchdog and report a timeout, for every
-// developer, on every run. That is a worse regression signal than a red
-// assertion, so the claim is only made once it can be verified.
-//
-// The existing evidence is partial and does not settle it: `break_in_synchronized
-// .axle` / `continue_in_synchronized.axle` / `synchronized_early_return.axle`
-// cover the cleanup chain on early-exit paths, and `defer_with_throw.axle` covers
-// a throw flushing defers — but with no lock held, and never on a worker thread.
+// Parked rather than promoted because the failure mode is a deadlock: a
+// skipped unlock parks the third worker forever and costs every run the
+// harness's full per-sample watchdog.
 //
 // Expected behaviour once verified (worked out by hand):
 //   worker(g, false) → enters the block, defer bumps hits, seen = 41 + 1 = 42.
 //   worker(g, true)  → raises with the lock held; the unwind must run the defer
-//                      (hits + 1) and release the mutex; the joiner catches Boom.
+//                      (hits + 1) and release the mutex; the awaiter catches Boom.
 //   worker(g, false) → must be able to take the lock again and return 42.
 //   hits = 3 (one per worker), so the program exits 0.
 //
@@ -59,22 +49,22 @@ fn worker(g : Lock, fail : bool) : i32 ! Boom {
 fn main() : i32 {
     let g : Lock = new Lock(41);
 
-    let ok : Task<i32> = spawn worker(g, false);
-    if (ok.join() != 42) { return 1; }
+    let ok : Future<i32> = spawn worker(g, false);
+    if (await ok != 42) { return 1; }
 
     let caught : i32 = 0;
     try {
-        let bad : Task<i32> = spawn worker(g, true);
-        let r : i32 = bad.join();
-        return 2; // unreachable — join must raise
+        let bad : Future<i32> = spawn worker(g, true);
+        let r : i32 = await bad;
+        return 2; // unreachable — await must raise
     } catch e : Boom {
         caught = 1;
     }
     if (caught != 1) { return 2; }
 
     // Parks forever if the unwind edge leaked the lock.
-    let after : Task<i32> = spawn worker(g, false);
-    if (after.join() != 42) { return 3; }
+    let after : Future<i32> = spawn worker(g, false);
+    if (await after != 42) { return 3; }
     if (g.hits != 3) { return 4; }
     return 0;
 }

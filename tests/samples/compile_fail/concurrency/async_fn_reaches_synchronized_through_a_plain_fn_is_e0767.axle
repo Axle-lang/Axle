@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0767
+// A plain function that enters `synchronized` is a frame that can park, so an
+// `async fn` calling it directly shares its stack with that wait.
+use std::concurrent::Async;
+
+class Counter {
+    pub(file) n : i32;
+
+    constructor() {
+        self.n = 0;
+    }
+}
+
+fn bumpLocked(c : Shared<Counter>) : i32 {
+    synchronized (c) {
+        c.n = c.n + 1;
+    }
+    return c.n;
+}
+
+async fn bump(c : Shared<Counter>) : i32 {
+    await Async::sleep(1);
+    return bumpLocked(c);
+}
+
+fn main() : i32 {
+    return 0;
+}

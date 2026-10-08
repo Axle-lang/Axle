@@ -2,23 +2,17 @@
 // CROSSING: threads × `synchronized` over a `Shared<T>` × mutation of a
 // refcounted object's field under the lock.
 //
-// Four workers all mutate the SAME field of one refcounted object, each
-// increment guarded by `synchronized` on that object. The lock makes the
-// read-modify-write atomic; the refcount keeps the object alive across the
-// threads. Two different concurrency mechanisms protecting two different things
-// about the same block.
-//
-// Why the interaction is trapping: `synchronized_counter_round_trip.axle` locks
-// a plain object on one thread — the mutex is never contended and never mixed
-// with refcounting. Here `axle_mutex_lock`/`unlock` and the `atomicrmw` refcount
-// traffic ride the same object header: if the lock word and the strong count
-// alias (a layout mistake), locking corrupts the count and the object is freed
-// mid-critical-section. The total is exact, so a lost update from an unprotected
-// read-modify-write is a wrong answer, not a flaky one.
+// Four OS threads increment one field of a refcounted object under
+// `synchronized` on that object: the lock and the refcount traffic ride the
+// same block, so a lock word aliasing the strong count would free the object
+// mid-section. The lock keeps the total exact.
 //
 // exit codes:
 //  1 — the guarded counter lost updates (the critical section is not exclusive)
 //  2 — the object did not survive the workers
+
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
 
 class Counter {
     pub(file) n : i32;
@@ -37,13 +31,13 @@ fn bump(c : Shared<Counter>, times : i32) : void {
     }
 }
 
-fn main() : i32 {
+fn main() : i32 ! IllegalStateException {
     let c : Shared<Counter> = new shared Counter();
 
-    let a : Task<void> = spawn bump(c, 250);
-    let b : Task<void> = spawn bump(c, 250);
-    let d : Task<void> = spawn bump(c, 250);
-    let e : Task<void> = spawn bump(c, 250);
+    let a : Thread = Thread::run(bump, c, 250);
+    let b : Thread = Thread::run(bump, c, 250);
+    let d : Thread = Thread::run(bump, c, 250);
+    let e : Thread = Thread::run(bump, c, 250);
     a.join();
     b.join();
     d.join();

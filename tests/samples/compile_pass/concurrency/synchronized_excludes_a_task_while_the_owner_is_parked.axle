@@ -1,0 +1,61 @@
+// EXPECTED_EXIT: 42
+// `synchronized` is owned by the task that entered it, not by the thread the
+// task runs on. The owner parks inside the section — it waits on a channel —
+// and a sibling asks for the same lock meanwhile. The sibling must wait, even
+// when the two tasks share a carrier: a thread-keyed owner would read the
+// sibling as a re-entrance, let it in, and let its exit release the owner's
+// hold.
+//
+// exit codes:
+//  1  — the sibling found the owner inside the section (exclusion broken)
+//  2  — an update was lost: the owner's read-modify-write straddled the sibling's
+//  42 — both increments landed, one after the other
+use std::concurrent::Async;
+use std::concurrent::AtomicI32;
+use std::concurrent::UnboundedChannel;
+
+class Counter {
+    pub(file) n : i32;
+
+    constructor() {
+        self.n = 0;
+    }
+}
+
+fn slowBump(c : Shared<Counter>, gate : UnboundedChannel, inside : AtomicI32) : i32 ! InterruptedException {
+    synchronized (c) {
+        inside.set(1);
+        let seen : i32 = c.n;
+        let step : i32 = gate.receive();
+        c.n = seen + step;
+        inside.set(0);
+    }
+    return 0;
+}
+
+fn fastBump(c : Shared<Counter>, inside : AtomicI32, overlap : AtomicI32) : i32 {
+    synchronized (c) {
+        if (inside.get() != 0) { overlap.set(1); }
+        c.n = c.n + 1;
+    }
+    return 0;
+}
+
+fn main() : i32 ! InterruptedException {
+    let c : Shared<Counter> = new shared Counter();
+    let gate : UnboundedChannel = new UnboundedChannel();
+    let inside : AtomicI32 = new AtomicI32(0);
+    let overlap : AtomicI32 = new AtomicI32(0);
+    let slow : Future<i32> = spawn slowBump(c, gate, inside);
+    while (inside.get() == 0) {
+        await Async::sleep(1);
+    }
+    let fast : Future<i32> = spawn fastBump(c, inside, overlap);
+    await Async::sleep(20);
+    gate.send(41);
+    await slow;
+    await fast;
+    if (overlap.get() != 0) { return 1; }
+    if (c.n != 42) { return 2; }
+    return c.n;
+}

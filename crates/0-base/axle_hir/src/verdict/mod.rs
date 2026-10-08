@@ -53,6 +53,7 @@ mod ctor;
 mod div;
 mod escape;
 mod last_drop;
+mod monitor;
 mod range;
 
 pub use abi::{PointerNullability, SelfAbiKind};
@@ -62,4 +63,5 @@ pub use ctor::CtorDisposition;
 pub use div::{DivFacts, DivGuard};
 pub use escape::AllocEscape;
 pub use last_drop::LastDrop;
+pub use monitor::MonitorExclusion;
 pub use range::ProvenRange;

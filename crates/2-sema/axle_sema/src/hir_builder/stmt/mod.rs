@@ -145,7 +145,7 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
         }
 
         StatementKind::Synchronized { lock, body } => {
-            synchronized::synchronized(ctx, lock.as_deref(), body, stmt.span)
+            synchronized::synchronized(ctx, lock, body, stmt.span)
         }
         StatementKind::Defer(inner) => defer::defer(ctx, inner, stmt.span),
         StatementKind::Free(e) => free::free(ctx, e, stmt.span),
