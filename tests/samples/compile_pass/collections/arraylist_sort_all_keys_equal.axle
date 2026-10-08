@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// `sort()` in both orders, and on a list whose keys are all equal (no scratch).
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let scrambled : ArrayList<i64> = new ArrayList<i64>();
+    let i : i64 = 0;
+    while (i < 200) {
+        scrambled.add((i * 37) % 101);
+        i = i + 1;
+    }
+    scrambled.sort();
+    let k : i32 = 1;
+    while (k < 200) {
+        if ((scrambled.get(k - 1) ?? 0) > (scrambled.get(k) ?? 0)) { return 1; }
+        k = k + 1;
+    }
+
+    scrambled.sortDescending();
+    k = 1;
+    while (k < 200) {
+        if ((scrambled.get(k - 1) ?? 0) < (scrambled.get(k) ?? 0)) { return 2; }
+        k = k + 1;
+    }
+
+    let flat : ArrayList<i64> = new ArrayList<i64>();
+    i = 0;
+    while (i < 50) {
+        flat.add(7);
+        i = i + 1;
+    }
+    flat.sort();
+    k = 0;
+    while (k < 50) {
+        if ((flat.get(k) ?? 0) != 7) { return 3; }
+        k = k + 1;
+    }
+    return 0;
+}

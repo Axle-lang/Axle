@@ -80,25 +80,25 @@ fn main() : i32 {
         srv.bind();
         let port : i32 = srv.getLocalPort();
 
-        let both : Task<i32> = spawn serveOnce(
+        let both : Future<i32> = spawn serveOnce(
             srv,
             "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
             "5\r\nAAAAA\r\n0\r\n\r\n"
         );
         let refusedBoth : bool = getRaises(port);
-        if (both.join() != 1) { return 5; }
+        if (await both != 1) { return 5; }
         if (!refusedBoth) { return 1; }
 
-        let disagree : Task<i32> = spawn serveOnce(
+        let disagree : Future<i32> = spawn serveOnce(
             srv,
             "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 100\r\nConnection: close\r\n\r\n",
             "AAAAA"
         );
         let refusedDisagree : bool = getRaises(port);
-        if (disagree.join() != 1) { return 5; }
+        if (await disagree != 1) { return 5; }
         if (!refusedDisagree) { return 2; }
 
-        let agree : Task<i32> = spawn serveOnce(
+        let agree : Future<i32> = spawn serveOnce(
             srv,
             "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 5\r\nConnection: close\r\n\r\n",
             "AAAAA"
@@ -106,7 +106,7 @@ fn main() : i32 {
         let client : HttpClient = new HttpClient();
         let res : HttpResponse = client.get("http://127.0.0.1:" + port.toString() + "/agree")
             catch _ { return 3; };
-        if (agree.join() != 1) { return 5; }
+        if (await agree != 1) { return 5; }
         srv.close();
         if (!res.body().equals("AAAAA")) { return 4; }
         return 0;

@@ -61,13 +61,13 @@ fn main() : i32 {
         let srv : ServerSocket = new ServerSocket(0);
         srv.bind();
         let port : i32 = srv.getLocalPort();
-        let worker : Task<i32> = spawn serveTwo(srv);
+        let worker : Future<i32> = spawn serveTwo(srv);
         let base : string = "http://127.0.0.1:" + port.toString();
 
         let client : HttpClient = new HttpClient();
         let headRes : HttpResponse = client.head(base + "/head");
         let noContent : HttpResponse = client.get(base + "/empty");
-        let served : i32 = worker.join();
+        let served : i32 = await worker;
         srv.close();
 
         if (served != 2) { return 4; }

@@ -85,10 +85,10 @@ fn main() : i32 {
         let srv = new ServerSocket(0);
         srv.bind();
         let port = srv.getLocalPort();
-        let worker : Task<i32> = spawn serveOnce(srv);
+        let worker : Future<i32> = spawn serveOnce(srv);
 
         let res = new HttpClient().get(`http://127.0.0.1:${port.toString()}/blob`);
-        let served : i32 = worker.join();
+        let served : i32 = await worker;
         srv.close();
 
         if (served != 1) { return 4; }

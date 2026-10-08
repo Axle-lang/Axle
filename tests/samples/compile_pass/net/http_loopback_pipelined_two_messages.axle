@@ -109,7 +109,7 @@ fn main() : i32 {
         let srv : ServerSocket = new ServerSocket(0);
         srv.bind();
         let port : i32 = srv.getLocalPort();
-        let worker : Task<i32> = spawn servePair(srv);
+        let worker : Future<i32> = spawn servePair(srv);
 
         let sock : Socket = new Socket("127.0.0.1", port);
         sock.connect();
@@ -122,7 +122,7 @@ fn main() : i32 {
         let head2 : HttpHead = readHead(wire, body.spill, body.spillLen);
         let body2 : HttpBody = readSizedBody(wire, head2.spill, head2.spillLen, declaredLength(head2));
 
-        let served : i32 = worker.join();
+        let served : i32 = await worker;
         srv.close();
         sock.close();
 
@@ -136,7 +136,7 @@ fn main() : i32 {
         let srv2 : ServerSocket = new ServerSocket(0);
         srv2.bind();
         let port2 : i32 = srv2.getLocalPort();
-        let worker2 : Task<i32> = spawn serveChunkedThenOne(srv2);
+        let worker2 : Future<i32> = spawn serveChunkedThenOne(srv2);
 
         let sock2 : Socket = new Socket("127.0.0.1", port2);
         sock2.connect();
@@ -147,7 +147,7 @@ fn main() : i32 {
         let headB : HttpHead = readHead(wire2, bodyA.spill, bodyA.spillLen);
         let bodyB : HttpBody = readSizedBody(wire2, headB.spill, headB.spillLen, declaredLength(headB));
 
-        let served2 : i32 = worker2.join();
+        let served2 : i32 = await worker2;
         srv2.close();
         sock2.close();
 
