@@ -19,6 +19,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+use core::mem::{align_of, size_of};
 use core::sync::atomic::{
     AtomicBool as StdAtomicBool, AtomicI32 as StdAtomicI32, AtomicI64 as StdAtomicI64,
     Ordering as AtomicOrdering,
@@ -28,11 +29,24 @@ use axle_stdlib_macros::axle_native;
 
 use crate::native::handles;
 
+// The layout codegen's inline atomics assume: the cell behind a handle is
+// exactly its integer, at its natural alignment.
+const _: () = {
+    assert!(size_of::<AtomicI32>() == 4 && align_of::<AtomicI32>() == 4);
+    assert!(size_of::<AtomicI64>() == 8 && align_of::<AtomicI64>() == 8);
+    assert!(size_of::<AtomicBoolean>() == 1 && align_of::<AtomicBoolean>() == 1);
+};
+
 // ============================================================================
 // AtomicI32
 // ============================================================================
 
 /// 32-bit atomic counter.
+///
+/// `repr(transparent)`: the handle is the address of this cell, and codegen
+/// operates on that address as a bare `i32` (`AtomicLowering`), so the layout
+/// is a contract and not an accident.
+#[repr(transparent)]
 pub struct AtomicI32(StdAtomicI32);
 
 impl AtomicI32 {
@@ -128,7 +142,8 @@ fn __axle_stdlib_concurrent_AtomicI32_swap(handle: i64, new_value: i32) -> i32 {
 // AtomicI64
 // ============================================================================
 
-/// 64-bit atomic counter.
+/// 64-bit atomic counter. Laid out as a bare `i64`, as [`AtomicI32`] is an `i32`.
+#[repr(transparent)]
 pub struct AtomicI64(StdAtomicI64);
 
 impl AtomicI64 {
@@ -224,7 +239,9 @@ fn __axle_stdlib_concurrent_AtomicI64_swap(handle: i64, new_value: i64) -> i64 {
 // AtomicBoolean
 // ============================================================================
 
-/// Boolean atomic flag.
+/// Boolean atomic flag. Laid out as one byte, which codegen reads and writes as
+/// an `i8`.
+#[repr(transparent)]
 pub struct AtomicBoolean(StdAtomicBool);
 
 impl AtomicBoolean {

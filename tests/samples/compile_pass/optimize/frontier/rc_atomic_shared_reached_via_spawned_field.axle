@@ -1,18 +1,15 @@
 // EXPECTED_EXIT: 0
-// The frontier: `Cell` never appears at a `spawn` — it is only REACHABLE from
-// one.
+// The frontier: `Cell` never appears at a `Thread::run` — it is only REACHABLE
+// from one.
 //
-// The spawn argument is a `Box`. Its static class is `Box`, and `churn`'s
-// signature mentions `Box` and nothing else: a seeding rule that looked only at
-// the types written at the spawn site would find no reason to keep `Cell`
-// atomic, promote it to the plain path, and lose count updates while two threads
-// churn `b.cell` — a use-after-free with no `Shared<Cell>` anywhere near a
-// `spawn` keyword to explain it.
-//
-// `thread_locality` must close its escaping set over the class-field graph: a
-// `Shared<D>` field of an already-escaping class marks `D` escaping too. This
-// sample is that closure step, executed. Both threads race 200000 inc/dec pairs
+// The thread argument is a `Box`, so a rule seeding only from the types written
+// at the `Thread::run` site would demote `Cell` to the plain refcount path.
+// `thread_locality` must close its escaping set over class fields: a
+// `Shared<D>` field of an escaping class marks `D` escaping. Both threads race
 // on `Cell`'s count through the field; exit 0 means the closure held.
+use std::concurrent::{AtomicI32, Thread};
+use std::lang::IllegalStateException;
+
 class Cell {
     pub(file) v : i32;
 
@@ -29,7 +26,7 @@ class Box {
     }
 }
 
-fn churn(b : Box) : i32 {
+fn churn(b : Box, out : AtomicI32) : void {
     let sum : i32 = 0;
     let i : i32 = 0;
     while (i < 200000) {
@@ -37,20 +34,23 @@ fn churn(b : Box) : i32 {
         sum = sum + t.v;
         i = i + 1;
     }
-    return sum;
+    out.addAndGet(sum);
 }
 
-fn main() : i32 {
+fn main() : i32 ! IllegalStateException {
     let cell : Shared<Cell> = new shared Cell(1);
     let alias : Shared<Cell> = cell;
     // Two distinct Boxes over the SAME shared block: `Cell` is reachable from
-    // the spawned `b1` only through a field, and never named at the spawn site.
+    // the worker's `b1` only through a field, and never named at the
+    // `Thread::run` site.
     let b1 : Box = new Box(cell);
     let b2 : Box = new Box(alias);
-    let t1 : Task<i32> = spawn churn(b1);
-    let mine : i32 = churn(b2);
-    let theirs : i32 = t1.join();
-    if (mine != 200000) { return 1; }
-    if (theirs != 200000) { return 2; }
+    let theirs : AtomicI32 = new AtomicI32(0);
+    let t1 : Thread = Thread::run(churn, b1, theirs);
+    let mine : AtomicI32 = new AtomicI32(0);
+    churn(b2, mine);
+    t1.join();
+    if (mine.get() != 200000) { return 1; }
+    if (theirs.get() != 200000) { return 2; }
     return 0;
 }

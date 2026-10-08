@@ -1,9 +1,9 @@
 // EXPECTED_EXIT: 10
-// Shared `AtomicI32` handle flows across threads via spawn-with-args.
-// The handle is an i32 registry index, perfectly shareable — no
-// synchronization primitives needed beyond what AtomicI32 itself
-// guarantees.
-use std::concurrent::AtomicI32;
+// Two OS threads each `incrementAndGet` one shared `AtomicI32` five times; the
+// atomic keeps the total exact at ten under any interleaving.
+
+use std::concurrent::{AtomicI32, Thread};
+use std::lang::IllegalStateException;
 
 fn worker(ai : AtomicI32) : void {
     ai.incrementAndGet();
@@ -13,10 +13,10 @@ fn worker(ai : AtomicI32) : void {
     ai.incrementAndGet();
 }
 
-fn main() : i32 {
+fn main() : i32 ! IllegalStateException {
     let ai : AtomicI32 = new AtomicI32(0);
-    let a : Task<void> = spawn worker(ai);
-    let b : Task<void> = spawn worker(ai);
+    let a : Thread = Thread::run(worker, ai);
+    let b : Thread = Thread::run(worker, ai);
     a.join();
     b.join();
     return ai.get();

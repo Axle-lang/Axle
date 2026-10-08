@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 42
+// Two worker bodies on two real OS threads, each folding a constant into one
+// shared `AtomicI32` handle. The atomic read-modify-write is what makes the
+// total exact under any interleaving: both adds land, so `main` reads 42.
+
+use std::concurrent::{AtomicI32, Thread};
+use std::lang::IllegalStateException;
+
+fn forty(out : AtomicI32) : void {
+    out.addAndGet(40);
+}
+
+fn two(out : AtomicI32) : void {
+    out.addAndGet(2);
+}
+
+fn main() : i32 ! IllegalStateException {
+    let out : AtomicI32 = new AtomicI32(0);
+    let a : Thread = Thread::run(forty, out);
+    let b : Thread = Thread::run(two, out);
+    a.join();
+    b.join();
+    return out.get();
+}
