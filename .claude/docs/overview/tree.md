@@ -202,8 +202,8 @@ src/
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
-  abi/                                      3072  (26 fichiers)
-    alloc_report.rs                           31
+  abi/                                      3074  (26 fichiers)
+    alloc_report.rs                           33
     atomic_symbol.rs                          44
     crate_symbol.rs                           30
     fn_name.rs                               276
@@ -374,7 +374,7 @@ src/
     fields.rs                                294
     mod.rs                                   131
     subject.rs                               105
-  expr/                                     4347  (16 fichiers)
+  expr/                                     4371  (16 fichiers)
     access_bytes.rs                           52
     arg_mem.rs                               155
     call_effect.rs                           177
@@ -382,7 +382,7 @@ src/
     closure.rs                               148
     effect.rs                                143
     mod.rs                                   536
-    payloads.rs                             1054
+    payloads.rs                             1078
     predicates.rs                            389
     project.rs                               304
     realloc.rs                                73
@@ -393,10 +393,10 @@ src/
     writes.rs                                155
   naming/                                    133  (1 fichiers)
     handles.rs                               133
-  program/                                  5393  (27 fichiers)
+  program/                                  5404  (27 fichiers)
     analyses_run.rs                          140
     fingerprint.rs                           394
-    invariants.rs                            161
+    invariants.rs                            172
     mod.rs                                   976
     facts/                                   169  (3 fichiers)
       class_facts.rs                         106

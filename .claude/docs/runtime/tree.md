@@ -149,25 +149,25 @@ src/
   stackfmt.rs                                115
   strength_reduce.rs                         129
   thread_teardown.rs                         101
-  concurrency/                             16722  (106 fichiers)
+  concurrency/                             16940  (107 fichiers)
     frame_pool.rs                            187
     refusal.rs                               156
     resume_cells.rs                           26
     shard.rs                                  40
-    synchronized.rs                          334
+    synchronized.rs                          335
     blocker/                                 173  (3 fichiers)
       handoff.rs                             114
       mod.rs                                  59
       tests.rs                               595  [test]
-    carrier/                                1598  (11 fichiers)
+    carrier/                                1660  (11 fichiers)
       deference.rs                           243
       drain.rs                                92
       drive.rs                               179
       id.rs                                   23
-      load.rs                                173
+      load.rs                                174
       mod.rs                                 119
-      registry.rs                            389
-      serve.rs                                48
+      registry.rs                            447
+      serve.rs                                51
       spawn.rs                               141
       step.rs                                191
       tests.rs                               712  [test]
@@ -177,7 +177,7 @@ src/
       send.rs                                 85
       state.rs                               138
       tests.rs                               419  [test]
-    coro/                                   4079  (18 fichiers)
+    coro/                                   4071  (18 fichiers)
       consume.rs                             300
       create.rs                              138
       idle_park.rs                           174
@@ -187,7 +187,7 @@ src/
       io_poller_contract_tests.rs            665
       join.rs                                375
       mod.rs                                  71
-      round.rs                               312
+      round.rs                               304
       scheduler.rs                           320
       task_wait_tests.rs                     245  [test]
       tests.rs                               901  [test]
@@ -203,8 +203,8 @@ src/
       injector/                              519  (2 fichiers)
         mod.rs                               230
         route.rs                             289
-    inbox/                                   638  (4 fichiers)
-      mailbox.rs                             413
+    inbox/                                   639  (4 fichiers)
+      mailbox.rs                             414
       messages.rs                             83
       mod.rs                                  34
       park.rs                                108
@@ -225,18 +225,18 @@ src/
         tests.rs                            1491  [test]
         x86_64_unix.rs                       182
         x86_64_win64.rs                      299
-    sync/                                   1302  (10 fichiers)
+    sync/                                   1317  (10 fichiers)
       mod.rs                                  72
       platform/                              741  (4 fichiers)
         thread_id.rs                          48
         unix.rs                              309
         unix_futex.rs                        127
         windows.rs                           257
-      primitives/                            489  (5 fichiers)
+      primitives/                            504  (5 fichiers)
         condvar.rs                            71
         mutex.rs                             107
         oneshot.rs                           119
-        publish_once.rs                       73
+        publish_once.rs                       88
         rwlock.rs                            119
     task/                                   1777  (10 fichiers)
       context_state.rs                        74
@@ -249,30 +249,30 @@ src/
       table_wake.rs                          110
       table_write.rs                         397
       tcb.rs                                 371
-    thread/                                 1315  (12 fichiers)
-      finish.rs                              136
-      mod.rs                                  63
-      os_pair.rs                             230
+    thread/                                 1338  (12 fichiers)
+      finish.rs                              126
+      mod.rs                                  65
+      os_pair.rs                             234
       os_sys_unix.rs                          90
       os_sys_windows.rs                      109
       os_thread.rs                           252
       spawn_args.rs                          174
       spawn_latch.rs                         105
-      tasks.rs                                82
+      tasks.rs                               109
       tests.rs                               116  [test]
       thread_names.rs                         36
       wake.rs                                 38
-    wait/                                   1042  (10 fichiers)
-      closed.rs                               27
-      drive.rs                               236
+    wait/                                   1166  (10 fichiers)
+      closed.rs                               28
+      drive.rs                               225
       holder.rs                               29
-      latch.rs                                84
+      latch.rs                               111
       list.rs                                189
-      lock.rs                                142
+      lock.rs                                164
       mod.rs                                  53
-      rwlock.rs                              240
-      semaphore.rs                            69
-      tests.rs                               515  [test]
+      rwlock.rs                              268
+      semaphore.rs                            99
+      tests.rs                               696  [test]
   exception/                                1416  (10 fichiers)
     context.rs                                38
     free.rs                                   69
@@ -331,7 +331,7 @@ src/
     cpu_count.rs                             242
     llc.rs                                   235
     mod.rs                                    25
-  mem/                                      3691  (15 fichiers)
+  mem/                                      3708  (15 fichiers)
     arena/                                  1461  (6 fichiers)
       bump.rs                                297
       chunk.rs                               126
@@ -349,8 +349,8 @@ src/
     shared/                                  543  (2 fichiers)
       refcount.rs                            205
       shared_obj.rs                          338
-    stats/                                   551  (2 fichiers)
-      alloc_stats.rs                         361
+    stats/                                   568  (2 fichiers)
+      alloc_stats.rs                         378
       alloc_track.rs                         190
   profile/                                   779  (3 fichiers)
     dump.rs                                  274
