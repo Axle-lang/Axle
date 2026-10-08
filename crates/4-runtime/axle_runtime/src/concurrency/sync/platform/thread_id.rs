@@ -3,10 +3,10 @@
 //! # Pipeline role
 //!
 //! What every re-entrant lock in this runtime asks to tell "the thread that
-//! already holds this" from "a contender": [`super::ReentrantMutex`] and the
-//! keyed registry `synchronized` is built on. One source, because two would be
-//! two answers to the same question and a lock keyed on one while released
-//! against the other is an exclusion silently lost.
+//! already holds this" from "a contender": a plain frame's
+//! [`Holder`](crate::wait::Holder), recorded by the task-aware locks and the
+//! `synchronized` registry. One source, or a lock keyed on one and released
+//! against another silently loses its exclusion.
 //!
 //! # Why not the platform's own id
 //!
@@ -36,11 +36,7 @@ pub(crate) fn current_tid() -> u64 {
         static TID: u64 = {
             static NEXT: AtomicU64 = AtomicU64::new(1);
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            // Saturate-then-abort: a wrap past `u64::MAX` would mint
-            // `NO_THREAD`, collide with the "no owner" sentinel, and let two
-            // threads pretend to own the same lock. Unreachable in practice —
-            // it would take one thread per nanosecond for longer than the
-            // machine will run — and defensive rather than expected.
+            // A wrap would mint `NO_THREAD`, the "no owner" sentinel.
             if id == NO_THREAD {
                 halt::abort();
             }

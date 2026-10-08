@@ -2,11 +2,20 @@
 //!
 //! ## Semantics
 //!
-//! Per-key **re-entrant** blocking mutex with
-//! `synchronized` semantics: a thread that already owns a lock can
-//! re-enter it without blocking; a different thread that attempts to
-//! acquire the same key blocks until the owner's reentrance counter
-//! drops to zero.
+//! Per-key **re-entrant** mutex with `synchronized` semantics, owned by the
+//! running **task** — or, outside any task, by the thread's own frame
+//! ([`crate::wait::Holder`]). The owner can re-enter without waiting; any other
+//! holder waits until the owner's reentrance count drops to zero, and waits the
+//! way every primitive of this runtime does: a task parks and hands its carrier
+//! to the next task, a plain frame drives its loop.
+//!
+//! Owning by task is not a refinement. A carrier runs many tasks on one
+//! thread, so a lock owned by the thread would let a second task of that
+//! carrier walk into a critical section the first is parked in — the owner
+//! check would read "same thread, re-entrance" — and its unlock would then
+//! release the first task's hold. Blocking the thread on contention would be
+//! the other failure: the owner, parked on the same carrier, could never run
+//! to its unlock.
 //!
 //! Two `#[no_mangle]` symbols back the codegen:
 //!
@@ -15,14 +24,10 @@
 //!   axle_mutex_unlock(lock_ptr)
 //! ```
 //!
-//! The `lock_ptr` is treated purely as an opaque key — the runtime
-//! never dereferences it. A `HashMap<usize, Entry>` holds one mutex
-//! per live lock pointer. The map is split into
-//! [`MUTEX_SHARD_COUNT`] independent `Mutex<HashMap<_, _>>` shards
-//! (see [`shard_index`]) so two threads registering/evicting
-//! *distinct* keys don't serialise behind one global registry lock;
-//! contention on the registry lock itself is off the hot path once a
-//! lock is already in its shard's map regardless.
+//! The `lock_ptr` is an opaque key — the runtime never dereferences it. One
+//! lock per live key, in [`MUTEX_SHARD_COUNT`] independent shards
+//! ([`crate::shard::index`]), so distinct keys do not serialise behind one
+//! registry lock.
 //!
 //! Debug-only counters (`LOCKS` / `UNLOCKS`, compiled in only under
 //! `debug_assertions` or `test`) record that every `synchronized`
@@ -41,17 +46,21 @@
 //! lock addresses ever seen — a long-running program that mints fresh
 //! monitors does not leak. Debug builds assert against a 64 Ki
 //! live-entry cap as a tripwire for a runaway concurrent fan-out.
+//!
+//! An evicted lock that is free and unshared goes to its shard's few spares,
+//! and the next new key takes one: an uncontended `synchronized` neither
+//! allocates on entry nor frees on exit.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+#[cfg(any(debug_assertions, test))]
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use axle_common::lang::exception_name;
-
 use crate::hash::FxBuildHasher;
-use crate::marshal;
-use crate::sync::{current_tid, Mutex, RawMutex};
+use crate::refusal::{self, Door, Refusal};
+use crate::sync::Mutex;
+use crate::wait::{self, TaskLock};
 
 /// Debug counter: total `axle_mutex_lock` calls. One per
 /// `synchronized` entry, regardless of whether the call blocks.
@@ -67,32 +76,6 @@ static LOCKS: AtomicU64 = AtomicU64::new(0);
 #[cfg(any(debug_assertions, test))]
 static UNLOCKS: AtomicU64 = AtomicU64::new(0);
 
-/// Per-lock state. `raw` serialises inter-thread acquisition;
-/// `owner_tid` + `reentries` implement the re-entrance accounting
-/// so a single owner can re-lock without dead-locking against
-/// itself.
-struct PerKey {
-    raw: RawMutex,
-    /// Non-zero "axle thread id" of the current owner, or `0` when
-    /// no one holds the lock. See [`crate::sync::current_tid`] for how the
-    /// ids are minted — we don't use `std::thread::ThreadId` because
-    /// it's opaque (no stable integer extractor on stable Rust).
-    owner_tid: AtomicU64,
-    /// Number of outstanding re-entrant acquisitions from the owner.
-    /// Strictly positive while `raw` is held.
-    reentries: AtomicU32,
-}
-
-impl PerKey {
-    fn new() -> Self {
-        Self {
-            raw: RawMutex::new(),
-            owner_tid: AtomicU64::new(0),
-            reentries: AtomicU32::new(0),
-        }
-    }
-}
-
 /// A live registry slot: the shared per-key state plus a `refs`
 /// liveness count. `refs` is the number of `axle_mutex_lock` calls on
 /// this key not yet balanced by an `axle_mutex_unlock`; it is mutated
@@ -100,23 +83,17 @@ impl PerKey {
 /// the slot is evicted, so the map never outgrows the concurrently
 /// held lock set.
 struct Entry {
-    state: Arc<PerKey>,
+    state: Arc<TaskLock>,
     refs: u64,
 }
 
 /// Number of independent registry shards. A power of two so
-/// [`shard_index`] is a shift, not a modulo. 16 spreads concurrently
+/// [`crate::shard::index`] is a shift, not a modulo. 16 spreads concurrently
 /// live *distinct* keys across separate `HashMap`s (and separate
 /// [`Mutex`]es) without meaningfully growing per-shard
 /// bookkeeping — each shard is still a plain map with the same
 /// eviction rule as the unsharded registry.
 const MUTEX_SHARD_COUNT: usize = 16;
-
-/// Odd 64-bit approximation of the golden ratio (2^64 / φ), the multiplier
-/// for Fibonacci hashing in [`shard_index`]: it scrambles the non-uniform
-/// low bits of a heap address across the full word before the top-bits
-/// shift picks the shard.
-const FIBONACCI_HASH_MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
 
 /// One shard's table, on the crate's seedless hasher rather than on
 /// `RandomState`: the key is a heap address this process minted, never
@@ -125,51 +102,78 @@ const FIBONACCI_HASH_MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
 /// The condition under which that trade stops holding is in [`crate::hash`].
 type ShardMap = HashMap<usize, Entry, FxBuildHasher>;
 
-/// Sharded lock registry: [`MUTEX_SHARD_COUNT`] independent
-/// `Mutex<HashMap<_, _>>`s, one contended only by the keys that hash
-/// into it.
-struct Registry {
-    shards: [Mutex<ShardMap>; MUTEX_SHARD_COUNT],
+/// How many evicted locks a shard keeps for the next key it sees. A design
+/// bound: enough that a loop entering one monitor at a time never allocates,
+/// small enough that the spares never outweigh the live entries.
+const SPARE_LOCKS_PER_SHARD: usize = 4;
+
+/// One shard: its live keys, and the locks evicted free and unshared.
+///
+/// The spares are what keeps an uncontended `synchronized` off the allocator:
+/// every entry on a key nobody holds creates its slot and the matching exit
+/// evicts it, so without them each entry would allocate a lock and each exit
+/// free it.
+struct Shard {
+    map: ShardMap,
+    spare: Vec<Arc<TaskLock>>,
 }
 
-impl Registry {
-    /// Built at compile time, so the registry needs no lazy initialisation.
-    ///
-    /// A `OnceLock` here would name `std::sys::sync::once::futex::Once::call`,
-    /// an undefined symbol in the object holding this crate's `extern "C"`
-    /// entry points, which the linker follows into `std` in every program.
-    /// Nothing is lost: an empty
-    /// `HashMap` allocates nothing until its first insertion, so the static
-    /// costs a shard array of empty maps and no first-call branch.
-    const fn new() -> Self {
-        Self {
-            shards: [const { Mutex::new(HashMap::with_hasher(FxBuildHasher::new())) };
-                MUTEX_SHARD_COUNT],
+impl Shard {
+    /// Keep `lock` for reuse when it is free and nobody else holds it: an
+    /// evicted entry has no acquisition outstanding, and every share of the
+    /// lock is taken under this shard's lock, so a count of one cannot rise.
+    fn recycle(&mut self, lock: Arc<TaskLock>) {
+        if self.spare.len() < SPARE_LOCKS_PER_SHARD
+            && Arc::strong_count(&lock) == 1
+            && !lock.is_locked()
+        {
+            self.spare.push(lock);
         }
     }
 }
 
-/// Map `key` to its shard. Heap addresses used as lock keys are not
-/// uniformly distributed in their low bits (allocator alignment packs
-/// same-size-class allocations at a constant stride), so a bare
-/// `key & mask` would cluster them into one shard; multiplying by the
-/// odd 64-bit golden-ratio constant and keeping the top bits (Fibonacci
-/// hashing) spreads them instead.
+/// Sharded lock registry: [`MUTEX_SHARD_COUNT`] independent
+/// `Mutex<Shard>`s, one contended only by the keys that hash into it.
+struct Registry {
+    shards: [Mutex<Shard>; MUTEX_SHARD_COUNT],
+}
+
+impl Registry {
+    /// Built at compile time, so the registry needs no `OnceLock` (see
+    /// [`crate::sync`] for why that matters); an empty `HashMap` allocates
+    /// nothing until its first insertion.
+    const fn new() -> Self {
+        Self {
+            shards: [const {
+                Mutex::new(Shard {
+                    map: HashMap::with_hasher(FxBuildHasher::new()),
+                    spare: Vec::new(),
+                })
+            }; MUTEX_SHARD_COUNT],
+        }
+    }
+}
+
+/// Map `key` to its shard. The spread itself — and why a bare `key & mask`
+/// would pile a program's addresses into one shard — is
+/// [`crate::shard::index`]'s, shared with the runtime's other registry.
 fn shard_index(key: usize) -> usize {
-    const SHARD_BITS: u32 = MUTEX_SHARD_COUNT.trailing_zeros();
-    let h = (key as u64).wrapping_mul(FIBONACCI_HASH_MULTIPLIER);
-    (h >> (u64::BITS - SHARD_BITS)) as usize
+    crate::shard::index(key, MUTEX_SHARD_COUNT)
 }
 
 static KEYS: Registry = Registry::new();
 
-fn keys(key: usize) -> &'static Mutex<ShardMap> {
+fn keys(key: usize) -> &'static Mutex<Shard> {
     &KEYS.shards[shard_index(key)]
 }
 
-/// Acquire the lock associated with `lock_ptr`. Blocks the current
-/// thread until it becomes available. Re-entrant: the same thread
-/// may lock the same key recursively without deadlocking.
+/// Acquire the lock associated with `lock_ptr`, waiting while another holder
+/// has it — a task parks, a plain frame drives its loop. Re-entrant: the
+/// holder that owns the key may lock it again without waiting.
+///
+/// The shard lock is taken once: an acquire that finds the key's lock free
+/// takes it there and returns, and only a contended one leaves with a share
+/// to wait on.
 ///
 /// # Safety
 /// `lock_ptr` is used as an opaque key. It need not dereference.
@@ -179,116 +183,74 @@ pub unsafe extern "C" fn axle_mutex_lock(lock_ptr: *const c_void) {
     #[cfg(any(debug_assertions, test))]
     LOCKS.fetch_add(1, Ordering::Relaxed);
 
-    let state = {
-        let mut map = keys(key).lock();
-        // Dev-only cap: trips only on an unrealistically high number of locks
-        // held *concurrently* in one shard (the registry self-evicts on the
-        // final unlock, so a fresh-address loop never grows it) — a fan-out
-        // tripwire, not a resource limit.
+    let contended = {
+        let mut shard = keys(key).lock();
+        let Shard { map, spare } = &mut *shard;
+        // A fan-out tripwire, not a resource limit: the registry self-evicts.
         debug_assert!(
             map.len() < 65_536,
             "mutex registry shard exceeded 64Ki live entries — runaway concurrent lock fan-out?"
         );
         // Count this acquisition toward the key's liveness *before*
-        // releasing the map lock: a waiter that bumps `refs` here keeps
-        // the entry alive across its park on `raw`, so the owner's final
+        // releasing the shard lock: a waiter that bumps `refs` here keeps
+        // the entry alive across its wait on the lock, so the owner's final
         // unlock cannot evict the slot out from under it.
         let entry = map.entry(key).or_insert_with(|| Entry {
-            state: Arc::new(PerKey::new()),
+            state: spare.pop().unwrap_or_else(|| Arc::new(TaskLock::new())),
             refs: 0,
         });
-        entry.refs += 1;
-        entry.state.clone()
+        entry.refs = entry.refs.saturating_add(1);
+        if entry.state.try_lock() {
+            return;
+        }
+        Arc::clone(&entry.state)
     };
-
-    let tid = current_tid();
-    if state.owner_tid.load(Ordering::Acquire) == tid {
-        state.reentries.fetch_add(1, Ordering::Relaxed);
-        return;
-    }
-    // Slow path: contend for the raw mutex, then record ownership.
-    state.raw.lock();
-    state.owner_tid.store(tid, Ordering::Release);
-    state.reentries.store(1, Ordering::Relaxed);
+    // Outside the registry lock: the wait may park this task, and every other
+    // key of the shard would wait behind it.
+    contended.lock();
 }
 
-/// Release the lock for `lock_ptr`. The caller must have previously
-/// acquired it via [`axle_mutex_lock`] from the same thread; an
-/// unbalanced unlock is a `debug_assert!` failure.
+/// Release the lock for `lock_ptr`. An unlock by a holder that does not own
+/// the key — another task, a double unlock — raises `IllegalStateException`
+/// and releases nothing.
+///
+/// The release and the liveness count move in one section of the shard lock —
+/// the order the acquire takes the two locks in — and the waiter the release
+/// owes a wake to is woken after it, so no other key of the shard waits on a
+/// cross-thread wake.
 ///
 /// # Safety
-/// `lock_ptr` must match a prior `axle_mutex_lock(lock_ptr)` call
-/// from the current thread.
+/// `lock_ptr` is used as an opaque key. It need not dereference.
 #[no_mangle]
 pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
     let key = lock_ptr as usize;
 
-    let state = {
-        let map = keys(key).lock();
-        match map.get(&key) {
-            Some(e) => e.state.clone(),
-            None => {
-                // Drop the map lock before raising — `axle_native_throw`
-                // touches thread-local state and must not run while the
-                // global registry lock is held.
-                drop(map);
-                marshal::raise(
-                    exception_name::ILLEGAL_STATE,
-                    "axle_mutex_unlock: unknown mutex key (double-unlock?)",
-                );
-                return;
-            }
-        }
-    };
-
-    let tid = current_tid();
-    if state.owner_tid.load(Ordering::Acquire) != tid {
-        marshal::raise(
-            exception_name::ILLEGAL_STATE,
-            "axle_mutex_unlock: unlock called by non-owner thread",
-        );
+    let mut shard = keys(key).lock();
+    let Some(entry) = shard.map.get_mut(&key) else {
+        // Drop the shard lock before raising — `axle_native_throw` touches
+        // thread-local state and must not run while the registry lock is held.
+        drop(shard);
+        refusal::raise(Door::Synchronized, Refusal::UnknownLock);
         return;
+    };
+    let Ok(next) = entry.state.release() else {
+        drop(shard);
+        refusal::raise(Door::Synchronized, Refusal::NotLockHolder);
+        return;
+    };
+    entry.refs = entry.refs.saturating_sub(1);
+    if entry.refs == 0 {
+        if let Some(evicted) = shard.map.remove(&key) {
+            shard.recycle(evicted.state);
+        }
     }
-    // Count the unlock only past the error guards (unknown key /
-    // non-owner both return above without releasing a real lock), so the
-    // debug balance `LOCKS == UNLOCKS` stays exact after a rejected
-    // double-unlock.
+    drop(shard);
+
+    // Counted only past the refusal, so the debug balance `LOCKS == UNLOCKS`
+    // stays exact after a rejected unlock.
     #[cfg(any(debug_assertions, test))]
     UNLOCKS.fetch_add(1, Ordering::Relaxed);
-    let prev = state.reentries.fetch_sub(1, Ordering::AcqRel);
-    // The non-owner path returned above, so the owner always holds at
-    // least one re-entry here; a zero `prev` would mean the counter
-    // underflowed (unlock without a matching lock).
-    debug_assert!(
-        prev >= 1,
-        "axle_mutex_unlock: reentries underflow — unlock without a matching lock"
-    );
-    if prev == 1 {
-        state.owner_tid.store(0, Ordering::Release);
-        // SAFETY: `raw` was acquired earlier in `axle_mutex_lock`
-        // (slow path) from this thread — see the paired balancing
-        // test. `RawMutex::unlock` is unsafe because it requires a
-        // prior `lock` on the same thread; that invariant holds.
-        state.raw.unlock();
-    }
-
-    // Drop this acquisition's liveness and evict the slot when no live locks
-    // remain — in its own map-lock section *after* `raw.unlock()`, so the map
-    // lock is never held across it (map-then-raw would invert the acquire's
-    // order and risk a deadlock). `state` keeps the block alive past removal.
-    {
-        let mut map = keys(key).lock();
-        let evict = match map.get_mut(&key) {
-            Some(entry) => {
-                entry.refs -= 1;
-                entry.refs == 0
-            }
-            None => false,
-        };
-        if evict {
-            map.remove(&key);
-        }
-    }
+    wait::wake(next);
 }
 
 /// Remove the lock associated with `lock_ptr` from the runtime
@@ -300,43 +262,44 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
 ///
 /// # Safety
 /// `lock_ptr` is used as an opaque key. It need not dereference.
-/// Caller must ensure no other thread is mid-`axle_mutex_lock` /
+/// Caller must ensure no holder is mid-`axle_mutex_lock` /
 /// `_unlock` on the same key.
 #[no_mangle]
 pub unsafe extern "C" fn axle_mutex_destroy(lock_ptr: *const c_void) {
     let key = lock_ptr as usize;
-    let mut map = keys(key).lock();
-    if let Some(entry) = map.get(&key) {
+    let mut shard = keys(key).lock();
+    if let Some(entry) = shard.map.get(&key) {
         // Dev-only: catch destroy-while-held, which would leak the
         // re-entrance state and silently break the next acquire if
         // the same key address gets reused.
         debug_assert!(
-            entry.state.owner_tid.load(Ordering::Acquire) == 0,
-            "axle_mutex_destroy: lock {:p} still held by tid={}",
+            !entry.state.is_locked(),
+            "axle_mutex_destroy: lock {:p} is still held",
             lock_ptr,
-            entry.state.owner_tid.load(Ordering::Acquire),
         );
     }
-    map.remove(&key);
+    shard.map.remove(&key);
 }
 
 /// The current registry size, summed across all shards.
 ///
-/// `#[cfg(test)]`, not `pub`: the only reader is this file's own test module,
-/// and every `pub` in this crate is a symbol the shipped archive carries and
-/// a contract someone may come to depend on.
+/// Test-only: a `pub` here would be a symbol the shipped archive carries.
 #[cfg(test)]
 fn registry_len() -> usize {
-    KEYS.shards.iter().map(|s| s.lock().len()).sum()
+    KEYS.shards.iter().map(|s| s.lock().map.len()).sum()
+}
+
+/// The spare locks kept for reuse, summed across all shards. Test-only, like
+/// [`registry_len`].
+#[cfg(test)]
+fn spare_len() -> usize {
+    KEYS.shards.iter().map(|s| s.lock().spare.len()).sum()
 }
 
 /// Reset the debug counters and drop the registry.
 ///
-/// `#[cfg(test)]` for a stronger reason than its neighbours: this clears all
-/// sixteen shards, so as a public function of the shipped archive it was a
-/// way for anything holding a `synchronized` lock to lose its mutual
-/// exclusion — a caller's key evicted while held is re-created unlocked by
-/// the next acquirer.
+/// Test-only because it clears every shard: a key evicted while held is
+/// re-created unlocked by the next acquirer, losing its exclusion.
 #[cfg(test)]
 fn __reset_counters_for_tests() {
     #[cfg(any(debug_assertions, test))]
@@ -345,7 +308,9 @@ fn __reset_counters_for_tests() {
         UNLOCKS.store(0, Ordering::Relaxed);
     }
     for shard in &KEYS.shards {
-        shard.lock().clear();
+        let mut shard = shard.lock();
+        shard.map.clear();
+        shard.spare.clear();
     }
 }
 
@@ -377,15 +342,8 @@ mod tests {
     use super::*;
     use crate::marshal::AxleException;
 
-    /// All tests in this module mutate the process-global lock
-    /// registry (`KEYS`) and the `LOCKS` / `UNLOCKS` counters via
-    /// `__reset_counters_for_tests`. Rust's test runner schedules
-    /// tests in parallel by default, so without serialisation a
-    /// concurrent neighbour can clear the registry mid-test (→
-    /// "no matching lock" on unlock) or reset the counter
-    /// underneath a spin-wait (→ infinite freeze). Serialising the
-    /// whole module via this lock makes the global-state pattern
-    /// safe.
+    /// Serialises this module's tests: they all reset the process-global
+    /// registry and counters, which a parallel neighbour would clear mid-test.
     static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 
     fn with_fresh_state(f: impl FnOnce()) {
@@ -492,6 +450,33 @@ mod tests {
         });
     }
 
+    /// An uncontended entry reuses the lock the previous exit evicted rather
+    /// than allocating one, and the spares stay bounded however many keys
+    /// come and go.
+    #[test]
+    fn test_mutex_uncontended_entry_reuses_an_evicted_lock() {
+        with_fresh_state(|| {
+            let ptr = 0x6300 as *const c_void;
+            unsafe {
+                axle_mutex_lock(ptr);
+                axle_mutex_unlock(ptr);
+            }
+            assert_eq!(spare_len(), 1, "the evicted lock was dropped, not kept");
+            unsafe { axle_mutex_lock(ptr) };
+            assert_eq!(spare_len(), 0, "the entry allocated past a spare");
+            unsafe { axle_mutex_unlock(ptr) };
+            for i in 0..1_000usize {
+                let fresh = (0x20_0000 + i * 8) as *const c_void;
+                unsafe {
+                    axle_mutex_lock(fresh);
+                    axle_mutex_unlock(fresh);
+                }
+            }
+            assert!(spare_len() <= MUTEX_SHARD_COUNT * SPARE_LOCKS_PER_SHARD);
+            assert_eq!(registry_len(), 0);
+        });
+    }
+
     #[test]
     fn test_mutex_double_unlock_raises() {
         with_fresh_state(|| {
@@ -504,10 +489,11 @@ mod tests {
                 // evicted, so the registry lookup misses and raises.
                 axle_mutex_unlock(ptr);
             }
-            let raised = AxleException::last_raised();
-            assert!(
-                raised.is_some(),
-                "double unlock should raise an IllegalStateException"
+            let (_, raised) = AxleException::last_raised()
+                .expect("double unlock should raise an IllegalStateException");
+            assert_eq!(
+                raised,
+                refusal::message(Door::Synchronized, Refusal::UnknownLock).as_str()
             );
             assert_eq!(registry_len(), 0);
         });
@@ -550,11 +536,11 @@ mod tests {
     ///    schedule B first; B would lock+unlock instantly (no
     ///    contention), and A's later spin-wait on `locks_count()`
     ///    would observe count=2 immediately.
-    /// 2. **A doesn't release until B is parked on `raw.lock()`.**
+    /// 2. **A doesn't release until B is waiting on the lock.**
     ///    `axle_mutex_lock` bumps `LOCKS` *before* the contended
-    ///    raw call, so A spin-waits on `locks_count() >= 2`. The
+    ///    wait, so A spin-waits on `locks_count() >= 2`. The
     ///    5 ms sleep then absorbs the HashMap-entry lookup gap
-    ///    between the counter bump and `entry.raw.lock()`.
+    ///    between the counter bump and the lock's own wait.
     ///
     /// `with_fresh_state` resets `LOCKS` to 0 before the body and
     /// the module-wide `TEST_LOCK` keeps neighbouring tests from
@@ -573,7 +559,7 @@ mod tests {
                 a_holds_a.store(true, Ordering::Release);
                 // Wait for B's `axle_mutex_lock` to bump the
                 // counter; the 5 ms sleep absorbs the gap to its
-                // `raw.lock()` call.
+                // wait on the lock.
                 while locks_count() < 2 {
                     thread::yield_now();
                 }
@@ -604,6 +590,105 @@ mod tests {
                 "thread B should have blocked while A held the mutex, waited {:?}",
                 waited
             );
+        });
+    }
+
+    /// Two tasks of one carrier contend on one key while the owner is parked
+    /// inside its critical section: the sibling waits instead of walking in as
+    /// a "re-entrance", and the owner's hold is still its own when it resumes.
+    ///
+    /// Both tasks run on this test's thread, so an owner check by thread
+    /// would read the sibling as the owner.
+    #[test]
+    fn test_synchronized_excludes_a_sibling_task_while_the_owner_is_parked() {
+        use std::sync::atomic::AtomicI64;
+
+        use crate::carrier::{axle_await, axle_task_spawn, run_step};
+        use crate::channel::{Channel, Received, SendAttempt};
+
+        const KEY: usize = 0x7000;
+        static CHANNEL: Channel = Channel::unbounded();
+        static INSIDE: AtomicI64 = AtomicI64::new(0);
+        static MOST_INSIDE: AtomicI64 = AtomicI64::new(0);
+
+        fn enter() {
+            let now = INSIDE.fetch_add(1, Ordering::SeqCst) + 1;
+            MOST_INSIDE.fetch_max(now, Ordering::SeqCst);
+        }
+
+        extern "C" fn owner_parks_inside(_arg: *mut u8) -> i64 {
+            unsafe { axle_mutex_lock(KEY as *const c_void) };
+            enter();
+            let Received::Value(_) = CHANNEL.recv() else {
+                return -1;
+            };
+            INSIDE.fetch_sub(1, Ordering::SeqCst);
+            unsafe { axle_mutex_unlock(KEY as *const c_void) };
+            0
+        }
+
+        extern "C" fn sibling(_arg: *mut u8) -> i64 {
+            unsafe { axle_mutex_lock(KEY as *const c_void) };
+            enter();
+            INSIDE.fetch_sub(1, Ordering::SeqCst);
+            unsafe { axle_mutex_unlock(KEY as *const c_void) };
+            0
+        }
+
+        with_fresh_state(|| {
+            INSIDE.store(0, Ordering::SeqCst);
+            MOST_INSIDE.store(0, Ordering::SeqCst);
+            let owner = unsafe { axle_task_spawn(owner_parks_inside, std::ptr::null_mut()) };
+            assert!(run_step(), "the owner takes the lock and parks inside it");
+            let second = unsafe { axle_task_spawn(sibling, std::ptr::null_mut()) };
+            assert!(run_step(), "the sibling runs and waits on the lock");
+            assert_eq!(
+                INSIDE.load(Ordering::SeqCst),
+                1,
+                "the sibling entered a critical section a parked task holds"
+            );
+            assert_eq!(CHANNEL.try_send(1), SendAttempt::Sent);
+            assert_eq!(unsafe { axle_await(owner) }, 0);
+            assert_eq!(unsafe { axle_await(second) }, 0);
+            assert_eq!(
+                MOST_INSIDE.load(Ordering::SeqCst),
+                1,
+                "two holders were inside the section at once"
+            );
+            assert_eq!(locks_count(), unlocks_count(), "every lock was released");
+            assert_eq!(registry_len(), 0);
+        });
+    }
+
+    /// A task that did not take a key cannot release it, even on the thread
+    /// whose own frame holds it: the refusal raises, and the frame's hold
+    /// survives it.
+    #[test]
+    fn test_unlock_by_a_task_that_does_not_hold_the_key_raises() {
+        use crate::carrier::{axle_await, axle_task_spawn};
+
+        const KEY: usize = 0x7100;
+
+        extern "C" fn stray_unlock(_arg: *mut u8) -> i64 {
+            unsafe { axle_mutex_unlock(KEY as *const c_void) };
+            // Taken here, so the task finishes clean and its answer is the
+            // value it returns rather than the raise.
+            let raised = unsafe { crate::exception::axle_has_exception() };
+            unsafe { crate::exception::axle_take_exception() };
+            i64::from(raised)
+        }
+
+        with_fresh_state(|| {
+            unsafe { axle_mutex_lock(KEY as *const c_void) };
+            let task = unsafe { axle_task_spawn(stray_unlock, std::ptr::null_mut()) };
+            assert_eq!(
+                unsafe { axle_await(task) },
+                1,
+                "an unlock by a task that never locked must raise"
+            );
+            assert_eq!(registry_len(), 1, "the frame's hold is still registered");
+            unsafe { axle_mutex_unlock(KEY as *const c_void) };
+            assert_eq!(registry_len(), 0);
         });
     }
 }

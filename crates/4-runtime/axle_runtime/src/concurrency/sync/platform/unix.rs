@@ -6,12 +6,8 @@
 //!
 //! The whole seam rests on one primitive — park a thread on a word until
 //! someone changes it — and the kernel entry point for that is `futex(2)`.
-//! Building the mutex, the reader/writer lock and the condition variable on it
-//! keeps each of them four bytes wide and constant-initialised, which is what
-//! lets the registries above live in `static`s. A lock that needed lazy
-//! construction would need a `Once`, and a `Once` is a `std` edge out of the
-//! object that carries this crate's `extern "C"` entry points — an edge the
-//! linker follows into `std` in every program the compiler produces.
+//! Building the three locks on it keeps each four bytes wide and
+//! constant-initialised (see [`crate::sync`] for why that matters).
 //!
 //! `futex` is a Linux call. A unix that is not Linux gets the same primitive
 //! with a bounded nap in place of the park: correct, because every waiter here
@@ -137,12 +133,9 @@ pub struct RawRwLock {
     /// [`RawRwLock::lock_shared`], which waits rather than joining the readers
     /// while it is non-zero — the whole of the fairness above.
     writers_waiting: AtomicU32,
-    /// Readers parked on [`Self::writers_waiting`] right now.
-    ///
-    /// Only so the writer that clears that count can skip its wake when
-    /// nobody is listening. Without it every **uncontended** write acquire
-    /// pays a `FUTEX_WAKE`: a lone writer always takes the count 1 -> 0, and
-    /// that path made no syscall at all before it had a reader to wake.
+    /// Readers parked on [`Self::writers_waiting`] right now, so the writer
+    /// that clears that count skips its `FUTEX_WAKE` when nobody listens —
+    /// otherwise every uncontended write acquire would pay one.
     readers_parked: AtomicU32,
 }
 
@@ -169,9 +162,7 @@ impl RawRwLock {
     /// store after the other's load, and both conclude there is nobody to talk to.
     pub fn lock_shared(&self) {
         loop {
-            // Yield to a writer that is already queued, else extend the very
-            // count it waits to see reach zero. Park/ordering argument on the
-            // fn doc.
+            // Yield to a queued writer rather than extend the count it waits on.
             self.readers_parked.fetch_add(1, Ordering::SeqCst);
             let waiting = self.writers_waiting.load(Ordering::SeqCst);
             if waiting != 0 {
@@ -194,31 +185,6 @@ impl RawRwLock {
                 }
             } else {
                 futex::wait(&self.state, seen, None);
-            }
-        }
-    }
-
-    /// Take a read hold if no writer holds the lock right now.
-    ///
-    /// Loops only on a lost race with another *reader*, never on a writer: a
-    /// writer is what makes the answer `false`, and retrying against one would
-    /// be the blocking wait this call exists to avoid.
-    pub fn try_lock_shared(&self) -> bool {
-        let mut seen = self.state.load(Ordering::Relaxed);
-        loop {
-            // One below the sentinel, so a reader count can never be read as
-            // a writer — the bound `lock_shared` keeps.
-            if seen >= WRITE_LOCKED - 1 {
-                return false;
-            }
-            match self.state.compare_exchange_weak(
-                seen,
-                seen + 1,
-                Ordering::Acquire,
-                Ordering::Relaxed,
-            ) {
-                Ok(_) => return true,
-                Err(actual) => seen = actual,
             }
         }
     }
@@ -247,15 +213,8 @@ impl RawRwLock {
                 .compare_exchange_weak(0, WRITE_LOCKED, Ordering::Acquire, Ordering::Relaxed)
                 .is_ok()
             {
-                // Readers park on this word while it is non-zero (see
-                // `lock_shared`), so the last writer to leave the queue must
-                // wake it — `unlock_exclusive`'s wake goes to `state` and
-                // does not reach them.
-                //
-                // Only wake when a reader is actually parked: the count
-                // reaching zero is every uncontended acquire, and a `FUTEX_WAKE`
-                // nobody waits on is a syscall bought for nothing. Read after
-                // the decrement.
+                // Readers park on this word, which `unlock_exclusive`'s wake
+                // does not reach; wake them only if one is parked.
                 if self.writers_waiting.fetch_sub(1, Ordering::SeqCst) == 1
                     && self.readers_parked.load(Ordering::SeqCst) != 0
                 {
@@ -268,13 +227,6 @@ impl RawRwLock {
                 futex::wait(&self.state, seen, None);
             }
         }
-    }
-
-    /// Take a write hold if nobody holds the lock right now.
-    pub fn try_lock_exclusive(&self) -> bool {
-        self.state
-            .compare_exchange(0, WRITE_LOCKED, Ordering::Acquire, Ordering::Relaxed)
-            .is_ok()
     }
 
     /// Release a write hold.
@@ -335,7 +287,7 @@ impl RawCondvar {
     }
 }
 
-#[path = "sys_unix_futex.rs"]
+#[path = "unix_futex.rs"]
 mod futex;
 
 impl Default for RawMutex {

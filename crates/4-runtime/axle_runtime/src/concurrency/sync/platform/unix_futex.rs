@@ -82,20 +82,14 @@ pub fn wake(word: &AtomicU32, count: i32) {
 /// Correct because a waiter re-checks its own condition; the cost is that
 /// an idle waiter wakes periodically rather than sleeping.
 ///
-/// **The nap is the polling interval, not the wait.** Returning after one
-/// nap would make a bounded wait return in 200 µs whatever it was asked
-/// for: `Condvar::wait_for(guard, 30ms)` — whose whole contract is the
-/// deadline — would answer immediately, and every caller reading that as
-/// "the deadline elapsed" would be wrong about a wait that never happened.
-/// So the deadline is honoured here and the nap only decides how often the
-/// word is looked at in the meantime.
-/// The clock is [`Monotonic`], not `std::time::Instant`: `Instant` is a `std`
-/// entry point, and one undefined `std` symbol in this object pulls `std`'s
-/// whole codegen unit into every program the compiler produces — the floor
-/// `axle_internal_lint`'s `std-in-runtime-leaf` rule exists to hold. `os_time` is the runtime's
-/// own seam for exactly this, and a clock that will not answer reads as the
-/// far future, which makes an unreadable clock end the wait rather than hang
-/// it.
+/// **The nap is the polling interval, not the wait.** The deadline is honoured
+/// here; returning after one nap would make `Condvar::wait_for` answer before
+/// its deadline.
+///
+/// The clock is [`Monotonic`], not `std::time::Instant`, which would pull
+/// `std` into every program (`axle_internal_lint`'s `std-in-runtime-leaf`
+/// rule). An unreadable clock reads as the far future and ends the wait rather
+/// than hanging it.
 #[cfg(not(target_os = "linux"))]
 pub fn wait(word: &AtomicU32, expected: u32, timeout: Option<Duration>) {
     let deadline = timeout.map(|t| Monotonic::now().saturating_add(t));

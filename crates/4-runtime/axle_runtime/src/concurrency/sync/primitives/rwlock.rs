@@ -7,8 +7,8 @@
 //!
 //! The pattern it is shaped for is read-heavy and write-once: a compiled
 //! program registers its classes in `main`'s prologue and reads the table on
-//! every native throw thereafter. Readers are therefore admitted freely, and
-//! a writer waits for them.
+//! every native throw thereafter. Readers share the lock; a waiting writer
+//! stops admitting new ones, so the rare write is never starved.
 
 use std::cell::UnsafeCell;
 use std::marker::PhantomData;
@@ -193,14 +193,9 @@ mod tests {
 
     /// A reader that arrives **after** a writer has queued waits behind it.
     ///
-    /// This is the whole of writer fairness, and it is tested directly rather
-    /// than by hoping a reader storm starves a writer: an unfair lock admits
-    /// the late reader at once, a fair one makes it wait for the write to pass.
-    /// The shape the language's `ReadWriteLock` documents — read often, write
-    /// rarely — is exactly the one an unfair lock starves.
-    ///
-    /// Every wait is bounded: a lock that never releases must make this
-    /// **fail**, and a bare join would hang the run instead.
+    /// Writer fairness, tested directly rather than by hoping a reader storm
+    /// starves a writer. Every wait is bounded, so a lock that never releases
+    /// fails the test instead of hanging it.
     #[test]
     fn test_rwlock_a_reader_arriving_after_a_writer_waits_behind_it() {
         use std::time::{Duration, Instant};
@@ -259,18 +254,10 @@ mod tests {
     /// Readers and writers cycling against each other until every one of them
     /// has finished, under a deadline.
     ///
-    /// The window this guards is narrow and needs a specific interleaving: a
-    /// reader that has observed a queued writer, and a writer that then takes
-    /// the lock, releases it and leaves the queue **before** the reader parks.
-    /// The reader is then asleep on a word nothing will touch again, on a lock
-    /// that is free. Its neighbour above cannot reach it — it keeps a read
-    /// hold live while the late reader parks, so the release always wakes it.
-    ///
-    /// Hammering is what finds it: every writer here is uncontended and short,
-    /// so it completes the whole take/release/leave sequence inside the gap a
-    /// reader leaves between observing the count and sleeping on it. One
-    /// parked reader never returns, its thread never joins, and the deadline
-    /// turns that into a red test rather than a run somebody has to kill.
+    /// The window: a reader observes a queued writer, and the writer takes,
+    /// releases and leaves the queue **before** the reader parks — leaving it
+    /// asleep on a word nothing touches again. Short uncontended writers hit
+    /// that gap under hammering; the deadline turns a stranded reader red.
     #[test]
     fn test_rwlock_readers_and_writers_cycling_all_finish() {
         use std::sync::Arc;

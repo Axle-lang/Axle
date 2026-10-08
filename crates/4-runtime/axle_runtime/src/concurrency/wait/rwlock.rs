@@ -1,0 +1,327 @@
+//! A read-write lock whose waits park the task rather than the thread.
+
+use std::collections::{HashMap, VecDeque};
+
+use crate::hash::FxBuildHasher;
+use crate::sync::{current_tid, Mutex};
+
+use super::list::{self, WaitList, Waiter};
+use super::{wait_until_spinning, Holder, NotHeld, Poll};
+
+/// Many readers or one writer, and a writer in line stops the next reader.
+///
+/// Without that, a steady stream of readers is a writer that never runs, and
+/// nothing reports it. A reader already inside is the exception: refusing its
+/// second hold while a writer waits would deadlock it on itself, since the
+/// writer waits on its first.
+///
+/// Not re-entrant across the two sides: a writer that asks for the write side
+/// again, or a reader for the write side, waits on itself. Every hold is
+/// recorded against its [`Holder`], so only the holder that took a hold may
+/// release it — a stray `read_unlock` is refused rather than spending another
+/// reader's hold and letting a writer in beside it.
+///
+/// Readers and writers wait on two lists, and a release wakes only who can
+/// proceed: the last reader out wakes one writer, and a writer's release wakes
+/// the next writer in line, or every waiting reader once no writer is.
+pub struct TaskRwLock {
+    state: Mutex<RwState>,
+}
+
+/// One holder's read holds, and the thread it took the first on.
+#[derive(Debug, Clone, Copy)]
+struct ReadHold {
+    count: u32,
+    thread: u64,
+}
+
+struct RwState {
+    readers: HashMap<Holder, ReadHold, FxBuildHasher>,
+    writer: Option<Holder>,
+    /// The thread the writer took the lock on, read the way
+    /// [`super::TaskLock`] reads its owner's.
+    writer_thread: u64,
+    /// Writers that found the lock taken and have not had it yet.
+    writers_waiting: u32,
+    read_waiters: WaitList,
+    write_waiters: WaitList,
+}
+
+impl TaskRwLock {
+    /// An unlocked lock.
+    pub const fn new() -> TaskRwLock {
+        TaskRwLock {
+            state: Mutex::new(RwState::new()),
+        }
+    }
+
+    /// Take a read hold, waiting while a writer has the lock or is in line.
+    pub fn read(&self) {
+        let me = Holder::current();
+        wait_until_spinning(
+            &self.state,
+            |s| &mut s.read_waiters,
+            RwState::holder_runs_elsewhere,
+            |s| s.take_read(me),
+        );
+    }
+
+    /// Take the write hold, waiting while any reader or writer has the lock.
+    pub fn write(&self) {
+        let me = Holder::current();
+        let mut in_line = false;
+        wait_until_spinning(
+            &self.state,
+            |s| &mut s.write_waiters,
+            RwState::holder_runs_elsewhere,
+            |s| {
+                let taken = s.take_write(me);
+                match taken {
+                    Poll::Pending if !in_line => {
+                        s.writers_waiting = s.writers_waiting.saturating_add(1);
+                        in_line = true;
+                    }
+                    Poll::Ready(()) if in_line => {
+                        s.writers_waiting = s.writers_waiting.saturating_sub(1);
+                    }
+                    Poll::Pending | Poll::Ready(()) => {}
+                }
+                taken
+            },
+        );
+    }
+
+    /// Take a read hold without waiting.
+    pub fn try_read(&self) -> bool {
+        matches!(
+            self.state.lock().take_read(Holder::current()),
+            Poll::Ready(())
+        )
+    }
+
+    /// Take the write hold without waiting.
+    pub fn try_write(&self) -> bool {
+        matches!(
+            self.state.lock().take_write(Holder::current()),
+            Poll::Ready(())
+        )
+    }
+
+    /// Release one of the caller's read holds; refused when it holds none. The
+    /// last reader out wakes one writer: a waiting reader is only waiting
+    /// because a writer is in line, so a writer is the one that can proceed.
+    pub fn read_unlock(&self) -> Result<(), NotHeld> {
+        let me = Holder::current();
+        let next_writer = {
+            let mut state = self.state.lock();
+            state.release_read(me)?;
+            if !state.readers.is_empty() {
+                return Ok(());
+            }
+            state.write_waiters.pop()
+        };
+        list::wake(next_writer);
+        Ok(())
+    }
+
+    /// Release the write hold, which only the writer may do. The next writer
+    /// in line goes first; with none in line, every waiting reader goes at
+    /// once.
+    pub fn write_unlock(&self) -> Result<(), NotHeld> {
+        let me = Holder::current();
+        let (writer, readers) = {
+            let mut state = self.state.lock();
+            if state.writer != Some(me) {
+                return Err(NotHeld);
+            }
+            state.writer = None;
+            state.admitted_after_write()
+        };
+        list::wake(writer);
+        list::wake_all(readers);
+        Ok(())
+    }
+
+    /// How many readers are registered as waiting. Test-only, like
+    /// [`WaitList::len`].
+    #[cfg(test)]
+    pub(super) fn waiting_readers(&self) -> usize {
+        self.state.lock().read_waiters.len()
+    }
+}
+
+impl Default for TaskRwLock {
+    fn default() -> Self {
+        TaskRwLock::new()
+    }
+}
+
+impl RwState {
+    const fn new() -> RwState {
+        RwState {
+            readers: HashMap::with_hasher(FxBuildHasher::new()),
+            writer: None,
+            writer_thread: 0,
+            writers_waiting: 0,
+            read_waiters: WaitList::new(),
+            write_waiters: WaitList::new(),
+        }
+    }
+
+    fn take_read(&mut self, me: Holder) -> Poll<()> {
+        if let Some(hold) = self.readers.get_mut(&me) {
+            let Some(count) = hold.count.checked_add(1) else {
+                crate::diag::abort_with_diag(format_args!(
+                    "a read lock was re-entered past its hold counter"
+                ))
+            };
+            hold.count = count;
+            return Poll::Ready(());
+        }
+        if self.writer.is_some() || self.writers_waiting > 0 {
+            return Poll::Pending;
+        }
+        self.readers.insert(
+            me,
+            ReadHold {
+                count: 1,
+                thread: current_tid(),
+            },
+        );
+        Poll::Ready(())
+    }
+
+    fn take_write(&mut self, me: Holder) -> Poll<()> {
+        if self.writer.is_none() && self.readers.is_empty() {
+            self.writer = Some(me);
+            self.writer_thread = current_tid();
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    }
+
+    /// Give back one of `me`'s read holds, or refuse: a holder with none has
+    /// nothing to give back, whatever the other readers hold.
+    fn release_read(&mut self, me: Holder) -> Result<(), NotHeld> {
+        let Some(hold) = self.readers.get_mut(&me) else {
+            return Err(NotHeld);
+        };
+        if hold.count > 1 {
+            hold.count -= 1;
+        } else {
+            self.readers.remove(&me);
+        }
+        Ok(())
+    }
+
+    /// Who a write release lets in, taken off their lists. A writer in line
+    /// still stops readers, so waking them would only re-park them; it may be
+    /// spinning rather than registered, in which case it takes the lock itself
+    /// and nobody is owed a wake.
+    fn admitted_after_write(&mut self) -> (Option<Waiter>, VecDeque<Waiter>) {
+        if self.writers_waiting > 0 {
+            (self.write_waiters.pop(), VecDeque::new())
+        } else {
+            (None, self.read_waiters.drain())
+        }
+    }
+
+    /// Whether a refused waiter may see the lock freed without a wake: some
+    /// holder took its hold on another thread and may be running there.
+    fn holder_runs_elsewhere(&self) -> bool {
+        let here = current_tid();
+        match self.writer {
+            Some(_) => self.writer_thread != here,
+            None => self.readers.values().any(|hold| hold.thread != here),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_take_read_writer_in_line_is_pending() {
+        let mut state = RwState::new();
+        assert!(matches!(state.take_read(Holder::Task(1)), Poll::Ready(())));
+        state.writers_waiting = 1;
+        assert!(matches!(state.take_read(Holder::Task(2)), Poll::Pending));
+        assert_eq!(state.readers.len(), 1, "a refused read takes no hold");
+    }
+
+    #[test]
+    fn test_take_read_no_writer_in_line_is_ready() {
+        let mut state = RwState::new();
+        assert!(matches!(state.take_read(Holder::Task(1)), Poll::Ready(())));
+        assert!(matches!(state.take_read(Holder::Task(2)), Poll::Ready(())));
+        assert_eq!(state.readers.len(), 2);
+    }
+
+    /// A reader already inside is let in again past a writer in line, which
+    /// waits on that very hold.
+    #[test]
+    fn test_take_read_again_by_a_holder_passes_a_writer_in_line() {
+        let mut state = RwState::new();
+        let reader = Holder::Task(1);
+        assert!(matches!(state.take_read(reader), Poll::Ready(())));
+        state.writers_waiting = 1;
+        assert!(matches!(state.take_read(reader), Poll::Ready(())));
+        assert_eq!(state.release_read(reader), Ok(()));
+        assert_eq!(state.release_read(reader), Ok(()));
+        assert!(state.readers.is_empty());
+    }
+
+    /// A read release by a holder with no read hold is refused, and the other
+    /// reader's hold still keeps a writer out.
+    #[test]
+    fn test_release_read_by_a_stranger_is_refused_and_keeps_the_writer_out() {
+        let mut state = RwState::new();
+        assert!(matches!(state.take_read(Holder::Task(1)), Poll::Ready(())));
+        assert_eq!(state.release_read(Holder::Task(2)), Err(NotHeld));
+        assert!(matches!(state.take_write(Holder::Task(3)), Poll::Pending));
+    }
+
+    /// A writer's release with a writer in line admits no reader: they would
+    /// find the writer in line and park again.
+    #[test]
+    fn test_write_release_with_a_writer_in_line_admits_no_reader() {
+        let mut state = RwState::new();
+        state.read_waiters.push(&test_task(10));
+        state.write_waiters.push(&test_task(20));
+        state.writers_waiting = 1;
+        let (writer, readers) = state.admitted_after_write();
+        assert!(matches!(writer, Some(Waiter::Task { handle: 20, .. })));
+        assert!(readers.is_empty());
+        assert_eq!(state.read_waiters.len(), 1, "the reader stays registered");
+    }
+
+    /// A task waiter whose home is a fresh inbox: the lists under test never wake it.
+    fn test_task(handle: i64) -> Waiter {
+        Waiter::Task {
+            handle,
+            home: std::sync::Arc::new(crate::inbox::CarrierInbox::new()),
+        }
+    }
+
+    #[test]
+    fn test_write_release_with_no_writer_in_line_admits_every_reader() {
+        let mut state = RwState::new();
+        state.read_waiters.push(&test_task(10));
+        state.read_waiters.push(&test_task(11));
+        let (writer, readers) = state.admitted_after_write();
+        assert!(writer.is_none());
+        assert_eq!(readers.len(), 2);
+    }
+
+    #[test]
+    fn test_try_read_after_write_unlock_is_ready() {
+        let lock = TaskRwLock::new();
+        assert!(lock.try_write());
+        assert!(!lock.try_read(), "the writer holds it");
+        lock.write_unlock()
+            .expect("the writer releases its own hold");
+        assert!(lock.try_read());
+    }
+}

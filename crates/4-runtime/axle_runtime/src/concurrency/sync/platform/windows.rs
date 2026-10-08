@@ -2,12 +2,9 @@
 //!
 //! Entry: every type here is `const`-constructible, because the platform
 //! defines an all-zero value as the initialised state of a slim
-//! reader/writer lock and of a condition variable. That is what lets the
-//! registries above live in `static`s: a lock needing lazy construction would
-//! need a `Once`, and a `Once` is a `std` edge out of the object that carries
-//! this crate's `extern "C"` entry points — an edge the linker follows into
-//! `std` in every program the compiler produces. Exit: a lock is taken and
-//! released by the same thread, and none of them is re-entrant.
+//! reader/writer lock and of a condition variable (see [`crate::sync`] for why
+//! that matters). Exit: a lock is taken and released by the same thread, and
+//! none of them is re-entrant.
 //!
 //! `SRWLOCK` rather than a hand-rolled futex on `WaitOnAddress`: the address
 //! wait lives in an API-set DLL whose import library a `windows-gnu`
@@ -22,6 +19,8 @@ use core::time::Duration;
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
 use std::ptr;
+
+use crate::win32;
 
 /// A slim reader/writer lock. One pointer wide, and a null value is the
 /// initialised state — the platform's `SRWLOCK_INIT`.
@@ -46,8 +45,6 @@ extern "system" {
     /// four-byte `BOOL` its siblings return — declaring it wider would read
     /// three bytes the platform never wrote.
     fn TryAcquireSRWLockExclusive(lock: *mut Srwlock) -> u8;
-    /// See [`TryAcquireSRWLockExclusive`].
-    fn TryAcquireSRWLockShared(lock: *mut Srwlock) -> u8;
     fn ReleaseSRWLockShared(lock: *mut Srwlock);
     fn SleepConditionVariableSRW(
         cond: *mut ConditionVariable,
@@ -59,8 +56,6 @@ extern "system" {
     fn WakeAllConditionVariable(cond: *mut ConditionVariable);
 }
 
-/// `SleepConditionVariableSRW` with no deadline.
-const INFINITE: u32 = u32::MAX;
 /// `SleepConditionVariableSRW` flags: the lock is held exclusively.
 const EXCLUSIVE_MODE: u32 = 0;
 
@@ -70,12 +65,12 @@ const EXCLUSIVE_MODE: u32 = 0;
 /// long request becomes a long wait rather than wrapping into a short one.
 fn wait_millis(timeout: Option<Duration>) -> u32 {
     match timeout {
-        None => INFINITE,
+        None => win32::INFINITE,
         Some(d) => {
             let millis = d.as_millis() + u128::from(d.subsec_nanos() % 1_000_000 != 0);
             // One below the sentinel: a caller's finite wait must not be
             // silently promoted to an unbounded one.
-            millis.min(u128::from(INFINITE - 1)) as u32
+            millis.min(u128::from(win32::INFINITE - 1)) as u32
         }
     }
 }
@@ -159,12 +154,6 @@ impl RawRwLock {
         unsafe { AcquireSRWLockShared(self.lock.get()) };
     }
 
-    /// Take a read hold if no writer holds the lock right now.
-    pub fn try_lock_shared(&self) -> bool {
-        // SAFETY: as in `lock_shared`.
-        unsafe { TryAcquireSRWLockShared(self.lock.get()) != 0 }
-    }
-
     /// Release a read hold.
     ///
     /// # Safety
@@ -178,12 +167,6 @@ impl RawRwLock {
     pub fn lock_exclusive(&self) {
         // SAFETY: as in `lock_shared`.
         unsafe { AcquireSRWLockExclusive(self.lock.get()) };
-    }
-
-    /// Take a write hold if nobody holds the lock right now.
-    pub fn try_lock_exclusive(&self) -> bool {
-        // SAFETY: as in `lock_exclusive`.
-        unsafe { TryAcquireSRWLockExclusive(self.lock.get()) != 0 }
     }
 
     /// Release a write hold.
