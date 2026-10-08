@@ -18,7 +18,7 @@
 //!   stdlib-mangled set lives in `stdlib_symbol::*` instead so
 //!   the mod-path → symbol rule has exactly one definition.
 //!
-//! Entries unique to `symbol::*` (CALLOC, THREAD_SPAWN, THREAD_AWAIT,
+//! Entries unique to `symbol::*` (CALLOC, THREAD_SPAWN, THREAD_CREATE,
 //! SPAWN_ARGS_ALLOC, SPAWN_ARGS_FREE, SPAWN_THUNK_PREFIX) are codegen-only
 //! lowering details with no sema-side reference. Entries unique
 //! to `fn_name::*` (`PRINT`, `PRINTLN`, `MAIN`, internal-mangled
@@ -36,9 +36,13 @@ use crate::IntKind;
 /// The `--alloc-stats` report's line prefix and keys, shared by the runtime
 /// that prints it and the readers that parse it.
 pub mod alloc_report;
+/// The stdlib atomic-class methods that lower to one hardware atomic.
+pub mod atomic_symbol;
 pub mod crate_symbol;
 pub mod fn_name;
 pub mod host_symbol;
+/// The runtime's IO entries the stdlib socket seam reaches by C symbol.
+pub mod io_symbol;
 pub mod libm_symbol;
 pub mod libraries;
 pub mod llvm_md;
@@ -46,6 +50,9 @@ pub mod loop_hints;
 pub mod mod_path;
 pub mod narrow_trap;
 pub mod printf_spec;
+/// Program-emitted FFI symbols — the operations a **program** defines for the
+/// runtime to call back into, reached by registered address, never by name.
+pub mod program_symbol;
 pub mod rtti;
 pub mod runtime_env;
 pub mod runtime_fn;
@@ -174,22 +181,17 @@ pub const ASYNC_STATE_DONE: i64 = -1;
 
 /// How a coroutine payload is released when nothing else will release it.
 ///
-/// Two payloads answer to this, and they are the two `drop_insertion` never
-/// reaches. The **result** of a resolved `Future<T>` that `axle_future_cancel`
-/// discards instead of awaiting — a normal `await` would have consumed it. And
-/// every **owned frame field** still live when a coroutine is torn down
-/// mid-suspend, whose in-body release is on a path the cancel never runs.
+/// The payloads `drop_insertion` never reaches: a resolved result
+/// `axle_coro_cancel` discards unawaited, an owned frame field still live at a
+/// mid-suspend teardown, a join's collected element results, and a join
+/// frame's collector when a `.timeout` cancels the join while it is parked.
 ///
-/// Codegen classifies both (`coro_create.rs`) and the runtime only reads the
-/// verdict, never re-derives it. `NONE` covers a plain scalar and every shape
-/// not classified this way — a `T[]` field or a composite result still leaks on
-/// cancel, which is the direction that never double-frees. Each of the other
-/// three pairs with one null-safe runtime primitive, so a slot still holding
-/// its zero-init sentinel is a harmless no-op rather than a stray free.
-///
-/// That null-safety is what the whole scheme rests on: a frame field the body
-/// *did* release is nulled at that release, so the teardown of a completed
-/// coroutine walks the same descriptor and frees nothing twice.
+/// Sema decides the first three kinds (`axle_hir::AsyncDropKind`), codegen
+/// passes the discriminant, the runtime only reads it. `NONE` covers every
+/// unclassified shape — a `T[]` result leaks on cancel, never double-frees.
+/// Each other kind pairs with one null-safe primitive, and a slot the body
+/// released is nulled there, so a completed coroutine's teardown frees nothing
+/// twice.
 pub const ASYNC_DROP_NONE: i64 = 0;
 /// See [`ASYNC_DROP_NONE`] — an owned `AxleString` pointer, released via
 /// `axle_string_free`.
@@ -201,6 +203,11 @@ pub const ASYNC_DROP_SHARED: i64 = 2;
 /// See [`ASYNC_DROP_NONE`] — a single owned heap object pointer, released via
 /// the class destructor (if any) then `libc::free`.
 pub const ASYNC_DROP_OWNED: i64 = 3;
+/// See [`ASYNC_DROP_NONE`] — a join frame's `Async::all` collector box,
+/// reclaimed with `Box::from_raw` and dropped, never handed to `libc::free`:
+/// the collector releases the children buffer, the children it has not
+/// collected, the values it has and the exception it stashed.
+pub const ASYNC_DROP_JOIN_STATE: i64 = 4;
 
 /// The frame-teardown descriptor: one entry per owned frame field, as
 /// `{ i64 byte_offset; i64 kind; ptr dtor; }`.
@@ -223,9 +230,9 @@ pub const ASYNC_FRAME_DROP_DTOR: u64 = 16;
 /// Return protocol of `axle_join_step` (see [`symbol::JOIN_STEP`]), shared
 /// between the runtime collector and the codegen-synthesised join-resume
 /// function that switches on it. `PENDING` means the join parked on a child
-/// and must suspend (frame state left at [`ASYNC_STATE_START`] — the join
-/// distinguishes first entry from a resume by its collector pointer being
-/// null, not by a state word); `DONE`/`THREW` are the two terminal outcomes.
+/// and must suspend (frame state left at [`ASYNC_STATE_START`], so the next
+/// resume steps again from the collector's cursor); `DONE`/`THREW` are the two
+/// terminal outcomes.
 pub const JOIN_STEP_PENDING: i64 = 0;
 /// See [`JOIN_STEP_PENDING`] — every child settled with a value.
 pub const JOIN_STEP_DONE: i64 = 1;

@@ -120,7 +120,7 @@ mod word;
 
 pub use abi64::Abi64Encoding;
 pub use addr::{Addr, ElemGep};
-pub use atomics::{Ordering, RmwOp, SyncScope};
+pub use atomics::{CmpxchgOutcome, Ordering, RmwOp, SyncScope};
 pub use block::Block;
 pub use bounds::{
     GuardAbort, GuardEmission, GuardLabels, GuardSplit, InBounds, IndexProof, SplitLabels,

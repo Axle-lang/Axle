@@ -19,13 +19,20 @@ and this crate re-exports none of it.
 derives one, and the RTTI tag a class's qualified name maps to. Codegen imports
 these constants; a hand-typed literal is refused by `axle_internal_lint`'s
 `inline-symbol-literal` (CONV-005). The RTTI half has to agree across separately
-compiled units, which is why it is a table and not a convention.
+compiled units, which is why it is a table and not a convention. Not every name
+here is a codegen one: `abi::io_symbol` holds the two runtime IO entries the
+stdlib socket seam reaches by C symbol, which no compiled program names — they
+live here so the stdlib's `extern` block and the runtime's definitions answer to
+one spelling.
 
 **Shared vocabulary** — `lang`, `int_kind`, `target`, `node_id`, `vectorize`,
-`target_features`. A word two phases use is defined once: `OwnershipKind` and
-its `retains_argument()`, an integer's width and signedness with the arithmetic
-that follows, what a compilation target *is*, the `@vectorize` annotation
-carried from source to loop metadata, the host's SIMD feature set.
+`target_features`, `word`, `word_access`, `span_width`. A word two phases use is
+defined once: `OwnershipKind` and its `retains_argument()`, an integer's width
+and signedness with the arithmetic that follows, what a compilation target *is*,
+the `@vectorize` annotation carried from source to loop metadata, the host's
+SIMD feature set, a machine word's size and byte order, the table of the
+word-access intrinsics (surface name, builtin, guard), and the width a hoisted
+bounds precheck forms its span in.
 
 **Shared numbers** — `limits`, `layout`, `strength_reduce`. The routing
 thresholds sema decides by and codegen emits by, where a field of an aggregate
@@ -33,9 +40,10 @@ sits, and the magic-multiply constants that replace a division. A local copy of
 one of these is refused by `axle_internal_lint`'s `inline-threshold` rule (CONV-007).
 
 **Mechanisms with no domain of their own** — `id_alloc`, `hashing`, `journal`,
-`profiling`, `redact`. A monotonic id minter, a SplitMix64 finaliser, an opt-in
-record of what a compilation observed, the per-pass time and RSS behind
-`axle build --verbose`, and byte-range blanking over a source text. Each is
+`profiling`, `redact`, `edit_distance`. A monotonic id minter, a SplitMix64
+finaliser, an opt-in record of what a compilation observed, the per-pass time
+and RSS behind `axle build --verbose`, byte-range blanking over a source text,
+and the Levenshtein "did you mean" every diagnostic suggestion shares. Each is
 generic machinery several phases reuse, and none of them names an Axle concept.
 
 `contract_tests` is the odd one: cross-crate ABI and layout assertions, kept

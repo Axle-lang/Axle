@@ -7,10 +7,9 @@
 //! the two forms the module leaves in — bitcode, and the text a reader checks.
 //!
 //! Every accessor below is one a real caller asked for. LLVM's own module
-//! carries far more — erase a function, re-parent a global, walk the use lists
-//! — and each of those invalidates state a builder or a cache is holding.
-//! Wrapping removes them from reach rather than asking every reader to know
-//! which are safe here.
+//! carries far more — re-parent a global, walk the use lists — each able to
+//! invalidate state a builder or a cache holds; wrapping keeps them out of
+//! reach, and erasing a function is offered only behind its use check.
 
 use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context as LlvmContext;
@@ -126,6 +125,27 @@ impl<'ctx> Module<'ctx> {
         self.0.get_functions().map(Function::wrap)
     }
 
+    /// Give every function this module **defines** the string attribute
+    /// `key = value`, leaving one that already carries `key` as it is.
+    ///
+    /// For an attribute that must hold on every body whatever built it — a
+    /// synthesised helper, or a body folded in from a blob compiled elsewhere —
+    /// where stamping at each declaration site reaches only the functions that
+    /// went through one. A declaration is skipped: the attribute describes a
+    /// body, and its definition is another module's.
+    pub fn stamp_string_attribute_on_definitions(&self, key: &str, value: &str) {
+        for f in self.0.get_functions() {
+            if f.count_basic_blocks() == 0
+                || f.get_string_attribute(AttributeLoc::Function, key)
+                    .is_some()
+            {
+                continue;
+            }
+            let attr = self.0.get_context().create_string_attribute(key, value);
+            f.add_attribute(AttributeLoc::Function, attr);
+        }
+    }
+
     /// The first of them, or `None` for a module with none.
     #[must_use]
     pub fn first_function(&self) -> Option<Function<'ctx>> {
@@ -178,31 +198,6 @@ impl<'ctx> Module<'ctx> {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.get_first_function().is_none() && self.0.get_first_global().is_none()
-    }
-
-    /// Stamp the string attribute `key = value` on every **definition** in this
-    /// module — every function with a body. A declaration is another module's
-    /// body, so it stays bare; a function already carrying `key` is left as it
-    /// is, so the stamp is idempotent across the sites that reach for it.
-    ///
-    /// The one whole-module sweep for a per-body attribute: a synthesised thunk
-    /// and the folded stdlib bodies never go through a declaration-time plan,
-    /// so a decision that holds for every body has to be stamped here.
-    pub fn stamp_string_attribute_on_definitions(&self, key: &str, value: &str) {
-        let context = self.0.get_context();
-        for f in self.functions() {
-            if f.block_count() == 0 {
-                continue;
-            }
-            if f.llvm()
-                .get_string_attribute(AttributeLoc::Function, key)
-                .is_some()
-            {
-                continue;
-            }
-            let attribute = context.create_string_attribute(key, value);
-            f.llvm().add_attribute(AttributeLoc::Function, attribute);
-        }
     }
 
     /// Record `value` under the module flag `name`, unless one is already
@@ -285,17 +280,13 @@ impl<'ctx> Function<'ctx> {
     /// Remove this function from its module when nothing refers to it; answer
     /// whether it was removed.
     ///
-    /// The use check is the whole of the door, and the reason this module
-    /// carries an `unsafe` exemption: LLVM's deletion is undefined
-    /// when an operand still names the function, and the check is what makes it
-    /// defined. A caller doing this itself would carry the `unsafe` and the
-    /// paragraph at its own site, with nothing tying the two together — the
-    /// argument `gep` and the no-wrap flags make, applied to a symbol.
+    /// The use check is the whole of the door, and why this module carries an
+    /// `unsafe` exemption: LLVM's deletion is undefined while an operand still
+    /// names the function, so the check lives here once rather than beside an
+    /// `unsafe` at every caller.
     ///
-    /// A caller deleting a *set* of functions materialises the set before
-    /// erasing any of them: the walk over a module's functions is invalidated
-    /// by a deletion, and [`Module::functions`] hands back an iterator over the
-    /// live list.
+    /// A caller deleting a *set* of functions materialises it first: a deletion
+    /// invalidates the live list [`Module::functions`] iterates.
     #[allow(unsafe_code)]
     pub fn erase_if_unused(self) -> bool {
         if !self.is_unused() {
