@@ -1,0 +1,240 @@
+//! The refusals the concurrency runtime raises as `IllegalStateException` —
+//! one table, so each reason is worded once and every message names the
+//! construct the program wrote.
+//!
+//! A message reads `<door>: <reason>`. The door is the source spelling that
+//! reached the runtime — `await`, `.join()`, `spawn` — never the runtime symbol
+//! behind it, which the program never wrote: two symbols serve `await`, and one
+//! thread launch serves both `Thread::run` and `.run()`, so only the caller
+//! knows which construct it is answering for.
+//!
+//! A leaf above `marshal` and `stackfmt`: every module that refuses names this
+//! one, and this one names none of them.
+//!
+//! Entry: a door and a reason. Exit: the message composed on the stack, or
+//! raised on this thread's exception slot.
+
+use core::fmt::Write as _;
+
+use axle_common::lang::exception_name;
+
+use crate::marshal;
+use crate::stackfmt::StackStr;
+
+/// The construct the program wrote that reached a refusal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Door {
+    /// `await h`, whichever backing the handle holds.
+    Await,
+    /// `await all hs` / `Async::all(hs)`.
+    AwaitAll,
+    /// `h.timeout(ms)`.
+    Timeout,
+    /// `t.join()` on a `Thread`.
+    Join,
+    /// `spawn f(x)`.
+    Spawn,
+    /// `Thread::run(f, args…)`.
+    ThreadRun,
+    /// `t.run()` on a `Thread` that `Thread::create` prepared.
+    Run,
+    /// A call to an `async fn`, which registers its state machine.
+    AsyncCall,
+    /// `synchronized (lock) { … }`.
+    Synchronized,
+}
+
+impl Door {
+    /// The construct as the program spells it.
+    pub(crate) const fn spelling(self) -> &'static str {
+        match self {
+            Door::Await => "await",
+            Door::AwaitAll => "await all",
+            Door::Timeout => ".timeout()",
+            Door::Join => ".join()",
+            Door::Spawn => "spawn",
+            Door::ThreadRun => "Thread::run",
+            Door::Run => ".run()",
+            Door::AsyncCall => "async call",
+            Door::Synchronized => "synchronized",
+        }
+    }
+}
+
+/// Why the runtime refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    /// A wait for a future was handed an OS thread's handle.
+    ThreadHandle,
+    /// A join was handed a future's handle.
+    FutureHandle,
+    /// The handle names no row: never minted here, or consumed already.
+    UnknownHandle,
+    /// A task waited for its own handle, which would never settle.
+    OwnHandle,
+    /// A created thread was joined before anything started it.
+    NeverStarted,
+    /// A start named a thread that was started already, or none at all.
+    NotStartable,
+    /// The joined thread's body panicked.
+    ThreadPanicked,
+    /// The platform would not create a thread.
+    ThreadRefused,
+    /// The platform would not install the fault handler a task stack needs.
+    StackFaultHandlerRefused,
+    /// The platform would not reserve a task stack.
+    StackRefused,
+    /// The reserved stack cannot hold a task's first frame.
+    StackTooSmall,
+    /// This thread's task table is being destroyed, so nothing can be filed.
+    TaskTableDestroyed,
+    /// A coroutine frame too small for the state word every resume reads.
+    FrameTooSmall,
+    /// An unlock named a key no `synchronized` entry holds.
+    UnknownLock,
+    /// An unlock came from a task or thread that does not hold the lock.
+    NotLockHolder,
+}
+
+impl Refusal {
+    /// The reason, as the message states it after the door.
+    pub(crate) const fn reason(self) -> &'static str {
+        match self {
+            Refusal::ThreadHandle => "the handle is an OS thread — call `.join()` on it",
+            Refusal::FutureHandle => "the handle is a future — `await` it",
+            Refusal::UnknownHandle => "unknown or already-consumed handle",
+            Refusal::OwnHandle => "a task cannot wait for its own handle",
+            Refusal::NeverStarted => "the thread was created and never run — call `run()` first",
+            Refusal::NotStartable => {
+                "the thread was started already, or the handle names no created thread"
+            }
+            Refusal::ThreadPanicked => "the thread's body panicked",
+            Refusal::ThreadRefused => "the operating system refused to create a thread",
+            Refusal::StackFaultHandlerRefused => {
+                "this platform refused the stack-fault handler a task's stack needs"
+            }
+            Refusal::StackRefused => "the platform refused to reserve a stack",
+            Refusal::StackTooSmall => "the reserved stack cannot hold a task's first frame",
+            Refusal::TaskTableDestroyed => {
+                "this thread's task table is being destroyed, so the task cannot be filed"
+            }
+            Refusal::FrameTooSmall => "the coroutine frame is smaller than its state word",
+            Refusal::UnknownLock => "unknown lock key (double unlock?)",
+            Refusal::NotLockHolder => {
+                "unlock called by a task or thread that does not hold the lock"
+            }
+        }
+    }
+}
+
+/// Room for one composed message. A design bound, not a measurement: it holds
+/// the longest door beside the longest reason with margin, and a message past
+/// it is truncated with a marker rather than grown onto the heap.
+const REFUSAL_MESSAGE_BYTES: usize = 192;
+
+/// One composed refusal message, on the stack.
+pub(crate) type RefusalMessage = StackStr<REFUSAL_MESSAGE_BYTES>;
+
+/// The message `door` raises for `refusal` — the one wording of every pair.
+pub(crate) fn message(door: Door, refusal: Refusal) -> RefusalMessage {
+    let mut text = RefusalMessage::new();
+    // Infallible: `StackStr` truncates instead of failing, and the marker is
+    // stamped over the tail because an append would itself be dropped.
+    let _ = write!(text, "{}: {}", door.spelling(), refusal.reason());
+    text.mark_truncated("…");
+    text
+}
+
+/// Raise `IllegalStateException` carrying [`message`] on this thread's slot.
+/// The caller answers its sentinel; codegen's post-call poll delivers the raise.
+pub(crate) fn raise(door: Door, refusal: Refusal) {
+    marshal::raise(
+        exception_name::ILLEGAL_STATE,
+        message(door, refusal).as_str(),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::marshal::AxleException;
+
+    const DOORS: [Door; 9] = [
+        Door::Await,
+        Door::AwaitAll,
+        Door::Timeout,
+        Door::Join,
+        Door::Spawn,
+        Door::ThreadRun,
+        Door::Run,
+        Door::AsyncCall,
+        Door::Synchronized,
+    ];
+
+    const REFUSALS: [Refusal; 15] = [
+        Refusal::ThreadHandle,
+        Refusal::FutureHandle,
+        Refusal::UnknownHandle,
+        Refusal::OwnHandle,
+        Refusal::NeverStarted,
+        Refusal::NotStartable,
+        Refusal::ThreadPanicked,
+        Refusal::ThreadRefused,
+        Refusal::StackFaultHandlerRefused,
+        Refusal::StackRefused,
+        Refusal::StackTooSmall,
+        Refusal::TaskTableDestroyed,
+        Refusal::FrameTooSmall,
+        Refusal::UnknownLock,
+        Refusal::NotLockHolder,
+    ];
+
+    #[test]
+    fn test_message_door_and_reason_compose_with_a_colon() {
+        assert_eq!(
+            message(Door::Await, Refusal::UnknownHandle).as_str(),
+            "await: unknown or already-consumed handle"
+        );
+        assert_eq!(
+            message(Door::Join, Refusal::FutureHandle).as_str(),
+            ".join(): the handle is a future — `await` it"
+        );
+    }
+
+    /// Every pair fits the bound whole: a clipped message would read as a
+    /// different, shorter refusal.
+    #[test]
+    fn test_message_every_pair_fits_without_truncation() {
+        for door in DOORS {
+            for refusal in REFUSALS {
+                let text = message(door, refusal);
+                let expected = door.spelling().len() + 2 + refusal.reason().len();
+                assert_eq!(
+                    text.as_str().len(),
+                    expected,
+                    "{door:?} / {refusal:?} was truncated"
+                );
+            }
+        }
+    }
+
+    /// Each reason is worded once: two variants sharing a sentence would be
+    /// two refusals a reader cannot tell apart.
+    #[test]
+    fn test_reason_every_refusal_has_a_distinct_sentence() {
+        for (i, a) in REFUSALS.iter().enumerate() {
+            for b in &REFUSALS[i + 1..] {
+                assert_ne!(a.reason(), b.reason(), "{a:?} and {b:?} share a reason");
+            }
+        }
+    }
+
+    #[test]
+    fn test_raise_arms_illegal_state_with_the_composed_message() {
+        AxleException::reset_last_raised();
+        raise(Door::Spawn, Refusal::StackRefused);
+        let (class, text) = AxleException::last_raised().expect("raise must record the throw");
+        assert_eq!(class, exception_name::ILLEGAL_STATE);
+        assert_eq!(text, "spawn: the platform refused to reserve a stack");
+    }
+}

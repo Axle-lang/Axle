@@ -11,17 +11,17 @@
 //! (or a full bucket) falls straight through to `std::alloc`. The pool
 //! deallocates everything it still holds when its thread exits.
 //!
-//! Parking is confined to the single-threaded fast path. The free-list
-//! is thread-local and keyed by the *freeing* thread, so it only stays
-//! coherent while the freeing thread is necessarily the allocating one —
-//! i.e. while the process has spawned no second thread. The OS-thread
-//! spawn-args path frees a block on the worker, not the spawner; recycling
-//! it there would park it into the worker's pool and starve the spawner's.
-//! So once any thread is spawned (`crate::thread::threads_spawned()`),
-//! `free` deallocates directly and the pool is bypassed. This is a
-//! correctness-of-recycling choice, not a memory-safety one: both paths
-//! release through the same global allocator with the same
-//! `(size, ALIGN)` layout the block was created with.
+//! **A block freed on another thread than the one that allocated it parks on
+//! the freeing thread**, whether or not the process has spawned. That is
+//! sound because the pool is only a cache in front of one allocator: every
+//! block, wherever it was minted, came from `std::alloc` with
+//! `(size, FRAME_ALIGN)`, so any thread may hand it out again or deallocate
+//! it. What crossing costs is reuse, not safety — a spawn-args block minted on
+//! the spawner and freed on an OS-thread worker refills the worker's pool, not
+//! the spawner's — and the cost is bounded: `BUCKET_CAP` blocks per size per
+//! thread, returned by `teardown` when a runtime thread ends. The same-thread
+//! case, a carrier minting and releasing its own tasks' frames, is the one the
+//! pool exists for, and it keeps recycling after the first spawn.
 //!
 //! Frames are returned uninitialised exactly as `std::alloc::alloc`
 //! would — codegen stores `__state` and every field it later reads, so
@@ -45,7 +45,6 @@ use std::alloc::{self, Layout};
 use std::ptr;
 
 use crate::lazy_slot::LazySlot;
-use crate::thread;
 
 /// Frame blocks are allocated with 8-byte alignment (the widest scalar
 /// Axle stores inline). Must match `axle_spawn_args_alloc`.
@@ -59,23 +58,14 @@ pub(crate) const FRAME_ALIGN: usize = 8;
 const BUCKET_CAP: usize = 1024;
 
 thread_local! {
-    // A raw pointer, `const`-initialised: the slot must carry no drop glue
-    // (see the module header). The pool is minted on first use and freed
-    // by `teardown`.
-    //
-    // `Cell<*mut _>`, not `RefCell<_>`, on the single-mutator-TLS precedent the
-    // arena sets: each access takes a transient `&mut` inside a `with_pool`
-    // closure that cannot re-enter the pool, so no borrow-flag branch lands on
-    // the `spawn`/coroutine alloc/free hot path.
+    // No drop glue (see the module header): minted on first use, freed by
+    // `teardown`.
     static POOL: LazySlot<FramePool> = const { LazySlot::new() };
 }
 
 /// Run `f` against this thread's pool, minting it on first use.
 ///
-/// Total: the slot builds the pool the first time and hands it back every
-/// time after. A pool that is merely empty is what a thread starts with,
-/// and `f` reads that as "nothing parked" — there is no third answer for a
-/// caller to branch on.
+/// Total: an empty pool reads as "nothing parked", with no third answer.
 fn with_pool<R>(f: impl FnOnce(&mut FramePool) -> R) -> R {
     POOL.with(|slot| slot.with(FramePool::default, f))
 }
@@ -163,74 +153,52 @@ pub(crate) unsafe fn alloc(size: usize) -> *mut u8 {
     unsafe { alloc::alloc(layout) }
 }
 
-/// Park a block for reuse, or release it if its size bucket is full.
-///
-/// Pooling happens **only while the process is provably single-threaded**
-/// (`!threads_spawned()`). The pool is a thread-local free-list keyed by
-/// the *freeing* thread, so once a block can be alloc'd on one thread and
-/// freed on another (the OS-thread spawn-args path, where the worker
-/// frees), parking would recycle it into the wrong thread's pool — a
-/// block alloc'd on thread A and parked on thread B is handed back to a
-/// future thread-B `alloc`, while A never sees it again. That is not a
-/// memory-safety fault (both threads use the same global allocator with
-/// the same `(size, ALIGN)` layout), but it defeats the recycling
-/// invariant and lets blocks migrate unpredictably between pools. Once
-/// any thread has been spawned, every `free` deallocates directly so the
-/// block returns straight to the global allocator on the thread that owns
-/// it at this instant.
+/// Park a block on this thread for reuse, or release it if its size bucket
+/// is full. The block may have been minted on another thread — see the
+/// module header for why that parks too.
 ///
 /// # Safety
-/// `ptr` came from [`alloc`] with this exact `size` and has not been
-/// freed; the caller relinquishes ownership.
+/// `ptr` came from [`alloc`] (on any thread) with this exact `size` and has
+/// not been freed; the caller relinquishes ownership.
 pub(crate) unsafe fn free(ptr: *mut u8, size: usize) {
     if ptr.is_null() || size == 0 {
         return;
     }
-    // Only the single-threaded fast path may park: with no second thread
-    // in existence, the freeing thread is necessarily the allocating one,
-    // so the free-list stays coherent.
-    let parked = if thread::threads_spawned() {
-        false
-    } else {
-        with_pool(|pool| {
-            let bucket = pool.bucket_or_default(size);
-            if bucket.len() < BUCKET_CAP {
-                bucket.push(ptr);
-                true
-            } else {
-                false
-            }
-        })
-    };
+    let parked = with_pool(|pool| {
+        let bucket = pool.bucket_or_default(size);
+        if bucket.len() < BUCKET_CAP {
+            bucket.push(ptr);
+            true
+        } else {
+            false
+        }
+    });
     if parked {
-        // A block is parked only on the single-threaded fast path; a
-        // parked block while threads exist would be the cross-pool drift
-        // this gate exists to prevent.
-        debug_assert!(
-            !thread::threads_spawned(),
-            "frame_pool::free parked a block after a thread was spawned",
-        );
         return;
     }
     let Ok(layout) = Layout::from_size_align(size, FRAME_ALIGN) else {
         return;
     };
-    // SAFETY: the block bypasses the pool (multi-threaded, or a full
-    // bucket) — `ptr` was alloc'd with this `(size, FRAME_ALIGN)` layout
-    // and is released exactly once here.
+    // SAFETY: the bucket is full, so the block bypasses the pool — `ptr` was
+    // alloc'd with this `(size, FRAME_ALIGN)` layout and is released exactly
+    // once here.
     unsafe { alloc::dealloc(ptr, layout) };
 }
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
     use crate::spawn_latch::test_override;
 
+    /// How many blocks of `size` this thread's pool holds.
+    fn parked(size: usize) -> usize {
+        with_pool(|pool| pool.bucket(size).map_or(0, |list| list.len()))
+    }
+
     #[test]
     fn test_alloc_free_roundtrip_reuses_block() {
-        // Recycling is the single-threaded fast path; pin the flag false
-        // so a sibling test that spawned a thread can't make this flaky.
-        let _g = test_override::force(false);
         unsafe {
             let a = alloc(64);
             assert!(!a.is_null());
@@ -242,51 +210,71 @@ mod tests {
         }
     }
 
+    /// The carrier pool latches the process as threaded at its first spawn;
+    /// recycling must survive that, or every program that spawns pays the
+    /// allocator on each frame. Asked of the pool's contents rather than of
+    /// the returned address: a global allocator may hand a just-freed block
+    /// straight back, which would read as a recycle that never happened.
     #[test]
-    fn test_frame_pool_cross_thread_free_does_not_recycle_into_wrong_pool() {
-        // With threads spawned, `free` must NOT park into the local pool
-        // (the freeing thread may not be the allocating one). The block is
-        // released directly, so a subsequent same-size `alloc` cannot hand
-        // the freed pointer back from the pool.
-        let _g = test_override::force(true);
-        // Start from a clean 64-bucket so a reused test thread's leftover
-        // parked blocks can't taint the emptiness assertion below.
-        with_pool(|pool| pool.buckets.retain(|(s, _)| *s != 64));
+    fn test_free_keeps_parking_once_a_thread_exists() {
+        // A size no sibling test uses, so the count below is this test's own.
+        const SIZE: usize = 88;
+        let _threaded = test_override::force(true);
+        // SAFETY: every block is freed once with the size it was minted at.
         unsafe {
-            let a = alloc(64);
+            let a = alloc(SIZE);
             assert!(!a.is_null());
-            free(a, 64);
-            let b = alloc(64);
-            // `a` went back to the global allocator, not the pool, so `b`
-            // is a fresh allocation. (A global allocator *may* coincidentally
-            // hand back the same address, so we assert the pool stayed empty
-            // rather than `a != b`.)
-            let pool_empty = with_pool(|pool| {
-                pool.buckets
-                    .iter()
-                    .find(|(s, _)| *s == 64)
-                    .map(|(_, list)| list.is_empty())
-                    .unwrap_or(true)
-            });
-            assert!(
-                pool_empty,
-                "multi-threaded free must not park into the pool"
-            );
-            free(b, 64);
+            let before = parked(SIZE);
+            free(a, SIZE);
+            assert_eq!(parked(SIZE), before + 1, "the block must be parked");
+            assert_eq!(alloc(SIZE), a, "and handed back by the next alloc");
+            free(a, SIZE);
         }
+    }
+
+    /// A block minted on one thread and released on another parks on the
+    /// releasing thread, which may hand it out again and returns it at its
+    /// teardown — the spawn-args path, minted by the spawner and freed by
+    /// the worker.
+    #[test]
+    fn test_a_block_freed_on_another_thread_parks_there() {
+        const SIZE: usize = 104;
+        // SAFETY: a fresh block, moved to the worker as an address; nothing
+        // on this thread touches it again.
+        let minted = unsafe { alloc(SIZE) } as usize;
+        assert_ne!(minted, 0);
+        let recycled = thread::spawn(move || {
+            let _threaded = test_override::force(true);
+            // SAFETY: the worker is the block's one owner from here on.
+            unsafe { free(minted as *mut u8, SIZE) };
+            let held = parked(SIZE);
+            // SAFETY: the parked block is popped and released once, at the
+            // size it was minted at.
+            let again = unsafe {
+                let block = alloc(SIZE);
+                free(block, SIZE);
+                block
+            } as usize;
+            teardown();
+            (held, again)
+        })
+        .join()
+        .expect("the worker completes");
+        assert_eq!(
+            recycled,
+            (1, minted),
+            "the worker reused the block it parked"
+        );
     }
 
     #[test]
     fn test_teardown_returns_the_parked_blocks_and_can_run_twice() {
-        // The destructor this replaces was what freed a thread's parked
-        // blocks; without an explicit call they would simply leak.
-        let _g = test_override::force(false);
+        // The pool has no destructor: without this call the blocks leak.
         unsafe {
             let a = alloc(48);
             free(a, 48);
         }
-        let parked = with_pool(|pool| pool.bucket(48).map(|list| list.len()).unwrap_or(0));
-        assert_eq!(parked, 1, "the block was parked, so teardown has work");
+        assert_eq!(parked(48), 1, "the block was parked, so teardown has work");
         teardown();
         let after = POOL
             .with(|slot| slot.with_existing(|pool| pool.buckets.len()))
@@ -306,7 +294,6 @@ mod tests {
 
     #[test]
     fn test_distinct_sizes_dont_collide() {
-        let _g = test_override::force(false);
         unsafe {
             let a = alloc(32);
             let b = alloc(48);
