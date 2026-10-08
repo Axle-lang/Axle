@@ -360,8 +360,14 @@ mod tests {
         let body = HirBlock::new(
             vec![HirStmt::new(
                 HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt {
-                    lock: None,
+                    lock: HirExpr::new(
+                        HirNodeId::new(3),
+                        sp(),
+                        HirType::I32,
+                        HirExprKind::IntLiteral(0),
+                    ),
                     body: HirBlock::new(vec![return_one()], sp()),
+                    exclusion: axle_hir::MonitorExclusion::default(),
                 }),
                 sp(),
             )],

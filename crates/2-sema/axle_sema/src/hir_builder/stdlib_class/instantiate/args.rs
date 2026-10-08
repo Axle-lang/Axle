@@ -75,14 +75,20 @@ pub(super) fn resolve(ctx: &mut LowerCtx, req: Request<'_>) -> Resolution {
         return Resolution::Answered(HirType::Error);
     }
 
-    // Refuse args with no flat ABI shape (Array, Tuple, …).
+    // Refuse args with no flat ABI shape (Array, Tuple, …). A `Future<T>` is
+    // named for what it is: the handle is one word, but no element release
+    // or consumption rule follows it into a container's slots.
     let mut mono_dims: Vec<&'static str> = Vec::with_capacity(resolved_args.len());
     for (idx, arg) in resolved_args.iter().enumerate() {
         match mono_dimension_in(arg) {
             Some(dim) => mono_dims.push(dim),
             None => {
-                ctx.errors
-                    .push(SemanticError::generic_arg_no_flat_abi(name, idx + 1, span));
+                let refusal = if arg.is_future_handle() {
+                    SemanticError::generic_arg_future_handle(name, idx + 1, span)
+                } else {
+                    SemanticError::generic_arg_no_flat_abi(name, idx + 1, span)
+                };
+                ctx.errors.push(refusal);
                 return Resolution::Answered(HirType::Error);
             }
         }
@@ -116,4 +122,34 @@ pub(super) fn mono_dimension_in(ty: &HirType) -> Option<&'static str> {
         return Some(ty::MONO_DIM_I64);
     }
     ty.mono_dimension()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tests::analyze_code_recovering;
+
+    /// A container of handles is refused once, naming the handle, and the
+    /// array that holds handles is what the hint offers.
+    #[test]
+    fn test_resolve_future_type_argument_is_refused_as_a_handle() {
+        let (_hir, errors) = analyze_code_recovering(
+            "use std::collections::ArrayList;\n\
+             fn main() : i32 {\n\
+                 let l : ArrayList<Future<i64>> = new ArrayList<Future<i64>>();\n\
+                 return 0;\n\
+             }\n",
+        );
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.message.contains("is a `Future<T>` handle")),
+            "{errors:?}"
+        );
+        assert!(
+            !errors
+                .iter()
+                .any(|e| e.message.contains("no flat ABI representation")),
+            "{errors:?}"
+        );
+    }
 }

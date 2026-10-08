@@ -11,7 +11,8 @@
 //! Entry: a call site or its value, and the symbol it called. Exit: the value
 //! at the requested kind, or a `CodegenError::Internal` naming the symbol.
 
-use axle_codegen_kernel::ir::{FromValue, Int, Pointer, Value};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{CallSite, FromValue, Int, Pointer, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
 
@@ -29,6 +30,20 @@ impl<'ctx> RuntimeReturn<'ctx> for Int<'ctx> {
 
 impl<'ctx> RuntimeReturn<'ctx> for Pointer<'ctx> {
     const KIND: msg::ReturnKind = msg::ReturnKind::Pointer;
+}
+
+/// The value `site`'s call to `symbol` returned, at kind `K`.
+///
+/// # Errors
+/// `msg::runtime_basic_call_returned_void` when the callee returned nothing,
+/// and [`narrow`]'s refusal when it returned another kind.
+pub(in crate::hir_codegen) fn of_call<'ctx, K: RuntimeReturn<'ctx>>(
+    site: CallSite<'ctx>,
+    symbol: &str,
+) -> Result<K, CodegenError> {
+    let value = downcast::call_site_basic(site)
+        .ok_or_else(|| internal_err(msg::runtime_basic_call_returned_void(symbol)))?;
+    narrow(value, symbol)
 }
 
 /// `value`, which a call to `symbol` returned, at kind `K`.
@@ -62,7 +77,7 @@ mod tests {
     fn test_narrow_integer_return_at_integer_is_ok() {
         let context = Context::new();
         let count: Value = context.types().int(IntBits::B64).const_zero().into();
-        let read = narrow::<Int>(count, symbol::JOIN_STEP);
+        let read = narrow::<Int>(count, symbol::JOIN_COUNT);
         assert!(read.is_ok(), "an i64 return read as an integer: {read:?}");
     }
 
@@ -72,12 +87,12 @@ mod tests {
     fn test_narrow_integer_return_at_pointer_names_the_symbol() {
         let context = Context::new();
         let count: Value = context.types().int(IntBits::B64).const_zero().into();
-        let err = narrow::<Pointer>(count, symbol::JOIN_STEP)
+        let err = narrow::<Pointer>(count, symbol::JOIN_COUNT)
             .expect_err("an i64 return read as a pointer must be refused");
         match err {
             CodegenError::Internal { message } => assert_eq!(
                 message,
-                msg::runtime_return_wrong_kind(symbol::JOIN_STEP, msg::ReturnKind::Pointer, "i64")
+                msg::runtime_return_wrong_kind(symbol::JOIN_COUNT, msg::ReturnKind::Pointer, "i64")
             ),
             other => panic!("a wrong-kind return is an internal error, got {other:?}"),
         }

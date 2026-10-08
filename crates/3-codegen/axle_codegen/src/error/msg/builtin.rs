@@ -232,6 +232,48 @@ pub fn float_intrinsic_no_value(intrinsic: impl Display) -> String {
     format!("{}: LLVM intrinsic returned void unexpectedly", intrinsic)
 }
 
+/// An atomic-cell operand is not an integer. The methods take `i32`, `i64` or
+/// `bool` operands and a handle, so another kind is a sema↔codegen drift.
+pub const ATOMIC_OPERAND_NOT_INT: &str = "atomic operation: an operand is not an integer";
+
+/// An atomic-cell lowering reached codegen with the wrong argument count.
+pub fn atomic_arity(atomic: impl Debug, expected: usize, got: usize) -> String {
+    format!(
+        "atomic operation {:?}: expected {} arguments, got {}",
+        atomic, expected, got
+    )
+}
+
+/// The receiver of an atomic-cell method is not the 64-bit handle word.
+pub fn atomic_handle_not_word(atomic: impl Debug) -> String {
+    format!(
+        "atomic operation {:?}: the receiver is not an i64 handle",
+        atomic
+    )
+}
+
+/// An operand of an atomic-cell method is not as wide as the cell's value.
+pub fn atomic_operand_width(atomic: impl Debug) -> String {
+    format!(
+        "atomic operation {:?}: an operand is not as wide as the cell",
+        atomic
+    )
+}
+
+/// The stamp pairs a cell with an operation it does not have — a flag has no
+/// counter step and no exchange.
+pub fn atomic_pairing_unsupported(atomic: impl Debug) -> String {
+    format!(
+        "atomic operation {:?}: the cell has no such operation",
+        atomic
+    )
+}
+
+/// `main`'s `(name_ptr, class_id)` rows could not be assembled into one
+/// constant array — a row's struct type and the array's element type disagree.
+pub const EXCEPTION_CLASS_TABLE_NOT_CONSTANT: &str =
+    "main prologue: the exception-class rows do not form a constant array";
+
 #[cfg(test)]
 mod tests {
     use axle_hir::HirType;

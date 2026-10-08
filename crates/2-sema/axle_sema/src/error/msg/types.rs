@@ -230,6 +230,14 @@ impl SemanticError {
     );
 
     def_error!(
+        generic_arg_future_handle(name: &str, position: usize) = E0001,
+        "type argument #{position} of `{name}` is a `Future<T>` handle, which a \
+         generic container cannot hold",
+        hint = "Collect the handles in a `Future<T>[]` array: `await all fs` consumes \
+                them together, `await fs[i]` one at a time."
+    );
+
+    def_error!(
         generic_instantiation_too_deep(name: &str, max_depth: u32) = E0001,
         "generic instantiation of `{name}` exceeds the maximum nesting \
          depth ({max_depth} levels) — likely a self-referential generic",

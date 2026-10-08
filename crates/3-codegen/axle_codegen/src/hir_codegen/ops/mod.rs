@@ -15,6 +15,7 @@
 //! - this file: bitwise + unary ops (small, no auxiliary state).
 
 mod arith;
+mod atomic;
 mod bit_vector;
 pub(in crate::hir_codegen) mod cmp;
 mod const_div;
@@ -25,6 +26,7 @@ mod magic_div;
 mod vector_div_guard;
 
 pub(in crate::hir_codegen) use arith::{arith, arith_float, arith_int, arith_vector};
+pub(in crate::hir_codegen) use atomic::lower as lower_atomic;
 pub(in crate::hir_codegen) use bit_vector::{bit_vector, complement_vector};
 pub(in crate::hir_codegen) use cmp::cmp;
 pub(in crate::hir_codegen) use div_guard::SignedDivGuard;

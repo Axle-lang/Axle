@@ -186,9 +186,7 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
             exec_block(ctx, &mut tr.body, env, stamp)
         }
         HirStmtKind::Synchronized(s) => {
-            if let Some(lock) = &mut s.lock {
-                eval(ctx, &mut env, lock, stamp);
-            }
+            eval(ctx, &mut env, &mut s.lock, stamp);
             exec_block(ctx, &mut s.body, env, stamp)
         }
         HirStmtKind::SuperCall(sc) => {

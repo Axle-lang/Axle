@@ -662,7 +662,7 @@ fn target_attrs_track_opt_level() {
 }
 
 /// Every function emitted for a unix target probes its frame at every
-/// optimisation level, so a prologue cannot step over the stack's guard
+/// optimisation level, so a prologue cannot step over a task stack's guard
 /// page. A Windows target carries no attribute: `__chkstk` is the same walk.
 #[test]
 fn test_probe_stack_is_stamped_on_unix_targets_only() {

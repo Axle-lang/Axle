@@ -158,9 +158,7 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             t.leave_scope(state, &locals);
         }
         HirStmtKind::Synchronized(s) => {
-            if let Some(lock) = &s.lock {
-                walk_expr(t, lock, state);
-            }
+            walk_expr(t, &s.lock, state);
             walk_scoped_block(t, &s.body, state);
         }
         HirStmtKind::SuperCall(sc) => {
