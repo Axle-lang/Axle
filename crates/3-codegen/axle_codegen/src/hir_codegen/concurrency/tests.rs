@@ -10,7 +10,10 @@
 use axle_common::IntBits;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{ArenaId, ArraySize, HirProgram, HirType, HirTypeDef};
+use axle_hir::{
+    ArenaId, ArraySize, HirExpr, HirExprKind, HirJoinCreate, HirNodeId, HirProgram, HirType,
+    HirTypeDef,
+};
 
 use axle_codegen_kernel::calls::FnParams;
 use axle_codegen_kernel::ir::Context;
@@ -18,8 +21,10 @@ use axle_codegen_kernel::widths::Abi64Encoding;
 
 use super::abi64_map::abi64_encoding_of;
 use super::await_op::narrow_i64_to_hir_type;
+use super::join_create::join_create;
 use super::thunk::widen_value_to_i64;
 use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+use crate::labels;
 
 /// Bare `ProgramCodegen` over `hir`, with the builder positioned in a
 /// fresh `void()` probe function entry block so the widen / narrow
@@ -257,6 +262,51 @@ fn test_widen_narrow_unportable_types_are_rejected_by_both_sides() {
         .module
         .verify()
         .expect("the rejection paths must emit no IR that breaks the module verifier");
+}
+
+/// The join-resume function is built under a state of its own: an arena cursor
+/// slot belonging to the frame that holds the `await all` must neither be read
+/// from inside the resume function (a cross-function reference the verifier
+/// refuses) nor lost once the join is lowered.
+#[test]
+fn test_join_create_with_boxed_element_leaves_the_frames_arena_slot_to_it() {
+    let context = Context::new();
+    let hir = HirProgram::default();
+    let mut cg = cg_in_probe(&context, &hir);
+    let slot = cg
+        .ir()
+        .slot_in_entry(
+            context.types().int(IntBits::B64),
+            labels::LL_ARENA_CURSOR_SLOT,
+        )
+        .expect("the probe frame takes an arena cursor slot");
+    cg.state.bindings.arena_cursor_slot = Some(slot);
+
+    let futures = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::Ptr(None),
+        HirExprKind::NullLiteral,
+    );
+    let boxed_element = HirType::Array {
+        elem: Box::new(HirType::I32),
+        size: ArraySize::Static(4),
+    };
+    join_create(
+        &mut cg,
+        &HirJoinCreate::new(Box::new(futures), boxed_element),
+    )
+    .expect("a join over a boxed element must lower");
+
+    assert!(
+        cg.state.bindings.arena_cursor_slot.is_some(),
+        "the launching frame's arena cursor slot must survive the join's lowering"
+    );
+    cg.ir().ret(None).expect("terminate probe");
+    cg.mcg
+        .module
+        .verify()
+        .expect("the resume function must not name the launching frame's slot");
 }
 
 /// The classification table itself, not the round trip over it.

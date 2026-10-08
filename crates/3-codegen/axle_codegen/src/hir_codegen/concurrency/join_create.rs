@@ -92,8 +92,9 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
 
     // One join-resume function per call site: it alone knows `T`, so the
     // narrow-and-rebuild loop lives there rather than in the type-erased
-    // runtime collector.
-    let resume_fn = build_join_resume(cg, &jc.elem_result)?;
+    // runtime collector. Built under a state of its own: its runtime calls
+    // would otherwise sync this frame's arena cursor slot from another function.
+    let resume_fn = cg.emit_under_fresh_state(|cg| build_join_resume(cg, &jc.elem_result))?;
 
     // No `__pend` slots: the join's own suspension is expressed by leaving
     // `state` at `START` and parking on a child (the step records the dep),

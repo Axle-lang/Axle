@@ -92,6 +92,22 @@ the `HirFunction` it names through `ProgramCodegen::current_fn()` /
 - `entry_block: Option<Block<'ctx>>` — dominance reference for
   the function-wide heap-pointer cache.
 
+### Functions the compiler invents get a state of their own
+
+A `SynthFn` is opened in the middle of some frame's body — the spawn thunk, the
+join-resume machine, a closure adapter, the four arena-handoff operations — and
+the `EmitState` installed at that moment is that frame's: its arena cursor
+slot, load caches, entry block and lifetime slots all name values of another
+function. A runtime call emitted against them (the call door flushes the cursor
+slot before a call) loads from an `alloca` the synthesised function does not
+own, and `module.verify()` refuses the module.
+
+`ProgramCodegen::emit_under_fresh_state` is the one door: it swaps in an empty
+`EmitState`, runs the closure that opens and fills the `SynthFn`, and puts the
+surrounding frame's state back **before** the closure's error propagates, so a
+failed synthesis leaves the caller as it found it. Every site that opens a
+`SynthFn` goes through it.
+
 ### No per-function fact mirrors (CONV-004)
 
 `EmitState` carries no HashMap mirroring a fact already stamped on

@@ -79,14 +79,20 @@ fn blob_type<'ctx>(cg: &ProgramCodegen<'ctx, '_>) -> StructRepr<'ctx> {
 /// The call comes after the definitions because it passes their addresses: a
 /// table built from forward declarations would be a table of declarations, and
 /// the runtime calls through it.
-pub(in crate::hir_codegen) fn emit_registration<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
+pub(in crate::hir_codegen) fn emit_registration(
+    cg: &mut ProgramCodegen,
 ) -> Result<(), CodegenError> {
     let blob_ty = blob_type(cg);
-    let blob_new = build_blob_new(cg, blob_ty)?;
-    let save = build_save(cg, blob_ty)?;
-    let load = build_load(cg, blob_ty)?;
-    let release = build_blob_release(cg)?;
+    // Under a state of their own: the entry function's arena cursor slot and
+    // caches name values of that function, not of the four being defined.
+    let (blob_new, save, load, release) = cg.emit_under_fresh_state(|cg| {
+        Ok((
+            build_blob_new(cg, blob_ty)?,
+            build_save(cg, blob_ty)?,
+            build_load(cg, blob_ty)?,
+            build_blob_release(cg)?,
+        ))
+    })?;
 
     let register = cg.declare_runtime(symbol::ARENA_OPS_REGISTER)?;
     cg.ir().call(

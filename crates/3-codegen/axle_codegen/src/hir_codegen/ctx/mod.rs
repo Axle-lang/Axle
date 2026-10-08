@@ -36,6 +36,7 @@ mod module_target;
 mod program_codegen;
 pub(crate) mod resolve;
 mod runtime_decl;
+mod synth_state;
 
 pub(crate) use cache::{
     block_cache_state,
