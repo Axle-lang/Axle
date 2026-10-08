@@ -226,6 +226,12 @@ under **Breaking**.
 
 ### Added
 
+- **E0771: a trait `impl Self` table needs a trait with exactly one method.** The
+  table's branches name a type and a body but no method, so on a trait declaring
+  two or more methods (or none) the table used to be dropped without a word and
+  the later errors pointed at the call. The declaration is now refused, naming
+  the trait and its method count.
+
 - **`Thread::create(f, args…)` and `t.run()`.** `Thread::run(f, args…)`
   creates a platform thread and starts it in one call. `Thread::create`
   prepares the same thread and leaves it unstarted, and the handle's `run()`
@@ -234,6 +240,16 @@ under **Breaking**.
   raises `IllegalStateException`.
 
 ### Changed
+
+- **E0767 also refuses a destructor that parks.** An `async fn` whose scope exit
+  runs a `drop()` that waits — directly, through a `Shared<T>` release, or through
+  a plain function holding that value — parked the machine's stack. It is refused
+  at the scope exit, like a direct call to a parking function.
+
+- **E0769 also refuses a task handle that is never read on some path out of the
+  function, and a `Future` returned by a direct `async fn` call whose coroutine
+  borrows a local the function frees.** Migration: `await` the handle on every
+  path, or declare the callee's parameter `own`.
 
 - **Shared reference counts cost one compare on the common path**, and a fresh
   `Shared<T>` block's header is written with plain stores.
@@ -338,6 +354,47 @@ under **Breaking**.
   a program that spawns threads still elides its frame-local monitors.
 
 ### Fixed
+
+- **`axle build --alloc-stats` counts the block a `realloc` hands back as a
+  release.** A growth was recorded as an allocation only, so a program whose
+  buffers only ever grow — anything that appends to an `ArrayList` — reported
+  more allocations than releases: a shortfall that was not a leak, and one that
+  made `allocs == frees` unusable as the leak reading it exists to be.
+
+- **Returning a field read through a second name of a `Shared<T>` no longer reads
+  freed memory:** the value is computed before the source is released.
+
+- **A task launched on a function parameter no longer outlives the object it
+  reads.** The caller keeps it while the task runs, and a `synchronized` block on
+  it keeps its lock. The caller of such a function now leaks the object instead of
+  releasing it under the task.
+
+- **A local declared by one allocation and overwritten from a loop by others now
+  runs every value's destructor** (the declaration's value was skipped).
+
+- **`await all` over struct or array elements in a function that allocates in the
+  arena no longer produces an invalid module.**
+
+- **The `T[]` and struct results of a `Thread::run` / `Thread::create` entry are
+  released by the worker** instead of leaking at every launch.
+
+- **A `std::concurrent` primitive (`CountDownLatch`, `Semaphore`, `ReentrantLock`,
+  `ReadWriteLock`) released by its owner while a task waits on it no longer leaves
+  that task parked forever:** `waitFor`, `waitForWithTimeout` and `acquire` raise
+  `InterruptedException`.
+
+- **`Process.destroy()` kills a child a `waitFor()` is waiting on**, and a second
+  concurrent `waitFor()` waits for the first and returns the same status instead
+  of `-1`.
+
+- **Sockets:** closing a `SocketInputStream` ends a parked read as end of stream,
+  closing a `SocketOutputStream` ends a parked write with an error, and a large
+  write to a peer that never reads no longer sleeps in the kernel after `close()`
+  on Windows; a socket whose task is torn down during a blocking read or write is
+  no longer closed under the worker, so the descriptor cannot be reused beneath it.
+
+- **`branch_outline` no longer splits a region that throws or a generic template
+  body** when loop-invariant code motion is switched off.
 
 - **A task a thread outside the pool took back is woken by a release from
   another carrier.** `let t = spawn f(); t.await` in a `Thread::run` body ran the
