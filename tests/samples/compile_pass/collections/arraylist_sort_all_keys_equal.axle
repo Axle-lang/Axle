@@ -1,6 +1,10 @@
 // EXPECTED_EXIT: 0
 // ALLOC_BALANCED
-// `sort()` in both orders, and on a list whose keys are all equal (no scratch).
+// `sort()` in both orders, and on a list whose keys are all equal — the key
+// spread is read before the scratch buffer is allocated, so that call neither
+// allocates nor passes. The growth each `add` pays for is released as it goes:
+// a `realloc` hands its old block back, and the destructor frees the buffer
+// left.
 use std::collections::ArrayList;
 
 fn main() : i32 {

@@ -17,9 +17,11 @@ pub const LINE_PREFIX: &str = "axle-alloc-stats: ";
 pub const ALLOCS: &str = "allocs";
 /// Bytes those calls asked for, before any allocator rounding.
 pub const BYTES: &str = "bytes";
-/// Calls to `free` through the counted shim.
+/// Releases through the counted shims: `free`, the two sized deallocators, and
+/// the old block a `realloc` hands back.
 pub const FREES: &str = "frees";
-/// Calls to `realloc`, counted among [`ALLOCS`] as well.
+/// Calls to `realloc`, counted among [`ALLOCS`] **and** [`FREES`] — a growth is
+/// one block out and one block back.
 pub const REALLOCS: &str = "reallocs";
 /// [`BYTES`] over [`ALLOCS`], `0` for a run that counted none.
 pub const MEAN_BYTES: &str = "mean_bytes";

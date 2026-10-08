@@ -158,6 +158,12 @@ axle-alloc-stats: allocs=3000 bytes=32000 frees=3000 reallocs=0 mean_bytes=10 si
 axle-alloc-stats: hist 8=2000 16=1000
 ```
 
+A `realloc` is counted on both sides — one block out, one block back — because
+it is recorded as an allocation of the whole new size: without the release
+half, a program whose buffers only ever grow reports a shortfall that is not a
+leak, and `allocs == frees`, the reading the marked corpus asserts per sample,
+could not hold for it.
+
 Fixed shape, so a bench harness can parse it without the format becoming a
 negotiation: the prefix and every key are constants in
 `axle_common::abi::alloc_report`, which the runtime prints from and the
