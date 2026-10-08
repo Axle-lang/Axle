@@ -2,17 +2,22 @@
 
 use crate::sync::Mutex;
 
+use super::closed::or_closed;
 use super::list::{self, WaitList};
-use super::{wait_until, Poll};
+use super::{wait_until, Closed, Poll};
 
 /// A pool of permits: `acquire` takes one, waiting while none is left, and
 /// `release` returns one.
+///
+/// [`TaskSemaphore::close`] ends the waits of a semaphore nobody can release
+/// any more, which answer [`Closed`] unless a permit was there to take.
 pub struct TaskSemaphore {
     state: Mutex<SemaphoreState>,
 }
 
 struct SemaphoreState {
     permits: i32,
+    closed: bool,
     waiters: WaitList,
 }
 
@@ -22,14 +27,20 @@ impl TaskSemaphore {
         TaskSemaphore {
             state: Mutex::new(SemaphoreState {
                 permits: if permits < 0 { 0 } else { permits },
+                closed: false,
                 waiters: WaitList::new(),
             }),
         }
     }
 
-    /// Take a permit, waiting while none is left.
-    pub fn acquire(&self) {
-        wait_until(&self.state, |s| &mut s.waiters, SemaphoreState::take);
+    /// Take a permit, waiting while none is left; [`Closed`] if the semaphore
+    /// closed with none to take.
+    pub fn acquire(&self) -> Result<(), Closed> {
+        wait_until(
+            &self.state,
+            |s| &mut s.waiters,
+            SemaphoreState::take_or_closed,
+        )
     }
 
     /// Take a permit if one is left; `false` without waiting otherwise.
@@ -51,6 +62,21 @@ impl TaskSemaphore {
         list::wake(next);
     }
 
+    /// End every wait that has not been satisfied, now and from here on.
+    /// Idempotent: the waiters are woken by the first call alone, and they find
+    /// the semaphore closed when they look again.
+    pub fn close(&self) {
+        let waking = {
+            let mut state = self.state.lock();
+            if state.closed {
+                return;
+            }
+            state.closed = true;
+            state.waiters.drain()
+        };
+        list::wake_all(waking);
+    }
+
     /// How many permits are left right now.
     pub fn available(&self) -> i32 {
         self.state.lock().permits
@@ -65,5 +91,9 @@ impl SemaphoreState {
         } else {
             Poll::Pending
         }
+    }
+
+    fn take_or_closed(&mut self) -> Poll<Result<(), Closed>> {
+        or_closed(self.take(), self.closed)
     }
 }

@@ -80,6 +80,15 @@ unbounded channel's `send` never has to.
 A channel closed while a task waits on it ends the wait with
 `InterruptedException`, the class `send` and `receive` declare.
 
+Releasing a primitive a task is still waiting on ends that wait the same way: a
+`CountDownLatch`, a `Semaphore`, a `ReentrantLock` or a `ReadWriteLock` whose
+handle goes out of scope closes, and the tasks parked on it are raised
+`InterruptedException` — a wait nobody is left to satisfy is not a wait. The one
+exception is the lock verbs: `lock()`, `readLock()` and `writeLock()` declare no
+exception, so they return without the hold, a lock with no owner left excluding
+nothing. A permit or a count that was already available still wins over the
+closure.
+
 **What still holds the carrier** is a call the runtime does not route: a
 blocking file read or write, or a blocking call into C of your own. Such a call
 stops every task on its carrier until it returns, so a program where a sibling

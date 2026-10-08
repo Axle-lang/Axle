@@ -206,8 +206,9 @@ pub unsafe extern "C" fn axle_mutex_lock(lock_ptr: *const c_void) {
         Arc::clone(&entry.state)
     };
     // Outside the registry lock: the wait may park this task, and every other
-    // key of the shard would wait behind it.
-    contended.lock();
+    // key of the shard would wait behind it. The registry never closes a lock,
+    // so the wait ends only by taking it.
+    let _taken = contended.lock();
 }
 
 /// Release the lock for `lock_ptr`. An unlock by a holder that does not own

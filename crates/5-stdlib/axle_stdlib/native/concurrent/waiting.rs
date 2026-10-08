@@ -12,14 +12,20 @@
 //! raises nothing, and the release paired with it — which declares
 //! `IllegalStateException` — reports the handle instead.
 //!
+//! A primitive released by its owner while a task waits on it is closed
+//! ([`axle_runtime::wait::Closed`]) and the wait ends [`Reached::Closed`]; the
+//! verbs declaring `InterruptedException` raise it, the others return.
+//!
 //! Entry: a handle registered as `Arc<T>`, or null. Exit: the call answered or
-//! waited through on a share, or [`Reached::NullHandle`] with nothing raised.
+//! waited through on a share, [`Reached::Closed`] when the wait was cut short,
+//! or [`Reached::NullHandle`] with nothing raised.
 
 use std::sync::Arc;
 
 use axle_common::lang::exception_name;
 
 use axle_runtime::marshal::AxleException;
+use axle_runtime::wait::Closed;
 
 use crate::native::{diagnostics, handles};
 
@@ -30,6 +36,9 @@ pub(super) enum Reached {
     Primitive,
     /// The null handle: no primitive to take or wait on.
     NullHandle,
+    /// A primitive closed under the wait: it was released with nobody left to
+    /// satisfy it.
+    Closed,
 }
 
 /// Take the primitive behind `handle` at once when `try_take` can, on a borrow;
@@ -37,16 +46,16 @@ pub(super) enum Reached {
 pub(super) fn take_or_wait<T: 'static>(
     handle: i64,
     try_take: impl FnOnce(&T) -> bool,
-    wait: impl FnOnce(&T),
+    wait: impl FnOnce(&T) -> Result<(), Closed>,
 ) -> Reached {
     match handles::with::<Arc<T>, bool>(handle, |primitive| try_take(Arc::as_ref(primitive))) {
         None => Reached::NullHandle,
         Some(true) => Reached::Primitive,
         Some(false) => match share::<T>(handle) {
-            Some(primitive) => {
-                wait(&primitive);
-                Reached::Primitive
-            }
+            Some(primitive) => match wait(&primitive) {
+                Ok(()) => Reached::Primitive,
+                Err(Closed) => Reached::Closed,
+            },
             None => Reached::NullHandle,
         },
     }
@@ -67,5 +76,14 @@ pub(super) fn raise_null_handle_as_interrupted(class: &str) {
     AxleException::raise(
         exception_name::INTERRUPTED,
         &diagnostics::invalid_handle_for(class),
+    );
+}
+
+/// Raise a wait ended by the primitive's closure as the
+/// `InterruptedException` the waiting verb declares.
+pub(super) fn raise_closed_as_interrupted(class: &str) {
+    AxleException::raise(
+        exception_name::INTERRUPTED,
+        &format!("{class} was released while a task waited on it"),
     );
 }

@@ -14,6 +14,11 @@
 //! so the raise reaches the caller's own poll. That release is also where a
 //! null handle is reported: `lock`, `readLock` and `writeLock` declare nothing,
 //! so on a null handle they return without raising.
+//!
+//! The owner's release closes the primitive, so a task still waiting on it is
+//! cut short: `acquire` declares `InterruptedException` and raises it, while
+//! `lock`, `readLock` and `writeLock` declare nothing and return without the
+//! hold — the lock has no owner left to exclude.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
@@ -143,8 +148,10 @@ fn __axle_stdlib_concurrent_Semaphore_acquire(handle: i64, _err: *mut AxleExcept
         TaskSemaphore::try_acquire,
         TaskSemaphore::acquire,
     );
-    if reached == Reached::NullHandle {
-        waiting::raise_null_handle_as_interrupted(SEMAPHORE);
+    match reached {
+        Reached::Primitive => {}
+        Reached::NullHandle => waiting::raise_null_handle_as_interrupted(SEMAPHORE),
+        Reached::Closed => waiting::raise_closed_as_interrupted(SEMAPHORE),
     }
 }
 
@@ -163,18 +170,25 @@ fn __axle_stdlib_concurrent_Semaphore_availablePermits(handle: i64) -> i32 {
     handles::with_or_default::<SharedSemaphore, i32>(handle, 0, |sem| sem.available())
 }
 
+// Each release closes its primitive before the registration's share goes: a
+// task parked on it holds a share of its own, and with the owner gone nobody
+// is left to satisfy it.
+
 #[axle_native]
 fn __axle_stdlib_concurrent_ReentrantLock___release(handle: i64) {
+    handles::with_or_default::<SharedLock, ()>(handle, (), |lock| lock.close());
     handles::release::<SharedLock>(handle);
 }
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ReadWriteLock___release(handle: i64) {
+    handles::with_or_default::<SharedRwLock, ()>(handle, (), |rw| rw.close());
     handles::release::<SharedRwLock>(handle);
 }
 
 #[axle_native]
 fn __axle_stdlib_concurrent_Semaphore___release(handle: i64) {
+    handles::with_or_default::<SharedSemaphore, ()>(handle, (), |sem| sem.close());
     handles::release::<SharedSemaphore>(handle);
 }
 
@@ -188,6 +202,7 @@ mod tests {
     use axle_common::lang::exception_name;
 
     use axle_runtime::marshal::AxleException;
+    use axle_runtime::wait::Closed;
 
     use super::*;
 
@@ -297,6 +312,29 @@ mod tests {
         assert_eq!(Arc::strong_count(&waiting), 1);
     }
 
+    /// The owner's release closes a semaphore a share still waits on, so the
+    /// waiter is cut short instead of parked on permits nobody can return.
+    #[test]
+    fn test_the_owner_release_closes_a_semaphore_a_share_waits_on() {
+        let handle = __axle_stdlib_concurrent_Semaphore_new(0);
+        let waiting =
+            waiting::share::<TaskSemaphore>(handle).expect("a live handle yields its semaphore");
+        __axle_stdlib_concurrent_Semaphore___release(handle);
+        assert_eq!(waiting.acquire(), Err(Closed));
+    }
+
+    /// The same for a read-write lock a writer holds.
+    #[test]
+    fn test_the_owner_release_closes_a_read_write_lock_a_share_waits_on() {
+        let handle = __axle_stdlib_concurrent_ReadWriteLock_new();
+        let waiting = waiting::share::<TaskRwLock>(handle).expect("a live handle yields its lock");
+        assert!(waiting.try_write());
+        __axle_stdlib_concurrent_ReadWriteLock___release(handle);
+        assert_eq!(waiting.read(), Err(Closed));
+        assert_eq!(waiting.write(), Err(Closed));
+        assert_eq!(waiting.write_unlock(), Ok(()));
+    }
+
     // The runtime's task entries, reached by C symbol as compiled code reaches
     // them; the latch tests hold their spellings to the ABI table.
     unsafe extern "C" {
@@ -313,12 +351,12 @@ mod tests {
         1
     }
 
-    /// A task waiting in `lock` keeps the lock alive across the owner's release
-    /// of the handle, and takes that same lock once its holder lets go.
+    /// A task waiting in `lock` holds a share of the lock, so the owner's release
+    /// of the handle frees nothing under it; the release closes the lock and the
+    /// waiter, which declares no exception, returns.
     ///
-    /// Deterministic as the latch twin is: the release comes while the frame
-    /// still holds the lock, so the waiter cannot leave before the liveness is
-    /// read.
+    /// The release comes while the frame still holds the lock, so the waiter
+    /// cannot leave before the liveness is read.
     #[test]
     fn test_a_waiting_task_holds_the_lock_across_the_owner_release() {
         let handle = __axle_stdlib_concurrent_ReentrantLock_new();
@@ -343,14 +381,16 @@ mod tests {
             assert!(!finished, "the waiter walked into a lock the frame holds");
         }
 
-        __axle_stdlib_concurrent_ReentrantLock___release(handle);
+        // Taken before the release: the release closes the lock, which lets the
+        // waiter go at once, and with it its share.
         let holder = lock
             .upgrade()
-            .expect("the owner's release freed the lock a waiting task still holds");
+            .expect("a waiting task holds a share of the lock it waits on");
+        __axle_stdlib_concurrent_ReentrantLock___release(handle);
         assert_eq!(holder.unlock(), Ok(()), "the frame's hold is given up");
         drop(holder);
 
-        // SAFETY: as above; the wait ends once the woken task takes the lock.
+        // SAFETY: as above; the wait ends once the woken task returns.
         assert_eq!(unsafe { axle_await(waiter) }, 1);
         assert!(
             lock.upgrade().is_none(),

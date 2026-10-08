@@ -5,17 +5,22 @@ use core::time::Duration;
 use crate::os_time::Monotonic;
 use crate::sync::Mutex;
 
+use super::closed::or_closed;
 use super::list::{self, WaitList};
-use super::{wait_until, wait_until_deadline, Poll};
+use super::{wait_until, wait_until_deadline, Closed, Poll};
 
 /// A counter that only goes down: `count_down` takes one off, and a wait ends
 /// once it reaches zero — for every waiter at once.
+///
+/// [`TaskLatch::close`] ends the waits of a latch that will not open any more,
+/// which answer [`Closed`] unless the count already reached zero.
 pub struct TaskLatch {
     state: Mutex<LatchState>,
 }
 
 struct LatchState {
     count: i32,
+    closed: bool,
     waiters: WaitList,
 }
 
@@ -26,6 +31,7 @@ impl TaskLatch {
         TaskLatch {
             state: Mutex::new(LatchState {
                 count: if count < 0 { 0 } else { count },
+                closed: false,
                 waiters: WaitList::new(),
             }),
         }
@@ -48,16 +54,36 @@ impl TaskLatch {
         list::wake_all(waking);
     }
 
-    /// Wait until the count reaches zero.
-    pub fn wait(&self) {
-        wait_until(&self.state, |s| &mut s.waiters, LatchState::open);
+    /// End every wait that has not been satisfied, now and from here on.
+    /// Idempotent: the waiters are woken by the first call alone, and they find
+    /// the latch closed when they look again. A wake needs no value, so it
+    /// happens with the lock released.
+    pub fn close(&self) {
+        let waking = {
+            let mut state = self.state.lock();
+            if state.closed {
+                return;
+            }
+            state.closed = true;
+            state.waiters.drain()
+        };
+        list::wake_all(waking);
+    }
+
+    /// Wait until the count reaches zero; [`Closed`] if the latch closed first.
+    pub fn wait(&self) -> Result<(), Closed> {
+        wait_until(&self.state, |s| &mut s.waiters, LatchState::open)
     }
 
     /// Wait until the count reaches zero or `timeout` passes: `true` when the
-    /// latch opened, `false` when the time ran out first.
-    pub fn wait_for(&self, timeout: Duration) -> bool {
+    /// latch opened, `false` when the time ran out first, [`Closed`] when the
+    /// latch closed first.
+    pub fn wait_for(&self, timeout: Duration) -> Result<bool, Closed> {
         let deadline = Monotonic::now().saturating_add(timeout);
-        wait_until_deadline(&self.state, |s| &mut s.waiters, deadline, LatchState::open).is_some()
+        match wait_until_deadline(&self.state, |s| &mut s.waiters, deadline, LatchState::open) {
+            Some(opened) => opened.map(|()| true),
+            None => Ok(false),
+        }
     }
 
     /// The count right now.
@@ -74,11 +100,12 @@ impl TaskLatch {
 }
 
 impl LatchState {
-    fn open(&mut self) -> Poll<()> {
-        if self.count == 0 {
+    fn open(&mut self) -> Poll<Result<(), Closed>> {
+        let reached = if self.count == 0 {
             Poll::Ready(())
         } else {
             Poll::Pending
-        }
+        };
+        or_closed(reached, self.closed)
     }
 }

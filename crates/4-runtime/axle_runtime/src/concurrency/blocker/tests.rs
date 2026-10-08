@@ -528,14 +528,14 @@ fn test_frame_wait_with_an_armed_fd_is_woken_by_a_release() {
 
     let peer = thread::spawn(|| {
         for _ in 0..ROUNDS {
-            TO_PEER.acquire();
+            assert_eq!(TO_PEER.acquire(), Ok(()));
             TO_HERE.release();
         }
     });
     let start = Instant::now();
     for _ in 0..ROUNDS {
         TO_PEER.release();
-        TO_HERE.acquire();
+        assert_eq!(TO_HERE.acquire(), Ok(()));
     }
     let took = start.elapsed();
     peer.join().expect("the peer thread joins");

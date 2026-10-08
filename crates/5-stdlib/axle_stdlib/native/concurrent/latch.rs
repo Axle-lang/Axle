@@ -7,7 +7,9 @@
 //! A wait answers on a borrow when the latch is already open and parks on a
 //! share of its own otherwise ([`waiting::take_or_wait`]). A null handle is
 //! raised as the `InterruptedException` the waits declare; `countDown`
-//! declares nothing and ignores it.
+//! declares nothing and ignores it. The owner's release closes the latch, so a
+//! task still waiting on it is raised the same `InterruptedException` rather
+//! than parked for ever.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
@@ -15,7 +17,7 @@ use core::time::Duration;
 use std::sync::Arc;
 
 use axle_runtime::marshal::AxleException;
-use axle_runtime::wait::TaskLatch;
+use axle_runtime::wait::{Closed, TaskLatch};
 use axle_stdlib_macros::axle_native;
 
 use super::waiting::{self, Reached};
@@ -42,8 +44,10 @@ fn __axle_stdlib_concurrent_CountDownLatch_countDown(handle: i64) {
 fn __axle_stdlib_concurrent_CountDownLatch_waitFor(handle: i64, _err: *mut AxleException) {
     let reached =
         waiting::take_or_wait::<TaskLatch>(handle, |latch| latch.count() == 0, TaskLatch::wait);
-    if reached == Reached::NullHandle {
-        waiting::raise_null_handle_as_interrupted(COUNT_DOWN_LATCH);
+    match reached {
+        Reached::Primitive => {}
+        Reached::NullHandle => waiting::raise_null_handle_as_interrupted(COUNT_DOWN_LATCH),
+        Reached::Closed => waiting::raise_closed_as_interrupted(COUNT_DOWN_LATCH),
     }
 }
 
@@ -60,7 +64,13 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
         waiting::raise_null_handle_as_interrupted(COUNT_DOWN_LATCH);
         return false;
     };
-    latch.wait_for(timeout)
+    match latch.wait_for(timeout) {
+        Ok(opened) => opened,
+        Err(Closed) => {
+            waiting::raise_closed_as_interrupted(COUNT_DOWN_LATCH);
+            false
+        }
+    }
 }
 
 #[axle_native]
@@ -70,6 +80,9 @@ fn __axle_stdlib_concurrent_CountDownLatch_getCount(handle: i64) -> i32 {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_CountDownLatch___release(handle: i64) {
+    // Closed before the registration's share goes: a task parked on the latch
+    // holds a share of its own, and nobody is left to count it down.
+    handles::with_or_default::<SharedLatch, ()>(handle, (), |latch| latch.close());
     handles::release::<SharedLatch>(handle);
 }
 
@@ -171,33 +184,62 @@ mod tests {
         assert_eq!(stringify!(axle_coro_wait_for), symbol::CORO_WAIT_FOR);
     }
 
-    /// The latch handle the waiting task is handed.
-    static WAITED_ON: AtomicI64 = AtomicI64::new(0);
+    /// The owner's release closes the latch: a share that waits on it is cut
+    /// short rather than parked on a count nobody can reach, and a wait the
+    /// count had already satisfied still passes.
+    #[test]
+    fn test_the_owner_release_ends_the_wait_of_a_share() {
+        let handle = __axle_stdlib_concurrent_CountDownLatch_new(1);
+        let waiting = waiting::share::<TaskLatch>(handle).expect("a live handle yields its latch");
+        __axle_stdlib_concurrent_CountDownLatch___release(handle);
+        assert_eq!(
+            waiting.wait_for(Duration::from_millis(50)),
+            Err(Closed),
+            "a wait on a released latch ran to its deadline"
+        );
+        waiting.count_down();
+        assert_eq!(waiting.wait_for(Duration::ZERO), Ok(true));
+    }
 
-    extern "C" fn waits_on_the_latch(_arg: *mut u8) -> i64 {
-        __axle_stdlib_concurrent_CountDownLatch_waitFor(
-            WAITED_ON.load(Ordering::SeqCst),
+    /// The latch handle the task of the closed-wait test is handed.
+    static CLOSED_ON: AtomicI64 = AtomicI64::new(0);
+    /// The class the task of the closed-wait test saw raised.
+    static SAW_RAISED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+    extern "C" fn waits_on_a_latch_that_closes(_arg: *mut u8) -> i64 {
+        AxleException::reset_last_raised();
+        __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
+            CLOSED_ON.load(Ordering::SeqCst),
+            60_000,
             core::ptr::null_mut(),
         );
+        let class = AxleException::last_raised().map(|(class, _)| class);
+        *SAW_RAISED.lock().expect("the test's own lock") = class;
+        AxleException::reset_last_raised();
+        // SAFETY: the take hands this task's armed exception (or null) to this
+        // frame, its one owner, and the free releases it once.
+        unsafe {
+            axle_runtime::exception::axle_exception_free(
+                axle_runtime::exception::axle_take_exception(),
+            )
+        };
         1
     }
 
-    /// A task waiting in `waitFor` keeps the latch alive across the owner's
-    /// release, and the latch it resumes on is that same one.
-    ///
-    /// Deterministic by its order: the release comes while the latch is still
-    /// closed, so the waiter cannot leave before the liveness is read. A wait
-    /// that borrowed instead of holding a share never shows the second strong
-    /// count, and fails there rather than as an intermittent use after free.
+    /// A task waiting in `waitForWithTimeout` holds a share of the latch, so the
+    /// owner's release does not free it under the waiter; the release closes it,
+    /// which raises `InterruptedException` in the task long before its deadline,
+    /// and the share is dropped when the wait ends.
     #[test]
-    fn test_a_waiting_task_holds_the_latch_across_the_owner_release() {
+    fn test_a_parked_task_is_interrupted_by_the_owner_release() {
         let handle = __axle_stdlib_concurrent_CountDownLatch_new(1);
-        WAITED_ON.store(handle, Ordering::SeqCst);
+        CLOSED_ON.store(handle, Ordering::SeqCst);
         let latch = Arc::downgrade(
             &waiting::share::<TaskLatch>(handle).expect("a live handle yields its latch"),
         );
-        // SAFETY: the entry reads only the static above and ignores its argument.
-        let waiter = unsafe { axle_task_spawn(waits_on_the_latch, core::ptr::null_mut()) };
+        // SAFETY: the entry reads only the statics above and ignores its argument.
+        let waiter =
+            unsafe { axle_task_spawn(waits_on_a_latch_that_closes, core::ptr::null_mut()) };
         assert_ne!(waiter, 0, "the carrier hosts the waiter");
 
         let started = Instant::now();
@@ -206,21 +248,23 @@ mod tests {
                 started.elapsed() < Duration::from_secs(5),
                 "the waiter never took a share of the latch it waits on"
             );
-            // SAFETY: `waiter` was minted above on this thread. Driving the loop
-            // for a moment runs the waiter if no peer took it.
+            // SAFETY: `waiter` was minted above on this thread.
             let finished = unsafe { axle_coro_wait_for(waiter, 1) };
             assert!(!finished, "the waiter left a latch nobody opened");
         }
 
         __axle_stdlib_concurrent_CountDownLatch___release(handle);
-        let opener = latch
-            .upgrade()
-            .expect("the owner's release freed the latch a waiting task still holds");
-        opener.count_down();
-        drop(opener);
-
-        // SAFETY: as above; the wait ends once the woken task re-tests the latch.
+        let released_at = Instant::now();
+        // SAFETY: as above; the wait ends once the woken task sees the closure.
         assert_eq!(unsafe { axle_await(waiter) }, 1);
+        assert!(
+            released_at.elapsed() < Duration::from_secs(30),
+            "the task waited out its deadline on a released latch"
+        );
+        assert_eq!(
+            SAW_RAISED.lock().expect("the test's own lock").as_deref(),
+            Some(exception_name::INTERRUPTED)
+        );
         assert!(
             latch.upgrade().is_none(),
             "the waiting task's share outlived its wait"

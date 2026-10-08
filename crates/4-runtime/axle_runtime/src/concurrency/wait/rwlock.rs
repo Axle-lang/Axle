@@ -5,8 +5,9 @@ use std::collections::{HashMap, VecDeque};
 use crate::hash::FxBuildHasher;
 use crate::sync::{current_tid, Mutex};
 
+use super::closed::or_closed;
 use super::list::{self, WaitList, Waiter};
-use super::{wait_until_spinning, Holder, NotHeld, Poll};
+use super::{wait_until_spinning, Closed, Holder, NotHeld, Poll};
 
 /// Many readers or one writer, and a writer in line stops the next reader.
 ///
@@ -24,6 +25,9 @@ use super::{wait_until_spinning, Holder, NotHeld, Poll};
 /// Readers and writers wait on two lists, and a release wakes only who can
 /// proceed: the last reader out wakes one writer, and a writer's release wakes
 /// the next writer in line, or every waiting reader once no writer is.
+///
+/// [`TaskRwLock::close`] ends the waits of a lock nobody can release any more:
+/// they answer [`Closed`] unless the lock was free for them.
 pub struct TaskRwLock {
     state: Mutex<RwState>,
 }
@@ -43,6 +47,7 @@ struct RwState {
     writer_thread: u64,
     /// Writers that found the lock taken and have not had it yet.
     writers_waiting: u32,
+    closed: bool,
     read_waiters: WaitList,
     write_waiters: WaitList,
 }
@@ -55,19 +60,24 @@ impl TaskRwLock {
         }
     }
 
-    /// Take a read hold, waiting while a writer has the lock or is in line.
-    pub fn read(&self) {
+    /// Take a read hold, waiting while a writer has the lock or is in line;
+    /// [`Closed`] if the lock closed while it was refused.
+    pub fn read(&self) -> Result<(), Closed> {
         let me = Holder::current();
         wait_until_spinning(
             &self.state,
             |s| &mut s.read_waiters,
             RwState::holder_runs_elsewhere,
-            |s| s.take_read(me),
-        );
+            |s| or_closed(s.take_read(me), s.closed),
+        )
     }
 
-    /// Take the write hold, waiting while any reader or writer has the lock.
-    pub fn write(&self) {
+    /// Take the write hold, waiting while any reader or writer has the lock;
+    /// [`Closed`] if the lock closed while it was refused.
+    ///
+    /// A writer in line stops the readers, so a writer that leaves the line
+    /// without the lock — closed — gives its place back.
+    pub fn write(&self) -> Result<(), Closed> {
         let me = Holder::current();
         let mut in_line = false;
         wait_until_spinning(
@@ -75,20 +85,37 @@ impl TaskRwLock {
             |s| &mut s.write_waiters,
             RwState::holder_runs_elsewhere,
             |s| {
-                let taken = s.take_write(me);
-                match taken {
+                let verdict = or_closed(s.take_write(me), s.closed);
+                match verdict {
                     Poll::Pending if !in_line => {
                         s.writers_waiting = s.writers_waiting.saturating_add(1);
                         in_line = true;
                     }
-                    Poll::Ready(()) if in_line => {
+                    Poll::Ready(_) if in_line => {
                         s.writers_waiting = s.writers_waiting.saturating_sub(1);
+                        in_line = false;
                     }
-                    Poll::Pending | Poll::Ready(()) => {}
+                    Poll::Pending | Poll::Ready(_) => {}
                 }
-                taken
+                verdict
             },
-        );
+        )
+    }
+
+    /// End every wait that has not been satisfied, now and from here on.
+    /// Idempotent: the waiters are woken by the first call alone, and they find
+    /// the lock closed when they look again.
+    pub fn close(&self) {
+        let (readers, writers) = {
+            let mut state = self.state.lock();
+            if state.closed {
+                return;
+            }
+            state.closed = true;
+            (state.read_waiters.drain(), state.write_waiters.drain())
+        };
+        list::wake_all(readers);
+        list::wake_all(writers);
     }
 
     /// Take a read hold without waiting.
@@ -163,6 +190,7 @@ impl RwState {
             writer: None,
             writer_thread: 0,
             writers_waiting: 0,
+            closed: false,
             read_waiters: WaitList::new(),
             write_waiters: WaitList::new(),
         }

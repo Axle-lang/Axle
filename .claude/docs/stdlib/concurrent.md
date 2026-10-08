@@ -167,6 +167,13 @@ their kernel. A handle released *before* the waiting call reaches it is not
 covered: the handle is the registration's address, and nothing tells a freed
 one from a live one.
 
+**A release closes the primitive.** `__release` closes the kernel primitive
+before it drops the registration's share, as the channels do: with the owner
+gone, nothing would ever satisfy a wait still parked on it. The wait ends
+`Closed` — unless its condition already held — and the verbs declaring
+`InterruptedException` (`waitFor`, `waitForWithTimeout`, `acquire`) raise it;
+`lock`, `readLock` and `writeLock` declare nothing and return without the hold.
+
 **A null handle raises only what the verb declares.** `CountDownLatch.waitFor`
 / `waitForWithTimeout`, `Semaphore.acquire` and the channels' `send` /
 `receive` raise `InterruptedException`, their declared class. `lock`,

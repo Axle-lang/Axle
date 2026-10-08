@@ -3,8 +3,9 @@
 
 use crate::sync::{current_tid, Mutex};
 
+use super::closed::or_closed;
 use super::list::{self, WaitList, Waiter};
-use super::{wait_until_spinning, Holder, Poll};
+use super::{wait_until_spinning, Closed, Holder, Poll};
 
 /// A re-entrant lock owned by a [`Holder`].
 ///
@@ -20,6 +21,9 @@ use super::{wait_until_spinning, Holder, Poll};
 /// wake, and every acquisition in a contended loop would pay that latency in
 /// series; freeing it lets a holder already running take it while the woken
 /// waiter is on its way, and the woken waiter looks again.
+///
+/// [`TaskLock::close`] ends the waits of a lock nobody can release any more:
+/// they answer [`Closed`] unless the lock was free for them.
 pub struct TaskLock {
     state: Mutex<LockState>,
 }
@@ -30,6 +34,7 @@ struct LockState {
     /// owner may be running while it spins.
     owner_thread: u64,
     depth: u32,
+    closed: bool,
     waiters: WaitList,
 }
 
@@ -45,20 +50,37 @@ impl TaskLock {
                 owner: None,
                 owner_thread: 0,
                 depth: 0,
+                closed: false,
                 waiters: WaitList::new(),
             }),
         }
     }
 
-    /// Take the lock, waiting while another holder has it.
-    pub fn lock(&self) {
+    /// Take the lock, waiting while another holder has it; [`Closed`] if the
+    /// lock closed while it was taken.
+    pub fn lock(&self) -> Result<(), Closed> {
         let me = Holder::current();
         wait_until_spinning(
             &self.state,
             |s| &mut s.waiters,
             LockState::owner_runs_elsewhere,
-            |s| s.take(me),
-        );
+            |s| or_closed(s.take(me), s.closed),
+        )
+    }
+
+    /// End every wait that has not been satisfied, now and from here on.
+    /// Idempotent: the waiters are woken by the first call alone, and they find
+    /// the lock closed when they look again.
+    pub fn close(&self) {
+        let waking = {
+            let mut state = self.state.lock();
+            if state.closed {
+                return;
+            }
+            state.closed = true;
+            state.waiters.drain()
+        };
+        list::wake_all(waking);
     }
 
     /// Take the lock if no other holder has it; `false` without waiting
