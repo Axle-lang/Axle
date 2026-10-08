@@ -129,9 +129,9 @@ fn test_facts_reports_analysis_stamps() {
         "no uses_arena fact: {r}"
     );
     // The lowering stamps. A read codegen makes in place of a spelling test,
-    // and the ones a hand-written list let fall out of this record once
-    // already.
-    for key in ["link_symbol", "upsert_role", "intrinsic"] {
+    // and the four that a hand-written list let fall out of this record once
+    // already — one of them (`atomic_lowering`) after it had reached codegen.
+    for key in ["link_symbol", "upsert_role", "intrinsic", "atomic_lowering"] {
         assert!(
             funcs[0].get(key).is_some(),
             "the lowering stamp `{key}` is missing from the record: {r}"

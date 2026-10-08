@@ -97,6 +97,10 @@ ALLOWLIST=(
     # only `synchronized` recurses), the exact boundary the canonical
     # walk would cross.
     'crates/2-sema/axle_sema/src/hir_analyses/effects/purity.rs'
+    # Exhaustive release classification (CONV-003): `released_field` names
+    # every statement kind to decide whether a field release is visible,
+    # and descends nothing.
+    'crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/release_nulling.rs'
 )
 
 # One list, one regions pass, one scan. The scan is a brace-depth walk over

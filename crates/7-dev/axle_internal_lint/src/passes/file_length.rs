@@ -115,10 +115,6 @@ const ORGANIC: &[Oversized] = &[
         why: "the HirProgram state struct — one documented field per analysis result, no cohesion split (sibling of program/model/function.rs)",
     },
     Oversized {
-        path: "crates/2-sema/axle_sema/src/hir_analyses/schedule.rs",
-        why: "the analyses order table — one documented row per analysis (label, requires, entry point, ran-bit); the file's value IS that the whole order reads in one place, so any split is arbitrary",
-    },
-    Oversized {
         path: "crates/0-base/axle_hir/src/ty/classify.rs",
         why: "one enumerated verdict per HirType variant per predicate — flat predicate table, no natural split",
     },

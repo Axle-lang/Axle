@@ -6,11 +6,33 @@
 # so a Windows arm broken on a Linux machine is broken silently until somebody
 # builds for Windows — which is what a cross `cargo check` is for.
 #
+# The arm set spans two architectures, not one: `concurrency/stack/switch/`
+# holds hand-written context-switch routines, one per calling convention, and
+# an AArch64 routine that no build ever compiles is a routine whose assembler
+# is unread. Both AArch64 targets are therefore asked about here.
+#
 # The same cross build is the one place a build script's *output* is seen for
 # a target other than the host: `stdlib.bc` and `runtime.bc` are compiled by
 # build scripts running on the host, and the gate reads each blob's triple back
 # to hold that they were compiled for `--target`, not for the machine running
 # the script.
+#
+# # What this gate does and does not earn
+#
+# A cross `cargo check` reads the `#[cfg]` branches of a target and compiles
+# them; it does not link and it does not run. So for an architecture other than
+# the host's this answers "the code compiles for that ABI", never "the
+# registers are saved correctly" — and the second question is the one a
+# hand-written switch raises. Running the switch's round-trip test on AArch64
+# needs an emulator (qemu-aarch64) or that hardware, neither of which is a
+# precondition for touching this repository. The arm is written to the same
+# standard as the host's either way; what is missing here is the ability to
+# *run* it, and the honest report is the third outcome below, not a green line.
+#
+# Apple targets are absent for the same reason and one more: `aarch64-apple-darwin`
+# is AAPCS64 like its Linux sibling, so its routine is the same file, but no
+# cross build reaches it without the SDK. It is covered to the extent that the
+# AAPCS64 arm compiles at all — the register set, not the `#[cfg]`.
 #
 # # Why this one refuses to skip quietly
 #
@@ -24,6 +46,18 @@
 # question, not being able to IS the finding. Without it a developer tree says
 # SKIPPED and exits 0, because installing a cross target is not a precondition
 # for touching this repository.
+#
+# # Why the harness holds no fixture pair for it
+#
+# Every other gate reads a tree, so a fixture is a small tree it must reject.
+# This one reads no tree: its input is the real workspace compiled by the real
+# toolchain for each target the machine has installed, and a fixture would have
+# to be a second cargo workspace plus a std for every target in the loop. What a
+# fixture could still pin is the outcome logic — that a missing target reads
+# SKIPPED, and that `AXLE_GATE_STRICT=1` turns it into a failure — by running
+# the gate under a `rustup` shim on `PATH`; until that exists, the strict CI run
+# is the only place a skip is seen to fail. Each target added to the loop below
+# is reached by the loop itself, with no branch that could leave it unasked.
 
 set -euo pipefail
 # The repository root — two levels up from `tools/watchdogs/`, and the
@@ -127,7 +161,8 @@ check_blob_triple() {
     fi
 }
 
-for TARGET in x86_64-pc-windows-gnu x86_64-unknown-linux-gnu; do
+for TARGET in x86_64-pc-windows-gnu x86_64-unknown-linux-gnu \
+              aarch64-unknown-linux-gnu aarch64-pc-windows-msvc; do
     # The host's own target is covered by every ordinary build; asking
     # cargo to "cross" to it would only re-run what CI already ran.
     if [ "${HOST}" = "${TARGET}" ]; then
@@ -164,8 +199,9 @@ if [ ${#CHECKED[@]} -eq 0 ]; then
         echo "Under AXLE_GATE_STRICT this is a failure: the OS-specific arms of"
         echo "axle_runtime and axle_stdlib were compiled for no target but this"
         echo "host, so every #[cfg] branch naming another one is unread. Install"
-        echo "the target (rustup target add x86_64-pc-windows-gnu) or drop the"
-        echo "strict flag on a tree that is not expected to answer."
+        echo "the targets — rustup target add x86_64-pc-windows-gnu \\"
+        echo "  aarch64-unknown-linux-gnu aarch64-pc-windows-msvc"
+        echo "— or drop the strict flag on a tree that is not expected to answer."
     fi
     exit "$(strict_exit)"
 fi

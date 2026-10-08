@@ -149,7 +149,7 @@ pub fn list_json() -> Value {
         ),
         tool(
             "axle_facts",
-            "The sema facts codegen reads for each function: may_throw, uses_arena, inline_hint, returns_owned_string, effective_return_type, throws, and the lowering stamps (link_symbol, upsert_role, intrinsic). The record destructures `HirFunction` with no `..`, so a field added there fails the build until it is named or explicitly dropped. `fn`: one function, else all.",
+            "The sema facts codegen reads for each function: may_throw, uses_arena, inline_hint, returns_owned_string, effective_return_type, throws, and the lowering stamps (link_symbol, upsert_role, intrinsic, atomic_lowering). The record destructures `HirFunction` with no `..`, so a field added there fails the build until it is named or explicitly dropped. `fn`: one function, else all.",
             input_props(&[("fn", json!({ "type": "string", "description": "restrict to one function by name" }))]),
         ),
         tool(
