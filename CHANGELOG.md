@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-10-09
+
 ### Breaking
 
 - **One concurrency handle named `Future<T>`, consumed by one verb, `await`.**
