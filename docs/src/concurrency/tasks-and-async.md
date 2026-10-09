@@ -73,7 +73,10 @@ thousands share one thread.
 `spawn f(args)` mints a **stackful task**: it takes a stack out of a thread's
 pool, switches into it by hand, and returns a `Future<T>` handle. The task is
 run by a **carrier** — one thread of the process's small carrier pool, taken by
-whichever carrier is free. The task table, the armed reactor and the fault
+whichever carrier is free. It runs whether or not anything awaits it; that is
+the one place `spawn` and a call to an `async fn` differ, since both hand back
+the same `Future<T>` and a coroutine waits for a driver
+([The async world](./async.md)). The task table, the armed reactor and the fault
 handler are thread-local, so nothing migrates **once a task has started**; a
 task that has not started is published to the pool's injector, and any carrier
 but the one that spawned it may take it. That holds however deep the `spawn` is

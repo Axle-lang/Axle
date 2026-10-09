@@ -10,7 +10,11 @@ tags: ["concurrency", "async", "futures", "await", "reactor"]
 ## How a coroutine works
 
 Calling an `async fn` **allocates a frame and returns immediately**. The
-body starts only when `await` enters the event loop.
+body starts only when `await` enters the event loop — which is where it
+parts company with `spawn`: both hand back the same `Future<T>`, but a
+spawned task has already been given to a carrier and runs whether or not
+anything ever awaits it, while a coroutine sits still until something drives
+the loop.
 
 ```axle
 async fn greet(name : string) : string {
@@ -20,8 +24,8 @@ async fn greet(name : string) : string {
 }
 
 fn main() : i32 {
-    let f : Future<string> = greet("world");   // nothing ran yet
-    let s : string = await f;                  // NOW it runs
+    let f : Future<string> = greet("world");   // registered — the body has not run
+    let s : string = await f;                  // the loop drives it to the end
     println(s);
     return 0;
 }
