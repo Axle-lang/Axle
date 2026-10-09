@@ -813,7 +813,7 @@ Le nullable a été **tranché dans l'autre sens** que PROP-002 : il reste
 [`../audit/decisions/axle-syntax-coherence-audit.md`](../audit/decisions/axle-syntax-coherence-audit.md)
 §2.
 
-Ce qui reste ouvert du catalogue de cohérence de syntaxe tient en quatre
+Ce qui reste ouvert du catalogue de cohérence de syntaxe tient en cinq
 entrées, chacune reproduite :
 
 - PROP-049 : `?.` sur un **index**. `SafeMethodCall` et `SafeFieldAccess`
@@ -826,9 +826,13 @@ entrées, chacune reproduite :
   ou rien entre deux champs — le corpus a été normalisé, pas la grammaire.
 - PROP-012 : `volatile` parsé puis ignoré, bloqué faute de canal de warning
   (cf. §75).
+- PROP-057 : un `use` **module-qualifié** est rejeté — seul l'import
+  item-par-item est accepté, le binding d'un namespace de module n'est pas
+  résolu (`use std::math; math::sqrt(2.0);` ne passe pas, §5.1 chemin 1).
+  Surface le binding quand `use <module-path>;` est écrit, en parcourant les
+  exports du module pour résoudre `alias::name` (sema).
 
-Each proposition is independent unless marked otherwise ; the
-audit table includes the suggested prompt and tests to touch.
+Each proposition is independent.
 
 #### 15.6 Stdlib Rust→Axle migration — detailed plan
 
@@ -1479,3 +1483,77 @@ déclaré hors périmètre dans le même commit.
 
 **Sortie prévue** : S8 ne la supprime pas — elle survit à la mort d'`async fn`.
 Cette entrée se **supprime** quand `axle_runtime_main` est posé, pas avant.
+
+#### 230. La boucle `for … of` n'exprime pas ce que `while` couvre encore
+
+Toutes les formes de `for` observées dans le corpus se réduisent à
+`for (v of 0..n)` / `for (v of 0..x.y)`. Manquent : un pas
+(`for (i of 0..n step 2)`), la descente (`for (i of n..0)` ou `.rev()`),
+l'itération d'un tableau (`for (v of arr)`) et son index
+(`for ((i, v) of arr.enumerate())`). Tant que ces cas ne sont pas couverts, le
+code contourne par l'incrément manuel (`x = x + 1`, dont les `i = i + 1` en fin
+de `while`) et par le `while` à deux compteurs — la moitié des boucles.
+
+Rien ne bloque techniquement : c'est une **décision de surface** (la grammaire
+du `for`) avant d'être un chantier. Le `for` classique (`for (…;;)`) couvre déjà
+un pas arbitraire ; ce qui manque est la forme `of`. À trancher avec la question
+de syntaxe `for` vs `while` (mot-clé `of`, parenthèses) que §15.5 laisse ouverte.
+
+#### 231. Aucune coercition élargissante implicite
+
+`i32 → i64` et `i32 → f64` sont sans perte, et représentent l'essentiel des
+~1 600 casts du corpus : `(w as i64) * (h as i64)` paie trois casts pour une
+multiplication. Le mécanisme existe déjà — `i8` / `i16` s'élargissent vers `i32`
+dans la concaténation de chaînes, via `CastKind::IntWidening` ; ce qui manque
+est de l'admettre en position arithmétique et d'affectation.
+
+Distinct de `§5.7`, qui traite le **relâchement** de `Return` / `CallArgument`
+(`i64 → i32` silencieux, direction non sûre) : ici il s'agit de la direction sûre,
+et d'une décision de surface (règles d'assignabilité et de coercition
+d'opérandes) — pas d'un correctif de site. À trancher avec `§5.7`, dont la
+conclusion (« accepter le flou ou migrer le stdlib ») vaut pour les deux.
+
+#### 232. Moteur d'annotations unifié (`axle_attr`) — conception non construite, jamais prise
+
+Trois mécanismes disjoints transportent le même concept — *un fait nommé attaché
+à une déclaration* : (A) les annotations de surface (`@derive` désucré depuis une
+table, `@link_name` reconnu par comparaison de chaîne, `@vectorize` / `@unroll`
+portés par un enum recopié couche par couche) ; (B) les faits compilateur
+(~40 champs sur `HirFunction`, câblés à la main) ; (C) les annotations de champ /
+de classe — inexistantes. Aucune colonne ne partage une ligne de code avec les
+autres : ni type commun « annotation résolue », ni registre qui sache où un nom
+s'applique, quels arguments il accepte, qui le traite.
+
+Un premier socle a été posé sous une **autre forme** que le plan
+(`axle_sema_kernel::annotation` + la table des sept annotations en sema), ce qui
+ferme trois de ses constats ; mais rien n'est porté sur le HIR (`AttrSet`),
+`@vectorize` / `@unroll` restent hors du moteur, et `@target` / `@upsert` /
+`@derive` y sont en forme `Free`.
+
+**Ce qui le débloque est une décision de langage, pas de consolidation** :
+réflexion (`std::reflect`), ORM (`@Entity`), une surface de champ annotée. Les
+quatre annotations existantes marchent aujourd'hui — mal, mais elles marchent —
+donc rien n'oblige un moteur sinon ce qu'il ouvre. Le préalable déjà posé est la
+table d'ordonnancement des analyses (`hir_analyses/schedule.rs`) : le plan ne
+doit **pas** re-proposer un ordonnanceur, il doit se raccorder à ce qui existe
+(`verdict` / `Stamped`, la porte `read/` de codegen). Reprendre = trancher
+d'abord la surface utilisateur.
+
+#### 233. `let` immuable par défaut, `let mut` légal, `const` local retiré — revirement non construit
+
+Aujourd'hui `let x = v;` parse toujours en `Mutability::Mutable` et
+`const x = v;` en `Mutability::Const` : `let` est mutable par défaut, et `let mut`
+n'existe pas (un commentaire du parser le dit encore). Le plan **inverse** les
+deux : `let` devient immuable par défaut, `let mut` devient légal et prend le sens
+« mutable », et `const` cesse d'être une orthographe de liaison locale (il reste
+un modificateur de champ, position distincte, non touchée).
+
+C'est le **revirement** d'une décision antérieure, pas une décision neuve — et il
+est borné : `Mutability` n'est ni renommé ni restructuré, seul change quel token
+produit quelle variante, donc aucun lecteur de `Mutability::Const` / `Mutable`
+(codé sur le variant, jamais sur l'orthographe) ne bouge. Migration mécanique du
+corpus (`let` → `let mut` là où le binding est réassigné) et réécriture du
+commentaire périmé du parser (`statements/variables.rs`) plus de la page `docs/`
+qui promet le contraire — dans le même commit (CONV-031/035). L'argument et le
+statut sont consignés dans [`../audit/decisions/README.md`](../audit/decisions/README.md) ;
+le plan détaillé est [`../audit/design/language/remove-const-plan.md`](../audit/design/language/remove-const-plan.md).

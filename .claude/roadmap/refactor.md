@@ -103,6 +103,12 @@ removes duplication across passes.
 - **`Slot<'ctx>` trait** (C1). Unify `LocalSlot` / `ParamSlot`
   (`hir_codegen/slot.rs`) through a common trait if a third slot kind
   (e.g. captured / phi-backed) is ever added.
+- **`#[allow(clippy::too_many_arguments)]` — five sites left.** The most
+  cited, `emit_range_compare`, is done (it takes a `RangeCompare`); the rest
+  still take a flattened argument list. Each is a group that travels
+  together and wants a named `XxxPlan` / `XxxSpec` / `XxxLayout` (CONV-014) —
+  the gain is not lines but the inversion made impossible. Repro:
+  `grep -rn "too_many_arguments" crates/2-sema crates/3-codegen`.
 
 #### 10.7 Naming + visibility opportunistic cleanups
 
@@ -225,6 +231,44 @@ mettre la distinction dans le type (CONV-016).
   symmetry with `ParamSlot::read`", which is the shape CLAUDE.md §6 names: no
   dead code kept in case. Either delete it, or give `expr::load_local` a
   reason to route through it.
+- **Re-export glue that reads as dead code.** Six wiring files of
+  `axle_codegen` (`hir_codegen/mod.rs`, `expr/mod.rs`, `expr/leaves/mod.rs`,
+  `stmt/mod.rs`, `alloc/mod.rs`, `runtime/mod.rs`) carry
+  `#[allow(unused_imports)] pub(crate) use super::{…}` — an idiom the child
+  modules consume through `super::Foo`, an indirect use the lint does not
+  credit. The pattern is explained once, at `hir_codegen/expr/mod.rs:36-38`;
+  the other five name it nowhere, so an outsider meets the `#[allow]` first.
+  Two gestures: point each of the five at that one explanation, and confirm
+  every re-exported symbol still has a child consumer — the file splits
+  likely retired some, and those leave. Repro:
+  `grep -rn "allow(unused_imports)" crates/3-codegen/axle_codegen/src`.
+- **A `stmt/dispatcher.rs` header that outlived its mechanism.** `:132-137`
+  announces "Statements whose runtime implementation is pending…", but the
+  constructs it names are not pending: `TryCatch` routes to
+  `exceptions::lower_try_catch`, `Synchronized` to
+  `synchronized::lower_synchronized`, and the three arms that still return
+  `internal_err` (`TryResources` E0703, `Defer` removed by
+  `drop_insertion`, `NestedItemRef::Type` E0705) are **defence in depth**,
+  each already naming the upstream check that makes it unreachable. The
+  header contradicts the six lines under it; rewrite it to say the arms are
+  depth, not a pending implementation.
+- **Raw-cast triage not done.** The bulk of `as usize` is the benign
+  `Id.0 as usize`. Two classes want sorting: a `len()` / count narrowed to a
+  smaller type (needs `try_from`, or a justification naming the
+  `axle_common::limits` bound), and a literal narrowed below 64 bits (must
+  pass `int_eval`'s `fits` first). The 32-bit decision is the cheap close:
+  declare 64-bit-only once and hold it with the same `compile_error!`
+  `axle_runtime` already carries (`exception/native_throw.rs`), in the
+  crates whose `u64 as usize` would truncate. Repro:
+  `grep -rn " as usize" crates/2-sema crates/3-codegen`.
+- **No gate holds "one `unsafe` = one `// SAFETY:`".** Every production
+  `unsafe` in `crates/3-codegen` carries its `// SAFETY:` today, but a new
+  one without it goes unnoticed — the rule rides discipline, not a pass.
+  Remedy is an `axle_internal_lint` pass over the syntax tree (never a
+  `check_*.sh`), with the reject/accept fixtures `tests/passes.rs` needs.
+  Separately, both `// SAFETY:` blocks of `mem/malloc_array.rs` bound the
+  `count × sizeof` product without naming the `axle_common::limits`
+  constant that makes it non-overflowing; name it.
 - 32-bit hosts unsupported. The `u64` cache keys mitigate the
   immediate issue; full 32-bit support needs a target sweep.
 - Spawn ctor thunk (`concurrency/thunk.rs::emit_ctor_alloc_call`)
@@ -305,6 +349,23 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
   Hardening the rule to that form, with the reject/accept pair its
   `tests/passes.rs` cases already carry, and whitelisting this one
   legitimate variant-unpacker, is the tooling-side companion.
+- **A residual `TypeParam` reaches codegen as a mute `i8`.**
+  `hir_codegen/types/table.rs:233` maps `HirType::TypeParam(_)` to
+  `IntBits::B8`, where the sibling `Error` arm one line below returns
+  `internal_err`. The comment justifies it ("a generic *template* body…
+  emitted into the bitcode and never called"), but nothing gates the
+  "never called" claim: a residual `TypeParam` in a body codegen does emit
+  miscompiles with no diagnostic. Decide — a typed refusal, or a check that
+  pins the template-body claim. The `Debug`-keyed monomorphisation key
+  (`hir_builder/ctx/generics.rs:49`, injective only because `HirType`'s
+  derived `Debug` happens to be) is the adjacent half, already recorded in
+  `§0.05` as disproportionate to make structural.
+- **`HirCallTarget::TraitMethod` carries a bare `u32`.**
+  `call_target.rs:36` — `method_index: u32` indexes
+  `HirTypeDef::Trait.methods`. CONV-016 wants a newtype; no neighbour can
+  be swapped for it today, so this is low value, but a second bare index of
+  the same shape would be silently interchangeable. Fold into whoever
+  touches the dispatch target next.
 
 ### 22.4. Deux descentes HIR→CFG ne sont pas passées sur `cfg::descent` 🟢
 
@@ -795,3 +856,56 @@ certains devront rester voisins (ou sortir du dossier).
 **Garde** : `cargo run -p axle_internal_lint` vert après chaque déplacement,
 sans ligne nouvelle dans `LISTED` ; et, une fois tous traités, une passe qui
 refuse un `#[path]` de `lib.rs` pointant dans un dossier qui a son `mod.rs`.
+
+## §228. La discipline de traversée HIR : un trou de walk, un audit de `matches!`, une parité de descente 🟡
+
+Trois gestes, de valeur décroissante, tous en prévention — un walk partiel est
+une analyse partielle silencieuse.
+
+- **Le trou des walks à trois formes de boucle.** `check_no_hir_stmt_walk_wildcard`
+  exige l'énumération exhaustive à partir de **3** variantes,
+  `check_no_manual_full_hir_walk` ne rejette un walk complet qu'à partir de **4** :
+  un parcours qui couvre exactement trois formes (`While` / `DoWhile` / `ForLoop`
+  sans `ForOf`) passe les deux, et l'analyse prétend « traiter toutes les boucles »
+  en ratant les `for x of range` — codegen lit alors un fait par défaut, peut-être
+  faux. Remède : un helper exhaustif `for_each_loop_body` dans `axle_hir`, que les
+  analyses appellent au lieu d'énumérer chacune leur sous-ensemble ; ajouter une
+  forme de boucle casse alors **un** helper. C'est ce que
+  `ControlFlowRef::for_each_branch` fait déjà pour les branches — le modèle existe.
+- **Les `matches!` qui gouvernent une décision de sûreté.** Un
+  `matches!(…kind, …)` sert parfois de **liste blanche exhaustive implicite**
+  (« si c'est l'une de ces formes, c'est sûr ; sinon on ignore ») : une variante
+  oubliée y est une décision d'échappement, de libération ou d'élision de garde
+  prise par omission, invisible au compilateur comme au watchdog (qui ne regarde
+  que la forme du `match`, pas ce qu'on en fait). Audit ciblé sur les `matches!`
+  dont le résultat gouverne un échappement, une libération ou une élision.
+- **La parité `visit` / `visit_mut` / `rewrite`.** Trois squelettes de descente
+  coexistent dans `axle_hir/src/visitor/` ; un champ descendu par l'immuable et
+  oublié par le muable fait qu'une passe qui réécrit rate un sous-arbre qu'une
+  passe qui lit voit très bien. Rien ne le vérifie. Le minimum utile est un test
+  de parité : sur un programme témoin couvrant toutes les variantes, l'ensemble
+  des `HirNodeId` visités par `walk_hir_*` et par `walk_hir_*_mut` est identique.
+
+## §229. `for_lsp()` est une liste d'exclusion, et un commentaire a survécu à sa fonction 🟡
+
+`PipelineConfig::for_lsp()` (`hir_passes/pipeline.rs`) part de `for_optional(true)`
+puis **désactive à la main** les passes qui réécrivent ou suppriment des
+expressions (`inline_trivial`, `ctor_inline`, `factory_inline`, `dce`, `peephole`,
+`strength_reduce`, `auto_vectorize`, `self_tail_call`, `licm`,
+`const_propagate_let`, `cse`, `safe_field_narrow`, `gather_prefetch` — la liste
+grandit à chaque passe ajoutée). Chaque exclusion porte aujourd'hui une bonne
+raison en commentaire, mais la sûreté repose sur la mémoire de qui ajoute une
+passe : le jour où une passe réécrivant des expressions est ajoutée sans être
+ajoutée **ici**, la compilation passe, les tests CLI passent, et le LSP casse en
+silence — hover et go-to-def rendent `None` sur les expressions réécrites, sans
+la moindre erreur. Remède : chaque transform déclare s'il préserve les spans
+source, et `for_lsp()` n'active que ceux qui le font — une passe ajoutée sans le
+déclarer est **OFF en LSP par défaut**, le défaut tombe du bon côté.
+
+**Complément, même commit** : `hir_passes/inline_trivial/mod.rs:25` cite encore
+`TransformsToggle::for_opt_level`, supprimée ; le commentaire doit nommer le
+modèle qui existe (`for_optional(bool)`, plat au-dessus du plancher).
+
+**Garde** : compiler un fixture en mode LSP et vérifier que l'index de spans
+couvre toutes les positions source d'un programme témoin, ou une passe qui
+déclare mal sa propriété de spans rougit.

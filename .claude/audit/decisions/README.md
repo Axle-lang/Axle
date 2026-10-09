@@ -18,17 +18,16 @@ les autres.
 |---|---|---|---|
 | Instanciation : `new X()` contre `MyClass::new()` | **tranchée** — `new` reste | [`axle-syntax-coherence-audit.md`](axle-syntax-coherence-audit.md) §1 | — |
 | Nullable : `T \| null` contre le suffixe `T?` | **tranchée** — `T \| null` reste | [`axle-syntax-coherence-audit.md`](axle-syntax-coherence-audit.md) §2 | — |
-| Modèle de concurrence — tâches avec pile, un type, un verbe | **arrêtée, non construite** | [`../design/language/axle-concurrence-spec.md`](../design/language/axle-concurrence-spec.md) §1 | — |
-| `let` immuable par défaut, `const` local retiré | **arrêtée, non construite** | [`../design/language/remove-const-plan.md`](../design/language/remove-const-plan.md) §0 | — |
-| Constats de review refusés ou reportés — division flottante IEEE, glob `use x::*`, port dans le chemin de module, `>>>`, `pub(dir)`… | **tranchés**, chacun renvoyé à la page qui porte l'argument | [`../reviews/review-axle-v2-triage.md`](../reviews/review-axle-v2-triage.md) §4 | — |
-| Surface de syntaxe — le résidu du balayage de cohérence | **ouvert**, 5 propositions `PROP-XXX` | [`../design/language/syntax-propositions-ouvertes.md`](../design/language/syntax-propositions-ouvertes.md) | [`roadmap/features.md`](../../roadmap/features.md) §15.5 |
-| Surface langage — les neuf questions `D1`…`D9`, chacune avec ses réponses candidates et leur coût | **à trancher** | [`../reviews/review-axle-v2-triage.md`](../reviews/review-axle-v2-triage.md) §3 | §70…§79 du ledger |
+| Modèle de concurrence — un seul handle `Future<T>`, un seul verbe `await`, `Thread` comme second handle | **construite** — la spec qui conçut ce modèle proposait `Task<T>`, `async fn` retiré et `.within` pour le délai ; le langage a tranché l'inverse sur ces trois points, et c'est le code qui fait foi | [`../../docs/concurrency/README.md`](../../docs/concurrency/README.md) | — |
+| `let` immuable par défaut, `const` local retiré | **arrêtée, non construite** | [`../design/language/remove-const-plan.md`](../design/language/remove-const-plan.md) §0 | [`roadmap/features.md`](../../roadmap/features.md) §233 |
+| Constats de review refusés ou reportés — division flottante IEEE, glob `use x::*`, port dans le chemin de module, `>>>`, `pub(dir)`… | **tranchés**, chacun renvoyé à la page qui porte l'argument (`.claude/docs/`, `E0019`) | [`roadmap/features.md`](../../roadmap/features.md) §79 pour la visibilité de répertoire | — |
+| Surface de syntaxe — le résidu du balayage de cohérence | **ouvert**, 5 propositions `PROP-XXX` | [`roadmap/features.md`](../../roadmap/features.md) §15.5 | §15.5 |
+| Surface langage — les neuf questions `D1`…`D9`, chacune avec ses réponses candidates et leur coût | **à trancher** | [`roadmap/features.md`](../../roadmap/features.md) §70…§79 | §70…§79 du ledger |
 | Référence non possédante dans un champ ou un paramètre (`&T` / `ref T`, à la Rust) | **refusée** — Axle n'aura pas de références empruntées écrites dans les types : un objet qu'un autre lit sans le posséder se partage par `Shared<T>` / `Weak<T>`, ou la structure se réorganise pour qu'un seul le possède | ici | — |
 
-La ligne « constats refusés ou reportés » pointe vers un tableau plutôt que de le
-recopier : le triage cite pour chacun la page qui porte l'argument, et une copie
-partielle ferait du registre la source la moins complète des deux — exactement le piège
-qu'il est censé fermer.
+La ligne « constats refusés ou reportés » ne recopie pas le détail : chaque refus est
+renvoyé à la page qui porte l'argument, et une copie partielle ferait du registre la
+source la moins complète des deux — exactement le piège qu'il est censé fermer.
 
 ## La règle qui fait entrer une fiche ici
 

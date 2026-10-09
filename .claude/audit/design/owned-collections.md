@@ -56,10 +56,11 @@ Behind that gate, two things are missing:
    and the double-free of an alias must be non-representable.
 
 The ledger tracks this as open work in
-[`.claude/roadmap/bugs.md`](../roadmap/bugs.md) §0.0 ("Fuite ownership des
-collections — généralisation owned-class"), which also records that it
-closes together with the §2(a) rehash-before-grow residual: they share the
-`field_reclaim` / `synth_dtor` / codegen `array_free` machinery.
+[`.claude/roadmap/refactor.md`](../../roadmap/refactor.md) §81 ("Collections qui
+possèdent un élément de classe : la machinerie de reclaim se ferme d'un bloc"),
+which also records that it closes together with the rehash-before-grow
+residual: they share the `drop_insertion::field_store` / `synth_dtor` / codegen
+`array_free` machinery.
 
 ## Ownership contract — the decision
 

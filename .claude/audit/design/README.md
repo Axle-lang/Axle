@@ -37,6 +37,20 @@ route (l'ordonnancement est devenu une table).
 | [`tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md`](tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md) | le reste de la spec du serveur MCP | le serveur existe, son catalogue est `tools::list_json` ; l'empreinte déterministe (A2) et ce qui en dépend, non |
 | [`tooling/AXLE_LLM_TOOLING_SPEC.md`](tooling/AXLE_LLM_TOOLING_SPEC.md) | sous-commandes `axle` d'analyse sémantique pour agents | draft, **aucune commande n'existe** |
 
+### Plans de chantier — un par sujet
+
+Sept plans vivent à la racine du dossier, un par sujet et sans sous-dossier.
+
+| Plan | Objet | Statut |
+|---|---|---|
+| [`owned-collections.md`](owned-collections.md) | collections d'éléments **possédés** : `ArrayList<T>` / `HashMap<K,V>` / `HashSet<T>` gardent un `Shared<U>` sainement, jamais un élément de classe by-value ni un `own U` | **viable** — la moitié `Shared<U>` est dans l'arbre, l'autre non ; l'élément de classe by-value est refusé par `E0604` |
+| [`trait-global-vtables.md`](trait-global-vtables.md) | remplacer le `switch` par site d'appel de la dispatch de trait par un **tableau de vtables global** indexé par tag | **bloqué** sur une identité RTTI stable entre unités (`bugs.md` §21.12) |
+| [`codegen-transcriber-residue.md`](codegen-transcriber-residue.md) | reliquat « codegen transcrit » : alias de compatibilité `#[allow(unused_imports)]`, `coerce_numeric`, `LoopShape` | **viable** — les trois blocs sont toujours en place |
+| [`codegen-unwind-consolidation.md`](codegen-unwind-consolidation.md) | une seule chaîne d'unwind **ordonnée** — `break_continue.rs` libère les FFI avant les unlocks de mutex, `throw.rs` fait l'inverse | **viable** |
+| [`coverage-gap-hardening.md`](coverage-gap-hardening.md) | trois canaux d'échec silencieux : features non supportées **imbriquées**, plages nullables, largeur d'`array_storage` | **viable** — trois corrections locales |
+| [`refinement-contracts.md`](refinement-contracts.md) | contrats de raffinement `@requires` / `@ensures` / `@effect` / `@non_null_when` | **viable, non exécuté** — la moitié *inférence* de la même machinerie existe (`axle_sema_kernel::relational`, les domaines) |
+| [`inline-llvm-block.md`](inline-llvm-block.md) | `llvm<T>(…) { … }` — un bloc d'IR inline, là où la stdlib passe par libm/FFI | **viable, non exécuté** — rien du construit n'est dans l'arbre |
+
 ## L'arbitrage qui doit précéder `tooling/`
 
 `AXLE_LLM_TOOLING_SPEC` et `AXLE_MCP_SERVER_FEATURE_SPEC` se recouvrent, et **personne

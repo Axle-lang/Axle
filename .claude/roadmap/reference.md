@@ -197,7 +197,7 @@ For any pass touching HIR / stdlib / runtime :
   Stage 0 = scaffold `crates/axle_db` (Query/Db/MemoryCache + détection
   de cycles), puis Stage 1 (TokenizeQ / ParseModuleQ derrière
   `AXLE_DB_DISABLED=1`). Ce qui reste à cacher est listé en §15.2 ; le
-  plan détaillé est dans l'audit `.claude/audit/design/tooling/INCREMENTAL_BUILD_18_05_2026.md`.
+  plan détaillé est dans `.claude/audit/design/tooling/INCREMENTAL_BUILD_18_05_2026.md`.
 - **Fuzz généreurs H2/H3** (`ast_gen`/`hir_gen`) : l'oracle d'invariants
   est en place, les générateurs typés non — M-L chacun. Même item que le
   premier point de [`tooling.md`](tooling.md) §15.3.

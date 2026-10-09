@@ -402,3 +402,113 @@ un temps borné — c'est le mode par défaut du harnais, et rien ne le tient
 aujourd'hui.
 
 ---
+
+### 235. Une pile de portée vidée en trop rend `None` en silence 🟡
+
+`ScopeStacks` (`hir_codegen/ctx/emit_state.rs`) tient quatre piles LIFO
+(`loop_stack`, `try_catch_stack`, `finally_stack`, `cleanup_stack`) dont
+l'équilibre **inter-fonction** est un `debug_assert!(is_empty)` — mais aucune n'a
+de diagnostic d'**underflow** : un `pop` sur pile vide rend `None` en silence, là
+où une erreur interne nommerait laquelle et où. Il n'y a pas d'`unwrap` de
+production à corriger ; la question est de savoir si chaque chemin d'erreur *dit*
+quelque chose. Un déséquilibre qui retire une portée en trop (un `pop` de plus
+qu'il n'y a eu de `push`) est exactement le genre de bug qui se lit comme un fait
+manquant en aval, jamais comme une erreur.
+
+**Pour le fermer** : un `pop_*` typé qui rend `Result` (portée, pile) ou un
+`internal_err` portant le nom de la pile, au lieu du `Vec::pop` nu.
+
+**Garde** : un test qui vide une pile et attend l'erreur nommée.
+
+---
+
+### 236. Le `//!` d'`escape` n'énonce pas le contrat inter-passe dont dépend la promotion stack 🟢
+
+`escape::collector` décide qu'une allocation passée en argument n'échappe pas
+quand le paramètre callee est `Borrowed` / `Mutable` (seuls les `own` retiennent
+l'argument). Sa correction repose entièrement sur une propriété qu'une **autre**
+passe garantit — un paramètre `Borrowed` ne laisse pas son référent survivre à
+l'appel. Si l'ownership-check laissait passer un callee `Borrowed` qui stocke son
+paramètre dans un champ survivant, `escape` stack-promouvrait l'allocation du
+caller et le callee lirait de la pile réutilisée. Aucun défaut observé ; c'est une
+dépendance inter-passe à fort enjeu, **non écrite** dans le `//!` de
+`hir_passes/memory/escape/mod.rs`, qui énumère pourtant les positions forçant
+l'échappement.
+
+La fixture qui l'épingle existe (`tests/samples/compile_fail/ownership/store_borrow_in_field.axle`,
+E0513) ; ce qui manque est de l'écrire dans le `//!`, pour que tout
+assouplissement de l'ownership-check sur les params `borrow` soit confronté à
+cette passe. À préciser : la propriété est la **survie**, pas la non-mutation
+(`self` et les params de classe sont écrits à travers, tous deux lus sur le même
+`OwnershipKind`).
+
+**Garde** : le `//!` nomme la dépendance, et la fixture ownership reste verte.
+
+---
+
+### 237. `E0508` et `E0509` sont vivants sans fixture `compile_fail` 🟡
+
+`E0508` (déséquilibre de refcount — `__retain` / `__release` inégaux sur une
+liaison) et `E0509` (`spawn fn(&local, …)` — capture de l'adresse d'un local du
+caller) existent dans `error/code.rs` et n'ont **aucun** échantillon qui les
+déclenche : un assouplissement involontaire de l'un des deux checks ne rougirait
+nulle part — ni le corpus `compile_pass` (qui ne le déclenche pas) ni les tests
+unitaires (qui testent la mécanique, pas le verdict end-to-end). C'est l'inverse
+de ce que `compile_fail` doit garantir.
+
+**Pour le fermer** : un `compile_fail` par code, avec son
+`// EXPECT_ERROR: E0508` / `E0509`.
+
+**Garde** : le décompte `comm -23` (catalogue `error/code.rs` − attendus
+`tests/samples/compile_fail`) doit rester vide pour la famille borrow/move.
+
+---
+
+### 238. Deux faits de concurrence qu'aucun échantillon n'observe 🟡
+
+- **Un entier négatif rendu par une tâche `spawn`ée.** Une seule dérivation
+  (`concurrency/abi64_map.rs::abi64_encoding_of`) alimente la paire
+  `widen_to_abi64` / `narrow_from_abi64` du kernel, et sa réciprocité est testée
+  avec un témoin `i8` et un `i64` négatifs — mais **aucun** `compile_pass` ne fait
+  revenir un entier **négatif** d'une tâche `spawn`ée pour vérifier que l'`await`
+  rend exactement lui. Un signe perdu au passage ABI serait invisible.
+- **Les cleanups de la cible dans le thunk.** Le thunk n'émet pas les cleanups de
+  la fonction **externe** (correct : ils appartiennent à l'appelant) ; ceux de la
+  **cible** (une `fn` spawnée avec ses `defer` et ses owned-strings) doivent
+  s'exécuter sur le thread spawné. C'est probablement acquis — la cible est émise
+  normalement, avec sa propre sortie — mais rien ne l'observe.
+
+**Pour le fermer** : un `compile_pass` qui rend un négatif d'un `spawn` et
+l'assère après `await` ; un `spawn` d'une fonction qui crée un owned-string, le
+libère en `defer` et compte ses drops.
+
+**Garde** : les deux échantillons ci-dessus.
+
+---
+
+### 239. Un discriminant d'enum peut être négatif, et le codegen ne le dit pas — à trancher par vérification
+
+`stmt/drop_enum.rs:56-62` documente son champ `discriminant` comme
+« non-negative and within the tag width : sema assigns discriminants in
+`[0, 2^width)` », en ajoutant qu'une valeur hors de cette plage serait « an
+upstream invariant breach, not a representable enum ». **C'est faux** :
+`hir_builder/type_def/enum_.rs` contrôle le discriminant par
+`limits::fits(discriminant, &backing)`, une borne sur le **backing** — un backing
+signé (`i32`, `i8`) admet donc `-1` (`enum E : i32 { Red = -1 }`). Seuls les
+discriminants *implicites* partent de `0` et croissent.
+
+Deux issues, non tranchées : soit la constante de cas que `drop_enum` construit
+pour ce discriminant est bâtie en non-signé et **désynchronise le tag** sur un
+enum à discriminant négatif — un miscompile réel, avec la fuite des champs
+possédés de la variante que le commentaire nomme lui-même — soit elle est
+correcte et c'est le commentaire, et l'hypothèse que trois lecteurs en tirent,
+qui ment.
+
+**À établir** : la constante de cas de `drop_enum` reproduit-elle le tag d'un
+discriminant négatif (`enum E : i32 { Red = -1 }`, dont la variante possède un
+champ) ? Puis aligner le commentaire de `stmt/drop_enum.rs:56-62` — qui affirme
+`[0, 2^width)` là où `limits::fits` borne sur le backing signé — sur ce que le
+code fait réellement.
+
+**Garde** : un `compile_pass` marqué `ALLOC_BALANCED` sur un enum à discriminant
+négatif dont la variante possède un champ.

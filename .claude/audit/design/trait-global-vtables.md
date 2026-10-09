@@ -7,7 +7,7 @@
 > is emitted. Replacing the switch with a tag-indexed vtable array requires
 > the tag to mean the same thing in every compilation unit, and it does not:
 > `TypeId` is a dense index minted per unit, which is
-> [`.claude/roadmap/bugs.md`](../roadmap/bugs.md) §21.12. That bug's fix
+> [`.claude/roadmap/bugs.md`](../../roadmap/bugs.md) §21.12. That bug's fix
 > touches `stamp_type_id`, `trait_dispatch_rows`, `trait_impl_closure`,
 > `subclass_closure`, `rtti_layout`, `instanceof` and the codegen switch —
 > the same surface as this plan. **Design the two together, or not at all.**
@@ -113,7 +113,7 @@ buildable on top of it.
   single-method traits), and resolved to `HirCallTarget::Function` by
   `hir_builder/expr/dispatch/calls/trait_fallback.rs::try_impl_self_method`.
 - **`Hashable` / `Comparable` stdlib bounds.** Tracked in
-  [`.claude/roadmap/features.md`](../roadmap/features.md) §3.2 (`hashCode(t: T)`
+  [`.claude/roadmap/features.md`](../../roadmap/features.md) §3.2 (`hashCode(t: T)`
   generic). Hashing is a codegen builtin today
   (`hir_codegen/builtins/hash.rs::lower_hash_key`); replacing it with a
   dispatched `hashCode` needs no vtable change — `impl Self` static dispatch

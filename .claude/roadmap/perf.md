@@ -232,6 +232,20 @@ behaviour change.
   (as `positive_range` does for the divisor's signed UB guard) closes it. A
   real `-O0` win — LLVM does not const-fold the surviving branch at
   `-O0`.
+- **Enum payload read via spill + GEP/load instead of `extractvalue`.**
+  `bind_enum_payload` (`expr/match_enum.rs:80-96`) spills the whole enum into
+  an entry alloca then `struct_gep` + load for each bound field, each field
+  getting its own alloca — though the scrutinee is already an SSA aggregate
+  value and every field index is a constant. `extractvalue` reads a field with
+  no memory at all (the crate already uses it, `types/nullable.rs`). Strictly
+  finer IR on the hot `match` of an interpreter / lexer; no new sema fact.
+- **`llvm.lifetime` markers on allocas `mem2reg` will promote.**
+  `alloc/stack.rs:66-74` emits a `lifetime.start`/`end` pair for **every** entry
+  alloca, including scalars the canonicalisation spec promotes — the pair is
+  dead the moment `mem2reg` runs, but it was emitted, registered and walked at
+  every function exit. Emit it only on slots an analysis marks non-promotable
+  (the same fact that separates owned-string handles). Marginal — a real gain
+  only on functions heavy in scalar temporaries `(à confirmer)`.
 
 #### 6.8 Le temps de build est le backend LLVM, et le backend est les bounds-checks
 
@@ -1336,5 +1350,33 @@ Ce n'est pas un défaut à corriger — les gardes sont justes, pondérées froi
 **Ce qui le fermerait** : une métadonnée `!range` sur la valeur rendue par l'allocation, ou une porte qui dise à LLVM le compte initial — aucune des deux n'existe. Le repli (`axle_shared_alloc` est délibérément hors du fold native-IR, son `thread_local!` ne franchit pas la frontière) est la contrainte à lever d'abord.
 
 **Garde** : compter les branches de garde par itération dans l'IR de `run`.
+
+#### 240. La boucle de round réalloue son `Vec` de coroutines à chaque passe interne
+
+`run_one_round` (`concurrency/coro/round.rs`) boucle jusqu'à ce qu'une passe
+n'avance rien (le short-circuit eager-IO : une machine qui avance sans parker est
+re-queue et repêchée à la passe suivante), et appelle `take_runnable_tasks` à
+**chaque** passe interne. Le `collect()` de `take_runnable_tasks`
+(`concurrency/task/table_write.rs:339`) rend un `Vec<RunnableCoro>` neuf par
+passe, puis le drop en fin de passe ; un `RunnableCoro` porte sept champs
+(`id`, `resume`, `frame`, `frame_size`, `frame_drops`, `frame_drop_count`,
+`result_drop`), donc ce n'est pas un `Vec` trivial.
+
+**Remède** : un scratch buffer `RefCell<Vec<RunnableCoro>>` thread-local remis à
+zéro par passe, réutilisé — le même motif que `EVENTS: RefCell<Events>` du
+poller (`coro/io_poller.rs`). Sémantique préservée : l'ensemble drainé est
+identique.
+
+**Note de re-dérivation** : la fiche d'origine (juillet) comptait **deux** `Vec`
+par passe (une liste d'ids puis le `collect`). La table a été réécrite depuis le
+modèle stackful — `take_runnable_tasks` draine désormais la queue directement
+dans le lookup, sans liste intermédiaire — il n'en reste **qu'un**. Le gain est
+donc moindre que la fiche ne le disait ; **mesure à refaire** sur un fan-out
+dense de coroutines avant de trancher.
+
+Le S4 d'origine (chaque resume bat les cellules TLS `RESUMING` / `PARK_DEP` ×7
+et lit le mot d'état ×2, `round.rs:91-105`) est inchangé et **marginal** : les
+accès `thread_local!` sont bon marché et le mot d'état est une ligne de cache
+chaude. Ne pas toucher sans un profil qui l'exhibe.
 
 

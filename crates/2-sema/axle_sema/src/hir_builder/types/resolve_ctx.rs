@@ -182,8 +182,8 @@ impl<'a> ResolveCtx<'a> {
         }
     }
 
-    /// Resolve a builtin wrapper `Task<T>` / `Future<T>` / `Shared<T>` /
-    /// `Weak<T>`. `Shared` / `Weak` take the bare `User(id)` element — the form
+    /// Resolve a builtin wrapper `Future<T>` / `Shared<T>` / `Weak<T>`.
+    /// `Shared` / `Weak` take the bare `User(id)` element — the form
     /// `new shared C` / `Shared::wrap` / `Shared::downgrade` stamp — peeling the
     /// `HeapOwned` a class name resolves to, so an annotated `Shared<Node>`
     /// unifies with the value's `HeapShared<Node>` instead of reading
@@ -197,8 +197,8 @@ impl<'a> ResolveCtx<'a> {
             // share one canonical form (see the doc).
             SHARED_TYPE_NAME => HirType::HeapShared(Box::new(peel_class_owner(*resolved_inner))),
             WEAK_TYPE_NAME => HirType::HeapWeak(Box::new(peel_class_owner(*resolved_inner))),
-            // `builtin_generic_wrapper` returns `Some` only for the four names
-            // above; a fifth means the two lists drifted — surface an internal
+            // `builtin_generic_wrapper` returns `Some` only for the three names
+            // above; a fourth means the two lists drifted — surface an internal
             // diagnostic rather than abort the process.
             _ => {
                 self.errors

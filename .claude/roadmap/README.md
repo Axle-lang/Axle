@@ -227,6 +227,19 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§217` | Cinq branches de garde de refcount par itération, et pourquoi LLVM les garde | [`perf.md`](perf.md) |
 | `§226` | Le tampon `message` d'une exception attrapée n'est libéré par personne | [`bugs.md`](bugs.md) |
 | `§227` | Les tests d'`axle_stdlib` deadlockent en exécution parallèle | [`bugs.md`](bugs.md) |
+| `§228` | La discipline de traversée HIR : trou de walk, audit de `matches!`, parité de descente | [`refactor.md`](refactor.md) |
+| `§229` | `for_lsp()` est une liste d'exclusion, et un commentaire a survécu à sa fonction | [`refactor.md`](refactor.md) |
+| `§230` | La boucle `for … of` n'exprime pas ce que `while` couvre encore | [`features.md`](features.md) |
+| `§231` | Aucune coercition élargissante implicite | [`features.md`](features.md) |
+| `§232` | Moteur d'annotations unifié (`axle_attr`) — conception non construite, jamais prise | [`features.md`](features.md) |
+| `§233` | `let` immuable par défaut, `let mut` légal, `const` local retiré — revirement non construit | [`features.md`](features.md) |
+| `§234` | Une famille d'analyses exposée aux agents : sous-commande `axle` ou outil MCP ? | [`tooling.md`](tooling.md) |
+| `§235` | Une pile de portée vidée en trop rend `None` en silence | [`bugs.md`](bugs.md) |
+| `§236` | Le `//!` d'`escape` n'énonce pas le contrat inter-passe de la promotion stack | [`bugs.md`](bugs.md) |
+| `§237` | `E0508` et `E0509` sont vivants sans fixture `compile_fail` | [`bugs.md`](bugs.md) |
+| `§238` | Deux faits de concurrence qu'aucun échantillon n'observe | [`bugs.md`](bugs.md) |
+| `§239` | Un discriminant d'enum peut être négatif, et le codegen ne le dit pas | [`bugs.md`](bugs.md) |
+| `§240` | La boucle de round réalloue son `Vec` de coroutines à chaque passe interne | [`perf.md`](perf.md) |
 
 ## Comment ajouter une entrée
 

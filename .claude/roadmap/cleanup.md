@@ -277,9 +277,8 @@ pression mémoire est réelle (un `cargo build --workspace` + `cargo test
 
 ## 2. Trouvailles
 
-Les ids `FIND-*` / `HIR-*` / `FLAT-*` / `TBL-*` viennent des rapports d'audit
-(`.claude/audit/reviews/review-hir-health-2026-09-29.md` et le rapport d'`@arch`) ;
-ils sont conservés pour la traçabilité.
+Les ids `FIND-*` / `HIR-*` / `FLAT-*` / `TBL-*` sont les libellés sous
+lesquels ces constats ont été catalogués.
 
 ### Cataloguées, non assignées
 
@@ -1217,3 +1216,65 @@ Ce que ça change, concrètement :
    docs suivies, pas quand la commande a tourné. Ce qui reste, c'est la preuve
    **par lecture** — et la suppression, elle, reste prouvée par le compilateur
    chaque fois qu'un `build` tourne.
+
+---
+
+## 7. Trouvailles hors lot
+
+### CONTRACT-PURITY-1 — la table des attributs runtime n'est liée au runtime que pour deux colonnes 🟡
+
+`runtime_attrs::catalogue::CATALOG` est une assertion **tenue à la main** sur des
+corps d'une autre crate : chaque ligne déclare ce qu'un symbole runtime est
+(`nounwind`, `returns_noalias`, `nofree`, `nosync`, `willreturn`, `cold`,
+`speculatable`, `noinline`, `allocsize`, `allockind`, `alloc_family`,
+`memory(...)`). Une ligne qui ment est une ligne que LLVM croit — un
+`memory(none)` faux laisse hoister un load par-dessus un appel qui a écrit, un
+`willreturn` faux laisse supposer qu'un appel revient — et aucun test de la suite
+ne rougit.
+
+La passe `axle_internal_lint` `runtime-attr-claim` (avec sa moitié
+`runtime_attr_bodies`) vient d'être écrite : elle lie **deux** colonnes à
+l'implémentation — un `memory(none)` dont le corps atteint un `static`, un
+`willreturn` dont le corps appelle une valeur qu'on lui a passée. Les autres
+colonnes (`nounwind`, `nofree`, `nosync`, `speculatable`, `returns_noalias`, et
+les trois de forme `alloc*`) restent des affirmations qu'aucune passe ne confronte
+au corps — le `//!` du catalogue le dit d'ailleurs lui-même (« The rest no gate
+decides »). Ne pas rouvrir la question comme violation de CONV-001 : la table
+décrit la bibliothèque runtime gelée et libc, pas un fait par programme
+(`refactor.md` §6.7 le tranche) — le sujet ici est **la couverture du gate**, pas
+la clé par nom.
+
+**Ce qui fermerait le trou** : étendre `runtime-attr-claim` aux colonnes qu'un
+arbre syntaxique peut décider (un `nofree` / `nosync` / `speculatable` faux se lit
+dans les appels du corps), ou décider lesquelles sont hors de portée d'une lecture
+de source et le dire dans le `//!`. Le catalogue nomme déjà les deux formes que la
+passe ne sait pas lire (un appel à travers une impl de `Drop`, un symbole qu'aucune
+fonction du runtime ne définit).
+
+**Garde** : une fixture `tests/passes.rs` par colonne ajoutée, la rejetée et
+l'acceptée.
+
+### CONTRACT-INLINE-1 — `InlineHint::Always` : un commentaire périmé, et un fait tenu sans garde côté codegen 🟡
+
+Deux résidus, même sujet.
+
+1. **Le doc de la variante cite une règle qui n'existe plus.**
+   `program/model/function.rs:668-669` décrit `InlineHint::Always` comme « body
+   is a single trivial expression, must inline regardless of opt level (the
+   `is_trivial` rule) ». Or il n'y a plus de reconnaissance de forme : le module
+   d'`inline_decision` dit lui-même « There is no shape recognition », et le
+   niveau se décide sur `INLINE_ALWAYS_STMT_THRESHOLD` + le budget de croissance,
+   pas sur `is_trivial`. Le commentaire ment sur les deux points.
+2. **« `Always` ⇒ non-récursif » n'est tenu qu'en sema.**
+   `alwaysinline` sur une fonction récursive est une **erreur dure** de LLVM.
+   `inline_decision` exclut les membres d'un cycle d'appel (`unfoldable`), mais
+   côté codegen `optimization/attrs/inline_hint.rs` ne fait que mapper
+   `Always → Alwaysinline` — aucune défense. C'est conforme à CONV-001 (le fait
+   est le stamp), sauf que la garantie est un fait que seule la passe amont
+   tient : une régression de son garde-cycle ne donne pas un diagnostic mais un
+   échec de `module.verify()`.
+
+**Ce qui fermerait le (1)** : réécrire le doc sur la règle réelle (seuil de
+comptage + budget), sans `is_trivial`. **Pour le (2)** : soit un `debug_assert`
+côté codegen (le slot ne doit pas être sur un cycle), soit assumer explicitement
+le contrat. Valeur faible ; à prendre avec la prochaine retouche du niveau.

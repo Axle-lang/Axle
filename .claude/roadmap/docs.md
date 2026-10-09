@@ -38,6 +38,16 @@ absent from the point of view of somebody writing Axle. Measured against a real
   operations as free functions). The general rule is still unstated: nothing
   says which to reach for, and the answer is not derivable from either page.
 
+- **Signed overflow wraps, and no page says so.** `+`, `-` and `*` past
+  the type's range wrap, two's complement. The HIR carries the decision —
+  `ArithExactness::Wrapping` is its `#[default]`, documented as "the operation
+  wraps, as the language defines it"
+  (`crates/0-base/axle_hir/src/verdict/arith.rs`) — and codegen emits the plain
+  instruction unless sema proved the result exact. A reader arriving from a
+  language where signed overflow is undefined, or from one that traps on it,
+  finds no page that tells them which Axle chose. `/` and `%` are the documented
+  exception: they trap.
+
 - **Dual `ErrorCode` enums** :
   un `ErrorCode` de sema (family-numbered E0101…, W0101…
   + `legacy_name`, W-codes never emitted) coexists with

@@ -24,8 +24,7 @@
 # that no rule read — rule 1 did not scan the file, and rule 2 strips comments
 # because prose does not ship.
 # Not scanned: `.claude/roadmap/` (the ledger quotes the wrong form on
-# purpose), `.claude/audit/` and `.claude/plans/` (dated records), and this
-# suite's own fixtures.
+# purpose), `.claude/audit/` (dated records), and this suite's own fixtures.
 
 set -uo pipefail
 
@@ -60,7 +59,7 @@ is_allowed() {
 in_scope() {
     local rel="$1"
     case "$rel" in
-        tools/watchdogs/fixtures/*|.claude/roadmap/*|.claude/audit/*|.claude/plans/*) return 1 ;;
+        tools/watchdogs/fixtures/*|.claude/roadmap/*|.claude/audit/*) return 1 ;;
         .github/*|.gitlab/*) return 0 ;;
         Cargo.toml|*/Cargo.toml) return 0 ;;
         *.md)

@@ -1331,7 +1331,7 @@ axle build --sanitize=undefined foo.axle
 
 ### 15.4. ThreadSanitizer (TSan)
 
-Axle a bien du threading réel (`spawn` → `Task<T>` sur un thread OS,
+Axle a bien du threading réel (`spawn` → `Future<T>` sur un thread OS,
 `synchronized` sur `parking_lot::RawMutex`, pool de workers d'offload) :
 
 ```bash

@@ -11,9 +11,9 @@
 //! ```toml
 //! [[allow]]
 //! rule  = "dead-link"
-//! value = "../plans/"
+//! value = "../generated/*"
 //! file  = ".claude/docs/north-star.md"   # optional: any page when omitted
-//! why   = "The planning tree is developer-local and deliberately untracked."
+//! why   = "A page generated outside the repository, so nothing here resolves it."
 //! ```
 
 use std::cell::Cell;

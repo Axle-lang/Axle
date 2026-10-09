@@ -194,13 +194,10 @@ pointer field with no diagnostic, which needs an E0xxx and its samples.
 #### 15.2 Incremental build / function-level cache
 
 Source : `.claude/audit/design/tooling/INCREMENTAL_BUILD_18_05_2026.md`.
-Multi-week.
-
-Query system + fingerprinting that lets a re-compile after a
-body-only edit skip parse/sema/codegen for unchanged functions.
-Architecture target : §2 of the audit (Salsa-style queries,
-content-hash inputs, per-FunctionId memoization). Phase 0 design
-is done on paper. Distinct from LSP Phase 5
+Multi-week. Query system + fingerprinting that lets a re-compile after a
+body-only edit skip parse/sema/codegen for unchanged functions. The target
+architecture is Salsa-style: content-hash inputs, per-`FunctionId`
+memoization. Phase 0 design is done on paper. Distinct from LSP Phase 5
 (LSP has its own Salsa layer §7) — this is for the batch
 compiler.
 
@@ -215,20 +212,20 @@ compiler.
   graph) would skip the front-end as well.
 - **Per-`FunctionId` memoization** — the real Salsa-style target: a
   body-only edit recompiles one function, not the whole unit. Needs the
-  query/fingerprint layer from the audit's §2, unbuilt.
+  query/fingerprint layer, unbuilt.
 - **Cache eviction / GC** — `.axle-cache/` grows one stamp per distinct
   output name; no pruning of stale stamps yet (cheap — a few bytes each —
   but unbounded over a project's lifetime).
-- **Measure before sizing.** The audit's §0.3 phase split is *estimated*, from
-  code size and from other compilers — it was written when nothing instrumented
-  the compiler. `axle build --timings` exists now (`axle_common::Profiler`);
-  take a real reading before dimensioning the query system by that table.
+- **Measure before sizing.** Every phase split so far is *estimated*, from
+  code size and from other compilers. `axle build --timings` exists
+  (`axle_common::Profiler`); take a real reading before dimensioning the
+  query system.
 
 #### 15.3 Fuzzing infrastructure (libFuzzer + sanitizers matrix)
 
-Source : `.claude/audit/design/tooling/FUZZING_18_05_2026.md` (trimmed to the
-residue — the base infra shipped). The `crates/axle_fuzz` workspace
-exists (excluded from `--workspace`), with eight harnesses
+Source : `.claude/audit/design/tooling/FUZZING_18_05_2026.md`.
+The base infra shipped. The `crates/axle_fuzz` workspace exists (excluded
+from `--workspace`), with eight harnesses
 (`fuzz_{lexer,parse,sema,codegen}`, `fuzz_runtime_{arena,refcount,
 exception}`, `fuzz_hir_meta_roundtrip`) — ten in all, since
 `crates/axle_fuzz_kernel` added `fuzz_sema_kernel` / `fuzz_codegen_kernel`,
@@ -1014,4 +1011,29 @@ les outils d'analyse, pas les laisser répondre.
 qu'`axle_doctor` (ou chaque outil) refuse, plutôt que de répondre.
 
 ---
+
+### 234. Une famille d'analyses exposée aux agents : sous-commande `axle` ou outil MCP ?
+
+Le dépôt sert déjà les agents par un **serveur MCP** (`crates/7-dev/axle_mcp/` :
+familles `health`, `sandbox`, `compile`, `ir`, plus `axle_facts` / `axle_verify` /
+`axle_matrix`). Une spec d'outillage CLI concevait la même capacité en
+sous-commandes (`axle tree`, `docs`, `calls`, `types`, `ownership`, `escape`,
+`exceptions`, `async`, `simd`, `compare`, `since`, `hotzones`, `whatif`, `reach`,
+`dups`, `doc-gen`, `scaffold`…) — **aucune de ces commandes n'existe**. Les deux
+surfaces ne se recouvrent pas complètement, mais elles recouvrent la même
+intention : rendre à un agent une analyse sémantique du programme.
+
+**L'arbitrage n'a jamais été tranché : une même capacité se sert-elle en
+sous-commande CLI ou en outil MCP ?** C'est une **décision de produit**, pas de
+conception — une sous-commande est scriptable, sans client ni protocole, et marche
+pour un humain comme pour un agent qui a un shell ; un outil MCP est consommé par
+un agent sans shell, typé et découvert par le client. Construire les deux garantit
+de les faire diverger : chaque famille recodée deux fois, et deux réponses qui
+cessent de s'accorder.
+
+**Ce qui la fermerait** : choisir la surface unique, puis y porter les familles
+non construites — `search.*` / `api.*` / `docs.*` sont d'ailleurs déjà recensées
+comme restées non construites côté MCP. La spec CLI est un draft
+([`../audit/design/tooling/AXLE_LLM_TOOLING_SPEC.md`](../audit/design/tooling/AXLE_LLM_TOOLING_SPEC.md)),
+dont l'en-tête dit lui-même « recouvrement à trancher avant de reprendre ».
 
