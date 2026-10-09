@@ -97,7 +97,7 @@ The bulk is under `hir_codegen/`, whose folders are the crate's second axis:
 | `state/` | 178 | 4 | slots, spills, shared state |
 
 Two files are past CONV-017's line cap by their nature rather than by neglect:
-`labels.rs` and `optimization/attrs/runtime_attrs/catalog.rs` are data tables —
+`labels.rs` and `optimization/attrs/runtime_attrs/catalogue.rs` are data tables —
 a name beside its string, a symbol beside its attribute bundle — with no
 cohesion seam to split along, and each carries the allowlist row that says so.
 
@@ -246,7 +246,7 @@ src/
   bitcode_link.rs                            115
   config.rs                                  207
   labels.rs                                 1332
-  lib.rs                                      87
+  lib.rs                                      90
   post_link.rs                               227
   target.rs                                  104
   tests.rs                                   775  [test]
@@ -291,7 +291,7 @@ src/
         memory.rs                            201
         mod.rs                                38
         types.rs                              82
-  hir_codegen/                             36990  (271 fichiers)
+  hir_codegen/                             37005  (271 fichiers)
     mod.rs                                   187
     aggregates/                             1856  (16 fichiers)
       enum_ctor.rs                           107
@@ -500,9 +500,9 @@ src/
       cmp/                                   307  (2 fichiers)
         nullable.rs                          123
         strings.rs                           184
-    optimization/                           3418  (35 fichiers)
+    optimization/                           3433  (35 fichiers)
       mod.rs                                  31
-      attrs/                                1759  (16 fichiers)
+      attrs/                                1774  (16 fichiers)
         call_conv.rs                          92
         inline_hint.rs                        34
         memory_effect.rs                      66
@@ -516,11 +516,11 @@ src/
           mod.rs                             113
           nullness.rs                         49
           ref_attrs.rs                        48
-        runtime_attrs/                      1058  (4 fichiers)
-          catalog.rs                        1031
+        runtime_attrs/                      1073  (4 fichiers)
+          catalogue.rs                      1044
           hoist_tests.rs                     188  [test]
-          mod.rs                              27
-          plan.rs                           2186  [test]
+          mod.rs                              29
+          plan.rs                           2211  [test]
       intrinsics/                            486  (6 fichiers)
         assume.rs                             74
         fast_math.rs                          50
