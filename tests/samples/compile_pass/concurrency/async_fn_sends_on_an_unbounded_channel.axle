@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 42
+// An unbounded channel always has room, so its `send` never parks the caller
+// and an `async fn` may call it directly. Only the receive, and a bounded
+// channel's send, are waits E0767 refuses there.
+//
+// exit codes:
+//  1  — the value received is not the one the machine sent
+//  42 — the machine sent without leaving its frame, and the value arrived
+use std::concurrent::Async;
+use std::concurrent::UnboundedChannel;
+
+async fn produce(ch : UnboundedChannel) : i32 ! InterruptedException {
+    await Async::sleep(1);
+    ch.send(42);
+    return 0;
+}
+
+fn main() : i32 ! InterruptedException {
+    let ch : UnboundedChannel = new UnboundedChannel();
+    await produce(ch);
+    let got : i32 = ch.receive();
+    if (got != 42) { return 1; }
+    return got;
+}

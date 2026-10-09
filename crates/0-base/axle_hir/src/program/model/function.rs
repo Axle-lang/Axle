@@ -9,7 +9,7 @@ use axle_common::abi::fn_name;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 
-use super::async_drop::AsyncFrameDrop;
+use super::async_drop::{AsyncDropKind, AsyncFrameDrop};
 use super::binding::{self, HirParameter, UpsertRole};
 use crate::expr::ClosureEnvLayout;
 use crate::ids::{CrateId, FunctionId, LambdaId, LocalId, ParamId, TypeId};
@@ -17,6 +17,7 @@ use crate::naming;
 use crate::program::HirAccessor;
 use crate::stdlib_metadata::Visibility;
 use crate::stmt::HirBlock;
+use crate::tables::atomics::AtomicLowering;
 use crate::tables::intrinsics::IntrinsicLowering;
 use crate::ty::HirType;
 use crate::verdict::PointerNullability;
@@ -196,10 +197,6 @@ pub struct HirFunction {
     pub c_export: bool,
     pub is_async: bool,
     pub is_native: bool,
-    /// `true` when the source declared `inline fn`: `inline_decision::decide`
-    /// then stamps `InlineHint::Always`, or `Hint` where folding is illegal (a
-    /// call cycle, an arena body). A source fact, not an analysis output.
-    pub is_inline: bool,
     /// Source-declared visibility, materialised from the member-naming
     /// convention (`__`-prefixed simple name ⇒ `Private`, else `Public`)
     /// at build time by the `HirFunctionBuilder`, mirroring
@@ -469,6 +466,16 @@ pub struct HirFunction {
     /// whitelisted faithful operation, lowers through the normal call
     /// path.
     pub intrinsic: Option<IntrinsicLowering>,
+    /// `Some(kind)` when this is the `extern "C"` stub of a stdlib atomic-cell
+    /// method (`AtomicI32.get`, `AtomicI64.compareAndSet`, …) whose body is one
+    /// hardware atomic on the cell behind its handle. Codegen's call lowerer
+    /// reads it off the resolved callee and emits the instruction at the call
+    /// site instead of a `call` into the native shim.
+    ///
+    /// Written through [`Self::set_atomic_lowering`] by
+    /// `hir_analyses::atomic_lowering` from [`AtomicLowering::for_symbol`].
+    /// Defaults to `None`: any other function keeps the call path.
+    pub atomic_lowering: Option<AtomicLowering>,
     /// `Some(frame TypeId)` once the async-lowering transform rewrote
     /// this function's body into a coroutine state machine: its sole
     /// parameter is the heap frame pointer and its LLVM signature is
@@ -489,6 +496,17 @@ pub struct HirFunction {
     /// (`async_lowering::release_nulling`) and every primitive is null-safe.
     #[serde(default)]
     pub async_frame_drops: Vec<AsyncFrameDrop>,
+    /// How a resolved result this machine produced is released when a cancel
+    /// discards it unawaited — the one payload `drop_insertion` never sees, since
+    /// it leaves the frame through the resume's return value. Written by async
+    /// lowering from the logical `return_type`; read by codegen at every
+    /// `axle_coro_create` of this machine. Kept only when the function is proven
+    /// to hand its awaiter ownership (`returns_owned_string`,
+    /// `returns_fresh_alloc`, or a `Shared<T>`): an alias gets `None`, a leak
+    /// rather than a second release. `None` for sync functions and for a result
+    /// with nothing to release.
+    #[serde(default)]
+    pub async_result_drop: Option<AsyncDropKind>,
     /// `true` when this function is a method (instance / static / ctor /
     /// dtor) of an **un-instantiated generic class template** — its owning
     /// class still carries `type_params` and no `type_args`. Such a body
@@ -582,6 +600,33 @@ pub struct HirFunction {
     /// `@inline(never)`. `inline_decision` reads it ahead of any size rule.
     #[serde(default)]
     pub inline_request: InlineRequest,
+    /// Whether calling the function may park the calling task — see [`Wait`].
+    ///
+    /// Declared by a native (`@wait(parks)`), since nothing in the compilation
+    /// can see what its Rust body waits on; carried across the stdlib metadata
+    /// for every function the stdlib build found parking, since a user
+    /// compilation receives those bodiless. `axle_hir_facts`' frame-suspension
+    /// fact seeds from it, which is what makes an `async fn` that reaches one
+    /// E0767.
+    #[serde(default)]
+    pub wait: Wait,
+}
+
+/// Whether calling a function may park the calling task: its frame, or one it
+/// calls on the same stack, waits on something another task or the kernel
+/// releases — a channel, a lock, a latch, a blocking call handed to a worker.
+///
+/// `Returns` is the default for the reason that it is only a claim about the
+/// body the compilation cannot see: a body it *can* see is read for its own
+/// waits, and a native that says nothing is taken at its word.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Wait {
+    /// Calling it never parks the caller.
+    #[default]
+    Returns,
+    /// `@wait(parks)`: calling it may park the caller's task — or drive the
+    /// thread's loop in place, when the caller is not a task.
+    Parks,
 }
 
 /// How often a function's source declares it runs, written `@heat(…)` — the
@@ -767,6 +812,34 @@ impl HirFunction {
     /// for, so `git grep set_returns_fresh_alloc` states who concluded it.
     pub fn set_returns_fresh_alloc(&mut self, returns_fresh_alloc: crate::Stamped<bool>) {
         self.returns_fresh_alloc = returns_fresh_alloc;
+    }
+
+    /// Stamp [`Self::atomic_lowering`] — the fact's one write door.
+    /// `hir_analyses::atomic_lowering` is the single pass that concludes it.
+    pub fn set_atomic_lowering(&mut self, atomic_lowering: Option<AtomicLowering>) {
+        self.atomic_lowering = atomic_lowering;
+    }
+
+    /// Stamp [`Self::async_frame_drops`] — the fact's one write door.
+    /// `hir_passes::async_lowering` concludes it from the locals it hoists into
+    /// the frame.
+    pub fn set_async_frame_drops(&mut self, async_frame_drops: Vec<AsyncFrameDrop>) {
+        self.async_frame_drops = async_frame_drops;
+    }
+
+    /// Stamp [`Self::async_result_drop`] — the fact's one write door.
+    /// `hir_passes::async_lowering` concludes it from the logical return type
+    /// it replaces with a resume code.
+    pub fn set_async_result_drop(&mut self, async_result_drop: Option<AsyncDropKind>) {
+        self.async_result_drop = async_result_drop;
+    }
+
+    /// Stamp [`Self::wait`] after construction — the one write door once the
+    /// function exists. A source function states it in its literal, read off
+    /// its own `@wait`; an import synthesised from stdlib metadata states it
+    /// here, from the export that carried it.
+    pub fn set_wait(&mut self, wait: Wait) {
+        self.wait = wait;
     }
 
     /// Stamp `effective_return_type` from the source return type +

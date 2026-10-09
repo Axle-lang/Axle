@@ -218,7 +218,7 @@ fn try_instantiate_inner(
             return Some(HirType::Error);
         }
         // Neither a class nor a struct — let the standard resolver handle
-        // it (e.g. `Task<T>` is a builtin wrapper).
+        // it (e.g. `Future<T>` is a builtin wrapper).
         _ => return None,
     };
 

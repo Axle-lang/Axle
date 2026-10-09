@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0011
+// `@wait(parks)` states that the Rust behind a stdlib native parks its
+// caller's task. A program ships no such body, so to it the name is unknown:
+// accepting it would let a program claim a wait the compiler cannot check.
+@wait(parks)
+fn poll() : i32 {
+    return 0;
+}
+
+fn main() : i32 {
+    return poll();
+}

@@ -64,7 +64,6 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
             parts.iter().map(|p| lower_type_ref(ctx, p, span)).collect(),
         )),
         Range(inner) => HirType::Range(Box::new(lower_type_ref(ctx, inner, span))),
-        Task(inner) => HirType::Task(Box::new(lower_type_ref(ctx, inner, span))),
         Future(inner) => HirType::Future(Box::new(lower_type_ref(ctx, inner, span))),
         Ptr(None) => HirType::Ptr(None),
         Ptr(Some(inner)) => HirType::Ptr(Some(Box::new(lower_type_ref(ctx, inner, span)))),
@@ -117,7 +116,7 @@ fn resolve_user_type_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> HirType 
             return ty;
         }
     }
-    // A trait receiver (`execute(Runnable)`, `Closeable`).
+    // A trait receiver (`Closeable`, a `Channel`).
     if ctx.stdlib_meta.find_trait_any_module(name).is_some() {
         // Best-effort (see the class branch): the result is dropped; the
         // `resolve_user_type` re-check confirms success and the trailing
@@ -343,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn test_lower_type_ref_range_task_future_wrap() {
+    fn test_lower_type_ref_range_future_wrap() {
         let mut ctx = LowerCtx::new();
         assert_eq!(
             lower_type_ref(
@@ -352,10 +351,6 @@ mod tests {
                 sp()
             ),
             HirType::Range(Box::new(HirType::I64))
-        );
-        assert_eq!(
-            lower_type_ref(&mut ctx, &HirTypeRef::Task(Box::new(HirTypeRef::I32)), sp()),
-            HirType::Task(Box::new(HirType::I32))
         );
         assert_eq!(
             lower_type_ref(

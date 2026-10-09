@@ -1,4 +1,5 @@
-//! Thread-local bump allocator for arena-scoped objects.
+//! The bump allocator for arena-scoped objects, one arena per execution
+//! context.
 //!
 //! # Design
 //!
@@ -51,18 +52,26 @@
 //! the pool is shared by every live frame, so a callee that freed all chunks
 //! would reclaim its caller's live objects. Returning an `ArenaRef` upward is
 //! rejected by sema (`hir_passes/memory/escape/arena/`) — the alloc is promoted
-//! to the heap, or surfaced as an explicit escape error.
+//! to the heap, or surfaced as an explicit escape error — so codegen never has
+//! to deal with cross-function arena pointers.
 //!
-//! Rust owns the bookkeeping (`chunks`, `freelist`, `big_allocs`) in a
-//! thread-local `UnsafeCell`; TLS is single-mutator by construction, which
-//! skips the `RefCell` borrow check on every hot-path call.
+//! The pool belongs to the **context**, not to the thread running it: when a
+//! task parks and the carrier resumes another, a pool left behind would let the
+//! second one's rewind pop a chunk the first still holds. Both halves travel
+//! with the context — the five globals through the blob a program registers,
+//! the bookkeeping through `state` — which is what `slot` exists for.
+//!
+//! Rust owns the bookkeeping (`chunks`, `freelist`, `big_allocs`), reached
+//! through one door (`state::with_state`); the state is single-mutator by
+//! construction, so the hot path pays no runtime borrow check.
 //!
 //! # Safety
 //!
-//! All `unsafe` blocks operate on memory from `std::alloc::{alloc, dealloc}`
-//! with the matching `Layout`; pointer arithmetic stays within each chunk's
-//! allocation, and the `UnsafeCell` is sound under the single-mutator TLS
-//! guarantee.
+//! All `unsafe` blocks operate on memory that was allocated through
+//! `std::alloc::{alloc, dealloc}` with the corresponding `Layout`.
+//! Pointer arithmetic stays within the bounds of each chunk's
+//! allocation. The state access is sound because a context is entered
+//! by one thread at a time — see `state::with_state`.
 
 use std::alloc::dealloc;
 use std::ptr;
@@ -74,19 +83,35 @@ use axle_common::limits::{
 mod bump;
 mod chunk;
 mod finalizers;
+mod slot;
 mod state;
 
 pub use bump::{axle_arena_alloc_slow, axle_arena_allocate};
 pub use finalizers::{
     axle_arena_finalizers_len, axle_arena_push_finalizer, axle_arena_run_finalizers_to,
 };
-pub(crate) use state::teardown;
 pub use state::ArenaFinalizer;
+
+pub(crate) use slot::{current_or_mint, release_slot, slot_of, switch_arena, ArenaSlot};
 
 use bump::write_back_counts;
 use chunk::{CHUNK_SIZE, MAX_FREELIST_CHUNKS};
 use finalizers::run_finalizers_above;
 use state::with_state;
+
+/// Hand back everything this thread's arenas hold — the running context's and
+/// every parked one's — and forget them.
+///
+/// `state::teardown` settles the arena of the context live when the thread
+/// stops; `slot::teardown` releases this frame's slot, which holds that
+/// context's globals once the last switch back has parked them. A task's own
+/// slot belongs to its block: `thread::teardown` releases the task table
+/// first, and that order is load-bearing — a parked context's destructors run
+/// there and may allocate, so they need the arena this call has not yet freed.
+pub(crate) fn teardown() {
+    state::teardown();
+    slot::teardown();
+}
 
 /// Reset the arena, returning **all** chunks to the freelist.
 ///
@@ -333,20 +358,15 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
 
 /// Tear down the thread-local arena entirely: deallocate every
 /// in-use chunk, every freelist chunk, and every outstanding big
-/// allocation. Intended for end-of-thread / end-of-program teardown
-/// when chunk reuse is no longer valuable.
+/// allocation. Called at the end of a thread the runtime spawned
+/// (`thread_teardown`) and by [`crate::exception::axle_unhandled_exception`].
 ///
-/// **Does NOT zero the inlined fast-path TLS globals**
-/// (`@axle_arena_cursor` / `@axle_arena_chunk_base` /
-/// `@axle_arena_chunk_end`). Those live on the LLVM side
-/// (`set_thread_local(true)`) and are not reachable from Rust. The
-/// only current caller is [`crate::exception::axle_unhandled_exception`],
-/// which terminates the process immediately after — the stale TLS
-/// values never get read. If a future caller wants to keep running
-/// after free-all, codegen must emit a paired
-/// `axle_arena_reset(&cursor, &base, &end)` at the same site so the
-/// fast path doesn't dereference a freed chunk on its next
-/// allocation.
+/// The inlined fast path's globals (`@axle_arena_cursor` and the
+/// words beside it) are reset to the empty arena on the way out, through
+/// the program's own registered operations ([`slot::clear_live_globals`]):
+/// they live on the LLVM side and name chunks this call frees, so a thread
+/// that ran Axle code again afterwards would otherwise bump into freed
+/// memory.
 #[no_mangle]
 pub extern "C" fn axle_arena_free_all() {
     // Every registered teardown runs first, and for the same reason a rewind
@@ -364,6 +384,7 @@ pub extern "C" fn axle_arena_free_all() {
             state.freelist.clear();
         });
     }
+    slot::clear_live_globals();
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -403,8 +424,8 @@ mod tests {
 
         /// Transcription of `alloc::arena_alloc::emit_arena_alloc`: align the
         /// cursor, take the fast path when the bump fits in the active
-        /// chunk, otherwise fall through to the slow path — which now also
-        /// writes back the chunk / big counts.
+        /// chunk, otherwise fall through to the slow path — which also writes
+        /// back the chunk / big counts.
         fn alloc(&mut self, size: usize) -> *mut u8 {
             let aligned = align_up(self.cursor as usize, ALIGN) as i64;
             let new_cur = aligned + size as i64;

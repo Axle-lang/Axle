@@ -638,6 +638,38 @@ mod tests {
         ));
     }
 
+    // ── Future payload ────────────────────────────────────────────────
+
+    /// A class's owning layer is not part of a future's type: the
+    /// `Future<Socket*>` a stdlib signature resolves to and the
+    /// `Future<Socket>` a binding writes are one type, in either direction.
+    #[test]
+    fn test_is_assignable_future_of_a_class_ignores_the_owning_layer() {
+        let class = User(TypeId::new(4));
+        let owned = Future(Box::new(HeapOwned(Box::new(class.clone()))));
+        let bare = Future(Box::new(class));
+        for ctx in [
+            AssignContext::VariableInit,
+            AssignContext::CallArgument,
+            AssignContext::Return,
+        ] {
+            assert!(is_assignable(&owned, &bare, ctx), "{ctx:?}");
+            assert!(is_assignable(&bare, &owned, ctx), "{ctx:?}");
+        }
+    }
+
+    /// Only that layer: a future's payload is what `await` hands back, so a
+    /// payload of another width or another class stays refused.
+    #[test]
+    fn test_is_assignable_future_payload_is_otherwise_exact() {
+        let narrow = Future(Box::new(I32));
+        let wide = Future(Box::new(I64));
+        assert!(!is_assignable(&narrow, &wide, AssignContext::VariableInit));
+        let socket = Future(Box::new(HeapOwned(Box::new(User(TypeId::new(4))))));
+        let other = Future(Box::new(User(TypeId::new(5))));
+        assert!(!is_assignable(&socket, &other, AssignContext::VariableInit));
+    }
+
     // ── Numeric rank ──────────────────────────────────────────────────
 
     #[test]

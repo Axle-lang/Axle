@@ -2,7 +2,9 @@
 //!
 //! Walks each non-native function body once and flips
 //! [`axle_hir::HirFunction::uses_arena`] when any
-//! `HirExprKind::ArenaAlloc` is found — including one in dead code
+//! `HirExprKind::ArenaAlloc` is found, and folds the per-function answers into
+//! [`axle_hir::HirProgram::uses_arena`] for the program-wide question codegen
+//! asks at the entry point — including one in dead code
 //! (after an unconditional `return`/`throw`). The over-approximation
 //! is safe: an extra `axle_arena_reset` on an unused arena is a
 //! no-op. Codegen reads the field at
@@ -19,6 +21,7 @@ use axle_hir::{HirBlock, HirProgram};
 /// Idempotent — a second invocation overwrites the previous result
 /// with the same value provided the HIR didn't change in between.
 pub(crate) fn compute(program: &mut HirProgram) {
+    let mut any = false;
     for f in program.functions.iter_mut() {
         if f.is_native {
             f.uses_arena = false;
@@ -29,7 +32,9 @@ pub(crate) fn compute(program: &mut HirProgram) {
         // The narrower sibling, written here so the two answers come from one
         // walk of one body and cannot disagree about which arena a scope is.
         f.uses_arena_finalizers = axle_hir::block_registers_arena_finalizer(&f.body);
+        any |= f.uses_arena || f.uses_arena_finalizers;
     }
+    program.set_uses_arena(any);
 }
 
 /// `true` iff `body` contains any `HirExprKind::ArenaAlloc` (the walk

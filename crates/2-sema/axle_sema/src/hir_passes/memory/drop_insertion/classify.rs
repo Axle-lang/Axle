@@ -95,13 +95,15 @@ impl Walker<'_> {
     /// Both faces of the evidence are answered here, and neither is answered
     /// by the element type.
     ///
-    /// A local `string[]` is [`SlotOwnership::Borrowed`]: its elements may be
+    /// A local `string[]` is [`SlotOwnership::Borrowed`] — its elements may be
     /// literals, borrows, or aliased into a collection, and only a
-    /// collection's stamped backing field owns them (see `synth_dtor`). A
-    /// local `T[]` of an owned class is `Owned` exactly when
-    /// [`super::elem_ownership`] proved this binding the only route to the
-    /// objects its slots hold — the buffer's own initialiser, every store a
-    /// fresh owner, and no appearance that could hand a slot on.
+    /// collection's stamped backing field owns them (see `synth_dtor`) —
+    /// except the one an awaited join minted from children each proven to
+    /// hand its string over. A local `T[]` of an owned class is `Owned`
+    /// exactly when [`super::elem_ownership`] proved this binding the only
+    /// route to the objects its slots hold — the buffer's own initialiser,
+    /// every store a fresh owner, and no appearance that could hand a slot on.
+    /// The same set answers both: it holds a `string[]` only by the join.
     ///
     /// Which way it runs: withheld evidence abandons the elements at teardown
     /// (a leak); granted evidence that was wrong is two `free`s on one
@@ -113,7 +115,7 @@ impl Walker<'_> {
         elem: &HirType,
         local: LocalId,
     ) -> axle_hir::ArrayElementCleanup {
-        let objects = if self.sole_object_owners.contains(&local) {
+        let slots = if self.sole_object_owners.contains(&local) {
             SlotOwnership::Owned
         } else {
             SlotOwnership::Borrowed
@@ -122,8 +124,8 @@ impl Walker<'_> {
             elem,
             |class| self.destructors.contains(&class),
             ElementOwnership {
-                strings: SlotOwnership::Borrowed,
-                objects,
+                strings: slots,
+                objects: slots,
             },
         )
     }

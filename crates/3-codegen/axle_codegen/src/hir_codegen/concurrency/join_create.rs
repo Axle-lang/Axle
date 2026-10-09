@@ -1,39 +1,59 @@
 //! `JoinCreate` lowering — `Async::all(futures)` / `await all futures`'s
 //! mint half.
 //!
-//! Registers a real `Future<T[]>` handle — storable, passable, awaitable
-//! later exactly like any other coroutine handle — by synthesising a small
-//! "join-resume" function (one per call site, the same per-call-site
-//! synthesis precedent as the spawn thunk, `thunk::build_thunk`) and
-//! registering it with `axle_coro_create`, exactly as an ordinary async-fn
-//! call would. **No new consume-side HIR node exists**: `await` /
-//! `.timeout(ms)` / the machine re-entry guard (`FutureIsDone`) all already
-//! work on this handle unmodified, because it is a genuine `TaskEntry::Coro`
-//! entry in the shared handle space.
+//! Registers a real `Future<T[]>` handle by synthesising a per-call-site
+//! "join-resume" function (like the spawn thunk) and registering it with
+//! `axle_coro_create`. The handle is a genuine `TaskEntry::Coro` entry, so
+//! `await`, `.timeout(ms)` and the readiness guard consume it unmodified and
+//! no consume-side HIR node exists.
 //!
-//! This file owns the entry lowering + the ad-hoc frame; the resume function
-//! it registers (a suspending state machine, not a blocking drive) is
-//! synthesised by [`super::join_resume::build_join_resume`].
+//! This file owns the entry lowering and the frame; the resume function (a
+//! suspending state machine) is [`super::join_resume::build_join_resume`].
 
 use axle_common::abi::{symbol, ASYNC_DROP_NONE, ASYNC_STATE_START};
 use axle_common::IntBits;
-use axle_hir::HirJoinCreate;
+use axle_hir::{AsyncDropKind, HirJoinCreate};
 
 use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::ir::{Pointer, Value};
 use axle_codegen_kernel::types::{Packing, StructRepr};
 
+use super::drop_table::{self, DropEntry, SlotRelease};
 use super::join_resume::build_join_resume;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::alloc::dtor;
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::mem::ObjectHeaders;
+use crate::hir_codegen::runtime::returned;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Lower `HirExprKind::JoinCreate` — evaluate the futures buffer, read its
-/// runtime length, synthesise (one per call site) the join-resume function,
-/// build its frame with a null join-state pointer, and register it via
+/// The join frame's slots, by index into [`join_frame_type`].
+///
+/// The frame is codegen's own (no HIR frame type, unlike an `async fn`'s
+/// `__AsyncFrame$f`), so each slot index is named here once.
+#[derive(Clone, Copy)]
+pub(super) enum JoinFrameField {
+    /// The coroutine state word every resume function starts with.
+    State,
+    /// The runtime collector, which owns everything the join holds.
+    Collector,
+}
+
+impl JoinFrameField {
+    /// The slot's index in the frame struct.
+    pub(super) fn index(self) -> u32 {
+        match self {
+            Self::State => 0,
+            Self::Collector => 1,
+        }
+    }
+}
+
+/// Lower `HirExprKind::JoinCreate` — evaluate the futures buffer, hand it to a
+/// fresh runtime collector, synthesise (one per call site) the join-resume
+/// function, and register a `{ state, collector }` frame via
 /// `axle_coro_create` exactly like any other async call.
 pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -51,71 +71,93 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
         .array_len_field(futures_ptr, labels::LL_JOIN_LEN_GEP)?;
     let count = cg.ir().load_int_at(len_gep, labels::LL_JOIN_LEN_GEP)?;
 
-    // One join-resume function per call site: it alone knows `T`
-    // (`jc.elem_result`), so the narrow-and-rebuild loop lives there rather
-    // than in the type-erased runtime collector.
-    let resume_fn = build_join_resume(cg, &jc.elem_result)?;
+    // The collector takes the buffer and the element's release: from here on
+    // the join owns both, whichever way it ends.
+    let elem_drop = jc.elem_drop;
+    let elem_kind = cg
+        .ir()
+        .const_i64(AsyncDropKind::abi_discriminant_of(elem_drop));
+    let elem_dtor = dtor::fn_ptr_or_null(cg, elem_drop.and_then(AsyncDropKind::class), ptr_ty)?;
+    let begin_fn = cg.declare_runtime(symbol::JOIN_BEGIN)?;
+    let begin_site = cg.ir().call(
+        begin_fn,
+        &CallArgs::new()
+            .and(futures_ptr)
+            .and(count)
+            .and(elem_kind)
+            .and(elem_dtor),
+        labels::LL_JOIN_BEGIN_CALL,
+    )?;
+    let collector = returned::of_call::<Pointer>(begin_site, symbol::JOIN_BEGIN)?;
 
-    // Frame `{ state, children_ptr, count, join_state_ptr }`: no `__pend` slots —
-    // the join's suspension is `state` parked at `START` on a child (the step
-    // records the dep), and progress lives in `join_state_ptr`'s collector.
+    // One join-resume function per call site: it alone knows `T`, so the
+    // narrow-and-rebuild loop lives there rather than in the type-erased
+    // runtime collector. Built under a state of its own: its runtime calls
+    // would otherwise sync this frame's arena cursor slot from another function.
+    let resume_fn = cg.emit_under_fresh_state(|cg| build_join_resume(cg, &jc.elem_result))?;
+
+    // No `__pend` slots: the join's own suspension is expressed by leaving
+    // `state` at `START` and parking on a child (the step records the dep),
+    // and its cross-resume progress lives in the collector.
     let frame_ty = join_frame_type(cg);
     let frame_size = cg
         .ir()
         .type_size_i64(frame_ty, labels::LL_JOIN_FRAME_SIZE)
         .map_err(|_| internal_err(msg::JOIN_FRAME_NO_SIZE))?;
     let frame_ptr = alloc_raw_struct(cg, frame_size, labels::LL_JOIN_FRAME_ALLOC)?;
-    let state_gep = cg
-        .ir()
-        .struct_gep(frame_ty, frame_ptr, 0, labels::LL_JOIN_STATE_GEP)?;
+    let state_gep = cg.ir().struct_gep(
+        frame_ty,
+        frame_ptr,
+        JoinFrameField::State.index(),
+        labels::LL_JOIN_STATE_GEP,
+    )?;
     cg.ir().store_at(
         state_gep,
         cg.ir().const_exact(i64_ty, i128::from(ASYNC_STATE_START))?,
     )?;
-    let children_gep = cg
-        .ir()
-        .struct_gep(frame_ty, frame_ptr, 1, labels::LL_JOIN_CHILDREN_GEP)?;
-    cg.ir().store_at(children_gep, futures_ptr)?;
-    let count_gep = cg
-        .ir()
-        .struct_gep(frame_ty, frame_ptr, 2, labels::LL_JOIN_COUNT_GEP)?;
-    cg.ir().store_at(count_gep, count)?;
-    let js_gep = cg
-        .ir()
-        .struct_gep(frame_ty, frame_ptr, 3, labels::LL_JOIN_JS_GEP)?;
-    cg.ir().store_at(js_gep, ptr_ty.const_null())?;
+    let collector_gep = cg.ir().struct_gep(
+        frame_ty,
+        frame_ptr,
+        JoinFrameField::Collector.index(),
+        labels::LL_JOIN_COLLECTOR_GEP,
+    )?;
+    cg.ir().store_at(collector_gep, collector)?;
 
+    // The collector is the one owned slot, for a `.timeout` cancel before a
+    // terminal step; the boxed `Array` result has no release, hence `(NONE, null)`.
+    let (drops_ptr, drops_len) = drop_table::define(
+        cg,
+        labels::LL_JOIN_FRAME_DROPS,
+        frame_ty,
+        &[DropEntry {
+            field: JoinFrameField::Collector.index(),
+            release: SlotRelease::JoinCollector,
+        }],
+    )?;
     let create_fn = cg.declare_runtime(symbol::CORO_CREATE)?;
-    let resume_ptr = resume_fn.address();
-    // `ASYNC_DROP_NONE`: the join's result is a boxed `Array`, not a classified
-    // release shape (never a raw `AxleString` pointer, so never
-    // `ASYNC_DROP_STRING`), and the `result_dtor` after it is null.
-    let result_kind_none = cg.ir().const_i64(ASYNC_DROP_NONE);
     let call = cg.ir().call(
         create_fn,
         &CallArgs::new()
-            .and(resume_ptr)
+            .and(resume_fn.address())
             .and(frame_ptr)
             .and(frame_size)
-            .and(ptr_ty.const_null())
-            .and(i64_ty.const_zero())
-            .and(result_kind_none)
+            .and(drops_ptr)
+            .and(drops_len)
+            .and(cg.ir().const_i64(ASYNC_DROP_NONE))
             .and(ptr_ty.const_null()),
         labels::LL_JOIN_CREATE_CALL,
     )?;
-    cg.call_basic_value(call, "axle_coro_create must return an i64")
+    cg.call_basic_value(
+        call,
+        msg::runtime_basic_call_returned_void(symbol::CORO_CREATE),
+    )
 }
 
-/// The ad-hoc `{ i64 state, ptr children, i64 count, ptr join_state }` frame
-/// layout — self-contained to codegen (no HIR-registered frame type, unlike a
-/// real `async fn`'s synthesised `__AsyncFrame$f`), mirroring how
-/// `SpawnArgsLayout` builds its packed struct type on the fly. Shared with
-/// [`super::join_resume`], which reads the same four fields.
+/// The `{ i64 state, ptr collector }` frame layout, indexed by
+/// [`JoinFrameField`]. Shared with [`super::join_resume`].
 pub(super) fn join_frame_type<'ctx>(cg: &ProgramCodegen<'ctx, '_>) -> StructRepr<'ctx> {
     let i64_ty = cg.types().int(IntBits::B64);
     let ptr_ty = cg.pointer_type();
-    cg.types().struct_of(
-        &[i64_ty.into(), ptr_ty.into(), i64_ty.into(), ptr_ty.into()],
-        Packing::Padded,
-    )
+    cg.types()
+        .struct_of(&[i64_ty.into(), ptr_ty.into()], Packing::Padded)
 }

@@ -219,13 +219,8 @@ impl<D: Descend> Descent<'_, D> {
     /// before the body, and gets its own node so a caller can see what it
     /// reads. Acquiring the lock is a call, so control continues past it.
     fn synchronized(&mut self, s: &HirSynchronizedStmt, entry: Frontier) -> Frontier {
-        let after_lock = match &s.lock {
-            Some(lock) => {
-                let payload = self.d.node(Part::Expr(lock));
-                self.wire(&entry, Shape::Leaf { payload })
-            }
-            None => entry,
-        };
+        let payload = self.d.node(Part::Expr(&s.lock));
+        let after_lock = self.wire(&entry, Shape::Leaf { payload });
         if self.bailed {
             return Frontier::dead();
         }

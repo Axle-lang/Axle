@@ -71,6 +71,10 @@ ALLOW_PATTERNS=(
     # ctor / dtor suffixes.
     'crates/0-base/axle_hir/src/naming.rs'
 
+    # The handle-method half of the same module — compiler-recognised
+    # method names, the same centralising role.
+    'crates/0-base/axle_hir/src/naming/'
+
     # Stdlib metadata schema — class / function / trait export
     # records that include string fields by definition.
     'crates/0-base/axle_hir/src/stdlib_metadata/'
@@ -152,7 +156,7 @@ ALLOW_PATTERNS=(
     'crates/4-runtime/axle_runtime/src/mem/shared/refcount.rs'
     'crates/4-runtime/axle_runtime/src/mem/arena/'
     'crates/4-runtime/axle_runtime/src/concurrency/synchronized.rs'
-    'crates/4-runtime/axle_runtime/src/concurrency/sync/mutex.rs'
+    'crates/4-runtime/axle_runtime/src/concurrency/sync/primitives/mutex.rs'
     'crates/4-runtime/axle_runtime/src/concurrency/thread/mod.rs'
 
     # Target-triple constants (canonical home — every consumer

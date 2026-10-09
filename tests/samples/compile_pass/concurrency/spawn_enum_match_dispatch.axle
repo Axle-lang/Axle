@@ -1,19 +1,12 @@
 // EXPECTED_EXIT: 0
 // CROSSING: threads × `enum` values crossing the spawn boundary × exhaustive
-// `match` on the worker × a `HashMap` keyed by the decision.
+// `match` in the task × a `HashMap` keyed by the decision.
 //
-// An enum with explicit discriminants is packed into the spawn thunk's args
-// struct, unpacked on the worker, matched exhaustively, and the arm's result
-// keyed back into a map on the main thread. The enum is a tag whose numeric
-// identity must survive the i64 arg-marshalling round-trip intact.
-//
-// Why the interaction is trapping: `enum_explicit_discriminant.axle` matches on
-// one thread; `spawn_mixed_args.axle` marshals scalars. An enum is a scalar the
-// compiler assigns MEANING to — if the thunk widens/narrows it with the wrong
-// signedness or width, the tag arrives as a value no arm matches, and an
-// exhaustive match with no `_` arm has nowhere to go. Explicit non-zero
-// discriminants (5/6/7) make a zeroed or truncated tag visible rather than
-// accidentally landing on a valid variant.
+// An enum with explicit discriminants crosses the spawn args struct, is matched
+// exhaustively in the task, and the arm's result is keyed into a map on the
+// main thread. A tag marshalled at the wrong width or signedness would match no
+// arm; the non-zero discriminants (5/6/7) keep a zeroed or truncated tag from
+// landing on a valid variant.
 //
 // exit codes:
 //  1 — a worker's match took the wrong arm
@@ -37,13 +30,13 @@ fn weigh(v : Level) : i32 {
 }
 
 fn main() : i32 {
-    let a : Task<i32> = spawn weigh(Level::Lo);
-    let b : Task<i32> = spawn weigh(Level::Mid);
-    let c : Task<i32> = spawn weigh(Level::Hi);
+    let a : Future<i32> = spawn weigh(Level::Lo);
+    let b : Future<i32> = spawn weigh(Level::Mid);
+    let c : Future<i32> = spawn weigh(Level::Hi);
 
-    let va : i32 = a.join();
-    let vb : i32 = b.join();
-    let vc : i32 = c.join();
+    let va : i32 = await a;
+    let vb : i32 = await b;
+    let vc : i32 = await c;
 
     if (va != 100) { return 1; }
     if (vb != 200) { return 1; }

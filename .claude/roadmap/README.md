@@ -118,7 +118,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§15.8` | Sema↔codegen contract P0 violations | [`refactor.md`](refactor.md) |
 | `§15.9` | Perf opportunities catalogue (sprint-02 PERF_AUDIT) | [`perf.md`](perf.md) |
 | `§16` | Testing infrastructure | [`tooling.md`](tooling.md) |
-| `§16.1` | Concurrency / race fixtures | [`tooling.md`](tooling.md) |
 | `§16.2` | Property-based tests (proptest) | [`tooling.md`](tooling.md) |
 | `§16.3` | Snapshot tests (insta) for LSP / diag / IR | [`tooling.md`](tooling.md) |
 | `§16.4` | Fuzz harness integration | [`tooling.md`](tooling.md) |
@@ -162,7 +161,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§82` | `tests/http_server/README.md` attend une mesure Linux | [`tooling.md`](tooling.md) |
 | `§83` | Un champ typé trait ne porte pas de propriété | [`features.md`](features.md) |
 | `§84` | Modernisation des enums : ce qui bloque encore | [`features.md`](features.md) |
-| `§85` | `ThreadPoolExecutor` : le callback `Runnable` n'a pas d'ABI | [`features.md`](features.md) |
 | `§86` | `axle_mutex_destroy` n'a pas de producteur | [`features.md`](features.md) |
 | `§88` | Codegen multiplateforme : les tests sont minces | [`tooling.md`](tooling.md) |
 | `§89` | Des flux fichiers asynchrones (`readAsync` / `writeAsync`) | [`features.md`](features.md) |
@@ -175,10 +173,60 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§108` | Un handle dont l'index sort en `i64` garde sa place de registre | [`bugs.md`](bugs.md) |
 | `§112` | Un motif de `match` ne couvre ni un tuple ni un littéral flottant | [`features.md`](features.md) |
 | `§114` | `axle new --workspace` écrit un `axle.toml` racine qu'aucune commande ne peut lire | [`tooling.md`](tooling.md) |
+| `§116` | Un trait générique ne lie pas ses arguments de type, donc `Iterator<T>` n'est pas implémentable | [`features.md`](features.md) |
+| `§117` | Une lecture ou une écriture de fichier bloquante tient le porteur | [`features.md`](features.md) |
 | `§119` | Un `Shared<T>` qui ne franchit aucun fil paie quand même le chemin partagé | [`perf.md`](perf.md) |
+| `§121` | Des sites attendent un enfant hors du watchdog, donc un échantillon qui ne rend pas la main fige encore la suite | [`tooling.md`](tooling.md) |
 | `§122` | Un local réaffecté laisse l'objet de sa déclaration sans destructeur | [`bugs.md`](bugs.md) |
+| `§125` | `Console::print*` paie un aller-retour par appel, et la moitié numérique n'en paie aucun | [`perf.md`](perf.md) |
+| `§127` | L'entrée du programme : la conception est arrêtée, rien n'est construit | [`features.md`](features.md) |
+| `§129` | Un chemin cité hors des racines du gate échappe à `axle_doccheck` | [`tooling.md`](tooling.md) |
+| `§130` | Un `Thread` qu'on ne joint pas garde sa place de registre pour toujours | [`features.md`](features.md) |
+| `§138` | Le garde du contrat de slot ABI ne voit pas une variante classifiée mais absente de sa liste | [`tooling.md`](tooling.md) |
+| `§139` | Le pool d'offload plafonne : au-delà, les orthographes bloquantes s'y mettent en file | [`features.md`](features.md) |
 | `§141` | Un `Shared<T>` produit par un appel et jamais lié n'est jamais décrémenté | [`bugs.md`](bugs.md) |
 | `§142` | Deux liaisons utilisateur d'un même symbole C non catalogué, à deux signatures, échouent au link | [`bugs.md`](bugs.md) |
+| `§145` | L'injecteur est un `Mutex<VecDeque>` unique, pris par chaque `spawn` de trame | [`perf.md`](perf.md) |
+| `§146` | La fin d'un job d'offload coroutine réveille tous les porteurs parqués sur sa condvar | [`perf.md`](perf.md) |
+| `§148` | Un `spawn` réparti suivi d'un `await` coûte ~44× le même aller-retour local | [`perf.md`](perf.md) |
+| `§149` | Le porteur qui boote ne court aucune des tâches qu'il lance | [`perf.md`](perf.md) |
+| `§150` | Le garde du seam d'environnement ne voit pas un lecteur qui ne cache pas | [`tooling.md`](tooling.md) |
+| `§165` | Un handle de tâche est un `i64` nu dans tout le runtime | [`refactor.md`](refactor.md) |
+| `§168` | Depuis la réservation des porteurs, une équipe de tâches lancée en rafale se tasse de nouveau | [`perf.md`](perf.md) |
+| `§174` | Le résultat d'une entrée de `Thread` qu'aucune libération ne couvre fuit | [`bugs.md`](bugs.md) |
+| `§177` | Sur Windows, la pile de contextes d'activation est partagée entre les tâches d'un porteur | [`bugs.md`](bugs.md) |
+| `§178` | Un handle de tâche abandonné qui n'emprunte rien laisse fuir son résultat | [`bugs.md`](bugs.md) |
+| `§179` | La fin d'un job d'offload ne réveille pas un porteur parqué sur sa file d'événements | [`perf.md`](perf.md) |
+| `§180` | Une échéance de tâche n'est pas retirée quand la tâche repart avant elle | [`perf.md`](perf.md) |
+| `§181` | Un `close()` diffuse l'abandon à tous les fils qui ont une boucle d'événements | [`perf.md`](perf.md) |
+| `§182` | Un `ServerSocket.accept()` bloquant garde un ouvrier d'offload et se réveille toutes les 50 ms | [`perf.md`](perf.md) |
+| `§183` | Une lecture ou une écriture sur un socket en mode bloquant prend toujours un ouvrier, un `Vec` et une copie | [`perf.md`](perf.md) |
+| `§184` | Une résolution de nom bornée coûte un ouvrier, un fil détaché et un canal | [`perf.md`](perf.md) |
+| `§185` | Une tâche qui n'alloue rien dans l'arène mint quand même son `ArenaSlot` | [`perf.md`](perf.md) |
+| `§186` | `build_by_trait` est dérivé trois fois par compilation | [`perf.md`](perf.md) |
+| `§187` | La taille du pool de porteurs ignore le quota CPU d'un cgroup | [`perf.md`](perf.md) |
+| `§188` | `io_abandon` tient un index socket → clés à côté de celui du réacteur | [`refactor.md`](refactor.md) |
+| `§189` | La règle d'export des attentes est écrite une fois par script de build | [`refactor.md`](refactor.md) |
+| `§190` | La politique de taille du pool de porteurs vit dans `host/cpu_count.rs` | [`refactor.md`](refactor.md) |
+| `§191` | Des noms de symboles runtime écrits en clair dans des messages d'invariant | [`refactor.md`](refactor.md) |
+| `§192` | `axle_coro_is_done` ne dit pas la question qu'il pose | [`refactor.md`](refactor.md) |
+| `§193` | Rien ne refuse une image qui active les piles d'ombre (CET) | [`tooling.md`](tooling.md) |
+| `§194` | Aucun test de bout en bout ne voit le `probe-stack` d'un thunk de `spawn` ou de `join` | [`tooling.md`](tooling.md) |
+| `§195` | Une méthode de classe stdlib portant `@link` échapperait à l'export des attentes | [`tooling.md`](tooling.md) |
+| `§199` | Une lecture ou une écriture de flux en mode bloquant réveille son ouvrier toutes les `POLL_SLICE_MILLIS` au repos | [`perf.md`](perf.md) |
+| `§200` | Le graphe des modules du runtime n'est tenu qu'en paires : ses cycles longs ne sont vus par rien | [`refactor.md`](refactor.md) |
+| `§201` | Des modules racine du runtime vivent dans un dossier qui a son `mod.rs` | [`refactor.md`](refactor.md) |
+| `§203` | `fact-write-outside-setter` ne connaît que les setters de `HirLocal` / `HirParameter` / `HirFunction` | [`tooling.md`](tooling.md) |
+| `§204` | Une construction croisée plie le stdlib et le runtime de l'hôte dans le module de la cible | [`tooling.md`](tooling.md) |
+| `§208` | L'injecteur cherche la plus ancienne tâche d'un porteur en balayant la file | [`perf.md`](perf.md) |
+| `§209` | La table « les dix plus gros fichiers » de `sema/tree.md` est tenue à la main et ne se régénère pas | [`tooling.md`](tooling.md) |
+| `§210` | Le serveur MCP tourne sur le binaire release, et la recette de rebuild documentée construit le debug | [`tooling.md`](tooling.md) |
+| `§211` | Rien ne peut demander à LLVM de ne pas inliner : un module, tout `internal`, aucune barrière | [`perf.md`](perf.md) |
+| `§212` | Le moteur d'invariants n'a pas de forme « un champ ≤ une constante » | [`perf.md`](perf.md) |
+| `§213` | Le noyau de différences ne sait pas énoncer un invariant de produit | [`perf.md`](perf.md) |
+| `§217` | Cinq branches de garde de refcount par itération, et pourquoi LLVM les garde | [`perf.md`](perf.md) |
+| `§226` | Le tampon `message` d'une exception attrapée n'est libéré par personne | [`bugs.md`](bugs.md) |
+| `§227` | Les tests d'`axle_stdlib` deadlockent en exécution parallèle | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

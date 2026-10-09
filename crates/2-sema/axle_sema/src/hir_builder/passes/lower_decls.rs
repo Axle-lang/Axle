@@ -174,6 +174,14 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         // (`i32`) can satisfy a `<K: ThisTrait>` bound. Gated to single-method traits,
         // symmetric with `lower_impl_self_bodies`: only there does the flat table yield a
         // dispatchable body, so a clean E0601 at the bound site beats a codegen ICE later.
+        // On any other trait the table is dropped, which the declaration says out loud.
+        if let Some(first) = t.impl_self.first().filter(|_| t.methods.len() != 1) {
+            ctx.err(SemanticError::impl_self_on_multi_method_trait(
+                &t.name,
+                t.methods.len(),
+                first.span,
+            ));
+        }
         if t.methods.len() == 1 {
             let impl_self_types = type_def::resolve_impl_self_types(ctx, &t.impl_self, span);
             if !impl_self_types.is_empty() {

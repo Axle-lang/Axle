@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// A `Thread` handle is one-shot: the first join removes its table entry, so the
+// second raises `IllegalStateException`. A runtime refusal, since no type tells
+// a live `i64` key from a spent one.
+//
+// exit codes:
+//  1 — the first join() threw, so the body never completed
+//  2 — the second join() returned normally instead of raising
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+fn tally() : void {
+}
+
+fn main() : i32 {
+    let t : Thread = Thread::run(tally);
+    try {
+        t.join();
+    } catch e : IllegalStateException {
+        return 1;
+    }
+    try {
+        t.join();
+        return 2;
+    } catch e : IllegalStateException {
+        return 0;
+    }
+}

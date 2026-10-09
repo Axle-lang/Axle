@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// A thread's result never crosses the handle slot — `join()` yields nothing —
+// so a body whose result type the slot cannot carry is not refused for it: the
+// worker discards the value where the body produced it. `i32x4` has no `i64`
+// encoding a `Future<T>` could hand on, and as a thread's result it is admitted.
+// `spawn` of the same body stays refused: its result is handed on.
+//
+// exit codes:
+//  1 — the body had not run when `join` returned
+use std::concurrent::AtomicI32;
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+fn make_vec(seen : AtomicI32) : i32x4 {
+    seen.set(7);
+    return i32x4.splat(1);
+}
+
+fn main() : i32 ! IllegalStateException {
+    let seen : AtomicI32 = new AtomicI32(0);
+    let t : Thread = Thread::run(make_vec, seen);
+    t.join();
+    if (seen.get() != 7) { return 1; }
+    return 0;
+}

@@ -1,0 +1,79 @@
+// EXPECTED_EXIT: 0
+// Two tasks loop on a blocking `accept()` over one listener, and one client
+// connects. Readiness wakes both waits and only one takes the connection; the
+// other must go back to waiting where a `close()` can reach it. After the
+// close, both tasks end with an IOException, and the port no longer accepts.
+//
+// On a listener that let the losing wait into the kernel's own accept, that
+// task would sleep there through the close — holding the port, and taking the
+// next client to dial it as if the server were still open.
+//
+// exit codes:
+//  2 — the client's connection was never accepted
+//  3 — a waiting accept outlived its deadline: the close never reached it
+//  4 — the two tasks accepted a connection count other than the one made
+//  5 — the closed listener still accepted a connection
+use std::concurrent::AtomicI32;
+use std::net::ServerSocket;
+use std::net::Socket;
+
+fn waiter(srv : ServerSocket, got : AtomicI32) : i32 {
+    let mine : i32 = 0;
+    while (true) {
+        try {
+            let c : Socket = srv.accept();
+            got.incrementAndGet();
+            c.close();
+            mine = mine + 1;
+        } catch e : IOException {
+            return mine;
+        }
+    }
+    return mine;
+}
+
+fn main() : i32 ! IOException {
+    let srv : ServerSocket = new ServerSocket(0);
+    srv.bind();
+    let port : i32 = srv.getLocalPort();
+    let got : AtomicI32 = new AtomicI32(0);
+    let first : Future<i32> = spawn waiter(srv, got);
+    let second : Future<i32> = spawn waiter(srv, got);
+    // Both waits reach the listener before the client dials.
+    sleep(200);
+
+    let client : Socket = new Socket("127.0.0.1", port);
+    client.connect();
+    client.close();
+    let waited : i32 = 0;
+    while (got.get() < 1 && waited < 5000) {
+        sleep(1);
+        waited = waited + 1;
+    }
+    if (got.get() < 1) {
+        return 2;
+    }
+    // The losing wait goes wherever it goes next before the close.
+    sleep(200);
+    srv.close();
+
+    let accepted : i32 = 0;
+    try {
+        accepted = accepted + first.timeout(3000);
+        accepted = accepted + second.timeout(3000);
+    } catch t : TimeoutException {
+        return 3;
+    }
+    if (accepted != 1) {
+        return 4;
+    }
+
+    let probe : Socket = new Socket("127.0.0.1", port);
+    try {
+        probe.connectWithin(500);
+        probe.close();
+        return 5;
+    } catch e : IOException {
+        return 0;
+    }
+}

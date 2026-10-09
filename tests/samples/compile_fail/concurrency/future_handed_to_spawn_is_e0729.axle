@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0729
+// A `Future<T>` handle is a key into the table of the task that minted it.
+// Handed to `spawn`, it would be awaited by a task that may run on another
+// carrier, whose table the key names nothing in.
+
+fn id(i : i32) : i32 { return i; }
+
+fn waiter(f : Future<i32>) : i32 { return await f; }
+
+fn main() : i32 {
+    let f : Future<i32> = spawn id(1);
+    let g : Future<i32> = spawn waiter(f);
+    return await g;
+}

@@ -26,6 +26,11 @@ Every stream class satisfies `Closeable` — pair every open with a
 reach for `Path::readText` / `writeText` (small files) or stream the
 bytes (large files).
 
+Every call on this page is **blocking** — it returns when the kernel has
+the bytes. The event loop drives sockets, not files, so there is no `await`
+form to reach for: the call holds the thread it was made on
+([File reads in tasks](#file-reads-in-tasks)).
+
 ## Read a whole file
 
 ```axle
@@ -355,6 +360,19 @@ fn transform(src : string, dst : string) : void ! IOException {
 
 `Path::readText` / `writeText` open, transfer, and close in one call —
 no `defer` plumbing for the whole-file case.
+
+### File reads in tasks
+
+A file read blocks the kernel, and it is made *on the carrier*: the task
+that reads holds that thread until the read returns. Reads `spawn`ed onto
+tasks that share a carrier run one after the other, and reads the pool
+spread over several carriers run side by side; `spawn` buys each read a
+frame of its own, and overlap only as far as the pool's placement gives it.
+
+What a file does **not** have is readiness to report: there is no fd a
+`poll(2)` can subscribe to, so unlike a socket it has no `await` form.
+Overlap for sockets is the reactor
+([Async I/O](../concurrency/async-io.md)).
 
 ## Common pitfalls
 

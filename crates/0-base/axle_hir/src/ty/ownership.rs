@@ -60,7 +60,6 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
@@ -114,7 +113,7 @@ mod tests {
         assert_eq!(HirType::I64.sole_owned_class_id(), None);
         assert_eq!(HirType::String.sole_owned_class_id(), None);
         assert_eq!(
-            HirType::Task(Box::new(HirType::User(TypeId::new(7)))).sole_owned_class_id(),
+            HirType::Future(Box::new(HirType::User(TypeId::new(7)))).sole_owned_class_id(),
             None
         );
     }

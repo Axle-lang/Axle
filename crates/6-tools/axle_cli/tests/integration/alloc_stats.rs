@@ -170,7 +170,7 @@ fn test_alloc_stats_build_reports_the_programs_allocations() {
 /// A measured build answers even when nothing it can count ran. A program
 /// that makes no allocator call the redirect reaches — here none at all — is
 /// the shape of every program whose memory lives inside the staticlib (a
-/// `Shared<T>` block), and silence there read as a
+/// `Shared<T>` block, a task's argument block), and silence there read as a
 /// flag that was never wired.
 ///
 /// `allocs=0` is asserted rather than tolerated: it is what makes this the

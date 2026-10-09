@@ -24,13 +24,13 @@
 //! - **the shared-borrow fact tables** — `collectors` (the program-level
 //!   collectors), `owned_object`, `closure_env`, `field_plan` / `field_store`,
 //!   `own_params`, `returns_fresh`, `moved_out`, `elem_ownership`,
-//!   `borrow_alias`, `withheld`, `unwind_reach` / `terminates`, `realias`;
+//!   `join_ownership`, `borrow_alias`, `net_zero_alias`, `withheld`, `unwind_reach` /
+//!   `terminates`, `realias`;
 //! - **the per-function walk** — `walker` plus the `impl Walker` steps:
 //!   `handle_stmt`, `handle_decl`, `handle_return`, `walker_ops`, `block_tail`,
 //!   `scope`, `emit_dec`, `first_store`, `local_cfg` / `local_flow`,
-//!   `local_reclaim`, `explicit_free`, `sole_use_temps`, `string_reclaim`,
-//!   `release_order`, `acquisition`, `transferred`, `classify`,
-//!   `reclaimable_ty`;
+//!   `local_reclaim`, `string_reclaim`, `explicit_free`, `sole_use_temps`,
+//!   `acquisition`, `transferred`, `classify`, `reclaimable_ty`;
 //! - **`release`**, the vocabulary: which names reach storage, what a release
 //!   is, and why one is withheld.
 //!
@@ -45,12 +45,18 @@
 //! granted, so a cleanup emitted at scope exit is the only release that backing
 //! gets.
 //!
+//! The other direction has one door: `driver::run` closes each body's ledger
+//! through `Walker::close_releases`, which is what reports storage a walk
+//! acquired and no producer released — see `release_audit`.
+//!
 //! A `HeapShared<T>` binding is deliberately not filed: its discipline is
 //! exactly-*balanced*, not exactly-*once* — every alias keeps its own
 //! `RefcountDec`, matched by the `RefcountInc` `hir_passes::refcount_balance`
 //! prepends — so it registers directly and the ledger never sees it.
 
 mod acquisition;
+#[cfg(test)]
+mod awaited_tests;
 mod block_tail;
 mod borrow_alias;
 mod classify;
@@ -66,15 +72,18 @@ mod first_store;
 mod handle_decl;
 mod handle_return;
 mod handle_stmt;
+mod join_ownership;
 mod local_cfg;
 mod local_flow;
 mod local_reclaim;
 mod moved_out;
+mod net_zero_alias;
 mod own_params;
 mod owned_object;
 mod realias;
 mod reclaimable_ty;
 mod release;
+mod release_audit;
 mod release_order;
 pub(in crate::hir_passes) mod returns_fresh;
 mod scope;
@@ -87,6 +96,7 @@ mod test_support;
 mod tests;
 mod transferred;
 mod unwind_reach;
+mod unwind_stamp;
 mod walker;
 mod walker_ops;
 mod withheld;
@@ -101,6 +111,6 @@ use closure_env::ClosureEnvDrop;
 use collectors::collect_locals;
 use owned_object::{drop_owned_object_nullable, is_drop_owned_object};
 use scope::{CleanupEntry, CleanupScope, ScopeSerial};
-use walker::{UnwindStamp, Walker};
+use walker::Walker;
 
 use crate::hir_analyses::alloc_routing::classify_array_buffer_init;

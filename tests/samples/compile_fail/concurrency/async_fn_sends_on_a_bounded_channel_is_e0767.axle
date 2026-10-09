@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0767
+// A send on a full bounded channel parks its caller until a receive makes
+// room — the sending half of the wait `receive` makes, refused from an
+// `async fn` body for the same reason.
+
+use std::concurrent::Async;
+use std::concurrent::BoundedChannel;
+
+async fn produce(ch : BoundedChannel) : i32 ! InterruptedException {
+    await Async::sleep(1);
+    ch.send(7);
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

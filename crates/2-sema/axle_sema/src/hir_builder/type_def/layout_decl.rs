@@ -48,7 +48,7 @@ pub(in crate::hir_builder) fn record_declared_layout(
     id: TypeId,
     record: RecordDecl<'_>,
 ) {
-    let resolved = annotation::read(record.annotations, record.site);
+    let resolved = annotation::read(record.annotations, record.site, ctx.opts.annotations());
     let packed = annotation::axis(&resolved, LAYOUT) == Some(RecordPacking::Packed);
     let Some(abi) = record.extern_abi else {
         if packed {

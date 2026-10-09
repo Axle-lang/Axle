@@ -67,7 +67,7 @@ pub fn items(doc: &Document, pos: Position, snippets: bool) -> Vec<CompletionIte
         CompletionContext::InImport { segments } => import::import_items(doc, &segments),
         CompletionContext::AfterColon => scope::type_position_items(doc),
         CompletionContext::AfterNew => scope::new_position_items(doc),
-        CompletionContext::AfterAt => doc_tags::at_items(),
+        CompletionContext::AfterAt => doc_tags::at_items(doc.path.as_deref()),
         CompletionContext::BareIdent { prefix } => {
             scope::bare_items(doc, &prefix, offset, snippets)
         }

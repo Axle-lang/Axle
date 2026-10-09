@@ -115,10 +115,6 @@ const ORGANIC: &[Oversized] = &[
         why: "the HirProgram state struct — one documented field per analysis result, no cohesion split (sibling of program/model/function.rs)",
     },
     Oversized {
-        path: "crates/2-sema/axle_sema/src/hir_analyses/schedule.rs",
-        why: "the analyses order table — one documented row per analysis (label, requires, entry point, ran-bit); the file's value IS that the whole order reads in one place, so any split is arbitrary",
-    },
-    Oversized {
         path: "crates/0-base/axle_hir/src/ty/classify.rs",
         why: "one enumerated verdict per HirType variant per predicate — flat predicate table, no natural split",
     },
@@ -127,7 +123,7 @@ const ORGANIC: &[Oversized] = &[
         why: "frame-escape walker + the rustfmt-expanded exhaustive HirExprKind no-op enumeration (compile-forced arena-UAF guard) — the overage is a flat variant list, no cohesion split",
     },
     Oversized {
-        path: "crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalog.rs",
+        path: "crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs",
         why: "one LLVM attribute set per runtime symbol — a flat table with no cohesion boundary to cut at; its projection and appliers live in the sibling plan.rs",
     },
     Oversized {

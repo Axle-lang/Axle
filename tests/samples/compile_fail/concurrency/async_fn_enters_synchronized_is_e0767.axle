@@ -1,0 +1,26 @@
+// EXPECT_ERROR: E0767
+// Entering `synchronized` waits for the monitor, and while another task holds
+// it that wait parks the task driving this machine — on a stack the machine's
+// frame shares. No `await` sits inside the block, so E0722 has nothing to say:
+// the entry itself is the wait.
+use std::concurrent::Async;
+
+class Counter {
+    pub(file) n : i32;
+
+    constructor() {
+        self.n = 0;
+    }
+}
+
+async fn bump(c : Shared<Counter>) : i32 {
+    await Async::sleep(1);
+    synchronized (c) {
+        c.n = c.n + 1;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

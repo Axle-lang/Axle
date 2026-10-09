@@ -20,11 +20,11 @@ use axle_hir::{
     AccessBytes, AllocEscape, ArraySize, CleanupSetId, FunctionId, HirAllocStrategy, HirAllocation,
     HirAssignExpr, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal,
     HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, ParamId,
-    PassId, Reason, Stamped, TypeId, UnaryOp,
+    PassId, Reason, Stamped, TypeId, UnaryOp, UnwindCleanups,
 };
 
-use super::driver::{run, stamp_node_unwind_cleanups};
-use super::walker::UnwindStamp;
+use super::driver::run;
+use super::unwind_stamp::stamp_node_unwind_cleanups;
 use crate::error::SemanticError;
 
 fn sp() -> Span {
@@ -1103,12 +1103,12 @@ fn one_cleanup() -> Vec<HirStmt> {
 #[test]
 fn test_stamp_node_unwind_cleanups_copies_a_stamp_onto_a_call() {
     let mut prog = program_with_two_throwing_sites();
-    let mut stamps: HashMap<HirNodeId, UnwindStamp> = HashMap::new();
+    let mut stamps: HashMap<HirNodeId, UnwindCleanups> = HashMap::new();
     stamps.insert(
         HirNodeId::new(10),
-        UnwindStamp {
+        UnwindCleanups {
             stmts: one_cleanup(),
-            set: CleanupSetId::UNSHAREABLE,
+            id: CleanupSetId::UNSHAREABLE,
         },
     );
     stamp_node_unwind_cleanups(&mut prog, &stamps);
@@ -1147,12 +1147,12 @@ fn test_stamp_node_unwind_cleanups_leaves_an_unnamed_call_empty() {
 #[test]
 fn test_stamp_node_unwind_cleanups_reaches_an_allocation_site() {
     let mut prog = program_with_two_throwing_sites();
-    let mut stamps: HashMap<HirNodeId, UnwindStamp> = HashMap::new();
+    let mut stamps: HashMap<HirNodeId, UnwindCleanups> = HashMap::new();
     stamps.insert(
         HirNodeId::new(20),
-        UnwindStamp {
+        UnwindCleanups {
             stmts: one_cleanup(),
-            set: CleanupSetId::UNSHAREABLE,
+            id: CleanupSetId::UNSHAREABLE,
         },
     );
     stamp_node_unwind_cleanups(&mut prog, &stamps);
@@ -1388,4 +1388,166 @@ fn has_drop_owned_object(prog: &HirProgram) -> bool {
         .stmts
         .iter()
         .any(|s| matches!(s.kind, HirStmtKind::DropOwnedObject { .. }))
+}
+
+fn shared_decl(local: u32, init: HirExpr) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(local),
+            name: format!("s{local}"),
+            ty: shared_ty(),
+            init: Some(init),
+            mutability: Mutability::Mutable,
+        }),
+        sp(),
+    )
+}
+
+fn shared_local_expr(local: u32) -> HirExpr {
+    HirExpr::new(
+        HirNodeId::new(0),
+        sp(),
+        shared_ty(),
+        HirExprKind::Local(LocalId::new(local)),
+    )
+}
+
+/// `alias.child`, a `Shared` value read out of a `Shared` receiver.
+fn shared_projection_of(local: u32) -> HirExpr {
+    HirExpr::new(
+        HirNodeId::new(0),
+        sp(),
+        shared_ty(),
+        HirExprKind::Field(axle_hir::HirFieldExpr {
+            receiver: Box::new(shared_local_expr(local)),
+            index: 0,
+            origin: TypeId::new(1),
+            load_attrs: Default::default(),
+            bytes: AccessBytes::default(),
+        }),
+    )
+}
+
+/// `let cur = new shared …; let alias = cur;` with `alias` stamped net-zero:
+/// the pair `refcount_balance` leaves behind for an alias read once as a
+/// projection receiver. The body ends in `exit`.
+fn net_zero_alias_function(exit: impl FnOnce(Vec<HirStmt>) -> HirBlock) -> HirProgram {
+    let alloc = HirExpr::new(
+        HirNodeId::new(0),
+        sp(),
+        shared_ty(),
+        HirExprKind::SharedAlloc(HirAllocation {
+            escape: Default::default(),
+            ctor: Default::default(),
+            ty: TypeId::new(1),
+            args: vec![],
+            strategy: HirAllocStrategy::default(),
+            unwind: Default::default(),
+        }),
+    );
+    let mut alias = HirLocal {
+        id: LocalId::new(1),
+        name: "alias".into(),
+        ty: shared_ty(),
+        span: sp(),
+        ..Default::default()
+    };
+    alias.set_refcount_pair_is_net_zero(true);
+    let mut prog = HirProgram::new();
+    prog.push_function(HirFunction {
+        name: "pick".into(),
+        return_type: shared_ty(),
+        body: exit(vec![
+            shared_decl(0, alloc),
+            shared_decl(1, shared_local_expr(0)),
+        ]),
+        locals: vec![
+            HirLocal {
+                id: LocalId::new(0),
+                name: "cur".into(),
+                ty: shared_ty(),
+                span: sp(),
+                ..Default::default()
+            },
+            alias,
+        ],
+        span: sp(),
+        ..Default::default()
+    });
+    prog
+}
+
+/// Where the first statement of `block` satisfying `which` sits.
+fn position_of(block: &HirBlock, which: impl Fn(&HirStmt) -> bool) -> Option<usize> {
+    block.stmts.iter().position(which)
+}
+
+fn is_refcount_dec(stmt: &HirStmt) -> bool {
+    matches!(&stmt.kind, HirStmtKind::Expression(e)
+        if matches!(e.kind, HirExprKind::RefcountDec { .. }))
+}
+
+fn is_projection_decl(stmt: &HirStmt) -> bool {
+    matches!(&stmt.kind, HirStmtKind::VariableDecl(d)
+        if d.init.as_ref().is_some_and(|i| matches!(i.kind, HirExprKind::Field(_))))
+}
+
+/// `return alias.child` reads `cur` through its net-zero alias, so the value
+/// is computed into a temp before the `RefcountDec` of `cur` that would free
+/// the receiver, and the `return` yields the temp.
+#[test]
+fn test_return_of_a_projection_of_a_net_zero_alias_is_computed_before_the_release() {
+    let mut prog = net_zero_alias_function(|mut stmts| {
+        stmts.push(HirStmt::new(
+            HirStmtKind::Return(Some(shared_projection_of(1))),
+            sp(),
+        ));
+        HirBlock::new(stmts, sp())
+    });
+    let mut errors = Vec::new();
+    run_analysed(&mut prog, &mut errors);
+    assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+    let body = &prog.functions[0].body;
+    let value = position_of(body, is_projection_decl)
+        .expect("the projection is hoisted into a temp declaration");
+    let release = position_of(body, is_refcount_dec).expect("`cur` is released at the exit");
+    assert!(
+        value < release,
+        "the projection must be read before `cur` is released: {:?}",
+        body.stmts.iter().map(|s| &s.kind).collect::<Vec<_>>()
+    );
+    assert!(
+        matches!(
+            body.stmts.last().map(|s| &s.kind),
+            Some(HirStmtKind::Return(Some(e))) if matches!(e.kind, HirExprKind::Local(l) if l != LocalId::new(1))
+        ),
+        "the `return` yields the temp, not the projection"
+    );
+}
+
+/// The block-tail spelling of the same read: the result is bound to a temp
+/// ahead of the frame's releases.
+#[test]
+fn test_block_tail_projection_of_a_net_zero_alias_is_computed_before_the_release() {
+    let mut prog = net_zero_alias_function(|stmts| {
+        HirBlock::with_result(stmts, shared_projection_of(1), sp())
+    });
+    let mut errors = Vec::new();
+    run_analysed(&mut prog, &mut errors);
+    assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+    let body = &prog.functions[0].body;
+    let value = position_of(body, is_projection_decl)
+        .expect("the tail value is hoisted into a temp declaration");
+    let release = position_of(body, is_refcount_dec).expect("`cur` is released at the exit");
+    assert!(
+        value < release,
+        "the tail must be read before `cur` is released"
+    );
+    assert!(
+        matches!(
+            body.result.as_ref().map(|r| &r.kind),
+            Some(HirExprKind::Local(_))
+        ),
+        "the block yields the temp"
+    );
 }

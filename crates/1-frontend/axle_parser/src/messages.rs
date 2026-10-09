@@ -1,4 +1,4 @@
-//! Error messages catalog for parser — one place to rename or
+//! Error messages catalogue for parser — one place to rename or
 //! localise every user-facing string. Every constant is referenced
 //! somewhere in the parser; dead entries should be pruned rather
 //! than retained. Messages that interpolate a token render it through
@@ -159,6 +159,13 @@ pub const ERR_TUPLE_CHAINED_ACCESS_AMBIGUOUS: &str =
      parenthesise the inner access: `(x.0).1`";
 pub const ERR_EXPECTED_LAMBDA_PARAM_NAME: &str = "Expected parameter name in lambda";
 pub const ERR_NOT_A_LAMBDA: &str = "Not a lambda expression";
+
+// === `synchronized` lock ===
+// The lock expression is part of the statement's shape, not a decoration:
+// a key-less block would share one implicit mutex with every other, so a
+// missing `(` is refused here rather than folded onto a global lock.
+pub const ERR_SYNCHRONIZED_REQUIRES_LOCK: &str =
+    "`synchronized` requires a lock expression — write `synchronized (lock) { … }`";
 
 // === Statement terminator ===
 // The language has no automatic semicolon insertion: every statement ends with

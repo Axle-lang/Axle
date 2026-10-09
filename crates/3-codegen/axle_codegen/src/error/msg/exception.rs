@@ -101,12 +101,6 @@ pub fn diamond_type_mismatch(then_ty: impl Debug, else_ty: impl Debug) -> String
     )
 }
 
-/// The registry's rows are built as an LLVM constant array, so a row the
-/// type system cannot fold is a bug in what this module hands it, not a
-/// program the user wrote.
-pub const EXCEPTION_CLASS_TABLE_NOT_CONSTANT: &str =
-    "the exception class table is not a constant array";
-
 #[cfg(test)]
 mod tests {
     use axle_hir::TypeId;

@@ -25,17 +25,18 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use std::slice;
+use std::sync::Arc;
 
 use axle_runtime::marshal::AxleException;
 use axle_stdlib_macros::axle_native;
 
+use super::blocking;
+use super::refusal::{network_refusal, Refusal, Subject};
 use super::socket::SharedStream;
-use super::sys::Shutdown;
+use super::sys::{Shutdown, SysError};
+use crate::native::class_names::{SOCKET_INPUT_STREAM, SOCKET_OUTPUT_STREAM};
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
-
-pub(crate) const INPUT_STREAM_CLASS: &str = "SocketInputStream";
-pub(crate) const OUTPUT_STREAM_CLASS: &str = "SocketOutputStream";
 
 /// Largest read accepted in one `readInto` call; a `max` above this is
 /// clamped down so a hostile or mistyped count cannot request a huge read.
@@ -63,21 +64,61 @@ impl SocketInputStream {
     }
 
     /// Read up to `buf.len()` bytes into `buf`, answering the count. `0`
-    /// means the peer closed its write side — end of stream, not an error.
-    /// A real I/O failure, and a stream `close()` has already cleared, are
-    /// both errors.
+    /// means end of stream: the peer closed its write side, or a sibling's
+    /// `close()` reached the read while it waited. A real I/O failure, and a
+    /// stream `close()` had already cleared before the call, are both errors.
     ///
     /// Bytes, not text: whether what arrived is UTF-8 is the caller's
     /// question, and only the caller can answer it without loss.
+    ///
+    /// The wait leaves the carrier with no lock held — see
+    /// [`super::blocking`]. The worker waits for readiness in slices and reads
+    /// the socket's close mark between them ([`super::sys::BlockingWait`]),
+    /// which is how a close reaches it where `shutdown` leaves a blocked `recv`
+    /// asleep.
     pub fn read_into(&self, buf: &mut [u8]) -> AxleResult<usize> {
-        let guard = self.stream.lock();
-        match guard.as_ref() {
-            Some(sock) => sock
-                .recv(buf)
-                .map_err(|e| AxleError::Network(e.to_string())),
-            None => Err(AxleError::Network(
-                "SocketInputStream: stream closed or not connected".to_string(),
-            )),
+        let sock =
+            self.stream.lock().as_ref().map(Arc::clone).ok_or_else(|| {
+                network_refusal(Subject::InputStream, Refusal::ClosedOrNotConnected)
+            })?;
+        // Non-blocking: what already arrived needs no worker and no copy.
+        if sock.is_nonblocking() {
+            match sock.recv(buf) {
+                Err(e) if e.is_would_block() => {}
+                Err(_) if sock.is_read_closed() => return Ok(0),
+                done => return done.map_err(|e| AxleError::Network(e.to_string())),
+            }
+        }
+        let wait = sock.blocking_wait();
+        let wanted = buf.len();
+        // A borrow cannot cross the `'static` hand-off: the worker fills its
+        // own `Vec`, copied back below.
+        let (read, filled) = blocking::offload(move || {
+            let mut owned = vec![0u8; wanted];
+            let read = wait
+                .recv(&mut owned)
+                .map_err(|e| AxleError::Network(e.to_string()))?;
+            Ok::<_, AxleError>((read, owned))
+        })??;
+        // `read` never exceeds `wanted`, so both windows exist; a count a broken
+        // seam reported past that simply copies nothing.
+        if let (Some(dst), Some(src)) = (buf.get_mut(..read), filled.get(..read)) {
+            dst.copy_from_slice(src);
+        }
+        Ok(read)
+    }
+
+    /// End the read direction: a read waiting on the socket answers end of
+    /// stream within a readiness slice, and the peer is told nothing until it
+    /// writes. The write direction is untouched.
+    ///
+    /// The mark goes up before the shutdown, because Winsock's shutdown leaves
+    /// a wait that `select` does not report readable asleep; the mark is what
+    /// the wait reads between slices.
+    pub fn close(&self) {
+        if let Some(sock) = self.stream.lock().as_ref() {
+            sock.mark_read_closed();
+            let _ = sock.shutdown(Shutdown::Read);
         }
     }
 }
@@ -100,15 +141,64 @@ impl SocketOutputStream {
 
     /// Write all bytes of `data` to the peer, blocking until every byte has
     /// been accepted by the OS send buffer.
+    ///
+    /// Waits as [`SocketInputStream::read_into`] does; a sibling's `close()`
+    /// ends the write with an error at the next readiness slice.
+    ///
+    /// The descriptor is switched non-blocking first. A blocking `send` of a
+    /// chunk larger than the send buffer sleeps in the kernel until the peer
+    /// drains it, where neither a close mark nor Winsock's `shutdown` reaches
+    /// it; non-blocking, the kernel takes what fits and the rest waits in the
+    /// sliced loop, which reads the mark.
     pub fn write_data(&self, data: &[u8]) -> AxleResult<()> {
-        let guard = self.stream.lock();
-        match guard.as_ref() {
-            Some(sock) => sock
-                .send_all(data)
-                .map_err(|e| AxleError::Network(e.to_string())),
-            None => Err(AxleError::Network(
-                "SocketOutputStream: stream closed or not connected".to_string(),
-            )),
+        let sock =
+            self.stream.lock().as_ref().map(Arc::clone).ok_or_else(|| {
+                network_refusal(Subject::OutputStream, Refusal::ClosedOrNotConnected)
+            })?;
+        if sock.is_write_closed() {
+            return Err(network_refusal(
+                Subject::OutputStream,
+                Refusal::AlreadyClosed,
+            ));
+        }
+        if !sock.is_nonblocking() {
+            sock.set_nonblocking(true)
+                .map_err(|e| AxleError::Network(e.to_string()))?;
+        }
+        // In place first, as `read_into` does: only the refused tail leaves.
+        let mut sent = 0usize;
+        while sent < data.len() {
+            let chunk = data.get(sent..).unwrap_or(&[]);
+            match sock.send(chunk) {
+                Ok(0) => return Err(network_refusal(Subject::OutputStream, Refusal::PeerClosed)),
+                Ok(wrote) => sent += wrote,
+                Err(e) if e.is_would_block() => break,
+                Err(e) => return Err(AxleError::Network(e.to_string())),
+            }
+        }
+        if sent == data.len() {
+            return Ok(());
+        }
+        let wait = sock.blocking_wait();
+        // See `read_into`: the borrow cannot cross, so the closure owns a copy
+        // of what is left.
+        let owned = data.get(sent..).unwrap_or(&[]).to_vec();
+        blocking::offload(move || {
+            wait.send_all(&owned)
+                .map_err(|e| AxleError::Network(e.to_string()))
+        })?
+    }
+
+    /// End the write direction: the peer reads end of stream, a write waiting on
+    /// the socket ends with an error within a readiness slice, and later writes
+    /// are refused as already closed. The read direction is untouched.
+    ///
+    /// A write the shutdown cannot wake — Winsock's leaves one sleeping — would
+    /// otherwise outlive the stream that was closed under it.
+    pub fn close(&self) {
+        if let Some(sock) = self.stream.lock().as_ref() {
+            sock.mark_write_closed();
+            let _ = sock.shutdown(Shutdown::Write);
         }
     }
 
@@ -117,13 +207,16 @@ impl SocketOutputStream {
     /// write left pending, which is the half of "flush" a caller can act on.
     pub fn flush(&self) -> AxleResult<()> {
         let guard = self.stream.lock();
-        let sock = guard.as_ref().ok_or_else(|| {
-            AxleError::Network("SocketOutputStream: stream closed or not connected".to_string())
-        })?;
+        let sock = guard
+            .as_ref()
+            .ok_or_else(|| network_refusal(Subject::OutputStream, Refusal::ClosedOrNotConnected))?;
         match sock.take_error() {
             Ok(None) => Ok(()),
-            Ok(Some(code)) => Err(AxleError::Network(format!("flush: os error {}", code))),
-            Err(e) => Err(AxleError::Network(format!("flush: {}", e))),
+            Ok(Some(code)) => Err(network_refusal(
+                Subject::Flush,
+                Refusal::Failed(&SysError::Os(code)),
+            )),
+            Err(e) => Err(network_refusal(Subject::Flush, Refusal::Failed(&e))),
         }
     }
 }
@@ -179,7 +272,7 @@ fn __axle_stdlib_net_streamReadInto(
     let slice = unsafe { slice::from_raw_parts_mut(buf, cap) };
     handles::with_or_raise::<SocketInputStream, _, _>(
         handle,
-        handles::HandleRaise::io(INPUT_STREAM_CLASS),
+        handles::HandleRaise::io(SOCKET_INPUT_STREAM),
         READ_FAILED,
         |inp| inp.read_into(slice).map(|n| n as i32),
     )
@@ -187,13 +280,7 @@ fn __axle_stdlib_net_streamReadInto(
 
 #[axle_native]
 fn __axle_stdlib_net_SocketInputStream_close(handle: i64, _err: *mut AxleException) {
-    // Best-effort shutdown of the read side — inform the peer of EOF on
-    // this direction without closing the write side.
-    handles::with::<SocketInputStream, ()>(handle, |inp| {
-        if let Some(sock) = inp.stream.lock().as_ref() {
-            let _ = sock.shutdown(Shutdown::Read);
-        }
-    });
+    handles::with::<SocketInputStream, ()>(handle, SocketInputStream::close);
 }
 
 // ============================================================================
@@ -218,7 +305,7 @@ fn __axle_stdlib_net_streamWriteFrom(
     let slice = unsafe { slice::from_raw_parts(buf, len as usize) };
     handles::with_or_raise::<SocketOutputStream, _, _>(
         handle,
-        handles::HandleRaise::io(OUTPUT_STREAM_CLASS),
+        handles::HandleRaise::io(SOCKET_OUTPUT_STREAM),
         (),
         |out| out.write_data(slice),
     );
@@ -233,7 +320,7 @@ fn __axle_stdlib_net_SocketInputStream___release(handle: i64) {
 fn __axle_stdlib_net_SocketOutputStream_flush(handle: i64, _err: *mut AxleException) {
     handles::with_or_raise::<SocketOutputStream, _, _>(
         handle,
-        handles::HandleRaise::io(OUTPUT_STREAM_CLASS),
+        handles::HandleRaise::io(SOCKET_OUTPUT_STREAM),
         (),
         |out| out.flush(),
     );
@@ -241,12 +328,7 @@ fn __axle_stdlib_net_SocketOutputStream_flush(handle: i64, _err: *mut AxleExcept
 
 #[axle_native]
 fn __axle_stdlib_net_SocketOutputStream_close(handle: i64, _err: *mut AxleException) {
-    // Best-effort shutdown of the write side — sends a FIN to the peer.
-    handles::with::<SocketOutputStream, ()>(handle, |out| {
-        if let Some(sock) = out.stream.lock().as_ref() {
-            let _ = sock.shutdown(Shutdown::Write);
-        }
-    });
+    handles::with::<SocketOutputStream, ()>(handle, SocketOutputStream::close);
 }
 
 #[axle_native]
@@ -257,12 +339,13 @@ fn __axle_stdlib_net_SocketOutputStream___release(handle: i64) {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use axle_runtime::sync::Mutex;
 
     use super::*;
     use crate::native::net::addr::{IpAddr, SocketAddr};
+    use crate::native::net::socket::{SharedStream, Socket};
     use crate::native::net::sys::Sock;
 
     /// A connected loopback pair, built through this group's own socket
@@ -276,6 +359,12 @@ mod tests {
         (client, peer)
     }
 
+    /// A shared socket table holding one live descriptor — the shape
+    /// `Socket::from_accepted` builds, and what a `Socket` hands a stream.
+    fn shared_stream(sock: Sock) -> SharedStream {
+        Arc::new(Mutex::new(Some(Arc::new(sock))))
+    }
+
     /// `read_into` on a loopback pair returns exactly the bytes written on
     /// the peer side, and reports the count rather than a string.
     #[test]
@@ -286,7 +375,7 @@ mod tests {
             .shutdown(Shutdown::Write)
             .expect("shutdown the write side");
 
-        let inp = SocketInputStream::from_shared(Arc::new(Mutex::new(Some(reader))));
+        let inp = SocketInputStream::from_shared(shared_stream(reader));
         let mut buf = [0u8; 64];
         let n = inp.read_into(&mut buf).expect("read should succeed");
         assert_eq!(&buf[..n], b"hello");
@@ -304,7 +393,7 @@ mod tests {
             .shutdown(Shutdown::Write)
             .expect("shutdown the write side");
 
-        let inp = SocketInputStream::from_shared(Arc::new(Mutex::new(Some(reader))));
+        let inp = SocketInputStream::from_shared(shared_stream(reader));
         let mut buf = [0u8; 16];
         let n = inp.read_into(&mut buf).expect("read should succeed");
         assert_eq!(&buf[..n], &payload, "every byte must survive verbatim");
@@ -320,12 +409,156 @@ mod tests {
         assert!(inp.read_into(&mut buf).is_err());
     }
 
+    /// A read parked on a blocking descriptor must not hold the socket's lock,
+    /// and a sibling's `close()` must end it: `close()` returns at once, and
+    /// the read answers end of stream on every platform.
+    ///
+    /// The lock half is a deadlock on a carrier, observable here from a plain
+    /// OS thread. The ending half is the platform's to lose: a unix `shutdown`
+    /// wakes a blocked `recv`, Winsock's does not. The deadline is only the
+    /// test's bound: a read that ends at it ended because nothing else did.
+    #[test]
+    fn test_input_stream_read_into_releases_the_socket_lock_while_parked() {
+        let (_peer, reader) = loopback_pair();
+        let peer_addr = SocketAddr::new(IpAddr::V4([127, 0, 0, 1]), 0);
+        let mut client = Socket::from_accepted(reader, peer_addr);
+        client
+            .set_timeout_millis(3000)
+            .expect("a connected socket accepts a deadline");
+
+        let inp = SocketInputStream::from_shared(client.clone_stream_arc());
+        let reading = std::thread::spawn(move || {
+            let mut buf = [0u8; 8];
+            inp.read_into(&mut buf)
+        });
+
+        // Let the read reach its wait.
+        std::thread::sleep(Duration::from_millis(500));
+
+        let started = Instant::now();
+        let closed = client.close();
+        let close_took = started.elapsed();
+        let read = reading.join().expect("the reading thread must not panic");
+        let read_took = started.elapsed();
+
+        assert!(closed.is_ok(), "close() must return: {closed:?}");
+        assert!(
+            close_took < Duration::from_millis(1500),
+            "close() must not wait out the parked read; it waited on the lock for {close_took:?}"
+        );
+        assert!(
+            matches!(read, Ok(0)),
+            "close() must end a parked read as end of stream: {read:?}"
+        );
+        assert!(
+            read_took < Duration::from_millis(1500),
+            "the read ended {read_took:?} after the close — at its own deadline, not at the close"
+        );
+    }
+
+    /// Closing the input stream ends a read parked on it as end of stream within
+    /// a readiness slice or two, with the socket itself still open — on Windows
+    /// the stream's own shutdown does not wake the wait, so the read mark does.
+    #[test]
+    fn test_input_stream_close_ends_a_parked_read_as_end_of_stream() {
+        let (_peer, reader) = loopback_pair();
+        let shared = shared_stream(reader);
+        let parked = SocketInputStream::from_shared(Arc::clone(&shared));
+        let closer = SocketInputStream::from_shared(shared);
+        let reading = std::thread::spawn(move || {
+            let mut buf = [0u8; 8];
+            parked.read_into(&mut buf)
+        });
+        std::thread::sleep(Duration::from_millis(300));
+
+        let started = Instant::now();
+        closer.close();
+        let read = reading.join().expect("the reading thread must not panic");
+        assert!(
+            matches!(read, Ok(0)),
+            "closing the input stream must end the parked read as end of stream: {read:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_millis(1000),
+            "the read ended {:?} after the close",
+            started.elapsed()
+        );
+    }
+
+    /// Writes to a peer that never reads park once the kernel stops taking
+    /// bytes; closing the output stream must end the parked write with an error
+    /// rather than leave it to the peer or a deadline.
+    ///
+    /// The buffer is filled by writing chunks until the writer stops making
+    /// progress, not by one large write: Winsock accepts a single oversized send
+    /// whole, so how much it takes to park depends on the platform's tuning.
+    #[test]
+    fn test_output_stream_close_ends_a_write_parked_on_a_mute_peer() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        const CHUNK_BYTES: usize = 1024 * 1024;
+        // A ceiling so a kernel that never fills fails the test instead of
+        // writing for ever.
+        const CHUNK_CEILING: usize = 4096;
+
+        let (writer, _mute_peer) = loopback_pair();
+        let shared = shared_stream(writer);
+        let parked = SocketOutputStream::from_shared(Arc::clone(&shared));
+        let closer = SocketOutputStream::from_shared(shared);
+        let written = Arc::new(AtomicUsize::new(0));
+        let progress = Arc::clone(&written);
+        let writing = std::thread::spawn(move || -> AxleResult<()> {
+            let chunk = vec![0u8; CHUNK_BYTES];
+            for _ in 0..CHUNK_CEILING {
+                parked.write_data(&chunk)?;
+                progress.fetch_add(1, Ordering::Release);
+            }
+            Ok(())
+        });
+
+        // Parked: no chunk completed over a stretch long enough to be a stall.
+        let mut seen = usize::MAX;
+        while seen != written.load(Ordering::Acquire) {
+            seen = written.load(Ordering::Acquire);
+            std::thread::sleep(Duration::from_millis(500));
+            assert!(!writing.is_finished(), "the writer never parked");
+        }
+
+        let started = Instant::now();
+        closer.close();
+        let wrote = writing.join().expect("the writing thread must not panic");
+        assert!(
+            wrote.is_err(),
+            "closing the output stream must end the parked write with an error"
+        );
+        assert!(
+            started.elapsed() < Duration::from_millis(1000),
+            "the write ended {:?} after the close",
+            started.elapsed()
+        );
+    }
+
+    /// Closing the output stream leaves the read direction alone.
+    #[test]
+    fn test_output_stream_close_leaves_reads_open() {
+        let (writer, reader) = loopback_pair();
+        let shared = shared_stream(reader);
+        let inp = SocketInputStream::from_shared(Arc::clone(&shared));
+        let out = SocketOutputStream::from_shared(shared);
+        out.close();
+        writer.send_all(b"still").expect("the peer writes");
+        let mut buf = [0u8; 8];
+        let n = inp.read_into(&mut buf).expect("the read direction is open");
+        assert_eq!(&buf[..n], b"still");
+        assert!(out.write_data(b"x").is_err(), "writes are refused");
+    }
+
     /// `write_data` then `flush` deliver bytes to a loopback peer without
     /// error.
     #[test]
     fn test_output_stream_write_delivers_bytes() {
         let (writer, reader) = loopback_pair();
-        let out = SocketOutputStream::from_shared(Arc::new(Mutex::new(Some(writer))));
+        let out = SocketOutputStream::from_shared(shared_stream(writer));
         out.write_data(b"world").expect("write_data");
         out.flush().expect("flush");
 

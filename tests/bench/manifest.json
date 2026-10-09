@@ -170,5 +170,25 @@
   "euler34_digit_factorials": {
     "category": "Euler",
     "blurb": "Numbers equal to the sum of the factorials of their digits, scanned to 10 million with each digit's factorial recomputed by a multiply loop rather than tabulated — a nested digit loop over the whole range."
+  },
+  "fan_out_scaling": {
+    "category": "Concurrency",
+    "blurb": "The same 256M-step integer chain split over 32 spawned tasks — one measurement per carrier-pool width. Set AXLE_CARRIERS to 1, 2, 4, 8 and the machine default, and read wall(N)/wall(1) against N; that ratio is what sizes the pool. Do not pass --pin: it parks the process on a single core, which is what this benchmark measures the absence of. Each task never awaits, so it holds its carrier for its whole life and the reading is the pool, not the scheduler."
+  },
+  "spawn_await_throughput": {
+    "category": "Concurrency",
+    "blurb": "50,000 spawn/await round trips, one task at a time, each body three arithmetic operations — so the number is the hand-off itself: publish, park, a carrier takes it, the result is routed home, resume. Latency-bound by construction; the difference between AXLE_CARRIERS=1 and the machine default is what a second carrier buys on that round trip."
+  },
+  "crew_fanout": {
+    "category": "Concurrency",
+    "blurb": "A standing crew of eleven workers and the caller, woken and collected through two semaphores — the per-frame fan-out of a worker pool. Run by hand: it prints a matrix per variant (Thread::run crew, spawned crew) and its `check` mode is the manual guard for the crew wait paths, timed on a quiet machine rather than a shared runner."
+  },
+  "spawn_burst": {
+    "category": "Concurrency",
+    "blurb": "The per-frame fork/join: N jobs spawned back to back, the caller's own share, then an await per job, with every job the length of the share. Run by hand: it prints when each job started against the caller's share, and its `check` mode fails when a job of a 5-job burst waits for a carrier that was busy while idle ones were free."
+  },
+  "wake_hops": {
+    "category": "Concurrency",
+    "blurb": "Where an empty fan-out's time goes, one hop at a time: eleven workers parked on one semaphore, released and collected by the caller. Run by hand with AXLE_CARRIERS swept — a wake whose cost grows with the pool is a wake that reaches every carrier."
   }
 }

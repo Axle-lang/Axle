@@ -29,12 +29,12 @@ pub(super) const CHUNK_SIZE: usize = 64 * 1024;
 /// in as a runtime dependency just to evaluate one constant.
 pub(super) const ALIGN: usize = 16;
 
-/// Maximum number of chunks the per-thread freelist retains across
-/// `axle_arena_reset` calls. A pathological `arena Foo(); reset(); …`
-/// loop would otherwise grow the freelist indefinitely (1000 cycles
-/// → 64 MB per thread). Beyond the cap we drop the chunk's backing
-/// alloc rather than pool it. 8 × 64 KiB = 512 KiB resident upper
-/// bound per thread, plenty for the realistic arena-heavy workloads.
+/// Maximum number of chunks one execution context's freelist retains
+/// across `axle_arena_reset` calls. A pathological
+/// `arena Foo(); reset(); …` loop would otherwise grow the freelist
+/// without bound. Beyond the cap the chunk's backing alloc is dropped
+/// rather than pooled, bounding what stays resident per context to
+/// `MAX_FREELIST_CHUNKS × CHUNK_SIZE`.
 pub(super) const MAX_FREELIST_CHUNKS: usize = 8;
 
 // ── Chunk ────────────────────────────────────────────────────────────────────

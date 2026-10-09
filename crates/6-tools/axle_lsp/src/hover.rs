@@ -425,23 +425,14 @@ async fn run() : i32 {
         );
     }
 
-    /// KNOWN GAP: `await all
-    /// futures` — the language sugar (see `await_all_basic.axle`) —
-    /// builds its wrapping `Await` and inner `JoinCreate` (plus its
-    /// internal single-spread `ArrayConcat`) from the very same `Span`
-    /// (`hir_builder::expr::dispatch::concurrency::await_all_expr` and
-    /// `calls::async_call::build_join_create` both thread the sugar's own
-    /// `expr.span` straight through). `SpanIndex::smallest_enclosing`
-    /// breaks a same-span tie in favour of whichever node its DFS records
-    /// first, which is always the outer node (`visit_expr` records itself
-    /// before descending into its children) — so hovering anywhere in
-    /// `await all futures` (short of the operand identifier's own span)
-    /// resolves to the outer `Await`, never the nested `JoinCreate`. The
-    /// role line therefore reads the generic `*await*`, not `*join of
-    /// futures (Async::all)*`. This pins the current, verified behaviour;
-    /// fixing it needs sema to stamp `JoinCreate` (and its internal
-    /// `ArrayConcat`) with a span distinguishable from the wrapping
-    /// `Await`'s — a sema change, out of scope for the LSP transcoder.
+    /// `await all` builds its `Await`, inner `JoinCreate` and internal
+    /// `ArrayConcat` from one `Span`
+    /// (`hir_builder::expr::dispatch::concurrency::await_all_expr`,
+    /// `calls::async_call::build_join_create`), and
+    /// `SpanIndex::smallest_enclosing` breaks a same-span tie for the node its
+    /// DFS records first, the outer one. Hovering the sugar therefore reads
+    /// `*await*`, not `*join of futures (Async::all)*`; telling them apart
+    /// needs sema to give `JoinCreate` a span of its own.
     #[test]
     fn test_hover_at_await_all_sugar_currently_resolves_to_await() {
         let source = "\
@@ -458,11 +449,11 @@ async fn run() : i32 {
         let doc = doc_with_analysis(source, "await_all_sugar.axle");
         let offset = source.find("all [").expect("sample must use `await all`") + 1;
         let hover = hover_at(&doc, position_at(source, offset))
-            .expect("hover must resolve somewhere over `await all futures`");
+            .expect("hover must resolve somewhere over `await all`");
         let text = hover_markdown(&hover);
         assert!(
             text.contains("*await*") && !text.contains("join of futures"),
-            "expected today's same-span tie to still favour the outer `Await`, got: {text}"
+            "expected the same-span tie to still favour the outer `Await`, got: {text}"
         );
     }
 }

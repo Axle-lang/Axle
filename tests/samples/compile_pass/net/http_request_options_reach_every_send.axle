@@ -7,7 +7,7 @@
 // request most worth bounding. So each half here checks the record against
 // the bytes a server receives, on a different path:
 //
-//   * `getAsync(url, opts)` — the record crosses onto a worker thread and
+//   * `getAsync(url, opts)` — the record crosses onto a task and
 //     still reaches the wire;
 //   * `request(url).applying(opts).header(…)` — the record and the chain are
 //     one surface, composable in either order, and the later word wins;
@@ -46,22 +46,22 @@ fn main() : i32 ! IOException, IllegalArgumentException {
     let url : string = "http://127.0.0.1:" + srv.getLocalPort().toString() + "/x";
 
     // The async path: the record crosses onto the worker with the call.
-    let server : Task<string> = spawn capture(srv);
-    let fetched : Task<string> =
+    let server : Future<string> = spawn capture(srv);
+    let fetched : Future<string> =
         HttpClient::getAsync(url, RequestOptions { contentType: "application/json" });
-    let body : string = fetched.join();
-    let sent : string = server.join();
+    let body : string = await fetched;
+    let sent : string = await server;
     if (!sent.contains("Content-Type: application/json")) { return 1; }
     if (!body.equals("ok")) { return 2; }
 
     // The chain: `applying` is a step like any other, and a header set after
     // it replaces what it set.
-    let second : Task<string> = spawn capture(srv);
+    let second : Future<string> = spawn capture(srv);
     let res : HttpResponse = HttpClient::request(url)
         .applying(RequestOptions { contentType: "application/xml", timeoutMillis: 5000 })
         .header("X-Trace", "abc")
         .get();
-    let sentChain : string = second.join();
+    let sentChain : string = await second;
     if (res.status != 200) { return 6; }
     if (!sentChain.contains("Content-Type: application/xml")) { return 3; }
     if (!sentChain.contains("X-Trace: abc")) { return 3; }
@@ -69,12 +69,12 @@ fn main() : i32 ! IOException, IllegalArgumentException {
     // And the other order: a header set before `applying` is replaced by the
     // record's field of the same name, because both write the same block and
     // the later word wins.
-    let third : Task<string> = spawn capture(srv);
+    let third : Future<string> = spawn capture(srv);
     HttpClient::request(url)
         .header("Content-Type", "text/plain")
         .applying(RequestOptions { contentType: "application/xml" })
         .get();
-    let sentOrder : string = third.join();
+    let sentOrder : string = await third;
     srv.close();
     if (sentOrder.contains("text/plain")) { return 5; }
     if (!sentOrder.contains("Content-Type: application/xml")) { return 4; }

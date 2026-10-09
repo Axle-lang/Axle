@@ -33,9 +33,12 @@ pub enum NodeEffect<'a> {
     /// Releases a buffer (`ShareOwned`, `TryUnwrapShared`, a strong or weak
     /// decrement), which at the last owner can run a user destructor.
     Release,
-    /// A concurrency point: another task or thread can run between it and the
-    /// next node.
-    Suspend,
+    /// Enters the task runtime: a launch, an `await`, a machine or join
+    /// registration, a peek at the task table. Either another task runs or
+    /// runtime code touches shared task state, so the region does not hold
+    /// still across it; whether the frame is given up is
+    /// [`SuspensionKind`](crate::suspension::SuspensionKind)'s narrower question.
+    TaskRuntime,
     /// Reads memory through an index or a pointer: the store that changes it
     /// names no binding.
     ReadIndirect,
@@ -82,8 +85,8 @@ impl HirExprKind {
             | HirExprKind::CoroCreate(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::JoinCreate(_)
-            | HirExprKind::TaskIsAlive(_)
-            | HirExprKind::FutureIsDone(_) => NodeEffect::Suspend,
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_) => NodeEffect::TaskRuntime,
             HirExprKind::Index(_) | HirExprKind::Deref(_) => NodeEffect::ReadIndirect,
             HirExprKind::Field(_) | HirExprKind::SafeField(_) => NodeEffect::ReadField,
             HirExprKind::Assign(_) | HirExprKind::Compound(_) | HirExprKind::IncDec(_) => {

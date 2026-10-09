@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0767
+// `waitFor` parks its caller until the latch counts down to zero — a wait on
+// other tasks, refused on the machine's stack.
+
+use std::concurrent::Async;
+use std::concurrent::CountDownLatch;
+
+async fn gate(latch : CountDownLatch) : i32 ! InterruptedException {
+    await Async::sleep(1);
+    latch.waitFor();
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

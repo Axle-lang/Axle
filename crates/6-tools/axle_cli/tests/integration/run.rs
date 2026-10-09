@@ -30,6 +30,13 @@ const FIRST_POLL: Duration = Duration::from_micros(200);
 /// a cost the watchdog must not add.
 const MAX_POLL: Duration = Duration::from_millis(50);
 
+/// How long a built sample is given before its run is called hung.
+///
+/// Not a performance bound: it catches only a run that will not end. A
+/// deadlock never terminates whatever the ceiling, so a high bound costs
+/// nothing on a real bug and spares a CPU-starved binary on a contended host.
+pub(crate) const RUN_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// What running a program produced.
 pub(crate) enum RunOutcome {
     /// The program exited on its own. `code` is the status as the platform
@@ -50,9 +57,20 @@ pub(crate) enum RunOutcome {
 
 /// Run `exe`, capturing both streams, and give up after `timeout`.
 pub(crate) fn run_under_watchdog(exe: &Path, timeout: Duration) -> RunOutcome {
+    run_under_watchdog_with_env(exe, timeout, &[])
+}
+
+/// [`run_under_watchdog`] with `envs` added to the child's environment — for a
+/// sample whose behaviour is a function of a variable the run must pin.
+pub(crate) fn run_under_watchdog_with_env(
+    exe: &Path,
+    timeout: Duration,
+    envs: &[(&str, &str)],
+) -> RunOutcome {
     let _run = PermitGuard::weighted(1);
 
     let mut child = match Command::new(exe)
+        .envs(envs.iter().copied())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

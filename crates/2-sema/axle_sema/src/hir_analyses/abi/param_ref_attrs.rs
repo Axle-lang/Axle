@@ -13,7 +13,7 @@
 //!   does not carry (a static `T[N]` stays eligible).
 //! - **`nocapture`** — the pointer reaches no escaping position (returned, thrown,
 //!   stored, passed, spawned, captured, `&p`) and its type is an escapable-ref shape;
-//!   `Array` / `Function` / `Task` / `Future` / `Ptr` are excluded, their capture
+//!   `Array` / `Function` / `Future` / `Ptr` are excluded, their capture
 //!   semantics the attribute would misstate.
 //!
 //! A wrong bit is a silent miscompile (a deleted store, a dropped load, a reused live
@@ -397,8 +397,8 @@ impl HirVisit for RefWalk {
             | K::WeakDec(_)
             | K::Spawn(_)
             | K::Await(_)
-            | K::TaskIsAlive(_)
-            | K::FutureIsDone(_)
+            | K::HandleIsDone(_)
+            | K::HandleIsAlive(_)
             | K::AwaitTimeout(_)
             | K::CoroCreate(_)
             | K::JoinCreate(_) => walk_hir_expr(self, expr),

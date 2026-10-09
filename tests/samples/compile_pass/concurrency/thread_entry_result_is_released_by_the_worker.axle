@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// `join()` hands nothing back, so the value a thread's entry returns has no
+// consumer: the worker releases it where the entry produced it. An owned object
+// the entry builds must therefore be destructed exactly once by the time `join`
+// returns — whether `Thread::run` started the thread or `run()` started what
+// `Thread::create` prepared. Before `join` returns, the body and its release
+// have both finished, so the count is read with nothing left in flight.
+//
+// exit codes:
+//  1 — the object `Thread::run`'s entry returned was not destructed exactly once
+//  2 — the object a created thread's entry returned was not destructed exactly once
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Payload {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn build(v : i32, ctr : Shared<Counter>) : Payload {
+    return new Payload(v, ctr);
+}
+
+fn main() : i32 ! IllegalStateException {
+    let ctr : Shared<Counter> = new shared Counter();
+
+    let started : Thread = Thread::run(build, 1, ctr);
+    started.join();
+    if (ctr.hits != 1) { return 1; }
+
+    let prepared : Thread = Thread::create(build, 2, ctr);
+    prepared.run();
+    prepared.join();
+    if (ctr.hits != 2) { return 2; }
+    return 0;
+}

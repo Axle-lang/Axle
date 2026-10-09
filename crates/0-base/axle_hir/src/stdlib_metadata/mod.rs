@@ -208,6 +208,7 @@ impl StdlibMetadata {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Wait;
 
     fn fixture() -> StdlibMetadata {
         let mut m = StdlibMetadata::empty();
@@ -235,6 +236,7 @@ mod tests {
                     generic_body_refs: None,
                     returns_borrowed_field: false,
                     returns_fresh_alloc: false,
+                    wait: Wait::Returns,
                 }],
                 classes: vec![],
                 traits: vec![HirTraitExport {
@@ -351,6 +353,7 @@ mod tests {
                     generic_body_refs: None,
                     returns_borrowed_field: false,
                     returns_fresh_alloc: false,
+                    wait: Wait::Returns,
                 }],
                 classes: vec![],
                 traits: vec![],
@@ -624,6 +627,7 @@ mod tests {
                     generic_body_refs: None,
                     returns_borrowed_field: false,
                     returns_fresh_alloc: false,
+                    wait: Wait::Returns,
                 }],
                 ..Default::default()
             },

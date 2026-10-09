@@ -210,8 +210,8 @@ fn defers_evaluation(kind: &HirExprKind) -> bool {
         | HirExprKind::TypeCheck(_)
         | HirExprKind::Await(_)
         | HirExprKind::AwaitTimeout(_)
-        | HirExprKind::TaskIsAlive(_)
-        | HirExprKind::FutureIsDone(_) => false,
+        | HirExprKind::HandleIsDone(_)
+        | HirExprKind::HandleIsAlive(_) => false,
     }
 }
 

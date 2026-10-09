@@ -60,4 +60,4 @@ At `-O2+`: the frame shrinks on functions with many short-lived bindings.
 
 - [`../lowering/memory.md`](../lowering/memory.md) — where allocas are emitted
 - [`../../memory/tiers/stack.md`](../../memory/tiers/stack.md) — why stack
-- [`overview.md`](overview.md) — full optimization catalog
+- [`overview.md`](overview.md) — full optimization catalogue

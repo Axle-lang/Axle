@@ -61,7 +61,6 @@ pub(crate) fn class_of(ty: &HirType) -> Option<TypeId> {
         | HirType::Array { .. }
         | HirType::Tuple(_)
         | HirType::Function(_)
-        | HirType::Task(_)
         | HirType::Future(_)
         | HirType::Range(_)
         | HirType::Vec { .. }

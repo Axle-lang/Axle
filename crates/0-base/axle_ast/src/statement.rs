@@ -133,11 +133,10 @@ pub enum StatementKind {
         body: Block,
     },
 
-    /// synchronized (lock) { body } or synchronized { body }
-    Synchronized {
-        lock: Option<Box<Expression>>,
-        body: Block,
-    },
+    /// synchronized (lock) { body } — the parenthesised lock expression is
+    /// required. A block carrying none would fold onto one implicit mutex
+    /// shared program-wide, which the language does not offer.
+    Synchronized { lock: Box<Expression>, body: Block },
 
     /// A block of statements { ... }
     Block(Box<Block>),

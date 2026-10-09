@@ -352,6 +352,7 @@ mod tests {
         HirFieldExport, HirFunctionExport, HirModuleExport, HirTypeRef, StdlibMetadata,
         StdlibModule, Visibility,
     };
+    use axle_hir::Wait;
 
     use super::*;
     use crate::error::ErrorCode;
@@ -418,6 +419,7 @@ mod tests {
                 generic_body_refs: None,
                 returns_borrowed_field: false,
                 returns_fresh_alloc: false,
+                wait: Wait::Returns,
             })
             .collect();
         let class = HirClassExport {

@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// A task awaits `readAsync()` on a connection whose peer sends nothing, and a
+// sibling task closes the socket. The close reaches the parked read on
+// whichever carrier armed it, and the awaiter catches an IOException — not an
+// empty read it would take for the peer's end of stream, and not a wait for
+// bytes that cannot arrive any more.
+//
+// The outcome does not depend on the schedule: a close that lands before the
+// read is armed makes `readAsync()` itself raise, and the same catch takes it.
+//
+// exit codes:
+//  1 — the read answered (bytes or end of stream) instead of the close
+//  3 — the read outlived its deadline: the close never reached it
+use std::concurrent::Async;
+use std::concurrent::AtomicI32;
+use std::net::ServerSocket;
+use std::net::Socket;
+
+fn reader(conn : Socket, armed : AtomicI32) : i32 {
+    armed.set(1);
+    try {
+        let got : string = await conn.readAsync(8);
+        return 1;
+    } catch e : IOException {
+        return 0;
+    }
+}
+
+fn closer(conn : Socket, armed : AtomicI32) : i32 ! IOException {
+    while (armed.get() == 0) {
+        await Async::sleep(1);
+    }
+    await Async::sleep(20);
+    conn.close();
+    return 0;
+}
+
+fn main() : i32 ! IOException {
+    let srv : ServerSocket = new ServerSocket(0);
+    srv.bind();
+    let client : Socket = new Socket("127.0.0.1", srv.getLocalPort());
+    client.connect();
+    let conn : Socket = srv.accept();
+    let armed : AtomicI32 = new AtomicI32(0);
+    let r : Future<i32> = spawn reader(conn, armed);
+    let c : Future<i32> = spawn closer(conn, armed);
+    await c;
+    let result : i32 = 1;
+    try {
+        result = r.timeout(5000);
+    } catch t : TimeoutException {
+        return 3;
+    }
+    client.close();
+    srv.close();
+    return result;
+}

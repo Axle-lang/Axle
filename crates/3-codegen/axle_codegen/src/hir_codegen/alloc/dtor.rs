@@ -1,16 +1,17 @@
 //! The one emitter of a class destructor call.
 //!
-//! Four unrelated sites tear a class instance down — a scope exit
+//! Five unrelated sites tear a class instance down — a scope exit
 //! (`stmt/cleanup.rs`), an array-slot or displaced-container walk
 //! (`alloc/array_free.rs`), the last strong drop of a `Shared<T>`
-//! (`alloc/refcount/`), and the runtime's cancel descriptor for an async
-//! result (`concurrency/coro_create.rs`). Each emits `<class>::__dtor(ptr)`
-//! with the same operand and the same label, and the two-step behind it —
-//! read the registry, resolve the id, decide what an absent entry means — is
-//! written once here rather than at each of the four.
+//! (`alloc/refcount/`), the runtime's cancel descriptor for an async
+//! result (`concurrency/coro_create.rs`), and a spawn thunk's release of a
+//! `Thread` entry's discarded result (`concurrency/discard.rs`). Each emits
+//! `<class>::__dtor(ptr)` with the same operand and the same label, and the
+//! two-step behind it — read the registry, resolve the id, decide what an
+//! absent entry means — is written once here rather than at each of the five.
 //!
 //! What differs between them is only that last part, and it is the part that
-//! must not be improvised: for three of them a class without a destructor is
+//! must not be improvised: for four of them a class without a destructor is
 //! the ordinary POD case and the call is simply not emitted; for the scope
 //! exit it is a sema/codegen drift, because sema stamped a `StackDtor` naming
 //! a class it believed had one. So the policy on absence is the *name* of the
@@ -82,7 +83,7 @@ fn emit<'ctx>(
 /// The destructor of `class` as a raw function pointer for a runtime
 /// descriptor, or a null pointer when there is none (or no class at all).
 ///
-/// The runtime branches on the null itself — `axle_future_cancel` skips the
+/// The runtime branches on the null itself — `axle_coro_cancel` skips the
 /// call — so an absent destructor and an absent class are one answer here, in
 /// the shape the ABI already expects.
 pub(in crate::hir_codegen) fn fn_ptr_or_null<'ctx>(

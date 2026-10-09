@@ -49,12 +49,15 @@ pub(crate) mod units;
 /// `Reloc::Pic`), and `ensure_backends_for` to register a triple's backends
 /// early — where an unknown triple is reported against the triple rather than
 /// several frames inside an emit path.
+pub use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan};
 pub use axle_codegen_kernel::machine::{ensure_backends_for, Reloc};
 pub use binary::{ir_to_binary, module_to_binary, runtime_lib_paths, ENV_AXLE_DEBUG_INFO};
 pub use bitcode_link::bitcode_bytes_for_file;
 pub use compiler::Compiler;
 pub use config::OptLevel;
 pub use error::CodegenError;
+pub use hir_codegen::optimization::attrs::names::{FN_ALLOCKIND, FN_ALLOC_FAMILY};
+pub use hir_codegen::optimization::attrs::runtime_attrs::planned_runtime_attributes;
 pub use target::{Arch, Platform, TargetSpec};
 pub use units::{BodyRole, BodySelection, UnitPlan};
 

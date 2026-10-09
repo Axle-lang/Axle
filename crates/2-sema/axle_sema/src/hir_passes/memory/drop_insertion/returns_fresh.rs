@@ -39,12 +39,14 @@ use axle_hir::{
     HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
 };
 
-use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
+use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc_with;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use axle_hir_facts::place::alias::peel_transparent;
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
+use super::sole_use_temps::SoleUseTemps;
 use super::transferred::Transferred;
 
 /// What each function leaves the caller holding, at index `fid.0`.
@@ -67,16 +69,39 @@ pub(in crate::hir_passes) fn compute(
 ) -> Vec<ReturnedStorage> {
     let verdicts: Vec<ReturnedStorage> = program.functions.iter().map(imported_verdict).collect();
     let resolve = |target: &HirCallTarget| facts.resolve(target);
+    // The temps a struct literal on a return path may take a buffer over from
+    // — the reading `acquisition` gives the same literal bound by a `let`.
+    let strings = OwnedStringProducers::build(program);
+    let temps: Vec<SoleUseTemps> = program
+        .functions
+        .iter()
+        .map(|f| SoleUseTemps::of(f, facts, &strings))
+        .collect();
     let rounds = u32::try_from(program.functions.len()).unwrap_or(u32::MAX);
     iterate_to_fixpoint(verdicts, rounds.saturating_add(1), |verdicts| {
         program
             .functions
             .iter()
-            .enumerate()
-            .map(|(i, f)| verdicts[i].max(returned_storage_under(f, verdicts, &resolve)))
+            .zip(&temps)
+            .zip(verdicts.iter().copied())
+            .map(|((f, temps), verdict)| {
+                verdict.max(returned_storage_under(f, temps, verdicts, &resolve))
+            })
             .collect()
     })
     .widened()
+}
+
+/// `FunctionId.0` of every function whose verdict leaves its caller the sole
+/// owner — the set a launch's proof reads
+/// ([`crate::hir_analyses::memory::launch_result`]).
+pub(in crate::hir_passes) fn sole_owner_fids(verdicts: &[ReturnedStorage]) -> HashSet<u32> {
+    verdicts
+        .iter()
+        .enumerate()
+        .filter(|(_, verdict)| verdict.caller_solely_owns())
+        .filter_map(|(index, _)| u32::try_from(index).ok())
+        .collect()
 }
 
 /// Where a function starts: what its own compilation proved, when this one
@@ -99,7 +124,7 @@ fn imported_verdict(f: &HirFunction) -> ReturnedStorage {
 /// is known, so a call on a return path is `Unproven`.
 #[cfg(test)]
 fn returned_storage(f: &HirFunction) -> ReturnedStorage {
-    returned_storage_under(f, &[], &|_| None)
+    returned_storage_under(f, &SoleUseTemps::default(), &[], &|_| None)
 }
 
 /// What a call's result leaves the caller holding.
@@ -189,6 +214,7 @@ pub(super) fn returns_single_owner(ty: &HirType) -> bool {
 /// [`ReturnedStorage::Unproven`].
 fn returned_storage_under(
     f: &HirFunction,
+    temps: &SoleUseTemps,
     proven: &[ReturnedStorage],
     resolve: &dyn Fn(&HirCallTarget) -> Option<u32>,
 ) -> ReturnedStorage {
@@ -200,6 +226,7 @@ fn returned_storage_under(
     let mut ctx = PathCtx {
         proven,
         resolve,
+        temps,
         transferred: &transferred,
         written: &written_locals,
         fresh_locals: HashMap::new(),
@@ -234,6 +261,9 @@ fn returned_storage_under(
 struct PathCtx<'a> {
     proven: &'a [ReturnedStorage],
     resolve: &'a dyn Fn(&HirCallTarget) -> Option<u32>,
+    /// The `string` temps a returned struct literal may take a buffer over
+    /// from ([`SoleUseTemps`]).
+    temps: &'a SoleUseTemps,
     transferred: &'a Transferred,
     written: &'a HashSet<LocalId>,
     /// `LocalId.0` → the verdict of the value it was declared from.
@@ -255,7 +285,7 @@ struct PathCtx<'a> {
 /// The same guard covers the transferred names ([`Transferred`]).
 fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
     let leaf = peel_transparent(e);
-    if is_fresh_owned_alloc(leaf) {
+    if is_fresh_owned_alloc_with(leaf, ctx.temps) {
         return ReturnedStorage::FreshAlloc;
     }
     match &leaf.kind {
@@ -900,6 +930,88 @@ mod tests {
         let facts = OwnershipFacts::build(&p);
         let verdicts = compute(&p, &facts);
         assert_eq!(verdicts, vec![ReturnedStorage::Unproven; 2]);
+    }
+
+    // ── a returned struct literal over a parked producer ──────────────────
+
+    /// `fn mk() : Rec { let t : string = name(); return Rec { name: t }; }` —
+    /// the shape lowering gives a literal whose field is a call: the call is
+    /// parked in a temp the literal then takes over. `fid 0` is the native
+    /// `string` producer, `fid 1` the function under test.
+    fn struct_over_parked_producer() -> HirProgram {
+        let rec = TypeId::new(1);
+        let mut p = HirProgram::new();
+        p.push_function(HirFunction {
+            id: FunctionId::new(0),
+            name: "name".into(),
+            kind: HirFunctionKind::Free,
+            return_type: HirType::String,
+            is_native: true,
+            span: sp(),
+            ..Default::default()
+        });
+        let temp = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "t".into(),
+                ty: HirType::String,
+                init: Some(call_to(0, HirType::String)),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+        let literal = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::User(rec),
+            HirExprKind::StructInit(axle_hir::HirStructInit {
+                ty: rec,
+                fields: vec![axle_hir::HirFieldInit {
+                    index: 0,
+                    value: HirExpr::new(
+                        HirNodeId::new(0),
+                        sp(),
+                        HirType::String,
+                        HirExprKind::Local(LocalId::new(0)),
+                    ),
+                    span: sp(),
+                }],
+                name_span: sp(),
+            }),
+        );
+        p.push_function(HirFunction {
+            id: FunctionId::new(1),
+            name: "mk".into(),
+            kind: HirFunctionKind::Free,
+            return_type: HirType::User(rec),
+            body: HirBlock::new(
+                vec![temp, HirStmt::new(HirStmtKind::Return(Some(literal)), sp())],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+        p
+    }
+
+    /// **The caller owns a struct its callee built from a parked producer.**
+    ///
+    /// Read without the temps, the field is a bare local and proves nothing, so
+    /// the caller registered no teardown and every returned `string` field
+    /// leaked. The temp is the literal's alone, which is the reading
+    /// `acquisition` gives the same literal bound by a `let`.
+    #[test]
+    fn test_returns_fresh_struct_literal_over_a_parked_producer_is_fresh() {
+        let p = struct_over_parked_producer();
+        let facts = OwnershipFacts::build(&p);
+        assert_eq!(compute(&p, &facts)[1], ReturnedStorage::FreshAlloc);
+    }
+
+    /// The control: the same body read with no temps proves nothing.
+    #[test]
+    fn test_returns_fresh_struct_literal_without_its_temps_is_unproven() {
+        let p = struct_over_parked_producer();
+        assert_eq!(returned_storage(&p.functions[1]), ReturnedStorage::Unproven);
     }
 
     // ── the body-less declaration a stdlib factory reaches a program as ─────

@@ -27,8 +27,9 @@ pub(crate) struct HirTypeMapper<'ctx> {
     /// Cache of declared user types — keyed by the `TypeId.0` value.
     user_types: HashMap<u32, StructRepr<'ctx>>,
     /// TypeIds synthesised by sema as stdlib handle classes. Their
-    /// LLVM representation is `i32` (a registry handle owned by the
-    /// native FFI side) rather than a struct pointer.
+    /// LLVM representation is `i64` (the raw pointer to a value the native
+    /// FFI side owns, see [`Self::wraps_handle_class`]) rather than a struct
+    /// pointer.
     stdlib_handle_classes: HashSet<u32>,
     /// TypeIds whose `HirTypeDef::param_abi_is_pointer` holds — a class, an
     /// exception or a trait. Such a value is a reference: it lives in an
@@ -215,10 +216,9 @@ impl<'ctx> HirTypeMapper<'ctx> {
             Vec { elem, lanes, .. } => self.vector_type(elem, *lanes)?,
             Range(elem) => self.range_type(elem)?,
 
-            // `Task<T>` / `Future<T>` are a 64-bit handle, produced by
-            // `axle_thread_spawn` and consumed by `axle_thread_await` (Task) /
-            // `axle_coro_await` (Future).
-            Task(_) | Future(_) => self.types.int(IntBits::B64).into(),
+            // `Future<T>` is a 64-bit handle — minted by `axle_task_spawn` or
+            // `axle_coro_create`, consumed by the one door `axle_await`.
+            Future(_) => self.types.int(IntBits::B64).into(),
             // A thin function value is one word — the function's own address —
             // and a fat one is the `{ code, env }` pair. The two are different
             // types, not one type spelled two ways, so the mapping is where
@@ -250,7 +250,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// makes the two spellings one width: otherwise the metadata side lowers
     /// to an opaque `ptr` and the user side to `i64`, a return/alloca mismatch
     /// that corrupts the stack.
-    fn wraps_handle_class(&self, inner: &HirType) -> bool {
+    pub(in crate::hir_codegen) fn wraps_handle_class(&self, inner: &HirType) -> bool {
         matches!(inner, HirType::User(id) if self.stdlib_handle_classes.contains(&id.0))
     }
 

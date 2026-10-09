@@ -45,6 +45,10 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             if let Some(kind) = function::intrinsic(cg, *id) {
                 return ops::lower_float_intrinsic(cg, kind, args);
             }
+            // The same read for a stdlib atomic cell reached as a plain call.
+            if let Some(kind) = function::atomic(cg, *id) {
+                return ops::lower_atomic(cg, kind, args);
+            }
             let fn_val = cg.resolve_function(*id)?;
             // Sema's `may_throw` analysis decides whether the
             // post-call exception poll can be skipped — pass the
@@ -61,6 +65,11 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // so `may_throw` can elide the post-call exception poll
             // when sema has proven the method non-throwing.
             let (fn_val, fid) = cg.resolve_method_with_id(*class, *method)?;
+            // A stdlib atomic-cell method is a class method, so it reaches
+            // codegen here and not through `Function`.
+            if let Some(kind) = function::atomic(cg, fid) {
+                return ops::lower_atomic(cg, kind, args);
+            }
             lower_llvm_call(cg, fn_val, args, result_ty, Some(fid), effect)
         }
         // RTTI-backed trait dispatch: sema typed the receiver as a
@@ -140,6 +149,7 @@ fn lower_indirect_call<'ctx, 'hir>(
     Ok(result)
 }
 
+/// Emit a call to a resolved declaration.
 fn lower_llvm_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fn_val: Function<'ctx>,

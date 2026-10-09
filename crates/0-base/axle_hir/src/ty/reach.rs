@@ -35,7 +35,6 @@ impl HirType {
             | HirType::HeapWeak(inner)
             | HirType::Borrow(inner)
             | HirType::Nullable(inner)
-            | HirType::Task(inner)
             | HirType::Future(inner)
             | HirType::Range(inner)
             | HirType::ArenaRef(inner, _)

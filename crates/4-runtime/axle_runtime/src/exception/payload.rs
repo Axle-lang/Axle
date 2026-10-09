@@ -195,6 +195,54 @@ pub(crate) fn teardown() {
     MESSAGE_BUF.with(|cell| cell.borrow_mut().release());
 }
 
+/// One execution context's placeholder and message buffer, parked while
+/// another context runs on the thread.
+///
+/// A `catch e` bound to a native throw holds the placeholder's thread-local
+/// *address*, which a parked context and a throwing sibling would share;
+/// [`swap_payload`] at every switch gives each context the cell as it left it.
+///
+/// Living in a task's heap block, it can carry the `Drop` the thread-local
+/// deliberately does not: a block dropped with a buffer parked on it frees it.
+pub(crate) struct SavedPayload {
+    placeholder: ExceptionPayload,
+    buf: MsgBuf,
+}
+
+impl SavedPayload {
+    /// The state of a context that has never thrown.
+    pub(crate) const fn empty() -> SavedPayload {
+        SavedPayload {
+            placeholder: ExceptionPayload {
+                message: ptr::null(),
+                type_id: NO_CLASS_ID as i32,
+            },
+            buf: MsgBuf::EMPTY,
+        }
+    }
+}
+
+impl Drop for SavedPayload {
+    fn drop(&mut self) {
+        self.buf.release();
+    }
+}
+
+/// Exchange this thread's placeholder and message buffer with `saved`.
+///
+/// Called on both sides of a context switch with the same `saved`, so a pair
+/// of calls is a round trip: the leaving context's state ends up in `saved`
+/// and the entering one's in the thread-local cells.
+pub(crate) fn swap_payload(saved: &mut SavedPayload) {
+    PLACEHOLDER.with(|cell| {
+        // SAFETY: thread-local, and no reference to the placeholder is live:
+        // its only readers are the field GEPs of the generated code running on
+        // this thread, and none runs while the thread is between two contexts.
+        unsafe { core::ptr::swap(cell.get(), &mut saved.placeholder) }
+    });
+    MESSAGE_BUF.with(|cell| core::mem::swap(&mut *cell.borrow_mut(), &mut saved.buf));
+}
+
 /// Byte size of the string length header (`marshal::alloc_string_raw`).
 const STRING_HEADER: usize = limits::STRING_HEADER_SIZE as usize;
 

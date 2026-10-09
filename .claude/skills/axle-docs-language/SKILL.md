@@ -1,6 +1,6 @@
 ---
 name: axle-docs-language
-description: "The Axle *user-facing* language surface — what a programmer writes: declarations and visibility, types, classes vs structs, traits / `match type` / `@derive`, enums and `match`, operators and control flow, exceptions and `!` effect sets, modules and `use`, concurrency and closures syntax, `Closeable` resources and annotations, C interop / `axle.toml` crates, and what parses but is not implemented. Load when writing or reviewing `.axle` code, `tests/samples/`, `docs/` user pages, or a new stdlib surface."
+description: "The Axle *user-facing* language surface — what a programmer writes: declarations and visibility, types, classes vs structs, traits / `match type` / `@derive`, enums and `match`, operators and control flow, exceptions and `!` effect sets, modules and `use`, concurrency (`spawn`, `async fn`, `Thread`) and closures syntax, `Closeable` resources and annotations, C interop (`extern` blocks, `@target`, callbacks) / `axle.toml` crates, and what parses but is not implemented. Load when writing or reviewing `.axle` code, `tests/samples/`, `docs/` user pages, or a new stdlib surface."
 ---
 
 # Axle — the language, as users see it
@@ -23,7 +23,7 @@ The shipped surface: syntax and observable semantics. Compiler internals are the
 - @.claude/docs/language/expressions-and-control-flow.md — the operator table with precedence and short-circuit rules, plus `if` / `while` / `for` / `defer` / `synchronized`.
 - @.claude/docs/language/exceptions.md — failure in the return type: declaring an error set, how a throw propagates, what `catch` / `finally` do.
 - @.claude/docs/language/modules-and-imports.md — what a `use` line names, how a path is checked against the library it points into, and re-exports.
-- @.claude/docs/language/concurrency-and-closures.md — the two concurrency worlds (`spawn` → `Task<T>`, `async` → `Future<T>`) and the lambda surface whose capture rules tie them together.
+- @.claude/docs/language/concurrency-and-closures.md — the two concurrency backings (`spawn` → `Future<T>`, an `async fn` call → `Future<T>`), what an `async fn` body refuses (E0721–E0726, E0767), the `Thread` class and its `.join()`, and the lambda surface whose capture rules tie them together.
 - @.claude/docs/language/resources-and-annotations.md — `Closeable` and the release contract E0511 enforces, plus `@upsert` (which container methods probe / read a slot / write one).
 - @.claude/docs/language/interop-and-crates.md — `extern "C"` / `@link(symbol = …)` / `ptr<T>` / `unsafe` at the C boundary, `extern … from` blocks and the `@target` they admit, C callbacks, and how `axle.toml` packages a crate and resolves dependencies.
 - @.claude/docs/language/unimplemented.md — surface the parser accepts and sema rejects with a specific code (E0700–E0709): reserved shapes, not bugs.

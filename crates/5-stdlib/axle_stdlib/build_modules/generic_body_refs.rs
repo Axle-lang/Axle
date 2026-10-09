@@ -30,8 +30,8 @@ use super::metadata::type_name_of;
 /// Panics (failing the build) when the body reaches an id the name table
 /// cannot portably carry — a `LambdaId` (the lambda subprogram lives in a
 /// separate table, not in the carried body) or a `GlobalId` (program-relative,
-/// absent from `GenericBodyRefs`). No generic stdlib class uses either today;
-/// the guard turns a future silent mis-remap into an actionable build error.
+/// absent from `GenericBodyRefs`). The guard turns what would be a silent
+/// mis-remap into an actionable build error.
 pub(crate) fn collect_generic_body_refs(
     hir: &axle_hir::HirProgram,
     f: &axle_hir::HirFunction,
@@ -272,8 +272,8 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
             | K::Spawn(_)
             | K::AsyncBlock(_)
             | K::Await(_)
-            | K::TaskIsAlive(_)
-            | K::FutureIsDone(_)
+            | K::HandleIsDone(_)
+            | K::HandleIsAlive(_)
             | K::AwaitTimeout(_)
             | K::EnvCapture(_)
             | K::Error => {}
@@ -380,7 +380,6 @@ fn collect_user_ids(ty: &axle_hir::HirType, f: &mut impl FnMut(axle_hir::TypeId)
         | T::Borrow(i)
         | T::Nullable(i)
         | T::Range(i)
-        | T::Task(i)
         | T::Future(i) => collect_user_ids(i, f),
         T::ArenaRef(i, _) => collect_user_ids(i, f),
         T::Array { elem, .. } => collect_user_ids(elem, f),

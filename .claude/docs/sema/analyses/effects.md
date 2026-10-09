@@ -44,11 +44,11 @@ the set, and every `new Derived()` skips its poll while the base ctor's
 exception crosses it unseen. The edge is the same one `nofree` and the
 `alwaysinline` cycle search read, so the omission costs more than a poll.
 
-A `HirCallTarget::Lambda`, `Import` or `Indirect` target taints the calling
-function **conservatively** (`may_throw = true`): a lambda body is opaque to
-this positional scan, an import is an unresolved cross-module callee, and Axle
-has no points-to analysis over function values — so the concrete
-throws-behaviour is unknown here. Assuming it non-throwing would let the caller
+A `HirCallTarget::Import` or `Indirect` target taints the calling
+function **conservatively** (`may_throw = true`): an import is an unresolved
+cross-module callee, and Axle has no points-to analysis over function values —
+a lambda or function value called through `Indirect` included — so the
+concrete throws-behaviour is unknown here. Assuming it non-throwing would let the caller
 skip its post-call unwind poll and swallow an exception, so the unknown cases
 err toward tainting.
 
@@ -84,13 +84,31 @@ which is exactly what a shared resolution that decided for both would have made
 impossible.
 
 **Shape.** One body walk per function collects both the seed predicate (`throws T`
-/ a direct throw / an unresolved method or ctor) and its statically known
+/ a direct throw / an `await` or `timeout` — the consumed handle re-raises its
+body's exception — / a launch, which raises when the platform refuses it / an
+unresolved method or ctor) and its statically known
 callees; the fixpoint then propagates over the *inverse* call graph through
 `axle_sema_kernel::dataflow::propagate`, so each function id enters the worklist
 at most once and no body is re-walked — `O(N + E)` in the function and call-edge
 counts, not quadratic in call-graph depth. Builtins, runtime calls, lambdas and
 imports are added conservatively: they go through call paths that never reach
 `lower_llvm_call`, so they gate no poll.
+
+A verb whose call **re-raises an exception its producer captured** seeds
+without an edge, from the callee's own registration. `Thread.join` waits for the
+thread body, then re-stashes onto the joining thread whatever that body threw.
+The declared `!` set cannot carry it — it names only `IllegalStateException`,
+`join`'s own refusal, while the class the body chose is unknown to the joining
+site, exactly as it is to an `await` — so that set says nothing about the
+body's raise, and reading it as the whole answer is what would drop the poll
+after `t.join()` the day the declaration changed. The fact is
+`HirProgram::reraises_captured_exception`, a set of
+`FunctionId`s populated where the verb is synthesised
+(`hir_builder::stdlib_class::native_fn`, the one place holding both the class and
+the method name) and keyed on `naming::{THREAD_TYPE_NAME, THREAD_JOIN_METHOD}`.
+Seeding the **callee** is what carries the taint to an intermediary
+`fn helper() { t.join(); }`; a per-call-site fact would leave the helper's own
+callers believing it cannot throw.
 
 **Who reads it, and what each turns it into.** The set is not only codegen's
 poll: `hir_analyses::memory::ctor_init` reads it as `ctor_inits_all` — a
@@ -99,9 +117,9 @@ cannot drops it — and `hir_passes::branch_outline` (`&& !f.may_throw`) and
 `licm`'s hoist gate both refuse a call that may raise. A rule that adds or
 removes a member therefore moves a `memset` and two optimisation opportunities
 in the same step as the poll, which is why the seeding rule above is stated
-here rather than only at the reader a change is aimed at. `licm` runs before
-phase 3 and needs the verdict then, so it takes its own snapshot through this
-same `compute`; the phase-3 table recomputes it on the final HIR, superseding
+here rather than only at the reader a change is aimed at. `licm` and
+`branch_outline` run before phase 3 and need the verdict then, so each takes its
+own snapshot through this same `compute`; the phase-3 table recomputes it on the final HIR, superseding
 that snapshot for every reader below.
 
 Codegen uses it to skip the `axle_has_exception()` post-call poll when
@@ -194,7 +212,7 @@ reason those combinators are.
 deeper write-through / escape walker. `InaccessibleMemRead` and
 `ArgAndInaccessibleMem` are not produced by this classifier: they are the
 runtime-registrar shapes stamped codegen-side on runtime FFI declarations
-(`optimization/attrs/runtime_attrs/catalog.rs`), carried on the same `MemoryEffect`
+(`optimization/attrs/runtime_attrs/catalogue.rs`), carried on the same `MemoryEffect`
 enum.
 
 ## `hir_analyses/effects/termination/`
@@ -364,6 +382,14 @@ so the Rust-side `Vec<u8>` buffer is released without the user typing the call.
 
 Strings borrowed at the FFI surface (constant pointer, no `_owned` suffix on the
 shim) are flagged `false` and skip the free.
+
+The flag is withheld from any candidate whose buffer may outlive the release —
+reassigned, returned, parked in a longer-lived location, or handed to a callee
+that retains it. One exception, scoped to an `async fn`: a local handed to a
+`throw`'s exception keeps the flag, because the coroutine frame owns the release
+through its teardown descriptor (and clears the slot as the throw hands the
+buffer on). In a synchronous body the exit sweep would free a buffer the caught
+exception still reads, so the disqualifier stands there.
 
 The analysis is the symmetric counterpart of the [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md) pass: ownership decisions for the FFI surface are computed once here and consumed verbatim by codegen — no re-derivation at the call site.
 

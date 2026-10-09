@@ -12,7 +12,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirProgram, TypeId};
+use axle_hir::{
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmtKind, TypeId, TypeIndices,
+};
 
 use super::edge::CallEdge;
 
@@ -140,6 +142,63 @@ impl CtorIndex {
             }
         }
     }
+}
+
+/// Class `TypeId` → its destructor's `FunctionId`, built once.
+///
+/// The destructor a compiler-inserted teardown runs is named by the class, not
+/// by a call site, so a reader of call sites alone never sees the body.
+#[derive(Debug)]
+pub struct DtorIndex {
+    by_class: HashMap<TypeId, FunctionId>,
+}
+
+impl DtorIndex {
+    /// Index every class' destructor, through the one registry the program
+    /// resolves them by.
+    pub fn build(program: &HirProgram) -> Self {
+        Self {
+            by_class: TypeIndices::compute(program).destructors,
+        }
+    }
+
+    /// The destructor of `class`, when one is registered.
+    pub fn get(&self, class: TypeId) -> Option<FunctionId> {
+        self.by_class.get(&class).copied()
+    }
+}
+
+/// The body a compiler-inserted teardown statement runs on the frame that
+/// executes it: the class destructor of a stack or owned object, or the
+/// handle class's native release. `None` for a statement that runs no
+/// user-visible body.
+pub fn resolve_cleanup_stmt(dtors: &DtorIndex, kind: &HirStmtKind) -> Option<FunctionId> {
+    if let HirStmtKind::StackDtor { class, .. }
+    | HirStmtKind::DropOwnedObject {
+        class_id: Some(class),
+        ..
+    } = kind
+    {
+        return dtors.get(*class);
+    }
+    if let HirStmtKind::CloseStdlibHandle { teardown, .. } = kind {
+        return Some(*teardown);
+    }
+    None
+}
+
+/// The destructor a compiler-inserted `Shared<T>` release runs when it drops
+/// the last reference — over-approximated to every release, since whether it
+/// is the last is decided at run time.
+pub fn resolve_cleanup_expr(dtors: &DtorIndex, kind: &HirExprKind) -> Option<FunctionId> {
+    if let HirExprKind::RefcountDec {
+        class_id: Some(class),
+        ..
+    } = kind
+    {
+        return dtors.get(*class);
+    }
+    None
 }
 
 /// Classify one call target.

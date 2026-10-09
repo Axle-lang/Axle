@@ -181,8 +181,8 @@ fn lower_kind<'ctx, 'hir>(
             class_id,
             atomicity,
             nullability,
-            last_drop,
             inner,
+            last_drop,
         } => refcount::refcount_dec(cg, *class_id, *atomicity, *nullability, *last_drop, inner),
         HirExprKind::ShareOwned(inner) => transitions::emit_share_owned(cg, inner, &expr.ty),
         HirExprKind::TryUnwrapShared(u) => transitions::emit_try_unwrap(cg, u, &expr.ty),
@@ -195,13 +195,13 @@ fn lower_kind<'ctx, 'hir>(
         }
         HirExprKind::StringConcat { parts } => strings::string_concat(cg, parts),
 
-        HirExprKind::Spawn(inner) => concurrency::spawn_expr(cg, inner),
+        HirExprKind::Spawn(spawn) => concurrency::spawn_expr(cg, spawn),
         HirExprKind::AsyncBlock(b) => stubs::async_block(cg, b),
         HirExprKind::Await(a) => {
-            concurrency::await_expr(cg, &a.future, a.runtime, &expr.ty, a.unwind.replay())
+            concurrency::await_expr(cg, &a.future, &expr.ty, a.unwind.replay())
         }
-        HirExprKind::TaskIsAlive(task) => concurrency::task_is_alive(cg, task),
-        HirExprKind::FutureIsDone(fut) => concurrency::future_is_done(cg, fut),
+        HirExprKind::HandleIsDone(handle) => concurrency::handle_is_done(cg, handle),
+        HirExprKind::HandleIsAlive(handle) => concurrency::handle_is_alive(cg, handle),
         HirExprKind::AwaitTimeout(at) => {
             concurrency::await_timeout(cg, &at.future, &at.millis, &expr.ty, at.unwind.replay())
         }

@@ -14,12 +14,14 @@
 //! "which nodes carry one, and where", and a pass that answered with a shorter
 //! list would leave a site's replay list holding dissolved locals, a mismatched
 //! atomicity, or a released payload the frame teardown frees a second time. The
-//! list lives here once, and the predicate and the carriers are the two
-//! enumerations this module pairs in `set_node_unwind_cleanups`.
+//! list lives here once: `carrier` and `carrier_mut` name, exhaustively,
+//! where each node kind keeps its list, and the predicate and the accessors
+//! all read them.
 
-use axle_hir::ids::CleanupSetId;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirStmt, UnwindCleanups, UnwindEdge};
+use axle_hir::{
+    CallEffect, CleanupSetId, HirExpr, HirExprKind, HirStmt, UnwindCleanups, UnwindEdge,
+};
 
 /// Whether `expr` is a raising site — one whose unwind edge must replay the
 /// owned-local cleanups live around it.
@@ -27,18 +29,10 @@ use axle_hir::{HirExpr, HirExprKind, HirStmt, UnwindCleanups, UnwindEdge};
 /// A call raises because the callee may `throw`; an allocation raises because
 /// the constructor it invokes is an ordinary call; an `await` raises because the
 /// coroutine or thread it consumes may complete exceptionally, and a timed one
-/// also because the deadline throws `TimeoutException`.
+/// also because the deadline throws `TimeoutException`; a `spawn` raises because
+/// the platform may refuse it the stack, fault handler or thread it needs.
 pub fn carries_unwind_edge(expr: &HirExpr) -> bool {
-    matches!(
-        expr.kind,
-        HirExprKind::Call(_)
-            | HirExprKind::HeapAlloc(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::Await(_)
-            | HirExprKind::AwaitTimeout(_)
-    )
+    !matches!(carrier(&expr.kind), Carrier::Quiet)
 }
 
 /// Whether evaluating `expr` can leave the frame before it yields its value —
@@ -83,40 +77,27 @@ pub fn subtree_unwinds(expr: &HirExpr) -> bool {
     walk.found
 }
 
-/// Stamp `stmts` as the cleanups `expr`'s unwind edge replays, in the set `id`,
-/// for every node shape [`carries_unwind_edge`] accepts. A node that carries no
-/// edge is left untouched; an empty list stores nothing, so a site with no live
-/// owned local stays in its unstamped state.
-///
-/// `id` is the caller's: `drop_insertion` interns one per distinct release list
-/// so two sites replaying the same list branch to one arm, and a pass editing an
-/// already-stamped site passes the set it carries rather than a new one — a
-/// list loosened from its set would replay under an arm that does not match.
+/// Stamp `stmts` as the cleanups `expr`'s unwind edge replays, for every node
+/// shape [`carries_unwind_edge`] accepts. A node that carries no edge is left
+/// untouched; an empty list stores nothing, so a site with no live owned local
+/// stays in its unstamped state.
 pub fn set_node_unwind_cleanups(expr: &mut HirExpr, stmts: &[HirStmt], id: CleanupSetId) {
-    match &mut expr.kind {
-        HirExprKind::Call(c) => {
-            if stmts.is_empty() {
-                return;
+    match carrier_mut(&mut expr.kind) {
+        CarrierMut::Call(effect) => {
+            if !stmts.is_empty() {
+                effect.site_mut().unwind_cleanups = UnwindCleanups {
+                    stmts: stmts.to_vec(),
+                    id,
+                };
             }
-            c.effect.site_mut().unwind_cleanups = UnwindCleanups {
-                stmts: stmts.to_vec(),
-                id,
-            };
         }
-        HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
-            a.unwind.set(stmts.to_vec(), id);
-        }
-        HirExprKind::ArenaAlloc(a) => a.unwind.set(stmts.to_vec(), id),
-        HirExprKind::Await(a) => a.unwind.set(stmts.to_vec(), id),
-        HirExprKind::AwaitTimeout(a) => a.unwind.set(stmts.to_vec(), id),
-        _ => {}
+        CarrierMut::Edge(edge) => edge.set(stmts.to_vec(), id),
+        CarrierMut::Quiet => {}
     }
-    // The predicate and the carrier are two enumerations of one set, and only
-    // this pairing keeps them equal: a raising shape added to the predicate but
-    // not here would key a snapshot the node cannot hold, so its unwind edge
-    // would replay nothing while the walk believed it had stamped one.
+    // The two views enumerate one set; a shape only the shared one named would
+    // take the stamp nowhere and replay nothing.
     debug_assert!(
-        stmts.is_empty() || !carries_unwind_edge(expr) || node_unwind_cleanups_mut(expr).is_some(),
+        stmts.is_empty() || !carries_unwind_edge(expr) || node_unwind_cleanups(expr).is_some(),
         "a raising node the predicate accepts must accept the stamp"
     );
 }
@@ -125,47 +106,247 @@ pub fn set_node_unwind_cleanups(expr: &mut HirExpr, stmts: &[HirStmt], id: Clean
 /// reader never confuses a site with nothing to replay for a site whose replay
 /// list is empty.
 pub fn node_unwind_cleanups(expr: &HirExpr) -> Option<&[HirStmt]> {
-    match &expr.kind {
-        HirExprKind::Call(c) => {
-            let site = c.effect.site.as_ref()?;
+    match carrier(&expr.kind) {
+        Carrier::Call(effect) => {
+            let site = effect.site.as_ref()?;
             if site.unwind_cleanups.stmts.is_empty() {
                 return None;
             }
             Some(site.unwind_cleanups.stmts.as_slice())
         }
-        HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
-            stamped_cleanups(&a.unwind)
-        }
-        HirExprKind::ArenaAlloc(a) => stamped_cleanups(&a.unwind),
-        HirExprKind::Await(a) => stamped_cleanups(&a.unwind),
-        HirExprKind::AwaitTimeout(a) => stamped_cleanups(&a.unwind),
-        _ => None,
+        Carrier::Edge(edge) => stamped_cleanups(edge),
+        Carrier::Quiet => None,
     }
+}
+
+/// Whether an edit of a replay list keeps the set identity the list was
+/// stamped with.
+#[derive(Clone, Copy)]
+enum SetIdentity {
+    /// The edit is applied to every site of the set.
+    Keep,
+    /// The edit is this site's alone.
+    Drop,
 }
 
 /// The cleanups `expr` already carries, as the backing list a rewrite mutates
 /// in place — `None` when it carries none, so a caller that splices statements
 /// into the list never materialises one on a site that has nothing to replay.
 ///
+/// For an edit **this site alone** receives: the list's set identity is
+/// dropped, so the site is no longer one its former twins share an arm with.
+/// An edit applied to every site of a set goes through
+/// [`node_unwind_cleanups_mut_keeping_set`].
+///
 /// A walker that must add a statement to the list (splice a null after a
 /// release) or redirect a `Local` read onto a frame field needs the list as a
 /// `Vec`, not a slice: only the owned list can grow.
 pub fn node_unwind_cleanups_mut(expr: &mut HirExpr) -> Option<&mut Vec<HirStmt>> {
-    match &mut expr.kind {
-        HirExprKind::Call(c) => {
-            let site = c.effect.site.as_mut()?;
+    stamped_list_mut(expr, SetIdentity::Drop)
+}
+
+/// [`node_unwind_cleanups_mut`] for an edit the caller applies to **every site
+/// of a set** — a function of the statement, or of the binding it names, and
+/// never of where the site sits. The identity is kept and the caller answers for
+/// it; see [`UnwindEdge::cleanups_mut_keeping_set`].
+pub fn node_unwind_cleanups_mut_keeping_set(expr: &mut HirExpr) -> Option<&mut Vec<HirStmt>> {
+    stamped_list_mut(expr, SetIdentity::Keep)
+}
+
+fn stamped_list_mut(expr: &mut HirExpr, identity: SetIdentity) -> Option<&mut Vec<HirStmt>> {
+    match carrier_mut(&mut expr.kind) {
+        CarrierMut::Call(effect) => {
+            let site = effect.site.as_mut()?;
             if site.unwind_cleanups.stmts.is_empty() {
                 return None;
             }
+            if matches!(identity, SetIdentity::Drop) {
+                site.unwind_cleanups.id = CleanupSetId::UNSHAREABLE;
+            }
             Some(&mut site.unwind_cleanups.stmts)
         }
-        HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
-            stamped_cleanups_mut(&mut a.unwind)
+        CarrierMut::Edge(edge) => {
+            if edge.is_empty() {
+                return None;
+            }
+            Some(match identity {
+                SetIdentity::Keep => edge.cleanups_mut_keeping_set(),
+                SetIdentity::Drop => edge.cleanups_mut(),
+            })
         }
-        HirExprKind::ArenaAlloc(a) => stamped_cleanups_mut(&mut a.unwind),
-        HirExprKind::Await(a) => stamped_cleanups_mut(&mut a.unwind),
-        HirExprKind::AwaitTimeout(a) => stamped_cleanups_mut(&mut a.unwind),
-        _ => None,
+        CarrierMut::Quiet => None,
+    }
+}
+
+/// Where one node kind keeps its replay list.
+enum Carrier<'a> {
+    /// A call: the list rides the call's effect site.
+    Call(&'a CallEffect),
+    /// An allocation, an `await` or a `spawn`: the list is the node's edge.
+    Edge(&'a UnwindEdge),
+    /// The node raises nothing, so it has no list to keep.
+    Quiet,
+}
+
+/// [`Carrier`], for a pass that edits the list.
+enum CarrierMut<'a> {
+    Call(&'a mut CallEffect),
+    Edge(&'a mut UnwindEdge),
+    Quiet,
+}
+
+/// Where `kind` keeps its replay list. Exhaustive, so a kind added to the HIR
+/// is classified here before anything compiles — a raising kind read as
+/// [`Carrier::Quiet`] would replay nothing on its unwind edge.
+fn carrier(kind: &HirExprKind) -> Carrier<'_> {
+    match kind {
+        HirExprKind::Call(c) => Carrier::Call(&c.effect),
+        HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
+            Carrier::Edge(&a.unwind)
+        }
+        HirExprKind::ArenaAlloc(a) => Carrier::Edge(&a.unwind),
+        HirExprKind::Await(a) => Carrier::Edge(&a.unwind),
+        HirExprKind::AwaitTimeout(a) => Carrier::Edge(&a.unwind),
+        HirExprKind::Spawn(s) => Carrier::Edge(&s.unwind),
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::FloatLiteral(_)
+        | HirExprKind::BoolLiteral(_)
+        | HirExprKind::CharLiteral(_)
+        | HirExprKind::StringLiteral(_)
+        | HirExprKind::NullLiteral
+        | HirExprKind::Local(_)
+        | HirExprKind::Param(_)
+        | HirExprKind::Global(_)
+        | HirExprKind::Field(_)
+        | HirExprKind::SafeField(_)
+        | HirExprKind::Index(_)
+        | HirExprKind::ArrayLen(_)
+        | HirExprKind::ScopedPath { .. }
+        | HirExprKind::EnumCtor { .. }
+        | HirExprKind::SelfExpr
+        | HirExprKind::ArithBinary(_)
+        | HirExprKind::CmpBinary(_)
+        | HirExprKind::LogicBinary(_)
+        | HirExprKind::BitBinary(_)
+        | HirExprKind::RangeBinary(_)
+        | HirExprKind::StringConcat { .. }
+        | HirExprKind::Unary(_)
+        | HirExprKind::MallocArray(_)
+        | HirExprKind::StructInit(_)
+        | HirExprKind::ArrayInit(_)
+        | HirExprKind::HeapArrayInit { .. }
+        | HirExprKind::ArrayRepeat { .. }
+        | HirExprKind::ArrayConcat { .. }
+        | HirExprKind::TupleInit(_)
+        | HirExprKind::TupleAccess { .. }
+        | HirExprKind::Block(_)
+        | HirExprKind::Ternary(_)
+        | HirExprKind::Match(_)
+        | HirExprKind::MatchType(_)
+        | HirExprKind::NullCoalesce(_)
+        | HirExprKind::Assign(_)
+        | HirExprKind::Compound(_)
+        | HirExprKind::IncDec(_)
+        | HirExprKind::Deref(_)
+        | HirExprKind::AddrOf(_)
+        | HirExprKind::RefcountInc { .. }
+        | HirExprKind::RefcountDec { .. }
+        | HirExprKind::ShareOwned(_)
+        | HirExprKind::TryUnwrapShared(_)
+        | HirExprKind::Downgrade(_)
+        | HirExprKind::UpgradeWeak(_)
+        | HirExprKind::WeakDec(_)
+        | HirExprKind::LayoutQuery(_)
+        | HirExprKind::Cast(_)
+        | HirExprKind::TypeCheck(_)
+        | HirExprKind::AsyncBlock(_)
+        | HirExprKind::HandleIsDone(_)
+        | HirExprKind::HandleIsAlive(_)
+        | HirExprKind::CoroCreate(_)
+        | HirExprKind::JoinCreate(_)
+        | HirExprKind::Lambda(_)
+        | HirExprKind::FnValue(_)
+        | HirExprKind::Closure(_)
+        | HirExprKind::EnvCapture(_)
+        | HirExprKind::Prefetch(_)
+        | HirExprKind::Error => Carrier::Quiet,
+    }
+}
+
+/// [`carrier`], mutably. The same enumeration, kept beside it so the two are
+/// read together; `set_node_unwind_cleanups` asserts they agree.
+fn carrier_mut(kind: &mut HirExprKind) -> CarrierMut<'_> {
+    match kind {
+        HirExprKind::Call(c) => CarrierMut::Call(&mut c.effect),
+        HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
+            CarrierMut::Edge(&mut a.unwind)
+        }
+        HirExprKind::ArenaAlloc(a) => CarrierMut::Edge(&mut a.unwind),
+        HirExprKind::Await(a) => CarrierMut::Edge(&mut a.unwind),
+        HirExprKind::AwaitTimeout(a) => CarrierMut::Edge(&mut a.unwind),
+        HirExprKind::Spawn(s) => CarrierMut::Edge(&mut s.unwind),
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::FloatLiteral(_)
+        | HirExprKind::BoolLiteral(_)
+        | HirExprKind::CharLiteral(_)
+        | HirExprKind::StringLiteral(_)
+        | HirExprKind::NullLiteral
+        | HirExprKind::Local(_)
+        | HirExprKind::Param(_)
+        | HirExprKind::Global(_)
+        | HirExprKind::Field(_)
+        | HirExprKind::SafeField(_)
+        | HirExprKind::Index(_)
+        | HirExprKind::ArrayLen(_)
+        | HirExprKind::ScopedPath { .. }
+        | HirExprKind::EnumCtor { .. }
+        | HirExprKind::SelfExpr
+        | HirExprKind::ArithBinary(_)
+        | HirExprKind::CmpBinary(_)
+        | HirExprKind::LogicBinary(_)
+        | HirExprKind::BitBinary(_)
+        | HirExprKind::RangeBinary(_)
+        | HirExprKind::StringConcat { .. }
+        | HirExprKind::Unary(_)
+        | HirExprKind::MallocArray(_)
+        | HirExprKind::StructInit(_)
+        | HirExprKind::ArrayInit(_)
+        | HirExprKind::HeapArrayInit { .. }
+        | HirExprKind::ArrayRepeat { .. }
+        | HirExprKind::ArrayConcat { .. }
+        | HirExprKind::TupleInit(_)
+        | HirExprKind::TupleAccess { .. }
+        | HirExprKind::Block(_)
+        | HirExprKind::Ternary(_)
+        | HirExprKind::Match(_)
+        | HirExprKind::MatchType(_)
+        | HirExprKind::NullCoalesce(_)
+        | HirExprKind::Assign(_)
+        | HirExprKind::Compound(_)
+        | HirExprKind::IncDec(_)
+        | HirExprKind::Deref(_)
+        | HirExprKind::AddrOf(_)
+        | HirExprKind::RefcountInc { .. }
+        | HirExprKind::RefcountDec { .. }
+        | HirExprKind::ShareOwned(_)
+        | HirExprKind::TryUnwrapShared(_)
+        | HirExprKind::Downgrade(_)
+        | HirExprKind::UpgradeWeak(_)
+        | HirExprKind::WeakDec(_)
+        | HirExprKind::LayoutQuery(_)
+        | HirExprKind::Cast(_)
+        | HirExprKind::TypeCheck(_)
+        | HirExprKind::AsyncBlock(_)
+        | HirExprKind::HandleIsDone(_)
+        | HirExprKind::HandleIsAlive(_)
+        | HirExprKind::CoroCreate(_)
+        | HirExprKind::JoinCreate(_)
+        | HirExprKind::Lambda(_)
+        | HirExprKind::FnValue(_)
+        | HirExprKind::Closure(_)
+        | HirExprKind::EnvCapture(_)
+        | HirExprKind::Prefetch(_)
+        | HirExprKind::Error => CarrierMut::Quiet,
     }
 }
 
@@ -177,23 +358,13 @@ fn stamped_cleanups(edge: &UnwindEdge) -> Option<&[HirStmt]> {
     Some(edge.cleanups())
 }
 
-/// The stamped list of `edge`, or `None` when it is unstamped. Guards the
-/// allocating [`UnwindEdge::cleanups_mut`] so probing an unstamped edge does not
-/// turn it into a stamped-but-empty one.
-fn stamped_cleanups_mut(edge: &mut UnwindEdge) -> Option<&mut Vec<HirStmt>> {
-    if edge.is_empty() {
-        return None;
-    }
-    Some(edge.cleanups_mut())
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArenaId, ArithOp, AwaitRuntime, CallEffect, FunctionId, HirAllocStrategy, HirAllocation,
+        ArenaId, ArithOp, CallEffect, FunctionId, HirAllocStrategy, HirAllocation,
         HirArenaAllocation, HirArithBinary, HirAwait, HirAwaitTimeout, HirBlock, HirCallExpr,
-        HirCallTarget, HirNodeId, HirStmtKind, HirType, TypeId,
+        HirCallTarget, HirNodeId, HirSpawn, HirStmtKind, HirType, TypeId,
     };
 
     use super::*;
@@ -221,7 +392,9 @@ mod tests {
         vec![HirStmt::new(HirStmtKind::Break, sp())]
     }
 
-    fn future() -> Box<HirExpr> {
+    /// The expression a payload carries in an operand position — the future an
+    /// `await` consumes, the call a `spawn` launches.
+    fn operand() -> Box<HirExpr> {
         Box::new(expr(HirExprKind::NullLiteral))
     }
 
@@ -246,15 +419,15 @@ mod tests {
                 finalizer: None,
             })),
             expr(HirExprKind::Await(HirAwait {
-                future: future(),
-                runtime: AwaitRuntime::Coro,
+                future: operand(),
                 unwind: Default::default(),
             })),
             expr(HirExprKind::AwaitTimeout(HirAwaitTimeout {
-                future: future(),
-                millis: future(),
+                future: operand(),
+                millis: operand(),
                 unwind: Default::default(),
             })),
+            expr(HirExprKind::Spawn(HirSpawn::task(operand()))),
         ]
     }
 
@@ -288,6 +461,43 @@ mod tests {
             let owned = node_unwind_cleanups_mut(&mut node).map(|c| c.len());
             assert_eq!(shared, owned);
             assert_eq!(shared, Some(1));
+        }
+    }
+
+    fn stamped_set(node: &HirExpr) -> CleanupSetId {
+        match carrier(&node.kind) {
+            Carrier::Call(effect) => effect.unwind_replay().set,
+            Carrier::Edge(edge) => edge.replay().set,
+            Carrier::Quiet => CleanupSetId::UNSHAREABLE,
+        }
+    }
+
+    #[test]
+    fn test_site_alone_edit_drops_the_set_identity_on_every_carrier() {
+        for mut node in every_raising_node() {
+            set_node_unwind_cleanups(&mut node, &one_cleanup(), CleanupSetId::shared(1));
+            assert_eq!(
+                stamped_set(&node),
+                CleanupSetId::shared(1),
+                "{:?}",
+                node.kind
+            );
+            node_unwind_cleanups_mut(&mut node);
+            assert!(!stamped_set(&node).is_shared(), "{:?}", node.kind);
+        }
+    }
+
+    #[test]
+    fn test_every_site_edit_keeps_the_set_identity_on_every_carrier() {
+        for mut node in every_raising_node() {
+            set_node_unwind_cleanups(&mut node, &one_cleanup(), CleanupSetId::shared(1));
+            node_unwind_cleanups_mut_keeping_set(&mut node);
+            assert_eq!(
+                stamped_set(&node),
+                CleanupSetId::shared(1),
+                "{:?}",
+                node.kind
+            );
         }
     }
 

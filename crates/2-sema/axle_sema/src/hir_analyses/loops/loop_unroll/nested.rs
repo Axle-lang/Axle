@@ -142,11 +142,12 @@ mod tests {
     fn test_contains_heavy_inner_loop_inside_synchronized_is_false() {
         // The detector deliberately does not descend into a
         // `Synchronized` body — locks the documented non-descent.
-        use axle_hir::HirSynchronizedStmt;
+        use axle_hir::{HirSynchronizedStmt, MonitorExclusion};
         let sync = HirStmt::new(
             HirStmtKind::Synchronized(HirSynchronizedStmt {
-                lock: None,
+                lock: bool_lit(),
                 body: block_with(vec![while_stmt()]),
+                exclusion: MonitorExclusion::default(),
             }),
             Span::dummy(),
         );

@@ -131,21 +131,58 @@ extern "C" from "user32" {
 Expands to exactly the declarations the long form produces — the same AST
 node, under the block's ABI, each member parsing its own annotations — plus
 the one thing the long form cannot say: which library the symbols come
-from. That reaches the link line as
-`HirProgram::link_libs` — sema derives the list from the declarations that
-survive target selection — beside whatever `axle.toml`'s `[link]` and
-`--link-lib` already asked for.
+from. Each member records it in `FunctionDecl::extern_from`
+(`ExternBlockOrigin`: the library, and how many of the member's leading
+annotations the block wrote), and that is the library's only carrier: the AST has
+no list of them, so a block with no member imports nothing and links nothing. The
+count is what lets the formatter print the block's annotations on the block head
+and group only the members that share them.
+
+The parser reads a declaration's annotations once, ahead of deciding whether
+a block follows (`Parser::parse_top_level_item`), and hands them to the block
+parser or the ordinary declaration parser — one reading of the annotation
+grammar for both.
+
+Annotations written on the block are written on every member, ahead of the
+member's own (`parse_extern_block`), and **`@target` is the only one a block
+admits**. A selection said of every member is what a block means; a binding —
+`@link(symbol = …)`, or any other annotation — names one declaration and would
+silently name them all, so on a block it is E0012. (`@wait`, which the stdlib
+alone may write, is refused on a block the same way; in a program it is not a
+known name at all, E0011.) The block layer is
+held to a site of its own (`Site::ExternBlock`) and the member's own
+annotations to the member's site, so the two layers are checked apart.
+`@target` on the block therefore selects the block: `target_filter` drops every
+member for another target. A member's own `@target` narrows the block's —
+`Selection::holds` requires every `@target` a declaration carries — and, being
+on a different layer, is not the same annotation written twice. Both
+`target_filter` and `annotation_check` report a malformed block annotation once,
+not once per member it was copied onto (`annotation::dedup_repeated`: the same
+span and message is one finding).
+
+The link line is derived from what survives that selection, once:
+`hir_builder::passes::link_libs::named_by` reads the `extern_from.lib` of the
+filtered programs — first occurrence first, each library once — and the
+`axle_sema` entry point publishes it as `HirProgram::link_libs`
+(`hir_builder::api::with_link_libs`, through the field's one write door
+`HirProgram::set_link_libs`, after the pass schedule, so no pass sees a
+half-written list). A library whose
+every declaration the target dropped is therefore absent. The driver reads that
+field and derives nothing
+(`PipelineOptions::spend_program_link_libs`), beside whatever `axle.toml`'s
+`[link]` and `--link-lib` already asked for.
 
 The library is the **crate's**, and it travels with it: a dependency whose
 block names `gdi32` links `gdi32` into whatever binary uses that dependency,
-without the consumer's manifest repeating it. Every build path collects it —
-both single-crate entry points in `pipeline::emit` (`compile_to_binary_with_opts`
+without the consumer's manifest repeating it. Every build path spends it — both
+single-crate entry points in `pipeline::emit` (`compile_to_binary_with_opts`
 for one source, `compile_emit_unit` for a resolved unit) and the workspace one
-in `pipeline::workspace`, over every member — because the artefact is one
-binary and the linker is asked once. A path that parses the block and does not
-append `HirProgram::link_libs` to the linker's options loses the answer
-silently: the only symptom is an `undefined symbol` at link time, with no
-dependency edge needed to reach it.
+in `pipeline::workspace`, whose one `HirProgram` was lowered from every member
+and so lists every member's — because the artefact is one binary and the linker
+is asked once. A path that lowers the block and does not append
+`HirProgram::link_libs` to the linker's options loses the answer silently: the
+only symptom is an `undefined symbol` at link time, with no dependency edge
+needed to reach it.
 
 ### Callbacks
 

@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// Every atomic-cell method is a hardware instruction at the call site; this
+// holds the answers the native shim gave: the value a counter step hands back
+// is the NEW one, counters wrap, `swap` hands back the OLD one, and a failed
+// compare-and-set leaves the cell alone.
+use std::concurrent::AtomicI32;
+use std::concurrent::AtomicI64;
+use std::concurrent::AtomicBoolean;
+
+fn main() : i32 {
+    let narrow : AtomicI32 = new AtomicI32(2147483647);
+    if (narrow.incrementAndGet() >= 0) { return 1; }
+    if (narrow.decrementAndGet() != 2147483647) { return 2; }
+    if (narrow.addAndGet(-7) != 2147483640) { return 3; }
+    if (narrow.swap(5) != 2147483640) { return 4; }
+    if (narrow.compareAndSet(6, 9)) { return 5; }
+    if (narrow.get() != 5) { return 6; }
+
+    let wide : AtomicI64 = new AtomicI64(9223372036854775807);
+    if (wide.incrementAndGet() >= 0) { return 7; }
+    if (wide.decrementAndGet() != 9223372036854775807) { return 8; }
+    wide.set(40);
+    if (wide.addAndGet(2) != 42) { return 9; }
+    if (!wide.compareAndSet(42, 43)) { return 10; }
+    if (wide.get() != 43) { return 11; }
+
+    let flag : AtomicBoolean = new AtomicBoolean(true);
+    if (!flag.get()) { return 12; }
+    flag.set(false);
+    if (flag.get()) { return 13; }
+    if (flag.compareAndSet(true, false)) { return 14; }
+    if (!flag.compareAndSet(false, true)) { return 15; }
+    if (!flag.get()) { return 16; }
+    return 0;
+}

@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// A release the caller holds no acquisition for is refused, and the refusal is
+// an `IllegalStateException` the surface declares — so it reaches this frame's
+// own `catch` instead of waiting, unpolled, for an unrelated call to find it.
+// The lock stays with whoever really holds it.
+//
+// exit codes:
+//   1 — an unheld unlock() was not caught
+//   2 — an unheld readUnlock() was not caught
+//   3 — an unheld writeUnlock() was not caught
+//   4 — a balanced lock / unlock left the lock held
+//   5 — a balanced unlock raised
+use std::concurrent::ReadWriteLock;
+use std::concurrent::ReentrantLock;
+
+fn main() : i32 {
+    let lock : ReentrantLock = new ReentrantLock();
+    let refused : i32 = 1;
+    try {
+        lock.unlock();
+    } catch e : IllegalStateException {
+        refused = 0;
+    }
+    if (refused != 0) { return 1; }
+
+    let rw : ReadWriteLock = new ReadWriteLock();
+    let readRefused : i32 = 2;
+    try {
+        rw.readUnlock();
+    } catch e : IllegalStateException {
+        readRefused = 0;
+    }
+    if (readRefused != 0) { return 2; }
+
+    let writeRefused : i32 = 3;
+    try {
+        rw.writeUnlock();
+    } catch e : IllegalStateException {
+        writeRefused = 0;
+    }
+    if (writeRefused != 0) { return 3; }
+
+    let balanced : i32 = 0;
+    try {
+        lock.lock();
+        lock.unlock();
+        if (lock.isLocked()) { balanced = 4; }
+    } catch e : IllegalStateException {
+        balanced = 5;
+    }
+    return balanced;
+}

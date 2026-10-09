@@ -6,6 +6,6 @@
 use std::ffi::libm::sqrt;
 
 fn main() : i32 {
-    let _f : Task<f64> = spawn sqrt(4.0);
+    let _f : Future<f64> = spawn sqrt(4.0);
     return 0;
 }

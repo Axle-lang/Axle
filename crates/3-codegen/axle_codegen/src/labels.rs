@@ -86,6 +86,23 @@ pub const LL_ARENA_SLOW_NULL_PANIC: &str = "arena.slow.null.panic";
 pub const LL_ARENA_SLOW_NULL_OK: &str = "arena.slow.null.ok";
 pub const LL_ARENA_SLOW_NULL_ABORT: &str = "arena.slow.null.abort";
 pub const LL_ARENA_PHI: &str = "arena.alloc";
+/// The program's four arena operations (`alloc/arena_ops.rs`). Each `SAVE_*` /
+/// `LOAD_*` names the word it moves, spelled apart so a dump tells a `save`
+/// from a `load` of the same word; the GEPs between carry [`LL_NOOP`].
+pub const LL_ARENA_OPS_SAVE_CURSOR: &str = "arena.ops.save.cursor";
+pub const LL_ARENA_OPS_SAVE_CHUNK_BASE: &str = "arena.ops.save.chunk.base";
+pub const LL_ARENA_OPS_SAVE_CHUNK_END: &str = "arena.ops.save.chunk.end";
+pub const LL_ARENA_OPS_SAVE_CHUNKS_LEN: &str = "arena.ops.save.chunks.len";
+pub const LL_ARENA_OPS_SAVE_BIGS_LEN: &str = "arena.ops.save.bigs.len";
+pub const LL_ARENA_OPS_LOAD_CURSOR: &str = "arena.ops.load.cursor";
+pub const LL_ARENA_OPS_LOAD_CHUNK_BASE: &str = "arena.ops.load.chunk.base";
+pub const LL_ARENA_OPS_LOAD_CHUNK_END: &str = "arena.ops.load.chunk.end";
+pub const LL_ARENA_OPS_LOAD_CHUNKS_LEN: &str = "arena.ops.load.chunks.len";
+pub const LL_ARENA_OPS_LOAD_BIGS_LEN: &str = "arena.ops.load.bigs.len";
+/// The `free` handing one blob back, and the prologue call registering the
+/// four operations with the runtime.
+pub const LL_ARENA_OPS_BLOB_FREE: &str = "arena.ops.blob.free";
+pub const LL_ARENA_OPS_REGISTER_CALL: &str = "arena.ops.register";
 pub const LL_MALLOC_ARR: &str = "malloc.arr";
 /// Empty label for void-returning runtime hint calls (THP advice,
 /// allocator metadata, …). LLVM accepts the empty string and won't
@@ -451,7 +468,7 @@ pub const LL_PREFETCH_CONT_BB: &str = "prefetch.cont";
 pub const LL_ELEM_SIZE: &str = "elem.size";
 /// The ABI size of the box a composite `await` result is returned in.
 pub const LL_AWAIT_BOX_SIZE: &str = "await.box.size";
-/// The same, for the box a spawned thread's composite return travels in.
+/// The same, for the box a spawned task's composite return travels in.
 pub const LL_SPAWN_RET_BOX_SIZE: &str = "spawn.ret.box.size";
 /// The ABI size of a coroutine frame.
 pub const LL_CORO_FRAME_SIZE: &str = "coro.frame.size";
@@ -467,15 +484,17 @@ pub const LL_ADDROF_TMP: &str = "addrof.tmp";
 pub const LL_FREE_CALL: &str = "free.call";
 pub const LL_THROW_CALL: &str = "throw.call";
 pub const LL_THROW_MSG: &str = "throw.msg";
-/// Call site freeing a caught exception object at a catch handler's
-/// normal-completion edge (`axle_exception_free`).
+/// Call site freeing a caught exception object at a catch handler exit that
+/// abandons it — its normal-completion edge, an abrupt `return` / `break` /
+/// `continue`, or a `throw` that leaves it (`axle_exception_free`).
 pub const LL_EXCEPTION_FREE_CALL: &str = "exc.free.call";
 
 // ── post-call unwind probe (after a may-throw call returns) ─────────────────
 pub const LL_POST_CALL_UNWIND: &str = "post_call.unwind";
 pub const LL_POST_CALL_CONT: &str = "post_call.cont";
-/// Result of `axle_has_exception()` in the post-call poll — the i1 the
-/// unwind/continue branch tests.
+/// Result of `axle_has_exception()` — the i1 the post-call unwind/continue
+/// branch tests, and the one a spawn thunk tests before boxing or releasing a
+/// result a raising target left undefined.
 pub const LL_HAS_EXCEPTION_CALL: &str = "has_exception.call";
 /// Result of `axle_current_exception_class_id()` — the class id read
 /// (non-clearing) before taking the exception into SSA.
@@ -514,6 +533,7 @@ pub fn ll_try_dispatch_or(i: usize, j: usize) -> String {
 pub const LL_REFCOUNT_INC: &str = "rc.inc";
 pub const LL_REFCOUNT_DEC: &str = "rc.dec";
 pub const LL_REFCOUNT_IS_ZERO: &str = "rc.is_zero";
+pub const LL_REFCOUNT_AT_MOST_LAST: &str = "rc.dec.at_most_last";
 pub const LL_REFCOUNT_DROP_BB: &str = "rc.drop";
 pub const LL_REFCOUNT_END_BB: &str = "rc.end";
 pub const LL_REFCOUNT_DTOR_CALL: &str = "rc.dtor.call";
@@ -538,9 +558,6 @@ pub const LL_REFCOUNT_DEC_UF_PANIC: &str = "rc.dec.uf.panic";
 pub const LL_REFCOUNT_DEC_UF_OK: &str = "rc.dec.uf.ok";
 pub const LL_REFCOUNT_DEC_UF_ABORT: &str = "rc.dec.uf.abort";
 pub const LL_REFCOUNT_IS_LAST_PHI: &str = "rc.dec.is_last";
-/// The `prev <= 1` test the drop diamond branches on: one or zero observed at
-/// the decrement, the only counts whose arm can release the storage.
-pub const LL_REFCOUNT_AT_MOST_LAST: &str = "rc.dec.at_most_last";
 
 // ── own ↔ Shared<T> transitions (alloc/transitions.rs) ───────────────────────
 pub const LL_SHARE_WRAP_FREE: &str = "share.wrap.free";
@@ -1143,41 +1160,47 @@ pub const LL_FFI_STR_PTR: &str = "ffi_str.ptr";
 pub const LL_FFI_STR_FREE_CALL: &str = "ffi_str.free";
 
 // ── Concurrency: spawn / await ───────────────────────────────────────────────
-pub const LL_SPAWN_CALL: &str = "spawn_call";
-pub const LL_AWAIT_CALL: &str = "await_call";
-pub const LL_TASK_IS_ALIVE: &str = "task.is_alive";
+/// The `axle_task_spawn` call site. The launch labels are named apart (and from
+/// [`LL_CORO_CREATE_CALL`]) because they mint different backings into one
+/// handle space, and only the label says which one a dump shows.
+pub const LL_TASK_SPAWN_CALL: &str = "task.spawn";
+/// The `axle_thread_spawn` call site — the OS-thread door.
+pub const LL_THREAD_SPAWN_CALL: &str = "thread.spawn";
+/// The `axle_thread_create` call site — a `Thread::create` launch, prepared
+/// and left for `run()` to start.
+pub const LL_THREAD_CREATE_CALL: &str = "thread.create";
+/// The `axle_await` call site — the one consuming verb of every `Future<T>`.
+pub const LL_HANDLE_AWAIT_CALL: &str = "handle.await";
+/// The `axle_task_is_alive` peek — `t.isAlive()`, the liveness question.
+pub const LL_HANDLE_IS_ALIVE: &str = "handle.is_alive";
+/// The `axle_coro_is_done` peek — the async machine's re-entry guard, the
+/// readiness question.
+pub const LL_HANDLE_IS_DONE: &str = "handle.is_done";
 pub const LL_CORO_FRAME_ALLOC: &str = "coro.frame.alloc";
 pub const LL_CORO_FRAME_PTR: &str = "coro.frame.ptr";
 pub const LL_CORO_STATE_GEP: &str = "coro.state.gep";
 pub const LL_CORO_CREATE_CALL: &str = "coro.create";
-pub const LL_CORO_AWAIT_CALL: &str = "coro.await";
-/// `axle_coro_await` inside a `spawn asyncFn()` thunk — the worker thread
-/// drives the coroutine it just created to completion (thread-per-core).
+/// `axle_coro_await` inside a `spawn asyncFn()` thunk — the task drives the
+/// coroutine it just created to completion on its own task carrier.
 pub const LL_SPAWN_ASYNC_AWAIT: &str = "spawn.async.await";
 pub const LL_TIMER_MS_SEXT: &str = "timer.ms.sext";
-pub const LL_FUTURE_IS_DONE: &str = "future.is_done";
-pub const LL_FUTURE_WAIT_FOR: &str = "future.wait_for";
-pub const LL_FUTURE_CANCEL: &str = "future.cancel";
-pub const LL_RAISE_TIMEOUT: &str = "future.raise_timeout";
+pub const LL_CORO_WAIT_FOR: &str = "coro.wait_for";
+pub const LL_CORO_CANCEL: &str = "coro.cancel";
+pub const LL_RAISE_TIMEOUT: &str = "coro.raise_timeout";
 pub const LL_AWAIT_TIMEOUT_CONSUME: &str = "await.timeout.consume";
 pub const LL_AWAIT_TIMEOUT_EXPIRED: &str = "await.timeout.expired";
 pub const LL_AWAIT_TIMEOUT_MERGE: &str = "await.timeout.merge";
 pub const LL_AWAIT_TIMEOUT_PHI: &str = "await.timeout.phi";
 pub const LL_JOIN_FRAME_ALLOC: &str = "join.frame.alloc";
 pub const LL_JOIN_STATE_GEP: &str = "join.state.gep";
-pub const LL_JOIN_CHILDREN_GEP: &str = "join.children.gep";
-pub const LL_JOIN_COUNT_GEP: &str = "join.count.gep";
-pub const LL_JOIN_JS_GEP: &str = "join.js.gep";
+pub const LL_JOIN_COLLECTOR_GEP: &str = "join.collector.gep";
 pub const LL_JOIN_CREATE_CALL: &str = "join.create";
+pub const LL_JOIN_FRAME_DROPS: &str = "axle.join.frame.drops";
 pub const LL_JOIN_LEN_GEP: &str = "join.len.gep";
 pub const LL_JOIN_RESUME_ENTRY: &str = "join_resume.entry";
-pub const LL_JOIN_RESUME_CHILDREN_LOAD: &str = "join_resume.children";
-pub const LL_JOIN_RESUME_COUNT_LOAD: &str = "join_resume.count";
-pub const LL_JOIN_RESUME_JS_LOAD: &str = "join_resume.js";
-pub const LL_JOIN_RESUME_JS_IS_NULL: &str = "join_resume.js.is_null";
-pub const LL_JOIN_RESUME_BEGIN_BB: &str = "join_resume.begin";
-pub const LL_JOIN_RESUME_BEGIN_CALL: &str = "join_resume.begin.call";
-pub const LL_JOIN_RESUME_STEP_BB: &str = "join_resume.step";
+pub const LL_JOIN_RESUME_COUNT_CALL: &str = "join_resume.count";
+pub const LL_JOIN_RESUME_COLLECTOR_LOAD: &str = "join_resume.collector";
+pub const LL_JOIN_BEGIN_CALL: &str = "join.begin";
 pub const LL_JOIN_RESUME_STEP_CALL: &str = "join_resume.step.call";
 pub const LL_JOIN_RESUME_IS_PENDING: &str = "join_resume.is_pending";
 pub const LL_JOIN_RESUME_SETTLED_BB: &str = "join_resume.settled";
@@ -1185,8 +1208,9 @@ pub const LL_JOIN_RESUME_IS_THREW: &str = "join_resume.is_threw";
 pub const LL_JOIN_RESUME_PENDING_BB: &str = "join_resume.pending";
 pub const LL_JOIN_RESUME_THREW_BB: &str = "join_resume.threw";
 pub const LL_JOIN_RESUME_DONE_BB: &str = "join_resume.done";
-pub const LL_JOIN_RESUME_TAKE_RAW: &str = "join_resume.take_raw";
+pub const LL_JOIN_RESUME_RESULTS_CALL: &str = "join_resume.results";
 pub const LL_JOIN_RESUME_FINISH: &str = "join_resume.finish";
+pub const LL_JOIN_RESUME_COLLECTOR_CLEAR: &str = "join_resume.collector.clear";
 pub const LL_JOIN_RESUME_J_SLOT: &str = "join_resume.j.slot";
 pub const LL_JOIN_RESUME_JV: &str = "join_resume.jv";
 pub const LL_JOIN_RESUME_IN_RANGE: &str = "join_resume.in_range";
@@ -1212,12 +1236,31 @@ pub const LL_SPAWN_RET_ABI64: &str = "spawn_ret_abi64";
 /// [`LL_SPAWN_RET_ABI64`], and named as one for the same reason.
 pub const LL_AWAIT_ABI64: &str = "await_abi64";
 pub const LL_AWAIT_TO_PTR: &str = "await_to_ptr";
+/// The address an atomic cell's handle names.
+pub const LL_ATOMIC_CELL_PTR: &str = "atomic_cell";
+/// The null test of that handle.
+pub const LL_ATOMIC_IS_NULL: &str = "atomic_is_null";
+/// Basic-block label for the access on a live cell.
+pub const LL_ATOMIC_CELL_BB: &str = "atomic.cell";
+/// Basic-block label reached by a live cell and a null handle alike.
+pub const LL_ATOMIC_DONE_BB: &str = "atomic.done";
+/// The value an atomic method answers, joined from the cell and the null path.
+pub const LL_ATOMIC_PHI: &str = "atomic_value";
+/// An atomic load of a cell.
+pub const LL_ATOMIC_LOAD: &str = "atomic_load";
+/// A compare-exchange's answer.
+pub const LL_ATOMIC_CAS: &str = "atomic_cas";
+/// The value an `atomicrmw` returns: the cell's content before the step.
+pub const LL_ATOMIC_OLD: &str = "atomic_old";
+/// The cell's content after a counter step, derived from [`LL_ATOMIC_OLD`].
+pub const LL_ATOMIC_NEW: &str = "atomic_new";
+/// A flag widened to the byte its cell stores.
+pub const LL_ATOMIC_FLAG_WIDE: &str = "atomic_flag_wide";
+/// A flag cell's byte narrowed back to a boolean.
+pub const LL_ATOMIC_FLAG: &str = "atomic_flag";
 pub const LL_SPAWN_RET_BOX_ALLOC: &str = "spawn_ret_box_alloc";
 pub const LL_AWAIT_BOX_LOAD: &str = "await_box_load";
 pub const LL_AWAIT_BOX_FREE: &str = "await_box_free";
-/// Exception check inside a composite-returning spawn thunk — the
-/// poll that guards whether the result box should be allocated.
-pub const LL_THUNK_HAS_EXC: &str = "thunk_has_exc";
 /// Basic-block label for the box-and-return path (no exception).
 pub const LL_THUNK_COMPOSITE_BOX_BB: &str = "thunk.composite.box";
 /// Basic-block label for the throw-fast-path (exception in flight —
@@ -1227,6 +1270,15 @@ pub const LL_THUNK_COMPOSITE_THROW_BB: &str = "thunk.composite.throw";
 pub const LL_THUNK_COMPOSITE_MERGE_BB: &str = "thunk.composite.merge";
 /// Phi node merging the boxed pointer or 0 after the exception check.
 pub const LL_THUNK_COMPOSITE_PHI: &str = "thunk_composite_ret";
+/// Work block of a discarded result's release, reached only when the target
+/// returned normally.
+pub const LL_THUNK_RESULT_RELEASE_BB: &str = "thunk.result.release";
+/// Continuation after a discarded result's release.
+pub const LL_THUNK_RESULT_RELEASE_END_BB: &str = "thunk.result.release.end";
+/// Entry slot a discarded struct result is spilled into before its destructor
+/// runs. Named apart from `ll_thunk_arg`: that one numbers a launched argument,
+/// and a dump of the thunk must not read the result as one.
+pub const LL_THUNK_RESULT_SLOT: &str = "thunk.result.slot";
 
 // ── RTTI ─────────────────────────────────────────────────────────────────────
 pub const LL_RTTI_TAG_PTR: &str = "rtti_tag_ptr";
@@ -1613,6 +1665,16 @@ mod tests {
     #[test]
     fn test_ll_thunk_arg_ptr_and_ll_thunk_arg_do_not_collide() {
         assert_ne!(ll_thunk_arg_ptr(0), ll_thunk_arg(0));
+    }
+
+    /// A discarded result is not a launched argument: its spill slot must not
+    /// borrow the shape `ll_thunk_arg` numbers, or a dump of the thunk reads
+    /// the result as an argument.
+    #[test]
+    fn test_ll_thunk_result_slot_is_not_an_argument_slot() {
+        for index in 0..4 {
+            assert_ne!(LL_THUNK_RESULT_SLOT, ll_thunk_arg(index));
+        }
     }
 
     #[test]

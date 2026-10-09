@@ -34,28 +34,32 @@ pub(super) fn with_saved_fn_counters<R>(
     out
 }
 
+/// What a synthesised native `HirFunction` is built from.
+pub(super) struct NativeFnSpec {
+    /// The LLVM symbol the extern declaration carries (`link_name ?? name`).
+    pub(super) ffi_symbol: String,
+    pub(super) params: Vec<HirParameter>,
+    pub(super) return_type: HirType,
+    pub(super) throws: Vec<HirType>,
+    pub(super) span: Span,
+}
+
 /// Build an `extern "C"` (extern-body) `HirFunction` carrying the FFI
 /// symbol name. Shared by free-function synthesis (`synthesize`,
 /// `synthesize_qualified`) and the synthetic-ctor synthesis in
 /// `register.rs` — only the `name`, params, return type and `throws`
 /// vary between call sites; every other field has the same default.
-pub(super) fn build_native_hir_function(
-    ffi_symbol: String,
-    params: Vec<HirParameter>,
-    return_type: HirType,
-    throws: Vec<HirType>,
-    span: Span,
-) -> HirFunction {
+pub(super) fn build_native_hir_function(spec: NativeFnSpec) -> HirFunction {
     HirFunction {
         kind: HirFunctionKind::Free,
         id: FunctionId::new(0),
-        name: ffi_symbol,
-        params,
-        return_type,
-        body: HirBlock::empty(span),
-        throws,
+        name: spec.ffi_symbol,
+        params: spec.params,
+        return_type: spec.return_type,
+        body: HirBlock::empty(spec.span),
+        throws: spec.throws,
         is_native: true,
-        span,
+        span: spec.span,
         ..Default::default()
     }
 }
@@ -121,16 +125,20 @@ fn push_native_fn(
         let return_type = lower_type_ref(ctx, &export.return_type, span);
         // Preserve the declared `throws` contract — see `resolve_throws_names`.
         let throws = resolve_throws_names(ctx, &export.throws, span);
-        let mut hf =
-            build_native_hir_function(ffi_symbol.clone(), params, return_type, throws, span);
+        let mut hf = build_native_hir_function(NativeFnSpec {
+            ffi_symbol: ffi_symbol.clone(),
+            params,
+            return_type,
+            throws,
+            span,
+        });
         // `name` carries the *source* spelling (`println`, `sqrt`) so the
         // LSP and diagnostics render what the user wrote rather than the
         // FFI mangling.
         hf.name = export.name.clone();
-        // `ffi_symbol` is already the callee's FINAL symbol (its owner's `@link(symbol = …)`,
-        // or the owner-module mangling). Pin it as `link_symbol` so codegen emits it verbatim
-        // (`link_symbol ?? name`), and so that when this synthesised extern is compiled inside a
-        // *consuming* stdlib module, `build.rs`'s `rewrite_stdlib_names` does not re-mangle it.
+        hf.set_wait(export.wait);
+        // `ffi_symbol` is already final; pinned so neither codegen nor a
+        // consuming stdlib module's `rewrite_stdlib_names` re-mangles it.
         hf.link_symbol = Some(ffi_symbol);
         hf.set_returns_fresh_alloc(export.returns_fresh_alloc_stamp());
         ctx.program.push_function(hf)

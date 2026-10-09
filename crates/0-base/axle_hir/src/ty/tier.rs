@@ -121,8 +121,8 @@ impl HirExpr {
             | HirExprKind::Spawn(_)
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
-            | HirExprKind::TaskIsAlive(_)
-            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_)
@@ -207,7 +207,6 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Nullable(_)
             | HirType::Range(_)

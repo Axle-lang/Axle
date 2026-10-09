@@ -53,6 +53,7 @@ pub use api::{
     CrateInput,
 };
 pub use narrowing::{null_propagate, null_scope, type_propagate, type_scope};
+pub use passes::declared_bindings::{declared_bindings, DeclaredBindings};
 pub use tables::exports;
 
 pub(crate) use ctx::LowerCtx;

@@ -1,21 +1,12 @@
 // EXPECTED_EXIT: 0
 // CROSSING: a USER generic class × `Shared<T>` as its type argument × the
-// spawn boundary × a bounded type parameter's method called on the worker.
+// spawn boundary × a bounded type parameter's method called in the task.
 //
-// `Holder<T>` is monomorphised at `Holder<Shared<Counted>>`, so its field is a
-// refcounted handle inside a user-defined generic instance — and the whole thing
-// crosses to a worker thread, which calls the bound trait's method through the
-// type parameter.
-//
-// Why the interaction is trapping: three mechanisms that each rewrite types meet
-// here. Monomorphisation substitutes `T := Shared<Counted>` (so the field's
-// ownership discipline is only known post-substitution); `refcount_balance` must
-// then see a refcounted field in a synthesised instantiation and give the
-// instance a destructor that decs it; and escape analysis must mark the holder
-// as escaping through the spawn so it is not stack-promoted and destroyed while
-// the worker still reads it. `edge_generic_box_class_field_single.axle` covers
-// the owned-class field on one thread; nothing puts a `Shared` type argument
-// through a spawn.
+// `Holder<Shared<Counted>>` crosses into a task that calls the bound trait's
+// method through the type parameter. Three type rewrites meet: monomorphisation
+// fixes the field's ownership only after substitution, `refcount_balance` must
+// give the instance a dec-ing destructor, and escape analysis must keep the
+// holder off the stack while the worker reads it.
 //
 // exit codes:
 //  1 — a worker read the wrong payload through the type parameter
@@ -59,10 +50,10 @@ fn main() : i32 {
     let c : Shared<Counted> = new shared Counted(32);
     let h : Holder<Shared<Counted>> = new Holder<Shared<Counted>>(10, c);
 
-    let a : Task<i32> = spawn readOnThread(h);
-    let b : Task<i32> = spawn readOnThread(h);
-    let va : i32 = a.join();
-    let vb : i32 = b.join();
+    let a : Future<i32> = spawn readOnThread(h);
+    let b : Future<i32> = spawn readOnThread(h);
+    let va : i32 = await a;
+    let vb : i32 = await b;
 
     if (va != 42) { return 1; } // 10 + 32
     if (vb != 42) { return 1; }

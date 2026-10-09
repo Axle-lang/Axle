@@ -105,9 +105,8 @@ impl<'a> FrameWalker<'a> {
                     set.insert(origin);
                 }
             }
-            // A value-position block flows its tail outward; peeling to it
-            // keeps the `is_fn_body_tail` refinement sound, since a nested
-            // tail is never auto-marked in `visit_block`.
+            // A block's tail escapes with the block; `visit_block` does not mark
+            // a nested tail, so `is_fn_body_tail` stays sound only by this peel.
             HirExprKind::Block(b) => {
                 if let Some(tail) = &b.result {
                     Self::collect_alloc_ids(set, tail, origins);
@@ -416,16 +415,14 @@ impl<'a> HirVisit for FrameWalker<'a> {
             HirExprKind::ArrayRepeat { value, .. } => self.place_child(value),
             HirExprKind::Assign(a) => self.handle_assign(&a.target, &a.value),
             HirExprKind::Compound(c) => self.handle_assign(&c.target, &c.value),
-            HirExprKind::Spawn(inner) => {
-                // The spawned expression (and a direct call's args) crosses the
+            HirExprKind::Spawn(spawn) => {
+                // The spawned expression and each launch argument cross the
                 // thread boundary: an arena is per-frame, so another thread
                 // would read it after the frame resets. Mirror of the stack
                 // pass, which marks the same set.
-                self.mark_frame(inner);
-                if let HirExprKind::Call(call) = &inner.kind {
-                    for arg in &call.args {
-                        self.mark_frame(arg);
-                    }
+                self.mark_frame(&spawn.call);
+                for arg in spawn.launch_args() {
+                    self.mark_frame(arg);
                 }
             }
             HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
@@ -488,8 +485,8 @@ impl<'a> HirVisit for FrameWalker<'a> {
             | HirExprKind::TypeCheck(_)
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
-            | HirExprKind::TaskIsAlive(_)
-            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_)

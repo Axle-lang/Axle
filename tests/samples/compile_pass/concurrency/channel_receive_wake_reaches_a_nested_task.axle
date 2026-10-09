@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 42
+// A wake reaches a task two spawns deep, across the pool.
+//
+// `main` spawns `broker` onto a peer; the broker spawns `consumer` from inside
+// its task and awaits it. The consumer parks on the channel and `main`'s send
+// must be routed to whichever carrier holds it. `nested` and `ready`, set
+// before the parking call, keep the send from racing the second spawn.
+//
+// exit codes:
+//  42 — the value reached a task two spawns deep
+use std::concurrent::Async;
+use std::concurrent::AtomicBoolean;
+use std::concurrent::UnboundedChannel;
+
+/** Announce, then park: the flag is set before the receive, never after. */
+fn consumer(req : UnboundedChannel, ready : AtomicBoolean) : i32 ! InterruptedException {
+    ready.set(true);
+    return req.receive();
+}
+
+/** Spawn the consumer on this task's carrier, announce, then wait for it. */
+fn broker(req : UnboundedChannel, nested : AtomicBoolean, ready : AtomicBoolean) : i32 ! InterruptedException {
+    let inner : Future<i32> = spawn consumer(req, ready);
+    nested.set(true);
+    let v : i32 = await inner;
+    return v;
+}
+
+fn main() : i32 ! InterruptedException, IOException {
+    let req : UnboundedChannel = new UnboundedChannel();
+    defer req.close();
+    let ready : AtomicBoolean = new AtomicBoolean(false);
+    let nested : AtomicBoolean = new AtomicBoolean(false);
+    let b : Future<i32> = spawn broker(req, nested, ready);
+    while (!nested.get()) {
+        await Async::sleep(1);
+    }
+    while (!ready.get()) {
+        await Async::sleep(1);
+    }
+    await Async::sleep(20);
+    req.send(42);
+    let v : i32 = await b;
+    return v;
+}

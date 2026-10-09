@@ -7,7 +7,7 @@
 
 use super::vector_op::VectorOp;
 use super::vector_shape::VectorShape;
-use super::{signedness, AccessBytes, HirExpr};
+use super::{signedness, AccessBytes, HirExpr, HirExprKind};
 use crate::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
 
 /// Which callable a `Call` resolves to.
@@ -151,6 +151,26 @@ impl HirLValue {
             Some(*id)
         } else {
             None
+        }
+    }
+
+    /// The local a write through this lvalue lands in: the local itself, or
+    /// an element of it. `None` for a field, a dereference, a parameter or an
+    /// element of anything else.
+    pub fn local_root(&self) -> Option<LocalId> {
+        match self {
+            HirLValue::Local(id) => Some(*id),
+            HirLValue::Index { receiver, .. } => {
+                if let HirExprKind::Local(id) = receiver.kind {
+                    Some(id)
+                } else {
+                    None
+                }
+            }
+            HirLValue::Param(_)
+            | HirLValue::Field { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => None,
         }
     }
 }

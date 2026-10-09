@@ -19,8 +19,8 @@ Module paths mirror the on-disk layout: `axle/text/regex.axle` → `std/text/reg
 When a group's own `.axle` file shares the group name (`axle/io/io.axle`), the path **collapses** to the umbrella (
 `std/io`).
 
-The FFI mangling keys on the **trailing path segment alone**, so the symbol shape (`__axle_stdlib_<stem>_*`) is
-unchanged from the pre-hierarchy build — moving a file between groups does not change its symbol.
+The FFI mangling keys on the **trailing path segment alone**, so the symbol shape is `__axle_stdlib_<stem>_*` —
+moving a file between groups does not change its symbol.
 
 ## Coherence
 
@@ -33,11 +33,11 @@ stdlib coherence**.
 - **Construction**: `new Foo()` direct — no `xxxNew` factory. An explicit `constructor(...)` is required **only** when
   the ctor takes parameters; sema synthesises an implicit zero-arg ctor when none is declared (the `new Foo()` call then
   routes to the native `_new` directly). Exception classes carry zero fields.
-- **Handle field**: every handle class has a single `handle : i64` field (§2.2 layout marker — the root `Object` in
-  `runtime/lang` is the only `i32` case). Native methods take it as their first param.
+- **Handle field**: every handle class has a single `handle : i64` field (the root `Object` in `runtime/lang`, a
+  layout marker, is the only `i32` case). Native methods take it as their first param.
 - **Throwing ABI**: `(args..., err : *mut AxleException) -> T` with direct return. `err` is kept for binary compat but
-  ignored — exceptions flow through `AxleException::raise` (TLS slot owned by `axle_runtime::marshal`; codegen's
-  `eh_poll` shim reads it).
+  ignored — exceptions flow through `AxleException::raise` into the thread-local slot `axle_runtime::exception`
+  owns (`exception/slot.rs`), which the caller's post-call poll reads.
 - **Surface convention** — one question, *who is the subject?*: an operation about one value is a method on it
   (`x.sqrt()`, `n.abs()`); one with state between two calls is a class (`Random`, `Async`, `ProcessBuilder`,
   `Process`, `Console`); one that is neither is a free function of a module (`math::pi()`, `json::parse(s)`).
@@ -52,11 +52,11 @@ stdlib coherence**.
 
 - `throw X(...)` requires `X` to descend from `Exception` (E0001 with hint when not). Bare classes are rejected.
 - The error model is `!`: a function declares the exceptions it can raise in its `! E` error set
-  (`fn read() : i32 ! IOException`). In **user** code every reachable `throw` must be attested in the error set or
-  caught — sema is strict (non-silence is total, even for the `RuntimeException` family). **Stdlib** `.axle` sources are
-  lenient, so a native shim's raise need not be threaded through every caller's signature.
+  (`fn read() : i32 ! IOException`). Every reachable `throw` must be attested in the error set or caught (E0005) —
+  sema is strict, even for the `RuntimeException` family, and it is strict on both sides of the stdlib seam: a stdlib
+  `.axle` source is held to the same rule as a program.
 - `resolve_type` lazy-synthesises stdlib classes referenced by `Named { name }` in a `! E` error set / `catch` /
-  `extends` — no `use` needed for exception types.
+  `:` supertype clause — no `use` needed for exception types.
 
 ## Module groups
 
@@ -70,7 +70,7 @@ stdlib coherence**.
 | `std/time` + `std/time/datetime`    | i64 millis arithmetic, `LocalDateTime`                                                                                                                                        |
 | `std/sys` + sub-modules             | OS info and target facts, `process`, `cli`, `env`, `sysinfo`                                                                                                                  |
 | `std/system/log`                    | logging — the one module under `system/`, which is a different path from `sys/`                                                                                               |
-| `std/concurrent`                    | `Thread`, `ReentrantLock`, channels, atomics, latches, semaphores                                                                                                             |
+| `std/concurrent`                    | `Thread`, `ReentrantLock`, `ReadWriteLock`, channels, atomics, latches, semaphores, the `Async` facade — every waiting verb declared `@wait(parks)` |
 | `std/net` + `std/net/dns`           | `Socket` / `ServerSocket` / `HttpClient` / `InetAddress` / `dns`                                                                                                              |
 | `std/collections`                   | Monomorphised `ArrayList<T>` / `HashSet<T>` / `HashMap<K, V>`                                                                                                                 |
 
@@ -87,8 +87,8 @@ exception hierarchy, `String`, and the stateful / conversion facades stay auto-i
   receiver form `x.sqrt()` or the module `use std::numeric::math` → `math::pi()`).
 - `[types]` — bare-name resolvable types: `Console`, `String`, and the exception hierarchy (`Object`,
   `Exception`, `RuntimeException`, `IOException`, …). Library types (`Pair`, `Optional`, `ArrayList`,
-  `HashMap`, `HashSet`, `Path`, …) need an explicit `use`; `Task` / `Future` are built-in wrappers minted by `spawn` /
-  an `async fn` call (no `use`).
+  `HashMap`, `HashSet`, `Path`, …) need an explicit `use`; `Future` is the built-in wrapper minted by `spawn` / an
+  `async fn` call (no `use`).
 - `[builtin_classes]` — auto-synthesised, `Class.method(args)` routed to a `__`-prefixed dispatch id when one exists
   (`Console`, `Random`, `Async`, `ProcessBuilder`, `Process`, and the conversion facades `Float`, `Char`).
 - `[internal]` — compiler-lowered stdlib fns (`__string_concat`, `__array_index_get`, `__array_index_set`).
@@ -133,20 +133,18 @@ build if a `.axle` file declares an `extern "C" fn` without a matching Rust shim
 
 ## Known limitations
 
-1. `Thread.start()` / `ThreadPoolExecutor.execute(Runnable)` raise `UnsupportedOperationException` (the Runnable callback
-   ABI needs closure conversion + reverse-FFI); use the built-in `spawn fn()` form for background work.
-2. Lambda-driven `Optional.map` and the Stream API require lambdas.
-3. `Reader` and `Writer` have no trait; `InputStream` and `OutputStream` do, declared in `axle/io/io.axle` over `Closeable`.
-4. An enum payload may be a scalar, a payload-free `enum`, a `string` or an owning object — each freed once by the
+1. Lambda-driven `Optional.map` and the Stream API require lambdas.
+2. `Reader` and `Writer` have no trait; `InputStream` and `OutputStream` do, declared in `axle/io/io.axle` over `Closeable`.
+3. An enum payload may be a scalar, a payload-free `enum`, a `string` or an owning object — each freed once by the
    tag-keyed teardown. What is refused is a **payload-bearing** enum (releasing it would need a nested tag dispatch),
    a static `T[N]`, a tuple, and a vector.
-5. `class Instant` / `class Duration` / `ZonedDateTime` are not provided; the free-function form covers the basics.
-6. Static methods that both throw and return `i32` (`InetAddress.getByName`, …) are exposed as non-throwing variants
-   with a handle-0 sentinel.
-7. Constructor inheritance is not wired: an empty subclass inherits the field layout, but one that needs a constructor
+4. `class Instant` / `class Duration` / `ZonedDateTime` are not provided; the free-function form covers the basics.
+5. The `InetAddress` factories (`getByName`, `getLocalHost`) are exposed non-throwing, answering a handle-0 sentinel
+   on failure.
+6. Constructor inheritance is not wired: an empty subclass inherits the field layout, but one that needs a constructor
    declares its own, forwards to the base with `super(message)` as the **first** statement, then sets its own fields.
    A constructor never assigns an inherited field directly.
-8. `sysinfo::totalMemory` / `availableMemory` raise `UnsupportedOperationException` (no platform-agnostic syscall path
+7. `sysinfo::totalMemory` / `availableMemory` raise `UnsupportedOperationException` (no platform-agnostic syscall path
     without a sysinfo crate dependency).
 
 ## See also

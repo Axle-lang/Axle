@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0510
+// `await all fs` drains every handle in `fs` when it joins them, so a second
+// join of the same array consumes drained slots.
+
+fn id(i : i32) : i32 { return i; }
+
+fn main() : i32 {
+    let fs : Future<i32>[] = [ spawn id(1), spawn id(2) ];
+    let r : i32[] = await all fs;
+    let r2 : i32[] = await all fs;
+    return r[0] + r2[0];
+}

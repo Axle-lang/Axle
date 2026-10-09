@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 42
+// A receive parked on one carrier is woken by a send issued on another.
+//
+// A frame-level `spawn` goes to the injector and a peer carrier takes it, so
+// the task parks on a table the send does not run on. A wake that stopped at
+// the issuing carrier would leave `await c` hanging (reported as a timeout).
+//
+// `ready`, set before the call that parks, plus a short sleep, keep the send
+// from racing the park and passing through the local path instead.
+//
+// exit codes:
+//  42 — the value crossed the pool
+use std::concurrent::Async;
+use std::concurrent::AtomicBoolean;
+use std::concurrent::UnboundedChannel;
+
+/** Announce, then park: the flag is set before the receive, never after. */
+fn consumer(req : UnboundedChannel, ready : AtomicBoolean) : i32 ! InterruptedException {
+    ready.set(true);
+    return req.receive();
+}
+
+fn main() : i32 ! InterruptedException, IOException {
+    let req : UnboundedChannel = new UnboundedChannel();
+    defer req.close();
+    let ready : AtomicBoolean = new AtomicBoolean(false);
+    let c : Future<i32> = spawn consumer(req, ready);
+    while (!ready.get()) {
+        await Async::sleep(1);
+    }
+    await Async::sleep(20);
+    req.send(42);
+    let v : i32 = await c;
+    return v;
+}

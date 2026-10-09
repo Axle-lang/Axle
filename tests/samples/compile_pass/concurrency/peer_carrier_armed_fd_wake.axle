@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// A readiness wake on an armed fd must reach a task a peer carrier runs.
+//
+// The spawned task runs on a peer and arms `acceptAsync`'s fd on the peer's
+// own reactor, so the wake must arrive through the peer's idle park: when
+// `main` dials the port, a peer waiting on anything else is never told and the
+// program hangs at `await server`. Without the `spawn`, `main`'s frame would
+// drive the loop itself; this pins the spawned path.
+//
+// exit codes:
+//  1 — the accept task returned without accepting
+//  2 — the accepted handle was unusable
+//  3 — IOException escaped the harness
+// (no exit code on the defect: the program hangs at `await server`)
+
+use std::concurrent::Async;
+use std::net::ServerSocket;
+use std::net::Socket;
+
+fn acceptOne(srv : ServerSocket) : i32 ! IOException {
+    let peer : Socket = await srv.acceptAsync();
+    peer.close();
+    return 1;
+}
+
+fn main() : i32 {
+    try {
+        let srv : ServerSocket = new ServerSocket(0);
+        srv.bind();
+        let port : i32 = srv.getLocalPort();
+
+        let server : Future<i32> = spawn acceptOne(srv);
+
+        // The peer must have switched the task in and armed its fd before the
+        // dial below, or the eager accept attempt would complete inline and the
+        // park would never be reached — which is a different path entirely.
+        await Async::sleep(20);
+
+        let dialer : Socket = new Socket("127.0.0.1", port);
+        await dialer.connectAsync();
+        let connected : i32 = 0;
+        if (dialer.isConnected()) { connected = 1; }
+        if (connected != 1) { return 2; }
+
+        let accepted : i32 = await server;
+        dialer.close();
+        srv.close();
+
+        if (accepted != 1) { return 1; }
+        return 0;
+    } catch e : IOException {
+        println(e.message);
+        return 3;
+    }
+}

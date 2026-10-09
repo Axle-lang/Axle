@@ -197,8 +197,13 @@ pub enum HirType {
     Tuple(TupleShape),
     Function(FunctionSig),
 
-    // === Async ===
-    Task(Box<HirType>),
+    // === Concurrency ===
+    /// A concurrency handle — the single handle type both execution
+    /// backings share. It names a claim on a value: `await t` yields the
+    /// `T`, whatever backing minted the handle. `spawn f(args)` mints one
+    /// over a stackful task; calling an `async fn` mints one over a
+    /// coroutine state machine. The runtime door dispatches on the entry's
+    /// kind, so the handle carries no backing discriminator.
     Future(Box<HirType>),
 
     // === Nullable wrapper ===

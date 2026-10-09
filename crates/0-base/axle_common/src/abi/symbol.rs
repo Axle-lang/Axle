@@ -101,9 +101,6 @@ pub const PROF_EXIT: &str = "__axle_prof_exit";
 pub const SLEEP: &str = "__axle_sleep";
 pub const NOW: &str = "__axle_now";
 
-// Concurrency functions
-pub const SPAWN: &str = "__axle_spawn";
-
 // Exception functions
 pub const THROW: &str = "__axle_throw";
 
@@ -223,6 +220,16 @@ pub const ARENA_FINALIZERS_LEN: &str = "axle_arena_finalizers_len";
 /// plain data pays no call and no comparison. Draining makes it idempotent, so
 /// a normal exit and an unwind edge over the same watermark cannot double-run.
 pub const ARENA_RUN_FINALIZERS_TO: &str = "axle_arena_run_finalizers_to";
+
+/// `void axle_arena_ops_register(ptr blob_new, ptr save, ptr load, ptr release)`
+/// — hand the runtime the four operations that make the arena globals relative
+/// to the context that owns them, once per program.
+///
+/// The `@axle_arena_*` globals live on the LLVM side, out of the runtime's
+/// reach, so the registered `save` / `load` pair ([`crate::abi::program_symbol`])
+/// carries one context's arena out and another's back in. A runtime nothing
+/// registered with (its own tests, an embedder) keeps a no-op table.
+pub const ARENA_OPS_REGISTER: &str = "axle_arena_ops_register";
 
 /// Arena allocation alignment (in bytes). Matches the runtime's
 /// internal `ALIGN`. Inlined into the fast-path mask.
@@ -372,56 +379,100 @@ pub const NATIVE_THROW: &str = "axle_native_throw";
 /// `symbol::*` constant (no `fn_name` key), so it is not a `runtime_fn` row.
 pub const EXCEPTION_FREE: &str = "axle_exception_free";
 
-// Thread-based spawn/await ABI. Uniform `i64` handle +
+// Thread handle ABI — the OS-thread backing. Uniform `i64` handle +
 // `i64`-widened return so every target fits the same
 // `i64 (*mut u8) -> i64` thunk signature.
-/// `axle_thread_spawn(thunk_ptr, args_ptr) -> i64` — launch a thread,
+/// `axle_thread_spawn(thunk_ptr, args_ptr) -> i64` — launch an OS thread,
 /// returning its handle. `i64` is the uniform handle/result ABI, not a
 /// typed overload.
 pub const THREAD_SPAWN: &str = "axle_thread_spawn";
-/// `axle_thread_await(handle) -> i64` — block until the handle resolves.
-pub const THREAD_AWAIT: &str = "axle_thread_await";
+/// `axle_thread_create(thunk_ptr, args_ptr) -> i64` — prepare an OS thread
+/// without starting it, returning its handle; `Thread.run()` starts it. Same
+/// ABI as [`THREAD_SPAWN`].
+pub const THREAD_CREATE: &str = "axle_thread_create";
 /// `axle_task_is_alive(handle) -> bool` — non-consuming liveness peek
-/// on a `Task<T>` handle: `true` while the worker is still running,
-/// `false` once it finished or the handle was already joined.
+/// on a task handle: `true` while the handle has not settled (a running
+/// worker, a parked task, a live coroutine, an armed timer), `false` once
+/// it settled or the handle was already consumed. Backs `t.isAlive()`.
+///
+/// Not the negation of [`CORO_IS_DONE`], the re-entry guard's readiness
+/// question: a handle absent from this thread's table is "not done" to the
+/// guard, yet answers `true` here when it names the task doing the asking.
 pub const TASK_IS_ALIVE: &str = "axle_task_is_alive";
 
-// Coroutine (async state-machine) ABI. A `Future<T>` handle shares
-// the task table with thread handles; the entry kind decides which
-// verb is legal (`join` → thread, `await` → coroutine).
-/// `axle_coro_create(resume_ptr, frame_ptr, frame_size) -> i64` —
-/// register a lazily-pumped coroutine: `resume` is the state-machine
-/// function (`i64 (*mut u8)`), `frame` the heap frame whose word 0 is
-/// the `__state` field. Ownership of the frame transfers to the task
-/// table; `axle_coro_await` frees it exactly once.
+// Stackful task ABI. A task suspends mid-function on a stack the runtime
+// owns, so its body needs no state-machine rewrite. Same `i64` handle
+// space and widened result as the other backings.
+/// `axle_task_spawn(entry, arg) -> i64` — mint a task over a fresh stack
+/// and return its handle. `entry` is the same `i64 (*mut u8)` thunk shape
+/// the thread spawn takes; the runtime recopies what it needs onto the new
+/// stack, so `arg` is read before this returns.
+pub const TASK_SPAWN: &str = "axle_task_spawn";
+/// `axle_task_spawn_releasing(entry, arg, result_kind, result_dtor) -> i64` —
+/// [`TASK_SPAWN`], plus the release of the task's result should nobody
+/// consume it (a `.timeout` that gave up on the handle): an `ASYNC_DROP_*`
+/// discriminant and the class destructor beside it, null when there is none —
+/// the pair `axle_coro_create` takes for a coroutine's result.
+pub const TASK_SPAWN_RELEASING: &str = "axle_task_spawn_releasing";
+/// `axle_await(handle) -> i64` — suspend until the handle resolves and
+/// return its widened result. Chosen by the caller, not the handle: a task
+/// parks and its carrier runs the others; a frame with no task to park
+/// (`main`, a thread body) drives the carrier's step itself, which is what
+/// keeps `main` synchronous. Raises `IllegalStateException` on an unknown,
+/// already-awaited or thread handle.
+pub const AWAIT: &str = "axle_await";
+
+// Coroutine (async state-machine) ABI. A coroutine handle shares
+// the task table with a thread handle and a stackful task handle; the
+// entry kind decides which verb is legal (`join` → thread entry,
+// `await` → coroutine or stackful entry).
+/// `axle_coro_create(resume_ptr, frame_ptr, frame_size, frame_drops,
+/// frame_drop_count, result_kind, result_dtor) -> i64` — register a
+/// lazily-pumped coroutine: `resume` is the state-machine function
+/// (`i64 (*mut u8)`), `frame` the heap frame whose word 0 is the `__state`
+/// field. `frame_drops` / `frame_drop_count` describe the per-slot release
+/// shapes for an early drop, `result_kind` and `result_dtor` the settled
+/// result's. Ownership of the frame transfers to the task table; it is torn
+/// down exactly once — by the loop when the machine finishes or throws, or by
+/// [`CORO_CANCEL`] when it is dropped unfinished.
 pub const CORO_CREATE: &str = "axle_coro_create";
 /// `axle_coro_await(handle) -> i64` — drive the event loop until the
-/// handle resolves and return the widened result. Raises
-/// `IllegalStateException` on an unknown / consumed / thread handle.
+/// handle resolves and return the widened result. The coroutine engine
+/// behind the `axle_await` door; codegen calls it directly only from a
+/// `spawn asyncFn()` thunk, where the just-created coroutine is driven on
+/// the task's own stack. Raises `IllegalStateException` on an unknown /
+/// consumed / thread handle.
 pub const CORO_AWAIT: &str = "axle_coro_await";
-/// `axle_future_is_done(handle) -> bool` — non-driving readiness
-/// peek; the re-entry guard every machine suspension point plants.
-pub const FUTURE_IS_DONE: &str = "axle_future_is_done";
-/// `axle_future_wait_for(handle, ms) -> bool` — drive the event loop
-/// until the handle resolves (`true`) or the deadline hits (`false`,
-/// handle untouched). Backs `Future.timeout`.
-pub const FUTURE_WAIT_FOR: &str = "axle_future_wait_for";
-/// `axle_future_cancel(handle) -> void` — drop an unfinished future
+/// `axle_coro_is_done(handle) -> bool` — non-driving readiness
+/// peek: `true` once consuming the handle would not block. The compiler's
+/// re-entry guard is a call to it (the machine yields while it answers
+/// `false`), and `axle_coro_wait_for` builds its deadline loop on it.
+pub const CORO_IS_DONE: &str = "axle_coro_is_done";
+/// `axle_coro_wait_for(handle, ms) -> bool` — wait until the handle
+/// resolves (`true`) or the deadline hits (`false`, handle untouched), on
+/// any `Future<T>` backing, parking or driving as [`AWAIT`] does. Backs
+/// `timeout`. An OS-thread handle raises `IllegalStateException` and answers
+/// `true`, so the raise rides the consume edge instead of being overwritten by
+/// a `TimeoutException`.
+pub const CORO_WAIT_FOR: &str = "axle_coro_wait_for";
+/// `axle_coro_cancel(handle) -> void` — drop an unfinished task
 /// (frame shell freed; field contents are not destructed).
-pub const FUTURE_CANCEL: &str = "axle_future_cancel";
+pub const CORO_CANCEL: &str = "axle_coro_cancel";
 /// `axle_timer_create(ms) -> i64` — register a `Future<void>` timer
 /// with the event loop.
 pub const TIMER_CREATE: &str = "axle_timer_create";
 /// `axle_raise_timeout() -> void` — stash a `TimeoutException` in the
 /// thread exception slot (registry-resolved class id). Emitted on the
-/// expiry path of `Future.timeout(ms)`; the post-call poll then routes
+/// expiry path of `t.timeout(ms)`; the post-call poll then routes
 /// it to an enclosing `catch` or propagates it.
 pub const RAISE_TIMEOUT: &str = "axle_raise_timeout";
-/// `axle_join_begin(handles_ptr, count) -> ptr` — allocate the opaque join
-/// collector that persists across the join coroutine's suspensions (the
-/// growing raw-result buffer, the next-child cursor, the first-by-order
-/// exception). Called once, on the join-resume function's first entry.
-/// Paired with [`JOIN_FINISH`], which reclaims it.
+/// `axle_join_begin(handles_ptr, count, elem_kind, elem_dtor) -> ptr` —
+/// allocate the opaque join collector that persists across the join
+/// coroutine's suspensions, at the join's creation. It takes ownership of the
+/// `Future<T>[]` buffer, and `elem_kind` / `elem_dtor` is the element's
+/// release pair (an `ASYNC_DROP_*` discriminant and a class destructor), the
+/// shape [`CORO_CREATE`] takes for a result. Paired with [`JOIN_FINISH`], which
+/// reclaims it on a terminal step.
 pub const JOIN_BEGIN: &str = "axle_join_begin";
 /// `axle_join_step(collector) -> i64` — one **non-driving** collection pass:
 /// `try_consume` each not-yet-collected child in array order, advancing the
@@ -431,18 +482,22 @@ pub const JOIN_BEGIN: &str = "axle_join_begin";
 /// loop then advances the child, and settling it re-queues the join). When
 /// every child has settled it returns [`JOIN_STEP_DONE`], or
 /// [`JOIN_STEP_THREW`] if any completed exceptionally. Never re-enters the
-/// scheduler — that is the fix for the re-entrant-drive deadlock the earlier
-/// blocking driver hit.
+/// scheduler — a re-entrant drive deadlocks.
 pub const JOIN_STEP: &str = "axle_join_step";
-/// `axle_join_take_raw(collector) -> ptr` — on [`JOIN_STEP_DONE`], materialise
-/// the collected raw `i64` results into a fresh header-bearing `i64[count]`
-/// buffer codegen then narrows per element to the stamped type `T`.
-pub const JOIN_TAKE_RAW: &str = "axle_join_take_raw";
-/// `axle_join_finish(collector, threw) -> void` — reclaim the collector; on
-/// the throw path (`threw != 0`) re-stash its first-by-order exception into
-/// this thread's slot first, so the join-resume's post-call poll routes it to
-/// an enclosing `catch` or propagates it (wait-for-all, raise-first). Backs
-/// `Async::all` / `await all`.
+/// `axle_join_count(collector) -> i64` — how many children the join collected,
+/// the length of the buffer [`JOIN_RESULTS`] exposes.
+pub const JOIN_COUNT: &str = "axle_join_count";
+/// `axle_join_results(collector) -> ptr` — on [`JOIN_STEP_DONE`], the collected
+/// raw `i64` results, [`JOIN_COUNT`] of them, that codegen narrows per element
+/// to the stamped type `T`. The collector keeps owning the buffer, so nothing
+/// frees it on the caller's side; calling this hands the values on, so the
+/// collector's release no longer touches them.
+pub const JOIN_RESULTS: &str = "axle_join_results";
+/// `axle_join_finish(collector) -> void` — reclaim the collector; a
+/// first-by-order exception it still holds is re-stashed into this thread's slot
+/// first, so the join-resume's post-call poll routes it to an enclosing `catch`
+/// or propagates it (wait-for-all, raise-first). Backs `Async::all` /
+/// `await all`.
 pub const JOIN_FINISH: &str = "axle_join_finish";
 /// `axle_spawn_args_alloc(size) -> ptr` — untyped heap alloc for the
 /// spawn args struct. Pairs with [`SPAWN_ARGS_FREE`].
@@ -452,9 +507,9 @@ pub const SPAWN_ARGS_ALLOC: &str = "axle_spawn_args_alloc";
 pub const SPAWN_ARGS_FREE: &str = "axle_spawn_args_free";
 
 /// Prefix used for the internal-linkage thunks generated by
-/// `spawn fn(args...)`. Each spawn site emits a unique thunk
-/// named `{SPAWN_THUNK_PREFIX}{idx}` that unpacks the heap
-/// args struct and calls the real target.
+/// `spawn fn(args...)`. Each site emits a unique thunk named
+/// `{SPAWN_THUNK_PREFIX}{idx}` that unpacks the heap args struct and calls
+/// the real target.
 pub const SPAWN_THUNK_PREFIX: &str = "__axle_spawn_thunk_";
 
 /// Build the spawn thunk symbol for a given spawn-site index.
@@ -464,10 +519,10 @@ pub fn spawn_thunk_name(idx: u32) -> String {
 
 /// Prefix used for the internal-linkage "join-resume" functions generated
 /// by `Async::all(futures)` / `await all futures`. Each call site emits one
-/// unique resume function (named `{JOIN_RESUME_PREFIX}{idx}`) that drives
-/// the joined set to completion and narrows the collected raw results to
-/// the stamped element type — the same per-call-site-synthesis precedent
-/// as [`SPAWN_THUNK_PREFIX`].
+/// unique resume function (named `{JOIN_RESUME_PREFIX}{idx}`) that steps
+/// the runtime collector, suspends while a child is pending, and narrows the
+/// collected raw results to the stamped element type — the same
+/// per-call-site-synthesis precedent as [`SPAWN_THUNK_PREFIX`].
 pub const JOIN_RESUME_PREFIX: &str = "__axle_join_resume_";
 
 /// Build the join-resume symbol for a given call-site index.

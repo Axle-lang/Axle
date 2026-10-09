@@ -4,7 +4,15 @@ Deterministic cleanup without GC: auto-invoked destructors, LIFO `defer`, RAII f
 
 ## Destructors
 
-A class with a `drop()` member compiles to a synthetic `ClassName::__dtor(self)` function, mangled by `axle_hir::naming::dtor_of`. `drop()` takes no parameters. An explicit `drop()` body **owns the cleanup of its own class's heap fields** — `synth_dtor` does not append per-field cleanup to it (only the base-destructor chain call is appended as the tail, so an ancestor `drop()` still runs — see below). A heap field the explicit body forgets to release is therefore leaked, not auto-freed; the synthesised per-field cleanup exists only for classes with **no** `drop()`.
+A class with a `drop()` member compiles to a synthetic `ClassName::__dtor(self)`
+function, mangled by `axle_hir::naming::dtor_of`. `drop()` takes no parameters.
+
+**An explicit `drop()` body owns the cleanup of its own class's heap fields.**
+`synth_dtor` does not append per-field cleanup to it; only the base-destructor
+chain call is appended as the tail, so an ancestor `drop()` still runs (see
+below). A heap field the explicit body forgets to release is therefore leaked,
+not auto-freed: the synthesised per-field cleanup exists only for classes with
+**no** `drop()`.
 
 ### Synthesised destructors
 
@@ -95,7 +103,65 @@ Auto-invoked at every scope exit by `hir_passes::drop_insertion` :
 - **`HeapShared` binding** → `RefcountDec` ; on `count == 0` the dec branch calls the destructor then `axle_shared_free`.
 - **`HeapAlloc` / `MallocArray`** → `libc::free(ptr)` ; if the type carries a `drop()`, the destructor fires from the dec branch of an enclosing `Shared<T>` wrapper.
 - **`StackAlloc` of a user class with `drop()`** → `StackDtor` cleanup kind ; codegen emits a direct `<class>::__dtor(ptr)` at frame pop, no `free` (the alloca is reclaimed by the LLVM frame).
-- **`T[]` with refcounted, destructor-bearing, or owned-`string` element type** → element walk before `libc::free(arr)` ; each non-null slot is dec'd, destructed, or `axle_string_free`d individually. See [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md) §"Element cleanup walk".
+- **`T[]` with refcounted, destructor-bearing, or owned-`string` element type** → element walk before `libc::free(arr)` ; each non-null slot is dec'd, destructed, or `axle_string_free`d individually. See [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md#element-cleanup-walk).
+- **A reassigned `string` accumulator** (`s = s + x`, every value it holds its own, every read a copy) → `StringFree` of the value each store supersedes, emitted after the store so the store may read it, and `StringFree` of the final value at scope exit unless a `return` hands it out (`drop_insertion::string_reclaim`). A returned accumulator is the caller's: `returns_owned_string` counts it as an owning producer, by the one predicate both passes read (`hir_analyses::memory::string_accumulator`). A literal it started from is tagged static, and its release is a no-op.
+
+#### What a task is launched with, and what it hands back
+
+A task outlives the statement that launched it, so a launch argument is not a
+borrow for the length of a call: the task co-owns a `Shared<T>`, takes over an
+owned value — a `string` included — the frame never names again (its worker
+runs the release this scope would have run), and leaves a stdlib handle open.
+A task whose target may hand back part of an argument takes over none: the
+worker would release the argument under the value the task resolved to. The
+rule, per argument: [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md#the-task-owns-its-arguments-for-its-whole-run).
+
+The value a task hands back belongs to its consumer only under the proof a
+direct call's result is released under (`hir_analyses::memory::launch_result`): the
+target returns an object or array it made (`returns_fresh`), a `string` it
+minted (`returns_owned_string`), or a `Shared<T>` (one count to the caller); a
+target that never hands a value back (it throws or never ends) has nothing to
+alias. A target that may return an alias —
+`fn child(h : Holder) : Node { return h.n; }` — resolves to an object its
+holder still releases, and every release site below refuses it:
+
+| Site | Releases when |
+|---|---|
+| a `let` bound to an `await` / `.timeout(ms)` (`drop_insertion`, `acquisition`) | the awaited handle is followed to a proven launch within the function — a `spawn`, an `async fn` call, or a local every write of which is one; a handle from a parameter, a field or a call proves nothing |
+| an awaited `string` (`ffi_string_ownership`) | the same, or a bodiless `Future<string>` shim |
+| the array `await all` produces (`elem_ownership`) | its buffer always; its objects and strings when every child is a proven launch |
+| an awaited value handed on to a second task (escape handover) | the same proof as the `let` |
+| a value nobody consumes — a handle a `.timeout` gave up on — by the runtime (`HirSpawn::unclaimed_release`) | the target's stamped proof (`thread_result_release`) |
+| a child a cancelled join will not hand on (`HirJoinCreate::elem_drop`) | every child is a proven launch (`HirJoinCreate::collected`, stamped by `drop_insertion` on the natural body and read by `join_release`) |
+
+Each refusal is a leak — the value stays with whoever made it, or with nobody —
+never a second release.
+
+#### The value a `Thread` entry returns
+
+One release site is not a scope exit. `join()` yields nothing, so no consumer
+narrows the value, and the launch thunk releases it on the worker right after
+the target returns (`hir_codegen/concurrency/discard.rs`, reading the stamped
+`SpawnResult::Discarded`):
+
+| Value | Release |
+|---|---|
+| an `Owned` object | its class destructor then `libc::free`, behind a null guard (`array_free::emit_dtor_then_free` — the same dtor-then-free path the slot walk and `DropOwnedObject` take — through its `FreeDoor::Detached` door) |
+| a `Shared<T>` | `axle_refcount_decrement`, then on the last drop the destructor and `axle_shared_free` |
+| a `string` | `axle_string_free` |
+| a dynamic `T[]` | the element walk, then the buffer (`HirSpawn::result_release`, `release_one`), behind the exception flag |
+| a struct with a destructor | the destructor over a spill of the returned value (same stamp and door), behind the exception flag |
+
+The release is owed only when the entry hands its caller ownership of the
+value — `hir_analyses::thread_result_release` reads `returns_fresh_alloc` /
+`returns_owned_string` for that — so an entry that echoes its `string` argument
+leaves it to the frame that passed it, released once. An object argument never
+reaches this question: a class parameter is borrowed, and returning it is
+rejected as an escape from its owner.
+
+Left alone: a shape with no stamped release (a tuple with owned fields, a handle
+class), and an entry not proven to transfer. That is a
+leak, never a second release or a free through the wrong primitive.
 
 **Generic stdlib collections — owned element teardown.**
 A `HashMap` / `HashSet` / `ArrayList` synthesises a field-freeing destructor
@@ -178,7 +244,7 @@ arena co-residents is distinguishable from a `drop()` that closes a socket. A
 class with no registered destructor function is not promoted even when its
 verdict would allow it — there would be nothing to register.
 
-See [`../tiers/arena.md`](../tiers/arena.md) §"Destructors on rewind".
+See [`../tiers/arena.md`](../tiers/arena.md#destructors-on-rewind--a-registration-not-a-walk).
 
 ## `defer`
 
@@ -206,7 +272,7 @@ cannot name — so releasing it first is right. Reverse registration order
 gives both, and no pair of separate lists can: the ordering question is
 between the two kinds, not within either.
 
-That is the whole content of the fix. Scheduling the deferred body at
+That is why the schedule is sema's. Scheduling the deferred body at
 the terminator instead — the only position a codegen-side defer stack
 can offer — puts it after every release of its own scope, so
 `defer b.close()` frees a field the destructor of `b` has already
@@ -256,6 +322,12 @@ emit_pending_cleanups        (synchronized unlocks, MutexDestroy, …)
   → terminator               (ret / resume)
 ```
 
+A `synchronized` block contributes a frame to `emit_pending_cleanups` only when
+its exclusion is observable: a block sema proved vacuous — its monitor is a
+frame-local object nothing else can name — emits no lock and pushes nothing, so
+it is absent from the chain entirely (see
+[`synchronized`](../../codegen/runtime-interface/synchronized.md)).
+
 `Break` / `Continue` follow the same chain bounded to the enclosing loop's frame. The deferred bodies and the scope releases are not steps of this chain at all — they are HIR statements sema already placed ahead of the terminator, which is why a `defer free(p)` runs before the `synchronized` unlock that englobes it.
 
 ### Freeing a scratch read by the returned value
@@ -267,6 +339,8 @@ The returned expression is evaluated *after* the exit chain runs, so an owning l
 | **POD** value reading an owning local | `return buf.length` | hoist the scalar into a temp, free **every** owning local, return the temp | a scalar can't alias freed storage |
 | **non-POD**, reads a local *not aliasing it* — a scratch passed as a **borrowed** argument to a callee **proven to mint its own buffer** (an `OwnedStringProducers` callee, such as `bytesToString`, which copies the bytes) | `return bytesToString(buffer, n)` | hoist the result into a temp, free every owning local except the genuinely-escaping ones (`collect_exit_escaping_locals`), return the temp | a result that reaches no operand's storage leaves `buffer` freeable — without this the scratch leaks on every call |
 | otherwise — the read may alias the result | `return buffer` | skip the free (kept live past the cleanup), return the value directly | freeing would risk returning a dangling pointer |
+
+"Reads a local" includes a read through a **net-zero** `Shared<T>` alias (`let alias = cur;` read once as a projection receiver): the alias owes no release, but the value it projects lives in the object `cur` releases, so returning a field of the alias hoists the value into a temp ahead of the source's decrement (the block-tail exit does the same). Guard: `tests/samples/compile_pass/memory/net_zero_alias_projection_returned.axle`.
 
 ## Owned-local cleanup on a propagated exception
 
@@ -280,29 +354,33 @@ leak / leave the refcount imbalanced.
 
 "Sema decides, codegen reads" closes the gap:
 
-1. **Sema** (`walker_ops::stamp_throwing_calls`) snapshots, for every
-   site that can throw — each throwing `Call`, each ctor-invoking
-   allocation expression (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` /
-   `SharedAlloc`), **and** each `Await` / `AwaitTimeout` (an await polls
-   for a coroutine / thread throw exactly like a throwing call), all
-   recorded by the `CallIdCollector` — the scope-exit cleanups active *at
-   that point* in LIFO order, and stamps them on **the raising node's own
-   unwind edge** (`axle_hir_facts::cfg::unwind`: `CallEffect::site` for a
-   call, the node's `UnwindEdge` for the rest). The edge rides the node,
-   so it survives a clone the way a node-id-keyed table would not.
-2. **Codegen** (`exceptions/post_call_check.rs`) on the no-enclosing-try
-   path runs the active `finally`s, then re-emits the stamped
-   cleanups (`emit_call_site_unwind_cleanups`) before
-   `emit_unwind_propagation`. For a throwing constructor, `call_ctor`
-   passes the allocation node's own unwind edge into the same post-call
-   unwind check, so the locals live at `new C(…)` are released when the
-   ctor throws
-   (invariant `ctor_invoking_alloc_carries_unwind_cleanup_stamp`; sample
-   `memory/owned_locals_freed_on_ctor_throw.axle`). The await lowerings
-   (`concurrency/await_op.rs`) read the `Await` / `AwaitTimeout` node's
-   own edge into the same check, so an owned local live across a throwing
-   await is released too (sample
-   `memory/owned_locals_freed_on_await_unwind.axle`).
+1. **Sema** (`walker_ops::stamp_throwing_calls`) snapshots the scope-exit
+   cleanups active *at that point*, in LIFO order, for every site that can
+   throw — all recorded by the `CallIdCollector`:
+   - each throwing `Call`;
+   - each ctor-invoking allocation expression (`HeapAlloc` / `StackAlloc` /
+     `ArenaAlloc` / `SharedAlloc`);
+   - each `Await` / `AwaitTimeout` — an await polls for a task's or a
+     coroutine's throw exactly like a throwing call;
+   - each `Spawn` — the task door and the `Thread::run` door raise
+     `IllegalStateException` when the platform refuses a stack, a fault
+     handler or a thread (`Thread::create` asks the platform for nothing, so
+     its edge is never taken).
+
+   It stamps them on **the raising node's own unwind edge**
+   (`axle_hir_facts::cfg::unwind`: `CallEffect::site` for a call, the node's
+   `UnwindEdge` for the rest). The edge rides the node, so it survives a clone
+   the way a node-id-keyed table would not.
+2. **Codegen** (`exceptions/post_call_check.rs`) on the no-enclosing-try path
+   runs the active `finally`s, then re-emits the stamped cleanups
+   (`emit_call_site_unwind_cleanups`) before `emit_unwind_propagation`. Each
+   raising node feeds its own edge into the same post-call unwind check:
+
+   | Site | Lowerer | Releases | Guard |
+   |---|---|---|---|
+   | a throwing constructor | `call_ctor` passes the allocation node's edge | the locals live at `new C(…)` | invariant `ctor_invoking_alloc_carries_unwind_cleanup_stamp`; sample `memory/owned_locals_freed_on_ctor_throw.axle` |
+   | a throwing await | `concurrency/await_op.rs` reads the `Await` / `AwaitTimeout` node's edge | an owned local live across the await | sample `memory/owned_locals_freed_on_await_unwind.axle` |
+   | a refused launch | `concurrency/spawn.rs` reads the `Spawn` node's edge | an owned local live across the launch, rather than outliving it | |
 
 Sound against double-free: this edge propagates **out of** the frame, so
 the normal-path decs for those same locals are never also reached, and
@@ -372,16 +450,18 @@ declaring no `throws` at all, a clause whose type names no class, and a `try`
 carrying a `finally` — that last one because a `finally` runs on the way out
 and may read below the floor, while a `throw` statement's releases are ordinary
 statements emitted before it. The call-site edge does not need that last
-reservation (codegen replays its list after the finallies) and pays it anyway;
-`bugs.md` §107 holds what closing that costs.
+reservation (codegen replays its list after the finallies) and pays it anyway,
+which leaks rather than double-frees on that edge; separating the two is open
+work.
 
 When the throwing site is a suspension **inside an `async fn`'s own
-machine**, the snapshot needs one more step: `drop_insertion` stamped it
-against the pre-lowering body (raw `Local` / `Param` reads, keyed by the
-pre-segmentation `await`'s node id), but `async_lowering` promotes every
+machine**, the snapshot needs two more steps: `drop_insertion` stamped it
+against the pre-lowering body (raw `Local` / `Param` reads, on the
+pre-segmentation `await`'s own edge), but `async_lowering` promotes every
 local onto the frame and the segmenter mints a brand-new re-entry `Await`
-node for the very id codegen ends up querying. `async_lowering::rewrite`
-rewrites those statements onto frame fields and re-keys the entry onto the
+node — the one codegen's post-call check reaches. `async_lowering::rewrite`
+rewrites the edge's statements onto frame fields, and the segmenter
+(`segments`, `emit_suspension`) hands the source `await`'s edge to the
 re-entry node — see
 [`../../sema/transforms/async-lowering.md`](../../sema/transforms/async-lowering.md).
 Without both halves the cleanup is either silently orphaned (a leak) or run

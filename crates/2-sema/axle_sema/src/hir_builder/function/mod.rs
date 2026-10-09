@@ -62,12 +62,13 @@ pub(crate) fn convert(
         let return_type = resolve_type(ctx, &decl.return_type, span);
         let throws = resolve_throws(ctx, &decl.throws, span);
         let declared = declared::resolve(ctx, annotations, Site::of_function(decl));
+        let is_native = matches!(decl.extern_link, Some(ExternLink::Import(_)));
         HirFunctionBuilder::new(ctx, decl.name.clone(), span)
             .with_params(&decl.params)
             .with_return_type(return_type)
             .with_throws(throws)
             .async_flag(decl.is_async)
-            .native_flag(matches!(decl.extern_link, Some(ExternLink::Import(_))))
+            .native_flag(is_native)
             .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
             .declared(declared)
             .with_type_params(type_params.clone())
@@ -127,13 +128,14 @@ pub(crate) fn convert_method(
     };
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
-    let declared = declared::resolve(ctx, &decl.annotations, Site::Method);
+    let declared = declared::resolve(ctx, &decl.annotations, Site::of_method(decl));
+    let is_native = matches!(decl.extern_link, Some(ExternLink::Import(_)));
     let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
         .with_params(user_params)
         .with_return_type(return_type)
         .with_throws(throws)
         .async_flag(decl.is_async)
-        .native_flag(matches!(decl.extern_link, Some(ExternLink::Import(_))))
+        .native_flag(is_native)
         .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
         .declared(declared)
         .pin_class(mc.class_type_id);
@@ -175,13 +177,14 @@ pub(crate) fn convert_enum_method(
     };
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
-    let declared = declared::resolve(ctx, &decl.annotations, Site::Method);
+    let declared = declared::resolve(ctx, &decl.annotations, Site::of_method(decl));
+    let is_native = matches!(decl.extern_link, Some(ExternLink::Import(_)));
     let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
         .with_params(user_params)
         .with_return_type(return_type)
         .with_throws(throws)
         .async_flag(decl.is_async)
-        .native_flag(matches!(decl.extern_link, Some(ExternLink::Import(_))))
+        .native_flag(is_native)
         .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
         .declared(declared);
     let builder = if is_instance {

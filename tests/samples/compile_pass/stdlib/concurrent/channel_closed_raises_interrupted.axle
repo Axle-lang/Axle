@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// `send` and `receive` declare `! InterruptedException`, and `std/concurrent`
+// documents a closed channel as arriving on that channel. The raise has to be
+// that class: one the declaration does not name reaches no `catch` written
+// against it, and leaves the frame as an exception nobody declared.
+//
+// exit codes:
+//   1 — the receive on the closed channel was not caught as InterruptedException
+//   2 — the send on the closed channel was not caught as InterruptedException
+use std::concurrent::UnboundedChannel;
+
+fn main() : i32 ! IOException {
+    let ch : UnboundedChannel = new UnboundedChannel();
+    ch.close();
+
+    let received : i32 = 1;
+    try {
+        ch.receive();
+    } catch e : InterruptedException {
+        received = 0;
+    }
+    if (received != 0) { return 1; }
+
+    let sent : i32 = 2;
+    try {
+        ch.send(4);
+    } catch e : InterruptedException {
+        sent = 0;
+    }
+    if (sent != 0) { return 2; }
+    return 0;
+}

@@ -150,10 +150,16 @@ pub(super) fn synthesise_native_fn(
             span,
             self_abi: method_self_abi(ctx, class_id, export.is_static),
             returns_fresh_alloc: export.returns_fresh_alloc_stamp(),
+            wait: export.wait,
             ..Default::default()
         };
         let fid = ctx.program.push_function(hf);
         ctx.naming.ids.insert_function(ffi_symbol.clone(), fid);
+        // Registered here, the one place the class/method pair is in hand; see
+        // `HirProgram::reraises_captured_exception`.
+        if class_name == naming::THREAD_TYPE_NAME && method_name == naming::THREAD_JOIN_METHOD {
+            ctx.program.reraises_captured_exception.insert(fid);
+        }
         // The stub is bodiless, so the "an `is_native` return is a fresh value" inference cannot
         // be checked here — carry the answer the build that saw the body gave, because the
         // inference is a glibc abort on a method handing back a receiver field. Keying on

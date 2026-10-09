@@ -184,7 +184,7 @@ pub mod widths {
 ///
 /// A narrowing of LLVM's vocabulary to the scopes a back end has a use for.
 pub mod atomics {
-    pub use crate::builder::{Ordering, RmwOp, SyncScope};
+    pub use crate::builder::{CmpxchgOutcome, Ordering, RmwOp, SyncScope};
 }
 
 /// The fast-math bundle, and its stamping.

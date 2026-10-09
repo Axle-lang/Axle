@@ -2,7 +2,7 @@
 // ReadWriteLock — explicit read/write lock + try variants.
 use std::concurrent::ReadWriteLock;
 
-fn main() : i32 {
+fn main() : i32 ! IllegalStateException {
     let rw : ReadWriteLock = new ReadWriteLock();
     rw.writeLock();
     rw.writeUnlock();

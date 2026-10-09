@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0767
+// A contended `lock()` parks the calling task until the owner releases it.
+// From an `async fn` body that is a frame waiting on another task, on the
+// machine's stack.
+
+use std::concurrent::Async;
+use std::concurrent::ReentrantLock;
+
+async fn guarded(lock : ReentrantLock) : i32 ! IllegalStateException {
+    await Async::sleep(1);
+    lock.lock();
+    lock.unlock();
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

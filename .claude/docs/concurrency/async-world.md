@@ -1,19 +1,59 @@
-# Async world — `async fn` / `Future<T>`
+# Async world — `async fn` / the coroutine backing
 
 Calling an `async fn` runs nothing. It registers a coroutine state machine
-in **this thread's** task table and returns a `Future<T>` handle. `await f`
+in **this thread's** task table and returns a `Future<T>` handle. `await t`
 enters the cooperative **event loop** of the awaiting thread: every machine
 registered there advances round-robin, each running to its next suspension
 point, so N coroutines interleave on that one thread. Another OS thread runs
 its own independent loop over its own table and reactor — see
-[`README.md`](README.md) §"Execution model".
+[the execution model](README.md#execution-model-one-event-loop-per-thread).
 
-A suspension point does not have to be another coroutine. The `__pend`
-slot holds whatever handle the `await` names, and the `AwaitRuntime` stamp
-on the re-entry `HirAwait` says how to consume it: `Future<T>` →
-`axle_coro_await` (`AwaitRuntime::Coro`), `Task<T>` → `axle_thread_await`
-(`AwaitRuntime::Thread`). So an `async fn` may `spawn` a thread and
-`.join()` it across a suspension (`async_joins_task.axle`).
+## A suspension point can be any handle
+
+The `__pend` slot holds whatever handle the `await` names, and the one
+consuming door `axle_await` dispatches on the entry kind at run time:
+
+| Handle | Driven by |
+|---|---|
+| `Coro` | the coroutine engine |
+| `Stackful` | the carrier's task half |
+
+So an `async fn` may `spawn` a task and `await` it across a suspension
+(`async_awaits_future.axle`):
+
+- the re-entry's readiness guard keeps the machine parked on the `Future<T>`
+  handle until the task settles;
+- the carrier's round advances both halves it owns — the coroutine round and
+  the local tasks of its own table;
+- a task the frame lent to a peer reports its result back through this
+  carrier's inbox.
+
+## A plain frame waits the same way, from the other side
+
+A wait on a runtime primitive from `main` or a `Thread::run` body has no stack
+to park. The frame registers its thread's inbox on the primitive's waiter list
+and drives this thread's loop between two looks, parking on that inbox.
+
+The release nudges the inbox, and a thread parked in the reactor's event queue
+is ended through the queue's notifier, so the frame sees the release as it
+happens rather than at the next park ceiling. A `t.join()` on a `Thread` body
+is the same wait, over the body's own finish state, for a frame and for a task
+alike.
+
+## A drive loop nested inside a resume
+
+A drive loop can be reached from inside a coroutine resume: an unsegmented
+`f.timeout(ms)` or a ternary `await` stays inline in the machine's body rather
+than becoming a state. Two independent mechanisms keep the enclosing machine's
+park dependency intact across such a nested drive:
+
+1. **The switch trades the running task's own `RESUMING` / `PARK_DEP`** with
+   the thread's cells, so a task is entered under its own scheduler state —
+   zero for one that never drove a resume, its own machine id for one resumed
+   mid-resume — and not the enclosing machine's.
+2. **`run_one_round` saves and restores `RESUMING` / `PARK_DEP` around each
+   resume**, because a nested drive re-enters it from inside the outer resume,
+   and the outer machine's id must be back once the inner one returns.
 
 ---
 
@@ -30,9 +70,8 @@ twice.
 The idiom the shipped async servers use is **awaited recursion**: an
 `async fn` that awaits one accept, handles it, then awaits a recursive call
 to itself for the next connection (`preregister_signatures` types the
-recursive/forward call as `Future<T>` up front — see
-[`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)
-§"IO as futures").
+recursive/forward call as a `Future<T>` up front — see
+[IO as futures](../sema/transforms/async-lowering.md#io-as-futures)).
 
 Each recursion level's frame stays live until its own recursive call
 resolves, so an unbounded server (no base case, ever-running, the real
@@ -49,7 +88,7 @@ test (`tests/samples/compile_pass/concurrency/async_many_clients_one_thread.axle
 `hir_passes::async_lowering` rewrites an `async fn` body into a flat
 state machine before codegen sees it:
 
-```
+```axle
 async fn fetch(x: i32) : string {
     let r = await partA(x);
     return r + "!";
@@ -58,7 +97,7 @@ async fn fetch(x: i32) : string {
 
 becomes roughly:
 
-```
+```text
 fn fetch(__frame: *mut __AsyncFrame$fetch) : i64 {
     while (true) {
         if (__frame.__state == 0) {
@@ -66,7 +105,7 @@ fn fetch(__frame: *mut __AsyncFrame$fetch) : i64 {
             __frame.__state = 1;
             return;                                  // suspend
         } else if (__frame.__state == 1) {
-            if (!isDone(__frame.__pend_0)) { return; }   // re-entry guard
+            if (!__frame.__pend_0.isDone()) { return; }   // re-entry guard
             __frame.__aw0 = await __frame.__pend_0;
             __frame.__state = DONE;
             return __frame.__aw0 + "!";
@@ -90,23 +129,28 @@ Key invariants:
 - A final `return <expr>` with `__state = DONE` signals completion; the
   value is widened to `i64` by the same convention the spawn thunk uses.
 
-Five sub-modules plus `mod` (orchestrate): `normalize` (hoist every `await`
-into its own `let __awN = await …;` statement — the segmenter's single
-suspension shape), `frame` (synthesise the `__AsyncFrame$f` struct:
-`__state` at field 0, params, hoisted locals, then one `__pend_k` per await
-site), `rewrite` (`RefRewriter` — every `Local` / `Param` becomes a
-frame-field access, every `Return` is prefixed with the `__state = DONE`
-store; the same walk re-points the snapshotted cleanup statements a raising
-node carries on its own unwind edge at the frame fields), `extract` (the
-pure statement analysis that
-recognises the suspension shape and mints the `return;` terminators),
-`segments` (split the statement stream at the await sites and assemble the
-`while(true) { if (__state == k) … }` dispatch machine, including the join
-arms an `if` with awaits in its branches needs).
+Six sub-modules plus `mod`, which orchestrates them:
+
+- `normalize` — hoists every `await` into its own `let __awN = await …;`
+  statement, the segmenter's single suspension shape.
+- `frame` — synthesises the `__AsyncFrame$f` struct: `__state` at field 0,
+  then the params, the hoisted locals, and one `__pend_k` per await site.
+- `rewrite` — `RefRewriter` turns every `Local` / `Param` into a frame-field
+  access, the reads a raising node's own unwind edge holds included, and
+  prefixes every `Return` with the `__state = DONE` store.
+- `release_nulling` — after the rewrite, names the frame fields the coroutine
+  owns (the descriptor a teardown walks) and splices a null store after each
+  of their releases.
+- `extract` — the pure statement analysis that recognises the suspension shape
+  and mints the `return;` terminators.
+- `segments` — splits the statement stream at the await sites and assembles
+  the `while(true) { if (__state == k) … }` dispatch machine, including the
+  join arms an `if` with awaits in its branches needs.
 
 A segmenter / frame-builder drift (an unappendable pend slot, an await
-handle that is neither `Future` nor `Task`, an empty transition target) is
-reported as a typed E0001 `pass_schedule_invalid` diagnostic and takes a
+handle that is neither a coroutine-backed nor a stackful-backed one, an empty
+transition target) is
+reported as a typed E0001 `lowering_invariant_broken` diagnostic and takes a
 well-formed degenerate path, so the program is rejected before codegen
 rather than miscompiled.
 
@@ -139,24 +183,44 @@ Split into six sub-modules:
 
 | Module | Role |
 |---|---|
-| `coro/types.rs` | `CoroTask`, `StashedException`, `ResultDrop` (payload-release classification of a resolved handle), `RESUMING`/`PARK_DEP` thread-locals, `THREAD_POLL_TICK` |
+| `coro/types.rs` | `CoroTask`, `ResultDrop` (how a discarded value is released — a resolved handle's result, a join's element) and `SlotDrop` (how a frame slot is released at teardown: a value, or a join's collector), `THREAD_POLL_TICK`; re-exports `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context through `task/context_state.rs`, whose `ContextState::trade` is the one value both switch sites trade) |
 | `coro/io.rs` | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io` / `register_io_eager` |
 | `coro/offload/` | `OffloadOutcome` + its slot (`outcome.rs`), the worker pool (`pool.rs`), the first-call gate in front of the one production instance (`gate.rs`), and `register_offload` over the three (`mod.rs`) |
-| `coro/consume.rs` | `axle_coro_await`, `axle_future_wait_for`, `axle_future_cancel` |
-| `coro/join.rs` | the `await all` collector (`axle_join_begin` / `_step` / `_take_raw` / `_finish`) — see [`join-all.md`](join-all.md) |
-| `coro/mod.rs` | `axle_coro_create`, `axle_timer_create`, `axle_future_is_done` + tests |
+| `coro/consume.rs` | what a wait asks of a handle (`consume_or_raise`, `try_consume` / `try_consume_raw`), and `axle_coro_cancel` |
+| `coro/join.rs` | the `await all` collector (`axle_join_begin` / `_step` / `_count` / `_results` / `_finish`) — see [`join-all.md`](join-all.md) |
+| `coro/create.rs` | `axle_coro_create`, `axle_timer_create`, `axle_coro_is_done` (the machine's readiness peek, and the compiler's re-entry guard); its tests are `coro/tests.rs` |
 
-The event loop is driven from `axle_coro_await` (`coro/consume.rs`), which
-alternates two engines until the awaited handle resolves:
-1. `coro_round::run_one_round` drains the runnable coroutines from this
-   thread's `TaskTable` and resumes each (the coroutine resume engine).
-2. `coro/scheduler.rs` owns the IO reactor step and the park:
-   `advance_io_round` settles the handles the OS event queue already
-   reported ready, and when a whole round makes no progress `park_idle` /
-   `park_idle_until` block — on `io_poller::wait_ready` when any fd is
-   armed, otherwise on the offload completion notify or
-   `os_time::sleep_at_least` — capped by the nearest timer deadline and by
-   `MAX_PARK` (50 ms).
+### The waits live with the carrier
+
+The waits the engine exports, `axle_coro_await` and `axle_coro_wait_for`, are
+not in this folder. Choosing between parking a task and driving the loop is the
+carrier's, so they live in `carrier/drive.rs` beside `axle_await`, and neither
+the engine nor the task side names the other.
+
+`axle_coro_await` goes through `carrier::drive::wait_consumed`, the wait every
+consuming verb shares:
+
+| Called from | Does |
+|---|---|
+| a task's stack | parks the task on the handle and lets the carrier frame below drive — no loop ever runs on a task's stack, since it would run the carrier's other tasks above the waiting one, and the wait could not return before every one of them had |
+| a frame with no task — `main`, an OS thread's body, a carrier | drives the event loop itself, alternating the two engines below until the awaited handle resolves |
+
+1. `carrier::run_step` — one coroutine round
+   (`coro_round::run_one_round`) and one stackful task. The task half is what
+   releases a `__pend` slot holding a `Future<T>` handle; the switch trades
+   `RESUMING` / `PARK_DEP` with the task's block, so the task runs under its own
+   scheduler state — zero until it drives a resume of its own — and cannot
+   record a park dependency for the machine that drove it.
+2. `coro/scheduler.rs` owns the IO reactor step, and its child
+   `coro/idle_park.rs` the park: `advance_io_round` settles the handles the OS
+   event queue already reported ready, and when a whole round makes no
+   progress `park_idle` / `park_idle_until` block — on `io_poller::wait_ready`
+   when any fd is armed; otherwise on the thread's inbox when something owed
+   to it is under way (a handoff, a lent task, a carried wake, a waiting frame,
+   a filed OS thread); otherwise on the offload completion notify; otherwise,
+   on a carrier of the pool, on its inbox again, which a publish nudges; and
+   only on a thread nothing can notify, `os_sleep::sleep_at_least` — capped by
+   the nearest timer deadline and by `MAX_PARK` (50 ms).
 
 The reactor is `io_poller`, one persistent `Poller` from the `polling` crate per
 thread (epoll / kqueue / event ports / IOCP behind one API); there is no
@@ -168,59 +232,80 @@ stays out of the runtime's dependency graph
 ### Frame teardown
 
 On completion, exception or cancel, the scheduler calls
-`spawn_args::teardown_coro_frame` which frees owned `AxleString` fields first
-(via the codegen-emitted offset descriptor), then releases the frame block
-back to `frame_pool`. This is the SSOT for frame cleanup — it runs on every
-exit path so a string built inside an `async fn` is never leaked.
+`spawn_args::teardown_coro_frame`. It releases every owned field the
+codegen-emitted descriptor names (each slot by the `SlotDrop` its `kind`
+names), then returns the frame block to `frame_pool`. This is the SSOT for
+frame cleanup: it runs on every exit path, so an owned value built inside an
+`async fn` is never leaked.
 
-A heap-owned class local live across a suspension is freed on
-BOTH the nominal completion path and the throw/unwind path — closed by two
-fixes: `drop_insertion::handle_decl::register_owned_object_cleanup`
-registers a scope-exit cleanup for a bare `new T()` that stayed `HeapAlloc`
-inside an `is_async` body (escape's stack-promotion, whose absence that
-shape would normally signal as "already escaped", never runs there at all —
-see [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)),
-and `async_lowering::rewrite` (redirecting the reads a raising node's own
-unwind edge holds onto the frame) plus `segments::emit_suspension` (carrying
-that edge onto the freshly-minted re-entry `Await`) close the matching gap on
-the node's stamped unwind snapshot the throw path re-runs. Guards:
-`tests/samples/compile_pass/memory/owned_local_freed_across_async_completion.axle`
+#### A heap-owned local live across a suspension
+
+It is freed on both the nominal completion path and the throw/unwind path, by
+two mechanisms:
+
+- **The completion path.** `drop_insertion::handle_decl::register_owned_object_cleanup`
+  registers a scope-exit cleanup for a bare `new T()` that stayed `HeapAlloc`
+  inside an `is_async` body. Escape's stack-promotion, whose absence that shape
+  would normally signal as "already escaped", never runs there at all — see
+  [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md).
+- **The unwind path.** `async_lowering::rewrite` redirects the reads a raising
+  node's own unwind edge holds onto the frame, and `segments::emit_suspension`
+  carries that edge onto the freshly-minted re-entry `Await` — so the node's
+  stamped unwind snapshot, which the throw path re-runs, frees it too.
+
+Guards: `tests/samples/compile_pass/memory/owned_local_freed_across_async_completion.axle`
 and `owned_local_freed_on_async_internal_unwind.axle`.
 
-**A frame's owned fields are released on every teardown path, cancel
-included.** `HirFunction::async_frame_drops` names each field the coroutine is
-the last owner of and the release it needs; codegen turns it into the
+#### A frame's owned fields are released on every teardown path, cancel included
+
+`HirFunction::async_frame_drops` names each field the coroutine is the last
+owner of, and the release it needs. Codegen turns it into the
 `{offset, kind, dtor}` descriptor `axle_coro_create` hands the runtime, and
 `teardown_coro_frame` walks it on completion, on an exception, and on
-`axle_future_cancel` (a `.timeout(ms)` deadline, say). A frame torn down
-mid-suspend never reaches the drop statements in its state-machine arms — the
-machine simply stops — so that walk is the only thing that can free what it
-still holds.
+`axle_coro_cancel` (a `.timeout(ms)` deadline, say).
 
-Two facts make a field an entry, and they are disjoint. A release in the body
-is `drop_insertion`'s verdict that this scope is the last owner; those are
-found by `async_lowering::release_nulling`, which **nulls the slot at each
-release** — in the body and in the unwind edge a raising node carries alike.
-An `owns_ffi_string` local has no release in the body at all, the frame being
-its sole releaser, so the layout records it directly.
+A frame torn down mid-suspend never reaches the drop statements in its
+state-machine arms — the machine simply stops — so that walk is the only thing
+that can free what it still holds.
 
-The null is what lets one descriptor serve every path: a completed coroutine
-reaches the teardown with its released slots null, a cancelled one with its
-payloads in place, and every release primitive is null-safe. The unwind
-cleanups need it as much as the body: without it a throw past a live owned
-local frees it and leaves the pointer for the teardown to free again.
+**Two disjoint facts make a field an entry:**
 
-A release is evidence for the paths that run it. A field the body also reads
-as a whole value — `return p` on one path, `drop` on the other — leaves the
-frame on a path with no release and no null, and an entry would have the
-teardown release what the caller now holds. `release_nulling::handed_on_fields`
-names every field read that way outside its releases (a projection `p.a` does
-not count), and those stay off the descriptor: a leak on cancel, never a
-double free.
+| Source | How it is found |
+|---|---|
+| a release in the body — `drop_insertion`'s verdict that this scope is the last owner | `async_lowering::release_nulling`, which **nulls the slot at each release**, in the body and in the unwind edge a raising node carries alike |
+| an `owns_ffi_string` local — no release in the body at all, the frame being its sole releaser | the layout records it directly |
 
-The kind is read off the release statement, so what still leaks on cancel is
-a release with no runtime counterpart: a `T[]` field, whose buffer carries a
-`[capacity|length]` header none of the three primitives accounts for. Guards:
+**The null is what lets one descriptor serve every path.** A completed
+coroutine reaches the teardown with its released slots null, a cancelled one
+with its payloads in place, and every release primitive is null-safe. The
+unwind cleanups need it as much as the body: without it, a throw past a live
+owned local frees it and leaves the pointer for the teardown to free again.
+
+**A field handed on is kept off the descriptor.** A release is evidence for the
+paths that run it. A field the body also reads as a whole value — `return p` on
+one path, `drop` on the other — leaves the frame on a path with no release and
+no null, and an entry would have the teardown release what the caller now
+holds. `release_nulling::handed_on_fields` names every field read that way
+outside its releases (a projection `p.a` does not count), and those stay off
+the descriptor: a leak on cancel, never a double free.
+
+**A field handed to a `throw` is the exception's, and its slot is cleared —
+not omitted.** `throw E(field)` is the one hand-off the frame survives: the
+teardown still runs, so dropping the entry would leak the buffer on the path
+that returns instead. `release_nulling::null_thrown_owned_fields` hoists the
+read into a temp and nulls the field after the exception is built — the throw
+reads the temp, so the exception stays whole — and the descriptor keeps its
+entry for the paths that do not throw and for a cancel. The FFI-string
+analysis keeps an `async` body's candidate flagged for the same reason: the
+frame owns the release, not a function-exit free.
+Guard: `tests/samples/compile_pass/concurrency/async_frame_string_thrown_other_path_released.axle`.
+
+**What still leaks on cancel.** The kind is read off the release statement, so
+what leaks is a release with no runtime counterpart: a `T[]` field, whose
+buffer carries a `[capacity|length]` header none of the three primitives
+accounts for.
+
+Guards:
 `tests/samples/compile_pass/memory/owned_local_freed_across_async_completion.axle`,
 `owned_local_freed_on_async_internal_unwind.axle`,
 `concurrency/async_cancel_releases_owned_frame_field.axle`,
@@ -234,53 +319,74 @@ a release with no runtime counterpart: a `T[]` field, whose buffer carries a
 At every `await inner` suspension point, codegen emits:
 
 ```llvm
-%done = call i1 @axle_future_is_done(%inner_handle)
+%done = call i1 @axle_coro_is_done(%inner_handle)
 br i1 %done, %resume_block, %suspend_block
 ; suspend_block: ret i64 0
 ```
 
-`axle_future_is_done` also records `PARK_DEP` when called during a resume
-(`RESUMING ≠ 0`), so the scheduler can park the machine on its dependency
-rather than re-checking every round.
+`axle_coro_is_done` answers `true` only once consuming the handle would not
+block, which is the guard's "already". It also records `PARK_DEP` when called
+during a resume (`RESUMING ≠ 0`), so the scheduler can park the machine on its
+dependency rather than re-checking every round.
+
+A stackful task runs under its own `RESUMING` / `PARK_DEP`, traded with its
+block at the switch (`carrier::run_step` over `TaskControlBlock::parked`). A
+task that never drove a resume reads `RESUMING = 0`, so a peek taken inside its
+body cannot record a park dependency for the machine that drove it.
+
+`isAlive()` is the other question and the other entry — `axle_task_is_alive`,
+a probe that records nothing.
 
 ---
 
 ## Exceptions across suspensions
 
 A `throw` inside an `async fn` body lands in the thread's exception slot.
-The scheduler captures it into the `Done { exception }` entry as an *owned*
-value: a user heap exception keeps its independently-owned pointer, while a
-native throw — whose pointer aliases the single per-thread placeholder — is
-captured (a `NativeCapture`: an owned copy of its message *and* of the class
-name the throw was resolved to, `None` when the registry could not place it)
-at capture time, so a later throw in the same scheduler pass cannot overwrite
-either cell a still-pending capture would deliver. A capture that copied only
-the message would re-read the name from the stash and report the later
-throw's class against the earlier one's text. When the awaiter consumes the
-handle, `axle_coro_await` re-stashes the exception (rebuilding the placeholder
-and the name stash from the capture for a native throw) so the post-call poll
-fires normally on the awaiting thread. The `Await` / `AwaitTimeout` node ids carry the same
-owned-local cleanup stamp a throwing call gets (drop_insertion's
-`CallIdCollector` includes them), so the unwind edge after the consume
-frees the locals live across the await instead of leaking them (codegen
-polls via `emit_post_call_unwind_check` in `await_op.rs`). A bare
-`try`/`catch` around an `await` catches it inline (E0722 narrowed). See [`../sema/transforms/async-exceptions.md`](../sema/transforms/async-exceptions.md).
+
+**Capture.** The scheduler captures it into the `Done { exception }` entry as an
+*owned* value:
+
+| Throw | Captured as |
+|---|---|
+| a user heap exception | its independently-owned pointer |
+| a native throw, whose pointer aliases the single per-thread placeholder | a `NativeCapture`: an owned copy of its message *and* of the class name the throw was resolved to (`None` when the registry could not place it), taken at capture time |
+
+Copying both cells is what keeps a later throw in the same scheduler pass from
+overwriting what a still-pending capture would deliver. A capture that copied
+only the message would re-read the name from the stash and report the later
+throw's class against the earlier one's text.
+
+**Re-raise.** When the awaiter consumes the handle — through `axle_await` or
+`axle_coro_await`, the one consume both share — the consume re-stashes the
+exception (rebuilding the placeholder and the name stash from the capture
+for a native throw), so the post-call poll fires normally on the awaiting
+thread.
+
+**Cleanup on the unwind edge.** The `Await` / `AwaitTimeout` node ids carry the
+same owned-local cleanup stamp a throwing call gets (drop_insertion's
+`CallIdCollector` includes them), so the unwind edge after the consume frees
+the locals live across the await instead of leaking them (codegen polls via
+`emit_post_call_unwind_check` in `await_op.rs`).
+
+A bare `try`/`catch` around an `await` catches it inline (E0722 narrowed). See
+[`../sema/transforms/async-exceptions.md`](../sema/transforms/async-exceptions.md).
 
 ---
 
 ## Double-await check (E0510)
 
-A `Task<T>` / `Future<T>` handle is a one-shot consumable, drained on its
-first `await` (or `.join()`). `hir_checks::double_await` walks each function
-with branch- and loop-aware state: `if` arms are joined by intersecting
-their exit sets, and a loop **replays its body** once over the same
-`awaited` state, so a handle awaited on iteration 1 is re-observed as
+A `Future<T>` handle is a one-shot consumable, drained on its
+first consumption — `await f` or `f.timeout(ms)`, the two forms that reach
+the runtime's `axle_await` door. `hir_checks::double_await` walks each
+function with branch- and loop-aware state: `if` arms are joined by
+intersecting their exit sets, and a loop **replays its body** once over the
+same `awaited` state, so a handle consumed on iteration 1 is re-observed as
 already-consumed on iteration 2 and reports **E0510**.
 
 The replay covers every clause of a C-style `for` loop, not just the body:
 `init` is walked once (it runs before the loop), while `condition`, `body`
 and `update` replay **twice** together. A double-await introduced by the
-`update` clause (e.g. `for (…; …; t.join())`) is therefore caught, matching
+`update` clause (e.g. `for (…; …; await t)`) is therefore caught, matching
 the two-iteration execution. A `(code, span)` dedup keeps a genuine
 single-iteration double-await from being double-reported by the replay.
 
@@ -289,23 +395,47 @@ single-iteration double-await from being double-reported by the replay.
 `Async::sleep(ms)` is `std/concurrent`'s `__axle_stdlib_concurrent_Async_sleep`
 native, which calls `axle_timer_create(ms)`. The timer is a
 `TaskEntry::Timer { deadline }` in the task table; the scheduler parks until
-the nearest deadline when idle. Every deadline — a timer's, a `wait_for`'s, the
-park's own cap — is an `os_time::Monotonic`, the runtime's own reading of the
-platform monotonic clock: the wall clock jumps when the machine is
-re-synchronised, and a deadline that moved backwards with it would fire late by
-however far the correction went. `saturating_deadline(ms)` is the single
-constructor, and it clamps rather than wraps, so a delay past the clock's
-representable end parks effectively forever instead of resolving at once.
+the nearest deadline when idle.
 
-`f.timeout(ms)` lowers to `axle_future_wait_for(f, ms)` + branch: if it
-returns `false` (deadline hit), emit `axle_future_cancel(f)` then
-`axle_raise_timeout`.
+**Every deadline is monotonic.** A timer's, a `wait_for`'s and the park's own
+cap are all an `os_time::Monotonic`, the runtime's own reading of the platform
+monotonic clock. The wall clock jumps when the machine is re-synchronised, and
+a deadline that moved backwards with it would fire late by however far the
+correction went.
 
-Its sema lowering also **materialises `TimeoutException`** — the one exception
-the compiler raises on its own behalf, declared by no Axle signature. `main`'s
+**A deadline saturates.** `saturating_deadline(ms)` is the single constructor,
+and it clamps rather than wraps, so a delay past the clock's representable end
+parks effectively forever instead of resolving at once.
+
+### `t.timeout(ms)`
+
+It lowers to `axle_coro_wait_for(t, ms)` + branch: if it returns `false`
+(deadline hit), emit `axle_coro_cancel(t)` then `axle_raise_timeout`. Every
+backing waits there:
+
+- a frame with no task drives the carrier step — the coroutine round and the
+  task half alike — until the handle is ready or the deadline passes;
+- a task parks on the handle and on the deadline at once
+  (`task_side::park_until`, which registers a `TaskTable::wake_at` before the
+  switch).
+
+On expiry, the cancel:
+
+| Handle | `axle_coro_cancel` |
+|---|---|
+| coroutine | removes it and tears its frame down |
+| stackful task | abandons it (`TaskTable::abandon`): the task runs on to its end and its outcome is released rather than filed, since nothing can stop a task that owns a stack and may hold a lock |
+
+Only an OS-thread handle makes `axle_coro_wait_for` raise
+`IllegalStateException`. It answers `true` then, so the raise rides the
+consume edge rather than being overwritten by a `TimeoutException`.
+
+**The lowering materialises `TimeoutException`** — the one exception the
+compiler raises on its own behalf, declared by no Axle signature. `main`'s
 prologue registers the classes the program *holds*, and a class it does not
-hold is a name `axle_native_throw` resolves to no id; a throw with no id
+hold is a name `axle_native_throw` resolves to no id. A throw with no id
 matches no `catch`, `catch e : Exception` included, and aborts as unhandled.
+
 A source that names the class anywhere pulls it in by itself, which is why the
 guard (`compile_pass/concurrency/timeout_exception_is_catchable_as_exception.axle`)
 deliberately never spells it.

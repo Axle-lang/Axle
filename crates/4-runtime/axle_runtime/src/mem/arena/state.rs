@@ -1,12 +1,17 @@
-//! This thread's arena, and the single-mutator borrow every entry point takes
-//! to reach it.
+//! The arena of the context running now, and the single-mutator borrow every
+//! entry point takes to reach it.
 //!
 //! # Pipeline role
 //!
-//! The arena is per thread and reached through one door, [`with_state`]. What
-//! it holds is the live chunk stack, the freelist a rewind pushes onto, the
-//! over-chunk allocations that do not fit a chunk, and the destructors
-//! [`super::finalizers`] runs before the bytes go back.
+//! The arena is per **execution context**, reached through one door,
+//! [`with_state`]. What it holds is the live chunk stack, the freelist a rewind
+//! pushes onto, the over-chunk allocations that do not fit a chunk, and the
+//! destructors [`super::finalizers`] runs before the bytes go back.
+//!
+//! One thread hosts many contexts — its own frame and every task it runs —
+//! each accumulating its own objects. A context that yields parks its state in
+//! a [`super::slot::ArenaSlot`] and the incoming one installs its own, so what
+//! lives here is the running context's share, not the thread's.
 //!
 //! # Entry / exit invariants
 //!
@@ -20,7 +25,9 @@
 //!
 //! Exit: the slot carries no drop glue and is released explicitly by
 //! [`teardown`], never by a thread-local destructor — see
-//! [`crate::lazy_slot`] for what such a destructor costs at link time.
+//! [`crate::lazy_slot`] for what such a destructor costs at link time. A parked
+//! context's state is released by its own slot, which runs the destructors the
+//! list still holds before dropping it.
 
 /// Carried by [`ArenaBorrowGuard`]'s counter, which is a debug-build guard —
 /// so the import wears the same `cfg` the counter does, or a release build
@@ -60,10 +67,10 @@ pub(super) struct ArenaState {
 pub type ArenaFinalizer = extern "C" fn(*mut u8);
 
 impl ArenaState {
-    /// The state a thread starts from: no chunks, nothing to reclaim.
-    /// Four empty vectors, so a thread that never allocates in the arena
+    /// The state a context starts from: no chunks, nothing to reclaim.
+    /// Four empty vectors, so a context that never allocates in the arena
     /// pays one `Box` for the slot and no heap beyond it.
-    const fn empty() -> Self {
+    pub(super) const fn empty() -> Self {
         Self {
             chunks: Vec::new(),
             freelist: Vec::new(),
@@ -74,7 +81,7 @@ impl ArenaState {
 }
 
 thread_local! {
-    /// Per-thread arena bookkeeping.
+    /// The running context's arena bookkeeping.
     ///
     /// In a [`LazySlot`](crate::lazy_slot::LazySlot), and not held
     /// directly: the state owns its chunk vectors, so it has a destructor,
@@ -82,9 +89,9 @@ thread_local! {
     /// floor (see [`crate::lazy_slot`]). [`teardown`] gives the chunks
     /// back at the end of the thread body.
     ///
-    /// The slot hands out a `&mut` with no borrow flag, which is what the
-    /// old `UnsafeCell` bought: TLS is single-mutator, so a runtime borrow
-    /// check would be dead weight on every alloc.
+    /// The slot hands out a `&mut` with no borrow flag: TLS is
+    /// single-mutator, so a runtime borrow check would be dead weight on every
+    /// alloc.
     static ARENA: LazySlot<ArenaState> = const { LazySlot::new() };
 }
 
@@ -124,15 +131,33 @@ pub(super) unsafe fn with_state<R>(f: impl FnOnce(&mut ArenaState) -> R) -> R {
     ARENA.with(|slot| slot.with(ArenaState::empty, f))
 }
 
-/// Release every chunk this thread's arena still holds.
+/// Move the running context's arena state out, leaving an empty one live.
 ///
-/// Called by [`crate::thread_teardown::run`] — the explicit stand-in for
-/// the destructor the thread-local deliberately does not have. A thread
-/// that never allocated in the arena has nothing to give back.
-pub(crate) fn teardown() {
-    // Dropping `ArenaState` frees only the chunks; `big_allocs` / `finalizers`
-    // are plain pointer pairs whose allocations and destructors it never runs,
-    // so a normally-ending thread owes the same `axle_arena_free_all`.
+/// The half of a context switch that is not the five LLVM globals — see
+/// [`super::slot`].
+///
+/// It leaves a *valid empty* state rather than a hole, so a destructor that
+/// allocates between the take and the install lands in a well-formed arena.
+pub(super) fn take_active() -> ArenaState {
+    ARENA.with(|slot| slot.with(ArenaState::empty, core::mem::take))
+}
+
+/// Install `state` as the running context's arena state.
+///
+/// Paired with [`take_active`] on the other context's slot, so the value this
+/// drops is the empty state the take left — never a context's live arena.
+pub(super) fn install_active(state: ArenaState) {
+    ARENA.with(|slot| slot.with(ArenaState::empty, |live| *live = state));
+}
+
+/// Release every chunk the running context's arena still holds.
+///
+/// Reached through [`super::teardown`], which runs it for the context that is
+/// live at the end of a thread and lets each parked slot settle its own. A
+/// context that never allocated in the arena has nothing to give back.
+pub(super) fn teardown() {
+    // Dropping the state frees only the chunks: the big allocations and the
+    // registered destructors are settled by `axle_arena_free_all`.
     super::axle_arena_free_all();
     ARENA.with(|slot| slot.clear());
 }
@@ -184,15 +209,12 @@ mod tests {
 
     /// Teardown is a thread's whole debt, not the part with drop glue.
     ///
-    /// Dropping `ArenaState` runs `ArenaChunk`'s destructor and nothing else —
-    /// `finalizers` holds plain `(*mut u8, fn)` pairs, so the `Vec` gives back
-    /// its own buffer while the destructors it names never run. Without the
-    /// `axle_arena_free_all` in [`teardown`] this counter stays at zero: the
-    /// object's destructor is skipped on every thread that ends normally.
+    /// Dropping `ArenaState` never runs the destructors `finalizers` names:
+    /// without the `axle_arena_free_all` in [`teardown`] this counter stays at
+    /// zero.
     ///
-    /// On its own thread because the state under test is thread-local, and a
-    /// teardown on the harness's thread would be observed by whatever runs
-    /// next on it.
+    /// On its own thread, so the teardown is not observed by whatever the
+    /// harness runs next on its thread.
     #[test]
     fn test_teardown_runs_the_finalizers_the_thread_still_holds() {
         thread::spawn(|| {

@@ -145,12 +145,33 @@ impl<'a> EscapeCollector<'a> {
         // [`Self::outlives_iteration`] for why stack promotion cannot.
         if self.outlives_iteration(target) {
             self.mark_if_heap(rhs);
+            self.keep_declaration_with_stores(target, rhs);
         }
         let Some(target_local) = target.as_local() else {
             return;
         };
         if let Some(src) = reassign_source(rhs) {
             self.reassigns.push((target_local.0, src));
+        }
+    }
+
+    /// Keep the allocation a slot was declared with off the stack when a fresh
+    /// allocation is stored into the slot from a loop it outlives.
+    ///
+    /// Such a store stays off the stack ([`Self::outlives_iteration`]), and a
+    /// reassigned local's release is planned from its declaration's tier. A
+    /// declaration value left alone on the stack beside heap-tier stores is
+    /// then neither reclaimed at the overwrite nor destroyed at scope exit; one
+    /// tier for every value the slot holds lets the later stages release them
+    /// alike. The cost is a stack promotion the declaration could have had.
+    fn keep_declaration_with_stores(&mut self, target: &HirLValue, rhs: &HirExpr) {
+        let (HirLValue::Local(slot), Some(ReassignSource::Origin(_))) =
+            (target, reassign_source(rhs))
+        else {
+            return;
+        };
+        if let Some(declaration) = self.local_origins.lookup_local(slot.0) {
+            self.escaped.insert(declaration);
         }
     }
 

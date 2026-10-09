@@ -1,0 +1,85 @@
+//! Which runtime entry a launch goes through, and what it hands that entry
+//! beside the thunk and its argument block.
+//!
+//! Read off the stamped `SpawnRuntime` and `HirSpawn::unclaimed_release`
+//! (CONV-001); the node's shape is never asked which backing it runs on.
+
+use axle_common::abi::symbol;
+use axle_common::IntBits;
+use axle_hir::{AsyncDropKind, SpawnRuntime};
+
+use axle_codegen_kernel::ir::{Int, Pointer};
+
+use crate::error::CodegenError;
+use crate::hir_codegen::alloc::dtor;
+use crate::hir_codegen::ProgramCodegen;
+use crate::labels;
+
+/// The runtime entry a spawn goes to, and the label its call site carries.
+///
+/// The two thread entries are ABI-identical and the task entry differs only by
+/// the release pair it also takes, so a wrong door could still run and only the
+/// IR label says which backing a handle came from: symbol, label and the
+/// release the door takes leave here together.
+pub(super) fn spawn_door(runtime: SpawnRuntime) -> SpawnDoor {
+    match runtime {
+        SpawnRuntime::Task => SpawnDoor {
+            symbol: symbol::TASK_SPAWN_RELEASING,
+            label: labels::LL_TASK_SPAWN_CALL,
+            release: DoorRelease::Unclaimed,
+        },
+        SpawnRuntime::OsThread => SpawnDoor {
+            symbol: symbol::THREAD_SPAWN,
+            label: labels::LL_THREAD_SPAWN_CALL,
+            release: DoorRelease::NotOwed,
+        },
+        SpawnRuntime::OsThreadCreated => SpawnDoor {
+            symbol: symbol::THREAD_CREATE,
+            label: labels::LL_THREAD_CREATE_CALL,
+            release: DoorRelease::NotOwed,
+        },
+    }
+}
+
+/// The runtime entry a spawn launches through and the label its call carries —
+/// [`spawn_door`]'s one answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SpawnDoor {
+    /// The catalogued runtime symbol.
+    pub(super) symbol: &'static str,
+    /// The IR label that says, in a dump, which backing the handle came from.
+    pub(super) label: &'static str,
+    /// Whether the entry also takes the release of a value nobody consumes.
+    pub(super) release: DoorRelease,
+}
+
+/// Whether a launch door is handed the release of an unconsumed value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DoorRelease {
+    /// A task's value reaches a handle a `.timeout` may give up on; the
+    /// runtime then releases it when the task settles.
+    Unclaimed,
+    /// A thread's value never reaches a handle: the worker releases it in
+    /// place ([`super::discard`]).
+    NotOwed,
+}
+
+/// The release pair the task door takes: the `ASYNC_DROP_*` discriminant of
+/// the stamped kind and the class destructor beside it, null when there is
+/// none — the pair a coroutine creation passes for its own result.
+pub(super) fn unclaimed_release_args<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    release: Option<AsyncDropKind>,
+) -> Result<(Int<'ctx>, Pointer<'ctx>), CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
+    let kind = cg.ir().const_exact(
+        i64_ty,
+        i128::from(AsyncDropKind::abi_discriminant_of(release)),
+    )?;
+    let result_dtor = dtor::fn_ptr_or_null(
+        cg,
+        release.and_then(AsyncDropKind::class),
+        cg.pointer_type(),
+    )?;
+    Ok((kind, result_dtor))
+}

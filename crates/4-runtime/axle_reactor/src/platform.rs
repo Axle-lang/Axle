@@ -11,10 +11,16 @@
 //!
 //! # Entry / exit invariants
 //!
-//! Entry: `socket` is a handle the caller still owns and has not closed. The
-//! runtime holds that: an fd is owned by its stdlib `Socket` / `ServerSocket`
-//! and stays open until the IO future settles, which disarms first, so a
-//! registration never outlives the handle it names.
+//! Entry: `socket` is a handle the caller still owns and has not closed — a
+//! closed descriptor may already be reissued to something else, which is what
+//! [`add`]'s safety contract forbids.
+//!
+//! Two mechanisms hold that. A key is released as its operation settles, and a
+//! descriptor's registration comes down with its last key, so settle and cancel
+//! drop it before the stdlib `Socket` is dropped. And dropping the `Sock` that
+//! owns a descriptor reaches [`crate::axle_reactor_disarm`] before it closes
+//! the handle, so a future neither awaited nor cancelled — whose key stays
+//! armed — leaves no registration naming an abandoned descriptor.
 //!
 //! Exit: a `Result` whose error the callers deliberately do not read — every
 //! failure here means the same thing to them, "nothing watches this handle",

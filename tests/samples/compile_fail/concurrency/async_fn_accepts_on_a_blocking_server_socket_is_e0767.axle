@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0767
+// The blocking `accept()` hands the syscall to a worker and parks the calling
+// task until a client connects. An `async fn` wanting a connection awaits
+// `acceptAsync()` instead, which is a suspension point of its own machine.
+
+use std::concurrent::Async;
+use std::net::ServerSocket;
+use std::net::Socket;
+
+async fn serveOne(listener : ServerSocket) : i32 ! IOException {
+    await Async::sleep(1);
+    let conn : Socket = listener.accept();
+    conn.close();
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

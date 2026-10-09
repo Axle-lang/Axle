@@ -1,0 +1,8 @@
+// EXPECT_ERROR: PARSE
+// The lock expression is required: mutexes are keyed by the lock's address,
+// so a key-less block would share one implicit mutex with every other.
+
+fn main() : void {
+    synchronized {
+    }
+}

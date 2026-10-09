@@ -1,11 +1,15 @@
-//! What a coroutine frame owns, and how each piece is released.
+//! What a coroutine owns, and how each piece is released.
 //!
-//! One entry per frame field the coroutine is the last owner of. Written by
-//! `async_lowering`, read by codegen, walked by the runtime — a fact none of
-//! the three may re-derive, since nothing downstream can recover which locals
-//! sema hoisted onto the frame.
+//! One vocabulary for the payloads no in-body release reaches: an owned frame
+//! field still live at teardown, a resolved result a cancel discards unawaited,
+//! and a join's collected element results. Written by sema, read by codegen,
+//! walked by the runtime — a fact none of the three may re-derive, since
+//! nothing downstream can recover which locals sema hoisted onto the frame.
+
+use std::collections::HashSet;
 
 use crate::ids::TypeId;
+use crate::HirType;
 
 /// One owned field of a coroutine frame.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -21,28 +25,91 @@ pub struct AsyncFrameDrop {
 /// How one owned payload is released, in the vocabulary the runtime reads.
 ///
 /// An enum rather than the `i64` that crosses the ABI (CONV-015), spelled once
-/// at the crossing. The kind is the release `drop_insertion` chose for the
-/// field (`async_lowering::release_nulling` reads it off that statement), so a
-/// release with no runtime counterpart — a `T[]`'s header-bearing buffer — gets
-/// no entry rather than a wrong one: a leak on cancel, never a double free.
+/// at the crossing. A frame field's kind is the release `drop_insertion` chose
+/// for it (`async_lowering::release_nulling` reads it off that statement); a
+/// value's kind is [`Self::of_value`]'s reading of its type. A payload with no
+/// runtime counterpart — a `T[]`'s header-bearing buffer — gets no kind rather
+/// than a wrong one: a leak on cancel, never a double free.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AsyncDropKind {
     /// An owned `string` — `axle_string_free`.
     String,
     /// A `Shared<T>` strong reference — a refcount decrement, then the class
-    /// destructor and the shared free on the last drop. Carries the class so
-    /// codegen can resolve that destructor.
-    Shared(TypeId),
+    /// destructor and the shared free on the last drop. Carries the class, when
+    /// the referent is one, so codegen can resolve that destructor.
+    Shared(Option<TypeId>),
     /// A single owned heap object — the class destructor, then `free`.
-    Owned(TypeId),
+    Owned(Option<TypeId>),
 }
 
 impl AsyncDropKind {
+    /// The release a value of type `ty` needs when a coroutine discards it —
+    /// a result a cancel drops unawaited, or a join element it never hands on.
+    ///
+    /// The nullable layer is peeled, so a resolved value under a
+    /// `Future<T | null>` is still released; the runtime's primitives are
+    /// null-safe. `None` for every other shape, which leaks rather than frees
+    /// through a primitive that does not match it.
+    ///
+    /// `handle_classes` is the program's stdlib handle-class set. `None` for a
+    /// handle class however a tier wraps it (its value is an `i64`, and the
+    /// `Owned` release would free a number), and for an owned array (whose
+    /// header `free` must not be handed past).
+    pub fn of_value(ty: &HirType, handle_classes: &HashSet<TypeId>) -> Option<Self> {
+        let peeled = ty.peel_nullable();
+        match peeled {
+            HirType::String => Some(Self::String),
+            HirType::HeapShared(inner) => {
+                if matches!(inner.as_ref(), HirType::User(id) if handle_classes.contains(id)) {
+                    None
+                } else {
+                    Some(Self::Shared(peeled.peel_class_id()))
+                }
+            }
+            HirType::HeapOwned(inner) => {
+                if let HirType::User(id) = inner.as_ref() {
+                    (!handle_classes.contains(id)).then_some(Self::Owned(Some(*id)))
+                } else {
+                    None
+                }
+            }
+            // Named, so a new shape must say whether it owns a payload; no
+            // runtime primitive releases a `HeapWeak` or an array's buffer here.
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::ArenaRef(..)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => None,
+        }
+    }
+
     /// The class whose destructor this release runs, if any.
     pub fn class(self) -> Option<TypeId> {
         match self {
             Self::String => None,
-            Self::Shared(id) | Self::Owned(id) => Some(id),
+            Self::Shared(class) | Self::Owned(class) => class,
         }
     }
 
@@ -54,16 +121,23 @@ impl AsyncDropKind {
             Self::Owned(_) => axle_common::abi::ASYNC_DROP_OWNED,
         }
     }
+
+    /// The discriminant for an optional kind — [`axle_common::abi::ASYNC_DROP_NONE`]
+    /// when there is nothing to release.
+    pub fn abi_discriminant_of(kind: Option<Self>) -> i64 {
+        kind.map_or(axle_common::abi::ASYNC_DROP_NONE, Self::abi_discriminant)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ty::ArraySize;
 
     /// The discriminants are the ABI's, not a second numbering.
     #[test]
     fn test_abi_discriminant_is_the_shared_vocabulary() {
-        let id = TypeId::new(1);
+        let id = Some(TypeId::new(1));
         assert_eq!(
             AsyncDropKind::String.abi_discriminant(),
             axle_common::abi::ASYNC_DROP_STRING
@@ -75,6 +149,59 @@ mod tests {
         assert_eq!(
             AsyncDropKind::Owned(id).abi_discriminant(),
             axle_common::abi::ASYNC_DROP_OWNED
+        );
+    }
+
+    /// A value's kind follows its type, through a nullable layer; a shape with
+    /// no runtime release classifies as nothing.
+    #[test]
+    fn test_of_value_classifies_the_released_shapes_only() {
+        let no_handles = HashSet::new();
+        let class = TypeId::new(3);
+        let owned = HirType::HeapOwned(Box::new(HirType::User(class)));
+        assert_eq!(
+            AsyncDropKind::of_value(&HirType::Nullable(Box::new(owned)), &no_handles),
+            Some(AsyncDropKind::Owned(Some(class)))
+        );
+        assert_eq!(
+            AsyncDropKind::of_value(&HirType::String, &no_handles),
+            Some(AsyncDropKind::String)
+        );
+        assert_eq!(AsyncDropKind::of_value(&HirType::I64, &no_handles), None);
+        assert_eq!(
+            AsyncDropKind::abi_discriminant_of(None),
+            axle_common::abi::ASYNC_DROP_NONE
+        );
+    }
+
+    /// A tier-wrapped handle class is an `i64` registry handle, and an owned
+    /// array is a header-bearing buffer: neither may reach the `Owned` release,
+    /// whose libc `free` would be handed a number or an interior address.
+    #[test]
+    fn test_of_value_refuses_a_wrapped_handle_class_and_a_non_class_owned_payload() {
+        let handle = TypeId::new(7);
+        let handles = HashSet::from([handle]);
+        let wrapped = |t: HirType| HirType::HeapOwned(Box::new(t));
+        assert_eq!(
+            AsyncDropKind::of_value(&wrapped(HirType::User(handle)), &handles),
+            None
+        );
+        assert_eq!(
+            AsyncDropKind::of_value(
+                &HirType::HeapShared(Box::new(HirType::User(handle))),
+                &handles
+            ),
+            None
+        );
+        let array = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        };
+        assert_eq!(AsyncDropKind::of_value(&wrapped(array), &handles), None);
+        let class = TypeId::new(8);
+        assert_eq!(
+            AsyncDropKind::of_value(&wrapped(HirType::User(class)), &handles),
+            Some(AsyncDropKind::Owned(Some(class)))
         );
     }
 }

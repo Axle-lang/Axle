@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0767
+// The parking destructor runs in a plain function's frame, at the end of
+// `scoped`. That frame parks — the same fact as a plain function that awaits —
+// so the `async fn` that calls `scoped` directly shares its stack with it.
+
+use std::concurrent::Async;
+
+class Guard {
+    pub(file) n : i32;
+
+    constructor() { self.n = 0; }
+
+    drop() { sleep(1); }
+}
+
+fn scoped() : i32 {
+    let g : Guard = new Guard();
+    return g.n;
+}
+
+async fn f() : i32 {
+    await Async::sleep(1);
+    return scoped();
+}
+
+fn main() : i32 {
+    return 0;
+}

@@ -66,7 +66,7 @@ types. Three gaps remain:
       `hover.rs::tests::test_hover_at_await_all_sugar_currently_resolves_to_await`.
       Root cause: `hir_builder::expr::dispatch::concurrency::await_all_expr`
       threads the sugar's own `expr.span` straight through to both the
-      wrapping `Await` node *and* `calls::async_call::build_join_create`'s
+      wrapping `Await` node *and* `calls::intrinsics::async_call::build_join_create`'s
       `JoinCreate` (plus its internal single-spread `ArrayConcat`) — all
       three end up with byte-for-byte identical spans.
       `SpanIndex::smallest_enclosing` breaks a same-span tie in favour of
@@ -84,22 +84,11 @@ types. Three gaps remain:
       fix is sema stamping `JoinCreate` (and its internal `ArrayConcat`)
       with a span scoped to `all futures` (excluding the leading `await`),
       distinguishing it from the wrapping `Await`. Escalate to
-      `@architect` / `@dev`.
-- [ ] **`references` for methods, fields, types.** `references.rs` covers
-      locals, parameters, free functions across project files. Method /
-      field / type references are not yet collected — needs the same
-      span-walk keyed on `HirCallTarget::Method`, `Field`, and `User`
-      type occurrences.
+      `@arch` / `@dev`.
 - [ ] **`definition` for lambda captures.** `goto.rs` resolves locals,
       params, calls, fields, struct literals, scoped paths, casts, `is`
       checks, and methods. A captured variable inside a lambda body does
       not yet resolve to its outer binding.
-- [ ] **Type hierarchy** (`prepareTypeHierarchy` +
-      `typeHierarchy/{subtypes,supertypes}`). The implementor graph
-      already exists in `type_nav.rs` (powers `implementation`); expose
-      it as the formal hierarchy protocol — advertise
-      `type_hierarchy_provider`, add the prepare + sub/super handlers,
-      stash the `TypeId` in the item `data`. Important for interfaces.
 - [ ] **`documentHighlight` write-split for bare-local assignment.**
       `highlight.rs` reports a bare-local assignment as `READ` because
       `HirLValue` carries no source span. Stamp an lvalue span in sema so
@@ -107,25 +96,14 @@ types. Three gaps remain:
 
 ---
 
-## P1 — Editing: rename + code actions + formatter
+## P1 — Editing: rename + code actions
 
-- [ ] **Method / field / type rename.** `rename.rs` refuses these with a
-      structured error (`InvalidParams`, "only locals, parameters, and
-      user-defined functions are supported"). Lifting the restriction
-      needs the method/field/type reference collection from the
-      navigation item above, plus the cross-file `WorkspaceEdit` grouping
-      that already exists for functions. Keep refusing synthetic
-      ctor/dtor and stdlib symbols.
 - [ ] **Code actions for `E0014` / `E0015` / `E0016`.** `code_actions.rs`
       fixes `E0002` (undefined variable: "did you mean" + stdlib
       auto-import) and the prefer-const lint. Undefined type (`E0014`),
       method-not-found (`E0015`), field-not-found (`E0016`) have no quick
       fix — add typo-suggestion + import fixes reading the structured
       `SemanticErrorData` payload.
-- [ ] **Formatter** (`textDocument/formatting` + `rangeFormatting` +
-      `onTypeFormatting`). Blocked on a future `axle_fmt` crate. Once it
-      exists, advertise the providers and pipe the rope through it; this
-      also unblocks `willSave` / `willSaveWaitUntil`.
 
 ---
 
@@ -187,53 +165,7 @@ get-started walkthrough. Remaining:
 
 ---
 
-## Trait / generics surface — completed and deferred items
-
-The items below were audited and resolved.
-
-**Completed:**
-
-- **Generic type-param names in signatures.** `HirFunction.type_params` names are
-  now threaded through `axle_sema::pretty::pretty_type_named` (new) and wired
-  into `render.rs`: `param_labels`, `error_set_suffix`, and `signature_from_labels`.
-  A generic function now shows `fn id<T>(x: T) : T` instead of `fn id(x: T0) : T0`.
-  The `<T>` clause appears in hover and signature-help.
-
-- **Signature help on trait-method calls.** `HirCallTarget::TraitMethod` previously
-  returned `None` from `resolve_callee` (no backing `HirFunction`). The new
-  `signature_help::trait_method` sub-module builds the popup from `HirTraitMethod`'s
-  contract (params, return type, throws) directly.
-
-- **Goto on trait-method call.** Now navigates to the specific method's `span`
-  (from `HirTypeDef::Trait.methods[method_index]`) rather than the trait head.
-  Falls back to the trait head when the index is out of range.
-
-- **References on trait-method call.** Now returns `RefTarget::Type(trait_id)` —
-  navigates to the trait definition rather than returning nothing.
-
-- **Param-name inlay hints on trait-method calls.** The new
-  `collect_trait_method_param_hints` method in `Collector` looks up param names
-  from `HirTraitMethod.params`, skips the `self` receiver, and emits hints for
-  the user-facing arguments.
-
-- **Defaulted trait methods coloured `Abstract` despite a body.** `decls.rs` now
-  checks `m.has_default` and applies `Mod::Definition` for defaulted methods,
-  `Mod::Abstract` for contract-only ones.
-
-- **`TypeParameter` semantic-token type added to legend.** Appended at index 14
-  (`Tok::TypeParameter → SemanticTokenType::TYPE_PARAMETER`). The legend is a
-  wire contract; new types append. No emission sites yet — editors receive the
-  type in the advertised legend but no tokens carry it until emission is added.
-
-- **`dyn` keyword hover.** Added to `KEYWORD_DOCS` in `hover_keyword.rs` (it is a
-  real lexer keyword; the `keyword_docs_keys_lex` test passes).
-
-- **TextMate grammar: `interface` → `trait`, `dyn` added.**
-  - `storage.type.declaration.axle`: `interface` replaced by `trait`.
-  - Declarations head pattern: `interface` replaced by `trait`.
-  - `storage.modifier.axle`: `dyn` added alongside the other modifiers.
-
-**Deliberately deferred:**
+## Trait / generics surface — deferred items
 
 - **`HirType::Dyn` variant** (`dyn Trait` existential at the HIR level). Hover on
   a `dyn Printable` type annotation currently shows the inner trait name via
@@ -275,8 +207,15 @@ The items below were audited and resolved.
 Recorded so they aren't re-proposed (see `capabilities.md` for the
 rationale per method):
 
-- `completionItem/resolve`, `codeAction/resolve`, `inlayHint/resolve` —
-  items ship fully populated; nothing to lazily resolve.
+- `codeAction/resolve`, `inlayHint/resolve` — items ship fully populated;
+  nothing to lazily resolve.
+- **Formatting beyond the whole document.** `axle_lsp` advertises
+  `document_formatting_provider` alone (`capabilities.rs`): `axle_fmt`
+  reflows whole declarations, so `textDocument/rangeFormatting` and
+  `onTypeFormatting` have no partial unit to serve, and
+  `textDocument/willSave` / `willSaveWaitUntil` are not wired — the formatter
+  runs on demand through `textDocument/formatting`. Re-opening any of
+  them starts from a range-scoped entry point in `axle_fmt`.
 - `workspace/didChangeConfiguration` / `configuration` — client settings
   are applied via VS Code middleware filters; the server holds no state.
 - `workspace/executeCommand`, `workspace/applyEdit` (server-initiated) —

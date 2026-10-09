@@ -5,6 +5,6 @@ fn run(f : (i32) => i32) : i32 { return f(1); }
 fn main() : i32 {
     let n : i32 = 5;
     let c : (i32) => i32 = (x : i32) => x + n;
-    let t : Task<i32> = spawn run(c);
-    return t.join();
+    let t : Future<i32> = spawn run(c);
+    return await t;
 }

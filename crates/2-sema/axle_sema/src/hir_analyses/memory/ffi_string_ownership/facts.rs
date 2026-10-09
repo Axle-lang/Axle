@@ -12,6 +12,8 @@ use axle_hir_facts::ownership::param::capture::captured_params_with;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
+use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
+
 /// The callee facts the candidate and disqualifier walks share, snapshotted
 /// once per program under a shared borrow before the mutable per-function
 /// loop. They travel together through every step of this pass, so they are
@@ -29,6 +31,9 @@ pub(crate) struct OwnedStringFacts {
     native_fns: HashSet<u32>,
     /// Shared call-target resolution + per-parameter `own` lookup.
     pub(super) ownership: OwnershipFacts,
+    /// What a launch's proof reads for a value other than a `string` — read
+    /// off the stamps `drop_insertion` left, when it has run.
+    callees: CalleeVerdicts,
     /// Per `FunctionId.0` → per parameter position: `true` when that
     /// parameter's pointer is **proven** not to escape the callee's frame.
     ///
@@ -58,6 +63,16 @@ impl OwnedStringFacts {
             native_fns,
             non_retaining,
             ownership,
+            callees: CalleeVerdicts::from_stamps(program),
+        }
+    }
+
+    /// What decides whether an awaited value is the awaiter's.
+    pub(super) fn result_proofs(&self) -> ResultProofs<'_> {
+        ResultProofs {
+            ownership: &self.ownership,
+            strings: &self.producers,
+            callees: &self.callees,
         }
     }
 

@@ -41,6 +41,18 @@ pub const CORO_FRAME_DROP_FIELD_OUT_OF_RANGE: &str =
     "coro_create: owned frame-field index out of range for the frame struct — \
      sema and codegen frame layouts have drifted";
 
+/// An owned frame field resolved to byte offset 0 — the coroutine state word.
+/// A release descriptor naming it would free the state as if it were a payload
+/// on every teardown, so the entry is refused rather than emitted.
+pub const CORO_FRAME_DROP_FIELD_IS_STATE_WORD: &str =
+    "coro_create: an owned frame field resolves to the state word's offset — \
+     sema's async-frame layout has an owned field at index 0";
+
+/// The teardown descriptor's entries could not be assembled into one constant
+/// array — an entry's struct type and the array's element type disagree.
+pub const CORO_FRAME_DROP_TABLE_NOT_CONSTANT: &str =
+    "coro_create: the frame-drop descriptor entries do not form a constant array";
+
 /// A catch clause carried a `frame_field` stamp (its binding was promoted
 /// to the coroutine frame by async lowering) but the enclosing function
 /// exposes no `async_frame` — the two must agree, since only an async

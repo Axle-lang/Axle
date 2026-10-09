@@ -16,7 +16,7 @@
 //! - `sys`         — `sys`, `process`
 //! - `system`      — `log`
 //! - `numeric`     — `math`, `random`
-//! - `concurrent`  — threads, locks, channels, atomics, latches
+//! - `concurrent`  — locks, channels, atomics, latches
 //!
 //! Internal infrastructure (`errors`, `handles`) lives at this
 //! level rather than inside a group — every group depends on it.
@@ -24,6 +24,7 @@
 //! `raise`) live in `axle_runtime::marshal` and are imported
 //! directly by each module that needs them.
 
+pub(crate) mod class_names;
 pub mod diagnostics;
 pub mod errors;
 pub mod handles;

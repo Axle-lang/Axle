@@ -10,7 +10,689 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 Pre-1.0, a minor bump may carry a small breaking change; each one is called out
 under **Breaking**.
 
+
 ## [Unreleased]
+
+## [0.16.0] - 2026-10-09
+
+### Breaking
+
+- **One concurrency handle named `Future<T>`, consumed by one verb, `await`.**
+  A call to an `async fn` and a `spawn` used to mint two distinct handle types —
+  a `Future<T>` for the first and a `Task<T>` for the second — each with its
+  own verb and its own rules. Both now mint the *same* handle, and both are
+  consumed by the *same* verb, `await t`, which drives whichever execution
+  backing the handle holds: the stackful task `spawn` mints, or the coroutine
+  state machine an `async fn` call mints.
+
+  **`Future<T>` is the surviving name**, and `Task<T>` is gone. `await t`
+  hands back a `T`, so what the handle stands for is a claim on a value, not
+  the unit of work that produces it. And the runtime's table behind one handle
+  holds timers, sockets, offloaded work, coroutines and stackful tasks alike:
+  `Task` named the last of those alone, as if it were the whole. Migration: a
+  declaration, a parameter or a field that said `Task<T>` says `Future<T>`.
+
+  **`.join()` is no longer a task verb.** `.join()` was the spelling for the old
+  task handle; it now belongs to `Thread` alone, which owns a platform thread.
+  `await t` replaces every `t.join()` on a
+  `Future<T>`, and the transformation is mechanical — `await` binds tighter than `*` and
+  `+`, so `ok + await t` and `await t * k` are the old expressions unchanged
+  (only a method call on the awaited *result* needs parentheses). Using the
+  wrong verb is **E0719** in both directions — `.join()` on a `Future<T>`,
+  `await` on a `Thread` — with `IllegalStateException` raised at runtime behind
+  it.
+
+  `t.timeout(ms)` now works on every `Future<T>`, the one `spawn` returns
+  included: it waits up to `ms` milliseconds and raises `TimeoutException` on
+  expiry. On a coroutine the expiry cancels it, as before; a spawned task is
+  never cancelled — the caller stops waiting, the task runs on to its end, and
+  its value is dropped. This is also the verb `HttpClient::getAsync` /
+  `postAsync` answer to again, now that they return a `Future<string>`: a
+  deadline on the wait no longer has to move into the request's options,
+  although the request deadline is still the one that ends the exchange.
+
+  `t.isAlive()` comes with the same merge: it used to be defined only for the
+  handle `spawn` returns, and now answers `true` until a handle settles and
+  `false` once it has, whichever backing it holds.
+
+  A task that awaits its own handle raises `IllegalStateException` ("a task
+  cannot wait for its own handle") rather than waiting for itself forever.
+
+- **`Thread` is a real platform thread, and its old surface is gone.** The
+  `std::concurrent::Thread` class of earlier releases was metadata only:
+  `new Thread("name")` built an object whose `start()` threw
+  `UnsupportedOperationException` and whose `join()` returned at once. That
+  class — its constructor, `start`, `joinWithTimeout`, `getName`, `getId`,
+  `isDaemon`, `setDaemon` — is removed, and `new Thread(…)` no longer
+  compiles. `Thread::run(f, args…)` creates and starts a platform thread
+  running the named function `f`, `t.join()` waits for it and re-raises what
+  its body threw, and `t.isAlive()` is a non-blocking liveness peek.
+  `t.join()` declares `! IllegalStateException` — its refusal of a second join
+  or of a join before `run()` — so a function that joins catches it or lists it
+  in its own `!` set (**E0005** otherwise).
+  Migration: `Thread::run(f, args…)` where the old code built a `Thread` and
+  called `start()`; a value the body computes comes back through a channel or
+  a `Shared<T>`, since `join()` returns nothing. What `f` itself returns is
+  released on the thread when `f` hands over a value it made (a `new` object,
+  a built `string`, a `Shared<T>` reference); a `string` `f` was handed and
+  returns — `return s;` — stays with the caller that passed it. An
+  `async fn` entry's result still crosses the coroutine's own handle on the
+  thread, so its type must be portable, as for `spawn` (**E0729**).
+
+- **`synchronized` requires its lock expression.** `synchronized { … }` used to
+  be accepted and lowered to a null lock key; the runtime registry keys its
+  mutexes by the lock's address, so every key-less block in a program shared one
+  implicit mutex. The lock is now part of the statement's shape and a missing
+  `(` is a parse error. Write `synchronized (lock) { … }` — a block that wants a
+  mutex of its own passes its own object.
+
+- **`ThreadPoolExecutor`, `Runnable` and `Executor` are gone.** None of them
+  could run: a pool needed a `Runnable` callback ABI that was never wired, so
+  `ThreadPoolExecutor.execute()` threw `UnsupportedOperationException` by
+  design. Naming one is now an error at the `use` line rather than a class that
+  compiles and refuses at run time. The two ways to run work concurrently are
+  `spawn f(x)`, which mints a task, and `Thread::run(f, args…)`, which starts a
+  platform thread.
+
+- **`spawn` mints its task on a stack the runtime owns, not on a kernel
+  thread.** `spawn f(x)` used to call `pthread_create`: a task cost a kernel
+  thread and a multi-megabyte committed stack, with no way to ask for less. It
+  now mints a task on a stack the runtime owns, commits it lazily and grows it
+  as the task descends, and a pool of carrier threads runs it: the thread count
+  follows the machine — one fewer than the CPUs the process may run on, never
+  fewer than two and never more than sixty-four; `AXLE_CARRIERS` overrides it,
+  up to the same cap — and not the number of `spawn` sites, and the tasks one
+  carrier holds take their turn with each other. `spawn` still returns a
+  `Future<T>`, consumed with `await t`. A kernel thread of its own is now
+  `Thread::run(f, args…)`.
+
+  **A wait parks the task, not the thread.** An `await`, a channel `send` /
+  `receive`, `synchronized`, `ReentrantLock.lock`, `ReadWriteLock`,
+  `Semaphore.acquire`, `CountDownLatch.waitFor`, `Thread.join`, the prelude
+  `sleep(ms)`, `Process.waitFor`, a blocking socket call (`accept`, `connect`,
+  a socket read or write) and a blocking name lookup (`dnsResolve`,
+  `InetAddress.getByName`, `isReachable`) suspend the calling task and hand its
+  carrier to the others. `sleep` parks the task on a timer; a socket call, a
+  name lookup and `Process.waitFor` run their syscall on the runtime's worker
+  pool meanwhile. That pool keeps four workers and grows by one whenever a call
+  arrives with every worker busy, up to 256; past that ceiling a call queues
+  until a worker frees, and a worker the pool grew retires once it stays idle.
+  `synchronized` and `ReentrantLock` are owned by the **task** that entered
+  them, so two tasks on one carrier exclude each other.
+
+  **What still holds the carrier** is a call the runtime does not route: a
+  blocking file read or write, or a blocking call into C of your own, stops
+  every task on that carrier until it returns. A program where one task makes
+  such a call while another task on the same carrier is the one whose progress
+  would end it does not run slowly, it stops. A file has no parking form yet.
+
+- **An `async fn` can no longer reach a function whose frame parks.** An
+  `async fn` body is a state machine running on the stack of whoever resumes
+  it, so a *direct* call to a function that parks — at an `await` of its own,
+  or in any wait listed in the entry above — would park that stack with the
+  machine's frame on it and no suspension point between them. The direct call
+  is now **E0767**, and it is refused at any distance: through any number of
+  plain calls in between, through a constructor (`new T(args)` runs `T`'s
+  constructor on the `async` body's frame), and through a stdlib function that
+  reaches such a wait, such as `HttpRequest.get`. Entering `synchronized` in
+  an `async fn` is refused the same way, since entering it waits for the
+  monitor. A call whose target the compiler cannot name — through a function
+  value, or into a body in another compilation unit — is refused too: nothing
+  establishes that it does not park. An unbounded channel's `send` never waits
+  and stays allowed. Migration: reach the call or the construction through
+  `spawn`, which gives the callee a task of its own; use the `…Async` form
+  where there is one and `await` it; or declare the callee `async fn` and
+  `await` it. Calling any of these from a plain frame — `main`, or another
+  plain function — is unchanged.
+
+  The prelude `sleep(ms)` and `Process.waitFor` are among these waits, so an
+  `async fn` that calls either — directly or through a helper — is now
+  **E0767**. Migration: `await Async::sleep(ms)` in place of `sleep(ms)`, and
+  `spawn` the function that reaps a child.
+
+- **`ReentrantLock.unlock`, `ReadWriteLock.readUnlock` and `writeUnlock`
+  declare `! IllegalStateException`.** A release by a caller that holds no
+  acquisition used to be refused silently (`unlock`) or to leave an exception
+  armed that the surface never declared (`readUnlock`, `writeUnlock`), so it
+  surfaced at some unrelated later call. All three now throw
+  `IllegalStateException` at the release, and the lock stays with whoever
+  holds it. Every throwable is checked, so a function that calls one of them
+  without catching it is **E0005** until it declares the class. Migration: add
+  `! IllegalStateException` to the caller's signature (a `defer
+  lock.unlock()` included), or wrap the release in `try … catch e :
+  IllegalStateException`.
+
+- **A closed channel raises `InterruptedException`, the class `send` and
+  `receive` declare.** A `send` or `receive` on a channel closed while — or
+  before — it waited raised `IOException`, which neither method declares, so a
+  `catch e : InterruptedException` never saw it. Migration: a handler written
+  for `IOException` around a channel call catches `InterruptedException`.
+
+- **A handle consumed twice through `.timeout(ms)` is refused (E0510).**
+  `.timeout(ms)` drains a `Future<T>` exactly as `await` does — both drive the
+  one runtime door that settles the handle and hands back its value — but the
+  check that refuses a second consumption recognized `await` alone. So
+  `f.timeout(a)` followed by `f.timeout(b)` or by `await f`, and `await f`
+  followed by `f.timeout(ms)`, compiled clean and read an entry the runtime had
+  already released. Both consuming forms record the binding now, and the second
+  one is E0510 wherever it is written. Migration: consume each handle once —
+  bind the value the first time (`let v = f.timeout(ms);`) and reuse `v`; a
+  wait that should outlast a first deadline is one `.timeout(ms)` with the
+  longer deadline, or a plain `await f`.
+
+- **A task's exceptions are checked where its handle is awaited.** A spawned
+  function or an `async fn` raises at the `await`, `.timeout(ms)` or
+  `await all` that consumes its handle, but its `!` set was checked at the
+  `spawn` or the call. A `try` around the `await` alone was refused (E0005
+  pointing at the `spawn`), while a handle launched inside a `try` and then
+  returned, or passed to another function, let the exception escape unchecked.
+  The set is now charged at the consuming verb, under the `catch` there; a
+  handle leaving its function — returned, passed to a call, stored in a field —
+  is charged against that function's own `!` set. Migration: declare `! X` on
+  a function that hands out a handle whose task may raise `X` (the stdlib's
+  `…Async` functions already do), or await the handle where it was launched,
+  inside the `try`.
+- **A `Future<T>` handed to `spawn` or `Thread::run` is E0729.** As an
+  argument, or inside an object passed to it (a field of a `Shared<T>`), the
+  handle used to compile and fail at run time on more than one carrier
+  ("unknown or already-awaited handle"). Migration: await it in the task that
+  launched it and pass the value.
+- **A capturing closure in a field crosses `spawn` no more.** An object or
+  struct with a function-typed field handed to `spawn` is E0734, as the
+  closure itself is. Migration: pass the captured values as arguments.
+- **More second consumptions are E0510.** A handle awaited through a copy
+  (`let g = f; await f; await g;`), the same constant element awaited twice
+  (`await fs[0]` twice), a second `await all fs` or an element awaited after
+  it, and a handle awaited after being passed to a function that awaits its
+  parameter on every return now fail to compile instead of raising
+  `IllegalStateException` at run time. Migration: consume each handle once.
+- **A task's handle may not outlive a value the task borrows: E0769.** When a
+  launch cannot hand an argument over — the launching function still uses it,
+  or the target may return part of it (`fn child(h : Holder) : Node { return
+  h.n; }`) — the function keeps and owns that value. Returning the handle,
+  storing it outside the function, or passing it to a function that keeps it
+  used to compile, and the task read the value after its owner was gone.
+  Migration: declare the target's parameter `own`, or `await` the handle before
+  returning.
+
+- **A `synchronized` operand must be a reference to an object: E0770.** The
+  monitor is keyed on the **address** the operand evaluates to, so an operand
+  that is not a reference names no address to key one on. That used to compile
+  silently: codegen spilled the value into a slot of its own and took the block
+  on that temporary, so `synchronized (someInt)` — and, more easily,
+  `synchronized (myReentrantLock)` — excluded **nothing** while reading as
+  though it did. Two such blocks in two functions were two different monitors,
+  and neither was the lock a stdlib lock object's own `lock()` takes.
+  Migration: pass the object the section guards. A `ReentrantLock`, a
+  `ReadWriteLock` and a `Semaphore` are taken through their own `lock()`.
+
+### Added
+
+- **E0771: a trait `impl Self` table needs a trait with exactly one method.** The
+  table's branches name a type and a body but no method, so on a trait declaring
+  two or more methods (or none) the table used to be dropped without a word and
+  the later errors pointed at the call. The declaration is now refused, naming
+  the trait and its method count.
+
+- **`Thread::create(f, args…)` and `t.run()`.** `Thread::run(f, args…)`
+  creates a platform thread and starts it in one call. `Thread::create`
+  prepares the same thread and leaves it unstarted, and the handle's `run()`
+  starts it, so a program can hold the handle — store it, hand it on —
+  before the body is running. A `join()` before `run()`, or a second `run()`,
+  raises `IllegalStateException`.
+
+### Changed
+
+- **E0767 also refuses a destructor that parks.** An `async fn` whose scope exit
+  runs a `drop()` that waits — directly, through a `Shared<T>` release, or through
+  a plain function holding that value — parked the machine's stack. It is refused
+  at the scope exit, like a direct call to a parking function.
+
+- **E0769 also refuses a task handle that is never read on some path out of the
+  function, and a `Future` returned by a direct `async fn` call whose coroutine
+  borrows a local the function frees.** Migration: `await` the handle on every
+  path, or declare the callee's parameter `own`.
+
+- **Shared reference counts cost one compare on the common path**, and a fresh
+  `Shared<T>` block's header is written with plain stores.
+- **`ArrayList.sort()` allocates no scratch buffer when every key is equal.**
+- **String hashing reads a short key's tail without a loop.**
+
+- **`AtomicI32`, `AtomicI64` and `AtomicBoolean` operations are single
+  instructions.** `get`, `set`, `incrementAndGet`, `decrementAndGet`,
+  `addAndGet`, `compareAndSet` and `swap` used to be a call into the runtime
+  around one hardware atomic; the compiler now emits that atomic at the call
+  site, so a counter in a hot loop no longer pays a function call per step. The
+  behaviour is unchanged: every access is sequentially consistent, counters
+  wrap, and a default-constructed object answers `0` / `false`.
+
+- **A concurrency refusal names the construct you wrote.** The
+  `IllegalStateException` the runtime raises from `await`, `await all`,
+  `.timeout()`, `.join()`, `spawn`, `Thread::run`, `.run()` or `synchronized`
+  reads `<construct>: <reason>` — `await: unknown or already-consumed handle`,
+  ``.join(): the handle is a future — `await` it``. Some of these messages named
+  an internal runtime function instead (`axle_coro_await: …`,
+  `axle_thread_await: …`, `axle_task_spawn: …`, `axle_mutex_unlock: …`), and
+  one reason was worded differently under each construct; each reason now has
+  one wording. A program that matches on a message's text needs the new one.
+
+- **A wait in `main` is woken by the release, not found by a later look.**
+  `main` waiting on a `Semaphore`, a lock, a `CountDownLatch` (timed or not),
+  a `ReadWriteLock` or a channel used to look again only after a sleep — on
+  Windows a whole timer period, about 15.6 ms per wait in a process that had
+  not raised its timer resolution. The waiter now registers on the primitive,
+  and the release wakes it, including on a thread that has a socket armed.
+  The idle loop's short sleep is also served at the timer's full resolution on
+  Windows rather than rounded up to a millisecond tick.
+
+- **A `ServerSocket` queues as many pending connections as the system allows.**
+  The listen backlog was fixed at 128, so a burst of clients arriving while
+  the server was between two `accept()` calls could be refused or delayed
+  past that count. `bind()` now asks for the platform's maximum — what the
+  machine is configured to absorb (`net.core.somaxconn` on Linux,
+  `kern.ipc.somaxconn` on macOS and the BSDs, Winsock's own on Windows).
+
+- **Error messages on a closed socket say so.** `acceptAsync()` and `accept()`
+  on a `ServerSocket` the program closed report that it is closed, not that
+  `bind()` was never called; a write on a socket already closed reports "the
+  socket is closed" rather than a close that interrupted a wait.
+
+- **Socket refusals share one wording.** `readAsync()` and `writeAsync()` on a
+  socket with no connection, and a `SocketInputStream` / `SocketOutputStream`
+  whose socket is gone, now all report "the socket is closed or not connected"
+  (was "socket is not connected" and "stream closed or not connected");
+  `writeAsync()` on a peer that went away reports "the peer closed the
+  connection", as the stream write already did. `dnsResolve()` and
+  `dnsResolveAsync()` failures read "dnsResolve: resolve <host>: <cause>", a
+  failed `ServerSocket.bind()` reads "bind: port <n>: <cause>", and a failed
+  blocking `accept()` reads "accept: <cause>"; a hostname `connectAsync()`
+  names itself the same way ("connectAsync: resolve <host>: …", "connectAsync:
+  connect <host>: …"), and so does the blocking `connect()` ("connect: resolve
+  <host>:<port>: …", "connect: connect <host>:<port>: …"). `getInputStream()`,
+  `getOutputStream()` and `setTimeoutMillis()` on a socket with no connection,
+  and a failed `flush()`, follow the same shape.
+
+- **Contended locks no longer slow down as carriers are added.** A
+  `ReadWriteLock` release wakes only who can proceed — the next writer in line,
+  or every waiting reader once no writer is — instead of every waiter, most of
+  which went straight back to waiting. A `ReentrantLock`, a `ReadWriteLock` and
+  `synchronized` held on another carrier are looked at a few more times before
+  the waiter parks, so a short critical section rarely costs a park and a
+  cross-thread wake. An uncontended `lock()`, `synchronized`, `waitFor()` on an
+  open latch, `acquire()` with a permit left, or `receive()` with a value queued
+  answers without the bookkeeping a wait needs, and an uncontended
+  `synchronized` no longer allocates on entry.
+- **A `ReadWriteLock` reader may take a second read lock while a writer
+  waits.** It used to queue behind the writer, which was waiting on that
+  reader's first hold, and both waited forever.
+
+- **Runtime messages share their prefixes.** An async IO operation that
+  panicked while completing raises `IllegalStateException` with "async IO: an
+  operation panicked while completing" (was "async IO completion panicked"),
+  the wording of the other async IO refusals. A double free caught by an
+  `--alloc-stats` build aborts with a line starting `axle:` like every other
+  runtime abort (was `axle-alloc-stats:`); the report lines a harness parses
+  keep their `axle-alloc-stats:` prefix. An exception that escapes `main` is
+  reported as `axle: unhandled exception <Class>: <message>` (was
+  `Axle runtime: unhandled exception …`), and so are the out-of-memory and
+  offload-pool aborts that read `Axle runtime:`; a profiling build that cannot
+  start its dump writer says `axle: the platform refused the profile
+  dump-writer thread` (was `axle-profile: …`). A null `axle_panic_msg` message
+  prints `axle: panic` rather than `axle: axle: panic`. A script matching the
+  old prefix needs the new one.
+
+- **A `synchronized` block whose monitor nothing can contend for takes no
+  lock.** When the guarded object cannot leave the frame that allocated it —
+  a plain local, never re-pointed, whose address never escapes — no thread,
+  task or coroutine can name it, so the compiler now proves the exclusion
+  vacuous and emits no lock at all. The block previously paid two FFI calls, a
+  sharded-registry mutex, a hash lookup and an `Arc` recycle. Measured at `-O3`
+  on a loop of two million guarded increments: **186 ms before, 2 ms after**,
+  which is the same loop with the `synchronized` statement removed — the
+  monitor was around 90 ns per entry against roughly a nanosecond of guarded
+  work.
+  Nothing changes for a monitor on anything shared: a `Shared<T>`, a field, a
+  receiver or a parameter keeps the real lock, and the verdict is per block, so
+  a program that spawns threads still elides its frame-local monitors.
+
+### Fixed
+
+- **`axle build --alloc-stats` counts the block a `realloc` hands back as a
+  release.** A growth was recorded as an allocation only, so a program whose
+  buffers only ever grow — anything that appends to an `ArrayList` — reported
+  more allocations than releases: a shortfall that was not a leak, and one that
+  made `allocs == frees` unusable as the leak reading it exists to be.
+
+- **Returning a field read through a second name of a `Shared<T>` no longer reads
+  freed memory:** the value is computed before the source is released.
+
+- **A task launched on a function parameter no longer outlives the object it
+  reads.** The caller keeps it while the task runs, and a `synchronized` block on
+  it keeps its lock. The caller of such a function now leaks the object instead of
+  releasing it under the task.
+
+- **A local declared by one allocation and overwritten from a loop by others now
+  runs every value's destructor** (the declaration's value was skipped).
+
+- **`await all` over struct or array elements in a function that allocates in the
+  arena no longer produces an invalid module.**
+
+- **The `T[]` and struct results of a `Thread::run` / `Thread::create` entry are
+  released by the worker** instead of leaking at every launch.
+
+- **A `std::concurrent` primitive (`CountDownLatch`, `Semaphore`, `ReentrantLock`,
+  `ReadWriteLock`) released by its owner while a task waits on it no longer leaves
+  that task parked forever:** `waitFor`, `waitForWithTimeout` and `acquire` raise
+  `InterruptedException`.
+
+- **`Process.destroy()` kills a child a `waitFor()` is waiting on**, and a second
+  concurrent `waitFor()` waits for the first and returns the same status instead
+  of `-1`.
+
+- **Sockets:** closing a `SocketInputStream` ends a parked read as end of stream,
+  closing a `SocketOutputStream` ends a parked write with an error, and a large
+  write to a peer that never reads no longer sleeps in the kernel after `close()`
+  on Windows; a socket whose task is torn down during a blocking read or write is
+  no longer closed under the worker, so the descriptor cannot be reused beneath it.
+
+- **`branch_outline` no longer splits a region that throws or a generic template
+  body** when loop-invariant code motion is switched off.
+
+- **A task a thread outside the pool took back is woken by a release from
+  another carrier.** `let t = spawn f(); t.await` in a `Thread::run` body ran the
+  task on that thread, and when it parked on a channel, lock, semaphore or latch
+  that a carrier's task released, the wake had no route to the thread and the
+  task never resumed. A waiter now names the thread that parked it, and the
+  release posts the wake there.
+
+- **A `.timeout(ms)` that expires cancels a coroutine running in the same
+  scheduling round.** The cancel found its target out with the round and did
+  nothing: the coroutine kept running past the timeout, and its result was never
+  released. The request is now honoured as the round settles it, or before it
+  would have resumed the coroutine.
+
+- **A busy thread no longer starves its sockets.** A thread whose coroutines
+  resolve eagerly made progress every step and only looked at the event queue
+  when idle, so a socket armed beside them was never told it was ready. The loop
+  now looks at the queue every few steps while a socket is armed.
+
+- **`args()` on Linux keeps empty arguments.** `prog "" x` and `--name ""` lost
+  their empty argument and shifted the indices after it; Windows already kept
+  them.
+
+- **`std::sys::env` lookups read long values.** A directory variable longer than
+  32 KiB read as unset; it now goes through `getEnv`, which grows its buffer.
+
+- **The vector dispatch no longer picks AVX or AVX-512 on a machine whose OS has
+  that state off.** The probe read only the CPU's feature bits, so a hypervisor
+  or a Windows `xsavedisable` host faulted with an illegal instruction; it now
+  also asks the OS which register state it saves.
+
+- **A class value passed to an `async fn` is now released.** The caller
+  surrendered the argument to the coroutine frame but the frame's teardown
+  descriptor never named it, so neither the caller nor the frame ever released
+  the object — one leak per call, for an `async fn` that ran to completion, was
+  cancelled, or was never awaited. The frame now takes an owned-object argument
+  over only when its result cannot name it (`async fn f(h : Holder) : i32 {
+  return h.n.v; }`); an argument its result may alias (`return h.n;`) stays with
+  the caller, which releases it, exactly as a sync callee's argument does. The
+  caller's withhold and the frame's descriptor are read off the same predicate,
+  so an argument is released once whichever way the call resolves.
+
+- **A heap `string` local handed to a `throw` inside an `async fn` is now
+  released on every path.** One path handed the buffer to the exception, the
+  other returned normally; the coroutine frame's teardown descriptor named
+  neither, so the buffer leaked on every call. The FFI-string analysis now keeps
+  the local owned for such a body (the frame, not a function-exit sweep, is its
+  releaser), and the throw clears the frame slot as the exception takes the
+  buffer — so the returning path and a cancellation release it exactly once, and
+  the throwing path leaves it whole for the `catch`.
+
+- **A `string` field filled from an `own` constructor parameter now releases its
+  buffer.** The field classifier read a store of any parameter as a borrow, so a
+  class whose constructor did `self.s = s` under `own s : string` never freed
+  what the caller had explicitly given up — one leaked buffer per object. A store
+  of a sole-use `own` parameter now counts as an owned producer; every other
+  borrowed shape keeps its refusal, so a plain parameter still leaves the field
+  borrowed.
+
+- **A `catch` that leaves through anything but its fall-through no longer leaks
+  the caught exception object.** The handler released its object only on the
+  normal-completion edge, so an abrupt exit — a `return`, a `break` /
+  `continue`, or a `throw` / raising call that leaves the handler body —
+  abandoned the `libc` allocation with no owner. Each of those exits now
+  releases it exactly where the handler abandons it, and a rethrow (`throw e`)
+  still hands the object on rather than freeing it.
+
+- **A cancelled `async fn` result that is part of another object is no longer
+  freed.** An `async fn` returning a field of its argument (`return h.n;`)
+  resolves to an object its argument still owns. When a `.timeout` cancelled
+  the coroutine after it had resolved — a join's sibling, for instance — the
+  runtime freed that object, and its owner freed it again. The cancel now
+  releases only a result the function is proven to have made for its caller.
+- **E0734 no longer refuses a function value with no environment in an
+  `async fn`.** A named function or a lambda capturing nothing, held in a
+  local, was reported as "a capturing closure cannot cross a `spawn` or
+  `await`". (A call through any function value in an `async fn` body is still
+  E0767: the value names no body the compiler can check.)
+- **A loop that awaits a handle and then `break`s compiles.** E0510 read the
+  `await` as repeated on a second iteration the `break` never lets happen.
+  The check now follows `return`, `throw`, `break` and `continue`, and a
+  consumption after a branch that left (`if c { return; } else { await f; }
+  await f;`) is reported.
+- **A task keeps its arguments alive for its whole run.** A function that
+  launched a task (`spawn`, `Thread::run`, `Thread::create`) and returned
+  before the task finished could release an argument under it: a `Shared<T>`
+  lost its last reference, an array the function had filled was freed, and a
+  latch, atomic or lock passed to the task was closed — the task then read
+  freed memory or a dead handle. A task now holds its own reference to every
+  `Shared<T>` argument; takes over an object, array or struct the function
+  made and does not use after the launch, freeing it when its call returns
+  (such an object passed to a borrowing parameter was previously never
+  destroyed at all); and leaves a stdlib handle open. An object or array the
+  function keeps using after the launch is still released at the end of the
+  function, so `await` the task before then. A `string` the function builds
+  and does not use after the launch is handed over the same way, where it was
+  previously freed at the end of the function while the task could still read
+  it. A task whose function may return part of an argument
+  (`fn child(h : Holder) : Node { return h.n; }`) is handed none of them.
+- **A value received from `await` is destroyed.** An object bound from
+  `await`, `.timeout(ms)` or a launched `async fn` was never destroyed, so its
+  `drop()` never ran and its memory leaked on every call; the array
+  `await all` produces now also destroys the objects — and the strings — it
+  holds. This holds when the launch is visible in the awaiting function (a
+  `spawn`, an `async fn` call, or a local only ever set from one) and its
+  function returns a value it made, as for a direct call: a task returning a
+  field of its argument hands back an object its holder still owns, which is
+  not destroyed by the awaiter, and a handle received as a parameter or read
+  from a field keeps the previous behaviour.
+- **A task abandoned by `.timeout(ms)` releases its late result.** The value a
+  task returns after its `.timeout` expired was leaked; the runtime now
+  releases it when the task finishes, if its function returns a value it made.
+- **A struct returned with a `string` field built in the callee is released
+  by the caller.** `return Rec { id: i, name: makeName(i) }` left the caller
+  holding a value nothing freed, one `name` per call.
+
+- **A struct literal holding a `Shared<T>` counts its reference.**
+  `let h = Holder { s: sc };` released `sc`'s object twice — once with `h`,
+  once with `sc` — and the second release aborted the program on a strong-count
+  underflow.
+
+- **Returning a `Shared<T>` parameter hands the caller its own reference.**
+  `fn keep(own s : Shared<Node>) : Shared<Node> { return s; }` followed by
+  `let s2 = keep(s);` released one reference twice and aborted on a
+  strong-count underflow, called directly or through `spawn`. The same holds
+  for a returned `Shared<T>` field or array element.
+
+- **A borrowed `Shared<T>` parameter may be returned.** It was refused with
+  E0513, whose help told the author to use the `Shared<T>` it already was,
+  while storing the same parameter into a field was accepted. Both now take a
+  counted reference of their own.
+
+- **`isAlive()` sees a task that ran on another carrier finish.** A loop that
+  only asked `f.isAlive()` never let its thread file the result a peer carrier
+  had posted back, so the task read as alive forever. The peek now reads a
+  posted result as finished.
+
+- **`sleep` in `main` runs the tasks `main` is waiting on.** On a single
+  carrier (`AXLE_CARRIERS=1`), a `main` that polled a flag set by its tasks
+  between `sleep` calls held those tasks for the whole sleep, and looped
+  forever. A plain frame whose thread carries tasks now runs them through the
+  pause; a program with no tasks still sleeps the thread.
+
+- **A `spawn` from a `Thread::run` body runs without being awaited.** Once the
+  carrier pool was up, a task spawned from a thread outside it was kept on that
+  thread and ran only if the body later waited on something — never, if the
+  body returned first. It now goes to the pool like any other `spawn`, and its
+  result comes back to the thread that spawned it.
+
+- **`await Async::sleep(0)` in a loop no longer grows memory.** Every timer
+  consumed without the loop going idle stayed in an index for the life of the
+  thread.
+
+- **A task's `sleep` lasts what it asks on Windows.** A timer a task waited on
+  ended on the scheduler's tick, about 15.6 ms, however short it was; a
+  deadline within one tick is now slept at the clock's resolution.
+
+- **`spawn` followed at once by `await` no longer waits for another carrier.**
+  The awaiting carrier now takes back a task no other carrier has started and
+  runs it itself, instead of idling until a peer or a 2 ms grace came round.
+  Spawning many tasks also reuses their stacks across carriers rather than
+  mapping a fresh stack for each task past the eighth.
+
+- **`while (f.isAlive()) { … }` sees the task finish at `-O2`.** The optimiser
+  treated the liveness check as a value nothing in the loop could change, asked
+  it once before the loop, and the loop spun forever on that first answer. The
+  check is now asked on every turn, at every optimisation level.
+
+- **`ServerSocket.close()` ends every blocking `accept()` and releases the
+  port.** With two or more tasks in `accept()` on one listener, a connection
+  woke all of them and only one took it; the others went to sleep inside the
+  system's own accept, where the close never reached them. Those tasks never
+  returned, the closed listener kept its port, and it went on accepting the
+  next client to dial it. Every waiting `accept()` now ends with an
+  `IOException` within a few tens of milliseconds of the close, and the port is
+  free once they have.
+
+- **A `close()` racing an `acceptAsync()` or `readAsync()` no longer hangs
+  it.** A sibling task closing the socket while the other was just starting
+  its wait — on a carrier that had never waited on a socket before — could be
+  missed, and the `await` then waited for good on a socket that would never
+  report anything again. The close now always reaches it, and the `await`
+  raises `IOException`.
+
+- **`let f : Future<Socket> = srv.acceptAsync();` compiles.** The future
+  `acceptAsync()` returns was refused under its own declared type, with an
+  error naming `Future<Socket*>` — an internal spelling no program writes.
+
+- **`Socket.getInetAddress()` answers the peer's address.** A socket
+  connected to `"localhost"` answered `"localhost"`; it now answers the
+  address the connection reached, such as `"127.0.0.1"`, as documented. An
+  unconnected socket still answers the host it was given.
+
+- **`ReadWriteLock.readUnlock()` from a task holding no read lock throws.** It
+  used to release another task's read hold silently, after which a writer could
+  take the lock while that task was still reading. It now throws the declared
+  `IllegalStateException` and leaves every hold in place.
+- **A null concurrency handle raises only the class the method declares.**
+  `ReentrantLock.lock()`, `ReadWriteLock.readLock()` / `writeLock()` and
+  `CountDownLatch.countDown()` raised an undeclared `IOException` on a null
+  handle, which surfaced later at an unrelated call; they now raise nothing and
+  the paired `unlock()` / `readUnlock()` / `writeUnlock()` throws
+  `IllegalStateException`. `CountDownLatch.waitFor()` /
+  `waitForWithTimeout()`, `Semaphore.acquire()` and the channels' `send()` /
+  `receive()` raise their declared `InterruptedException` instead of
+  `IOException`.
+
+- **A block ending in a `void` call no longer frees what the call reads.** The
+  call ran after the block's scope-exit releases, so an argument holding a raw
+  address into a buffer the block owned — `addrAsPtr(bufferAddr(buf))` — pointed
+  at freed memory. Every plain-TCP write of an HTTP request or response went
+  through such a block and could send garbage or crash. The call now runs
+  before the releases.
+
+- **`Async::all` releases the values it discards.** When one child of a join
+  threw, the values the other children had produced were leaked — the awaiter
+  receives the exception, and nothing else held them. The same values leaked
+  when a `.timeout(ms)` cancelled the join while it waited, and the children it
+  had not collected yet were left running with nobody to consume them. A
+  discarded value is now destructed exactly once, and a cancelled join cancels
+  the children it had not reached.
+
+- **A join cancelled by `.timeout(ms)` frees the state it owns.**
+  `Async::all(…)` returns a real `Future<T[]>`, and a deadline that expires is
+  the one path that cancels it before it finishes: the cancel walks the frame's
+  teardown descriptor, and the join frame was built with none — so the
+  collector box, the results it had gathered, a stashed exception from a
+  failed child and the buffer holding the children were all left allocated,
+  once per timed-out join. The join frame now names its collector as the slot
+  it owns, and the teardown drops the collector with the children, values and
+  exception it holds. A join that completes normally reclaims the collector
+  itself and frees nothing twice.
+
+- **A coroutine awaiting a handle that no longer exists raises instead of
+  spinning.** A handle already consumed, or one from another thread's table,
+  read as "not ready" forever, so the machine that awaited it re-polled every
+  round and never reached the `IllegalStateException` its consume raises.
+
+- **An async socket operation the event queue refuses no longer strands the
+  others on the same socket.** When a second operation joined a socket the
+  queue had silently dropped, the operation already waiting there was left
+  pending with no event able to wake it; it is now settled with an
+  `IllegalStateException`, as a refused re-arm already did.
+
+- **An `async fn` that awaits another handle resumes instead of hanging.**
+  The re-entry guard an `async fn` plants before each `await` asked the
+  *liveness* question — "is this handle still owed a result?" — where it needed
+  the *readiness* one, "would consuming it block?". The two are the same
+  answer everywhere except on a handle the thread's table no longer holds, and
+  the guard's answer there is what keeps a pending dependency pending. Asked
+  the wrong way the guard inverted: a dependency that had already settled read
+  as not-ready and the machine yielded, so the state machine never advanced
+  again and the program hung with the work already done. An `async fn`
+  awaiting a `Future<T>`, an `Async::sleep`, or a `spawn`ed task through a
+  suspension was affected; `t.isAlive()` is unchanged and still answers the
+  liveness question, which is why the two are now separate operations rather
+  than one.
+
+- **Two waits on one handle no longer lose each other.** When a second
+  `acceptAsync` / `readAsync` — or an accept racing a connect — started on a
+  socket that already carried one, the registration named only one of the two:
+  the earlier wait stayed armed but unnamed, and a wait that settled tore the
+  registration down under its neighbour. Either way the survivor was never
+  woken again, and the program hung on a handle that was plainly ready.
+  Whatever is ready now wakes **every** wait parked on the handle, and a wait
+  that settles takes only its own key with it.
+
+- **Closing a socket releases the readiness registration it carried.** A socket
+  that had an `acceptAsync`, `connectAsync`, `readAsync` or `writeAsync` parked
+  on it kept that registration in the event queue past `close()`. The queue
+  went on holding a descriptor that no longer existed, so the loop stopped
+  sleeping on its timers and waited out its full park every round instead — a
+  spin rather than a hang, because a park is bounded. On a platform that
+  recycles handles, the stale registration could also fire for a *different*
+  socket that landed on the same handle number. The socket now drops its
+  registration in the same step that releases the descriptor, whichever
+  thread closes it. An `acceptAsync` or `readAsync` still parked on it when
+  that happens ends with an `IOException` at its `await` rather than waiting
+  for a wake-up that can no longer come.
+
+- **`Process.isAlive()` answers while another thread waits in `waitFor()`.**
+  `waitFor()` held the process's lock for as long as the child ran, so an
+  `isAlive()` or a `pid` read from a second thread waited for the child to
+  exit and then answered `false`. The wait now runs without the lock, and the
+  process reads as alive until it has been reaped.
+
+- **`Socket.close()` ends a read or a write another task is blocked in.** A
+  `SocketInputStream.readInto` — and every read built on it — or a
+  `SocketOutputStream.writeFrom` held the socket's lock for as long as it waited
+  in the kernel, so a `close()` from another task or thread waited for it:
+  until bytes arrived, the peer closed, or the `setTimeoutMillis` deadline
+  fired, and for ever on a silent peer with no deadline. The close now returns at once. A
+  blocked read ends as end of stream (`0`) on every platform, and a blocked
+  write ends with an `IOException` — except on Windows when the write is
+  already inside the kernel with more bytes than the peer's buffer can take,
+  where it still waits for the peer to drain or for the deadline.
 
 ## [0.15.0] - 2026-10-07
 

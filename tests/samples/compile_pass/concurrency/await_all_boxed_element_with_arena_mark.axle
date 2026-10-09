@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 0
+// An `await all` over a struct-valued element, in a frame that also holds
+// arena-tier objects.
+//
+// The join's resume function is a separate function the compiler synthesises in
+// the middle of `main`'s body. Its unboxing of each `Pair` goes through the
+// runtime-call door, which flushes the frame's arena cursor before a call; that
+// slot is `main`'s, so the resume function has to be emitted under a state of
+// its own or the module names a value of one function from inside another and
+// fails verification.
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Tracker {
+    pub(file) id : i32;
+    c            : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.id = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+struct Pair {
+    a : i32;
+    b : i32;
+}
+
+async fn make(x : i32) : Pair {
+    await Async::sleep(1);
+    return Pair { a: x, b: x + 1 };
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    let prev : Tracker = new Tracker(0, ctr);
+    let acc : i32 = 0;
+    let i : i32 = 1;
+    while (i <= 3) {
+        acc = acc + prev.id;
+        prev = new Tracker(i, ctr);
+        i = i + 1;
+    }
+
+    let pairs : Pair[] = await all [ make(10), make(20), make(30) ];
+    if (pairs[0].a + pairs[1].a + pairs[2].a != 60) { return 1; }
+    if (pairs[0].b + pairs[1].b + pairs[2].b != 63) { return 2; }
+    if (acc + prev.id != 6) { return 3; }
+    return 0;
+}

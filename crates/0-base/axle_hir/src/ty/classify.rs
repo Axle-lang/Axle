@@ -93,7 +93,6 @@ impl HirType {
             | HirType::Nullable(_)
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
@@ -174,7 +173,6 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
@@ -219,7 +217,6 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
@@ -259,7 +256,6 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
@@ -300,18 +296,11 @@ impl HirType {
     /// # Why this returns a shape and not a bool
     ///
     /// Codegen needs the shape (free a string? run a dtor? decrement a
-    /// refcount? walk an array?) and every other consumer needs only
-    /// "does it own anything". Those were two functions: this classification,
-    /// and a `field_drop` in `axle_codegen` that re-derived the same partition
-    /// with its own `if matches!` chain and a **`debug_assert!`** reminding a
-    /// future reader to keep them in step. A release build asserts nothing, so
-    /// a variant classified as owning here but unmatched there produced a
-    /// `DropEnumPayload` that freed nothing — a silent leak, in the one
-    /// direction no test notices.
-    ///
-    /// One function returning the shape makes the disagreement unrepresentable:
-    /// the predicate above is now a projection of this answer, so a new arm
-    /// necessarily reaches both consumers.
+    /// refcount? walk an array?) and every other consumer needs only "does it
+    /// own anything". Two functions deriving the same partition would diverge
+    /// into a `DropEnumPayload` that frees nothing — a silent leak. One
+    /// function returning the shape, with the predicate above as its
+    /// projection, makes the disagreement unrepresentable.
     ///
     /// Enumerated with no wildcard, so a future pointer variant must be
     /// classified here explicitly before it can slip into a payload.
@@ -359,7 +348,6 @@ impl HirType {
             | HirType::Ptr(_)
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
@@ -400,7 +388,6 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
@@ -441,7 +428,6 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
@@ -497,7 +483,6 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
@@ -521,7 +506,7 @@ impl HirType {
     ///   forwards and stores array parameters as an ownership transfer
     ///   (`ByteArrayInputStream.constructor(data : i8[])` stores `data`), and
     ///   array lifetime is governed by the tier / owned-field model.
-    /// - **`Function` / `Task` / `Future`** — an escaping closure or handle is
+    /// - **`Function` / `Future`** — an escaping closure or handle is
     ///   governed by capture ownership and the concurrency handle model.
     pub fn is_escapable_ref(&self) -> bool {
         match self {
@@ -535,7 +520,6 @@ impl HirType {
             HirType::Nullable(inner) => inner.is_escapable_ref(),
             HirType::Array { .. }
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Tuple(_)
             | HirType::Range(_)
@@ -604,7 +588,6 @@ impl HirType {
             | HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
@@ -647,13 +630,15 @@ impl HirType {
         matches!(self, HirType::Array { .. })
     }
 
-    /// `true` for a concurrency handle — a `Task<T>` or a `Future<T>`.
+    /// `true` for the `Future<T>` handle. A `Thread` is a concurrency handle
+    /// too but is a class, not this wrapper: it is a `HirType::User`, and the
+    /// consumers of this predicate are asking about the wrapper.
     ///
-    /// Both are an `i64` in the handle space: copied like a scalar,
-    /// consumed once (`join` / `await`), and owning nothing the type
-    /// itself has to release.
-    pub fn is_concurrency_handle(&self) -> bool {
-        matches!(self, HirType::Task(_) | HirType::Future(_))
+    /// A `Future<T>` is an `i64` in the handle space: copied like a scalar,
+    /// consumed once (`await`), and owning nothing the type itself has to
+    /// release.
+    pub fn is_future_handle(&self) -> bool {
+        matches!(self, HirType::Future(_))
     }
 
     /// `true` while the front end has not settled what this type is:
@@ -736,7 +721,6 @@ impl HirType {
             | HirType::String
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
@@ -788,7 +772,6 @@ impl HirType {
             | HirType::Ptr(_)
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
@@ -825,7 +808,6 @@ impl HirType {
             | HirType::Ptr(_)
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
@@ -889,7 +871,6 @@ impl HirType {
             | HirType::Ptr(_)
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
@@ -956,12 +937,59 @@ impl HirType {
             HirType::Array { .. }
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::TypeParam(_) => false,
+        }
+    }
+
+    /// `true` when a value of this type rides the uniform `i64` **handle
+    /// slot** the concurrency thunk widens into and `await` narrows back
+    /// out of — the round-trip set `spawn` / `await` rest on.
+    ///
+    /// Single source of truth for that set: sema's `hir_checks::async_check`
+    /// raises E0729 off it and codegen projects it onto its widen / narrow
+    /// arms. A type admitted here with no codegen arm is a program the gate
+    /// cleared and codegen refused with an internal error. Each refused shape
+    /// has no defined `i64` transport.
+    ///
+    /// Not [`fits_in_ssa_value`](Self::fits_in_ssa_value): a `Nullable` fits a
+    /// register yet no handle carries it, while an `Array` rides a handle yet
+    /// needs an alloca.
+    pub fn is_handle_portable(&self) -> bool {
+        match self {
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::ArenaRef(..)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Tuple(_)
+            | HirType::Array { .. }
+            | HirType::User(_) => true,
+            HirType::Vec { .. }
+            | HirType::Function(_)
+            | HirType::Range(_)
+            | HirType::Nullable(_)
+            | HirType::Future(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => false,
         }
     }
 }
@@ -1010,7 +1038,6 @@ impl HirType {
             | HirType::Nullable(inner)
             | HirType::Array { elem: inner, .. }
             | HirType::Range(inner)
-            | HirType::Task(inner)
             | HirType::Future(inner)
             | HirType::Vec { elem: inner, .. } => vec![inner],
             HirType::Ptr(inner) => inner.iter().map(|b| b.as_ref()).collect(),
@@ -1203,8 +1230,8 @@ mod tests {
     /// reaches zero. `libc::free` on it — through the strong handle or the weak
     /// view — returns a block the value does not own and leaves the count and
     /// the `{strong, weak}` header behind. Both are pointer-like, which is
-    /// exactly why the test says so: pointer-like is the property that made the
-    /// strong half look freeable while the weak one was excluded.
+    /// exactly why the test says so: pointer-like is the property that makes the
+    /// strong half look freeable while the weak one is excluded.
     ///
     /// This is the type-model half of the gate; the two `compile_fail` samples
     /// (`free_of_a_shared_rejected`, `s08_free_weak_rejected`) are the
@@ -1221,6 +1248,50 @@ mod tests {
         assert!(!shared.is_freeable());
         assert!(weak.is_pointer_like());
         assert!(!weak.is_freeable());
+    }
+
+    /// The E0729 gate and codegen's `abi64_encoding_of` both read this
+    /// predicate; the corpus exercises the admitted half end to end, so the
+    /// refusal half is the one pinned here.
+    #[test]
+    fn is_handle_portable_admits_the_round_trip_set_and_refuses_the_rest() {
+        for ty in [
+            HirType::I64,
+            HirType::U8,
+            HirType::F64,
+            HirType::Bool,
+            HirType::Char,
+            HirType::Unit,
+            HirType::String,
+            HirType::Ptr(None),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirType::HeapShared(Box::new(HirType::I32)),
+            HirType::HeapWeak(Box::new(HirType::I32)),
+            HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0)),
+            HirType::Borrow(Box::new(HirType::I32)),
+            HirType::Tuple(vec![HirType::I32].into()),
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: ArraySize::Dynamic,
+            },
+            HirType::User(TypeId::new(1)),
+        ] {
+            assert!(ty.is_handle_portable(), "{ty:?} must cross the handle slot");
+        }
+        // `Nullable` and `Error` fit one register, yet have no `i64` transport.
+        for ty in [
+            HirType::Vec {
+                elem: Box::new(HirType::F32),
+                lanes: 4,
+            },
+            HirType::Range(Box::new(HirType::I32)),
+            HirType::Nullable(Box::new(HirType::I32)),
+            HirType::Future(Box::new(HirType::I32)),
+            HirType::TypeParam(0),
+            HirType::Error,
+        ] {
+            assert!(!ty.is_handle_portable(), "{ty:?} must NOT be portable");
+        }
     }
 
     #[test]

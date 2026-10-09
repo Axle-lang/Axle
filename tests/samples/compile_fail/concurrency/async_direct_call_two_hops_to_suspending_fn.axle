@@ -1,0 +1,29 @@
+// EXPECT_ERROR: E0767
+// Two hops to the suspension: `mid` holds no `await` of its own, but reaches
+// `helper`'s, and the distance changes nothing. `spawn mid(k)` is the legal
+// reach.
+
+use std::concurrent::Async;
+
+fn helper(k : i32) : i32 {
+    let acc : i32 = 0;
+    for (i of 0..k) {
+        await Async::sleep(1);
+        acc = acc + 1;
+    }
+    return acc;
+}
+
+fn mid(k : i32) : i32 {
+    return helper(k);
+}
+
+async fn outer(k : i32) : i32 {
+    let a : i32 = mid(k);
+    await Async::sleep(1);
+    return a;
+}
+
+fn main() : i32 {
+    return 0;
+}

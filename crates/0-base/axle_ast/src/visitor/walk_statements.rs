@@ -116,9 +116,7 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
             walk_block(visitor, body);
         }
         StatementKind::Synchronized { lock, body } => {
-            if let Some(lock_expr) = lock {
-                walk_expression(visitor, lock_expr);
-            }
+            walk_expression(visitor, lock);
             walk_block(visitor, body);
         }
         StatementKind::Declaration(decl) => {
@@ -725,7 +723,7 @@ mod tests {
     fn test_walk_statement_synchronized_visits_lock_then_body() {
         let sync_stmt = Statement::new(
             StatementKind::Synchronized {
-                lock: Some(Box::new(expr_int(20))),
+                lock: Box::new(expr_int(20)),
                 body: Block::new(vec![stmt_expr(21)], Span::new(0, 1)),
             },
             Span::new(0, 1),
@@ -738,29 +736,6 @@ mod tests {
             vec![
                 "stmt".to_string(),
                 "expr:20".to_string(),
-                "block:1".to_string(),
-                "stmt".to_string(),
-                "expr:21".to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn test_walk_statement_synchronized_without_lock_visits_body_only() {
-        let sync_stmt = Statement::new(
-            StatementKind::Synchronized {
-                lock: None,
-                body: Block::new(vec![stmt_expr(21)], Span::new(0, 1)),
-            },
-            Span::new(0, 1),
-            NodeId::new(0),
-        );
-        let mut v = AstRecorder::default();
-        walk_statement(&mut v, &sync_stmt);
-        assert_eq!(
-            v.events,
-            vec![
-                "stmt".to_string(),
                 "block:1".to_string(),
                 "stmt".to_string(),
                 "expr:21".to_string(),

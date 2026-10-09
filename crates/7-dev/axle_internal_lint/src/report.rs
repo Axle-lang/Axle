@@ -100,6 +100,9 @@ pub enum Rule {
     /// CONV-005 / CONV-006 / CONV-008 — a `pub` entry of a codegen SSOT table
     /// (`labels.rs` or `error/msg/`) that no call site reads.
     DeadSsotEntry,
+    /// A `willreturn` or `memory(none)` row of the runtime-attribute table
+    /// whose runtime body denies it.
+    RuntimeAttrClaim,
     /// Two `axle_runtime` modules that name each other, outside the listed pairs.
     RuntimeModuleCycle,
     /// A function's `name` compared as an identity, off the program's function
@@ -153,6 +156,7 @@ impl Rule {
             Rule::InkwellDoesNotGrow => "inkwell-does-not-grow",
             Rule::RawBuilderInCodegen => "raw-builder-in-codegen",
             Rule::DeadSsotEntry => "dead-ssot-entry",
+            Rule::RuntimeAttrClaim => "runtime-attr-claim",
             Rule::RuntimeModuleCycle => "runtime-module-cycle",
             Rule::FunctionNameAsIdentity => "function-name-as-identity",
         }
@@ -206,6 +210,7 @@ impl Rule {
             Rule::InkwellDoesNotGrow => "kernel doors",
             Rule::RawBuilderInCodegen => "kernel doors",
             Rule::DeadSsotEntry => "CONV-005 / CONV-006 / CONV-008",
+            Rule::RuntimeAttrClaim => "a row is a claim about a body; the body has the last word",
             Rule::RuntimeModuleCycle => "the runtime's modules import one way",
             Rule::FunctionNameAsIdentity => "a display name is not an identity",
         }
@@ -254,6 +259,8 @@ impl Rule {
         Rule::InkwellDoesNotGrow,
         Rule::RawBuilderInCodegen,
         Rule::DeadSsotEntry,
+        Rule::FunctionNameAsIdentity,
+        Rule::RuntimeAttrClaim,
         Rule::RuntimeModuleCycle,
     ];
 }

@@ -1,27 +1,33 @@
-//! `spawn expr` lowering — argument evaluation, packing into a heap
-//! struct, and the runtime call to `axle_thread_spawn`
-//! (`symbol::THREAD_SPAWN`).
+//! `spawn expr`, `Thread::run(f, args…)` and `Thread::create(f, args…)`
+//! lowering — argument evaluation, packing into a heap struct, and the runtime
+//! call that launches the work.
 //!
-//! The matching thunk that runs on the spawned thread (unpacking
-//! the args, dispatching to the target, freeing the struct, widening
-//! the result) lives in [`super::thunk`]. The two modules share
-//! [`SpawnKind`] and [`SpawnArgsPlan`] — `resolve_target` builds them
-//! here and `build_thunk` consumes them across the boundary.
+//! The three share everything but the door ([`super::spawn_door`]), read off
+//! the stamped `SpawnRuntime`, and the result's fate, read off the stamped
+//! `SpawnResult` (CONV-001). Each argument's handover ([`super::handover`]) is
+//! raised here and released in the worker.
+//!
+//! The worker-side entry lives in [`super::thunk`]; `resolve_target` builds
+//! the [`SpawnKind`] and [`SpawnArgsPlan`] it consumes.
 
-use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType, UnwindReplay};
+use axle_hir::{
+    ArgHandover, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn, HirType,
+    SpawnResult, TypeId,
+};
 
-use axle_codegen_kernel::atomics::{Ordering, SyncScope};
-use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::ir::{Function, Int, Pointer, Value};
 use axle_codegen_kernel::types::{Repr, StructRepr};
 
+use super::handover::{self, HandedArg};
+use super::spawn_door::{self as door, DoorRelease};
+use super::thunk_cache::WalkedRelease;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
-use crate::hir_codegen::concurrency::thunk;
+use crate::hir_codegen::concurrency::thunk::{self, ThunkResult};
 use crate::hir_codegen::exceptions::emit_post_call_unwind_check;
+use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
 
@@ -44,96 +50,146 @@ pub(super) enum SpawnKind<'ctx> {
     Constructor {
         ctor: Function<'ctx>,
         struct_ty: StructRepr<'ctx>,
-        class_id: axle_hir::TypeId,
+        class_id: TypeId,
     },
-    /// `spawn asyncFn(args)` — the spawned worker thread drives the coroutine
-    /// to completion on its OWN event loop (thread-per-core). The inner async
-    /// call was rewritten to `CoroCreate` by async-lowering; the thunk builds
-    /// and registers the coroutine frame from the unpacked args (via
-    /// `super::coro_create::build_coro_frame_and_register`) and drives it with
-    /// `axle_coro_await`, whose already-widened `i64` result becomes the
-    /// `Task<T>` handle value.
+    /// `spawn asyncFn(args)` (a `CoroCreate` after async lowering) — the thunk
+    /// builds the coroutine frame from the unpacked args and drives it on the
+    /// task's own stack; its already-widened `i64` result is the handle value.
     AsyncCoroutine {
-        resume: axle_hir::FunctionId,
-        frame_type: axle_hir::TypeId,
+        resume: FunctionId,
+        frame_type: TypeId,
     },
 }
 
 /// Layout plan for a spawn site. `arg_exprs` points at the original
 /// HIR args; `arg_llvm_tys` mirrors their LLVM lowered types for
 /// both the struct construction at the spawn site and the GEP-based
-/// unpacking inside the thunk.
+/// unpacking inside the thunk; `handover` is each argument's stamped
+/// handover, read on both sides.
 pub(super) struct SpawnArgsPlan<'a, 'ctx> {
     pub(super) arg_exprs: &'a [HirExpr],
     pub(super) arg_llvm_tys: Vec<Repr<'ctx>>,
+    pub(super) handover: Vec<&'a ArgHandover>,
 }
 
+impl<'a, 'ctx> SpawnArgsPlan<'a, 'ctx> {
+    /// The plan for `arg_exprs`, the arguments `spawn` packs.
+    fn of(
+        cg: &ProgramCodegen<'ctx, '_>,
+        spawn: &'a HirSpawn,
+        arg_exprs: &'a [HirExpr],
+    ) -> Result<Self, CodegenError> {
+        Ok(Self {
+            arg_exprs,
+            arg_llvm_tys: lower_arg_types(cg, arg_exprs)?,
+            handover: (0..arg_exprs.len())
+                .map(|index| spawn.arg_handover(index))
+                .collect(),
+        })
+    }
+
+    /// Each argument with its handover, paired with the value it has on the
+    /// side asking: the frame's evaluated argument, or the worker's unpacked one.
+    pub(super) fn handed<'p>(&'p self, values: &[Value<'ctx>]) -> Vec<HandedArg<'p, 'ctx>> {
+        self.handover
+            .iter()
+            .zip(values)
+            .zip(self.arg_exprs.iter().zip(&self.arg_llvm_tys))
+            .map(|((handover, value), (expr, repr))| HandedArg {
+                handover,
+                value: *value,
+                ty: &expr.ty,
+                repr: *repr,
+            })
+            .collect()
+    }
+}
+
+/// Lower one spawn node: evaluate its arguments in the caller, raise what the
+/// task co-owns, pack them, build the thunk, and launch it through the door
+/// its stamped runtime names.
+///
+/// No fence precedes the launch. The argument block reaches another thread
+/// only through the runtime's own publication — a peer takes a task from a
+/// mutex-guarded queue, and an OS thread starts after the block is written —
+/// and both order the stores before them; the entry's unbounded memory
+/// summary keeps the compiler from sinking one past the call. The launch goes
+/// through the runtime-call door because the entry may run the new task
+/// before returning, which allocates in its own arena and may reallocate a
+/// buffer this frame cached a load from.
+///
+/// The task and `Thread::run` doors raise `IllegalStateException` when the
+/// platform refuses a stack, its fault handler or the thread, and a raise only
+/// arms the slot: unpolled, it would fire at the next call, outside the `try`
+/// holding the spawn. The poll replays the cleanups `drop_insertion` stamps on
+/// the node (`axle_hir_facts::cfg::unwind` counts a spawn as raising).
+/// `Thread::create` raises nothing; its poll stays so the three lower alike.
 pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    inner: &HirExpr,
+    spawn: &HirSpawn,
 ) -> Result<Value<'ctx>, CodegenError> {
     let SpawnTarget {
         kind,
-        future_ty,
+        target_ty,
         args: args_plan,
-    } = resolve_target(cg, inner)?;
+    } = resolve_target(cg, spawn)?;
 
-    // Peel Task<T> / Future<T> → T once here so widen_value_to_i64
-    // receives the unwrapped result type directly (CONV-001: codegen
-    // reads a stored type, does not re-derive semantic decisions).
-    let result_ty = match future_ty {
-        HirType::Task(t) | HirType::Future(t) => *t,
-        t => t,
+    let result = match spawn.result {
+        // An `async fn` target types as `Future<T>` and is driven to its `T`
+        // inside the worker, so the slot carries the peeled `T` — the type
+        // the consuming `await` narrows by.
+        SpawnResult::Handed => ThunkResult::Handed(match target_ty {
+            HirType::Future(t) => t.as_ref(),
+            t => t,
+        }),
+        SpawnResult::Discarded(release) => ThunkResult::Discarded {
+            release,
+            walked: spawn.result_release.as_ref().map(|walked| WalkedRelease {
+                release: walked.clone(),
+                ty: target_ty.clone(),
+            }),
+        },
     };
 
     // Evaluate arguments at the spawn site (not inside the thunk) so
     // they observe the caller's stack frame and local values.
     let evaluated_args = lower_spawn_args(cg, args_plan.arg_exprs)?;
+    handover::raise_co_owned(cg, &args_plan.handed(&evaluated_args))?;
 
     // Pack into a heap struct (or use null when no args).
     let (args_ptr, args_struct_size) = pack_args(cg, &args_plan.arg_llvm_tys, &evaluated_args)?;
 
-    let thunk = thunk::build_thunk(cg, kind, result_ty, &args_plan, args_struct_size)?;
+    let thunk = thunk::build_thunk(cg, kind, result, &args_plan, args_struct_size)?;
 
-    let spawn_fn = cg.declare_runtime(symbol::THREAD_SPAWN)?;
-
-    // Release fence before the runtime call: thread creation is an implicit
-    // Acquire on the child side, so a Release pins the parent's pre-spawn writes
-    // visible to it; no Acquire is needed on the parent. `SyncScope::System` is
-    // the cross-thread scope.
-    cg.ir().fence(Ordering::Release, SyncScope::System)?;
-    let thunk_ptr = thunk.address();
-    let site = cg.ir().call(
-        spawn_fn,
-        &CallArgs::new().and(thunk_ptr).and(args_ptr),
-        labels::LL_SPAWN_CALL,
-    )?;
-    let handle = cg.call_basic_value(site, "axle_thread_spawn must return an i64")?;
-    // `axle_thread_spawn` raises `IllegalStateException` when the platform refuses
-    // the thread, and a raise only arms the slot: without a poll here it fires at
-    // whatever call carries the next one — outside the `try` holding the spawn.
-    // The spawn node carries no cleanup stamp, so the edge is bare.
-    emit_post_call_unwind_check(cg, UnwindReplay::NONE)?;
+    let entry = door::spawn_door(spawn.runtime);
+    let release = match entry.release {
+        DoorRelease::Unclaimed => Some(door::unclaimed_release_args(cg, spawn.unclaimed_release)?),
+        DoorRelease::NotOwed => None,
+    };
+    let mut launch = RuntimeCall::new(cg, entry.symbol)
+        .arg(thunk.address())
+        .arg(args_ptr);
+    if let Some((kind, result_dtor)) = release {
+        launch = launch.arg(kind).arg(result_dtor);
+    }
+    let handle = launch.build_basic(entry.label)?;
+    emit_post_call_unwind_check(cg, spawn.unwind.replay())?;
     Ok(handle)
 }
 
 /// What a `spawn` site resolved to: what the worker runs, what it hands back,
-/// and the arguments it is handed.
-///
-/// The three travel together from the resolver to the thunk builder, so they
-/// travel as one rather than as a positional triple whose middle element is a
-/// type and whose others are not (CONV-014).
+/// and the arguments it is handed (CONV-014).
 struct SpawnTarget<'a, 'ctx> {
-    /// The callable the spawned thread enters.
+    /// The callable the spawned task enters.
     kind: SpawnKind<'ctx>,
-    /// The spawn expression's own type — a `Task<T>` or `Future<T>` the
-    /// caller peels to `T`.
-    future_ty: HirType,
+    /// The target call's own type: the entry's result, or a `Future<T>` when
+    /// the target is an `async fn` the worker drives to its `T`.
+    target_ty: &'a HirType,
     /// The arguments, and the LLVM types the heap args struct lays out.
     args: SpawnArgsPlan<'a, 'ctx>,
 }
 
-/// Resolve what a `spawn <expr>` runs on the worker thread.
+/// Resolve what a `spawn <expr>` runs on a task stack.
 ///
 /// Four shapes reach codegen:
 ///
@@ -144,21 +200,18 @@ struct SpawnTarget<'a, 'ctx> {
 ///   3. `new Class(args)`;
 ///   4. the `CoroCreate` async lowering rewrote an async call to.
 ///
-/// Every other shape is a sema leak: E0710 through E0713 refuse them with a
-/// span, so reaching the last arm means a check was bypassed — a typed
-/// internal error is the honest report, not a guess at what the user meant.
+/// Every other shape is refused by E0710–E0713, so reaching the last arm is a
+/// bypassed check, reported as a typed internal error.
 fn resolve_target<'a, 'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    inner: &'a HirExpr,
+    spawn: &'a HirSpawn,
 ) -> Result<SpawnTarget<'a, 'ctx>, CodegenError> {
+    let inner: &'a HirExpr = &spawn.call;
     match &inner.kind {
         HirExprKind::Call(call) => Ok(SpawnTarget {
             kind: SpawnKind::Function(resolve_callee(cg, call)?),
-            future_ty: inner.ty.clone(),
-            args: SpawnArgsPlan {
-                arg_exprs: &call.args,
-                arg_llvm_tys: lower_arg_types(cg, &call.args)?,
-            },
+            target_ty: &inner.ty,
+            args: SpawnArgsPlan::of(cg, spawn, &call.args)?,
         }),
 
         HirExprKind::HeapAlloc(alloc) => {
@@ -174,47 +227,103 @@ fn resolve_target<'a, 'ctx, 'hir>(
                     struct_ty: cg.resolve_struct_type(alloc.ty)?,
                     class_id: alloc.ty,
                 },
-                future_ty: inner.ty.clone(),
-                args: SpawnArgsPlan {
-                    arg_exprs: &alloc.args,
-                    arg_llvm_tys: lower_arg_types(cg, &alloc.args)?,
-                },
+                target_ty: &inner.ty,
+                args: SpawnArgsPlan::of(cg, spawn, &alloc.args)?,
             })
         }
 
         // `spawn asyncFn(args)`: async lowering rewrote the inner call to a
-        // `CoroCreate`, and the thunk drives it on the worker thread.
+        // `CoroCreate`, and the thunk drives it on the task's stack.
         HirExprKind::CoroCreate(cc) => Ok(SpawnTarget {
             kind: SpawnKind::AsyncCoroutine {
                 resume: cc.resume,
                 frame_type: cc.frame_type,
             },
-            future_ty: inner.ty.clone(),
-            args: SpawnArgsPlan {
-                arg_exprs: &cc.args,
-                arg_llvm_tys: lower_arg_types(cg, &cc.args)?,
-            },
+            target_ty: &inner.ty,
+            args: SpawnArgsPlan::of(cg, spawn, &cc.args)?,
         }),
 
-        _ => Err(internal_err(msg::SPAWN_NOT_DIRECT_CALL_LEAKED_PAST_SEMA)),
+        // Named rather than wildcarded: a new form must be classified here.
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::FloatLiteral(_)
+        | HirExprKind::BoolLiteral(_)
+        | HirExprKind::CharLiteral(_)
+        | HirExprKind::StringLiteral(_)
+        | HirExprKind::NullLiteral
+        | HirExprKind::Local(_)
+        | HirExprKind::Param(_)
+        | HirExprKind::Global(_)
+        | HirExprKind::Field(_)
+        | HirExprKind::SafeField(_)
+        | HirExprKind::Index(_)
+        | HirExprKind::ArrayLen(_)
+        | HirExprKind::ScopedPath { .. }
+        | HirExprKind::EnumCtor { .. }
+        | HirExprKind::SelfExpr
+        | HirExprKind::ArithBinary(_)
+        | HirExprKind::CmpBinary(_)
+        | HirExprKind::LogicBinary(_)
+        | HirExprKind::BitBinary(_)
+        | HirExprKind::RangeBinary(_)
+        | HirExprKind::StringConcat { .. }
+        | HirExprKind::Unary(_)
+        | HirExprKind::StackAlloc(_)
+        | HirExprKind::ArenaAlloc(_)
+        | HirExprKind::SharedAlloc(_)
+        | HirExprKind::MallocArray(_)
+        | HirExprKind::StructInit(_)
+        | HirExprKind::ArrayInit(_)
+        | HirExprKind::HeapArrayInit { .. }
+        | HirExprKind::ArrayRepeat { .. }
+        | HirExprKind::ArrayConcat { .. }
+        | HirExprKind::TupleInit(_)
+        | HirExprKind::TupleAccess { .. }
+        | HirExprKind::Block(_)
+        | HirExprKind::Ternary(_)
+        | HirExprKind::Match(_)
+        | HirExprKind::MatchType(_)
+        | HirExprKind::NullCoalesce(_)
+        | HirExprKind::Assign(_)
+        | HirExprKind::Compound(_)
+        | HirExprKind::IncDec(_)
+        | HirExprKind::Deref(_)
+        | HirExprKind::AddrOf(_)
+        | HirExprKind::RefcountInc { .. }
+        | HirExprKind::RefcountDec { .. }
+        | HirExprKind::ShareOwned(_)
+        | HirExprKind::TryUnwrapShared(_)
+        | HirExprKind::Downgrade(_)
+        | HirExprKind::UpgradeWeak(_)
+        | HirExprKind::WeakDec(_)
+        | HirExprKind::LayoutQuery(_)
+        | HirExprKind::Cast(_)
+        | HirExprKind::TypeCheck(_)
+        | HirExprKind::Await(_)
+        | HirExprKind::AwaitTimeout(_)
+        | HirExprKind::Spawn(_)
+        | HirExprKind::AsyncBlock(_)
+        | HirExprKind::HandleIsDone(_)
+        | HirExprKind::HandleIsAlive(_)
+        | HirExprKind::JoinCreate(_)
+        | HirExprKind::Lambda(_)
+        | HirExprKind::FnValue(_)
+        | HirExprKind::Closure(_)
+        | HirExprKind::EnvCapture(_)
+        | HirExprKind::Prefetch(_)
+        | HirExprKind::Error => Err(internal_err(msg::SPAWN_NOT_DIRECT_CALL_LEAKED_PAST_SEMA)),
     }
 }
 
 /// The function a spawned direct call enters.
 ///
-/// Each refusal names the sema check that should already have produced a
-/// diagnostic with a span, so reaching one here reports a bypassed gate
-/// rather than a shape the user can fix.
+/// Each refusal names the sema check that should already have fired.
 fn resolve_callee<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    call: &axle_hir::HirCallExpr,
+    call: &HirCallExpr,
 ) -> Result<Function<'ctx>, CodegenError> {
     match call.target {
         HirCallTarget::Function(fid) => {
-            // E0710 refuses spawning an `extern "C" fn`. The read is guarded
-            // like every resolver: a broken upstream invariant must surface as
-            // a propagated error, not an index panic whose unwind could cross
-            // the FFI edge.
+            // E0710 refuses spawning an `extern "C" fn`.
             let is_native = read::function::definition(cg, fid)
                 .map(|f| f.is_native)
                 .ok_or_else(|| internal_err(msg::SPAWN_FN_ID_OUT_OF_RANGE))?;
@@ -247,7 +356,8 @@ fn resolve_callee<'ctx, 'hir>(
     }
 }
 
-fn lower_arg_types<'ctx, 'hir>(
+/// The LLVM type each argument lowers to, for the args struct's layout.
+pub(super) fn lower_arg_types<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Vec<Repr<'ctx>>, CodegenError> {
@@ -261,7 +371,7 @@ fn lower_arg_types<'ctx, 'hir>(
 /// Eagerly evaluate each argument expression. Values are produced
 /// in the caller's context and packed into the heap struct before
 /// the thread is spawned.
-fn lower_spawn_args<'ctx, 'hir>(
+pub(super) fn lower_spawn_args<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Vec<Value<'ctx>>, CodegenError> {
@@ -275,7 +385,7 @@ fn lower_spawn_args<'ctx, 'hir>(
 /// Allocate the heap args struct if there are any args, store each
 /// arg into it, and return the pointer plus the struct size. Zero
 /// args → `(null, 0)`.
-fn pack_args<'ctx, 'hir>(
+pub(super) fn pack_args<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arg_llvm_tys: &[Repr<'ctx>],
     evaluated: &[Value<'ctx>],

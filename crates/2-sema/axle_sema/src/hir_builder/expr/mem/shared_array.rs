@@ -94,7 +94,6 @@ pub(crate) fn element_over_aligned(program: &HirProgram, ty: &HirType) -> bool {
         | HirType::HeapWeak(_)
         | HirType::Borrow(_)
         | HirType::Function(_)
-        | HirType::Task(_)
         | HirType::Future(_)
         | HirType::Nullable(_)
         | HirType::Range(_)

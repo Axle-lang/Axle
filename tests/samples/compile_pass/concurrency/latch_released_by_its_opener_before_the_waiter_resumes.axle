@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 10
+// A start gate whose opener leaves first. `openGate` owns the latch, lets the
+// waiter park on it, counts it open and returns — its scope ends, and the latch
+// registration is released, before the woken waiter has run again. The waiter's
+// resume re-tests the latch it parked on, so that latch must still be the one
+// it parked on: the wait holds its own share of it, and the opener's release
+// drops only the registration's.
+//
+// The outcome does not depend on the schedule: a waiter that had not parked yet
+// finds the latch already open and passes the same way.
+//
+// exit codes:
+//  1  — the waiter passed a latch that was never opened
+//  10 — the waiter passed once the latch was open
+use std::concurrent::Async;
+use std::concurrent::AtomicI32;
+use std::concurrent::CountDownLatch;
+
+fn waiter(latch : CountDownLatch, parked : AtomicI32, opened : AtomicI32) : i32 ! InterruptedException {
+    parked.set(1);
+    latch.waitFor();
+    if (opened.get() == 0) { return 1; }
+    return 10;
+}
+
+fn openGate(parked : AtomicI32, opened : AtomicI32) : Future<i32> ! InterruptedException {
+    let latch : CountDownLatch = new CountDownLatch(1);
+    let w : Future<i32> = spawn waiter(latch, parked, opened);
+    while (parked.get() == 0) {
+        await Async::sleep(1);
+    }
+    await Async::sleep(10);
+    opened.set(1);
+    latch.countDown();
+    return w;
+}
+
+fn main() : i32 ! InterruptedException {
+    let parked : AtomicI32 = new AtomicI32(0);
+    let opened : AtomicI32 = new AtomicI32(0);
+    let w : Future<i32> = openGate(parked, opened);
+    return await w;
+}

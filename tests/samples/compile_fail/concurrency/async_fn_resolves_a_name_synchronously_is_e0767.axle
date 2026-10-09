@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0767
+// `dnsResolve` asks the platform resolver on a worker and parks the calling
+// task until it answers. The `async fn` spelling is `dnsResolveAsync`, whose
+// handle the machine awaits.
+
+use std::concurrent::Async;
+use std::dns::dnsResolve;
+
+async fn lookup(host : string) : string ! IOException {
+    await Async::sleep(1);
+    return dnsResolve(host);
+}
+
+fn main() : i32 {
+    return 0;
+}

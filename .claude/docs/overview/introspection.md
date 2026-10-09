@@ -158,6 +158,12 @@ axle-alloc-stats: allocs=3000 bytes=32000 frees=3000 reallocs=0 mean_bytes=10 si
 axle-alloc-stats: hist 8=2000 16=1000
 ```
 
+A `realloc` is counted on both sides — one block out, one block back — because
+it is recorded as an allocation of the whole new size: without the release
+half, a program whose buffers only ever grow reports a shortfall that is not a
+leak, and `allocs == frees`, the reading the marked corpus asserts per sample,
+could not hold for it.
+
 Fixed shape, so a bench harness can parse it without the format becoming a
 negotiation: the prefix and every key are constants in
 `axle_common::abi::alloc_report`, which the runtime prints from and the
@@ -207,7 +213,8 @@ nothing to count still reports its zero, one that a plain build says nothing.
   buffer's release is counted rather than invisible. What it cannot reach is an
   allocation performed by Rust code *inside* the staticlib, where the module
   makes no call to rename: the arena's chunks, `Shared<T>`'s blocks (the
-  shared cache), the buffer `axle_string_concat_n` assembles. So
+  shared cache), a spawn's argument block and a coroutine frame (the frame
+  pool), a task's stack, the buffer `axle_string_concat_n` assembles. So
   `arena_micro` and `shared_rc_micro` report a zero tally — they are not
   allocation-free, they are allocation-elsewhere. Counting them needs either a
   redirect per runtime door or a counter the measured build arms at startup;

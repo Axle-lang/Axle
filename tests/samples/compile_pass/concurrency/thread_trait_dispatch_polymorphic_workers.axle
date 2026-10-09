@@ -1,0 +1,89 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × trait dispatch × RTTI × `Shared<T>` receivers.
+//
+// Four OS threads run one function over a trait-typed `Reader`, dispatching
+// `r.read()` off the RTTI header of objects `main` allocated (three classes,
+// one receiver shared by two workers): the type identity must be published to
+// the worker, and escape analysis must keep the receivers off the stack/arena.
+// The refcounted counterpart is `generics/generic_box_shared_across_spawn.axle`.
+//
+// exit codes:
+//  1 — a worker dispatched to the wrong body
+//  2 — the fan-in total is wrong
+
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+trait Reader {
+    fn read(self) : i32;
+}
+
+class Mem : Reader {
+    v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    fn read(self) : i32 {
+        return self.v;
+    }
+}
+
+class Const : Reader {
+    constructor() {}
+    fn read(self) : i32 {
+        return 12;
+    }
+}
+
+class Doubler : Reader {
+    v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    fn read(self) : i32 {
+        return self.v * 2;
+    }
+}
+
+// One function, three bodies — selected at run time, in the worker.
+fn readOnThread(r : Reader, out : AtomicI32) : void {
+    out.set(r.read());
+}
+
+fn main() : i32 ! IllegalStateException {
+    let m : Mem = new Mem(30);
+    let c : Const = new Const();
+    let s : Doubler = new Doubler(5);
+
+    // `m` is read by two of the workers; each upcasts a different
+    // concrete class into the same trait-typed parameter.
+    let oa : AtomicI32 = new AtomicI32(0);
+    let ob : AtomicI32 = new AtomicI32(0);
+    let od : AtomicI32 = new AtomicI32(0);
+    let oe : AtomicI32 = new AtomicI32(0);
+
+    let a : Thread = Thread::run(readOnThread, m, oa);
+    let b : Thread = Thread::run(readOnThread, c, ob);
+    let d : Thread = Thread::run(readOnThread, s, od);
+    let e : Thread = Thread::run(readOnThread, m, oe);
+
+    a.join();
+    b.join();
+    d.join();
+    e.join();
+
+    let va : i32 = oa.get();
+    let vb : i32 = ob.get();
+    let vd : i32 = od.get();
+    let ve : i32 = oe.get();
+
+    if (va != 30) { return 1; }
+    if (vb != 12) { return 1; }
+    if (vd != 10) { return 1; } // Doubler doubles: 5 · 2
+    if (ve != 30) { return 1; }
+
+    if (va + vb + vd + ve != 82) { return 2; }
+    return 0;
+}

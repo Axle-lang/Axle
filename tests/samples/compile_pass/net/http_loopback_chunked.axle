@@ -63,11 +63,11 @@ fn main() : i32 {
         let srv : ServerSocket = new ServerSocket(0);
         srv.bind();
         let port : i32 = srv.getLocalPort();
-        let worker : Task<i32> = spawn serveOnce(srv);
+        let worker : Future<i32> = spawn serveOnce(srv);
 
         let client : HttpClient = new HttpClient();
         let res : HttpResponse = client.get("http://127.0.0.1:" + port.toString() + "/chunked");
-        let served : i32 = worker.join();
+        let served : i32 = await worker;
         srv.close();
 
         if (served != 1) { return 4; }

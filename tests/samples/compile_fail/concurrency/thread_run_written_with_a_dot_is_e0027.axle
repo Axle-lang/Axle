@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0027
+// `Thread::run` is a static launch like every other class static, so it is
+// reached with `::`. A `.` on the class name is the instance operator and is
+// refused with the `::` spelling in the hint.
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+fn work() : i32 {
+    return 0;
+}
+
+fn main() : i32 ! IllegalStateException {
+    let t : Thread = Thread.run(work);
+    t.join();
+    return 0;
+}

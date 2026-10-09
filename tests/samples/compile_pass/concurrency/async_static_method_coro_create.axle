@@ -8,8 +8,8 @@
 
 class Fetcher {
     pub static async fn grab(seed : i32) : i32 {
-        let t : Task<i32> = spawn twice(seed);
-        return t.join();
+        let t : Future<i32> = spawn twice(seed);
+        return await t;
     }
 }
 

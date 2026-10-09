@@ -1,0 +1,29 @@
+// EXPECT_ERROR: E0767
+// Three hops. `mid` and `inner` each only call the next frame; neither holds an
+// `await`. The reaching set is closed over the calls a body makes in its own
+// right, so the chain is whatever length the program writes.
+
+use std::concurrent::Async;
+
+fn helper(k : i32) : i32 {
+    await Async::sleep(1);
+    return k + 1;
+}
+
+fn inner(k : i32) : i32 {
+    return helper(k);
+}
+
+fn mid(k : i32) : i32 {
+    return inner(k);
+}
+
+async fn outer(k : i32) : i32 {
+    let a : i32 = mid(k);
+    await Async::sleep(1);
+    return a;
+}
+
+fn main() : i32 {
+    return 0;
+}

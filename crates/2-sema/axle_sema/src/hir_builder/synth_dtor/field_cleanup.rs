@@ -87,8 +87,8 @@ pub(crate) fn owned_field_cleanup(
         // Without this arm the inner value has no binding, so no scope exit reaches it.
         HirType::User(tid) if has_dtor.contains(tid) => Some(FieldCleanup::NestedValue(*tid)),
 
-        // Scalars, `Unit`, a tuple of them, a function value, a `Task` / `Future`
-        // handle, a `Range`, a `Nullable` payload, a `User` value with no teardown,
+        // Scalars, `Unit`, a tuple of them, a function value, a `Future` handle,
+        // a `Range`, a `Nullable` payload, a `User` value with no teardown,
         // a `TypeParam` in an uninstantiated template, and the error type: none is
         // heap this object owns.
         HirType::I8
@@ -106,7 +106,6 @@ pub(crate) fn owned_field_cleanup(
         | HirType::Unit
         | HirType::Tuple(_)
         | HirType::Function(_)
-        | HirType::Task(_)
         | HirType::Future(_)
         | HirType::Nullable(_)
         | HirType::Range(_)
@@ -241,9 +240,9 @@ pub(crate) fn field_cleanup_stmt_with_receiver(
                     // the array walk read the same way.
                     nullability: PointerNullability::MaybeNull,
                     class_id: field.ty.peel_class_id(),
+                    last_drop: Default::default(),
                     inner: Box::new(field_expr),
                     atomicity: Default::default(),
-                    last_drop: Default::default(),
                 },
             );
             HirStmt::new(HirStmtKind::Expression(dec), span)
@@ -409,7 +408,6 @@ mod tests {
     #[test]
     fn test_a_handle_shaped_field_is_not_released_here() {
         for ty in [
-            HirType::Task(Box::new(HirType::I32)),
             HirType::Future(Box::new(HirType::I32)),
             HirType::Range(Box::new(HirType::I32)),
             HirType::Function(FunctionSig {

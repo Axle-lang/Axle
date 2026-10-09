@@ -63,11 +63,11 @@ fn main() : i32 ! IOException, IllegalArgumentException {
     srv.bind();
     let url : string = "http://127.0.0.1:" + srv.getLocalPort().toString() + "/items";
 
-    let worker : Task<string> = spawn capture(srv);
+    let worker : Future<string> = spawn capture(srv);
     let client : HttpClient = new HttpClient();
     client.header("Content-Type", "text/plain");
     let first = client.post(url, "{\"name\":\"x\"}", opts);
-    let sent : string = worker.join();
+    let sent : string = await worker;
 
     if (first.status != 200) { return 5; }
     if (!sent.contains("Content-Type: application/xml")) { return 1; }
@@ -76,9 +76,9 @@ fn main() : i32 ! IOException, IllegalArgumentException {
 
     // The same client again, under no options: what the record set was for
     // that call and is gone from this one.
-    let again : Task<string> = spawn capture(srv);
+    let again : Future<string> = spawn capture(srv);
     let second = client.post(url, "{\"name\":\"y\"}");
-    let sentAgain : string = again.join();
+    let sentAgain : string = await again;
     srv.close();
 
     if (second.status != 200) { return 5; }

@@ -30,14 +30,20 @@ pure-Axle no-op — Axle has no collector, so there is nothing for a shim to
 call. The property table is the one member of this group that stays native:
 it is process-wide mutable state, and Axle has no module-level `mut`.
 
-`now`, `nanoTime` and `sleep` are the runtime's `ffi/os_time.rs` seen from
-Axle — the natives call `wall_clock_millis` / `monotonic_nanos` /
-`sleep_millis` and hold no clock of their own. One implementation for the
-question, and the platform lives in the two `sys` blocks
-`check_platform_cross.sh` compiles for both targets. `nanoTime` is therefore
-anchored where the platform anchors it (boot), not at process start: only
-differences between two readings are meaningful, which is what its contract
-has always said.
+`now` and `nanoTime` are the runtime's `ffi/os_time.rs` seen from Axle — the
+natives call `wall_clock_millis` / `monotonic_nanos` and hold no clock of
+their own. One implementation for the question, and the platform lives in the
+`sys` blocks `check_platform_cross.sh` compiles for every target it names.
+`nanoTime` is therefore anchored where the platform anchors it (boot), not at
+process start: only differences between two readings are meaningful, which is
+what its contract says.
+
+`sleep` is the runtime's `__axle_sleep`, and it is declared `@wait(parks)`: a
+task parks on a timer its carrier settles (`wait::sleep_in_task`), so the other
+tasks sharing the thread keep running through the pause; a plain frame has
+nothing else to run and sleeps its thread (`ffi/os_sleep.rs`). A non-positive
+duration is a no-op. Being a parking native, it is refused in an `async fn`
+(E0767) — `await Async::sleep(ms)` is the coroutine world's pause.
 
 `osName`, `osArch` and the three separators are **pure Axle over
 `target::os` / `target::arch`** — a `match` over the build's own target,
@@ -115,8 +121,8 @@ The two that stay native, and why:
   `IllegalStateException` naming the rule a caller can satisfy — so there is
   one latch and not two.
 
-`chdir` is the one that moved: it is now Axle over `axle_rt_chdir`, whose
-Windows arm calls `SetCurrentDirectoryW`. It could not be a libc binding for
+`chdir` is Axle over `axle_rt_chdir`, whose Windows arm calls
+`SetCurrentDirectoryW`. It could not be a libc binding for
 the reason the environment could not — the narrow `_chdir` renders its
 argument through the process code page, so a directory whose name carries
 anything outside it addresses the wrong path or none. The seam answers only
@@ -139,12 +145,19 @@ permission) the platform does not distinguish.
 
 | Method | Signature | Throws |
 |---|---|---|
-| `waitFor` (-1 on error) | `() : i32` | — |
+| `waitFor` (-1 on error) — `@wait(parks)`: the wait is handed off the carrier | `() : i32` | — |
 | `exitValue` / `pid` | `() : i32` / `() : i64` | — |
 | `isAlive` | `() : bool` | — |
 | `destroy` | `() : void` | — |
 | `getStdout` / `getStderr` | `() : string` | — |
 | `close` (kills child if still running) | `() : void` | `IOException` |
+
+`destroy()` ends the child through a kill handle the process state keeps
+apart from the child, so it reaches a child a `waitFor` is parked on (the wait
+returns the killed status); a second `waitFor` waits for the first to record
+the status and answers it. On unix the handle names the pid only while it is
+unreaped — the wait blocks in `waitid(WNOWAIT)` and reaps under the lock a
+kill reads — and on Windows it is a share of the process handle.
 
 `close()` is pure Axle delegating to `destroy()` — the two are the same act,
 and a second FFI symbol for it would be a second place that could stop being
@@ -241,9 +254,10 @@ typecheck everywhere — rather than a declaration gated to one target.
 The five directory lookups are **total** and answer `""` when the host names no
 convention: a caller has no better default to offer than the convention itself.
 A variable set to the *empty* string counts as unset throughout — it names no
-directory, so it must not shadow the fallback behind it — and a value longer
-than the module's scratch buffer is reported absent rather than cut, because a
-cut path names a different directory.
+directory, so it must not shadow the fallback behind it — and a value is read
+through `std/process::getEnv`, which grows its buffer up to
+`ENV_VALUE_MAX_BYTES`; past that the value reads as unset rather than cut,
+because a cut path names a different directory.
 
 `tempDir` is the environment order `GetTempPathW` itself consults (`TMP`,
 `TEMP`, `USERPROFILE`) or `$TMPDIR` else `/tmp`, rather than a call into that
@@ -278,7 +292,7 @@ Leveled stderr logger. Process-wide minimum level (AtomicI32 gate so below-thres
 | `exePath()` (non-throwing; "" on failure — see `std/sys/env::currentExe` for the throwing form) | `() : string` | — |
 | `totalMemory()` / `availableMemory()` | `() : i64` | `UnsupportedOperationException` |
 
-> `username()` is pure Axle over the inherited environment: it reads `$USER`, then `$LOGNAME`, then `$USERNAME` in turn (via `std/sys/process::getEnv`), returning `""` when none is set. The other entries are native shims.
+> `username()` is pure Axle over the inherited environment: it reads `$USER`, then `$LOGNAME`, then `$USERNAME` in turn (via `std/sys/process::getEnv`), returning `""` when none is set.
 
 The whole module is **pure Axle**, including the two queries whose OS API
 diverges. Those are `@target`-selected *declarations* rather than one body
@@ -289,16 +303,15 @@ declaration cannot be re-exported through a target-agnostic `use`.
 
 > `cpuCount()` is `GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)` on Windows and `sysconf(_SC_NPROCESSORS_ONLN)` on unix — the logical processors the OS reports **online**, and deliberately not narrowed by the affinity mask or the cgroup quota. It therefore over-reports inside a container or under `taskset`: a pool sized from it holds more workers than there are cores, which is a scheduling cost and never a correctness one. Never below `1`. The `_SC_` number is per-kernel, so it is a `@target`-selected value rather than a shared constant.
 
-> `hostname()` asks the kernel through `gethostname` on unix rather than reading `$HOSTNAME`, which most shells never export — the environment lookup answered `""` on the majority of unix hosts and agreed with the kernel only by accident. On Windows it stays `%COMPUTERNAME%`: the narrow `GetComputerNameEx` renders the name through the process ANSI code page and the wide form returns UTF-16, which Axle cannot marshal, while the environment block is the same name already UTF-8 by the time the runtime's env shim hands it over. `""` still means "the host names none".
+> `hostname()` asks the kernel through `gethostname` on unix rather than reading `$HOSTNAME`, which most shells never export — an environment lookup answers `""` on most unix hosts and agrees with the kernel only by accident. On Windows it stays `%COMPUTERNAME%`: the narrow `GetComputerNameEx` renders the name through the process ANSI code page and the wide form returns UTF-16, which Axle cannot marshal, while the environment block is the same name already UTF-8 by the time the runtime's env shim hands it over. `""` still means "the host names none".
 
 > `exePath()` is `Path::exe().toString()` — `std/io/path` already owns that query and folds the same refusals onto `""`, so there is one reader of `axle_rt_exe_path` per refusal policy rather than one per caller.
 
-> `totalMemory()` / `availableMemory()` and `pageSize()` are the three that stayed unwired; `pageSize()` answers the conventional 4 KiB rather than raising, which is what its callers were already reading.
+> `totalMemory()` / `availableMemory()` and `pageSize()` ask the OS nothing; `pageSize()` answers the conventional 4 KiB rather than raising.
 
 Nothing in this module is cached, so every call is the syscall behind it —
 deliberate for `hostname`, since a machine can be renamed under a long-lived
 program. Code that polls one of these in a loop holds the answer itself.
-
 
 > `totalMemory` / `availableMemory` raise `UnsupportedOperationException` rather than silently returning 0 (no platform-agnostic syscall path without a sysinfo crate dep).
 

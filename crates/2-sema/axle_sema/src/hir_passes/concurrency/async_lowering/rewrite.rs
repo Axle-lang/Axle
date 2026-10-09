@@ -189,7 +189,7 @@ impl HirVisitMut for RefRewriter<'_> {
         // read left behind names storage the frame rewrite dissolved, so the
         // edge would tear down whatever now occupies that slot. Scoped to this
         // frame by construction.
-        if let Some(cleanups) = unwind::node_unwind_cleanups_mut(expr) {
+        if let Some(cleanups) = unwind::node_unwind_cleanups_mut_keeping_set(expr) {
             for stmt in cleanups.iter_mut() {
                 self.rewrite_stmt(stmt);
             }
@@ -380,7 +380,6 @@ mod tests {
                     HirType::Future(Box::new(HirType::I32)),
                     HirExprKind::NullLiteral,
                 )),
-                runtime: axle_hir::AwaitRuntime::Coro,
                 unwind: Default::default(),
             }),
         );

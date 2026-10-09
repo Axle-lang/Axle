@@ -14,7 +14,12 @@ CLI passes stdlib + runtime) by need
 ([`bitcode-fold.md`](bitcode-fold.md)), prunes dead externals, and —
 when stdlib bitcode was merged — internalizes and runs a standalone
 `globaldce` at every level, so no dead stdlib body reaches the pass
-pipeline or object emit. After the `default<O…>` pipeline runs,
+pipeline or object emit. It then stamps the stack probe on every definition
+for a target whose task stacks grow on a fault
+(`post_link::stamp_stack_probes`, the one stamping point — the declaration
+plan carries no probe, and `compile_hir_to_bitcode` calls the same pass; see
+[`../optimization/attrs-fn.md`](../optimization/attrs-fn.md)), and on Linux
+gives each definition its own section. After the `default<O…>` pipeline runs,
 `post_link::normalize_module_attrs` re-asserts two attribute invariants LLVM's
 inference can contradict — the entry point is not `cold`, and a body with no EH
 pad carries no personality (Axle's polling exception model emits no
@@ -105,7 +110,7 @@ and unsubstituted generic-class template methods):
 
 The raw LLVM plumbing every lowerer needs is not driven off the LLVM
 builder directly: it goes through `axle_codegen_kernel::ir::FnBuilder`, the
-L0 (HIR-agnostic, `#![forbid(unsafe_code)]`) IR-assembly carrier acquired
+L0 (HIR-agnostic, `#![deny(unsafe_code)]`) IR-assembly carrier acquired
 via `ProgramCodegen::ir()` (`hir_codegen/ctx/llvm_helpers.rs`). The
 kernel never reads the HIR — deciding *what* to emit stays in
 `axle_codegen`; the kernel refuses the invalid-IR shapes that only
@@ -147,7 +152,7 @@ kernel never reads the HIR — deciding *what* to emit stays in
   | `CountedLoop` | header / body / latch / exit around an induction variable, over a caller-supplied entry slot | `aggregates/array/{concat,fill}.rs`, `alloc/array_free.rs`, `concurrency/join_narrow.rs` |
   | `TagSwitch` | the n-way branch on a tag | `expr/trait_dispatch.rs` (the vtable dispatch), `stmt/drop_enum.rs` (the per-variant teardown) |
   | `FastPath` | a hot arm with one named fallback every guard routes to | `builtins/string_clone.rs` — three preconditions, one shared slow call |
-  | `SynthFn` | a function the compiler invents, with a region to open inside it | `concurrency/thunk.rs` (the spawn thunk), `concurrency/join_resume.rs` (the join state machine), `expr/fn_value.rs` (a closure's code pointer) |
+  | `SynthFn` | a function the compiler invents, with a region to open inside it | `concurrency/thunk.rs` (the spawn thunk), `concurrency/join_resume.rs` (the join state machine), `expr/fn_value.rs` (a closure's code pointer), `alloc/arena_ops.rs` (the arena-handoff operations); each opens under `emit_under_fresh_state` |
 
   Every one of them ends at the kernel's internal 2-way φ seal, which decides
   on **which arms reached the merge** and covers all four live/dead shapes
@@ -236,7 +241,7 @@ and the TBAA tree are all in that position.
 (structural violations render via `error::msg::ir_shape_violation`).
 Three gates pin the boundary: `axle_internal_lint`'s `raw-builder-in-codegen`
 (no raw `cg.mcg.builder` use — the general GEP family the kernel's
-`deny(unsafe_code)` hosts behind its single `builder/gep.rs` exemption is
+`deny(unsafe_code)` hosts behind its `builder/gep.rs` exemption is
 reached through `cg.ir()` like every other op, each call site carrying the
 `// SAFETY:` note that discharges its in-bounds obligation),
 `axle_internal_lint`'s `alloca-outside-entry` rule (no `.alloca(`

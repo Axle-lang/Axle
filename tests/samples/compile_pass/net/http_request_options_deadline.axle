@@ -66,7 +66,7 @@ fn main() : i32 ! IOException {
 
     // A 300 ms deadline carried by the record, against a server holding
     // 1500 ms. The call must come back on its own deadline.
-    let silent : Task<i32> = spawn stall(srv);
+    let silent : Future<i32> = spawn stall(srv);
     let started : i64 = nanoTime();
     let waited : i64 = 0;
     try {
@@ -75,15 +75,15 @@ fn main() : i32 ! IOException {
     } catch e : IOException {
         waited = millisSince(started);
     }
-    if (silent.join() != 1) { return 4; }
+    if (await silent != 1) { return 4; }
     if (waited > 700) { return 1; }
 
     // And a bound wide enough for a server that answers at once, so the
     // first half cannot be passed by a deadline that fires regardless.
-    let responsive : Task<i32> = spawn answer(srv);
+    let responsive : Future<i32> = spawn answer(srv);
     let res : HttpResponse = client.get(url, RequestOptions { timeoutMillis: 5000 })
         catch _ { return 2; };
-    if (responsive.join() != 1) { return 4; }
+    if (await responsive != 1) { return 4; }
     if (res.status != 200) { return 3; }
     if (!res.body().equals("ok")) { return 3; }
 

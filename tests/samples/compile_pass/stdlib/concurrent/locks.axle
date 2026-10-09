@@ -3,7 +3,7 @@
 use std::concurrent::ReentrantLock;
 use std::concurrent::ReadWriteLock;
 
-fn main() : i32 {
+fn main() : i32 ! IllegalStateException {
     // `ReentrantLock` is backed by parking_lot's raw reentrant
     // mutex: `lock()` / `unlock()` are explicit, paired calls and
     // `isLocked()` reflects real state. Reentrant — the owning

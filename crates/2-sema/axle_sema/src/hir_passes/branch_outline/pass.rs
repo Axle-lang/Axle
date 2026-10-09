@@ -5,11 +5,21 @@ use axle_common::limits;
 use axle_hir::{HirFunction, HirProgram, InlineRequest};
 
 use crate::hir_analyses::inline_decision::kept_out_of_line;
+use crate::hir_analyses::{arena_usage, may_throw, template_body};
 
 use super::{extract, region};
 
 /// Split every candidate's first admitted region out of it.
+///
+/// The candidate filter and the region scan read `is_template_body`,
+/// `uses_arena` and `may_throw`, whose official stamps come from `run_analyses`
+/// after this pass. They are taken here, from the same analyses, so the verdicts
+/// do not depend on which earlier transform happened to compute them; the final
+/// stamps supersede these for every later reader.
 pub(crate) fn run(program: &mut HirProgram) {
+    template_body::run(program);
+    arena_usage::compute(program);
+    may_throw::compute(program);
     let plans: Vec<_> = program
         .functions
         .iter()

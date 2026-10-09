@@ -23,6 +23,7 @@ mod query;
 
 use std::collections::{HashMap, HashSet};
 
+pub use crate::tables::atomics::{AtomicCell, AtomicLowering, AtomicOperation};
 pub use crate::tables::intrinsics::IntrinsicLowering;
 pub use analyses_run::AnalysesRun;
 pub use facts::class_facts::ClassFacts;
@@ -39,7 +40,7 @@ pub use model::binding::{
 };
 pub use model::dispatch_tables::{ImplSelfMethod, TraitBoxRow, TraitDefaultImpl, WhenMethod};
 pub use model::function::{
-    FpMode, Heat, HirFunction, HirFunctionKind, HirLambda, InlineHint, InlineRequest,
+    FpMode, Heat, HirFunction, HirFunctionKind, HirLambda, InlineHint, InlineRequest, Wait,
 };
 pub use model::type_def::{
     DeclaredKind, HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
@@ -76,8 +77,8 @@ pub struct HirProgram {
     pub functions: Vec<HirFunction>,
     /// User-defined types (struct / class / trait / enum /
     /// alias). **Invariant**: each entry's `TypeId` matches its
-    /// position in the vec. Use [`Self::add_type`] (or its
-    /// historical alias [`Self::push_type`]) to append; the
+    /// position in the vec. Use [`Self::add_type`] (or its alias
+    /// [`Self::push_type`]) to append; the
     /// public field stays accessible for read-side iteration but
     /// mutating it skips the invariant guard.
     ///
@@ -150,23 +151,6 @@ pub struct HirProgram {
     /// statement so codegen needs no second lookup.
     pub stdlib_handle_teardowns: HashMap<TypeId, FunctionId>,
 
-    /// The native libraries the program's `extern "C" from "lib" { … }`
-    /// blocks owe the link line — every `lib` a selected declaration imported
-    /// from, first occurrence first, each once.
-    ///
-    /// The one place the selected AST's imports become a linker fact. Codegen
-    /// emits no reference the linker could resolve the name from — an
-    /// `extern "C" fn` is a body-less declaration whose symbol the library
-    /// provides — so a block's library reaches the link line only because it
-    /// is read off here. Filled by
-    /// `axle_sema::hir_builder::passes::link_libs` from the programs that
-    /// survived `@target` selection, so a block selected away, or with no
-    /// member, links nothing. Read by the driver's `spend_program_link_libs`.
-    ///
-    /// Not serialised: `HirProgram` is never persisted, and the list is
-    /// re-derived from the source of every compilation.
-    pub link_libs: Vec<String>,
-
     /// Per type → the module that **declares** it (`"std/net"`), for the types
     /// whose declaration site is known.
     ///
@@ -216,6 +200,17 @@ pub struct HirProgram {
     /// `axle_sema::hir_builder::stdlib_class::native_fn` from
     /// `HirFunctionExport::returns_borrowed_field`.
     pub stdlib_opaque_returns: HashSet<FunctionId>,
+    /// Functions a call to which **re-raises an exception its producer
+    /// captured** — `Thread.join` waits for the body, then re-stashes onto the
+    /// joining thread whatever that body threw.
+    ///
+    /// The declared `!` set cannot carry it: this raise is *dynamic*, the
+    /// joining site cannot name the class the body chose. `may_throw::compute`
+    /// seeds from this set the way it seeds from `Await`. A missing entry skips
+    /// the post-call poll and loses the exception silently. Populated where the
+    /// verb is synthesised (`hir_builder::stdlib_class::native_fn`), never
+    /// recovered from a name at read time.
+    pub reraises_captured_exception: HashSet<FunctionId>,
     /// TypeIds of the *stdlib-synthesised* exception types (a subset of
     /// all [`HirTypeDef::Exception`] types — user exceptions are excluded).
     /// Throwability itself is the `Exception` variant ([`Self::class_is_throwable`]);
@@ -385,7 +380,7 @@ pub struct HirProgram {
     /// false.
     ///
     /// `recv.get(i) ?? d` and `recv.set(i, v)` are the instances that pay for
-    /// themselves today, but the mechanism is not about containers: any function
+    /// themselves, but the mechanism is not about containers: any function
     /// whose fault is predicated on a difference relation qualifies, and proving
     /// `¬P` at the call kills the box, the poll and the bounds branch together.
     ///
@@ -541,9 +536,8 @@ pub struct HirProgram {
     ///
     /// Codegen's `main_prologue::emit_simd_init` consults this flag
     /// and skips the `__axle_simd_init` call entirely for programs
-    /// that never touch SIMD. The skip saves ~80 cycles of `cpuid` +
-    /// 16 atomic stores at process startup — small absolute, but the
-    /// entire population of non-SIMD binaries pays it without the gate.
+    /// that never touch SIMD, sparing them the start-up `cpuid` and atomic
+    /// stores.
     ///
     /// Set by sema's `vector_builtins::make_vec_call` (each call-site
     /// flips the flag once); never reset.
@@ -569,10 +563,21 @@ pub struct HirProgram {
     /// zero and the advertised HashDoS resistance is absent.
     pub uses_hash_key: bool,
 
+    /// Whether any function of the final HIR allocates in the arena or
+    /// registers an arena finalizer — the binary-wide fact that decides
+    /// whether the program entry hands the runtime the operations that move
+    /// the arena globals with the running context.
+    ///
+    /// Sole writer: sema's `hir_analyses::arena_usage`, in the walk that stamps
+    /// each function's `uses_arena`, so the two answers cannot disagree. A
+    /// wrong `false` silently loses a parked context's arena; a wrong `true`
+    /// costs four small bodies and one call.
+    pub uses_arena: bool,
+
     /// Set by sema whenever a `throw` / `try` / `catch` block is built.
     /// Codegen's `main_prologue::emit_class_registry` skips the
-    /// per-throwable-class `axle_register_exception_class` sequence for
-    /// programs with no user-level exception handling. An uncaught native
+    /// exception-class table for programs with no user-level exception
+    /// handling. An uncaught native
     /// throw still aborts cleanly via `axle_unhandled_exception` — the
     /// registry is only consulted by `axle_native_throw` when a catch site
     /// needs the class id, and without any `catch` it is dead weight.
@@ -609,6 +614,16 @@ pub struct HirProgram {
     /// (`rtti_layout`) must be a no-op here — otherwise `stdlib.bc` and the
     /// user unit would disagree on a shared class's field offsets.
     pub is_stdlib_build: bool,
+
+    /// The native libraries the link line owes this program: each library an
+    /// `extern "C" from "lib" { … }` block named, for the declarations that
+    /// survived `@target` selection, deduplicated, in first-occurrence order.
+    ///
+    /// A fact of the *selected* AST: a block selected away takes its library
+    /// with it, and an empty block links nothing. Written once, through
+    /// [`Self::set_link_libs`], by the `axle_sema` entry point after the pass
+    /// schedule; the driver reads it and derives nothing.
+    pub link_libs: Vec<String>,
 
     /// Trait `impl Self` method bodies lowered to free functions, one per
     /// branch of a single-method trait. Method-call resolution reads it to
@@ -828,9 +843,8 @@ impl HirProgram {
     }
 
     /// Add a type definition and return its [`TypeId`]. Alias for
-    /// [`Self::push_type`] — the API surface uses `add_*` for
-    /// invariant-maintaining mutators and `push_*` for the alias
-    /// names that existing call sites use.
+    /// [`Self::push_type`], under the `add_*` spelling the API surface
+    /// uses for invariant-maintaining mutators.
     pub fn add_type(&mut self, def: HirTypeDef) -> TypeId {
         self.push_type(def)
     }
@@ -860,11 +874,24 @@ impl HirProgram {
 
     /// Mark `id` as a stdlib-handle class. Invariant guard:
     /// only `axle_sema::hir_builder::stdlib_class` should call this — every
-    /// codegen path that decides between i32-handle ABI and heap
+    /// codegen path that decides between the `i64`-handle ABI and heap
     /// pointer ABI consults [`Self::stdlib_handle_classes`] as
     /// the source of truth.
     pub fn add_stdlib_handle_class(&mut self, id: TypeId) {
         self.stdlib_handle_classes.insert(id);
+    }
+
+    /// Stamp [`Self::uses_arena`] — the fact's one write door, called by
+    /// `hir_analyses::arena_usage` alone.
+    pub fn set_uses_arena(&mut self, uses_arena: bool) {
+        self.uses_arena = uses_arena;
+    }
+
+    /// Publish [`Self::link_libs`] — the fact's one write door, called by the
+    /// `axle_sema` entry point once the pass schedule has run, so no pass reads
+    /// a half-written list.
+    pub fn set_link_libs(&mut self, link_libs: Vec<String>) {
+        self.link_libs = link_libs;
     }
 
     /// Register `close_fid` as the native-`close` teardown of handle class

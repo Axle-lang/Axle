@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0770
+// A `synchronized` operand with no address to key a monitor on.
+//
+// The monitor is keyed on the address its operand evaluates to, so a value with
+// no address names none. Taking the block on a temporary slot the integer is
+// spilled into would exclude nothing while reading as though it did.
+fn main() : i32 {
+    let n : i32 = 0;
+    synchronized (n) {
+        println("inside");
+    }
+    return 0;
+}

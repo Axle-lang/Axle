@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// A join frame owns its runtime collector, released on both exits: on
+// completion the terminal step reclaims it and nulls the slot; on a
+// `.timeout(1)` cancel while parked, the frame teardown releases it through
+// the descriptor (pinned by `axle_cli`'s `coro_frame_drop_hir`). A slot left
+// non-null after completion would be freed twice — the crash this catches.
+//
+// exit codes:
+//  1 — the completed join returned the wrong value
+//  2 — a cancel resolved instead of expiring
+//  3 — an unexpected exception escaped
+
+async fn linger(v : i32, ms : i32) : i32 {
+    await Async::sleep(ms);
+    return v;
+}
+
+fn main() : i32 {
+    try {
+        // Completion: the join reclaims its collector and nulls the slot.
+        let fast : Future<i32>[] = [ linger(1, 1), linger(2, 1), linger(3, 1) ];
+        let done : Future<i32[]> = Async::all(fast);
+        let got : i32[] = done.timeout(5000);
+        if (got[0] + got[1] + got[2] != 6) { return 1; }
+
+        // Cancellation: every child out-sleeps the budget, so `.timeout`
+        // cancels the join while it is still parked.
+        let cancelled : i32 = 0;
+        for (i of 0..32) {
+            try {
+                let slow : Future<i32>[] = [ linger(1, 10000), linger(2, 10000) ];
+                let all : Future<i32[]> = Async::all(slow);
+                let never : i32[] = all.timeout(1);
+            } catch t : TimeoutException {
+                cancelled = cancelled + 1;
+            }
+        }
+        if (cancelled != 32) { return 2; }
+        return 0;
+    } catch e : Exception {
+        println("unexpected: " + e.message);
+        return 3;
+    }
+}

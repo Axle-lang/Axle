@@ -8,6 +8,10 @@
 
 use std::os::raw::c_void;
 
+/// Declared once for every Windows seam in [`crate::win32`]; re-exported so
+/// this seam's callers keep spelling it beside the calls only it makes.
+pub(super) use crate::win32::CloseHandle;
+
 /// A Win32 kernel object handle.
 pub(super) type Handle = *mut c_void;
 
@@ -168,7 +172,6 @@ extern "system" {
         file: Handle,
         info: *mut ByHandleFileInformation,
     ) -> i32;
-    pub(super) fn CloseHandle(object: Handle) -> i32;
     pub(super) fn CreateDirectoryW(name: *const u16, security: *mut c_void) -> i32;
     pub(super) fn DeleteFileW(name: *const u16) -> i32;
     pub(super) fn SetFileAttributesW(name: *const u16, attributes: u32) -> i32;

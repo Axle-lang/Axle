@@ -1,7 +1,8 @@
 // EXPECTED_EXIT: 0
 // Short module aliases (std::math, std::random) resolve through
-// stdlib_metadata::MODULE_PATH_ALIASES to their on-disk thematic
-// folders. The long spellings stay valid; the mangling is unchanged.
+// IdTable::module_aliases to their on-disk thematic folders, which
+// synthesize_module_namespace turns into the namespace the call binds
+// against. The long spellings stay valid; the mangling is unchanged.
 use std::math;
 use std::random;
 fn main() : i32 {

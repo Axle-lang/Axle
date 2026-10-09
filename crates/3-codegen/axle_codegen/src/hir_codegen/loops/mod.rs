@@ -320,7 +320,6 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
         | HirType::Array { .. }
         | HirType::Tuple(_)
         | HirType::Function(_)
-        | HirType::Task(_)
         | HirType::Future(_)
         | HirType::Nullable(_)
         | HirType::Vec { .. }

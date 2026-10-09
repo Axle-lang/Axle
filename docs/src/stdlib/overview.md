@@ -75,7 +75,7 @@ copy idiom when the same value must live in two containers.
 ### Recognising the shape at the call site
 
 The spelling of a name tells you which shape you are dealing with before
-you open its reference page :
+you open its reference page:
 
 | You see… | It is a… | Reach it with |
 |---|---|---|
@@ -181,10 +181,10 @@ name the same module, pick whichever reads better:
 | [`std/text`](./reference/README.md)         | String utilities, JSON / CSV / URL / regex / UUID / hashing | [Strings and text](../recipes/strings-text.md) |
 | [`std/io`](./reference/README.md)           | File I/O, path manipulation                               | [Files and I/O](../recipes/io-files.md) |
 | [`std/net`](./reference/README.md)          | TCP sockets, HTTP client, DNS resolution                  | — |
-| [`std/time`](./reference/README.md)         | Time, datetime, sleep                                     | [Numeric and time](../recipes/numeric-time.md) |
+| [`std/time`](./reference/README.md)         | Time, datetime                                            | [Numeric and time](../recipes/numeric-time.md) |
 | [`std/sys`](./reference/README.md)          | Clocks, OS info, `exit` / `sleep`, process / env / sysinfo / CLI args | [CLI tools and system](../recipes/cli-system.md) |
 | [`std/system/log`](./reference/README.md) | Levelled logging (`log::setLevel(LogLevel::INFO)`)        | [CLI tools and system](../recipes/cli-system.md) |
-| [`std/concurrent`](./reference/README.md)   | Locks (`ReentrantLock`, `ReadWriteLock`), channels, atomics | [Concurrency primitives](../concurrency/concurrency-primitives.md) |
+| [`std/concurrent`](./reference/README.md)   | `Thread`, `Async`, locks (`ReentrantLock`, `ReadWriteLock`), channels, atomics, `CountDownLatch`, `Semaphore` | [Concurrency primitives](../concurrency/concurrency-primitives.md) |
 | [`std/ffi/libc`](./reference/README.md) | libc / libm bindings (`libc_malloc`, `libc_free`, `sqrt`, …) | [FFI](../interop/ffi.md) |
 
 ## API reference
@@ -197,6 +197,18 @@ as written above the declaration.
 
 The reference is regenerated on every documentation build, so it
 always matches the stdlib that shipped with your `axle` binary.
+
+## Limitations
+
+- **Only the facade classes are auto-imported.** `Console`, `Random`,
+  `Async`, `ProcessBuilder`, `Process`, `Float`, `Char` and the exception
+  hierarchy resolve by bare name; every other type — collections, I/O
+  streams, `Pattern`, `LocalDateTime`, `Path` — needs an explicit `use`.
+- **The short module paths are aliases, not the layout.** `use std::math;`
+  and `use std::numeric::math;` name the same module; the long path is the
+  one an on-disk file backs.
+- **The reference is generated from the shipped stdlib.** It carries the
+  signatures of the binary you have, not of a newer release.
 
 ## See also
 

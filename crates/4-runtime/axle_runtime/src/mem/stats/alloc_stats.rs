@@ -21,7 +21,8 @@
 //!
 //! What it cannot reach is an allocation Rust code makes *inside* the
 //! staticlib, where the module holds no call to rename: a `Shared<T>` block
-//! (the shared cache), a native's own `Vec` or `String`. Those are
+//! (the shared cache), a spawn's argument block and a coroutine frame (the
+//! frame pool), a task's stack, a native's own `Vec` or `String`. Those are
 //! not counted, and a program made only of them reports a zero tally.
 //!
 //! [`report`] needs no flag of its own: only a measured build reaches it, and
@@ -92,6 +93,14 @@ fn note_alloc(size: u64) {
     HISTOGRAM[bucket(size)].fetch_add(1, Ordering::Relaxed);
 }
 
+/// Record one release, whatever shim performed it — `free`, one of the sized
+/// deallocators, or the old block a `realloc` handed back. One door, so the
+/// counter cannot be updated by three of the four and forgotten by the
+/// fourth.
+fn note_free() {
+    FREE_CALLS.fetch_add(1, Ordering::Relaxed);
+}
+
 /// Counting stand-in for `malloc`.
 ///
 /// # Safety
@@ -124,6 +133,14 @@ pub unsafe extern "C" fn __axle_stats_calloc(nmemb: usize, size: usize) -> *mut 
 
 /// Counting stand-in for `realloc`.
 ///
+/// The one shim counted on both sides: it is recorded as an allocation of
+/// `size` bytes (the byte counter carries the whole new block) *and* as a
+/// release of the old one — without the second half, a
+/// program whose buffers only ever grow reports a shortfall that is not a
+/// leak, and the `allocs == frees` reading the marked corpus asserts cannot
+/// hold for it. A growth the allocator extends in place still moves the block
+/// on the ledger, which is what the allocation side already assumed.
+///
 /// # Safety
 ///
 /// Forwards to `libc::realloc` unchanged; the caller's obligations are
@@ -132,6 +149,7 @@ pub unsafe extern "C" fn __axle_stats_calloc(nmemb: usize, size: usize) -> *mut 
 pub unsafe extern "C" fn __axle_stats_realloc(ptr: *mut c_void, size: usize) -> *mut c_void {
     REALLOC_CALLS.fetch_add(1, Ordering::Relaxed);
     note_alloc(size as u64);
+    note_free();
     // Two movements, not one: the old block goes back and a new one comes
     // out. Recorded in that order, and the old address is *not* reported as a
     // double free when the allocator hands the same one back — the fresh
@@ -150,7 +168,7 @@ pub unsafe extern "C" fn __axle_stats_realloc(ptr: *mut c_void, size: usize) -> 
 /// own.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_stats_free(ptr: *mut c_void) {
-    FREE_CALLS.fetch_add(1, Ordering::Relaxed);
+    note_free();
     track_free(ptr);
     libc::free(ptr);
 }
@@ -197,7 +215,7 @@ pub unsafe extern "C" fn __axle_stats_huge_calloc(nmemb: usize, size: usize) -> 
 /// Forwards unchanged; the caller's obligations are the huge deallocator's own.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_stats_huge_free(ptr: *mut c_void, size: usize) {
-    FREE_CALLS.fetch_add(1, Ordering::Relaxed);
+    note_free();
     FREED_BYTES.fetch_add(size as u64, Ordering::Relaxed);
     track_free(ptr);
     memory::__axle_runtime_huge_free(ptr, size)
@@ -228,7 +246,7 @@ pub unsafe extern "C" fn __axle_stats_string_pool_alloc(total: usize) -> *mut c_
 /// Forwards unchanged; the caller's obligations are the pool's own.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_stats_string_pool_free(base: *mut c_void, total: usize) {
-    FREE_CALLS.fetch_add(1, Ordering::Relaxed);
+    note_free();
     FREED_BYTES.fetch_add(total as u64, Ordering::Relaxed);
     // SAFETY: forwarded verbatim.
     unsafe { string_cache::axle_string_pool_free(base as *mut u8, total) }
@@ -242,8 +260,8 @@ pub unsafe extern "C" fn __axle_stats_string_pool_free(base: *mut c_void, total:
 /// panic-with-backtrace path behind it.
 ///
 /// A measured build always answers, a zero tally included. A program whose
-/// every allocation happens inside the staticlib (a `Shared<T>` block, a native
-/// string) makes no call the redirect can count, and
+/// every allocation happens inside the staticlib (a `Shared<T>` block, a task's
+/// argument block, a native string) makes no call the redirect can count, and
 /// silence there reads as a flag that was never wired rather than as the zero
 /// it is.
 ///

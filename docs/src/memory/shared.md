@@ -8,7 +8,7 @@ tags: ["memory", "shared", "refcount", "ownership"]
 
 `Shared<T>` is Axle's refcounted-pointer type. Use it when a
 single object needs more than one live owner — a long-lived
-collection, a cache reachable from several worker threads, a
+collection, a cache reachable from a `spawn` target, a
 graph node referenced by multiple parents, anything where the
 escape-analysis tiers (stack / arena / heap-owned) don't fit.
 
@@ -16,6 +16,12 @@ It's the only memory model in Axle that costs you an explicit
 keyword. The compiler will never silently insert refcount ops
 behind your back; you write `Shared<T>` or `new shared T(...)`
 exactly where you want them.
+
+**What this page covers:** what a reference count is and why `Shared<T>` is a
+type rather than a prefix · allocating, using and returning one · sharing an
+array and storing one in a field · passing one to a task and what stays
+non-atomic · destructors, the owned ↔ shared transitions · cycles and
+`Weak<T>`.
 
 ---
 
@@ -57,8 +63,8 @@ the examples say what they mean — see
 The other three tiers each have exactly one owner, so the compiler
 always knows the single moment to free. But sometimes a value has
 **several** owners with no single "last" one decided at compile
-time — a cache three threads hold, a graph node two parents point
-at. Who frees it, and when?
+time — a cache a spawned task and its spawner both hold, a graph
+node two parents point at. Who frees it, and when?
 
 **Reference counting** answers that at runtime with a small
 integer stored alongside the object: *how many owners are alive
@@ -80,14 +86,24 @@ scan, no pause.
 The count is what makes multi-owner cleanup deterministic without
 a garbage collector: the free happens the instant the last owner
 drops, at a point in the code you can predict. The cost is that
-every `inc` and `dec` is a real operation — and because owners can
-live on different threads, they must be **atomic**, which is why
-`Shared<T>` is the one tier you opt into by hand.
+every `inc` and `dec` is a real operation — and because two owners can
+be reached from different threads, the count must be **atomic**
+wherever the compiler cannot rule that out, which is why `Shared<T>` is
+the one tier you opt into by hand.
 
 Axle inserts every `inc` and `dec` for you: an `inc` at each new
 binding that aliases the handle, a `dec` at each scope exit. You
 never write the arithmetic — you just decide, by reaching for
 `Shared<T>`, that this value has more than one owner.
+
+**One alias costs nothing.** A binding that aliases a `Shared<T>` declared
+**earlier**, is never re-pointed, and is read exactly once through a field — the
+signature of the throwaway name (`let alias = cur; … alias.value`) — holds no
+share of its own. The source already keeps the object alive for as long as the
+alias can reach it, so the compiler drops both halves of the pair and the alias
+compiles to a plain read. Anything that hands the share on — a second read, a
+pass to a function, a `return`, re-pointing either name — keeps the full pair,
+which is what makes the elision safe rather than merely likely.
 
 ---
 
@@ -107,9 +123,9 @@ convention contract differs.
                                                  you receive this pointer
 ```
 
-That header is real memory. The **strong** count is atomically
-incremented every time a new owner takes a reference and decremented
-every time one drops out of scope; when it hits zero the runtime runs
+That header is real memory. The **strong** count is incremented every
+time a new owner takes a reference and decremented every time one drops
+out of scope — atomically when the class can reach another thread; when it hits zero the runtime runs
 the destructor (if the class declared one) and drops the payload. The
 **weak** count follows the `std::sync::Arc` / `Weak` model: the strong
 references collectively hold one implicit weak, so the backing block
@@ -189,8 +205,8 @@ object away from every other handle still holding it (**E0504**). Declare it
 `self` or `mut self`, or call it on an owned object.
 
 A mutation through a handle is an ordinary memory access — see the warning in
-[Passing `Shared<T>` across threads](#passing-sharedt-across-threads) before
-two threads write through handles to one object.
+[Passing `Shared<T>` to a task](#passing-sharedt-to-a-task) before
+two tasks write through handles to one object.
 
 ## Sharing an array
 
@@ -251,24 +267,27 @@ fn main() : i32 {
 }
 ```
 
-A field store takes one reference, so the parameter feeding the field is
-declared `own` — a default (borrowed) parameter may not be stored into a
-field (E0513). `own` on a `Shared<T>` hands the callee **one more
-reference**, not the object: the caller's handle stays live, which is why `c`
-is handed to both services above. The same holds for a `Shared<T>` field of
+A field store takes one reference of its own, and so does a `return`: a
+`Shared<T>` parameter — borrowed or `own` — may be stored into a field or
+handed back, and either way the count goes up by one, so the caller's handle
+and the stored or returned one are released separately. `own` on a
+`Shared<T>` hands the callee **one more reference**, not the object: the
+caller's handle stays live, which is why `c` is handed to both services
+above. The same holds for a `Shared<T>` field of
 `self` handed on (`new Service(self.cache)`). Each `Service` holds its own
 count on the cache; destroying a `Service` releases its reference, and the
 last drop frees the `Cache`.
 
 ---
 
-## Passing `Shared<T>` across threads
+## Passing `Shared<T>` to a task
 
-The refcount itself is safe across threads: sending a `Shared<T>`
-through `spawn` is exactly what makes its class thread-crossing, so the
-compiler counts it with atomic operations here — incrementing and
+The refcount survives being shared: handing a `Shared<T>` to a `spawn` — or
+to the target of a `Thread::run` — is one of the two seeds that take its class
+out of the thread-local set, so the compiler counts it with atomic operations
+here — incrementing and
 decrementing the strong/weak counts cannot corrupt the counter or cause
-a double-free, no matter which thread ends up dropping last; the
+a double-free, no matter which owner ends up dropping last; the
 destructor still runs exactly once. (A `Shared<T>` whose class never
 leaves its thread uses non-atomic counts instead — see [Refcount and
 transitions](./refcount-and-transitions.md).)
@@ -276,12 +295,16 @@ transitions](./refcount-and-transitions.md).)
 **This does not make the payload thread-safe.** The atomicity covers
 only the 16-byte header (`strong`/`weak`/`size`) — reading or writing
 the object's own fields (`cache.hits`, and any other field) is an
-ordinary, unsynchronized memory access. If two threads hold the same
-`Shared<T>` and at least one of them mutates a field, that is a data
-race: the compiler does not detect it, and nothing on the `spawn` path
-inserts a lock. The `record_hit` function above is only safe to call
-from one thread at a time; calling it concurrently from two spawned
-tasks on the same `cache` loses updates.
+ordinary, unsynchronized memory access. An atomic counter says nothing
+about the object it counts. Two owners that mutate the same field need
+a lock of their own: a `spawn` files its task on another carrier of the
+pool, a second OS thread, so the task and the frame that spawned it
+race a field outright, while two tasks of one carrier lose an update
+across a suspension point instead. An owner on a thread of its own —
+the target of a `Thread::run`, an FFI callback — races it too. The
+compiler detects neither, and nothing on the `spawn` path inserts that lock: `record_hit` above is safe while
+a single owner is live, and needs one the moment a second can run
+against it.
 
 Read-only sharing — every participant only *reads* a field, as in the
 `lookup` example below — is fine as-is. The moment any participant
@@ -325,19 +348,20 @@ fn worker(cache : Shared<Cache>, key : i32) : i32 {
 
 fn main() : i32 {
     let cache = new shared Cache();
-    let h : Task<i32> = spawn worker(cache, 0);   // one live ref crosses to the thread
+    let h : Future<i32> = spawn worker(cache, 0);   // one live ref crosses to the task
     let mine = lookup(cache, 0);                   // main holds another live ref
-    let got = h.join();
+    let got = await h;
     return got + mine;
 }                            // main and worker both released
                              // → refcount drops to 0 → free
 ```
 
-This is the one tier that crosses thread boundaries. Arena
-allocations are per-thread (a value allocated in thread A's
-arena cannot be referenced from thread B); heap-owned has no
-synchronization on the drop side. If you need to share, use
-`Shared<T>`.
+This is the one tier a `spawn` target may hold on to. Arena
+allocations belong to the execution context that made them (a
+value allocated in one context's arena cannot be referenced from
+another — neither from another thread nor from a sibling task on
+the same thread); heap-owned has no synchronization on the drop
+side. If you need to share, use `Shared<T>`.
 
 ---
 
@@ -573,7 +597,7 @@ cannot.
 
 The fix is a **`Weak<T>`** reference: a non-owning observer that
 does **not** keep the payload alive. Make one edge of the cycle
-weak, and the count on that side no longer props the object up, so
+weak, and the count on that side stops propping the object up, so
 the strong owners can reach 0 and free it. You mint a weak
 reference from a strong one and recover a usable handle when the
 payload is still alive:
@@ -673,8 +697,8 @@ counts can still reach zero and free the graph.
 
 ## Performance notes
 
-- **The count goes atomic only when the object can cross a
-  thread.** When the compiler proves a `Shared<T>` class is
+- **The count goes atomic only when another thread can reach the
+  object.** When the compiler proves a `Shared<T>` class is
   thread-local, inc/dec are a plain `load`/`add`/`store`. When an
   instance can reach another thread — through `spawn` or an FFI
   boundary — every inc/dec becomes a `lock`-prefixed atomic, and the
@@ -695,10 +719,24 @@ counts can still reach zero and free the graph.
 
 If you find yourself reaching for `Shared<T>` to avoid thinking
 about ownership, stop and check: does the value actually outlive
-its caller? Does it really cross thread boundaries? If not, the
-default escape analysis is faster and just as correct.
+its caller? Does it really need to be reachable from a `spawn`
+target or across an FFI boundary? If not, the default escape
+analysis is faster and just as correct.
 
 ---
+
+## Limitations
+
+| Limit | Why it holds |
+|---|---|
+| Atomicity covers the handle, not the payload | two threads may reach the same object through it, but a plain field write through two aliases is still a data race |
+| A class that no `spawn` or FFI boundary can reach pays no atomic | thread-locality is elected per class at compile time, so the counter is a plain load and add, not a `lock`-prefixed one |
+| A cycle of strong references leaks | reference counting cannot detect a cycle; break an edge with `Weak<T>` |
+| `Shared<T>` costs an explicit keyword | the compiler never inserts a refcount operation you did not write |
+| `Shared::try_unwrap` consumes the handle either way | on the contended outcome your reference is genuinely released; there is no restore-increment |
+
+The ordering of the atomics and the exact lowering of the two transitions are
+on [Refcount and transitions](./refcount-and-transitions.md).
 
 ## See also
 
@@ -709,8 +747,8 @@ default escape analysis is faster and just as correct.
 - [Reading compiler errors](../errors/errors.md) — E0501–E0508 cover
   the move/use diagnostics that interact with `Shared<T>`
   bindings.
-- [Multithreading](../concurrency/multithreading.md) — the
-  primary user of `Shared<T>` across thread boundaries.
+- [Tasks and async](../concurrency/multithreading.md) — the
+  primary user of `Shared<T>` across task boundaries.
 - [Refcount and transitions](./refcount-and-transitions.md)
   — the 16-byte header, atomic ordering, and the
   `Shared::wrap` / `try_unwrap` lowering.

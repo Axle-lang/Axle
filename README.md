@@ -7,7 +7,7 @@
 [![LLVM](https://img.shields.io/badge/backend-LLVM%2021-blue.svg)](https://llvm.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Corpus](https://img.shields.io/badge/corpus-1400%2B%20sample%20programs-brightgreen.svg)](tests/samples/)
-[![Version](https://img.shields.io/badge/version-0.15.0-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.16.0-informational.svg)](CHANGELOG.md)
 [![Status](https://img.shields.io/badge/status-pre--1.0-orange.svg)](.claude/roadmap/README.md)
 
 [Quick start](#-quick-start) · [Why Axle?](#-why-axle) · [Language tour](#-a-taste-of-axle) · [Memory](#-memory-without-a-gc--and-without-lifetime-annotations) · [Performance](#-performance-is-a-design-goal-not-an-afterthought) · [Concurrency](#-concurrency-two-worlds) · [Errors](#-errors-typed-and-never-silent) · [Stdlib](#-standard-library) · [Tooling](#-tooling) · [Architecture](ARCHITECTURE.md) · [Docs](#-documentation)
@@ -36,8 +36,8 @@ fn main() : i32 {
     let m = forge(7);           // owned result — released at scope exit,
     let r = m.peek();           // its buffer included, no `free` to write
 
-    let t : Task<i32> = spawn work(r);     // an OS thread, one keyword
-    return t.join();
+    let t : Future<i32> = spawn work(r);     // a task, one keyword
+    return await t;                        // and one verb to consume it
 }
 
 fn work(x : i32) : i32 { return x * 6; }
@@ -99,7 +99,7 @@ axle build prog.axle --target aarch64-apple-darwin --target-features +neon
 | **Memory** | GC pauses *or* hand-annotated lifetimes | Compiler-checked **ownership** (borrow / `mut` / `own`) + **escape analysis across 4 storage tiers** — deterministic frees, zero lifetime syntax to write |
 | **Performance** | Interpreter / JIT warm-up | **Native binaries through LLVM 21** with the full `-O0…-O3` pipeline, SIMD intrinsics, and aggressive metadata (`!tbaa`, `!nonnull`, branch weights) |
 | **Ergonomics** | Verbose systems languages | TypeScript-shaped syntax: classes, traits, generics, `match`, nullable `T \| null` with flow narrowing, `??` / `?.`, string interpolation |
-| **Concurrency** | Callback soup *or* colored functions | `spawn f(...)` → `Task<T>` over OS threads **and** `async fn` → `Future<T>` over an event loop, sharing one handle space |
+| **Concurrency** | Callback soup *or* colored functions | `spawn f(...)` → `Future<T>` on a stack the runtime owns **and** `async fn` → `Future<T>` over an event loop, one handle type for both |
 | **Errors** | Cryptic compiler output | Every diagnostic carries a source span, a plain-language message **and an actionable hint** — and every exception a function can raise is attested in its type |
 
 ---
@@ -156,7 +156,7 @@ The flagship. **Sema decides where every allocation lives; codegen only transcri
 | **Stack** | Escape analysis proves the value stays local | Frame pop — free |
 | **Arena** | Scoped / short-lived (the common case) | O(1) bulk reset |
 | **Owned heap** | Escapes its frame (returned, stored) | Compiler-inserted free at the owner's scope exit |
-| **Shared** | Crosses threads / aliased (`Shared<T>`) | Atomic refcount, `Weak<T>` for cycles |
+| **Shared** | Crosses threads / aliased (`Shared<T>`) | Refcount — atomic for a class that can reach another thread, plain otherwise; `Weak<T>` for cycles |
 
 Ownership is **three parameter keywords** — borrow (the default), `mut`, `own` — checked by a branch-aware flow lattice. Use-after-move, double-free, leaked borrows and unbalanced refcounts are **compile errors**, not runtime crashes. Destructors (`drop()`), `defer` blocks, element-wise array teardown, and exception-unwind cleanup are all inserted by the compiler.
 
@@ -187,21 +187,21 @@ axle build prog.axle --timings --alloc-stats   # per-phase compile time, then an
 
 ## ⚡ Concurrency: two worlds
 
-Axle runs two concurrency models that share one `i64` handle space, so a `Task` and a `Future` compose without ceremony.
+Axle runs two concurrency backings behind **one** handle type, `Future<T>`, sharing one `i64` handle space — so the two compose without ceremony and one verb consumes both.
 
-**Threads** — `spawn` any call, get a typed `Task<T>`, `join` it:
+**Tasks** — `spawn` any call, get a typed `Future<T>`, `await` it:
 
 ```axle
 fn main() : i32 {
-    let a : Task<i32> = spawn heavy(21);   // runs on an OS thread
-    let b : Task<i32> = spawn heavy(21);
-    return a.join() + b.join();            // 42
+    let a : Future<i32> = spawn heavy(21);   // runs on a stack the runtime owns
+    let b : Future<i32> = spawn heavy(21);   // ...alongside the first
+    return await a + await b;              // 42
 }
 
 fn heavy(x : i32) : i32 { return x * 2; }
 ```
 
-**Async** — `async fn` produces a `Future<T>`, driven by the built-in event loop; `await` suspends without blocking a thread:
+**Async** — `async fn` mints the same `Future<T>` handle, driven by the built-in event loop; `await` suspends without blocking a thread:
 
 ```axle
 async fn work(x : i32) : i32 {
@@ -210,12 +210,12 @@ async fn work(x : i32) : i32 {
 }
 
 fn main() : i32 {
-    let f : Future<i32> = work(21);
-    return await f;                // driven on the event loop → 42
+    let t : Future<i32> = work(21);
+    return await t;                // driven on the event loop → 42
 }
 ```
 
-`synchronized` blocks, atomics, and channels round out the model. The execution model (thread vs coroutine state machine) is decided in sema and stamped on the HIR — codegen never guesses it.
+A `Thread` is the third handle and the only one with a blocking verb — `Thread::run(f, args…)` gives a `Thread` you consume with `.join()`, never with `await`. `synchronized` blocks, atomics, and channels round out the model. Which execution backing answers a consume — the pooled stack or the coroutine state machine — is a property of the handle, not of the site consuming it: sema stamps no choice on the `await`, codegen emits one call, and the runtime reads the handle's own entry to decide.
 
 Details: [`.claude/docs/concurrency/`](.claude/docs/concurrency/README.md).
 
@@ -273,10 +273,10 @@ Written in Axle itself (`.axle` modules) over a thin `#[axle_native]` FFI layer:
 |---|---|
 | `collections` | `ArrayList`, `HashMap`, `HashSet` |
 | `io` | files, paths, streams |
-| `net` | TCP/UDP sockets, an async HTTP client |
+| `net` | TCP sockets, DNS, an HTTP client with async verbs |
 | `text` | string building, formatting, regex |
 | `time` | instants, durations, clocks |
-| `concurrent` | locks, channels, atomics |
+| `concurrent` | `Thread`, locks, channels, atomics, latches, semaphores |
 | `numeric` | numeric helpers, math |
 | `sys` | environment, process, CLI arguments, system info |
 | `ffi` | the single libc / libm binding surface |

@@ -8,10 +8,8 @@
 Strict LLVM-EH requires `invoke` / `landingpad` / `resume` + MSVC SEH
 funclets. The kernel opens no door onto a catch pad, a catch switch or a
 cleanup pad. The polling MVP is
-simpler and **Windows MSVC-compatible out-of-the-box** (no SEH).
-
-Tracking for the move to strict LLVM-EH:
-[`roadmap/features.md` §6.12](../../../roadmap/features.md).
+simpler and **Windows MSVC-compatible out-of-the-box** (no SEH). The move to
+strict LLVM-EH is open work.
 
 ## Runtime ABI symbols
 
@@ -26,8 +24,8 @@ them as string literals.
 | `symbol::TAKE_EXCEPTION` | `axle_take_exception` | Consume the thread-local exception slot; returns the `ptr` payload (clears both `ptr` and `class_id`). |
 | `symbol::CURRENT_EXCEPTION_CLASS_ID` | `axle_current_exception_class_id` | Read the stashed `class_id` without clearing the slot — feeds the dispatch chain's `i32 == expected_id` compare. |
 | `symbol::UNHANDLED_EXCEPTION` | `axle_unhandled_exception` | Terminal abort: print the class and its `message`, free the arena, `exit(1)`. Emitted by `emit_unwind_terminator` in `main`. The class comes from the registry by id, or — for a native raise the registry could not place — from the name kept at the throw. |
-| `symbol::REGISTER_EXCEPTION_CLASS` | `axle_register_exception_class` | `(class_name_ptr, class_id) → void` — emitted at `main`'s prologue for every user-visible exception class, and only for a program `uses_exceptions` marks as handling them. |
-| `symbol::EXCEPTION_FREE` | `axle_exception_free` | `(ptr) → void` — free a consumed exception object. Emitted on a catch handler's normal-completion edge (the catch binding is the caught object's single owner). Null- and native-placeholder-safe: a non-class throw or a cross-call stdlib (placeholder) catch is a no-op. libc-frees by pointer alone, so a subclass instance larger than the base it was caught as is fully reclaimed. |
+| `symbol::REGISTER_EXCEPTION_CLASSES` | `axle_register_exception_classes` | `(table_ptr, count) → void` — emitted once at `main`'s prologue, over a `.rodata` array of `(class_name_ptr, class_id)` rows covering every user-visible exception class, and only for a program `uses_exceptions` marks as handling them. `symbol::REGISTER_EXCEPTION_CLASS` is the same registration for one class, kept for the runtime's own tests. |
+| `symbol::EXCEPTION_FREE` | `axle_exception_free` | `(ptr) → void` — free a consumed exception object. Emitted on every exit that abandons the catch binding (normal completion, `return` / `break` / `continue`, or a `throw` that leaves the handler) — the catch binding is the caught object's single owner. Null- and native-placeholder-safe: a non-class throw or a cross-call stdlib (placeholder) catch is a no-op. libc-frees by pointer alone, so a subclass instance larger than the base it was caught as is fully reclaimed. |
 
 There is **no** `axle_is_subclass` or `axle_get_exception_class_id`
 runtime helper. The static class id of the thrown value is known to
@@ -56,8 +54,8 @@ id) instead of recomputing the closure per arm or holding a private
 
 This id-based capture must stay equivalent to sema's **name-based** coverage
 check (`exception_check.rs`, see
-[`sema/checks/exception-and-return.md`](../../sema/checks/exception-and-return.md)
-§"One model, no exemption, both sides of the stdlib seam"): a throw sema accepts as
+[`sema/checks/exception-and-return.md`](../../sema/checks/exception-and-return.md#one-model-no-exemption-both-sides-of-the-stdlib-seam)):
+a throw sema accepts as
 covered must be captured by the matching catch here, and vice versa.
 
 ## The polling
@@ -68,7 +66,7 @@ covered must be captured by the matching catch here, and vice versa.
 `(value_ptr, class_id)` into the active try-scope's slots (when one
 is on the stack) and branches to its dispatch BB. When no try-scope
 is on the stack, `lower_throw` first runs every active `finally`
-(`emit_finallies_above_depth(0)`) then the `steps::emit` cleanup
+(`emit_finallies_above_depth(0)`) then the `cleanup::steps::emit` cleanup
 chain, then takes the runtime path `__axle_throw(value, class_id)` — it
 stashes the exception and the function returns; an unhandled exception
 that reaches `main` aborts via `axle_unhandled_exception`.
@@ -89,14 +87,19 @@ This is the one throw lowering that hands **no pointer** on: the runtime gets
 the message and the `catch` downstream binds the per-thread placeholder, so the
 thrown instance has no later owner. `emit_native_throw_and_unwind` releases it
 there, gated on `HirThrowStmt::value_owned` — `drop_insertion`'s verdict on
-whether the throwing frame was that object's sole owner, read off its ledger:
-an allocation made in the frame, a call proven to hand storage over, or a name
-the frame both holds the release for and **acquired**. Holding alone is not
-ownership: `let b = h.exc; throw b;` files `b` against the field's backing so
-the reclaim can reach it, and `Holder`'s destructor releases the same object —
-giving it away there frees it twice. A borrowed parameter and a `catch` binding
-hold no release at all. All three stay `false`, which leaks on this path rather
-than freeing what another owner still has.
+whether the throwing frame was that object's sole owner, read off its ledger.
+
+`value_owned` is `true` for:
+
+- an allocation made in the frame;
+- a call proven to hand storage over;
+- a name the frame both holds the release for and **acquired**.
+
+Holding alone is not ownership: `let b = h.exc; throw b;` files `b` against the
+field's backing so the reclaim can reach it, and `Holder`'s destructor releases
+the same object — giving it away there frees it twice. A borrowed parameter and
+a `catch` binding hold no release at all. All three stay `false`, which leaks
+on this path rather than freeing what another owner still has.
 
 ### Post-call check
 
@@ -114,18 +117,21 @@ call shape — a `Call`, the constructor an allocation runs, and the base
 constructor a `super(...)` statement runs — so the poll after `new Derived()`
 is present whenever any constructor up the chain can throw.
 
-That includes a **virtual** call. A trait dispatch reaches a closed set of
+**That includes a virtual call.** A trait dispatch reaches a closed set of
 bodies: `expr/trait_dispatch.rs` emits a `switch` over exactly the
-`trait_dispatch_rows` rows, keyed on the receiver's `__type_id`, whose default arm
-calls `axle_panic_msg` and aborts — a receiver outside the set runs no body at
-all. So the join of `may_throw` over the rows bounds what the dispatch can
-raise, and if that set were wrong the `switch` would be wrong first. `may_throw`
-takes those rows as precise call edges rather than tainting every dispatching
-function `unresolvable` (the taint that would make one virtual call mark a
-whole caller chain as throwing), and the lowerer gates its merge-block poll on
-the same set. The table is not yet filled at `may_throw`'s position in the
-schedule, so it derives its own copy from `trait_dispatch_rows::build_table` — the
-same pure builder, so the two cannot disagree about which bodies are reachable.
+`trait_dispatch_rows` rows, keyed on the receiver's `__type_id`, whose default
+arm calls `axle_panic_msg` and aborts — a receiver outside the set runs no body
+at all. So the join of `may_throw` over the rows bounds what the dispatch can
+raise; if that set were wrong, the `switch` would be wrong first.
+
+- `may_throw` takes those rows as precise call edges rather than tainting every
+  dispatching function `unresolvable` — the taint that would make one virtual
+  call mark a whole caller chain as throwing.
+- The lowerer gates its merge-block poll on the same set.
+- The table is not yet filled at `may_throw`'s position in the schedule, so
+  `may_throw` derives its own copy from `trait_dispatch_rows::build_table` — the
+  same pure builder, so the two cannot disagree about which bodies are
+  reachable.
 
 An **indirect** call through a function value stays conservative: Axle has no
 points-to analysis over function values, and assuming non-throwing there would
@@ -147,7 +153,7 @@ The unwind branch of the post-call check
                      axle_has_exception() == true
                               │
                   is_bare_unwind_edge?  (no try-scope, no active finally,
-                              │          no call-site cleanup, empty cleanup chain)
+                              │          no call-site cleanup, empty chain)
               ┌───────────────┴───────────────┐
               │ yes                           │ no
               ▼                               ▼
@@ -160,16 +166,16 @@ The unwind branch of the post-call check
                                      ▼                       ▼
                        run finallies above          run every active finally
                        scope.finally_depth           (depth 0, thread-local
-                       + cleanups above               already clear)
-                       scope.cleanup_depth                    │
-                                     │              re-emit call_site_unwind_
-                                     ▼              cleanups[call_id] (LIFO)
-                       TryScope::store_and_branch                │
-                       (ptr, class) → dispatch BB                ▼
-                                                     emit_unwind_propagation
-                                                     (__axle_throw + return-undef
-                                                      chain, or axle_unhandled_
-                                                      exception in main)
+                       + the node's unwind            already clear)
+                         cleanups (LIFO)                      │
+                       + cleanups above             re-emit the node's unwind
+                         scope.cleanup_depth          cleanups (LIFO)
+                                     │                        │
+                                     ▼                        ▼
+                       TryScope::store_and_branch   emit_unwind_propagation
+                       (ptr, class) → dispatch BB   (__axle_throw + return-undef
+                                                     chain, or axle_unhandled_
+                                                     exception in main)
 ```
 
 The first is the
@@ -185,9 +191,9 @@ observes the very slot this frame would otherwise have cleared and
 rewritten. Taking it out and handing it straight back is three opaque
 runtime calls that restore the state they found.
 
-`steps::is_empty` lives beside `steps::emit` for the
-reason `run` itself exists: a fifth step in the chain must land in
-both, or this edge would silently skip it.
+`cleanup::steps::is_empty` folds the same list `cleanup::steps::emit`
+runs, which is what makes the two answers unable to disagree: a fifth
+step is one row, and the predicate sees it by construction.
 
 The other two shapes take the exception into SSA *first*
 (`take_exception_into_ssa` — read `class_id` non-clearing, then
@@ -197,8 +203,10 @@ and spuriously unwind. They then diverge:
 
 - **Enclosing try-scope on the stack.** Run the `finally` blocks of
   any construct abandoned between the call and the target try
-  (`emit_finallies_above_depth(scope.finally_depth)`), run the cleanups
-  registered *inside* the try body
+  (`emit_finallies_above_depth(scope.finally_depth)`), re-emit the owned-local
+  cleanups the raising node carries (`emit_call_site_unwind_cleanups` — sema
+  bounds them at the try body's first scope, so the catch keeps everything
+  declared before the `try`), run the cleanups registered *inside* the try body
   (`emit_cleanups_above_depth(scope.cleanup_depth)` — a `synchronized`
   lock pushed inside the try must not leak), and route into the
   dispatch chain via `TryScope::store_and_branch` with the SSA
@@ -216,10 +224,19 @@ and spuriously unwind. They then diverge:
   of the frame, so the normal-path decs for those locals are never
   also reached.
 
-A throwing **constructor** takes the same path: `call_ctor`
-(`alloc/heap.rs`) calls `emit_post_call_unwind_check` with the
-allocation node's own unwind edge when `callee_may_throw`, so the locals
-live at `new C(…)` are released when the ctor throws.
+Two more sites take the same path:
+
+- **A throwing constructor.** `call_ctor` (`alloc/heap.rs`) calls
+  `emit_post_call_unwind_check` with the allocation node's own unwind edge when
+  `callee_may_throw`, so the locals live at `new C(…)` are released when the
+  ctor throws.
+- **A `spawn`.** The lowerer (`concurrency/spawn.rs`) hands the node's own
+  unwind edge into the same check, and the unwind pass counts a spawn alongside
+  a throwing call: the task door and the `Thread::run` door raise
+  `IllegalStateException` when the platform refuses the task its stack or
+  fault handler, or the OS its thread, and the owned locals live across a
+  refused launch have no owner on that edge. `Thread::create` raises nothing,
+  so its poll is never taken.
 
 ### Catch dispatch
 
@@ -275,9 +292,9 @@ decided by which lowering the throw took: the native path releases it at the
 throw (above), and every other path hands the pointer to the runtime, where the
 `catch` clause that binds it is its one owner. On a handler's **normal-completion**
 edge (`dispatch.rs::emit_catch_handlers`) codegen emits
-`axle_exception_free(e)` — the single free the exception model had been
-missing (without it every `throw` leaks its object, caught or not). The free
-is gated on two facts, both read off the HIR (CONV-001):
+`axle_exception_free(e)` — without it every `throw` would leak its object,
+caught or not. The free is gated on two facts, both read off the HIR
+(CONV-001):
 
 - `HirCatchClause::binding_owned` — stamped by `hir_builder`'s try/catch
   lowering via `axle_hir::value_escapes_block`: `true` only when the caught
@@ -285,11 +302,33 @@ is gated on two facts, both read off the HIR (CONV-001):
   fields, never aliased into storage that outlives the catch, never captured
   by a closure/`spawn`). When it may escape, the object is deliberately
   **leaked** — a leak, never a dangling alias.
-- the handler block is still **live** — a `throw e` rethrow or an abrupt exit
-  (`return` / `break` / `continue`) already terminated it and handed the
-  object to its next owner (the outer catch, the propagation edge), so freeing
-  there would double-free. The `try.rethrow` tail (no arm matched) never
-  frees — the object propagates.
+- the handler block is still **live** — the normal-completion free runs only
+  while the body fell through.
+
+Every exit that **abandons** the handler without passing the object on releases
+it, not only the normal-completion edge. While the body is lowered, a
+`binding_owned` handler pushes a `CaughtExceptionOwner` (its `value_slot` /
+frame field) onto `ScopeStacks::caught_exception_owners`; the exits sweep that
+stack, innermost first:
+
+- the **clean-exit chain** (`return`, tail expression) — floor `0`;
+- the **`break` / `continue`** unwind — floor is the enclosing `LoopContext`'s
+  `caught_exception_depth`, so a transfer that stays *inside* the handler leaves
+  the object alone;
+- a **`throw` / raising call that leaves the handler** — a fresh
+  `throw Other()`, or a call that raises from the handler body. A throw routed
+  to an enclosing `try` sweeps against that `TryScope`'s
+  `caught_exception_depth` (so a `try` nested inside the handler does not release
+  the enclosing handler's object, which its own later exit still owns); a throw
+  that leaves the frame sweeps at floor `0` through
+  `ctx::cleanup::steps::emit`.
+
+A **rethrow** (`throw e`) is the one throw edge with no owner on the stack: the
+bare read makes the binding escape, so sema stamps `binding_owned = false` and
+nothing was pushed — the rethrow re-stashes the pointer instead of freeing it.
+The `try.rethrow` tail (no arm matched) therefore never frees the propagating
+object either; it releases, at floor `0`, only the caught objects of handlers it
+is leaving.
 
 The pointer is reloaded from `value_slot` (sync) or the coroutine-frame field
 (async, where the per-invocation alloca does not survive a suspension), the
@@ -297,19 +336,24 @@ same storage `bind_caught_exception` wrote. `axle_exception_free` skips the
 per-thread native placeholder, so a cross-call stdlib exception (whose
 `value_slot` holds the placeholder, not a heap object) is a no-op.
 
-The un-caught / abandoned cases are freed on the runtime side under the same
-single-owner rule: `Async::all` discards every non-first child exception
-(`coro/join.rs`), a cancelled resolved-with-exception future
-(`axle_future_cancel`), and the unhandled handoff (`axle_unhandled_exception`
-before `exit(1)`) each release the object through `free_exception` /
-`StashedException::discard`, keyed on a native capture vs a heap object so the
-placeholder is never freed and a re-stashed (propagated) exception never is. Throws raised inside a nested
-function call are caught too: the callee stashes the exception in the
-thread-local slot, the post-call `axle_has_exception` poll detects it
-and branches to the enclosing try's dispatch chain, where the same
-id-set compare runs. The only requirement is that the thrown value's
-class id be statically known at the throw site (stamped on
-`thrown_class`); a non-class throw carries `None` and matches no arm.
+**The un-caught / abandoned cases are freed on the runtime side**, under the
+same single-owner rule:
+
+- `Async::all` discards every non-first child exception (`coro/join.rs`);
+- a cancelled resolved-with-exception future (`axle_coro_cancel`);
+- the unhandled handoff (`axle_unhandled_exception`, before `exit(1)`).
+
+Each releases the object through `free_exception` /
+`StashedException::discard`, keyed on a native capture vs a heap object, so the
+placeholder is never freed and a re-stashed (propagated) exception never is.
+
+**Throws raised inside a nested function call are caught too.** The callee
+stashes the exception in the thread-local slot; the post-call
+`axle_has_exception` poll detects it and branches to the enclosing try's
+dispatch chain, where the same id-set compare runs. The only requirement is
+that the thrown value's class id be statically known at the throw site
+(stamped on `thrown_class`); a non-class throw carries `None` and matches no
+arm.
 
 ### `finally`
 
@@ -365,29 +409,55 @@ class id from the Rust side.
 - [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md) — RuntimeCall builder
 - `crates/4-runtime/axle_runtime/README.md` — exception registry detail
 
-## Sharing an unwind epilogue — the three constraints
+## Sharing an unwind epilogue — how it is decided
 
 `post_call_check.rs` takes the kernel's `guard_split` — two blocks, the branch,
-and the builder left inside the cold one — and fills the unwind arm in place,
-so two sites discharging the same thing carry two copies. It is `guard_split`
-rather than a `CondGuard` because the arm is anything but one call and its
-terminator is the unwind edge, not a rejoin; a `None` from the split is a
-condition folded to a constant, which cannot happen here because it is a
-runtime call's return, and is refused (`msg::POST_CALL_GUARD_FOLDED`).
-Factoring them is possible, and three constraints govern it — each verified in
-the code, none negotiable:
+and the builder left inside the cold one — and fills the unwind arm in place.
+It is `guard_split` rather than a `CondGuard` because the arm is anything but
+one call and its terminator is the unwind edge, not a rejoin; a `None` from the
+split is a condition folded to a constant, which cannot happen here because it
+is a runtime call's return, and is refused (`msg::POST_CALL_GUARD_FOLDED`).
 
-- **Key by content, never by position.** `walker_ops.rs` mints fresh node ids
-  per site, precisely so that two sites get independent statement copies. A
-  `HirNodeId` therefore cannot serve as an equality key: the key is a structural
-  fingerprint of the stamped `Vec<HirStmt>`, modulo node id.
-- **The fingerprint must include the three depths `steps::is_empty`
-  reads**: cleanup depth, owned FFI strings, arena mark. Two sites
-  at different `synchronized` depths sharing a block unlock twice.
-- **The soundness argument is local today, and sharing breaks it.**
-  `post_call_check.rs` reads "this edge propagates OUT of the frame, so the
-  normal-path decs are never reached" — true because the block belongs to one
-  site whose scope is known. A shared block turns that into a claim about the
-  union of entering sites, which has to be re-proven. The current default
-  protects against a double free and accepts a leak; a mis-shared block inverts
-  exactly that.
+When two sites replay the same cleanups under the same frame, the second takes
+`guard_split_reusing` instead: the compare branches to the block the first one
+built, and nothing is emitted twice. That is the whole reason a frame owning a
+resource and making N raising calls writes the resource's release once instead
+of N times. Three things have to hold, and they are checked, not assumed.
+
+**The sites must replay one list, and sema says which.** `walker_ops.rs` mints
+fresh node ids per site, so a `HirNodeId` is not an identity; and `drop_insertion`
+interns the entry list it built the statements from — the released locals, in
+order — into a `CleanupSetId` (`crates/0-base/axle_hir/src/ids.rs`) that two
+sites with the same list share. A list holding a `defer` body is never
+interned, because that body is user code a second site would run against its own
+frame. The statements need no fingerprint at interning time: they are a function
+of the entries (`mk_dec_stmt` shapes each one from its local's type), so equal
+entries mean equal statements. That equality has to survive the passes that
+edit a stamped list afterwards, and the door says which kind of edit it is:
+`UnwindEdge::cleanups_mut` is for an edit one site alone receives and **drops
+the identity**; `cleanups_mut_keeping_set` (`unwind::node_unwind_cleanups_mut_keeping_set`
+on a node) is for an edit applied to every site of a set — `thread_locality`'s
+atomicity stamp, `async_lowering`'s frame redirection, `release_nulling`'s null
+store, each a function of the statement or the binding it names. The unsafe
+direction is a keeping edit that reached one site and not its twins; the cleanup
+count the arm records catches a length divergence and nothing else.
+
+**The frame around the cleanups must be the same.** `frame_allows_shared_arm` requires no
+enclosing `try` (its dispatch chain carries that scope's floors), no active
+`finally` (arbitrary user code), and an empty `cleanup::steps` chain — the
+`synchronized` unlocks, owned FFI strings, caught objects and arena rewind are
+all named by *this* site's scopes. A site where any of the three is present
+emits its own arm.
+
+**The value operands must be sound across the sites.** They are, for a reason
+of their own: the arm reloads an `Alloca`-backed binding *inside* the shared
+block — the per-block caches rotate on entering it, so no earlier block's load
+is reused, which would not dominate — and a `Direct` binding has a single
+definition that dominates every site.
+
+The soundness argument the arm carries — *this edge propagates OUT of the frame,
+so the normal-path decs are never reached* — is a claim about the terminator,
+not about which site took it, so a block entered from several sites states it
+just as well. One thing the sharing does not preserve is per-site span: a
+debug build would attribute the arm to the site that built it. The compiler
+emits no debug info today.

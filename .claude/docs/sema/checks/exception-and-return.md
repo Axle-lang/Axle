@@ -35,6 +35,57 @@ coverage check (`check_throws_set`, shared with the direct-call / `new` paths),
 so an exception cannot cross a trait-typed call unhandled even though the
 concrete body is selected only at runtime by `__type_id`.
 
+### A launched callee raises where its handle is consumed
+
+`spawn f()` and a call to an `async fn` hand back a `Future` handle, and
+the callee's throw is re-raised by the verb that drains the handle —
+`await`, `.timeout(ms)`, `await all` — not at the launch. So the callee's
+`!` set travels with the handle (`handle_origins`), and the walk charges it
+where the handle goes:
+
+| The handle | Charged at | Against |
+|---|---|---|
+| consumed in the function that minted it | the consuming verb | the catch frames there, and the function's own `!` set |
+| leaving that function — returned (by `return` or the body's tail), passed to a call, stored into a field, through a pointer or into an element of anything but a local, put in a struct | where it leaves | the function's own `!` set **alone**: no `catch` of it stands where the handle is consumed |
+
+So the launch charges nothing: a `try` around the `await` alone covers the
+task (`compile_pass/concurrency/spawned_throw_caught_around_the_await_alone.axle`),
+and a `try` around the launch covers nothing once the handle leaves it
+(`compile_fail/exceptions/future_returned_out_of_its_try.axle`,
+`compile_fail/exceptions/async_call_returned_out_of_its_try.axle`,
+`compile_fail/exceptions/future_handed_to_a_helper_inside_a_try.axle`).
+
+`handle_origins` traces, per function, which launches each local holds
+handles from: a flow-insensitive union over every write into the local (a
+`let`, an assignment to it or to one of its elements, a `for … of` element),
+closed over copies between locals, so a local written from two launches
+answers for both. A handle-valued expression is made of the launches it
+performs (a `spawn` task, a call typed `Future`) and the locals it reads,
+through an index, a tuple element, an array or tuple literal, a ternary, a
+`match`, a block's value and an `Async::all` join.
+
+- **A plain function returning a `Future`** counts as minting it, its `!`
+  set naming what the handle may raise — the stdlib's convention
+  (`HttpClient::getAsync(url) : Future<string> ! IOException`, whose body
+  `return spawn blockingGet(url)` is charged against that set). Its call is
+  charged at its own site too, since a plain body may raise before it hands
+  the handle over; consumed on the spot, the one charge stands.
+- **An `async fn` call** charges nothing at the call: the call builds the
+  machine and runs none of the body.
+- **A handle the function did not mint** — a parameter, a field read, a
+  call's result handed through — carries nothing at its consumption: the
+  function that let it go answered for it against its own `!` set.
+- **A `Thread::run` / `Thread::create` entry** stays charged at the launch:
+  `join()` re-raises the thread's throw, and the launch is where the walk
+  places it.
+
+Which way this runs: the function letting a handle go answers for what the
+handle raises wherever it is consumed, and the function consuming it is
+charged nothing, so a callee that receives a handle and declares nothing may
+let the raise through its frame — its caller declared it. The residual hole
+is a received handle the callee stores on the heap and that a third
+function, after the caller returned, consumes: no binding traces it there.
+
 A `finally` block is walked **after** the enclosing try's catch frame
 is popped: the finally runs outside the protected region, so a
 `throw` (or a call to a throwing callee) inside it must be covered by an

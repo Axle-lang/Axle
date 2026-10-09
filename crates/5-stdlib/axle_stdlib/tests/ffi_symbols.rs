@@ -1,5 +1,4 @@
 //! The stdlib must export at least 50 `__axle_stdlib_*` FFI symbols.
-//! Current inventory: 79 (system=3, io=23, net=18, concurrent=35).
 //!
 //! This test parses `native/*.rs` with `syn` and counts
 //! `#[axle_native]` annotations. The coupling to actual export
@@ -206,14 +205,12 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // `axle_runtime::memory`.
         "__axle_runtime_huge_free",
         // `spawn f(args)` in a stdlib body: codegen packs the arguments
-        // into an untyped block, hands the pair to the runtime's thread
-        // starter, and frees the block on the worker side. Defined in
-        // `axle_runtime::{thread, spawn_args}`; the names are
-        // `axle_common::abi::symbol::{SPAWN_ARGS_ALLOC, THREAD_SPAWN,
-        // SPAWN_ARGS_FREE}`.
-        "axle_spawn_args_alloc",
-        "axle_thread_spawn",
-        "axle_spawn_args_free",
+        // into an untyped block, hands the pair and the release an
+        // unclaimed result is owed to the runtime's task entry, and frees
+        // the block on the far side. Defined in `axle_runtime::concurrency`.
+        symbol::SPAWN_ARGS_ALLOC,
+        symbol::TASK_SPAWN_RELEASING,
+        symbol::SPAWN_ARGS_FREE,
     ];
     // libm symbols introduced by the `@link(symbol = "...")` bindings in
     // `axle/ffi/libm.axle` (consumed by `axle/numeric/math.axle`
@@ -371,6 +368,48 @@ fn the_reserved_closeable_contract_is_declared_as_written() {
     );
 }
 
+/// The reserved `Thread.join` verb is declared with the exact spelling the
+/// compiler keys its `may_throw` seed on.
+///
+/// `axle_hir::naming::{THREAD_TYPE_NAME, THREAD_JOIN_METHOD}` are the pair
+/// `hir_builder::stdlib_class::native_fn` matches to register a call in
+/// [`HirProgram::reraises_captured_exception`](axle_hir::HirProgram::reraises_captured_exception),
+/// which is what puts the post-call poll after a `join`. The declaration names
+/// only `IllegalStateException` — the thread body chooses the class it throws —
+/// so the seed is what states that the body's exception crosses the join.
+///
+/// **Nothing else would notice a rename**: the build and the type checker stay
+/// green, and every `t.join()` keeps its poll only by the accident of that
+/// declaration.
+#[test]
+fn the_reserved_thread_join_verb_is_declared_as_written() {
+    use axle_hir::naming::{THREAD_JOIN_METHOD, THREAD_TYPE_NAME};
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+
+    let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
+        .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
+    let declared = meta
+        .modules
+        .iter()
+        .flat_map(|m| m.hir.classes.iter())
+        .find(|c| c.name == THREAD_TYPE_NAME)
+        .unwrap_or_else(|| {
+            panic!(
+                "the stdlib must declare the reserved `{THREAD_TYPE_NAME}` class; it declares {:?}",
+                meta.modules
+                    .iter()
+                    .flat_map(|m| m.hir.classes.iter())
+                    .map(|c| c.name.as_str())
+                    .collect::<Vec<_>>()
+            )
+        });
+    assert!(
+        declared.methods.iter().any(|m| m == THREAD_JOIN_METHOD),
+        "`{THREAD_TYPE_NAME}` must declare the reserved `{THREAD_JOIN_METHOD}` verb; it declares {:?}",
+        declared.methods
+    );
+}
+
 /// Schema-drift canary (partial guard for the `generic_body:
 /// Option<HirFunction>` hole). `stdlib_meta.bin` is positional bincode, so
 /// **any** change to the serialised shape of a metadata export type — or
@@ -399,7 +438,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 54;
+    const PINNED_SCHEMA_VERSION: u32 = 63;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -437,6 +476,10 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
             "HirBoundsPrecheck",
             size_of::<axle_hir::HirBoundsPrecheck>(),
         ),
+        // Reached through `HirFunction::locals`, so a field added to it moves
+        // every following local of every carried body without moving any pinned
+        // struct — the shape a size canary is least able to see on its own.
+        ("HirLocal", size_of::<axle_hir::HirLocal>()),
         ("HirType", size_of::<axle_hir::HirType>()),
         ("HirBlock", size_of::<axle_hir::HirBlock>()),
         ("HirStmt", size_of::<axle_hir::HirStmt>()),
@@ -449,11 +492,12 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirTypeExportKind", 64),
         ("HirClassExport", 320),
         ("HirTraitExport", 72),
-        ("HirTraitMethodExport", 664),
+        ("HirTraitMethodExport", 680),
         ("HirFieldExport", 72),
-        ("HirFunctionExport", 768),
-        ("HirFunction", 480),
+        ("HirFunctionExport", 784),
+        ("HirFunction", 496),
         ("HirBoundsPrecheck", 368),
+        ("HirLocal", 112),
         ("HirType", 40),
         ("HirBlock", 48),
         ("HirStmt", 512),
@@ -493,7 +537,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
             )),
         ),
     ];
-    const EXPECTED_ENCODED: &[(&str, usize)] = &[("HirFunction", 72), ("CallEffect", 3)];
+    const EXPECTED_ENCODED: &[(&str, usize)] = &[("HirFunction", 74), ("CallEffect", 3)];
     assert_eq!(
         encoded, EXPECTED_ENCODED,
         "the encoded shape of a default record moved — re-pin EXPECTED_ENCODED and \

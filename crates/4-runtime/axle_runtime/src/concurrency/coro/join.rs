@@ -11,85 +11,167 @@
 //! ## Why a collector, not a blocking drive
 //!
 //! The join handle is itself a coroutine, resumed from *inside* the event
-//! loop's resume batch. An earlier design drove every child to completion in
-//! one blocking call (`run_one_round` / `park_idle` in a loop) from within
-//! that resume — which **deadlocks**: the enclosing batch has already drained
-//! the runnable queue and flagged every sibling child `running`, so the
-//! re-entrant `run_one_round` finds nothing runnable and the children it is
-//! waiting on can never advance. The join must instead **suspend** like any
-//! other await and let the ordinary, un-nested top-level loop advance the
-//! children.
+//! loop's resume batch. A blocking drive of its children from within that
+//! resume **deadlocks**: the enclosing batch has already drained the runnable
+//! queue and flagged every sibling child `running`, so a re-entrant
+//! `run_one_round` finds nothing runnable and the children it waits on never
+//! advance. The join therefore **suspends** like any other await and lets the
+//! un-nested top-level loop advance the children.
 //!
-//! ## The three primitives
+//! ## The collector owns the join
 //!
-//! - [`axle_join_begin`] mints the [`JoinState`] that persists across the
-//!   join's suspensions (growing result buffer, child cursor, first-by-order
-//!   exception).
+//! [`JoinState`] owns everything the join holds between its creation and its
+//! terminal step — the `Future<T>[]` children buffer, the children not yet
+//! collected, the element results collected so far and the first-by-order
+//! exception — and its `Drop` releases whatever is still there. So the join
+//! frame owns one payload, the collector, and a `.timeout` that cancels the
+//! join mid-suspend releases all of it through the frame's one descriptor
+//! entry ([`drop_join_state`]).
+//!
+//! ## The primitives
+//!
+//! - [`axle_join_begin`] mints the collector at the join's creation, taking
+//!   the children buffer and the element's release kind.
 //! - [`axle_join_step`] does one **non-driving** pass in array order:
 //!   `try_consume` each not-yet-collected child, advancing over the ready
 //!   ones; on the first still-pending child it records that child as the
 //!   coroutine's park dependency and returns [`JOIN_STEP_PENDING`] so the
 //!   join yields. Settling that child (by the top-level loop) wakes the join,
 //!   which steps again from where it left off.
-//! - [`axle_join_take_raw`] materialises the collected raw `i64` results and
-//!   [`axle_join_finish`] reclaims the state (re-stashing the first exception
-//!   on the throw path).
+//! - [`axle_join_count`] and [`axle_join_results`] expose the collected raw
+//!   `i64` results, in place, for codegen to narrow into the array it builds.
+//!   The collector keeps owning that buffer; asking for the results only hands
+//!   the *values* on. [`axle_join_finish`] reclaims the collector, re-stashing
+//!   the first exception if one is held.
 //!
 //! ## Wait-for-all, raise-first
 //!
 //! Children are collected strictly in **array order**. The **first** child
 //! (by array index, not settle time) that completes exceptionally, is
 //! reported unknown, or is the wrong verb becomes the one exception
-//! re-stashed once every child has settled; every other outcome is discarded.
+//! re-stashed once every child has settled; every other outcome is discarded,
+//! and the values the other children produced are released with it.
 //! No child is skipped: the cursor always reaches `count`.
 
 use std::{mem, ptr};
 
 use axle_common::abi::{JOIN_STEP_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
-use axle_common::lang::exception_name as exception_class_name;
+use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE};
 
-use super::consume;
-use super::consume::{try_consume_raw, ConsumeRaw};
+use super::consume::{axle_coro_cancel, try_consume_raw, ConsumeRaw};
+use crate::coro::types::ResultDrop;
 use crate::coro::{StashedException, PARK_DEP};
 use crate::coro_scheduler::capture_pending;
-use crate::{diag, marshal};
+use crate::refusal::{self, Door, Refusal};
+use crate::{diag, memory};
 
 /// The join's cross-suspension state, heap-owned and reached by the
-/// codegen-synthesised join-resume function through an opaque `*mut u8` it
-/// parks in its frame. Minted by [`axle_join_begin`], reclaimed by
-/// [`axle_join_finish`].
+/// codegen-synthesised join-resume function through an opaque `*mut u8` its
+/// frame holds. Minted by [`axle_join_begin`], reclaimed by
+/// [`axle_join_finish`] on a terminal step or [`drop_join_state`] on a cancel.
 struct JoinState {
-    /// The `count` child handles, in array order. Borrowed from the
-    /// `JoinCreate`-owned futures buffer, which codegen keeps alive (in the
-    /// join frame) until a terminal step and frees alongside this state.
-    children: *const i64,
+    /// The user pointer of the `Future<T>[]` buffer the join took from its
+    /// creator — `count` child handles in array order, freed with the state.
+    children: *mut u8,
     count: usize,
     /// Index of the next child to collect — the cursor that lets a resume
     /// continue where the previous suspension left off.
     next: usize,
     /// Collected raw (unnarrowed) `i64` results, one per settled child, in
-    /// array order. `results.len() == next`.
+    /// array order: `results.len() == next`. A failed child's slot holds `0`.
     results: Vec<i64>,
+    /// Who releases the values in `results`; the buffer itself is always the
+    /// collector's.
+    results_owner: ResultsOwner,
+    /// How one collected result is released when the join discards it — the
+    /// element type's kind, sema's `HirJoinCreate::elem_drop`. Decoded as a value
+    /// release only, so the collector kind reads as nothing to release.
+    elem_drop: ResultDrop,
     /// `Some` once the first-by-array-order failure is known; later failures
     /// are discarded (only set while still `None`), preserving array order.
     first_exc: Option<StashedException>,
 }
 
-/// Allocate the [`JoinState`] for a join over `children[0..count)`. Called
-/// once, on the join-resume function's first entry.
+/// Who releases the values a [`JoinState`] collected.
+enum ResultsOwner {
+    /// The collector: a join that ends without handing its results on drops
+    /// them with it.
+    Collector,
+    /// The array codegen narrowed them into, once [`axle_join_results`] ran.
+    Array,
+}
+
+impl JoinState {
+    /// The child handle at `index`.
+    fn child(&self, index: usize) -> i64 {
+        // SAFETY: `children` is the live `i64[count]` buffer the join owns and
+        // every caller passes `index < count`.
+        unsafe { *(self.children as *const i64).add(index) }
+    }
+}
+
+impl Drop for JoinState {
+    /// Release what the join still owns. On a terminal step that is the
+    /// children buffer and, on the throw path, the values the other children
+    /// produced; on a cancel it is also every child not yet collected and the
+    /// stashed exception nobody will catch.
+    ///
+    /// Cancelling a child releases only what `axle_coro_cancel` can: a stackful
+    /// or loaned child runs on and its outcome is released when it finishes,
+    /// and a thread child is left as it is.
+    fn drop(&mut self) {
+        for index in self.next..self.count {
+            // SAFETY: the child is a handle this join owns and never consumed,
+            // and no child is the coroutine being resumed while its join is
+            // torn down.
+            unsafe { axle_coro_cancel(self.child(index)) };
+        }
+        if matches!(self.results_owner, ResultsOwner::Collector) {
+            for &value in &self.results {
+                // SAFETY: each value is a settled child's result the collector
+                // still owns — `axle_join_results` flips the owner when it
+                // hands them on. A failed child's slot is a `0` placeholder,
+                // released as null, which every `ResultDrop` primitive
+                // tolerates.
+                unsafe { self.elem_drop.release(value) };
+            }
+        }
+        if let Some(exc) = self.first_exc.take() {
+            // SAFETY: a capture still here was neither re-stashed nor caught —
+            // `axle_join_finish` takes it first on the throw path.
+            unsafe { exc.discard() };
+        }
+        // SAFETY: the buffer was handed to the join at its creation and nothing
+        // else releases it.
+        unsafe { free_handle_array(self.children) };
+    }
+}
+
+/// Mint the [`JoinState`] for a join over the `count` handles of `children`,
+/// at the join's creation.
+///
+/// `elem_kind` / `elem_dtor` are the element type's release pair, the shape
+/// `axle_coro_create` receives for a coroutine's result.
 ///
 /// # Safety
 ///
-/// `children` must point at `count` valid `i64` handles that stay live until
-/// [`axle_join_finish`] runs. `count >= 0`.
+/// `children` must be the user pointer of a live header-bearing `Future<T>[]`
+/// buffer holding `count` handles, whose ownership passes to the join here.
 #[no_mangle]
-pub unsafe extern "C" fn axle_join_begin(children: *const i64, count: i64) -> *mut u8 {
+pub unsafe extern "C" fn axle_join_begin(
+    children: *mut u8,
+    count: i64,
+    elem_kind: i64,
+    elem_dtor: Option<extern "C" fn(*mut u8)>,
+) -> *mut u8 {
     let n = count.max(0) as usize;
     let state = Box::new(JoinState {
         children,
         count: n,
         next: 0,
         results: Vec::with_capacity(n),
+        results_owner: ResultsOwner::Collector,
+        elem_drop: ResultDrop::from_abi(elem_kind, elem_dtor),
         first_exc: None,
     });
     Box::into_raw(state) as *mut u8
@@ -103,9 +185,9 @@ pub unsafe extern "C" fn axle_join_begin(children: *const i64, count: i64) -> *m
 ///
 /// # Safety
 ///
-/// `js` must be a live [`JoinState`] pointer from [`axle_join_begin`] whose
-/// `children` are still valid. Runs during the join coroutine's resume, so
-/// `PARK_DEP` is read by the scheduler right after it returns.
+/// `js` must be a live [`JoinState`] pointer from [`axle_join_begin`]. Runs
+/// during the join coroutine's resume, so `PARK_DEP` is read by the scheduler
+/// right after it returns.
 #[no_mangle]
 pub unsafe extern "C" fn axle_join_step(js: *mut u8) -> i64 {
     // SAFETY: `js` is the live `JoinState` box minted by `axle_join_begin`;
@@ -113,8 +195,7 @@ pub unsafe extern "C" fn axle_join_step(js: *mut u8) -> i64 {
     // not alias it — this is the sole `&mut` for the duration of the step.
     let state = unsafe { &mut *(js as *mut JoinState) };
     while state.next < state.count {
-        // SAFETY: `children` is a valid `i64[count]`; `next < count`.
-        let handle = unsafe { *state.children.add(state.next) };
+        let handle = state.child(state.next);
         match try_consume_raw(handle) {
             ConsumeRaw::Value(v) => {
                 state.results.push(v);
@@ -134,24 +215,20 @@ pub unsafe extern "C" fn axle_join_step(js: *mut u8) -> i64 {
                 state.next += 1;
             }
             ConsumeRaw::Missing => {
-                record_synthetic_failure(
-                    state,
-                    "Async::all: unknown or already-consumed future in the joined set",
-                );
+                record_synthetic_failure(state, Refusal::UnknownHandle);
                 state.next += 1;
             }
             ConsumeRaw::WrongVerb => {
-                record_synthetic_failure(
-                    state,
-                    "Async::all: a Task<T> thread handle cannot be joined (use spawn/.join() instead)",
-                );
+                record_synthetic_failure(state, Refusal::ThreadHandle);
+                state.next += 1;
+            }
+            ConsumeRaw::OwnHandle => {
+                record_synthetic_failure(state, Refusal::OwnHandle);
                 state.next += 1;
             }
             ConsumeRaw::Pending => {
-                // Park the join on this child. The scheduler reads `PARK_DEP`
-                // after this resume returns and registers the join as a waiter
-                // on `handle`, so the un-nested top-level loop advances the
-                // child and settling it re-queues the join for the next step.
+                // The scheduler reads `PARK_DEP` after this resume and parks
+                // the join on `handle`; settling the child re-queues it.
                 PARK_DEP.with(|d| d.set(handle));
                 return JOIN_STEP_PENDING;
             }
@@ -164,13 +241,13 @@ pub unsafe extern "C" fn axle_join_step(js: *mut u8) -> i64 {
     }
 }
 
-/// Raise `message` and fold the just-armed exception into `first_exc` (only if
-/// it is the first failure), so the thread's exception slot stays *empty*
-/// while later children are still collected — the same deferred-restash
-/// contract the completed-exceptionally branch upholds. A `0` result stands in
-/// for the failed slot.
-fn record_synthetic_failure(state: &mut JoinState, message: &str) {
-    marshal::raise(exception_class_name::ILLEGAL_STATE, message);
+/// Raise `reason` under `await all` and fold the just-armed exception into
+/// `first_exc` (only if it is the first failure), so the thread's exception
+/// slot stays *empty* while later children are still collected — the same
+/// deferred-restash contract the completed-exceptionally branch upholds. A `0`
+/// result stands in for the failed slot.
+fn record_synthetic_failure(state: &mut JoinState, reason: Refusal) {
+    refusal::raise(Door::AwaitAll, reason);
     match capture_pending() {
         Some(exc) if state.first_exc.is_none() => state.first_exc = Some(exc),
         // A later synthetic failure is discarded like a later real one. These
@@ -183,94 +260,116 @@ fn record_synthetic_failure(state: &mut JoinState, message: &str) {
     state.results.push(0);
 }
 
-/// Materialise the collected raw results into a fresh header-bearing
-/// `i64[count]` buffer (the same `[ capacity | length ]` layout as any dynamic
-/// array). Called on [`JOIN_STEP_DONE`]; codegen narrows each element to `T`.
+/// How many results [`axle_join_results`] exposes — one per child.
 ///
 /// # Safety
 ///
 /// `js` must be a live [`JoinState`] from [`axle_join_begin`] whose cursor has
 /// reached `count`.
 #[no_mangle]
-pub unsafe extern "C" fn axle_join_take_raw(js: *mut u8) -> *mut u8 {
-    // SAFETY: live `JoinState` box; read-only here.
+pub unsafe extern "C" fn axle_join_count(js: *mut u8) -> i64 {
+    // SAFETY: live `JoinState` box, and the join-resume function holds no other
+    // reference to it during this call.
     let state = unsafe { &*(js as *const JoinState) };
-    // SAFETY: `results.len() == count`; the header is written before any
-    // element, matching every other dynamic-array producer's layout.
-    unsafe { alloc_raw_i64_array(&state.results) }
+    state.results.len() as i64
 }
 
-/// Reclaim the [`JoinState`]. On the throw path (`threw != 0`) re-stash its
-/// first-by-order exception onto this thread's slot first, immediately before
-/// the join-resume's post-call poll inspects it (mirrors the single-await
-/// path's restash).
+/// The collected raw results, [`axle_join_count`] of them, read in place.
+///
+/// Called on [`JOIN_STEP_DONE`]. Codegen narrows each element to `T` into the
+/// array it builds, and that array owns the values from here, so the collector
+/// stops releasing them. The buffer stays the collector's and dies with it: the
+/// pointer is valid until [`axle_join_finish`].
+///
+/// # Safety
+///
+/// `js` must be a live [`JoinState`] from [`axle_join_begin`] whose cursor has
+/// reached `count`.
+#[no_mangle]
+pub unsafe extern "C" fn axle_join_results(js: *mut u8) -> *const i64 {
+    // SAFETY: live `JoinState` box, and the join-resume function holds no other
+    // reference to it during this call.
+    let state = unsafe { &mut *(js as *mut JoinState) };
+    state.results_owner = ResultsOwner::Array;
+    state.results.as_ptr()
+}
+
+/// Reclaim the [`JoinState`]. A first-by-order exception it still holds is
+/// re-stashed onto this thread's slot first, immediately before the
+/// join-resume's post-call poll inspects it (mirrors the single-await path's
+/// restash) — so whether the join threw is decided once, by the collector.
 ///
 /// # Safety
 ///
 /// `js` must be a live [`JoinState`] from [`axle_join_begin`], consumed here.
 #[no_mangle]
-pub unsafe extern "C" fn axle_join_finish(js: *mut u8, threw: i64) {
+pub unsafe extern "C" fn axle_join_finish(js: *mut u8) {
     // SAFETY: reclaim the box minted by `axle_join_begin`; called exactly once
     // per join on its terminal step.
-    let state = unsafe { Box::from_raw(js as *mut JoinState) };
-    if threw != 0 {
-        if let Some(exc) = state.first_exc {
-            // SAFETY: restash on the consuming thread, right before the
-            // join-resume's `axle_has_exception` poll (the single-await
-            // contract `restash_exception` already relies on).
-            unsafe { consume::restash_exception(exc) };
-        }
+    let mut state = unsafe { Box::from_raw(js as *mut JoinState) };
+    if let Some(exc) = state.first_exc.take() {
+        // SAFETY: restash on the consuming thread, right before the
+        // join-resume's `axle_has_exception` poll (the single-await contract).
+        unsafe { exc.restash() };
     }
-    // `state` (and its `results` buffer) dropped here.
 }
 
-/// Allocate a header-bearing `i64[values.len()]` buffer
-/// (`[ i64 capacity | i64 length ] [ i64 x capacity ]`, matching
-/// `axle_common::limits::ARRAY_HEADER_SIZE` / `ARRAY_CAP_OFFSET` /
-/// `ARRAY_LEN_OFFSET`) and copy `values` into it. Returns the user-visible
-/// pointer (past the header) codegen's `array_len` / element GEP / bare
-/// free already know how to read.
+/// Reclaim a [`JoinState`] whose join was cancelled before a terminal step —
+/// the frame teardown's `SlotDrop::JoinCollector` kind. The collector's `Drop`
+/// releases what it owns; nothing is re-stashed, since no one awaits a
+/// cancelled join.
 ///
 /// # Safety
 ///
-/// None beyond ordinary allocation — `values` is read-only.
-unsafe fn alloc_raw_i64_array(values: &[i64]) -> *mut u8 {
-    use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
-    let header = ARRAY_HEADER_SIZE as usize;
-    // The cap / len words sit at `user_ptr + {CAP,LEN}_OFFSET`; measured from
-    // the allocation base (`user_ptr - header`) that is `header + OFFSET` —
-    // derived from the SSOT constants, never a hand-typed byte offset.
-    let cap_off = (header as i64 + ARRAY_CAP_OFFSET) as usize;
-    let len_off = (header as i64 + ARRAY_LEN_OFFSET) as usize;
-    let data = mem::size_of_val(values);
-    // `values` is an existing slice, so `data` cannot overflow `usize`; the
-    // `checked_add` guards the header term defensively and refuses rather than
-    // wrapping to an undersized allocation.
-    let Some(total) = header.checked_add(data) else {
-        // Returning null would hand codegen a pointer it dereferences
-        // unconditionally; abort deterministically like `axle_spawn_args_alloc`.
+/// `p` is null or a live `*mut JoinState` from [`axle_join_begin`], released
+/// exactly once here.
+pub(crate) unsafe fn drop_join_state(p: *mut u8) {
+    if !p.is_null() {
+        // SAFETY: the box minted by `axle_join_begin`, consumed once here.
+        drop(unsafe { Box::from_raw(p as *mut JoinState) });
+    }
+}
+
+/// Release the `Future<T>[]` children buffer a join owns, from its user
+/// pointer.
+///
+/// The byte size, `header + capacity * 8`, is read back out of the buffer's own
+/// header — the `CountBound::HeaderRoundTrip` argument the dynamic-array free
+/// makes. The bytes go to [`memory::__axle_runtime_huge_free`] because the
+/// buffer's tier is a run-time fact: `munmap` for a huge one, `libc::free` for
+/// a small one.
+///
+/// # Safety
+///
+/// `user_ptr` is null or the user pointer of a live header-bearing
+/// `Future<T>[]` buffer, released exactly once here.
+unsafe fn free_handle_array(user_ptr: *mut u8) {
+    if user_ptr.is_null() {
+        return;
+    }
+    // SAFETY: a live header-bearing buffer, so the capacity word
+    // `ARRAY_CAP_OFFSET` behind the user pointer is inside the allocation.
+    let cap =
+        unsafe { ptr::read_unaligned(user_ptr.offset(ARRAY_CAP_OFFSET as isize) as *const i64) };
+    let Ok(cap) = u64::try_from(cap) else {
+        // A corrupted header: abort rather than hand `munmap` a wrapped length.
         diag::abort_with_diag(format_args!(
-            "Axle runtime: join result array size overflow ({header} + {data} bytes)"
+            "join children buffer has a negative capacity header"
         ))
     };
-    // SAFETY: `libc::malloc` with a non-zero size; the header + data bytes
-    // are fully initialised below before any reader can observe them.
-    let base = unsafe { libc::malloc(total) as *mut u8 };
-    if base.is_null() {
-        diag::abort_with_diag(format_args!(
-            "Axle runtime: join result array allocation failed ({total} bytes, OOM)"
-        ))
-    }
-    // SAFETY: `base` is a fresh `total`-byte allocation; `cap`/`len` each
-    // write one in-bounds `i64` word at their SSOT-derived offset, and the
-    // data words follow at the user-visible pointer `base + header`.
+    let Some(total) = cap
+        .checked_mul(mem::size_of::<i64>() as u64)
+        .and_then(|data| data.checked_add(ARRAY_HEADER_SIZE))
+    else {
+        diag::abort_with_diag(format_args!("join children buffer size overflow"))
+    };
+    // SAFETY: `ARRAY_HEADER_SIZE == -ARRAY_CAP_OFFSET` (pinned by a `const _`
+    // assert in `axle_common::limits`), so the capacity slot *is* the
+    // allocation base; `total` is the exact byte count the paired allocation
+    // requested. The dispatcher munmaps a huge buffer and libc-frees a small
+    // one.
     unsafe {
-        let cap_ptr = base.add(cap_off) as *mut i64;
-        let len_ptr = base.add(len_off) as *mut i64;
-        *cap_ptr = values.len() as i64;
-        *len_ptr = values.len() as i64;
-        let user_ptr = base.add(header) as *mut i64;
-        ptr::copy_nonoverlapping(values.as_ptr(), user_ptr, values.len());
-        user_ptr as *mut u8
+        let base = user_ptr.offset(-(ARRAY_HEADER_SIZE as isize));
+        memory::__axle_runtime_huge_free(base as *mut libc::c_void, total as usize);
     }
 }

@@ -47,7 +47,7 @@ use axle_ast::{
 };
 use axle_common::target::{Arch, Platform, TargetFacts, TargetPredicate};
 
-use crate::hir_builder::annotation::{dedup_repeated, method_annotations, TARGET};
+use crate::hir_builder::annotation::{dedup_repeated, methods, TARGET};
 use crate::SemanticError;
 
 /// Drop every declaration `facts` does not select.
@@ -65,16 +65,56 @@ pub(crate) fn apply<'a>(
         return (Cow::Borrowed(ast), Vec::new());
     }
 
-    let mut errors = Vec::new();
+    let mut selection = Selection::new(facts);
     let mut filtered = ast.clone();
     filtered
         .declarations
-        .retain(|decl| holds(&decl.annotations, facts, &mut errors));
+        .retain(|decl| selection.holds(&decl.annotations));
     for decl in &mut filtered.declarations {
-        retain_members(decl, facts, &mut errors);
+        retain_members(decl, &mut selection);
     }
-    dedup_repeated(&mut errors);
-    (Cow::Owned(filtered), errors)
+    dedup_repeated(&mut selection.errors);
+    (Cow::Owned(filtered), selection.errors)
+}
+
+/// One selection run: the target and the diagnostics so far.
+///
+/// A member of an `extern` block carries the block's annotations ahead of its
+/// own, so one malformed `@target` is met once per member; [`dedup_repeated`]
+/// makes those meetings one diagnostic.
+struct Selection<'f> {
+    facts: &'f TargetFacts,
+    errors: Vec<SemanticError>,
+}
+
+impl<'f> Selection<'f> {
+    fn new(facts: &'f TargetFacts) -> Self {
+        Self {
+            facts,
+            errors: Vec::new(),
+        }
+    }
+
+    /// Whether these annotations select the target — every `@target` among
+    /// them holds, and `true` when there is none, since an unannotated
+    /// declaration applies everywhere. Every one, because a member of an
+    /// `extern` block carries the block's predicate ahead of its own: the
+    /// member is selected where both are. Anywhere else a second `@target` is
+    /// refused by `annotation_check`, which vets the block's layer apart.
+    fn holds(&mut self, annotations: &[Annotation]) -> bool {
+        annotations
+            .iter()
+            .filter(|a| a.name == TARGET)
+            .all(
+                |annotation| match predicate_of(annotation, &mut self.errors) {
+                    Some(predicate) => predicate.holds(self.facts),
+                    // A malformed predicate reports itself and keeps the code it
+                    // sits on: one bad annotation should not also erase a
+                    // declaration.
+                    None => true,
+                },
+            )
+    }
 }
 
 /// Whether any declaration or method carries the annotation — the only
@@ -85,22 +125,18 @@ pub(crate) fn apply<'a>(
 fn mentions_target(ast: &Program) -> bool {
     ast.declarations.iter().any(|decl| {
         named_target(&decl.annotations).is_some()
-            || method_annotations(decl)
+            || methods(decl)
                 .into_iter()
-                .any(|a| named_target(a).is_some())
+                .any(|method| named_target(&method.decl.annotations).is_some())
     })
 }
 
 /// A class's or an exception's members: a method is selected like a
 /// declaration, while a field, the constructor and the destructor stay with
 /// the type.
-fn retain_selected_methods(
-    members: &mut Vec<ClassMember>,
-    facts: &TargetFacts,
-    errors: &mut Vec<SemanticError>,
-) {
+fn retain_selected_methods(members: &mut Vec<ClassMember>, selection: &mut Selection<'_>) {
     members.retain(|m| match m {
-        ClassMember::Method(f) => holds(&f.annotations, facts, errors),
+        ClassMember::Method(f) => selection.holds(&f.annotations),
         ClassMember::Field(_) | ClassMember::Constructor(_) | ClassMember::Destructor(_) => true,
     });
 }
@@ -112,19 +148,17 @@ fn retain_selected_methods(
 /// latter, which is why members are filtered here and top-level
 /// declarations above. Reading both for a free function would report one
 /// malformed predicate twice.
-fn retain_members(decl: &mut Declaration, facts: &TargetFacts, errors: &mut Vec<SemanticError>) {
+fn retain_members(decl: &mut Declaration, selection: &mut Selection<'_>) {
     match &mut decl.kind {
         DeclarationKind::Class(c) => {
-            retain_selected_methods(&mut c.members, facts, errors);
+            retain_selected_methods(&mut c.members, selection);
             for block in &mut c.when_blocks {
-                block
-                    .methods
-                    .retain(|f| holds(&f.annotations, facts, errors));
+                block.methods.retain(|f| selection.holds(&f.annotations));
             }
         }
-        DeclarationKind::Exception(e) => retain_selected_methods(&mut e.members, facts, errors),
-        DeclarationKind::Struct(s) => s.methods.retain(|f| holds(&f.annotations, facts, errors)),
-        DeclarationKind::Enum(e) => e.methods.retain(|f| holds(&f.annotations, facts, errors)),
+        DeclarationKind::Exception(e) => retain_selected_methods(&mut e.members, selection),
+        DeclarationKind::Struct(s) => s.methods.retain(|f| selection.holds(&f.annotations)),
+        DeclarationKind::Enum(e) => e.methods.retain(|f| selection.holds(&f.annotations)),
         DeclarationKind::Function(_)
         | DeclarationKind::Variable(_)
         | DeclarationKind::Trait(_)
@@ -133,24 +167,8 @@ fn retain_members(decl: &mut Declaration, facts: &TargetFacts, errors: &mut Vec<
     }
 }
 
-/// Whether these annotations select `facts` — `true` when none of them is
-/// a `@target`, since an unannotated declaration applies everywhere.
 fn named_target(annotations: &[Annotation]) -> Option<&Annotation> {
     annotations.iter().find(|a| a.name == TARGET)
-}
-
-fn holds(annotations: &[Annotation], facts: &TargetFacts, errors: &mut Vec<SemanticError>) -> bool {
-    // Every `@target` must hold: a block member carries the block's ahead of its
-    // own, and its own narrows the block's.
-    annotations
-        .iter()
-        .filter(|a| a.name == TARGET)
-        .all(|annotation| match predicate_of(annotation, errors) {
-            Some(predicate) => predicate.holds(facts),
-            // A malformed predicate reports itself and keeps the code it sits
-            // on: one bad annotation should not also erase a declaration.
-            None => true,
-        })
 }
 
 /// Read `@target(os = linux, arch = [x86_64, aarch64])` into a predicate.
@@ -179,7 +197,11 @@ fn predicate_of(
                 return None;
             }
             other => {
-                errors.push(SemanticError::target_unknown_axis(other, "os, arch", span));
+                errors.push(SemanticError::target_unknown_axis(
+                    other,
+                    &[OS.key, ARCH.key].join(", "),
+                    span,
+                ));
                 return None;
             }
         }
@@ -483,5 +505,65 @@ mod tests {
             })
             .expect("the class survives");
         assert_eq!(kept, 1, "one method survives, not two");
+    }
+
+    /// A block's `@target` selects every member of it: a block selected away
+    /// leaves none of its declarations behind, a block with no `@target`
+    /// keeps its own everywhere.
+    #[test]
+    fn test_apply_drops_every_member_of_a_block_selected_away() {
+        let program = parse(
+            "@target(os = windows) extern \"C\" from \"winmm\" { fn timeBeginPeriod(ms : i32) : i32; }
+             @target(os = linux) extern \"C\" from \"m\" { fn fabs(v : f64) : f64; }
+             extern \"C\" from \"z\" { fn crc() : i32; }
+             fn main() : i32 { return 0; }",
+        );
+        let (linux, errors) = apply(&program, &facts(Platform::Linux));
+        assert!(errors.is_empty());
+        assert_eq!(
+            names(&linux),
+            vec!["fabs".to_string(), "crc".to_string(), "main".to_string()]
+        );
+    }
+
+    /// The block's predicate is copied onto every member, and a malformed one
+    /// is one mistake, reported once.
+    #[test]
+    fn test_apply_reports_a_malformed_block_target_once() {
+        let program = parse(
+            "@target(os = linex) extern \"C\" from \"k\" {
+                 fn first() : i32;
+                 fn second() : i32;
+             }
+             fn main() : i32 { return 0; }",
+        );
+        let (kept, errors) = apply(&program, &facts(Platform::Linux));
+        assert_eq!(errors.len(), 1, "one annotation, one diagnostic");
+        assert_eq!(errors[0].code, ErrorCode::E0757);
+        assert_eq!(
+            names(&kept).len(),
+            3,
+            "a malformed predicate keeps the members it sits on"
+        );
+    }
+
+    /// A member's own `@target` narrows its block's: it is selected where both
+    /// hold, and nowhere else.
+    #[test]
+    fn test_apply_selects_a_block_member_where_both_predicates_hold() {
+        let program = parse(
+            "@target(os = windows) extern \"C\" from \"k\" {
+                 @target(os = linux) fn nowhere() : i32;
+                 fn onWindows() : i32;
+             }
+             fn main() : i32 { return 0; }",
+        );
+        let (windows, _) = apply(&program, &facts(Platform::Windows));
+        let (linux, _) = apply(&program, &facts(Platform::Linux));
+        assert_eq!(
+            names(&windows),
+            vec!["onWindows".to_string(), "main".to_string()]
+        );
+        assert_eq!(names(&linux), vec!["main".to_string()]);
     }
 }

@@ -11,7 +11,11 @@
 //! valid pointers (e.g., string literals for format strings). Callers are responsible
 //! for ensuring pointer validity.
 
-use crate::{alloc_stats, halt, os_time};
+use core::time::Duration;
+
+use crate::os_time::{self, Monotonic};
+use crate::task::tcb::current_task_handle;
+use crate::{alloc_stats, carrier, halt, os_sleep, wait};
 
 // ============ System Functions (available to lli) ============
 
@@ -49,9 +53,29 @@ pub extern "C" fn __axle_stats_exit(code: i32) -> ! {
 }
 
 /// sleep(millis) - pause execution for N milliseconds
+///
+/// A task parks on a timer its carrier settles, so the other tasks sharing the
+/// thread keep running through the pause. A plain frame whose thread carries
+/// tasks — a carrier, or one holding rows its loop can advance — runs that loop
+/// until the deadline, since the tasks it would otherwise hold may be what it
+/// is waiting for. A plain frame with nothing to run sleeps the thread. A
+/// non-positive duration is a no-op on all three.
 #[no_mangle]
 pub extern "C" fn __axle_sleep(millis: i64) {
-    os_time::sleep_millis(millis)
+    let Ok(positive) = u64::try_from(millis) else {
+        return;
+    };
+    if positive == 0 {
+        return;
+    }
+    let pause = Duration::from_millis(positive);
+    if current_task_handle().is_some() {
+        wait::sleep_in_task(pause);
+    } else if carrier::frame_has_work() {
+        carrier::drive_until(Monotonic::now().saturating_add(pause));
+    } else {
+        os_sleep::sleep_millis(millis);
+    }
 }
 
 /// now() - current time in milliseconds since Unix epoch
@@ -68,19 +92,13 @@ pub use crate::refcount::{
     axle_refcount_decrement, axle_refcount_increment, axle_shared_alloc, axle_shared_free,
 };
 
-// ============ Concurrency ============
-// Real implementations live in `crate::thread` and `crate::spawn_args`. The
-// `axle_thread_spawn` / `axle_thread_await` symbols are the uniform ABI
-// that `hir_codegen::concurrency` lowers to.
-pub use crate::spawn_args::{axle_spawn_args_alloc, axle_spawn_args_free};
-pub use crate::thread::{axle_thread_await, axle_thread_spawn};
-
 // ============ Exception Handling ============
 // `__axle_throw` lives in `crate::exception` (setjmp/longjmp-backed).
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::carrier::axle_await;
 
     /// The two entry points carry their contract across the C-ABI boundary:
     /// a plausible epoch, and a negative sleep that does not block. What each
@@ -90,6 +108,65 @@ mod tests {
         let first = __axle_now();
         assert!(first > 1_672_531_200_000, "implausible epoch ms: {first}");
         assert!(__axle_now() >= first, "the clock must not go backwards");
+    }
+
+    extern "C" fn sleeps_then_answers_one(_arg: *mut u8) -> i64 {
+        __axle_sleep(300);
+        1
+    }
+
+    /// A task that sleeps hands its carrier back instead of holding the thread:
+    /// the step that runs it returns at the park, long before the sleep is over.
+    #[test]
+    fn test_sleep_in_a_task_parks_the_task_instead_of_blocking_the_carrier() {
+        std::thread::spawn(|| {
+            // SAFETY: the entry reads nothing from its argument.
+            let task = unsafe {
+                crate::carrier::axle_task_spawn(sleeps_then_answers_one, core::ptr::null_mut())
+            };
+            let started = std::time::Instant::now();
+            assert!(crate::carrier::run_step(), "the task runs and parks");
+            assert!(
+                started.elapsed() < std::time::Duration::from_millis(150),
+                "the carrier was held for the task's whole sleep"
+            );
+            // SAFETY: `task` was minted by the spawn above on this thread.
+            assert_eq!(unsafe { axle_await(task) }, 1);
+            crate::thread_teardown::run();
+        })
+        .join()
+        .expect("the carrier thread");
+    }
+
+    /// A plain frame that sleeps on a thread carrying tasks runs them through
+    /// the pause: a frame polling a flag its tasks set, between sleeps, would
+    /// otherwise wait for ever on a carrier with no peer to run them.
+    #[test]
+    fn test_sleep_on_a_plain_frame_runs_the_tasks_its_thread_carries() {
+        use core::sync::atomic::{AtomicBool, Ordering};
+
+        static SET: AtomicBool = AtomicBool::new(false);
+        extern "C" fn sets_the_flag(_arg: *mut u8) -> i64 {
+            SET.store(true, Ordering::SeqCst);
+            0
+        }
+
+        std::thread::spawn(|| {
+            // SAFETY: the entry reads nothing from its argument.
+            let task =
+                unsafe { crate::carrier::axle_task_spawn(sets_the_flag, core::ptr::null_mut()) };
+            assert_ne!(task, 0, "the thread hosts the task");
+            __axle_sleep(20);
+            assert!(
+                SET.load(Ordering::SeqCst),
+                "the sleep held the thread's task instead of running it"
+            );
+            // SAFETY: `task` was minted by the spawn above on this thread.
+            assert_eq!(unsafe { axle_await(task) }, 0);
+            crate::thread_teardown::run();
+        })
+        .join()
+        .expect("the sleeping thread");
     }
 
     #[test]

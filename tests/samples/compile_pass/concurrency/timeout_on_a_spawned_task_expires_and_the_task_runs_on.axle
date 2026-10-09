@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 42
+// `.timeout(ms)` on a handle `spawn` minted waits with a deadline like any
+// future. A task that settles in time hands its value over; one that cannot
+// settle before the deadline raises `TimeoutException`, and giving up the wait
+// does not stop the task: it runs on and finishes.
+//
+// The slow task waits on a channel only `main` feeds, and `main` feeds it after
+// the catch, so its timeout expires whatever the schedule. Its completion is
+// observed on a second channel, without touching the handle the timeout spent.
+//
+// exit codes:
+//  1  — the quick task's value did not come back through the timeout
+//  2  — the slow task's timeout did not expire
+//  3  — the slow task did not run on to its end
+//  42 — both waits answered, and the abandoned task finished
+use std::concurrent::UnboundedChannel;
+
+fn quick() : i32 {
+    return 40;
+}
+
+fn waits(ch : UnboundedChannel, done : UnboundedChannel) : i32 ! InterruptedException {
+    let v : i32 = ch.receive();
+    done.send(v);
+    return v;
+}
+
+fn main() : i32 ! InterruptedException {
+    let q : Future<i32> = spawn quick();
+    let fast : i32 = q.timeout(60000);
+    if (fast != 40) { return 1; }
+
+    let ch : UnboundedChannel = new UnboundedChannel();
+    let done : UnboundedChannel = new UnboundedChannel();
+    let t : Future<i32> = spawn waits(ch, done);
+    let expired : bool = false;
+    try {
+        let v : i32 = t.timeout(10);
+        if (v != 0) { return 2; }
+    } catch e : TimeoutException {
+        expired = true;
+    }
+    if (!expired) { return 2; }
+    ch.send(7);
+    if (done.receive() != 7) { return 3; }
+    return fast + 2;
+}

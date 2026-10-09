@@ -184,9 +184,14 @@ fn blocking_checks(
         ),
         check("range_check", &[], checks::range_check::check),
         check("double_await", &[], checks::double_await::check),
-        // Grouped after double_await for deterministic concurrency
-        // diagnostics (no hard data dependency).
-        check("async_check", &["double_await"], checks::async_check::check),
+        // E0769 reads the handover stamps the escape pass wrote; it runs after
+        // `drop_insertion` (whose synthesized cleanups the async rules see) and
+        // after double_await for a deterministic diagnostic order.
+        check(
+            "async_check",
+            &["double_await", "drop_insertion"],
+            checks::async_check::check,
+        ),
         check("closeable_check", &[], checks::closeable_check::check),
         // Capturing-closure concurrency gate (E0734). Runs after the
         // other concurrency checks; no hard data dependency.

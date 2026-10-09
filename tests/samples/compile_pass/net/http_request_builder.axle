@@ -56,7 +56,7 @@ fn main() : i32 ! IOException, IllegalArgumentException {
     srv.bind();
     let url : string = "http://127.0.0.1:" + srv.getLocalPort().toString() + "/items";
 
-    let worker : Task<string> = spawn capture(srv);
+    let worker : Future<string> = spawn capture(srv);
 
     let client : HttpClient = new HttpClient();
     client.header("Accept", "text/plain");
@@ -69,7 +69,7 @@ fn main() : i32 ! IOException, IllegalArgumentException {
         .timeoutMillis(5000)
         .postJson("{\"name\":\"x\"}");
 
-    let sent : string = worker.join();
+    let sent : string = await worker;
     srv.close();
 
     if (res.status != 200) { return 7; }

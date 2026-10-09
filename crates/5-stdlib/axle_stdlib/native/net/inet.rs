@@ -13,7 +13,8 @@
 //!
 //! Exit: the factories answer the `0` handle on failure rather than raising
 //! — the Axle surface documents that spelling and detects it through
-//! `getHostAddress() == ""`. Every lookup is bounded by the group's deadline.
+//! `getHostAddress() == ""`. Every lookup is bounded by the group's deadline,
+//! and every lookup and probe runs off the carrier (`super::blocking`).
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
@@ -22,6 +23,7 @@ use std::time::Duration;
 use axle_runtime::marshal::AxleString;
 use axle_stdlib_macros::axle_native;
 
+use super::blocking;
 use super::sys::{self, Sock};
 use super::timeout;
 use crate::native::handles;
@@ -42,17 +44,42 @@ pub struct InetAddressHandle {
 }
 
 /// Resolve `host` and register the handle, or answer the `0` sentinel.
+///
+/// The lookup runs on a worker and the handle is registered here, on the
+/// calling thread. The factories declare no exception, so `0` is the whole
+/// answer to a worker that came back with nothing.
 fn register_resolved(host: String) -> i64 {
-    match timeout::resolve_host_with_timeout(&host, timeout::default_timeout()) {
-        Ok(addrs) => match addrs.first() {
-            Some(addr) => handles::register(InetAddressHandle {
-                host,
-                address: addr.ip.to_string(),
-            }),
-            None => 0,
-        },
-        Err(_) => 0,
+    let lookup = host.clone();
+    let resolved = blocking::offload_or(
+        move || timeout::resolve_host_with_timeout(&lookup, timeout::default_timeout()).ok(),
+        None,
+    );
+    let Some(addrs) = resolved else {
+        return 0;
+    };
+    match addrs.first() {
+        Some(addr) => handles::register(InetAddressHandle {
+            host,
+            address: addr.ip.to_string(),
+        }),
+        None => 0,
     }
+}
+
+/// Whether any of [`PROBE_PORTS`] on `address` accepts a connection within
+/// `deadline` — the whole probe, free on its arguments so it can run on a
+/// worker.
+fn probe_reachable(address: &str, deadline: Duration) -> bool {
+    PROBE_PORTS.iter().any(|port| {
+        // Already numeric: the lookup is just the resolver's own parse.
+        timeout::resolve_with_timeout(address, *port, deadline)
+            .map(|addrs| {
+                addrs
+                    .into_iter()
+                    .any(|addr| Sock::connect_timeout(&addr, deadline).is_ok())
+            })
+            .unwrap_or(false)
+    })
 }
 
 #[axle_native]
@@ -99,18 +126,7 @@ fn __axle_stdlib_net_InetAddress_isReachable(handle: i64, timeout_millis: i32) -
         return false;
     };
     let deadline = Duration::from_millis(timeout_millis.max(0) as u64);
-    PROBE_PORTS.iter().any(|port| {
-        // The address is already numeric, so the lookup consults nothing —
-        // it is the parse, and it is the resolver's rather than a second
-        // one written here.
-        timeout::resolve_with_timeout(&address, *port, deadline)
-            .map(|addrs| {
-                addrs
-                    .into_iter()
-                    .any(|addr| Sock::connect_timeout(&addr, deadline).is_ok())
-            })
-            .unwrap_or(false)
-    })
+    blocking::offload_or(move || probe_reachable(&address, deadline), false)
 }
 
 #[axle_native]

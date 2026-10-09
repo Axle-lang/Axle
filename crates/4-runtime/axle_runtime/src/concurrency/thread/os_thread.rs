@@ -10,20 +10,27 @@
 //! printer and the symbol demangler. A `staticlib` fuses its codegen
 //! units into one object, so naming `std::thread::spawn` anywhere in this
 //! crate puts all of that in *every* binary the compiler produces,
-//! including one whose `main` is `return 0`. Test code may still name it: `#[cfg(test)]`
-//! items are not in the shipped archive.
+//! including one whose `main` is `return 0`. Test code may still name it:
+//! `#[cfg(test)]` items are not in the shipped archive.
 //!
-//! What is reproduced here is exactly what the runtime used of
-//! `JoinHandle` and no more: run a closure on a new thread, publish its
-//! value, let one joiner take it, tell a caller whether it has finished,
-//! and report a body that panicked as a failure rather than a value.
+//! What is reproduced here is what the runtime uses of `JoinHandle`: run a
+//! closure on a new thread, publish its value, let one joiner take it, tell a
+//! caller whether it has finished, report a body that panicked as a failure
+//! rather than a value, and run a caller's hook once the end is published.
 //!
-//! **The platform lives in the `cfg` blocks at the bottom** and nowhere
-//! else — the shape the stdlib's socket seam
-//! (`native/net/sys/mod.rs`) and the poller's raw-handle trio
-//! already follow, so the cross-compile gates can hold the line. A target
-//! that is neither Windows nor unix has no thread API here and says so at
-//! compile time rather than losing its threads silently.
+//! **A leaf of the crate.** This module imports the raw locks and the readers
+//! that prime the process's environment, and nothing from `wait`, `blocker`, the
+//! carrier modules, `task` or `handle_bind`: the runtime's own waiting rests on
+//! the threads made here, so an edge back into it would be a cycle. What a caller
+//! owes a body's end — a wake for a waiter, a nudge for the thread that filed
+//! it — is the hook of [`spawn_then`], and `thread_finish` is the caller that uses
+//! it.
+//!
+//! The platform itself lives in `os_sys_windows.rs` and `os_sys_unix.rs`, reached
+//! through the `sys` module below — the shape `net/sys/` and the poller's
+//! raw-handle trio already follow, so the cross-compile gates can hold the line.
+//! A target that is neither Windows nor unix has no thread API here and says so
+//! at compile time rather than losing its threads silently.
 
 use std::ffi;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -31,14 +38,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use crate::exception::verbose;
-use crate::host::llc;
+use crate::host::{cpu_count, llc};
 use crate::profile;
 use crate::sync::Mutex;
 
 /// What a spawned thread publishes for its joiner.
 struct Shared<T> {
     /// Set **after** `outcome` is written, so a reader that observes it
-    /// also observes the value.
+    /// also observes the value. The one fact of "this body has ended".
     done: AtomicBool,
     /// The body's value; stays `None` when the body panicked, which is
     /// what makes a panic distinguishable from any value `T` can take.
@@ -100,20 +107,33 @@ impl<T> Drop for JoinHandle<T> {
 ///
 /// `name` is what a debugger and a profiler show for the thread; an empty
 /// name leaves the platform default. `None` when the platform refused to
-/// create the thread, which every caller here treats as fatal rather than
-/// silently running with fewer workers than it promised.
+/// create the thread; what that costs is the caller's to decide.
 pub fn spawn<T, F>(name: &str, body: F) -> Option<JoinHandle<T>>
 where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,
 {
-    // Force every environment read here, while this is still the only thread:
-    // `getenv` / the `environ` walk hand back a borrowed pointer into a table a
-    // concurrent `setenv` may free, and libc's writer takes no lock this side
-    // can close. Both readers cache, so nothing queries the environment after.
+    spawn_then(name, body, || {})
+}
+
+/// [`spawn`], running `on_end` on the new thread as its last step.
+///
+/// The hook runs after the body's end is published — [`JoinHandle::is_finished`]
+/// already answers `true` — and after a body that panicked too. A caller testing
+/// `is_finished` under the hook's lock therefore never misses the end.
+pub(crate) fn spawn_then<T, F, E>(name: &str, body: F, on_end: E) -> Option<JoinHandle<T>>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+    E: FnOnce() + Send + 'static,
+{
+    // Every environment read is forced (and cached) before a second thread
+    // exists: `getenv` returns a pointer a concurrent `setenv` may free, and no
+    // lock on this side can close that.
     verbose::prime();
     llc::prime();
     profile::prime();
+    cpu_count::prime();
 
     let shared = Arc::new(Shared {
         done: AtomicBool::new(false),
@@ -122,6 +142,7 @@ where
     let payload: Box<dyn Runnable> = Box::new(Payload {
         name: name.to_string(),
         body,
+        on_end,
         shared: shared.clone(),
     });
     // Erased to one concrete entry point, so the platform side has a
@@ -147,19 +168,26 @@ trait Runnable: Send {
     fn run(self: Box<Self>);
 }
 
-struct Payload<T, F> {
+struct Payload<T, F, E> {
     name: String,
     body: F,
+    on_end: E,
     shared: Arc<Shared<T>>,
 }
 
-impl<T, F> Runnable for Payload<T, F>
+impl<T, F, E> Runnable for Payload<T, F, E>
 where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,
+    E: FnOnce() + Send + 'static,
 {
     fn run(self: Box<Self>) {
-        let Payload { name, body, shared } = *self;
+        let Payload {
+            name,
+            body,
+            on_end,
+            shared,
+        } = *self;
         if !name.is_empty() {
             sys::set_current_name(&name);
         }
@@ -172,16 +200,19 @@ where
         }
         // After the outcome, so a reader that sees the flag sees the value.
         shared.done.store(true, Ordering::Release);
+        // The same boundary as the body's: a hook that panicked has no joiner to
+        // report to, and its unwind must not leave the thread.
+        drop(catch_unwind(AssertUnwindSafe(on_end)));
     }
 }
 
 /// The one entry point the platform calls, whatever the body's type.
 ///
 /// # Safety
-/// `raw` is the `Box<Box<dyn Runnable>>` [`spawn`] leaked, handed over
+/// `raw` is the `Box<Box<dyn Runnable>>` [`spawn_then`] leaked, handed over
 /// exactly once.
 unsafe fn run_erased(raw: *mut ffi::c_void) {
-    // SAFETY: the caller passes back the pointer `spawn` leaked, and the
+    // SAFETY: the caller passes back the pointer `spawn_then` leaked, and the
     // platform calls this once per thread.
     let boxed = unsafe { Box::from_raw(raw.cast::<Box<dyn Runnable>>()) };
     (*boxed).run();
@@ -197,210 +228,17 @@ unsafe fn run_erased(raw: *mut ffi::c_void) {
 const STACK_BYTES: usize = 2 * 1024 * 1024;
 
 // ── Platform seam ───────────────────────────────────────────────────────
-// Everything above is OS-agnostic. The blocks below are the only place a
+// Everything above is OS-agnostic. The modules below are the only place a
 // thread API is named, and every target this runtime builds for reaches
 // exactly one of them.
 
 #[cfg(windows)]
-mod sys {
-    use std::ffi::c_void;
-
-    // kernel32, already on every Axle program's link line. Declared here
-    // rather than taken from a crate, so the seam has no dependency of its
-    // own to keep in step.
-    extern "system" {
-        fn CreateThread(
-            attrs: *mut c_void,
-            stack_bytes: usize,
-            start: unsafe extern "system" fn(*mut c_void) -> u32,
-            param: *mut c_void,
-            flags: u32,
-            thread_id: *mut u32,
-        ) -> *mut c_void;
-        fn WaitForSingleObject(handle: *mut c_void, millis: u32) -> u32;
-        fn CloseHandle(handle: *mut c_void) -> i32;
-        fn GetCurrentThread() -> *mut c_void;
-        fn GetModuleHandleA(name: *const u8) -> *mut c_void;
-        fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
-    }
-
-    /// `WaitForSingleObject` with no deadline.
-    const INFINITE: u32 = u32::MAX;
-
-    /// Makes `CreateThread` read `dwStackSize` as the **reserve**.
-    ///
-    /// Without it the argument is the initial *commit*, so every thread
-    /// would charge [`super::STACK_BYTES`] of pagefile the moment it
-    /// starts instead of faulting pages in as the stack grows. `std`
-    /// passes this flag, which is what makes the size promised above the
-    /// same promise on both platforms rather than the same number.
-    const STACK_SIZE_PARAM_IS_A_RESERVATION: u32 = 0x0001_0000;
-
-    /// A live thread's handle. Closed by `join` or `detach`, never twice.
-    pub(super) struct Thread(*mut c_void);
-
-    // SAFETY: a Windows thread handle is a process-wide kernel object; the
-    // runtime moves one to whichever thread joins it, and only ever one.
-    unsafe impl Send for Thread {}
-
-    pub(super) fn create(payload: *mut c_void) -> Option<Thread> {
-        // SAFETY: `entry` matches the signature `CreateThread` expects and
-        // `payload` is the pointer it hands straight back to it.
-        let handle = unsafe {
-            CreateThread(
-                std::ptr::null_mut(),
-                super::STACK_BYTES,
-                entry,
-                payload,
-                STACK_SIZE_PARAM_IS_A_RESERVATION,
-                std::ptr::null_mut(),
-            )
-        };
-        (!handle.is_null()).then_some(Thread(handle))
-    }
-
-    unsafe extern "system" fn entry(param: *mut c_void) -> u32 {
-        // SAFETY: `param` is the pointer `create` was given, once.
-        unsafe { super::run_erased(param) };
-        0
-    }
-
-    impl Thread {
-        pub(super) fn join(self) {
-            // SAFETY: `self.0` is a live handle this owns; the wait
-            // returns once the thread has finished.
-            unsafe {
-                WaitForSingleObject(self.0, INFINITE);
-                CloseHandle(self.0);
-            }
-        }
-
-        pub(super) fn detach(self) {
-            // Closing the handle does not stop the thread — it drops this
-            // side's reference and lets the kernel reclaim it at exit.
-            // SAFETY: `self.0` is a live handle this owns.
-            unsafe { CloseHandle(self.0) };
-        }
-    }
-
-    /// `SetThreadDescription`, looked up at run time rather than imported.
-    ///
-    /// It arrived in Windows 10 1607, and the import libraries do not all
-    /// carry it — a `windows-gnu` toolchain older than the entry point
-    /// would fail to *link* a binary over a thread's display name. Looked
-    /// up, an older host or a thinner toolchain simply leaves threads
-    /// unnamed, which is a debugger's inconvenience and never a
-    /// correctness question.
-    type SetThreadDescriptionFn = unsafe extern "system" fn(*mut c_void, *const u16) -> i32;
-
-    fn set_thread_description() -> Option<SetThreadDescriptionFn> {
-        // SAFETY: both names are NUL-terminated literals, and the returned
-        // address — when non-null — is the documented entry point, whose
-        // signature is transcribed above.
-        unsafe {
-            let module = GetModuleHandleA(c"kernel32.dll".as_ptr().cast());
-            if module.is_null() {
-                return None;
-            }
-            let proc = GetProcAddress(module, c"SetThreadDescription".as_ptr().cast());
-            (!proc.is_null())
-                .then(|| std::mem::transmute::<*mut c_void, SetThreadDescriptionFn>(proc))
-        }
-    }
-
-    pub(super) fn set_current_name(name: &str) {
-        let Some(set_name) = set_thread_description() else {
-            return;
-        };
-        let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
-        // SAFETY: `wide` is NUL-terminated and outlives the call. A failure
-        // is ignored: a thread without a name is a debugging inconvenience,
-        // never a correctness question.
-        unsafe { set_name(GetCurrentThread(), wide.as_ptr()) };
-    }
-}
+#[path = "os_sys_windows.rs"]
+mod sys;
 
 #[cfg(unix)]
-mod sys {
-    use std::ffi::c_void;
-
-    /// A live thread's id. Joined or detached exactly once.
-    pub(super) struct Thread(libc::pthread_t);
-
-    // SAFETY: a `pthread_t` may be joined from any thread, and the runtime
-    // moves one to whichever thread joins it — only ever one.
-    unsafe impl Send for Thread {}
-
-    pub(super) fn create(payload: *mut c_void) -> Option<Thread> {
-        // SAFETY: `pthread_attr_t` is a plain C struct for which all-zero
-        // bytes are a valid (if meaningless) value; nothing reads it before
-        // `pthread_attr_init` below fills it in.
-        let mut attr: libc::pthread_attr_t = unsafe { std::mem::zeroed() };
-        // SAFETY: `attr` is a fresh value this owns for the whole call;
-        // every entry point below is documented to take an initialised one.
-        unsafe {
-            if libc::pthread_attr_init(&mut attr) != 0 {
-                return None;
-            }
-            // A refusal here is not fatal: the size is a promise about
-            // recursion depth, and a thread on the platform default still
-            // runs. Refusing to create it would turn a smaller stack into
-            // no thread at all, which is the worse of the two.
-            let _ = libc::pthread_attr_setstacksize(&mut attr, super::STACK_BYTES);
-        }
-        let mut tid: libc::pthread_t = 0;
-        // SAFETY: `entry` matches the signature `pthread_create` expects
-        // and `payload` is the pointer it hands straight back to it.
-        let rc = unsafe { libc::pthread_create(&mut tid, &attr, entry, payload) };
-        // SAFETY: `attr` was initialised above and is not used again.
-        unsafe { libc::pthread_attr_destroy(&mut attr) };
-        (rc == 0).then_some(Thread(tid))
-    }
-
-    /// `pthread_create` takes a **safe** `extern "C"` pointer, so this is
-    /// not `unsafe fn`: the obligation is discharged inside the body, on
-    /// the one argument the platform hands straight back from `create`.
-    extern "C" fn entry(param: *mut c_void) -> *mut c_void {
-        // SAFETY: `param` is the pointer `create` was given, once.
-        unsafe { super::run_erased(param) };
-        std::ptr::null_mut()
-    }
-
-    impl Thread {
-        pub(super) fn join(self) {
-            // SAFETY: `self.0` was created here and is joined once.
-            unsafe { libc::pthread_join(self.0, std::ptr::null_mut()) };
-        }
-
-        pub(super) fn detach(self) {
-            // SAFETY: as in `join` — detaching instead hands the thread's
-            // own bookkeeping to the platform to reclaim when it ends.
-            unsafe { libc::pthread_detach(self.0) };
-        }
-    }
-
-    pub(super) fn set_current_name(name: &str) {
-        // Linux caps the name at 16 bytes including the NUL and rejects a
-        // longer one outright rather than truncating, so truncate here.
-        let mut bytes: Vec<u8> = name.bytes().take(15).collect();
-        bytes.push(0);
-        // SAFETY: `bytes` is NUL-terminated and outlives the call. A
-        // failure is ignored — a thread without a name is a debugging
-        // inconvenience, never a correctness question.
-        #[cfg(target_os = "linux")]
-        unsafe {
-            libc::pthread_setname_np(libc::pthread_self(), bytes.as_ptr().cast())
-        };
-        // macOS names the *calling* thread and takes no id, which is why
-        // this runs from inside the body rather than from the spawner.
-        #[cfg(target_os = "macos")]
-        unsafe {
-            libc::pthread_setname_np(bytes.as_ptr().cast())
-        };
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        let _ = bytes;
-    }
-}
+#[path = "os_sys_unix.rs"]
+mod sys;
 
 // A target with neither API reaches this, and the message names the seam
 // to widen rather than leaving a link-time mystery. Threads are not
@@ -408,7 +246,8 @@ mod sys {
 // are built on.
 #[cfg(not(any(windows, unix)))]
 compile_error!(
-    "axle_runtime: os_thread has no thread API for this target —      add a `sys` block beside the windows and unix ones"
+    "axle_runtime: os_thread has no thread API for this target — add a `sys` \
+     block beside the windows and unix ones"
 );
 
 #[cfg(test)]
@@ -513,6 +352,47 @@ mod tests {
             hint::spin_loop();
         }
         assert_eq!(*shared.outcome.lock(), Some(3));
+    }
+
+    /// The hook runs with the end already published, which is what lets a caller
+    /// test `is_finished` under its own lock and still be on the list the hook
+    /// drains.
+    #[test]
+    fn test_the_end_hook_runs_after_the_end_is_published() {
+        let (report, seen) = mpsc::channel::<()>();
+        let h = spawn_then(
+            "",
+            || 9i64,
+            move || {
+                report.send(()).expect("the test is still receiving");
+            },
+        )
+        .expect("the platform creates a thread");
+        seen.recv().expect("the hook always runs");
+        assert!(h.is_finished(), "the hook ran before the end was published");
+        assert!(matches!(h.join(), Ok(9)));
+    }
+
+    /// A body that panicked still owes its end: a waiter registered on the hook
+    /// would otherwise wait for a thread that is gone.
+    #[test]
+    fn test_the_end_hook_runs_after_a_panicking_body() {
+        let (report, seen) = mpsc::channel::<()>();
+        let previous = panic::take_hook();
+        panic::set_hook(Box::new(|_| {}));
+        let h = spawn_then(
+            "",
+            || -> i64 { panic!("the body gives up") },
+            move || {
+                report.send(()).expect("the test is still receiving");
+            },
+        )
+        .expect("the platform creates a thread");
+        let ran = seen.recv().is_ok();
+        let outcome = h.join();
+        panic::set_hook(previous);
+        assert!(ran, "the hook did not run after a panic");
+        assert!(outcome.is_err());
     }
 
     #[test]

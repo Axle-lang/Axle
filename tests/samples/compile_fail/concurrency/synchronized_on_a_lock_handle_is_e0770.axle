@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0770
+// The natural mistake, and the one the message's hint is written for: a lock
+// object used as a monitor.
+//
+// A stdlib lock is a handle class, so its reference is an `i64` — not an
+// address. `synchronized (m)` therefore keys on a temporary holding a copy of
+// the handle, which is *not* the lock `m.lock()` takes, and two such blocks in
+// two functions are two different monitors. The lock is taken through its own
+// method.
+use std::concurrent::ReentrantLock;
+
+fn main() : i32 {
+    let m : ReentrantLock = new ReentrantLock();
+    synchronized (m) {
+        println("held");
+    }
+    return 0;
+}

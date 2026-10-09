@@ -2,12 +2,13 @@
 
 use std::fmt::Write;
 
+use axle_hir::naming::{AWAIT_KEYWORD, IS_ALIVE_METHOD, TIMEOUT_METHOD};
 use axle_hir::{
     CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirArraySegment, HirAssignExpr,
     HirBitBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr, HirConditional,
     HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLValue,
     HirLogicBinary, HirMallocArray, HirProgram, HirRangeBinary, HirStructInit, HirUnaryExpr,
-    IncDecOp, UnaryOp,
+    IncDecOp, SpawnResult, UnaryOp,
 };
 
 use super::ops::{arith_op_str, bit_op_str, cmp_op_str, logic_op_str};
@@ -269,29 +270,39 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             out.push_str(" ?? ");
             write_expr(out, program, &c.rhs);
         }
-        HirExprKind::Spawn(inner) => {
-            out.push_str("spawn ");
-            write_expr(out, program, inner);
+        HirExprKind::Spawn(spawn) => {
+            // The door and the value's fate are what a reader of the dump cannot
+            // recover from the call's shape: the three doors take the same node,
+            // and nothing in the call says who releases what it returns.
+            out.push_str(&spawn.runtime.verb());
+            out.push(' ');
+            write_expr(out, program, &spawn.call);
+            match spawn.result {
+                SpawnResult::Handed => {}
+                SpawnResult::Discarded(release) => {
+                    let _ = write!(out, " [discarded, release {release:?}]");
+                }
+            }
         }
         HirExprKind::AsyncBlock(b) => {
             let _ = write!(out, "async {{ {} stmt(s) }}", b.stmts.len());
         }
         HirExprKind::Await(a) => {
-            out.push_str("await ");
+            let _ = write!(out, "{AWAIT_KEYWORD} ");
             write_expr(out, program, &a.future);
         }
-        HirExprKind::TaskIsAlive(task) => {
-            write_expr(out, program, task);
-            out.push_str(".isAlive()");
-        }
-        HirExprKind::FutureIsDone(fut) => {
+        HirExprKind::HandleIsDone(handle) => {
             out.push_str("is_done(");
-            write_expr(out, program, fut);
+            write_expr(out, program, handle);
             out.push(')');
+        }
+        HirExprKind::HandleIsAlive(handle) => {
+            write_expr(out, program, handle);
+            let _ = write!(out, ".{IS_ALIVE_METHOD}()");
         }
         HirExprKind::AwaitTimeout(at) => {
             write_expr(out, program, &at.future);
-            out.push_str(".timeout(");
+            let _ = write!(out, ".{TIMEOUT_METHOD}(");
             write_expr(out, program, &at.millis);
             out.push(')');
         }
@@ -614,6 +625,22 @@ mod tests {
             s(HirExprKind::AsyncBlock(Box::new(block))),
             "async { 0 stmt(s) }"
         );
+    }
+
+    /// A launch names its door and, for a value no consumer narrows, the
+    /// release the worker owes it; a handed value carries no fate marker.
+    #[test]
+    fn test_expr_to_str_spawn_renders_its_door_and_discarded_release() {
+        use axle_hir::{AsyncDropKind, HirSpawn, SpawnRuntime};
+        let call = || Box::new(expr(HirExprKind::IntLiteral(7)));
+        let mut thread = HirSpawn::launch(call(), SpawnRuntime::OsThread);
+        thread.set_result(SpawnResult::Discarded(Some(AsyncDropKind::String)));
+        let rendered = s(HirExprKind::Spawn(thread));
+        assert!(
+            rendered.ends_with("7 [discarded, release Some(String)]"),
+            "{rendered}"
+        );
+        assert_eq!(s(HirExprKind::Spawn(HirSpawn::task(call()))), "spawn 7");
     }
 
     #[test]

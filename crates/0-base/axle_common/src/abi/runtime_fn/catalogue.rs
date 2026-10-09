@@ -170,13 +170,6 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[],
         ret: ReturnTy::I64,
     },
-    // --- Concurrency ---
-    RuntimeFnDef {
-        axle_name: Some(fn_name::SPAWN),
-        llvm_symbol: symbol::SPAWN,
-        params: &[ParamTy::Ptr],
-        ret: ReturnTy::Ptr,
-    },
     // --- Exception Handling ---
     // `__axle_throw(ptr, class_id) -> void` — non-terminal: stashes
     // (ptr, class_id) into thread-locals; the codegen epilogue
@@ -251,8 +244,9 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     },
     // `axle_register_exception_class(name_ptr, class_id) -> void` —
     // populates the runtime registry the native-FFI throw bridge
-    // consults. Codegen emits one call per user-visible class in
-    // `main`'s prologue.
+    // consults, one class at a time. `main`'s prologue uses the bulk
+    // form below; this one is the runtime's own entry, and the door a
+    // test fills the registry through.
     RuntimeFnDef {
         axle_name: Some(fn_name::REGISTER_EXCEPTION_CLASS),
         llvm_symbol: symbol::REGISTER_EXCEPTION_CLASS,
@@ -389,27 +383,40 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::I64],
         ret: ReturnTy::I64,
     },
+    // --- The stackful task: a spawn and the single verb that waits on it ---
     RuntimeFnDef {
         axle_name: None,
-        llvm_symbol: symbol::THREAD_AWAIT,
+        llvm_symbol: symbol::TASK_SPAWN,
+        params: &[ParamTy::Ptr, ParamTy::Ptr],
+        ret: ReturnTy::I64,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::TASK_SPAWN_RELEASING,
+        params: &[ParamTy::Ptr, ParamTy::Ptr, ParamTy::I64, ParamTy::Ptr],
+        ret: ReturnTy::I64,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::AWAIT,
         params: &[ParamTy::I64],
         ret: ReturnTy::I64,
     },
     RuntimeFnDef {
         axle_name: None,
-        llvm_symbol: symbol::FUTURE_IS_DONE,
+        llvm_symbol: symbol::CORO_IS_DONE,
         params: &[ParamTy::I64],
         ret: ReturnTy::Bool,
     },
     RuntimeFnDef {
         axle_name: None,
-        llvm_symbol: symbol::FUTURE_WAIT_FOR,
+        llvm_symbol: symbol::CORO_WAIT_FOR,
         params: &[ParamTy::I64, ParamTy::I64],
         ret: ReturnTy::Bool,
     },
     RuntimeFnDef {
         axle_name: None,
-        llvm_symbol: symbol::FUTURE_CANCEL,
+        llvm_symbol: symbol::CORO_CANCEL,
         params: &[ParamTy::I64],
         ret: ReturnTy::Void,
     },
@@ -428,7 +435,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     RuntimeFnDef {
         axle_name: None,
         llvm_symbol: symbol::JOIN_BEGIN,
-        params: &[ParamTy::Ptr, ParamTy::I64],
+        params: &[ParamTy::Ptr, ParamTy::I64, ParamTy::I64, ParamTy::Ptr],
         ret: ReturnTy::Ptr,
     },
     RuntimeFnDef {
@@ -440,12 +447,18 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     RuntimeFnDef {
         axle_name: None,
         llvm_symbol: symbol::JOIN_FINISH,
-        params: &[ParamTy::Ptr, ParamTy::I64],
+        params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
         axle_name: None,
-        llvm_symbol: symbol::JOIN_TAKE_RAW,
+        llvm_symbol: symbol::JOIN_COUNT,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::I64,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::JOIN_RESULTS,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Ptr,
     },
@@ -453,6 +466,12 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     RuntimeFnDef {
         axle_name: None,
         llvm_symbol: symbol::THREAD_SPAWN,
+        params: &[ParamTy::Ptr, ParamTy::Ptr],
+        ret: ReturnTy::I64,
+    },
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::THREAD_CREATE,
         params: &[ParamTy::Ptr, ParamTy::Ptr],
         ret: ReturnTy::I64,
     },
@@ -466,6 +485,14 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         axle_name: None,
         llvm_symbol: symbol::SPAWN_ARGS_FREE,
         params: &[ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::Void,
+    },
+    // `axle_arena_ops_register(blob_new, save, load, release) -> void` — four
+    // function pointers, so four `Ptr`.
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::ARENA_OPS_REGISTER,
+        params: &[ParamTy::Ptr, ParamTy::Ptr, ParamTy::Ptr, ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
     // --- Strings and the reallocating allocator ---

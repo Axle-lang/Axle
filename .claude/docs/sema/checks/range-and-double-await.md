@@ -37,20 +37,27 @@ The array desugar is gated on the type *saying* array
 ([`HirType::peel_array`]), which is narrower than "indexable" and
 deliberately so: a local declared `T[]` and initialised from
 `malloc<T>(n)` types as `T*`, the same type a single heap `T` has, so
-accepting it would also accept `for (x of obj)` over one object. That
-ambiguity is ledger `§22.1`; until it is closed, the `malloc` form keeps
-its E0517.
+accepting it would also accept `for (x of obj)` over one object. While
+the type cannot tell the two apart, the `malloc` form keeps its E0517.
 
-## `double_await.rs` — E0510
+## `double_await` — E0510
 
-Linear-use analysis on `Task<T>` / `Future<T>` handles: a handle is a
-one-shot consumable and may be consumed **once** (the runtime drains the
-slot on the first consumption; a second read goes through a freed promise
-— undefined behaviour). The two worlds spell the consumption differently
-but share one rule: `.join()` on a `Task<T>` lowers to the **same**
-`HirExprKind::Await` node as `await` on a `Future<T>`
-(`hir_builder::…::task_methods`), so a single check covers both
-double-await and double-join.
+Linear-use analysis on `Future<T>` handles: a handle is a one-shot
+consumable and may be consumed **once**. There are **two consuming forms**,
+and both drain the handle through the same runtime door (`axle_await`):
+`await f`, which lowers to one `HirExprKind::Await` node
+(`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/concurrency.rs`),
+and `f.timeout(ms)`, which lowers to `HirExprKind::AwaitTimeout` and
+reaches `axle_await` on its settle path, cancelling the handle
+(`axle_coro_cancel`) when the deadline expires — for a stackful task that
+stops waiting on it while it runs on. The other handle verbs
+**peek** and consume nothing: `t.isAlive()` mints
+`HirExprKind::HandleIsAlive`, and the async-lowering re-entry guard mints
+`HirExprKind::HandleIsDone` — both answer from the task table without
+draining the entry. `calls/intrinsics/task_methods.rs` mints the `isAlive()` peek and
+rejects `join` on a future (E0719). A second consumption — either form —
+on the same binding reads the slot the runtime already drained (undefined
+behaviour), so the check rejects it statically.
 
 ```axle
 async fn fetch() : i32 {
@@ -59,44 +66,98 @@ async fn fetch() : i32 {
 }
 
 fn main() : i32 {
-    let f : Future<i32> = fetch();   // async-fn call → Future<i32>
+    let f : Future<i32> = fetch();     // async-fn call → Future<i32>
     let a = await f;                 // OK: first consumption
     let b = await f;                 // E0510: handle already consumed
     return a + b;
 }
 ```
 
-The identical rule rejects a double `.join()` on a `Task<T>`. Mixing the
-verbs across worlds (`await` on a `Task<T>`, `.join()` on a `Future<T>`)
-is a *different* error, E0719 — caught before this check, on the wrong
-verb itself.
+A *different* error, E0719, is the wrong consumption **verb**: `await` on
+a `Thread` handle (which is consumed by blocking `.join()`) and `.join()`
+on a `Future<T>` (which has no such verb) are both E0719 — caught on the
+verb itself, before this check.
 
-The walker pre-indexes every `Task`- / `Future`-typed `Local` / `Param`
-(keyed by a `TaskKey::{Local, Param}`) and rides `HirVisit`, recording
-each consumed binding in a set; a second `HirExprKind::Await` on a binding
-already in the set emits E0510.
+A third consuming form drains many handles at once: `Async::all(fs)` /
+`await all fs` (`HirExprKind::JoinCreate`) drains every element of `fs` when
+it mints the join — each element of an array literal, or every element of an
+array binding.
+
+### What the walk names
+
+`double_await.rs` wires four parts under `double_await/`: `handles` (which
+bindings are tracked), `flow` (the per-path state), `walk` (the `HirVisit`
+walker) and `summary` (what a callee drains).
+
+- **Bindings.** Every `Local` / `Param` typed `Future<T>`, or an array of
+  them. A copy (`let g = f;`, `g = f;`) names the same handle as its source:
+  the flow records `g` as a copy of `f`'s owner, so `await f; await g;` is
+  E0510. Writing a binding a fresh value hands its old handle to the bindings
+  that copied it.
+- **Elements.** `fs[c]` at a constant index is its own slot; `await all fs`
+  drains the whole array, after which any element — constant index or not —
+  is drained; `fs[i]` at a run-time index is refused only once the whole
+  array is. Writing `fs[c] = …` refills that slot.
+- **Calls.** `summary::param_consumption` reads, for every non-`async`
+  function, which parameters its own body drains on **every normal return**
+  (a parameter the body rebinds is never claimed). A call to such a free
+  function drains the handle passed in that position — outside any `try`
+  only, since a callee raising inside one may be caught before it drained it.
+  One level deep: a function that only passes its parameter on is not
+  summarised, and the cost is a missed report, never a false one. An `async
+  fn` is not summarised: its body drains the parameter when the machine is
+  driven, a point the caller's walk does not place.
+
+A handle reached through a field, a call result or a collection is named by
+no binding; consuming it twice is left to the runtime, which raises
+`IllegalStateException` (*await: unknown or already-consumed handle*) at the
+second.
 
 ### Flow sensitivity
 
-The analysis is **branch-aware**: the `awaited` set holds the bindings
-consumed on **every** control-flow path reaching the current point. Each
-arm of an `if` / `match` / `ternary` starts from the pre-branch snapshot and
-the join keeps only the bindings consumed on all arms, so
-`if c { await x } else { await x }` is clean — `x` is consumed on exactly
-one path at runtime. E0510 fires when a binding is consumed a second time
-on a path where it was already consumed (a repeat in a loop body, or a
-re-consume after a consume that dominates it).
+The verdict is **must**: the state at a point holds the slots drained on
+**every** path reaching it, and E0510 fires only on a slot already in it.
+Each arm of an `if` / `match` / ternary — and the right side of `&&` / `||` /
+`??`, which runs on one path only — starts from the state before it, and the
+join keeps what every arm drained, so `if c { await x } else { await x }` is
+clean. A consumption reached on some paths only (`if c { await x; } await
+x;`) is not refused: the paths may be correlated (`if c … if !c …`), which
+the walk cannot see, and the runtime raises at the second.
 
-A loop replays its body once over the same `awaited` state, so a handle
-awaited on the first iteration reads as already-consumed on the second and
-fires E0510. The C-style `for` is handled position by position: its `init`
-runs exactly once and is visited before the loop, its `condition` once, then
-its **`body` and `update` replay together twice** — because both run on every
-iteration. So an `update` that consumes a handle (an `update` like `t.join()`)
-is re-observed as already-consumed on iteration 2 exactly as a `body` consume
-would be. The statement / expression matches are enumerated with no wildcard, so
-a new loop form cannot reach the walker without a body replay (which would miss
-the second-iteration double-await).
+A path that leaves — `return`, `throw`, `break`, `continue` — contributes
+nothing to the join after its branch (`None` in `flow` is the unreached
+point, the identity of the join): after `if c { return; } else { await x; }`
+every continuing path drained `x`. A `break`'s state joins the loop's exit, a
+`continue`'s the back edge; a `catch` starts from the state before its `try`.
+
+A loop walks its body twice, the second time from the state its back edge
+carries (the fall-through end joined with every `continue`), so a handle
+drained on one iteration and consumed again on the next fires E0510 — in the
+body, the condition, or a `for`'s `update`, all of which run every
+iteration; a `for`'s `init` runs once, before. A body that always `break`s
+has no back edge and no second iteration. The state after the loop joins the
+paths leaving it: the condition failing (on entry, too — a `while` may run
+zero times), and every `break`. The statement / expression matches are
+enumerated with no wildcard, so a new loop or branch form cannot reach the
+walker as straight-line code.
+
+What the second pass must not do is read a **re-declaration** as a repeat:
+the handle `let t : Future<i32> = spawn work(i)` names on the second
+iteration is a new one, so a `VariableDecl` (and each `for … of` element
+binding) clears its slot. A first declaration clears nothing, so the rule
+cannot mask a genuine second `await` on a handle declared outside the body.
+
+Samples: [`tests/samples/compile_pass/concurrency/loop_body_declares_fresh_future.axle`](../../../../tests/samples/compile_pass/concurrency/loop_body_declares_fresh_future.axle)
+is the shape the rule admits, and
+[`tests/samples/compile_fail/concurrency/loop_awaits_handle_declared_outside.axle`](../../../../tests/samples/compile_fail/concurrency/loop_awaits_handle_declared_outside.axle)
+is the one it still refuses.
+[`tests/samples/compile_pass/concurrency/await_once_per_handle_in_loops.axle`](../../../../tests/samples/compile_pass/concurrency/await_once_per_handle_in_loops.axle)
+holds the `break` and the `for … of` element. The copy, the draining call,
+the element and the join are refused by
+`tests/samples/compile_fail/concurrency/double_await_through_a_copy.axle`,
+`tests/samples/compile_fail/concurrency/double_await_after_a_draining_call.axle`,
+`tests/samples/compile_fail/concurrency/double_await_of_an_array_element.axle`
+and `tests/samples/compile_fail/concurrency/await_all_twice.axle`.
 
 ## See also
 

@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0729
+// The handle crosses inside the object: a `Shared<Holder>` handed to `spawn`
+// carries `Holder.f` with it, and the task awaiting it may run on another
+// carrier, whose table the handle names nothing in.
+
+class Holder {
+    pub(file) f : Future<i32>;
+    pub(file) ready : i32;
+    constructor() { self.ready = 0; }
+}
+
+fn id(i : i32) : i32 { return i; }
+
+fn waitInside(h : Shared<Holder>) : i32 {
+    return await h.f;
+}
+
+fn main() : i32 {
+    let h : Shared<Holder> = new shared Holder();
+    h.f = spawn id(2);
+    let t : Future<i32> = spawn waitInside(h);
+    return await t;
+}

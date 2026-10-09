@@ -37,7 +37,7 @@ fn main() : i32 {
 }
 ```
 
-The full helper set, as methods on `f64` :
+The full helper set, as methods on `f64`:
 
 | Group | Methods on an `f64` |
 |---|---|
@@ -54,7 +54,7 @@ The full helper set, as methods on `f64` :
 On `i32` and `i64` : `abs`, `absChecked`, `min`, `max`, `toHex`, `toBin`.
 On `i32` only : `toOct`.
 
-And in `std/numeric/math`, as free functions :
+And in `std/numeric/math`, as free functions:
 
 | Group | Free functions |
 |---|---|
@@ -68,7 +68,7 @@ larger of two numbers. They are unrelated despite the shared word.
 
 ### Calling style
 
-An operation on a value is a method on that value :
+An operation on a value is a method on that value:
 
 ```axle
 fn main() : i32 {
@@ -366,9 +366,16 @@ fn rateLimited() : void {
 }
 ```
 
-`sleep(ms)` is millisecond-resolution. For sub-millisecond
-delays use `nanoTime` busy-wait (rare ; usually a sign the
-algorithm is wrong).
+`sleep(ms)` is millisecond-resolution. A task that calls it parks on a timer
+until the delay elapses, so the tasks sharing its carrier run meanwhile;
+outside any task — `main`, a `Thread::run` body — it pauses that thread. An
+`async fn` may not call it (**E0767**): the timer the *async* world
+interleaves is `await Async::sleep(ms)`, which parks the coroutine on the
+loop's own clock and lets the loop run everything else meanwhile — see
+[Tasks and async](../concurrency/multithreading.md).
+
+For sub-millisecond delays use a `nanoTime` busy-wait (rare ; usually a
+sign the algorithm is wrong).
 
 ### Timeout pattern
 
@@ -410,7 +417,7 @@ fn main() : i32 {
 `as` converts between integer widths and to `f64`, but **not** from a
 float to an integer — that rounding decision must be explicit. Use
 `truncToInt()` to truncate toward zero, or `round()` /
-`floorToInt()` / `ceilToInt()` to round :
+`floorToInt()` / `ceilToInt()` to round:
 
 ```axle
 fn main() : i32 {
@@ -446,7 +453,7 @@ fn main() : i32 {
 }
 ```
 
-If you need checked arithmetic, write the check yourself :
+If you need checked arithmetic, write the check yourself:
 
 ```axle
 fn checkedAdd(a : i32, b : i32) : i32 ! ArithmeticException {

@@ -11,6 +11,7 @@ When a compiler stage observes state an earlier pass should have prepared, it su
 | `pre_pass_missing` | a declaration a pre-registration pass should have registered is absent |
 | `field_layouts_missing` / `cleanup_local_type_missing` | a type / local table fell out of sync with a later pass |
 | `drop_insertion_scope_imbalance` / `pass_schedule_invalid` | per-block push/pop or pass-order discipline drifted |
+| `lowering_invariant_broken` | a lowering pass met input an earlier stage should have shaped — the message names the pass and the broken shape (async lowering's frame and state-machine drifts) |
 | `stdlib_metadata_unknown_type` / `stdlib_metadata_missing` / `stdlib_metadata_id_drift` / `stdlib_metadata_class_cycle` | the compiled `stdlib_meta.bin` is out of sync with the running compiler (a carried body's type, string-literal, function or method-slot id has no user-program counterpart / injected metadata), or describes a class hierarchy that cycles through `extends` or through a field typed as its own class |
 | `instantiation_shape_invalid` / `generic_method_clone_failed` / `builtin_generic_wrapper_desync` | a generic-instantiation invariant broke |
 | `inferred_leaked_into_hir` / `pointer_peel_failed` / `invalid_compound_operator` / `vector_literal_construct_as_method` | a residual node reached a stage that a prior pass should have resolved / rejected |

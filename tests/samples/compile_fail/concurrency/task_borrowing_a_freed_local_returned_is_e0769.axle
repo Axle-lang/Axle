@@ -1,0 +1,38 @@
+// EXPECT_ERROR: E0769
+// `child` hands back a field of its argument, so the launch cannot take `h`
+// over: `start` keeps and owns it. The handle is returned, and `main` awaits it
+// after `start` is gone, while the task may still be reading `h`.
+
+class Node {
+    pub(file) v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Holder {
+    pub(file) n : Node;
+
+    constructor(own n : Node) {
+        self.n = n;
+    }
+}
+
+fn makeHolder(v : i32) : Holder {
+    return new Holder(new Node(v));
+}
+
+fn child(h : Holder) : Node {
+    return h.n;
+}
+
+fn start() : Future<Node> {
+    let h : Holder = makeHolder(7);
+    return spawn child(h);
+}
+
+fn main() : i32 {
+    let n : Node = await start();
+    return n.v - 7;
+}

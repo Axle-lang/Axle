@@ -17,7 +17,9 @@
 //! * [`dns`]           — the resolver-backed DNS verbs
 //! * [`timeout`]       — the deadline every lookup is held to
 //! * [`async_io`]      — the socket futures the event loop drives
-//! * [`connect`]       — the in-flight connect the event loop watches
+//! * [`connect`]       — reaching a peer, blocking or in flight
+//! * [`blocking`]      — routing a blocking socket call off the carrier
+//! * [`refusal`]       — the one wording of a refused socket operation
 //!
 //! HTTP is not here: `HttpClient` and its message parsing are written in
 //! Axle, over the byte stream this group exposes — `axle/net/http.axle`
@@ -36,9 +38,11 @@
 
 pub mod addr;
 pub mod async_io;
+pub mod blocking;
 pub mod connect;
 pub mod dns;
 pub mod inet;
+pub mod refusal;
 pub mod server_socket;
 pub mod socket;
 pub mod stream;

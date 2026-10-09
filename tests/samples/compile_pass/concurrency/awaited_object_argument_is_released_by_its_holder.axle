@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// An `async fn` that resolves to a field of its argument (`return h.n;`) hands
+// back an alias into that argument. The argument must outlive the await, so the
+// frame borrows it and the caller keeps it: the frame files no drop for it, and
+// the caller's scope-exit release is the only one it gets. The alternative —
+// the frame releasing it — frees the object the awaited value points into.
+//
+// exit codes:
+//  1 — the awaited alias read a wrong value (the argument was released under it)
+//  3 — the argument outlived its holder (nobody released it)
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Node {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+class Holder {
+    pub(file) n : Node;
+
+    constructor(own n : Node) {
+        self.n = n;
+    }
+}
+
+fn makeHolder(v : i32, ctr : Shared<Counter>) : Holder {
+    return new Holder(new Node(v, ctr));
+}
+
+async fn aliasing(h : Holder) : Node {
+    await Async::sleep(1);
+    return h.n;
+}
+
+fn probe(ctr : Shared<Counter>) : i32 {
+    let h : Holder = makeHolder(4, ctr);
+    let f : Future<Node> = aliasing(h);
+    let n : Node = await f;
+    if (n.v != 4) { return 1; }
+    return 0;
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    let r : i32 = probe(ctr);
+    if (r != 0) { return r; }
+    if (ctr.hits != 1) { return 3; }
+    return 0;
+}

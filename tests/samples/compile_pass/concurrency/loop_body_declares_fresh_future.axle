@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// A handle declared *inside* a loop body is new on every iteration, so the
+// linear analyser's loop replay must not read the re-declaration as a
+// re-consume — this is the ordinary per-iteration `spawn` fan-in.
+//
+// exit codes:
+//  1 — the awaits did not sum what the tasks returned
+//  2 — a handle was consumed by the wrong iteration
+
+fn work(n : i32) : i32 {
+    return n * 2;
+}
+
+fn main() : i32 {
+    let total : i32 = 0;
+    for (i of 0..3) {
+        let t : Future<i32> = spawn work(i);
+        let v : i32 = await t;
+        // A consumed handle answers `isAlive` false.
+        if (t.isAlive()) { return 2; }
+        total = total + v;
+    }
+    if (total != 6) { return 1; }
+    return 0;
+}

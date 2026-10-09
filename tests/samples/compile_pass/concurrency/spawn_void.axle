@@ -1,10 +1,10 @@
 // EXPECTED_EXIT: 7
-// Task<void> — thunk returns 0, discards.join().
+// Future<void> — thunk returns 0, discarded by `await`.
 
 fn noop() : void {}
 
 fn main() : i32 {
-    let f : Task<void> = spawn noop();
-    f.join();
+    let f : Future<void> = spawn noop();
+    await f;
     return 7;
 }

@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// An alias of a `Shared` binding that is read once, as the receiver of the
+// projection being returned, takes no share of its own: the object is kept
+// alive by `cur`. The returned `alias.child` is read out of that object, so it
+// has to be computed before `cur`'s scope-exit decrement frees it — a read
+// after the free sees whatever the allocator wrote over the block.
+//
+// exit codes:
+//  1 — the projection read back the wrong value
+
+class Leaf {
+    pub(file) v : i64;
+
+    constructor(v : i64) {
+        self.v = v;
+    }
+}
+
+class Node {
+    pub(file) child : Shared<Leaf>;
+
+    constructor(c : Shared<Leaf>) {
+        self.child = c;
+    }
+}
+
+fn pick() : Shared<Leaf> {
+    let cur : Shared<Node> = new shared Node(new shared Leaf(7));
+    let alias : Shared<Node> = cur;
+    return alias.child;
+}
+
+fn main() : i32 {
+    let leaf : Shared<Leaf> = pick();
+    // A same-sized allocation lands on the block a wrongly early free returned.
+    let noise : Shared<Node> = new shared Node(new shared Leaf(99));
+    if (leaf.v != 7) { return 1; }
+    return 0;
+}

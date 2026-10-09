@@ -1,0 +1,75 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × `Shared<T>` × pointer-chasing × refcount across threads.
+//
+// One `Shared<Node>` chain built on the main thread is walked by four OS
+// threads at once: every `cur = cur.next` incs and decs the same strong counts,
+// which must be on the atomic path or a walk frees a node `main` still holds.
+// Each walk is folded atomically and cross-checked against `main`'s own walk.
+//
+// exit codes:
+//  1 — main's own sequential walk disagreed with the known chain sum
+//  2 — a worker's walk disagreed with main's sequential walk
+
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+class Node {
+    pub(file) v    : i32;
+    pub(file) next : Shared<Node> | null;
+
+    constructor(val : i32) {
+        self.v = val;
+        self.next = null;
+    }
+}
+
+fn build(n : i32) : Shared<Node> {
+    let head : Shared<Node> = new shared Node(0);
+    let cur : Shared<Node> = head;
+    let i : i32 = 1;
+    while (i < n) {
+        let node : Shared<Node> = new shared Node(i);
+        node.next = cur;
+        cur = node;
+        i = i + 1;
+    }
+    return cur;
+}
+
+fn walk(head : Shared<Node>) : i32 {
+    let sum : i32 = 0;
+    let cur : Shared<Node> | null = head;
+    while (cur != null) {
+        sum = sum + cur.v;
+        cur = cur.next;
+    }
+    return sum;
+}
+
+fn walkInto(head : Shared<Node>, out : AtomicI32) : void {
+    out.addAndGet(walk(head));
+}
+
+fn main() : i32 ! IllegalStateException {
+    let head : Shared<Node> = build(50);
+
+    // Sequential reference walk on the main thread: 0 + 1 + … + 49 = 1225.
+    let reference : i32 = walk(head);
+    if (reference != 1225) { return 1; }
+
+    let total : AtomicI32 = new AtomicI32(0);
+    let a : Thread = Thread::run(walkInto, head, total);
+    let b : Thread = Thread::run(walkInto, head, total);
+    let c : Thread = Thread::run(walkInto, head, total);
+    let d : Thread = Thread::run(walkInto, head, total);
+
+    a.join();
+    b.join();
+    c.join();
+    d.join();
+
+    // The four walks of the same chain must agree with the sequential
+    // one — the cross-check needs no knowledge of the chain's contents.
+    if (total.get() != reference * 4) { return 2; }
+    return 0;
+}

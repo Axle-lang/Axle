@@ -13,6 +13,11 @@
 //! 2. `os_thread::spawn` still primes each of them. A reader that stopped
 //!    being primed is the same defect with the call site left in place.
 //!
+//! And the table is held to the code it names: a row whose file is gone, or no
+//! longer reads the environment, is reported. A row is a licence to read, and
+//! one that matches nothing is room for an unprimed read to return under its
+//! path.
+//!
 //! # One table, both halves
 //!
 //! Each row is a reader **and** the prime that makes it sound. Split across two
@@ -22,7 +27,7 @@
 //! pairs, and the list of readers is a projection of it.
 
 use super::{item_is_test_gated, line_of, Pass};
-use crate::corpus::Corpus;
+use crate::corpus::{Corpus, SourceFile};
 use crate::report::{Finding, Report, Rule};
 
 pub struct EnvReadIsPrimed;
@@ -32,6 +37,10 @@ const RUNTIME: &str = "axle_runtime";
 
 /// The seam's own module: it *describes* the read, it does not make one.
 const SEAM: &str = "ffi/os_env.rs";
+
+/// The seam module's own name — the path segment a caller reaches it through,
+/// and the name a `use` may rename.
+const SEAM_MODULE: &str = "os_env";
 
 /// Where the priming happens.
 const SPAWN: &str = "concurrency/thread/os_thread.rs";
@@ -77,6 +86,13 @@ const TABLE: &[Primed] = &[
         prime_in: "profile",
         prime: "prime",
     },
+    // The carrier pool's size, read when the first `spawn` boots the pool —
+    // a thread creation, primed at the same door as the three above.
+    Primed {
+        file: "host/cpu_count.rs",
+        prime_in: "cpu_count",
+        prime: "prime",
+    },
 ];
 
 impl Pass for EnvReadIsPrimed {
@@ -87,7 +103,13 @@ impl Pass for EnvReadIsPrimed {
     fn run(&self, corpus: &Corpus, report: &mut Report) {
         self.no_third_caller(corpus, report);
         self.spawn_still_primes(corpus, report);
+        self.every_row_still_reads(corpus, report);
     }
+}
+
+/// The repository-relative path with `/` separators on every platform.
+fn slash_path(file: &SourceFile) -> String {
+    file.path.to_string_lossy().replace('\\', "/")
 }
 
 impl EnvReadIsPrimed {
@@ -97,13 +119,11 @@ impl EnvReadIsPrimed {
             if file.crate_name() != Some(RUNTIME) {
                 continue;
             }
-            let path = file.path.to_string_lossy().replace('\\', "/");
+            let path = slash_path(file);
             if path.contains(SEAM) || TABLE.iter().any(|r| path.contains(r.file)) {
                 continue;
             }
-            let mut w = SeamCalls { out: Vec::new() };
-            syn::visit::Visit::visit_file(&mut w, &file.ast);
-            for (line, found) in w.out {
+            for (line, found) in seam_calls(&file.ast) {
                 report.push(Finding {
                     rule: Rule::EnvReadIsNotPrimed,
                     file: file.path.clone(),
@@ -120,10 +140,10 @@ impl EnvReadIsPrimed {
 
     /// Rule 2 — `spawn` still fills every cache the table grants.
     fn spawn_still_primes(&self, corpus: &Corpus, report: &mut Report) {
-        let Some(spawn) = corpus.production().find(|f| {
-            f.crate_name() == Some(RUNTIME)
-                && f.path.to_string_lossy().replace('\\', "/").contains(SPAWN)
-        }) else {
+        let found = corpus
+            .production()
+            .find(|f| f.crate_name() == Some(RUNTIME) && slash_path(f).contains(SPAWN));
+        let Some(spawn) = found else {
             report.push(Finding {
                 rule: Rule::EnvReadIsNotPrimed,
                 file: SPAWN.into(),
@@ -160,11 +180,65 @@ impl EnvReadIsPrimed {
             });
         }
     }
+
+    /// Rule 3 — every row still names a runtime file that reads the
+    /// environment. A row whose file moved or stopped reading licenses
+    /// nothing real, and the next unprimed read written at its path passes
+    /// rule 1 unseen.
+    fn every_row_still_reads(&self, corpus: &Corpus, report: &mut Report) {
+        for row in TABLE {
+            let reads = corpus.production().any(|f| {
+                f.crate_name() == Some(RUNTIME)
+                    && slash_path(f).contains(row.file)
+                    && !seam_calls(&f.ast).is_empty()
+            });
+            if reads {
+                continue;
+            }
+            report.push(Finding {
+                rule: Rule::EnvReadIsNotPrimed,
+                file: row.file.into(),
+                line: 0,
+                found: format!(
+                    "`{}` is a row of the primed table, and no runtime file there reads \
+                     the environment",
+                    row.file
+                ),
+                remedy: "point the row at the file that reads now, or delete the row and \
+                         its prime: the table only names real readers, and a stale row is \
+                         a licence for an unprimed read to come back under its path"
+                    .to_string(),
+            });
+        }
+    }
 }
 
 /// Calls into the environment seam, however the module was brought into scope.
 struct SeamCalls {
+    /// Every name a path may reach the seam through: the module's own name, and
+    /// whatever an aliasing `use` renamed it to (`use …::os_env as env;`).
+    seam_names: Vec<String>,
     out: Vec<(usize, String)>,
+}
+
+/// Every call into the environment seam in one file, however the module was
+/// brought into scope.
+///
+/// Two visits, so an alias is known before any path is matched whatever the
+/// item order: first the names the seam answers to, then the paths reaching
+/// it. Returning the findings, not a collector, means no caller can forget to
+/// drive the second visit and read an empty file as clean.
+fn seam_calls(file: &syn::File) -> Vec<(usize, String)> {
+    let mut aliases = AliasedSeam { out: Vec::new() };
+    syn::visit::Visit::visit_file(&mut aliases, file);
+    let mut seam_names = vec![SEAM_MODULE.to_string()];
+    seam_names.extend(aliases.out);
+    let mut calls = SeamCalls {
+        seam_names,
+        out: Vec::new(),
+    };
+    syn::visit::Visit::visit_file(&mut calls, file);
+    calls.out
 }
 
 impl<'ast> syn::visit::Visit<'ast> for SeamCalls {
@@ -178,9 +252,9 @@ impl<'ast> syn::visit::Visit<'ast> for SeamCalls {
         if let syn::Item::Use(u) = item {
             let mut names = UsedNames { out: Vec::new() };
             syn::visit::visit_item_use(&mut names, u);
-            if names.out.iter().any(|n| n == "os_env") {
+            if names.out.iter().any(|n| n == SEAM_MODULE) {
                 self.out
-                    .push((line_of(u.use_token.span), "use …os_env".to_string()));
+                    .push((line_of(u.use_token.span), format!("use …{SEAM_MODULE}")));
             }
         }
         syn::visit::visit_item(self, item);
@@ -196,9 +270,10 @@ impl<'ast> syn::visit::Visit<'ast> for SeamCalls {
     fn visit_path(&mut self, path: &'ast syn::Path) {
         let segs: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
         if let [.., owner, name] = segs.as_slice() {
-            if owner == "os_env" && READERS.contains(&name.as_str()) {
+            let reaches_the_seam = self.seam_names.iter().any(|seam| seam == owner);
+            if reaches_the_seam && READERS.contains(&name.as_str()) {
                 let line = path.segments.last().map_or(0, |s| line_of(s.ident.span()));
-                self.out.push((line, format!("os_env::{name}")));
+                self.out.push((line, format!("{owner}::{name}")));
             }
         }
         syn::visit::visit_path(self, path);
@@ -211,6 +286,20 @@ struct CalledNames {
 }
 
 impl<'ast> syn::visit::Visit<'ast> for CalledNames {
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        if item_is_test_gated(item) {
+            return;
+        }
+        syn::visit::visit_item(self, item);
+    }
+
+    fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
+        if super::impl_item_is_test_gated(item) {
+            return;
+        }
+        syn::visit::visit_impl_item(self, item);
+    }
+
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
         if let syn::Expr::Path(p) = &*call.func {
             let segs: Vec<String> = p
@@ -229,6 +318,38 @@ impl<'ast> syn::visit::Visit<'ast> for CalledNames {
     }
 }
 
+/// The name an import of the seam was renamed to, in production code.
+///
+/// A rename inside a test-gated item names nothing a production call can reach,
+/// and collecting it would make an unrelated `env` in production read as the
+/// seam.
+struct AliasedSeam {
+    out: Vec<String>,
+}
+
+impl<'ast> syn::visit::Visit<'ast> for AliasedSeam {
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        if item_is_test_gated(item) {
+            return;
+        }
+        syn::visit::visit_item(self, item);
+    }
+
+    fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
+        if super::impl_item_is_test_gated(item) {
+            return;
+        }
+        syn::visit::visit_impl_item(self, item);
+    }
+
+    fn visit_use_rename(&mut self, node: &'ast syn::UseRename) {
+        if node.ident == SEAM_MODULE {
+            self.out.push(node.rename.to_string());
+        }
+        syn::visit::visit_use_rename(self, node);
+    }
+}
+
 /// The last segment of every path a `use` tree names.
 struct UsedNames {
     out: Vec<String>,
@@ -242,5 +363,13 @@ impl<'ast> syn::visit::Visit<'ast> for UsedNames {
 
     fn visit_use_name(&mut self, node: &'ast syn::UseName) {
         self.out.push(node.ident.to_string());
+    }
+
+    /// A rename is its own tree variant, reached by neither visitor above. Only
+    /// the left of the `as` is reported: the right is a fresh local name, and
+    /// flagging it would redden an unrelated module renamed `env`.
+    fn visit_use_rename(&mut self, node: &'ast syn::UseRename) {
+        self.out.push(node.ident.to_string());
+        syn::visit::visit_use_rename(self, node);
     }
 }

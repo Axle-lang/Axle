@@ -42,7 +42,7 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
 
-use axle_hir_facts::call::from_hir::{self, TraitPolicy};
+use axle_hir_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
 use axle_sema_kernel::dataflow;
 
 use crate::hir_analyses::purity;
@@ -51,11 +51,9 @@ use crate::hir_analyses::purity;
 /// never frees. Run once, after `purity` (whose native whitelist this
 /// reads) and `arena_usage` (whose `uses_arena` flag this reads).
 pub(crate) fn run(program: &mut HirProgram) {
-    // Native functions the purity whitelist proved `nofree` (a faithful libm op or
-    // string reader) are trusted; every other native callee may free, so it taints
-    // its caller. This reads the stamped fact codegen reads. Slots stay opaque: a
-    // vtable call this pass cannot expand must taint.
-    let Ok(sites) = from_hir::build(program, TraitPolicy::Opaque) else {
+    // One shared build. Slots stay opaque: this pass does not hold the
+    // dispatch rows, and a vtable call it cannot expand must taint.
+    let Ok(sites) = from_hir::build(program, EdgeSemantics::EverySite, TraitPolicy::Opaque) else {
         // No trustworthy edge, so nothing is proven free-free. Every function
         // keeps whatever `nofree` it already had: the direction that loses
         // hoisting, never soundness.
@@ -262,8 +260,8 @@ impl HirVisit for LocalFree {
             | HirExprKind::UpgradeWeak(_)
             | HirExprKind::Cast(_)
             | HirExprKind::TypeCheck(_)
-            | HirExprKind::TaskIsAlive(_)
-            | HirExprKind::FutureIsDone(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::Closure(_)

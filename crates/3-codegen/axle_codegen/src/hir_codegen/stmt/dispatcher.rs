@@ -121,9 +121,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // before codegen runs; reaching this arm means the check was
         // skipped.
         HirStmtKind::TryResources(_) => Err(internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)),
-        HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { lock, body }) => {
-            synchronized::lower_synchronized(cg, lock.as_ref(), body)
-        }
+        HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt {
+            lock,
+            body,
+            exclusion,
+        }) => synchronized::lower_synchronized(cg, lock, body, *exclusion),
         // `hir_passes::drop_insertion` takes the deferred body over and emits it
         // at every exit of its frame, interleaved LIFO with that frame's releases
         // — the interleaving is why the schedule cannot live here. That pass is

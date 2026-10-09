@@ -7,7 +7,7 @@ The ownership declaration prefixes, index bounds, the flow lattice that tracks c
 | Code | Trigger |
 |---|---|
 | E0281 | `mut<T>` parameter declared but never mutated |
-| E0282 | *(retired, never minted)* refcount op on non-`Shared<T>` operand — the variant exists in `error/code.rs` but no factory raises it |
+| E0282 | *(reserved, never minted)* refcount op on non-`Shared<T>` operand — the variant exists in `error/code.rs` but no factory raises it |
 | E0283 | mutation through a read-only `self` receiver — a field write, or a call to a `mut self` / `own self` method, in a method declared `self` (not `mut self`). Declare the method `mut self` to write the receiver. Raised by `hir_checks::ownership::receiver_mut`; constructors / destructors carry an implicitly mutable receiver and are exempt |
 
 **Retired** : E0280 (`own<T>` consumed twice, counter-based) — superseded by the branch-aware flow walker E0501, which is the live spelling. The E0280 slot is not reused.
@@ -19,7 +19,7 @@ The ownership declaration prefixes, index bounds, the flow lattice that tracks c
 | E0293 | Index proven out of bounds (literal index or static range overflow) |
 | E0294 | Index proven negative |
 
-**Retired** : E0295 — sema's `range_check` accepts silently when the bound cannot be proven, so the diagnostic was never emitted. The slot is reservable for a future opt-in strict-mode bounds check.
+**Not a slot** : E0295 — sema's `range_check` accepts silently when the bound cannot be proven, so no "unprovable index" diagnostic exists and `ErrorCode` has no variant for it. The number is left free for an opt-in strict-mode bounds check.
 
 ## Ownership flow lattice (E0501-E0514)
 
@@ -58,8 +58,8 @@ The E0520-E0522 range stays reserved for dedicated transition diagnostics if tho
 
 | Code | Trigger |
 |---|---|
-| E0509 | `spawn fn(&local, …)` — argument captures a caller-local address; the spawned thread can outlive the caller's frame |
-| E0510 | Double `await` on the same `Future<T>` handle (each handle is a one-shot consumable) |
+| E0509 | `spawn fn(&local, …)` — argument captures a caller-local address; the spawned task runs on its own stack and can outlive the caller's frame |
+| E0510 | Double consumption of the same `Future<T>` handle — a second `await f` or `f.timeout(ms)`; each handle is a one-shot consumable |
 
 ## Iteration (E0517-E0518)
 

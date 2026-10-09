@@ -59,7 +59,7 @@ fn test_every_type_construct_round_trips() {
         "i32 | null",
         "(i32, f64)",
         "(w : i32, h : i32)",
-        "Task<i32>",
+        "Future<i32>",
         "Future<string>",
         "Range<i64>",
         "i32x4",

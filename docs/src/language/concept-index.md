@@ -50,11 +50,12 @@ section covers it.
 | `try` / `catch` / `finally` / `throw` / `!` (error set) / `?` (propagate) | [Language tour → Exceptions](./tour.md#exceptions) · [Error handling](../errors/error-handling.md) |
 | `exception` (declare a throwable type) | [Language tour → Exceptions](./tour.md#exceptions) · [Error handling](../errors/error-handling.md) |
 | `defer` | [Language tour → Deferred cleanup](./tour.md#deferred-cleanup) · [Memory model → defer](../memory/memory.md#defer-for-ad-hoc-cleanup) |
-| `spawn` / `Task<T>` / `.join()` / `.isAlive()` | [Language tour → Concurrency](./tour.md#concurrency) · [Multithreading](../concurrency/multithreading.md) |
-| `async fn` / `Future<T>` / `await` | [Multithreading → Async functions](../concurrency/multithreading.md#async-world-in-practice) |
-| `await all` / `Async::all` (join a `Future<T>[]`) | [Multithreading → Joining a set of futures](../concurrency/multithreading.md) |
-| `Async::sleep(ms)` (cooperative delay) | [Multithreading → Async world](../concurrency/multithreading.md) |
-| `synchronized` block | [Conventions → Concurrency idioms](./conventions.md#concurrency-idioms) · [Concurrency primitives](../concurrency/concurrency-primitives.md) |
+| `spawn` / `Future<T>` / `await` / `.isAlive()` | [Language tour → Concurrency](./tour.md#concurrency) · [Tasks and async → The two worlds](../concurrency/multithreading.md#the-two-worlds) |
+| `async fn` / `Future<T>` / `await` | [Tasks and async → Async world in practice](../concurrency/multithreading.md#async-world-in-practice) |
+| `Thread::run(f, args…)` (create + start) / `Thread::create(f, args…)` then `t.run()` / `.join()` / `.isAlive()` | [Tasks and async → The third backing](../concurrency/multithreading.md#the-third-backing--thread) |
+| `await all` / `Async::all` (join a `Future<T>[]`) | [Tasks and async → Joining a set of futures](../concurrency/multithreading.md#joining-a-set-of-futures--await-all) |
+| `Async::sleep(ms)` (cooperative delay) | [Tasks and async → Async world in practice](../concurrency/multithreading.md#async-world-in-practice) |
+| `synchronized` block | [Conventions → Concurrency idioms](./conventions.md#concurrency-idioms) · [Concurrency primitives → When you actually need a lock](../concurrency/concurrency-primitives.md#when-you-actually-need-a-lock) |
 | `use` (module import) | [Language tour → Modules and imports](./tour.md#modules-and-imports) · [Conventions → Modules and use](./conventions.md#modules-and-use) |
 | `extern "C" fn` (import a symbol) | [FFI → extern "C" fn](../interop/ffi.md#extern-c-fn--link) |
 | `extern "C" fn … { … }` (export a symbol) | [Exporting to C](../interop/exporting.md) |
@@ -82,7 +83,7 @@ section covers it.
 | `T[N]` (fixed-size array) | [Language tour → Primitive types](./tour.md#primitive-types) |
 | `T[]` (dynamic array) | [Language tour → Primitive types](./tour.md#primitive-types) · [Collections recipe](../recipes/collections.md) |
 | `Shared<T>` (refcounted) | [`Shared<T>` reference counting](../memory/shared.md) |
-| `Task<T>` (spawn result) | [Multithreading](../concurrency/multithreading.md) |
+| `Future<T>` (a handle on a result — stackful from `spawn`, coroutine from `async fn`) | [Tasks and async → The two worlds](../concurrency/multithreading.md#the-two-worlds) |
 | `ptr<T>` / `ptr` (raw pointers) | [FFI → ptr](../interop/ffi.md#ptrt-and-ptr) |
 | `(A, B)` / `(w: A, h: B)` (tuple, optionally named) | [Language tour → Tuples](./tour.md#tuples--several-values-one-expression) |
 | Vector types `f32x8`, `i32x4`, … | [SIMD → Vector types](../vectorisation/simd.md#vector-types) |
@@ -99,6 +100,7 @@ section covers it.
 | `@layout(packed)` | Refuse the padding in an `extern "C"` record — a wire format or on-disk header | [FFI → Measuring it](../interop/ffi.md#measuring-it) |
 | `@upsert("probe" \| "slot_read" \| "slot_write" \| "lookup" \| "insert")` | Declare a container method's part, so lookup-then-insert fuses to one probe | [Loop and idiom rewrites → Upsert fusion](../internals/loop-and-idiom-rewrites.md#upsert-fusion--one-probe-where-the-source-spends-two) |
 | `@float(fast \| strict \| contract)` | Per-function float semantics: allow reassociation, forbid it, or allow contraction only | [Annotations → `@float`](../vectorisation/annotations.md#floatfast--strict--contract) |
+| `@inline(always)` / `@inline(never)` | Force a function into every caller, or keep it a call | [Annotations → `@inline`](../vectorisation/annotations.md#inlinealways--never) |
 | `@heat(cold)` | Mark a function cold — never inlined, sized for size rather than speed | [Annotations → `@heat`](../vectorisation/annotations.md#heatcold) |
 | `@target(os = …, arch = …)` | The declaration exists only on the listed targets | [Projects → When only one declaration differs](../getting-started/projects.md#when-only-one-declaration-differs) |
 
@@ -154,7 +156,7 @@ section covers it.
 | `E0281`–`E0282` | Ownership declaration (`mut` never mutated, refcount op on non-`Shared<T>`) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0293`–`E0294` | Bounds analysis | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0501`–`E0508` | Ownership flow lattice (use-after-move, refcount imbalance) | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0509`–`E0510` | Concurrency (`spawn` borrow, double join / await) | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0509`–`E0510` | Concurrency (`spawn` borrow, a handle consumed twice) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0511` | `Closeable` local without `close()` | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0517` | `for … of` iterable that is neither a range nor an array | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0520`–`E0522` | *(reserved, not emitted)* `Shared::wrap` / `Shared::try_unwrap` transitions | [Reading compiler errors](../errors/errors.md#code-ranges) |
@@ -169,8 +171,8 @@ section covers it.
 | `E0708` | `getUnchecked` / `setUnchecked`, or an unchecked word access, outside an `unsafe { }` block | [FFI — unchecked array access](../interop/ffi.md) |
 | `E0763` | A word access whose buffer is not a byte-array variable or field | [FFI — word access](../interop/ffi.md) |
 | `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0719`, `E0721`–`E0726`, `E0728`–`E0729` | Concurrency verbs + async structural gates + handle portability | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0738`–`E0739` | `Async::all` / `await all` operand and arity | [Multithreading → `await all`](../concurrency/multithreading.md) |
+| `E0719`, `E0721`–`E0726`, `E0728`–`E0729`, `E0767`, `E0769` | Concurrency verbs + async structural gates + handle portability + an `async fn` reaching a frame that parks + a task outliving a value it borrows | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0738`–`E0739` | `Async::all` / `await all` operand and arity | [Tasks and async → Joining a set of futures](../concurrency/multithreading.md#joining-a-set-of-futures--await-all) |
 | `E0714`–`E0718` | SIMD method dispatch | [SIMD → Errors](../vectorisation/simd.md#errors-you-might-see) |
 
 ## Editor and tooling

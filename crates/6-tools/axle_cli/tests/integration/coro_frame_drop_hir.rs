@@ -13,6 +13,7 @@
 //! walks.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
 use super::support::{emit_hir, emit_ir_raw, workspace_root};
 
@@ -21,6 +22,9 @@ const RELEASE: &str = "drop_owned";
 
 const SAMPLE: &str =
     "tests/samples/compile_pass/concurrency/async_cancel_releases_owned_frame_field.axle";
+
+/// A join cancelled by `.timeout`; its frame's one owned slot is the collector.
+const JOIN_SAMPLE: &str = "tests/samples/compile_pass/concurrency/await_all_timeout_cancel.axle";
 
 /// The body of the named function in an HIR dump.
 fn coroutine_body(name: &str) -> String {
@@ -100,4 +104,60 @@ fn test_the_owned_frame_field_reaches_the_teardown_descriptor() {
         ir.contains("x { i64, i64, ptr }"),
         "the descriptor entries carry an offset, a kind and a destructor — IR:\n{ir}"
     );
+}
+
+/// A join frame reaches the teardown with its collector slot, paired with the
+/// collector's release kind.
+///
+/// A join cancelled mid-suspend runs no terminal step, so the descriptor is the
+/// collector's sole release. The sample's run half catches the converse: a slot
+/// left non-null after a terminal step, freed twice.
+#[test]
+fn test_the_join_frame_descriptor_names_its_collector() {
+    let path = workspace_root().join(JOIN_SAMPLE);
+    let ir = emit_ir_raw(&path, OptLevel::O0).unwrap_or_else(|e| panic!("{JOIN_SAMPLE}: {e}"));
+    let line = ir
+        .lines()
+        .find(|l| l.contains("@axle.join.frame.drops"))
+        .unwrap_or_else(|| panic!("the join frame must carry a teardown descriptor — IR:\n{ir}"));
+    let entry = format!("i64 8, i64 {}", axle_common::abi::ASYNC_DROP_JOIN_STATE);
+    assert!(
+        line.contains(&entry),
+        "the collector slot (offset 8) carries the collector's release — line:\n{line}"
+    );
+    // A descriptor built and never handed to `axle_coro_create` would satisfy
+    // the entry assertions above and still leak on every cancel.
+    assert!(
+        ir.matches("@axle.join.frame.drops").count() >= 2,
+        "the descriptor must reach the `axle_coro_create` call, not only be \
+         defined — IR:\n{ir}"
+    );
+}
+
+/// The join-resume reads the collector's results in place and reclaims the
+/// collector without a verdict of its own.
+///
+/// The collector owns the results buffer and knows whether the join threw, so
+/// the finish call carries the collector and nothing else.
+#[test]
+fn test_the_join_resume_reads_results_in_place_and_finishes_without_a_verdict() {
+    let path = workspace_root().join(JOIN_SAMPLE);
+    let ir = emit_ir_raw(&path, OptLevel::O0).unwrap_or_else(|e| panic!("{JOIN_SAMPLE}: {e}"));
+    let results = format!("@{}(", symbol::JOIN_RESULTS);
+    assert!(
+        ir.contains(&results),
+        "the resume must read the results off the collector — IR:\n{ir}"
+    );
+    let finish = format!("@{}(", symbol::JOIN_FINISH);
+    let finish_lines: Vec<&str> = ir.lines().filter(|l| l.contains(&finish)).collect();
+    assert!(
+        !finish_lines.is_empty(),
+        "the resume must reclaim the collector — IR:\n{ir}"
+    );
+    for line in finish_lines {
+        assert!(
+            !line.contains(", i64"),
+            "the finish takes the collector alone — line:\n{line}"
+        );
+    }
 }

@@ -40,7 +40,7 @@ missed on one of them and silently take its default there. A field added to
 
 | Field | Role |
 |---|---|
-| `is_stdlib_module: bool` | relaxations for stdlib `.axle` source. Not the predicate for the *isolation* ones — see below |
+| `is_stdlib_module: bool` | relaxations for stdlib `.axle` source, the annotation vocabulary among them (`LoweringOptions::annotations` derives it rather than storing a copy, so the two cannot disagree). Not the predicate for the *isolation* ones — see below |
 | `module_path: Option<String>` | the module this source declares its types under; stamped onto each into `HirProgram::type_modules` so a name written into LLVM metadata survives the stdlib's per-module bitcode merge |
 | `inline_trivial: bool` | gate for the post-check `inline_trivial` transform |
 | `disabled_transforms: Vec<Transform>` | transforms to run without, for pass attribution |
@@ -58,7 +58,7 @@ Survives the whole sema run.
 | `program: HirProgram` | the HIR being built |
 | `errors: Vec<SemanticError>` | accumulated diagnostics |
 | `naming: NamingCache` | grouped ids + signatures; `naming.ids.freeze()` runs after the body-lowering pass (which may still register nested-function names) and before the blocking checks / analyses |
-| `stdlib_meta: StdlibMetadata` | empty by `new()`; populated via `with_stdlib_metadata(meta)` (production) or injected by tests |
+| `stdlib_meta: Arc<StdlibMetadata>` | empty by `new()`; populated via `with_stdlib_metadata(meta)` (production) or injected by tests |
 | `node_ids: NodeIdAllocator` | the `HirNodeId` minter, exposed through the `axle_hir::NodeBuilder` impl — the same allocator type the post-lowering passes use, so both halves of sema share one fresh-id mechanism |
 | `type_param_scope: Vec<String>` | the generic type params in scope at this point in the walk; push/pop balanced via `with_type_param_scope` |
 | `current_module: ModuleKey` | the module whose declarations are being lowered — set once per top-level declaration by the walk. The per-declaration half of the workspace state; its per-crate companion lives on `crate_ctx` (see below) |
@@ -177,7 +177,7 @@ reader-level guard per site — each shown red against `is_stdlib_module` alone.
 | `unsafe_depth: u32` | lexical nesting depth of `unsafe { … }` blocks; `> 0` permits raw-pointer ops (deref of `ptr<T>`, `i64 ↔ ptr` casts), else they are rejected with **E0707**. Per-function so a nested `fn` does not inherit the marker |
 | `expected_lambda_sig: Option<FunctionSig>` | expected signature for the next lambda expression lowered; `take()`n by `lambda::check` to type an untyped lambda parameter from context |
 | `const_bool_locals: HashMap<LocalId, bool>` | compile-time `bool` value of each `const` boolean local; read by bool-`match` exhaustiveness (see [`match-lowering.md`](match-lowering.md)) |
-| `rebound_names: HashSet<String>` | every name a whole-binding write in this body can reach — `a = …`, `a += …`, `a++`, `&a`. Read off the AST before the walk starts, because both readers decide at the **declaration**: the array slot shape (`var_decl::promote_array_size`) and whether the binding carries its initialiser's range (see [`../typing/bounds-analysis.md`](../typing/bounds-analysis.md) §"Tier 0"). Answered by name, so homonyms in sibling scopes share the answer — a false *yes* costs a promotion or a range, a false *no* is unsound |
+| `rebound_names: HashSet<String>` | every name a whole-binding write in this body can reach — `a = …`, `a += …`, `a++`, `&a`. Read off the AST before the walk starts, because both readers decide at the **declaration**: the array slot shape (`var_decl::promote_array_size`) and whether the binding carries its initialiser's range (see [`../typing/bounds-analysis.md`](../typing/bounds-analysis.md#tier-0--what-infer-and-propagate-know)). Answered by name, so homonyms in sibling scopes share the answer — a false *yes* costs a promotion or a range, a false *no* is unsound |
 | `lambda_depth: u32` | lexical nesting depth of lambda bodies; `> 0` at a lambda's `check` marks a nested capturing closure, rejected with **E0700** |
 
 ## Nested-function lowering: snapshot / restore

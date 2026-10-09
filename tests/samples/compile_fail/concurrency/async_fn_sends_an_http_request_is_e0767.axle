@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0767
+// `HttpRequest.get` is Axle: it reaches the socket's blocking connect through
+// a helper in another stdlib module, and that connect parks the calling task.
+// The wait has to cross the module boundary inside the stdlib build, or the
+// verb would be exported as one that never parks and this would compile.
+
+use std::concurrent::Async;
+use std::net::{HttpRequest, HttpResponse};
+
+async fn fetch(r : HttpRequest) : i32 ! IOException {
+    await Async::sleep(1);
+    let response : HttpResponse = r.get();
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

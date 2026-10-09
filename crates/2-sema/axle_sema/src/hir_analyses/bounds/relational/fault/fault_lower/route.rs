@@ -80,9 +80,7 @@ impl Lower<'_> {
             }
             HirStmtKind::TryResources(tr) => self.block(&mut tr.body, guards),
             HirStmtKind::Synchronized(sy) => {
-                if let Some(lock) = &mut sy.lock {
-                    self.expr(lock, guards);
-                }
+                self.expr(&mut sy.lock, guards);
                 self.block(&mut sy.body, guards);
             }
             HirStmtKind::Block(b) => self.block(b, guards),

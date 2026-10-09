@@ -7,19 +7,19 @@
 //!
 //! # Why this is a crate and not a module of `axle_runtime`
 //!
-//! Two reasons, and the second is the one that made it move.
+//! Two reasons, and the second is the one that decides it.
 //!
 //! **A staticlib bundles one object per crate, and the linker includes
 //! objects.** That is the same argument `axle_tls` makes: a program that names
 //! no `axle_reactor_*` symbol links none of this.
 //!
-//! **And it is the whole of `axle_runtime`'s dependency on `std`.** The
-//! runtime is being taken to `#![no_std]` so that a compiled Axle program
-//! carries no Rust standard library — no panic hook, no DWARF backtrace
-//! reader, no symbol demangler, none of which a stripped binary can use.
-//! `polling` reaches `std`, so as long as it sat in the runtime's dependency
-//! graph the runtime could never get there. Reached across a C boundary
-//! instead, by symbol, it is invisible to that graph.
+//! **And it would be `axle_runtime`'s one path into the half of `std` a
+//! program must not carry.** The runtime keeps out of every compiled Axle
+//! program the `std` modules that link the panic hook, the DWARF backtrace
+//! reader and the symbol demangler — none of which a stripped binary can use —
+//! and an `axle_internal_lint` rule holds that line. `polling` reaches them, so
+//! in the runtime's dependency graph it would put them back. Reached across a
+//! C boundary instead, by symbol, it is invisible to that graph.
 //!
 //! The same boundary makes the queue **swappable**: replacing `polling` with a
 //! hand-written epoll / kqueue / IOCP changes this crate and not one line of
@@ -27,9 +27,14 @@
 //!
 //! # Entry / exit invariants
 //!
-//! Entry: every function here is an `extern "C"` entry point reached from
-//! `axle_runtime::io_poller` on the thread that owns the queue. Handles are
-//! the caller's, live for the call, and disarmed before they are closed.
+//! Entry: every function here is an `extern "C"` entry point. The runtime's
+//! `io_poller` reaches them all, on the thread that owns the queue; the stdlib
+//! socket seam never calls them, it goes through the runtime's io entries: a
+//! release drops the calling thread's registration, an abandon posts the close
+//! to every event-loop thread so each settles what it armed. Handles are
+//! the caller's, live for the call, and a descriptor's registration goes with
+//! it: the runtime releases a settled operation's key as it settles, and the
+//! whole registration before the descriptor is closed.
 //!
 //! Exit: **every answer is total.** Nothing here panics, raises, or unwinds —
 //! a panic crossing a C boundary is undefined behaviour, and the operating
@@ -39,13 +44,21 @@
 //! parking it on a notification that cannot come.
 
 mod platform;
+mod poller;
 mod queue;
 mod slot;
+mod waiters;
 
+use core::ffi::c_void;
+use core::ptr;
 use std::slice;
+use std::sync::Arc;
 use std::time::Duration;
 
+use polling::Poller;
+
 use queue::Watch;
+use waiters::Direction;
 
 /// A raw socket handle as it crosses the C boundary.
 ///
@@ -80,29 +93,70 @@ fn code_of(watch: Watch) -> i32 {
 /// Answers [`REACTOR_WATCHING`] or [`REACTOR_UNWATCHED`].
 #[no_mangle]
 pub extern "C" fn axle_reactor_arm(key: i64, socket: RawSocket, writable: i32) -> i32 {
-    code_of(queue::arm(key, socket, writable != 0))
+    code_of(queue::arm(key, socket, Direction::of_writable(writable)))
 }
 
 /// Re-point `socket`'s registration after a oneshot fired without completing
 /// the operation. Same answers as [`axle_reactor_arm`].
+///
+/// `key` must be one armed on `socket`; any other is refused. `writable` is
+/// carried for the seam's shape and ignored: a held key keeps the direction it
+/// armed with.
 #[no_mangle]
-pub extern "C" fn axle_reactor_rearm(key: i64, socket: RawSocket, writable: i32) -> i32 {
-    code_of(queue::rearm(key, socket, writable != 0))
+pub extern "C" fn axle_reactor_rearm(key: i64, socket: RawSocket, _writable: i32) -> i32 {
+    code_of(queue::rearm(key, socket))
 }
 
-/// Drop `socket`'s registration — the operation settled or was cancelled.
-/// Idempotent.
+/// Drop `socket`'s registration — every key armed on it — once the descriptor
+/// is abandoned as a whole. Idempotent.
 #[no_mangle]
 pub extern "C" fn axle_reactor_disarm(socket: RawSocket) {
     queue::disarm(socket);
 }
 
-/// Forget a registration the queue already dropped on its own, after a
-/// re-point it refused. Distinct from [`axle_reactor_disarm`] because the
-/// delete that would key that one's bookkeeping fails here too.
+/// Drop **one** key's registration on `socket`: that operation settled or was
+/// cancelled, and the descriptor keeps its other waiters.
+///
+/// The last key of a descriptor is what unregisters it — closer to
+/// [`axle_reactor_disarm`], which abandons the whole set at once. Idempotent.
 #[no_mangle]
-pub extern "C" fn axle_reactor_forget_dropped(socket: RawSocket) {
-    queue::forget_dropped(socket);
+pub extern "C" fn axle_reactor_disarm_key(key: i64, socket: RawSocket) {
+    queue::disarm_key(key, socket);
+}
+
+/// Forget a registration the queue already dropped on its own, after a re-point
+/// it refused, and hand the caller every key the descriptor still held.
+///
+/// The queue dropped the descriptor whole, so those keys are unwatched too: the
+/// caller settles each, because readiness is the only thing that ever attempts a
+/// pending IO future again. The answer is the count the descriptor held; the
+/// keys are written and dropped only when `cap` holds all of them. A null `out`,
+/// a negative `cap`, or one smaller than the count answers the count alone and
+/// drops nothing, so the caller sizes its buffer from it and calls again.
+///
+/// Distinct from [`axle_reactor_disarm`] because the delete that would key that
+/// one's bookkeeping fails here too.
+///
+/// # Safety
+///
+/// `out` must be null, or point at `cap` writable, aligned `i64`s that stay
+/// valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn axle_reactor_forget_dropped(
+    socket: RawSocket,
+    out: *mut i64,
+    cap: i64,
+) -> i64 {
+    if out.is_null() {
+        return i64::try_from(queue::keys_armed_on(socket)).unwrap_or(i64::MAX);
+    }
+    let Ok(cap) = usize::try_from(cap) else {
+        return i64::try_from(queue::keys_armed_on(socket)).unwrap_or(i64::MAX);
+    };
+    // SAFETY: the caller's obligation above — `cap` writable, aligned `i64`s,
+    // live for the call, and this borrow ends with it.
+    let buffer = unsafe { slice::from_raw_parts_mut(out, cap) };
+    i64::try_from(queue::forget_dropped_into(socket, buffer)).unwrap_or(i64::MAX)
 }
 
 /// Non-zero while at least one registration is live on this thread's queue.
@@ -112,6 +166,18 @@ pub extern "C" fn axle_reactor_forget_dropped(socket: RawSocket) {
 #[no_mangle]
 pub extern "C" fn axle_reactor_has_armed() -> i32 {
     i32::from(queue::has_armed())
+}
+
+/// Whether this thread's queue still resolves `key` — its own waiter, or the
+/// word a live registration is named by.
+///
+/// The question a round asks before filing a pending operation back: readiness
+/// is the only thing that ever attempts one, so a key the queue no longer holds
+/// is one no event will name, and the operation has to be settled instead of
+/// parked again.
+#[no_mangle]
+pub extern "C" fn axle_reactor_is_armed(key: i64) -> i32 {
+    i32::from(queue::is_armed(key))
 }
 
 /// Block up to `timeout_nanos` for registered IO to become ready, writing each
@@ -139,6 +205,49 @@ pub unsafe extern "C" fn axle_reactor_wait(timeout_nanos: u64, out: *mut i64, ca
     // live for the call, and this borrow ends with it.
     let buffer = unsafe { slice::from_raw_parts_mut(out, cap) };
     queue::wait(Duration::from_nanos(timeout_nanos), buffer) as i64
+}
+
+/// A handle another thread wakes this thread's [`axle_reactor_wait`] with, or
+/// null when this thread has no queue. The caller owns one reference and gives
+/// it back with [`axle_reactor_notifier_release`].
+#[no_mangle]
+pub extern "C" fn axle_reactor_notifier() -> *const c_void {
+    poller::notifier().map_or(ptr::null(), |poller| Arc::into_raw(poller).cast())
+}
+
+/// Wake the wait `notifier` names: the one in progress, or — if none is — the
+/// next, so a notify that lands before the wait begins is not lost.
+///
+/// A refused notify is not reported: the waiter's own timeout is what bounds it,
+/// and there is nothing a caller could do but wait for that.
+///
+/// # Safety
+///
+/// `notifier` must be null, or a handle [`axle_reactor_notifier`] answered and
+/// [`axle_reactor_notifier_release`] has not yet been given.
+#[no_mangle]
+pub unsafe extern "C" fn axle_reactor_notify(notifier: *const c_void) {
+    // SAFETY: the caller's obligation above — a live reference this crate
+    // handed out, so the queue behind it is open.
+    if let Some(poller) = unsafe { notifier.cast::<Poller>().as_ref() } {
+        let _ = poller.notify();
+    }
+}
+
+/// Give back the reference [`axle_reactor_notifier`] handed out.
+///
+/// # Safety
+///
+/// `notifier` must be null, or a handle [`axle_reactor_notifier`] answered, and
+/// each is released once.
+#[no_mangle]
+pub unsafe extern "C" fn axle_reactor_notifier_release(notifier: *const c_void) {
+    if notifier.is_null() {
+        return;
+    }
+    // SAFETY: the caller's obligation above — the pointer came from
+    // `Arc::into_raw` in `axle_reactor_notifier` and is consumed here once.
+    drop(unsafe { Arc::from_raw(notifier.cast::<Poller>()) });
 }
 
 /// Close this thread's queue and release its event buffer.
@@ -184,6 +293,67 @@ mod tests {
         unsafe {
             assert_eq!(axle_reactor_wait(0, out.as_mut_ptr(), 0), 0);
             assert_eq!(axle_reactor_wait(0, out.as_mut_ptr(), -1), 0);
+        }
+    }
+
+    /// A notify from another thread ends a wait long before its timeout: the
+    /// one thing that lets a carrier parked on its queue hear of work that is
+    /// not a descriptor.
+    #[test]
+    fn test_a_notify_from_another_thread_ends_a_wait_before_its_timeout() {
+        let notifier = axle_reactor_notifier();
+        assert!(!notifier.is_null(), "this thread opens a queue");
+        let address = notifier as usize;
+        let waker = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            // SAFETY: the handle is released only after this thread is joined.
+            unsafe { axle_reactor_notify(address as *const c_void) };
+        });
+        let mut out = [0i64; 4];
+        let started = std::time::Instant::now();
+        // SAFETY: `out` is live and `cap` is its length.
+        let ready = unsafe { axle_reactor_wait(5_000_000_000, out.as_mut_ptr(), 4) };
+        let waited = started.elapsed();
+        waker.join().expect("the waker thread joins");
+        assert_eq!(ready, 0, "a notify names no key");
+        assert!(
+            waited < Duration::from_secs(2),
+            "the wait ran to its timeout instead of ending on the notify: {waited:?}"
+        );
+        // SAFETY: the handle came from `axle_reactor_notifier` and is released once.
+        unsafe { axle_reactor_notifier_release(notifier) };
+        axle_reactor_teardown();
+    }
+
+    /// A notify that lands before the wait begins is not lost: the next wait
+    /// returns at once. A producer notifies between the moment the waiter
+    /// decides to park and the moment it blocks.
+    #[test]
+    fn test_a_notify_before_the_wait_makes_the_next_wait_return() {
+        let notifier = axle_reactor_notifier();
+        assert!(!notifier.is_null(), "this thread opens a queue");
+        // SAFETY: `notifier` is live, from `axle_reactor_notifier`.
+        unsafe { axle_reactor_notify(notifier) };
+        let mut out = [0i64; 4];
+        let started = std::time::Instant::now();
+        // SAFETY: `out` is live and `cap` is its length.
+        unsafe { axle_reactor_wait(5_000_000_000, out.as_mut_ptr(), 4) };
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "the notify sent ahead of the wait was lost"
+        );
+        // SAFETY: released once, as above.
+        unsafe { axle_reactor_notifier_release(notifier) };
+        axle_reactor_teardown();
+    }
+
+    /// A null handle is refused quietly on every door that takes one.
+    #[test]
+    fn test_a_null_notifier_is_ignored() {
+        // SAFETY: null is the documented "nothing to do" form.
+        unsafe {
+            axle_reactor_notify(ptr::null());
+            axle_reactor_notifier_release(ptr::null());
         }
     }
 

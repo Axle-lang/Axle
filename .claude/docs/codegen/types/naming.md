@@ -1,8 +1,11 @@
 # Naming — `qualify` / `ctor_of` / `dtor_of` / `llvm_name`
 
 `axle_hir::naming` (`crates/0-base/axle_hir/src/naming.rs`) carries the name
-mangling helpers shared by sema and codegen. **Never hand-mangled** at
-the call site.
+mangling helpers shared by sema and codegen. Its sibling
+`crates/0-base/axle_hir/src/naming/handles.rs` carries the compiler-recognised
+method names of stdlib handle classes (`THREAD_RUN_METHOD`,
+`CLOSEABLE_TRAIT_NAME`, …), re-exported through `naming` so a caller never
+names the sibling. **Never hand-mangled** at the call site.
 
 Two separators, deliberately distinct: the **HIR key** uses `::`
 (`QUALIFIED_SEP`); the **LLVM symbol** uses `.` (`LLVM_SEP`). A class
@@ -42,8 +45,11 @@ Constants: `CTOR_SUFFIX` (`"::__ctor"`), `CTOR_NAME` (`"__ctor"`),
 `TRAIT_BOX_FIELD` (`"value"`),
 `SELF_PARAM_NAME` (`"self"` — the implicit receiver param, matched
 verbatim by `hir_codegen::functions` to locate `current_self`),
-`TASK_TYPE_NAME` / `FUTURE_TYPE_NAME` / `SHARED_TYPE_NAME` /
-`WEAK_TYPE_NAME` (the built-in generic wrappers).
+`FUTURE_TYPE_NAME` / `SHARED_TYPE_NAME` /
+`WEAK_TYPE_NAME` (the built-in generic wrappers), `THREAD_TYPE_NAME`
+(`"Thread"` — the class whose `run` / `create` statics the launch recogniser
+matches, beside `handles.rs`'s `THREAD_RUN_METHOD` / `THREAD_CREATE_METHOD` /
+`THREAD_JOIN_METHOD`).
 
 **Checked-exception / cross-crate-resolution constants** (drive the sema
 exception checks, not codegen mangling): `CLOSEABLE_TRAIT_NAME`
@@ -71,7 +77,7 @@ With `axle_hir::naming::ctor_of`, the change is local to one function. `grep` va
 
 ## Convention enforcement
 
-Hand-typed mangling patterns (a literal `"::__ctor"`, an inline `format!("{}::…", class)`) are caught in review: `@reviewer` flags any call site that builds a mangled name itself instead of going through an `axle_hir::naming::*` factory. A roadmap item in `.claude/roadmap/README.md` tracks promoting this to a mechanical grep-gate.
+Hand-typed mangling patterns (a literal `"::__ctor"`, an inline `format!("{}::…", class)`) are caught in review: `@reviewer` flags any call site that builds a mangled name itself instead of going through an `axle_hir::naming::*` factory. No mechanical gate holds it.
 
 ## See also
 

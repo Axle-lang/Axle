@@ -24,19 +24,23 @@
 //! What each of them is for:
 //!
 //! - [`Mutex`] — the offload pool's job queue, a spawned thread's outcome
-//!   slot, and (as the bare [`RawMutex`]) each entry of the `synchronized`
-//!   registry, which layers re-entrance on top.
+//!   slot, and the state behind every task-aware primitive of
+//!   [`crate::wait`], which park a task where these would park a thread.
 //! - [`RwLock`] — the exception-class registry: written once per class as a
 //!   program starts, read on every native throw thereafter.
 //! - [`Condvar`] — the offload pool's two parks, one for a worker waiting on
 //!   work and one for the event loop waiting on a completion.
+//! - [`oneshot`] — one value handed from a thread to the thread waiting for it
+//!   under a deadline: the resolver `std/net` bounds a lookup with.
+//! - [`PublishOnce`] — a process-wide value built on first demand and read
+//!   without a lock after: the carrier pool and the offload pool.
 
 #[cfg(windows)]
-#[path = "sys_windows.rs"]
+#[path = "platform/windows.rs"]
 mod sys;
 
 #[cfg(all(unix, not(windows)))]
-#[path = "sys_unix.rs"]
+#[path = "platform/unix.rs"]
 mod sys;
 
 // A target with neither seam reaches this, and the message names the file to
@@ -44,23 +48,25 @@ mod sys;
 // the offload pool and the exception registry are built on them.
 #[cfg(not(any(windows, unix)))]
 compile_error!(
-    "axle_runtime: sync has no lock primitives for this target — add a `sys_*.rs` seam beside the windows and unix ones"
+    "axle_runtime: sync has no lock primitives for this target — add a `platform/*.rs` seam beside the windows and unix ones"
 );
 
-mod channel;
+#[path = "primitives/condvar.rs"]
 mod condvar;
+#[path = "primitives/mutex.rs"]
 mod mutex;
-mod reentrant;
+#[path = "primitives/oneshot.rs"]
+mod oneshot;
+#[path = "primitives/publish_once.rs"]
+mod publish_once;
+#[path = "primitives/rwlock.rs"]
 mod rwlock;
+#[path = "platform/thread_id.rs"]
 mod thread_id;
 
-pub use channel::{
-    bounded, unbounded, Receiver, RecvError, RecvTimeoutError, SendError, Sender, TryRecvError,
-    TrySendError,
-};
 pub use condvar::Condvar;
 pub use mutex::{Mutex, RawMutex};
-pub use reentrant::ReentrantMutex;
+pub use oneshot::{oneshot, OneshotReceiver, OneshotSender};
+pub(crate) use publish_once::PublishOnce;
 pub use rwlock::RwLock;
-pub use sys::RawRwLock;
 pub(crate) use thread_id::current_tid;

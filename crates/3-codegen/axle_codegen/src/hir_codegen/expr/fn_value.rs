@@ -113,28 +113,30 @@ fn adapter_for<'ctx, 'hir>(
     // only by its `Function`, never a HIR `FunctionId`, so it must stay
     // out of the frozen `mcg.functions` index — a push there would shift every
     // `FunctionId.0` pass 3 relies on.
-    let synth = SynthFn::open(
-        &cg.ir(),
-        &cg.mcg.module,
-        SynthFnPlan {
-            name: &name,
-            signature: adapter_ty,
-            entry: LL_ENTRY_BB,
-        },
-    )?;
-    let adapter = synth.function();
+    cg.emit_under_fresh_state(|cg| {
+        let synth = SynthFn::open(
+            &cg.ir(),
+            &cg.mcg.module,
+            SynthFnPlan {
+                name: &name,
+                signature: adapter_ty,
+                entry: LL_ENTRY_BB,
+            },
+        )?;
+        let adapter = synth.function();
 
-    // Forward every real parameter (adapter slots 0..n), skipping the
-    // ignored trailing env at slot n.
-    let mut forwarded = CallArgs::with_capacity(real_params.len());
-    for i in 0..real_params.len() {
-        forwarded.push(calls::nth_param(adapter, i)?);
-    }
-    let site = cg.ir().call(real_fn, &forwarded, LL_CALL)?;
-    match downcast::call_site_basic(site) {
-        Some(v) => cg.ir().ret(Some(v))?,
-        None => cg.ir().ret(None)?,
-    };
+        // Forward every real parameter (adapter slots 0..n), skipping the
+        // ignored trailing env at slot n.
+        let mut forwarded = CallArgs::with_capacity(real_params.len());
+        for i in 0..real_params.len() {
+            forwarded.push(calls::nth_param(adapter, i)?);
+        }
+        let site = cg.ir().call(real_fn, &forwarded, LL_CALL)?;
+        match downcast::call_site_basic(site) {
+            Some(v) => cg.ir().ret(Some(v))?,
+            None => cg.ir().ret(None)?,
+        };
 
-    Ok(synth.close(&cg.ir()))
+        Ok(synth.close(&cg.ir()))
+    })
 }

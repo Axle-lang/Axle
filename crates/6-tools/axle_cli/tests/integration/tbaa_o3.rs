@@ -22,13 +22,14 @@
 //! asserts on reassembled *content* rather than on a length.
 
 use std::path::Path;
-use std::process::{self, Command};
+use std::process;
 use std::time::{self, SystemTime};
 use std::{env, fs};
 
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
 use axle_codegen::OptLevel;
 
+use super::run::{run_under_watchdog, RunOutcome, RUN_TIMEOUT};
 use super::support::workspace_root;
 
 /// Samples (relative to `tests/samples/compile_pass/`) that exercise
@@ -84,11 +85,18 @@ fn build_o3_and_run(sample: &Path) -> Result<Option<i32>, String> {
         opts,
     )
     .map_err(|()| format!("O3 compile failed for {}", sample.display()))?;
-    let status = Command::new(&exe)
-        .status()
-        .map_err(|e| format!("spawn {}: {e}", exe.display()))?;
+    let outcome = run_under_watchdog(&exe, RUN_TIMEOUT);
     let _ = fs::remove_file(&exe);
-    Ok(status.code())
+    match outcome {
+        RunOutcome::Exited { code, .. } => Ok(code),
+        // A sample that does not terminate is a failure with a name, not a
+        // suite that stops.
+        RunOutcome::TimedOut => Err(format!(
+            "{} did not terminate within {}s and was killed",
+            sample.display(),
+            RUN_TIMEOUT.as_secs()
+        )),
+    }
 }
 
 /// Every curated field sample must still exit `0` when built at `-O3`,

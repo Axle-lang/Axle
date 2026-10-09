@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 5
+// A task already holding a read lock takes a second one while a writer waits
+// for the first: the writer is waiting on that very hold, so queueing the
+// second read behind the writer would leave both waiting forever.
+//
+// exit codes:
+//  1 — the writer never got the lock once the reader left
+//  5 — the reader re-entered, released both holds, and the writer went
+use std::concurrent::Async;
+use std::concurrent::AtomicI32;
+use std::concurrent::ReadWriteLock;
+use std::concurrent::UnboundedChannel;
+
+fn reader(rw : ReadWriteLock, gate : UnboundedChannel, inside : AtomicI32) : i32 ! InterruptedException, IllegalStateException {
+    rw.readLock();
+    inside.set(1);
+    let v : i32 = gate.receive();
+    rw.readLock();
+    rw.readUnlock();
+    rw.readUnlock();
+    return v;
+}
+
+fn writer(rw : ReadWriteLock, wrote : AtomicI32) : i32 ! IllegalStateException {
+    rw.writeLock();
+    wrote.set(1);
+    rw.writeUnlock();
+    return 0;
+}
+
+fn main() : i32 ! InterruptedException, IllegalStateException {
+    let rw : ReadWriteLock = new ReadWriteLock();
+    let gate : UnboundedChannel = new UnboundedChannel();
+    let inside : AtomicI32 = new AtomicI32(0);
+    let wrote : AtomicI32 = new AtomicI32(0);
+    let r : Future<i32> = spawn reader(rw, gate, inside);
+    while (inside.get() == 0) {
+        await Async::sleep(1);
+    }
+    let w : Future<i32> = spawn writer(rw, wrote);
+    // A read refused to a frame that holds none means the writer is in line.
+    while (rw.tryReadLock()) {
+        rw.readUnlock();
+        await Async::sleep(1);
+    }
+    gate.send(5);
+    let v : i32 = await r;
+    await w;
+    if (wrote.get() != 1) { return 1; }
+    return v;
+}

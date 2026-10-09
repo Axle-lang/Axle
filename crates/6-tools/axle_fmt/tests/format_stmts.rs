@@ -127,14 +127,10 @@ fn test_try_resources_single_binding() {
 }
 
 #[test]
-fn test_synchronized_with_and_without_lock_expression() {
+fn test_synchronized_with_lock_expression() {
     assert_formats(
         "fn f(l : Object) : void { synchronized(l){let x=1;} }\n",
         "fn f(l : Object) : void {\n    synchronized (l) {\n        let x = 1;\n    }\n}\n",
-    );
-    assert_formats(
-        "fn f() : void { synchronized{let x=1;} }\n",
-        "fn f() : void {\n    synchronized {\n        let x = 1;\n    }\n}\n",
     );
 }
 

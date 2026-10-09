@@ -1,44 +1,46 @@
 //! Core async runtime types shared across the coro sub-modules.
 //!
 //! - [`CoroTask`] — the live state-machine entry the event loop advances.
-//! - [`StashedException`] — a captured in-flight exception carried from a
-//!   throwing machine's completion to its awaiter's consumption.
-//! - [`RESUMING`] / [`PARK_DEP`] — per-thread scheduler context cells the
-//!   re-entry guard and the scheduler exchange without a lock.
-//! - [`THREAD_POLL_TICK`] — the idle-park tick when only an OS-thread join
-//!   (`Task<T>` from `spawn`) is pending (no readiness event to subscribe
-//!   to). A pending blocking offload (`Future<T>`) does not use this tick —
-//!   its worker pool wakes the park directly on completion, see
-//!   `crate::coro::offload`.
+//! - [`ResultDrop`] / [`SlotDrop`] — how a result, an element or a frame slot is
+//!   released on a teardown path.
+//! - [`THREAD_POLL_TICK`] — the idle-park tick when nothing pending can notify
+//!   this thread.
+//!
+//! Two names the coroutine engine reads are defined below it and re-exported
+//! here: [`StashedException`], the captured raise a machine hands its awaiter
+//! (owned by [`crate::exception`]), and [`RESUMING`] / [`PARK_DEP`], the cells
+//! a task switch trades (owned by [`crate::resume_cells`]). The stackful task
+//! layer names both without naming this module.
 
 use core::time::Duration;
-use std::cell::Cell;
 use std::os::raw;
 
 use axle_common::abi;
 
-use crate::exception::native_throw::NativeCapture;
-use crate::{exception, marshal, refcount};
+use crate::task::tcb::ResultRelease;
+use crate::{marshal, refcount};
 
-/// How to release a coroutine's **result** value when `axle_future_cancel`
-/// drops a resolved `Future<T>` before its single `await` consumes it — the
-/// one payload with no in-body `drop_insertion` cleanup (see the module doc
-/// of [`super::consume`]). Stamped from the async fn's logical return type
-/// at `axle_coro_create` time (`coro_create.rs::result_drop_descriptor`);
-/// the runtime reads it off the `Done` entry, never re-derives it.
+pub(crate) use crate::exception::StashedException;
+pub(crate) use crate::resume_cells::{PARK_DEP, RESUMING};
+
+/// How to release a *value* sema stamped a kind for, on a teardown path no
+/// in-body release reaches: a resolved `Future<T>` result `axle_coro_cancel`
+/// discards unawaited, an owned coroutine frame field still live at teardown,
+/// or a join's collected element result it will never hand on. The kind is
+/// sema's (`axle_hir::AsyncDropKind`, read by codegen and passed as its
+/// `axle_common::abi` discriminant); the runtime never re-derives it.
 ///
-/// The `Shared`/`Owned` variants carry the class destructor resolved by
-/// codegen at the same call site (`None` when the class has none) — a raw
-/// `extern "C" fn(*mut u8)` pointer, the same calling convention every other
-/// codegen↔runtime function-pointer crossing already uses (the resume fn,
-/// the spawn thunk). Function pointers are inherently `Send`/`Sync` (a plain
-/// address), so no extra bound is needed to carry one into [`CoroTask`] /
-/// `TaskEntry::Done`.
+/// A join frame's collector box is not a value of any `T` and has its own
+/// variant in [`SlotDrop`], so a result or element kind can never be decoded
+/// as one.
+///
+/// The `Shared`/`Owned` variants carry the class destructor codegen resolved
+/// (`None` when the class has none).
 #[derive(Clone, Copy)]
 pub(crate) enum ResultDrop {
-    /// A plain value (a scalar `i64`, or a shape not yet classified this
-    /// way — an array or other composite `Future<T>` result): nothing to
-    /// release. Leak-safe, never a double-free.
+    /// A plain value (a scalar `i64`), or a shape this classification does
+    /// not cover — an array or another composite `Future<T>` result: nothing
+    /// to release. Leak-safe, never a double-free.
     None,
     /// `result` is an owned `AxleString` pointer (`Future<string>`).
     String,
@@ -50,14 +52,14 @@ pub(crate) enum ResultDrop {
 }
 
 impl ResultDrop {
-    /// The kind a descriptor's `i64` discriminant names, with the class
-    /// destructor codegen resolved beside it.
+    /// The value release a discriminant names, with the class destructor codegen
+    /// resolved beside it.
     ///
-    /// The one place the ABI word becomes a kind — read by the frame teardown,
-    /// which walks a descriptor of them, where `axle_coro_create` receives the
-    /// result's pair as two arguments. An unknown discriminant is
-    /// [`Self::None`]: a runtime paired with a newer codegen leaks rather than
-    /// dispatching on a number it cannot interpret.
+    /// Read wherever a kind describes a value: a coroutine's result, a join's
+    /// element, and — through [`SlotDrop::from_abi`] — a frame slot. An unknown
+    /// discriminant, and the collector's, are [`Self::None`]: a runtime paired
+    /// with a newer codegen leaks rather than dispatching on a number it cannot
+    /// interpret, and a value is never treated as a collector.
     pub(crate) fn from_abi(kind: i64, dtor: Option<extern "C" fn(*mut u8)>) -> Self {
         match kind {
             abi::ASYNC_DROP_STRING => Self::String,
@@ -67,19 +69,22 @@ impl ResultDrop {
         }
     }
 
+    /// The release a spawned task's block carries — the same ABI pair, decoded
+    /// by the same rule as a coroutine's result.
+    pub(crate) fn of_task(release: ResultRelease) -> Self {
+        Self::from_abi(release.kind, release.dtor)
+    }
+
     /// Release `result` (the raw `i64` the resume function returned)
     /// exactly once, dispatching on the classification codegen stamped at
-    /// creation. Every branch's underlying primitive is null-safe
-    /// (`axle_string_free`, `axle_refcount_decrement`, a `ptr.is_null()`
-    /// guard before the libc free), so a `Done` result still holding its
-    /// zero-init sentinel — never assigned because the machine threw before
-    /// reaching its `return` — is a harmless no-op rather than a stray free.
+    /// creation. Every branch is null-safe, so a result still holding its
+    /// zero-init sentinel (the machine threw before its `return`) is a no-op.
     ///
     /// # Safety
     /// `result` must be the exact value a completed resume function
     /// returned for this entry, and this must be the *only* call that will
     /// ever observe it: the caller removes the `Done` entry from the task
-    /// table under the lock before calling this, so a concurrent `await` or
+    /// table under the borrow before calling this, so a second `await` or
     /// a second `cancel` can never race it (each consumption verb takes the
     /// entry at most once — see `TaskTable::remove`).
     pub(crate) unsafe fn release(self, result: i64) {
@@ -127,18 +132,58 @@ impl ResultDrop {
     }
 }
 
-/// Idle-park tick when the only pending dependency is an OS-thread join
-/// (`Task<T>` from `spawn` — a join has no readiness event the loop can
-/// subscribe to yet). A pending blocking offload (`Future<T>`) does not fall
-/// back to this tick: its worker pool notifies the park directly on
-/// completion, so the idle-park tick stretches to
-/// `crate::coro_scheduler::MAX_PARK` instead while one is outstanding — see
-/// `crate::coro::offload`.
+/// How the frame teardown releases one descriptor-named slot: a value, or the
+/// join collector a join frame holds.
+///
+/// The one decoder of the frame descriptor's kind word. Separate from
+/// [`ResultDrop`] because a collector box is a frame slot's content, never a
+/// coroutine result or a join element.
+#[derive(Clone, Copy)]
+pub(crate) enum SlotDrop {
+    /// The slot holds an owned value.
+    Value(ResultDrop),
+    /// The slot holds a join's `Async::all` collector box, dropped with
+    /// everything it owns. Reached only when a cancel tore the join down before
+    /// a terminal step; a terminal step reclaims the box through
+    /// `axle_join_finish` and nulls the slot.
+    JoinCollector,
+}
+
+impl SlotDrop {
+    /// The release a descriptor entry's kind word and destructor name.
+    pub(crate) fn from_abi(kind: i64, dtor: Option<extern "C" fn(*mut u8)>) -> Self {
+        match kind {
+            abi::ASYNC_DROP_JOIN_STATE => Self::JoinCollector,
+            _ => Self::Value(ResultDrop::from_abi(kind, dtor)),
+        }
+    }
+
+    /// Release the slot's content (the raw `i64` it holds) exactly once.
+    ///
+    /// # Safety
+    /// As [`ResultDrop::release`]; for a collector, `slot` is null or the box
+    /// `axle_join_begin` minted for this frame.
+    pub(crate) unsafe fn release(self, slot: i64) {
+        match self {
+            // SAFETY: the caller's contract, passed through unchanged.
+            Self::Value(value) => unsafe { value.release(slot) },
+            // SAFETY: the caller's contract: null, or the live collector box
+            // minted for this frame, whose only release this is.
+            Self::JoinCollector => unsafe { super::join::drop_join_state(slot as *mut u8) },
+        }
+    }
+}
+
+/// Idle-park tick while an OS thread is the only thing pending — the loop has
+/// no readiness event to subscribe to for one and polls it instead. Anything
+/// that can notify this thread outright (an offload's completion, a kick onto
+/// this carrier's inbox) stretches the park to
+/// `crate::coro_scheduler::idle_park::MAX_PARK` instead.
 pub const THREAD_POLL_TICK: Duration = Duration::from_micros(200);
 
 /// One live coroutine: the state-machine resume function and the heap frame
 /// it advances through.
-pub struct CoroTask {
+pub(crate) struct CoroTask {
     /// `i64 (*mut u8)` state-machine function emitted by codegen.
     pub(crate) resume: extern "C" fn(*mut u8) -> i64,
     /// Heap frame (word 0 = `__state`). Owned by the task table.
@@ -153,12 +198,17 @@ pub struct CoroTask {
     /// How this coroutine's *result* (the `i64` its resume fn returns on
     /// completion) must be released — see [`ResultDrop`]. Stamped by
     /// codegen from the async fn's logical return type. Carried into the
-    /// `Done` entry so `axle_future_cancel` can release the result value; a
+    /// `Done` entry so `axle_coro_cancel` can release the result value; a
     /// normal `await` consumes it instead. Distinct from `frame_drops`,
     /// which covers the *frame's* owned fields, not the result.
     pub(crate) result_drop: ResultDrop,
     /// Re-entrancy guard: a machine being resumed must not be resumed again.
     pub(crate) running: bool,
+    /// A cancel arrived while `running` held — the frame was out with the
+    /// resume loop, so the cancel could not take it. The round honours the
+    /// request when it settles the machine, or before it resumes one the batch
+    /// had not reached.
+    pub(crate) cancel_requested: bool,
     /// Dependency this machine is parked on (the handle its last re-entry
     /// guard found not done). `None` = runnable.
     pub(crate) blocked_on: Option<i64>,
@@ -169,62 +219,3 @@ pub struct CoroTask {
 // pointers across threads; they stay valid for the frame's lifetime, which
 // the table owns.
 unsafe impl Send for CoroTask {}
-
-/// A captured in-flight exception, carried from the throwing machine's
-/// completion to its awaiter's consumption.
-pub struct StashedException {
-    /// The thrown object pointer. Re-thrown verbatim **only** when
-    /// `native_capture` is `None` (a user heap exception, independently
-    /// owned). For a native throw it aliases the per-thread placeholder and
-    /// must not be re-thrown directly — `native_capture` carries the data.
-    pub(crate) ptr: *mut u8,
-    pub(crate) class_id: u32,
-    /// `Some(capture)` when the exception was native-thrown: an owned copy of
-    /// its message and of the class name it was reported under, both taken at
-    /// capture so a later native throw on the same thread cannot overwrite the
-    /// shared per-thread cells this would otherwise alias. `None` for a user
-    /// heap exception (re-thrown via `ptr`).
-    pub(crate) native_capture: Option<NativeCapture>,
-}
-
-impl StashedException {
-    /// Release a **discarded** capture — one that will never be re-stashed or
-    /// handed to a catch binding (an `Async::all` non-first child, a cancelled
-    /// resolved-with-exception future). This is the single final owner, so it
-    /// frees the thrown object exactly once.
-    ///
-    /// A user heap exception (`native_capture == None`) owns its `ptr`
-    /// independently and is freed. A native throw's `ptr` aliases the
-    /// per-thread placeholder (never heap) and owns only its `native_capture`
-    /// copy, which drops with `self` — nothing to free.
-    ///
-    /// # Safety
-    /// `self` must be genuinely abandoned: not re-stashed
-    /// ([`super::super::consume::restash_exception`]) and not delivered to a
-    /// catch. Calling this on a capture that is also re-stashed would free a
-    /// pointer the live exception slot still owns.
-    pub(crate) unsafe fn discard(self) {
-        if self.native_capture.is_none() {
-            // SAFETY: a heap exception object, independently owned; freed once
-            // here as the abandoned capture's sole owner. `free_exception` is
-            // additionally null- and placeholder-guarded.
-            unsafe { exception::free_exception(self.ptr) };
-        }
-    }
-}
-
-// SAFETY: a `StashedException` is moved (never copied) from the throwing
-// machine to its single awaiter, so no two threads hold it at once.
-// `native_capture` owns its copies; `ptr` is dereferenced only on the heap path.
-unsafe impl Send for StashedException {}
-
-thread_local! {
-    /// Handle of the coroutine the scheduler is currently resuming
-    /// (`0` = none). Lets [`super::axle_future_is_done`] attribute a
-    /// `false` re-entry-guard check to the right machine.
-    pub static RESUMING: Cell<i64> = const { Cell::new(0) };
-    /// The handle the in-flight resume last found *not* done at a re-entry
-    /// guard — the dependency to park the machine on. Reset by the scheduler
-    /// before each resume, read after.
-    pub static PARK_DEP: Cell<i64> = const { Cell::new(0) };
-}

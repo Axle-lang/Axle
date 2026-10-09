@@ -1,8 +1,11 @@
-//! The internal `i64 (*mut u8)` thunk that runs on the spawned
-//! thread — unpacks args from the heap struct, dispatches to the
-//! target (free function or `new Class(...)` ctor sequence), frees
-//! the struct, and widens the result to `i64` for the uniform
-//! handle ABI.
+//! The internal `i64 (*mut u8)` thunk that runs on the spawned task's own
+//! stack or on the OS thread a `Thread` launch started. It unpacks args from
+//! the heap struct and frees it, dispatches to the target (free function or
+//! `new Class(...)` ctor sequence), settles the result by its stamped fate — a
+//! handed-on result is widened to `i64` for the uniform handle ABI, a
+//! discarded one is released in place ([`super::discard`]) and the slot
+//! carries zero — then releases what the task co-owned or was handed
+//! ([`super::handover`]).
 //!
 //! **Why this bypasses `ModuleCg::declare_function`** — spawn thunks
 //! are addressed only by `Function`, never by a HIR
@@ -20,40 +23,123 @@
 //! `spawn` expression, not to the thunk body. Routing the thunk's
 //! terminator through the canonical exit chain would emit the
 //! outer function's synchronized cleanups inside the thunk, which
-//! runs on a separate thread with no relationship to that state.
+//! runs in an execution context of its own, unrelated to that state.
 //! The thunk owns no cleanup frame, no try-scope, no arena —
 //! a bare `build_return` is the right shape, and the thunk's own
-//! cleanup (the `axle_spawn_args_free` of the args struct emitted just
-//! before the return below) is hand-written here precisely because
-//! it can't piggy-back on the outer EmitState.
+//! cleanup (the `axle_spawn_args_free` of the args struct, the argument
+//! releases) is hand-written here precisely because it can't piggy-back on
+//! the outer EmitState.
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir::HirType;
+use axle_hir::{AsyncDropKind, HirType};
 
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::ir::{Cond, Function, Int, Pointer, Value};
+use axle_codegen_kernel::ir::{Function, Int, Pointer, Value};
 use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels, SynthFn, SynthFnPlan};
 use axle_codegen_kernel::types::{Repr, StructRepr};
 use axle_codegen_kernel::{calls, downcast};
 
 use super::abi64_map::abi64_encoding_of;
-use super::coro_create;
+use super::thunk_cache::{ResultFate, ThunkKey, ThunkTarget, WalkedRelease};
+use super::{coro_create, discard, handover};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::concurrency::spawn::{SpawnArgsPlan, SpawnKind};
 use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
+use crate::hir_codegen::exceptions::post_call_check;
+use crate::hir_codegen::runtime::returned;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Emit a fresh `internal i64 (*mut u8)` function that unpacks the
-/// args struct, executes the target (plain call or constructor
-/// sequence), frees the struct, coerces the result to `i64`, and
-/// returns.
+/// What the worker does with its target's value — the codegen reading of the
+/// node's stamped `SpawnResult`, carrying the one input each fate needs.
+pub(super) enum ThunkResult<'a> {
+    /// Widen it into the handle slot, as this type, for the consumer to narrow.
+    Handed(&'a HirType),
+    /// Release it in place — through the runtime-named kind, or by the walk the
+    /// node stamps for a shape no kind names — or leave it when there is none.
+    Discarded {
+        release: Option<AsyncDropKind>,
+        walked: Option<WalkedRelease>,
+    },
+}
+
+/// What the thunk's target produced, before its fate is applied.
+pub(super) enum ThunkValue<'ctx> {
+    /// A direct call's or a constructor's own value; `None` for a `void`
+    /// target.
+    Native(Option<Value<'ctx>>),
+    /// A driven coroutine's result, already widened into the slot's `i64` by
+    /// `axle_coro_await` — the same widening a `Future<T>` result rides.
+    Widened(Int<'ctx>),
+}
+
+/// The `internal i64 (*mut u8)` function a launch of this shape runs: it
+/// unpacks the args struct and frees it, executes the target (plain call,
+/// constructor sequence or driven coroutine), settles the result by `result`,
+/// releases what the task was handed, and returns the slot.
+///
+/// One body per shape ([`super::thunk_cache`]): a launch whose key matches one
+/// already built reuses it.
+///
+/// The body is emitted under a per-function state of its own. The launching
+/// frame's — its arena cursor slot, its load caches, its lifetime slots —
+/// belongs to another function, and a runtime call or an entry slot emitted
+/// here against it would name that function's values from inside this one.
 pub(super) fn build_thunk<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     kind: SpawnKind<'ctx>,
-    result_ty: HirType,
+    result: ThunkResult<'_>,
+    args_plan: &SpawnArgsPlan<'_, 'ctx>,
+    args_struct_size: Int<'ctx>,
+) -> Result<Function<'ctx>, CodegenError> {
+    let key = thunk_key(&kind, &result, args_plan);
+    if let Some(built) = cg.mcg.spawn_thunks.find(&key) {
+        return Ok(built);
+    }
+    let thunk =
+        cg.emit_under_fresh_state(|cg| emit_thunk(cg, kind, result, args_plan, args_struct_size))?;
+    cg.mcg.spawn_thunks.record(key, thunk);
+    Ok(thunk)
+}
+
+/// What a thunk of this launch is a function of — see [`super::thunk_cache`].
+/// The parts are copied because the key outlives the launch site it was read
+/// from.
+fn thunk_key<'ctx>(
+    kind: &SpawnKind<'ctx>,
+    result: &ThunkResult<'_>,
+    args_plan: &SpawnArgsPlan<'_, 'ctx>,
+) -> ThunkKey<'ctx> {
+    let target = match kind {
+        SpawnKind::Function(target) => ThunkTarget::Call(*target),
+        SpawnKind::Constructor { ctor, class_id, .. } => ThunkTarget::Construct(*ctor, *class_id),
+        SpawnKind::AsyncCoroutine { resume, frame_type } => {
+            ThunkTarget::Drive(*resume, *frame_type)
+        }
+    };
+    let result = match result {
+        ThunkResult::Handed(ty) => ResultFate::Handed(HirType::clone(ty)),
+        ThunkResult::Discarded { release, walked } => ResultFate::Discarded {
+            release: *release,
+            walked: walked.clone(),
+        },
+    };
+    ThunkKey {
+        target,
+        result,
+        arg_reprs: args_plan.arg_llvm_tys.clone(),
+        arg_tys: args_plan.arg_exprs.iter().map(|a| a.ty.clone()).collect(),
+        handover: args_plan.handover.iter().map(|&h| h.clone()).collect(),
+    }
+}
+
+/// [`build_thunk`]'s body, emitted once per shape.
+fn emit_thunk<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    kind: SpawnKind<'ctx>,
+    result: ThunkResult<'_>,
     args_plan: &SpawnArgsPlan<'_, 'ctx>,
     args_struct_size: Int<'ctx>,
 ) -> Result<Function<'ctx>, CodegenError> {
@@ -79,52 +165,10 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         "spawn thunk args-struct param is a pointer",
     )?;
 
-    // Unpack each argument from the heap struct.
+    // Every argument is a value once loaded, so the block is released before
+    // the target runs rather than pinned for the task's whole life. A zero-arg
+    // launch passed null with `size == 0`, which `axle_spawn_args_free` skips.
     let unpacked = unpack_args(cg, args_ptr, &args_plan.arg_llvm_tys)?;
-
-    let widened: Int<'ctx> = match kind {
-        SpawnKind::AsyncCoroutine { resume, frame_type } => {
-            // Build + register the coroutine frame on THIS worker thread, then
-            // drive it: `axle_coro_await` returns the already-widened `i64`
-            // result, so no widening here. The frame is freed separately.
-            let fut =
-                coro_create::build_coro_frame_and_register(cg, resume, frame_type, &unpacked)?;
-            let fut_handle =
-                downcast::expect_int(fut, "axle_coro_create returns an i64 Future handle")?;
-            let await_fn = cg.declare_runtime(symbol::CORO_AWAIT)?;
-            let site = cg.ir().call(
-                await_fn,
-                &CallArgs::new().and(fut_handle),
-                labels::LL_SPAWN_ASYNC_AWAIT,
-            )?;
-            downcast::expect_int(
-                cg.call_basic_value(site, "axle_coro_await must return an i64")?,
-                "axle_coro_await returns an i64",
-            )?
-        }
-        SpawnKind::Function(target) => {
-            let mut call_args = CallArgs::with_capacity(unpacked.len());
-            call_args.extend(unpacked.iter().copied());
-            let site = cg
-                .ir()
-                .call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
-            let result = downcast::call_site_basic(site);
-            widen_call_result(cg, result, &result_ty)?
-        }
-        SpawnKind::Constructor {
-            ctor,
-            struct_ty,
-            class_id,
-        } => {
-            let result =
-                Some(emit_ctor_alloc_call(cg, ctor, struct_ty, &unpacked, class_id)?.into());
-            widen_call_result(cg, result, &result_ty)?
-        }
-    };
-
-    // Free the args struct before returning so spawn-with-args
-    // doesn't leak. Zero-arg case was passed null — match that with
-    // `size == 0`, which `axle_spawn_args_free` treats as a no-op.
     let free_fn = cg.declare_runtime(symbol::SPAWN_ARGS_FREE)?;
     cg.ir().call(
         free_fn,
@@ -132,41 +176,87 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         labels::LL_SPAWN_ARGS_FREE,
     )?;
 
-    cg.ir().ret(Some(widened.into()))?;
+    let produced = match kind {
+        SpawnKind::AsyncCoroutine { resume, frame_type } => {
+            // Registered on THIS task's carrier, whose task table and reactor
+            // are its own; `axle_coro_await` returns the already-widened `i64`.
+            // The frame is freed by the scheduler's teardown.
+            let fut =
+                coro_create::build_coro_frame_and_register(cg, resume, frame_type, &unpacked)?;
+            let fut_handle = returned::narrow::<Int>(fut, symbol::CORO_CREATE)?;
+            let await_fn = cg.declare_runtime(symbol::CORO_AWAIT)?;
+            let site = cg.ir().call(
+                await_fn,
+                &CallArgs::new().and(fut_handle),
+                labels::LL_SPAWN_ASYNC_AWAIT,
+            )?;
+            ThunkValue::Widened(returned::of_call(site, symbol::CORO_AWAIT)?)
+        }
+        SpawnKind::Function(target) => {
+            let mut call_args = CallArgs::with_capacity(unpacked.len());
+            call_args.extend(unpacked.iter().copied());
+            let site = cg
+                .ir()
+                .call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
+            ThunkValue::Native(downcast::call_site_basic(site))
+        }
+        SpawnKind::Constructor {
+            ctor,
+            struct_ty,
+            class_id,
+        } => ThunkValue::Native(Some(
+            emit_ctor_alloc_call(cg, ctor, struct_ty, &unpacked, class_id)?.into(),
+        )),
+    };
+
+    let slot = match result {
+        ThunkResult::Handed(result_ty) => match produced {
+            ThunkValue::Native(value) => widen_call_result(cg, value, result_ty)?,
+            ThunkValue::Widened(slot) => slot,
+        },
+        // Nothing narrows a discarded result, so the slot carries the
+        // conventional zero a `void` target leaves there.
+        ThunkResult::Discarded { release, walked } => {
+            discard::release_discarded(cg, produced, release, walked.as_ref())?;
+            i64_ty.const_zero()
+        }
+    };
+
+    // The task's own references to its arguments end with the target.
+    handover::release_handed(cg, &args_plan.handed(&unpacked))?;
+
+    cg.ir().ret(Some(slot.into()))?;
 
     Ok(synth.close(&cg.ir()))
 }
 
 /// Coerce a plain-call / ctor thunk `result` into the `i64` handle value. A
-/// composite (`Tuple` / `User` struct / `Array`) is boxed via
-/// `axle_spawn_args_alloc` so it fits in an `i64` — guarded by an in-flight
-/// exception poll: when a throw is pending the runtime discards the return
-/// value (`return 0` in both `thread.rs` and `coro/consume.rs`) before the
-/// consumer can unbox it, so boxing would orphan the allocation; the guard
-/// returns `i64 0` on that path instead (the args-struct free still runs on
-/// the merge path). A scalar / pointer goes straight through
-/// [`widen_value_to_i64`], which needs no box. (`SpawnKind::AsyncCoroutine`
-/// skips this entirely — `axle_coro_await` already returns the widened i64.)
+/// result whose [`Abi64Encoding`] is `Boxed` — a `Tuple`, an `Array`, a
+/// non-handle `User` — is boxed via `axle_spawn_args_alloc` so it fits in an
+/// `i64`, guarded by an in-flight exception poll: when a throw is pending the
+/// runtime discards the return value (the thread join `axle_thread_await` and
+/// the future consume `try_consume` both restash the exception and answer `0`)
+/// before the consumer can unbox it, so boxing would orphan
+/// the allocation; the guard returns `i64 0` on that path instead (the
+/// args-struct free still runs on the merge path). Every other encoding goes
+/// straight through [`widen_value_to_i64`]. Which of the two is the
+/// projection's answer, never the type's shape: a stdlib handle class is a
+/// `User` whose value already *is* the `i64` handle, and boxing it would put an
+/// address where the consumer reads the handle.
 fn widen_call_result<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     result: Option<Value<'ctx>>,
     result_ty: &HirType,
 ) -> Result<Int<'ctx>, CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
-    if !matches!(
-        result_ty,
-        HirType::Tuple(_) | HirType::User(_) | HirType::Array { .. }
-    ) {
+    let Some(encoding) = abi64_encoding_of(cg, result_ty) else {
+        return Err(internal_err(msg::spawn_widen_value_unmatched(result_ty)));
+    };
+    if !encoding.needs_box() {
         return widen_value_to_i64(cg, result, result_ty);
     }
-    let has_exc_fn = cg.declare_runtime(symbol::HAS_EXCEPTION)?;
-    let has_exc_site = cg
-        .ir()
-        .call(has_exc_fn, &CallArgs::new(), labels::LL_THUNK_HAS_EXC)?;
-    let has_exc = Cond::assume(downcast::expect_int(
-        cg.call_basic_value(has_exc_site, "axle_has_exception must return an i1 (bool)")?,
-        "axle_has_exception returns an i1",
-    )?);
+    // A raising target returns an undefined value, so the box path is guarded.
+    let has_exc = post_call_check::poll_raised(cg)?;
 
     // An exception already set means the composite result was never produced,
     // so the true edge skips the boxing entirely.
@@ -225,7 +315,7 @@ fn unpack_args<'ctx, 'hir>(
 
 /// Emit the `malloc + memset + ctor(self, args…)` sequence inside a
 /// spawn thunk and return the `self` pointer so the caller can widen
-/// it to i64 for the task handle.
+/// it to i64 for the `Future<T>` handle.
 fn emit_ctor_alloc_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ctor: Function<'ctx>,
@@ -255,7 +345,7 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
 /// Convert whatever the thunk produced (via a call or a ctor sequence)
 /// into an `i64` suitable for the runtime's uniform handle ABI.
 /// `result_ty` is the unwrapped inner type `T` (already peeled from
-/// `Task<T>` / `Future<T>` at the call site in `spawn_expr`).
+/// `Future<T>` at the call site in `spawn_expr`).
 /// `value == None` represents a `void`-returning target.
 ///
 /// The conversion itself is the kernel's: `abi64_map` decides the encoding

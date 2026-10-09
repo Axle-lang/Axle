@@ -10,6 +10,11 @@
 //! The compiler's own overrides (the staticlib paths) are in
 //! [`super::libraries`]; this module holds only what the produced binary reads.
 
+/// Replaces the carrier count the runtime would otherwise derive from the
+/// host's CPU threads. Read once per process by the runtime's CPU probe; set
+/// by a benchmark weighing one pool width against another on the same machine.
+pub const CARRIERS_ENV: &str = "AXLE_CARRIERS";
+
 /// Where a profiling build writes its call-tree dump at exit. Read once by the
 /// runtime's profile writer; set by the driver that ran the instrumented
 /// binary and will read the dump back.

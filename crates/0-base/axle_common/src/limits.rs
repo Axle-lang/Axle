@@ -144,9 +144,7 @@ pub const MEMCPY_INLINE_MAX_BYTES: u64 = 64;
 
 /// Maximum recursive statement count in a function body for sema to stamp
 /// `InlineHint::Hint` (soft inline suggestion). Above it the decision falls
-/// back to `InlineHint::None` and LLVM's cost model takes over. An `inline fn`
-/// is not measured here: it takes `InlineHint::Always`, and lands on this tier
-/// only where a call cycle or an arena body forbids folding it.
+/// back to `InlineHint::None` and LLVM's cost model takes over.
 ///
 /// Measured on the **expanded** count, because that is the body LLVM's cost
 /// model sees — its `alwaysinline` callees have already landed in it. Wider than
@@ -622,5 +620,5 @@ const _: () = assert!(CODEGEN_UNIT_MIN_WEIGHT > 0);
 /// A ceiling and not a measurement: it bounds one allocation made on behalf of
 /// a caller who may have computed the size from a network peer's number, so a
 /// hostile length becomes a short read instead of a megabyte-scale allocation
-/// per pending future. A caller wanting more issues a second read.
+/// per pending read. A caller wanting more issues a second read.
 pub const ASYNC_READ_MAX_BYTES: i32 = 1 << 20;

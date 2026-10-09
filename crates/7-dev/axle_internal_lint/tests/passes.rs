@@ -17,7 +17,10 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-use axle_internal_lint::report::Rule;
+use axle_internal_lint::corpus::Corpus;
+use axle_internal_lint::passes::runtime_module_cycle::{ListedPair, RuntimeModuleCycle};
+use axle_internal_lint::passes::Pass;
+use axle_internal_lint::report::{Report, Rule};
 use axle_internal_lint::{run, Config};
 
 /// A one-crate repository holding `sources` as `crates/2-sema/axle_sema/src/…`.
@@ -101,6 +104,52 @@ fn findings(dir: &TempDir, rule: Rule) -> Vec<(String, usize)> {
         .into_iter()
         .map(|f| (f.file.to_string_lossy().replace('\\', "/"), f.line))
         .collect()
+}
+
+// ── the function table — a name is not an identity ─────────────────────────
+
+/// A `.name` compared off a function the table handed out is the finding —
+/// whether the table is walked by a closure or by a `for`.
+const NAME_FROM_THE_TABLE: &str = r#"
+pub fn is_raw_index(program: &HirProgram) -> bool {
+    program.functions.iter().any(|f| f.name == "rawHandle")
+}
+
+pub fn find_it(program: &HirProgram) -> Option<u32> {
+    for f in program.functions.iter() {
+        if f.name == "put" {
+            return Some(f.id.0);
+        }
+    }
+    None
+}
+"#;
+
+/// Through the member door: the comparison is about the *member*, which is what
+/// a caller means, and the anchor never sees a raw `.name`.
+const MEMBER_THROUGH_THE_DOOR: &str = r#"
+pub fn is_raw_index(program: &HirProgram) -> bool {
+    program.functions.iter().any(|f| f.member_name() == "rawHandle")
+}
+"#;
+
+#[test]
+fn function_name_as_identity_rejects_a_name_read_from_the_table() {
+    let dir = tree(&[("m.rs", NAME_FROM_THE_TABLE)]);
+    assert_eq!(
+        findings(&dir, Rule::FunctionNameAsIdentity).len(),
+        2,
+        "one finding per compared name, closure form and `for` form alike"
+    );
+}
+
+#[test]
+fn function_name_as_identity_accepts_the_member_door() {
+    let dir = tree(&[("m.rs", MEMBER_THROUGH_THE_DOOR)]);
+    assert!(
+        findings(&dir, Rule::FunctionNameAsIdentity).is_empty(),
+        "a comparison through `member_name` is about the member, not a spelling"
+    );
 }
 
 // ── CONV-021 — no `.unwrap()` in production ────────────────────────────────
@@ -3116,20 +3165,66 @@ fn test_a_missing_subject_definition_is_reported() {
 // ── the environment is read once, before any thread ────────────────────────
 
 const OS_THREAD: &str = "crates/4-runtime/axle_runtime/src/concurrency/thread/os_thread.rs";
+/// The real priming module, verbatim.
+///
+/// Read from the file rather than transcribed, so a row added to the table is
+/// tested against what the runtime really primes; the compile-time path makes
+/// a moved module break the build rather than leave a stale copy green.
 const PRIMED_SPAWN: &str =
-    "pub fn spawn() {\n    verbose::prime();\n    llc::prime();\n    profile::prime();\n}\n";
+    include_str!("../../../4-runtime/axle_runtime/src/concurrency/thread/os_thread.rs");
+
+const CPU_COUNT: &str = "crates/4-runtime/axle_runtime/src/host/cpu_count.rs";
+
+/// The real primed readers, verbatim, at their repository paths.
+///
+/// Read from the files for the reason the spawning module is: the rule reports
+/// a row whose file is missing or reads nothing, so a fixture without the
+/// readers would be judging a table it does not hold.
+const PRIMED_READERS: &[(&str, &str)] = &[
+    (
+        "crates/4-runtime/axle_runtime/src/exception/verbose.rs",
+        include_str!("../../../4-runtime/axle_runtime/src/exception/verbose.rs"),
+    ),
+    (
+        "crates/4-runtime/axle_runtime/src/host/llc.rs",
+        include_str!("../../../4-runtime/axle_runtime/src/host/llc.rs"),
+    ),
+    (
+        "crates/4-runtime/axle_runtime/src/profile/dump.rs",
+        include_str!("../../../4-runtime/axle_runtime/src/profile/dump.rs"),
+    ),
+    (
+        CPU_COUNT,
+        include_str!("../../../4-runtime/axle_runtime/src/host/cpu_count.rs"),
+    ),
+];
+
+/// The runtime tree an environment fixture starts from: `spawn` as the
+/// spawning module, every primed reader but `without`, then `extra`.
+fn env_tree(spawn: &str, without: Option<&str>, extra: &[(&str, &str)]) -> TempDir {
+    let mut sources = vec![(OS_THREAD, spawn)];
+    sources.extend(
+        PRIMED_READERS
+            .iter()
+            .copied()
+            .filter(|(path, _)| Some(*path) != without),
+    );
+    sources.extend_from_slice(extra);
+    tree_at(&sources)
+}
 
 /// A third caller: a file reading the environment that no prime fills, so the
 /// read happens on whichever thread reaches it first.
 #[test]
 fn test_an_unprimed_environment_read_is_rejected() {
-    let t = tree_at(&[
-        (OS_THREAD, PRIMED_SPAWN),
-        (
+    let t = env_tree(
+        PRIMED_SPAWN,
+        None,
+        &[(
             "crates/4-runtime/axle_runtime/src/net/proxy.rs",
             "pub fn proxy() -> bool {\n    os_env::is_set(\"AXLE_PROXY\")\n}\n",
-        ),
-    ]);
+        )],
+    );
     let f = findings(&t, Rule::EnvReadIsNotPrimed);
     assert_eq!(f.len(), 1, "the third caller must be reported: {f:?}");
 }
@@ -3138,32 +3233,101 @@ fn test_an_unprimed_environment_read_is_rejected() {
 /// bare call below. A rule reading only qualified calls sees neither.
 #[test]
 fn test_an_imported_seam_is_still_a_read() {
-    let t = tree_at(&[
-        (OS_THREAD, PRIMED_SPAWN),
-        (
+    let t = env_tree(
+        PRIMED_SPAWN,
+        None,
+        &[(
             "crates/4-runtime/axle_runtime/src/net/proxy.rs",
             "use crate::ffi::os_env;\npub fn proxy() -> bool {\n    false\n}\n",
-        ),
-    ]);
+        )],
+    );
     let f = findings(&t, Rule::EnvReadIsNotPrimed);
     assert_eq!(f.len(), 1, "the import must be reported: {f:?}");
+}
+
+/// The same read through a *renamed* import: `use …::os_env as env;` is its own
+/// tree variant, and the call's owner is then the local name `env`.
+#[test]
+fn test_a_seam_reached_through_a_renamed_import_is_rejected() {
+    let t = env_tree(
+        PRIMED_SPAWN,
+        None,
+        &[(
+            "crates/4-runtime/axle_runtime/src/net/proxy.rs",
+            "use crate::ffi::os_env as env;\npub fn proxy() -> bool {\n    env::is_set(\"AXLE_PROXY\")\n}\n",
+        )],
+    );
+    let f = findings(&t, Rule::EnvReadIsNotPrimed);
+    assert_eq!(
+        f.len(),
+        2,
+        "both the renamed import and the call through it must be reported: {f:?}"
+    );
+    let mut lines: Vec<usize> = f.iter().map(|(_, line)| *line).collect();
+    lines.sort_unstable();
+    assert_eq!(
+        lines,
+        vec![1, 3],
+        "the `use` on the first line and the call below it are the two sites: {f:?}"
+    );
+}
+
+/// The boundary: only the seam renamed is an alias. Another module renamed to
+/// `env` and called with a reader's name is none of the rule's business.
+#[test]
+fn test_a_name_that_merely_coincides_with_the_alias_is_accepted() {
+    let t = env_tree(
+        PRIMED_SPAWN,
+        None,
+        &[(
+            "crates/4-runtime/axle_runtime/src/net/proxy.rs",
+            "use crate::net::tuning as env;\npub fn proxy() -> bool {\n    env::is_set(\"AXLE_PROXY\")\n}\n",
+        )],
+    );
+    assert!(findings(&t, Rule::EnvReadIsNotPrimed).is_empty());
+}
+
+/// A rename inside a test-gated item names nothing a production call can reach.
+/// Collected as an alias, it would make the unrelated `env` that production
+/// code calls read as the seam.
+#[test]
+fn test_a_seam_alias_in_test_code_does_not_taint_production() {
+    let t = env_tree(
+        PRIMED_SPAWN,
+        None,
+        &[(
+            "crates/4-runtime/axle_runtime/src/net/proxy.rs",
+            "use crate::net::tuning as env;\npub fn proxy() -> bool {\n    env::is_set(\"AXLE_PROXY\")\n}\n#[cfg(test)]\nmod tests {\n    use crate::ffi::os_env as env;\n}\n",
+        )],
+    );
+    assert!(findings(&t, Rule::EnvReadIsNotPrimed).is_empty());
+}
+
+/// The prime counts where `spawn` runs it. One written in a test-gated item
+/// runs in no program, so it must not answer for a prime `spawn` dropped.
+#[test]
+fn test_a_prime_called_only_from_test_code_is_rejected() {
+    let dropped = PRIMED_SPAWN.replacen("cpu_count::prime();", "", 1);
+    let with_test_call = format!(
+        "{dropped}\n#[cfg(test)]\nmod prime_in_tests {{\n    fn call() {{\n        cpu_count::prime();\n    }}\n}}\n"
+    );
+    let t = env_tree(&with_test_call, None, &[]);
+    let f = findings(&t, Rule::EnvReadIsNotPrimed);
+    assert_eq!(f.len(), 1, "the dropped prime must be reported: {f:?}");
 }
 
 /// The primed readers, and the seam's own module, which describes the read
 /// rather than making one.
 #[test]
 fn test_the_primed_readers_are_accepted() {
-    let t = tree_at(&[
-        (OS_THREAD, PRIMED_SPAWN),
-        (
-            "crates/4-runtime/axle_runtime/src/exception/verbose.rs",
-            "pub fn prime() {\n    let _ = os_env::is_set(\"AXLE_BACKTRACE\");\n}\n",
-        ),
-        (
+    let t = env_tree(
+        PRIMED_SPAWN,
+        None,
+        &[(
             "crates/4-runtime/axle_runtime/src/ffi/os_env.rs",
             "pub fn is_set(k: &str) -> bool {\n    false\n}\npub fn read_ascii(k: &str) -> Option<String> {\n    None\n}\n",
-        ),
-    ]);
+        )],
+    );
     assert!(findings(&t, Rule::EnvReadIsNotPrimed).is_empty());
 }
 
@@ -3171,10 +3335,12 @@ fn test_the_primed_readers_are_accepted() {
 /// stopped being primed is the same defect with the call site left in place.
 #[test]
 fn test_a_reader_spawn_stopped_priming_is_rejected() {
-    let t = tree_at(&[(
-        OS_THREAD,
-        "pub fn spawn() {\n    verbose::prime();\n    llc::prime();\n}\n",
-    )]);
+    let dropped = PRIMED_SPAWN.replacen("cpu_count::prime();", "", 1);
+    assert_ne!(
+        dropped, PRIMED_SPAWN,
+        "the prime must be in the module for dropping it to mean anything"
+    );
+    let t = env_tree(&dropped, None, &[]);
     let f = findings(&t, Rule::EnvReadIsNotPrimed);
     assert_eq!(f.len(), 1, "the dropped prime must be reported: {f:?}");
 }
@@ -3185,8 +3351,32 @@ fn test_a_reader_spawn_stopped_priming_is_rejected() {
 /// for `dump::prime` and reports a correctly primed reader.
 #[test]
 fn test_the_prime_is_matched_by_the_path_it_is_called_through() {
-    let t = tree_at(&[(OS_THREAD, PRIMED_SPAWN)]);
+    let t = env_tree(PRIMED_SPAWN, None, &[]);
     assert!(findings(&t, Rule::EnvReadIsNotPrimed).is_empty());
+}
+
+/// A row whose reader moved or was deleted licenses nothing real: the next
+/// unprimed read written at its path would pass as primed.
+#[test]
+fn test_a_primed_row_whose_reader_is_gone_is_rejected() {
+    let t = env_tree(PRIMED_SPAWN, Some(CPU_COUNT), &[]);
+    let f = findings(&t, Rule::EnvReadIsNotPrimed);
+    assert_eq!(f.len(), 1, "the stale row must be reported: {f:?}");
+    assert!(f[0].0.ends_with("cpu_count.rs"), "{f:?}");
+}
+
+/// The same staleness with the file still there: it no longer reads the
+/// environment, so its row is a licence nothing uses.
+#[test]
+fn test_a_primed_row_whose_reader_stopped_reading_is_rejected() {
+    let t = env_tree(
+        PRIMED_SPAWN,
+        Some(CPU_COUNT),
+        &[(CPU_COUNT, "pub(crate) fn prime() {}\n")],
+    );
+    let f = findings(&t, Rule::EnvReadIsNotPrimed);
+    assert_eq!(f.len(), 1, "the idle row must be reported: {f:?}");
+    assert!(f[0].0.ends_with("cpu_count.rs"), "{f:?}");
 }
 
 // ── the runtime leaf carries no panic floor ────────────────────────────────
@@ -3331,6 +3521,47 @@ fn test_a_marker_in_test_code_is_not_reported_and_one_below_it_is() {
     assert_eq!(f[0].1, 8, "and it is the one below the module: {f:?}");
 }
 
+/// A block comment that spans lines is a comment on every line below its
+/// opener, though those lines spell no `//` or `/*` of their own.
+#[test]
+fn test_a_marker_inside_a_multi_line_block_comment_is_rejected() {
+    let t = tree(&[(
+        "lib.rs",
+        "/*\nTODO: widen this\nthe rest of the note\n*/\npub fn f() {}\n",
+    )]);
+    let f = findings(&t, Rule::TemporalMarker);
+    assert_eq!(f.len(), 1, "the TODO on the block's second line: {f:?}");
+    assert_eq!(f[0].1, 2, "and it is the continuation line: {f:?}");
+}
+
+/// The state closes when the block does, so a string on the line below is
+/// data, not a reported marker.
+#[test]
+fn test_a_closed_block_leaves_the_line_below_it_code() {
+    let t = tree(&[(
+        "lib.rs",
+        "/* a plain note */\npub const NOTE: &str = \"TODO\";\n",
+    )]);
+    assert!(
+        findings(&t, Rule::TemporalMarker).is_empty(),
+        "the string below the closed block is data"
+    );
+}
+
+/// A `/*` inside a string opens nothing, so the marker in a string one line
+/// down stays data.
+#[test]
+fn test_a_block_opener_inside_a_string_opens_no_block() {
+    let t = tree(&[(
+        "lib.rs",
+        "pub const GLOB: &str = \"a/*b\";\npub const NOTE: &str = \"TODO\";\n",
+    )]);
+    assert!(
+        findings(&t, Rule::TemporalMarker).is_empty(),
+        "neither line carries a comment"
+    );
+}
+
 /// The rule is about comments. A marker inside a string literal is data — an
 /// error message, a parser's own vocabulary — and `"https://x"` does not make
 /// the rest of the line a comment.
@@ -3375,6 +3606,102 @@ fn test_a_marker_inside_an_identifier_is_not_a_marker() {
         "// The TODOS_FILE path, and the XXXL size class.\npub fn f() {}\n",
     )]);
     assert!(findings(&t, Rule::TemporalMarker).is_empty());
+}
+
+/// The same word boundary on the prose markers: `a future primitive` is a
+/// sentence, not the marker it begins with.
+#[test]
+fn test_a_marker_that_prefixes_a_longer_word_is_not_a_marker() {
+    let t = tree(&[(
+        "lib.rs",
+        "// The fallback answers a future primitive that parks here.\npub fn f() {}\n",
+    )]);
+    assert!(findings(&t, Rule::TemporalMarker).is_empty());
+}
+
+/// The marker itself is still reported, whatever punctuation follows it.
+#[test]
+fn test_a_prose_marker_at_a_word_boundary_is_still_rejected() {
+    for marker in [
+        "// a future PR will split this",
+        "// a future PR.",
+        "// a future PR",
+        "// for now",
+        "// in this commit",
+    ] {
+        let t = tree(&[("lib.rs", &format!("{marker}\npub fn f() {{}}\n"))]);
+        let f = findings(&t, Rule::TemporalMarker);
+        assert_eq!(f.len(), 1, "{marker} must be reported: {f:?}");
+    }
+}
+
+/// A block closed early on a line is not the end of the line's comments: a
+/// scan that returns at the first `*/` never reads the `//` after it, nor a
+/// second block.
+#[test]
+fn test_a_marker_after_a_closed_block_on_the_same_line_is_rejected() {
+    for line in [
+        "/* a plain note */ // TODO widen this",
+        "pub fn f() {} /* note */ /* TODO widen this */",
+    ] {
+        let t = tree(&[("lib.rs", &format!("{line}\n"))]);
+        let f = findings(&t, Rule::TemporalMarker);
+        assert_eq!(f.len(), 1, "{line} must be reported: {f:?}");
+    }
+}
+
+/// Block comments nest, so the first `*/` closes only the inner one: the marker
+/// after it, on the same line or the next, is still inside the outer comment.
+#[test]
+fn test_a_marker_inside_a_nested_block_comment_is_rejected() {
+    let t = tree(&[(
+        "lib.rs",
+        "/* outer /* inner */ TODO still a comment */\n/* a\n/* b */\nTODO tail\n*/\npub fn f() {}\n",
+    )]);
+    let f = findings(&t, Rule::TemporalMarker);
+    let lines: Vec<usize> = f.iter().map(|hit| hit.1).collect();
+    assert_eq!(lines, [1, 4], "both nested markers: {f:?}");
+}
+
+/// A raw string closes at its own delimiter, so a bare quote inside one is
+/// data. Read as an ordinary string, the quote closes it and the `//` after it
+/// opens a comment that is really literal text.
+#[test]
+fn test_a_slash_pair_inside_a_raw_string_is_not_a_comment() {
+    let t = tree(&[(
+        "lib.rs",
+        "pub const A: &str = r#\"a \" // TODO inside\"#;\npub const B: &str = r\"x\"; // fine\n",
+    )]);
+    assert!(
+        findings(&t, Rule::TemporalMarker).is_empty(),
+        "the text inside the raw string is data"
+    );
+}
+
+/// A string that runs over a line ending leaves the next line data: the `//`
+/// that starts it is part of the literal.
+#[test]
+fn test_a_slash_pair_inside_a_multi_line_string_is_not_a_comment() {
+    let t = tree(&[(
+        "lib.rs",
+        "pub const A: &str = \"one\n// TODO inside the literal\n\";\npub fn f() {}\n",
+    )]);
+    assert!(
+        findings(&t, Rule::TemporalMarker).is_empty(),
+        "the second line is inside the string"
+    );
+}
+
+/// The raw string ends where its delimiter does, and what follows it is read as
+/// code again: a comment right after it is a comment.
+#[test]
+fn test_a_marker_after_a_raw_string_is_rejected() {
+    let t = tree(&[(
+        "lib.rs",
+        "pub const A: &str = r#\"data\"#; // TODO widen this\n",
+    )]);
+    let f = findings(&t, Rule::TemporalMarker);
+    assert_eq!(f.len(), 1, "the TODO after the raw string: {f:?}");
 }
 
 // ── CONV-017 — a production file is at most 450 lines ──────────────────────
@@ -3535,4 +3862,367 @@ fn test_dead_ssot_entry_a_test_only_label_is_not_a_table_entry() {
         ),
     ]);
     assert!(findings(&t, Rule::DeadSsotEntry).is_empty());
+}
+
+// ── the runtime's modules import one way ───────────────────────────────────
+
+const RUNTIME_SRC: &str = "crates/4-runtime/axle_runtime/src";
+
+/// The fixture path of a runtime source file.
+fn runtime_file(name: &str) -> String {
+    format!("{RUNTIME_SRC}/{name}")
+}
+
+/// What the cycle rule says about a runtime tree, judged against `listed`
+/// rather than the crate's own list: `(file, line, found)` per finding.
+fn cycle_findings(t: &TempDir, listed: &'static [ListedPair]) -> Vec<(String, usize, String)> {
+    let corpus = Corpus::collect(t.path());
+    assert!(
+        corpus.unparsed.is_empty(),
+        "the fixture must parse: {:?}",
+        corpus.unparsed
+    );
+    let mut report = Report::default();
+    RuntimeModuleCycle::listing(listed).run(&corpus, &mut report);
+    report
+        .of(Rule::RuntimeModuleCycle)
+        .into_iter()
+        .map(|f| {
+            (
+                f.file.to_string_lossy().replace('\\', "/"),
+                f.line,
+                f.found.clone(),
+            )
+        })
+        .collect()
+}
+
+/// A runtime of two modules, `a` and `b`, with the given bodies.
+fn two_modules(a: &str, b: &str) -> TempDir {
+    tree_at(&[
+        (&runtime_file("lib.rs"), "mod a;\nmod b;\n"),
+        (&runtime_file("a.rs"), a),
+        (&runtime_file("b.rs"), b),
+    ])
+}
+
+const A_ONLY_NAMES_B: &str = "use crate::b::Thing;\npub fn from_a() -> Thing {\n    Thing\n}\n";
+const B_NAMES_A_BACK: &str = "pub struct Thing;\npub fn from_b() {\n    crate::a::from_a();\n}\n";
+
+/// Two modules that name each other and are not on the list: the return edge
+/// the rule exists to refuse, reported at the place `a` names `b`.
+#[test]
+fn test_runtime_module_cycle_an_unlisted_mutual_pair_is_rejected() {
+    let t = two_modules(A_ONLY_NAMES_B, B_NAMES_A_BACK);
+    let f = cycle_findings(&t, &[]);
+    assert_eq!(f.len(), 1, "the pair must be reported once: {f:?}");
+    assert_eq!(f[0].0, runtime_file("a.rs"));
+    assert_eq!(f[0].1, 1, "at the `use` that names `b`: {f:?}");
+    assert!(f[0].2.contains("`a` and `b`"), "{f:?}");
+}
+
+/// A listed pair is debt that exists: the same graph answers clean once the row
+/// is there.
+#[test]
+fn test_runtime_module_cycle_a_listed_pair_is_accepted() {
+    let t = two_modules(A_ONLY_NAMES_B, B_NAMES_A_BACK);
+    let listed = &[ListedPair {
+        first: "a",
+        second: "b",
+        reason: "fixture",
+    }];
+    assert!(cycle_findings(&t, listed).is_empty());
+}
+
+/// The list only shrinks: a row nothing names any more is reported, so a removed
+/// edge cannot stay behind as a licence for its return.
+#[test]
+fn test_runtime_module_cycle_a_stale_row_is_rejected() {
+    let t = two_modules(A_ONLY_NAMES_B, "pub struct Thing;\n");
+    let listed = &[ListedPair {
+        first: "a",
+        second: "b",
+        reason: "fixture",
+    }];
+    let f = cycle_findings(&t, listed);
+    assert_eq!(f.len(), 1, "the stale row must be reported: {f:?}");
+    assert!(f[0].2.contains("listed but no code names"), "{f:?}");
+}
+
+/// One direction is the layering the rule protects, not a cycle.
+#[test]
+fn test_runtime_module_cycle_a_one_way_import_is_accepted() {
+    let t = two_modules(A_ONLY_NAMES_B, "pub struct Thing;\n");
+    assert!(cycle_findings(&t, &[]).is_empty());
+}
+
+/// The back edge written inside `#[cfg(test)]` is a test's, not the module's.
+#[test]
+fn test_runtime_module_cycle_an_edge_in_test_code_is_not_an_edge() {
+    let t = two_modules(
+        A_ONLY_NAMES_B,
+        "pub struct Thing;\n#[cfg(test)]\nmod tests {\n    use crate::a::from_a;\n}\n",
+    );
+    assert!(cycle_findings(&t, &[]).is_empty());
+}
+
+/// A file counts for the module that owns it, not for the folder it sits in:
+/// two modules wired to files under one folder by `#[path]` are still two.
+#[test]
+fn test_runtime_module_cycle_a_path_wired_module_owns_its_file() {
+    let t = tree_at(&[
+        (
+            &runtime_file("lib.rs"),
+            "#[path = \"grp/one.rs\"]\nmod a;\n#[path = \"grp/two.rs\"]\nmod b;\n",
+        ),
+        (&runtime_file("grp/one.rs"), A_ONLY_NAMES_B),
+        (&runtime_file("grp/two.rs"), B_NAMES_A_BACK),
+    ]);
+    let f = cycle_findings(&t, &[]);
+    assert_eq!(f.len(), 1, "the pair across the two files: {f:?}");
+}
+
+/// A `mod leaf;` written inside an inline `mod inner { … }` is looked for under
+/// `inner/`, and its file sits one `super` deeper per enclosing block: three
+/// steps climb from `a::inner::leaf` to the root, so its `super::super::super::b`
+/// is the edge to `b`. Read against the declaring file's folder, the file would
+/// be unreached; read one level short, the chain would be a step inside `a`.
+#[test]
+fn test_runtime_module_cycle_a_module_inside_an_inline_block_resolves_and_counts_its_depth() {
+    let leaf = runtime_file("a/inner/leaf.rs");
+    let t = tree_at(&[
+        (&runtime_file("lib.rs"), "mod a;\nmod b;\n"),
+        (&runtime_file("a.rs"), "mod inner {\n    mod leaf;\n}\n"),
+        (
+            &leaf,
+            "pub fn from_leaf() {\n    super::super::super::b::from_b();\n}\n",
+        ),
+        (&runtime_file("b.rs"), B_NAMES_A_BACK),
+    ]);
+    let f = cycle_findings(&t, &[]);
+    assert_eq!(f.len(), 1, "the pair, and no unreached file: {f:?}");
+    assert_eq!(f[0].0, leaf, "at the chain that names `b`: {f:?}");
+    assert_eq!(f[0].1, 2, "{f:?}");
+    assert!(f[0].2.contains("`a` and `b`"), "{f:?}");
+}
+
+/// A `#[path]` inside an inline block is relative to the folder the block names
+/// under the declaring module's own folder, not to the declaring file's folder.
+#[test]
+fn test_runtime_module_cycle_a_path_inside_an_inline_block_resolves_under_the_block() {
+    let leaf = runtime_file("a/inner/other.rs");
+    let t = tree_at(&[
+        (&runtime_file("lib.rs"), "mod a;\nmod b;\n"),
+        (
+            &runtime_file("a.rs"),
+            "mod inner {\n    #[path = \"other.rs\"]\n    mod leaf;\n}\n",
+        ),
+        (&leaf, "pub fn from_leaf() {\n    crate::b::from_b();\n}\n"),
+        (&runtime_file("b.rs"), B_NAMES_A_BACK),
+    ]);
+    let f = cycle_findings(&t, &[]);
+    assert_eq!(f.len(), 1, "the pair, and no unreached file: {f:?}");
+    assert_eq!(f[0].0, leaf, "{f:?}");
+    assert!(f[0].2.contains("`a` and `b`"), "{f:?}");
+}
+
+/// A `use` group split across lines names each of its heads, and a path inside
+/// a macro body is a mention like any other.
+#[test]
+fn test_runtime_module_cycle_group_and_macro_mentions_are_edges() {
+    let t = tree_at(&[
+        (&runtime_file("lib.rs"), "mod a;\nmod b;\nmod c;\n"),
+        (
+            &runtime_file("a.rs"),
+            "use crate::{\n    b::Thing,\n    c::Other,\n};\n",
+        ),
+        (
+            &runtime_file("b.rs"),
+            "pub struct Thing;\npub fn from_b() {\n    println!(\"{}\", crate::a::x());\n}\n",
+        ),
+        (
+            &runtime_file("c.rs"),
+            "pub struct Other;\npub fn from_c() {\n    crate::a::x();\n}\n",
+        ),
+    ]);
+    let f = cycle_findings(&t, &[]);
+    assert_eq!(
+        f.len(),
+        2,
+        "`a`/`b` through the macro, `a`/`c` direct: {f:?}"
+    );
+}
+
+/// A file the module tree does not reach has its imports unread, so it is
+/// reported rather than skipped.
+#[test]
+fn test_runtime_module_cycle_an_unreached_file_is_rejected() {
+    let t = tree_at(&[
+        (&runtime_file("lib.rs"), "mod a;\nmod b;\n"),
+        (&runtime_file("a.rs"), A_ONLY_NAMES_B),
+        (&runtime_file("b.rs"), "pub struct Thing;\n"),
+        (&runtime_file("orphan.rs"), "pub fn lost() {}\n"),
+    ]);
+    let f = cycle_findings(&t, &[]);
+    assert_eq!(f.len(), 1, "only the orphan: {f:?}");
+    assert_eq!(f[0].0, runtime_file("orphan.rs"));
+}
+
+/// A tree with no runtime crate root has nothing for the rule to read, and says
+/// so rather than answering clean.
+#[test]
+fn test_runtime_module_cycle_a_missing_crate_root_is_reported() {
+    let t = tree_at(&[(&runtime_file("a.rs"), "pub fn lost() {}\n")]);
+    let f = cycle_findings(&t, &[]);
+    assert_eq!(f.len(), 1, "the unread crate must be reported: {f:?}");
+    assert!(f[0].2.contains("not read"), "{f:?}");
+}
+
+// ── the runtime-attribute table's claims about bodies ─────────────────────
+
+/// The attribute table, with one row written by the fixture.
+const TABLE: &str =
+    "crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs";
+
+/// The ABI constants a row draws its symbol from.
+const SYMBOLS: &str = "crates/0-base/axle_common/src/abi/symbol.rs";
+
+/// The module several of the same *names* are declared in with the Axle-side
+/// spelling: the collision a name-keyed reader would fall into.
+const AXLE_NAMES: &str = "crates/0-base/axle_common/src/abi/fn_name.rs";
+
+/// The crate whose bodies the rows describe.
+const RUNTIME_BODY: &str = "crates/4-runtime/axle_runtime/src/lib.rs";
+
+/// The `use` the table resolves its rows' symbols through: without it the
+/// qualifier `sym` is not a module and no row would resolve.
+const TABLE_HEAD: &str = "use axle_common::abi::symbol as sym;\n\n";
+
+/// A table holding exactly `row`, with the symbol constant the row names.
+fn attribute_tree(row: &str, symbol: &str, runtime: &str) -> TempDir {
+    let table = format!(
+        "{TABLE_HEAD}pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[\n{row}\n];\n"
+    );
+    let symbols = format!("pub const THE_SYMBOL: &str = \"{symbol}\";\n");
+    tree_at(&[
+        (TABLE, &table),
+        (SYMBOLS, &symbols),
+        (RUNTIME_BODY, runtime),
+    ])
+}
+
+/// A table over a symbol whose *name* is declared twice with different values —
+/// the shape `fn_name::THROW` / `symbol::THROW` has. The row names `sym`, so it
+/// must read `symbol.rs`'s value and not the other module's.
+#[test]
+fn test_runtime_attr_claim_reads_the_symbol_through_its_alias() {
+    let table = format!(
+        "{TABLE_HEAD}pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[\n    (\n        sym::CLASHED,\n        RuntimeAttrSet {{\n            nounwind: true,\n            memory: MemoryEffect::None,\n            ..STUB\n        }},\n    ),\n];\n"
+    );
+    let t = tree_at(&[
+        (TABLE, &table),
+        (SYMBOLS, "pub const CLASHED: &str = \"the_symbol\";\n"),
+        (AXLE_NAMES, "pub const CLASHED: &str = \"the_axle_name\";\n"),
+        (
+            RUNTIME_BODY,
+            "static CACHE: i64 = 0;\n\n#[no_mangle]\npub extern \"C\" fn the_symbol() -> i64 {\n    CACHE\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::RuntimeAttrClaim);
+    assert_eq!(
+        f.len(),
+        1,
+        "the row must resolve through `sym` to `the_symbol` and find its body: {f:?}"
+    );
+}
+
+/// A row whose symbol expression names nothing the corpus declares is reported,
+/// not skipped: a claim no reader can hold to a body is the finding.
+#[test]
+fn test_runtime_attr_claim_an_unresolvable_symbol_is_reported() {
+    let t = attribute_tree(
+        "    (\n        sym::NO_SUCH_SYMBOL,\n        RuntimeAttrSet {\n            nounwind: true,\n            ..STUB\n        },\n    ),",
+        "the_symbol",
+        "#[no_mangle]\npub extern \"C\" fn the_symbol() {}\n",
+    );
+    let f = findings(&t, Rule::RuntimeAttrClaim);
+    assert_eq!(f.len(), 1, "an unreadable row must be reported: {f:?}");
+}
+
+/// A `willreturn` row whose body calls a value it was handed is rejected: the
+/// attribute promises the call comes back, and a callback need not.
+#[test]
+fn test_runtime_attr_claim_willreturn_over_a_callback_is_rejected() {
+    let t = attribute_tree(
+        "    (\n        sym::THE_SYMBOL,\n        RuntimeAttrSet {\n            nounwind: true,\n            willreturn: true,\n            ..STUB\n        },\n    ),",
+        "the_symbol",
+        "#[no_mangle]\npub extern \"C\" fn the_symbol() {\n    drain();\n}\n\nfn drain() {\n    let dtor: extern \"C\" fn(*mut u8) = core::ptr::null;\n    dtor(core::ptr::null_mut());\n}\n",
+    );
+    let f = findings(&t, Rule::RuntimeAttrClaim);
+    assert_eq!(f.len(), 1, "the row must be rejected: {f:?}");
+    assert_eq!(f[0].0, TABLE);
+}
+
+/// The same body without the claim is accepted: the rule is about the column,
+/// not about the call.
+#[test]
+fn test_runtime_attr_claim_a_callback_without_the_claim_is_accepted() {
+    let t = attribute_tree(
+        "    (\n        sym::THE_SYMBOL,\n        RuntimeAttrSet {\n            nounwind: true,\n            ..STUB\n        },\n    ),",
+        "the_symbol",
+        "#[no_mangle]\npub extern \"C\" fn the_symbol() {\n    drain();\n}\n\nfn drain() {\n    let dtor: extern \"C\" fn(*mut u8) = core::ptr::null;\n    dtor(core::ptr::null_mut());\n}\n",
+    );
+    assert!(
+        findings(&t, Rule::RuntimeAttrClaim).is_empty(),
+        "a row that withholds the claim says nothing the body denies"
+    );
+}
+
+/// A `memory(none)` row whose body names a static is rejected: a static is
+/// memory the call touches, however private it is.
+#[test]
+fn test_runtime_attr_claim_memory_none_over_a_static_is_rejected() {
+    let t = attribute_tree(
+        "    (\n        sym::THE_SYMBOL,\n        RuntimeAttrSet {\n            nounwind: true,\n            memory: MemoryEffect::None,\n            ..STUB\n        },\n    ),",
+        "the_symbol",
+        "static CACHE: i64 = 0;\n\n#[no_mangle]\npub extern \"C\" fn the_symbol() -> i64 {\n    CACHE\n}\n",
+    );
+    let f = findings(&t, Rule::RuntimeAttrClaim);
+    assert_eq!(f.len(), 1, "the row must be rejected: {f:?}");
+}
+
+/// The same claim over a body that reads no static is accepted — the pure
+/// transform the column exists for.
+#[test]
+fn test_runtime_attr_claim_memory_none_over_a_pure_body_is_accepted() {
+    let t = attribute_tree(
+        "    (\n        sym::THE_SYMBOL,\n        RuntimeAttrSet {\n            nounwind: true,\n            memory: MemoryEffect::None,\n            ..STUB\n        },\n    ),",
+        "the_symbol",
+        "#[no_mangle]\npub extern \"C\" fn the_symbol(d: i64) -> i64 {\n    d + 1\n}\n",
+    );
+    assert!(
+        findings(&t, Rule::RuntimeAttrClaim).is_empty(),
+        "a body that touches no memory supports the claim"
+    );
+}
+
+// ── the rule table is not a hand-kept copy that fell behind ───────────────
+
+/// `Rule::ALL` exists so the CLI enumerates rather than carrying a hand-kept
+/// copy that can fall behind the enum. This is what holds it: a pass whose rule
+/// no `ALL` entry names cannot be asked for by `--only`, and a rule added to
+/// the enum without a row here is one nothing can select.
+#[test]
+fn test_every_registered_pass_is_listed_in_rule_all() {
+    let listed: Vec<Rule> = Rule::ALL.to_vec();
+    let missing: Vec<&'static str> = axle_internal_lint::passes::all()
+        .iter()
+        .map(|pass| pass.rule())
+        .filter(|rule| !listed.contains(rule))
+        .map(Rule::key)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "these rules no `Rule::ALL` entry names, so `--only` cannot reach them: {missing:?}"
+    );
 }

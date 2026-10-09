@@ -120,7 +120,7 @@ impl HirVisit for SpawnScanner<'_> {
         use HirExprKind as K;
         match &expr.kind {
             HirExprKind::Prefetch(_) => {}
-            K::Spawn(inner) => self.collect_spawn_target(inner),
+            K::Spawn(spawn) => self.collect_spawn_target(&spawn.call),
             // A function materialised as a first-class value flows into a
             // fat function pointer and is invoked indirectly with `ccc`, so
             // it must stay off `fastcc`. `FnValue` names a bare/named
@@ -193,8 +193,8 @@ impl HirVisit for SpawnScanner<'_> {
             | K::UpgradeWeak(_)
             | K::WeakDec(_)
             | K::Await(_)
-            | K::TaskIsAlive(_)
-            | K::FutureIsDone(_)
+            | K::HandleIsDone(_)
+            | K::HandleIsAlive(_)
             | K::AwaitTimeout(_)
             | K::CoroCreate(_)
             | K::JoinCreate(_)
@@ -210,8 +210,8 @@ impl HirVisit for SpawnScanner<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType, TypeId,
+        HirBlock, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirSpawn,
+        HirStmt, HirStmtKind, HirType, TypeId,
     };
 
     use super::*;
@@ -281,8 +281,8 @@ mod tests {
         let spawn = HirExpr::new(
             HirNodeId::new(1),
             sp(),
-            HirType::Task(Box::new(HirType::Unit)),
-            HirExprKind::Spawn(Box::new(call)),
+            HirType::Future(Box::new(HirType::Unit)),
+            HirExprKind::Spawn(HirSpawn::task(Box::new(call))),
         );
         let caller_body = HirBlock::new(
             vec![HirStmt::new(HirStmtKind::Expression(spawn), sp())],

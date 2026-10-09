@@ -1,0 +1,26 @@
+// EXPECT_ERROR: E0005
+// Calling an `async fn` builds its machine and runs none of its body, so the
+// `try` around the call catches nothing: the body raises where the handle is
+// awaited, in the caller. A function handing the handle out has to declare
+// what it may raise.
+use std::lang::IllegalStateException;
+
+async fn boom() : i32 ! IllegalStateException {
+    await Async::sleep(0);
+    throw IllegalStateException("escaped from the machine");
+}
+
+fn launch() : Future<i32> {
+    try {
+        let f : Future<i32> = boom();
+        return f;
+    } catch e : IllegalStateException {
+        println("never reached: the call raises nothing");
+    }
+    return launch();
+}
+
+fn main() : i32 {
+    let r : i32 = await launch();
+    return r;
+}

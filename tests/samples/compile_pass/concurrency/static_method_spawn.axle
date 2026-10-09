@@ -2,18 +2,15 @@
 // A static method as a `spawn` target — the dispatch shape the async HTTP
 // verbs depend on.
 //
-// `spawn` needs a nameable call, and a static is the one method form whose
-// call site synthesises no receiver: the thunk packs exactly the arguments
-// written, and a receiver invented for it would be one argument more than the
-// LLVM signature expects (CONV-012). This drives the shapes that would each
-// break differently: a scalar in and out, several tasks in flight at once, an
-// owned `string` crossing the join, a static whose own body spawns another,
-// and the non-consuming `isAlive` peek beside a real join.
+// A static synthesises no receiver, so the thunk packs exactly the arguments
+// written (CONV-012). Covered: a scalar in and out, several tasks in flight,
+// an owned `string` across the await, a static that spawns another, and the
+// `isAlive` peek beside a real await.
 //
 // exit codes:
-//   1 — a scalar did not survive the join
+//   1 — a scalar did not survive the await
 //   2 — two tasks in flight answered the wrong values
-//   3 — an owned string did not survive the join
+//   3 — an owned string did not survive the await
 //   4 — a static that spawns inside itself answered wrong
 //   5 — a peek answered neither true nor false
 //   6 — a static reached through a task saw the wrong argument
@@ -29,41 +26,42 @@ class Work {
         return a - b;
     }
 
-    /** An owned string minted on the worker and read by the joiner. */
+    /** An owned string minted in the task and read by the awaiter. */
     pub static fn label(n : i32) : string {
         return "w" + n.toString();
     }
 
-    /** A static that spawns: the worker's own thread world is its own. */
+    /** A static that spawns: a spawn made inside a task stays on that task's
+        carrier, so the inner handle is settled there too. */
     pub static fn doubledTwice(n : i32) : i32 {
-        let inner : Task<i32> = spawn Work::doubled(n);
-        return inner.join() * 2;
+        let inner : Future<i32> = spawn Work::doubled(n);
+        return await inner * 2;
     }
 }
 
 fn main() : i32 {
-    let one : Task<i32> = spawn Work::doubled(21);
-    if (one.join() != 42) { return 1; }
+    let one : Future<i32> = spawn Work::doubled(21);
+    if (await one != 42) { return 1; }
 
-    let a : Task<i32> = spawn Work::doubled(10);
-    let b : Task<i32> = spawn Work::minus(9, 4);
-    let sum : i32 = a.join() + b.join();
+    let a : Future<i32> = spawn Work::doubled(10);
+    let b : Future<i32> = spawn Work::minus(9, 4);
+    let sum : i32 = await a + await b;
     if (sum != 25) { return 2; }
 
-    let text : Task<string> = spawn Work::label(3);
-    if (!text.join().equals("w3")) { return 3; }
+    let text : Future<string> = spawn Work::label(3);
+    if (!(await text).equals("w3")) { return 3; }
 
-    let nested : Task<i32> = spawn Work::doubledTwice(5);
-    if (nested.join() != 20) { return 4; }
+    let nested : Future<i32> = spawn Work::doubledTwice(5);
+    if (await nested != 20) { return 4; }
 
     // `isAlive` is the non-consuming peek: whichever way it answers, the task
-    // survives it and the join below is what settles it. Its *value* is not
+    // survives it and the await below is what settles it. Its *value* is not
     // asserted — that would be a race with the worker, and one whose outcome
     // the optimiser is free to change — only that a peek leaves the handle
-    // joinable.
-    let peeked : Task<i32> = spawn Work::minus(50, 8);
+    // awaitable.
+    let peeked : Future<i32> = spawn Work::minus(50, 8);
     let alive : bool = peeked.isAlive();
     if (alive && !alive) { return 5; }
-    if (peeked.join() != 42) { return 6; }
+    if (await peeked != 42) { return 6; }
     return 0;
 }

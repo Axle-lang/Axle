@@ -27,11 +27,11 @@ pub(crate) const LOCAL_INDEX_NONE: u32 = u32::MAX;
 
 /// Break/continue targets for the currently-enclosing loop.
 ///
-/// The three depth fields record how deep a stack stood as the loop was
-/// pushed — `cleanup_stack`, `owned_ffi_strings`, `finally_stack` in that
-/// order — for one shared reason: `break` and `continue` leave the body, so
-/// every frame the body registered above its floor runs before the branch
-/// out, while the enclosing scope keeps its own.
+/// The depth fields record how deep a stack stood as the loop was
+/// pushed — `cleanup_stack`, `owned_ffi_strings`, `finally_stack` and
+/// `caught_exception_owners` in that order — for one shared reason: `break`
+/// and `continue` leave the body, so every frame the body registered above its
+/// floor runs before the branch out, while the enclosing scope keeps its own.
 #[derive(Clone, Copy)]
 pub(crate) struct LoopContext<'ctx> {
     pub(crate) continue_block: Block<'ctx>,
@@ -41,6 +41,10 @@ pub(crate) struct LoopContext<'ctx> {
     pub(crate) ffi_string_depth: usize,
     /// Floor for `emit_finallies_above_depth`.
     pub(crate) finally_depth: usize,
+    /// Floor for `emit_caught_exception_frees_above_depth`: a `break` /
+    /// `continue` whose target lies *inside* a catch handler stays inside that
+    /// handler, so its caught object is not released.
+    pub(crate) caught_exception_depth: usize,
     /// `Some(mark)` when the loop's body was stamped
     /// `HirLoopMeta::arena_per_iteration = true` by sema's
     /// `hir_analyses::loop_arena_scope`. The runtime `mark` value is
@@ -57,32 +61,6 @@ pub(crate) struct LoopContext<'ctx> {
     /// registration that outlived one iteration would be walked at the
     /// function's own rewind against storage already reused.
     pub(crate) arena_finalizer_mark: Option<Int<'ctx>>,
-    /// Floor for `emit_caught_exception_frees_above_depth`, the fourth depth
-    /// field taken as the loop is pushed. A `break` / `continue` that stays
-    /// inside a live catch handler must leave that handler's caught object to
-    /// its own later exit; one that leaves the handler abandons the object, so
-    /// the snapshot is what tells the two apart.
-    pub(crate) caught_exception_depth: usize,
-}
-
-/// One owned caught-exception object, live while its `catch` handler body is
-/// being lowered.
-///
-/// The handler owns the thrown pointer when sema stamped `binding_owned`, and
-/// every exit that abandons the handler — the clean chain, a `break` /
-/// `continue`, a routed throw — must release it. The object is freed by reloading
-/// the canonical pointer, and *where* it lives depends on the function: a sync
-/// handler keeps it in the per-invocation `value_slot` alloca, an async handler
-/// in a coroutine-frame field that survives a suspension inside the handler.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct CaughtExceptionOwner<'ctx> {
-    /// The coroutine-frame field holding the thrown pointer for an async
-    /// handler, or `None` for a sync handler whose object lives in
-    /// [`Self::value_slot`].
-    pub(crate) frame_field: Option<u32>,
-    /// The `try` scope's value alloca — where a sync handler's thrown pointer
-    /// is stored, and where it is reloaded to free it.
-    pub(crate) value_slot: Addr<'ctx>,
 }
 
 /// LLVM-side cleanup action emitted before any function-exit
@@ -107,6 +85,29 @@ pub(crate) enum HeapPtrSlot {
     Param(u32),
 }
 
+/// A caught-exception binding a live `catch` handler owns, plus the storage its
+/// pointer is read back from when the object is released.
+///
+/// Pushed for the duration of a handler sema proved does not let the binding
+/// escape (`HirCatchClause::binding_owned`). Every exit that abandons the
+/// object without passing it on — normal completion, `return`, `break`,
+/// `continue`, and a `throw` / raising call that leaves the handler — frees it
+/// through this entry. A rethrow never does: `throw e` makes the binding escape,
+/// so no owner is pushed, and the rethrow re-stashes the pointer. A throw routed
+/// to a `try` *inside* the handler is the same: its [`TryScope`] floor sits
+/// above this entry, so the object is left for the handler's own exit.
+#[derive(Clone, Copy)]
+pub(crate) struct CaughtExceptionOwner<'ctx> {
+    /// `HirCatchClause::frame_field` — `Some(idx)` for an async handler whose
+    /// binding `async_lowering` promoted to a coroutine-frame field, `None` for
+    /// a sync handler whose binding lives in the try layout's `value_slot`.
+    /// The width is the field's, not a choice: the frame GEP takes a `u32`.
+    pub(crate) frame_field: Option<u32>,
+    /// The site's `value_slot`, where `bind_caught_exception` wrote a sync
+    /// handler's binding.
+    pub(crate) value_slot: Addr<'ctx>,
+}
+
 /// Per-`try {…}` scope state kept on `EmitState` while
 /// the try body is being lowered. The `throw` lowerer reads the
 /// stack to decide whether to short-circuit into a dispatch BB or
@@ -114,10 +115,11 @@ pub(crate) enum HeapPtrSlot {
 /// `lower_try_catch` lowering pops its scope. The dispatch mechanism
 /// itself is documented in `exceptions/`.
 ///
-/// [`Self::cleanup_depth`] and [`Self::finally_depth`] are floors of the same
-/// kind, taken as the scope is pushed: a throw routed *to* this scope runs the
-/// frames registered strictly above them, so the constructs it is entering
-/// keep their own frames for their own exit.
+/// [`Self::cleanup_depth`], [`Self::finally_depth`] and
+/// [`Self::caught_exception_depth`] are floors of the same kind, taken as the
+/// scope is pushed: a throw routed *to* this scope runs the frames registered
+/// strictly above them, so the constructs it is entering keep their own frames
+/// for their own exit.
 #[derive(Clone, Copy)]
 pub(crate) struct TryScope<'ctx> {
     /// `i8*` slot holding the thrown exception's pointer payload —
@@ -136,10 +138,10 @@ pub(crate) struct TryScope<'ctx> {
     /// own `finally` frame, if any: a throw escaping a catch body runs the
     /// `finally` bodies of the constructs being abandoned, not this one's.
     pub(crate) finally_depth: usize,
-    /// Floor for `emit_caught_exception_frees_above_depth`, snapshotted as this
-    /// scope is pushed: a throw routed *to* this scope releases only the caught
-    /// objects of the handlers pushed inside its try body, leaving an enclosing
-    /// handler's object for its own exit.
+    /// Floor for `emit_caught_exception_frees_above_depth`: a throw routed to
+    /// this scope abandons the catch handlers pushed *inside* its try body, so
+    /// it releases their caught objects; an enclosing handler's object sits at
+    /// or below this depth and keeps its owner for its own later exit.
     pub(crate) caught_exception_depth: usize,
 }
 
@@ -220,8 +222,10 @@ pub(crate) struct BindingState<'ctx> {
     /// cursor to a register / φ across the whole loop and no thread-local
     /// store/reload lands on the hot path. The global is refreshed from the
     /// slot only where another frame observes it — before a call
-    /// (`ProgramCodegen::sync_arena_cursor`) and at the scope-exit rewind.
-    /// `None` until the mark creates it.
+    /// (`arena_inline::sync_arena_cursor`) and at the scope-exit rewind. A
+    /// park moves the globals onto the context being left, so it observes them
+    /// too, and the verb that parks flushes the slot first. `None` until the
+    /// mark creates it.
     pub(crate) arena_cursor_slot: Option<Addr<'ctx>>,
     /// Entry-block `alloca`s holding the active chunk's **base pointer** and
     /// **offset cap**, as `(base, end)`.
@@ -267,14 +271,17 @@ pub(crate) struct ScopeStacks<'ctx> {
     /// normal-completion and rethrow paths lower the body — those two own a
     /// continuation of their own and never read this stack.
     pub(crate) finally_stack: Vec<axle_hir::HirBlock>,
-    /// Owned caught-exception objects whose `catch` handler body is being
-    /// lowered, innermost last. A handler pushes its object for the duration of
-    /// its body; a clean exit sweeps all of them, and an abrupt transfer sweeps
-    /// those above the floor it targets ([`Self::caught_exception_depth`] on a
-    /// `try` / loop frame). Empty between function bodies.
-    pub(crate) caught_exception_owners: Vec<CaughtExceptionOwner<'ctx>>,
     /// LLVM-side cleanup stack ran on `return` / `throw`.
     pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,
+    /// Caught-exception objects owned by the `catch` handlers the builder is
+    /// currently lowering inside, innermost last. Swept on the exits that
+    /// abandon a handler without passing its object on — the clean exits
+    /// (`return`, tail expression, `break`, `continue`), and the throw edges,
+    /// each against a floor so a `try` nested inside a handler does not release
+    /// the enclosing handler's object. See [`CaughtExceptionOwner`] and
+    /// [`TryScope::caught_exception_depth`]. Pushed and popped by
+    /// `exceptions::dispatch::emit_catch_handlers`.
+    pub(crate) caught_exception_owners: Vec<CaughtExceptionOwner<'ctx>>,
     /// Allocas of locals sema flagged `owns_ffi_string`. Codegen
     /// emits `axle_string_free` against each at every function-exit
     /// path so the libc buffer behind the `AxleString` is released.
@@ -341,7 +348,8 @@ impl<'ctx> ScopeStacks<'ctx> {
         );
         assert!(
             caught_exception_owners.is_empty(),
-            "caught_exception_owners leaked across functions: {} owner(s) still pending",
+            "caught_exception_owners leaked across functions: {} owner(s) still \
+             pending",
             caught_exception_owners.len(),
         );
     }

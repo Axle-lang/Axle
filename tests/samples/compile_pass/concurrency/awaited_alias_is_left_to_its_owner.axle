@@ -1,0 +1,110 @@
+// EXPECTED_EXIT: 0
+// A task whose target hands back a field of its argument resolves to an object
+// the argument still owns. Its awaiter does not own that object and must not
+// destroy it: the holder destroys it once, when the holder goes. Each case is
+// awaited before its count is read, and each holder is released by the helper
+// that made it, so every count is final when `main` reads it.
+//
+// exit codes:
+//  1 — the alias read through a handle passed as a parameter was wrong
+//  2 — the alias was destroyed by the function that awaited it
+//  3 — the holder's object did not survive the await
+//  4 — the holder's object was not destroyed exactly once with its holder
+//  5 — an alias awaited, timed and joined in its holder's frame was wrong
+//  6 — that holder's object was not destroyed exactly once with its holder
+//  7 — a fresh awaited object was not destroyed exactly once by its awaiter
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Node {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+class Holder {
+    pub(file) n : Node;
+
+    constructor(own n : Node) {
+        self.n = n;
+    }
+}
+
+fn makeHolder(v : i32, ctr : Shared<Counter>) : Holder {
+    return new Holder(new Node(v, ctr));
+}
+
+fn child(h : Holder) : Node {
+    return h.n;
+}
+
+fn fresh(v : i32, ctr : Shared<Counter>) : Node {
+    return new Node(v, ctr);
+}
+
+fn awaitIt(f : Future<Node>) : i32 {
+    let n : Node = await f;
+    return n.v;
+}
+
+fn throughParameter(ctr : Shared<Counter>) : i32 {
+    let h : Holder = makeHolder(3, ctr);
+    let f : Future<Node> = spawn child(h);
+    if (awaitIt(f) != 3) { return 1; }
+    if (ctr.hits != 0) { return 2; }
+    if (h.n.v != 3) { return 3; }
+    return 0;
+}
+
+fn inTheHoldersFrame(ctr : Shared<Counter>) : i32 {
+    let h : Holder = makeHolder(4, ctr);
+    // The counter already carries `throughParameter`'s release, so what this
+    // case owns is a *delta*: nothing awaited in this frame may add to it.
+    // Comparing against a fresh zero would assert about the caller's work.
+    let before : i32 = ctr.hits;
+    let f : Future<Node> = spawn child(h);
+    let n : Node = await f;
+    let g : Future<Node> = spawn child(h);
+    let total : i32 = n.v;
+    try {
+        let m : Node = g.timeout(60000);
+        total = total + m.v;
+    } catch e : TimeoutException {
+        return 5;
+    }
+    let fs : Future<Node>[] = [ spawn child(h) ];
+    let r : Node[] = await all fs;
+    total = total + r[0].v;
+    if (ctr.hits != before || h.n.v != 4) { return 5; }
+    return total - 12;
+}
+
+fn freshOnce(ctr : Shared<Counter>) : i32 {
+    let f : Future<Node> = spawn fresh(7, ctr);
+    let n : Node = await f;
+    return n.v;
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    let r : i32 = throughParameter(ctr);
+    if (r != 0) { return r; }
+    if (ctr.hits != 1) { return 4; }
+    if (inTheHoldersFrame(ctr) != 0) { return 5; }
+    if (ctr.hits != 2) { return 6; }
+    if (freshOnce(ctr) != 7 || ctr.hits != 3) { return 7; }
+    return 0;
+}

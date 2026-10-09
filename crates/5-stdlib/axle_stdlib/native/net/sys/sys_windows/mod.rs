@@ -152,11 +152,18 @@ pub(super) fn accept(handle: RawSocketHandle) -> Result<(RawSocketHandle, Socket
     if peer == ffi::INVALID_SOCKET {
         return Err(last_error());
     }
-    // `accept` copies the listener's properties, and inheritance is one this
-    // seam states rather than inherits.
+    // `accept` copies the listener's properties — inheritance, and the
+    // non-blocking mode a listener is kept in — and both are ones this seam
+    // states rather than inherits: the socket handed up starts blocking, as
+    // the unix seam's does and as the `Sock` wrapping it records.
     // SAFETY: a socket is a kernel handle; clearing the inherit bit reads and
     // writes nothing else.
     unsafe { ffi::SetHandleInformation(peer as *mut c_void, ffi::HANDLE_FLAG_INHERIT, 0) };
+    if let Err(code) = set_nonblocking(as_handle(peer), false) {
+        // SAFETY: `peer` was opened above and has not been handed on.
+        unsafe { ffi::closesocket(peer) };
+        return Err(code);
+    }
     match sockaddr::addr_of_storage(&storage) {
         Some(addr) => Ok((as_handle(peer), addr)),
         None => {
@@ -323,6 +330,35 @@ pub(super) fn wait_writable(handle: RawSocketHandle, millis: u32) -> Result<bool
             ptr::null_mut(),
             &mut writable,
             &mut failed,
+            ptr::addr_of!(deadline),
+        )
+    };
+    if ready == ffi::SOCKET_ERROR {
+        return Err(last_error());
+    }
+    Ok(ready > 0)
+}
+
+/// Wait until the socket is readable — for a listener, until a connection is
+/// queued — or `millis` elapses.
+pub(super) fn wait_readable(handle: RawSocketHandle, millis: u32) -> Result<bool, i32> {
+    let socket = as_socket(handle);
+    let mut readable = ffi::FdSet {
+        count: 1,
+        sockets: [socket],
+    };
+    let deadline = ffi::TimeVal {
+        seconds: c_long::try_from(millis / 1000).unwrap_or(c_long::MAX),
+        microseconds: c_long::try_from((millis % 1000) * 1000).unwrap_or(0),
+    };
+    // SAFETY: the set names one live socket and the count says so; the
+    // deadline outlives the call.
+    let ready = unsafe {
+        ffi::select(
+            0,
+            &mut readable,
+            ptr::null_mut(),
+            ptr::null_mut(),
             ptr::addr_of!(deadline),
         )
     };

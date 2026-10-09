@@ -9,6 +9,7 @@
 //! incremental cache — which is fast enough for files under ~1 kLOC.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::{fs, io};
 
 use axle_ast::Program;
@@ -18,7 +19,7 @@ use axle_hir::HirProgram;
 
 use axle_lexer::{tokenize_recovering, LexError};
 use axle_parser::ParseError;
-use axle_project::ProjectModel;
+use axle_project::{canon, ProjectModel};
 use axle_sema::{AnalyzeOptions, SemanticError};
 
 use crate::stdlib;
@@ -71,8 +72,7 @@ pub fn analyze_once(source: &str, path: &str) -> AnalysisReport {
     let (tokens, lex_errors) = tokenize_recovering(source, source_id);
     let (program, parse_errors) = axle_parser::parse_recovering(tokens);
 
-    let stdlib = stdlib::stdlib();
-    let opts = AnalyzeOptions::for_lsp(stdlib);
+    let opts = options_for(Some(Path::new(path)));
     // Recovering lowering: keep the (partial) HIR even when the file has
     // semantic errors, so hover / go-to-definition / completion still work
     // mid-edit. Diagnostics are carried separately in `semantic_errors`.
@@ -88,7 +88,27 @@ pub fn analyze_once(source: &str, path: &str) -> AnalysisReport {
     }
 }
 
-use axle_project::canon;
+/// The options a document is analysed under — the one place the LSP chooses
+/// them, so diagnostics and `@` completion agree. A source of the stdlib tree
+/// this server was built from is analysed as the stdlib build compiles it
+/// ([`AnalyzeOptions::for_lsp_stdlib`]), or it would be refused what only the
+/// stdlib may write (`@wait`, a `__`-prefixed name). Anything else is a program.
+pub(crate) fn options_for(path: Option<&Path>) -> AnalyzeOptions<'static> {
+    let stdlib = stdlib::stdlib();
+    match path {
+        Some(path) if is_stdlib_source(path) => AnalyzeOptions::for_lsp_stdlib(stdlib),
+        Some(_) | None => AnalyzeOptions::for_lsp(stdlib),
+    }
+}
+
+/// Whether `path` sits inside `axle_stdlib::STDLIB_SOURCE_DIR`, the crate this
+/// server's embedded stdlib was built from — every `.axle` there is a stdlib
+/// module.
+fn is_stdlib_source(path: &Path) -> bool {
+    static STDLIB_ROOT: OnceLock<PathBuf> = OnceLock::new();
+    let root = STDLIB_ROOT.get_or_init(|| canon(Path::new(axle_stdlib::STDLIB_SOURCE_DIR)));
+    canon(path).starts_with(root)
+}
 
 /// Project-aware analysis. Assembles `active`'s whole compilation unit
 /// (entry + imported siblings + path dependencies), lexes/parses each
@@ -149,8 +169,7 @@ pub fn analyze_project(model: &ProjectModel, active: &Path, active_text: &str) -
     // The merged program spans several files, so it has no single source
     // range; sema reads per-declaration spans, never `Program.span`.
     let program = Program::new(declarations, Span::new(0, 0));
-    let stdlib = stdlib::stdlib();
-    let opts = AnalyzeOptions::for_lsp(stdlib);
+    let opts = options_for(Some(active));
     // Recovering lowering — see `analyze_once`: keep the HIR even on
     // semantic errors so IDE queries work across the whole compilation unit
     // while it's mid-edit.
@@ -163,5 +182,42 @@ pub fn analyze_project(model: &ProjectModel, active: &Path, active_text: &str) -
         parse_errors,
         semantic_errors,
         analysis: Some(Analysis { hir, span_index }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_sema::ErrorCode;
+
+    use super::*;
+
+    /// A stdlib source declaring `@wait(parks)` natives, in the tree this
+    /// server was built from.
+    fn stdlib_source() -> PathBuf {
+        Path::new(axle_stdlib::STDLIB_SOURCE_DIR)
+            .join("axle")
+            .join("net")
+            .join("dns.axle")
+    }
+
+    fn refuses_wait(report: &AnalysisReport) -> bool {
+        report
+            .semantic_errors
+            .iter()
+            .any(|e| e.code == ErrorCode::E0011 && e.message.contains("`@wait`"))
+    }
+
+    #[test]
+    fn test_analyze_once_stdlib_source_accepts_wait() {
+        let path = stdlib_source();
+        let text = fs::read_to_string(&path).expect("the stdlib tree this server was built from");
+        let report = analyze_once(&text, path.to_string_lossy().as_ref());
+        assert!(!refuses_wait(&report), "{:?}", report.semantic_errors);
+    }
+
+    #[test]
+    fn test_analyze_once_program_refuses_wait() {
+        let report = analyze_once("@wait(parks)\nextern \"C\" fn recv() : i32;\n", "main.axle");
+        assert!(refuses_wait(&report), "{:?}", report.semantic_errors);
     }
 }

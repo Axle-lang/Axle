@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 42
+// The consumer is the carrier's first task and it waits on a channel that is
+// still empty, so the value can only arrive if waiting hands the thread to the
+// producer. A wait that holds the thread instead freezes the producer that
+// would fill it, and the program does not terminate.
+use std::concurrent::UnboundedChannel;
+
+fn consumer(req : UnboundedChannel) : i32 ! InterruptedException {
+    return req.receive();
+}
+
+fn producer(req : UnboundedChannel) : void ! InterruptedException {
+    req.send(42);
+}
+
+fn main() : i32 ! InterruptedException, IOException {
+    let req : UnboundedChannel = new UnboundedChannel();
+    defer req.close();
+    let c : Future<i32> = spawn consumer(req);
+    let p : Future<void> = spawn producer(req);
+    let v : i32 = await c;
+    await p;
+    return v;
+}

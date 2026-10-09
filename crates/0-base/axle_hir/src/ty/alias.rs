@@ -123,7 +123,6 @@ impl HirType {
             | HirType::Function(_)
             | HirType::Unit
             | HirType::Tuple(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::User(_)
@@ -184,7 +183,6 @@ impl HirType {
             HirType::Vec { .. }
             | HirType::Unit
             | HirType::Tuple(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::User(_)

@@ -280,6 +280,78 @@ pub(crate) fn emit_ir_raw(sample: &Path, opt: OptLevel) -> Result<String, String
     emit_ir_kind(sample, opt, EmitKind::LlvmRaw)
 }
 
+/// Compile `sample` (repository-relative) and return its raw LLVM IR at `opt` —
+/// the module **as Axle emitted it**, before `run_passes`.
+///
+/// Resolving the path and reporting a failed compile against the sample are
+/// what every IR guard repeats; a sample that stops compiling must name itself,
+/// not the temporary file the emitter wrote to.
+pub(crate) fn raw_ir_at(sample: &str, opt: OptLevel) -> String {
+    let path = workspace_root().join(sample);
+    emit_ir_raw(&path, opt)
+        .unwrap_or_else(|e| panic!("{} must compile: {e:?}", Path::new(sample).display()))
+}
+
+/// [`raw_ir_at`] at the level the IR guards read by default.
+pub(crate) fn raw_ir(sample: &str) -> String {
+    raw_ir_at(sample, OptLevel::O1)
+}
+
+/// The lines of `body` that call `symbol`, so an assertion reads one line and a
+/// `declare` elsewhere in the module cannot be mistaken for a site.
+pub(crate) fn call_sites(body: &str, symbol: &str) -> Vec<String> {
+    body.lines()
+        .filter(|line| line.contains("call ") && line.contains(symbol))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The basic block of `ir` holding `needle`.
+///
+/// Blocks are blank-line separated in the textual module, which is what makes
+/// this a block and not a window: a needle that appears in the *branch* to a
+/// block would otherwise be read as that block's body.
+pub(crate) fn block_with<'a>(ir: &'a str, needle: &str) -> &'a str {
+    ir.split("\n\n")
+        .find(|b| b.contains(needle))
+        .unwrap_or_else(|| panic!("no block contains `{needle}`:\n{ir}"))
+}
+
+/// The block whose label is `label` — `block_with` anchored on the `label:`
+/// form, so a branch naming it is not the block itself.
+pub(crate) fn block_named<'a>(ir: &'a str, label: &str) -> &'a str {
+    block_with(ir, &format!("{label}:"))
+}
+
+/// The body of the thunk a launch runs — `spawn_thunk_name`'s first site, the
+/// one every single-launch module reaches.
+pub(crate) fn spawn_thunk_body(ir: &str) -> &str {
+    function_body(ir, "__axle_spawn_thunk_1")
+}
+
+/// The needle that finds a call to `name` in the textual IR, so a search cannot
+/// match a symbol that merely starts with it.
+pub(crate) fn call_needle(name: &str) -> String {
+    format!("@{name}(")
+}
+
+/// Every function `define`d in `ir`, one body each — the frame a fact sits in
+/// found by what it holds, so a test does not have to know which function a
+/// transform left the code in.
+pub(crate) fn function_bodies(ir: &str) -> Vec<String> {
+    let mut bodies = Vec::new();
+    let mut lines = ir.lines();
+    while let Some(line) = lines.next() {
+        if !line.starts_with("define") {
+            continue;
+        }
+        let mut body = vec![line];
+        body.extend(lines.by_ref().take_while(|line| *line != "}"));
+        bodies.push(body.join("\n"));
+    }
+    bodies
+}
+
 /// The lowered **HIR** text (`--emit=hir`) — the level at which a sema
 /// decision is visible as a decision.
 ///

@@ -2,16 +2,13 @@
 // The case where the plain refcount must NOT fire — and the sample races the
 // count hard enough to prove it.
 //
-// `spawn churn(head)` hands a `Shared<Cell>` to a second OS thread while `main`
-// runs the identical churn on the same handle. Both threads perform 200000
-// inc/dec pairs on one strong count, concurrently. Demoting that traffic to a
-// plain load/add/store loses updates: the count drifts down, the block is freed
-// while both threads still hold handles, and the reads that follow are
-// use-after-free — a crash or a wrong sum, not a clean failure.
-//
-// The two churns are deliberately symmetric and overlapping so the window is
-// wide rather than incidental. Exit 0 means the count survived 400000 racing
-// updates, which only the `atomicrmw` path delivers.
+// `Thread::run` hands a `Shared<Cell>` to an OS thread while `main` runs the
+// identical inc/dec churn on the same count. A plain load/add/store would lose
+// updates and free the block under both threads; the symmetric, overlapping
+// churns keep the race window wide. Exit 0 means the `atomicrmw` path held.
+use std::concurrent::{AtomicI32, Thread};
+use std::lang::IllegalStateException;
+
 class Cell {
     pub(file) v : i32;
 
@@ -20,7 +17,7 @@ class Cell {
     }
 }
 
-fn churn(c : Shared<Cell>) : i32 {
+fn churn(c : Shared<Cell>, out : AtomicI32) : void {
     let sum : i32 = 0;
     let i : i32 = 0;
     while (i < 200000) {
@@ -28,17 +25,19 @@ fn churn(c : Shared<Cell>) : i32 {
         sum = sum + t.v;
         i = i + 1;
     }
-    return sum;
+    out.addAndGet(sum);
 }
 
-fn main() : i32 {
+fn main() : i32 ! IllegalStateException {
     let head : Shared<Cell> = new shared Cell(1);
     // A second handle on the same block, so each thread churns through its own.
     let alias : Shared<Cell> = head;
-    let t1 : Task<i32> = spawn churn(alias);
-    let mine : i32 = churn(head);
-    let theirs : i32 = t1.join();
-    if (mine != 200000) { return 1; }
-    if (theirs != 200000) { return 2; }
+    let theirs : AtomicI32 = new AtomicI32(0);
+    let t1 : Thread = Thread::run(churn, alias, theirs);
+    let mine : AtomicI32 = new AtomicI32(0);
+    churn(head, mine);
+    t1.join();
+    if (mine.get() != 200000) { return 1; }
+    if (theirs.get() != 200000) { return 2; }
     return 0;
 }

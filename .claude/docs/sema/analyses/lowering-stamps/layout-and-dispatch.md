@@ -262,6 +262,23 @@ transcendentals (`sin` / `exp` / `pow` / …) are excluded — their
 / precision contracts, so there is no speed win and a real risk of
 semantic drift.
 
+## `atomic_lowering`
+
+Per-function stamp on the native stub of every stdlib atomic-cell method
+(`AtomicI32`, `AtomicI64`, `AtomicBoolean`: `get`, `set`, the counter steps,
+`compareAndSet`, `swap`). Reads `HirFunction::link_symbol` and, when
+`AtomicLowering::for_symbol` recognises it (the symbols are
+`axle_common::abi::atomic_symbol`'s), writes `HirFunction::atomic_lowering`
+through `set_atomic_lowering`: the cell width and the operation. Every other
+function keeps `None`; a non-native function is skipped whatever its name.
+
+Codegen's call lowerer reads the stamp off the resolved callee and emits the
+hardware atomic at the call site, behind a null guard, instead of a `call` into
+the shim. It is a sibling of `intrinsic_lowering` and not a variant of it: that
+table doubles as the pure-call whitelist, which an operation on shared memory
+must stay out of. The field is serialised in `stdlib_meta.bin`, so adding it bumped
+the schema version.
+
 ## `upsert_role`
 
 `HirFunction::upsert_role: Option<UpsertRole>`, stamped by
@@ -325,7 +342,11 @@ locals become coroutine-frame fields, recorded on
 missed there leaks one buffer per coroutine, not per scope. The frame is the sole
 releaser of such a string: nothing in the body frees it, so
 `async_lowering::release_nulling` (whose evidence is a release statement in the
-body) cannot find it, and the flag has to carry it.
+body) cannot find it, and the flag has to carry it. A local handed to a `throw`
+on one path keeps the flag for the same reason — the frame still owns it on the
+paths that do not throw — and `async_lowering` clears the slot as the throw
+hands the buffer to the exception (`null_thrown_owned_fields`), so the teardown
+cannot free it under the `catch`.
 
 ## See also
 

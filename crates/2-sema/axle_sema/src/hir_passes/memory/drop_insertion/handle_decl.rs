@@ -28,6 +28,9 @@ use super::release::ReleasePlan;
 use super::{classify_array_buffer_init, is_drop_owned_object, Walker};
 use crate::error::SemanticError;
 
+/// The pass a broken-invariant diagnostic names.
+const PASS_NAME: &str = "drop_insertion";
+
 impl Walker<'_> {
     /// Register the scope-exit cleanup a `VariableDecl` contributes (if any)
     /// and re-emit the declaration. Routes each owning-binding shape to its
@@ -168,8 +171,8 @@ impl Walker<'_> {
     }
 
     /// Register the scope-exit cleanup for an `is_drop_owned_object` binding
-    /// — a `try_unwrap` recovery, a heap array buffer, or a fresh owned
-    /// object from a call. A plain surviving `HeapAlloc` has ESCAPED
+    /// — a `try_unwrap` recovery, a heap array buffer, an awaited result, or a
+    /// fresh owned object from a call. A plain surviving `HeapAlloc` has ESCAPED
     /// (`escape_promote` would have rewritten a non-escaping `new T()` to
     /// `StackAlloc`), so it is left for its new owner to free.
     fn register_owned_object_cleanup(
@@ -207,6 +210,15 @@ impl Walker<'_> {
             // transferred the object and `sole_owned_params` proved this body
             // hands it on to no one.
             self.file_release(decl.local, decl.init.as_ref(), ReleasePlan::ByType);
+        } else if decl
+            .init
+            .as_ref()
+            .is_some_and(|init| self.awaited.awaited_owned(init))
+        {
+            // `let o = await f;` where `f`'s launch is proven to hand its value
+            // over — the proof a `let o = target(args)` is released under. A
+            // target that may return an alias leaves `o` to its real owner.
+            self.file_release(decl.local, decl.init.as_ref(), ReleasePlan::ByType);
         } else if self.call_returns_fresh_owned(decl.init.as_ref()) {
             // `let m = make()` where `make` provably returns a FRESH owned
             // object (`returns_owned_fresh`): this scope frees it at exit. A
@@ -219,8 +231,9 @@ impl Walker<'_> {
             // allocation is a `HeapAlloc` too, so reading the shape leaks
             // confined ones and double-frees escaping ones.
             if alloc.escape.is_unproven() {
-                self.errors.push(SemanticError::pass_schedule_invalid(
-                    "drop_insertion: this allocation carries no escape verdict",
+                self.errors.push(SemanticError::lowering_invariant_broken(
+                    PASS_NAME,
+                    "this allocation carries no escape verdict",
                     decl.init.as_ref().map_or(self.fn_span, |i| i.span),
                 ));
             }

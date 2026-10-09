@@ -1,0 +1,99 @@
+// EXPECTED_EXIT: 0
+// A sibling task closes a socket at once, while another task is arming an
+// `acceptAsync()` (or a `readAsync()`) on it, round after round. Whichever
+// comes first, the awaiter must end with an IOException: a close that lands
+// before the accept looks raises at the call, one that lands after it is
+// armed reaches the parked wait — and one that lands in between, before the
+// arming carrier has ever waited on anything, must not be lost.
+//
+// Nothing connects and the peer never writes, so no round can end any other
+// way than through the close; a lost close shows as a wait past its deadline.
+//
+// exit codes:
+//  1 — an accept answered a connection nobody made
+//  3 — an accept outlived its deadline: the close never reached it
+//  4 — a read answered bytes nobody wrote
+//  5 — a read outlived its deadline: the close never reached it
+use std::net::ServerSocket;
+use std::net::Socket;
+
+fn acceptor(srv : ServerSocket) : i32 {
+    try {
+        let peer : Socket = await srv.acceptAsync();
+        peer.close();
+        return 1;
+    } catch e : IOException {
+        return 0;
+    }
+}
+
+fn closeServer(srv : ServerSocket) : i32 ! IOException {
+    srv.close();
+    return 0;
+}
+
+fn reader(s : Socket) : i32 {
+    try {
+        let got : string = await s.readAsync(16);
+        if (got.length == 0) {
+            return 0;
+        }
+        return 4;
+    } catch e : IOException {
+        return 0;
+    }
+}
+
+fn closeSocket(s : Socket) : i32 ! IOException {
+    s.close();
+    return 0;
+}
+
+fn acceptRound() : i32 ! IOException {
+    let srv : ServerSocket = new ServerSocket(0);
+    srv.bind();
+    let a : Future<i32> = spawn acceptor(srv);
+    let c : Future<i32> = spawn closeServer(srv);
+    await c;
+    let got : i32 = 3;
+    try {
+        got = a.timeout(5000);
+    } catch t : TimeoutException {
+        return 3;
+    }
+    return got;
+}
+
+fn readRound() : i32 ! IOException {
+    let srv : ServerSocket = new ServerSocket(0);
+    srv.bind();
+    let client : Socket = new Socket("127.0.0.1", srv.getLocalPort());
+    client.connect();
+    let peer : Socket = srv.accept();
+    let r : Future<i32> = spawn reader(client);
+    let c : Future<i32> = spawn closeSocket(client);
+    await c;
+    let got : i32 = 5;
+    try {
+        got = r.timeout(5000);
+    } catch t : TimeoutException {
+        got = 5;
+    }
+    peer.close();
+    srv.close();
+    return got;
+}
+
+fn main() : i32 ! IOException {
+    for (i of 0..32) {
+        let accepted : i32 = acceptRound();
+        if (accepted != 0) {
+            return accepted;
+        }
+        let read : i32 = readRound();
+        if (read != 0) {
+            return read;
+        }
+    }
+    return 0;
+}

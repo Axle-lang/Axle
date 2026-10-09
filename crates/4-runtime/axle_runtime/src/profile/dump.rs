@@ -21,6 +21,8 @@
 //! describes, and a profile a person can open in an editor is worth more than
 //! the bytes it saves.
 
+use axle_common::abi::runtime_env;
+
 use crate::os_env::{self, MAX_VALUE_BYTES};
 use crate::sync::Mutex;
 
@@ -30,9 +32,6 @@ const DEFAULT_PATH: &str = "axle-profile.txt";
 /// Permission bits a freshly created dump gets: readable by all, writable by
 /// its owner. Ignored on a path that already exists, and on Windows.
 const DUMP_MODE: libc::c_int = 0o644;
-
-/// The environment variable the driver sets to place the dump.
-const ENV_OUT: &str = "AXLE_PROFILE_OUT";
 
 /// Format marker, so a reader can refuse a file it does not understand.
 const HEADER: &str = "# axle-profile 1";
@@ -54,15 +53,16 @@ static OUT_PATH: Mutex<Option<NulPath>> = Mutex::new(None);
 /// Read the destination from the environment, once, while this process is
 /// still single-threaded.
 ///
-/// Called from `arm_once`, which runs on the first instrumented call and
-/// before the interrupt writer is spawned.
+/// Called from `super::interrupt::arm_once`, which runs on the first
+/// instrumented call and before the interrupt writer is spawned.
 pub(super) fn prime() {
     let mut slot = OUT_PATH.lock();
     if slot.is_some() {
         return;
     }
     let mut env_buf = [0u8; MAX_VALUE_BYTES];
-    let named = os_env::read_ascii(ENV_OUT, &mut env_buf).unwrap_or(DEFAULT_PATH);
+    let named =
+        os_env::read_ascii(runtime_env::PROFILE_OUT_ENV, &mut env_buf).unwrap_or(DEFAULT_PATH);
     *slot = NulPath::new(named);
 }
 

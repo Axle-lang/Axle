@@ -115,14 +115,56 @@ pub mod shared_obj;
 pub mod string_cache;
 /// What a runtime-spawned thread hands back before it ends — the explicit
 /// replacement for the thread-local destructors the linker turns into
-/// roots. At the crate root: both execution worlds drain it.
+/// roots. At the crate root: every thread the runtime spawns drains it, whatever
+/// it hosts.
 #[path = "thread_teardown.rs"]
 pub(crate) mod thread_teardown;
 
-// concurrency/ — threads, coroutines, task handles, mutex.
+// concurrency/ — carriers, stackful tasks, the IO round, threads, locks.
 //
-// Same shape: `coro/` and `thread/` group the two execution worlds on disk,
-// and the `#[path]` lines keep every module name flat.
+// Same shape: the subfolders group by subject on disk, and the `#[path]` lines
+// keep every module name flat.
+/// The door a task hands a blocking foreign call through: the row it files and
+/// the worker pool that runs the call. The completion comes back on the
+/// carrier's [`inbox`].
+///
+/// `pub` because of [`blocker::hand_off_blocking`]: it is what a native of
+/// `axle_stdlib` — a blocking socket call, say — reaches with its values in
+/// hand, and a `pub(crate)` module would put it out of that reach.
+#[path = "concurrency/blocker/mod.rs"]
+pub mod blocker;
+/// The thread-side loop that runs stackful tasks: what a task hands its context
+/// back to, the stacks it returns, and the two entries a program calls to spawn
+/// one and to await it.
+#[allow(unsafe_code)]
+#[path = "concurrency/carrier/mod.rs"]
+pub(crate) mod carrier;
+/// The rule by which a carrier leaves a published task to a less loaded peer.
+#[path = "concurrency/carrier/deference.rs"]
+pub(crate) mod carrier_deference;
+/// Which carrier — the identity the registry, the deference rule, the peer loop,
+/// the injector and a handle's owner tag all name one by, held by none of them.
+#[path = "concurrency/carrier/id.rs"]
+pub(crate) mod carrier_id;
+/// The carriers a program runs on: which ones exist, and where to hand a task
+/// so a second one runs it.
+///
+/// Process-global, and the only thing in this crate that is: a carrier has to
+/// be findable by the peer that finished work for it, and the inbox a result is
+/// posted on ([`inbox`]) is reached through this table.
+#[allow(unsafe_code)]
+#[path = "concurrency/carrier/registry.rs"]
+pub(crate) mod carrier_registry;
+/// The channel a task waits on without blocking the thread it shares: a receive
+/// with nothing to take suspends the task and hands control back to its carrier,
+/// and so does a send that finds a bounded channel full. Each is what makes the
+/// other's parked tasks runnable again.
+///
+/// A task-side wait, and not a thread park: a parked OS thread stalls every task
+/// sharing its carrier, which is what a task must never do.
+#[allow(unsafe_code)]
+#[path = "concurrency/channel/mod.rs"]
+pub mod channel;
 #[path = "concurrency/coro/mod.rs"]
 pub mod coro;
 #[path = "concurrency/coro/round.rs"]
@@ -134,16 +176,45 @@ pub(crate) mod coro_scheduler;
 #[allow(unsafe_code)]
 #[path = "concurrency/frame_pool.rs"]
 pub(crate) mod frame_pool;
+/// The one door a task handle is minted through, and the table that says which
+/// carrier owns it.
+///
+/// One call, so the counter and the bind cannot come apart: a handle minted
+/// without its owner would be a handle no peer could deliver a result for.
+#[allow(unsafe_code)]
+#[path = "concurrency/task/handle_bind.rs"]
+pub(crate) mod handle_bind;
+/// Each carrier's inbox: the one door everything it is woken for arrives
+/// through — a handoff's completion, a loaned task's result, a wake a peer
+/// carried, a nudge — and the park that ends when something does. Below every
+/// module that posts to it or drains it.
+#[path = "concurrency/inbox/mod.rs"]
+pub(crate) mod inbox;
+/// The queue a task crosses to a peer on: the block, the carrier whose row it
+/// leaves behind, and the nudge to an idle carrier's inbox that wakes it for it.
+#[allow(unsafe_code)]
+#[path = "concurrency/distribute/injector/mod.rs"]
+pub(crate) mod injector;
 #[allow(unsafe_code)]
 #[path = "concurrency/coro/io_poller.rs"]
 pub(crate) mod io_poller;
+/// The arm / rearm / disarm contract on **live** handles, driven through a real
+/// socket pair — what the module above can only pin against a refused one.
+#[cfg(test)]
+#[path = "concurrency/coro/io_poller_contract_tests.rs"]
+mod io_poller_contract;
+/// What a borrowing carrier owes a task's owner: the result, delivered on the
+/// owner's [`inbox`], and the settle round that files it there.
+#[path = "concurrency/distribute/loan.rs"]
+pub(crate) mod loan;
 /// The registry behind the language's `synchronized` block — re-entrant, keyed
 /// by the lock object, distinct from the `sync::mutex` primitive it sits on.
 #[allow(unsafe_code)]
 #[path = "concurrency/synchronized.rs"]
-pub mod mutex;
+pub(crate) mod mutex;
 /// The single seam between this runtime and the platform's thread API —
-/// `std::thread::spawn` is deliberately not used (see the module header).
+/// `std::thread::spawn` is deliberately not used (see the module header). A leaf
+/// of the crate: it imports nothing from the waiting, carrier or task modules.
 ///
 /// Public because the stdlib's natives need it for the same reason the
 /// runtime does: a `std::thread::spawn` in `axle_stdlib` is a link edge into
@@ -152,15 +223,40 @@ pub mod mutex;
 #[allow(unsafe_code)]
 #[path = "concurrency/thread/os_thread.rs"]
 pub mod os_thread;
+/// The refusals the concurrency runtime raises, worded once and named by the
+/// construct the program wrote.
+#[path = "concurrency/refusal.rs"]
+pub(crate) mod refusal;
+/// The two per-thread cells a coroutine resume reads and a task switch trades —
+/// a leaf below both, so neither the coroutine engine nor the task layer names
+/// the other for them.
+#[path = "concurrency/resume_cells.rs"]
+pub(crate) mod resume_cells;
+/// What a carrier does with a task's block when the task leaves its stack —
+/// file it here, post its result to a peer, or hand the stack back.
+#[path = "concurrency/distribute/settle.rs"]
+pub(crate) mod settle;
+/// The sharding key the runtime's maps share, so two of them cannot disagree
+/// about which shard a key belongs to.
+#[path = "concurrency/shard.rs"]
+pub(crate) mod shard;
 /// The block a spawn's arguments and a coroutine's frame travel in — owned
 /// here rather than by `thread`, because a frame never involves a thread.
 #[allow(unsafe_code)]
 #[path = "concurrency/thread/spawn_args.rs"]
-pub mod spawn_args;
+pub(crate) mod spawn_args;
 /// The single-threaded latch every thread creator announces through — read
 /// by the fast paths that elide synchronisation while no second thread exists.
+///
+/// `pub` for its reader alone: `axle_stdlib`'s handles elide their locks on
+/// the same answer. The two moves that write it stay the runtime's.
 #[path = "concurrency/thread/spawn_latch.rs"]
-pub(crate) mod spawn_latch;
+pub mod spawn_latch;
+/// The stacks a task runs on: reservation, commitment, growth, and the pool
+/// that recycles a spent one.
+#[allow(unsafe_code)]
+#[path = "concurrency/stack/mod.rs"]
+pub(crate) mod stack;
 /// The locks this runtime and the stdlib are built on — a futex on unix, an
 /// `SRWLOCK` on Windows, and const-constructible, so a registry can be a
 /// `static` with no first-use gate.
@@ -173,11 +269,43 @@ pub(crate) mod spawn_latch;
 #[allow(unsafe_code)]
 #[path = "concurrency/sync/mod.rs"]
 pub mod sync;
-#[path = "concurrency/task_table.rs"]
+/// What the runtime holds about a task beyond its stack: the context a switch
+/// restores, the identity a diagnostic names, the exception state it parks, and
+/// what a fault on its stack means.
+#[allow(unsafe_code)]
+#[path = "concurrency/task/mod.rs"]
+pub(crate) mod task;
+/// The task side of the switch: entering a task's stack, parking on the handle
+/// it waits for, and handing control back to the carrier that brought it in.
+#[allow(unsafe_code)]
+#[path = "concurrency/task/side.rs"]
+pub(crate) mod task_side;
+#[path = "concurrency/task/table.rs"]
 pub(crate) mod task_table;
 #[allow(unsafe_code)]
 #[path = "concurrency/thread/mod.rs"]
 pub mod thread;
+/// An OS thread as the task table files it: the join handle plus what its end
+/// owes a waiting frame and the thread that filed it.
+///
+/// A module of its own, above `thread` and `task_table` and importing neither:
+/// the table holds the handle as a row's payload and the thread module builds it,
+/// so a place in either would make the two name each other.
+#[path = "concurrency/thread/finish.rs"]
+pub(crate) mod thread_finish;
+/// The names the runtime gives its own OS threads, each spelled once. A leaf
+/// of the crate.
+#[path = "concurrency/thread/thread_names.rs"]
+pub(crate) mod thread_names;
+/// The waiting every blocking primitive of this runtime is built on — a task
+/// parks, a plain frame drives its loop — and the lock, semaphore, latch and
+/// read-write lock built on it.
+///
+/// `pub` because `axle_stdlib`'s `ReentrantLock`, `Semaphore`,
+/// `CountDownLatch` and `ReadWriteLock` are these types.
+#[allow(unsafe_code)]
+#[path = "concurrency/wait/mod.rs"]
+pub mod wait;
 
 // ffi/ — marshalling across the C-ABI boundary + libc/fs shims.
 #[allow(unsafe_code)]
@@ -193,14 +321,20 @@ pub mod marshal;
 /// one seam for the whole crate, for the same reason `os_time` is one.
 #[path = "ffi/os_env.rs"]
 pub(crate) mod os_env;
-/// The wall clock, the monotonic clock and the thread sleep, taken from the
-/// OS rather than from `std` — the object holding this crate's `extern "C"`
-/// entry points names what it calls, and an undefined `std` symbol there is
-/// followed by the linker in every program.
+/// Thread sleep, taken from the OS for the reason `os_time` is.
+///
+/// Public because `axle_stdlib`'s `std::sys` sleep native takes
+/// [`os_sleep::sleep_millis`] for the reason it takes the clocks of `os_time`.
+#[path = "ffi/os_sleep.rs"]
+pub mod os_sleep;
+/// The wall clock and the monotonic clock, taken from the OS rather than from
+/// `std` — the object holding this crate's `extern "C"` entry points names what
+/// it calls, and an undefined `std` symbol there is followed by the linker in
+/// every program.
 ///
 /// Public because `axle_stdlib`'s `std::sys` clock natives answer the same
-/// three questions: one implementation behind both surfaces, and one platform
-/// seam for `check_platform_cross.sh` to hold.
+/// questions: one implementation behind both surfaces, and one platform seam
+/// for `check_platform_cross.sh` to hold.
 #[path = "ffi/os_time.rs"]
 pub mod os_time;
 /// The `printf` / `eprintf` families and the format interpolation
@@ -222,6 +356,12 @@ pub mod process_args;
 #[allow(unsafe_code)]
 #[path = "ffi/process_env/mod.rs"]
 pub mod process_env;
+/// The kernel32 calls and constants more than one Windows seam names, declared
+/// once so the seams cannot disagree on a signature or a sentinel.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+#[path = "ffi/win32.rs"]
+pub(crate) mod win32;
 
 /// Shared "stderr-then-abort" diagnostic primitives for `extern "C"` entry
 /// points — see [`diag::diag_eprint`] / [`diag::abort_with_diag`].
@@ -286,3 +426,8 @@ pub static RUNTIME_METADATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/r
 include!(concat!(env!("OUT_DIR"), "/native_ir_registry.rs"));
 
 pub mod profile;
+
+/// The ignored concurrency fixtures, compiled into the test binary only.
+#[cfg(test)]
+#[path = "stress/tests.rs"]
+mod stress;

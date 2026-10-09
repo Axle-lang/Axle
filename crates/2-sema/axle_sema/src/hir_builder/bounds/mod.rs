@@ -117,7 +117,6 @@ pub(crate) fn len_source_of(ty: &HirType) -> axle_hir::HirLenSource {
         | HirType::String
         | HirType::Tuple(_)
         | HirType::Function(_)
-        | HirType::Task(_)
         | HirType::Future(_)
         | HirType::Range(_)
         | HirType::Vec { .. }

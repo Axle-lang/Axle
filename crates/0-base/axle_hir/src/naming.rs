@@ -8,8 +8,22 @@
 //! Keeping all format strings in one place means changing the convention
 //! (e.g. renaming `__ctor` to `__init`) is a one-line edit rather than
 //! a cross-crate grep.
+//!
+//! The compiler-recognised method names of stdlib handle classes are the one
+//! family kept in a sibling ([`handles`]), re-exported here so callers resolve
+//! every name through this module.
 
 use axle_common::abi::fn_name;
+
+mod handles;
+
+// Named one by one: the row type `COMPILER_STATICS` is built from is read
+// through the table, never named by a caller.
+pub use handles::{
+    ASYNC_ALL_METHOD, CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME, COMPILER_STATICS,
+    HANDLE_RAW_INDEX_METHOD, HANDLE_RELEASE_METHOD, IS_ALIVE_METHOD, THREAD_CREATE_METHOD,
+    THREAD_JOIN_METHOD, THREAD_RUN_METHOD, TIMEOUT_METHOD,
+};
 
 /// Separator between a class name and a member name in a qualified key.
 pub const QUALIFIED_SEP: &str = "::";
@@ -140,14 +154,25 @@ pub use axle_common::abi::stdlib_naming::INTERNAL_PREFIX;
 /// literal.
 pub const SELF_PARAM_NAME: &str = fn_name::SELF_RECEIVER;
 
-/// Built-in single-arg generic wrapper: `Task<T>` — thread-based
-/// spawn/await return type resolved by the sema type checker and
-/// lowered by the codegen concurrency module.
-pub const TASK_TYPE_NAME: &str = "Task";
-
-/// Built-in single-arg generic wrapper: `Future<T>` — state-machine
-/// form of `Task` (spawn handle for an `async` lambda body).
+/// Built-in single-arg generic wrapper: `Future<T>` — the one concurrency
+/// handle type, resolved by the sema type checker and lowered by the codegen
+/// concurrency module. `spawn f(args)` and calling an `async fn` both yield
+/// it; the runtime door dispatches on the backing, not on the type.
 pub const FUTURE_TYPE_NAME: &str = "Future";
+
+/// The keyword launching a stackful task (`spawn f(args)`), for the
+/// diagnostics and dumps that name the door a program went through. The lexer
+/// owns the token; this is its spelling where the HIR, which has no token,
+/// must say it.
+pub const SPAWN_KEYWORD: &str = "spawn";
+
+/// The keyword consuming a `Future<T>` (`await fut`), spelled for the same
+/// readers as [`SPAWN_KEYWORD`].
+pub const AWAIT_KEYWORD: &str = "await";
+
+/// Surface spelling of the `Thread` static receiver and its handle class —
+/// the namespace carrying the OS-thread launch `Thread::run(f, args…)`.
+pub const THREAD_TYPE_NAME: &str = "Thread";
 
 /// Built-in single-arg generic wrapper: `Shared<T>` — refcounted
 /// heap pointer. Sema lowers `Shared<T>` to `HirType::HeapShared(T)`.
@@ -251,6 +276,16 @@ pub fn async_await_temp_name(id: u32) -> String {
     format!("__aw_{}", id)
 }
 
+/// Temporary minted by async lowering to hold a frame field a `throw` hands
+/// to its exception (`let __thwN = __frame.field; throw E(__thwN);`).
+///
+/// The read is hoisted so the frame slot can be cleared before the exception
+/// leaves: the frame's teardown descriptor still frees the field on the paths
+/// that do not throw.
+pub fn async_throw_temp_name(id: u32) -> String {
+    format!("__thw_{}", id)
+}
+
 /// Temporary minted by the materialize-temps pass to hoist an owned
 /// string subexpression into its own local (`let __strtmpN = …;`).
 pub fn string_temp_name(id: u32) -> String {
@@ -301,56 +336,6 @@ pub fn fallback_field_label(index: u32) -> String {
 pub fn synthetic_arg_name(i: usize) -> String {
     format!("arg{}", i)
 }
-
-/// The trait name the language reserves for a releasable resource, and the
-/// method name its contract reserves for the release.
-///
-/// **Reserved, the way `AutoCloseable` is in Java.** A class that implements
-/// `Closeable` owns something the compiler will insist is released before the
-/// binding holding it goes out of scope (E0511), and a stdlib handle class gets
-/// its scope-exit teardown from the same pair. Both names are therefore part of
-/// the language, not of the library that happens to declare them — which is why
-/// they live here rather than being discovered from the declaration.
-///
-/// The declaration and these constants must not drift:
-/// `the_reserved_closeable_contract_is_declared_as_written` in
-/// `axle_stdlib/tests/ffi_symbols.rs` fails if the runtime source renames
-/// either. Nothing else would: both consumers go quiet on a rename — the leak
-/// check stops reporting and every handle stops registering a teardown.
-pub const CLOSEABLE_TRAIT_NAME: &str = "Closeable";
-
-/// The method name [`CLOSEABLE_TRAIT_NAME`]'s contract reserves for the
-/// release. See that constant for why the pair is reserved and what pins it.
-pub const CLOSEABLE_RELEASE_METHOD: &str = "close";
-
-/// The method name a stdlib **handle class** reserves for handing its
-/// registry slot back — the `Box` address the instance *is*.
-///
-/// Distinct from [`CLOSEABLE_RELEASE_METHOD`] because the two release
-/// different things and are owned by different parties. `close()` releases
-/// the *resource* (the fd, the socket, the child process); the contract
-/// promises it is idempotent, and source calls it. This one releases the
-/// *registration*, is not idempotent — `handles::release` reconstructs a
-/// `Box`, so a second call is a double-free — and is stamped exactly once,
-/// on the sole owner, by `hir_passes::drop_insertion`. The `__` prefix
-/// keeps it off the surface a program can name.
-///
-/// Collapsing the two is what made a double `close()` heap corruption: the
-/// call the contract promised was safe was the call that freed the `Box`.
-pub const HANDLE_RELEASE_METHOD: &str = "__release";
-
-/// The method a stdlib handle class declares to hand its registry index out as
-/// a bare `i64` (`SocketInputStream.rawHandle()`).
-///
-/// Named here for the same reason [`HANDLE_RELEASE_METHOD`] is: the compiler
-/// has to recognise the operation, and the operation is defined by what it
-/// does to ownership rather than by any signature. Past this call the index is
-/// a number, and nothing in the HIR follows a number — a `Wire` built from one
-/// outlives the binding it came from. `drop_insertion` therefore withholds the
-/// scope-exit release of a handle whose index is read out here: releasing it
-/// would hand the registry slot back while a reader still names it by number,
-/// and a second `handles::release` on the recycled index reconstructs a `Box`.
-pub const HANDLE_RAW_INDEX_METHOD: &str = "rawHandle";
 
 /// Names of the types declared by `runtime/lang` and `std::lang::lang`
 /// whose declaration may not be visible while a *stdlib* module lowers,
@@ -460,6 +445,11 @@ mod tests {
     #[test]
     fn async_await_temp_name_formats_id() {
         assert_eq!(async_await_temp_name(7), "__aw_7");
+    }
+
+    #[test]
+    fn async_throw_temp_name_formats_id() {
+        assert_eq!(async_throw_temp_name(7), "__thw_7");
     }
 
     #[test]

@@ -63,6 +63,7 @@ slot 0 is the current instance.
 | `CallEffect::tail_position` | `TailPosition::Tail` marks the site `tail` |
 | `CallEffect::unwind_cleanups()` | what the post-call unwind check runs |
 | callee `may_throw` | when sema proved the callee cannot throw, the post-call poll is skipped |
+| callee `atomic_lowering` | a stdlib atomic-cell method emits the hardware atomic on the cell its handle names instead of a call into the shim — read in both the `Function` and the `Method` arm |
 | callee `intrinsic` | a libm binding stamped `intrinsic` emits `@llvm.<op>.f64` instead of a call into libm — read off the callee, never off its symbol name |
 
 `announce_arg_range` withholds the `assume` in three cases, all of which would

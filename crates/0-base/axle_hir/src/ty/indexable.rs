@@ -58,7 +58,6 @@ impl HirType {
                 | HirType::Borrow(_)
                 | HirType::Tuple(_)
                 | HirType::Function(_)
-                | HirType::Task(_)
                 | HirType::Future(_)
                 | HirType::Nullable(_)
                 | HirType::Range(_)
@@ -85,7 +84,6 @@ impl HirType {
             | HirType::String
             | HirType::Tuple(_)
             | HirType::Function(_)
-            | HirType::Task(_)
             | HirType::Future(_)
             | HirType::Range(_)
             | HirType::Vec { .. }

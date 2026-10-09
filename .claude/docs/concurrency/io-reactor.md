@@ -1,12 +1,12 @@
 # IO reactor — non-blocking IO and offload workers
 
-The async runtime integrates two classes of IO futures that do not block
+The async runtime integrates two classes of IO operation that do not block
 the event-loop thread:
 
 | Class | Backed by | Registration |
 |---|---|---|
 | **Reactor IO** | non-blocking socket + OS event queue (epoll / kqueue / IOCP) | `register_io` / `register_io_eager` |
-| **Offload workers** | blocking syscall on a dedicated thread | `register_offload` |
+| **Offload workers** | blocking syscall on a worker of the elastic offload pool | `register_offload` |
 
 Both produce an awaitable `Future<T>` handle and raise errors on the
 consuming thread at the `await` — `try { await op } catch` behaves
@@ -26,33 +26,222 @@ pub trait IoPollable: Send {
 ### The persistent poller (`io_poller` → `axle_reactor`)
 
 Readiness comes from the OS event queue via the `polling` crate (epoll on
-Linux, kqueue on BSD/macOS, event ports on illumos, IOCP on Windows — one
-API, no per-OS reactor code) — and it lives in a **crate of its own**,
+Linux, kqueue on BSD/macOS, event ports on illumos, IOCP on Windows — one API,
+no per-OS reactor code).
+
+**The queue is a crate of its own**,
 [`axle_reactor`](../../../crates/4-runtime/axle_reactor/README.md), which
-`axle_runtime` reaches by C symbol rather than by a Rust dependency. `polling`
-reaches `std`, and the runtime is being taken to `#![no_std]` so a compiled
-Axle program carries no Rust standard library; across a C boundary the queue is
-invisible to the runtime's dependency graph, and the archive weighs nothing in a
-program that names no `axle_reactor_*` symbol. The same seam makes the queue
-swappable: a hand-written epoll / kqueue / IOCP would change that crate and not
-one line of the runtime.
+`axle_runtime` reaches by C symbol rather than by a Rust dependency:
 
-`io_poller` is therefore a declaration file — seven `extern "C"` entry points,
-the `Armed` verdict, and the handle widening — while the state it used to hold
-(the persistent `Poller`, the count of live registrations, the reusable event
-buffer) sits behind the boundary, still `thread_local!` and still one reactor
-per event-loop thread, matching the per-thread `TaskTable`
-([`handle-space.md`](handle-space.md)). An IO future's fd is registered
-**oneshot**, keyed by the future's `i64` handle:
+- `polling` reaches `std`, and the runtime's production code names no `std`
+  entry point, so that an undefined `std` symbol never pulls the standard
+  library's panic and backtrace machinery into every compiled program. Across a
+  C boundary the queue is invisible to the runtime's dependency graph, and the
+  archive weighs nothing in a program that names no `axle_reactor_*` symbol.
+- The same seam makes the queue swappable: a hand-written epoll / kqueue / IOCP
+  would change that crate and not one line of the runtime.
 
-- **`arm(id, interest)`** — `poller.add(fd, {read|write}(id))` when the op
-  first parks (a fd already registered degrades to `rearm`, never an error).
-- **`rearm(id, interest)`** — `poller.modify(...)` after a oneshot fired on
-  an op that did not complete (`WouldBlock`), so it fires again.
-- **`disarm(socket)`** — `poller.delete(fd)` once the op settles (`Done`) or
-  is cancelled (`axle_future_cancel`).
-- **`wait_ready(timeout, out)`** — `poller.wait` → appends only the handles
-  the OS reports **ready**. O(ready), never a rescan of every pending fd.
+**`io_poller` is therefore a declaration file**: the reactor's `extern "C"`
+entry points, the `Armed` verdict, the handle widening, and the two C entries
+the stdlib socket seam reaches instead of the reactor (below). The state behind
+the boundary — the persistent `Poller`, the reusable event buffer, the count of
+live registrations, the waiter index — is `thread_local!`, one reactor per
+event-loop thread, matching the per-thread `TaskTable`
+([`handle-space.md`](handle-space.md)).
+
+**One registration per descriptor.** A pending IO's fd is registered
+**oneshot**, and the queue holds one registration per descriptor beside an
+index of which keys are armed on which.
+
+| Entry | Runs | When |
+|---|---|---|
+| `arm(id, interest)` | `poller.add(fd, read(id) / write(id))`, or a join | the first op parks on the fd |
+| `rearm(id, interest)` | `poller.modify(...)` | a oneshot fired on an op that did not complete (`WouldBlock`) |
+| `disarm_key(key, socket)` | a narrowing `poller.modify`; `poller.delete(fd)` for the last key | one op settled (`Done`) or was cancelled (`axle_coro_cancel`) |
+| `disarm(socket)` | `poller.delete(fd)` | a handle abandoned as a whole |
+| `forget_dropped(socket)` | nothing on the platform: the queue already dropped it | after a re-point the queue refused |
+| `is_armed(key)` | a lookup | before the round files an outcome back |
+| `wait_ready(timeout, out)` | `poller.wait` | the idle park |
+
+#### `arm` — a second waiter joins, and the interest is the union
+
+The platform keeps a **single word of user data per registration**, so that
+word carries the key the registration was opened with: the descriptor's
+identity, which no later arm moves.
+
+A second op arming the *same* fd joins the descriptor's set of armed keys — a
+second waiter, not a re-point. A descriptor carries **one registration and one
+interest**, so that interest is the **union** of the directions its keys ask
+for; a join bringing a direction no key of the set asked for widens the
+registration with `poller.modify`.
+
+The join re-points even when the interest is unchanged: the platform is the
+only authority on whether the descriptor is still open, and its refusal is what
+[`io_poller`]’s `settle_unwatchable` reads to settle the waiters a descriptor
+closed under them stranded. What the index saves is the
+`add`-then-`EEXIST`-then-`rearm` round trip, not the call.
+
+**Readiness fans out**: a ready descriptor yields **every** key armed on it, not
+only the one the word holds. Readiness is the only thing that re-attempts a
+pending `Io`, so a waiter no event names is one no round can advance.
+
+- Two tasks awaiting one socket (two `acceptAsync` on a listener, two
+  `readAsync` on a connection) are each told when it is ready.
+- A `readAsync` and a `writeAsync` sharing a connection do not steal each
+  other's wake — which an interest taken from one direction alone would do: a
+  read-only registration never names the writer, and a write-only one names a
+  socket that is writable at every wait.
+
+#### `rearm` — the word is the descriptor's, and a stranger key is refused
+
+The word it writes is the descriptor's own — the key its registration carries,
+not the id being re-armed. The kernel hands that word back as the only thing
+naming which descriptor fired, and only a key the queue's index resolves can be
+turned back into the waiters behind it.
+
+A key the set does not hold is **refused** (`Unwatched`), exactly as an
+unregistered descriptor is. A re-arm is only ever the turn of a waiter that
+armed, and a stranger key naming the descriptor would have to evict a live
+sibling's place to fit — and a sibling that loses its wake is one no round can
+advance.
+
+The interest it writes is the set's union, each key keeping the direction it
+armed with. The direction the caller passes is carried for the seam's shape and
+ignored, since the caller re-arms its own op while the registration covers
+every waiter on the descriptor.
+
+#### `disarm_key` — the per-waiter release
+
+The op's key leaves the descriptor's set and the siblings stay armed. The
+platform release and the count are the descriptor's, so neither happens here:
+the registration is still live, and its word still resolves to the waiters left
+on it.
+
+What does happen is the interest narrowing, by `poller.modify`, to what those
+siblings ask for: `key` took its direction with it, and an interest left as
+wide as it was keeps naming a descriptor that is permanently ready.
+
+The **last** key of a descriptor is the exception: it runs the
+`poller.delete(fd)` and brings the count down.
+
+#### `disarm` — the descriptor-level release
+
+Every key it held leaves at once, `poller.delete(fd)` runs unconditionally, and
+the armed count — kept per descriptor — comes down once. A settled or cancelled
+op releases through `disarm_key` instead.
+
+The **socket seam** drives it, from `Sock::drop`, through the runtime's
+`axle_io_release_socket` rather than a declaration of its own:
+
+- the registration is dropped before the descriptor is closed, because the
+  handle is an integer a concurrent open can be handed the moment `close`
+  releases it;
+- the release is the dropping thread's queue alone — a pending IO future holds
+  its own share of the `Sock`, so the last drop happens on the carrier that
+  settles that future, after its key left that carrier's queue;
+- a future neither awaited nor cancelled settles nothing and keeps its key
+  armed until then, and this is the release that covers its close.
+
+`io_poller::disarm` is the contract tests' spelling of the same release,
+compiled for tests alone.
+
+#### `forget_dropped` — a registration the queue dropped on its own
+
+`disarm` cannot count this case: the delete it would key its decrement on fails
+for the same reason the re-point did. The queue dropped the descriptor
+**whole**, so every key still armed on it is unwatched too: the entry point
+hands them back and the runtime settles each rather than leaving it pending.
+
+The hand-back is **all or nothing**. A null `out`, or a `cap` below the count,
+answers the count and drops nothing, so the caller sizes its buffer from that
+count and calls again; a partial write that dropped the registration would lose
+the keys it had no room for.
+
+#### `is_armed` — asked before an outcome is filed back
+
+Whether this thread's queue still holds a registration for `key`. An event
+names a descriptor the queue holds, so a key it dropped is one no later round
+can be told about.
+
+#### `wait_ready` — the ready keys, each once
+
+`poller.wait`, then append the keys armed on the descriptors the OS reports
+**ready**: O(ready), never a rescan of every pending fd.
+
+- **Overflow is set aside, not dropped.** One ready descriptor contributes each
+  of its keys, so the keys handed back can outnumber the events that named
+  them. The batch the runtime asks for is the room a wait has; a key that room
+  does not reach is **set aside**, since the event that named its descriptor
+  is already consumed and no later event would name it again.
+- **Set-aside keys come first.** The next `wait_ready` serves them first,
+  skipping any that settled in the meantime, and a wait that served any polls
+  the queue with a zero timeout instead of parking: those keys are the round's
+  work already in hand.
+- **A key is handed back once per wait.** That poll can name a served key a
+  second time — a sibling's `disarm_key` narrows the interest with a
+  `poller.modify`, which re-arms the spent oneshot over a byte still unread. An
+  event key already among the keys served from the set-aside list is skipped,
+  or the caller would attempt one future twice.
+
+### A close from another thread (`io_abandon`)
+
+A pending IO future lives in the task table of the carrier that armed it, and
+its key on that carrier's queue, so only that carrier may drop the registration
+or settle the future. A `close()` runs wherever the program calls it — a
+sibling task on another carrier — and so does neither. The stdlib seam calls
+`axle_io_abandon_socket` when another holder still shares the descriptor, and
+the runtime posts the socket to every event-loop thread's mailbox
+(`coro/io_abandon.rs`, a child of `io_poller`) and ends each thread's wait
+through its notifier. A thread's next `wait_ready` takes its own keys for that
+socket off a per-thread socket → keys index, drops its registration and answers
+those keys as ready before anything else, without blocking. The round attempts
+each future, which finds its socket closed and settles with the raise its
+awaiter catches.
+
+The index exists because the reactor answers a descriptor's keys only once it
+has dropped the registration on its own, which here it has not. A mailbox is
+minted at a thread's first watched arm — the queue, and so a notifier, exists
+from then on — and the process-wide list holds it weakly, so a thread's
+teardown retires its entry. A close does not know which threads armed its
+socket, so it posts to all of them, and a thread that armed nothing on it finds
+no keys and drops the notice.
+
+**A close posted before a thread has a mailbox is not lost.** A thread's
+mailbox exists from its first watched arm, so a sibling closing the socket
+while that thread sits between a future's last look at the socket and its
+first arm posts to no mailbox of its, and the future would park on a readiness
+a closed socket never reports. So a close also leaves a **closed mark** on the
+socket, held process-wide until the last owner's `axle_io_release_socket`
+retires it with the notices. The close marks and reads the mailbox list in one
+critical section of the registry lock; a new mailbox registers and reads the
+marks of the sockets its thread has keys on in another, posting any it finds
+to itself — so whichever comes second sees the other. A thread whose mailbox
+already existed needs no such look: between a future's last look at its socket
+and its arm the thread never waits, so the post is still in its mailbox when
+the key is noted. A count of the marks lets the retirement skip the lock when
+there are none.
+
+**A notice names a descriptor, not a number.** The mailbox carries the socket's
+number, and the operating system hands a closed number to the next open. A
+notice still sitting in a busy thread's mailbox when that happens would drop the
+registration of the healthy socket that took the number and answer its keys as
+closed — an `IOException` on a socket nobody closed. So `axle_io_release_socket`,
+which the last owner's `Sock::drop` runs before `close(2)` gives the number back,
+deletes every notice naming the socket from every mailbox, and its closed mark
+(`purge_retired`).
+Nothing is lost by it: a parked IO future holds its own share of the socket, so
+the last drop happens only once no thread has a key left on the descriptor, and
+a notice about the next socket on that number is posted by a `close()` of *that*
+socket, after the purge. A count of the notices pending in every mailbox lets
+the purge skip the walk when there are none, which is the common drop.
+
+A wait reads its mailbox's "has posts" flag before taking the mailbox lock. The
+flag is written under that lock, by the poster before its notify, so a read
+that misses a fresh post is followed by a wait the notify ends, and the next
+round's read is ordered after the post.
+
+The two C entries are named in `axle_common::abi::io_symbol`, so the stdlib's
+`extern` block and the runtime's definitions answer to one spelling.
 
 Each is a thin widening over the matching `axle_reactor_*` entry point; the
 `poller.*` call named beside it is what that entry point runs on the far side.
@@ -78,9 +267,30 @@ burst) and, for each ready handle:
 2. `settle_io` → `try_complete` **outside** the table borrow, since the
    completion syscall and the `epoll_ctl` re-arm must not serialise behind
    it. Then:
-   - `Some(result)` → `disarm(fd)`, settle to `Done` (wakes waiters);
-   - `None` (spurious / partial) → `rearm(fd)`, reinsert as `Io`.
-3. A second `with_tasks` borrow reinserts every outcome at once.
+   - `Some(result)` → `disarm_key(id, fd)`, settle to `Done` (wakes waiters);
+     a sibling armed on the same handle keeps its registration;
+   - `None` (spurious / partial) → `rearm(fd)`, reinsert as `Io`;
+   - re-arm refused (`Armed::Unwatched`) → the queue dropped the whole
+     descriptor, so `forget_dropped(fd)` hands back every key it still held,
+     and each of those is settled `Done` too — an orphan no later event can
+     name would park for good otherwise.
+
+     Each gets **a raise of its own**: `capture_done` drains the thread's
+     exception slot on every call, so one raise shared by the set would be
+     claimed by the first key and leave its siblings with a plain success — a
+     null `string` an awaiter dereferences for a `readAsync`, a silent "all
+     written" for a `writeAsync`.
+3. A second `with_tasks` borrow takes those forgotten keys out of the table, and
+   they are settled `Done` — one raise-and-capture pair per key, outside the
+   borrow that took them out.
+4. A third `with_tasks` borrow files every outcome of the round at once, except
+   a pending `Io` whose key the queue no longer watches (`is_armed`): that one is
+   settled `Done` with a raise of its own instead. Readiness is the only thing
+   that attempts a pending `Io` and an event names a descriptor the queue holds,
+   so a key it dropped is one no later round can be told about, and filing it
+   back parks it for good. The guard asks the queue rather than tracking how a
+   key left, so whichever order the round reached two keys of one descriptor in,
+   a sibling whose re-arm succeeded is caught too.
 
 `settle_io` is the single attempt→entry transition, shared with
 `register_io_eager`'s fast path, and it wraps `try_complete` in
@@ -92,26 +302,55 @@ No drain-all, no per-round rescan: the round touches only the fds that fired.
 
 ### Park (idle)
 
-When a full round makes no progress, `park_idle` / `park_idle_until` computes
-the timeout (nearest timer, capped by `MAX_PARK`) and, when `io_poller::
-has_armed()`, calls `io_poller::wait_ready` — one `epoll_pwait`/`kevent`/
-`GetQueuedCompletionStatus` that returns only the ready handles into `READY`.
-When no fd is armed (only offload / thread joins), it blocks on the offload
-completion notify or `os_time::sleep_at_least(timeout)` — which rounds a
-sub-millisecond wait up, since the platform sleep is millisecond-granular and
-rounding down would turn this park into a busy loop. The timeout itself is the
-distance between two `os_time::Monotonic` readings. The reactor logic is
-OS-agnostic; the only per-OS code is one line in `axle_reactor`'s `platform.rs`
-— the raw handle borrowed as a source the queue accepts, `#[cfg(unix)]` vs
-`#[cfg(windows)]`. The runtime's own side of the seam has none: the
-`RawSocketHandle` alias (a Unix `RawFd`, a Windows `SOCKET` as `u64`,
-`coro/io.rs`) widens to the boundary's `i64` and no `cfg` reaches
-`io_poller.rs`.
+When a full round makes no progress, `park_idle` / `park_idle_until`
+(`coro/idle_park.rs`) computes the timeout (nearest timer, capped by
+`MAX_PARK`); the timeout is the distance between two `os_time::Monotonic`
+readings. Then the first state that holds picks the park:
+
+| State | Park |
+|---|---|
+| `io_poller::has_armed()` | `io_poller::wait_ready` — one `epoll_pwait` / `kevent` / `GetQueuedCompletionStatus` that returns only the ready handles into `READY` |
+| something owed to this thread's inbox is under way (`inbox::has_outstanding`) | the inbox |
+| a broadcast offload outstanding | the offload completion notify |
+| a carrier of the pool | the inbox, which a publish nudges |
+| none of the above | `os_sleep::sleep_at_least(timeout)` |
+
+`sleep_at_least` rounds a sub-millisecond wait up: the platform sleep is
+millisecond-granular, and rounding down would turn this park into a busy loop.
+
+**The reactor logic is OS-agnostic.** The only per-OS code is one line in
+`axle_reactor`'s `platform.rs` — the raw handle borrowed as a source the queue
+accepts, `#[cfg(unix)]` vs `#[cfg(windows)]`. The runtime's own side of the
+seam has none: the `RawSocketHandle` alias (a Unix `RawFd`, a Windows `SOCKET`
+as `u64`, `coro/io.rs`) widens to the boundary's `i64`, and no `cfg` reaches
+`coro/io_poller.rs`.
+
+**An inbox post ends the wait.** While a thread is blocked in that call,
+anything posted to its inbox — a release of a primitive a frame waits on, a
+kick, a loan's result, a carried wake, the end of an OS thread it filed — ends
+the wait. The inbox holds a clone of the queue's `Arc<Poller>` for the length
+of the park (`axle_reactor_notifier` / `axle_reactor_notify` /
+`axle_reactor_notifier_release`), and every producer notifies it. A notify sent
+before the wait begins makes it return at once, so the window between the
+inbox's last look and the block is closed.
+
+**Every idle park in the runtime is this one**, which is what makes an armed fd
+reachable from every loop:
+
+- the frame that drives the loop (`drive_until_consumed`, in
+  `carrier/drive.rs`);
+- a wait inside a primitive;
+- a peer carrier's own loop (`carrier::serve::serve`).
+
+A carrier parks here whenever an fd is armed, marked as waiting for work: a
+parked IO task's readiness is reported into this thread's `READY` and nowhere
+else, and a publish that picks the carrier still reaches it, since the nudge on
+its inbox fires the queue's notifier.
 
 ### Where the platform is
 
 Not in the connect. `connect.rs` (`native/net/`) starts a non-blocking connect
-and registers **one** IO future on every platform, watched for writability;
+and registers **one** IO operation on every platform, watched for writability;
 the verdict is then the socket's own `SO_ERROR`, because a refused connection
 reports through the same readiness a successful one does. Starting the connect
 and reading the verdict are both the stdlib's socket seam
@@ -133,18 +372,22 @@ are one call rather than a parser beside a resolver.
 pub fn register_offload(work: impl FnOnce() -> OffloadOutcome + Send + 'static) -> i64
 ```
 
-Dispatches the job to a bounded pool of `OFFLOAD_POOL_SIZE` (4) persistent
-worker threads draining a shared job queue, and registers
+Dispatches the job to the elastic worker pool draining a shared job queue —
+`OFFLOAD_POOL_SIZE` workers kept for good, one more started when a job finds
+none idle, up to `OFFLOAD_POOL_MAX`, and a grown worker idle for `IDLE_RETIRE`
+leaving — and registers
 `TaskEntry::Offload(Arc<OffloadSlot>)` — the slot the assigned worker
 publishes the job's `OffloadOutcome` into. The scheduler polls
 `slot.is_finished()` each round (passive readiness, no fd). On completion,
 `try_consume` takes the outcome from the slot and raises the error outcome on
 the consuming thread if `error.is_some()`.
 
-Used for: DNS resolution (`net/dns.rs`), a **hostname** `Socket.connectAsync` (the
-`getaddrinfo` + connect run on the worker so the lookup never blocks the
-loop, `net/async_io.rs`), and the blocking-fallback socket write
-(`net/async_io.rs`) — any operation where no readiness fd is available.
+Used for: DNS resolution (`net/dns.rs`) and a **hostname** `Socket.connectAsync`
+(the `getaddrinfo` + connect run on the worker so the lookup never blocks the
+loop, `net/async_io.rs`) — the async operations with no readiness fd. The
+stdlib's *blocking* natives reach the same pool through the other door,
+`blocker::hand_off_blocking` (`native/net/blocking.rs`), which settles on the
+submitting carrier's inbox rather than on this process-wide completion.
 
 ### Error propagation
 
@@ -155,7 +398,7 @@ error surfaces normally on the event-loop thread.
 
 ---
 
-## `string` ownership across futures
+## `string` ownership across awaits
 
 An `AxleString` returned from an offload worker crosses the thread boundary
 as an `i64` (via `AxleString::into_raw_i64`). The string is heap-allocated
@@ -171,5 +414,6 @@ receives it as a normal `string` value and frees it at scope exit.
 - `crates/4-runtime/axle_runtime/src/concurrency/coro/io.rs` — `IoPollable`, `register_io*`
 - `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/` — `OffloadOutcome`, `register_offload`
 - `crates/5-stdlib/axle_stdlib/native/net/sys/mod.rs` — the socket seam
-- `crates/5-stdlib/axle_stdlib/native/net/connect.rs` — the pending `connectAsync`
+- `crates/5-stdlib/axle_stdlib/native/net/connect.rs` — every way a `Socket`
+  reaches a peer; the pending `connectAsync` is the one the reactor drives
 - `crates/5-stdlib/axle_stdlib/native/net/async_io.rs` — `Socket.readAsync/writeAsync`

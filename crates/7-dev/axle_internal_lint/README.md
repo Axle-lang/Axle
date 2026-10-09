@@ -23,7 +23,20 @@ this repository's own advice string, `"replace .unwrap() with ?"`, as a
 `.unwrap()` violation.
 
 A pass here matches a shape in the tree. Reformatting cannot change it, and
-prose cannot imitate it.
+prose cannot imitate it. `runtime-module-cycle` asks an import graph the same
+way: a `crate::…` spelled in a comment, a doc comment or a string literal is no
+edge, because the parse drops the comment and keeps the literal as a token, not
+a path. The pass reads `axle_runtime`'s module tree from `lib.rs` (`#[path]`
+included) and the paths each file names, with its debt — the mutual pairs already present — in a
+`LISTED` table that only shrinks. Ownership and edges are two files:
+`passes/runtime_module_graph.rs` decides which module owns a file and how deep
+below the crate root it sits, `passes/runtime_module_mentions.rs` reads the
+modules a file names. A `super::` chain that climbs exactly to the root is the
+same edge as `crate::` — a top-level module's file, `#[path]`-wired or not, is
+one step below the root, so its `super::b` *is* `crate::b` — while a shorter
+chain stays inside its own module. A `mod y;` inside an inline `mod x { … }` is
+read as rustc reads it: looked for under `x/`, one step deeper per enclosing
+block.
 
 A rule whose subject *is* a comment cannot ask the tree, which keeps no
 comments. `temporal-marker` scans the text through a lexer of its own

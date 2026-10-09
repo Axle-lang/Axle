@@ -105,6 +105,7 @@ pub mod exception_name {
     pub const UNSUPPORTED_OPERATION: &str = "std/lang::UnsupportedOperationException";
     pub const ILLEGAL_STATE: &str = "std/lang::IllegalStateException";
     pub const TIMEOUT: &str = "std/lang::TimeoutException";
+    pub const INTERRUPTED: &str = "std/lang::InterruptedException";
 
     /// The leaf of a possibly module-qualified exception name —
     /// `"std/lang::IOException"` and `"IOException"` both give `"IOException"`.

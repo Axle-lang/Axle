@@ -98,13 +98,15 @@ hashing,encoding}`, `io/path` (over the `axle_rt_*` fs shims) are pure
 socket IO (`Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.
 acceptAsync`) lives in `native/net/async_io.rs`; there is no async
 *file* IO (`readFileAsync` / `writeFileAsync` are not implemented).
-Remaining native surface (~285 `#[axle_native]` exports across 29 files) and why:
+Remaining native surface (195 `#[axle_native]` exports across 22 files) and why:
 
-- `native/concurrent/` (threads, locks, channels, atomics, latches) —
-  OS threads + parking_lot; stays native by design.
-- `native/net/` (socket, http, dns, inet, timeout) — syscalls; gated
+- `native/concurrent/` (locks, channels, atomics, latch, `Async` facade) —
+  each shim over a primitive of `axle_runtime::sync`; stays native by
+  design.
+- `native/net/` (socket, server socket, stream, dns, inet, async socket IO) —
+  syscalls; gated
   on the §3.4 syscall layer for cleanup, not migration.
-- `native/sys/` (process, env, cli, sys, sysinfo) and its sibling
+- `native/sys/` (process, subprocess, sys) and its sibling
   `native/system/log.rs` — OS boundary.
 - `native/numeric/` (math shims, random) — libm transcendentals ride
   `ffi/libm.axle`; the RNG stream is native state.
@@ -154,22 +156,32 @@ Each `pub fn` returns `Result<T, std::io::Error>` (caller raises
 the Axle exception with the message) or a sentinel for
 void-throwing patterns. `#[cfg]`-bridge POSIX / Windows.
 
-Immediate benefit: `axle_stdlib::native::system::process.rs`,
-`io/file.rs`, `net/socket.rs`, etc. stop mixing platforms inline
+Immediate benefit: `axle_stdlib::native::sys::process.rs`,
+`axle_stdlib::native::net::socket.rs`, etc. stop mixing platforms inline
 and route through `axle_runtime::syscall`.
 
-#### 3.5 Long-term enabler: lambdas
+#### 3.5 Lambdas — the captures that are still refused
 
-Estimation d'origine : ~2 semaines. Anonymous fn + closure
-capture struct, `captures: Vec<LocalId>` on `HirLambda`, dedicated
-`EscapeCollector` walker. Unblocks:
+Les trois formes qui n'ont pas d'environnement sont livrées. Une lambda
+non capturante est hissée en `HirFunction` et devient une `FnValue(fid)` ; une
+lambda qui capture un scalaire par valeur — ou un `Shared<T>` co-détenu — hisse
+son corps et devient un `HirClosure` portant `captures: Vec<Capture>` (source,
+mode, `refcount_on_capture`), chaque lecture de capture étant réécrite en
+`HirExprKind::EnvCapture` et lue dans la frame créatrice. C'est
+`hir_passes::escape` (walker `EscapeCollector`) qui choisit le tier de
+l'environnement — pile en alloca, ou tas libéré par `DropClosureEnv` — et
+`ClosureEnvLayout` en donne les types de champs à codegen. Ce qui reste refusé
+avec un diagnostic pointé : capturer `self` ou imbriquer une closure capturante
+(E0700) ; capturer une valeur possédante non scalaire (E0731) ; écrire dans une
+capture (E0733) ; faire franchir `spawn` / `await` à une closure capturante
+(E0734). La syntaxe `async` des lambdas n'existe pas : le parser pose
+`is_async: false` sur toute lambda (`axle_parser::expressions::lambda`), c'est
+PROP-068 (§15.5). Les surfaces ci-dessous attendent la fin de cette liste :
 
 - `Optional.map` / `Optional.filter` / `Optional.ifPresent`
 - `Stream<T>` API (Java 8 shape: filter / map / flatMap / forEach /
   collect / reduce)
 - `Map.computeIfAbsent`
-- `Thread.start(runnable)` + `ThreadPoolExecutor.execute(task)`
-  (today UOE because the Runnable callback ABI is missing)
 - `ArrayList<T>.sort(cmp : (T, T) => i32)` — sort with a **custom comparison
   passed inline as a non-capturing lambda** (TS-style `(a, b) => i32`), instead
   of the default `sort()` order, driving the `compare`-shaped introsort with the
@@ -382,9 +394,12 @@ Open follow-ups:
 
 - **`Future.catch(handler)` combinator** (requested). A NodeJS-style
   `.catch(fn)` that swallows a rejection and yields a default, as an
-  alternative to `try`/`catch`. Blocked on first-class lambdas/closures
-  (the handler is a function value) — see §3.5 lambdas. Until then,
-  `try`/`catch` around the `await` / `.timeout()` is the idiom.
+  alternative to `try`/`catch`. `Future<T>` carries `timeout` and `isAlive`
+  alone (`expr/dispatch/calls/intrinsics/task_methods.rs`), so the combinator is new
+  builtin surface on the async machinery — and a handler that captures
+  has to stay live across the `await` the combinator performs, which a
+  capturing closure cannot do (E0734, §3.5). The idiom is `try`/`catch`
+  around the `await` / `.timeout()`.
 - **In-`try` awaits are inline, not cooperatively parked.** An `await`
   inside a `try`/`catch` holds its machine's native stack while it drives
   the loop (other machines still progress; only this one is pinned).
@@ -394,10 +409,9 @@ Open follow-ups:
   needs CFG conversion), `await` in `defer`/`synchronized`, `await` in a
   `try` carrying a `finally` or a `try`-with-resources (the cleanup would
   have to replay on the suspend/resume edges).
-- **Cancellation frees owned strings only** — a timed-out / cancelled
-  frame frees its `AxleString` fields but not other heap values
-  (`coro/consume.rs` teardown). Non-string heap held across a cancellable await
-  leaks.
+- **Cancellation reaches a frame's descriptor-named owned fields, not an
+  owned `T[]`** — the open half, its blocker and its guard are §0.0's first
+  bullet (`bugs.md`).
 
 #### 5.11 Trait / generics surface — residual edges 🟢
 
@@ -504,22 +518,25 @@ Open follow-ups:
   works — the outstanding gap is narrower: **`BufferedInputStream` /
   `BufferedOutputStream`** (wrapping *any* `InputStream`/`OutputStream`,
   not just a file) need a trait-typed `own`/`shared` *field*, blocked per
-  §2 "Un champ typé trait ne porte pas de propriété".
-- **Net layer — shipped except the enum.** `class InetAddress`,
-  `HttpRequest`/`HttpResponse` builders + `HttpClient.send(req)` all ship
-  (`axle/net/net.axle`). `HttpRequest.setMethod` still takes a free-form
-  `string`, not `enum HttpMethod` — blocked per the "Enum modernization"
-  entry above (native-handle-class declaration-side lowering).
-- **Concurrent — partially shipped.** `ThreadPoolExecutor` / `Executor`
-  trait / `ReentrantLock` / `Condition` / `AtomicI32` / `AtomicI64` /
-  `AtomicBoolean` / `CountDownLatch` ship (`axle/concurrent/concurrent.axle`).
+  §83 (un champ typé trait ne porte pas de propriété).
+- **Net layer — shipped except the enum.** `class InetAddress`, `HttpClient`
+  and its `HttpRequest`/`HttpResponse` builders all ship (`axle/net/http.axle`,
+  `axle/net/httpcall.axle`, `axle/net/httpreq.axle`).
+  `HttpClient.request(url)` yields an `HttpRequest` whose setters (`header` /
+  `query` / `timeoutMillis` / `applying`) chain and whose verbs (`get` / `head`
+  / `delete` / `options` / `post` / `put` / `patch` / `postJson` / `putJson` /
+  `patchJson`) send it — the verb *is* the method, so there is no
+  `enum HttpMethod`-typed builder to modernise. Blocked per §84 (enum
+  modernization — native-handle-class declaration-side lowering).
+- **Concurrent — partially shipped.** `ReentrantLock` / `Condition` /
+  `AtomicI32` / `AtomicI64` / `AtomicBoolean` / `CountDownLatch` ship
+  (`axle/concurrent/concurrent.axle`).
   Still missing: `Executors` factory, `AtomicReference<T>` (gated on
-  generics + a reference-typed atomic slot), real `Thread.start(Runnable)`
-  (gated on closures, §3.5).
+  generics + a reference-typed atomic slot).
 - **Date / time — `LocalDateTime` shipped, `ZonedDateTime` not started.**
   `LocalDateTime`-equivalent formatting/component/arithmetic functions over
   `i64` millis ship (`axle/time/datetime.axle`, Hinnant's algorithm, no
-  chrono dep) — `DayOfWeek` stays deferred (§2, low value vs the 7-branch
+  chrono dep) — `DayOfWeek` stays deferred (§84, low value vs the 7-branch
   facade boilerplate). `ZonedDateTime` (timezone-aware) not started.
 - **`std/json` — no value/type model.** `validate` is pure Axle
   (`axle/text/json.axle` `__jsonParse*` recursive descent over byte indexing;
@@ -719,8 +736,9 @@ files are `hir_checks/exception_check.rs` and `hir_codegen/exceptions/**`.
 
 #### 15.4 Async follow-ups — reactor, scheduler, lifted gates
 
-The two-world surface is shipped: `spawn` → `Task<T>` (`.join()` /
-`.isAlive()`), `async fn` → `Future<T>` (`await`), real coroutine
+The two-backing surface is shipped: `spawn` → `Future<T>` (`await` /
+`.isAlive()`), `async fn` → `Future<T>` (same two), `Thread` → `Thread`
+(`.join()` / `.isAlive()`), real coroutine
 state machines (`hir_passes/concurrency/async_lowering`, runtime pump in
 `coro/`). Remaining, in rough order of value:
 
@@ -728,11 +746,10 @@ state machines (`hir_passes/concurrency/async_lowering`, runtime pump in
   (epoll / kqueue / event ports / IOCP behind `concurrency/coro/io_poller.rs`),
   and the multi-loop substrate is in place (`TaskTable`, `Poller`, `ARMED`
   and `EVENTS` are thread-locals; `spawn` of an `async fn` drives a
-  coroutine on the worker's own loop). Two levers left: the offload pool is
-  fixed at 4 workers (`OFFLOAD_POOL_SIZE`) — size it to
-  `available_parallelism()`; and a loop can only serve the sockets it
-  accepted itself, so an N-core server still needs an accept fan-out over
-  `SO_REUSEPORT` or a hand-off channel.
+  coroutine on the spawned task's own loop). One lever left: a loop can only
+  serve the sockets it accepted itself, so an N-core server still needs an
+  accept fan-out over `SO_REUSEPORT` or a hand-off channel. (The offload pool's
+  ceiling is §139.)
 - **Lift the MVP structural gates** as the machine grows: E0721
   awaits-in-loops (needs CFG-level state conversion), E0722
   await-in-try/defer/synchronized (needs suspension-aware cleanup
@@ -747,11 +764,11 @@ state machines (`hir_passes/concurrency/async_lowering`, runtime pump in
   TRE for the sync world) or an explicit doc caveat against using this
   pattern for a long-running service until measured.
 - **No work-stealing across loops.** Each thread owns its `TaskTable` and
-  reactor, so N loops partition work at `spawn` time and nothing rebalances:
-  a loop holding the slow connections stays slow while a sibling idles. A
-  handle cannot migrate either (absent from any other thread's table; E0729
-  blocks the static cases). Needs a shareable task entry and a
-  handle→owner-loop map; neither is designed.
+  reactor. A stackful task is placed once, before it runs (the injector and
+  the deference rule), and a coroutine stays on the loop that minted it; after
+  that nothing rebalances: a loop holding the slow connections stays slow while
+  a sibling idles. Moving a task that has already run is the second switch the
+  carrier model forbids (`carrier_registry::Registry::build`'s doc).
 - **Awaits inside lazy operands** (`&&` / `||` / `??` rhs, ternary /
   match-expression arms): `normalize` deliberately does not hoist
   through short-circuit positions; gate or implement.
@@ -770,38 +787,34 @@ state machines (`hir_passes/concurrency/async_lowering`, runtime pump in
 - **Liveness-minimised frames** — `async_lowering/frame.rs` hoists
   every local; a first-use..last-use vs await-position interval walk
   shrinks the frame (trait ready: `frame_resident` set).
-- **Cancellation / drop of an unconsumed handle** — a never-awaited
-  Future leaks its frame, a never-joined Task its join handle (same
-  contract; documented).
+- **Cancellation / drop of an unconsumed handle** — a never-consumed handle
+  leaks what its backing holds: a coroutine frame, a stackful task's owned
+  result (§178), a `Thread`'s table row (§130).
 - **Sharpen `may_throw`'s conservative Await taint** — an `await` taints its
-  enclosing function with more than the awaited future can actually raise.
-  Exception marshaling across spawn threads propagates on its own (worker→joiner
-  via the `StashedException` join payload), so the taint is the whole residual.
+  enclosing function with more than the awaited handle can actually raise.
+  An exception crossing a handle propagates on its own (the settled row's
+  `StashedException`, re-raised at the consume), so the taint is the whole
+  residual.
 - **`async { }` blocks / async lambdas** — gated E0701/E0700 on the
   closure-capture infrastructure (§3.5).
-- **`SOCK_NONBLOCK` is Linux/BSD-only** (`net/async_io_sys.rs`, behind
-  `#[cfg(unix)]`): would fail to compile on Apple targets. macOS is not a
-  CI target today (Linux + `x86_64-pc-windows-gnu`); when it becomes one,
-  switch to `socket(2)` + `fcntl(O_NONBLOCK)` (portable POSIX).
 - **Codegen contract hardening** (no current defect): sema could stamp the
   peeled `result_ty` on the spawn payload so `spawn.rs` reads a field
-  instead of matching `Task<T>`/`Future<T>`; `HirAwaitTimeout` could carry
-  an `AwaitRuntime` (it is Future-only today); `lower_async` shares the
+  instead of matching `Future<T>`; `lower_async` shares the
   `inline_trivial` flag with inlining (a dedicated flag would decouple
   them).
 
 #### 15.5 Syntax coherence sweep — résidu
 
 Source : [`../audit/design/language/syntax-propositions-ouvertes.md`](../audit/design/language/syntax-propositions-ouvertes.md)
-§9 catalogue. PROP-068 (async lambda parsing) stays gated on closures.
+— les propositions encore ouvertes, côté syntaxe comme côté sema.
+PROP-068 (async lambda parsing) stays gated on closures.
 Le nullable a été **tranché dans l'autre sens** que PROP-002 : il reste
 `T | null`, cf.
 [`../audit/decisions/axle-syntax-coherence-audit.md`](../audit/decisions/axle-syntax-coherence-audit.md)
 §2.
 
-Le catalogue a été vérifié proposition par proposition contre l'arbre le
-14 septembre 2026 ; quatorze des dix-neuf étaient closes et sont parties.
-Ce qui reste ouvert, chacune reproduite :
+Ce qui reste ouvert du catalogue de cohérence de syntaxe tient en quatre
+entrées, chacune reproduite :
 
 - PROP-049 : `?.` sur un **index**. `SafeMethodCall` et `SafeFieldAccess`
   existent (`axle_ast::expression`, construits dans
@@ -825,11 +838,11 @@ audit was retired as substantially landed — the `@link(symbol = …)` / `ptr` 
 collections, `StringBuilder` are pure Axle.) The live tracking is
 §3.3 here (per-module state: what is pure Axle, what stays native) and
 §3.7 (pure-Axle stdlib classes). What still has a live `native/*.rs`:
-`numeric/{math,random}`, `time/{time,datetime}`,
-`sys/{cli,env,process,sys,sysinfo}`, `system/log` — each migrates onto the
-§3.4 syscall layer when reached. Permanent-native (design decision, not
-pending): `regex`, `concurrent/*`, `net` resolution, RNG global state,
-`handles.rs` / runtime.
+`numeric/{math,random}`, `sys/{process,subprocess,sys}`, `system/log` —
+each migrates onto the §3.4 syscall layer when reached. Permanent-native
+(design decision, not pending): `regex`, the Unicode/IEEE boundaries in
+`native/text/{text,json,uuid}.rs`, `concurrent/*`, `net` resolution, RNG
+global state, `handles.rs` / `errors.rs`.
 
 #### 24 Aucune orthographe CLI pour éteindre une feature
 
@@ -1138,7 +1151,29 @@ rhs et `check_assignable`, miroir de `var_decl.rs`) ; (4) le single-free d'un
 champ `own` demande la **représentation trait possédée** différée (libérer un
 `HeapOwned(User(trait))` exige un destructeur dispatché par RTTI — le même trou
 que §5.11.5 diffère), donc la tranche vue-empruntée (fuite acceptée,
-memory-safe) passe d'abord et la tranche possédante suit. En attendant,
+memory-safe) passe d'abord et la tranche possédante suit.
+
+**La face « emplacement de tableau » du même trou, observée sur un vrai programme**
+(build Voxel `-O2`, 34,7 Mo — le chaînage est `Game.backend : dyn RenderBackend[]` →
+`Renderer.backends : dyn GpuBackend[]` → `SoftBackend.meshes : Mesh[]`) : une valeur
+fraîche stockée dans un emplacement de `dyn Trait[]` est **abandonnée**. La
+classification d'un élément de trait passe par `peel_class_id`, obtient l'id du
+*traject*, ne trouve aucun destructeur enregistré et retombe sur
+`ArrayElementCleanup::None` : le tampon du tableau est libéré, ses éléments non.
+Le symptôme est plus précis que « le dtor manque » et se lit dans l'IR lié : **le
+`__dtor` de la classe est synthétisé puis jeté par DCE**, faute d'un seul site
+d'appel — `grep Mesh___dtor` = 0 alors que `MeshBuilder_toMesh` et `Mesh_vertex`
+sont présents et que la classe possède deux tableaux dynamiques. Deux voisins de la
+même crate, sans `drop()` explicite, ont bien leur `__dtor` : la synthèse tourne, ce
+c'est l'appel qui n'existe pas.
+
+*Garde proposée* : un gate IR — « toute classe de `owns_heap` ayant au moins un site
+de construction atteignable a une définition de dtor ou un site d'appel ». Un
+échantillon `compile_pass` peut reproduire la forme (`let xs : dyn Boxed[] =
+malloc<dyn Boxed>(1); xs[0] = new Holder();`) mais **ne peut pas porter
+`// ALLOC_BALANCED` avant que la fonctionnalité existe** : le manque est réel, et un
+marqueur rouge casserait le balayage. Sa place est `tests/samples/pending_features/`,
+ou l'échantillon compte-gouttes qui atterrit avec la fonctionnalité. En attendant,
 `std/io` garde ses enveloppes texte fichier-seulement (`BufferedReader` /
 `BufferedWriter` / `PrintWriter` sur un `FileInputStream` /
 `FileOutputStream`, vol de handle).
@@ -1169,12 +1204,6 @@ proprement un module à fonctions natives, mais deux cas restent bloqués :
   `scoped_path` (`hir_builder/expr/leaves/scoped_path.rs`) le refuse avec un
   diagnostic qui nomme la forme. Contournement : `use …::SeekOrigin;` puis
   `SeekOrigin::END` nu.
-
-## §85 — `ThreadPoolExecutor` : le callback `Runnable` n'a pas d'ABI 🟡
-
-`execute(task : Runnable)` et `Thread.start()` sont déclarés et lèvent
-`UnsupportedOperationException` : router une fermeture Axle à travers un
-trampoline Rust n'est pas fait. Gaté sur les lambdas (§3.5).
 
 ## §86 — `axle_mutex_destroy` n'a pas de producteur 🟢
 
@@ -1223,3 +1252,230 @@ chaînes à ses `extern "C" fn` d'instance ; un flux fichier doit y passer un
 buffer `i8[]`, forme que ce chemin n'a jamais exercée. Le premier pas est un
 sample qui passe un `i8[]` à un `extern "C" fn` d'instance d'une classe handle
 et relit le buffer après la résolution du `Future`.
+
+## §116 — Un trait générique ne lie pas ses arguments de type, donc `Iterator<T>` n'est pas implémentable 🟡
+
+`trait Iterator<T>` est déclaré et documenté
+(`crates/5-stdlib/axle_stdlib/axle/collections/collections.axle`) et **n'a aucun
+implémenteur** dans tout le stdlib `.axle`. `.claude/docs/stdlib/collections.md`
+classe `Iterator`, `Collection`, `List`, `Map`, `Set` sous **« Reserved
+traits »** — des contrats qu'une classe peut nommer, pas une surface qui
+fonctionne. La raison est structurelle, pas un oubli du lowering :
+
+- `HirTypeDef::Trait` est `{ name, methods, extends, span }`
+  (`crates/0-base/axle_hir/src/program/type_def.rs`) — **aucun porteur de
+  paramètre de type ni d'argument de type**, là où `Class` porte les deux.
+- L'écriture `class C : Iterator<i32>` perd le `i32` :
+  `crates/2-sema/axle_sema/src/hir_builder/types/resolve_ctx.rs` jette les
+  `generic_args` d'un type nommé non-builtin, et
+  `hir_builder/type_def/supertypes.rs` ne mémorise que l'id du trait.
+- Au round-trip des métadonnées stdlib, `next` revient donc en
+  `TypeParam(0)` — non lié — dans toute compilation utilisateur, et la
+  conformance (`hir_checks/trait_conformance.rs`) compare un `TypeParam` non
+  substitué : un implémenteur réel est rejeté (E0029) au lieu d'être accepté.
+
+**Ce qui est bloqué par là** : la clause de désucrage `for (x of it)` sur un
+`Iterator<T>`. Le trait est un protocole à **deux** appels — `hasNext(self) :
+bool` puis `next(self) : T` — donc la forme correcte est
+`while (it.hasNext()) { let x = it.next(); … }`, réévaluant la garde à chaque
+tour (le récepteur est un `self` emprunté, les appels répétés sont légaux). Un
+`while (true) { let x = it.next(); … }` ne se termine jamais. Or cette forme a
+besoin du type de `x`, c'est-à-dire exactement du `T` que le binding manquant
+fournirait : le fait que le désucrage doit lire est le fait absent.
+
+`for (x of ch)` sur un `Chan<T>` garde son échappatoire — une boucle `while`
+explicite sur `recv()` — et n'en dépend donc pas.
+
+**Ce que ça demande** : un porteur d'arguments de type sur l'arête classe→trait
+(ou sur `HirTypeDef::Trait`), substitué à la conformance **et** au site de
+désucrage, plus au moins un implémenteur concret pour que la substitution ait
+quelque chose à mordre. C'est une fonctionnalité de traits/génériques, pas une
+clause de lowerer — elle appartient à ce propriétaire-là.
+
+À trancher au passage : `.claude/docs/stdlib/collections.md` écrit que la
+conformance « enforces the required method set » pour ces traits réservés. C'est
+vrai d'un trait non générique (`Closeable`) et non vérifié pour un trait
+générique — la page et le code doivent dire la même chose (CONV-035).
+
+**Garde qui le tiendrait fermé** : un sample `compile_pass` qui itère un
+implémenteur concret de `Iterator`, avec son homologue `compile_fail`
+aujourd'hui.
+
+## §117 — Une lecture ou une écriture de fichier bloquante tient le porteur 🟠
+
+**Ce que le runtime possède se gare.** Canal, `synchronized`, `ReentrantLock`,
+`ReadWriteLock`, `Semaphore`, `CountDownLatch`, `Thread.join`, les quatre points
+d'entrée bloquants de `std/net`, la résolution de nom synchrone, le `sleep(ms)`
+du prélude (un timer du porteur, `wait::sleep_in_task`) et `Process.waitFor`
+(`blocking::offload_or`) : une tâche s'inscrit sur la file de la primitive
+(`concurrency/wait/`), sur un timer, ou remet son appel système au pool
+d'offload, et rend son porteur. Tous sont déclarés `@wait(parks)`, donc un
+`async fn` qui les atteint est E0767.
+
+**Ce qui reste est le fichier** : une lecture ou une écriture de fichier
+bloquante (`FileInputStream`, `BufferedReader`, les écritures de `std/io`). Dans
+le corps d'une tâche elle tient le **porteur** jusqu'à son retour, donc aucune
+autre tâche de ce porteur ne progresse, et un programme où la tâche sœur est
+celle qui mettrait fin à l'attente se fige. Elle se route comme le réseau —
+`blocker::hand_off_blocking` — et reçoit alors `@wait(parks)`. Ce qui retient :
+le tampon de l'appelant, qu'une tâche démontée en pleine attente pourrait
+libérer sous l'ouvrier ; le réseau paie aujourd'hui une copie pour la même
+raison.
+
+`Condition.waitFor` / `waitForMillis` est un trait sans implémenteur : sans file
+sous lui, un `signal` se perdrait entre la libération du lock et le parcage ; il
+reste refusable tant que la paire lock/condition n'est pas adressable.
+
+**Repro** : deux tâches sur un porteur (`AXLE_CARRIERS=1`), l'une qui lit un
+FIFO nommé (ou `stdin`) en mode bloquant, l'autre qui y écrit → la seconde ne
+court jamais tant que la première attend. **Garde qui manque** : ce sample,
+rouge sans le routage du fichier.
+
+**Deux tâches d'un porteur qui veulent un même socket** n'ont toujours aucun
+sample : `test_input_stream_read_into_releases_the_socket_lock_while_parked`
+(`crates/5-stdlib/axle_stdlib/native/net/stream.rs`) lit l'ordre sur un fil OS
+ordinaire, où `may_run_in_place` répond vrai.
+
+## §139 — Le pool d'offload plafonne : au-delà, les orthographes bloquantes s'y mettent en file 🟢
+
+**Le chemin fd ne consomme aucun ouvrier** : `acceptAsync` arme le réacteur sur
+le descripteur et la tâche se parque. Ce qui prend un ouvrier, c'est une
+orthographe **bloquante** — `accept()`, `connect()`, une lecture, une écriture
+sans `Async`, une résolution de nom — et il le garde jusqu'à ce que le noyau
+rende la main. Le pool grandit d'un ouvrier quand un job n'en trouve aucun libre
+(`coro/offload/pool.rs`), et un ouvrier en surplus resté inactif se retire.
+
+**Ce qui reste est le plafond** `OFFLOAD_POOL_MAX` : au-delà de ce nombre
+d'appels bloquants que le noyau ne rend pas — autant d'`accept()` sans client —
+le job suivant se met en file et n'est servi que lorsqu'un ouvrier se libère, ce
+qui peut ne jamais arriver. `dnsResolveAsync` passe par la même file.
+
+**Repro** : `OFFLOAD_POOL_MAX + 1` tâches, chacune sur son `ServerSocket` avec un
+`accept()` bloquant et aucun client → la dernière n'est jamais servie.
+**Garde qui manquerait** : un compteur d'occupation du pool exposé par le runtime,
+lu par un sample après un délai borné — une file qui croît sans se vider plutôt
+qu'un timeout indistinguable d'un blocage légitime. Un programme qui sert plus de
+pairs bloquants que le plafond doit donner une tâche `…Async` à chaque connexion.
+
+## §130 — Un `Thread` qu'on ne joint pas garde sa place de registre pour toujours 🟠
+
+`class Thread` (`crates/5-stdlib/axle_stdlib/axle/concurrent/concurrent.axle:54`)
+est la **seule** classe stdlib à place de registre qui ne déclare pas son
+`extern "C" fn __release(self) : void;` — les huit autres (mutex, canal,
+`StringBuilder`, les flux fichiers…) le posent, et le commentaire qui les
+accompagne dit d'où il vient : `drop_insertion` l'appelle à la mort de la
+liaison. Sans lui, la place que `axle_thread_spawn` / `axle_thread_create` a
+prise dans la table de tâches du fil n'est rendue par personne.
+
+**Ce qui fuit, et ce qui ne fuit pas.** `axle_thread_await` (l'entrée Rust que
+`Thread.join` du stdlib appelle) fait bien `map.remove(&handle)` sous le même
+emprunt qui décide
+(`crates/4-runtime/axle_runtime/src/concurrency/thread/os_pair.rs:186`) — un
+`Thread` **joint** ne laisse rien. Ce qui fuit est le seul chemin que la doc de
+la classe présente comme normal : « dropping the handle detaches the thread »
+(`concurrent.axle:51`). Un `Thread` dont la liaison meurt sans `join()` garde son
+`TaskEntry::Thread(ThreadHandle<ThreadOutcome>)`
+(`crates/4-runtime/axle_runtime/src/concurrency/task/table.rs:74`) — donc le
+`ThreadHandle`, et le slot — jusqu'à la fin du processus. Un programme qui
+détache en boucle croît sans borne.
+
+**Pourquoi rien n'est devenu rouge**, et c'est le nid du motif :
+`tools/watchdogs/check_handle_release_is_compiler_owned.sh` tient exactement
+cette règle — « a handle class declares `__release` » — mais il la restreint aux
+classes `Closeable`, parce que son argument est celui du `Box` : la place d'une
+classe à `close()` *est* l'adresse d'un `Box` Rust, et la rendre deux fois est un
+double `free`. `Thread` ne ferme rien et sa place est une clé de table de tâches,
+pas un `Box` — le gate a donc raison de l'ignorer, et c'est précisément pour ça
+que la fuite est passée. Le mécanisme de `Thread` est le même que celui des huit
+autres, la preuve qui le couvre ne l'est pas.
+
+**Ce qui bloque la fermeture, et c'est là que l'entrée vaut.** Écrire `__release`
+ne suffit pas : il n'y a **aucun symbole runtime à appeler**. La famille
+`axle_thread_*` (`crates/0-base/axle_common/src/abi/symbol.rs:381-385`) porte
+`THREAD_SPAWN` et `THREAD_CREATE`, pas d'abandon ; et le `handles::release::<T>`
+générique des autres classes fait un `Box::from_raw`, qui sur une clé de table de
+tâches est un comportement indéfini et non une libération. La fermeture demande
+donc **un symbole de plus** (`THREAD_ABANDON` ou équivalent, la contrepartie de
+`axle_thread_await` sans le `join()`) et son test de non-vacuité.
+
+**Décision ouverte, et elle est utilisateur.** Le remède peut aussi être
+l'acceptation explicite : la place d'un fil détaché est un fil qui tourne encore,
+et le coût est borné par le nombre de fils détachés vivants. Ce qui n'est pas
+défendable est l'état actuel — la doc promet le détachement, le code fait une
+fuite ; l'un des deux ment.
+
+**Garde qui le tiendrait fermé** : un sample qui détache N `Thread` et lit la
+taille de la table de tâches du fil (ou, à défaut de porte de lecture, un
+compteur d'entrées vivantes exposé par le runtime) — il doit rester borné. Sans
+cette porte, la garde est celle de la classe entière. Les `thread_*.axle` de
+`tests/samples/compile_pass/concurrency/` exercent la classe, mais aucun ne
+détache sans joindre — la fuite reste donc hors de leur portée.
+
+## §127 — L'entrée du programme : la conception est arrêtée, rien n'est construit 🟠
+
+**Ce que S5 a reporté, et qui reste entier.** Le plan à tâches à pile fait de
+`spawn` une pile et non un `pthread_create` (S2, livré) ; il lui manque la
+pièce qui n'a de sens qu'au premier second fil OS, et cette entrée est la
+sienne :
+
+- **`axle_runtime_main`** — « l'entrée devient une tâche sur le fil du
+  programme ». Aujourd'hui `main` s'exécute comme `main` : c'est le fil du
+  programme, et il *est* le porteur parce qu'une frame non-tâche conduit en
+  place (`concurrency/blocker/handoff.rs`, `may_run_in_place`).
+
+**La conception a été arbitrée, et l'arbitrage est le contenu utile de cette
+entrée.** Deux formes étaient en lice : **A**, le runtime définit l'entrée et
+appelle le programme ; **B**, pas de symbole neuf — des porteurs créés
+paresseusement, le fil du programme restant le porteur 0. **A tient, et B est
+plus coûteuse qu'elle n'en a l'air.** La raison décisive n'est pas la taille,
+c'est que **B réintroduit un symbole d'entrée de toute façon** : l'ABI d'une
+tâche est `extern "C" fn(*mut u8) -> i64` tandis que `main` est `i32(void)` ;
+poser `main` sur un porteur demande donc cette entrée sous un second symbole
+adressable — exactement le renommage qu'A paie déjà.
+
+**À rouvrir avant de construire A** : le pool de porteurs livré est la forme
+**B** sans son coût — `carrier_registry::boot` démarre les porteurs
+paresseusement au premier `spawn`, le fil qui boote devient le porteur 0, et
+`main` reste une trame non-tâche qui conduit la boucle en place
+(`concurrency/carrier/mod.rs`, « which is what leaves `main` a carrier without
+the runtime taking the entry point over »). L'argument de l'arbitrage qui
+citait un invariant de `blocker/mod.rs` (« une tâche reste sur le porteur qui
+l'a mintée ») ne tient plus : une tâche migre une fois, avant d'avoir tourné,
+vers un pair. Ce qu'A apporterait encore — `main` parquable comme une tâche —
+est à justifier par un besoin mesuré, faute de quoi l'entrée se supprime.
+
+**Le renommage n'est pas huit éditions mécaniques, et c'est ce qui trompe.**
+`fn_name::MAIN` porte **deux rôles confondus**, et le change les sépare :
+
+| Rôle | Site | Ce qu'il devient |
+|---|---|---|
+| Le **nom du symbole émis** | `hir_codegen/functions/declare.rs:80` — `let llvm_name = f.link_name.as_deref().unwrap_or(&f.name);` | `axle_runtime_main`, par le mécanisme `link_name` **qui existe déjà** |
+| L'**identité** « c'est l'entrée du programme » | `HirFunction::is_program_entry()`, lu par `emit_body.rs:134,161`, `return_policy.rs:26,64`, `declare.rs:65` | inchangé : il teste `f.name`, que le renommage ne touche pas |
+
+C'est ce qui rend A abordable : `declare.rs:80` retombe déjà sur `f.name`, donc
+poser un `link_name` sur la fonction d'entrée renomme le symbole **sans qu'un
+seul lecteur d'`is_program_entry()` bouge**. Les huit sites qui lisent le
+littéral `"main"` ailleurs (`profile_map.rs`, `profile_dump.rs`,
+`commands/profile.rs`, `axle_cli/tests/integration/emit.rs`, …) suivent ce
+qu'ils cherchent — le symbole, ou l'identité — et aucun ne décide du layout.
+
+**Le site douloureux, et c'est lui qui fixe le prix.** `post_link.rs:54`
+(`if f.name() == fn_name::MAIN { continue; }`) garde `main` `External` **par
+nom**, pendant que `link_visible_symbols` (`post_link.rs:180`) n'admet que les
+`c_export` (`:184`), les définitions possédées par l'unité et l'état partagé.
+Le symbole d'entrée n'est aucun des trois : internalisé, il est supprimé par
+`globaldce`, et `libaxle_runtime.a` — **une autre unité de traduction**, la
+couche Rust n'est pas repliée en bitcode (`axle_runtime/README.md:8`) — ne
+trouve plus rien contre quoi résoudre son appel. Il faut donc une quatrième
+catégorie dans `link_visible_symbols`, et le commentaire de `post_link.rs:54`
+se réécrit dans le même commit (CONV-035 : un commentaire qui contredit le code
+est un bug de l'un des deux).
+
+**Réserve à lever avant d'écrire la première ligne** : `libaxle_runtime.a` est
+liée à chaque binaire, mais le binaire d'un **consommateur C** de la stdlib
+(le cas `c_export`) attend un `main` de la plateforme. Une entrée définie par le
+runtime doit donc rester compatible avec ce chemin, ou le chemin doit être
+déclaré hors périmètre dans le même commit.
+
+**Sortie prévue** : S8 ne la supprime pas — elle survit à la mort d'`async fn`.
+Cette entrée se **supprime** quand `axle_runtime_main` est posé, pas avant.

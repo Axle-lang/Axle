@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// Two OS threads rendezvous on one atomic counter, each waiting for the other,
+// so both must run at once. A launch that fell back onto one carrier hangs, and
+// the corpus timeout is the guard: the one shape that tells real parallelism
+// from pooled tasks.
+use std::concurrent::{AtomicI32, Thread};
+use std::lang::IllegalStateException;
+
+fn rendezvous(counter : AtomicI32, target : i32) : void {
+    counter.incrementAndGet();
+    let seen : i32 = counter.get();
+    while (seen < target) {
+        seen = counter.get();
+    }
+}
+
+fn main() : i32 ! IllegalStateException {
+    let counter : AtomicI32 = new AtomicI32(0);
+    let a : Thread = Thread::run(rendezvous, counter, 2);
+    let b : Thread = Thread::run(rendezvous, counter, 2);
+    a.join();
+    b.join();
+    if (counter.get() == 2) {
+        return 0;
+    }
+    return 1;
+}

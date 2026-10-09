@@ -81,6 +81,18 @@ The `unsafe` gate in `type_ops::cast` keys on the raw `HirType::Ptr` shape. It f
 - `Superclass → Subclass`: only where an `is` test has already proven the type in the enclosing block — `if (x is Child) { … }`. Inside that block the value is seen as the subclass, so `as Child` is an explicit, zero-cost narrowing rather than a runtime check; a downcast with no `is` proof is E0001 (`downcast_without_is_proof`), and codegen refuses a `Downcast` cast node outright.
 - Traits: `Concrete → Trait` allowed if `: Trait` declared
 
+### `Future<T>` payloads
+
+`Future<A> → Future<B>` is admitted in the pointer-peeling contexts
+(`VariableInit`, `CallArgument`, `Return`) when `A` and `B` are the same type
+once a class's owning layer is taken off each (`rules.rs::class_owning_layer_peeled`):
+`Future<Socket*>` and `Future<Socket>` are one type. A class written as a type
+argument resolves to its owning pointer in a stdlib signature and to the bare
+class in a program's annotation, so without the peel
+`let f : Future<Socket> = srv.acceptAsync();` is refused with a type the
+program never wrote. Nothing else is peeled: the payload is what `await` hands
+back, so a payload of another width or a subclass stays refused.
+
 ### Generic instantiation
 - `ArrayList<i32>` vs `ArrayList<i64>`: different `TypeId`, not assignable (invariance)
 - `ArrayList<MyClass>` vs `ArrayList<i32>`: different `TypeId`, not assignable (invariance). Each concrete type-argument tuple monomorphises to its own cached instance (keyed on the argument tuple), so a user class never collapses to a shared dimension; there is no `_i64` dimension erasure (see [`../lowering/stdlib-class-synthesis.md`](../lowering/stdlib-class-synthesis.md)).

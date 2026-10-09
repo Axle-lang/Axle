@@ -91,11 +91,9 @@ where
                     .and_then(|b| find_in_hir_block(b, pred))
             }),
         HirStmtKind::TryResources(tr) => find_in_hir_block(&tr.body, pred),
-        HirStmtKind::Synchronized(s) => s
-            .lock
-            .as_ref()
-            .and_then(|l| find_in_hir_expr(l, pred))
-            .or_else(|| find_in_hir_block(&s.body, pred)),
+        HirStmtKind::Synchronized(s) => {
+            find_in_hir_expr(&s.lock, pred).or_else(|| find_in_hir_block(&s.body, pred))
+        }
         HirStmtKind::Defer(inner) => find_in_hir_stmt(inner, pred),
         HirStmtKind::Free(e) => find_in_hir_expr(e, pred),
         HirStmtKind::Return(None) => None,

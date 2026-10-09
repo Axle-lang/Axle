@@ -69,7 +69,7 @@ fn main() : i32 ! IOException {
 
     // A 300 ms deadline against a server that holds for 1500 ms. The call
     // must come back on its own deadline, well inside the hold.
-    let silent : Task<i32> = spawn stall(srv);
+    let silent : Future<i32> = spawn stall(srv);
     let started : i64 = nanoTime();
     let waited : i64 = 0;
     try {
@@ -78,14 +78,14 @@ fn main() : i32 ! IOException {
     } catch e : IOException {
         waited = millisSince(started);
     }
-    if (silent.join() != 1) { return 4; }
+    if (await silent != 1) { return 4; }
     if (waited > 700) { return 1; }
 
     // And a deadline wide enough for a server that answers at once.
     try {
-        let responsive : Task<i32> = spawn answer(srv);
+        let responsive : Future<i32> = spawn answer(srv);
         let res : HttpResponse = HttpClient::request(url).timeoutMillis(5000).get();
-        if (responsive.join() != 1) { return 4; }
+        if (await responsive != 1) { return 4; }
         if (res.status != 200) { return 3; }
         if (!res.body().equals("ok")) { return 3; }
 
@@ -94,13 +94,13 @@ fn main() : i32 ! IOException {
         // with no deadline, waits for a server slower than the bound it
         // was given before — a client that kept it would raise here.
         let client : HttpClient = new HttpClient();
-        let slow : Task<i32> = spawn stall(srv);
+        let slow : Future<i32> = spawn stall(srv);
         try { client.request(url).timeoutMillis(200).get(); } catch e : IOException { }
-        if (slow.join() != 1) { return 4; }
+        if (await slow != 1) { return 4; }
 
-        let again : Task<i32> = spawn answer(srv);
+        let again : Future<i32> = spawn answer(srv);
         let second : HttpResponse = client.get(url);
-        if (again.join() != 1) { return 4; }
+        if (await again != 1) { return 4; }
         srv.close();
         if (second.status != 200) { return 6; }
         return 0;

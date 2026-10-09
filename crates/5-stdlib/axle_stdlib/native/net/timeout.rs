@@ -8,6 +8,11 @@
 //! through here instead, so it either answers within the deadline or reports
 //! a clean timeout.
 //!
+//! It bounds every lookup, synchronous or async. What waits for the answer is
+//! never a carrier: a worker ([`super::blocking`]) or an offload job. The
+//! deadline is enforced against the resolver thread, which the waiter can stop
+//! waiting for but nothing can stop.
+//!
 //! # Why the thread and the channel are the runtime's
 //!
 //! `std::thread::spawn` and `std::sync::mpsc` would do the same job in fewer
@@ -34,7 +39,7 @@
 use core::time::Duration;
 
 use axle_runtime::os_thread;
-use axle_runtime::sync::{unbounded, RecvTimeoutError};
+use axle_runtime::sync::oneshot;
 
 use super::addr::SocketAddr;
 use super::sys::{self, Lookup, SysError, SysResult};
@@ -52,12 +57,12 @@ pub(crate) fn resolve_with_timeout(
     timeout: Duration,
 ) -> SysResult<Vec<SocketAddr>> {
     let owned = host.to_string();
-    let (tx, rx) = unbounded();
+    let (tx, rx) = oneshot();
     // Detached — see the module header for why it cannot be cancelled. The
     // handle is dropped straight away and its `Drop` hands the thread to the
     // platform to reclaim, which is what detaching means here.
     let started = os_thread::spawn(RESOLVER_THREAD_NAME, move || {
-        let _ = tx.send(sys::resolve(&owned, port, Lookup::Resolver));
+        tx.send(sys::resolve(&owned, port, Lookup::Resolver));
     });
     if started.is_none() {
         // The worker never ran, so no answer is coming. Reported as itself:
@@ -65,13 +70,9 @@ pub(crate) fn resolve_with_timeout(
         // already known.
         return Err(SysError::NoWorker);
     }
-    match rx.recv_timeout(timeout) {
-        Ok(found) => found,
-        // `Disconnected` cannot arrive before a send here — the sender lives
-        // in the worker and the worker sends before it ends — so both arms
-        // are the deadline being reached with nothing to show for it.
-        Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => Err(SysError::TimedOut),
-    }
+    // `None` is the deadline reached with nothing to show for it: the sender
+    // lives in the worker, and the worker sends before it ends.
+    rx.recv_timeout(timeout).unwrap_or(Err(SysError::TimedOut))
 }
 
 /// Resolve `host` alone, with no port attached — the shape the `InetAddress`

@@ -5,21 +5,11 @@
 // of `o`'s field, and the worker reads `j.dayState.x` from another thread
 // after the inner scope has exited.
 //
-// Regression guard for the transitive half of the receiver-peel: escape
-// analysis peels the `o.job` read to its receiver and marks `o` as escaping,
-// and the container-edge fixpoint must then carry that escape down the whole
-// owned chain `o -> job -> dayState`. If only `o` were kept heap-resident,
-// the *grandchild* `DayState` would still be stack/arena promoted and freed
-// at the inner-scope exit while the worker still points at it — a
-// use-after-free surfacing as a garbage exit code / SIGSEGV.
-//
-// The sibling `spawn_nested_class_field.axle` locks the one-level peel
-// (`spawn worker(job.dayState)`); this one locks that the escape propagates
-// through a container edge to a grandchild. The peel lives in
-// `escape::peel_escape_receiver`, read by `escape::collector::mark_if_heap`
-// and the arena `FrameWalker`; the propagation is `collect_frame_escape`'s
-// `held_by_alloc` fixpoint.
-// The worker burns a long loop so the inner scope exits well before `join`.
+// The transitive half of `spawn_nested_class_field.axle`: once `o` escapes,
+// the container-edge fixpoint (`collect_frame_escape`'s `held_by_alloc`) must
+// carry the escape down `o -> job -> dayState`, or the grandchild is promoted
+// and freed at the inner-scope exit while the worker reads it. The worker's
+// long loop lets the inner scope exit well before the `await`.
 
 class DayState {
     pub(file) x : i32;
@@ -54,10 +44,10 @@ fn worker(j : Job) : i32 {
 }
 
 fn main() : i32 {
-    let f : Task<i32>;
+    let f : Future<i32>;
     {
         let o : Outer = new Outer(new Job(new DayState(42)));
         f = spawn worker(o.job);
     }
-    return f.join();
+    return await f;
 }

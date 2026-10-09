@@ -176,7 +176,7 @@ pub enum HirStmtKind {
     /// `try(resources) { body }` — try-with-resources.
     TryResources(HirTryResourcesStmt),
 
-    /// `synchronized (lock) { body }` — `lock` is optional.
+    /// `synchronized (lock) { body }` — the lock expression is required.
     Synchronized(HirSynchronizedStmt),
 
     /// `defer stmt;` — run `stmt` at scope exit (LIFO).

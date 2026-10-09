@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0771
+// An `impl Self` branch is `Type => body` and names no method, so the table can
+// only stand for the single method of a one-method trait. On `Two` the table is
+// dropped; the declaration is the place that says so, instead of a later
+// "method not found" on a call that was never the defect.
+trait Two {
+    fn a(self) : i32;
+    fn b(self) : i32;
+    impl Self {
+        i32 => 1,
+    }
+}
+fn main() : i32 { return 0; }

@@ -400,8 +400,8 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         ArraySize, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock,
-        HirCallTarget, HirFunction, HirLocal, HirMallocArray, HirNodeId, HirProgram, HirType,
-        HirVariableDecl, MallocRuntimeCheck, ParamId, TypeId,
+        HirCallTarget, HirFunction, HirLocal, HirMallocArray, HirNodeId, HirProgram, HirSpawn,
+        HirType, HirVariableDecl, MallocRuntimeCheck, ParamId, TypeId,
     };
 
     use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -573,7 +573,10 @@ mod tests {
 
     /// `spawn <inner>;` as a statement.
     fn spawn_stmt(inner: HirExpr) -> HirStmt {
-        let spawned = expr(HirExprKind::Spawn(Box::new(inner)), HirType::I64);
+        let spawned = expr(
+            HirExprKind::Spawn(HirSpawn::task(Box::new(inner))),
+            HirType::I64,
+        );
         HirStmt::new(HirStmtKind::Expression(spawned), sp())
     }
 

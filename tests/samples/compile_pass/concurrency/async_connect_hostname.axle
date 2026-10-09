@@ -35,10 +35,10 @@ fn main() : i32 {
         let srv : ServerSocket = new ServerSocket(0);
         srv.bind();
         let port : i32 = srv.getLocalPort();
-        let t : Task<i32> = spawn acceptOne(srv);
+        let t : Future<i32> = spawn acceptOne(srv);
         let f : Future<i32> = connectClient(port);
         let ok : i32 = await f;
-        let accepted : i32 = t.join();
+        let accepted : i32 = await t;
         srv.close();
         if (ok != 1) { return 1; }
         if (accepted != 1) { return 2; }

@@ -18,6 +18,7 @@
 use axle_common::target::TargetFacts;
 use axle_common::SimdCapabilities;
 
+use crate::hir_builder::annotation::Vocabulary;
 use crate::hir_builder::AnalyzeOptions;
 use crate::Transform;
 
@@ -27,7 +28,8 @@ use crate::Transform;
 pub(crate) struct LoweringOptions {
     /// True when the current compilation target is a stdlib `.axle` file.
     /// Stdlib sources may reference `__`-prefixed identifiers and declare free
-    /// functions with prelude names; user code may not.
+    /// functions with prelude names; user code may not. It also names the
+    /// annotation vocabulary the source is held to ([`Self::annotations`]).
     pub is_stdlib_module: bool,
 
     /// The module path this source declares its types under (`"std/net"`), or
@@ -60,9 +62,10 @@ pub(crate) struct LoweringOptions {
     /// diagnostics.
     pub require_main: bool,
 
-    /// SIMD capability snapshot of the compilation target. Sema's
-    /// `@vectorize(width: N)` validation reads this to reject requests the host
-    /// can't satisfy (E0292). `None` means no capability info was supplied —
+    /// SIMD capability snapshot of the machine the compiler runs on — not of
+    /// [`Self::target_facts`], which names the machine the output runs on. Sema's
+    /// `@vectorize(width: N)` validation reads this to reject requests that
+    /// machine can't satisfy (E0292). `None` means no snapshot was supplied —
     /// fall back to the SSE2 / NEON baseline through
     /// [`SimdCapabilities::baseline`].
     pub simd_capabilities: Option<SimdCapabilities>,
@@ -97,6 +100,20 @@ impl LoweringOptions {
             target_facts: opts.target_facts(),
         }
     }
+
+    /// The annotations this run's source may write: the stdlib's vocabulary
+    /// for a stdlib module, a program's otherwise.
+    ///
+    /// The one place the choice is made, for the check, every lowering, the
+    /// stdlib prediscovery and the editor alike. Derived rather than stored, so
+    /// it follows [`Self::is_stdlib_module`] even when set after construction.
+    pub(crate) fn annotations(&self) -> Vocabulary {
+        if self.is_stdlib_module {
+            Vocabulary::stdlib()
+        } else {
+            Vocabulary::program()
+        }
+    }
 }
 
 impl Default for LoweringOptions {
@@ -113,5 +130,22 @@ impl Default for LoweringOptions {
             simd_capabilities: None,
             target_facts: TargetFacts::host(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The vocabulary follows the one option that says whose source this is —
+    /// including when that option is set after the options are built.
+    #[test]
+    fn test_annotations_follow_is_stdlib_module() {
+        let mut options = LoweringOptions::from_analyze(&AnalyzeOptions::for_user());
+        assert!(!options.annotations().known_list().contains("@wait"));
+        options.is_stdlib_module = true;
+        assert!(options.annotations().known_list().contains("@wait"));
+        let stdlib = LoweringOptions::from_analyze(&AnalyzeOptions::for_stdlib());
+        assert!(stdlib.annotations().known_list().contains("@wait"));
     }
 }

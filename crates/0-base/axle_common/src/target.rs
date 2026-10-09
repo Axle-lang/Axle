@@ -472,6 +472,41 @@ mod tests {
         assert_eq!(Arch::of_rust_target_arch("aarch64"), Arch::Aarch64);
     }
 
+    fn cargo_env<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |key: &str| {
+            vars.iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, value)| (*value).to_string())
+        }
+    }
+
+    #[test]
+    fn test_of_cargo_cfg_reads_the_crate_target_not_the_host() {
+        let facts = TargetFacts::of_cargo_cfg(cargo_env(&[
+            (CARGO_TARGET_OS_VAR, "linux"),
+            (CARGO_TARGET_ARCH_VAR, "aarch64"),
+        ]));
+        assert_eq!(facts, Ok(TargetFacts::new(Platform::Linux, Arch::Aarch64)));
+    }
+
+    #[test]
+    fn test_of_cargo_cfg_missing_variable_is_named_in_the_error() {
+        let no_arch = TargetFacts::of_cargo_cfg(cargo_env(&[(CARGO_TARGET_OS_VAR, "windows")]));
+        assert_eq!(
+            no_arch,
+            Err(CargoTargetVarMissing {
+                variable: CARGO_TARGET_ARCH_VAR
+            })
+        );
+        let no_os = TargetFacts::of_cargo_cfg(cargo_env(&[(CARGO_TARGET_ARCH_VAR, "x86_64")]));
+        assert_eq!(
+            no_os,
+            Err(CargoTargetVarMissing {
+                variable: CARGO_TARGET_OS_VAR
+            })
+        );
+    }
+
     #[test]
     fn test_an_empty_predicate_holds_everywhere() {
         assert!(TargetPredicate::any().holds(&facts(Platform::Linux, Arch::Aarch64, &[])));

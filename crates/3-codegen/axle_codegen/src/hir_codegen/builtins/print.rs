@@ -257,7 +257,6 @@ fn coerce_print_arg<'ctx, 'hir>(
         | HirType::Array { .. }
         | HirType::Tuple(_)
         | HirType::Function(_)
-        | HirType::Task(_)
         | HirType::Future(_)
         | HirType::Range(_)
         | HirType::Vec { .. }

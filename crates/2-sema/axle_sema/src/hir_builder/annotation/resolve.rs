@@ -2,9 +2,11 @@
 //! [`read`] for every lowering that takes a value.
 //!
 //! Both lower the AST's annotations into the engine's [`Written`] form and
-//! run the same resolution over the same table, so what a reader takes is
-//! exactly what the checker let through — a reader never decodes an
-//! annotation itself, and never meets one the checker refused.
+//! run the same resolution over the same [`Vocabulary`], so what a reader
+//! takes is exactly what the checker let through — a reader never decodes an
+//! annotation itself, and never meets one the checker refused. The vocabulary
+//! is an argument, not the receiver: the annotations are what is checked or
+//! read, the vocabulary the context they are held to.
 
 use axle_ast::{Annotation, AnnotationArg, Expression, ExpressionKind};
 use axle_diagnostics::Span;
@@ -14,24 +16,29 @@ use axle_sema_kernel::annotation::{self, Literal, Resolved, Written, WrittenArg}
 
 use super::report::refusal_error;
 use super::site::Site;
-use super::vocabulary::registry;
+use super::vocabulary::Vocabulary;
 use crate::SemanticError;
 
-/// Every refusal the annotations written on `site` earn, as diagnostics.
-pub(crate) fn check(annotations: &[Annotation], site: Site) -> Vec<SemanticError> {
+/// Every refusal the annotations written on `site` earn under `vocabulary`,
+/// as diagnostics.
+pub(crate) fn check(
+    annotations: &[Annotation],
+    site: Site,
+    vocabulary: Vocabulary,
+) -> Vec<SemanticError> {
     let written = lower(annotations);
-    annotation::resolve(registry(), &written, site)
+    annotation::resolve(vocabulary.registry(), &written, site)
         .refusals
         .into_iter()
-        .map(refusal_error)
+        .map(|refusal| refusal_error(refusal, vocabulary))
         .collect()
 }
 
-/// What the annotations written on `site` state. A refused annotation states
-/// nothing; the checker has reported it.
-pub(crate) fn read(annotations: &[Annotation], site: Site) -> Resolved<'_> {
+/// What the annotations written on `site` state under `vocabulary`. A refused
+/// annotation states nothing; the checker has reported it.
+pub(crate) fn read(annotations: &[Annotation], site: Site, vocabulary: Vocabulary) -> Resolved<'_> {
     let written = lower(annotations);
-    annotation::resolve(registry(), &written, site).resolved
+    annotation::resolve(vocabulary.registry(), &written, site).resolved
 }
 
 /// The value the axis `name` states on a site, decoded into its HIR type.

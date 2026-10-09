@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0510
+// The counterpart of `loop_body_declares_fresh_future`: a handle declared
+// *outside* the loop is awaited again on the second pass. A plain `fn`, since
+// in an `async fn` E0721 would refuse the loop `await` first.
+
+fn work() : i32 {
+    return 42;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = spawn work();
+    let total : i32 = 0;
+    for (i of 0..2) {
+        let v : i32 = await f;
+        total = total + v;
+    }
+    return total;
+}

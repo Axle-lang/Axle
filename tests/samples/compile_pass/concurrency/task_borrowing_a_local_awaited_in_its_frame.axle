@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// The counterpart of E0769: the task borrows `h`, which its launching frame
+// frees at its exit, and the frame awaits the handle before it gets there. The
+// task is done with `h` by then, so the frame frees `h` — and `h`'s node with
+// it — exactly once, after the read.
+//
+// exit codes:
+//  1 — the task read the wrong value through the field it handed back
+//  2 — the node was destroyed before the frame's own exit
+//  3 — the node was not destroyed exactly once with its holder
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Node {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+class Holder {
+    pub(file) n : Node;
+
+    constructor(own n : Node) {
+        self.n = n;
+    }
+}
+
+fn makeHolder(v : i32, ctr : Shared<Counter>) : Holder {
+    return new Holder(new Node(v, ctr));
+}
+
+fn child(h : Holder) : Node {
+    return h.n;
+}
+
+fn readHere(ctr : Shared<Counter>) : i32 {
+    let h : Holder = makeHolder(7, ctr);
+    let f : Future<Node> = spawn child(h);
+    let n : Node = await f;
+    if (n.v != 7) { return 1; }
+    if (ctr.hits != 0) { return 2; }
+    return 0;
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    let r : i32 = readHere(ctr);
+    if (r != 0) { return r; }
+    if (ctr.hits != 1) { return 3; }
+    return 0;
+}

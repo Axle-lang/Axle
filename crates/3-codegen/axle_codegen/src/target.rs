@@ -83,7 +83,7 @@ impl TargetSpec {
     /// Whether a function compiled for this target must probe a large frame
     /// itself.
     ///
-    /// On unix the stack grows one guard-page fault at a time, so a frame
+    /// On unix a task's stack grows one guard-page fault at a time, so a frame
     /// that steps the stack pointer past the guard in one move writes into
     /// whatever is mapped below with no fault; probing walks it down a page at
     /// a time. Windows targets already do this walk through `__chkstk`.

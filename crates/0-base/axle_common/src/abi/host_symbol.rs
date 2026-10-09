@@ -20,9 +20,6 @@
 /// false for every table, which suppresses the hint rather than misapplying it.
 ///
 /// Called once per function, from the entry block, so no loop carries it — see
-/// `hir_codegen::mem::prefetch`. Declared `memory(none) speculatable` (the
-/// codegen attribute catalogue), both true of a helper whose answer is fixed for
-/// the life of the process and whose cache is unreachable from the program.
-/// Those attributes let the rest of the size test fold with the call above
-/// `-O1`; they are not what places it outside the loop.
+/// `hir_codegen::mem::prefetch`. Its catalogue row is `memory(inaccessiblemem:
+/// rw)`: the body reads its own atomic on every call and fills it on the first.
 pub const LLC_BYTES: &str = "__axle_llc_bytes";

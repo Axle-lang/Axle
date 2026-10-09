@@ -34,9 +34,9 @@
 //!
 //! The cap bounds one thread. It says nothing about a thread that **ends**, and
 //! that is the other half: whatever a dying thread still holds is reachable
-//! from nothing afterwards. In a language whose `spawn` is an OS thread, a loop
-//! that spawns is then a loop that retains — bounded per thread, unbounded over
-//! a program's life. [`BlockCache::drain`] is what closes it.
+//! from nothing afterwards. A loop that ends threads is then a loop that
+//! retains — bounded per thread, unbounded over a program's life.
+//! [`BlockCache::drain`] is what closes it.
 //!
 //! **Called explicitly, never from a destructor.** This type has no `Drop`:
 //! a `thread_local!` whose value must be dropped emits a TLS teardown
@@ -224,7 +224,7 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
     /// [`Self::class_bytes`] wraps to it for a total within `STEP` of
     /// `usize::MAX`, and a caller may simply pass `0`.
     ///
-    /// Both are ruled out upstream today - the string tier bounds its payload
+    /// Both are ruled out upstream — the string tier bounds its payload
     /// by `STRING_MAX_PAYLOAD_BYTES`, the `Shared<T>` tier rejects a zero size
     /// and fails its own `layout_for` on overflow. The point is that this file
     /// should not have to know that: the `SAFETY` notes below claim the layout
@@ -275,11 +275,9 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
     /// As [`Self::alloc`].
     pub(crate) unsafe fn try_alloc(&mut self, total: usize) -> *mut u8 {
         let class = Self::class_bytes(total);
-        let Some(layout) = Self::class_layout(class) else {
-            // The rounded size overflowed a valid `Layout` — a request no
-            // allocator can satisfy.
-            return ptr::null_mut();
-        };
+        // The hit comes first: a pooled class is small and non-zero by
+        // construction (`class_index` bounds it), so its layout is only needed
+        // on the miss below.
         if let Some(idx) = Self::class_index(class) {
             let head = self.heads[idx];
             if !head.is_null() {
@@ -293,6 +291,11 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
                 return head;
             }
         }
+        let Some(layout) = Self::class_layout(class) else {
+            // The rounded size overflowed a valid `Layout` — a request no
+            // allocator can satisfy.
+            return ptr::null_mut();
+        };
         // Miss, or an un-pooled large class: fall through to the allocator.
         // SAFETY: `layout` is non-zero (`class >= STEP`) and well-aligned.
         unsafe { alloc(layout) }
@@ -452,10 +455,9 @@ mod tests {
     /// What a thread still holds when it ends goes back to the allocator.
     ///
     /// The depth cap bounds one *live* thread. A thread that ends holds
-    /// whatever it last retained, reachable from nothing — so in a language
-    /// whose `spawn` is an OS thread, a loop that spawns was a loop that
-    /// retained. The blocks are gone from the free-list afterwards, which a
-    /// second drain observes as nothing to do.
+    /// whatever it last retained, reachable from nothing — so a loop that ends
+    /// threads is a loop that retained. The blocks are gone from the free-list
+    /// afterwards, which a second drain observes as nothing to do.
     #[test]
     fn test_drain_returns_everything_the_thread_still_held() {
         let mut cache = Coarse::EMPTY;
@@ -487,7 +489,7 @@ mod tests {
     /// perfectly valid one - and handing it to `std::alloc::alloc` is
     /// undefined behaviour. Zero arrives two ways: a caller passing it, and
     /// `class_bytes` wrapping to it for a total within `STEP` of `usize::MAX`.
-    /// Both are refused upstream by the two tiers that exist today; this
+    /// Both are refused upstream by the two tiers that exist; this
     /// asserts the mechanism refuses them on its own, which is what the
     /// `SAFETY` note on the allocation path claims.
     #[test]

@@ -16,6 +16,6 @@ class Counter {
 
 fn main() : i32 {
     let c : Counter = new Counter(40);
-    let f : Task<i32> = spawn c.add(2);
-    return f.join();
+    let f : Future<i32> = spawn c.add(2);
+    return await f;
 }

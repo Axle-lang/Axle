@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// CROSSING: threads × `AtomicI64` handle × `Shared<T>` churn in a loop.
+//
+// Four OS threads share one `AtomicI64` handle while each churns fifty
+// `Shared<Node>` blocks (atomic refcounts, a `Thread::run` being present): the
+// stdlib atomic and the compiler's refcount traffic on the same threads. A lost
+// `addAndGet` shows as a wrong total; a broken refcount as a crash.
+//
+// exit codes:
+//  1 — the accumulated total disagreed (a lost or duplicated atomic add)
+
+use std::concurrent::{AtomicI64, Thread};
+use std::lang::IllegalStateException;
+
+class Node {
+    pub(file) v : i64;
+
+    constructor(val : i64) {
+        self.v = val;
+    }
+}
+
+// Allocates `n` shared nodes, folding each one's value into the shared atomic
+// and dropping the block at the end of the turn.
+fn worker(ai : AtomicI64, base : i64, n : i64) : void {
+    let i : i64 = 0;
+    while (i < n) {
+        let node : Shared<Node> = new shared Node(base + i);
+        ai.addAndGet(node.v);
+        i = i + 1;
+    }
+}
+
+fn main() : i32 ! IllegalStateException {
+    let ai : AtomicI64 = new AtomicI64(0);
+
+    let a : Thread = Thread::run(worker, ai, 0, 50);
+    let b : Thread = Thread::run(worker, ai, 1000, 50);
+    let c : Thread = Thread::run(worker, ai, 2000, 50);
+    let d : Thread = Thread::run(worker, ai, 3000, 50);
+
+    a.join();
+    b.join();
+    c.join();
+    d.join();
+
+    // Each worker contributes 50·base + (0 + 1 + … + 49) = 50·base + 1225.
+    // (0 + 1000 + 2000 + 3000)·50 + 4·1225 = 300000 + 4900 = 304900.
+    if (ai.get() != 304900) { return 1; }
+    return 0;
+}

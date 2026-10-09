@@ -65,7 +65,6 @@ pub(super) fn is_reclaimable_local_ty(ty: &HirType, value_dtors: &HashSet<TypeId
         | HirType::Unit
         | HirType::Tuple(_)
         | HirType::Function(_)
-        | HirType::Task(_)
         | HirType::Future(_)
         | HirType::Nullable(_)
         | HirType::Range(_)

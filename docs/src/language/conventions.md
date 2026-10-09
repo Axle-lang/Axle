@@ -14,7 +14,7 @@ stdlib examples and the `axle` tooling output.
 
 | Kind | Convention | Example |
 |---|---|---|
-| Types (classes, traits) | `PascalCase` | `ArrayList`, `IOException`, `Runnable` |
+| Types (classes, traits) | `PascalCase` | `ArrayList`, `IOException`, `Closeable` |
 | Free functions, methods | `camelCase` | `parseInt`, `readLine`, `getName` |
 | Variables, parameters, fields | `camelCase` | `userName`, `lineCount` |
 | Boolean queries | `is…` / `has…` / `can…` | `isEmpty`, `hasNext`, `canRead` |
@@ -72,8 +72,8 @@ prefix only when the contract really differs :
 
 ```axle
 class Rectangle {
-    w : f64;
-    h : f64;
+    pub w : f64;      // `pub` — `area` reads them from outside the class
+    pub h : f64;
     constructor(w : f64, h : f64) { self.w = w; self.h = h; }
 }
 
@@ -92,7 +92,7 @@ fn translate(mut rect : Rectangle, dx : f64, dy : f64) : void {
 fn enqueue(own r : Rectangle) : void { }
 
 // You take a refcounted handle. Cheap to copy (bumps the refcount),
-// safe to keep across threads.
+// and the one tier a spawned task may be handed.
 fn schedule(rect : Shared<Rectangle>) : void { }
 ```
 
@@ -109,7 +109,7 @@ Axle has four allocation tiers picked automatically by the compiler's escape ana
 | **Stack** | local that never escapes the fn | never — automatic |
 | **Arena** | local that escapes its declaring block but not the function frame | rare — automatic in most code |
 | **Heap** (`new T(…)`) | escape into a return value / long-lived store | `let x = new Foo(…)` |
-| **Shared** (`new shared T(…)`) | needs to outlive a single owner or cross thread boundaries | `let x = new shared Foo(…)` |
+| **Shared** (`new shared T(…)`) | needs to outlive a single owner, or be handed to a spawned task | `let x = new shared Foo(…)` |
 
 The escape analysis is conservative — when it can't prove an
 allocation stays local, it leaves it on the heap rather than risk
@@ -118,8 +118,8 @@ explicitly are heap (`new T(…)`) and shared (`new shared T(…)`).
 
 ```axle
 class Point {
-    x : f64;
-    y : f64;
+    pub x : f64;
+    pub y : f64;
     constructor(x : f64, y : f64) { self.x = x; self.y = y; }
 }
 
@@ -134,7 +134,7 @@ fn makePoint() : Point {
     return new Point(1.0, 2.0);
 }
 
-// You pick shared — pt will be handed to multiple threads.
+// You pick shared — pt will be handed to a spawned task.
 fn shared_point() : Shared<Point> {
     return new shared Point(1.0, 2.0);
 }
@@ -204,8 +204,15 @@ Stdlib operations are held to the same rule — a fallible **write** like
 `ArrayList.set` / `removeAt` raises a **checked** `IndexOutOfBoundsException`
 you must discharge. For a single call, the inline `catch e { … }` form is
 lighter than a full `try` block. Mind the **trailing `;`** — the whole
-`expr catch { … }` is one statement, and the block must recover or exit
-(an empty `{}` is rejected):
+`expr catch { … }` is one statement, and the handler must either exit
+(`return` / `throw` / a call that never returns) or produce a value of the
+guarded type. An empty `{}` is rejected, and so is a handler that only
+prints: a guarded `void` call has no value for the handler to hand back,
+which is `E0001` "the `catch` handler neither produces a value nor exits".
+
+When the handler only needs to report, use a `try` statement — its clause
+may fall through — and keep the `expr catch` form for a call whose value
+you want, or one you mean to abandon:
 
 ```axle
 use std::collections::ArrayList;
@@ -213,8 +220,12 @@ use std::collections::ArrayList;
 fn demo() : void {
     let xs : ArrayList<i32> = new ArrayList<i32>();
     xs.add(10);
-    xs.set(0, 99) catch e { println("out of range"); };   // recover in place
-    xs.removeAt(3) catch e { return; };                  // or exit the fn
+    try {
+        xs.set(0, 99);                       // report and carry on
+    } catch e : IndexOutOfBoundsException {
+        println("out of range");
+    }
+    xs.removeAt(3) catch e { return; };      // or exit the fn
 }
 ```
 
@@ -268,9 +279,9 @@ one level up.
 
 ## Concurrency idioms
 
-`Shared<T>` for lifetime, `synchronized` for access. The combination
-is the safe baseline ; reach for atomics only when the access is a
-single primitive operation :
+`Shared<T>` for lifetime, `synchronized` for access. The combination is
+the safe baseline — reach for atomics only when the state is a single
+value with no section around it :
 
 ```axle
 class Counter {
@@ -288,11 +299,11 @@ fn worker(c : Shared<Counter>) : i32 {
 fn main() : i32 ! InterruptedException {
     let c : Shared<Counter> = new shared Counter();
 
-    let f1 : Task<i32> = spawn worker(c);
-    let f2 : Task<i32> = spawn worker(c);
+    let f1 : Future<i32> = spawn worker(c);
+    let f2 : Future<i32> = spawn worker(c);
 
-    f1.join();
-    f2.join();
+    await f1;
+    await f2;
     return c.value;                             // 2
 }
 ```
@@ -306,27 +317,39 @@ handle. The examples here keep the state in fields and the operations as free
 functions, so the reader sees a plain field read rather than a receiver
 conversion.
 
-The lock is just an object — its **identity** keys the per-pointer
-reentrant mutex inside the runtime. A common pattern is to lock on
-the same `Shared<T>` you're mutating, so the lock travels with the
-data. `spawn fn(args)` packs the args struct into a thunk that the
-worker thread runs ; no lambda machinery needed for this shape.
+The lock is just an object — its **identity** keys the runtime mutex, which
+is re-entrant and owned by the **task** that entered it (by the thread's own
+frame outside any task). A common pattern is to lock on the same `Shared<T>`
+you're mutating, so the lock travels with the data. `spawn fn(args)` packs the
+args struct into a thunk that the spawned task runs ; no lambda machinery
+needed for this shape.
 
-For single-primitive shared state, an atomic class is one
-instruction instead of a lock dance :
+**Keep the waits out of a critical section.** A task yields to a sibling at an
+`await` and at any wait the runtime owns — a channel `send` / `receive()`, a
+lock, `acquire()`, `waitFor()`, `Thread.join`, a blocking socket call. Waiting
+does not release a lock the task holds: a sibling that wants the same lock
+parks until the owner comes back and leaves the section, so a section that
+waits holds every contender for as long as it waits. Take the lock, read or
+write, release, and wait outside. A task that parks frees its carrier for the
+others; see [Concurrency primitives](../concurrency/concurrency-primitives.md)
+for which waits a task may make, and which still hold the carrier.
+
+For a single value with no section around it, an atomic class is one
+indivisible operation instead of a lock dance :
 
 ```axle
 use std::concurrent::AtomicI32;
 
 fn main() : i32 {
     let counter : AtomicI32 = new AtomicI32(0);
-    counter.incrementAndGet();   // thread-safe, lock-free; returns the new value
+    counter.incrementAndGet();   // one indivisible op — no lock around it
     return counter.get();
 }
 ```
 
-See [concurrency/multithreading.md](../concurrency/multithreading.md) for
-the full set of patterns.
+See [Tasks and async](../concurrency/multithreading.md) for the two-worlds
+model and [Concurrency primitives](../concurrency/concurrency-primitives.md#when-you-actually-need-a-lock)
+for which primitive to reach for, and when.
 
 ## Strings
 

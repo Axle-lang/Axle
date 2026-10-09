@@ -1,0 +1,209 @@
+// EXPECTED_EXIT: 0
+// Spawn burst — the per-frame fork/join: the caller spawns N jobs back to
+// back, computes its own share, then awaits each job. Every job and the
+// caller's share are the same length, and the pool has more idle carriers than
+// there are jobs, so every job should start within microseconds of its spawn
+// and the round should last about one share.
+//
+//   spawn_burst                          the diagnostic matrix (below)
+//   spawn_burst <jobs> [gap_us]          one line: N jobs, gap_us between spawns
+//   spawn_burst check                    5 jobs, no gap; exit 1 on a miss
+//
+// The matrix is 1, 3, 5 and 8 jobs spawned back to back, then 5 jobs with 5 us
+// and 10 us of busy-waiting between two spawns. Per line, over ROUNDS rounds:
+// the mean round against the mean share, when the first and the last job
+// started relative to the round's start, how many jobs started only after the
+// caller's own share had ended — a job no carrier took while the caller was
+// busy — and, of those, how many ran on an OS thread that had already run a job
+// of the same round: a late job queued behind another job on one carrier.
+//
+// `check` fails when any job of a 5-job burst starts after the caller's share,
+// or when the mean round exceeds ROUND_LIMIT_PCT percent of the mean share. As
+// for crew_fanout, a time on a shared runner is not a fact: run by hand, on a
+// quiet machine, not in CI.
+
+use std::lang::{ IndexOutOfBoundsException, ParseException };
+use std::sys::process::{ argAt };
+use std::time::monotonicNanos;
+
+@target(os = windows)
+extern "C" fn GetCurrentThreadId() : i32;
+
+@target(os = linux)
+extern "C" fn gettid() : i32;
+
+@target(os = windows)
+fn osThread() : i32 {
+    return GetCurrentThreadId();
+}
+
+@target(os = linux)
+fn osThread() : i32 {
+    return gettid();
+}
+
+const ROUNDS : i32 = 300;
+const WARMUP : i32 = 20;
+const MAX_JOBS : i32 = 8;
+const SHARE_STEPS : i32 = 4000000;
+const ROUND_LIMIT_PCT : i64 = 160;
+
+class Round {
+    pub start : i64[],
+    pub tid : i32[],
+    pub sink : i64[],
+
+    constructor() {
+        self.start = malloc<i64>(MAX_JOBS + 1);
+        self.tid = malloc<i32>(MAX_JOBS + 1);
+        self.sink = malloc<i64>(MAX_JOBS + 1);
+    }
+}
+
+fn job(r : Round, k : i32) : i32 {
+    r.start[k] = monotonicNanos();
+    r.tid[k] = osThread();
+    let acc : i64 = 0;
+    for (i of 0..SHARE_STEPS) {
+        acc = acc + ((i as i64) * 7) % 13;
+    }
+    r.sink[k] = acc;
+    return 0;
+}
+
+struct Burst {
+    roundUs : i64,
+    shareUs : i64,
+    firstUs : i64,
+    lastUs : i64,
+    late : i32,
+    lateQueued : i32,
+    jobs : i32,
+}
+
+fn measure(jobs : i32, gapUs : i32) : Burst {
+    let r : Round = new Round();
+    let fs : Future<i32>[8];
+    let total : i64 = 0;
+    let share : i64 = 0;
+    let first : i64 = 0;
+    let last : i64 = 0;
+    let late : i32 = 0;
+    let lateQueued : i32 = 0;
+    for (round of 0..(WARMUP + ROUNDS)) {
+        let s : i64 = monotonicNanos();
+        for (k of 0..jobs) {
+            fs[k] = spawn job(r, k + 1);
+            let until : i64 = monotonicNanos() + (gapUs as i64) * 1000;
+            while (monotonicNanos() < until) {
+            }
+        }
+        let m0 : i64 = monotonicNanos();
+        let mine : i32 = job(r, 0);
+        let m1 : i64 = monotonicNanos();
+        for (k of 0..jobs) {
+            let d : i32 = await fs[k];
+        }
+        let e : i64 = monotonicNanos();
+        if (round < WARMUP) {
+            continue;
+        }
+        let lo : i64 = r.start[1];
+        let hi : i64 = r.start[1];
+        for (k of 1..(jobs + 1)) {
+            if (r.start[k] < lo) {
+                lo = r.start[k];
+            }
+            if (r.start[k] > hi) {
+                hi = r.start[k];
+            }
+            if (r.start[k] >= m1) {
+                late = late + 1;
+                for (j of 1..(jobs + 1)) {
+                    if (j != k && r.tid[j] == r.tid[k] && r.start[j] < r.start[k]) {
+                        lateQueued = lateQueued + 1;
+                        break;
+                    }
+                }
+            }
+        }
+        total = total + (e - s);
+        share = share + (m1 - m0);
+        first = first + (lo - s);
+        last = last + (hi - s);
+    }
+    let n : i64 = (ROUNDS as i64) * 1000;
+    return Burst {
+        roundUs: total / n,
+        shareUs: share / n,
+        firstUs: first / n,
+        lastUs: last / n,
+        late: late,
+        lateQueued: lateQueued,
+        jobs: jobs,
+    };
+}
+
+fn report(b : Burst, gapUs : i32) : void {
+    println("${b.jobs} jobs, gap ${gapUs} us: round ${b.roundUs} us for a share of ${b.shareUs} us"
+        + " | jobs start: first +${b.firstUs}, last +${b.lastUs} us"
+        + " | ${b.late} of ${ROUNDS * b.jobs} started after the caller's share"
+        + ", ${b.lateQueued} of them behind a job of the same round on the same OS thread");
+}
+
+fn check() : i32 {
+    let b : Burst = measure(5, 0);
+    report(b, 0);
+    let fails : i32 = 0;
+    if (b.late > 0) {
+        println("FAIL ${b.late} jobs started after the caller's own share, limit 0");
+        fails = fails + 1;
+    }
+    if (b.roundUs * 100 > b.shareUs * ROUND_LIMIT_PCT) {
+        println("FAIL round ${b.roundUs} us is over ${ROUND_LIMIT_PCT}% of the share (${b.shareUs} us)");
+        fails = fails + 1;
+    }
+    if (fails > 0) {
+        return 1;
+    }
+    println("spawn_burst check: every limit held");
+    return 0;
+}
+
+fn arg(i : i32) : string {
+    try {
+        return argAt(i);
+    } catch e : IndexOutOfBoundsException {
+        return "";
+    }
+}
+
+fn argInt(i : i32, fallback : i32) : i32 {
+    try {
+        return argAt(i).toI64() as i32;
+    } catch e : IndexOutOfBoundsException {
+        return fallback;
+    } catch e : ParseException {
+        return fallback;
+    }
+}
+
+fn main() : i32 {
+    if (arg(1) == "check") {
+        return check();
+    }
+    let one : i32 = argInt(1, 0);
+    if (one > 0) {
+        let jobs : i32 = one.min(MAX_JOBS);
+        let gap : i32 = argInt(2, 0);
+        report(measure(jobs, gap), gap);
+        return 0;
+    }
+    report(measure(1, 0), 0);
+    report(measure(3, 0), 0);
+    report(measure(5, 0), 0);
+    report(measure(8, 0), 0);
+    report(measure(5, 5), 5);
+    report(measure(5, 10), 10);
+    return 0;
+}

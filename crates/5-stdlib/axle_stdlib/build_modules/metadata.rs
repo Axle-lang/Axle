@@ -19,7 +19,17 @@ use axle_hir::stdlib_metadata::{
 use axle_hir::{naming, visitor, ArraySize, HirFunctionKind, HirLValue, HirTypeDef, HirVisit};
 
 use super::generic_body_refs::collect_generic_body_refs;
-use super::{doc_index, exported_rung, ModuleOwnNames, ModuleRungs, ModuleThrows};
+use super::wait_export::{agreed_wait, frames_by_module, CompiledModule};
+use super::{doc_index, exported_rung, ModuleOwnNames, ModuleThrows};
+
+/// Whether `hir_name` is declared by the module `own` describes: its
+/// pre-mangling HIR name (bare for a free function, `Class.method` for a
+/// method) appears in the module's AST. A name already carrying the FFI prefix
+/// was synthesised by sema for a sibling module's declaration, which owns the
+/// symbol elsewhere.
+pub(crate) fn is_own_function(own: &ModuleOwnNames, hir_name: &str) -> bool {
+    !hir_name.starts_with(stdlib_symbol::PREFIX) && own.functions.contains(hir_name)
+}
 
 /// Build a `StdlibMetadata` from the sema-produced HIRs — each
 /// function's real signature (params + return type), the prelude
@@ -27,7 +37,7 @@ use super::{doc_index, exported_rung, ModuleOwnNames, ModuleRungs, ModuleThrows}
 /// every native export. Consumers (sema, codegen) read this once
 /// `axle_cli` embeds the bincode blob.
 pub(crate) fn build_stdlib_metadata(
-    compiled: &[(String, axle_hir::HirProgram, ModuleThrows, ModuleRungs)],
+    compiled: &[CompiledModule],
     own_by_module: &HashMap<String, ModuleOwnNames>,
     docs_by_module: &HashMap<String, doc_index::ModuleDocs>,
 ) -> StdlibMetadata {
@@ -44,21 +54,14 @@ pub(crate) fn build_stdlib_metadata(
     // closures below use it to mean "drop everything synthesised by
     // sema into this module's HIR".
     let empty_own = ModuleOwnNames::default();
-    for (path, hir, throws_by_fn, rungs_by_fn) in compiled {
+    // Which functions park their caller — see `wait_export`.
+    let all_frames = frames_by_module(compiled, own_by_module);
+    for ((path, hir, throws_by_fn, rungs_by_fn), frames) in compiled.iter().zip(&all_frames) {
         let own = own_by_module.get(path).unwrap_or(&empty_own);
         // `/** … */` docs recovered from this module's `.axle` source,
         // bound to exports by name below.
         let module_docs = docs_by_module.get(path);
-        // A function belongs to this module iff its pre-mangling HIR name
-        // appears in the AST. An FFI-prefixed name comes from sema
-        // synthesising a sibling-module class, so drop it — the real
-        // declaration owns the symbol.
-        let is_own_fn = |hir_name: &str| -> bool {
-            if hir_name.starts_with(stdlib_symbol::PREFIX) {
-                return false;
-            }
-            own.functions.contains(hir_name)
-        };
+        let is_own_fn = |hir_name: &str| is_own_function(own, hir_name);
         let is_own_class = |name: &str| -> bool { own.classes.contains(name) };
         let is_own_trait = |name: &str| -> bool { own.traits.contains(name) };
         // Every method of a **generic** class: its full lowered body travels
@@ -118,6 +121,7 @@ pub(crate) fn build_stdlib_metadata(
                     generic_body_refs,
                     returns_borrowed_field: returns_receiver_field(f),
                     returns_fresh_alloc: *f.returns_fresh_alloc,
+                    wait: agreed_wait(frames, f, own, path),
                 }
             })
             .collect();
@@ -746,7 +750,6 @@ fn hir_type_to_ref_with_hir(hir: &axle_hir::HirProgram, ty: &axle_hir::HirType) 
                 .collect(),
         ),
         T::Range(inner) => R::Range(Box::new(hir_type_to_ref_with_hir(hir, inner))),
-        T::Task(inner) => R::Task(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::Future(inner) => R::Future(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::Ptr(None) => R::Ptr(None),
         T::Ptr(Some(inner)) => R::Ptr(Some(Box::new(hir_type_to_ref_with_hir(hir, inner)))),
@@ -831,7 +834,6 @@ fn hir_type_to_ref(ty: &axle_hir::HirType) -> HirTypeRef {
         }
         T::Tuple(ts) => R::Tuple(ts.iter().map(hir_type_to_ref).collect()),
         T::Range(inner) => R::Range(Box::new(hir_type_to_ref(inner))),
-        T::Task(inner) => R::Task(Box::new(hir_type_to_ref(inner))),
         T::Future(inner) => R::Future(Box::new(hir_type_to_ref(inner))),
         T::Ptr(None) => R::Ptr(None),
         T::Ptr(Some(inner)) => R::Ptr(Some(Box::new(hir_type_to_ref(inner)))),

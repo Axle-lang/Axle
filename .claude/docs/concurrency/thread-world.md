@@ -1,10 +1,45 @@
-# Thread world — `spawn` / `Task<T>`
+# The stackful backing — `spawn` / `Future<T>`
 
-`spawn fn(args)` runs the call on a fresh OS thread and returns a
-`Task<T>` handle. The worker runs in **true parallel**; `.join()` blocks
-the calling thread until it finishes and returns the result (one-shot;
-E0510 covers double-join). `.isAlive()` is the non-consuming liveness peek
-(`axle_task_is_alive`).
+`spawn fn(args)` mints a **stackful task** and returns a `Future<T>`
+handle. The task runs the call on a stack the runtime owns, and its row lives
+in the task table of the carrier that minted it — a carrier a peer may run the
+body on; `await t` suspends the awaiting task and returns the
+result (one-shot; E0510 covers a double consume). `.join()` is a `Thread`
+verb, not a `Future<T>` one — on a `Future<T>` it is E0719. `.isAlive()` is
+the non-consuming liveness peek (`axle_task_is_alive`); the machine's re-entry
+guard is the other peek, `axle_coro_is_done` — see
+[`handle-space.md`](handle-space.md).
+
+`axle_runtime::thread` backs the OS thread behind `Thread::run(f, args…)`
+(`axle_thread_spawn`, `TaskEntry::Thread`) and `Thread::create(f, args…)`
+(`axle_thread_create`); the stdlib's `Thread.join` / `Thread.run` natives reach
+`axle_thread_await` / `start_created_thread` as Rust calls. Nothing else
+reaches it: a `spawn` site carries `SpawnRuntime::Task` and goes to
+`axle_task_spawn_releasing`. The three launches share one `HirExprKind::Spawn` node and
+differ only in that stamp, which is what codegen reads to pick the door — never
+the callee's shape (CONV-001). See
+[`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
+
+`Thread::run` / `Thread::create` are recognised by the class's identity — the
+stdlib's synthesised `Thread` (`hir_builder::expr::dispatch::concurrency::is_stdlib_thread`, a
+member of `HirProgram::stdlib_classes`) — never by its spelling, so a user class
+named `Thread` is an ordinary class and its static `run` an ordinary call.
+
+**A `Thread` entry's value is released by the worker, never transported.**
+`join` yields nothing, so nothing on the joining side could take ownership of
+what the entry returned. The node's `HirSpawn::result` is
+`SpawnResult::Discarded`, and the analysis `thread_result_release` names the
+release the worker owes — only when the entry is proven to hand its caller
+ownership of the value (a fresh object, an owned `string`, a `Shared` strong
+count). An entry that may hand back an argument
+(`fn same(p : Payload) : Payload { return p; }`) is released by nobody on the
+worker: the launching
+frame still owns what it passed, and freeing it on the worker too would be a
+double free. The thunk releases what the stamp names and answers `0`. For the
+same reason E0729 does not apply to a synchronous `Thread` entry's result: it
+never rides the handle slot. An `async fn` entry's does — the coroutine widens
+its result into its own handle's slot before the worker reads it — so E0729
+still refuses a non-portable one there.
 
 ---
 
@@ -13,7 +48,7 @@ E0510 covers double-join). `.isAlive()` is the non-consuming liveness peek
 The codegen cannot pass structured arguments across the `extern "C"`
 boundary directly, so every `spawn fn(args)` emits a private thunk:
 
-```
+```text
 1. axle_spawn_args_alloc(sizeof_ArgsStruct)   → heap block
 2. store each argument into the block
 3. emit __axle_spawn_thunk_N(ptr *mut u8) → i64:
@@ -21,38 +56,47 @@ boundary directly, so every `spawn fn(args)` emits a private thunk:
      - call the target fn
      - axle_spawn_args_free(block, size)
      - return widened result
-4. axle_thread_spawn(thunk_ptr, args_ptr)      → i64 handle
+4. axle_task_spawn_releasing(thunk_ptr, args_ptr, result_kind, result_dtor) → i64 handle
 ```
 
 The thunk's body depends on the stamped `SpawnKind`: a plain
 `Function` call, a `Constructor` (`emit_ctor_alloc_call` — malloc +
 memset + ctor), or an `AsyncCoroutine`. The last is `spawn` of an
 `async fn`: the thunk builds and registers the coroutine frame **on the
-worker thread** (so that thread's own task table and reactor are the ones
+task's own stack** (so the carrier's task table and reactor are the ones
 created) and `axle_coro_await`s it there before returning.
 
-Return values are widened to `i64` by the thunk
+What the thunk does with the target's value is the node's stamped
+`HirSpawn::result`: a **handed** value (`SpawnResult::Handed`, every `spawn`)
+rides the slot as below, and a **discarded** one (`SpawnResult::Discarded`, a
+`Thread` entry) is released on the worker (`concurrency/discard.rs`) and the
+slot answers `0`.
+
+Handed values are widened to `i64` by the thunk
 (`widen_value_to_i64` in `thunk.rs`: `bool`/`char` zext,
 `i8`/`i16`/`i32` sext, floats bitcast through `f64`, pointers
 ptrtoint; a composite result — tuple / struct / static array — is
 boxed into a heap block whose pointer rides the `i64`) and narrowed
-back on `.join()` (`narrow_i64_to_hir_type` in `await_op.rs`, which
-unboxes and frees a composite box). The `AsyncCoroutine` kind skips the
-widen: `axle_coro_await` already hands back the widened `i64`.
+back on `await` (`narrow_i64_to_hir_type` in `await_op.rs`, which
+unboxes and frees a composite box). A stdlib **handle class** is the one
+type the pointer row does not describe: its value already *is* the `i64`
+registry handle, so it rides the slot unchanged — inside a
+`HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef` wrapper as much as
+bare, since the wrapper is not what decides the width. The
+`AsyncCoroutine` kind skips the widen: `axle_coro_await` already hands
+back the widened `i64`.
 
 See [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md)
 for the LLVM IR shape.
 
-**Known limitation — `spawn new Class()` ctor-throw leaks `self_ptr`.**
+**Limitation — `spawn new Class()` leaks `self_ptr` when the ctor throws.**
 When the spawn target is a constructor (`spawn new Class(…)`), the thunk's
 `emit_ctor_alloc_call` (`hir_codegen/concurrency/thunk.rs`) mallocs the receiver
 `self_ptr` and calls the ctor. If that ctor **throws**, the `HeapOwned(User)`
-result rides `widen_value_to_i64` (`build_ptr_to_int`) with no exception
-poll on that path, so the malloc'd `self_ptr` leaks. A correct fix gates a
-`FREE` on `axle_has_exception()` right after the ctor call — a CFG-diamond
-change with double-free risk that must be validated against the integration
-corpus; deferred and tracked in
-[`../../roadmap/README.md`](../../roadmap/README.md).
+result is widened to the `i64` slot with no exception poll on that path, so the
+malloc'd `self_ptr` leaks. Closing it means freeing `self_ptr` on
+`axle_has_exception()` right after the ctor call — a branch whose double-free
+risk the compile-and-run corpus has to clear.
 
 ---
 
@@ -60,19 +104,59 @@ corpus; deferred and tracked in
 
 | Symbol | Role |
 |---|---|
-| `axle_thread_spawn(fn, arg) → i64` | launch OS thread, register `TaskEntry::Thread` in **this** thread's table; latches `THREADS_SPAWNED` before the launch. A platform refusal raises `IllegalStateException`, answers `0`, and withdraws the latch when no thread was ever announced; codegen polls the exception slot right after the call (`concurrency/spawn.rs`), so the raise reaches the `catch` around the `spawn` and not the next polled call |
-| `axle_thread_await(handle) → i64` | join the OS thread, consume the entry, re-stash any exception the worker captured |
-| `axle_task_is_alive(handle) → bool` | non-consuming peek: `!jh.is_finished()` |
+| `axle_thread_spawn(fn, arg) → i64` | launch an OS thread, register `TaskEntry::Thread` in **this** thread's table; the entry the `Thread::run` node's `SpawnRuntime::OsThread` stamp selects. Latches `THREADS_SPAWNED` before the launch. A platform refusal raises `IllegalStateException`, answers `0`, and withdraws the latch when no thread was ever announced |
+| `axle_thread_create(fn, arg) → i64` | the `Thread::create` node's `SpawnRuntime::OsThreadCreated` entry: files the entry and its argument block under a fresh handle in the table's `unstarted_threads`, not as a `TaskEntry` — an unstarted thread is nothing a loop advances or a verb consumes. The handle's `run()` (`start_created_thread`) takes it out and launches it exactly as `axle_thread_spawn` does, under the same handle; a second `run()` finds nothing and raises `IllegalStateException`, and so does a `join()` before `run()`. A thread dropped unstarted leaks its argument block, whose size only the unrun thunk knows |
+| `axle_thread_await(handle) → i64` | the stdlib's `Thread.join` native, called as a Rust function (codegen emits no call to it): join the OS thread, consume the entry, re-stash any exception the worker captured. The wait for the body's end is a registered wait on the body's finish state — a task parks on it, a frame drives its loop on its inbox — woken by the end, not polled; the filing thread's inbox is nudged by the end too. The state is `ThreadHandle` in `thread_finish`, which a body's first filer is counted on and a second is refused, so the end uncounts the one that was counted |
+| `axle_task_is_alive(handle) → bool` | non-consuming liveness peek, the user verb `t.isAlive()`: `true` while the handle has not settled — `!jh.is_finished()` for a thread entry, `true` for a registered stackful or coroutine one, an unexpired timer, a pending IO / offload / handoff, a lent task until its peer has posted the result to this thread's inbox (read there, since a peek runs no step to file it) — and, for a handle this table does not hold, whether it names the task this carrier is running. It records nothing; the machine's re-entry guard is `axle_coro_is_done`, which does |
 | `axle_spawn_args_alloc(size) → ptr` | allocate args block via `frame_pool` |
 | `axle_spawn_args_free(ptr, size)` | return the block to `frame_pool` |
+
+What the lowered `spawn` / `await` reach is `axle_task_spawn_releasing`
+(`concurrency/carrier/spawn.rs`), which also takes the release of a result
+nobody consumes, / `axle_await` (`concurrency/carrier/drive.rs`); `Thread::run`
+reaches `axle_thread_spawn` instead, through the same lowering and a different
+stamp.
+
+`axle_task_spawn` (and `axle_task_spawn_releasing`, which shares its body)
+raises `IllegalStateException` on four refusals — the platform refusing the
+fault handler a task stack needs, refusing the stack, a stack too small for the
+first frame, or a task table being destroyed. Codegen
+polls the exception slot right after the call (`concurrency/spawn.rs`), so the
+raise reaches the `catch` around the `spawn` and not the next polled call.
+
+### A `join` re-raises what the body threw
+
+`axle_thread_await` **re-stashes onto the joining thread whatever the body
+threw**, so the poll right after a `join` is what carries the exception to the
+`catch`.
+
+The throw fact cannot ride the declaration: `join` declares only
+`! IllegalStateException` — its own refusal of an unknown, spent or never-run
+handle, which a joining function catches or declares (E0005) — while the
+body's class is the body's choice, unknown to the joining site, exactly as an
+`await`'s is. Instead:
+
+- `Thread.join` is registered in `HirProgram::reraises_captured_exception`
+  where the native is synthesised;
+- `may_throw` seeds from that set, so the call site emits its
+  `axle_has_exception()` poll for the same reason it does after an `await`;
+- a helper that joins inherits the taint through the ordinary fixpoint.
+
+Without the seed the poll is skipped and the exception dies with the worker.
+See [`../sema/analyses/effects.md`](../sema/analyses/effects.md).
 
 ### `frame_pool`
 
 `axle_spawn_args_alloc`/`free` delegate to `axle_runtime::frame_pool` — a
-thread-local recycling pool keyed by size. A tight `spawn`/`join` loop on
-same-size structs never hits the global allocator after the first call.
-Blocks that cross threads (the worker frees its own args struct) are
-reclaimed on the consuming thread via the pool or `std::alloc::dealloc`.
+thread-local recycling pool keyed by exact size, and independent of the
+`THREADS_SPAWNED` latch. The free-list is the *freeing* thread's: a block freed
+on a thread other than the one that allocated it parks there, which is sound
+because every block came from the one global allocator with the same layout,
+so any thread may reuse or release it. Crossing costs reuse — a spawn-args
+block freed by its worker refills the worker's pool, not the spawner's — and
+that retention is bounded by `BUCKET_CAP` per size per thread and returned at
+the thread's teardown. A carrier releasing the frames it minted keeps
+recycling after the pool boots.
 
 `frame_pool` is also used by the async world for coroutine frames.
 
@@ -80,24 +164,44 @@ reclaimed on the consuming thread via the pool or `std::alloc::dealloc`.
 
 ## `THREADS_SPAWNED` flag
 
-`thread.rs` flips a process-wide `AtomicBool` to `true` (with `Release`
-ordering) **before** the first `thread::spawn`. The stdlib collection
-handles read it (`handles::with`) to skip `Mutex` locking in single-threaded
-programs — the fast path is safe because no second thread can race until the
-flag is set.
+`spawn_latch::mark_threads_spawned` (`thread/spawn_latch.rs`) flips a
+process-wide `AtomicBool` to `true` (an `AcqRel` swap, whose `Release` half
+publishes the creator's writes) **before** a thread is created:
+`axle_thread_spawn` calls it before it launches, and the offload pool latches
+the same way before it starts its workers. The stdlib collection handles read
+it (`handles::with_mut`) to skip `Mutex` locking in single-threaded programs,
+and `process_env` to allow an environment write — each is safe because no
+second thread can race until the flag is set.
 
-The latch is cleared in exactly one case. `mark_threads_spawned` answers
-what the latch held (`LatchBefore::Clear` / `Set`), and a spawn the platform
-refuses hands that answer to `retract_threads_spawned`, which clears the
-latch only on `Clear`. The argument is the announce-before-create rule
-itself: a latch that was clear says no thread has ever been created, so the
-announcing thread is alone, nothing else could have read the `true` it
-stored, and the refused spawn created nothing that could read it later —
-clearing restores the state the process was in. On `Set` another thread
-exists or existed and the store stays. A program that catches the
-`IllegalStateException` and stays single-threaded therefore keeps the fast
-paths it never left, instead of paying the locked path for the rest of the
-process for a thread that never ran.
+**A `spawn` that reaches the pool latches, because booting it creates
+threads.** `carrier_registry::boot` creates its peers — each an OS thread
+running user code — and announces them to `THREADS_SPAWNED` before the first
+one exists, so the stdlib's collection handles take the locked path from that
+moment on. A spawn that finds no peer files locally and latches nothing: a
+program that only ever does that is still a program with one thread, and its
+fast paths hold.
+
+### The latch is withdrawn when a creation was announced and did not happen
+
+`mark_threads_spawned` answers what the latch held (`LatchBefore::Clear` /
+`Set`). The two doors that announce before creating hand that answer to
+`retract_threads_spawned`, which clears the latch only on `Clear`:
+
+- a `Thread` the platform refuses (`axle_thread_spawn`);
+- a carrier pool that ended with no peer (`carrier_registry::boot`).
+
+**Why clearing is sound** — the announce-before-create rule itself:
+
+- a latch that was clear says no thread has ever been created, so the
+  announcing thread is alone and nothing else could have read the `true` it
+  stored;
+- the refused creation created nothing that could read it later;
+- so clearing restores the state the process was in. On `Set`, another thread
+  exists or existed and the store stays.
+
+A program that catches the `IllegalStateException` and stays single-threaded
+therefore keeps the fast paths it never left, instead of paying the locked path
+for the rest of the process for a thread that never ran.
 
 ---
 
@@ -105,21 +209,24 @@ process for a thread that never ran.
 
 `axle_runtime::mutex` backs `synchronized (lock) { … }`
 (`crates/3-codegen/axle_codegen/src/hir_codegen/runtime/synchronized.rs`) with a
-per-key **re-entrant** blocking mutex: `axle_mutex_lock(lock_ptr)` /
-`axle_mutex_unlock(lock_ptr)`, keyed by treating `lock_ptr` as an opaque
-`usize`. `axle_mutex_destroy(lock_ptr)` is the third symbol — the
-idempotent registry-entry removal drop-insertion emits as a `MutexDestroy`
-cleanup.
+per-key **re-entrant** mutex owned by the running task. A contended entry parks
+the task and hands its carrier to the next one; a plain frame drives its loop.
 
-Every `axle_mutex_lock` registers (and every `axle_mutex_unlock`
-resolves) a real per-key entry — the mutex always provides genuine
-mutual exclusion, single-threaded programs included. A mono-thread
-elision keyed on a global `threads_spawned()` snapshot is **not** sound
-(a `spawn` inside the held block flips the flag mid-critical-section, so
-a peer thread joining on the same key sees no registered entry and
-"acquires" a fresh uncontended mutex → lost updates); a correctly
-contention-keyed elision is a deferred follow-up (see
-[`../../roadmap/README.md`](../../roadmap/README.md)).
+| Symbol | Role |
+|---|---|
+| `axle_mutex_lock(lock_ptr)` | acquire, keyed by treating `lock_ptr` as an opaque `usize` |
+| `axle_mutex_unlock(lock_ptr)` | release |
+| `axle_mutex_destroy(lock_ptr)` | the idempotent registry-entry removal `HirStmtKind::MutexDestroy` lowers to — a statement no sema pass synthesises, so it is never emitted at scope exit (the registry self-evicts on the final unlock) |
+
+**No single-thread elision.** Every `axle_mutex_lock` registers (and every
+`axle_mutex_unlock` resolves) a real per-key entry, so the mutex always
+provides genuine mutual exclusion, single-threaded programs included. An
+elision keyed on a global `threads_spawned()` snapshot is **not** sound: a
+`spawn` inside the held block flips the flag mid-critical-section, so a peer
+thread joining on the same key sees no registered entry and "acquires" a fresh
+uncontended mutex — lost updates. An elision keyed on contention rather than
+on that snapshot does not exist, so a single-threaded `synchronized` pays the
+registry lookup.
 
 ### Sharded registry
 
@@ -127,15 +234,15 @@ The `HashMap<usize, Entry>` registry is split into `MUTEX_SHARD_COUNT`
 (16) independent `Mutex<HashMap<_, _>>` shards, indexed by a
 multiplicative (Fibonacci) hash of the key so two threads
 registering/evicting *distinct* lock objects never serialise behind one
-global registry lock. Per-key semantics (re-entrance, `refs` liveness
-eviction) are unchanged — each key lives in exactly one shard for its
-entire lifetime.
+global registry lock. Each key lives in exactly one shard for its entire
+lifetime, so the per-key semantics — re-entrance, `refs` liveness eviction —
+are those of a single map.
 
 ---
 
 ## See also
 
-- [`handle-space.md`](handle-space.md) — `TaskEntry::Thread` in the shared table
+- [`handle-space.md`](handle-space.md) — `TaskEntry::Stackful` in the shared table
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — thunk IR
 - [`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md) — E0510
 - [`../codegen/runtime-interface/synchronized.md`](../codegen/runtime-interface/synchronized.md) — `synchronized` block lowering

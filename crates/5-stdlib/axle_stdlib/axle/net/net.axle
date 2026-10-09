@@ -162,9 +162,11 @@ class Wire {
  * holds by handle. The stream classes delegate here, so one read has one
  * FFI symbol and one contract.
  */
+@wait(parks)
 extern "C" fn streamReadInto(handle : i64, buf : ptr, max : i32) : i32 ! IOException;
 
 /** Write exactly `len` bytes to the stream `handle` names. */
+@wait(parks)
 extern "C" fn streamWriteFrom(handle : i64, buf : ptr, len : i32) : void ! IOException;
 
 /**
@@ -271,7 +273,11 @@ class SocketInputStream : Closeable {
         return bytesToString(buf, got as i64);
     }
 
-    /** Shuts down the read side and releases this stream handle. */
+    /**
+     * Shuts down the read side and releases this stream handle. A read
+     * already waiting on it answers end of stream; the write side is left
+     * open.
+     */
     pub extern "C" fn close(self) : void ! IOException;
 
     /**
@@ -355,7 +361,11 @@ class SocketOutputStream : Closeable {
      */
     pub extern "C" fn flush(self) : void ! IOException;
 
-    /** Shuts down the write side and releases this stream handle. */
+    /**
+     * Shuts down the write side and releases this stream handle. A write
+     * already waiting on it ends with an `IOException`, later writes are
+     * refused, and the read side is left open.
+     */
     pub extern "C" fn close(self) : void ! IOException;
 
     /**
@@ -393,6 +403,7 @@ class Socket : Closeable {
      * @throws IOException if the host is unreachable or the connection
      *                     is refused
      */
+    @wait(parks)
     pub extern "C" fn connect(self) : void ! IOException;
 
     /**
@@ -419,6 +430,7 @@ class Socket : Closeable {
      * @param millis  the deadline in milliseconds; `0` for the default
      * @throws IOException if the name does not resolve or the peer refuses
      */
+    @wait(parks)
     pub extern "C" fn connectWithin(self, millis : i32) : void ! IOException;
 
     /**
@@ -467,7 +479,11 @@ class Socket : Closeable {
     /** Remote port this socket is connected to. */
     pub extern "C" fn getPort(self) : i32;
 
-    /** Closes the connection and releases the socket handle. */
+    /**
+     * Closes the connection and releases the socket handle. Both directions
+     * end: a read already waiting answers end of stream, a write already
+     * waiting ends with an `IOException`.
+     */
     pub extern "C" fn close(self) : void ! IOException;
 
     /**
@@ -504,6 +520,7 @@ class ServerSocket : Closeable {
      * Blocks until an inbound connection arrives and returns it as a
      * connected `Socket`.
      */
+    @wait(parks)
     pub extern "C" fn accept(self) : Socket ! IOException;
 
     /**
@@ -554,6 +571,7 @@ class InetAddress {
      * zero — detect via `getHostAddress() == ""`.
      * @param host  hostname or IP literal to resolve
      */
+    @wait(parks)
     pub extern "C" fn getByName(self, host : string) : InetAddress;
 
     /** The local machine's primary address. */
@@ -570,6 +588,7 @@ class InetAddress {
      * unreachable or invalid handle.
      * @param timeoutMillis  reachability probe timeout in milliseconds
      */
+    @wait(parks)
     pub extern "C" fn isReachable(self, timeoutMillis : i32) : bool;
 
     /**

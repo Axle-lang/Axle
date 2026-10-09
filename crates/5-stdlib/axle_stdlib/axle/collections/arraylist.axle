@@ -544,12 +544,6 @@ class ArrayList<T> {
      */
     fn __radixSort(mut self, keyMask : i64) : void {
         let n : i64 = self.len;
-        // One scratch buffer (runtime size `n` ⇒ heap `malloc`, auto-freed
-        // at method exit). The keys are NOT materialised: `sortKey(elem)` is
-        // ~2 cheap instructions, so recomputing it each access is far
-        // cheaper than a second cache-hostile stream of key moves — the
-        // scatter then shifts one array, not two.
-        let scratch : T[] = malloc<T>(n);
 
         // OR / AND of all keys for the byte-skip: a byte earns a pass only
         // where the keys actually *differ* (`OR ^ AND` has a set bit).
@@ -569,6 +563,18 @@ class ArrayList<T> {
             }
         }
         let diff : i64 = orAll ^ andAll;
+        // Every key equal: the list is already sorted, so no pass will run and
+        // the scratch buffer would be allocated only to be freed.
+        if (diff == 0) {
+            return;
+        }
+
+        // One scratch buffer (runtime size `n` ⇒ heap `malloc`, auto-freed
+        // at method exit). The keys are NOT materialised: `sortKey(elem)` is
+        // ~2 cheap instructions, so recomputing it each access is far
+        // cheaper than a second cache-hostile stream of key moves — the
+        // scatter then shifts one array, not two.
+        let scratch : T[] = malloc<T>(n);
 
         // `fromData` tracks the live source: the list's own buffer first,
         // then whichever buffer the previous pass scattered into. Each pass

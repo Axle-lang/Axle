@@ -3,12 +3,19 @@
 //!
 //! ## The fact
 //!
-//! The set is the fixpoint over the call graph of bodyless (`extern "C"`,
-//! natives) and `async` functions declaring at least one `throws T` clause — a
-//! function with a body is classified by the body alone, since `fault_lower`
-//! can remove its last throw site — functions whose body contains a
-//! [`HirStmtKind::Throw`], and functions calling a target already in the set.
-//! Any [`FunctionId`] **not** in it is proven never to propagate an exception.
+//! - bodyless (`extern "C"`, native) and `async` functions declaring at least one
+//!   `throws T` clause — a function with a body is classified by the body alone,
+//!   since `fault_lower` can remove its last throw site,
+//! - functions whose body contains a `HirStmtKind::Throw`,
+//! - functions whose body contains `await` / `.timeout(ms)` — a construct
+//!   that re-raises a dynamically chosen exception,
+//! - functions whose body contains a `spawn` / `Thread::run` — the launch door
+//!   raises `IllegalStateException` when the platform refuses the stack, the
+//!   fault handler a task's stack needs, or the thread,
+//! - functions a call to which re-raises an exception its producer captured
+//!   (`Thread.join` — see [`HirProgram::reraises_captured_exception`]),
+//! - functions whose body contains a call (or expression call) to a
+//!   target already in the set.
 //!
 //! Computed again after `fault_lower`; the second run only shrinks the set.
 //!
@@ -28,38 +35,41 @@
 //! and imports taint conservatively — they go through call paths that never
 //! reach `lower_llvm_call`, so they never gate a poll, and their inclusion errs
 //! toward a kept poll rather than a skipped one.
+//!
+//! A declared `throws` cannot answer for a **dynamic** raise — `Thread.join`
+//! re-stashes whatever the body threw, a class its `!` set cannot name — so
+//! such a verb is seeded from
+//! [`HirProgram::reraises_captured_exception`](axle_hir::HirProgram::reraises_captured_exception)
+//! instead.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, TypeId,
-};
+use axle_hir::{FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
 
 use axle_hir_facts::call::edge::CallEdge;
-use axle_hir_facts::call::from_hir::{self, TraitPolicy};
+use axle_hir_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
 use axle_sema_kernel::dataflow;
 
-use crate::hir_analyses::trait_dispatch_rows::build_table;
+use crate::hir_analyses::trait_dispatch_rows::build_by_trait;
 
 /// Populate `program.may_throw` with every function id whose body
 /// can possibly propagate an exception. Idempotent — call once
 /// after `slot_class::run`.
 pub(crate) fn compute(program: &mut HirProgram) {
-    // The dispatch rows, as a value. `program.trait_dispatch_rows` is filled by a
-    // later pass, so the table is derived here from the same pure builder rather
-    // than read. It is re-keyed by trait: the table is keyed `(trait, class)`, so
-    // answering "every body slot `i` can reach" from it means a scan per call site.
-    let mut rows_by_trait: HashMap<TypeId, Vec<Vec<FunctionId>>> = HashMap::new();
-    for ((trait_id, _class), row) in build_table(program) {
-        rows_by_trait.entry(trait_id).or_default().push(row);
-    }
+    // `program.trait_dispatch_rows` is filled later in the schedule, so the rows
+    // come from the same pure builder (`trait_dispatch_rows::build_table`).
+    let rows_by_trait = build_by_trait(program);
 
     // One shared build: the resolved edges, and the sites that did not
     // resolve. The slots expand here because this pass holds the rows — a
     // trait call reaches a closed set of bodies, and taking every edge is what
     // stops one trait call from marking its whole caller chain as throwing.
-    let sites = match from_hir::build(program, TraitPolicy::Expand(&rows_by_trait)) {
+    let sites = match from_hir::build(
+        program,
+        EdgeSemantics::EverySite,
+        TraitPolicy::Expand(&rows_by_trait),
+    ) {
         Ok(sites) => sites,
         Err(_) => {
             // No edge is trustworthy, so nothing may be proven clean — and an
@@ -92,9 +102,13 @@ pub(crate) fn compute(program: &mut HirProgram) {
             .unresolved
             .get(node)
             .is_none_or(|edges| edges.iter().any(taints));
+        // Stated by the callee, not its body: a verb re-raising a captured
+        // exception (`Thread.join`), whose `!` set does not name it.
+        let rearming = program.reraises_captured_exception.contains(&f.id);
         if (declares_only_by_signature(f) && !f.throws.is_empty())
             || local.saw_throw
             || unresolved_taints
+            || rearming
         {
             seeds.push(node as u32);
         }
@@ -140,6 +154,11 @@ fn declares_only_by_signature(f: &HirFunction) -> bool {
 /// coroutine re-raises its body's pending exception on the awaiting thread and
 /// a timeout raises `TimeoutException`, so the awaiting function must emit its
 /// post-call poll whatever the awaited function's own `throws` says.
+///
+/// `spawn` / `Thread::run` are the third: the platform's refusal is a raise
+/// site codegen polls (`concurrency/spawn.rs`) that no `!` clause names and no
+/// edge carries. Without it a spawn-only caller is stamped `nounwind`, skips
+/// its poll, and the exception surfaces outside the `try` holding the spawn.
 #[derive(Default)]
 struct LocalThrow {
     saw_throw: bool,
@@ -156,7 +175,7 @@ impl HirVisit for LocalThrow {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if matches!(
             expr.kind,
-            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_)
+            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) | HirExprKind::Spawn(_)
         ) {
             self.saw_throw = true;
         }
@@ -193,7 +212,7 @@ mod tests {
     use axle_hir::naming::ctor_of;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ImportId, LocalId,
+        HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirTypeDef, ImportId, LocalId, TypeId,
     };
 
     use super::*;
@@ -343,6 +362,70 @@ mod tests {
 
         compute(&mut p);
         assert_eq!(p.may_throw.len(), 2, "caller should also be in set");
+    }
+
+    /// The launch door raises with no call edge behind it, so a spawn-only body
+    /// is tainted, and its caller with it (see `LocalThrow`).
+    #[test]
+    fn function_spawning_taints_the_spawner_and_its_caller() {
+        let mut p = HirProgram::new();
+        // The launched target is a plain, non-throwing fn: whatever taint the
+        // test observes must come from the launch, not from what is launched.
+        let target_id = p.push_function(dummy_fn("target", empty_block(), vec![]));
+        let launched = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(target_id),
+                args: vec![],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        );
+        let spawn = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Spawn(HirSpawn::task(Box::new(launched))),
+        );
+        let spawner_body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(spawn), Span::dummy())],
+            Span::dummy(),
+        );
+        let spawner_id = p.push_function(dummy_fn("spawner", spawner_body, vec![]));
+        let caller_body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::Unit,
+                    HirExprKind::Call(HirCallExpr {
+                        target: HirCallTarget::Function(spawner_id),
+                        args: vec![],
+                        callee_span: Span::dummy(),
+                        effect: Default::default(),
+                    }),
+                )),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        let caller_id = p.push_function(dummy_fn("caller", caller_body, vec![]));
+
+        compute(&mut p);
+        assert!(
+            p.may_throw.contains(&spawner_id),
+            "the launch door raises on a platform refusal, so the spawner is tainted"
+        );
+        assert!(
+            p.may_throw.contains(&caller_id),
+            "the spawner's taint reaches its caller through the ordinary fixpoint"
+        );
+        assert!(
+            !p.may_throw.contains(&target_id),
+            "a non-throwing target is not tainted: the set must not have collapsed"
+        );
     }
 
     #[test]

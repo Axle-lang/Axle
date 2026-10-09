@@ -38,7 +38,7 @@ use crate::labels;
 ///
 /// The hot path (no exception) is a single load + zero-branch.
 /// `axle_has_exception` carries `memory(read)`, `nounwind`, `nofree`,
-/// `nosync` and `willreturn` from its `catalog::CATALOG` row, so LLVM
+/// `nosync` and `willreturn` from its `catalogue::CATALOG` row, so LLVM
 /// may coalesce the load across consecutive polls and needs no unwind tables
 /// around them.
 ///

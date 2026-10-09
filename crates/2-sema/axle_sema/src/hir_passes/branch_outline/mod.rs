@@ -19,7 +19,8 @@
 //! call cannot reproduce: native, async, arena-scoped, templated or carried
 //! bodies, and a body that may throw. `is_candidate` carries why the gate reads
 //! the body's own count at that threshold rather than `inline_decision`'s
-//! expanded one.
+//! expanded one. The template, arena and may-throw verdicts it reads are
+//! recomputed on entry, since their official stamps come later.
 
 mod extract;
 mod pass;

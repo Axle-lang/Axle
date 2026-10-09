@@ -131,9 +131,9 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     ("break", "Exits the innermost loop."),
     ("continue", "Skips to the next iteration of the innermost loop."),
     // — Concurrency —
-    ("spawn", "Starts a worker that runs an expression concurrently, yielding a `Task<T>` you later `await`."),
+    ("spawn", "Starts a stackful task on the carrier pool that runs a call concurrently, yielding a `Future<T>` you later `await`."),
     ("async", "Marks a function whose calls return a `Future<T>` instead of blocking — its body may `await`."),
-    ("await", "Suspends until a `Task` / `Future` completes and yields its value."),
+    ("await", "Suspends until a `Future` completes and yields its value."),
     ("synchronized", "Runs a block while holding a lock, serialising access to shared state across threads."),
     // — Exceptions —
     ("try", "Begins a block whose thrown exceptions are routed to the following `catch` clauses; an optional `finally` runs on every path."),

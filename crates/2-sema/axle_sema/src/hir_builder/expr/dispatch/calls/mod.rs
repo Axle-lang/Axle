@@ -26,6 +26,7 @@ mod args;
 pub(crate) mod intrinsics;
 mod method;
 mod path;
+mod thread_call;
 mod traits;
 
 pub(crate) use args::{

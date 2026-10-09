@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A thread's result is discarded by `join()`, so the worker is the last place
+// that holds it. A `T[]` the entry built is a heap buffer with no runtime
+// release to name: the worker walks its slots and frees it itself, under the
+// same proof a caller binding `let x = mk(..)` is released under. The loop makes
+// a missing release accumulate; the allocation count is the assertion, since an
+// exit code is blind to a leak.
+//
+// exit codes:
+//  1 — a launch did not return
+
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+fn mk(v : i32) : i32[] {
+    return [v, v + 1, v + 2];
+}
+
+fn main() : i32 ! IllegalStateException {
+    let k : i32 = 0;
+    while (k < 200) {
+        let t : Thread = Thread::run(mk, k);
+        t.join();
+        k = k + 1;
+    }
+    if (k != 200) { return 1; }
+    return 0;
+}

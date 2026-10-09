@@ -1,0 +1,107 @@
+// EXPECTED_EXIT: 0
+// A coroutine that resolves to a field of its argument hands back an object the
+// argument still owns. A cancel that discards that result unawaited must leave
+// it to its owner. A coroutine that resolves to an object it made hands that
+// object over, and the same cancel releases it exactly once.
+//
+// Each discarded child sits behind a join's first child, which out-sleeps the
+// join's budget: the join parks on the first, the second resolves while the
+// timeout drives the loop, and the expiry cancels both — the second already
+// settled, so its result is what the cancel discards.
+//
+// exit codes:
+//  1 — a cancel resolved instead of expiring
+//  2 — the cancelled alias was destroyed by the cancel
+//  3 — the holder's object did not survive the cancel
+//  4 — the holder's object was not destroyed exactly once with its holder
+//  5 — the cancelled fresh object was not destroyed exactly once by the cancel
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Node {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+class Holder {
+    pub(file) n : Node;
+
+    constructor(own n : Node) {
+        self.n = n;
+    }
+}
+
+fn makeHolder(v : i32, ctr : Shared<Counter>) : Holder {
+    return new Holder(new Node(v, ctr));
+}
+
+async fn parked(h : Holder) : Node {
+    await Async::sleep(60000);
+    return h.n;
+}
+
+async fn aliasOf(h : Holder) : Node {
+    await Async::sleep(1);
+    return h.n;
+}
+
+async fn freshNode(v : i32, ctr : Shared<Counter>) : Node {
+    await Async::sleep(1);
+    return new Node(v, ctr);
+}
+
+fn aliasCancelled(ctr : Shared<Counter>) : i32 {
+    let h : Holder = makeHolder(4, ctr);
+    let expired : bool = false;
+    try {
+        let fs : Future<Node>[] = [ parked(h), aliasOf(h) ];
+        let all : Future<Node[]> = Async::all(fs);
+        let never : Node[] = all.timeout(300);
+    } catch t : TimeoutException {
+        expired = true;
+    }
+    if (!expired) { return 1; }
+    if (ctr.hits != 0) { return 2; }
+    if (h.n.v != 4) { return 3; }
+    return 0;
+}
+
+fn freshCancelled(ctr : Shared<Counter>) : i32 {
+    let h : Holder = makeHolder(5, ctr);
+    let expired : bool = false;
+    try {
+        let fs : Future<Node>[] = [ parked(h), freshNode(6, ctr) ];
+        let all : Future<Node[]> = Async::all(fs);
+        let never : Node[] = all.timeout(300);
+    } catch t : TimeoutException {
+        expired = true;
+    }
+    if (!expired) { return 1; }
+    if (ctr.hits != 2) { return 5; }
+    return 0;
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    let r : i32 = aliasCancelled(ctr);
+    if (r != 0) { return r; }
+    if (ctr.hits != 1) { return 4; }
+    let f : i32 = freshCancelled(ctr);
+    if (f != 0) { return f; }
+    if (ctr.hits != 3) { return 4; }
+    return 0;
+}

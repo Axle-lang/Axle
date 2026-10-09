@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 7
+// The control for E0767's `spawn` exclusion: an `async fn` reaches the
+// awaiting chain `mid` → `helper` through `spawn`, so the task's frame parks,
+// not the machine's. Read the `spawn` as a call and this stops compiling.
+
+fn helper(k : i32) : i32 {
+    await Async::sleep(1);
+    return k + 5;
+}
+
+fn mid(k : i32) : i32 {
+    return helper(k);
+}
+
+async fn outer(k : i32) : i32 {
+    let t : Future<i32> = spawn mid(k);
+    let v : i32 = await t;
+    return v;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = outer(2);
+    let n : i32 = await f;
+    return n;
+}

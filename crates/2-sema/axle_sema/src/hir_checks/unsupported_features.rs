@@ -84,9 +84,9 @@ impl<'a> HirVisit for UnsupportedCheck<'a> {
                 self.errors
                     .push(SemanticError::async_block_not_implemented(expr.span));
             }
-            HirExprKind::Spawn(inner) => {
-                self.check_spawn_target(inner, expr.span);
-                walk_hir_expr(self, inner);
+            HirExprKind::Spawn(spawn) => {
+                self.check_spawn_target(&spawn.call, expr.span);
+                walk_hir_expr(self, &spawn.call);
             }
             // `Global` is intentionally not rejected: sema accepts top-level
             // `let x = …` and function-body reads, and several passes run before
@@ -156,7 +156,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         BuiltinId, FunctionId, HirBlock, HirCallExpr, HirExpr, HirFunction, HirFunctionKind,
-        HirNodeId, HirType, LambdaId, TypeId,
+        HirNodeId, HirSpawn, HirType, LambdaId, TypeId,
     };
 
     use super::*;
@@ -279,8 +279,8 @@ mod tests {
             is_native: true,
             ..Default::default()
         });
-        let spawn = expr(HirExprKind::Spawn(Box::new(call(HirCallTarget::Function(
-            fid,
+        let spawn = expr(HirExprKind::Spawn(HirSpawn::task(Box::new(call(
+            HirCallTarget::Function(fid),
         )))));
         let errs = run_expr(&program, &spawn);
         assert_eq!(errs.len(), 1);
@@ -292,8 +292,8 @@ mod tests {
     #[test]
     fn test_unsupported_spawn_builtin_reports_e0713() {
         let program = HirProgram::new();
-        let spawn = expr(HirExprKind::Spawn(Box::new(call(HirCallTarget::Builtin(
-            BuiltinId::new(0),
+        let spawn = expr(HirExprKind::Spawn(HirSpawn::task(Box::new(call(
+            HirCallTarget::Builtin(BuiltinId::new(0)),
         )))));
         let errs = run_expr(&program, &spawn);
         assert_eq!(errs.len(), 1);
@@ -305,9 +305,9 @@ mod tests {
     #[test]
     fn test_unsupported_spawn_constructor_reports_e0713() {
         let program = HirProgram::new();
-        let spawn = expr(HirExprKind::Spawn(Box::new(call(
+        let spawn = expr(HirExprKind::Spawn(HirSpawn::task(Box::new(call(
             HirCallTarget::Constructor(TypeId::new(0)),
-        ))));
+        )))));
         let errs = run_expr(&program, &spawn);
         assert_eq!(errs.len(), 1);
         assert_eq!(errs[0].code, ErrorCode::E0713);

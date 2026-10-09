@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// Two sends park on a full bounded channel; each receive by `main` frees a
+// slot and releases one parked send. The pre-queued value comes out first and
+// both sent values once each; a wake spent on a send already gone would leave
+// one parked and hang the third receive. The order of 2 and 3 is the
+// schedule's, so FIFO release is pinned by the runtime's wait-list tests.
+//
+// exit codes:
+//  1 — the value queued before any send did not come out first
+//  2 — a sent value was lost or delivered twice
+//  0 — 1 first, then 2 and 3 once each
+use std::concurrent::BoundedChannel;
+
+fn sendOne(ch : BoundedChannel, value : i32) : i32 ! InterruptedException {
+    ch.send(value);
+    return 0;
+}
+
+fn main() : i32 ! InterruptedException {
+    let ch : BoundedChannel = new BoundedChannel(1);
+    ch.send(1);
+    let a : Future<i32> = spawn sendOne(ch, 2);
+    let b : Future<i32> = spawn sendOne(ch, 3);
+    let first : i32 = ch.receive();
+    let second : i32 = ch.receive();
+    let third : i32 = ch.receive();
+    await a;
+    await b;
+    if (first != 1) { return 1; }
+    if (second + third != 5 || second == third) { return 2; }
+    return 0;
+}

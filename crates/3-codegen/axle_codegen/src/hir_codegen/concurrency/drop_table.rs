@@ -1,0 +1,129 @@
+//! The coroutine frame-teardown descriptor, laid out as a module constant.
+//!
+//! One `{ i64 offset; i64 kind; ptr dtor }` entry per owned frame slot, walked
+//! by the runtime's `teardown_coro_frame` on every teardown path (completion /
+//! exception / cancel). The entry layout is [`axle_common::abi`]'s: the
+//! runtime reads the bytes untyped, so a stride the two sides spell
+//! differently releases arbitrary pointers rather than failing to link.
+//!
+//! Entry: the slots and their kinds, already decided (sema's
+//! `async_frame_drops` for a coroutine, the join frame's own collector slot).
+//! Exit: a `(pointer, count)` pair for `axle_coro_create`, `(null, 0)` when
+//! nothing is owned.
+
+use axle_common::abi::ASYNC_DROP_JOIN_STATE;
+use axle_common::IntBits;
+use axle_hir::{AsyncDropKind, AsyncFrameDrop, TypeId};
+
+use axle_codegen_kernel::ir::{Int, Pointer, Value};
+use axle_codegen_kernel::module;
+use axle_codegen_kernel::types::{Packing, StructRepr};
+
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::alloc::dtor;
+use crate::hir_codegen::ProgramCodegen;
+
+/// How the runtime releases one frame slot at teardown.
+#[derive(Clone, Copy)]
+pub(super) enum SlotRelease {
+    /// An owned value, released by the primitive its kind names.
+    Value(AsyncDropKind),
+    /// A join frame's collector, reclaimed by its own `Drop` — which releases
+    /// the children, values and exception it holds — never by a value
+    /// primitive.
+    JoinCollector,
+}
+
+impl SlotRelease {
+    /// The `ASYNC_DROP_*` discriminant the runtime switches on.
+    fn abi_discriminant(self) -> i64 {
+        match self {
+            Self::Value(kind) => kind.abi_discriminant(),
+            Self::JoinCollector => ASYNC_DROP_JOIN_STATE,
+        }
+    }
+
+    /// The class whose destructor the release runs, if any.
+    fn class(self) -> Option<TypeId> {
+        match self {
+            Self::Value(kind) => kind.class(),
+            Self::JoinCollector => None,
+        }
+    }
+}
+
+/// One owned slot of a coroutine frame, as the descriptor names it.
+pub(super) struct DropEntry {
+    /// The slot's index in the frame struct; its byte offset comes from the
+    /// layout.
+    pub(super) field: u32,
+    /// The release the runtime performs on the slot.
+    pub(super) release: SlotRelease,
+}
+
+impl From<&AsyncFrameDrop> for DropEntry {
+    fn from(drop: &AsyncFrameDrop) -> Self {
+        Self {
+            field: drop.field,
+            release: SlotRelease::Value(drop.kind),
+        }
+    }
+}
+
+/// Materialise (or reuse) the descriptor global `name` for `frame_st`.
+///
+/// Read through, never compared by address, so two frames whose owned slots
+/// tear down identically share one table.
+pub(super) fn define<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    name: &str,
+    frame_st: StructRepr<'ctx>,
+    entries: &[DropEntry],
+) -> Result<(Pointer<'ctx>, Int<'ctx>), CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
+    let ptr_ty = cg.pointer_type();
+    if entries.is_empty() {
+        return Ok((ptr_ty.const_null(), i64_ty.const_zero()));
+    }
+    let global = match cg.mcg.module.global(name) {
+        Some(g) => g,
+        None => {
+            let mut values: Vec<Value<'ctx>> = Vec::with_capacity(entries.len());
+            for entry in entries {
+                // No offset means the slot is out of range for the frame, and
+                // offset 0 (the state word) would be released as a payload on
+                // every teardown — both are refused.
+                let off = cg
+                    .abi_layout()
+                    .offset_of_element(frame_st, entry.field)
+                    .ok_or_else(|| internal_err(msg::CORO_FRAME_DROP_FIELD_OUT_OF_RANGE))?;
+                if off == 0 {
+                    return Err(internal_err(msg::CORO_FRAME_DROP_FIELD_IS_STATE_WORD));
+                }
+                let dtor = dtor::fn_ptr_or_null(cg, entry.release.class(), ptr_ty)?;
+                let off = cg.ir().const_exact(i64_ty, i128::from(off))?;
+                let kind = cg
+                    .ir()
+                    .const_exact(i64_ty, i128::from(entry.release.abi_discriminant()))?;
+                values.push(
+                    cg.types()
+                        .const_struct(&[off.into(), kind.into(), dtor.into()], Packing::Padded)
+                        .into(),
+                );
+            }
+            let entry_ty = cg.types().struct_of(
+                &[i64_ty.into(), i64_ty.into(), ptr_ty.into()],
+                Packing::Padded,
+            );
+            let init = cg
+                .types()
+                .const_array(entry_ty.into(), &values)
+                .ok_or_else(|| internal_err(msg::CORO_FRAME_DROP_TABLE_NOT_CONSTANT))?;
+            module::define_content_addressed(&cg.mcg.module, name, init.into())
+        }
+    };
+    Ok((
+        global.address(),
+        cg.ir().const_exact(i64_ty, entries.len() as i128)?,
+    ))
+}

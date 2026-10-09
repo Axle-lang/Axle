@@ -19,6 +19,9 @@
 //! `super(args)` statement runs. `Builtin`, `Lambda`, and `Import` targets
 //! carry no static error set.
 //!
+//! A `spawn f()` or a call to an `async fn` charges nothing at the launch: the
+//! callee's set travels with the `Future` handle (`handle_origins`).
+//!
 //! ## Coverage is decided by `TypeId`, aligned with codegen's catch
 //!
 //! Catch / `throws` coverage is decided here by **`TypeId`** membership
@@ -41,12 +44,14 @@
 
 use std::collections::HashSet;
 
+use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirTypeDef, TypeId, TypeIndices,
+    HirTypeDef, SpawnRuntime, TypeId, TypeIndices,
 };
 
+use super::handle_origins::{self, carries_handle, HandleOrigins};
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
 
@@ -64,23 +69,46 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // exception class — coverage is decided by id, not simple name,
         // so a same-named class from another crate cannot alias it.
         let own: HashSet<TypeId> = f.throws.iter().filter_map(|t| t.peel_class_id()).collect();
+        let origins = HandleOrigins::of(program, &indices, f);
 
         let mut visitor = ExceptionVisitor {
             program,
             indices: &indices,
             own: &own,
+            origins: &origins,
             enclosing_class: f.kind.class(),
             catch_stack: Vec::new(),
             errors,
         };
         visitor.visit_block(&f.body);
+        // A body's trailing expression is the function's value when the
+        // result type is a handle's, so it leaves the frame like a `return`.
+        if carries_handle(&f.return_type) {
+            if let Some(tail) = &f.body.result {
+                visitor.charge_leaving(tail);
+            }
+        }
     });
+}
+
+/// Where a callee's `!` set is charged: what covers it, and how the
+/// diagnostic names the site.
+#[derive(Debug, Clone, Copy)]
+enum ChargeSite {
+    /// A call, an allocation, a `super(...)` — the callee runs here.
+    Call,
+    /// A launched callee's handle is consumed here.
+    Consumed,
+    /// A launched callee's handle leaves the function: no `catch` of it covers.
+    Leaving,
 }
 
 struct ExceptionVisitor<'a> {
     program: &'a HirProgram,
     indices: &'a TypeIndices<'a>,
     own: &'a HashSet<TypeId>,
+    /// The launches each local's handles were minted by.
+    origins: &'a HandleOrigins<FunctionId>,
     /// The class the walked function belongs to, when it has one — what a
     /// `super(...)` with no pre-resolved callee needs to reach its base.
     enclosing_class: Option<TypeId>,
@@ -108,8 +136,12 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
             // way leaves exactly the call sema could not name unattested.
             HirStmtKind::SuperCall(sc) => {
                 if let Some(fid) = sc.base_ctor.or_else(|| self.enclosing_base_ctor()) {
-                    self.check_callee_throws(fid, stmt.span);
+                    self.check_callee_throws(fid, stmt.span, ChargeSite::Call);
                 }
+                walk_hir_stmt(self, stmt);
+            }
+            HirStmtKind::Return(Some(value)) => {
+                self.charge_leaving(value);
                 walk_hir_stmt(self, stmt);
             }
             _ => walk_hir_stmt(self, stmt),
@@ -118,9 +150,19 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
+            // A task raises where its handle is consumed, so the launch charges
+            // nothing; its operands are still calls this frame makes.
+            HirExprKind::Spawn(s) if matches!(s.runtime, SpawnRuntime::Task) => {
+                walk_hir_expr(self, &s.call);
+                return;
+            }
             HirExprKind::Call(c) => {
                 if let Some(fid) = self.callee_fid(&c.target) {
-                    self.check_callee_throws(fid, expr.span);
+                    // An `async fn` body runs when its handle is driven: its
+                    // `!` set is charged at the consuming verb instead.
+                    if !self.is_async_fn(fid) {
+                        self.check_callee_throws(fid, expr.span, ChargeSite::Call);
+                    }
                 } else if let HirCallTarget::TraitMethod {
                     trait_id,
                     method_index,
@@ -128,15 +170,35 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                 {
                     self.check_trait_method_throws(trait_id, method_index, expr.span);
                 }
+                self.charge_each_leaving(&c.args);
             }
             // `new Foo(args)` lowers to an allocation, not a
             // `HirCallTarget::Constructor`, so the `Call` arm never sees it.
             // Resolve the ctor and run the same coverage check, or a
             // constructor's checked `!` set is bypassed at every `new` site.
-            HirExprKind::HeapAlloc(a)
-            | HirExprKind::StackAlloc(a)
-            | HirExprKind::SharedAlloc(a) => self.check_ctor_throws(a.ty, expr.span),
-            HirExprKind::ArenaAlloc(a) => self.check_ctor_throws(a.ty, expr.span),
+            HirExprKind::HeapAlloc(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::ArenaAlloc(_) => {
+                if let Some(class) = expr.allocation_ctor_type() {
+                    self.check_ctor_throws(class, expr.span);
+                }
+                self.charge_each_leaving(expr.allocation_args().unwrap_or(&[]));
+            }
+            HirExprKind::Await(a) => self.charge_consumed(&a.future, expr.span),
+            HirExprKind::AwaitTimeout(t) => self.charge_consumed(&t.future, expr.span),
+            HirExprKind::Assign(a) => {
+                if a.target.local_root().is_none() {
+                    self.charge_leaving(&a.value);
+                }
+            }
+            // A struct's fields are read back through field reads, which no
+            // origin follows: the handle leaves the frame's tracking here.
+            HirExprKind::StructInit(s) => {
+                for field in &s.fields {
+                    self.charge_leaving(&field.value);
+                }
+            }
             _ => {}
         }
         walk_hir_expr(self, expr);
@@ -177,13 +239,51 @@ impl<'a> ExceptionVisitor<'a> {
     /// Resolve `fid`'s declared `!` set and run the coverage check. The set
     /// and name are cloned so the loop can borrow `self` mutably without
     /// holding the `self.program` borrow `callee` carries (the sets are tiny).
-    fn check_callee_throws(&mut self, fid: FunctionId, span: axle_diagnostics::Span) {
+    fn check_callee_throws(&mut self, fid: FunctionId, span: Span, site: ChargeSite) {
         let Some(callee) = self.program.try_function(fid) else {
             return;
         };
         let throws = callee.throws.clone();
         let callee_name = callee.name.clone();
-        self.check_throws_set(&throws, &callee_name, span);
+        self.check_throws_set(&throws, &callee_name, span, site);
+    }
+
+    fn is_async_fn(&self, fid: FunctionId) -> bool {
+        self.program.try_function(fid).is_some_and(|f| f.is_async)
+    }
+
+    /// Charge, at the verb consuming `handle`, the `!` sets of the launches
+    /// it was minted by. A plain call consumed on the spot was charged at the
+    /// call already, under the same catch frames.
+    fn charge_consumed(&mut self, handle: &HirExpr, span: Span) {
+        if let HirExprKind::Call(c) = &handle.kind {
+            if self
+                .callee_fid(&c.target)
+                .is_some_and(|fid| !self.is_async_fn(fid))
+            {
+                return;
+            }
+        }
+        for fid in self.origins.minters(self.program, self.indices, handle) {
+            self.check_callee_throws(fid, span, ChargeSite::Consumed);
+        }
+    }
+
+    /// Charge, against the function's own `!` set, the launches a handle
+    /// held in `value` was minted by, when `value` leaves the frame.
+    fn charge_leaving(&mut self, value: &HirExpr) {
+        if !carries_handle(&value.ty) {
+            return;
+        }
+        for fid in self.origins.minters(self.program, self.indices, value) {
+            self.check_callee_throws(fid, value.span, ChargeSite::Leaving);
+        }
+    }
+
+    fn charge_each_leaving(&mut self, values: &[HirExpr]) {
+        for value in values {
+            self.charge_leaving(value);
+        }
     }
 
     /// A call through a trait-typed receiver has no single static callee, but
@@ -191,12 +291,7 @@ impl<'a> ExceptionVisitor<'a> {
     /// implementer must honour. Checking it keeps a checked exception from
     /// crossing a trait-typed call unhandled (total non-silence), though the
     /// concrete body is selected only at runtime by `__type_id`.
-    fn check_trait_method_throws(
-        &mut self,
-        trait_id: TypeId,
-        method_index: u32,
-        span: axle_diagnostics::Span,
-    ) {
+    fn check_trait_method_throws(&mut self, trait_id: TypeId, method_index: u32, span: Span) {
         let (throws, callee_name) = {
             let HirTypeDef::Trait { methods, name, .. } = self.program.type_def(trait_id) else {
                 return;
@@ -209,18 +304,20 @@ impl<'a> ExceptionVisitor<'a> {
                 format!("{}.{}", name, contract.name),
             )
         };
-        self.check_throws_set(&throws, &callee_name, span);
+        self.check_throws_set(&throws, &callee_name, span, ChargeSite::Call);
     }
 
     /// Coverage check for every exception in a declared `!` throws set: each
     /// must be caught by an active frame or declared in the enclosing
-    /// function's own `!` set. Shared by the direct-call / `new` paths and the
-    /// trait-dispatch path, so one rule governs static and dynamic callees.
+    /// function's own `!` set — the own set alone where a handle leaves the
+    /// function. Shared by the direct-call / `new` paths, the trait-dispatch
+    /// path and the handle paths, so one rule governs every callee.
     fn check_throws_set(
         &mut self,
         throws: &[HirType],
         callee_name: &str,
-        span: axle_diagnostics::Span,
+        span: Span,
+        site: ChargeSite,
     ) {
         for thrown in throws {
             let Some(name) = type_name(self.program, thrown) else {
@@ -233,14 +330,23 @@ impl<'a> ExceptionVisitor<'a> {
             // cannot disagree about which class they mean. The name the
             // diagnostic reports comes from the callee's declared throws.
             let (id_chain, _) = thrown_chains(self.program, thrown);
-            if !is_covered_chain(&id_chain, self.own, &self.catch_stack) {
-                self.errors
-                    .push(SemanticError::unhandled_exception_from_call(
-                        user_facing_callee(callee_name),
-                        &name,
-                        span,
-                    ));
+            let frames: &[HashSet<TypeId>] = match site {
+                ChargeSite::Call | ChargeSite::Consumed => &self.catch_stack,
+                ChargeSite::Leaving => &[],
+            };
+            if is_covered_chain(&id_chain, self.own, frames) {
+                continue;
             }
+            let callee = user_facing_callee(callee_name);
+            self.errors.push(match site {
+                ChargeSite::Call => {
+                    SemanticError::unhandled_exception_from_call(callee, &name, span)
+                }
+                ChargeSite::Consumed => {
+                    SemanticError::unhandled_exception_from_await(callee, &name, span)
+                }
+                ChargeSite::Leaving => SemanticError::handle_exception_escapes(callee, &name, span),
+            });
         }
     }
 
@@ -253,15 +359,9 @@ impl<'a> ExceptionVisitor<'a> {
     /// fact, and a consumer that assumed it empty would let the exception
     /// cross `new Foo()` unattested. A class with neither (no throwing
     /// constructor) is a no-op.
-    fn check_ctor_throws(&mut self, class: TypeId, span: axle_diagnostics::Span) {
-        let fid = self
-            .indices
-            .constructors
-            .get(&class)
-            .copied()
-            .or_else(|| self.class_facts(class)?.handle_ctor);
-        if let Some(fid) = fid {
-            self.check_callee_throws(fid, span);
+    fn check_ctor_throws(&mut self, class: TypeId, span: Span) {
+        if let Some(fid) = handle_origins::ctor_fid(self.program, self.indices, class) {
+            self.check_callee_throws(fid, span, ChargeSite::Call);
         }
     }
 
@@ -273,17 +373,6 @@ impl<'a> ExceptionVisitor<'a> {
     fn enclosing_base_ctor(&self) -> Option<FunctionId> {
         let base = (*self.indices.class_bases.get(&self.enclosing_class?)?)?;
         self.indices.constructors.get(&base).copied()
-    }
-
-    /// The facts of `class`, or `None` for an id this program has no entry
-    /// for. A `.get`, not [`HirProgram::type_def`]'s `expect`: this check also
-    /// runs over a program reached through `analyze_recovering`, where an id
-    /// on a poisoned node is not guaranteed to have been minted here.
-    fn class_facts(&self, class: TypeId) -> Option<&'a axle_hir::ClassFacts> {
-        self.program
-            .types
-            .get(class.0 as usize)
-            .and_then(|(_, def)| def.class_facts())
     }
 
     /// Reject a catch target that does not derive from `Exception` —
@@ -355,15 +444,7 @@ impl<'a> ExceptionVisitor<'a> {
     /// (no static signature) or when the requested method index
     /// is out of range — those targets behave as throws-free.
     fn callee_fid(&self, target: &HirCallTarget) -> Option<FunctionId> {
-        match target {
-            // O(1) ctor index (a `Constructor` has no positional method
-            // slot the shared resolver indexes).
-            HirCallTarget::Constructor(class) => self.indices.constructors.get(class).copied(),
-            // `Function` / `Method` (+ everything else → `None`, incl. a
-            // trait call whose throws-clause is a union resolved at the
-            // dispatch table) route through the canonical resolver.
-            _ => self.program.resolve_call_fid(target),
-        }
+        handle_origins::call_fid(self.program, self.indices, target)
     }
 }
 
@@ -374,6 +455,76 @@ mod tests {
     use axle_hir::TypeId;
 
     use super::is_covered_chain;
+    use crate::error::ErrorCode;
+    use crate::tests::analyze_code_recovering;
+
+    const BOOM: &str = "use std::lang::IllegalStateException;\n\
+                        fn boom(v : i32) : i32 ! IllegalStateException {\n\
+                            if (v > 0) { throw IllegalStateException(\"x\"); }\n\
+                            return v;\n\
+                        }\n\
+                        async fn later(v : i32) : i32 ! IllegalStateException {\n\
+                            await Async::sleep(0);\n\
+                            return boom(v);\n\
+                        }\n";
+
+    fn e0005_count(body: &str) -> usize {
+        let (_hir, errors) = analyze_code_recovering(&format!("{BOOM}{body}"));
+        errors.iter().filter(|e| e.code == ErrorCode::E0005).count()
+    }
+
+    /// The task raises where its handle is awaited, so a `try` around the
+    /// `await` alone covers it — the launch outside the `try` is not charged.
+    #[test]
+    fn test_exception_check_try_around_the_await_covers_a_spawned_throw() {
+        let body = "fn main() : i32 {\n\
+                        let f : Future<i32> = spawn boom(1);\n\
+                        try { return await f; } catch e : IllegalStateException { return 0; }\n\
+                    }\n";
+        assert_eq!(e0005_count(body), 0);
+    }
+
+    /// The await outside any `try` of a function declaring nothing is the
+    /// unhandled site, whatever covered the launch.
+    #[test]
+    fn test_exception_check_await_outside_the_launching_try_emits_e0005() {
+        let body = "fn main() : i32 {\n\
+                        let f : Future<i32>;\n\
+                        try { f = spawn boom(0); } catch e : IllegalStateException { f = spawn boom(-1); }\n\
+                        return await f;\n\
+                    }\n";
+        assert_eq!(e0005_count(body), 1);
+    }
+
+    /// A handle returned out of the `try` that launched it raises in the
+    /// caller, out of the `catch`'s reach: the function must declare it — for a
+    /// task and for an `async fn` call alike.
+    #[test]
+    fn test_exception_check_handle_returned_out_of_its_try_emits_e0005() {
+        let body = "fn task() : Future<i32> {\n\
+                        try { let f : Future<i32> = spawn boom(1); return f; }\n\
+                        catch e : IllegalStateException { }\n\
+                        return spawn boom(0);\n\
+                    }\n\
+                    fn machine() : Future<i32> {\n\
+                        try { let f : Future<i32> = later(1); return f; }\n\
+                        catch e : IllegalStateException { }\n\
+                        return later(0);\n\
+                    }\n\
+                    fn main() : i32 { return 0; }\n";
+        assert_eq!(e0005_count(body), 4);
+    }
+
+    /// A function declaring what its returned handle may raise is the
+    /// `HttpClient::getAsync` shape, and is clean.
+    #[test]
+    fn test_exception_check_handle_returned_under_a_declared_set_is_clean() {
+        let body = "fn task() : Future<i32> ! IllegalStateException {\n\
+                        return spawn boom(1);\n\
+                    }\n\
+                    fn main() : i32 ! IllegalStateException { return await task(); }\n";
+        assert_eq!(e0005_count(body), 0);
+    }
 
     /// Build an id-chain from raw `TypeId` numbers (most-derived first),
     /// the shape `thrown_chains` produces for its id projection.

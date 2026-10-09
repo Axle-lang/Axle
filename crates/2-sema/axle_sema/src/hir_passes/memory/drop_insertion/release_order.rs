@@ -21,7 +21,7 @@ use axle_hir::{CleanupSetId, HirExprKind, HirFunction, HirStmt, HirStmtKind, Hir
 use axle_hir::visitor;
 
 use super::scope::CleanupEntry;
-use super::Walker;
+use super::{terminates, Walker};
 
 impl Walker<'_> {
     /// The one door an exit batch passes through before it is emitted: read the
@@ -33,7 +33,17 @@ impl Walker<'_> {
     /// caller that looped over its entries directly would read whichever batch
     /// was emitted last, and a release wrongly held `RuledOut` emits no free at
     /// all: the object leaks, and nothing goes red.
-    pub(super) fn batch(&mut self, entries: Vec<CleanupEntry>) -> Vec<CleanupEntry> {
+    ///
+    /// The batch is cut after the first `defer` that leaves the frame, which is
+    /// where the emitter stops ([`Self::push_entry`]). A co-owner whose release
+    /// sits past that cut is never emitted, so counting it would rule out a
+    /// release that is then the last one run.
+    pub(super) fn batch(&mut self, mut entries: Vec<CleanupEntry>) -> Vec<CleanupEntry> {
+        let reached = entries
+            .iter()
+            .position(|e| matches!(e, CleanupEntry::Defer(body) if terminates::stmt_exits(body)))
+            .map_or(entries.len(), |at| at + 1);
+        entries.truncate(reached);
         self.mark_release_order(&entries);
         entries
     }
@@ -174,5 +184,52 @@ impl AliasRoots<'_> {
                 .local_tys
                 .get(&local)
                 .is_some_and(|ty| matches!(ty.peel_nullable(), HirType::HeapShared(_)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+
+    use super::*;
+    use crate::hir_passes::memory::drop_insertion::test_support::Fixture;
+
+    fn release(id: u32) -> CleanupEntry {
+        CleanupEntry::Release(LocalId::new(id))
+    }
+
+    fn returning_defer() -> CleanupEntry {
+        CleanupEntry::Defer(Box::new(HirStmt::new(
+            HirStmtKind::Return(None),
+            Span::new(0, 1),
+        )))
+    }
+
+    /// `a` aliases `b`, so `a`'s release is ruled out whenever `b`'s follows it.
+    fn aliasing_walker(fx: &mut Fixture) -> Walker<'_> {
+        let mut w = Fixture::walker(fx);
+        w.shared_roots.insert(LocalId::new(0), LocalId::new(1));
+        w
+    }
+
+    /// Control: with nothing leaving the frame, the co-owner that follows rules
+    /// the earlier release out.
+    #[test]
+    fn test_batch_rules_out_a_release_a_co_owner_follows() {
+        let mut fx = Fixture::new();
+        let mut w = aliasing_walker(&mut fx);
+        w.batch(vec![release(0), release(1)]);
+        assert!(w.ruled_out.contains(&LocalId::new(0)));
+    }
+
+    /// The co-owner sits past a `defer` that returns, so it is never emitted:
+    /// the release before the `defer` is the last one run and keeps its test.
+    #[test]
+    fn test_batch_does_not_count_a_co_owner_past_a_leaving_defer() {
+        let mut fx = Fixture::new();
+        let mut w = aliasing_walker(&mut fx);
+        let emitted = w.batch(vec![release(0), returning_defer(), release(1)]);
+        assert_eq!(emitted.len(), 2, "the batch ends at the leaving defer");
+        assert!(w.ruled_out.is_empty());
     }
 }

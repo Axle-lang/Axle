@@ -108,10 +108,31 @@ pub(super) fn scoped_items(
                     &export_placeholders(export),
                 ));
             }
+            out.extend(compiler_static_items(namespace_text, snippets));
             return out;
         }
     }
     out
+}
+
+/// The statics the compiler lowers itself on `namespace_text`
+/// ([`naming::COMPILER_STATICS`]): no export describes them, so the stdlib
+/// walk above cannot find them.
+fn compiler_static_items(namespace_text: &str, snippets: bool) -> Vec<CompletionItem> {
+    naming::COMPILER_STATICS
+        .iter()
+        .filter(|s| s.receiver == namespace_text)
+        .map(|s| {
+            let item = CompletionItem {
+                label: s.method.to_string(),
+                kind: Some(CompletionItemKind::METHOD),
+                detail: Some(s.doc.to_string()),
+                ..Default::default()
+            };
+            let params: Vec<String> = s.params.iter().map(|p| p.to_string()).collect();
+            apply_call_snippet(item, snippets, s.method, &params)
+        })
+        .collect()
 }
 
 /// The function export backing a stdlib class method `Class.method`, or
@@ -138,4 +159,26 @@ fn export_placeholders(f: &HirFunctionExport) -> Vec<String> {
         return f.param_names.clone();
     }
     (0..f.params.len()).map(|i| format!("p{}", i + 1)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_compiler_static_items_thread_offers_run() {
+        let items = compiler_static_items(naming::THREAD_TYPE_NAME, false);
+        assert!(items.iter().any(|i| i.label == naming::THREAD_RUN_METHOD));
+    }
+
+    #[test]
+    fn test_compiler_static_items_async_offers_all() {
+        let items = compiler_static_items(naming::ASYNC_RECEIVER_NAME, false);
+        assert!(items.iter().any(|i| i.label == naming::ASYNC_ALL_METHOD));
+    }
+
+    #[test]
+    fn test_compiler_static_items_other_class_offers_nothing() {
+        assert!(compiler_static_items("Path", false).is_empty());
+    }
 }

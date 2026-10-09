@@ -173,6 +173,7 @@ program's**: each allocation pays a call and two atomics, so measure time with
 the flag off and shape with it on. A build without the flag costs nothing at
 all — the counting is compiled in, not switched on at runtime. And what the
 runtime allocates **internally** is not in the tally: a `Shared<T>` block, the
+argument block a `spawn` hands its task, a task's stack, a coroutine frame, the
 string a long interpolation is assembled into. A program whose memory is all of
 that kind reports `allocs=0` — not allocation-free, allocation-elsewhere.
 

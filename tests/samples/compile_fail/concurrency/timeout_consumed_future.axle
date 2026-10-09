@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0510
+// `Future<T>` is one-shot, and `.timeout(ms)` consumes it like `await`: the
+// second consumption is rejected whichever verb spells it.
+
+fn work() : i32 {
+    return 42;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = spawn work();
+    let a : i32 = f.timeout(2000);
+    let b : i32 = f.timeout(2000);
+    return a + b;
+}

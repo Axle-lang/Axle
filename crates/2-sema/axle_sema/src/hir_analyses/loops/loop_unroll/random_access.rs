@@ -260,12 +260,11 @@ fn walk_expr_children<'a>(e: &'a HirExpr, f: &mut dyn FnMut(&'a HirExpr)) {
             f(value);
             f(count);
         }
-        HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) | HirExprKind::Spawn(inner) => {
-            f(inner)
-        }
+        HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => f(inner),
+        HirExprKind::Spawn(spawn) => f(&spawn.call),
         HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => f(inner),
         HirExprKind::Await(a) => f(&a.future),
-        HirExprKind::TaskIsAlive(t) | HirExprKind::FutureIsDone(t) => f(t),
+        HirExprKind::HandleIsDone(t) | HirExprKind::HandleIsAlive(t) => f(t),
         HirExprKind::AwaitTimeout(at) => {
             f(&at.future);
             f(&at.millis);

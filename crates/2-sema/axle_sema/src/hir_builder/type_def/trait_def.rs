@@ -153,7 +153,8 @@ fn delegate_body(method: &TraitMethod, g: &str, span: Span) -> AstBlock {
 /// Restricted to single-method traits: a branch `Type => body` names no
 /// method, so a multi-method trait cannot say which body answers which.
 /// **Nothing of such a table survives** — `lower_decls` applies the same
-/// one-method test to bound satisfaction. An
+/// one-method test to bound satisfaction, and refuses the declaration with
+/// E0771 so the dropped table is never silent. An
 /// `Expr` / `Block` / `Delegate` branch becomes a dispatchable method; an
 /// `unsupported` branch is skipped (it satisfies a bound but is not callable).
 /// A branch whose receiver type does not resolve is not dispatchable either,

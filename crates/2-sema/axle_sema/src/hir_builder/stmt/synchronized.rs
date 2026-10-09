@@ -1,31 +1,95 @@
-//! `synchronized (lock) { … }` — the lock operand (when written) and the body
-//! are lowered independently; whether a lock is present is the HIR's
-//! `Option`, so codegen branches on the node rather than on a flag.
+//! `synchronized (lock) { … }` — the lock operand and the body are lowered
+//! independently. The lock is a required expression, so the HIR node always
+//! carries one and codegen needs no missing-lock branch.
 
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirStmt, HirStmtKind, HirSynchronizedStmt};
+use axle_hir::{HirExprKind, HirStmt, HirStmtKind, HirSynchronizedStmt, HirType, MonitorExclusion};
 
 use super::block;
+use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
 
 pub(crate) fn synchronized(
     ctx: &mut LowerCtx,
-    lock: Option<&AstExpression>,
+    lock: &AstExpression,
     body: &AstBlock,
     span: Span,
 ) -> HirStmt {
-    let lock_hir = lock.map(|l| expr::convert_expression(ctx, l));
+    let lock_hir = expr::convert_expression(ctx, lock);
+    // The monitor is keyed on the address this operand names, so an operand
+    // that names none must be refused: codegen's `as_ptr_or_spill` would spill
+    // the value into a slot of its own and take the block on that temporary,
+    // which excludes nothing while reading as though it did.
+    //
+    // Two shapes reach that dead end. A value with no address at all — an
+    // integer, a `string`, an array slot. And a stdlib lock object, which is
+    // the trap worth naming: its type *is* a reference, so the type check alone
+    // lets it through, while the value it lowers to is the `i64` handle. That
+    // one keys on the handle rather than on the lock the object's own `lock()`
+    // takes. An operand that already failed to lower is reported where it
+    // failed — both placeholders are tested, as `await_expr` does.
+    if !matches!(lock_hir.kind, HirExprKind::Error)
+        && !matches!(lock_hir.ty, HirType::Error)
+        && (is_stdlib_handle(&lock_hir.ty, ctx)
+            || is_value_type(&lock_hir.ty, ctx)
+            || !lock_hir.ty.is_escapable_ref())
+    {
+        let found = ctx.pretty_type(&lock_hir.ty);
+        ctx.err(SemanticError::synchronized_operand_not_a_reference(
+            &found, span,
+        ));
+    }
     let body_hir = block::convert(ctx, body);
     HirStmt::new(
         HirStmtKind::Synchronized(HirSynchronizedStmt {
             lock: lock_hir,
             body: body_hir,
+            // Absorbed rather than restated: `monitor_exclusion` overwrites it,
+            // and a literal here would freeze today's default against a later
+            // one.
+            exclusion: MonitorExclusion::default(),
         }),
         span,
     )
+}
+
+/// `true` when `ty` is a stdlib class whose value is an `i64` handle rather than
+/// an address — `ReentrantLock`, `ReadWriteLock`, `Semaphore` and the rest.
+///
+/// Such a class's type is still `User(_)`, so [`HirType::is_escapable_ref`]
+/// answers `true` for it and the type check alone would let it through: only
+/// the program's handle-class set knows the value is not a pointer.
+fn is_stdlib_handle(ty: &HirType, ctx: &LowerCtx) -> bool {
+    let bare = match ty {
+        HirType::Nullable(inner) => inner.as_ref(),
+        other => other,
+    };
+    match bare {
+        // A handle class's reference is still `User(_)`, but its value is the
+        // `i64` handle, so the monitor would key on a temporary holding it.
+        HirType::User(id) => ctx.program.stdlib_handle_classes.contains(id),
+        _ => false,
+    }
+}
+
+/// `true` when `ty` is a **value type** — a `struct` or an `enum` — whose value
+/// is the aggregate itself rather than an address.
+///
+/// `is_escapable_ref` answers `true` for every `User(_)`, because it was written
+/// for the parameter-ABI question ("may this reference outlive the call"), not
+/// for "does this operand name a stable object". A value type is not an
+/// address, so `synchronized (someStructValue)` would spill the aggregate into a
+/// temporary and take the monitor on that — the very dead end this check
+/// exists to refuse.
+fn is_value_type(ty: &HirType, ctx: &LowerCtx) -> bool {
+    let bare = match ty {
+        HirType::Nullable(inner) => inner.as_ref(),
+        other => other,
+    };
+    matches!(bare, HirType::User(id) if ctx.program.is_value_type(*id))
 }
 
 #[cfg(test)]
@@ -40,13 +104,13 @@ mod tests {
     }
 
     #[test]
-    fn synchronized_with_lock() {
+    fn synchronized_carries_the_lock_expression() {
         let mut ctx = LowerCtx::new();
         let lock = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
-        let s = synchronized(&mut ctx, Some(&lock), &AstBlock::empty(sp()), sp());
+        let s = synchronized(&mut ctx, &lock, &AstBlock::empty(sp()), sp());
         let HirStmtKind::Synchronized(HirSynchronizedStmt { lock, .. }) = s.kind else {
-            panic!();
+            panic!("a `synchronized` lowering produces HirStmtKind::Synchronized");
         };
-        assert!(lock.is_some());
+        assert!(matches!(lock.kind, axle_hir::HirExprKind::IntLiteral(1)));
     }
 }

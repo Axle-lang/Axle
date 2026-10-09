@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// `Thread.isAlive()` — the non-blocking liveness peek, and the fact that it does
+// not consume the handle. Both answers are pinned against a body that cannot
+// have finished on its own: `park` spins on `release` and returns only once
+// main has set it, so a `false` before that point is the peek being wrong, not
+// the thread being fast.
+//
+// exit codes:
+//  1 — isAlive() answered false for a body that was provably still running
+//  2 — the second peek answered false, i.e. the first one consumed the handle
+//  3 — isAlive() answered true after the join
+use std::concurrent::{AtomicI32, Thread};
+use std::lang::IllegalStateException;
+
+fn park(started : AtomicI32, release : AtomicI32) : void {
+    started.incrementAndGet();
+    let open : i32 = release.get();
+    while (open == 0) {
+        open = release.get();
+    }
+}
+
+fn main() : i32 ! IllegalStateException {
+    let started : AtomicI32 = new AtomicI32(0);
+    let release : AtomicI32 = new AtomicI32(0);
+    let t : Thread = Thread::run(park, started, release);
+
+    let began : i32 = started.get();
+    while (began == 0) {
+        began = started.get();
+    }
+
+    // Peeking twice is legal: the peek reads the handle, it does not spend it.
+    if (!t.isAlive()) {
+        return 1;
+    }
+    if (!t.isAlive()) {
+        return 2;
+    }
+
+    release.incrementAndGet();
+    t.join();
+
+    if (t.isAlive()) {
+        return 3;
+    }
+    return 0;
+}

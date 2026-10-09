@@ -57,7 +57,7 @@ What "copy a slot" means is decided by sema and stamped as `copy_inc`:
 | Element type `T` | Copy | `copy_inc` | Result teardown |
 |---|---|---|---|
 | scalar (`i8..i64`, `f32`/`f64`, `bool`, `char`) | byte copy | `None` | bare `free(buf)` |
-| `Task<T>` / `Future<T>` handle | byte copy (a plain handle value) | `None` | bare `free(buf)` |
+| `Future<T>` handle | byte copy (a plain handle value) | `None` | bare `free(buf)` |
 | `string` (plain / borrowed) | pointer copy, borrowed | `None` | bare `free(buf)`, payloads untouched |
 | `Shared<U>` | pointer copy **+ `RefcountInc` per slot** | `Some(class of U)` | `FreeArray { RefcountDec(class) }` |
 | trait object (`dyn Trait`) | pointer copy; box conservatively leaked | `None` | bare `free(buf)` |

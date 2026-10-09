@@ -2,18 +2,14 @@
 // A spawned function that returns a composite (struct) type AND throws
 // must not leak the result box.
 //
-// Boxing unconditionally would leak: `box_composite_result` allocates a
-// heap box via `axle_raw_alloc`, and the runtime discards a return value
-// produced under an in-flight exception without freeing it — a
-// deterministic, unbounded leak. The thunk therefore polls
-// `axle_has_exception()` before boxing: on an exception it returns
-// `i64 0` without allocating, and the join-side post-call poll catches
-// the exception normally.
+// The runtime discards a value returned under an in-flight exception, so the
+// thunk polls `axle_has_exception()` before boxing and returns `i64 0`
+// unallocated; the await-side poll then raises the exception.
 //
 // exit codes:
 //   1 — the non-throwing composite spawn lost its value
-//   2 — the throwing composite spawn did not surface the exception at join
-//   3 — the join returned instead of throwing
+//   2 — the throwing composite spawn did not surface the exception at the await
+//   3 — the await returned instead of throwing
 
 struct Pair {
     a : i32;
@@ -31,17 +27,17 @@ fn boom_pair() : Pair ! ArithmeticException {
 
 fn main() : i32 {
     // Non-throwing composite spawn must still hand back its value.
-    let ok : Task<Pair> = spawn make_pair(3, 7);
-    let p : Pair = ok.join();
+    let ok : Future<Pair> = spawn make_pair(3, 7);
+    let p : Pair = await ok;
     if (p.a + p.b != 10) {
         return 1;
     }
 
-    // Throwing composite spawn must surface the exception at the join site.
+    // Throwing composite spawn must surface the exception at the await site.
     try {
-        let bad : Task<Pair> = spawn boom_pair();
-        let _ : Pair = bad.join();
-        return 3; // unreachable: join must throw
+        let bad : Future<Pair> = spawn boom_pair();
+        let _ : Pair = await bad;
+        return 3; // unreachable: await must throw
     } catch e : ArithmeticException {
         return 0;
     }

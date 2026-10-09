@@ -1,0 +1,362 @@
+// EXPECTED_EXIT: 0
+// Crew fan-out — a standing crew of 11 workers and the caller, woken and
+// collected through two semaphores, the shape of every per-frame fan-out
+// (smalt's `WorkerPool` is this program with a job table in front).
+//
+//   crew_fanout                          every variant
+//   crew_fanout <thread|task> <spins>    one variant
+//   crew_fanout check                    thread and task at spins 0, exit 1 on a miss
+//
+// Any of the words above may be followed by `fine`, which asks the process for
+// a 1 ms timer resolution first (the timeBeginPeriod(1) a program with a window
+// sets); it does nothing off Windows.
+//
+// thread : the crew is started with Thread::run — a plain frame per worker.
+// task   : the crew is spawned — a parked task per worker.
+// spins  : tryAcquire attempts a waiter makes before it falls back to acquire.
+//
+// Per variant it prints the mean and worst empty fan-out (the two handoffs
+// and nothing else), the mean loaded pass (each share a fixed number of steps),
+// how many shares ran at once, how late the caller saw the last share end, and
+// how many OS threads the 11 workers live on (read once, as each starts).
+//
+// `check` is the manual guard for the crew wait paths: it fails when the mean
+// empty fan-out reaches EMPTY_LIMIT_US, the mean loaded pass reaches
+// LOADED_LIMIT_US, the caller sees the end LATE_LIMIT_US late or more, or the
+// task crew starts on fewer OS threads than the pool can give it (one carrier is
+// the caller's, so at most one fewer than the processors). Timings on a shared
+// runner are not a fact, so this is run by hand on a quiet machine and is not
+// part of CI. Set AXLE_CARRIERS to the pool you mean to check against only if it
+// is not the processor count.
+//
+// Without `fine` it runs at the process's default timer resolution, which is
+// what a program without a window gets. On Windows that makes a 1 ms sleep last
+// ~15.6 ms.
+//
+// The reference to compare against is the same crew on a kernel semaphore under
+// kernel threads, 11 workers on 11 threads: a wake that costs one kernel
+// handoff, whatever the timer resolution.
+
+use std::concurrent::{ AtomicBoolean, AtomicI32, Semaphore, Thread };
+use std::lang::{ IllegalStateException, InterruptedException, IndexOutOfBoundsException, ParseException };
+use std::sys::process::{ argAt };
+use std::sys::sysinfo::cpuCount;
+use std::time::monotonicNanos;
+
+@target(os = windows)
+extern "C" from "winmm" {
+    fn timeBeginPeriod(ms : i32) : i32;
+}
+
+@target(os = windows)
+fn fineTimer() : void {
+    let r : i32 = timeBeginPeriod(1);
+}
+
+@target(os = linux)
+fn fineTimer() : void {
+}
+
+@target(os = macos)
+fn fineTimer() : void {
+}
+
+@target(os = windows)
+extern "C" fn GetCurrentThreadId() : i32;
+
+@target(os = linux)
+extern "C" fn gettid() : i32;
+
+@target(os = windows)
+fn osThread() : i32 {
+    return GetCurrentThreadId();
+}
+
+@target(os = linux)
+fn osThread() : i32 {
+    return gettid();
+}
+
+const SHARES : i32 = 12;
+const EMPTY_PASSES : i32 = 200;
+const BUSY_PASSES : i32 = 60;
+const SHARE_STEPS : i32 = 200000;
+
+const EMPTY_LIMIT_US : i64 = 50;
+const LOADED_LIMIT_US : i64 = 400;
+const LATE_LIMIT_US : i64 = 50;
+
+class Report {
+    pub emptyUs : i64,
+    pub worstUs : i64,
+    pub busyUs : i64,
+    pub par : i64,
+    pub lateUs : i64,
+    pub homes : i32,
+
+    constructor(emptyUs : i64, worstUs : i64, busyUs : i64, par : i64, lateUs : i64, homes : i32) {
+        self.emptyUs = emptyUs;
+        self.worstUs = worstUs;
+        self.busyUs = busyUs;
+        self.par = par;
+        self.lateUs = lateUs;
+        self.homes = homes;
+    }
+}
+
+class Crew {
+    pub begin : Semaphore = new Semaphore(0),
+    pub ended : Semaphore = new Semaphore(0),
+    pub ticket : AtomicI32 = new AtomicI32(0),
+    pub work : AtomicI32 = new AtomicI32(0),
+    pub alive : AtomicBoolean = new AtomicBoolean(true),
+    pub spins : i32,
+    pub home : i32[],
+    pub t0 : i64[],
+    pub t1 : i64[],
+    pub sink : i64[],
+
+    constructor(spins : i32) {
+        self.spins = spins;
+        self.home = malloc<i32>(SHARES);
+        self.t0 = malloc<i64>(SHARES);
+        self.t1 = malloc<i64>(SHARES);
+        self.sink = malloc<i64>(SHARES);
+    }
+}
+
+fn takePermit(s : Semaphore, spins : i32) : void {
+    for (i of 0..spins) {
+        if (s.tryAcquire()) {
+            return;
+        }
+    }
+    let got : bool = false;
+    while (!got) {
+        try {
+            s.acquire();
+            got = true;
+        } catch e : InterruptedException {
+            got = false;
+        }
+    }
+}
+
+fn runShare(c : Crew, share : i32) : void {
+    c.t0[share] = monotonicNanos();
+    let acc : i64 = 0;
+    for (i of 0..c.work.get()) {
+        acc = acc + ((i as i64) * 7) % 13;
+    }
+    c.sink[share] = acc;
+    c.t1[share] = monotonicNanos();
+}
+
+fn crewLoop(c : Crew, me : i32) : i32 {
+    c.home[me] = osThread();
+    while (true) {
+        takePermit(c.begin, c.spins);
+        if (!c.alive.get()) {
+            return 0;
+        }
+        runShare(c, c.ticket.incrementAndGet());
+        c.ended.release();
+    }
+    return 0;
+}
+
+fn pass(c : Crew, work : i32) : void {
+    c.work.set(work);
+    c.ticket.set(0);
+    for (i of 0..(SHARES - 1)) {
+        c.begin.release();
+    }
+    runShare(c, 0);
+    for (i of 0..(SHARES - 1)) {
+        takePermit(c.ended, c.spins);
+    }
+}
+
+fn distinctHomes(c : Crew) : i32 {
+    let n : i32 = 0;
+    for (k of 0..(SHARES - 1)) {
+        let seen : bool = false;
+        for (j of 0..k) {
+            if (c.home[j] == c.home[k]) {
+                seen = true;
+            }
+        }
+        if (!seen) {
+            n = n + 1;
+        }
+    }
+    return n;
+}
+
+fn measure(kind : string, spins : i32) : Report ! IllegalStateException {
+    let c : Crew = new Crew(spins);
+    let threads : Thread[11];
+    let tasks : Future<i32>[11];
+    for (i of 0..(SHARES - 1)) {
+        if (kind == "thread") {
+            threads[i] = Thread::run(crewLoop, c, i);
+        } else {
+            tasks[i] = spawn crewLoop(c, i);
+        }
+    }
+    for (w of 0..20) {
+        pass(c, 0);
+    }
+
+    let e0 : i64 = monotonicNanos();
+    let worst : i64 = 0;
+    for (r of 0..EMPTY_PASSES) {
+        let s : i64 = monotonicNanos();
+        pass(c, 0);
+        let d : i64 = monotonicNanos() - s;
+        if (d > worst) {
+            worst = d;
+        }
+    }
+    let emptyUs : i64 = (monotonicNanos() - e0) / (EMPTY_PASSES as i64) / 1000;
+
+    let b0 : i64 = monotonicNanos();
+    let parSum : i64 = 0;
+    let lagSum : i64 = 0;
+    for (r of 0..BUSY_PASSES) {
+        pass(c, SHARE_STEPS);
+        let seen : i64 = monotonicNanos();
+        let first : i64 = c.t0[0];
+        let last : i64 = c.t1[0];
+        let busy : i64 = 0;
+        for (k of 0..SHARES) {
+            busy = busy + (c.t1[k] - c.t0[k]);
+            if (c.t0[k] < first) {
+                first = c.t0[k];
+            }
+            if (c.t1[k] > last) {
+                last = c.t1[k];
+            }
+        }
+        parSum = parSum + (busy * 100) / (last - first);
+        lagSum = lagSum + (seen - last);
+    }
+    let busyUs : i64 = (monotonicNanos() - b0) / (BUSY_PASSES as i64) / 1000;
+    let par : i64 = parSum / (BUSY_PASSES as i64);
+    let report : Report = new Report(
+        emptyUs,
+        worst / 1000,
+        busyUs,
+        par,
+        lagSum / (BUSY_PASSES as i64) / 1000,
+        distinctHomes(c));
+
+    c.alive.set(false);
+    for (i of 0..(SHARES - 1)) {
+        c.begin.release();
+    }
+    for (i of 0..(SHARES - 1)) {
+        if (kind == "thread") {
+            threads[i].join();
+        } else {
+            let d : i32 = await tasks[i];
+        }
+    }
+    return report;
+}
+
+fn show(kind : string, spins : i32, r : Report) : void {
+    println("${kind} spins=${spins}: empty ${r.emptyUs} us (worst ${r.worstUs})"
+        + " | loaded ${r.busyUs} us, x${r.par / 100}.${r.par % 100} at once,"
+        + " caller sees the end +${r.lateUs} us"
+        + " | workers on ${r.homes}/11 OS threads");
+}
+
+fn below(what : string, got : i64, limit : i64) : i32 {
+    if (got < limit) {
+        return 0;
+    }
+    println("FAIL ${what}: ${got} us, limit ${limit} us");
+    return 1;
+}
+
+fn threadsWanted() : i32 {
+    let wanted : i32 = cpuCount() - 1;
+    if (wanted > SHARES - 1) {
+        wanted = SHARES - 1;
+    }
+    if (wanted < 1) {
+        wanted = 1;
+    }
+    return wanted;
+}
+
+fn check() : i32 ! IllegalStateException {
+    let failed : i32 = 0;
+    let t : Report = measure("thread", 0);
+    show("thread", 0, t);
+    failed = failed + below("thread empty fan-out", t.emptyUs, EMPTY_LIMIT_US);
+    failed = failed + below("thread loaded pass", t.busyUs, LOADED_LIMIT_US);
+    failed = failed + below("thread caller late", t.lateUs, LATE_LIMIT_US);
+    let k : Report = measure("task", 0);
+    show("task", 0, k);
+    failed = failed + below("task empty fan-out", k.emptyUs, EMPTY_LIMIT_US);
+    failed = failed + below("task loaded pass", k.busyUs, LOADED_LIMIT_US);
+    failed = failed + below("task caller late", k.lateUs, LATE_LIMIT_US);
+    if (k.homes < threadsWanted()) {
+        println("FAIL task crew on ${k.homes} OS threads, wanted ${threadsWanted()}");
+        failed = failed + 1;
+    }
+    if (failed > 0) {
+        return 1;
+    }
+    println("crew_fanout check: every limit held");
+    return 0;
+}
+
+fn arg(i : i32) : string {
+    try {
+        return argAt(i);
+    } catch e : IndexOutOfBoundsException {
+        return "";
+    }
+}
+
+fn argInt(i : i32) : i32 {
+    try {
+        return arg(i).toI64() as i32;
+    } catch e : ParseException {
+        return 0;
+    }
+}
+
+fn hasWord(word : string) : bool {
+    for (i of 1..4) {
+        if (arg(i) == word) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn variant(kind : string, spins : i32) : void ! IllegalStateException {
+    show(kind, spins, measure(kind, spins));
+}
+
+fn main() : i32 ! IllegalStateException {
+    if (hasWord("fine")) {
+        fineTimer();
+    }
+    if (arg(1) == "check") {
+        return check();
+    }
+    if (arg(1) == "thread" || arg(1) == "task") {
+        variant(arg(1), argInt(2));
+        return 0;
+    }
+    variant("thread", 0);
+    variant("task", 0);
+    variant("thread", 20000);
+    variant("task", 20000);
+    return 0;
+}

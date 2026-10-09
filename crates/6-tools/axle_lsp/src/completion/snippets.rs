@@ -100,8 +100,8 @@ const SNIPPETS: &[(&str, &str, &str)] = &[
     ),
     (
         "spawn",
-        "let ${1:t} : Task<${2:i32}> = spawn ${3:work}(${4:args});\nlet ${5:result} : ${2:i32} = ${1:t}.join();$0",
-        "Spawn a worker thread + join the result.",
+        "let ${1:future} : Future<${2:i32}> = spawn ${3:work}(${4:args});\nlet ${5:result} : ${2:i32} = await ${1:future};$0",
+        "Spawn a future + await its result.",
     ),
     (
         "awaitall",

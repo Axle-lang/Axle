@@ -26,11 +26,11 @@ The synchronous form is mostly a convenience — a thin wrapper over `await gpu_
 
 | Construct | Backed by | Returns |
 |---|---|---|
-| `spawn fn(...)` | OS thread (shipped) | `Task<T>` |
+| `spawn fn(...)` | Stackful task (shipped) | `Future<T>` |
 | `async fn` + `await` | Coroutine state machine (shipped) | `Future<T>` |
 | `gpu_enqueue(fn, ...)` | GPU worker (spec) | `Future<T>` |
 
-The shipped `Task<T>` / `Future<T>` handle space ([`../concurrency/handle-space.md`](../concurrency/handle-space.md)) is the model `gpu_enqueue` would reuse — a GPU handle would slot in as one more `TaskEntry` variant consumed by `await`, keeping the awaiter side identical.
+The shipped `Future<T>` handle space ([`../concurrency/handle-space.md`](../concurrency/handle-space.md)) is the model `gpu_enqueue` would reuse — a GPU handle would slot in as one more `TaskEntry` variant consumed by `await`, keeping the awaiter side identical.
 
 ## Compiler changes — lexer/parser
 

@@ -132,8 +132,8 @@ mod tests {
 
     #[test]
     fn test_spawn_widen_value_unmatched_embeds_the_result_type() {
-        let msg = spawn_widen_value_unmatched("Task");
-        assert!(msg.contains("\"Task\""));
+        let msg = spawn_widen_value_unmatched("Future");
+        assert!(msg.contains("\"Future\""));
     }
 
     #[test]

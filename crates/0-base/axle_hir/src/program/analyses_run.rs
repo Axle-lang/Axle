@@ -88,6 +88,7 @@ analyses_run! {
         shared_weak_usage,
         template_body,
         intrinsic_lowering,
+        atomic_lowering,
         address_taken,
         /// The malloc / copy / free idiom has been folded into stamped
         /// [`crate::HirMallocArray::supersedes`] allocations. A consumer that

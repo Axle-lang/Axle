@@ -10,18 +10,17 @@
 | `F32` / `F64` | `FloatRepr` |
 | `Bool` | `IntRepr(i1)` |
 | `Char` | `IntRepr(i32)` (codepoint) |
-| `String` | opaque `PointerRepr` (ptr to a length-prefixed UTF-8 payload — see §"String representation") |
+| `String` | opaque `PointerRepr` (ptr to a length-prefixed UTF-8 payload — see [String representation](#string-representation)) |
 | `Unit` | `i8` in a value position (local / field / element); LLVM `void` only in the **return** slot (`function_type` special-case) |
-| `HeapOwned<T>` / `HeapShared<T>` / `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerRepr` — **but** `i64` when `T` is an stdlib **handle** class (the `i64`-handle exception, `types.rs`) |
+| `HeapOwned<T>` / `HeapShared<T>` / `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerRepr` — **but** `i64` when `T` is a stdlib **handle** class (the `i64`-handle exception, `HirTypeMapper::wraps_handle_class`) |
 | `Nullable<T>` | shares `T`'s pointer representation when `T` is pointer-shaped; a **tagged `{ i1 present, T value }` struct** when `T` is not — every value primitive, and every value type (`struct` / `enum`). The rule is `axle_hir::nullable::is_tagged`, answered against the id set `HirProgram::tagged_nullable_user_ids` builds — the mapper carries the set because `map` runs with no program in reach, and sema's `param_abi_attrs` asks the same rule so an ABI attribute can never describe a slot the emitter did not emit. A resource-owning value type is refused by sema (`hir_checks::nullable_repr`) — the tagged form has no teardown |
 | `Ptr(_)` (raw `ptr` / `ptr<T>` — libc/libm) | opaque `PointerRepr` |
 | `Array { elem, size: Static(N) }` | `[N x T]` |
 | `Array { elem, size: Dynamic }` | opaque `PointerRepr` (ptr to header + data) |
 | `Tuple([T1, T2, ...])` | anonymous `StructRepr` |
-| `User(TypeId)` | registered `StructRepr` (Pass 1) — class / struct / enum (see §"Enum representation"); a bare stdlib **handle** class maps to `i64` |
+| `User(TypeId)` | registered `StructRepr` (Pass 1) — class / struct / enum (see [Enum representation](#enum-representation)); a bare stdlib **handle** class maps to `i64`; a trait maps to an opaque pointer everywhere, and a class or exception to one in parameter position |
 | `Range<T>` | anonymous `{ T start, T end, i1 inclusive }` `StructRepr` |
-| `Task<T>` | `IntRepr(i64)` (OS-thread handle ID — `t.join()` consumes it) |
-| `Future<T>` | `IntRepr(i64)` (coroutine handle ID — `await f` consumes it) |
+| `Future<T>` | `IntRepr(i64)` — the shared handle ID; `axle_await` consumes it whichever backing the entry holds |
 | `Function(sig)` | **fat pointer** `{ ptr code, ptr env }` (`axle_codegen_kernel::types::fat_pointer_type` via `closure_fat_type`) — a closure carrier, not a bare fn pointer |
 | `Error` | raises `CodegenError::Internal` — sema must replace `Error` placeholders before codegen runs |
 | `Vec { elem, lanes }` | `<lanes x elem>` (SIMD) |
@@ -30,7 +29,9 @@
 The `i64`-handle exception: a stdlib class registered as a *handle* type
 (a class whose runtime value is an opaque `i64` handle, not a struct
 pointer) maps to `i64` both as a bare `User(id)` and when wrapped in
-`HeapOwned` / `HeapShared` / `Borrow` / `Nullable` / `ArenaRef` (`types.rs`).
+`HeapOwned` / `HeapShared` / `Borrow` / `Nullable` / `ArenaRef`
+(`HirTypeMapper::wraps_handle_class`, `table.rs`). `Thread` is one: its value
+is the `i64` the launch entry returned.
 
 ## String representation
 
@@ -175,7 +176,7 @@ width or an offset of its own:
 The width is `abi::rtti::TAG_KIND`, named beside `tag_for_name` and asserted to
 be that function's own. A throwable class's trailing slot answers to a different
 contract and takes `abi::EXCEPTION_CLASS_ID_KIND`: it holds the id the runtime's
-registry hands back, not a name-derived tag. The two are the same width today,
+registry hands back, not a name-derived tag. The two happen to share a width,
 which is exactly why each placement reads its own constant — one spelling for
 both would be the reader's word for it rather than either contract's.
 
@@ -280,7 +281,9 @@ Two consequences for this file specifically:
 
 ## Caching
 
-`HashMap<HirType, Repr>` cache to avoid re-walking complex types.
+Only the declared user types are cached — `user_types`, keyed by the `TypeId`,
+holding the `StructRepr` Pass 1 registered. Every other `HirType` is mapped
+structurally on each request.
 
 ## See also
 

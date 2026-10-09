@@ -1,29 +1,16 @@
 //! `JoinCreate`'s resume-function synthesis — the state-machine half of the
 //! join lowering (`join_create.rs` owns the entry lowering + frame build).
 //!
-//! [`build_join_resume`] emits the `internal i64 (*mut u8)` join-resume
-//! function `join_create` registers via `axle_coro_create`. It is a
-//! **suspending** machine, not a blocking drive: driving every child inline
-//! from within a resume deadlocks against the enclosing resume batch (see
-//! `axle_runtime::coro::join`). Its body:
-//! 1. reads its frame's join-state pointer. Null ⇒ first entry: call
-//!    `axle_join_begin(children, count)` and store the returned collector;
-//!    non-null ⇒ a resume that continues where the last one parked.
-//! 2. calls `axle_join_step(collector)` — one non-driving pass over the
-//!    not-yet-collected children. On `JOIN_STEP_PENDING` the join parked on a
-//!    child (the step recorded it), so return 0 with the frame state left at
-//!    `ASYNC_STATE_START`: the scheduler sees a non-`DONE` state and suspends
-//!    the machine, and settling that child re-queues it for the next step.
-//! 3. on `JOIN_STEP_THREW`, reclaim the collector (which re-stashes the
-//!    first-by-order exception), free the children buffer, store
-//!    `ASYNC_STATE_DONE` and return 0 — the scheduler's post-resume check
-//!    captures the pending exception into this handle's `Done { exception }`.
-//! 4. on `JOIN_STEP_DONE`, take the raw `i64[count]` buffer, narrow each
-//!    element to the stamped type `T` (only codegen knows `T` — CONV-001),
-//!    rebuild a genuine `T[]`, free both scratch buffers and the collector,
-//!    box the array pointer through the ordinary coroutine `Array` result
-//!    convention (`thunk::widen_value_to_i64`), store `ASYNC_STATE_DONE` and
-//!    return it.
+//! [`build_join_resume`] emits the `internal i64 (*mut u8)` function
+//! `join_create` registers via `axle_coro_create`. It is a **suspending**
+//! machine: driving every child inline from within a resume deadlocks against
+//! the enclosing resume batch (see `axle_runtime::coro::join`). Each resume
+//! takes one `axle_join_step` and branches three ways — pending (park), threw,
+//! or done (narrow the results into a `T[]`).
+//!
+//! Both terminal paths null the collector slot: the scheduler runs the frame's
+//! teardown right after, over the descriptor meant for a `.timeout` cancel, and
+//! a reclaimed slot left non-null would be released twice.
 
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_common::IntBits;
@@ -32,25 +19,22 @@ use axle_hir::{ArraySize, HirAllocStrategy, HirType};
 use axle_codegen_kernel::bounds::SplitLabels;
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::ir::{Addr, Block, Function, Pointer};
-use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge, SynthFn, SynthFnPlan};
+use axle_codegen_kernel::ir::{Addr, Block, Function, Int, Pointer};
+use axle_codegen_kernel::regions::{SynthFn, SynthFnPlan};
 use axle_codegen_kernel::types::StructRepr;
 use axle_codegen_kernel::{calls, downcast};
 
-use super::join_create::join_frame_type;
+use super::join_create::{join_frame_type, JoinFrameField};
 use super::join_narrow::{narrow_children_into, NarrowWalk};
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::alloc::tier_resolver::emit_buffer_free;
 use crate::hir_codegen::concurrency::thunk::widen_value_to_i64;
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
-use crate::hir_codegen::mem::{dynamic_array_alloc_base, malloc_array_core};
+use crate::hir_codegen::mem::malloc_array_core;
+use crate::hir_codegen::runtime::returned;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// The synthesised function and the frame it reads.
-///
-/// The three travel together through every phase below, so they travel as one
-/// rather than as three positionals threaded through five calls (CONV-014).
+/// The synthesised function and the frame it reads (CONV-014).
 struct ResumeFrame<'ctx> {
     /// The `internal i64 (*mut u8)` function being built.
     f: Function<'ctx>,
@@ -58,16 +42,6 @@ struct ResumeFrame<'ctx> {
     ty: StructRepr<'ctx>,
     /// This resume's frame pointer — the function's only parameter.
     ptr: Pointer<'ctx>,
-}
-
-/// Whether the join settled by throwing, which decides what
-/// [`join_finish`] does with the collector's stashed exception.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Settled {
-    /// A child threw; the collector re-stashes the first-by-order exception.
-    Threw,
-    /// Every child produced a value.
-    WithValues,
 }
 
 /// Synthesise the `internal i64 (*mut u8)` join-resume state machine for this
@@ -79,20 +53,19 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
 ) -> Result<Function<'ctx>, CodegenError> {
     let (frame, synth) = open_resume_fn(cg)?;
 
-    let js_gep = cg
+    let collector_gep = frame_slot(
+        cg,
+        &frame,
+        JoinFrameField::Collector,
+        labels::LL_JOIN_RESUME_COLLECTOR_LOAD,
+    )?;
+    let collector = cg
         .ir()
-        .struct_gep(frame.ty, frame.ptr, 3, labels::LL_JOIN_RESUME_JS_LOAD)?;
-    begin_collector_on_first_entry(cg, &frame, js_gep)?;
+        .load_ptr_at(collector_gep, labels::LL_JOIN_RESUME_COLLECTOR_LOAD)?;
+    let (threw_bb, done_bb) = step_and_park_if_pending(cg, &frame, collector)?;
 
-    // Reload the (now non-null) collector at the join of both predecessors —
-    // it dominates them without a phi.
-    let js = cg
-        .ir()
-        .load_ptr_at(js_gep, labels::LL_JOIN_RESUME_JS_LOAD)?;
-    let (threw_bb, done_bb) = step_and_park_if_pending(cg, &frame, js)?;
-
-    emit_threw_path(cg, &frame, threw_bb, js)?;
-    emit_done_path(cg, &frame, done_bb, js, elem_result)?;
+    emit_threw_path(cg, &frame, threw_bb, collector)?;
+    emit_done_path(cg, &frame, done_bb, collector, elem_result)?;
 
     Ok(synth.close(&cg.ir()))
 }
@@ -127,51 +100,6 @@ fn open_resume_fn<'ctx>(
     Ok((ResumeFrame { f, ty, ptr }, synth))
 }
 
-/// Branch on whether the collector already exists — a null join-state field is
-/// the first entry — and allocate it over the children buffer when it does
-/// not. Leaves the builder at the block both paths continue into.
-fn begin_collector_on_first_entry<'ctx>(
-    cg: &mut ProgramCodegen<'ctx, '_>,
-    frame: &ResumeFrame<'ctx>,
-    js_gep: Addr<'ctx>,
-) -> Result<(), CodegenError> {
-    let js0 = cg
-        .ir()
-        .load_ptr_at(js_gep, labels::LL_JOIN_RESUME_JS_LOAD)?;
-    let is_null = cg.ir().is_null(js0, labels::LL_JOIN_RESUME_JS_IS_NULL)?;
-    let guard = CondGuard::open(
-        &cg.ir(),
-        is_null,
-        GuardedEdge::WhenTrue,
-        CondGuardLabels {
-            work: labels::LL_JOIN_RESUME_BEGIN_BB,
-            join: labels::LL_JOIN_RESUME_STEP_BB,
-        },
-    )?;
-
-    let children_ptr = load_children(cg, frame)?;
-    let count_gep =
-        cg.ir()
-            .struct_gep(frame.ty, frame.ptr, 2, labels::LL_JOIN_RESUME_COUNT_LOAD)?;
-    let count = cg
-        .ir()
-        .load_int_at(count_gep, labels::LL_JOIN_RESUME_COUNT_LOAD)?;
-    let begin_fn = cg.declare_runtime(symbol::JOIN_BEGIN)?;
-    let begin_site = cg.ir().call(
-        begin_fn,
-        &CallArgs::new().and(children_ptr).and(count),
-        labels::LL_JOIN_RESUME_BEGIN_CALL,
-    )?;
-    let js_new = downcast::expect_ptr(
-        cg.call_basic_value(begin_site, "axle_join_begin must return a pointer")?,
-        "axle_join_begin returns a pointer",
-    )?;
-    cg.ir().store_at(js_gep, js_new)?;
-    guard.close(&cg.ir())?;
-
-    Ok(())
-}
-
 /// One non-driving collection pass, then the two-way branch on how it settled.
 ///
 /// `JOIN_STEP_PENDING` returns straight from here with the frame state left at
@@ -181,24 +109,19 @@ fn begin_collector_on_first_entry<'ctx>(
 fn step_and_park_if_pending<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
-    js: Pointer<'ctx>,
+    collector: Pointer<'ctx>,
 ) -> Result<(Block<'ctx>, Block<'ctx>), CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
 
     let step_fn = cg.declare_runtime(symbol::JOIN_STEP)?;
     let step_site = cg.ir().call(
         step_fn,
-        &CallArgs::new().and(js),
+        &CallArgs::new().and(collector),
         labels::LL_JOIN_RESUME_STEP_CALL,
     )?;
-    let status = downcast::expect_int(
-        cg.call_basic_value(step_site, "axle_join_step must return an i64")?,
-        "axle_join_step returns an i64",
-    )?;
+    let status = returned::of_call::<Int>(step_site, symbol::JOIN_STEP)?;
 
-    // Parked on a child: the cold arm returns, the hot one carries on — the
-    // guard skeleton, with the arm's body left here because it is a `ret`
-    // rather than the one abort call the sibling door emits.
+    // Parked on a child: the guard split's cold arm leaves, here by `ret`.
     let is_pending = cg.ir().int_compare(
         IntCmp::Eq,
         status,
@@ -218,8 +141,7 @@ fn step_and_park_if_pending<'ctx>(
     cg.ir().ret(Some(i64_ty.const_zero().into()))?;
     cg.ir().resume_after_guard(parked);
 
-    // The second split is not a guard: both arms carry on, and the caller
-    // fills each. So the blocks are named and handed back rather than entered.
+    // Not a guard: both arms carry on, filled by the caller.
     let threw_bb = cg.ir().append_in(frame.f, labels::LL_JOIN_RESUME_THREW_BB);
     let done_bb = cg.ir().append_in(frame.f, labels::LL_JOIN_RESUME_DONE_BB);
     let is_threw = cg.ir().int_compare(
@@ -233,63 +155,64 @@ fn step_and_park_if_pending<'ctx>(
     Ok((threw_bb, done_bb))
 }
 
-/// Reclaim the collector, free the children buffer, mark the frame done and
-/// return 0. The scheduler's post-resume check is what captures the pending
-/// exception into this handle's `Done { exception }`.
+/// Reclaim the collector, mark the frame done and return 0. The scheduler's
+/// post-resume check is what captures the pending exception into this
+/// handle's `Done { exception }`.
 fn emit_threw_path<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
     threw_bb: Block<'ctx>,
-    js: Pointer<'ctx>,
+    collector: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     cg.ir().position(threw_bb);
-    join_finish(cg, js, Settled::Threw)?;
-    free_children(cg, frame)?;
+    join_finish(cg, frame, collector)?;
     store_done(cg, frame)?;
     cg.ir()
         .ret(Some(cg.types().int(IntBits::B64).const_zero().into()))?;
     Ok(())
 }
 
-/// Narrow each raw child result to `T`, rebuild a genuine `T[]`, free both
-/// scratch buffers and the collector, box the array pointer through the
-/// ordinary coroutine `Array` result convention, mark the frame done and
-/// return it.
+/// Narrow each raw child result to `T` into a fresh `T[]`, reclaim the
+/// collector, box the array pointer through the ordinary coroutine `Array`
+/// result convention, mark the frame done and return it.
+///
+/// The raw results are read in place and freed with the collector in
+/// [`join_finish`]. Asking for them hands the values on, so it comes after the
+/// destination is allocated.
 fn emit_done_path<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
     done_bb: Block<'ctx>,
-    js: Pointer<'ctx>,
+    collector: Pointer<'ctx>,
     elem_result: &HirType,
 ) -> Result<(), CodegenError> {
     cg.ir().position(done_bb);
 
-    let take_fn = cg.declare_runtime(symbol::JOIN_TAKE_RAW)?;
-    let take_site = cg.ir().call(
-        take_fn,
-        &CallArgs::new().and(js),
-        labels::LL_JOIN_RESUME_TAKE_RAW,
+    let count_fn = cg.declare_runtime(symbol::JOIN_COUNT)?;
+    let count_site = cg.ir().call(
+        count_fn,
+        &CallArgs::new().and(collector),
+        labels::LL_JOIN_RESUME_COUNT_CALL,
     )?;
-    let raw = downcast::expect_ptr(
-        cg.call_basic_value(take_site, "axle_join_take_raw must return a pointer")?,
-        "axle_join_take_raw returns a pointer",
-    )?;
-    let count_gep =
-        cg.ir()
-            .struct_gep(frame.ty, frame.ptr, 2, labels::LL_JOIN_RESUME_COUNT_LOAD)?;
-    let count = cg
-        .ir()
-        .load_int_at(count_gep, labels::LL_JOIN_RESUME_COUNT_LOAD)?;
+    let count = returned::of_call::<Int>(count_site, symbol::JOIN_COUNT)?;
 
     let elem_storage = cg.mcg.type_mapper.array_elem_storage_type(elem_result)?;
     let result_val =
         malloc_array_core(cg, elem_result, count, HirAllocStrategy::LibcMalloc, false)?;
     let dst = result_val.expect_pointer("join result array")?;
 
+    let results_fn = cg.declare_runtime(symbol::JOIN_RESULTS)?;
+    let results_site = cg.ir().call(
+        results_fn,
+        &CallArgs::new().and(collector),
+        labels::LL_JOIN_RESUME_RESULTS_CALL,
+    )?;
+    let results = returned::of_call::<Pointer>(results_site, symbol::JOIN_RESULTS)?;
+
     narrow_children_into(
         cg,
         NarrowWalk {
-            raw,
+            results,
             dst,
             count,
             elem: elem_result,
@@ -297,10 +220,7 @@ fn emit_done_path<'ctx>(
         },
     )?;
 
-    let raw_base = dynamic_array_alloc_base(cg, raw)?;
-    emit_buffer_free(cg, raw_base, None)?;
-    join_finish(cg, js, Settled::WithValues)?;
-    free_children(cg, frame)?;
+    join_finish(cg, frame, collector)?;
 
     let array_ty = HirType::Array {
         elem: Box::new(elem_result.clone()),
@@ -312,48 +232,41 @@ fn emit_done_path<'ctx>(
     Ok(())
 }
 
-/// Read the frame's `JoinCreate`-owned children (futures) buffer.
-fn load_children<'ctx>(
+/// The address of one of the join frame's slots.
+fn frame_slot<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
-) -> Result<Pointer<'ctx>, CodegenError> {
-    let children_gep =
-        cg.ir()
-            .struct_gep(frame.ty, frame.ptr, 1, labels::LL_JOIN_RESUME_CHILDREN_LOAD)?;
+    field: JoinFrameField,
+    label: &str,
+) -> Result<Addr<'ctx>, CodegenError> {
     Ok(cg
         .ir()
-        .load_ptr_at(children_gep, labels::LL_JOIN_RESUME_CHILDREN_LOAD)?)
+        .struct_gep(frame.ty, frame.ptr, field.index(), label)?)
 }
 
-/// Reclaim the join collector `js`. [`Settled::Threw`] re-stashes its
-/// first-by-order exception onto this thread's slot first.
+/// Reclaim the join collector and null its frame slot, so the teardown that
+/// follows this resume finds nothing to release. The collector re-stashes its
+/// first-by-order exception, if any, itself.
 fn join_finish<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    js: Pointer<'ctx>,
-    settled: Settled,
+    frame: &ResumeFrame<'ctx>,
+    collector: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
-    let i64_ty = cg.types().int(IntBits::B64);
     let finish_fn = cg.declare_runtime(symbol::JOIN_FINISH)?;
     cg.ir().call(
         finish_fn,
-        &CallArgs::new().and(js).and(
-            cg.ir()
-                .const_exact(i64_ty, i128::from(settled == Settled::Threw))?,
-        ),
+        &CallArgs::new().and(collector),
         labels::LL_JOIN_RESUME_FINISH,
     )?;
+    let collector_gep = frame_slot(
+        cg,
+        frame,
+        JoinFrameField::Collector,
+        labels::LL_JOIN_RESUME_COLLECTOR_CLEAR,
+    )?;
+    cg.ir()
+        .store_at(collector_gep, cg.pointer_type().const_null())?;
     Ok(())
-}
-
-/// Free the `JoinCreate`-owned children (futures) buffer read off the frame —
-/// released exactly once, on each terminal step (thrown / done).
-fn free_children<'ctx>(
-    cg: &mut ProgramCodegen<'ctx, '_>,
-    frame: &ResumeFrame<'ctx>,
-) -> Result<(), CodegenError> {
-    let children_ptr = load_children(cg, frame)?;
-    let children_base = dynamic_array_alloc_base(cg, children_ptr)?;
-    emit_buffer_free(cg, children_base, None)
 }
 
 /// Store `ASYNC_STATE_DONE` into the frame's state word — the terminal marker
@@ -363,9 +276,7 @@ fn store_done<'ctx>(
     frame: &ResumeFrame<'ctx>,
 ) -> Result<(), CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
-    let state_gep = cg
-        .ir()
-        .struct_gep(frame.ty, frame.ptr, 0, labels::LL_JOIN_STATE_GEP)?;
+    let state_gep = frame_slot(cg, frame, JoinFrameField::State, labels::LL_JOIN_STATE_GEP)?;
     cg.ir().store_at(
         state_gep,
         cg.ir().const_exact(i64_ty, i128::from(ASYNC_STATE_DONE))?,

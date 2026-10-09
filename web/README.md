@@ -8,7 +8,7 @@ The design system lives in its own repo and is consumed from npm as
 [`@axle-lang/ui`](https://github.com/axle-lang/axle-docs-ui) — a
 content-agnostic Svelte 5 + Tailwind v4 component library (components,
 tokens, tokenizer, cn/variants/icons, routing + SEO, and the i18n chrome
-catalog). The apps import it through its barrel; this repo holds zero
+catalogue). The apps import it through its barrel; this repo holds zero
 copy of the presentation layer.
 
 ```

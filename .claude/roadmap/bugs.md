@@ -279,3 +279,126 @@ Gardes : `tests/samples/compile_pass/ownership/returned_element_of_a_borrowed_co
 
 ---
 
+### 174. Le résultat d'une entrée de `Thread` qu'aucune libération ne couvre fuit 🟡
+
+Les `T[]` et les structs à destructeur sont libérés par le thunk
+(`HirSpawn::result_release`). Fuient encore : une classe handle du stdlib (veut
+`close` puis `__release`, pas `free`), un tuple à champs possédés, et toute forme
+dont l'entrée ne prouve pas qu'elle cède la propriété (retour d'alias, paramètre
+`own` rendu, entrée par slot de trait ou valeur de fonction, entrée `async fn`).
+
+**Repro** : `Thread::run(openHandle).join();` en boucle, avec
+`fn openHandle() : SomeStdlibHandle`.
+
+**Ce qui bloque** : une libération de handle depuis le thunk
+(`program.stdlib_handle_teardowns` existe, aucune variante de `HandedRelease` ne
+la porte), et un fait « ce retour cède la propriété » plus fin que
+`returns_fresh_alloc` (`CalleeVerdicts::from_stamps` exclut `SoleOwner`).
+
+**Garde** : un cas `ALLOC_BALANCED` sur le repro handle.
+
+---
+
+### 226. Le tampon `message` d'une exception attrapée n'est libéré par personne 🟡
+
+`axle_exception_free` (`crates/4-runtime/axle_runtime/src/exception/free.rs`) ne
+fait qu'un `free` de l'objet exception : une classe d'exception dont un champ
+`string` possède son tampon (`message` rempli depuis une chaîne construite, par
+exemple `tag + "!"`) le laisse fuir à chaque levée attrapée. La libération d'un
+`catch` à binding possédé (`hir_codegen/exceptions/dispatch.rs`, autour de
+`:188-200`) devrait exécuter la libération des champs `string` possédés de la
+classe avant `axle_exception_free` — comme le fait le destructeur synthétisé
+(`HirProgram::owned_string_array_fields`, `synth_dtor`).
+
+**Repro** : `tests/samples/compile_pass/concurrency/async_frame_string_thrown_is_caught_whole.axle`
+mesuré avec `--alloc-stats` : une allocation, zéro libération.
+
+**Ce qui bloque** : sema doit marquer les champs `string` possédés d'une classe
+d'exception pour que le `catch` les libère ; sans cela le codegen ne peut pas
+décider (CONV-001).
+
+**Garde** : ajouter `ALLOC_BALANCED` au sample ci-dessus.
+
+---
+
+### 177. Sur Windows, la pile de contextes d'activation est partagée entre les tâches d'un porteur 🟢
+
+La bascule de tâche (`stack/switch/x86_64_win64.rs`, `aarch64_win64.rs`)
+échange la pile et les bornes du TIB, pas `TEB.ActivationContextStackPointer`.
+Un appelé FFI qui fait `ActivateActCtx`, se suspend (une tâche qui se parque)
+avant `DeactivateActCtx`, pendant qu'une autre tâche du même porteur active et
+désactive son propre contexte, voit un cookie de désactivation qui ne
+correspond plus (`STATUS_SXS_*`, exception de désactivation invalide).
+`FlsData` n'est pas échangé non plus, **par choix** (documenté dans l'en-tête
+de `x86_64_win64.rs`) : une tâche n'est pas une fibre.
+
+**Ce qui bloque** : l'offset du mot dans le TEB doit être établi depuis une
+source qui fait foi (PDB de `ntdll`, `dt ntdll!_TEB`) pour x64 **et** ARM64
+avant que les bras de bascule ne l'échangent, et il faut une
+`ACTIVATION_CONTEXT_STACK` par tâche.
+
+**Garde** : un test de bascule Windows qui pose une sentinelle dans ce mot du
+TEB sur un contexte et vérifie qu'elle fait l'aller-retour, comme
+`test_switch_moves_the_tib_with_the_stack_pointer`.
+
+---
+
+### 178. Un handle de tâche abandonné qui n'emprunte rien laisse fuir son résultat 🟡
+
+E0769 refuse l'abandon d'un handle dont la tâche emprunte un local. Un handle
+jamais attendu qui n'emprunte rien (sortie anticipée, `throw`, handle qui meurt
+avec son frame) laisse encore fuir le résultat possédé (`string`, objet, `T[]`) :
+le runtime n'a pas de primitive de « mort du handle », seul `.timeout(ms)` expiré
+passe par `AbandonedOutcome`.
+
+Le refus lui-même est plus faible que « non drainé sur tous les chemins » : le test
+est « binding jamais relu avant une sortie » — toute lecture le règle. Restent hors
+de sa portée : un `throw` à l'intérieur d'un `try`, un handle écrasé sans lecture,
+un tableau de handles drainé en partie.
+
+**Repro** (non exécuté) : `let h : Future<string> = spawn slow(label);` suivi d'un
+`return` avant tout `await h`, `slow` attendant sur un canal ; `--alloc-stats`
+montre le `string` jamais libéré.
+
+**Ce qui bloque** : une primitive runtime d'abandon à la mort du handle, ou un
+refus étendu (résumés de drain sous `try`).
+
+**Garde** : le repro en `compile_pass` marqué `ALLOC_BALANCED`.
+
+---
+
+---
+
+### 227. Les tests d'`axle_stdlib` deadlockent quand le harnais les exécute en parallèle 🟡
+
+`native::concurrent::locks::tests::test_a_waiting_task_holds_the_lock_across_the_owner_release`
+ne rend jamais la main en exécution parallèle — le défaut du harnais. Les dix
+threads `axle-carrier` du pool et le thread principal sont **tous** parqués en
+`futex_do_wait`, à 0 % de CPU : ce n'est pas un test lent, c'est un blocage
+mutuel entre le pool de carriers et le verrou du test.
+
+La conséquence dépasse le test : `cargo test --workspace` **pend**, donc la CI
+pend, et le verrou de build de cargo reste tenu tant que personne ne tue le
+processus. En `--test-threads=1`, le même binaire passe : 152 tests, 6,29 s,
+rc=0. Le test suspect, lancé seul, passe aussi — c'est bien l'exécution
+concurrente qui bloque.
+
+Le deadlock est apparu après plusieurs exécutions vertes du même binaire, donc
+il dépend de l'ordonnancement ; rien ne garantit qu'il se déclenche à chaque
+fois, ce qui est pire : une CI qui pend une fois sur deux se lit comme une
+infrastructure lente.
+
+**Repro** (borné, sur un binaire de test déjà construit) :
+`timeout 75 target/debug/deps/axle_stdlib-<hash>` → rc=143, 151 tests sur 152
+rapportés, le dernier jamais ; `timeout 120 … --test-threads=1` → `ok. 152
+passed; 0 failed`.
+
+**Ce qui bloque** : savoir qui attend quoi. Le pool de carriers est démarré par
+un test et partagé par les suivants ; il faut nommer la ressource qu'un test
+laisse tenue ou parquée et que le suivant attend.
+
+**Garde** : le binaire de tests d'`axle_stdlib` doit terminer en parallèle dans
+un temps borné — c'est le mode par défaut du harnais, et rien ne le tient
+aujourd'hui.
+
+---

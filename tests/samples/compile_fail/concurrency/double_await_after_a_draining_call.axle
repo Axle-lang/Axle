@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0510
+// `eat` awaits the handle it is passed on every return, so after the call the
+// caller's handle is drained, and awaiting it again is a second consumption.
+
+fn id(i : i32) : i32 { return i; }
+
+fn eat(f : Future<i32>) : i32 { return await f; }
+
+fn main() : i32 {
+    let f : Future<i32> = spawn id(1);
+    let a : i32 = eat(f);
+    let b : i32 = await f;
+    return a + b;
+}

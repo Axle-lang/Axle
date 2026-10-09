@@ -37,7 +37,7 @@ fn counter_new(seed : i64, step : i64) : i64 {
     return seed + step;
 }
 
-fn main() : i32 {
+fn main() : i32 ! IllegalStateException {
     // Zero-argument handle constructor: the shim takes nothing and returns
     // the handle. A receiver left in its signature declares one parameter
     // against a call site that passes none.

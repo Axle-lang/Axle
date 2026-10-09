@@ -1,0 +1,43 @@
+// EXPECT_ERROR: E0769
+// `child` hands back a field of its argument, so the launch cannot take `h`
+// over: `early` keeps and owns it. The `return` between the launch and the
+// `await` leaves the frame with the handle unread — nobody joins the task, and
+// the frame releases `h` while the task may still be reading it.
+
+class Node {
+    pub(file) v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Holder {
+    pub(file) n : Node;
+
+    constructor(own n : Node) {
+        self.n = n;
+    }
+}
+
+fn makeHolder(v : i32) : Holder {
+    return new Holder(new Node(v));
+}
+
+fn child(h : Holder) : Node {
+    return h.n;
+}
+
+fn early(skip : bool) : i32 {
+    let h : Holder = makeHolder(1);
+    let f : Future<Node> = spawn child(h);
+    if (skip) {
+        return 0;
+    }
+    let n : Node = await f;
+    return n.v;
+}
+
+fn main() : i32 {
+    return early(false) - 1;
+}

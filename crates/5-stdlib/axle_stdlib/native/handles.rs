@@ -2,11 +2,14 @@
 //!
 //! A handle is the **raw pointer** to a heap-`Box`ed Rust value,
 //! widened to `i64` for the FFI ABI. There is no registry, no
-//! lock, no hash lookup, no `Arc`, no `downcast`: `with` casts the
+//! lock, no hash lookup, no `downcast`: `with` casts the
 //! handle straight back to `*const T` and dereferences it, so an
 //! operation resolves its object with one pointer cast rather than a
 //! global lookup. `0` is the null / invalid sentinel so zero-initialised
 //! memory never points at a real resource.
+//!
+//! A class whose methods park registers an `Arc<T>` as its `T`, and a parking
+//! method waits on a share taken out by `concurrent::waiting`.
 //!
 //! ## Safety model
 //!
@@ -31,9 +34,10 @@ use std::fmt::Display;
 
 use axle_common::lang::exception_name as exception_class_name;
 
+use axle_runtime::exception;
 use axle_runtime::marshal::{AxleException, AxleString};
+use axle_runtime::spawn_latch;
 use axle_runtime::sync::Mutex;
-use axle_runtime::thread;
 
 use crate::native::diagnostics;
 
@@ -91,7 +95,7 @@ where
 }
 
 /// Exception specification for invalid-handle paths in
-/// [`with_or_raise`] / [`with_some_or_raise`].
+/// [`with_or_raise`].
 ///
 /// Construct via a named factory — `HandleRaise::io("File")` — so call
 /// sites never pass two raw strings positionally and can't swap the
@@ -115,6 +119,16 @@ impl<'a> HandleRaise<'a> {
             class,
         }
     }
+
+    /// Raise `IllegalStateException` on invalid handle and on a refused
+    /// operation. Used by the lock releases, where the refusal is a release the
+    /// caller had no hold for — a state the object is in, not an argument.
+    pub fn illegal_state(class: &'a str) -> Self {
+        Self {
+            exception_class: exception_class_name::ILLEGAL_STATE,
+            class,
+        }
+    }
 }
 
 /// Run `f` on the stored value. When the handle is null OR `f`
@@ -125,6 +139,12 @@ impl<'a> HandleRaise<'a> {
 /// discarded by codegen's post-call exception check, but the
 /// signature requires a value of `R` so the FFI return type stays
 /// well-formed.
+///
+/// An `Err` whose own raise is already in flight is not raised over. A
+/// blocking call handed to a worker ([`crate::native::net::blocking`]) comes
+/// back with the worker's `(class, message)` already armed on this thread, and
+/// raising the wrapper's generic class on top would replace the exception a
+/// `catch` is written against with one it is not.
 pub fn with_or_raise<T, R, E>(
     handle: i64,
     raise: HandleRaise<'_>,
@@ -138,40 +158,10 @@ where
     match with::<T, Result<R, E>>(handle, f) {
         Some(Ok(v)) => v,
         Some(Err(e)) => {
-            AxleException::raise(raise.exception_class, &e.to_string());
-            default
-        }
-        None => {
-            AxleException::raise(
-                raise.exception_class,
-                &diagnostics::invalid_handle_for(raise.class),
-            );
-            default
-        }
-    }
-}
-
-/// Like [`with_or_raise`] but the closure returns `Option<R>`
-/// instead of `Result`. A `None` raises `NoSuchElementException`
-/// with `not_found_msg()` as the diagnostic; a null handle raises
-/// `raise.exception_class` with the invalid-handle message.
-///
-/// `not_found_msg` is a closure so the message string is built only
-/// on the `None` path — the happy path never pays for the `format!`.
-pub fn with_some_or_raise<T, R>(
-    handle: i64,
-    raise: HandleRaise<'_>,
-    not_found_msg: impl FnOnce() -> String,
-    default: R,
-    f: impl FnOnce(&T) -> Option<R>,
-) -> R
-where
-    T: 'static,
-{
-    match with::<T, Option<R>>(handle, f) {
-        Some(Some(v)) => v,
-        Some(None) => {
-            AxleException::raise(exception_class_name::NO_SUCH_ELEMENT, &not_found_msg());
+            // SAFETY: reads this thread's exception slot.
+            if !unsafe { exception::axle_has_exception() } {
+                AxleException::raise(raise.exception_class, &e.to_string());
+            }
             default
         }
         None => {
@@ -189,7 +179,7 @@ where
 /// handle.
 ///
 /// **Lock elision.** While the process is single-threaded
-/// (`axle_runtime::thread::threads_spawned()` is `false`) this
+/// (`axle_runtime::spawn_latch::threads_spawned()` is `false`) this
 /// skips the `Mutex` entirely — `Mutex::get_mut` hands out the
 /// `&mut` with zero atomics. The instant any thread is spawned the
 /// flag flips (with `Release`, before the thread starts) and every
@@ -208,7 +198,7 @@ pub fn with_mut<T: 'static, R>(handle: i64, f: impl FnOnce(&mut T) -> R) -> Opti
     if handle == 0 {
         return None;
     }
-    if thread::threads_spawned() {
+    if spawn_latch::threads_spawned() {
         // SAFETY: live `Mutex<T>` address; shared `&` + real lock.
         let m = unsafe { &*(handle as *const Mutex<T>) };
         Some(f(&mut m.lock()))

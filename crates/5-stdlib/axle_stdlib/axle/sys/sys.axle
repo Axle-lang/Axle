@@ -129,9 +129,12 @@ fn pathSeparator() : string {
 extern "C" fn exit(code : i32) : void;
 
 /**
- * Block the current thread for `ms` milliseconds.
+ * Pause for `ms` milliseconds. A task parks on a timer, so the other tasks
+ * sharing its carrier keep running through the pause; `main` and a
+ * `Thread::run` body sleep their thread. A pause of zero or less is a no-op.
  * @param ms  duration to sleep, in milliseconds.
  */
+@wait(parks)
 extern "C" fn sleep(ms : i64) : void;
 
 // ─── OS version + GC hook ──────────────────────────────────

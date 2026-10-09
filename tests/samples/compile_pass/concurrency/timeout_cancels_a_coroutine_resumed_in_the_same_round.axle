@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// A `.timeout(ms)` that expires cancels a coroutine the same scheduling round is
+// holding.
+//
+// `main` creates `worker` and then `watcher`, so both run in one round: the
+// worker resumes first, runs to its sleep and parks; the watcher then waits on
+// the worker with a 1 ms deadline, which expires inside that very round. The
+// worker's frame is out with the round at that moment, and a cancel that found
+// its target "running" and did nothing would let the worker run on after the
+// deadline — here, to the second half that counts in `finished`.
+//
+// The counters are invariants: the worker's first half always runs, exactly
+// once, and its second half never does once the deadline has cancelled it.
+//
+// exit codes:
+//  1 — the watcher's wait did not time out
+//  2 — the worker's first half did not run exactly once
+//  3 — the worker ran past the deadline that cancelled it
+use std::concurrent::{Async, AtomicI32};
+
+async fn worker(started : AtomicI32, finished : AtomicI32) : i32 {
+    started.incrementAndGet();
+    await Async::sleep(30);
+    finished.incrementAndGet();
+    return 1;
+}
+
+async fn watcher(target : Future<i32>) : i32 {
+    try {
+        let v : i32 = target.timeout(1);
+        return 1;
+    } catch e : TimeoutException {
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    let started : AtomicI32 = new AtomicI32(0);
+    let finished : AtomicI32 = new AtomicI32(0);
+    let w : Future<i32> = worker(started, finished);
+    let wd : Future<i32> = watcher(w);
+    let verdict : i32 = await wd;
+    if (verdict != 0) { return 1; }
+    // Long enough for the worker's sleep to expire if the worker survived.
+    await Async::sleep(120);
+    if (started.get() != 1) { return 2; }
+    if (finished.get() != 0) { return 3; }
+    return 0;
+}

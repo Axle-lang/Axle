@@ -1,32 +1,46 @@
-//! Concurrency expressions: `spawn f(...)`, `await future`,
-//! and async blocks.
+//! Concurrency expressions: `spawn f(...)`, `await future`, and async blocks.
+//!
+//! Every launch surface speaks one handle — `Future<T>` — so `await` peels it
+//! without choosing a backing: the runtime door reads the entry kind.
 
 use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind};
 use axle_diagnostics::Span;
-use axle_hir::{naming, AwaitRuntime, HirAwait, HirExpr, HirExprKind, HirType};
+use axle_hir::{naming, HirAwait, HirExpr, HirExprKind, HirSpawn, HirType, TypeId};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::async_call;
 
-/// `await future` — block until the future resolves.
+/// Whether `id` is the stdlib `Thread` class — the class the compiler lowers
+/// `Thread::run` / `Thread::create` for and refuses `await` on (E0719).
+///
+/// Asked of the class's identity, not of a name in scope: a program's own
+/// `Thread` is an ordinary class, and the stdlib's may be reached under an
+/// alias. Membership in `stdlib_classes` plus the name names exactly one type.
+pub(super) fn is_stdlib_thread(ctx: &LowerCtx, id: TypeId) -> bool {
+    ctx.program.stdlib_classes.contains(&id)
+        && ctx.program.type_def(id).name() == naming::THREAD_TYPE_NAME
+}
+
+/// `await future` — block until the future resolves. The one consumption verb
+/// for every handle, whatever backing minted it.
 pub(crate) fn await_expr(ctx: &mut LowerCtx, future: &AstExpression, span: Span) -> HirExpr {
-    let fut = convert_expression(ctx, future);
-    // `await` is the async world's verb: it peels `Future<T>` only.
-    // A `Task<T>` (thread world) gets the cross-world hint — a
-    // thread is joined, not awaited.
-    let ty = match &fut.ty {
+    let handle = convert_expression(ctx, future);
+    // An operand that failed to lower was reported where it failed; a second
+    // refusal here would name `<type error>` as the thing awaited.
+    if matches!(handle.kind, HirExprKind::Error) || matches!(handle.ty, HirType::Error) {
+        return ctx.make_error(span, HirType::Error);
+    }
+    let ty = match &handle.ty {
         HirType::Future(inner) => (**inner).clone(),
-        HirType::Task(_) => {
-            let found = ctx.pretty_type(&fut.ty);
-            ctx.err(SemanticError::await_on_task(&found, span));
+        // The wrong verb, not a missing handle: a `Thread` is `join()`ed.
+        HirType::User(id) if is_stdlib_thread(ctx, *id) => {
+            ctx.err(SemanticError::await_on_thread(span));
             HirType::Unit
         }
-        // Any other operand has no future handle to drive; emitting the
-        // `Await` over it would resume a coroutine on a non-`Future` value.
         _ => {
-            let found = ctx.pretty_type(&fut.ty);
+            let found = ctx.pretty_type(&handle.ty);
             ctx.err(SemanticError::await_non_future(&found, span));
             HirType::Unit
         }
@@ -35,8 +49,7 @@ pub(crate) fn await_expr(ctx: &mut LowerCtx, future: &AstExpression, span: Span)
         span,
         ty,
         HirExprKind::Await(HirAwait {
-            future: Box::new(fut),
-            runtime: AwaitRuntime::Coro,
+            future: Box::new(handle),
             unwind: Default::default(),
         }),
     )
@@ -60,17 +73,16 @@ pub(crate) fn await_all_expr(ctx: &mut LowerCtx, futures: &AstExpression, span: 
         ty,
         HirExprKind::Await(HirAwait {
             future: Box::new(joined),
-            runtime: AwaitRuntime::Coro,
             unwind: Default::default(),
         }),
     )
 }
 
-/// `spawn e` — schedule `e` on a worker thread and return a
-/// `Task<T>` for the eventual result. Sibling of [`await_expr`].
+/// `spawn e` — schedule `e` as a task and return a `Future<T>` for
+/// the eventual result. Sibling of [`await_expr`].
 ///
 /// Only call / constructor expressions make sense — `spawn 42`
-/// has no thread target. Diagnose eagerly here rather than
+/// has no call target. Diagnose eagerly here rather than
 /// surfacing a later `Unsupported` from codegen.
 pub(crate) fn spawn(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     if !matches!(
@@ -81,28 +93,24 @@ pub(crate) fn spawn(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> 
     }
     let inner = convert_expression(ctx, operand);
     check_spawn_borrow_capture(ctx, &inner);
-    // The non-portable-result gate (E0729) lives in `hir_checks::async_check`,
-    // which runs after lowering with the resolved program types — so a result
-    // type that cannot ride the uniform `i64` task handle is rejected there
-    // with the source span, never as a codegen `internal_err`.
-    //
-    // `spawn` of an `async fn` is allowed (thread-per-core): the worker DRIVES
-    // the coroutine to completion on its own loop, so the `Task` yields the
-    // future's resolved value, not the `Future` handle. Peel one `Future<T>`
-    // layer so `spawn asyncFn() : Task<T>`, matching `spawn syncFn() : Task<T>`.
+    // E0729 is `hir_checks::async_check`'s, over resolved types. A spawned
+    // `async fn` call is driven to completion, so peel its `Future<T>` layer.
     let result_ty = match &inner.ty {
         HirType::Future(t) => (**t).clone(),
         other => other.clone(),
     };
-    let ty = HirType::Task(Box::new(result_ty));
-    ctx.make_expr(span, ty, HirExprKind::Spawn(Box::new(inner)))
+    let ty = HirType::Future(Box::new(result_ty));
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::Spawn(HirSpawn::task(Box::new(inner))),
+    )
 }
 
-/// Walk the lowered call/heap-alloc args of a `spawn` operand and
-/// reject any that capture the address of a caller-local. The
-/// spawned thread is not bounded by the caller's stack frame —
-/// the borrow would dangle when the caller returns. E0509.
-fn check_spawn_borrow_capture(ctx: &mut LowerCtx, inner: &HirExpr) {
+/// Walk the lowered call/heap-alloc args of a launch operand and
+/// reject any that capture the address of a caller-local (E0509): neither a
+/// task nor a `Thread::run` entry is bounded by the caller's frame.
+pub(super) fn check_spawn_borrow_capture(ctx: &mut LowerCtx, inner: &HirExpr) {
     let args: &[HirExpr] = match &inner.kind {
         HirExprKind::Call(c) => &c.args,
         HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
@@ -149,7 +157,7 @@ fn flag_borrowed_caller_locals(ctx: &mut LowerCtx, arg: &HirExpr) {
 #[cfg(test)]
 mod tests {
     use axle_ast::{Expression, ExpressionKind, NodeId};
-    use axle_hir::FunctionId;
+    use axle_hir::{FunctionId, HirTypeDef};
 
     use super::*;
     use crate::error::ErrorCode;
@@ -162,16 +170,47 @@ mod tests {
         Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
     }
 
+    /// A well-typed operand peels exactly one `Future<T>` layer.
     #[test]
-    fn await_peels_future_type() {
+    fn spawn_wraps_operand_in_future() {
         let mut ctx = LowerCtx::new();
         let f = spawn(&mut ctx, &int(0), sp());
-        assert_eq!(f.ty, HirType::Task(Box::new(HirType::I32)));
-        // The shared `handle_inner` accessor unwraps either world's
-        // handle to its result type — the SSOT for the "peel a handle"
-        // operation the spawn / await / segmenter paths share.
-        assert_eq!(f.ty.handle_inner(), Some(&HirType::I32));
-        assert_eq!(HirType::I32.handle_inner(), None);
+        assert_eq!(f.ty, HirType::Future(Box::new(HirType::I32)));
+    }
+
+    fn class_def(name: &str) -> HirTypeDef {
+        HirTypeDef::Class {
+            name: name.into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+            facts: Default::default(),
+        }
+    }
+
+    /// The launch and the wrong-verb refusal belong to the stdlib `Thread`
+    /// alone: a program's own class of that name is an ordinary class, and no
+    /// other stdlib class is a `Thread` for sharing the set.
+    #[test]
+    fn test_is_stdlib_thread_asks_the_class_identity_not_its_spelling() {
+        let mut ctx = LowerCtx::new();
+        ctx.program.push_type(class_def("Dummy"));
+        let user = ctx.program.push_type(class_def(naming::THREAD_TYPE_NAME));
+        let stdlib = ctx.program.push_type(class_def(naming::THREAD_TYPE_NAME));
+        ctx.program.stdlib_classes.insert(stdlib);
+        let channel = ctx.program.push_type(class_def("Channel"));
+        ctx.program.stdlib_classes.insert(channel);
+        assert!(
+            !is_stdlib_thread(&ctx, user),
+            "a user `Thread` is a user class"
+        );
+        assert!(is_stdlib_thread(&ctx, stdlib));
+        assert!(!is_stdlib_thread(&ctx, channel));
     }
 
     /// Regression: `spawn 42` must diagnose.
@@ -180,6 +219,17 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let _ = spawn(&mut ctx, &int(42), sp());
         assert!(!ctx.errors.is_empty());
+    }
+
+    /// An operand that failed to lower was reported where it failed; `await`
+    /// does not refuse its placeholder a second time.
+    #[test]
+    fn test_await_of_an_unlowered_operand_reports_only_the_operand() {
+        let src =
+            "fn main() : i32 {\n    let v : i32 = await nowhereDefined();\n    return v;\n}\n";
+        let errs = crate::tests::analyze_code(src).expect_err("an unknown callee is refused");
+        assert!(errs.iter().any(|e| e.code == ErrorCode::E0002), "{errs:?}");
+        assert!(!errs.iter().any(|e| e.code == ErrorCode::E0728), "{errs:?}");
     }
 
     #[test]

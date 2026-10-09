@@ -1,21 +1,24 @@
 ---
 name: axle-docs-concurrency
-description: "Axle's two concurrency worlds — OS threads behind `spawn` / `Task<T>` and coroutines behind `async fn` / `Future<T>`, the shared `i64` handle space and per-thread `TaskTable`, the per-thread cooperative event loop, the IO reactor and its offload workers, and `await all` / `Async::all` joining a set of futures into one storable handle. Load for any question about spawn vs async, await/join semantics, handle portability, one-shot consumption, or the async runtime."
+description: "Axle's concurrency — the stackful tasks behind `spawn` and the coroutines behind `async fn`, both minting the one handle type `Future<T>`; the `Thread` class and its `.join()`; the shared `i64` handle space and per-thread `TaskTable`; the carrier pool and the per-thread cooperative event loop; which waits park a task (`@wait(parks)`, E0767); the IO reactor and its offload workers; and `await all` / `Async::all` joining a set of futures into one storable handle. Load for any question about spawn vs async vs Thread, await/join semantics, handle portability, one-shot consumption, or the async runtime."
 ---
 
 # Axle — concurrency
 
-Two typed worlds sharing one `i64` handle space, distinguished by execution
-model and consumption verb. The execution stack is decided by sema and stamped
-as an `AwaitRuntime` on the `HirAwait` node — codegen reads it, never re-derives.
+One handle type, `Future<T>`, over two execution backings — a stackful task
+for `spawn`, a coroutine for an `async fn` — in one `i64` handle space; beside
+it the `Thread` class, a platform thread with its own verb, `.join()`. Which
+backing minted a `Future<T>` is recorded on the runtime `TaskEntry`, so sema
+stamps no runtime discriminant and codegen emits one consuming call,
+`axle_await`, that dispatches on the entry kind.
 
 ## Read first
 
-- @.claude/docs/concurrency/README.md — the two-worlds table, why each thread owns an independent lock-free event loop, and the one process-global the design keeps.
-- @.claude/docs/concurrency/thread-world.md — `spawn fn(args)` → `Task<T>`: true parallel execution, what `.join()` / `.isAlive()` do.
-- @.claude/docs/concurrency/async-world.md — calling an `async fn` runs nothing: coroutine registration, `await f`, `f.timeout(ms)`, and where the state machine lives.
+- @.claude/docs/concurrency/README.md — the one-handle, two-backings table, why each thread owns an independent lock-free event loop, the process-globals the design keeps, the carrier pool a `spawn` lands on, which waits leave the carrier, and the async diagnostics (E0721–E0726, E0767).
+- @.claude/docs/concurrency/thread-world.md — `spawn fn(args)` → `Future<T>`: a stackful task on a pooled stack, what `await` / `.isAlive()` / `.timeout(ms)` do; and the OS thread behind `Thread::run` / `Thread::create`, whose entry's value the worker releases.
+- @.claude/docs/concurrency/async-world.md — calling an `async fn` runs nothing: coroutine registration, `await t`, `t.timeout(ms)`, and where the state machine lives.
 - @.claude/docs/concurrency/handle-space.md — `TaskTable` and `TaskEntry`: one global monotonic counter, one table per thread, and what a handle used on the wrong thread means.
-- @.claude/docs/concurrency/io-reactor.md — the two classes of IO future that do not block the event-loop thread, and the offload workers.
+- @.claude/docs/concurrency/io-reactor.md — the two classes of IO operation that do not block the event-loop thread, and the offload workers.
 - @.claude/docs/concurrency/join-all.md — `await all` / `Async::all`: joining a set of futures into one storable `Future<T[]>`.
 
 ## Related

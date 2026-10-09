@@ -1,0 +1,77 @@
+// EXPECTED_EXIT: 0
+//
+// Two plain-`fn` tasks each hold arena objects live across an `await` that
+// parks them. The arena belongs to the execution context, so a suspended task
+// takes its bump cursor with it and no sibling's rewind drains its finalizers
+// or pops its chunk; each task runs its own destructors in its own rewind.
+//
+// The workers may run on peer carriers at once, so `synchronized (ctr)` guards
+// the shared counter. `first` is the isolation check: it names the last tracker
+// a worker registered, 103 or 203 by which rewound first; any other value means
+// a context rewound a mark not its own.
+//
+// `hits` is eight: four constructions per worker, the declaration value and the
+// three stores. `prev` is overwritten from a loop it outlives, so the stores
+// cannot sit on the stack, and the declaration value is kept off it too — one
+// tier for every value the slot holds. All four are arena objects, so all four
+// run their finalizers in the task's rewind. A declaration value left on the
+// stack beside arena stores is released by no one, and the count reads six.
+
+class Counter {
+    pub(file) hits : i64;
+    pub(file) first : i64;
+
+    constructor() {
+        self.hits = 0;
+        self.first = 0;
+    }
+}
+
+class Tracker {
+    pub(file) id : i64;
+    pub(file) c : Shared<Counter>;
+
+    constructor(v : i64, ctr : Shared<Counter>) {
+        self.id = v;
+        self.c = ctr;
+    }
+    drop() {
+        synchronized (self.c) {
+            if (self.c.hits == 0) {
+                self.c.first = self.id;
+            }
+            self.c.hits = self.c.hits + 1;
+        }
+    }
+}
+
+fn child(n : i64) : i64 {
+    return n;
+}
+
+fn worker(tag : i64, ctr : Shared<Counter>) : i64 {
+    let prev : Tracker = new Tracker(tag, ctr);
+    let acc : i64 = 0;
+    let i : i64 = 1;
+    while (i <= 3) {
+        acc = acc + prev.id;
+        prev = new Tracker(tag + i, ctr);
+        i = i + 1;
+    }
+    let t : Future<i64> = spawn child(4);
+    let v : i64 = await t;
+    return acc + prev.id + v;
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    let a : Future<i64> = spawn worker(100, ctr);
+    let b : Future<i64> = spawn worker(200, ctr);
+    let x : i64 = await a;
+    let y : i64 = await b;
+    if (x != 410) { return 1; }
+    if (y != 810) { return 2; }
+    if (ctr.hits != 8) { return 4; }
+    if (ctr.first != 103 && ctr.first != 203) { return 3; }
+    return 0;
+}

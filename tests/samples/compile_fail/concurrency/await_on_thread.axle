@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0719
+// A `Thread` is waited for with `join()`; `await` belongs to `Future<T>`.
+// Using it on a Thread is the cross-verb confusion E0719.
+
+fn work() : void {
+}
+
+fn main() : void {
+    let t : Thread = Thread::run(work);
+    await t;
+}

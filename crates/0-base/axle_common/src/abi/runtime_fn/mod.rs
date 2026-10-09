@@ -75,7 +75,7 @@ pub use catalogue::RUNTIME_FUNCTIONS;
 ///
 /// Returns `None` if the function is not in the known set of runtime functions.
 ///
-/// This is derived from the `RUNTIME_FUNCTIONS` catalog, ensuring consistency
+/// This is derived from the `RUNTIME_FUNCTIONS` catalogue, ensuring consistency
 /// between function descriptors and symbol resolution.
 pub fn resolve_symbol(axle_name: &str) -> Option<&'static str> {
     RUNTIME_FUNCTIONS

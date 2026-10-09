@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// spawn/await round-trip latency — 50,000 trips, one task in flight at a time.
+//
+// The body is three arithmetic operations, so the measurement is the hand-off
+// itself and not the work: publish the block to the injector, park the
+// spawning frame, a carrier takes it, the result is routed home, resume. The
+// tasks are serialised on purpose — one outstanding at a time — because what
+// this isolates is the cost a single round trip pays, which a fan-out would
+// hide behind the pool's width.
+//
+// Read the difference between AXLE_CARRIERS=1 and the machine default: that is
+// what a second carrier buys on a round trip that never blocks.
+//
+// The checksum is printed so that a round trip that returned the wrong result
+// is visible without a profiler.
+
+fn work(x : i64) : i64 {
+    return x * 3 + 1 + x;
+}
+
+fn main() : i32 {
+    let rounds : i64 = 50000;
+    let acc : i64 = 0;
+    let i : i64 = 0;
+    while (i < rounds) {
+        let f : Future<i64> = spawn work(i);
+        acc = acc + await f;
+        i = i + 1;
+    }
+    println(acc);
+    return 0;
+}

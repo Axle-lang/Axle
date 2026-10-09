@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 42
+// `Thread::create(f, args…)` prepares the thread and does not start it; the
+// handle's `run()` starts it. Between the two the body has not run, so the
+// counter it bumps is still at its first value when `main` looks.
+//
+// exit codes:
+//  1 — the body ran before `run()` was called
+//  2 — the body did not run, or ran with the wrong argument
+//  42 — the body ran once, after `run()`, with the value it was created with
+use std::concurrent::AtomicI32;
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+fn bump(counter : AtomicI32, by : i32) : void {
+    counter.addAndGet(by);
+}
+
+fn main() : i32 ! IllegalStateException {
+    let counter : AtomicI32 = new AtomicI32(0);
+    let t : Thread = Thread::create(bump, counter, 42);
+    if (counter.get() != 0) { return 1; }
+    t.run();
+    t.join();
+    if (counter.get() != 42) { return 2; }
+    return counter.get();
+}

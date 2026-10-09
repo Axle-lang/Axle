@@ -188,7 +188,7 @@ pub struct ParamAbiAttrs {
     /// closure, or address-taken) **and** its type is an escapable-ref
     /// shape (`HeapOwned` / `HeapShared` / `HeapWeak` / `Borrow` /
     /// `ArenaRef` / `User` / their `Nullable`). `Array` / `Function` /
-    /// `Task` / `Future` / `Ptr` are excluded — the attribute would
+    /// `Future` / `Ptr` are excluded — the attribute would
     /// misstate their capture semantics. Conservative: any unmodelled
     /// escape route leaves the bit `false`. Codegen applies it only on
     /// pointer-shaped slots.
@@ -273,22 +273,31 @@ pub struct HirLocal {
     /// guard where a wrong `NonNull` would cost a fault.
     #[serde(default)]
     pub nullability: PointerNullability,
-    /// Whether this binding's strong-refcount pair is **net-zero** — the
-    /// retain `refcount_balance` would prepend and the release `drop_insertion`
-    /// would append cancel, so neither is emitted. Stamped by
-    /// `refcount_balance` from its `covered_aliases` classifier and read by the
-    /// release order that decides which release of an exit batch can free its
-    /// object ([`crate::HirExprKind::RefcountDec`]'s `last_drop`). The answer is
-    /// recorded once, on the binding, because the two consumers see different
-    /// bodies: a first store folded into a declaration after the fact would
-    /// take the release without the retain.
+    /// `true` when this binding's strong-refcount pair is **net-zero**: it
+    /// aliases a `Shared<T>` binding declared in an enclosing scope, and every
+    /// use of it is a projection receiver — so nothing can hand its share on.
+    ///
+    /// The source outlives it, so the object's count can never reach zero while
+    /// it is live, and a read hands nothing on, so neither the retain
+    /// `refcount_balance` would prepend nor the release `drop_insertion` would
+    /// append is due. Dropping both halves is the point: the pair is the whole
+    /// of what `let alias = cur;` costs, and leaving one behind moves the count
+    /// by one.
+    ///
+    /// A fact about *this* binding, for the same reason
+    /// [`Self::frame_reclaims_owned_graph`] is one: the two consumers are
+    /// different passes, and `drop_insertion` folds a first store into a
+    /// declaration before it walks, so a set recomputed on each side would see
+    /// two different bodies and come apart. Stamped by
+    /// `hir_passes::refcount_balance`, read by it and by
+    /// `drop_insertion::handle_decl`.
     #[serde(default)]
     pub refcount_pair_is_net_zero: bool,
 }
 
-/// Stamp [`HirLocal::refcount_pair_is_net_zero`] — the fact's one write door,
-/// concluded by `hir_passes::refcount_balance` alone.
 impl HirLocal {
+    /// Stamp [`Self::refcount_pair_is_net_zero`] — the fact's one write door
+    /// (CONV-040).
     pub fn set_refcount_pair_is_net_zero(&mut self, net_zero: bool) {
         self.refcount_pair_is_net_zero = net_zero;
     }

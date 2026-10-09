@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// An entry that builds a fresh object hands it to the worker, which releases
+// it — but an entry that throws instead never produced one, and the value its
+// call left behind is undefined. The worker must release nothing on that path,
+// and the exception must still reach the `catch` around `join()`.
+//
+// exit codes:
+//  1 — join() returned normally for an entry that threw
+//  2 — the caught exception lost the message the entry threw it with
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+exception Wilt {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+class Payload {
+    pub(file) v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn build(v : i32) : Payload ! Wilt {
+    if (v > 0) {
+        throw Wilt("no payload");
+    }
+    return new Payload(v);
+}
+
+fn main() : i32 ! IllegalStateException {
+    try {
+        let t : Thread = Thread::run(build, 1);
+        t.join();
+        return 1;
+    } catch e : Wilt {
+        if (e.message != "no payload") {
+            return 2;
+        }
+        return 0;
+    }
+}

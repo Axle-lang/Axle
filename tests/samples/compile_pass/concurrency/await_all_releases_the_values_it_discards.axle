@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// A join owns the values its children produced until it hands them on, and it
+// discards them on two paths: a child that throws (the awaiter gets the
+// exception, not the array) and a `.timeout` that cancels the join while it is
+// still parked. Each discarded `Payload` must be destructed exactly once, and
+// the child the cancelled join never reached must be cancelled with it — its
+// `Payload` is then never built.
+//
+// exit codes:
+//  1 — the throwing join resolved instead of raising
+//  2 — a value beside the throwing child was not destructed exactly once
+//  3 — the cancelled join resolved instead of expiring
+//  4 — the value the cancelled join had collected was not destructed once
+
+use std::lang::IllegalStateException;
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Payload {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+async fn make(v : i32, ms : i32, ctr : Shared<Counter>) : Payload {
+    await Async::sleep(ms);
+    return new Payload(v, ctr);
+}
+
+async fn fail(ms : i32) : Payload ! IllegalStateException {
+    await Async::sleep(ms);
+    throw IllegalStateException("boom");
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+
+    try {
+        let jobs : Future<Payload>[] = [ make(1, 1, ctr), fail(5), make(2, 1, ctr) ];
+        let got : Payload[] = await all jobs;
+        return 1;
+    } catch e : IllegalStateException {
+    }
+    if (ctr.hits != 2) { return 2; }
+
+    try {
+        let jobs : Future<Payload>[] = [ make(3, 1, ctr), make(4, 60000, ctr) ];
+        let all : Future<Payload[]> = Async::all(jobs);
+        let never : Payload[] = all.timeout(200);
+        return 3;
+    } catch t : TimeoutException {
+    }
+    if (ctr.hits != 3) { return 4; }
+    return 0;
+}

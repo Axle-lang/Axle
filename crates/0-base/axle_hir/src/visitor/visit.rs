@@ -200,9 +200,7 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
             v.visit_block(&tr.body);
         }
         HirStmtKind::Synchronized(s) => {
-            if let Some(l) = &s.lock {
-                v.visit_expr(l);
-            }
+            v.visit_expr(&s.lock);
             v.visit_block(&s.body);
         }
         HirStmtKind::Defer(inner) => v.visit_stmt(inner),
@@ -408,8 +406,8 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         | HirExprKind::ShareOwned(inner)
         | HirExprKind::Downgrade(inner)
         | HirExprKind::UpgradeWeak(inner)
-        | HirExprKind::WeakDec(inner)
-        | HirExprKind::Spawn(inner) => v.visit_expr(inner),
+        | HirExprKind::WeakDec(inner) => v.visit_expr(inner),
+        HirExprKind::Spawn(s) => v.visit_expr(&s.call),
         HirExprKind::TryUnwrapShared(u) => v.visit_expr(&u.inner),
         HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
             v.visit_expr(inner)
@@ -417,8 +415,7 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         HirExprKind::Cast(c) => v.visit_expr(&c.expr),
         HirExprKind::TypeCheck(t) => v.visit_expr(&t.expr),
         HirExprKind::Await(a) => v.visit_expr(&a.future),
-        HirExprKind::TaskIsAlive(task) => v.visit_expr(task),
-        HirExprKind::FutureIsDone(fut) => v.visit_expr(fut),
+        HirExprKind::HandleIsDone(task) | HirExprKind::HandleIsAlive(task) => v.visit_expr(task),
         HirExprKind::AwaitTimeout(at) => {
             v.visit_expr(&at.future);
             v.visit_expr(&at.millis);

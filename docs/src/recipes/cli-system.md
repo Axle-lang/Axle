@@ -38,7 +38,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
 ### Flag and option parsing
 
-`std/sys/cli` ships small helpers for ad-hoc CLI parsing :
+`std/sys/cli` ships small helpers for ad-hoc CLI parsing:
 
 ```axle
 use std::sys::cli;
@@ -176,7 +176,7 @@ fn work() : void {
 }
 
 fn main() : i32 {
-    sleep(500);                                   // milliseconds — blocks the thread
+    sleep(500);                                   // milliseconds
 
     let start : i64 = nanoTime();                 // monotonic
     work();
@@ -185,6 +185,13 @@ fn main() : i32 {
     return 0;
 }
 ```
+
+`sleep(ms)` called from a task parks the task on a timer, so the other tasks
+of its carrier run through the pause. Called outside any task — `main`, a
+`Thread::run` body — it pauses that thread. Because it parks, an `async fn`
+may not call it (**E0767**): a wait the *async* world should interleave is a
+timer instead (`await Async::sleep(ms)`, see
+[Async I/O](../concurrency/async-io.md)).
 
 See [numeric & time](./numeric-time.md) for `LocalDateTime` and
 wall-clock formatting.
@@ -214,7 +221,7 @@ fn main() : i32 ! IOException {
 
 ### Capturing stdout / stderr
 
-Drop `inheritIO()` if you want to capture instead :
+Drop `inheritIO()` if you want to capture instead:
 
 ```axle
 use std::sys::process::Process;
@@ -283,6 +290,34 @@ gets no chance to clean up). `p.close()` also kills a
 still-running child before releasing the handle, so a
 `defer p.close()` is enough for the "kill on scope exit" pattern.
 
+### Overlap two children
+
+`waitFor()` waits until the child exits: from a task it parks the task while
+a runtime worker reaps the child, so the carrier keeps running its other
+tasks; outside a task it blocks the thread. An `async fn` may not call it
+(**E0767**). The concurrency for child processes is in the children
+themselves — they are separate processes the OS schedules on its own —
+so start every child first and wait afterwards:
+
+```axle
+use std::sys::process::Process;
+use std::sys::process::ProcessBuilder;
+
+fn main() : i32 ! IOException {
+    let a : Process = new ProcessBuilder("./build.sh").inheritIO().start();
+    defer a.close();
+    let b : Process = new ProcessBuilder("./lint.sh").inheritIO().start();
+    defer b.close();
+
+    return a.waitFor() + b.waitFor();   // both ran while we reaped the first
+}
+```
+
+Both children are launched before either is reaped, so the two builds
+run side by side — the parallelism is theirs, not ours. `spawn` could file
+each `waitFor()` as a task instead, which buys a handle per child: each task
+parks while its reap runs on a runtime worker, so the two waits overlap.
+
 ## Logging
 
 ```axle
@@ -349,7 +384,7 @@ explicit `log::isEnabled` check.
 
 ## System properties
 
-A small key/value store for runtime config :
+A small key/value store for runtime config:
 
 ```axle
 use std::sys;

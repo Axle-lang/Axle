@@ -111,11 +111,7 @@ pub(super) fn write_stmt(
         }
         HirStmtKind::Synchronized(s) => {
             write_indent(out, indent);
-            let lock = s
-                .lock
-                .as_ref()
-                .map(|e| expr_to_str(program, e))
-                .unwrap_or_else(|| "self".into());
+            let lock = expr_to_str(program, &s.lock);
             let _ = writeln!(out, "synchronized ({}) {{", lock);
             write_block(out, program, detail, &s.body, indent + 2);
             write_indent(out, indent);

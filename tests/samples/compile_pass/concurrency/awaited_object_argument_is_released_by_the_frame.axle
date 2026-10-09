@@ -1,0 +1,65 @@
+// EXPECTED_EXIT: 0
+// An `async fn` whose result cannot name its argument (`return h.n.v;` — a
+// scalar) takes that argument over: the caller surrenders it, and the frame's
+// teardown runs its release when the frame is disposed. The caller's scope exit
+// releases nothing for it — releasing there too would free one object twice.
+//
+// exit codes:
+//  1 — the awaited scalar was wrong
+//  2 — the frame did not release the argument it took over
+//  3 — the argument was released twice
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Node {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+class Holder {
+    pub(file) n : Node;
+
+    constructor(own n : Node) {
+        self.n = n;
+    }
+}
+
+fn makeHolder(v : i32, ctr : Shared<Counter>) : Holder {
+    return new Holder(new Node(v, ctr));
+}
+
+async fn consuming(h : Holder) : i32 {
+    await Async::sleep(1);
+    return h.n.v;
+}
+
+fn probe(ctr : Shared<Counter>) : i32 {
+    let h : Holder = makeHolder(4, ctr);
+    let f : Future<i32> = consuming(h);
+    let v : i32 = await f;
+    if (v != 4) { return 1; }
+    return 0;
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    let r : i32 = probe(ctr);
+    if (r != 0) { return r; }
+    if (ctr.hits == 0) { return 2; }
+    if (ctr.hits != 1) { return 3; }
+    return 0;
+}

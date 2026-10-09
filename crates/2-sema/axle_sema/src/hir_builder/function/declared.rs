@@ -4,13 +4,17 @@
 //! together and travel together — a caller that has one has all of them, and
 //! threading them positionally would put two same-shaped values side by side at
 //! every call site (CONV-014/015). The values come from the annotation engine
-//! (`annotation::read`), which the check pass has already held to their specs.
+//! (`annotation::read`) under the vocabulary the compilation names, which the
+//! check pass has already held them to. The two facts a module's siblings must
+//! know before it is lowered are read as one [`DeclaredBinding`] — the reading
+//! `passes::declared_bindings` hands the stdlib build — so the export and the
+//! stamp cannot read one declaration two ways.
 
-use axle_ast::{Annotation, LINK_SYMBOL};
+use axle_ast::Annotation;
 use axle_hir::{FpMode, Heat, InlineRequest, UpsertRole};
 
 use super::upsert_role;
-use crate::hir_builder::annotation::{self, Site, FLOAT, HEAT, INLINE, LINK, UPSERT};
+use crate::hir_builder::annotation::{self, DeclaredBinding, Site, FLOAT, HEAT, INLINE, UPSERT};
 use crate::hir_builder::ctx::LowerCtx;
 
 /// The annotation-decided facts a `HirFunction` carries.
@@ -26,14 +30,13 @@ pub(in super::super) struct Declared {
     /// From `@heat(…)`, `Unmarked` when none is written. `hir_analyses::cold_fn`
     /// and `inline_decision` read it off the function.
     pub(in super::super) heat: Heat,
-    /// From `@inline(always)` / `@inline(never)`, `Unmarked` when none is
-    /// written. `inline_decision` reads it off the function, ahead of any size
-    /// rule.
+    /// From `@inline(…)`, `Unmarked` when none is written.
     pub(in super::super) inline_request: InlineRequest,
-    /// The symbol `@link(symbol = …)` binds the function to, in place of the
-    /// standard mangling. Only a function carries one: on a method the table
-    /// refuses `@link`, a method's symbol being its class's mangling.
-    pub(in super::super) link_symbol: Option<String>,
+    /// How the function binds outside its module: the symbol `@link` names in
+    /// place of the standard mangling, and from `@wait(parks)` whether calling
+    /// a native may park its caller's task — the fact the frame-suspension
+    /// analysis seeds from.
+    pub(in super::super) binding: DeclaredBinding,
 }
 
 /// Resolve every annotation-decided fact for one declaration on `site`.
@@ -46,7 +49,7 @@ pub(in super::super) fn resolve(
     annotations: &[Annotation],
     site: Site,
 ) -> Declared {
-    let resolved = annotation::read(annotations, site);
+    let resolved = annotation::read(annotations, site, ctx.opts.annotations());
     Declared {
         fp_mode: annotation::axis(&resolved, FLOAT).unwrap_or_default(),
         upsert_role: if resolved.has(UPSERT) {
@@ -56,6 +59,6 @@ pub(in super::super) fn resolve(
         },
         heat: annotation::axis(&resolved, HEAT).unwrap_or_default(),
         inline_request: annotation::axis(&resolved, INLINE).unwrap_or_default(),
-        link_symbol: resolved.field(LINK, LINK_SYMBOL).map(str::to_string),
+        binding: DeclaredBinding::from_resolved(&resolved),
     }
 }

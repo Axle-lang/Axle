@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0767
+// A channel's `receive` is a native declared `@wait(parks)`: called straight
+// from an `async fn`, its waiting frame would share the machine's stack.
+// `spawn` of a plain function that receives is the legal reach
+// (`compile_pass/concurrency/async_fn_reaches_a_channel_receive_through_spawn.axle`).
+
+use std::concurrent::Async;
+use std::concurrent::UnboundedChannel;
+
+async fn drain(ch : UnboundedChannel) : i32 ! InterruptedException {
+    await Async::sleep(1);
+    return ch.receive();
+}
+
+fn main() : i32 {
+    return 0;
+}

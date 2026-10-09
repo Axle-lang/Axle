@@ -41,15 +41,56 @@ a second `@target` would otherwise be a predicate no reader sees.
 
 ## Axle's side
 
-`hir_builder::annotation`: `vocabulary.rs` is the table (and the only list of
-names, read by the E0011 hint and the LSP completion through
-`axle_sema::declaration_annotations`); `site.rs` classifies a declaration into a
-`Site`; `members.rs` enumerates the methods' and fields' annotation lists, the
-one enumeration `passes::annotation_check` and `passes::target_filter` share;
-`resolve.rs` lowers the AST and exposes `check` (the pass
-`passes::annotation_check`) and `read` (every lowering that takes a value);
-`report.rs` words each refusal — unknown name, missing or unknown axis word,
-unknown field E0011; off its sites E0012; malformed or contradictory E0001.
+Axle's half lives in `hir_builder::annotation`, one file per question:
+
+| File | Answers |
+|---|---|
+| `vocabulary.rs` | which names exist — the table, the only list of names — and `Vocabulary`, the handle a source is held to |
+| `site.rs` | which `Site` a declaration is |
+| `members.rs` | which methods (each with the type it is declared on) and fields a declaration carries — the one enumeration `passes::annotation_check`, `passes::target_filter` and `passes::declared_bindings` share |
+| `resolve.rs` | the two doors: `check` (the pass `passes::annotation_check`) and `read` (every lowering that takes a value), each taking the vocabulary it holds the annotations to |
+| `binding.rs` | the two facts a module's siblings need before it is lowered — `@wait` and `@link` — read as one `DeclaredBinding` |
+| `report.rs` | the wording of each refusal: unknown name, missing or unknown axis word, unknown field → E0011; off its sites → E0012; malformed or contradictory → E0001 |
+
+### Two vocabularies
+
+`Vocabulary::program()` and `Vocabulary::stdlib()`, each built once. The stdlib
+one clones the program's registry and `register`s on the clone what only the
+stdlib may write (`@wait`, a claim about the Rust behind a native). So "a
+stdlib module is refused everything a program is" holds by construction, and to
+a program the stdlib's names do not exist: E0011, and absent from every list
+it is shown.
+
+A compilation picks its vocabulary in one place, `LoweringOptions::annotations`,
+derived from `is_stdlib_module` rather than stored beside it. Everything reads
+it there: the check (`hir_builder::api::vet_and_select`), every lowering, the
+stdlib prediscovery and the editor's completion
+(`AnalyzeOptions::declaration_annotations`).
+
+### Sites that need a word
+
+- **Natives.** A function or method that imports its symbol (`extern "C" fn
+  …;`) is a `ForeignFunction` / `ForeignMethod`. A native has no body to read,
+  so `@wait` sits there and nowhere else; every annotation a method takes, a
+  native method takes too.
+- **`extern … from` blocks.** The block is a site of its own, `ExternBlock`,
+  and takes `@target` alone: a selection said of every member is what a block
+  means, while a binding (`@link`, `@wait`) names one declaration and would
+  silently name them all. A member carries the block's annotations ahead of its
+  own (`ExternBlockOrigin::block_annotation_count` says how many), and
+  `passes::annotation_check` holds each layer to its site — the block's to
+  `ExternBlock`, reported once per block, the member's to its own. A member's
+  `@target` beside the block's is therefore a narrowing (`target_filter`
+  requires both), not one annotation written twice.
+
+### The binding the stdlib build relies on
+
+`function::declared` stamps the `DeclaredBinding` on the `HirFunction`;
+`passes::declared_bindings` (`axle_sema::declared_bindings`) hands the same
+reading to the stdlib build's prediscovery, after the same `@target` selection
+and keyed by the name each function lowers under. The build then holds every
+function's lowered `HirFunction::wait` to the prediscovered word and fails on a
+divergence (`build_modules::wait_export`).
 
 ## What the model leaves open
 
@@ -59,3 +100,13 @@ changing — a `Resolved` carried on the HIR node instead of re-read, a `Free`
 annotation given a checked shape, and `Registry::register` opened to
 annotations a program declares — so every annotation, built-in or not, has one
 door and one validation.
+
+## See also
+
+- [`../../language/resources-and-annotations.md`](../../language/resources-and-annotations.md)
+  — the surface: which annotations Axle spells, and what each one asks for.
+- [`dataflow.md`](dataflow.md) — the fixpoint engines a `resolve` walk
+  drives when an annotation's value depends on what the program computes.
+- [`pass-scheduler.md`](pass-scheduler.md) — when the walk runs relative to
+  the analyses that consume its verdicts.
+

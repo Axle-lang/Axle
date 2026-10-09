@@ -155,14 +155,20 @@ mod field_packing_ir;
 #[path = "integration/inlined_child_ir.rs"]
 mod inlined_child_ir;
 
-#[path = "integration/catch_exit_release_ir.rs"]
-mod catch_exit_release_ir;
+#[path = "integration/atomic_inline_ir.rs"]
+mod atomic_inline_ir;
 
-#[path = "integration/last_drop_ir.rs"]
-mod last_drop_ir;
+#[path = "integration/synchronized_monitor_ir.rs"]
+mod synchronized_monitor_ir;
+
+#[path = "integration/array_element_align_ir.rs"]
+mod array_element_align_ir;
 
 #[path = "integration/net_zero_pair_ir.rs"]
 mod net_zero_pair_ir;
+
+#[path = "integration/last_drop_ir.rs"]
+mod last_drop_ir;
 
 #[path = "integration/shared_unwind_arm_ir.rs"]
 mod shared_unwind_arm_ir;
@@ -300,6 +306,9 @@ mod raw_pointer_access_ir;
 #[path = "integration/thrown_exception_release_ir.rs"]
 mod thrown_exception_release_ir;
 
+#[path = "integration/catch_exit_release_ir.rs"]
+mod catch_exit_release_ir;
+
 #[path = "integration/struct_alloc_size_ir.rs"]
 mod struct_alloc_size_ir;
 
@@ -359,9 +368,6 @@ mod autovec_bounds_precheck_ir;
 #[path = "integration/vector_reduce_label_ir.rs"]
 mod vector_reduce_label_ir;
 
-#[path = "integration/array_element_align_ir.rs"]
-mod array_element_align_ir;
-
 #[path = "integration/coro_frame_drop_hir.rs"]
 mod coro_frame_drop_hir;
 
@@ -373,3 +379,33 @@ mod literal_buffer_unwind;
 
 #[path = "integration/harness_is_wired.rs"]
 mod harness_is_wired;
+
+#[path = "integration/launch_door_ir.rs"]
+mod launch_door_ir;
+
+#[path = "integration/arena_handover_ir.rs"]
+mod arena_handover_ir;
+
+#[path = "integration/launch_result_ir.rs"]
+mod launch_result_ir;
+
+#[path = "integration/launch_argument_ir.rs"]
+mod launch_argument_ir;
+
+#[path = "integration/runtime_decl_ir.rs"]
+mod runtime_decl_ir;
+
+#[path = "integration/alloc_family_ir.rs"]
+mod alloc_family_ir;
+
+#[path = "integration/refcount_string_family_ir.rs"]
+mod refcount_string_family_ir;
+
+#[path = "integration/exception_family_ir.rs"]
+mod exception_family_ir;
+
+#[path = "integration/arena_bounds_family_ir.rs"]
+mod arena_bounds_family_ir;
+
+#[path = "integration/runtime_attrs_ir.rs"]
+mod runtime_attrs_ir;

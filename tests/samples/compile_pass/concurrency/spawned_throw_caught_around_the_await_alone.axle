@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// A task raises where its handle is consumed: the `try` around the `await`
+// alone catches what the spawned function throws, though the `spawn` sits
+// outside it — and `main`, declaring nothing, is accepted.
+//
+// exit codes:
+//  1 — the await returned instead of raising
+//  0 — the raise reached the catch around the await
+use std::lang::IllegalStateException;
+
+fn boom(v : i32) : i32 ! IllegalStateException {
+    if (v > 0) { throw IllegalStateException("from the task"); }
+    return v;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = spawn boom(1);
+    try {
+        let r : i32 = await f;
+        return 1 + r;
+    } catch e : IllegalStateException {
+        return 0;
+    }
+}

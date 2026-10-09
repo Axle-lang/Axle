@@ -41,7 +41,11 @@ pub(in crate::hir_analyses) fn recursive_functions(program: &HirProgram) -> Hash
     // exactly like a function that is not recursive — so the build result is
     // propagated rather than defaulted. `None` means "could not answer", and
     // the caller keeps whatever it does for an unanswered question.
-    let sites = match from_hir::build(program, from_hir::TraitPolicy::Opaque) {
+    let sites = match from_hir::build(
+        program,
+        from_hir::EdgeSemantics::EverySite,
+        from_hir::TraitPolicy::Opaque,
+    ) {
         Ok(sites) => sites,
         Err(_) => {
             // An empty set says "nothing is recursive", and this set gates

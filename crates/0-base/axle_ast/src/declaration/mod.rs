@@ -26,7 +26,7 @@ use std::fmt::{self, Display, Formatter};
 
 pub use annotation::{
     link_symbol, Annotation, AnnotationArg, DERIVE, FLOAT, HEAT, INLINE, LAYOUT, LINK, LINK_FIELDS,
-    LINK_SYMBOL, TARGET, UPSERT,
+    LINK_SYMBOL, TARGET, UPSERT, WAIT,
 };
 pub use class::{ClassDecl, ClassMember, ConstructorDecl, WhenBlock};
 pub use enum_decl::{EnumDecl, EnumVariant};

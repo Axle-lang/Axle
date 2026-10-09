@@ -1,32 +1,38 @@
 // EXPECTED_EXIT: 0
-// `close()` is the end-of-stream signal a receiver parked on another thread
-// waits for. The contract is "subsequent sends fail and pending receives
-// drain": a consumer blocked in `receive()` must come back with the closed
-// error once the producer closes, and a `trySend` after the close must be
-// refused. A close that only released the registry slot at scope exit left
-// the consumer parked for the life of the process.
+// `close()` wakes a receiver parked on another carrier with the closed error,
+// and a `trySend` after it is refused. The consumer runs on a peer, so the
+// close's wake must cross the pool; `ready`, set before the parking call,
+// keeps the close from racing the park.
 //
 // exit codes:
 //   1 — the parked receive answered a value instead of the closed error
 //   2 — a send after close() was accepted
 //   3 — the consumer worker failed
+use std::concurrent::Async;
+use std::concurrent::AtomicBoolean;
 use std::concurrent::UnboundedChannel;
 
-/** Park on the channel; answer 2 for the closed error, 1 for a value. */
-fn consumer(ch : UnboundedChannel) : i32 ! InterruptedException {
+/** Announce, then park; answer 2 for the closed error, 1 for a value. */
+fn consumer(ch : UnboundedChannel, ready : AtomicBoolean) : i32 ! InterruptedException {
+    ready.set(true);
     try {
         ch.receive();
         return 1;
-    } catch e : IOException {
+    } catch e : InterruptedException {
         return 2;
     }
 }
 
 fn main() : i32 ! InterruptedException, IOException {
     let ch : UnboundedChannel = new UnboundedChannel();
-    let c : Task<i32> = spawn consumer(ch);
+    let ready : AtomicBoolean = new AtomicBoolean(false);
+    let c : Future<i32> = spawn consumer(ch, ready);
+    while (!ready.get()) {
+        await Async::sleep(1);
+    }
+    await Async::sleep(20);
     ch.close();
-    let got : i32 = c.join();
+    let got : i32 = await c;
     if (got == 1) { return 1; }
     if (got != 2) { return 3; }
     if (ch.trySend(5)) { return 2; }
