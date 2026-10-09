@@ -149,7 +149,7 @@ src/
   stackfmt.rs                                115
   strength_reduce.rs                         129
   thread_teardown.rs                         101
-  concurrency/                             16940  (107 fichiers)
+  concurrency/                             17067  (107 fichiers)
     frame_pool.rs                            187
     refusal.rs                               156
     resume_cells.rs                           26
@@ -177,14 +177,14 @@ src/
       send.rs                                 85
       state.rs                               138
       tests.rs                               419  [test]
-    coro/                                   4071  (18 fichiers)
+    coro/                                   4198  (18 fichiers)
       consume.rs                             300
       create.rs                              138
       idle_park.rs                           174
       io.rs                                  110
       io_abandon.rs                          329
       io_poller.rs                           360
-      io_poller_contract_tests.rs            665
+      io_poller_contract_tests.rs            792
       join.rs                                375
       mod.rs                                  71
       round.rs                               304
@@ -401,7 +401,7 @@ src/
   lib.rs                                     262
   platform.rs                                 94
   poller.rs                                   63
-  queue.rs                                   384
+  queue.rs                                   395
   slot.rs                                     79
   waiters.rs                                 295
 ```
