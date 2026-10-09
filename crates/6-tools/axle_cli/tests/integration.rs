@@ -379,3 +379,33 @@ mod literal_buffer_unwind;
 
 #[path = "integration/harness_is_wired.rs"]
 mod harness_is_wired;
+
+#[path = "integration/launch_door_ir.rs"]
+mod launch_door_ir;
+
+#[path = "integration/arena_handover_ir.rs"]
+mod arena_handover_ir;
+
+#[path = "integration/launch_result_ir.rs"]
+mod launch_result_ir;
+
+#[path = "integration/launch_argument_ir.rs"]
+mod launch_argument_ir;
+
+#[path = "integration/runtime_decl_ir.rs"]
+mod runtime_decl_ir;
+
+#[path = "integration/alloc_family_ir.rs"]
+mod alloc_family_ir;
+
+#[path = "integration/refcount_string_family_ir.rs"]
+mod refcount_string_family_ir;
+
+#[path = "integration/exception_family_ir.rs"]
+mod exception_family_ir;
+
+#[path = "integration/arena_bounds_family_ir.rs"]
+mod arena_bounds_family_ir;
+
+#[path = "integration/runtime_attrs_ir.rs"]
+mod runtime_attrs_ir;
