@@ -75,6 +75,12 @@ interest**, so that interest is the **union** of the directions its keys ask
 for; a join bringing a direction no key of the set asked for widens the
 registration with `poller.modify`.
 
+The join re-points even when the interest is unchanged: the platform is the
+only authority on whether the descriptor is still open, and its refusal is what
+[`io_poller`]’s `settle_unwatchable` reads to settle the waiters a descriptor
+closed under them stranded. What the index saves is the
+`add`-then-`EEXIST`-then-`rearm` round trip, not the call.
+
 **Readiness fans out**: a ready descriptor yields **every** key armed on it, not
 only the one the word holds. Readiness is the only thing that re-attempts a
 pending `Io`, so a waiter no event names is one no round can advance.

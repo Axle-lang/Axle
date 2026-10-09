@@ -108,20 +108,31 @@ fn event_of(key: i64, interest: Interest) -> Event {
 /// is never named.
 pub(crate) fn arm(key: i64, socket: RawSocket, direction: Direction) -> Watch {
     match with_waiters(|w| w.add(socket, key, direction)).unwrap_or(Join::Refused) {
-        Join::Added => Watch::Watching,
-        Join::Widened { word, interest } => {
-            match with_poller(|p| platform::modify(p, socket, event_of(word, interest))) {
-                Some(Ok(())) => Watch::Watching,
-                // The queue dropped the descriptor. The new key backs out; the
-                // siblings stay indexed for `forget_dropped` to hand back.
-                _ => {
-                    let _ = with_waiters(|w| w.close_key(socket, key));
-                    Watch::Unwatched
-                }
-            }
+        Join::Widened { word, interest } => confirm_join(key, socket, word, interest),
+        // The interest is unchanged, but the kernel is still asked: it alone
+        // knows whether the descriptor is open, and its refusal is what settles
+        // the waiters a closed one stranded.
+        Join::Added => {
+            let Some((word, interest)) = with_waiters(|w| w.rekey(socket, key)).unwrap_or(None)
+            else {
+                return Watch::Unwatched;
+            };
+            confirm_join(key, socket, word, interest)
         }
         Join::Refused => Watch::Unwatched,
         Join::Unregistered => register_first(key, socket, direction),
+    }
+}
+
+/// Re-point `socket`'s registration and answer whether the kernel took it; a
+/// refusal backs `key` out and leaves the siblings for [`forget_dropped`].
+fn confirm_join(key: i64, socket: RawSocket, word: i64, interest: Interest) -> Watch {
+    match with_poller(|p| platform::modify(p, socket, event_of(word, interest))) {
+        Some(Ok(())) => Watch::Watching,
+        _ => {
+            let _ = with_waiters(|w| w.close_key(socket, key));
+            Watch::Unwatched
+        }
     }
 }
 
@@ -450,6 +461,30 @@ mod tests {
         assert!(
             !has_armed(),
             "a registration the queue refused must not be counted as armed"
+        );
+        teardown();
+    }
+
+    /// A join on a descriptor the kernel has dropped is refused, and the
+    /// refused key backs out while its sibling stays for `forget_dropped`.
+    #[cfg(unix)]
+    #[test]
+    fn test_a_join_on_a_descriptor_the_kernel_dropped_is_refused() {
+        teardown();
+        let (client, _peer) = socket_pair();
+        let socket = handle_of(&client);
+        assert_eq!(arm(1, socket, Direction::Read), Watch::Watching);
+
+        drop(client);
+        assert_eq!(
+            arm(2, socket, Direction::Read),
+            Watch::Unwatched,
+            "a descriptor closed under its waiters must not be joined as watched"
+        );
+        assert_eq!(
+            forget_dropped(socket),
+            vec![1],
+            "the refused key backs out; the sibling on it is handed back"
         );
         teardown();
     }

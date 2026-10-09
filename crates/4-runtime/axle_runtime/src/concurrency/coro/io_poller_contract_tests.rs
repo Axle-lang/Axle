@@ -663,3 +663,130 @@ fn test_a_refused_join_settles_the_waiter_already_on_the_descriptor() {
 
     teardown();
 }
+
+/// [`NeverReady`] on the write direction: arming it widens the interest.
+#[cfg(unix)]
+struct NeverReadyWrite(RawSocketHandle);
+
+#[cfg(unix)]
+impl IoPollable for NeverReadyWrite {
+    fn interest(&self) -> PollInterest {
+        PollInterest {
+            socket: self.0,
+            write: true,
+        }
+    }
+
+    fn try_complete(&mut self) -> Option<i64> {
+        None
+    }
+}
+
+/// A widening join on a closed descriptor settles the read waiter already on
+/// it — the platform path, which the same-direction join below reaches too.
+#[cfg(unix)]
+#[test]
+fn test_a_widening_join_on_a_closed_descriptor_settles_the_waiter_already_on_it() {
+    fresh_queue();
+    let (client, _peer) = socket_pair();
+    let socket = handle_of(&client);
+    let reader = register_io(Box::new(NeverReady(socket)));
+    assert!(
+        with_tasks(|tasks| matches!(tasks.get(&reader), Some(TaskEntry::Io(_)))).unwrap_or(false),
+        "the read waiter must be watched on a live descriptor"
+    );
+
+    drop(client);
+    let writer = register_io(Box::new(NeverReadyWrite(socket)));
+
+    for handle in [reader, writer] {
+        assert!(
+            with_tasks(|tasks| matches!(
+                tasks.get(&handle),
+                Some(TaskEntry::Done {
+                    exception: Some(_),
+                    ..
+                })
+            ))
+            .unwrap_or(false),
+            "future {handle} was left pending on a descriptor the queue no longer holds"
+        );
+    }
+    assert!(
+        !has_armed(),
+        "the count still names a descriptor nothing watches"
+    );
+
+    teardown();
+}
+
+/// Every waiter on a dropped descriptor is settled, not only the first.
+#[cfg(unix)]
+#[test]
+fn test_a_dropped_descriptor_settles_every_waiter_it_held() {
+    fresh_queue();
+    let (client, _peer) = socket_pair();
+    let socket = handle_of(&client);
+    let waiters: Vec<i64> = (0..3)
+        .map(|_| register_io(Box::new(NeverReady(socket))))
+        .collect();
+    for handle in &waiters {
+        assert!(
+            with_tasks(|tasks| matches!(tasks.get(handle), Some(TaskEntry::Io(_))))
+                .unwrap_or(false),
+            "waiter {handle} must be watched on a live descriptor"
+        );
+    }
+
+    drop(client);
+    let late = register_io(Box::new(NeverReady(socket)));
+
+    for handle in waiters.iter().copied().chain(std::iter::once(late)) {
+        assert!(
+            with_tasks(|tasks| matches!(
+                tasks.get(&handle),
+                Some(TaskEntry::Done {
+                    exception: Some(_),
+                    ..
+                })
+            ))
+            .unwrap_or(false),
+            "future {handle} was left pending on a descriptor the queue no longer holds"
+        );
+    }
+    assert!(
+        !has_armed(),
+        "the count still names a descriptor nothing watches"
+    );
+
+    teardown();
+}
+
+/// The control: a second waiter on a **live** descriptor stays parked *and*
+/// watched, and readiness still reaches it.
+#[cfg(unix)]
+#[test]
+fn test_a_second_waiter_on_a_live_descriptor_is_joined_and_still_watched() {
+    fresh_queue();
+    let (client, mut peer) = socket_pair();
+    let socket = handle_of(&client);
+    let first = register_io(Box::new(NeverReady(socket)));
+    let second = register_io(Box::new(NeverReady(socket)));
+
+    for handle in [first, second] {
+        assert!(
+            with_tasks(|tasks| matches!(tasks.get(&handle), Some(TaskEntry::Io(_))))
+                .unwrap_or(false),
+            "future {handle} must stay parked on a live descriptor"
+        );
+    }
+    assert!(has_armed(), "the live descriptor must still be armed");
+
+    make_readable(&mut peer);
+    assert!(
+        !wait_for_readiness(SETTLE_DEADLINE).is_empty(),
+        "a joined waiter's descriptor must still report readiness"
+    );
+
+    teardown();
+}
