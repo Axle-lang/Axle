@@ -348,7 +348,7 @@ metadata.
 
 LLVM can hoist these loads out of loops.
 
-## Load metadata catalog
+## Load metadata catalogue
 
 | Metadata | Module | Emitted on | Soundness |
 |---|---|---|---|

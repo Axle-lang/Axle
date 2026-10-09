@@ -1,10 +1,10 @@
-# Runtime attrs — catalog for runtime fns
+# Runtime attrs — catalogue for runtime fns
 
-`hir_codegen/optimization/attrs/runtime_attrs/` — a keyed table of pre-defined LLVM attributes for each runtime fn declaration, in three files: `catalog.rs` holds the column struct and the rows, `plan.rs` the projection onto the kernel plan and the three entry points that apply it, `mod.rs` the wiring. The table is the one file under `hir_codegen/` the length gate exempts — it has no cohesion boundary to cut at — and keeping the code out of it is what stops that exemption covering anything but rows.
+`hir_codegen/optimization/attrs/runtime_attrs/` — a keyed table of pre-defined LLVM attributes for each runtime fn declaration, in three files: `catalogue.rs` holds the column struct and the rows, `plan.rs` the projection onto the kernel plan and the three entry points that apply it, `mod.rs` the wiring. The table is the one file under `hir_codegen/` the length gate exempts — it has no cohesion boundary to cut at — and keeping the code out of it is what stops that exemption covering anything but rows.
 
 **Three entry points:**
 
-- `apply(types, symbol, fn_val)` — invoked at declaration time by `declare_named`, the half `declare_runtime` and `declare_shaped_fn` share, so a symbol is attributed once per module whichever door declared it; stamps the full catalog set.
+- `apply(types, symbol, fn_val)` — invoked at declaration time by `declare_named`, the half `declare_runtime` and `declare_shaped_fn` share, so a symbol is attributed once per module whichever door declared it; stamps the full catalogue set.
 
 - `apply_if_readonly_query(ctx, symbol, fn_val)` — stamps onto a native `@link(symbol = …)` FFI declaration **only** when its row has `memory: Some(MemoryEffect::ReadOnly)`. A catalogued native whose row is allocator-shaped (`malloc` / `calloc` / `free`, …) is not reached here at all: `functions::declare` (see [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md) §"A native `@link(symbol = …)` import is the same door") declares it through `declare_runtime` before this gate runs, which stamps the row whole — `allocsize` / `alloc_family` / return-`noalias` included, because the symbol is the one external function whichever caller declares it first. This gate then only adds what the full-row declaration does not: the read-purity summary for a query the allocator path never reaches. `functions::declare` itself withholds a different set from that same shared declaration — the per-binding parameter-position plan (`with_params`) built from this one binding's own parameter types, which no other caller of the symbol agreed to.
 - `apply_if_native_producer(ctx, symbol, fn_val)` — the allocating-side counterpart; stamps return-`noalias` / `nofree` / `willreturn` on native `native_producer` rows (e.g. `__stringRepeat` / `__txtFormatDecimal`).
@@ -21,14 +21,14 @@ declaration does not have is refused at the stamping site rather than at a
 module-wide `verify()` a hundred functions later. The three are therefore
 fallible; their callers propagate.
 
-## Why a separate catalog
+## Why a separate catalogue
 
 Runtime fns (`axle_arena_alloc_slow`, `__axle_runtime_huge_alloc`, `axle_shared_alloc`, `axle_throw`, `axle_mutex_lock`, …) have **fixed, known** semantics. No need to infer via sema analyses — we hardcode the attribute set per symbol.
 
 ## Shape
 
 ```rust
-// optimization/attrs/runtime_attrs/catalog.rs
+// optimization/attrs/runtime_attrs/catalogue.rs
 struct RuntimeAttrSet {
     nounwind: bool,
     returns_noalias: bool,          // `noalias` on the return slot
@@ -139,12 +139,14 @@ the arena-finalizer helpers, the huge tier's release, the exception registrar
 and release, and the string producers. `memory` reads `—` for none of them:
 every row states a verdict, and `unbounded` is the written refusal.
 
-`noreturn` is in the matrix because it is stamped, but it is **not** a catalog
+`noreturn` is in the matrix because it is stamped, but it is **not** a catalogue
 column: `plan.rs` reads it from `abi::never_returns`, the same answer the
 runtime's own declarations are written against. `speculatable` and `noinline`
-carry no column here because only two rows set either — `axle_sdiv_magic`
-(both) and `__axle_llc_bytes` (`speculatable`) — and both say why above
-themselves in `catalog.rs`.
+carry no column here because one row sets either — `axle_sdiv_magic` (both) —
+and it says why above itself in `catalogue.rs`. A helper that caches into a
+static of its own is out of that set however private the static is: the first
+call stores, and `speculatable` is permission to run a call the program would
+not have run.
 
 | Symbol | nounwind | noreturn | returns_noalias | nofree | nosync | willreturn | cold | allocsize | allockind | alloc-family | memory |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
@@ -185,7 +187,7 @@ themselves in `catalog.rs`.
 | `axle_await` / `axle_coro_await` / `axle_coro_wait_for` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |
 | `axle_coro_cancel` | ✓ | — | — | — | — | ✓ | — | — | — | — | **unbounded** |
 | `axle_join_begin` / `_step` / `_count` / `_results` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |
-| `axle_join_finish` | ✓ | — | — | — | — | ✓ | — | — | — | — | **unbounded** |
+| `axle_join_finish` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |
 
 The two OS-thread launch doors — `axle_thread_spawn`, `axle_thread_create` —
 have no row: they are declared without a summary or `nounwind`, which reads as
@@ -200,18 +202,20 @@ once and fails when the two disagree.
 - **`nofree` OFF** on `axle_refcount_decrement` (last drop → dtor + free), `axle_arena_reset` / `axle_arena_reset_to_mark` (recycle chunks) — LLVM keeps them on the alias/free graph. ON for non-freeing helpers like `axle_arena_mark`.
 - **`nosync` OFF everywhere** — refcount inc/dec and mutex ops ARE synchronisation; they can't claim `nosync` even for caller-unobservable state.
 - **`willreturn` OFF** on `axle_mutex_lock` (can block forever) and `__axle_exit` (never returns, also `noreturn`).
+- **`willreturn` OFF wherever a body runs code the compiler did not write**, because `willreturn` is the promise that no such call diverges: `axle_arena_run_finalizers_to` calls the destructors the arena registered, and `axle_join_finish` releases collected values through their element destructor on the threw path. The rows that drive user code (`axle_await`, `axle_coro_await`, `axle_join_step`) withhold it for that reason, since a destructor that loops is a path on which such a call does not come back.
+- **`__axle_llc_bytes` is `memory(inaccessiblemem: rw)`**, not `memory(none)`: its body reads a module-private atomic on every call and writes it on the first. The location axis is what keeps the row useful — the memory is not the caller's, so a caller's own loads stay live across the call — while the access axis says the call touches something. Nothing rests on it for placement either: codegen emits the call in the entry block, above every loop whose size test it feeds (`mem/prefetch.rs`), and `-O1` runs no LLVM pipeline. It is also **not `speculatable`** for the same reason the helper is not `memory(none)` — the first call stores.
 - **`axle_arena_allocate`** mirrors `axle_arena_alloc_slow` on nounwind/nofree/willreturn but omits allocsize/allockind/alloc_family: it is not the allocator the inlined fast path models.
 - **`axle_arena_mark` is `memory(inaccessiblemem: read)`** — receives no caller pointer, only reads thread-local allocator state. Cannot touch the `@axle_arena_cursor` global (internal, only inlined fast path names it). Plain `read` would permit caller-visible memory reads, forcing cursor reloads; inaccessiblemem bounds it correctly. The mutating helpers (`reset`, `reset_to_mark`, `alloc_slow`) write through passed pointers, so they cannot inherit this narrower summary.
 - **`axle_coro_create` is `memory(argmem: readwrite, inaccessiblemem: readwrite)`** — reads the passed frame, writes the private task table, runs no user code (test-locked: `coro_create_bounds_memory_await_does_not`). **`axle_coro_await` carries no summary** — drives the event loop with access to any caller memory, so bounding it would let LLVM forward a stale load across a suspension (miscompile).
-- **Native string producers** (`__stringRepeat` / `__txtFormatDecimal`) are bodyless `extern "C"` fns, so only `nounwind` is stamped upstream. Their catalog rows carry `native_producer: true`; `apply_if_native_producer` stamps noalias/nofree/willreturn for DSE of dead temporaries. This gate itself fires only on producer rows — an allocator row reaches a foreign binding through `functions::declare`'s `declare_runtime` routing instead, not through either of these two narrower gates.
+- **Native string producers** (`__stringRepeat` / `__txtFormatDecimal`) are bodyless `extern "C"` fns, so only `nounwind` is stamped upstream. Their catalogue rows carry `native_producer: true`; `apply_if_native_producer` stamps noalias/nofree/willreturn for DSE of dead temporaries. This gate itself fires only on producer rows — an allocator row reaches a foreign binding through `functions::declare`'s `declare_runtime` routing instead, not through either of these two narrower gates.
 
 The refcount **increment** runtime body uses a `Relaxed` atomic; the
-catalog stamps only the LLVM function attributes, the ordering lives in
+catalogue stamps only the LLVM function attributes, the ordering lives in
 `axle_runtime` (see
 [`../../memory/tiers/shared-refcount.md`](../../memory/tiers/shared-refcount.md)).
 The invariants above are test-locked in `runtime_attrs::plan::tests`.
 
-Memory effects are emitted as the typed `memory(...)` attribute. The catalog's `memory` column is mapped by `memory_effect::memory_effect_spec` onto the kernel's `MemoryEffectSpec` and rides the same `FnAttrPlan` as everything else, so it lands through `annotate::apply_fn_plan` rather than through a stamping call of its own. `MemoryEffect::ReadOnly` packs to LLVM `memory(read)`; `MemoryEffect::InaccessibleMemRead` to `memory(inaccessiblemem: read)`. The legacy single-bit `readonly` fn-enum and the `argmemonly` / `inaccessiblememonly` enums are rejected by the LLVM verifier from version 16 onwards, so none of them is emitted.
+Memory effects are emitted as the typed `memory(...)` attribute. The catalogue's `memory` column is mapped by `memory_effect::memory_effect_spec` onto the kernel's `MemoryEffectSpec` and rides the same `FnAttrPlan` as everything else, so it lands through `annotate::apply_fn_plan` rather than through a stamping call of its own. `MemoryEffect::ReadOnly` packs to LLVM `memory(read)`; `MemoryEffect::InaccessibleMemRead` to `memory(inaccessiblemem: read)`. The legacy single-bit `readonly` fn-enum and the `argmemonly` / `inaccessiblememonly` enums are rejected by the LLVM verifier from version 16 onwards, so none of them is emitted.
 
 ## Benefit
 

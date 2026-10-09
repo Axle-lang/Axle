@@ -1,4 +1,4 @@
-//! Error messages catalog for parser — one place to rename or
+//! Error messages catalogue for parser — one place to rename or
 //! localise every user-facing string. Every constant is referenced
 //! somewhere in the parser; dead entries should be pruned rather
 //! than retained. Messages that interpolate a token render it through

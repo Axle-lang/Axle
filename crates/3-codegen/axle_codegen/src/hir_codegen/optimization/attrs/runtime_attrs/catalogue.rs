@@ -13,24 +13,20 @@
 //! Adding an attribute is one line in [`RuntimeAttrSet`], one column in each
 //! row that carries it, and one line in `plan`'s projection.
 //!
-//! # Every row is an unchecked claim about a body in another crate
+//! # Every row is a claim about a body in another crate
 //!
-//! A row says what a Rust function in `axle_runtime` / `axle_stdlib` does. No
-//! gate reads that function. `plan`'s suite is large, and every one of its
-//! assertions is about **this table**: that the rows are unique, that the
-//! families partition, that each symbol name matches its `axle_common::abi`
-//! constant, that each allocator's shape agrees with the *declared* signature.
-//! Those hold a row to the other rows and to the declaration; none of them
-//! holds it to the implementation.
+//! `plan`'s suite holds a row to the other rows and to the declared signature,
+//! never to the implementation. Two shapes of that implementation are read by
+//! `axle_internal_lint`'s `runtime-attr-claim` pass: a `memory(none)` row whose
+//! function reaches a `static`, and a `willreturn` row whose function calls a
+//! value it was handed.
 //!
-//! So the failure this file cannot detect is a runtime function that grows a
-//! side effect while its row stays put — a `ReadOnly` query that starts
-//! caching into a static, a `nofree` helper that starts releasing. LLVM then
+//! The rest no gate decides — a body that grows a side effect while its row
+//! stays put, one that reaches user code through a `Drop` impl. LLVM then
 //! forwards a load across a call that wrote it, at `-O ≥ 1`, with no
-//! diagnostic and no red test. That is why [`RuntimeAttrSet::memory`] demands a
-//! written verdict per row and every comment names which way it runs: the
-//! review of the pair is the only check there is, and it happens when the row
-//! is written.
+//! diagnostic and no red test. Hence [`RuntimeAttrSet::memory`]'s required
+//! verdict and the "which way it runs" comment on every row: the review of the
+//! pair covers what no pass reads.
 //!
 //! A reviewer changing an `axle_runtime` body reaches this table through its
 //! symbol, which is the one thread tying the two: a symbol here is spelled from
@@ -101,12 +97,15 @@ pub(super) struct RuntimeAttrSet {
     /// returning either uninitialized or zero-initialised memory.
     /// Pairs with `alloc_family` to partition the allocator graph.
     pub(super) allockind: Option<&'static str>,
-    /// `alloc-family` value (`"malloc"`, `"axle_shared"`,
-    /// `"axle_huge"`). LLVM uses the family tag to know that two
-    /// allocators from different families never share a free
-    /// function — `axle_shared_alloc` returns can't be `free`d,
-    /// `__axle_runtime_huge_alloc` returns can't be `axle_shared_free`d,
-    /// etc.
+    /// `alloc-family` value — `"malloc"`, `"axle_huge"`, `"axle_arena"` or
+    /// `"axle_frame"`. LLVM uses the family
+    /// tag to know that two allocators from different families never share a
+    /// free function, so a `__axle_runtime_huge_alloc` result is not `free`d
+    /// and a frame block is not either.
+    ///
+    /// There is deliberately no `"axle_shared"` family: `axle_shared_alloc`
+    /// returns a payload offset rather than the block base, so it carries no
+    /// allocator model for the tag to describe.
     pub(super) alloc_family: Option<&'static str>,
     /// The typed `memory(...)` summary — **a required verdict**, not an
     /// option.
@@ -203,10 +202,24 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // Host last-level cache size: probed once and cached behind a `OnceLock`,
-    // so from a caller's side the answer is a process-wide constant that reads
-    // and writes nothing reachable — `memory(none)` plus the four totality
-    // columns.
+    // Host last-level cache size: probed once and cached in a module-private
+    // atomic, so from a caller's side the answer is a process-wide constant it
+    // can neither name nor change.
+    //
+    // `memory(inaccessiblemem: rw)` and not `memory(none)`: the body reads that
+    // atomic on every call and writes it on the first, so the call does touch
+    // memory — what the location axis adds is that the memory is not the
+    // caller's, which is what lets a caller's own loads stay live across it.
+    // The declaration is the caller module's view, and the archive it names is
+    // opaque there.
+    //
+    // The placement does not rest on this column: codegen emits the call in the
+    // entry block, above every loop whose size test it feeds, and re-uses the
+    // value from there (`mem/prefetch.rs`). `-O1` runs no LLVM pipeline at all,
+    // so nothing was lifting it.
+    //
+    // Not `speculatable` either — the first call stores, and LLVM reads that
+    // attribute as permission to run a call where the program would not have.
     (
         host_sym::LLC_BYTES,
         RuntimeAttrSet {
@@ -214,14 +227,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             nosync: true,
             willreturn: true,
-            // True and cheap to state, but *not* what buys this row's hoist:
-            // the size test is emitted before the branch it feeds, so
-            // `memory(none)` alone lifts it. Kept as the standing permission
-            // for an emission that puts the call under a branch (SDIV_MAGIC).
-            speculatable: true,
-            // The load-bearing one. Without it the call stays in the block that
-            // branches on it, and the guard costs a call per iteration.
-            memory: MemoryEffect::None,
+            memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
     ),
@@ -668,11 +674,15 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
     // `axle_arena_run_finalizers_to` is **deliberately unbounded**: it runs
     // user destructors, which reach whatever they reach. The reclaim that
     // follows it is a separate symbol precisely so it can state a bound.
+    //
+    // `willreturn` is off for that same reason — a destructor that loops is a
+    // path on which the call does not come back, and the attribute is exactly
+    // the promise that none exists. The rows that drive user code for the same
+    // reason (`AWAIT`, `CORO_AWAIT`, `JOIN_STEP`) withhold it too.
     (
         sym::ARENA_RUN_FINALIZERS_TO,
         RuntimeAttrSet {
             nounwind: true,
-            willreturn: true,
             memory: MemoryEffect::Unknown,
             ..STUB
         },
@@ -923,11 +933,14 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // Reclaims the join collector, which on the threw path still owns the
+    // values it collected and releases them through their element destructor —
+    // user code, so no `willreturn`, for the reason the arena's finalizer
+    // runner gives.
     (
         sym::JOIN_FINISH,
         RuntimeAttrSet {
             nounwind: true,
-            willreturn: true,
             memory: MemoryEffect::Unknown,
             ..STUB
         },

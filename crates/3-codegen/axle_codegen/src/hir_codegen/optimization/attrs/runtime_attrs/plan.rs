@@ -1,7 +1,7 @@
 //! One catalogued row, projected onto the kernel's attribute plan and
 //! attached.
 //!
-//! A row of the sibling `catalog`'s table is a set of *facts*;
+//! A row of the sibling `catalogue`'s table is a set of *facts*;
 //! [`RuntimeAttrSet::plan`] projects it onto [`FnAttrPlan`], and
 //! `annotate::apply_fn_plan` is the single site that attaches anything. The
 //! projection is what makes a row testable: a plan is a value with
@@ -26,7 +26,7 @@ use axle_codegen_kernel::ir::Function;
 use axle_codegen_kernel::module::{Linkage, Module};
 use axle_codegen_kernel::types::Types;
 
-use super::catalog::{RuntimeAttrSet, CATALOG};
+use super::catalogue::{RuntimeAttrSet, CATALOG};
 use crate::error::CodegenError;
 use crate::hir_codegen::optimization::attrs;
 use crate::hir_codegen::optimization::attrs::{memory_effect, names};
@@ -136,6 +136,26 @@ pub(in crate::hir_codegen) fn writes_nothing(symbol: &str) -> bool {
     row(symbol).is_some_and(|set| set.memory.writes_nothing())
 }
 
+/// The attribute plan the catalogue projects for `symbol`, or `None` when the
+/// table holds no row for it.
+///
+/// This re-exposes the projection and nothing else: the value comes from
+/// [`RuntimeAttrSet::plan`], the same one [`apply_set`] hands to
+/// `annotate::apply_fn_plan`, so a guard reading here and a declaration stamped
+/// by [`apply`] cannot disagree about what a row says.
+///
+/// It exists because every other check of the catalogue stops at the crate
+/// boundary. `apply` is `pub(in crate::hir_codegen)`, and a plan is not
+/// printable without an LLVM context, so the pair "the row says X" and "the
+/// emitted declaration carries X" had no single reader: the catalogue's own
+/// suite holds a row to the other rows and to the declared signature, and the
+/// isolated IR guards read one symbol each. This closes that seam the cheap
+/// way — a caller compares structure (which attribute, which position), never
+/// a rendering this module would have had to re-implement.
+pub fn planned_runtime_attributes(symbol: &str) -> Option<FnAttrPlan> {
+    row(symbol).map(|set| set.plan(symbol))
+}
+
 /// The catalogued row for `symbol`, when it has one.
 fn row(symbol: &str) -> Option<RuntimeAttrSet> {
     CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a)
@@ -227,13 +247,13 @@ mod tests {
     use axle_codegen_kernel::ir::Context;
 
     use super::*;
-    use crate::hir_codegen::optimization::attrs::runtime_attrs::catalog::STUB;
+    use crate::hir_codegen::optimization::attrs::runtime_attrs::catalogue::STUB;
 
     #[test]
     fn catalog_entries_are_unique() {
         let mut seen: Vec<&str> = Vec::new();
         for (s, _) in CATALOG {
-            assert!(!seen.contains(s), "duplicate catalog entry for {}", s);
+            assert!(!seen.contains(s), "duplicate catalogue entry for {}", s);
             seen.push(s);
         }
     }
@@ -244,13 +264,13 @@ mod tests {
             .iter()
             .find(|(s, _)| *s == sym::MALLOC)
             .map(|(_, a)| *a)
-            .expect("malloc in catalog");
+            .expect("malloc in catalogue");
         assert!(m.returns_noalias);
         let c = CATALOG
             .iter()
             .find(|(s, _)| *s == sym::CALLOC)
             .map(|(_, a)| *a)
-            .expect("calloc in catalog");
+            .expect("calloc in catalogue");
         assert!(c.returns_noalias);
     }
 
@@ -260,7 +280,7 @@ mod tests {
             .iter()
             .find(|(s, _)| *s == sym::UNHANDLED_EXCEPTION)
             .map(|(_, a)| *a)
-            .expect("unhandled in catalog");
+            .expect("unhandled in catalogue");
         assert!(never_returns(sym::UNHANDLED_EXCEPTION));
         assert!(u.nounwind);
     }
@@ -289,7 +309,7 @@ mod tests {
                 .iter()
                 .find(|(s, _)| *s == name)
                 .map(|(_, a)| *a)
-                .unwrap_or_else(|| panic!("catalog missing entry for {}", name));
+                .unwrap_or_else(|| panic!("catalogue missing entry for {}", name));
             assert_eq!(
                 entry.allocsize,
                 Some(expected),
@@ -323,7 +343,7 @@ mod tests {
                 .iter()
                 .find(|(s, _)| *s == name)
                 .map(|(_, a)| *a)
-                .unwrap_or_else(|| panic!("catalog missing entry for {}", name));
+                .unwrap_or_else(|| panic!("catalogue missing entry for {}", name));
             assert_eq!(
                 entry.alloc_family,
                 Some(family),
@@ -352,7 +372,7 @@ mod tests {
                 .iter()
                 .find(|(name, _)| name == s)
                 .map(|(_, a)| *a)
-                .unwrap_or_else(|| panic!("catalog missing entry for {}", s));
+                .unwrap_or_else(|| panic!("catalogue missing entry for {}", s));
             assert!(entry.cold, "{} must carry the `cold` attribute", s);
         }
     }
@@ -365,7 +385,7 @@ mod tests {
                 .iter()
                 .find(|(name, _)| name == s)
                 .map(|(_, a)| *a)
-                .unwrap_or_else(|| panic!("catalog missing entry for {}", s));
+                .unwrap_or_else(|| panic!("catalogue missing entry for {}", s));
             assert_eq!(
                 entry.memory,
                 MemoryEffect::ReadOnly,
@@ -464,7 +484,7 @@ mod tests {
             .iter()
             .find(|(s, _)| *s == sym::FREE)
             .map(|(_, a)| *a)
-            .expect("free in catalog");
+            .expect("free in catalogue");
         assert!(!f.nofree, "free must NOT carry nofree");
     }
 
@@ -473,10 +493,10 @@ mod tests {
             .iter()
             .find(|(s, _)| *s == name)
             .map(|(_, a)| *a)
-            .unwrap_or_else(|| panic!("catalog missing entry for {name}"))
+            .unwrap_or_else(|| panic!("catalogue missing entry for {name}"))
     }
 
-    /// Every Axle runtime helper in the catalog is `nounwind` — a panic
+    /// Every Axle runtime helper in the catalogue is `nounwind` — a panic
     /// across the FFI boundary is a runtime invariant violation, so LLVM
     /// may elide unwind tables and fold across these calls.
     #[test]
@@ -699,7 +719,7 @@ mod tests {
     }
 
     /// The complete golden matrix. Every `CATALOG` row is mirrored exactly
-    /// once; the final length assertion forces a new catalog row to be added
+    /// once; the final length assertion forces a new catalogue row to be added
     /// here (and thus consciously attributed) before it can land.
     #[test]
     fn catalog_matches_golden_attribute_matrix_exactly() {
@@ -743,7 +763,8 @@ mod tests {
                 },
             ),
             // Host last-level cache size — a cached constant from the caller's
-            // side, hoistable out of the loop its size test guards.
+            // side, whose body touches the runtime's own atomic and nothing of
+            // the caller's.
             (
                 host_sym::LLC_BYTES,
                 RuntimeAttrSet {
@@ -751,8 +772,7 @@ mod tests {
                     nofree: true,
                     nosync: true,
                     willreturn: true,
-                    speculatable: true,
-                    memory: readnone,
+                    memory: inacc_rw,
                     ..STUB
                 },
             ),
@@ -1115,7 +1135,6 @@ mod tests {
                 sym::ARENA_RUN_FINALIZERS_TO,
                 RuntimeAttrSet {
                     nounwind: true,
-                    willreturn: true,
                     memory: unbounded,
                     ..STUB
                 },
@@ -1306,7 +1325,6 @@ mod tests {
                 sym::JOIN_FINISH,
                 RuntimeAttrSet {
                     nounwind: true,
-                    willreturn: true,
                     memory: unbounded,
                     ..STUB
                 },
@@ -1591,14 +1609,15 @@ mod tests {
         }
     }
 
-    /// `speculatable` is stamped on EXACTLY the two total, `memory(none)`
-    /// queries. The attribute says a call may be executed where the program
-    /// would not have executed it — sound only for a helper that cannot fault,
-    /// diverge or observe anything, so the set is closed on purpose.
+    /// `speculatable` is stamped on EXACTLY the total, `memory(none)` query.
+    /// The attribute says a call may be executed where the program would not
+    /// have executed it — sound only for a helper that cannot fault, diverge
+    /// or observe anything, so the set is closed on purpose: a helper that
+    /// caches into a static, however privately, is not in it.
     #[test]
     fn speculatable_is_carried_by_exactly_the_total_pure_queries() {
         for (name, set) in CATALOG {
-            let expected = *name == sym::SDIV_MAGIC || *name == host_sym::LLC_BYTES;
+            let expected = *name == sym::SDIV_MAGIC;
             assert_eq!(set.speculatable, expected, "{name}: speculatable");
             if set.speculatable {
                 assert_eq!(
@@ -1802,10 +1821,16 @@ mod tests {
         ];
         // Same summary, different claim: runtime-private state read AND
         // written, with no storage handed out. The write is what stops two
-        // reads of the monotonic clock folding into one, and a loop polling a
+        // reads of the monotonic clock folding into one, a loop polling a
         // task-table peek from lifting it out — that state moves under another
-        // thread's hand.
-        let inaccessible_readwrite = [sym::NOW, sym::CORO_IS_DONE, sym::TASK_IS_ALIVE];
+        // thread's hand — and a lazily-probed cache from being read as a
+        // constant with no memory behind it at all.
+        let inaccessible_readwrite = [
+            sym::NOW,
+            sym::CORO_IS_DONE,
+            sym::TASK_IS_ALIVE,
+            host_sym::LLC_BYTES,
+        ];
         // Reaches its pointer arguments and private bookkeeping, and no
         // caller global: releases, the arena's out-parameter writers, the
         // registrar, and the string producers.
@@ -1828,7 +1853,7 @@ mod tests {
             stdlib_text::TXT_FORMAT_DECIMAL_MANGLED,
         ];
         // Reads and writes nothing at all.
-        let none = [sym::SDIV_MAGIC, host_sym::LLC_BYTES];
+        let none = [sym::SDIV_MAGIC];
 
         for (name, set) in CATALOG {
             let expected = if read_only.contains(name) {
@@ -1867,7 +1892,7 @@ mod tests {
 
     /// The catalogued allocators that ARE registered in `runtime_fn` agree on
     /// signature shape: `MALLOC` / `SHARED_ALLOC` are `(i64) -> ptr`, and every
-    /// `allocsize` argument index the catalog stamps is a valid parameter
+    /// `allocsize` argument index the catalogue stamps is a valid parameter
     /// slot for that signature (an out-of-range index is UB LLVM reads off a
     /// non-existent argument).
     #[test]

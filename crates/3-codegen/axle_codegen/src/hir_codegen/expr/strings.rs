@@ -222,10 +222,9 @@ mod tests {
     /// The variadic `axle_string_concat_n` allocator must earn the same
     /// producer attributes as its binary sibling `__stringConcat`: its
     /// declaration carries a return-position `noalias` (a fresh, distinct
-    /// buffer per call). Checkable in the printed IR on the `declare` line —
-    /// before the `runtime_attrs` catalog row for `STRING_CONCAT_N` existed,
-    /// the declaration carried no attributes at all and this assertion failed,
-    /// so a wide interpolation was pessimised harder than a 2-part `a + b`.
+    /// buffer per call). Checkable in the printed IR on the `declare` line.
+    /// Without that row a wide interpolation is pessimised harder than a
+    /// 2-part `a + b`, and nothing in the program's answers says so.
     #[test]
     fn wide_string_concat_declaration_carries_return_noalias() {
         let ctx = Context::new();

@@ -1,4 +1,4 @@
-# Optimization — catalog of LLVM annotations
+# Optimization — catalogue of LLVM annotations
 
 `hir_codegen/optimization/` — LLVM annotations (metadata + attributes) attached to the IR to give the backend context.
 
@@ -15,7 +15,7 @@ optimization/
 │   ├── call_conv.rs         # fastcc on internal non-address-taken fns (decl + call site)
 │   ├── return_attrs.rs      # return-slot nonnull / noundef / noalias
 │   ├── pointee.rs           # the dereferenceable(n) / align(n) both positions read
-│   ├── runtime_attrs/       # per-symbol attr bundles: catalog.rs (the table) + plan.rs (projection + doors)
+│   ├── runtime_attrs/       # per-symbol attr bundles: catalogue.rs (the table) + plan.rs (projection + doors)
 │   └── param_attrs/
 │       ├── annotated.rs     # noalias
 │       ├── nullness.rs      # nonnull / noundef
@@ -201,7 +201,7 @@ Axle has a structural advantage: the static ownership system (`HeapOwned<T>`, `H
 
 - [`attrs-fn.md`](attrs-fn.md) — function-level attributes (`attrs/inline_hint.rs`, `functions/declare.rs`)
 - [`attrs-param.md`](attrs-param.md) — parameter attributes (`attrs/param_attrs/`)
-- [`metadata.md`](metadata.md) — `!node` metadata catalog (`metadata/*.rs`)
+- [`metadata.md`](metadata.md) — `!node` metadata catalogue (`metadata/*.rs`)
 - [`lifetime-fn.md`](lifetime-fn.md) — `@llvm.lifetime.*` intrinsics (`intrinsics/lifetime.rs`)
 - [`runtime-attrs.md`](runtime-attrs.md) — runtime-fn attribute bundles (`attrs/runtime_attrs/`)
 - [`const-div.md`](const-div.md) — constant-divisor strength reduction + division-guard elision (`ops/const_div.rs`, `ops/arith.rs`)
