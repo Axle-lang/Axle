@@ -21,8 +21,8 @@
 //! by [`Body::bare_calls`], and three shapes are deliberately not a value the
 //! body was handed: a closure parameter (`impl FnOnce(…)` is the body
 //! monomorphised over code the runtime supplies), a closure literal bound by
-//! `let` (the body's own code), and a qualified callee (`module::f(…)`
-//! addresses an item).
+//! `let` (the body's own code), and a callee written through a path rather
+//! than a bare name (a path addresses an item).
 //!
 //! Entry: the corpus. Exit: answers only — [`Index::build`] writes nothing.
 
@@ -49,8 +49,8 @@ pub(super) struct Body {
     /// Every name the body calls, by the last segment of the callee's path —
     /// what the transitive walk follows.
     pub(super) calls: BTreeSet<String>,
-    /// The subset called through a **bare** name (`drain(…)`, never
-    /// `module::drain(…)`). Only a bare callee can be a value the body holds:
+    /// The subset called through a **bare** name — a single segment, never a
+    /// path. Only a bare callee can be a value the body holds:
     /// a qualified path addresses an item, so it is never the local binding a
     /// call through a value goes to.
     pub(super) bare_calls: BTreeSet<String>,
@@ -264,7 +264,7 @@ impl<'ast> Visit<'ast> for Reader {
     }
 
     /// The last segment of the callee's path, however the path is qualified —
-    /// `drain(…)`, `self::drain(…)` and `crate::coro::drain(…)` all name the
+    /// a bare name, a `self`-qualified one and a full module path all name the
     /// same function. Whether the call goes through a *value* is the caller's
     /// question: it intersects these names with the body's bindings.
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
