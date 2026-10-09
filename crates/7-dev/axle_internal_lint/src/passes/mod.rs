@@ -41,6 +41,8 @@ pub mod no_unwrap;
 pub mod raw_builder_in_codegen;
 pub mod raw_cond_br_outside_region;
 pub mod raw_llvm_handle_in_codegen;
+mod runtime_attr_bodies;
+pub mod runtime_attr_claim;
 pub mod runtime_module_cycle;
 mod runtime_module_graph;
 mod runtime_module_mentions;
@@ -115,6 +117,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(inkwell_does_not_grow::InkwellDoesNotGrow),
         Box::new(raw_builder_in_codegen::RawBuilderInCodegen),
         Box::new(dead_ssot_entry::DeadSsotEntry),
+        Box::new(runtime_attr_claim::RuntimeAttrClaim),
         Box::new(runtime_module_cycle::RuntimeModuleCycle::new()),
     ];
     passes.extend(

@@ -4077,3 +4077,152 @@ fn test_runtime_module_cycle_a_missing_crate_root_is_reported() {
     assert_eq!(f.len(), 1, "the unread crate must be reported: {f:?}");
     assert!(f[0].2.contains("not read"), "{f:?}");
 }
+
+// ── the runtime-attribute table's claims about bodies ─────────────────────
+
+/// The attribute table, with one row written by the fixture.
+const TABLE: &str =
+    "crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs";
+
+/// The ABI constants a row draws its symbol from.
+const SYMBOLS: &str = "crates/0-base/axle_common/src/abi/symbol.rs";
+
+/// The module several of the same *names* are declared in with the Axle-side
+/// spelling: the collision a name-keyed reader would fall into.
+const AXLE_NAMES: &str = "crates/0-base/axle_common/src/abi/fn_name.rs";
+
+/// The crate whose bodies the rows describe.
+const RUNTIME_BODY: &str = "crates/4-runtime/axle_runtime/src/lib.rs";
+
+/// The `use` the table resolves its rows' symbols through: without it the
+/// qualifier `sym` is not a module and no row would resolve.
+const TABLE_HEAD: &str = "use axle_common::abi::symbol as sym;\n\n";
+
+/// A table holding exactly `row`, with the symbol constant the row names.
+fn attribute_tree(row: &str, symbol: &str, runtime: &str) -> TempDir {
+    let table = format!(
+        "{TABLE_HEAD}pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[\n{row}\n];\n"
+    );
+    let symbols = format!("pub const THE_SYMBOL: &str = \"{symbol}\";\n");
+    tree_at(&[
+        (TABLE, &table),
+        (SYMBOLS, &symbols),
+        (RUNTIME_BODY, runtime),
+    ])
+}
+
+/// A table over a symbol whose *name* is declared twice with different values —
+/// the shape `fn_name::THROW` / `symbol::THROW` has. The row names `sym`, so it
+/// must read `symbol.rs`'s value and not the other module's.
+#[test]
+fn test_runtime_attr_claim_reads_the_symbol_through_its_alias() {
+    let table = format!(
+        "{TABLE_HEAD}pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[\n    (\n        sym::CLASHED,\n        RuntimeAttrSet {{\n            nounwind: true,\n            memory: MemoryEffect::None,\n            ..STUB\n        }},\n    ),\n];\n"
+    );
+    let t = tree_at(&[
+        (TABLE, &table),
+        (SYMBOLS, "pub const CLASHED: &str = \"the_symbol\";\n"),
+        (AXLE_NAMES, "pub const CLASHED: &str = \"the_axle_name\";\n"),
+        (
+            RUNTIME_BODY,
+            "static CACHE: i64 = 0;\n\n#[no_mangle]\npub extern \"C\" fn the_symbol() -> i64 {\n    CACHE\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::RuntimeAttrClaim);
+    assert_eq!(
+        f.len(),
+        1,
+        "the row must resolve through `sym` to `the_symbol` and find its body: {f:?}"
+    );
+}
+
+/// A row whose symbol expression names nothing the corpus declares is reported,
+/// not skipped: a claim no reader can hold to a body is the finding.
+#[test]
+fn test_runtime_attr_claim_an_unresolvable_symbol_is_reported() {
+    let t = attribute_tree(
+        "    (\n        sym::NO_SUCH_SYMBOL,\n        RuntimeAttrSet {\n            nounwind: true,\n            ..STUB\n        },\n    ),",
+        "the_symbol",
+        "#[no_mangle]\npub extern \"C\" fn the_symbol() {}\n",
+    );
+    let f = findings(&t, Rule::RuntimeAttrClaim);
+    assert_eq!(f.len(), 1, "an unreadable row must be reported: {f:?}");
+}
+
+/// A `willreturn` row whose body calls a value it was handed is rejected: the
+/// attribute promises the call comes back, and a callback need not.
+#[test]
+fn test_runtime_attr_claim_willreturn_over_a_callback_is_rejected() {
+    let t = attribute_tree(
+        "    (\n        sym::THE_SYMBOL,\n        RuntimeAttrSet {\n            nounwind: true,\n            willreturn: true,\n            ..STUB\n        },\n    ),",
+        "the_symbol",
+        "#[no_mangle]\npub extern \"C\" fn the_symbol() {\n    drain();\n}\n\nfn drain() {\n    let dtor: extern \"C\" fn(*mut u8) = core::ptr::null;\n    dtor(core::ptr::null_mut());\n}\n",
+    );
+    let f = findings(&t, Rule::RuntimeAttrClaim);
+    assert_eq!(f.len(), 1, "the row must be rejected: {f:?}");
+    assert_eq!(f[0].0, TABLE);
+}
+
+/// The same body without the claim is accepted: the rule is about the column,
+/// not about the call.
+#[test]
+fn test_runtime_attr_claim_a_callback_without_the_claim_is_accepted() {
+    let t = attribute_tree(
+        "    (\n        sym::THE_SYMBOL,\n        RuntimeAttrSet {\n            nounwind: true,\n            ..STUB\n        },\n    ),",
+        "the_symbol",
+        "#[no_mangle]\npub extern \"C\" fn the_symbol() {\n    drain();\n}\n\nfn drain() {\n    let dtor: extern \"C\" fn(*mut u8) = core::ptr::null;\n    dtor(core::ptr::null_mut());\n}\n",
+    );
+    assert!(
+        findings(&t, Rule::RuntimeAttrClaim).is_empty(),
+        "a row that withholds the claim says nothing the body denies"
+    );
+}
+
+/// A `memory(none)` row whose body names a static is rejected: a static is
+/// memory the call touches, however private it is.
+#[test]
+fn test_runtime_attr_claim_memory_none_over_a_static_is_rejected() {
+    let t = attribute_tree(
+        "    (\n        sym::THE_SYMBOL,\n        RuntimeAttrSet {\n            nounwind: true,\n            memory: MemoryEffect::None,\n            ..STUB\n        },\n    ),",
+        "the_symbol",
+        "static CACHE: i64 = 0;\n\n#[no_mangle]\npub extern \"C\" fn the_symbol() -> i64 {\n    CACHE\n}\n",
+    );
+    let f = findings(&t, Rule::RuntimeAttrClaim);
+    assert_eq!(f.len(), 1, "the row must be rejected: {f:?}");
+}
+
+/// The same claim over a body that reads no static is accepted — the pure
+/// transform the column exists for.
+#[test]
+fn test_runtime_attr_claim_memory_none_over_a_pure_body_is_accepted() {
+    let t = attribute_tree(
+        "    (\n        sym::THE_SYMBOL,\n        RuntimeAttrSet {\n            nounwind: true,\n            memory: MemoryEffect::None,\n            ..STUB\n        },\n    ),",
+        "the_symbol",
+        "#[no_mangle]\npub extern \"C\" fn the_symbol(d: i64) -> i64 {\n    d + 1\n}\n",
+    );
+    assert!(
+        findings(&t, Rule::RuntimeAttrClaim).is_empty(),
+        "a body that touches no memory supports the claim"
+    );
+}
+
+// ── the rule table is not a hand-kept copy that fell behind ───────────────
+
+/// `Rule::ALL` exists so the CLI enumerates rather than carrying a hand-kept
+/// copy that can fall behind the enum. This is what holds it: a pass whose rule
+/// no `ALL` entry names cannot be asked for by `--only`, and a rule added to
+/// the enum without a row here is one nothing can select.
+#[test]
+fn test_every_registered_pass_is_listed_in_rule_all() {
+    let listed: Vec<Rule> = Rule::ALL.to_vec();
+    let missing: Vec<&'static str> = axle_internal_lint::passes::all()
+        .iter()
+        .map(|pass| pass.rule())
+        .filter(|rule| !listed.contains(rule))
+        .map(Rule::key)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "these rules no `Rule::ALL` entry names, so `--only` cannot reach them: {missing:?}"
+    );
+}
