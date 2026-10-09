@@ -367,3 +367,38 @@ refus étendu (résumés de drain sous `try`).
 
 ---
 
+---
+
+### 227. Les tests d'`axle_stdlib` deadlockent quand le harnais les exécute en parallèle 🟡
+
+`native::concurrent::locks::tests::test_a_waiting_task_holds_the_lock_across_the_owner_release`
+ne rend jamais la main en exécution parallèle — le défaut du harnais. Les dix
+threads `axle-carrier` du pool et le thread principal sont **tous** parqués en
+`futex_do_wait`, à 0 % de CPU : ce n'est pas un test lent, c'est un blocage
+mutuel entre le pool de carriers et le verrou du test.
+
+La conséquence dépasse le test : `cargo test --workspace` **pend**, donc la CI
+pend, et le verrou de build de cargo reste tenu tant que personne ne tue le
+processus. En `--test-threads=1`, le même binaire passe : 152 tests, 6,29 s,
+rc=0. Le test suspect, lancé seul, passe aussi — c'est bien l'exécution
+concurrente qui bloque.
+
+Le deadlock est apparu après plusieurs exécutions vertes du même binaire, donc
+il dépend de l'ordonnancement ; rien ne garantit qu'il se déclenche à chaque
+fois, ce qui est pire : une CI qui pend une fois sur deux se lit comme une
+infrastructure lente.
+
+**Repro** (borné, sur un binaire de test déjà construit) :
+`timeout 75 target/debug/deps/axle_stdlib-<hash>` → rc=143, 151 tests sur 152
+rapportés, le dernier jamais ; `timeout 120 … --test-threads=1` → `ok. 152
+passed; 0 failed`.
+
+**Ce qui bloque** : savoir qui attend quoi. Le pool de carriers est démarré par
+un test et partagé par les suivants ; il faut nommer la ressource qu'un test
+laisse tenue ou parquée et que le suivant attend.
+
+**Garde** : le binaire de tests d'`axle_stdlib` doit terminer en parallèle dans
+un temps borné — c'est le mode par défaut du harnais, et rien ne le tient
+aujourd'hui.
+
+---

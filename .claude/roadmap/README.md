@@ -226,6 +226,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§213` | Le noyau de différences ne sait pas énoncer un invariant de produit | [`perf.md`](perf.md) |
 | `§217` | Cinq branches de garde de refcount par itération, et pourquoi LLVM les garde | [`perf.md`](perf.md) |
 | `§226` | Le tampon `message` d'une exception attrapée n'est libéré par personne | [`bugs.md`](bugs.md) |
+| `§227` | Les tests d'`axle_stdlib` deadlockent en exécution parallèle | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 
