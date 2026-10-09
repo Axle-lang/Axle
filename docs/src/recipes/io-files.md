@@ -290,8 +290,9 @@ above to avoid pulling the whole content into RAM.
 
 ## Paths — `Path`
 
-`std::io::path` (alias `std::path`) ships a `Path` class for
-lexical path manipulation and direct file operations:
+`std::io::path` ships a `Path` class for lexical path manipulation and
+direct file operations — the module lived under `std::path` before the
+stdlib reorganisation, so older code spells the `use` the long way:
 
 ```axle
 use std::io::path::Path;

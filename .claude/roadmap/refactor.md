@@ -909,3 +909,25 @@ modèle qui existe (`for_optional(bool)`, plat au-dessus du plancher).
 **Garde** : compiler un fixture en mode LSP et vérifier que l'index de spans
 couvre toutes les positions source d'un programme témoin, ou une passe qui
 déclare mal sa propriété de spans rougit.
+
+## §241. Les traits réservés de `collections.axle` décrivent un contrat qu'aucun conteneur livré n'honore 🟡
+
+`axle/collections/collections.axle` déclare `trait Iterator<T>`, `Collection<T>`,
+`List<T>`, `Set<T>` et `Map<K, V>` — des contrats nommés dans lesquels une classe
+opte par `: Trait`, et dont le contrôle de conformité exige l'ensemble des
+méthodes. Aucune des trois classes livrées n'en implémente un (`class
+ArrayList<T> {`, `class HashMap<K, V> {`, `class HashSet<T> {`, sans supertype),
+et **trois de leurs signatures contredisent la surface livrée** :
+
+| trait | déclare | le conteneur livré |
+|---|---|---|
+| `List::get(index)` | `T ! IndexOutOfBoundsException` | `ArrayList::get` → `T \| null` (`arraylist.axle:154`) |
+| `List::set(index, v)` | `T ! IndexOutOfBoundsException` | `ArrayList::set` → `bool` (`:215`) ; l'ancien contrat est `replace` (`:247`) |
+| `Map::get(key)` | `V ! NoSuchElementException` | `HashMap::get` → `V \| null` (`hashmap.axle:387`) |
+
+Le trait `List<T>` décrit donc la surface **d'avant** la rupture 0.15.0, et c'est
+lui que `docs/src/recipes/collections.md` avait recopié. Trancher : aligner les
+traits sur ce que les conteneurs font, ou les retirer s'ils ne servent aucune
+classe utilisateur — et mettre `.claude/docs/stdlib/collections.md` au même état,
+dont la section « Reserved traits » les présente comme la surface que la
+conformité fait respecter.

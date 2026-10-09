@@ -32,8 +32,8 @@ fn main() : i32 ! IndexOutOfBoundsException {
     if (list.get(0) != 10)      { return 2; }
     if (!list.contains(20))     { return 3; }
 
-    list.set(1, 200);                           // set / removeAt throw on a bad index
-    let removed : i32 = list.removeAt(0);       // returns 10
+    list.set(1, 200);                           // bool — false, nothing written, past the end
+    let removed : i32 = list.removeAt(0);       // returns 10 — removeAt throws on a bad index
     if (removed != 10)          { return 4; }
     if (list.size() != 2)       { return 5; }
 
@@ -50,7 +50,10 @@ API surface:
 | `add(v)` | append ; returns `true` (the append always changes the list) |
 | `reserve(capacity)` | pre-allocate room for `capacity` elements |
 | `get(i)` | indexed read, returns `T \| null` (`null` if out of range) |
-| `set(i, v)` | indexed write, returns old value — throws `IndexOutOfBoundsException` |
+| `getOrDefault(i, default)` | indexed read, returns `default` past the end |
+| `getUnchecked(i)` / `setUnchecked(i, v)` | the same read and write with the bounds guard dropped — the caller answers for `0 <= i < size` |
+| `set(i, v)` | indexed write, returns `bool` — `false`, and nothing written, when `i` is outside `[0, size)` |
+| `replace(i, v)` | indexed write, returns the value displaced — throws `IndexOutOfBoundsException` |
 | `removeAt(i)` | delete at index, returns removed value — throws `IndexOutOfBoundsException` |
 | `indexOf(v)` | first index of `v`, or `-1` |
 | `contains(v)` | membership query |
@@ -67,19 +70,20 @@ exactly one live reference per element. It is not a stack `pop`, so avoid
 it in a hot loop; to drain a list, iterate by descending index rather
 than repeatedly removing at `0`.
 
-`set` and `removeAt` are the two throwing members — a bad index is an
-`IndexOutOfBoundsException`, not a silent no-op. The example above lists
-it in `main`'s `!` set so the throw propagates. To handle it right at the
-call, the `try` statement covers a call whose value you drop:
+`replace` and `removeAt` are the two throwing members — a bad index is an
+`IndexOutOfBoundsException`, not a silent no-op. `set` is the non-throwing
+twin: past the end it answers `false` and writes nothing. The example above
+lists the exception in `main`'s `!` set so the throw propagates. To handle it
+right at the call, the `try` statement covers a call whose value you drop:
 
 ```axle
 use std::collections::ArrayList;
 
 fn demo(list : ArrayList<i32>) : i32 {
     try {
-        list.set(1, 200);
+        list.replace(1, 200);
     } catch e : IndexOutOfBoundsException {
-        println("set: index out of range");
+        println("replace: index out of range");
     }
     let removed : i32 = list.removeAt(0) catch e {
         return -1;                    // the catch block supplies the value on the throw path

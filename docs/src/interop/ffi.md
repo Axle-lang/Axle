@@ -41,7 +41,7 @@ what the stdlib already wraps, and what the boundary cannot promise.
 
 An **ABI** (Application Binary Interface) is the machine-level contract
 two pieces of compiled code agree on so they can call each other without
-sharing source : which registers carry the first, second, … argument,
+sharing source: which registers carry the first, second, … argument,
 how a return value comes back, how the stack is laid out, how a
 structure is packed. The **C ABI** is the one every operating system
 publishes and every language can speak — it is the lingua franca of
@@ -49,7 +49,7 @@ native code. When Axle calls `write` or `sqrt`, it is not calling "C" —
 it is emitting a call that follows the platform's C ABI, and the linker
 wires it to whatever symbol libc/libm exposes under that name.
 
-That is the whole reason FFI works : because Axle honours the same
+That is the whole reason FFI works: because Axle honours the same
 register/stack convention the C library was compiled with, an Axle
 `extern "C" fn` and the real C function meet in the middle with no glue. The
 flip side — and the source of every danger below — is that the ABI is a
@@ -115,12 +115,12 @@ The annotation works the same way on an **export** — see
 
 ## `ptr<T>` and `ptr`
 
-Raw pointers come in two flavours :
+Raw pointers come in two flavours:
 
 | Type | Meaning |
 |---|---|
 | `ptr<T>` | Typed pointer — element type is `T`, dereference (`*p`) reads one `T` |
-| `ptr` | Opaque pointer — element type is unknown ; you can only pass it through to other FFI calls |
+| `ptr` | Opaque pointer — element type is unknown; you can only pass it through to other FFI calls |
 
 ```axle
 // Typed — you can dereference it.
@@ -135,7 +135,7 @@ extern "C" fn libc_malloc(n : i64) : ptr;
 extern "C" fn libc_free(p : ptr) : void;
 ```
 
-The opaque form has no element type ; dereferencing it is
+The opaque form has no element type; dereferencing it is
 rejected. The typed form `ptr<T>` is dereferenced with `*p`
 inside an `unsafe` block. To walk an array of elements, step the
 address explicitly — cast the pointer to `i64`, add
@@ -145,7 +145,7 @@ address explicitly — cast the pointer to `i64`, add
 
 Raw pointer access is intended to live inside an `unsafe { }`
 block — a syntactic marker that says "I know this can crash if I
-get it wrong" :
+get it wrong":
 
 ```axle
 use std::ffi::libm::sqrt;
@@ -250,7 +250,7 @@ is translated at one point, so `m.a` reads `a` wherever `a` went.
 
 It is not invisible to C, which computes offsets from the declaration.
 When a type mirrors a C `struct` — because you hand its address across
-the boundary, or receive one back — mark it `extern "C"` :
+the boundary, or receive one back — mark it `extern "C"`:
 
 ```axle
 extern "C" struct SDL_Rect {
@@ -271,7 +271,7 @@ to improve.
 
 An `extern "C"` record has a layout the compiler is bound to keep, so it can
 be measured — which is what lets the declaration replace a table of
-hand-written constants :
+hand-written constants:
 
 ```axle
 extern "C" struct MSG {
@@ -289,7 +289,7 @@ fn record_size() : i32 {
 ```
 
 `@layout(packed)` on top of the marker refuses the padding as well, for a wire format
-or an on-disk header where the bytes are the contract :
+or an on-disk header where the bytes are the contract:
 
 ```axle
 @layout(packed)
@@ -308,7 +308,7 @@ would break on a compiler upgrade with nothing to point at. `@layout(packed)` wi
 the marker is **E0751** for the mirror-image reason: nothing outside the
 program is reading those bytes, so the padding was costing nobody anything.
 
-Two things worth knowing :
+Two things worth knowing:
 
 - **Only mark what actually crosses.** An `extern "C"` type gives up the
   packing, so a type C never sees pays padding for nothing.
@@ -356,7 +356,7 @@ each says so in its own way (**E0748**): the function captures, it can
 throw, or it is `async`.
 
 The reverse — a runtime address made callable — is a cast, and `unsafe`,
-because nothing about it can be checked :
+because nothing about it can be checked:
 
 ```axle
 extern "C" fn GetProcAddress(module : ptr, name : ptr<i8>) : ptr;
@@ -411,7 +411,7 @@ An Axle array is a managed value, not a bare address: it does **not**
 decay to a pointer, so `someArray as i64` is rejected (`invalid cast`).
 To hand C a block it can read and write, allocate the block through the
 C allocator, keep the opaque `ptr` it returns, and reinterpret that
-address as the typed pointer you need :
+address as the typed pointer you need:
 
 - `libc_malloc(n)` returns an **opaque** `ptr` (raw bytes, no element
   type).
@@ -426,7 +426,7 @@ address as the typed pointer you need :
 
 This program allocates room for three `f64`, writes into the block
 through raw pointers, sums their squares, takes the square root through
-libm, and frees the block — a full round-trip across the FFI edge :
+libm, and frees the block — a full round-trip across the FFI edge:
 
 ```axle
 use std::ffi::libc::libc_malloc;
@@ -472,7 +472,7 @@ loads/stores with no bounds or null check — the address arithmetic
 
 ## `static fn` — namespace-style class members
 
-Static methods live inside a class but take no implicit `self` :
+Static methods live inside a class but take no implicit `self`:
 
 ```axle
 class StringUtil {
@@ -503,7 +503,7 @@ the class's namespace.
 
 Static methods are the recommended home for FFI wrappers that
 want to live next to a domain class — declare the `extern "C" fn` at
-module level and wrap it :
+module level and wrap it:
 
 ```axle
 @link(symbol = "getpid")
@@ -529,7 +529,7 @@ Inside safe Axle the compiler tracks ownership, lifetimes, bounds and
 types, and refuses code that could corrupt memory. **All of that stops
 at the FFI edge.** A `extern "C" fn` is a hole the checker cannot see
 through — beyond it you are writing C's safety model by hand. The
-concrete hazards :
+concrete hazards:
 
 - **No lifetime tracking.** Hand a pointer to C and the compiler no
   longer knows how long C keeps it. If the Axle value it points into is
@@ -576,7 +576,7 @@ need to re-declare them.
 | [`std::ffi::libc::cstr`](../stdlib/reference/ffi_libc_cstr.md) | C-string helpers (`strlen`, copy from an Axle `string`) |
 | [`std::ffi::libm`](../stdlib/reference/ffi_libm.md) | `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, … (the libm transcendental set) |
 
-Reach into them with a focused `use` :
+Reach into them with a focused `use`:
 
 ```axle
 use std::ffi::libm::sqrt;
@@ -601,9 +601,6 @@ shape of the surface itself has these limits:
 
 | Limit | Why it holds |
 |---|---|
-| An `extern "C" fn` signature is matched by **name only** | the linker never compares types, so a wrong signature links and then reads the wrong registers |
-| Nothing bounds-checks or null-checks a `*p` | the dereference lowers to a raw load |
-| An Axle `string` is not a C `char*` | it carries a length and is not guaranteed NUL-terminated |
 | An Axle array does not decay to a pointer | a managed value is not a bare address; allocate through the C allocator instead |
 | Only primitives, `ptr` / `ptr<T>`, `extern "C"` records **by pointer**, static arrays and thin function pointers may cross | any other type has no representation the other side can build or read |
 | An `extern "C" from "…"` block's library name is not a member's symbol name | the block's `from "…"` names the library; each member keeps its own symbol, or pins one with `@link` |

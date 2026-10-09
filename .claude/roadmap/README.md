@@ -240,6 +240,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§238` | Deux faits de concurrence qu'aucun échantillon n'observe | [`bugs.md`](bugs.md) |
 | `§239` | Un discriminant d'enum peut être négatif, et le codegen ne le dit pas | [`bugs.md`](bugs.md) |
 | `§240` | La boucle de round réalloue son `Vec` de coroutines à chaque passe interne | [`perf.md`](perf.md) |
+| `§241` | Les traits réservés de `collections.axle` décrivent un contrat qu'aucun conteneur livré n'honore | [`refactor.md`](refactor.md) |
 
 ## Comment ajouter une entrée
 
