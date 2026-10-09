@@ -101,9 +101,6 @@ pub const PROF_EXIT: &str = "__axle_prof_exit";
 pub const SLEEP: &str = "__axle_sleep";
 pub const NOW: &str = "__axle_now";
 
-// Concurrency functions
-pub const SPAWN: &str = "__axle_spawn";
-
 // Exception functions
 pub const THROW: &str = "__axle_throw";
 

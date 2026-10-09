@@ -199,9 +199,6 @@ pub const EXIT: &str = "exit";
 pub const SLEEP: &str = "sleep";
 pub const NOW: &str = "now";
 
-// Concurrency functions
-pub const SPAWN: &str = "spawn";
-
 // Exception functions
 pub const THROW: &str = "throw";
 /// Polling-model exception runtime — fast `has` check + `take`

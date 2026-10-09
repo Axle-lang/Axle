@@ -170,13 +170,6 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[],
         ret: ReturnTy::I64,
     },
-    // --- Concurrency ---
-    RuntimeFnDef {
-        axle_name: Some(fn_name::SPAWN),
-        llvm_symbol: symbol::SPAWN,
-        params: &[ParamTy::Ptr],
-        ret: ReturnTy::Ptr,
-    },
     // --- Exception Handling ---
     // `__axle_throw(ptr, class_id) -> void` — non-terminal: stashes
     // (ptr, class_id) into thread-locals; the codegen epilogue
