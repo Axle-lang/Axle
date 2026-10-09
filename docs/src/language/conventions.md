@@ -347,7 +347,7 @@ fn main() : i32 {
 }
 ```
 
-See [Tasks and async](../concurrency/multithreading.md) for the two-worlds
+See [Tasks and async](../concurrency/tasks-and-async.md) for the two-worlds
 model and [Concurrency primitives](../concurrency/concurrency-primitives.md#when-you-actually-need-a-lock)
 for which primitive to reach for, and when.
 

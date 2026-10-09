@@ -747,7 +747,7 @@ on [Refcount and transitions](./refcount-and-transitions.md).
 - [Reading compiler errors](../errors/errors.md) — E0501–E0508 cover
   the move/use diagnostics that interact with `Shared<T>`
   bindings.
-- [Tasks and async](../concurrency/multithreading.md) — the
+- [Tasks and async](../concurrency/tasks-and-async.md) — the
   primary user of `Shared<T>` across task boundaries.
 - [Refcount and transitions](./refcount-and-transitions.md)
   — the 16-byte header, atomic ordering, and the

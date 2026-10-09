@@ -50,11 +50,11 @@ section covers it.
 | `try` / `catch` / `finally` / `throw` / `!` (error set) / `?` (propagate) | [Language tour → Exceptions](./tour.md#exceptions) · [Error handling](../errors/error-handling.md) |
 | `exception` (declare a throwable type) | [Language tour → Exceptions](./tour.md#exceptions) · [Error handling](../errors/error-handling.md) |
 | `defer` | [Language tour → Deferred cleanup](./tour.md#deferred-cleanup) · [Memory model → defer](../memory/memory.md#defer-for-ad-hoc-cleanup) |
-| `spawn` / `Future<T>` / `await` / `.isAlive()` | [Language tour → Concurrency](./tour.md#concurrency) · [Tasks and async → The two worlds](../concurrency/multithreading.md#the-two-worlds) |
-| `async fn` / `Future<T>` / `await` | [Tasks and async → Async world in practice](../concurrency/multithreading.md#async-world-in-practice) |
-| `Thread::run(f, args…)` (create + start) / `Thread::create(f, args…)` then `t.run()` / `.join()` / `.isAlive()` | [Tasks and async → The third backing](../concurrency/multithreading.md#the-third-backing--thread) |
-| `await all` / `Async::all` (join a `Future<T>[]`) | [Tasks and async → Joining a set of futures](../concurrency/multithreading.md#joining-a-set-of-futures--await-all) |
-| `Async::sleep(ms)` (cooperative delay) | [Tasks and async → Async world in practice](../concurrency/multithreading.md#async-world-in-practice) |
+| `spawn` / `Future<T>` / `await` / `.isAlive()` | [Language tour → Concurrency](./tour.md#concurrency) · [Tasks and async → The two worlds](../concurrency/tasks-and-async.md#the-two-worlds) |
+| `async fn` / `Future<T>` / `await` | [The async world](../concurrency/async.md) |
+| `Thread::run(f, args…)` (create + start) / `Thread::create(f, args…)` then `t.run()` / `.join()` / `.isAlive()` | [Tasks and async → The third backing](../concurrency/tasks-and-async.md#the-third-backing--thread) |
+| `await all` / `Async::all` (join a `Future<T>[]`) | [The async world → Joining a set of futures](../concurrency/async.md#joining-a-set-of-futures--await-all) |
+| `Async::sleep(ms)` (cooperative delay) | [The async world](../concurrency/async.md) |
 | `synchronized` block | [Conventions → Concurrency idioms](./conventions.md#concurrency-idioms) · [Concurrency primitives → When you actually need a lock](../concurrency/concurrency-primitives.md#when-you-actually-need-a-lock) |
 | `use` (module import) | [Language tour → Modules and imports](./tour.md#modules-and-imports) · [Conventions → Modules and use](./conventions.md#modules-and-use) |
 | `extern "C" fn` (import a symbol) | [FFI → extern "C" fn](../interop/ffi.md#extern-c-fn--link) |
@@ -83,7 +83,7 @@ section covers it.
 | `T[N]` (fixed-size array) | [Language tour → Primitive types](./tour.md#primitive-types) |
 | `T[]` (dynamic array) | [Language tour → Primitive types](./tour.md#primitive-types) · [Collections recipe](../recipes/collections.md) |
 | `Shared<T>` (refcounted) | [`Shared<T>` reference counting](../memory/shared.md) |
-| `Future<T>` (a handle on a result — stackful from `spawn`, coroutine from `async fn`) | [Tasks and async → The two worlds](../concurrency/multithreading.md#the-two-worlds) |
+| `Future<T>` (a handle on a result — stackful from `spawn`, coroutine from `async fn`) | [Tasks and async → The two worlds](../concurrency/tasks-and-async.md#the-two-worlds) |
 | `ptr<T>` / `ptr` (raw pointers) | [FFI → ptr](../interop/ffi.md#ptrt-and-ptr) |
 | `(A, B)` / `(w: A, h: B)` (tuple, optionally named) | [Language tour → Tuples](./tour.md#tuples--several-values-one-expression) |
 | Vector types `f32x8`, `i32x4`, … | [SIMD → Vector types](../vectorisation/simd.md#vector-types) |
@@ -172,7 +172,7 @@ section covers it.
 | `E0763` | A word access whose buffer is not a byte-array variable or field | [FFI — word access](../interop/ffi.md) |
 | `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0719`, `E0721`–`E0726`, `E0728`–`E0729`, `E0767`, `E0769` | Concurrency verbs + async structural gates + handle portability + an `async fn` reaching a frame that parks + a task outliving a value it borrows | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0738`–`E0739` | `Async::all` / `await all` operand and arity | [Tasks and async → Joining a set of futures](../concurrency/multithreading.md#joining-a-set-of-futures--await-all) |
+| `E0738`–`E0739` | `Async::all` / `await all` operand and arity | [The async world → Joining a set of futures](../concurrency/async.md#joining-a-set-of-futures--await-all) |
 | `E0714`–`E0718` | SIMD method dispatch | [SIMD → Errors](../vectorisation/simd.md#errors-you-might-see) |
 
 ## Editor and tooling

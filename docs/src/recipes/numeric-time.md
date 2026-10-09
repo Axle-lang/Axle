@@ -372,7 +372,7 @@ outside any task — `main`, a `Thread::run` body — it pauses that thread. An
 `async fn` may not call it (**E0767**): the timer the *async* world
 interleaves is `await Async::sleep(ms)`, which parks the coroutine on the
 loop's own clock and lets the loop run everything else meanwhile — see
-[Tasks and async](../concurrency/multithreading.md).
+[Tasks and async](../concurrency/tasks-and-async.md).
 
 For sub-millisecond delays use a `nanoTime` busy-wait (rare ; usually a
 sign the algorithm is wrong).

@@ -15,7 +15,7 @@ what crosses from one task to another · atomics, locks, channels and the
 rendezvous primitives · when a lock is actually load-bearing · the limits of
 the surface.
 
-See [Tasks and async](./multithreading.md) for the two-worlds model and how
+See [Tasks and async](./tasks-and-async.md) for the two-worlds model and how
 to spawn a task in the first place.
 
 ## One task at a time, on one carrier
@@ -41,7 +41,7 @@ has rather than queueing them onto one.
 That is the whole `Future<T>` surface. The other way a task yields to a
 sibling is a wait on a primitive, below. A `Thread` is a different handle with a different verb —
 the blocking `.join()` — and it is not on your carrier at all; see
-[Tasks and async → The third backing](./multithreading.md#the-third-backing--thread).
+[Tasks and async → The third backing](./tasks-and-async.md#the-third-backing--thread).
 
 So between two waits, a task is alone on its carrier: no other task of that
 carrier can see a read-modify-write half-done, however many fields it touches.
@@ -695,7 +695,7 @@ scheduler owns and which still hold the carrier.
 
 ## See also
 
-- [Tasks and async](./multithreading.md) — the two worlds, and what a `spawn` costs
+- [The task world](./tasks.md) — a stack per job, and what a `spawn` costs
 - [`Shared<T>` reference counting](../memory/shared.md) — lifetime
 - [`std/concurrent` reference](../stdlib/reference/concurrent.md) — full API
 - [Concept index](../language/concept-index.md) — every concurrency primitive cross-linked

@@ -42,7 +42,9 @@
 
 # Concurrency
 
-- [Tasks and async](./concurrency/multithreading.md)
+- [Tasks and async](./concurrency/tasks-and-async.md)
+- [The task world](./concurrency/tasks.md)
+- [The async world](./concurrency/async.md)
 - [Async I/O — sockets and HTTP](./concurrency/async-io.md)
 - [Concurrency primitives](./concurrency/concurrency-primitives.md)
 

@@ -30,9 +30,9 @@ language features they exercise:
 
 | Pattern | Chapter |
 |---|---|
-| `spawn` / `Future<T>` / `await` — the stackful task | [Concurrency → Tasks and async](../concurrency/multithreading.md) |
-| `async fn` / `Future<T>` / `await` — the coroutine backing | [Concurrency → Tasks and async](../concurrency/multithreading.md) |
-| `Thread::run` / `Thread` / `.join()` — a platform thread | [Concurrency → The third backing](../concurrency/multithreading.md#the-third-backing--thread) |
+| `spawn` / `Future<T>` / `await` — the stackful task | [Concurrency → The task world](../concurrency/tasks.md) |
+| `async fn` / `Future<T>` / `await` — the coroutine backing | [Concurrency → The async world](../concurrency/async.md) |
+| `Thread::run` / `Thread` / `.join()` — a platform thread | [Concurrency → The third backing](../concurrency/tasks-and-async.md#the-third-backing--thread) |
 | locks, channels, atomics, `synchronized`, `Shared<T>` | [Concurrency → Concurrency primitives](../concurrency/concurrency-primitives.md) |
 | `try` / `catch` / `throw`, `defer`, custom exceptions | [Errors → Error handling](../errors/error-handling.md) |
 

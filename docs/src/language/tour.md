@@ -1117,13 +1117,13 @@ carrier runs it beside the frame that spawned it, and the pool is sized from
 the machine — while a
 `Thread` buys a platform thread, and a core, per call, which is why it is
 proportionate to that one job rather than a third task world. See
-[Tasks and async](../concurrency/multithreading.md) for which surface a given
+[Tasks and async](../concurrency/tasks-and-async.md) for which surface a given
 problem wants, and what a `spawn` actually costs.
 
 The synchronisation primitives (`ReentrantLock`, `AtomicI32`,
 `BoundedChannel`, …) live in `std::concurrent` — see
 [Concurrency primitives](../concurrency/concurrency-primitives.md) for the
-surface, and the [async restrictions](../concurrency/multithreading.md#restrictions)
+surface, and the [async restrictions](../concurrency/tasks-and-async.md#restrictions)
 that apply inside an `async fn` body.
 
 ## Modules and imports

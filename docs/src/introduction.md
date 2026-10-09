@@ -88,7 +88,7 @@ compiler does the optimisations a hand-tuned C version would.
   | `f(x)` where `f` is `async fn` | a coroutine state machine, run by the cooperative event loop | cheap, no thread of its own |
   | `Thread::run(f, args…)` | a real platform thread, waited on with `.join()` | a core of its own |
 
-  See [Tasks and async](./concurrency/multithreading.md).
+  See [Tasks and async](./concurrency/tasks-and-async.md).
 - **Familiar stdlib.** `ArrayList<T>`, `HashMap<K,V>`, `println`,
   `IOException` — the names you already know, in the
   [Standard library](./stdlib/overview.md).
@@ -105,7 +105,7 @@ Pick the entry point that matches what you're doing right now:
 | Set up your editor (VS Code, or any LSP client) | [Editor support](./getting-started/editor.md) |
 | See the surface syntax in one pass | [Language tour](./language/tour.md) |
 | Understand when objects live on the stack vs heap | [Memory model](./memory/memory.md) |
-| Share state between tasks | [`Shared<T>`](./memory/shared.md) → [Tasks and async](./concurrency/multithreading.md) |
+| Share state between tasks | [`Shared<T>`](./memory/shared.md) → [Tasks and async](./concurrency/tasks-and-async.md) |
 | Write SIMD kernels | [SIMD and auto-vectorisation](./vectorisation/simd.md) |
 | Call libc / OS APIs | [FFI](./interop/ffi.md) |
 | Read every error code | [Reading compiler errors](./errors/errors.md) |

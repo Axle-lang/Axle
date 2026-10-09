@@ -40,7 +40,7 @@ answering the same `Future<string>` (see [HTTP](#http) below).
 File I/O has no async verb — there is no fd the reactor can watch for a
 regular file, so file work belongs in the **task world**: hand it to a
 spawned task and `await` it. See
-[Tasks and async § Files go to the task world](./multithreading.md#files-go-to-the-task-world-not-the-reactor).
+[Tasks and async § Files go to the task world](./async.md#files-go-to-the-task-world-not-the-reactor).
 
 ---
 
@@ -221,7 +221,7 @@ What the shape buys is where the work happens, not how fast it is: each
 `loadLines` runs in a frame the caller's locals do not have to survive, and
 the awaits report one number per file. See
 [Files and I/O](../recipes/io-files.md) for the synchronous file surface and
-[Tasks and async](./multithreading.md) for the task world.
+[The task world](./tasks.md).
 
 ---
 
@@ -332,7 +332,7 @@ round-trips wants a thread it did not have to share — put
 each exchange on a platform thread of its own with `Thread::run(f, args…)`,
 `.join()` the handles, and hand each body back through a channel or a
 `Shared<T>` (a `Thread` returns no value). See
-[The third backing](./multithreading.md#the-third-backing--thread).
+[The third backing](./tasks-and-async.md#the-third-backing--thread).
 
 Both `http://` and `https://` are served. TLS verifies the server against a
 trust store compiled into the runtime, so a program that connects on one
@@ -509,11 +509,11 @@ idle.
 | The offload pool holds at most 256 workers, and a blocking socket wait holds one for as long as it waits | a blocking `accept()` with no client, or a blocking read from a peer that says nothing, keeps its worker; past 256 of them every later blocking call — a write that would unblock a peer included — queues behind waits that may never end. A server keeping more idle connections than that through blocking reads stalls: give each connection a `readAsync`, which waits on the reactor and holds no worker |
 
 The `async fn` placement errors and their workarounds are tabulated in
-[Tasks and async — Restrictions](./multithreading.md#restrictions).
+[Tasks and async — Restrictions](./tasks-and-async.md#restrictions).
 
 ## See also
 
-- [Tasks and async](./multithreading.md) — the two-worlds overview
+- [Tasks and async](./tasks-and-async.md) — the two-worlds overview
 - [Concurrency primitives](./concurrency-primitives.md) — locks and channels
 - [`std/net` reference](../stdlib/reference/net.md) — Socket / ServerSocket / HttpClient API
 - [`std/io` reference](../stdlib/reference/io.md) — File API
