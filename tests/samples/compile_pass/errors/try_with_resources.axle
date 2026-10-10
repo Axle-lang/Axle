@@ -1,0 +1,111 @@
+// EXPECTED_EXIT: 0
+// `try (a : T = …; b : T = …) { body }` releases its resources with `close()`
+// at every exit of the block it desugars to — the normal path and the throw
+// path — in reverse declaration order.
+//
+// The desugar is `{ let a = …; let b = …; defer a.close(); defer b.close();
+// body }`, so the defer schedule (`drop_insertion`) closes `b` before `a`, and
+// an exception thrown in the body — or by a resource's own initialiser — runs
+// the closes registered before it before it unwinds on.
+//
+// The closes record into a shared `Log` both resources co-own, so the order is
+// observable in the exit code.
+//
+// exit codes:
+//   1 — a close ran before the body
+//   2/3/4 — the clean exit missed a close / closed in the wrong order
+//   5/6/7 — the throw path missed a close / closed in the wrong order
+//   8/9 — a resource whose *initialiser* threw did not close the ones before it
+
+exception Boom {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+class Log {
+    pub(file) count : i32;
+    pub(file) first : i32;
+    pub(file) second : i32;
+
+    constructor() {
+        self.count = 0;
+        self.first = -1;
+        self.second = -1;
+    }
+}
+
+fn record(log : Shared<Log>, id : i32) : void {
+    if (log.count == 0) {
+        log.first = id;
+    } else {
+        log.second = id;
+    }
+    log.count = log.count + 1;
+}
+
+class Res {
+    log : Shared<Log>;
+    id : i32;
+
+    constructor(l : Shared<Log>, i : i32) {
+        self.log = l;
+        self.id = i;
+    }
+
+    pub fn close(mut self) : void {
+        record(self.log, self.id);
+    }
+}
+
+fn boom() : void ! Boom {
+    throw Boom("boom");
+}
+
+/** An initialiser that fails before the resource is bound. */
+fn openRes(log : Shared<Log>, id : i32) : Res ! Boom {
+    if (id == 99) {
+        throw Boom("open failed");
+    }
+    return new Res(log, id);
+}
+
+fn main() : i32 {
+    // The clean exit: both resources close, the second-declared one first.
+    let log : Shared<Log> = new shared Log();
+    try (a : Res = new Res(log, 1); b : Res = new Res(log, 2)) {
+        if (log.count != 0) { return 1; }
+    }
+    if (log.count != 2) { return 2; }
+    if (log.first != 2) { return 3; }
+    if (log.second != 1) { return 4; }
+
+    // The throw path: the body throws, the enclosing catch sees it, and the
+    // resources still close in reverse order before the unwind reaches it.
+    let log2 : Shared<Log> = new shared Log();
+    try {
+        try (c : Res = new Res(log2, 3); d : Res = new Res(log2, 4)) {
+            boom();
+        }
+    } catch e : Boom {
+        println(e.message);
+    }
+    if (log2.count != 2) { return 5; }
+    if (log2.first != 4) { return 6; }
+    if (log2.second != 3) { return 7; }
+
+    // A resource whose initialiser throws: the ones bound before it still
+    // close, and the failing one binds nothing.
+    let log3 : Shared<Log> = new shared Log();
+    try {
+        try (e : Res = new Res(log3, 5); f : Res = openRes(log3, 99)) {
+            return 99;
+        }
+    } catch thrown : Boom {
+        println(thrown.message);
+    }
+    if (log3.count != 1) { return 8; }
+    if (log3.first != 5) { return 9; }
+
+    return 0;
+}

@@ -17,7 +17,9 @@ mod punct;
 mod sequence;
 pub mod stmts;
 
-pub use punct::{authored_layout, punctuated, punctuated_kept, punctuated_with_trailing, Layout};
+pub use punct::{
+    authored_layout, punctuated, punctuated_kept, punctuated_with, punctuated_with_trailing, Layout,
+};
 pub(crate) use sequence::{flat_width, lower_seq, lower_seq_spaced};
 pub mod types;
 

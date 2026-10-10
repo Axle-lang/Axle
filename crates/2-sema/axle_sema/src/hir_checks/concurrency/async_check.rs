@@ -9,10 +9,12 @@
 //! * **E0721** — `await` inside a loop: the flat loop+dispatch
 //!   machine cannot re-enter the middle of a structured loop without
 //!   goto / full CFG conversion.
-//! * **E0722** — `await` inside `defer` / `synchronized`, a `try`
-//!   carrying a `finally`, or a `try`-with-resources: these fire
-//!   cleanup at scope exit, and a suspension *is* an exit, so the
-//!   protected scope would replay at every suspend. A bare
+//! * **E0722** — `await` inside `defer` / `synchronized`, or a `try`
+//!   carrying a `finally`: these fire cleanup at scope exit, and a
+//!   suspension *is* an exit, so the protected scope would replay at
+//!   every suspend. A `try (r : T = …)` resource's close is a `defer`,
+//!   so it is gated through that spelling; an `await` in the resource
+//!   *body* is an ordinary block await and is not. A bare
 //!   `try`/`catch` (no `finally`) is **not** gated: the resume
 //!   function re-establishes the catch dispatch block on every entry,
 //!   so an `await` consumed inside the `try` routes its throw to the

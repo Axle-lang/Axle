@@ -226,8 +226,9 @@ fn test_dispatch_defer_returns_internal_err() {
 }
 
 /// `HirStmtKind::TryResources` reaching codegen is a sema↔codegen
-/// drift (sema's `unsupported_features` rejects it with E0703). The
-/// dispatcher must surface a typed `internal_err`.
+/// drift: sema lowers try-with-resources to a `let` + `defer` block, so
+/// no node of this shape is built. The dispatcher must surface a typed
+/// `internal_err`.
 #[test]
 fn test_dispatch_try_resources_returns_internal_err() {
     use axle_hir::HirTryResourcesStmt;

@@ -15,14 +15,14 @@ use crate::doc::{concat, group, if_break, indent, join, text, Doc};
 /// the surface grammar rejects one in a call-argument / parameter / tuple
 /// list, so this form stays universally valid.
 pub fn punctuated(_cx: &LowerCtx, items: Vec<Doc>, open: &str, close: &str) -> Doc {
-    punctuated_inner(items, open, close, false)
+    punctuated_inner(items, open, close, ",", false)
 }
 
 /// Like [`punctuated`], but emits a trailing comma on the broken form
 /// when [`FmtConfig::trailing_comma`] is set. Used only where the grammar
 /// accepts one — brace-delimited array and struct-literal lists.
 pub fn punctuated_with_trailing(cx: &LowerCtx, items: Vec<Doc>, open: &str, close: &str) -> Doc {
-    punctuated_inner(items, open, close, cx.cfg.trailing_comma)
+    punctuated_inner(items, open, close, ",", cx.cfg.trailing_comma)
 }
 
 /// Like [`punctuated`], but kept broken when the author wrote it broken.
@@ -35,7 +35,7 @@ pub fn punctuated_with_trailing(cx: &LowerCtx, items: Vec<Doc>, open: &str, clos
 /// list is laid out by width as before.
 pub fn punctuated_kept(items: Vec<Doc>, open: &str, close: &str, layout: Layout) -> Doc {
     if layout == Layout::ByWidth {
-        return punctuated_inner(items, open, close, false);
+        return punctuated_inner(items, open, close, ",", false);
     }
     if items.is_empty() {
         return text(format!("{}{}", open, close));
@@ -69,14 +69,31 @@ pub fn authored_layout(src: &str, open_after: u32, first: u32) -> Layout {
     }
 }
 
-/// Shared body of the two punctuated forms.
-fn punctuated_inner(items: Vec<Doc>, open: &str, close: &str, trailing: bool) -> Doc {
+/// A `separator`-delimited list inside `open`/`close`, laid out by the same
+/// rule as [`punctuated`]. No trailing separator, for the same reason.
+///
+/// A list whose grammar names a separator other than `,` goes through here
+/// rather than through `punctuated`: the separator is the grammar's, so a
+/// second spelling of it would be a way for the formatter to emit a list the
+/// parser cannot read back.
+pub fn punctuated_with(items: Vec<Doc>, open: &str, close: &str, separator: &str) -> Doc {
+    punctuated_inner(items, open, close, separator, false)
+}
+
+/// Shared body of the punctuated forms.
+fn punctuated_inner(
+    items: Vec<Doc>,
+    open: &str,
+    close: &str,
+    separator: &str,
+    trailing: bool,
+) -> Doc {
     if items.is_empty() {
         return text(format!("{}{}", open, close));
     }
-    let body = join(items, concat(vec![text(","), Doc::Line]));
+    let body = join(items, concat(vec![text(separator), Doc::Line]));
     let tail = if trailing {
-        if_break(text(","), Doc::Nil)
+        if_break(text(separator), Doc::Nil)
     } else {
         Doc::Nil
     };

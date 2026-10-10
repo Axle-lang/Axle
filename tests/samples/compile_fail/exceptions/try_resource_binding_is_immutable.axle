@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0004
+// The `h` a `try (h : T = init)` binds is the `let h = init` the form
+// desugars to, and a `let` is immutable — so the body may read it and may not
+// write it. This is not a rule the desugar implements: it is the ordinary
+// E0004 a write through any immutable binding earns, which is what having one
+// shape instead of two buys. A body that could rebind would leave the
+// deferred `close()` naming a different object than the one it acquired.
+
+class Handle {
+    pub(file) id : i32;
+
+    constructor(i : i32) {
+        self.id = i;
+    }
+
+    pub fn close(self) : void { }
+}
+
+fn main() : void {
+    try (h : Handle = new Handle(1)) {
+        h = new Handle(2);
+    }
+}

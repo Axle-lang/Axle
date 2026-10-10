@@ -117,9 +117,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             catches,
             finally_block,
         }) => exceptions::lower_try_catch(cg, try_block, catches, finally_block.as_ref()),
-        // Sema's `checks::unsupported_features` rejects with E0703
-        // before codegen runs; reaching this arm means the check was
-        // skipped.
+        // Sema lowers `try (resources) { … }` to a `let` + `defer` block, so
+        // no node of this shape is ever built; reaching this arm means the
+        // desugar was bypassed.
         HirStmtKind::TryResources(_) => Err(internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)),
         HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt {
             lock,

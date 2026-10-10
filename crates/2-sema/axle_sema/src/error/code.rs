@@ -21,10 +21,11 @@
 //!   rule, which needs a reachability analysis this walk does not
 //!   perform; E0503 carries no rule. The live set is
 //!   E0501/E0502/E0504/E0505/E0506/E0508 — see the variants below.
-//! - **E0702** — reserved (not yet assigned). The surrounding
-//!   E0700/E0701/E0703/E0705 codes cover language-feature
-//!   "not yet implemented" diagnostics; E0702 is left open for a
-//!   future addition to that family.
+//! - **E0702, E0703** — reserved (not yet assigned). The surrounding
+//!   E0700/E0701/E0705 codes cover language-feature "not yet implemented"
+//!   diagnostics; try-with-resources is lowered (a desugar into `let` +
+//!   `defer`), so it needs no code, and both slots stay open for a future
+//!   addition to the family.
 //! - **E0607** — reserved for the generics / traits family.
 //!   The live codes there are E0601 (unsatisfied bound), E0602
 //!   (`match type` `unsupported` arm selected), E0603 (generic free-function
@@ -354,9 +355,6 @@ pub enum ErrorCode {
     /// `spawn f(...)` and `await t` are supported; `async {
     /// … }` blocks are not.
     E0701,
-    /// `try (resource) { body }` (try-with-resources) not yet
-    /// implemented — the RAII-style resource cleanup is queued.
-    E0703,
     /// Nested type declaration (`class` / `struct` / `trait`
     /// inside a function body) not yet implemented — only nested
     /// `fn` is lifted to a top-level item today.
@@ -662,12 +660,12 @@ error_code_wire!(
     E0029, E0030, E0031, E0032, E0033, E0034, E0036, E0037, E0038, E0039, E0040, E0041, E0281,
     E0282, E0283, E0292, E0293, E0294, E0501, E0502, E0504, E0505, E0506, E0508, E0509, E0510,
     E0511, E0512, E0513, E0514, E0517, E0518, E0601, E0602, E0603, E0604, E0605, E0606, E0608,
-    E0609, E0610, E0700, E0701, E0703, E0705, E0707, E0708, E0709, E0710, E0711, E0712, E0713,
-    E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726,
-    E0727, E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737, E0738, E0739,
-    E0740, E0741, E0742, E0743, E0744, E0745, E0746, E0747, E0748, E0749, E0750, E0751, E0752,
-    E0753, E0754, E0755, E0756, E0757, E0758, E0759, E0760, E0761, E0762, E0763, E0764, E0765,
-    E0766, E0767, E0769, E0770, E0771, E0772, E0773,
+    E0609, E0610, E0700, E0701, E0705, E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714,
+    E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727,
+    E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740,
+    E0741, E0742, E0743, E0744, E0745, E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753,
+    E0754, E0755, E0756, E0757, E0758, E0759, E0760, E0761, E0762, E0763, E0764, E0765, E0766,
+    E0767, E0769, E0770, E0771, E0772, E0773,
 );
 
 impl fmt::Display for ErrorCode {
