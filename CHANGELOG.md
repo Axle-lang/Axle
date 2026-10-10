@@ -13,6 +13,198 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Breaking
+
+- **`let` is immutable; `let mut` is the writable spelling. `const` is no
+  longer a local-binding keyword.** `let x = 0; x = 1;` compiled; it is now
+  **E0004**, the same diagnostic `const` always raised. Write `let mut x = 0;`
+  for a binding the body reassigns — a `let mut` is the *only* spelling that
+  is writable, and the refusal covers every write that bottoms out on the
+  binding (`x = v`, `x.f = v`, `x[i] = v`, `*x = v`). A destructuring binding
+  takes the one marker for all its names: `let mut (a, b) = pair();`.
+
+  Migration: a local `const x = …` becomes `let x = …` (drop the word — the
+  binding was already immutable, so nothing else changes), and every `let`
+  the body writes gains `mut`. Inside a function the compiler names the fix
+  ("`const` is not a local-binding keyword"). The bare `x : T = v;` and
+  `T x = v;` declaration spellings are gone too; a binding is a `let`.
+
+  **Top-level `const NAME = …` and `let NAME = …` are unchanged** — both
+  remain the way to declare a global constant, and neither carries runtime
+  storage.
+
+  **One semantic consequence, in `match`.** A bare name in pattern position
+  compares only when it names a **file-scope constant**; every other name —
+  a local, a parameter, a name that shadows one — is the arm's own binding.
+  That is the direction that cannot change a program's behaviour silently:
+  keying the comparison on "an immutable binding" would have turned
+  `match x { n => … }` into a compare against whatever immutable `n` happened
+  to be in scope above the match, with no diagnostic either way.
+
+### Added
+
+- **`ArrayList.pop()`** — takes the last element and shortens the list, in
+  constant time and without allocating, or answers `null` when the list is
+  empty. `removeAt` could not serve as a stack pop: it shifts every later
+  element and builds a fresh backing buffer on every call. Use `pop()` to drain
+  a list from the end; `removeAt(i)` stays the member for a position that
+  matters.
+
+- **A thin `extern "C"` function-pointer slot can be left null.** The bare
+  `null` literal now takes a thin function type, so a callback field, parameter
+  or local can be initialised to `null`, cleared with `null`, and tested with
+  `== null` — with no `unsafe`. This is the shape a C dispatch table needs: a
+  record of callbacks a loader fills in later, where an entry may stay unset.
+  Before it a field of function type could only be *written*, so an optional
+  entry had to keep the field a `ptr` and re-spell the signature inside `unsafe`
+  at every call.
+- **Try-with-resources — `try (r : T = init; …) { … }`.** Each resource is
+  released with `r.close()` at every exit of the block: on the normal path and
+  on an uncaught throw, in reverse declaration order, and a resource whose own
+  initialiser throws still has the resources bound before it closed. The form
+  desugars to `let` + `defer`, so it shares that mechanism exactly — the same
+  shape you would write by hand. The old "not yet implemented" refusal
+  (**E0703**) is retired.
+- **`x as iN` converts a float to an integer.** It truncates toward zero and
+  **saturates** at the target's bounds instead of wrapping or trapping, and
+  `NaN` maps to `0`, so the conversion is total. It used to be refused in user
+  code — the rounding had to be written out as `x.truncToInt()` — which cost
+  two operations and a name for what C, Java, C# and Rust all spell `as`.
+  `round()`, `floorToInt()` and `ceilToInt()` remain for the three other
+  roundings, and an *implicit* float→int conversion is still refused: there the
+  rounding has no name at all.
+- **An integer widens into a float with no cast when the widening is exact** —
+  `i32 → f64` and `u32 → f64`, because an `f64` holds 53 bits of significand and
+  every value of either fits. `let d : f64 = count;`, `p.x = count;` and
+  `acc += count;` no longer need `as f64`, which is what most of the `as f64` in
+  a numeric program was paying for. `i32 → f32` and `i64 → f64` keep their
+  cast: each would drop bits.
+- **`===`, the strict spelling of equality.** `a === b` compares two operands
+  of the **same type** and converts nothing to bring them together: two
+  integers of one width, two `bool`s, two `char`s, two `string`s (by content)
+  and two objects (by address) all compare, while `i32 === i64` is **E0772**
+  rather than an answer that depended on a widening the reader cannot see.
+  `==` keeps its conversions. An untyped literal is written against its
+  counterpart's type, so `n === 0` on an `i64` is one type.
+- **A `let mut` binding is the only one a body may write**, which makes the
+  editor lint that watches for it possible: `axle.unused-mut` reports a
+  `let mut` sema proved is never written, with a quick fix that drops the
+  marker. (It replaces `axle.prefer-const`, which had nothing left to say.)
+- **Every Axle function carries an unwind table (`uwtable`), on every target.**
+  A crash dump can now name the calls that led to a frame, and a C++ exception
+  can unwind across an `extern "C"` boundary into Axle code — both need the
+  table to walk the stack. Nothing in a normal build changes except the symbol
+  metadata a debugger and the unwinder read.
+
+### Changed
+
+- **`-O0` now runs no optimisation pass at all.** A build at `-O0` used to ship
+  the binding's alloca/store profile through a five-pass canonicalisation
+  (`always-inline`, `mem2reg`, `sroa`, `early-cse`, `simplifycfg`) before
+  reaching the backend; the level now hands LLVM the module exactly as the
+  compiler wrote it, and the backend scheduler takes LLVM's `None` as clang's
+  `-O0` does. The canonicalisation is what turns a local read into a register
+  and folds a stamped `alwaysinline` thunk into its call site, so a `-O0` binary
+  is larger and slower than the same source was before — the trade a true floor
+  is for. Nothing else moved: `-O1` (the default) still runs the
+  canonicalisation, `-O2`/`-O3` still run LLVM's `default<O…>` pipeline, and
+  every level still runs the same HIR transforms. What it buys is a floor whose
+  IR no pass has touched — what a debugger step-through and a `--emit llvm -O0`
+  inspection can read literally.
+
+- **A build no longer tunes for the machine that built it.** `-O2`/`-O3`
+  emitted `target-cpu="znver5"` (or whatever the build host was) with its
+  feature string, so a binary built on one machine could die with `SIGILL` on
+  another. The default is now the target triple's **portable baseline** —
+  `x86-64` (the SSE2 floor every x86-64 CPU runs) on x86-64, `generic` on AArch64 — at every `-O` level, so a
+  `-O2`/`-O3` and an `-O0` build agree on the CPU. `--target-cpu native` is the
+  explicit opt-in back to the host CPU, for a throwaway build you will run where
+  you made it; `--target-cpu` / `--target-features` still override on the axis
+  they name. The shipped `stdlib.bc` / `runtime.bc` lose the build machine's
+  CPU with them, so a distribution's blobs stop being tinted by whoever built
+  them.
+
+- **`(p as i64 + k) as ptr<T>` compiles to one address computation, not an
+  integer round trip.** The spelling lowered to `ptrtoint` → add → `inttoptr`,
+  which erases the pointer's provenance and makes LLVM treat the result as able
+  to alias anything — so the loads and stores around it could not be reordered
+  or hoisted. A chain on one base is now recognised in sema and folded into a
+  single in-bounds byte `getelementptr`, and the pointer's origin survives into
+  the optimiser. A `Reinterpret` whose integer did not come from a pointer
+  (`addr as ptr<T>`) is untouched: that one is a real address the program asked
+  for.
+
+### Fixed
+
+- **`ArrayList.pop()` on a list of `Shared<T>` aborted the process.** The
+  element was handed back from a binding rather than from the storage slot it
+  sits in, so the caller received the value without a reference to it while the
+  list's own reference was still released by the list's teardown — one count
+  decremented twice. The runtime's refcount guard caught it and aborted with
+  `shared refcount: strong count underflow`, on a plain `pop`, before the popped
+  value was ever touched. The element now leaves with a reference of its own.
+
+- **An overwriting store spelled as a block's *value* releases the element it
+  displaces.** `ArrayList.set` writes through its enclosing block's value
+  expression — `{ data[i] = value }` — and not a statement, so the pass that
+  inserts the release for a displaced element never reached it: one leaked
+  element per call, on every element type, with nothing to observe it. The
+  collection rewriters now reach a block's value position exactly as they reach
+  a statement, so `set` releases what it overwrites.
+
+- **An owned `Shared` rvalue handed straight to a collection no longer leaks.**
+  `xs.add(new shared T(...))` created a count the container raised and nobody
+  ever gave back: the temporary had no name, so nothing released the caller's
+  reference, and the elements never dropped — invisible to any read, visible only
+  as memory that is never freed. The rvalue is now bound to a temporary of the
+  pass's own making, at every position a call can occupy — a statement, a `let`
+  initialiser, and a block's value position, which had been missed. What is *not*
+  bound is an argument that already has an owner: `f(self.f = new shared T())`
+  stores its value into the field, and the field's own release is the one that
+  counts.
+
+- **A struct's field-level `!tbaa` tag names the type the layout put at each
+  offset.** When `field_layout` packs a type's fields by descending alignment,
+  the emitted body reorders them, but the metadata node still paired each
+  physical offset with the field *declaration order* placed there. A tag could
+  then assert one type at an offset a different field occupied, LLVM proved a
+  read disjoint from the write it aliases, and a field read answered with
+  another object's bytes — a miscompile `module.verify()` cannot see. The node
+  is now built by placement, through the same logical→physical translation the
+  field GEPs use, so every descriptor names the field the emitted body put at
+  its offset.
+
+- **An unsigned integer widened into a float reads as unsigned.** The implicit
+  conversion picked its instruction with no source type to consult, so a `u32`
+  arriving at an `f64` slot or parameter took the signed reading —
+  `4000000000` became `-294967296.0`, in silence and in the wrong direction.
+  `as` was already correct; the implicit path now reads the source type too.
+
+- **A class or struct field declared with a fixed array type compiles at every
+  size.** `pub mem : u8[4096] = u8[4096](0);` was an internal codegen error
+  ("store of a buffer pointer into an inline array slot") — a compiler crash
+  with no file, no line and no way forward, which is why such a field had to be
+  declared `u8[]` and filled through `malloc<u8>(4096)`. The field's `T[N]`
+  declaration is its layout: the N elements live in the object, so the
+  initialiser must build those elements rather than allocate a buffer and hand
+  the field a pointer to it. It now does, at any N — the sizes that used to work
+  by accident (up to 64 elements) and every size above them alike. The same holds
+  for a struct field's default, for a constructor that writes the field, and for
+  a field assigned in a method.
+
+  One case is refused rather than fixed, with a new **E0773**: a fill that is not
+  a constant, as in `self.mem = u8[128](v)` for a `v` the compiler would have to
+  evaluate 128 times where the source evaluates it once. The diagnostic names the
+  index loop that says what was meant. A local binding is unaffected by all of
+  this — `let a : u8[128] = u8[128](0)` is still free to become a heap buffer.
+
+- **`pub use` hands on every kind of item, not only functions and types.** A
+  façade crate that re-exported a top-level constant, or a class whose `pub
+  static` fields a dependent reads, published nothing for it: `use
+  facade::SCALE` answered "no such item in the dependency" for a name the
+  façade does publish, and `Flags::RESIZABLE` through a re-exported class was
+  unresolved. A re-export now fills the same export entry a declaration does.
+
 ## [0.16.0] - 2026-10-09
 
 ### Breaking
