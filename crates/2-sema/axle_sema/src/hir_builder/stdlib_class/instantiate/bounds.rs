@@ -37,15 +37,14 @@ pub(super) fn verify(
 ) -> bool {
     // E0604: an owned / heap class element in a carried-body generic
     // collection is refused. The *teardown* is not why — the instance's
-    // destructor is synthesised per instance from its concrete fields, and
-    // `owned_field_cleanup` classifies a `T[]` field with `objects: Owned`
-    // unconditionally, so `ArrayElementCleanup::classify` already answers
-    // `DtorThenFree` there (a `Shared<U>` element's per-slot walk is visible in
-    // the emitted IR). What is missing is the rest of the element's life:
-    // `element_reclaim::store_disposition` classes an owned-class store as
-    // consume-without-reclaim, so overwriting a live slot abandons it, and
-    // `ArrayList::clear` resets `len` without releasing a slot. Refuse the
-    // instantiation until those land; value / primitive elements pass through.
+    // destructor is synthesised per instance from its concrete fields, so a
+    // `Shared<U>` element's per-slot walk is visible in the emitted IR, and
+    // `slot_ownership::classify` already answers `DtorThenFree` for an owned
+    // class that owes one. What the element's life still lacks is everything
+    // around that teardown: the caller-side sole-ownership guarantee covers only
+    // a `string` (`hir_passes::container_acquire`), a reader hands back a slot
+    // the collection still owns, and `ArrayList::clear` resets `len` without
+    // releasing a slot. Value / primitive elements pass through.
     if let Some(bad) = owned_element_in_carried_collection(ctx, template_id, args) {
         let elem = ctx.pretty_type(bad);
         ctx.errors

@@ -55,12 +55,13 @@ enum Acquire {
 }
 
 /// Insert a [`HirStmtKind::ReclaimSlot`] before every co-own / move-in element
-/// store that needs a per-slot drop, and stamp `container_move = Consumes` on
-/// the source parameter of each **move-in** store (an owned `string` or an
-/// owned-class element — **never** a co-owned `Shared<U>`, whose store is an
-/// inc, not a move). An owned-class move-in is consume-only: it is stamped but
-/// gets no reclaim (a plain class has no destructor to run on the displaced
-/// slot). The caller applies this under the same gate as
+/// store whose displaced slot owes a release, and stamp `container_move =
+/// Consumes` on the source parameter of each **move-in** store (an owned
+/// `string` or an owned-class element — **never** a co-owned `Shared<U>`, whose
+/// store is an inc, not a move). The reclaim follows the element's own
+/// classification: an owned class that declares a destructor or carries a heap
+/// field owes `DtorThenFree`, one that owns nothing owes none (an unmatched
+/// `free` would corrupt). The caller applies this under the same gate as
 /// [`insert_element_incs`] (public mutator only), so the reclaim never fires in
 /// a rehash/grow helper where the displaced element is a *move*, not a drop.
 ///
@@ -281,9 +282,10 @@ impl ReclaimWalker<'_> {
     ///   handed. Sole ownership is the caller's guarantee
     ///   (`hir_passes::container_acquire` clones the argument whenever its
     ///   source survives the call), not an assumption made here.
-    /// - owned class → [`Acquire::Move`], no cleanup. The consume stamp is read
-    ///   by the escape pass (`OwnershipFacts::moves_into_container`) to keep the
-    ///   moved-in `new Class()` heap-resident.
+    /// - owned class → [`Acquire::Move`], with the cleanup its own
+    ///   classification owes. The consume stamp is read by the escape pass
+    ///   (`OwnershipFacts::moves_into_container`) to keep the moved-in
+    ///   `new Class()` heap-resident.
     /// - `Weak<U>` → [`Acquire::Move`]: a non-owning weak has no `WeakInc`, so
     ///   the store moves it; consumed so the source's scope-exit `WeakDec` does
     ///   not double-dec the reference the slot now owns.
@@ -375,24 +377,56 @@ impl HirStmtRewrite for ReclaimWalker<'_> {
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         if let HirStmtKind::Expression(e) = &stmt.kind {
             if let HirExprKind::Assign(a) = &e.kind {
-                if let Some(store) = self.store_disposition(&a.target, &a.value) {
-                    // A cleanup drops the displaced element before the store; a
-                    // move-only disposition (owned-class) carries none. The
-                    // acquisition is independent of the reclaim.
-                    if let Some(cleanup) = store.cleanup {
-                        if let Some(reclaim) =
-                            self.mk_reclaim_stmt(&a.target, &a.value.ty, cleanup, stmt.span)
-                        {
-                            out.push(reclaim);
-                        }
-                    }
-                    match store.acquire {
-                        Acquire::Move => self.marks.push(store.source.0),
-                        Acquire::CoOwned => {}
-                    }
-                }
+                self.place_store(&a.target, &a.value, stmt.span, out);
             }
         }
         walk_stmt_rewrite(self, stmt, out);
+    }
+
+    /// A store spelled as the enclosing block's **value** (`{ data[i] = v }`)
+    /// is not a statement, so [`walk_stmt_rewrite`] never reaches it and its
+    /// reclaim would be skipped. The sibling is prepended to the statements the
+    /// value expression already follows, which is the order a statement-position
+    /// store gets.
+    fn rewrite_block_result(&mut self, block: &mut HirBlock) {
+        let span = block.span;
+        let mut out = Vec::new();
+        if let Some(result) = block.result.as_ref() {
+            if let HirExprKind::Assign(a) = &result.kind {
+                self.place_store(&a.target, &a.value, span, &mut out);
+            }
+        }
+        block.stmts.append(&mut out);
+    }
+}
+
+impl ReclaimWalker<'_> {
+    /// The whole effect of a store into an element slot: prepend the reclaim the
+    /// displaced element owes, and record the move-in source whose parameter
+    /// [`insert_reclaim_and_mark_moves`] stamps `Consumes`.
+    ///
+    /// A cleanup drops the displaced element before the store. The acquisition is
+    /// independent of it: a co-owned element was already inc'd by
+    /// [`super::element_ownership::insert_element_incs`], a move-in one is taken
+    /// from the caller.
+    fn place_store(
+        &mut self,
+        target: &HirLValue,
+        value: &HirExpr,
+        span: axle_diagnostics::Span,
+        out: &mut Vec<HirStmt>,
+    ) {
+        let Some(store) = self.store_disposition(target, value) else {
+            return;
+        };
+        if let Some(cleanup) = store.cleanup {
+            if let Some(reclaim) = self.mk_reclaim_stmt(target, &value.ty, cleanup, span) {
+                out.push(reclaim);
+            }
+        }
+        match store.acquire {
+            Acquire::Move => self.marks.push(store.source.0),
+            Acquire::CoOwned => {}
+        }
     }
 }

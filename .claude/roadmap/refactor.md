@@ -619,16 +619,19 @@ d'écrasement par `element_reclaim::insert_reclaim_and_mark_moves` sous le
 gate public-mutator.
 
 Ce qui manque — la généralisation à l'élément owned-class (`HeapOwned<U>[]`).
-`ArrayElementCleanup::classify` / `DtorThenFree` sont déjà génériques, mais un
-backing field owned-class n'est ni stampé (pas d'équivalent
-`owned_string_array_fields`) ni consommé : `store_disposition` classe
-`HeapOwned<User(_)>` en consume-only **sans reclaim** (une classe sans dtor n'a
-rien à libérer per-slot ; un `free` non-apparié corromprait). Fermer ça = un
-stamp de backing owned-class + consommation `synth_dtor`
-(`DtorThenFree`/`free`) + retrait du gate d'instance. Ce dernier rend le
-double-free d'alias non-représentable et exige une validation drop-counter sur
-arbre propre — même machinerie (`drop_insertion::field_store` / `synth_dtor` / codegen
-`array_free`) que le résidu rehash-before-grow ci-dessous.
+Le store d'écrasement et le retrait de slot la portent déjà :
+`slot_ownership::classify` rend `Moved(Some(DtorThenFree))` pour une classe qui
+déclare un destructeur ou porte un champ heap, donc `store_disposition` émet le
+`ReclaimSlot` et `resolve_slot_releases` remplit le `releaseSlot` du source — et
+les deux atteignent désormais un store écrit en **position de valeur de bloc**
+(`{ data[i] = v }`, la forme d'`ArrayList.set`, qui échappait à un walker keyé sur
+une forme d'instruction). Pas de stamp de backing à ajouter non plus :
+`synth_dtor` classe un champ `T[]` depuis le champ lui-même. Ce qui reste avant
+de retirer le gate d'instance : la garantie de propriété unique côté appelant
+(`container_acquire` ne détache qu'un `string`), la longueur balayée par le
+destructeur (ci-dessous) et une surface de lecture qui ne rend pas un slot que la
+collection possède. Le retrait rend le double-free d'alias non-représentable et
+exige une validation drop-counter sur arbre propre.
 
 **Le résidu rehash-before-grow.** `ArrayList`/`HashMap`/`HashSet<Shared<U>>`
 add/get/iterate/grow/rehash/set/removeAt sont sains

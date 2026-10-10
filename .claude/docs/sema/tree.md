@@ -609,7 +609,7 @@ src/
       nonneg_facts.rs                        204
       purity_compose.rs                      115
       return_summary.rs                      178
-  hir_builder/                             41089  (250 fichiers)
+  hir_builder/                             41307  (250 fichiers)
     api.rs                                   416
     declaration_visitor.rs                   117
     mod.rs                                    59
@@ -805,7 +805,7 @@ src/
       orchestrate.rs                         428
       support.rs                              48
       whole_order.rs                          89
-    stdlib_class/                           6559  (34 fichiers)
+    stdlib_class/                           6777  (34 fichiers)
       body_remap.rs                          160
       ctor_shape.rs                          118
       definition.rs                          103
@@ -821,20 +821,20 @@ src/
       synthesize_struct.rs                   141
       synthesize_trait.rs                    207
       type_ref.rs                            198
-      instantiate/                          3703  (19 fichiers)
+      instantiate/                          3921  (19 fichiers)
         args.rs                              126
         body_subst.rs                         90
-        bounds.rs                            293
-        element_ownership.rs                 246
-        element_reclaim.rs                   383
+        bounds.rs                            305
+        element_ownership.rs                 369
+        element_reclaim.rs                   432
         free_fn.rs                           176
         match_type_fold.rs                   135
-        method_clone.rs                      282
+        method_clone.rs                      306
         mint.rs                               97
         mod.rs                               409
         queries.rs                            75
         respecialise.rs                       64
-        slot_ownership.rs                    117
+        slot_ownership.rs                    127
         subst.rs                             198
         table_rebuild.rs                      79
         when_materialise.rs                  118
@@ -981,7 +981,7 @@ src/
       enum_payload.rs                         45
       mod.rs                                  10
       nullable_repr.rs                       138
-  hir_passes/                              30839  (164 fichiers)
+  hir_passes/                              30890  (164 fichiers)
     mod.rs                                    52
     pipeline.rs                              381
     temp_local.rs                            114
@@ -1066,11 +1066,11 @@ src/
         mod.rs                                68
         rewrite.rs                           303
         transform.rs                         229
-    memory/                                13891  (76 fichiers)
+    memory/                                13942  (76 fichiers)
       container_acquire.rs                   260
       materialize_temps.rs                   330
       mod.rs                                  20
-      own_arg_temps.rs                       206
+      own_arg_temps.rs                       257
       param_rc_convention.rs                 164
       ptr_offset.rs                          228
       refcount_balance.rs                    415

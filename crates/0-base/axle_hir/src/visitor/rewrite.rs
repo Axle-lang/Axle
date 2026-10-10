@@ -35,6 +35,11 @@
 //! re-emits verbatim. [`rewrite_value_blocks`] / [`rewrite_value_blocks_in_stmt`]
 //! reach those, routing each value-position block to the same `rewrite_block`,
 //! so an owning binding declared in an arm body gets its scope-exit cleanup.
+//!
+//! [`walk_block_rewrite`] closes by handing the block's own value expression to
+//! [`HirStmtRewrite::rewrite_block_result`]. A rewriter keyed on a *statement
+//! shape* implements it: `{ self.data[i] = v }` parks that store in the value
+//! position, where the statement walk cannot see it.
 
 use std::mem;
 
@@ -48,12 +53,22 @@ use crate::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 pub trait HirStmtRewrite {
     /// Rewrite a block's statement list in place. Takes the `stmts`
     /// vec, feeds each through `rewrite_stmt`, and reinstalls the
-    /// (possibly grown / shrunk) result. The trailing `block.result`
-    /// expression is left untouched — it can never host a sibling
-    /// statement.
+    /// (possibly grown / shrunk) result.
     fn rewrite_block(&mut self, block: &mut HirBlock) {
         walk_block_rewrite(self, block);
     }
+
+    /// Rewrite a block's **value position** expression — the trailing
+    /// `block.result`, evaluated after every statement and never a
+    /// statement itself.
+    ///
+    /// A rewriter that reacts to a *statement shape* must implement this too:
+    /// `{ self.data[i] = v }` parks that store in the value position, where
+    /// [`walk_stmt_rewrite`] cannot see it, so a pass that inserts before such a
+    /// store (a reclaim, a refcount inc) would silently skip it. The default
+    /// does nothing — a rewriter inserting a sibling prepends to `block.stmts`,
+    /// which the value expression still follows.
+    fn rewrite_block_result(&mut self, _block: &mut HirBlock) {}
 
     /// Consume one statement and push its replacement(s) onto `out`.
     /// The default descends into nested blocks and re-emits the
@@ -71,6 +86,7 @@ pub fn walk_block_rewrite<V: HirStmtRewrite + ?Sized>(v: &mut V, block: &mut Hir
         v.rewrite_stmt(stmt, &mut out);
     }
     block.stmts = out;
+    v.rewrite_block_result(block);
 }
 
 /// Default [`HirStmtRewrite::rewrite_stmt`] implementation: recurse
@@ -529,6 +545,67 @@ mod tests {
             counter.blocks, 1,
             "the match arm body block must be reached by rewrite_value_blocks"
         );
+    }
+
+    /// Marks every block carrying a value-position expression by prepending a
+    /// statement to it — the shape a pass keyed on a *statement* needs, since it
+    /// has nowhere else to put a sibling it must run before the value.
+    struct ValuePositionMarker;
+    impl HirStmtRewrite for ValuePositionMarker {
+        fn rewrite_block_result(&mut self, block: &mut HirBlock) {
+            if block.result.is_some() {
+                block.stmts.push(expr_stmt(999));
+            }
+        }
+    }
+
+    /// A store spelled as the enclosing block's value (`{ data[i] = v }`) is not
+    /// a statement, so a rewriter that inserts before such a store must be handed
+    /// the value position — otherwise the insert is silently skipped and the
+    /// element it was written for is leaked or under-counted.
+    #[test]
+    fn rewrite_reaches_the_block_value_position() {
+        let mut b = HirBlock::new(vec![expr_stmt(1)], Span::dummy());
+        b.result = Some(Box::new(HirExpr::new(
+            HirNodeId::new(50),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(7),
+        )));
+        ValuePositionMarker.rewrite_block(&mut b);
+        assert_eq!(lit_values(&b), vec![1, 999]);
+    }
+
+    /// The value position of a *nested* block is reached too: the descent runs
+    /// through `rewrite_stmt`, which routes a statement-position block back to
+    /// `rewrite_block`.
+    #[test]
+    fn rewrite_reaches_a_nested_blocks_value_position() {
+        let mut inner = HirBlock::new(vec![], Span::dummy());
+        inner.result = Some(Box::new(HirExpr::new(
+            HirNodeId::new(51),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(7),
+        )));
+        let mut b = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Block(inner), Span::dummy())],
+            Span::dummy(),
+        );
+        ValuePositionMarker.rewrite_block(&mut b);
+        let HirStmtKind::Block(inner) = &b.stmts[0].kind else {
+            panic!("expected the nested block to survive");
+        };
+        assert_eq!(lit_values(inner), vec![999]);
+    }
+
+    /// A block with no value expression gets no insert — the hook must not fire
+    /// on a statement-only body.
+    #[test]
+    fn rewrite_skips_a_block_without_a_value() {
+        let mut b = block(vec![expr_stmt(1)]);
+        ValuePositionMarker.rewrite_block(&mut b);
+        assert_eq!(lit_values(&b), vec![1]);
     }
 
     /// A leaf expression (no value-position block) triggers no `rewrite_block`.
