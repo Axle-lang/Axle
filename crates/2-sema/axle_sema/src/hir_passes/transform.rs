@@ -39,11 +39,13 @@ pub enum Transform {
     GatherPrefetch,
     /// Moves a small function's heavy branch into a function of its own.
     BranchOutline,
+    /// Folds `(p as i64 + k) as ptr<T>` into one in-bounds byte GEP.
+    PtrOffset,
 }
 
 impl Transform {
     /// Every transform, for a caller listing what can be turned off.
-    pub const ALL: [Transform; 19] = [
+    pub const ALL: [Transform; 20] = [
         Transform::ConstFold,
         Transform::Peephole,
         Transform::EscapeAnalyse,
@@ -63,6 +65,7 @@ impl Transform {
         Transform::SafeFieldNarrow,
         Transform::GatherPrefetch,
         Transform::BranchOutline,
+        Transform::PtrOffset,
     ];
 
     /// Whether this transform may be left out.
@@ -141,7 +144,14 @@ impl Transform {
             | Transform::AutoVectorize
             | Transform::MonotonicBreak
             | Transform::SafeFieldNarrow
-            | Transform::BranchOutline => PassTier::Optimise,
+            | Transform::BranchOutline
+            // A rewriter of an address shape, carrying no fact past itself:
+            // what it leaves is an `AddrOf(Index)` codegen lowers to a GEP,
+            // where the authored `ptrtoint`/`inttoptr` round trip lowers
+            // correctly to the same address through the integer. Removing it
+            // loses provenance, not correctness, and nothing downstream reads
+            // what it produced — so it is not mandatory.
+            | Transform::PtrOffset => PassTier::Optimise,
         }
     }
 
@@ -176,6 +186,7 @@ impl Transform {
             Transform::SafeFieldNarrow => "safe_field_narrow",
             Transform::GatherPrefetch => "gather_prefetch",
             Transform::BranchOutline => "branch_outline",
+            Transform::PtrOffset => "ptr_offset",
         }
     }
 

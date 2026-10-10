@@ -33,6 +33,9 @@ pub enum Rule {
     HirFactCallInCodegen,
     /// CONV-005 / CONV-006 - an ABI symbol or an LLVM label spelled inline.
     InlineSymbolLiteral,
+    /// A codegen `int_to_ptr` outside the sites where the `i64` is a real
+    /// frontier — a pointer address rebuilt from an integer, with no provenance.
+    IntToPtrSites,
     /// CONV-024 - a `Span::dummy()` in production.
     NoDummySpan,
     /// CONV-025 - a fabricated `TypeId(0)`.
@@ -123,6 +126,7 @@ impl Rule {
             Rule::HirWalkerInCodegen => "hir-walker-in-codegen",
             Rule::HirFactCallInCodegen => "hir-fact-call-in-codegen",
             Rule::InlineSymbolLiteral => "inline-symbol-literal",
+            Rule::IntToPtrSites => "int-to-ptr-sites",
             Rule::NoDummySpan => "no-dummy-span",
             Rule::NoTypeIdZero => "no-typeid-zero",
             Rule::AllocaOutsideEntry => "alloca-outside-entry",
@@ -177,6 +181,7 @@ impl Rule {
             Rule::HirWalkerInCodegen => "CONV-001",
             Rule::HirFactCallInCodegen => "CONV-001",
             Rule::InlineSymbolLiteral => "CONV-005 / CONV-006",
+            Rule::IntToPtrSites => "a pointer keeps its provenance",
             Rule::NoDummySpan => "CONV-024",
             Rule::NoTypeIdZero => "CONV-025",
             Rule::AllocaOutsideEntry => "entry-block allocas",
@@ -226,6 +231,7 @@ impl Rule {
         Rule::HirWalkerInCodegen,
         Rule::HirFactCallInCodegen,
         Rule::InlineSymbolLiteral,
+        Rule::IntToPtrSites,
         Rule::NoDummySpan,
         Rule::NoTypeIdZero,
         Rule::AllocaOutsideEntry,

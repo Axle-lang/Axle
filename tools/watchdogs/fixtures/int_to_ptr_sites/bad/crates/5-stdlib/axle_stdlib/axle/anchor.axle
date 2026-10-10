@@ -1,0 +1,4 @@
+// The `.axle` corpus must be non-empty, or the lint refuses the run.
+class Anchor {
+    x : i64;
+}

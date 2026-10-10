@@ -315,6 +315,18 @@ expect_gate pass check_agent_names_are_unique.sh \
     "${FIXTURES}/agent_names_are_unique/good" \
     "distinct names in two different folders are accepted — the scan is recursive, the folders are organisation"
 
+# check_int_to_ptr_sites — a rule about *code*, not text, so this gate runs the
+# `int_to_ptr_sites` lint pass rather than grepping (a comment naming the call,
+# and a receiver rustfmt split across lines, are exactly what a scan gets wrong).
+# The bad fixture plants a new site in codegen; the good one keeps the call
+# inside an allow-listed door.
+expect_gate fail check_int_to_ptr_sites.sh \
+    "${FIXTURES}/int_to_ptr_sites/bad" \
+    "a new codegen \`int_to_ptr\` site is rejected"
+expect_gate pass check_int_to_ptr_sites.sh \
+    "${FIXTURES}/int_to_ptr_sites/good" \
+    "an allow-listed door keeps its \`int_to_ptr\`"
+
 # Coverage is reported, not asserted: a gate with no fixture is not a failure,
 # it is an unpaid debt, and printing the number is what keeps it from being
 # forgotten. Silence here would read as "every gate is tested".

@@ -40,8 +40,8 @@ pub use redundancy::{cse, dce};
 
 pub(crate) use memory::param_rc_convention;
 pub use memory::{
-    container_acquire, drop_insertion, escape, materialize_temps, own_arg_temps, refcount_balance,
-    slot_class, uninit_alloc,
+    container_acquire, drop_insertion, escape, materialize_temps, own_arg_temps, ptr_offset,
+    refcount_balance, slot_class, uninit_alloc,
 };
 
 pub(crate) use nullability::local_nullability;

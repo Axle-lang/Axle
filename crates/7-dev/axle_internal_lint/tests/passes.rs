@@ -4226,3 +4226,114 @@ fn test_every_registered_pass_is_listed_in_rule_all() {
         "these rules no `Rule::ALL` entry names, so `--only` cannot reach them: {missing:?}"
     );
 }
+
+// ── the `int_to_ptr` sites ─────────────────────────────────────────────────
+
+/// A codegen file rebuilding a pointer from an integer, off the allow-list.
+#[test]
+fn test_int_to_ptr_sites_a_new_codegen_site_is_rejected() {
+    let t = tree_at(&[(
+        &cg("loops/range/body.rs"),
+        r#"
+pub fn cell(cg: &mut Cg, raw: u64) -> Result<u32, E> {
+    let p = cg.ir().int_to_ptr(raw, cg.pointer_type(), "cell")?;
+    Ok(cg.tag(p))
+}
+"#,
+    )]);
+    let f = findings(&t, Rule::IntToPtrSites);
+    assert_eq!(f.len(), 1, "the new site must be reported: {f:?}");
+}
+
+/// The kernel's raw builder behind the door is the same reconstruction, and a
+/// new file exercising it is the same finding.
+#[test]
+fn test_int_to_ptr_sites_a_new_kernel_build_call_is_rejected() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen_kernel/src/builder/brand_new.rs",
+        r#"
+impl FnBuilder<'_> {
+    pub fn rebuild(&self, raw: Int) -> Result<Pointer, IrError> {
+        self.emit(|b| b.build_int_to_ptr(raw.llvm(), self.pointer_type().llvm(), "p"))
+    }
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::IntToPtrSites).len(), 1);
+}
+
+/// The allow-listed doors keep their call — the frontier `Abi64` decode and the
+/// kernel's own emitter, where the `i64` is real.
+#[test]
+fn test_int_to_ptr_sites_the_doors_are_accepted() {
+    let t = tree_at(&[
+        (
+            "crates/3-codegen/axle_codegen_kernel/src/builder/abi64.rs",
+            r#"
+impl FnBuilder<'_> {
+    fn decode(&self, raw: Int) -> Result<Pointer, IrError> {
+        self.emit(|b| b.build_int_to_ptr(raw.llvm(), self.pointer_type().llvm(), "d"))
+    }
+}
+"#,
+        ),
+        (
+            &cg("concurrency/await_op.rs"),
+            r#"
+pub fn box_ptr(cg: &mut Cg, raw: IntValue) -> Result<u32, E> {
+    Ok(cg.ir().int_to_ptr(raw, ptr_ty, "await")?)
+}
+"#,
+        ),
+    ]);
+    assert!(
+        findings(&t, Rule::IntToPtrSites).is_empty(),
+        "the door files hold the call on purpose"
+    );
+}
+
+/// A name in prose — a comment or a diagnostic's advice — is not a call, and a
+/// differently-named method is a different call.
+#[test]
+fn test_int_to_ptr_sites_a_mention_and_another_method_are_accepted() {
+    let t = tree_at(&[(
+        &cg("mem/index.rs"),
+        r#"
+/// Never rebuild the address here — `int_to_ptr` is the provenance loss.
+pub fn advice() -> &'static str {
+    // `cg.ir().int_to_ptr(raw, ty, "p")` is what this replaced.
+    "fold the offset instead of calling int_to_ptr("
+}
+
+pub fn elem(cg: &mut Cg, i: u64) -> Result<u32, E> {
+    Ok(cg.ir().element_addr(i)?)
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::IntToPtrSites).is_empty());
+}
+
+/// A call inside a `#[cfg(test)]` module is the fixture asserting on the door,
+/// not a site the back end reaches — in a file that is not itself allow-listed,
+/// so the exclusion is what is under test.
+#[test]
+fn test_int_to_ptr_sites_a_call_in_a_test_module_is_accepted() {
+    let t = tree_at(&[(
+        &cg("loops/range/body.rs"),
+        r#"
+pub fn lower(cg: &mut Cg) -> Result<u32, E> {
+    Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        let p = cg.ir().int_to_ptr(raw, ty, "x").unwrap();
+        assert_eq!(p, expected);
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::IntToPtrSites).is_empty());
+}

@@ -30,6 +30,7 @@ pub mod hir_walker_in_codegen;
 pub mod inkwell_does_not_grow;
 pub mod inline_symbol_literal;
 pub mod inline_threshold;
+pub mod int_to_ptr_sites;
 pub mod kind_match_outside_dispatcher;
 pub mod no_dummy_span;
 pub mod no_panic_family;
@@ -102,6 +103,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(hir_walker_in_codegen::HirWalkerInCodegen),
         Box::new(hir_fact_call_in_codegen::HirFactCallInCodegen),
         Box::new(inline_symbol_literal::InlineSymbolLiteral),
+        Box::new(int_to_ptr_sites::IntToPtrSites),
         Box::new(no_dummy_span::NoDummySpan),
         Box::new(no_typeid_zero::NoTypeIdZero),
         Box::new(static_fn_self_arg::StaticFnSelfArg),
