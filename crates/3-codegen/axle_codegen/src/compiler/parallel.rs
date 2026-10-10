@@ -103,9 +103,9 @@ fn emit_one_unit(
     let emit = ObjectEmit::object(
         match &machine {
             Some(m) => MachineSource::Shared(m),
-            // `-O0` built no host-tuned machine, so the object goes out through
-            // the generic-CPU path — the reproducible shape a single-module
-            // `-O0` build takes.
+            // Below `-O2` no configured machine was built, so the object goes
+            // out through the generic-CPU path — the same shape a single-module
+            // build below `-O2` takes.
             None => MachineSource::Build {
                 cpu: TargetCpu::Generic,
                 opt: compiler.opt_level.to_machine(),

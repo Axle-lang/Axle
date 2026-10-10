@@ -75,9 +75,11 @@ pub struct PipelineOptions {
     /// Directories searched for those libraries (`--lib-path`, or the
     /// manifest `[link] paths`).
     pub lib_paths: Vec<String>,
-    /// Explicit `target-cpu` (`--target-cpu`). When `Some`, it overrides
-    /// the host-tuned default and is threaded to codegen's machine
-    /// constructors and per-fn attributes. `None` keeps the default.
+    /// Explicit `target-cpu` (`--target-cpu`). When `Some`, it overrides the
+    /// default CPU — the target's portable baseline — and is threaded to
+    /// codegen's machine constructors and per-fn attributes. The literal
+    /// `native` is special: it selects host tuning rather than naming a CPU.
+    /// `None` keeps the baseline.
     pub target_cpu: Option<String>,
     /// Explicit `target-features` (`--target-features`), paired with
     /// [`PipelineOptions::target_cpu`].
@@ -198,11 +200,32 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
     })
 }
 
+/// The `--target-cpu` value that means "the machine compiling". Resolved by
+/// [`make_compiler`] into host tuning rather than handed to LLVM as a literal
+/// CPU name (which would be no CPU at all).
+const NATIVE_TARGET_CPU: &str = "native";
+
+/// The `(cpu, features, native_tuning)` a `PipelineOptions`' `--target-cpu` /
+/// `--target-features` resolve to.
+///
+/// `native` selects host tuning: the literal drops out of the CPU axis, so
+/// codegen's host-tuned branch answers instead, and the flag is raised. Every
+/// other spelling and any `--target-features` pass through unchanged — a
+/// features-only override keeps whatever CPU axis the build default chose.
+fn resolve_cpu_attrs(opts: &PipelineOptions) -> (Option<String>, Option<String>, bool) {
+    if opts.target_cpu.as_deref() == Some(NATIVE_TARGET_CPU) {
+        (None, opts.target_features.clone(), true)
+    } else {
+        (opts.target_cpu.clone(), opts.target_features.clone(), false)
+    }
+}
+
 /// Build a `Compiler` configured with the per-invocation pipeline
 /// options (opt level + optional cross-compilation target).
 /// Centralised so every emit path applies the same configuration —
 /// adding a new knob only requires editing this one helper.
 pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen::Compiler {
+    let (cpu, features, native_tuning) = resolve_cpu_attrs(opts);
     let mut compiler = Compiler::new(path)
         .with_opt_level(opts.opt_level)
         .with_internal_linkage_default(true)
@@ -210,7 +233,8 @@ pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen:
         .with_extra_bitcode(axle_runtime::RUNTIME_BITCODE)
         .with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)
         .with_linkonce_ir_leaves(axle_runtime::RUNTIME_LINKONCE_IR)
-        .with_target_cpu_attrs(opts.target_cpu.clone(), opts.target_features.clone())
+        .with_native_tuning(native_tuning)
+        .with_target_cpu_attrs(cpu, features)
         .with_alloc_stats(opts.alloc_stats)
         .with_profile(opts.profile)
         .with_codegen_units(opts.codegen_units);
@@ -431,5 +455,45 @@ mod tests {
         let source = "fn main() : void {";
         let result = run_check_pipeline(source, "test.axle");
         assert!(result.is_err());
+    }
+
+    /// `--target-cpu native` must not reach codegen as a literal CPU name: it
+    /// raises the host-tuning request and leaves the CPU axis to the compiler's
+    /// host branch.
+    #[test]
+    fn test_resolve_cpu_attrs_native_selects_host_tuning_and_drops_the_literal() {
+        let opts = PipelineOptions {
+            target_cpu: Some("native".to_string()),
+            ..PipelineOptions::default()
+        };
+        let (cpu, features, native) = resolve_cpu_attrs(&opts);
+        assert_eq!(cpu, None, "`native` is not a CPU name to hand to LLVM");
+        assert_eq!(features, None);
+        assert!(native, "`native` must raise the host-tuning request");
+    }
+
+    /// Any other `--target-cpu`, and any `--target-features`, pass through
+    /// untouched and leave the host-tuning request off.
+    #[test]
+    fn test_resolve_cpu_attrs_explicit_name_passes_through() {
+        let opts = PipelineOptions {
+            target_cpu: Some("znver3".to_string()),
+            target_features: Some("+avx2".to_string()),
+            ..PipelineOptions::default()
+        };
+        let (cpu, features, native) = resolve_cpu_attrs(&opts);
+        assert_eq!(cpu.as_deref(), Some("znver3"));
+        assert_eq!(features.as_deref(), Some("+avx2"));
+        assert!(!native, "an explicit CPU is not a host-tuning request");
+    }
+
+    /// With no flags, nothing is invented here: the compiler's own default
+    /// (the target's baseline) answers, and host tuning stays off.
+    #[test]
+    fn test_resolve_cpu_attrs_no_flags_leaves_the_default_to_codegen() {
+        let (cpu, features, native) = resolve_cpu_attrs(&PipelineOptions::default());
+        assert_eq!(cpu, None);
+        assert_eq!(features, None);
+        assert!(!native, "a no-flag build must not tune for the host");
     }
 }

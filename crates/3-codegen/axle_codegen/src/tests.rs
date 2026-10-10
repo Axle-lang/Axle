@@ -620,44 +620,87 @@ fn fastcc_on_internal_leaf_symmetric_and_vtable_member_stays_ccc() {
     );
 }
 
-/// At opt levels that enable passes, every emitted fn carries
-/// `"target-cpu"` and `"target-features"` string attrs sourced
-/// from the host. At `-O0` (default) no such attrs leak through —
-/// unoptimised builds stay reproducible across machines.
+/// The default CPU is the effective target's portable baseline, not the build
+/// machine's, and it is stamped at **every** level. `-O2`/`-O3` used to be the
+/// only levels that stamped anything, and stamped the host CPU; both halves are
+/// wrong — a shipped binary must not carry the build machine's CPU — so both
+/// are asserted here across the level ladder.
 #[test]
-fn target_attrs_track_opt_level() {
+fn target_attrs_default_to_the_baseline_cpu_at_every_level() {
     let mut hir = HirProgram::new();
     hir.push_function(mk_trivial_int_return_fn("main", 0, false));
 
-    // -O0 default — no target attrs.
-    let ir_o0 = Compiler::new("e6_o0")
-        .compile_hir_to_ir_str(&hir)
-        .expect("O0 IR must emit");
+    let (host_cpu_name, _host_features) = machine::host_cpu();
+    let (baseline, baseline_features) = machine::baseline_cpu(Arch::X86_64);
     assert!(
-        !ir_o0.contains("\"target-cpu\""),
-        "O0 build must not stamp target-cpu; got:\n{}",
-        ir_o0
+        !baseline.is_empty(),
+        "the x86-64 baseline must be a named CPU"
     );
     assert!(
-        !ir_o0.contains("\"target-features\""),
-        "O0 build must not stamp target-features; got:\n{}",
-        ir_o0
+        baseline_features.is_empty(),
+        "a baseline CPU implies its own features; none is spelled"
     );
 
-    // -O2 — host CPU + features attached.
-    let ir_o2 = Compiler::new("e6_o2")
-        .with_opt_level(OptLevel::O2)
+    for level in [OptLevel::O0, OptLevel::O1, OptLevel::O2, OptLevel::O3] {
+        let ir = Compiler::new("baseline_cpu")
+            .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+            .with_opt_level(level)
+            .compile_hir_to_ir_str(&hir)
+            .expect("IR must emit");
+        assert!(
+            ir.contains(&format!("\"target-cpu\"=\"{baseline}\"")),
+            "{level:?} must stamp the baseline CPU `{baseline}`; got:\n{ir}"
+        );
+        // The host name is the same string only on a host whose CPU *is* the
+        // baseline (a generic VM); that half is vacuous there, not skipped.
+        if host_cpu_name != baseline {
+            assert!(
+                !ir.contains(&format!("\"target-cpu\"=\"{host_cpu_name}\"")),
+                "{level:?} must not stamp the build machine's CPU `{host_cpu_name}`; got:\n{ir}"
+            );
+        }
+    }
+}
+
+/// An explicit `--target-cpu` still wins over the baseline, at every level.
+#[test]
+fn target_attrs_explicit_cpu_override_still_wins() {
+    let mut hir = HirProgram::new();
+    hir.push_function(mk_trivial_int_return_fn("main", 0, false));
+
+    let ir = Compiler::new("explicit_cpu")
+        .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+        .with_opt_level(OptLevel::O3)
+        .with_target_cpu_attrs(Some("znver3".to_string()), None)
         .compile_hir_to_ir_str(&hir)
-        .expect("O2 IR must emit");
+        .expect("IR must emit");
     assert!(
-        ir_o2.contains("\"target-cpu\""),
-        "O2 build must stamp target-cpu on user fns; got:\n{}",
-        ir_o2
+        ir.contains("\"target-cpu\"=\"znver3\""),
+        "an explicit --target-cpu must win over the baseline; got:\n{ir}"
     );
+}
+
+/// `--target-cpu native` is the proved escape hatch back to the build machine:
+/// the host CPU name reaches the per-fn attribute. The host target is used so
+/// the request is admissible; on a cross target it is refused by design.
+#[test]
+fn target_attrs_native_request_tunes_for_the_host() {
+    let mut hir = HirProgram::new();
+    hir.push_function(mk_trivial_int_return_fn("main", 0, false));
+
+    let (host_cpu_name, _host_features) = machine::host_cpu();
+    if host_cpu_name.is_empty() {
+        return;
+    }
+    let ir = Compiler::new("native_cpu")
+        .with_target(TargetSpec::host())
+        .with_opt_level(OptLevel::O3)
+        .with_native_tuning(true)
+        .compile_hir_to_ir_str(&hir)
+        .expect("IR must emit");
     assert!(
-        ir_o2.contains("\"target-features\""),
-        "O2 build must stamp target-features on user fns; got:\n{}",
-        ir_o2
+        ir.contains(&format!("\"target-cpu\"=\"{host_cpu_name}\"")),
+        "`--target-cpu native` must stamp the host CPU `{host_cpu_name}`; got:\n{ir}"
     );
 }
 

@@ -57,9 +57,9 @@ pub fn module_to_binary(
 }
 
 /// Emit a Module to a native executable, choosing the target CPU and
-/// optimisation level. Used by the compiler's binary path so `-O2` /
-/// `-O3` builds get host-tuned codegen instead of the historical
-/// default `OptLevel::Default` / `TargetCpu::Generic` mix.
+/// optimisation level. Used by the compiler's binary path so every level
+/// builds for the target's portable baseline, and only an explicit
+/// `--target-cpu native` opts into tuning for the machine doing the build.
 pub fn module_to_binary_with_cpu(
     module: &Module,
     cpu: TargetCpu,

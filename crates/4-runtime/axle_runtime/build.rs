@@ -514,11 +514,12 @@ fn collect_trait_throws(program: &Program) -> HashMap<String, Vec<String>> {
 
 fn emit_bitcode(compiled: &[RuntimeModule], target: &TargetFacts) -> Result<Vec<u8>, String> {
     let spec = TargetSpec::new(target.os, target.arch);
-    // Per-module compiles stay at `O0`: above it codegen stamps `target-cpu`
-    // / `target-features` from the *build* machine (`host_tuned_cpu_attrs`),
-    // baking that CPU into the shipped `runtime.bc`. Only the merge below is
-    // `-Os` — `merge_bitcodes` stamps no per-fn attribute, so it shrinks the
-    // blob without that hazard; `axle_stdlib/build.rs::emit_stdlib_artifacts`
+    // Per-module compiles carry the target's portable baseline CPU
+    // (`x86-64` / `generic`), never the *build* machine's: codegen stamps the
+    // effective target's baseline at every level, so the shipped `runtime.bc`
+    // is not tinted by whichever CPU built it. Only the merge below is raised
+    // to `-O3`; `merge_bitcodes` stamps no per-fn attribute, so it shrinks the
+    // blob without changing that. `axle_stdlib/build.rs::emit_stdlib_artifacts`
     // carries the same rule.
     let mut per_module: Vec<Vec<u8>> = Vec::with_capacity(compiled.len());
     for module in compiled {
