@@ -447,11 +447,16 @@ spelling a static member with `.` is rejected (E0027).
 
 Two guard rails on the numeric operators:
 
-- A float→int conversion via `as` is **rejected at compile time** —
-  it is lossy, so its rounding must be named. Use `x.round()`
-  (nearest), `x.truncToInt()` (toward zero), `x.floorToInt()`
-  or `x.ceilToInt()` instead; each returns an `i64` and saturates
-  an out-of-range value (`NaN` maps to `0`).
+- `x as i32` converts a float to an integer: it **truncates toward zero**
+  and **saturates** at the target's bounds rather than wrapping or
+  trapping, and `NaN` maps to `0` — so no input is undefined. The three
+  other roundings are named, not spelled: `x.round()` (nearest),
+  `x.floorToInt()`, `x.ceilToInt()`. Each of those returns an `i64` and
+  saturates the same way.
+- An integer widens into a float slot **without `as`** when every value of
+  its type is exact there — `i32 → f64` is, since an `f64` holds 53 bits of
+  significand. `i32 → f32` and `i64 → f64` keep their `as`: each would drop
+  bits. An unsigned source is no different — `u32 → f64` is implicit too.
 - Division by zero is an **error**, never an `Inf` / `NaN` producer.
   A literal zero divisor — integer `x / 0` or float `x / 0.0` alike —
   is rejected at compile time (**E0019**); float division does not
@@ -1292,8 +1297,9 @@ Places where the surface stops short of what the syntax may suggest:
   `Weak<T>` field unwritten — or declaring such a field on a class with no
   constructor at all — is `E0740`. Numbers, booleans and `T | null` fields
   are exempt.
-- **A float→int `as` conversion is rejected.** The rounding must be named:
-  `round`, `truncToInt`, `floorToInt`, `ceilToInt`.
+- **An implicit float→int conversion is rejected.** The rounding must be
+  named: `x as i32` (toward zero, saturating), or `round`, `floorToInt`,
+  `ceilToInt` for the other three.
 - **No glob import.** `use std::collections::*;` does not parse; list every
   name.
 - **`Thread` is not a prelude word.** A file that names it needs

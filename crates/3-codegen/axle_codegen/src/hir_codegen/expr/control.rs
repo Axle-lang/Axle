@@ -50,7 +50,7 @@ fn null_coalesce_select<'ctx, 'hir>(
     // Coerce the fallback to the result width (`i64_null ?? -1` widens the
     // i32 `-1`); a no-op for pointer-shaped results (string `?? "default"`).
     let rhs_val = cg.lower_expr(rhs)?;
-    let rhs_val = numeric::coerce_numeric(cg, rhs_val, result_ty)?;
+    let rhs_val = numeric::coerce_numeric(cg, rhs_val, &rhs.ty, result_ty)?;
     let (present, live_lhs) = nullable::test_and_value(cg, &lhs.ty, lhs_val, NullTest::Present)?;
     Ok(cg
         .ir()
@@ -91,7 +91,7 @@ fn null_coalesce_branch<'ctx, 'hir>(
     // Sema accepts a narrower fallback (`i64_null ?? -1`, the `-1` an i32) by
     // widening it to the result type; the φ needs both incomings at the exact
     // result width. A no-op for pointer-shaped results.
-    let rhs_val = numeric::coerce_numeric(cg, rhs_val, result_ty)?;
+    let rhs_val = numeric::coerce_numeric(cg, rhs_val, &rhs.ty, result_ty)?;
 
     let ty = cg.mcg.type_mapper.map(result_ty)?;
     Ok(guard.seal(&cg.ir(), ty, rhs_val, live_lhs, labels::LL_IFX_PHI)?)
@@ -154,7 +154,7 @@ fn lower_arm<'ctx, 'hir>(
         return Ok(None);
     }
 
-    let val = numeric::coerce_numeric(cg, val, result_ty)?;
+    let val = numeric::coerce_numeric(cg, val, &expr.ty, result_ty)?;
     let val = nullable::coerce_nullable_boundary(cg, result_ty, val)?;
     Ok(Some(val))
 }

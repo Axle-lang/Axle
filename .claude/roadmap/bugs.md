@@ -577,3 +577,44 @@ rendant `i32[]` — la place y donnerait un buffer *avec en-tête* là où le ch
 actuel rend un `HeapOwned` ; et l'affectation `let a : T[N] = <T[]>` sur une
 liaison **re-liée**, dont l'élargissement est légitime et viendrait de
 `promote_array_size`. Puis un `compile_fail` par porte.
+
+## §243 — Un `u32` local passé à un `f64`, puis comparé, casse codegen
+
+🟠 **Repro (5 lignes)** :
+
+```axle
+fn take(v : f64) : f64 { return v; }
+
+fn main() : i32 {
+    let u : u32 = 7;
+    let x : f64 = take(u);
+    if (x != 7.0) { return 1; }
+    return 0;
+}
+```
+
+→ `error[CODEGEN]: Internal codegen error: IntLiteral with non-integer HirType: F64`.
+Un `IntLiteral` typé `f64` atteint `lower_int`
+(`hir_codegen/expr/leaves/literals.rs`), qui n'accepte qu'un `int_kind()`.
+
+**Ce qui a été écarté, et par quoi** (chaque piste a un repro qui la réfute) :
+
+- **la signedness de la coercition** — c'est le défaut voisin, corrigé :
+  `coerce_numeric` reçoit désormais le type source et choisit `sitofp` / `uitofp`.
+  Un `u32` implicite en `f64` rend maintenant la bonne valeur ; ce repro-ci
+  survit à ce correctif.
+- **la substitution de `const_fold`** — `let mut u` (jamais écrit) échoue
+  exactement pareil.
+- **le littéral du `let`** — avec un **paramètre** `fn f(u : u32)` le même corps
+  compile : il faut que `u` soit un **local** initialisé par un littéral.
+- **`int_literal_with_target` / `const_int::lower`** — les deux refusent de
+  reteinter un littéral quand la cible n'est pas entière (`is_integer()`).
+
+**Reste à établir** : quelle passe construit ce `IntLiteral` en `F64`, et
+pourquoi la combinaison « local + appel + comparaison » est nécessaire. Le
+repro ci-dessus est minimal et stable.
+
+**Garde** : le repro lui-même en `compile_pass`, plus le couple
+`u32`/`u64` élargi implicitement en `f64` et relu
+(`tests/samples/compile_pass/operators/unsigned_widens_into_float_exactly.axle`,
+déjà en place).

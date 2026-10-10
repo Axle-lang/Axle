@@ -102,7 +102,7 @@ fn lower_arm<'ctx, 'hir>(
 
     cg.ir().position(arm_body_bb);
     let body_val = cg.lower_expr(&arm.body)?;
-    store_arm_result(cg, body_val, layout)?;
+    store_arm_result(cg, body_val, &arm.body.ty, layout)?;
     restore_bindings(cg, bindings);
 
     cg.ir().position(next_bb);
@@ -123,6 +123,7 @@ fn lower_arm<'ctx, 'hir>(
 fn store_arm_result<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     body_val: Value<'ctx>,
+    body_ty: &HirType,
     layout: &MatchLayout<'ctx, '_>,
 ) -> Result<(), CodegenError> {
     if cg.current_block_is_terminated() {
@@ -133,7 +134,7 @@ fn store_arm_result<'ctx, 'hir>(
         // so the arms must agree on what they leave. The arm's own value is
         // dropped, not coerced: a `bool` is not a conversion to the unit's `i8`.
         HirType::Unit => cg.unit_placeholder(),
-        ty => numeric::coerce_numeric(cg, body_val, ty)?,
+        ty => numeric::coerce_numeric(cg, body_val, body_ty, ty)?,
     };
     cg.ir().store_at(layout.merge_slot, stored)?;
     cg.ir().br(layout.merge_bb)?;

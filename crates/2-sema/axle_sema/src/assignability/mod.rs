@@ -680,6 +680,48 @@ mod tests {
         assert!(numeric_rank(&Bool).is_none());
     }
 
+    /// An exact signed widening into a float slot is implicit — the
+    /// significand is the whole criterion, so `i32 → f64` passes and `i32 →
+    /// f32` (24 bits) does not, although both are `i32`.
+    #[test]
+    fn test_int_to_float_is_implicit_only_where_the_significand_holds_it() {
+        for (from, to, expected) in [
+            (I8, F32, true),
+            (I16, F32, true),
+            (I32, F32, false),
+            (I8, F64, true),
+            (I32, F64, true),
+            (I64, F64, false),
+        ] {
+            assert_eq!(
+                is_assignable(&from, &to, AssignContext::VariableInit),
+                expected,
+                "{from:?} into {to:?}"
+            );
+        }
+    }
+
+    /// Signedness does not enter the criterion: the test is on the width an
+    /// integer type occupies, so an unsigned source answers exactly as its
+    /// signed twin does — `u32 → f64` is implicit and `u64 → f64` is not. The
+    /// reading (`sitofp` / `uitofp`) is codegen's, off the source type.
+    #[test]
+    fn test_unsigned_to_float_is_implicit_exactly_where_signed_is() {
+        for (from, to, expected) in [
+            (U8, F32, true),
+            (U16, F32, true),
+            (U32, F32, false),
+            (U32, F64, true),
+            (U64, F64, false),
+        ] {
+            assert_eq!(
+                is_assignable(&from, &to, AssignContext::VariableInit),
+                expected,
+                "{from:?} into {to:?}"
+            );
+        }
+    }
+
     // ── plain_new_into_shared ─────────────────────────────────────────
 
     fn heap_alloc_expr(class: TypeId) -> HirExpr {

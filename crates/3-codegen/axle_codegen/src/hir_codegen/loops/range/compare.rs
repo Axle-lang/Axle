@@ -66,7 +66,7 @@ pub(super) fn emit_range_compare<'ctx, 'hir, 'a>(
     cmp: RangeCompare<'ctx, 'a>,
 ) -> Result<(), CodegenError> {
     let hi_val = cg.lower_expr(cmp.hi_expr)?;
-    let hi_val = numeric::coerce_numeric(cg, hi_val, cmp.elem_ty)?;
+    let hi_val = numeric::coerce_numeric(cg, hi_val, &cmp.hi_expr.ty, cmp.elem_ty)?;
     // The bound's inclusivity is the relation; the signedness is the reading.
     let rel = if cmp.inclusive {
         OrderRel::Le

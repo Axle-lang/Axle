@@ -1,6 +1,6 @@
 //! `StructName { field: value, ... }` lowering — alloca-and-populate.
 
-use axle_hir::{HirFieldInit, TypeId};
+use axle_hir::{HirFieldInit, HirType, TypeId};
 
 use axle_codegen_kernel::ir::Value;
 
@@ -24,7 +24,7 @@ pub(in crate::hir_codegen) fn struct_init<'ctx, 'hir>(
     cg.emit_memset_zero(alloca.ptr(), st)?;
     for f in fields {
         let v = cg.lower_expr(&f.value)?;
-        let v = widen_to_field(cg, ty, f.index, v)?;
+        let v = widen_to_field(cg, ty, f.index, v, &f.value.ty)?;
         let idx = cg.phys_field_index(ty, f.index);
         // Through the kernel's checked store; only the width was adapted above.
         // A value widening into a `T | null` field already carries its wrapper
@@ -58,9 +58,10 @@ fn widen_to_field<'ctx>(
     host: TypeId,
     logical: u32,
     v: Value<'ctx>,
+    from: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     match read::class::field_type(cg, host, logical) {
-        Some(field_ty) => coerce_numeric(cg, v, field_ty),
+        Some(field_ty) => coerce_numeric(cg, v, from, field_ty),
         None => Ok(v),
     }
 }

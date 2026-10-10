@@ -9,6 +9,7 @@
 //! closure shim so the recursion doesn't monomorphise through
 //! infinitely-nested generic arguments).
 
+use axle_common::IntBits;
 use axle_hir::{ArraySize, HirType, TypeId};
 
 use super::{numeric_rank, AssignContext};
@@ -319,15 +320,12 @@ fn numeric_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool 
             return false;
         }
     }
-    // A float flowing into an integer slot is a lossy conversion in
-    // EVERY context: the explicit surface `as` rejects it (the user
-    // must name the rounding with `Math::round` / `truncToInt` / …),
-    // so the implicit coercion path must refuse it too — otherwise
-    // `g(3.9)` / `return 3.9;` into an `i32` would silently truncate
-    // where `3.9 as i32` is an error. `VariableInit` already excluded
-    // the pair (its arm only widens int→int and f32→f64); this guard
-    // closes the loose `CallArgument` / `Return` / `MatchArm` /
-    // `TernaryBranch` arm against the same data loss.
+    // A float flowing into an integer slot is a lossy conversion in EVERY
+    // context: the rounding has to be named. `as` names it (truncation toward
+    // zero, saturating), and `Math::round` / `floorToInt` / `…` name the other
+    // three — so the implicit path refuses the pair everywhere, and
+    // `g(3.9)` / `return 3.9;` into an `i32` cannot silently truncate where
+    // `3.9 as i32` had to be written out.
     if from.is_float() && to.is_integer() {
         return false;
     }
@@ -336,6 +334,12 @@ fn numeric_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool 
             if from.is_integer() && to.is_integer() {
                 return numeric_rank(from).unwrap_or(0) <= numeric_rank(to).unwrap_or(u8::MAX);
             }
+            // An integer into a float slot, when the widening is exact — the
+            // rule the loose contexts below apply to every numeric pair. See
+            // [`int_fits_float_exactly`] for why only an exact one qualifies.
+            if from.is_integer() {
+                return int_fits_float_exactly(from, to);
+            }
             // Only the widening `f32 → f64` remains: `is_assignable_dyn`
             // short-circuits on `from == to` before reaching here, so the
             // identity `f32 → f32` / `f64 → f64` pairs are unreachable.
@@ -343,6 +347,39 @@ fn numeric_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool 
         }
         _ => from.is_numeric() && to.is_numeric(),
     }
+}
+
+/// Whether every value of the integer type `from` is representable **exactly**
+/// in the float type `to`, so the widening may be implicit.
+///
+/// The criterion is the significand: an `f32` holds 24 bits of it (23 stored
+/// plus the implicit leading one) and an `f64` holds 53, so a 32-bit integer is
+/// exact in `f64` and not in `f32`. Exactness is the whole reason this
+/// conversion needs no diagnostic and no `as`: nothing at the site can read a
+/// rounding that did not happen. An integer too wide for the significand is a
+/// *lossy* conversion — `as` is where the author says they know.
+///
+/// Signedness does not enter it: the test is on the bit width an integer type
+/// occupies, so `i32` and `u32` answer alike. That is the one place in this
+/// module where a signedness difference is genuinely irrelevant — every value
+/// of either fits the same 53 bits, and codegen reads the reading off the
+/// source type the coercion is handed.
+fn int_fits_float_exactly(from: &HirType, to: &HirType) -> bool {
+    let Some(kind) = from.int_kind() else {
+        return false;
+    };
+    let significand_bits = match to {
+        HirType::F32 => 24,
+        HirType::F64 => 53,
+        _ => return false,
+    };
+    let width = match kind.width() {
+        IntBits::B8 => 8,
+        IntBits::B16 => 16,
+        IntBits::B32 => 32,
+        IntBits::B64 => 64,
+    };
+    width <= significand_bits
 }
 
 fn peels_pointers(ctx: AssignContext) -> bool {

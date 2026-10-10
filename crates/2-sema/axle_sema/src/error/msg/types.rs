@@ -155,22 +155,13 @@ impl SemanticError {
     );
 
     def_error!(
-        float_to_int_cast_forbidden(from: &str, to: &str) = E0001,
-        "cannot cast `{from}` to `{to}` with `as`: a float-to-int conversion \
-         is lossy and its rounding / out-of-range behaviour must be explicit",
-        hint = "Use an explicit conversion: `x.round()` (nearest), \
-                `x.truncToInt()` (toward zero), `x.floorToInt()`, or \
-                `x.ceilToInt()`."
-    );
-
-    def_error!(
         implicit_float_to_int_forbidden(from: &str, to: &str) = E0001,
         "cannot pass `{from}` where `{to}` is expected: an implicit \
-         float-to-int conversion is lossy and its rounding / out-of-range \
-         behaviour must be named, just as the surface `as` cast requires",
-        hint = "Use an explicit conversion at the call / return site: \
-                `x.round()` (nearest), `x.truncToInt()` (toward zero), \
-                `x.floorToInt()`, or `x.ceilToInt()`."
+         float-to-int conversion is lossy, and the rounding it would take \
+         has to be named at the site",
+        hint = "Write the conversion: `x as {to}` truncates toward zero and \
+                saturates out of range, or name another rounding with \
+                `x.round()` (nearest), `x.floorToInt()`, `x.ceilToInt()`."
     );
 
     def_error!(

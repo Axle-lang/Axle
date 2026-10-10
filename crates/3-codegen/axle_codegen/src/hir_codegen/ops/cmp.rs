@@ -86,7 +86,55 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     if l_raw.as_pointer().is_some() || r_raw.as_pointer().is_some() {
         return cmp_pointers(cg, op, l_raw, r_raw);
     }
-    value_cmp(cg, op, l_raw, r_raw, unified_ty, signedness)
+    value_cmp(
+        cg,
+        op,
+        Operands::new(l_raw, r_raw, lhs, rhs),
+        unified_ty,
+        signedness,
+    )
+}
+
+/// A comparison's two operands: the values already lowered, and the HIR types
+/// they came from.
+///
+/// The types travel with the values because the coercion needs them — an LLVM
+/// integer carries no signedness, so `4000000000` and `-294967296` are the same
+/// bits and only the HIR type says which reading was meant. Grouped rather than
+/// passed as a fourth and fifth positional, which is also what keeps a
+/// comparison's own typing out of the argument list (CONV-014).
+pub(super) struct Operands<'ctx, 'a> {
+    l: Value<'ctx>,
+    r: Value<'ctx>,
+    l_ty: &'a HirType,
+    r_ty: &'a HirType,
+}
+
+impl<'ctx, 'a> Operands<'ctx, 'a> {
+    pub(super) fn new(
+        l: Value<'ctx>,
+        r: Value<'ctx>,
+        l_expr: &'a HirExpr,
+        r_expr: &'a HirExpr,
+    ) -> Self {
+        Self {
+            l,
+            r,
+            l_ty: &l_expr.ty,
+            r_ty: &r_expr.ty,
+        }
+    }
+
+    /// Both operands read as the same type — the nullable payload path, where
+    /// the two sides are the same inner type by construction.
+    pub(super) fn both(l: Value<'ctx>, r: Value<'ctx>, ty: &'a HirType) -> Self {
+        Self {
+            l,
+            r,
+            l_ty: ty,
+            r_ty: ty,
+        }
+    }
 }
 
 /// Compare two plain operands at `common_ty`.
@@ -105,20 +153,20 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
 pub(super) fn value_cmp<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: CmpOp,
-    l_raw: Value<'ctx>,
-    r_raw: Value<'ctx>,
+    operands: Operands<'ctx, '_>,
     common_ty: &HirType,
     signedness: ScalarSignedness,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let (l_raw, r_raw) = if aggregates::is_user_enum(cg, common_ty) {
+    let Operands { l, r, l_ty, r_ty } = operands;
+    let (l, r) = if aggregates::is_user_enum(cg, common_ty) {
         (
-            aggregates::unwrap_enum_tag(cg, l_raw)?,
-            aggregates::unwrap_enum_tag(cg, r_raw)?,
+            aggregates::unwrap_enum_tag(cg, l)?,
+            aggregates::unwrap_enum_tag(cg, r)?,
         )
     } else {
-        (l_raw, r_raw)
+        (l, r)
     };
-    scalar_cmp(cg, op, l_raw, r_raw, common_ty, signedness)
+    scalar_cmp(cg, op, Operands { l, r, l_ty, r_ty }, common_ty, signedness)
 }
 
 /// Numeric / char comparison once both operands are known scalars.
@@ -130,13 +178,13 @@ pub(super) fn value_cmp<'ctx, 'hir>(
 fn scalar_cmp<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: CmpOp,
-    l_raw: Value<'ctx>,
-    r_raw: Value<'ctx>,
+    operands: Operands<'ctx, '_>,
     common_ty: &HirType,
     signedness: ScalarSignedness,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let l = coerce_numeric(cg, l_raw, common_ty)?;
-    let r = coerce_numeric(cg, r_raw, common_ty)?;
+    let Operands { l, r, l_ty, r_ty } = operands;
+    let l = coerce_numeric(cg, l, l_ty, common_ty)?;
+    let r = coerce_numeric(cg, r, r_ty, common_ty)?;
     if common_ty.is_float() {
         let pred = match op {
             CmpOp::Eq => FloatCmp::Eq,

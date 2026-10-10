@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// An integer widens into a float slot with no `as` when every value of its
+// type is representable **exactly** in that float: a 32-bit integer fits an
+// `f64`'s 53-bit significand, so `i32 → f64` is implicit. Nothing at the site
+// could read a rounding, because none happens — which is what earns the
+// silence.
+//
+// Two boundaries hold. A width that does not fit keeps its `as` — `i32 → f32`
+// and `i64 → f64` would each drop bits — and so does an **unsigned** source,
+// whose `as` is the spelling that carries the signedness the implicit path has
+// nowhere to read.
+//
+// exit codes:
+//  101 — an int-typed expression did not reach an f64 binding
+//  102 — the widened value did not read back what the integer held
+//  103 — the widening did not happen in a compound assignment
+//  104 — the widening did not happen into a field
+//  105 — the widening did not happen inside a mixed expression
+
+class Scale {
+    pub factor : f64;
+
+    constructor() {
+        self.factor = 1.0;
+    }
+}
+
+fn main() : i32 {
+    let n : i32 = 3;
+    let wide : i32 = 2000000000;
+
+    let sum : f64 = n * 2;
+    if (sum != 6.0) { return 101; }
+
+    // The whole range lands, not just what fits an `f32`: 2e9 is past a 24-bit
+    // significand and still reads back exactly.
+    let big : f64 = wide;
+    if (big != 2000000000.0) { return 102; }
+
+    let mut acc : f64 = 0.5;
+    acc += n;
+    if (acc != 3.5) { return 103; }
+
+    let mut s : Scale = new Scale();
+    s.factor = n;
+    if (s.factor != 3.0) { return 104; }
+
+    let mixed : f64 = 0.0 - n * 0.25;
+    if (mixed != -0.75) { return 105; }
+    return 0;
+}
