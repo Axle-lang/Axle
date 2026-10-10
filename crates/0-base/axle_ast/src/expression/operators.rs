@@ -12,6 +12,9 @@ pub enum BinaryOp {
     // Comparison
     Eq,
     NotEq,
+    /// `===` — the strict spelling of equality: both operands must be
+    /// `string`, and the comparison is by content.
+    StrictEq,
     Less,
     LessEq,
     Greater,
@@ -61,6 +64,7 @@ impl BinaryOp {
             | BinaryOp::UShiftRight => true,
             BinaryOp::Eq
             | BinaryOp::NotEq
+            | BinaryOp::StrictEq
             | BinaryOp::Less
             | BinaryOp::LessEq
             | BinaryOp::Greater

@@ -7,12 +7,20 @@ The operator table with precedence and short-circuit behaviour, and every contro
 | Group | Operators |
 |---|---|
 | Arithmetic | `+` `-` `*` `/` `%` (unary `-`) |
-| Comparison | `==` `!=` `<` `<=` `>` `>=` (on `string`, `==` / `!=` compare content) |
+| Comparison | `==` `!=` `===` `<` `<=` `>` `>=` (on `string`, `==` / `!=` compare content) |
 | Logical | `&&` `\|\|` `!` |
 | Bitwise | `&` `\|` `^` `~` `<<` `>>` `>>>` (integer operands) |
 | Assignment | `=` and the compound forms `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `>>>=` `&&=` `\|\|=` `??=` |
 | Increment | `++` `--` (prefix / postfix) |
 | Type / range / null | `as` · `is` / `!is` · `..` / `..=` · `??` |
+
+**`===` is the strict spelling of equality: two `string`s, compared by
+content.** `==` already compares two strings by content, so this is the same
+comparison with its operands *stated* — a reader is told the test is by value —
+and the rest is refused (E0772) rather than answered by whatever `==` would have
+done with it. So `a === b` needs two `string`s; a `string | null` is `==`'s
+business, and so is every other type, which compares by its word, its address or
+its tag.
 
 `>>` is the arithmetic right shift: it replicates the sign bit, so
 `-16 >> 2 == -4`. `>>>` is the logical (zero-fill) right shift: the

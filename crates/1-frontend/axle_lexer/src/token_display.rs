@@ -120,6 +120,7 @@ impl Display for Token {
             Token::At => "@",
             // Multi-char operators
             Token::EqEq => "==",
+            Token::StrictEqEq => "===",
             Token::NotIs => "!is",
             Token::NotEq => "!=",
             Token::LessEq => "<=",
@@ -275,6 +276,7 @@ mod tests {
         (Token::At, "`@`"),
         // Multi-char operators
         (Token::EqEq, "`==`"),
+        (Token::StrictEqEq, "`===`"),
         (Token::NotIs, "`!is`"),
         (Token::NotEq, "`!=`"),
         (Token::LessEq, "`<=`"),
@@ -339,7 +341,7 @@ mod tests {
         // Every unit variant of `Token` but the data-carrying ones (identifier,
         // literals, doc comment), which the dedicated tests below cover. A variant
         // added or removed without updating this table makes the assertion stale.
-        assert_eq!(UNIT_TOKENS.len(), 126);
+        assert_eq!(UNIT_TOKENS.len(), 127);
     }
 
     #[test]

@@ -370,7 +370,7 @@ for the complete rules. A free function can also be generic
 ## Operators
 
 The usual arithmetic (`+ - * / %`), comparison
-(`== != < <= > >=`), logical (`&& || !`) and bitwise
+(`== != === < <= > >=`), logical (`&& || !`) and bitwise
 (`& | ^ ~ << >> >>>`, integer operands) sets, plus:
 
 ```axle
@@ -407,6 +407,19 @@ since its receiver would be evaluated twice).
 `cond ? a : b` is the conditional expression, and it is the way to
 choose a value inside one: an `if` is a statement, so there is no
 `let x = if …` form to reach for instead.
+
+`===` is the strict spelling of equality: it takes two `string`s and
+compares their **content**, which `==` does for strings too — the
+difference is that `===` says so and refuses every other pair (E0772)
+instead of answering it. `match` is the third way to choose a value, and
+it is worth reaching for when the choice is a table rather than a test:
+
+```axle
+let (tint, shade) = match fuse >= 0 {
+    true  => ("charged", "gold"),
+    false => ("plain", "green"),
+};
+```
 
 ```axle
 fn main() : i32 {

@@ -26,6 +26,7 @@ impl Parser {
             Token::Slash => Ok(BinaryOp::Div),
             Token::Percent => Ok(BinaryOp::Mod),
             Token::EqEq => Ok(BinaryOp::Eq),
+            Token::StrictEqEq => Ok(BinaryOp::StrictEq),
             Token::NotEq => Ok(BinaryOp::NotEq),
             Token::Less => Ok(BinaryOp::Less),
             Token::LessEq => Ok(BinaryOp::LessEq),

@@ -55,6 +55,14 @@ impl SemanticError {
     );
 
     def_error!(
+        strict_equality_requires_strings(lhs: &str, rhs: &str) = E0772,
+        "`===` compares the content of two `string`s, got {lhs} and {rhs}",
+        hint = "`==` is the operator for every other pair: on two `string`s it \
+                already compares content, and it is the one that also accepts a \
+                `string | null`."
+    );
+
+    def_error!(
         logical_compound_target_impure() = E0001,
         "the target of `&&=` / `||=` / `??=` must be a plain variable or field chain",
         hint = "An index or call in the target would be evaluated twice \

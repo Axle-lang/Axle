@@ -22,6 +22,45 @@ pub(crate) fn equality(
     build(ctx, op, lhs, rhs, span, /* require_ordered */ false)
 }
 
+/// `===` — two `string`s compared by content, and nothing else.
+///
+/// `==` already compares two `string`s by content (the lowering reaches
+/// `__stringEquals`), so this is that same lowering with the operand types
+/// *stated* rather than inferred: the reader of `a === b` is told the
+/// comparison is by value, and a pair that is not two `string`s is refused
+/// instead of being answered by whatever `==` would have done with it — an
+/// address for a class, a word for a scalar.
+///
+/// The `build` below still runs, so the node types `Bool` and nothing
+/// downstream cascades on the refusal.
+pub(crate) fn strict_equality(
+    ctx: &mut LowerCtx,
+    lhs: HirExpr,
+    rhs: HirExpr,
+    span: Span,
+) -> HirExpr {
+    let both_strings = matches!(lhs.ty, HirType::String) && matches!(rhs.ty, HirType::String);
+    // An already-errored operand has its own diagnostic filed; a second one on
+    // the same mistake would name this operator as the cause.
+    let reported = matches!(lhs.ty, HirType::String | HirType::Error)
+        || matches!(rhs.ty, HirType::String | HirType::Error);
+    if !both_strings && !reported {
+        let l = ctx.pretty_type(&lhs.ty);
+        let r = ctx.pretty_type(&rhs.ty);
+        ctx.err(SemanticError::strict_equality_requires_strings(
+            &l, &r, span,
+        ));
+    }
+    build(
+        ctx,
+        CmpOp::Eq,
+        lhs,
+        rhs,
+        span,
+        /* require_ordered */ false,
+    )
+}
+
 pub(crate) fn ordering(
     ctx: &mut LowerCtx,
     op: CmpOp,
