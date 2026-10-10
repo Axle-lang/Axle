@@ -11,6 +11,7 @@ use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, HirType, ScalarSignedn
 use crate::assignability::{self, AssignContext, NumericJoin};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::literals;
 
 pub(crate) fn equality(
     ctx: &mut LowerCtx,
@@ -22,15 +23,27 @@ pub(crate) fn equality(
     build(ctx, op, lhs, rhs, span, /* require_ordered */ false)
 }
 
-/// `===` — two `string`s compared by content, and nothing else.
+/// `===` — equality of two operands of the **same** type, with nothing
+/// converted to bring them together.
 ///
-/// `==` already compares two `string`s by content (the lowering reaches
-/// `__stringEquals`), so this is that same lowering with the operand types
-/// *stated* rather than inferred: the reader of `a === b` is told the
-/// comparison is by value, and a pair that is not two `string`s is refused
-/// instead of being answered by whatever `==` would have done with it — an
-/// address for a class, a word for a scalar.
+/// `==` converts: it widens an `i32` to an `i64`, floats a `T | null` against
+/// a concrete payload, and joins two numerics at the wider of the two. That is
+/// what a comparison usually wants, and it is also how `count == 0` answers
+/// `true` for a `count` that no `i32` can hold. `===` is the spelling that
+/// refuses to do it: a pair whose two sides are not the same type is **E0772**
+/// rather than being answered after a conversion the reader cannot see. It is
+/// the one comparison that cannot surprise.
 ///
+/// A literal is not a conversion: `255` has no type of its own, so an untyped
+/// integer takes its counterpart's width here exactly as it does in an argument
+/// slot (`n === 0` on an `i64`). Equality computes nothing from its operands —
+/// unlike `+`, where adopting the literal would change the arithmetic — so the
+/// adoption is unconditional.
+///
+/// What the pair means is `==`'s answer for that same type: two `string`s by
+/// content, a class by its address, an enum by its tag. A shape no comparison
+/// lowering consumes is the same **E0761** the same pair written `==` earns —
+/// `===` narrows which *types* may meet, not which values may be compared.
 /// The `build` below still runs, so the node types `Bool` and nothing
 /// downstream cascades on the refusal.
 pub(crate) fn strict_equality(
@@ -39,15 +52,17 @@ pub(crate) fn strict_equality(
     rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
-    let both_strings = matches!(lhs.ty, HirType::String) && matches!(rhs.ty, HirType::String);
+    let mut lhs = lhs;
+    let mut rhs = rhs;
+    literals::adopt_literal_type(&mut lhs, &rhs.ty);
+    literals::adopt_literal_type(&mut rhs, &lhs.ty);
     // An already-errored operand has its own diagnostic filed; a second one on
     // the same mistake would name this operator as the cause.
-    let reported = matches!(lhs.ty, HirType::String | HirType::Error)
-        || matches!(rhs.ty, HirType::String | HirType::Error);
-    if !both_strings && !reported {
+    let reported = matches!(lhs.ty, HirType::Error) || matches!(rhs.ty, HirType::Error);
+    if lhs.ty != rhs.ty && !reported {
         let l = ctx.pretty_type(&lhs.ty);
         let r = ctx.pretty_type(&rhs.ty);
-        ctx.err(SemanticError::strict_equality_requires_strings(
+        ctx.err(SemanticError::strict_equality_requires_same_type(
             &l, &r, span,
         ));
     }

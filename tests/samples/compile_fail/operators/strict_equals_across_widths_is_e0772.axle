@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0772
+// `===` converts nothing. An `i32` and an `i64` meet only after the widening
+// `==` performs, and that widening is exactly what `===` exists to refuse: the
+// reader of `n === 0` on an `i64` is told the two sides are the same type, and
+// a pair that is not is reported rather than answered.
+//
+// The comment is written as a comment so the sample's own `i32 === i64` line
+// is the only site the diagnostic has to name.
+
+fn main() : i32 {
+    let a : i32 = 1;
+    let b : i64 = 1;
+    if (a === b) { return 101; }
+    return 0;
+}

@@ -12,8 +12,8 @@ pub enum BinaryOp {
     // Comparison
     Eq,
     NotEq,
-    /// `===` — the strict spelling of equality: both operands must be
-    /// `string`, and the comparison is by content.
+    /// `===` — equality of two operands of the same type, with nothing
+    /// converted to bring them together (see `cmp::strict_equality`).
     StrictEq,
     Less,
     LessEq,
