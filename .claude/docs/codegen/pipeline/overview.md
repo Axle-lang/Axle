@@ -257,9 +257,10 @@ Expr/stmt dispatchers have **no** wildcard arm on `HirExprKind` / `HirStmtKind` 
 Variants sema rejects upstream (`AsyncBlock` → E0701, `Lambda` → E0700)
 reach `expr/stubs.rs`, which returns an `internal_err` — unreachable in
 a sema-clean compile, firing only on a bypassed check. Statement kinds
-sema lowers away or rejects upstream (`TryResources` → E0703,
-`NestedItem::Type` → E0705) return an `internal_err` at their dispatcher
-arm. Genuinely-unsupported shapes that slip through (e.g.
+sema lowers away or rejects upstream (`TryResources` is desugared to a
+`let` + `defer` block, so no node is built; `NestedItem::Type` → E0705)
+return an `internal_err` at their dispatcher arm. Genuinely-unsupported
+shapes that slip through (e.g.
 `CastKind::Downcast` without RTTI, `HirCallTarget::Import`) return
 `CodegenError::Unsupported { feature }` at their site; the
 `axle_internal_lint` `unsupported-ratchet` watchdog caps those sites. Every path

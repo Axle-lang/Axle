@@ -167,7 +167,7 @@ section covers it.
 | `E0745` | Argument label not matching the parameter at its position | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0747` | `..base` of the wrong struct type | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0601` | Generic bound not satisfied at instantiation site | [Generics and traits → bounds](./generics-and-traits.md#generic-bounds--t--a--b) |
-| `E0700`–`E0705` | Unimplemented features (async lambda, `async { … }` block, try-with-resources, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0700`–`E0705` | Unimplemented features (async lambda, `async { … }` block, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |
 | `E0708` | `getUnchecked` / `setUnchecked`, or an unchecked word access, outside an `unsafe { }` block | [FFI — unchecked array access](../interop/ffi.md) |
 | `E0763` | A word access whose buffer is not a byte-array variable or field | [FFI — word access](../interop/ffi.md) |

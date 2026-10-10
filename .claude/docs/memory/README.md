@@ -80,7 +80,7 @@ Items intentionally outside the current memory subsystem :
 - **Auto-promotion of long-lived collection elements to `Shared<T>`** — collections that outlive their container's frame would benefit from automatic refcount conversion of their elements. The current contract requires the user to opt in via the `Shared<T>` annotation or `new shared T(...)` constructor.
 - **Per-scope arena pinning** — `arena { … }` nested blocks (sub-arena with its own reset boundary) are not implemented. The granularity is per-function and per-loop only.
 - **Destructors on arena objects** — `axle_arena_reset` is a bulk free by design ; per-object dtors do not run on reset. Classes owning OS resources must use `Shared<T>` or explicit `defer …close()`.
-- **`try-resources`** — sema **rejects** `try (resource) { … }` outright with **E0703** (`hir_checks::unsupported_features`, `SemanticError::try_resources_not_implemented`). A `TryResources` node reaching codegen is therefore a sema↔codegen drift, surfaced as a typed `internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)` — never `CodegenError::Unsupported`. Resource cleanup is expressed with plain `try` + `defer`.
+- **`try-resources`** — `try (a : T = init; …) { … }` is lowered by a desugar, `{ let a = init; defer a.close(); … body }`, so its closes are ordinary `defer` bodies that `drop_insertion` splices at every exit of the block (reverse declaration order, the throw path included). No `TryResources` node is built; one reaching codegen is a sema↔codegen drift, surfaced as a typed `internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)` — never `CodegenError::Unsupported`.
 
 ## Runtime safety guarantees
 

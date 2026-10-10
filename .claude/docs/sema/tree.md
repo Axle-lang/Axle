@@ -330,14 +330,14 @@ src/
   assignability/                             676  (2 fichiers)
     mod.rs                                   286
     rules.rs                                 390
-  error/                                    4318  (25 fichiers)
-    code.rs                                  678
+  error/                                    4309  (25 fichiers)
+    code.rs                                  676
     diag.rs                                  162
     mod.rs                                    22
-    msg/                                    3456  (22 fichiers)
+    msg/                                    3449  (22 fichiers)
       access.rs                              245
       annotation.rs                          229
-      arith.rs                               131
+      arith.rs                               132
       async_rules.rs                         197
       bounds.rs                               49
       concurrency.rs                         139
@@ -356,7 +356,7 @@ src/
       target.rs                               64
       tuple.rs                                46
       types.rs                               421
-      unsupported.rs                         153
+      unsupported.rs                         145
   hir_analyses/                            32952  (207 fichiers)
     mod.rs                                   122
     schedule.rs                              443
@@ -609,7 +609,7 @@ src/
       nonneg_facts.rs                        204
       purity_compose.rs                      115
       return_summary.rs                      178
-  hir_builder/                             41003  (250 fichiers)
+  hir_builder/                             41082  (250 fichiers)
     api.rs                                   416
     declaration_visitor.rs                   117
     mod.rs                                    59
@@ -641,11 +641,11 @@ src/
       scope_doors.rs                         119
       snapshot.rs                            166
       synthesis_guards.rs                    119
-    expr/                                  16656  (103 fichiers)
+    expr/                                  16710  (103 fichiers)
       layout_query.rs                        154
       mod.rs                                 335
       tests.rs                               321  [test]
-      thin_fn.rs                             145
+      thin_fn.rs                             176
       access_grp/                            889  (5 fichiers)
         access.rs                            369
         builtin_property_lowering.rs          86
@@ -658,11 +658,11 @@ src/
         mod.rs                               220
         narrowing.rs                          93
         rmw.rs                               196
-      binary/                               1029  (9 fichiers)
+      binary/                               1052  (9 fichiers)
         arith.rs                             214
         bit.rs                                95
         bit_vector.rs                        120
-        cmp.rs                               173
+        cmp.rs                               196
         dispatch.rs                          139
         logic.rs                              42
         mod.rs                                73
@@ -842,11 +842,11 @@ src/
           mod.rs                             255
           rewrite.rs                         384
           verify.rs                          176
-    stmt/                                   2178  (14 fichiers)
+    stmt/                                   2203  (14 fichiers)
       block.rs                               114
       defer.rs                                15
       destructure.rs                         182
-      exceptions.rs                          237
+      exceptions.rs                          262
       free.rs                                 25
       if_stmt.rs                              66
       loops.rs                               342
@@ -898,15 +898,15 @@ src/
       mod.rs                                   3
     visibility/                              182  (1 fichiers)
       mod.rs                                 182
-  hir_checks/                               9514  (68 fichiers)
+  hir_checks/                               9511  (68 fichiers)
     allocation_count.rs                      109
     harness.rs                                28
     main_present.rs                           64
     mod.rs                                    48
-    unsupported_features.rs                  153
+    unsupported_features.rs                  148
     zero_init_owner.rs                        89
-    concurrency/                            1819  (15 fichiers)
-      async_check.rs                         110
+    concurrency/                            1821  (15 fichiers)
+      async_check.rs                         112
       closure_capture.rs                     212
       double_await.rs                         93
       mod.rs                                  13

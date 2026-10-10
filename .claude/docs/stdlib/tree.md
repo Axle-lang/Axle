@@ -147,8 +147,8 @@ src/
 
 ```
 axle/
-  collections/                              1845  (4 fichiers)
-    arraylist.axle                           668
+  collections/                              1868  (4 fichiers)
+    arraylist.axle                           691
     collections.axle                         129
     hashmap.axle                             656
     hashset.axle                             392

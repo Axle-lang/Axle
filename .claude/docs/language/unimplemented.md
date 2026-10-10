@@ -11,7 +11,6 @@ spanned error because codegen has no lowering for them yet:
 |---|---|---|
 | `async (params) => body` lambda, `self`-referencing or nested-capturing lambda | — | E0700 |
 | `async { … }` expression block | `let f = async { compute() };` | E0701 |
-| Try-with-resources | `try (let f = open(p)) { … }` | E0703 |
 | Nested type declaration (`class` / `struct` in a fn body) | — | E0705 |
 
 Non-async lambdas ship (see §Closures); an `async { … }` expression

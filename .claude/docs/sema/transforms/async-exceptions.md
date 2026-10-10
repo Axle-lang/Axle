@@ -120,16 +120,17 @@ as a bare `await` does:
   plain function reached through `spawn`, whose task suspends anywhere.
 - **`await` in `defer` / `synchronized`** (E0722, narrowed) — these
   fire cleanup at scope exit, and a suspend *is* an exit; no
-  suspension-aware model of them exists.
-- **`await` in a `try` carrying a `finally`, or a `try`-with-resources**
-  (E0722, narrowed) — a `finally` (and the implicit `close()` of a
-  resource) must replay on the suspend/resume edges. The bare
+  suspension-aware model of them exists. A `try (r : T = …)`
+  resource's close is a `defer`, so it is covered here; an `await` in
+  the resource *body* is an ordinary block await, allowed.
+- **`await` in a `try` carrying a `finally`** (E0722, narrowed) — a
+  `finally` must replay on the suspend/resume edges. The bare
   `try`/`catch` is the lifted case; `finally` across a suspend is not
   modelled.
 
 `async_check` enforces these: a bare `try`/`catch` (no `finally`) is
-walked without the `protected` flag; a `try`/`finally`,
-`try`-with-resources, `defer`, and `synchronized` keep it.
+walked without the `protected` flag; a `try`/`finally`, `defer`, and
+`synchronized` keep it.
 
 ## Pipeline position
 

@@ -411,10 +411,13 @@ since its receiver would be evaluated twice).
 choose a value inside one: an `if` is a statement, so there is no
 `let x = if …` form to reach for instead.
 
-`===` is the strict spelling of equality: it takes two `string`s and
-compares their **content**, which `==` does for strings too — the
-difference is that `===` says so and refuses every other pair (E0772)
-instead of answering it. `match` is the third way to choose a value, and
+`===` is equality with nothing converted: both sides must be the **same
+type**, and a pair that would meet only after a widening (`i32` against
+`i64`) is refused with E0772 rather than answered. Two `string`s compare by
+**content**, as they do under `==`; an object compares by its address. The
+literal is the exception that makes it usable — `n === 0` on an `i64` is
+one type, because `0` has no type of its own. `match` is the third way to
+choose a value, and
 it is worth reaching for when the choice is a table rather than a test:
 
 ```axle
@@ -1046,9 +1049,11 @@ the end of that block, where what it names is still in scope.
 Conditional cleanup needs an explicit `if` around the resource
 acquisition, not around the `defer` itself.
 
-`defer` is the cleanup mechanism. The language has no
-`try (resource = open())` with-resources form — pair each
-acquisition with a `defer` for its release.
+`try (a : T = init; …) { body }` is the same cleanup in one line: each
+resource is closed with `close()` at every exit of the block, in reverse
+declaration order — on the normal path and on an uncaught throw — so a
+manually paired `let` + `defer` and the with-resources form lower to the
+same thing. The resource's type must declare `close()`.
 
 ## Concurrency
 

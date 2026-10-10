@@ -9,8 +9,10 @@ Variants reaching codegen without a runtime lowering are handled as data, never
 `_ => panic!()`:
 
 - **Variants sema rejects upstream** (`AsyncBlock` → E0701, `Lambda` → E0700;
-  statements `TryResources` → E0703, `NestedItem::Type` → E0705) return an
-  `internal_err` — unreachable in a sema-clean compile.
+  `NestedItem::Type` → E0705) return an `internal_err` — unreachable in a
+  sema-clean compile. So does the statement kind sema lowers away
+  (`TryResources` is desugared to a `let` + `defer` block, so no node is
+  built).
 - **Genuinely-unsupported shapes** that slip through return
   `CodegenError::Unsupported { feature }` at their site (e.g.
   `CastKind::Downcast` without RTTI, unsupported match patterns).

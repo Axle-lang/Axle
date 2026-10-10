@@ -291,7 +291,7 @@ src/
         memory.rs                            201
         mod.rs                                38
         types.rs                              82
-  hir_codegen/                             37103  (271 fichiers)
+  hir_codegen/                             37104  (271 fichiers)
     mod.rs                                   187
     aggregates/                             1856  (16 fichiers)
       enum_ctor.rs                           107
@@ -568,7 +568,7 @@ src/
       shared_state.rs                         41
       slot.rs                                 90
       spill.rs                                34
-    stmt/                                   1234  (9 fichiers)
+    stmt/                                   1235  (9 fichiers)
       break_continue.rs                       89
       cleanup.rs                              94
       dispatcher.rs                          154
@@ -576,7 +576,7 @@ src/
       if_stmt.rs                             126
       mod.rs                                  39
       return_stmt.rs                          30
-      tests.rs                               296
+      tests.rs                               297
       var_decl.rs                            143
     types/                                  1362  (7 fichiers)
       array_storage.rs                        90

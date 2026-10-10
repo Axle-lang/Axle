@@ -14,13 +14,17 @@ The operator table with precedence and short-circuit behaviour, and every contro
 | Increment | `++` `--` (prefix / postfix) |
 | Type / range / null | `as` · `is` / `!is` · `..` / `..=` · `??` |
 
-**`===` is the strict spelling of equality: two `string`s, compared by
-content.** `==` already compares two strings by content, so this is the same
-comparison with its operands *stated* — a reader is told the test is by value —
-and the rest is refused (E0772) rather than answered by whatever `==` would have
-done with it. So `a === b` needs two `string`s; a `string | null` is `==`'s
-business, and so is every other type, which compares by its word, its address or
-its tag.
+**`===` is equality of two operands of the same type.** `==` converts to make
+its sides meet — it widens an `i32` to an `i64`, floats a `T | null` against a
+concrete value, and joins two numerics at the wider of the two. `===` refuses to
+do any of that: a pair whose two sides are not the same type is **E0772**
+instead of an answer that depends on a conversion the reader cannot see. So
+`i32 === i32` compares, two `string`s compare by content, an object compares by
+its address (as `==` does for that pair), and `i32 === i64` does not compile. A
+literal is not a conversion — `255` has no type of its own and takes its
+counterpart's width — so `n === 0` on an `i64` is the same pair. A shape no
+comparison lowering consumes (a struct, a tuple) is the same **E0761** the pair
+written `==` earns.
 
 `>>` is the arithmetic right shift: it replicates the sign bit, so
 `-16 >> 2 == -4`. `>>>` is the logical (zero-fill) right shift: the
@@ -138,6 +142,17 @@ fn read(path : string) : string ! IOException {
 ```
 
 Multiple defers in the same block fire in LIFO order (last registered → first to run), and they share that order with the compiler's own scope cleanup: `hir_passes::drop_insertion` holds both in one per-block list, so a `defer` written under a declaration runs before that binding is released. That interleaving is the point — a schedule that ran every deferred body after the block's releases would hand `defer b.close()` an object whose owned buffers are already back with the allocator.
+
+### `try (r : T = …)` is `defer` in one line
+
+`try (a : Ta = initA; b : Tb = initB) { body }` acquires each resource, runs `body` with every resource in scope, and releases each with `close()` at every exit of the block — the normal path and an uncaught throw — in reverse declaration order. It lowers to the manual shape:
+
+```axle
+// try (a : Ta = initA; b : Tb = initB) { body }
+{ let a : Ta = initA; let b : Tb = initB; defer a.close(); defer b.close(); body }
+```
+
+Nothing about the cleanup is special: each `close()` is a `defer`, so it fires by the rule above, and a resource whose own initialiser throws is left with the resources bound before it still closed. The resource's type must declare `close()` — the release is not synthesised.
 
 ## See also
 

@@ -10,7 +10,6 @@ These are sema-side rejections with a precise span for shapes the parser accepts
 |---|---|---|
 | E0700 | A lambda that is `async`, references `self`, or is itself a nested capturing closure — the one shape still rejected outright. A non-async lambda otherwise lowers fully: non-capturing hoists to a plain `HirFunction` (`HirExprKind::FnValue`), and one capturing only by-value scalars / `Shared<T>` hoists to a closure (`HirExprKind::Closure` + `EnvCapture`) — see E0731/E0733/E0734 for the capture-shape rejections on that accepted path. | PARTIAL (async lambda unlowered) |
 | E0701 | `async { … }` block at expression position (`spawn fn(...)` and awaiting the `Future<T>` it mints are supported) | SPEC ONLY |
-| E0703 | `try (resource) { … }` (try-with-resources) | SPEC ONLY |
 | E0704 | Not a slot — `ErrorCode` has no variant for it; the number once named an `unset(x)` placeholder, and `unset` is not a keyword | NOT A SLOT |
 | E0705 | Nested type declaration (nested `class` / `struct` / `trait` — only nested `fn` is lifted) | SPEC ONLY |
 | E0707 | Raw-pointer operation outside `unsafe` — dereference of a `ptr<T>` or an `i64 ↔ ptr<T>` cast performed outside an `unsafe { … }` block | ENFORCED |

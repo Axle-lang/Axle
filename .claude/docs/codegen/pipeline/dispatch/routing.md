@@ -50,7 +50,7 @@ The module is re-exported to the rest of `hir_codegen` as `dispatch_stmt`.
 | `ArrayCopy(ac)` | `loops` | `lower_array_copy` (memcpy idiom) |
 | `ArrayMove(am)` | `loops` | `lower_array_move` (memmove idiom) |
 | `NestedItem(Function)` | — | no-op (body lifted to top level) |
-| `TryResources(_)` | — | `internal_err` (sema rejects with E0703) |
+| `TryResources(_)` | — | `internal_err` (desugared to `let` + `defer`; no node built) |
 | `NestedItem(Type)` | — | `internal_err` (sema rejects with E0705) |
 | `Error` | — | `internal_err` |
 

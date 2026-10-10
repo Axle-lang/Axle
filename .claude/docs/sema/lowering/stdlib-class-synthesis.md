@@ -90,7 +90,7 @@ and one with no receiver to invent is a free function of its module.
 
 1. When `resolve_type` or a `catch e : X` encounters a `Named { "IOException" }` not resolved locally, `type_ref::lower_type_ref` checks `stdlib_meta.find_class_any_module("IOException")`.
 2. If found, `synthesize::synthesize` materialises a type-def in the current program — a `HirTypeDef::Exception` when the export carries `is_exception` (or its parent is already throwable), a `HirTypeDef::Class` otherwise — registers it in the `IdTable` at a new `TypeId`, and returns `HirType::User(id)`. The flag is the `exception` keyword's verdict, written by the stdlib / runtime build; the circuit is read, never re-derived from the class's name. `HirProgram::class_is_throwable` reads the variant directly.
-3. If no class matches, the same path falls back to `stdlib_meta.find_trait_any_module(name)` and calls `synthesize_trait::synthesize_trait` — stdlib functions taking a trait receiver (`try-with-resources` on `Closeable`, a `Channel` receiver, …) reach this fallback. Only after both lookups miss does sema raise `stdlib_metadata_unknown_type`.
+3. If no class matches, the same path falls back to `stdlib_meta.find_trait_any_module(name)` and calls `synthesize_trait::synthesize_trait` — stdlib functions taking a trait receiver (a `Channel` receiver, a method reached through a `Closeable` bound, …) reach this fallback. Only after both lookups miss does sema raise `stdlib_metadata_unknown_type`.
 4. **Inheritance.** `synthesize` prepends the immediate base class's field layout to the child's own:
 
    - Re-declared names dedupe; `own` fields shadow inherited ones.

@@ -130,7 +130,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    nullable_repr::check     — E0001 (owning `T | null`)    │
 │    extern_layout::check     — E0749 / E0750                │
 │    catalogued_import::check — E0764                        │
-│    unsupported_features::check  — E0700/E0701/E0703/E0705/ │
+│    unsupported_features::check  — E0700/E0701/E0705/       │
 │                                   E0710-E0713              │
 │    aggregate_equality::check — E0761                       │
 │    allocation_count::check  — E0762                        │

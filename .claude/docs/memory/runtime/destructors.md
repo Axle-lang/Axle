@@ -304,12 +304,15 @@ value to bind. Guard:
 
 ## `try-resources`
 
-Sema **rejects** `try (resource) { … }` with **E0703**
-(`hir_checks::unsupported_features`); it is not accepted or lowered. A
-`TryResources` node reaching codegen is a sema↔codegen drift, surfaced as
-a typed `internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)` at
-`stmt/dispatcher.rs`, never `CodegenError::Unsupported`. Deterministic
-cleanup is written with plain `try` + `defer`.
+`try (a : T = init; …) { body }` is lowered by a desugar — `{ let a =
+init; defer a.close(); … body }` — so the closes are ordinary `defer`
+bodies, spliced by `drop_insertion` at every exit of the block (reverse
+declaration order, on the throw path as well as the normal one). No
+`TryResources` node is built; one reaching codegen would be a
+sema↔codegen drift, surfaced as a typed
+`internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)` at
+`stmt/dispatcher.rs`, never `CodegenError::Unsupported`. Guard:
+`tests/samples/compile_pass/errors/try_with_resources.axle`.
 
 ## Cleanup ordering at function exit
 
