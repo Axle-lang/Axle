@@ -15,7 +15,9 @@
 //! shape is what codegen would have *built* around it. So the node keeps
 //! its identity and changes its type, and codegen emits whichever shape
 //! the type asks for. A cast node would say a conversion happened at
-//! runtime, and none does.
+//! runtime, and none does. The bare `null` literal is retyped the same way
+//! — "no function" is the zero word, not a conversion — and is the one
+//! value that takes a thin slot without naming a function.
 //!
 //! # The three refusals, and why each is its own message
 //!
@@ -73,6 +75,13 @@ pub(crate) fn adopt_thin_fn_type(
     if !want.abi.is_thin() {
         return Adoption::NotApplicable;
     }
+    // The bare `null` literal takes the thin slot directly: one word, whose
+    // zero is "no function". It is the one value that crosses without naming
+    // a function, so it is settled before the function-shaped refusals below,
+    // none of which can say anything about a value that names no function.
+    if null_takes_thin_fn_type(expr, target) {
+        return Adoption::Adopted;
+    }
     // A lambda still a lambda here is capturing: non-capturing ones are hoisted
     // to a top-level function and arrive as `FnValue`. Refused **before** the
     // "already this type" shortcut: a lambda argument is lowered against the
@@ -120,6 +129,28 @@ pub(crate) fn adopt_thin_fn_type(
             Adoption::Refused
         }
     }
+}
+
+/// Retype a bare `null` literal to `target` when `target` is a thin C
+/// function pointer, answering whether it did.
+///
+/// A thin pointer is one machine word and "no function" is the zero word, so
+/// the null literal *is* a value of that type: nothing converts at runtime and
+/// no `unsafe` is owed — the cast that re-spells a loader's address is where
+/// `unsafe` belongs, and there is no address here. Reading this in a slot the
+/// author left nothing in is what a C callback field is for.
+///
+/// Shared with comparison (`f == null`), where the two sides must meet on one
+/// type before the ordinary equality rules look at them.
+pub(crate) fn null_takes_thin_fn_type(expr: &mut HirExpr, target: &HirType) -> bool {
+    if !matches!(expr.kind, HirExprKind::NullLiteral) {
+        return false;
+    }
+    if !matches!(target, HirType::Function(sig) if sig.abi.is_thin()) {
+        return false;
+    }
+    expr.ty = target.clone();
+    true
 }
 
 /// The reason `fid` cannot be handed out as a C function pointer, or

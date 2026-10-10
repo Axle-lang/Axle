@@ -12,6 +12,7 @@ use crate::assignability::{self, AssignContext, NumericJoin};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::literals;
+use crate::hir_builder::expr::thin_fn;
 
 pub(crate) fn equality(
     ctx: &mut LowerCtx,
@@ -95,6 +96,13 @@ fn build(
     require_ordered: bool,
 ) -> HirExpr {
     super::adopt_unsigned_literal_type(&mut lhs, &mut rhs);
+    // `<thin fn> == null` / `!= null`: the null literal takes the function
+    // type, so the two sides meet on one type exactly as they do in a slot
+    // (`null_takes_thin_fn_type`), and codegen reads the two words. Placed
+    // before the equality rule, which would otherwise report a `T | null`
+    // against a bare function pointer.
+    thin_fn::null_takes_thin_fn_type(&mut lhs, &rhs.ty);
+    thin_fn::null_takes_thin_fn_type(&mut rhs, &lhs.ty);
     // Equality works on any two compatible types; ordering requires
     // both sides to be numeric. User↔User is accepted as "trust
     // sema", Unit is already-errored.
