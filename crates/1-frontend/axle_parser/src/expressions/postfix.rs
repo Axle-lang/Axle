@@ -179,6 +179,13 @@ impl Parser {
                 if !self.match_token(&Token::Comma) {
                     break;
                 }
+                // A trailing comma closes the list — `f(a, b,)` — as it does in
+                // an array literal, a struct literal and a tuple. Without this
+                // the argument after the comma is `)`, which is not an
+                // expression.
+                if self.check(&Token::RParen) {
+                    break;
+                }
             }
         }
         self.expect(Token::RParen)?;

@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// The shape a voxel entity's skin selection is written in: one `let` binds
+// five names to the 5-tuple a `match` yields, and a second `match` supplies a
+// plain value. A `match` is an expression, so it is how a conditional value is
+// written — `if` is a statement and yields nothing.
+//
+// Every list here ends in a trailing comma, the tuples included. That is what
+// `[a, b,]`, `P { x: 1, }` and `let (a, b,) = …` already accept, and a tuple
+// is a list like any other.
+//
+// exit codes:
+//  101 — the charged arm's tuple was not taken apart into its five values
+//  102 — the uncharged arm's tuple was not taken apart into its five values
+
+class Tile {
+    pub static CREEPER_SKIN : i32 = 10;
+    pub static CREEPER_FACE : i32 = 11;
+    pub static CHARGE_SKIN : i32 = 20;
+    pub static CHARGE_FACE : i32 = 21;
+}
+
+// (skin, face, body, leg, walk-speed) for a fuse state, folded to the one
+// number the caller can assert on. `speed` reaches the sum as a flag so a
+// sample that never took the tuple apart cannot answer the same way.
+fn skinFor(fuse : i32) : i32 {
+    let (skin, face, body, leg, speed) = match fuse >= 0 {
+        true => (
+            Tile::CHARGE_SKIN,
+            Tile::CHARGE_FACE,
+            228, 170,
+            1.25,
+        ),
+        false => (
+            Tile::CREEPER_SKIN,
+            Tile::CREEPER_FACE,
+            58, 42,
+            1.0,
+        ),
+    };
+
+    let flash : bool = fuse >= 0 && (fuse / (2 + fuse / 40)) % 4 == 0;
+    let legTile : i32 = match flash {
+        true  => -1,
+        false => Tile::CREEPER_SKIN,
+    };
+
+    let flashing : bool = speed > 1.0;
+    return skin + face + body + leg + legTile + (flashing ? 1 : 0);
+}
+
+fn main() : i32 {
+    // charged: 20 + 21 + 228 + 170 + (-1) + 1
+    if (skinFor(0) != 439) { return 101; }
+    // creep: 10 + 11 + 58 + 42 + 10 + 0
+    if (skinFor(-1) != 131) { return 102; }
+    return 0;
+}

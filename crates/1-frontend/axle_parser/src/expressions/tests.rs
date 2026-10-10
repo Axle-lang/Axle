@@ -41,6 +41,27 @@ mod tests {
     }
 
     #[test]
+    fn test_call_args_trailing_comma_parses_two_arguments() {
+        // `f(a, b,)` closes the list, as `[a, b,]` and `P { x: 1, }` do.
+        let expr = parse_expr_ok("foo(1, 2,)");
+        let ExpressionKind::FunctionCall { args, .. } = expr.kind else {
+            panic!("expected a call, got {:?}", expr.kind);
+        };
+        assert_eq!(args.len(), 2);
+    }
+
+    #[test]
+    fn test_tuple_literal_trailing_comma_parses_two_elements() {
+        // `(a, b,)` is a tuple, not a parenthesised expression: the comma is
+        // what makes it one, and a trailing comma does not undo that.
+        let expr = parse_expr_ok("(1, 2,)");
+        let ExpressionKind::TupleInit(elements) = expr.kind else {
+            panic!("expected a tuple, got {:?}", expr.kind);
+        };
+        assert_eq!(elements.len(), 2);
+    }
+
+    #[test]
     fn test_field_access() {
         let expr = parse_expr_ok("x.y");
         assert!(matches!(expr.kind, ExpressionKind::FieldAccess { .. }));

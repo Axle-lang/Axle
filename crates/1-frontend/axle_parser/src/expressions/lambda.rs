@@ -116,6 +116,13 @@ impl Parser {
         if self.match_token(&Token::Comma) {
             let mut elements = vec![first];
             loop {
+                // A trailing comma closes the list — `(a, b,)` — as it does in
+                // an array literal, a struct literal and a destructuring
+                // binding. Without this the element after the comma is `)`,
+                // which is not an expression.
+                if self.check(&Token::RParen) {
+                    break;
+                }
                 elements.push(self.parse_expression()?);
                 if !self.match_token(&Token::Comma) {
                     break;
