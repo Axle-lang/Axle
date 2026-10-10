@@ -14,7 +14,7 @@ class Cell {
 }
 
 fn main() : i32 {
-    let total : i32 = 0;
+    let mut total : i32 = 0;
     {
         let c = new shared Cell(42);
         total = c.n;
@@ -27,7 +27,7 @@ fn main() : i32 {
     }
     if (total != 7) { return 2; }
 
-    let i : i32 = 0;
+    let mut i : i32 = 0;
     while (i < 100) {
         let c = new shared Cell(i);
         i = c.n + 1;

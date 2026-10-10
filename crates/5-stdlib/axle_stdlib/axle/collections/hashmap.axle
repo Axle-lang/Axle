@@ -59,10 +59,10 @@ class HashMap<K, V> {
      */
     constructor() {
         // 16 = GROUP_WIDTH, the initial slot capacity (one SIMD group).
-        const initialCap : i64 = 16;
+        let initialCap : i64 = 16;
         // META_MIRROR = GROUP_WIDTH trailing mirror bytes appended to
         // the meta array so a wrap-around SIMD load never overruns.
-        const metaMirror : i64 = 16;
+        let metaMirror : i64 = 16;
         // CTRL_EMPTY = 0x80 (-128 as i8): MSB-set sentinel for an
         // empty slot. Splatting it across a fresh meta array marks
         // every slot vacant.
@@ -78,7 +78,7 @@ class HashMap<K, V> {
         self.values = malloc<V>(initialCap);
 
         let metaLen : i64 = initialCap + metaMirror;
-        let i : i64 = 0;
+        let mut i : i64 = 0;
         while (i < metaLen) {
             self.meta[i] = ctrlEmpty;
             i = i + 1;
@@ -98,11 +98,11 @@ class HashMap<K, V> {
     /** Reset every slot to empty and drop all entries and tombstones. */
     pub fn clear(mut self) : void {
         // META_MIRROR trailing mirror bytes; CTRL_EMPTY = 0x80 sentinel.
-        const metaMirror : i64 = 16;
+        let metaMirror : i64 = 16;
         let ctrlEmpty : i8 = -128 as i8;
 
         let metaLen : i64 = self.cap + metaMirror;
-        let i : i64 = 0;
+        let mut i : i64 = 0;
         while (i < metaLen) {
             self.meta[i] = ctrlEmpty;
             i = i + 1;
@@ -123,8 +123,8 @@ class HashMap<K, V> {
     @upsert("insert")
     pub fn put(mut self, key : K, value : V) : void {
         // GROUP_WIDTH = 16-lane SIMD group; META_MIRROR matches it.
-        const groupWidth : i64 = 16;
-        const metaMirror : i64 = 16;
+        let groupWidth : i64 = 16;
+        let metaMirror : i64 = 16;
         // H2_MASK = 0x7F: low 7 bits of the hash become the h2 tag.
         let h2Mask : i64 = 0x7F;
         // CTRL_EMPTY = 0x80; its i32 form is -128 for the meta compare.
@@ -152,8 +152,8 @@ class HashMap<K, V> {
             // goes back to doubling, which recovers that exactly while keeping
             // the churn win, because a map that rehashes many times does most
             // of those rehashes while it is still small.
-            const FAST_GROWTH_LIMIT : i64 = 65536;
-            let factor : i64 = 2;
+            let FAST_GROWTH_LIMIT : i64 = 65536;
+            let mut factor : i64 = 2;
             if (self.cap < FAST_GROWTH_LIMIT) { factor = 4; }
             self.__rehashInto(self.cap * factor);
         }
@@ -162,7 +162,7 @@ class HashMap<K, V> {
         let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
-        let pos : i64 = h1 & self.mask;
+        let mut pos : i64 = h1 & self.mask;
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
@@ -170,15 +170,15 @@ class HashMap<K, V> {
         // has been picked, so its value never leaves `[0, mask]`. With `-1`
         // standing for "unclaimed" the interval was `[-1, mask]`, which proves
         // neither half of a bounds obligation.
-        let claimed : bool = false;
-        let claimedSlot : i64 = 0;
+        let mut claimed : bool = false;
+        let mut claimedSlot : i64 = 0;
 
         while (true) {
             let group : i8x16 = i8x16.load(self.meta, pos);
 
             // Existing-key path: any lane matching h2 is a candidate;
             // walk them all, the real K equality settles ties.
-            let matchMask : i32 = group.eq(needle).movemask();
+            let mut matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
@@ -250,8 +250,8 @@ class HashMap<K, V> {
      */
     fn __insertRaw(mut self, key : K, value : V, h : i64) : void {
         // GROUP_WIDTH = 16; META_MIRROR = 16; H2_MASK = 0x7F.
-        const groupWidth : i64 = 16;
-        const metaMirror : i64 = 16;
+        let groupWidth : i64 = 16;
+        let metaMirror : i64 = 16;
         let h2Mask : i64 = 0x7F;
         // CTRL_EMPTY = 0x80 sentinel for an empty slot.
         let ctrlEmpty : i8 = -128 as i8;
@@ -259,7 +259,7 @@ class HashMap<K, V> {
         let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
-        let pos : i64 = h1 & self.mask;
+        let mut pos : i64 = h1 & self.mask;
 
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
         while (true) {
@@ -292,7 +292,7 @@ class HashMap<K, V> {
      */
     fn __rehashInto(mut self, newCap : i64) : void {
         // META_MIRROR = GROUP_WIDTH trailing mirror bytes.
-        const metaMirror : i64 = 16;
+        let metaMirror : i64 = 16;
         // CTRL_EMPTY = 0x80 sentinel splatted across the fresh meta.
         let ctrlEmpty : i8 = -128 as i8;
 
@@ -311,13 +311,13 @@ class HashMap<K, V> {
         self.values = malloc<V>(newCap);
 
         let metaLen : i64 = newCap + metaMirror;
-        let i : i64 = 0;
+        let mut i : i64 = 0;
         while (i < metaLen) {
             self.meta[i] = ctrlEmpty;
             i = i + 1;
         }
 
-        let oldSlot : i64 = 0;
+        let mut oldSlot : i64 = 0;
         while (oldSlot < oldCap) {
             let metaByte : i8 = oldMeta[oldSlot];
             // MSB clear → occupied (excludes 0x80 empty AND 0xFE
@@ -343,7 +343,7 @@ class HashMap<K, V> {
      */
     pub fn containsKey(self, key : K) : bool {
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
-        const groupWidth : i64 = 16;
+        let groupWidth : i64 = 16;
         let h2Mask : i64 = 0x7F;
         let ctrlEmpty : i8 = -128 as i8;
 
@@ -351,15 +351,15 @@ class HashMap<K, V> {
         let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
-        let pos : i64 = h1 & self.mask;
+        let mut pos : i64 = h1 & self.mask;
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
-        let probed : i64 = 0;
+        let mut probed : i64 = 0;
 
         while (probed < self.cap) {
             let group : i8x16 = i8x16.load(self.meta, pos);
-            let matchMask : i32 = group.eq(needle).movemask();
+            let mut matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
@@ -386,7 +386,7 @@ class HashMap<K, V> {
      */
     pub fn get(self, key : K) : V | null {
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
-        const groupWidth : i64 = 16;
+        let groupWidth : i64 = 16;
         let h2Mask : i64 = 0x7F;
         let ctrlEmpty : i8 = -128 as i8;
 
@@ -394,15 +394,15 @@ class HashMap<K, V> {
         let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
-        let pos : i64 = h1 & self.mask;
+        let mut pos : i64 = h1 & self.mask;
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
-        let probed : i64 = 0;
+        let mut probed : i64 = 0;
 
         while (probed < self.cap) {
             let group : i8x16 = i8x16.load(self.meta, pos);
-            let matchMask : i32 = group.eq(needle).movemask();
+            let mut matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
@@ -450,7 +450,7 @@ class HashMap<K, V> {
         // `slot` where this returns `self.values[slot]`, and `-1` where this
         // returns `defaultValue`.
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
-        const groupWidth : i64 = 16;
+        let groupWidth : i64 = 16;
         let h2Mask : i64 = 0x7F;
         let ctrlEmpty : i8 = -128 as i8;
 
@@ -458,15 +458,15 @@ class HashMap<K, V> {
         let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
-        let pos : i64 = h1 & self.mask;
+        let mut pos : i64 = h1 & self.mask;
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
-        let probed : i64 = 0;
+        let mut probed : i64 = 0;
 
         while (probed < self.cap) {
             let group : i8x16 = i8x16.load(self.meta, pos);
-            let matchMask : i32 = group.eq(needle).movemask();
+            let mut matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
@@ -501,7 +501,7 @@ class HashMap<K, V> {
     @upsert("probe")
     fn __locate(self, key : K) : i64 {
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
-        const groupWidth : i64 = 16;
+        let groupWidth : i64 = 16;
         let h2Mask : i64 = 0x7F;
         let ctrlEmpty : i8 = -128 as i8;
 
@@ -509,15 +509,15 @@ class HashMap<K, V> {
         let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
-        let pos : i64 = h1 & self.mask;
+        let mut pos : i64 = h1 & self.mask;
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
-        let probed : i64 = 0;
+        let mut probed : i64 = 0;
 
         while (probed < self.cap) {
             let group : i8x16 = i8x16.load(self.meta, pos);
-            let matchMask : i32 = group.eq(needle).movemask();
+            let mut matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
@@ -597,8 +597,8 @@ class HashMap<K, V> {
      */
     pub fn remove(mut self, key : K) : bool {
         // GROUP_WIDTH = 16; META_MIRROR = 16; H2_MASK = 0x7F.
-        const groupWidth : i64 = 16;
-        const metaMirror : i64 = 16;
+        let groupWidth : i64 = 16;
+        let metaMirror : i64 = 16;
         let h2Mask : i64 = 0x7F;
         // CTRL_EMPTY = 0x80 (probe terminator); CTRL_TOMBSTONE = 0xFE
         // (-2 as i8) marks a removed-but-walkable slot.
@@ -609,15 +609,15 @@ class HashMap<K, V> {
         let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
-        let pos : i64 = h1 & self.mask;
+        let mut pos : i64 = h1 & self.mask;
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
-        let probed : i64 = 0;
+        let mut probed : i64 = 0;
 
         while (probed < self.cap) {
             let group : i8x16 = i8x16.load(self.meta, pos);
-            let matchMask : i32 = group.eq(needle).movemask();
+            let mut matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;

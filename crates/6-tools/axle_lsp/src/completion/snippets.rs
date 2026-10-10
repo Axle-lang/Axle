@@ -50,11 +50,16 @@ const SNIPPETS: &[(&str, &str, &str)] = &[
         "fn ${1:name}(${2:args}) : ${3:void} {\n\t$0\n}",
         "Method body (inside a class).",
     ),
-    ("let", "let ${1:name} : ${2:i32} = ${3:0};$0", "Mutable binding."),
+    ("let", "let ${1:name} : ${2:i32} = ${3:0};$0", "Immutable binding."),
+    (
+        "letmut",
+        "let mut ${1:name} : ${2:i32} = ${3:0};$0",
+        "Writable binding.",
+    ),
     (
         "const",
         "const ${1:NAME} : ${2:i32} = ${3:0};$0",
-        "Immutable binding.",
+        "File-scope constant.",
     ),
     ("if", "if (${1:cond}) {\n\t$0\n}", "If statement."),
     (

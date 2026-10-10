@@ -20,7 +20,7 @@ class Node {
 
 fn main() : i32 {
     let a = new shared Node(7); // inferred: bare Shared<Node>
-    let b = new Node(1);
+    let mut b = new Node(1);
     b.next = a;
     let n = b.next;
     if (n != null) {

@@ -326,12 +326,12 @@ mod tests {
     fn test_returns_owned_string_returned_accumulator_is_owned() {
         assert!(owns_its_result(
             "fn grow(n : i32) : string {
-    let s : string = \"x\";
+    let mut s : string = \"x\";
     for (i of 0..n) { s = s + \"y\"; }
     return s;
 }
 fn main() : i32 {
-    let t : string = grow(3);
+    let mut t : string = grow(3);
     return t.length - 4;
 }
 ",
@@ -346,9 +346,9 @@ fn main() : i32 {
     fn test_returns_owned_string_renamed_accumulator_is_not_owned() {
         assert!(!owns_its_result(
             "fn renamed(n : i32) : string {
-    let s : string = \"x\";
+    let mut s : string = \"x\";
     for (i of 0..n) { s = s + \"y\"; }
-    let t : string = s;
+    let mut t : string = s;
     return t;
 }
 fn main() : i32 {

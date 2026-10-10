@@ -25,10 +25,10 @@ class Node {
 
 fn build(n : i32) : Shared<Node> {
     let head : Shared<Node> = new shared Node(0);
-    let cur : Shared<Node> = head;
-    let i : i32 = 1;
+    let mut cur : Shared<Node> = head;
+    let mut i : i32 = 1;
     while (i < n) {
-        let node : Shared<Node> = new shared Node(i);
+        let mut node : Shared<Node> = new shared Node(i);
         node.next = cur;
         cur = node;
         i = i + 1;
@@ -37,8 +37,8 @@ fn build(n : i32) : Shared<Node> {
 }
 
 fn walk(head : Shared<Node>) : i32 {
-    let sum : i32 = 0;
-    let cur : Shared<Node> | null = head;
+    let mut sum : i32 = 0;
+    let mut cur : Shared<Node> | null = head;
     while (cur != null) {
         sum = sum + cur.v;
         cur = cur.next;

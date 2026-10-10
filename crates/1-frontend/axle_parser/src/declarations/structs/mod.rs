@@ -70,7 +70,7 @@ impl Parser {
         visibility: Visibility,
     ) -> Result<FieldModifiers, ParseError> {
         let mutability = if self.match_token(&Token::Const) {
-            Mutability::Const
+            Mutability::Immutable
         } else {
             Mutability::Mutable
         };

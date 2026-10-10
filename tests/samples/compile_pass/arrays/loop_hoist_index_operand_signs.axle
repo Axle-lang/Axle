@@ -7,7 +7,7 @@
 // induction minus a literal, and a count minus an induction.
 // Every loop must read exactly the elements the source names.
 fn window(a : i32[], d : i32, n : i32) : i32 {
-    let s : i32 = 0;
+    let mut s : i32 = 0;
     for (i of 1..n) {
         s = s + a[i + d];
     }
@@ -15,7 +15,7 @@ fn window(a : i32[], d : i32, n : i32) : i32 {
 }
 
 fn wrapped(a : i32[], n : i32, big : i32) : i32 {
-    let s : i32 = 0;
+    let mut s : i32 = 0;
     for (i of 0..n) {
         s = s + a[(i + big) + big + 2];
     }
@@ -23,7 +23,7 @@ fn wrapped(a : i32[], n : i32, big : i32) : i32 {
 }
 
 fn shifted(a : i32[], n : i32) : i32 {
-    let s : i32 = 0;
+    let mut s : i32 = 0;
     for (i of 0..n) {
         s = s + a[i + 1];
     }
@@ -31,7 +31,7 @@ fn shifted(a : i32[], n : i32) : i32 {
 }
 
 fn backward(a : i32[], n : i32) : i32 {
-    let s : i32 = 0;
+    let mut s : i32 = 0;
     for (i of 1..n) {
         s = s + a[i - 1];
     }
@@ -39,7 +39,7 @@ fn backward(a : i32[], n : i32) : i32 {
 }
 
 fn mirrored(a : i32[], n : i32) : i32 {
-    let s : i32 = 0;
+    let mut s : i32 = 0;
     for (i of 0..n) {
         s = s + a[n - 1 - i];
     }
@@ -47,7 +47,7 @@ fn mirrored(a : i32[], n : i32) : i32 {
 }
 
 fn main() : i32 {
-    let a : i32[] = malloc<i32>(16);
+    let mut a : i32[] = malloc<i32>(16);
     for (k of 0..16) {
         a[k] = k;
     }

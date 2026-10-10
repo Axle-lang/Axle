@@ -334,7 +334,7 @@ fn declare_iter_binding(ctx: &mut LowerCtx, name: &str, elem_ty: &HirType) -> ax
         Symbol {
             kind: SymbolKind::Local(id),
             ty: elem_ty.clone(),
-            mutability: Mutability::Const,
+            mutability: Mutability::Immutable,
         },
     );
     id

@@ -42,8 +42,8 @@ fn write_if(
 fn write_variable_decl(out: &mut String, program: &HirProgram, v: &HirVariableDecl, indent: usize) {
     write_indent(out, indent);
     let kw = match v.mutability {
-        Mutability::Mutable => "let",
-        Mutability::Const => "const",
+        Mutability::Mutable => "let mut",
+        Mutability::Immutable => "let",
     };
     let _ = write!(
         out,

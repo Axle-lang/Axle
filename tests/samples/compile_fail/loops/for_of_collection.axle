@@ -17,7 +17,7 @@ fn main() : i32 {
     list.add(1);
     list.add(2);
 
-    let seen = 0;
+    let mut seen = 0;
     for (v of list) {
         seen = seen + 1;
     }

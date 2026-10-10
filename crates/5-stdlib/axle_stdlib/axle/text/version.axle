@@ -35,7 +35,7 @@ use std::lang::ParseException;
  * @param byte   ASCII byte value to classify
  */
 fn __isAlnumDash(byte : i32) : bool {
-    const DASH_CHAR : i32 = 45; // '-'
+    let DASH_CHAR : i32 = 45; // '-'
     return isAlphanumeric(byte) || byte == DASH_CHAR;
 }
 
@@ -48,7 +48,7 @@ fn __isAlnumDash(byte : i32) : bool {
  * @param end     exclusive byte offset where the range ends
  */
 fn __rangeAllDigits(s : string, start : i64, end : i64) : bool {
-    const BYTE_MASK : i32 = 0xFF; // low 8 bits of a `byteAt` result
+    let BYTE_MASK : i32 = 0xFF; // low 8 bits of a `byteAt` result
     for (pos of start..end) {
         if (!isDigit(s.byteAt(pos) & BYTE_MASK)) {
             return false;
@@ -67,7 +67,7 @@ fn __rangeAllDigits(s : string, start : i64, end : i64) : bool {
  * @param srcLen   byte length of `s`
  */
 fn __headEnd(s : string, srcLen : i64) : i64 {
-    const PLUS_CHAR : i32 = 43; // '+'
+    let PLUS_CHAR : i32 = 43; // '+'
     let plus : i64 = findByte(s, 0, srcLen, PLUS_CHAR);
     if (plus < 0) { return srcLen; }
     return plus;
@@ -81,7 +81,7 @@ fn __headEnd(s : string, srcLen : i64) : i64 {
  * @param srcLen   byte length of `s`
  */
 fn __numericEnd(s : string, srcLen : i64) : i64 {
-    const DASH_CHAR : i32 = 45; // '-'
+    let DASH_CHAR : i32 = 45; // '-'
     let headEnd : i64 = __headEnd(s, srcLen);
     let dash : i64 = findByte(s, 0, headEnd, DASH_CHAR);
     if (dash < 0) { return headEnd; }
@@ -100,9 +100,9 @@ fn __numericEnd(s : string, srcLen : i64) : i64 {
  * @param end     exclusive byte offset where the identifier ends
  */
 fn __parseNumericId(s : string, start : i64, end : i64) : i64 {
-    const ZERO_CHAR : i32 = 48;       // '0'
-    const BYTE_MASK : i32 = 0xFF;     // low 8 bits of a `byteAt` result
-    const U32_MAX : i64 = 4294967295; // SemVer numeric ids are u32
+    let ZERO_CHAR : i32 = 48;       // '0'
+    let BYTE_MASK : i32 = 0xFF;     // low 8 bits of a `byteAt` result
+    let U32_MAX : i64 = 4294967295; // SemVer numeric ids are u32
 
     let len : i64 = end - start;
     if (len <= 0) { return -1; }
@@ -110,7 +110,7 @@ fn __parseNumericId(s : string, start : i64, end : i64) : i64 {
         return -1; // leading zero
     }
 
-    let value : i64 = 0;
+    let mut value : i64 = 0;
     for (pos of start..end) {
         let byte : i32 = s.byteAt(pos) & BYTE_MASK;
         if (!isDigit(byte)) { return -1; }
@@ -133,11 +133,11 @@ fn __parseNumericId(s : string, start : i64, end : i64) : i64 {
  * @param isPrerelease   true to apply the prerelease no-leading-zero rule
  */
 fn __validateIds(s : string, start : i64, end : i64, isPrerelease : bool) : bool {
-    const DOT_CHAR : i32 = 46;    // '.'
-    const ZERO_CHAR : i32 = 48;   // '0'
-    const BYTE_MASK : i32 = 0xFF; // low 8 bits of a `byteAt` result
+    let DOT_CHAR : i32 = 46;    // '.'
+    let ZERO_CHAR : i32 = 48;   // '0'
+    let BYTE_MASK : i32 = 0xFF; // low 8 bits of a `byteAt` result
 
-    let segStart : i64 = start;
+    let mut segStart : i64 = start;
     // `pos == end` closes the final segment, so iterate one past `end`.
     for (pos of start..(end + 1)) {
         if (pos == end || (s.byteAt(pos) & BYTE_MASK) == DOT_CHAR) {
@@ -146,7 +146,7 @@ fn __validateIds(s : string, start : i64, end : i64, isPrerelease : bool) : bool
                 return false; // empty identifier
             }
 
-            let allDigits : bool = true;
+            let mut allDigits : bool = true;
             for (scan of segStart..pos) {
                 let byte : i32 = s.byteAt(scan) & BYTE_MASK;
                 if (!__isAlnumDash(byte)) { return false; }
@@ -172,14 +172,14 @@ fn __validateIds(s : string, start : i64, end : i64, isPrerelease : bool) : bool
  * @param srcLen   byte length of `s`
  */
 fn __semverValid(s : string, srcLen : i64) : bool {
-    const PLUS_CHAR : i32 = 43; // '+'
-    const DASH_CHAR : i32 = 45; // '-'
-    const DOT_CHAR : i32 = 46;  // '.'
+    let PLUS_CHAR : i32 = 43; // '+'
+    let DASH_CHAR : i32 = 45; // '-'
+    let DOT_CHAR : i32 = 46;  // '.'
 
     if (srcLen == 0) { return false; }
 
     let plus : i64 = findByte(s, 0, srcLen, PLUS_CHAR);
-    let headEnd : i64 = srcLen;
+    let mut headEnd : i64 = srcLen;
     if (plus >= 0) {
         headEnd = plus;
         // Build metadata, when present and non-empty, must be a valid
@@ -193,7 +193,7 @@ fn __semverValid(s : string, srcLen : i64) : bool {
     }
 
     let dash : i64 = findByte(s, 0, headEnd, DASH_CHAR);
-    let numericEnd : i64 = headEnd;
+    let mut numericEnd : i64 = headEnd;
     if (dash >= 0) {
         numericEnd = dash;
         let preStart : i64 = dash + 1;
@@ -235,7 +235,7 @@ fn __semverValid(s : string, srcLen : i64) : bool {
  * @param which    component selector (0 major, 1 minor, 2 patch)
  */
 fn __numComponent(s : string, srcLen : i64, which : i32) : i64 {
-    const DOT_CHAR : i32 = 46; // '.'
+    let DOT_CHAR : i32 = 46; // '.'
     let numericEnd : i64 = __numericEnd(s, srcLen);
     let dot1 : i64 = findByte(s, 0, numericEnd, DOT_CHAR);
     let dot2 : i64 = findByte(s, dot1 + 1, numericEnd, DOT_CHAR);
@@ -258,13 +258,13 @@ fn __numComponent(s : string, srcLen : i64, which : i32) : i64 {
  * @param end     exclusive byte offset where the slice ends
  */
 fn __substr(s : string, start : i64, end : i64) : string {
-    const BYTE_MASK : i32 = 0xFF; // low 8 bits of a `byteAt` result
+    let BYTE_MASK : i32 = 0xFF; // low 8 bits of a `byteAt` result
 
     let len : i64 = end - start;
     if (len <= 0) { return ""; }
 
     let bufferStore : i8[] = malloc<i8>(len);
-    let buffer : ptr<i8> = bufferPtr(bufferStore);
+    let mut buffer : ptr<i8> = bufferPtr(bufferStore);
 
     for (i of (0 as i64)..len) {
         unsafe {
@@ -331,10 +331,10 @@ fn __cmpPreRanges(
     bStart : i64,
     bEnd : i64
 ) : i32 {
-    const DOT_CHAR : i32 = 46; // '.'
+    let DOT_CHAR : i32 = 46; // '.'
 
-    let ai : i64 = aStart;
-    let bi : i64 = bStart;
+    let mut ai : i64 = aStart;
+    let mut bi : i64 = bStart;
     // Walks both id lists in lockstep until one ends — unbounded step,
     // so this stays a `while`.
     while (true) {
@@ -344,9 +344,9 @@ fn __cmpPreRanges(
         if (aHas && !bHas) { return 1; }
         if (!aHas && bHas) { return -1; }
 
-        let aIdEnd : i64 = findByte(a, ai, aEnd, DOT_CHAR);
+        let mut aIdEnd : i64 = findByte(a, ai, aEnd, DOT_CHAR);
         if (aIdEnd < 0) { aIdEnd = aEnd; }
-        let bIdEnd : i64 = findByte(b, bi, bEnd, DOT_CHAR);
+        let mut bIdEnd : i64 = findByte(b, bi, bEnd, DOT_CHAR);
         if (bIdEnd < 0) { bIdEnd = bEnd; }
 
         let ordering : i32 = __cmpPreId(a, ai, aIdEnd, b, bi, bIdEnd);
@@ -406,7 +406,7 @@ fn versionPatch(v : string) : i32 ! ParseException {
  * @param v   SemVer string to extract the prerelease tag from
  */
 fn versionPrerelease(v : string) : string ! ParseException {
-    const DASH_CHAR : i32 = 45; // '-'
+    let DASH_CHAR : i32 = 45; // '-'
     let srcLen : i64 = v.byteLength;
     if (!__semverValid(v, srcLen)) {
         throw ParseException("versionPrerelease: invalid version");
@@ -424,7 +424,7 @@ fn versionPrerelease(v : string) : string ! ParseException {
  * @param v   SemVer string to extract the build metadata from
  */
 fn versionBuild(v : string) : string ! ParseException {
-    const PLUS_CHAR : i32 = 43; // '+'
+    let PLUS_CHAR : i32 = 43; // '+'
     let srcLen : i64 = v.byteLength;
     if (!__semverValid(v, srcLen)) {
         throw ParseException("versionBuild: invalid version");
@@ -454,7 +454,7 @@ fn versionIsValid(v : string) : bool {
  * @param b   right-hand SemVer version to compare
  */
 fn versionCompare(a : string, b : string) : i32 ! ParseException {
-    const DASH_CHAR : i32 = 45; // '-'
+    let DASH_CHAR : i32 = 45; // '-'
 
     let lenA : i64 = a.byteLength;
     let lenB : i64 = b.byteLength;

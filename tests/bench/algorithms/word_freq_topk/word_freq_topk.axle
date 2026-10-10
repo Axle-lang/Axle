@@ -36,8 +36,8 @@ fn main() : i32 {
     let K : i64 = 10;
 
     // The vocabulary — one owned string per index, built once.
-    let words : string[] = malloc<string>(200000);
-    let p : i64 = 0;
+    let mut words : string[] = malloc<string>(200000);
+    let mut p : i64 = 0;
     while (p < V) {
         words[p] = p.toString();
         p = p + 1;
@@ -47,11 +47,11 @@ fn main() : i32 {
 
     // Vocabulary indices in first-seen order — the map cannot be walked,
     // so the top-K phase needs this list. Every language keeps it.
-    let seen : i64[200000] = i64[200000];
-    let nseen : i64 = 0;
+    let mut seen : i64[200000] = i64[200000];
+    let mut nseen : i64 = 0;
 
-    let seed : i64 = 12345;
-    let t : i64 = 0;
+    let mut seed : i64 = 12345;
+    let mut t : i64 = 0;
     while (t < T) {
         seed = (seed * 48271) % 2147483647;
         let u : i64 = seed % V;
@@ -68,14 +68,14 @@ fn main() : i32 {
     }
 
     // Top-K by repeated max-scan; `taken` retires a winner between rounds.
-    let taken : bool[200000] = bool[200000];
-    let top1 : i64 = 0;
-    let top_sum : i64 = 0;
-    let k : i64 = 0;
+    let mut taken : bool[200000] = bool[200000];
+    let mut top1 : i64 = 0;
+    let mut top_sum : i64 = 0;
+    let mut k : i64 = 0;
     while (k < K) {
-        let best_count : i64 = -1;
-        let best_idx : i64 = 0;
-        let i : i64 = 0;
+        let mut best_count : i64 = -1;
+        let mut best_idx : i64 = 0;
+        let mut i : i64 = 0;
         while (i < nseen) {
             let vi : i64 = seen[i];
             if (!taken[vi]) {

@@ -2,14 +2,14 @@
 // Sum of the digits of 100!, via a little-endian decimal big-integer.
 
 fn main() : void {
-    let digit : i32[300] = i32[300];
+    let mut digit : i32[300] = i32[300];
     digit[0] = 1;
-    let len : i32 = 1;
+    let mut len : i32 = 1;
 
-    let m : i32 = 2;
+    let mut m : i32 = 2;
     while (m <= 100) {
-        let carry : i32 = 0;
-        let j : i32 = 0;
+        let mut carry : i32 = 0;
+        let mut j : i32 = 0;
         while (j < len) {
             let v : i32 = digit[j] * m + carry;
             digit[j] = v % 10;
@@ -24,8 +24,8 @@ fn main() : void {
         m = m + 1;
     }
 
-    let sum : i32 = 0;
-    let k : i32 = 0;
+    let mut sum : i32 = 0;
+    let mut k : i32 = 0;
     while (k < len) {
         sum = sum + digit[k];
         k = k + 1;

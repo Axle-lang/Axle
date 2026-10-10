@@ -26,11 +26,11 @@
 //  3 — writing through `a` was visible through `b` (one storage, not two)
 
 fn main() : i32 {
-    let a = malloc<i64>(4);
+    let mut a = malloc<i64>(4);
     a[0] = 11;
     let b = a;
 
-    let c = malloc<i64>(4);
+    let mut c = malloc<i64>(4);
     c[0] = 22;
     a = c;
 

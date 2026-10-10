@@ -1,4 +1,4 @@
-//! Unused / prefer-const lints + the `let`→`const` quick fix.
+//! Unused / unused-`mut` lints + the drop-the-`mut` quick fix.
 
 use tower_lsp::lsp_types::{
     CodeActionContext, CodeActionOrCommand, CodeActionParams, Diagnostic, NumberOrString,
@@ -37,20 +37,31 @@ fn flags_unused_param() {
 }
 
 #[test]
-fn prefers_const_for_unmutated_let() {
-    let ls = lints_of("fn main() : i32 { let x = 1; return x; }");
+fn flags_mut_that_is_never_written() {
+    let ls = lints_of("fn main() : i32 { let mut x = 1; return x; }");
     assert!(
-        has(&ls, lints::PREFER_CONST, "`x`"),
-        "an unmutated let should suggest const"
+        has(&ls, lints::UNUSED_MUT, "`x`"),
+        "a `mut` nothing writes should be reported"
     );
 }
 
 #[test]
-fn reassigned_let_is_neither_unused_nor_const() {
-    let ls = lints_of("fn main() : i32 { let x = 1; x = 2; return x; }");
+fn a_plain_let_is_never_flagged_as_unused_mut() {
+    // `let x` carries no marker to drop: reporting it would offer a fix that
+    // rewrites the source to itself.
+    let ls = lints_of("fn main() : i32 { let x = 1; return x; }");
+    assert!(
+        !has(&ls, lints::UNUSED_MUT, "`x`"),
+        "an immutable binding has no `mut` to drop"
+    );
+}
+
+#[test]
+fn written_mut_is_not_flagged() {
+    let ls = lints_of("fn main() : i32 { let mut x = 1; x = 2; return x; }");
     assert!(
         !ls.iter().any(|l| l.message.contains("`x`")),
-        "a used, reassigned let must not be flagged: {:?}",
+        "a written `mut` must not be flagged: {:?}",
         ls.iter().map(|l| &l.message).collect::<Vec<_>>()
     );
 }
@@ -65,15 +76,15 @@ fn underscore_prefix_silences_unused() {
 }
 
 #[test]
-fn prefer_const_action_rewrites_let_to_const() {
-    let src = "fn main() : i32 { let x = 1; return x; }";
+fn drop_mut_action_rewrites_let_mut_to_let() {
+    let src = "fn main() : i32 { let mut x = 1; return x; }";
     let mut doc = Document::new(src, 1);
     doc.report = Some(analyze_once(src, PATH));
     let uri: Url = "file:///tmp/scratch.axle".parse().unwrap();
-    let xcol = (src.find("let x").unwrap() + 4) as u32;
+    let xcol = (src.find("mut x").unwrap() + 4) as u32;
     let diag = Diagnostic {
         range: Range::new(Position::new(0, xcol), Position::new(0, xcol + 1)),
-        code: Some(NumberOrString::String(lints::PREFER_CONST.to_string())),
+        code: Some(NumberOrString::String(lints::UNUSED_MUT.to_string())),
         ..Default::default()
     };
     let params = CodeActionParams {
@@ -88,19 +99,21 @@ fn prefer_const_action_rewrites_let_to_const() {
         partial_result_params: PartialResultParams::default(),
     };
     let actions = code_actions::actions(&doc, &params);
-    let edit_new_text = actions.iter().find_map(|a| match a {
-        CodeActionOrCommand::CodeAction(ca) if ca.title.contains("const") => ca
+    let edit = actions.iter().find_map(|a| match a {
+        CodeActionOrCommand::CodeAction(ca) if ca.title.contains("Drop the `mut`") => ca
             .edit
             .as_ref()
             .and_then(|e| e.changes.as_ref())
             .and_then(|c| c.values().next())
             .and_then(|edits| edits.first())
-            .map(|te| te.new_text.clone()),
+            .cloned(),
         _ => None,
     });
-    assert_eq!(
-        edit_new_text.as_deref(),
-        Some("const"),
-        "expected a let→const quick fix"
-    );
+    let edit = edit.expect("expected a drop-the-`mut` quick fix");
+    assert_eq!(edit.new_text, "let ");
+    // Applied to the line, the edit leaves one space between `let` and the name.
+    let start = edit.range.start.character as usize;
+    let end = edit.range.end.character as usize;
+    let applied = format!("{}{}{}", &src[..start], edit.new_text, &src[end..]);
+    assert_eq!(applied, "fn main() : i32 { let x = 1; return x; }");
 }

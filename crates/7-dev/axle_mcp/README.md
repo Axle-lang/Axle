@@ -95,11 +95,11 @@ resolved binding id (not text), so it never confuses `x` with `xs` / `max`:
 `name` resolves to a local, then a param (scoped to `fn`), else a program-wide
 global. A global has no writable lvalue, so its spy reports read sites only.
 The spy compiles without `const_fold`, which replaces every read of an integer
-`const` with its value: the sites it reports are the ones the source wrote.
+binding with its value: the sites it reports are the ones the source wrote.
 The summary's `locals_immutable` count and a binding's `mutable:false` both mean
-*sema-proven never reassigned* (`slot_class`), not the source `const` keyword —
-the keyword is checked (E0004) then dropped at lowering; read it from `axle_ast`
-(`mutability: "const"|"let"`) when the source form is what you need.
+*sema-proven never reassigned* (`slot_class`), not the source spelling — which
+is checked (E0004) then dropped at lowering; read it from `axle_ast`
+(`mutability: "let"|"let mut"`) when the source form is what you need.
 
 ### Input model
 

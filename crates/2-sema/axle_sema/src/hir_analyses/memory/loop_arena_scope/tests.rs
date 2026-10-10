@@ -109,7 +109,7 @@ fn arena_alloc_bound_to_body_local_qualifies() {
             name: "p".into(),
             ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
             init: Some(mk_arena_alloc()),
-            mutability: Mutability::Const,
+            mutability: Mutability::Immutable,
         }),
         sp(),
     );
@@ -164,7 +164,7 @@ fn test_for_of_arena_alloc_bound_to_body_local_qualifies() {
             name: "p".into(),
             ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
             init: Some(mk_arena_alloc()),
-            mutability: Mutability::Const,
+            mutability: Mutability::Immutable,
         }),
         sp(),
     );
@@ -229,7 +229,7 @@ fn nested_loop_with_arena_alloc_disqualifies_outer() {
             name: "q".into(),
             ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
             init: Some(mk_arena_alloc()),
-            mutability: Mutability::Const,
+            mutability: Mutability::Immutable,
         }),
         sp(),
     );
@@ -249,7 +249,7 @@ fn nested_loop_with_arena_alloc_disqualifies_outer() {
             name: "p".into(),
             ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
             init: Some(mk_arena_alloc()),
-            mutability: Mutability::Const,
+            mutability: Mutability::Immutable,
         }),
         sp(),
     );
@@ -408,7 +408,7 @@ fn return_in_body_disqualifies() {
             name: "p".into(),
             ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
             init: Some(mk_arena_alloc()),
-            mutability: Mutability::Const,
+            mutability: Mutability::Immutable,
         }),
         sp(),
     );
@@ -458,7 +458,7 @@ fn auto_promoted_arena_smuggled_to_outer_local_disqualifies() {
             name: "cur".into(),
             ty: heap_ty.clone(),
             init: Some(auto_alloc),
-            mutability: Mutability::Const,
+            mutability: Mutability::Immutable,
         }),
         sp(),
     );
@@ -522,7 +522,7 @@ fn test_arena_alloc_passed_as_call_arg_disqualifies() {
             name: "p".into(),
             ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
             init: Some(mk_arena_alloc()),
-            mutability: Mutability::Const,
+            mutability: Mutability::Immutable,
         }),
         sp(),
     );
@@ -576,7 +576,7 @@ fn test_throw_in_body_disqualifies() {
             name: "p".into(),
             ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
             init: Some(mk_arena_alloc()),
-            mutability: Mutability::Const,
+            mutability: Mutability::Immutable,
         }),
         sp(),
     );
@@ -637,7 +637,7 @@ fn test_arena_alloc_assigned_through_field_lvalue_disqualifies() {
             name: "p".into(),
             ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
             init: Some(mk_arena_alloc()),
-            mutability: Mutability::Const,
+            mutability: Mutability::Immutable,
         }),
         sp(),
     );

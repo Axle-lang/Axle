@@ -7,11 +7,11 @@ fn main() : void {
 
     // Primes up to sqrt(limit) ~ 7071 cover every usable base.
     let bound : i32 = 7072;
-    let composite : bool[7072] = bool[7072];
-    let i : i32 = 2;
+    let mut composite : bool[7072] = bool[7072];
+    let mut i : i32 = 2;
     while (i * i < bound) {
         if (!composite[i]) {
-            let j : i32 = i * i;
+            let mut j : i32 = i * i;
             while (j < bound) {
                 composite[j] = true;
                 j = j + i;
@@ -19,9 +19,9 @@ fn main() : void {
         }
         i = i + 1;
     }
-    let primes : i32[1000] = i32[1000];
-    let np : i32 = 0;
-    let p : i32 = 2;
+    let mut primes : i32[1000] = i32[1000];
+    let mut np : i32 = 0;
+    let mut p : i32 = 2;
     while (p < bound) {
         if (!composite[p]) {
             primes[np] = p;
@@ -30,20 +30,20 @@ fn main() : void {
         p = p + 1;
     }
 
-    let reachable : bool[50000000] = bool[50000000];
-    let a : i32 = 0;
+    let mut reachable : bool[50000000] = bool[50000000];
+    let mut a : i32 = 0;
     while (a < np) {
         let sq : i32 = primes[a] * primes[a];
         if (sq >= limit) {
             break;
         }
-        let b : i32 = 0;
+        let mut b : i32 = 0;
         while (b < np) {
             let cube : i32 = primes[b] * primes[b] * primes[b];
             if (sq + cube >= limit) {
                 break;
             }
-            let c : i32 = 0;
+            let mut c : i32 = 0;
             while (c < np) {
                 let q : i32 = primes[c];
                 let fourth : i32 = q * q * q * q;
@@ -59,8 +59,8 @@ fn main() : void {
         a = a + 1;
     }
 
-    let count : i32 = 0;
-    let k : i32 = 0;
+    let mut count : i32 = 0;
+    let mut k : i32 = 0;
     while (k < limit) {
         if (reachable[k]) {
             count = count + 1;

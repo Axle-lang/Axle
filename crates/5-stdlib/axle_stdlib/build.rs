@@ -837,7 +837,7 @@ fn prediscover_stdlib_classes(
                 // without the export a sibling needing the value copied it —
                 // the drift a constant exists to prevent.
                 DeclarationKind::Variable(v)
-                    if v.mutability == Mutability::Const
+                    if v.mutability == Mutability::Immutable
                         && matches!(decl.visibility, axle_ast::Visibility::Public) =>
                 {
                     if let Some(export) = const_export(&m.module_path, v) {

@@ -31,8 +31,8 @@ class Keeper {
 
 fn main() : i32 {
     let k : Keeper = new Keeper();
-    let arr : string[] = malloc<string>(4);
-    let i : i64 = 0;
+    let mut arr : string[] = malloc<string>(4);
+    let mut i : i64 = 0;
     while (i < 4) {
         arr[i] = (i + 100).toString();
         i = i + 1;

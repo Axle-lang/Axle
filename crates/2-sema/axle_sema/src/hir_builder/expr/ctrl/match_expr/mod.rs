@@ -137,12 +137,7 @@ fn check_exhaustiveness(
     span: Span,
 ) {
     if matches!(scrutinee_ty, HirType::Error)
-        || is_match_exhaustive(
-            arms,
-            scrutinee_ty,
-            &ctx.fn_ctx.const_bool_locals,
-            &ctx.program.globals,
-        )
+        || is_match_exhaustive(arms, scrutinee_ty, &ctx.program.globals)
     {
         return;
     }
@@ -267,7 +262,6 @@ fn literal_keys(pat: &HirPattern) -> Option<Vec<LiteralKey>> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
 
     use axle_ast::pattern::Pattern as AstPattern;
     use axle_ast::{Expression, ExpressionKind, NodeId};
@@ -542,12 +536,7 @@ mod tests {
             ),
             span: sp(),
         };
-        assert!(is_match_exhaustive(
-            &[arm],
-            &HirType::I32,
-            &HashMap::new(),
-            &[]
-        ));
+        assert!(is_match_exhaustive(&[arm], &HirType::I32, &[]));
         // A plain literal-only or-pattern stays refutable.
         let refutable = HirPattern::Or(vec![HirPattern::IntLiteral(1), HirPattern::IntLiteral(2)]);
         assert!(!pattern_is_irrefutable(&refutable, &HirType::I32));
@@ -816,8 +805,7 @@ mod tests {
     fn module_const_bools_prove_bool_coverage() {
         // `const YES : bool = true; const NO : bool = false;` at module level
         // lower to `Global`s whose value the pre-pass evaluated; a match
-        // naming both proves `true` and `false` without a `_` arm, the same
-        // answer a pair of function-local consts gets through `const_bools`.
+        // naming both proves `true` and `false` without a `_` arm.
         let globals = [
             HirGlobal {
                 id: GlobalId::new(0),
@@ -854,19 +842,9 @@ mod tests {
             span: sp(),
         };
         let both = [const_arm(0), const_arm(1)];
-        assert!(is_match_exhaustive(
-            &both,
-            &HirType::Bool,
-            &HashMap::new(),
-            &globals
-        ));
+        assert!(is_match_exhaustive(&both, &HirType::Bool, &globals));
         let one = [const_arm(0)];
-        assert!(!is_match_exhaustive(
-            &one,
-            &HirType::Bool,
-            &HashMap::new(),
-            &globals
-        ));
+        assert!(!is_match_exhaustive(&one, &HirType::Bool, &globals));
     }
 
     #[test]

@@ -48,7 +48,7 @@ fn array_releases(program: &HirProgram, function: &str) -> usize {
 }
 
 const SUM: &str = "fn sum(a : i32[]) : i32 {
-    let t : i32 = 0;
+    let mut t : i32 = 0;
     for (i of 0..a.length) { t = t + a[i]; }
     return t;
 }
@@ -60,7 +60,7 @@ const SUM: &str = "fn sum(a : i32[]) : i32 {
 fn test_handover_buffer_last_used_by_the_launch_is_transferred() {
     let src = format!(
         "{SUM}fn start(n : i32) : Future<i32> {{
-    let a : i32[] = malloc<i32>(n);
+    let mut a : i32[] = malloc<i32>(n);
     for (i of 0..n) {{ a[i] = 1; }}
     return spawn sum(a);
 }}
@@ -88,9 +88,9 @@ fn test_handover_buffer_last_used_by_the_launch_is_transferred() {
 fn test_handover_buffer_read_after_the_launch_stays_with_the_frame() {
     let src = format!(
         "{SUM}fn start(n : i32) : i32 {{
-    let a : i32[] = malloc<i32>(n);
+    let mut a : i32[] = malloc<i32>(n);
     a[0] = 1;
-    let f : Future<i32> = spawn sum(a);
+    let mut f : Future<i32> = spawn sum(a);
     let r : i32 = await f;
     return r + a[0];
 }}
@@ -115,7 +115,7 @@ fn test_handover_shared_name_is_co_owned_and_raised() {
     let src = "class Cell { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
 fn read(c : Shared<Cell>) : i32 { return c.v; }
 fn start() : Future<i32> {
-    let c : Shared<Cell> = new shared Cell(4);
+    let mut c : Shared<Cell> = new shared Cell(4);
     return spawn read(c);
 }
 ";
@@ -139,8 +139,8 @@ fn test_handover_stdlib_handle_is_abandoned_by_the_frame() {
     let src = "use std::concurrent::AtomicI32;
 fn bump(a : AtomicI32) : i32 { return a.incrementAndGet(); }
 fn start() : Future<i32> {
-    let a : AtomicI32 = new AtomicI32(1);
-    let f : Future<i32> = spawn bump(a);
+    let mut a : AtomicI32 = new AtomicI32(1);
+    let mut f : Future<i32> = spawn bump(a);
     a.incrementAndGet();
     return f;
 }
@@ -172,7 +172,7 @@ fn owns_string(program: &HirProgram, function: &str, name: &str) -> bool {
 fn test_handover_string_last_used_by_the_launch_is_transferred() {
     let src = "fn measure(s : string) : i32 { return s.length; }
 fn start(x : string) : Future<i32> {
-    let s : string = x + \"!\";
+    let mut s : string = x + \"!\";
     return spawn measure(s);
 }
 ";
@@ -207,8 +207,8 @@ fn test_handover_argument_of_an_alias_returning_target_stays_with_the_frame() {
     let src = format!(
         "{HOLDER}fn start() : i32 {{
     let h : Holder = makeHolder();
-    let f : Future<Node> = spawn child(h);
-    let n : Node = await f;
+    let mut f : Future<Node> = spawn child(h);
+    let mut n : Node = await f;
     return n.v;
 }}
 "
@@ -230,8 +230,8 @@ fn test_handover_awaited_alias_is_not_handed_on() {
     let src = format!(
         "{HOLDER}fn start() : i32 {{
     let h : Holder = makeHolder();
-    let f : Future<Node> = spawn child(h);
-    let n : Node = await f;
+    let mut f : Future<Node> = spawn child(h);
+    let mut n : Node = await f;
     let g : Future<i32> = spawn readNode(n);
     let r : i32 = await g;
     return r + h.n.v;
@@ -292,7 +292,7 @@ fn test_handover_thread_array_result_is_walked_by_the_worker() {
 use std::lang::IllegalStateException;
 fn mk(v : i32) : i32[] { return [v, v + 1]; }
 fn start() : i32 ! IllegalStateException {
-    let t : Thread = Thread::run(mk, 1);
+    let mut t : Thread = Thread::run(mk, 1);
     t.join();
     return 0;
 }
@@ -313,8 +313,8 @@ fn test_handover_thread_result_of_an_alias_returning_entry_is_not_walked() {
 use std::lang::IllegalStateException;
 fn same(a : i32[]) : i32[] { return a; }
 fn start() : i32 ! IllegalStateException {
-    let a : i32[] = [1, 2];
-    let t : Thread = Thread::run(same, a);
+    let mut a : i32[] = [1, 2];
+    let mut t : Thread = Thread::run(same, a);
     t.join();
     return a[0];
 }

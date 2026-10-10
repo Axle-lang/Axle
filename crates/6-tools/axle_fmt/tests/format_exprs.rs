@@ -129,8 +129,8 @@ fn test_cast_and_type_check_keep_one_leading_space() {
 #[test]
 fn test_address_of_and_dereference_render_tight() {
     assert_formats(
-        "fn f() : void { let x = 1; let p = &x; let y = *p; }\n",
-        "fn f() : void {\n    let x = 1;\n    let p = &x;\n    let y = *p;\n}\n",
+        "fn f() : void { let x = 1; let mut p = &x; let y = *p; }\n",
+        "fn f() : void {\n    let x = 1;\n    let mut p = &x;\n    let y = *p;\n}\n",
     );
 }
 
@@ -153,16 +153,16 @@ fn test_catch_expr_binds_the_whole_preceding_expression() {
 #[test]
 fn test_spawn_and_await_keep_one_space_before_operand() {
     assert_formats(
-        "fn f() : void { let t = spawn work(); let r = await t; }\n",
-        "fn f() : void {\n    let t = spawn work();\n    let r = await t;\n}\n",
+        "fn f() : void { let mut t = spawn work(); let r = await t; }\n",
+        "fn f() : void {\n    let mut t = spawn work();\n    let r = await t;\n}\n",
     );
 }
 
 #[test]
 fn test_async_block_expression() {
     assert_formats(
-        "fn f() : void { let b = async { return 1; }; }\n",
-        "fn f() : void {\n    let b = async {\n        return 1;\n    };\n}\n",
+        "fn f() : void { let mut b = async { return 1; }; }\n",
+        "fn f() : void {\n    let mut b = async {\n        return 1;\n    };\n}\n",
     );
 }
 
@@ -181,36 +181,36 @@ fn test_lambda_expression_and_block_body() {
 #[test]
 fn test_malloc_typed_and_untyped() {
     assert_formats(
-        "fn f() : void { let p = malloc<i32>(10); }\n",
-        "fn f() : void {\n    let p = malloc<i32>(10);\n}\n",
+        "fn f() : void { let mut p = malloc<i32>(10); }\n",
+        "fn f() : void {\n    let mut p = malloc<i32>(10);\n}\n",
     );
 }
 
 #[test]
 fn test_array_repeat_zero_init_and_explicit_fill() {
     assert_formats(
-        "fn f() : void { let a = bool[8]; }\n",
-        "fn f() : void {\n    let a = bool[8];\n}\n",
+        "fn f() : void { let mut a = bool[8]; }\n",
+        "fn f() : void {\n    let mut a = bool[8];\n}\n",
     );
     assert_formats(
-        "fn f() : void { let a = i32[100](-1); }\n",
-        "fn f() : void {\n    let a = i32[100](-1);\n}\n",
+        "fn f() : void { let mut a = i32[100](-1); }\n",
+        "fn f() : void {\n    let mut a = i32[100](-1);\n}\n",
     );
 }
 
 #[test]
 fn test_tuple_init_and_tuple_access() {
     assert_formats(
-        "fn f() : void { let t = (1,2,3); let a = t.0; }\n",
-        "fn f() : void {\n    let t = (1, 2, 3);\n    let a = t.0;\n}\n",
+        "fn f() : void { let mut t = (1,2,3); let mut a = t.0; }\n",
+        "fn f() : void {\n    let mut t = (1, 2, 3);\n    let mut a = t.0;\n}\n",
     );
 }
 
 #[test]
 fn test_empty_array_literal() {
     assert_formats(
-        "fn f() : void { let a : i32[] = []; }\n",
-        "fn f() : void {\n    let a : i32[] = [];\n}\n",
+        "fn f() : void { let mut a : i32[] = []; }\n",
+        "fn f() : void {\n    let mut a : i32[] = [];\n}\n",
     );
 }
 
@@ -266,9 +266,9 @@ fn test_array_literal_wraps_one_per_line_when_overflowing() {
         max_line_width: 40,
         ..Default::default()
     };
-    let src = "fn f() : void { let a = [alpha1111, beta2222, gamma3333, delta4444, epsilon555, zeta6666]; }\n";
+    let src = "fn f() : void { let mut a = [alpha1111, beta2222, gamma3333, delta4444, epsilon555, zeta6666]; }\n";
     let out = format_source(src, &cfg).expect("format");
-    let expected = "fn f() : void {\n    let a = [\n        alpha1111,\n        beta2222,\n        gamma3333,\n        delta4444,\n        epsilon555,\n        zeta6666,\n    ];\n}\n";
+    let expected = "fn f() : void {\n    let mut a = [\n        alpha1111,\n        beta2222,\n        gamma3333,\n        delta4444,\n        epsilon555,\n        zeta6666,\n    ];\n}\n";
     assert_eq!(out, expected);
     assert_eq!(
         format_source(&out, &cfg).expect("reformat"),
@@ -283,9 +283,9 @@ fn test_struct_literal_wraps_one_field_per_line_when_overflowing() {
         max_line_width: 40,
         ..Default::default()
     };
-    let src = "fn f() : void { let p = Point{xxxxxxxxxx:1,yyyyyyyyyy:2,zzzzzzzzzz:3}; }\n";
+    let src = "fn f() : void { let mut p = Point{xxxxxxxxxx:1,yyyyyyyyyy:2,zzzzzzzzzz:3}; }\n";
     let out = format_source(src, &cfg).expect("format");
-    let expected = "fn f() : void {\n    let p = Point {\n        xxxxxxxxxx: 1,\n        yyyyyyyyyy: 2,\n        zzzzzzzzzz: 3,\n    };\n}\n";
+    let expected = "fn f() : void {\n    let mut p = Point {\n        xxxxxxxxxx: 1,\n        yyyyyyyyyy: 2,\n        zzzzzzzzzz: 3,\n    };\n}\n";
     assert_eq!(out, expected);
     assert_eq!(format_source(&out, &cfg).expect("reformat"), out);
 }

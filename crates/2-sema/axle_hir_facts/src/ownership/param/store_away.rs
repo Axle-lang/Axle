@@ -628,7 +628,7 @@ fn keep(bx : Box, xs : i64[]) : void {
     }
 }
 fn main() : void {
-    let buf : i64[] = malloc<i64>(2);
+    let mut buf : i64[] = malloc<i64>(2);
     let h = new Holder(buf);
 }
 ";
@@ -673,7 +673,7 @@ fn main() : void {
     constructor(data : i64[]) { self.data = data; }
 }
 fn keep(bx : Box, xs : i64[]) : void {
-    let t : i64[] = xs;
+    let mut t : i64[] = xs;
     bx.data = t;
 }
 ";
@@ -694,8 +694,8 @@ fn keep(bx : Box, xs : i64[]) : void {
     constructor(data : i64[]) { self.data = data; }
 }
 fn keep(bx : Box, xs : i64[]) : void {
-    let a : i64[] = xs;
-    let b : i64[] = a;
+    let mut a : i64[] = xs;
+    let mut b : i64[] = a;
     bx.data = b;
 }
 ";
@@ -799,7 +799,7 @@ fn make(xs : i64[]) : Holder {
     return new Holder(xs, 3);
 }
 fn main() : void {
-    let a : i64[] = malloc<i64>(2);
+    let mut a : i64[] = malloc<i64>(2);
     let h = make(a);
 }
 ";
@@ -1029,7 +1029,7 @@ fn forward(h : Holder) : Future<i64> { return start(h); }
     #[test]
     fn test_build_a_trait_slot_callee_retains_the_argument() {
         let program = analyze_code(
-            "trait Sink {\n    fn take(mut self, xs : i64[]);\n}\nclass Box : Sink {\n    data : i64[];\n    constructor() {\n        self.data = malloc<i64>(1);\n    }\n    fn take(mut self, xs : i64[]) {\n        self.data = xs;\n    }\n}\nfn mid(s : Sink, xs : i64[]) {\n    s.take(xs);\n}\nfn main() : i32 {\n    let a : i64[] = malloc<i64>(4);\n    let b : Box = new Box();\n    mid(b, a);\n    return 0;\n}\n",
+            "trait Sink {\n    fn take(mut self, xs : i64[]);\n}\nclass Box : Sink {\n    data : i64[];\n    constructor() {\n        self.data = malloc<i64>(1);\n    }\n    fn take(mut self, xs : i64[]) {\n        self.data = xs;\n    }\n}\nfn mid(s : Sink, xs : i64[]) {\n    s.take(xs);\n}\nfn main() : i32 {\n    let mut a : i64[] = malloc<i64>(4);\n    let mut b : Box = new Box();\n    mid(b, a);\n    return 0;\n}\n",
         )
         .expect("the guard program analyses");
         let row = stored_params(&program, "mid");
@@ -1046,7 +1046,7 @@ fn forward(h : Holder) : Future<i64> { return start(h); }
     #[test]
     fn test_build_a_named_callee_that_only_reads_retains_nothing() {
         let program = analyze_code(
-            "fn peek(xs : i64[]) : i64 {\n    return xs[0];\n}\nfn mid(xs : i64[]) : i64 {\n    return peek(xs);\n}\nfn main() : i32 {\n    let a : i64[] = malloc<i64>(4);\n    return mid(a) as i32;\n}\n",
+            "fn peek(xs : i64[]) : i64 {\n    return xs[0];\n}\nfn mid(xs : i64[]) : i64 {\n    return peek(xs);\n}\nfn main() : i32 {\n    let mut a : i64[] = malloc<i64>(4);\n    return mid(a) as i32;\n}\n",
         )
         .expect("the guard program analyses");
         assert_eq!(stored_params(&program, "mid"), vec![false]);

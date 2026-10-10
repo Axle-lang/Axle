@@ -318,7 +318,7 @@ fn test_owned_param_consumed_twice_rejected() {
 /// T9: `mut` parameter never mutated → diagnostic.
 #[test]
 fn test_mut_param_never_mutated_rejected() {
-    let result = analyze_code("fn f(mut x : i32) : void { let a : i32 = x; }");
+    let result = analyze_code("fn f(mut x : i32) : void { let mut a : i32 = x; }");
     assert!(result.is_err(), "expected mut warning, got {:?}", result);
     let errs = result.unwrap_err();
     assert!(
@@ -382,7 +382,7 @@ fn test_duplicate_param_names_emit_one_error() {
 /// G2: using an `own` parameter exactly once is fine.
 #[test]
 fn test_owned_param_used_once_ok() {
-    let result = analyze_code("fn take(own x : i32) : void { let a : i32 = x; }");
+    let result = analyze_code("fn take(own x : i32) : void { let mut a : i32 = x; }");
     assert!(result.is_ok(), "expected ok, got {:?}", result);
 }
 
@@ -394,8 +394,9 @@ fn test_resolved_type_populated_on_identifier() {
     // read to inspect, so it would pass or fail on the folder's reach rather
     // than on type resolution. `b` is read by the return so DCE keeps both
     // decls alive.
-    let tp = analyze_code("fn f(n : i32) : i32 { let a : i32 = n; let b : i32 = a; return b; }")
-        .unwrap();
+    let tp =
+        analyze_code("fn f(n : i32) : i32 { let mut a : i32 = n; let mut b : i32 = a; return b; }")
+            .unwrap();
     // In HIR, reading a local is `HirExprKind::Local`. Find the one
     // referencing `a` (the read, not the decl).
     let id = find_hir_expr(&tp, &|e| matches!(e.kind, HirExprKind::Local(_)))
@@ -479,7 +480,7 @@ fn test_shared_binding_emits_refcount_dec_at_scope_exit() {
     let src = "
         class Cell { pub(file) value : i32 }
         fn use_shared() : void {
-            let c : Shared<Cell> = new shared Cell(7);
+            let mut c : Shared<Cell> = new shared Cell(7);
         }
     ";
     let tp = analyze_code(src).unwrap();
@@ -505,8 +506,8 @@ fn test_shared_alias_balances_inc_and_dec() {
     let src = "
         class Cell { pub(file) value : i32 }
         fn alias_shared() : void {
-            let p : Shared<Cell> = new shared Cell(1);
-            let q : Shared<Cell> = p;
+            let mut p : Shared<Cell> = new shared Cell(1);
+            let mut q : Shared<Cell> = p;
         }
     ";
     let tp = analyze_code(src).unwrap();
@@ -537,8 +538,8 @@ fn test_break_emits_cleanup_for_shared_binding() {
     let src = "
         class Cell { pub(file) value : i32 }
         fn loop_break() : void {
-            for (let i : i32 = 0; i < 10; i = i + 1) {
-                let c : Shared<Cell> = new shared Cell(i);
+            for (let mut i : i32 = 0; i < 10; i = i + 1) {
+                let mut c : Shared<Cell> = new shared Cell(i);
                 if (i > 5) { break; }
             }
         }
@@ -573,7 +574,7 @@ fn test_shared_self_assign_emits_inc_before_dec() {
     let src = "
         class Cell { pub(file) value : i32 }
         fn self_assign() : i32 {
-            let p : Shared<Cell> = new shared Cell(1);
+            let mut p : Shared<Cell> = new shared Cell(1);
             p = p;
             return p.value;
         }
@@ -615,7 +616,7 @@ fn test_throwing_call_with_live_owned_local_is_stamped_for_unwind() {
             throw ArithmeticException(\"boom\");
         }
         fn holder() : void ! ArithmeticException {
-            let buf : i32[] = malloc<i32>(4);
+            let mut buf : i32[] = malloc<i32>(4);
             buf[0] = 7;
             let v : i32 = boom();
             buf[1] = v;
@@ -650,7 +651,7 @@ fn test_no_e0512_emitted_anywhere_in_sema() {
     let src = "
         class Cell { pub(file) value : i32 }
         fn make_shared_cell() : void {
-            let c : Shared<Cell> = new shared Cell(7);
+            let mut c : Shared<Cell> = new shared Cell(7);
         }
     ";
     let errs = analyze_code(src).unwrap_err_or_default();

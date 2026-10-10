@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// A bare name in an arm compares when it names a **file-scope constant**: the
+// arm fires only for the value the constant holds, and the arms after it stay
+// live. This is the other direction of `match_arm_names_a_local_binds_it`,
+// and either sample alone passes on a wrong implementation.
+//
+// exit codes:
+//  101 — the constant arm did not fire for its own value
+//  102 — the constant arm fired for a value it does not name
+
+const SPACE : i32 = 32;
+const TAB : i32 = 9;
+
+fn classify(c : i32) : i32 {
+    return match c {
+        SPACE => 1,
+        TAB => 2,
+        _ => 0,
+    };
+}
+
+fn main() : i32 {
+    if (classify(32) != 1) { return 101; }
+    if (classify(9) != 2) { return 101; }
+    if (classify(65) != 0) { return 102; }
+    return 0;
+}

@@ -13,7 +13,7 @@ class Dog : Animal {
 }
 
 fn main() : i32 {
-    let a : Animal = new Animal();
+    let mut a : Animal = new Animal();
     a.legs = 4;
     // Downcast Animal → Dog requires RTTI we don't have.
     let d : Dog = a as Dog;

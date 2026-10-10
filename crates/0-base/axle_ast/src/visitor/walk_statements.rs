@@ -293,9 +293,6 @@ mod tests {
             var_type: Some(AxleType::I32),
             initializer: Some(expr_int(1)),
             mutability: Mutability::Mutable,
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
             span: Span::new(0, 1),
         };
         let stmt = Statement::new(
@@ -322,9 +319,6 @@ mod tests {
             var_type: None,
             initializer: None,
             mutability: Mutability::Mutable,
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
             span: Span::new(0, 1),
         };
         let stmt = Statement::new(
@@ -442,9 +436,6 @@ mod tests {
             var_type: Some(AxleType::I32),
             initializer: Some(expr_int(0)),
             mutability: Mutability::Mutable,
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
             span: Span::new(0, 1),
         };
         let init_stmt = Statement::new(

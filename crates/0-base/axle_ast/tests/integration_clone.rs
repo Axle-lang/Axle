@@ -31,9 +31,6 @@ fn test_clone_declaration() {
         var_type: Some(AxleType::I32),
         mutability: Mutability::Mutable,
         initializer: None,
-        is_shared: false,
-        is_atomic: false,
-        is_volatile: false,
         span: Span::dummy(),
     };
 
@@ -58,9 +55,9 @@ fn test_type_equality() {
 #[test]
 fn test_mutability_variants() {
     let mutable_mut = Mutability::Mutable;
-    let const_mut = Mutability::Const;
+    let const_mut = Mutability::Immutable;
 
     assert_eq!(mutable_mut, Mutability::Mutable);
-    assert_eq!(const_mut, Mutability::Const);
+    assert_eq!(const_mut, Mutability::Immutable);
     assert_ne!(mutable_mut, const_mut);
 }

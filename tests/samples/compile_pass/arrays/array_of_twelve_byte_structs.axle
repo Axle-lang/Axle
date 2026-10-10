@@ -12,7 +12,7 @@ struct Triple {
 }
 
 fn main() : i32 {
-    let xs : Triple[] = malloc<Triple>(4);
+    let mut xs : Triple[] = malloc<Triple>(4);
     for (i of 0..4) {
         let t : Triple = Triple { a: i, b: i * 2, c: i * 3 };
         xs[i] = t;

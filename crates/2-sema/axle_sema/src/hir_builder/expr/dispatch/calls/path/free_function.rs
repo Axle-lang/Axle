@@ -384,8 +384,8 @@ fn main() : i32 { return add<i32>(1, 2); }\n\
         let src = "\
 fn id<T>(v : T) : T { return v; }\n\
 fn main() : i32 {\n\
-    let s : string = id(\"hi\");\n\
-    let n : i32 = id(42);\n\
+    let mut s : string = id(\"hi\");\n\
+    let mut n : i32 = id(42);\n\
     return n;\n\
 }\n\
 ";
@@ -424,7 +424,7 @@ fn main() : i32 {\n\
     fn test_call_through_function_typed_local_is_indirect() {
         let src = "\
 fn main() : i32 {\n\
-    let f : (i32) => i32 = (x : i32) => x * 2;\n\
+    let mut f : (i32) => i32 = (x : i32) => x * 2;\n\
     return f(21);\n\
 }\n\
 ";

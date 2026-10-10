@@ -908,8 +908,8 @@ mod tests {
             pub(file) fn first(self) : i32 { return self.xs[0]; }
 }
             fn main() : i32 {
-    let t : Table = new Table();
-            let q : Pair = t.at(1);
+    let mut t : Table = new Table();
+            let mut q : Pair = t.at(1);
     return q.a + t.name().length + t.first();
 }
 ";

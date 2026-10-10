@@ -13,10 +13,10 @@ use std::collections::HashMap;
 fn fill_and_count() : i32 {
     // Inner block scope: the map is dropped at the `}` below, before the
     // function returns — its buffers must be freed exactly once here.
-    let total : i32 = 0;
+    let mut total : i32 = 0;
     {
         let m : HashMap<i32, i32> = new HashMap<i32, i32>();
-        let i : i32 = 0;
+        let mut i : i32 = 0;
         while (i < 50) {
             m.put(i, i + 1);
             i = i + 1;
@@ -27,7 +27,7 @@ fn fill_and_count() : i32 {
 }
 
 fn main() : i32 {
-    let round : i32 = 0;
+    let mut round : i32 = 0;
     while (round < 40) {
         if (fill_and_count() != 50) {
             return 1;

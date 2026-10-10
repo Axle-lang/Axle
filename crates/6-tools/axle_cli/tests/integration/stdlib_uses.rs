@@ -351,7 +351,7 @@ fn main() : i32 { return quadruple(6); }
 /// nothing: the declaration is already in the export table, and the merged
 /// `Program` makes the line redundant. Here `corex` declares the class and the
 /// constant, `facade` declares neither and hands them on **from a module of its
-/// own** (`lib.axle` re-exports out of `src/surface.axle`, which is where the
+/// own** (`lib.axle` re-exports out of a `surface.axle` module beside it, which is where the
 /// `pub use corex::…` lines sit), and `app` imports them from `facade`. A crate
 /// is one namespace lowered into one `Program`, so the file a `use` line sits in
 /// does not decide what it exports.

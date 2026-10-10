@@ -49,32 +49,32 @@ class Owned {
 
 fn round(turn : i64) : i64 {
     // (1) freed from outside, by naming the place.
-    let outside = new Box(malloc<i64>(4));
+    let mut outside = new Box(malloc<i64>(4));
     outside.data[0] = turn;
-    let seen : i64 = outside.data[0];
+    let mut seen : i64 = outside.data[0];
     free(outside.data);
 
     // (2) freed through a local that reaches the same storage.
-    let aliased = new Box(malloc<i64>(4));
+    let mut aliased = new Box(malloc<i64>(4));
     aliased.data[1] = turn;
     let a = aliased.data;
     seen = seen + a[1];
     free(a);
 
     // (3) freed from inside an ordinary method.
-    let inside = new Box(malloc<i64>(4));
+    let mut inside = new Box(malloc<i64>(4));
     inside.data[2] = turn;
     seen = seen + inside.data[2];
     inside.release();
 
     // (4) freed from the destructor, where it always worked.
-    let owned = new Owned(malloc<i64>(4));
+    let mut owned = new Owned(malloc<i64>(4));
     owned.data[3] = turn;
     return seen + owned.data[3];
 }
 
 fn main() : i32 {
-    let i : i64 = 0;
+    let mut i : i64 = 0;
     while (i < 200) {
         if (round(i) != 4 * i) {
             return 1;

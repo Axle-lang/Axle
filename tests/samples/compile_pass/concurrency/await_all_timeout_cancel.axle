@@ -25,7 +25,7 @@ fn main() : i32 {
 
         // Cancellation: every child out-sleeps the budget, so `.timeout`
         // cancels the join while it is still parked.
-        let cancelled : i32 = 0;
+        let mut cancelled : i32 = 0;
         for (i of 0..32) {
             try {
                 let slow : Future<i32>[] = [ linger(1, 10000), linger(2, 10000) ];

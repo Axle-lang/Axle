@@ -49,11 +49,12 @@ fn identifier_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> HirLValue {
         ctx.err(SemanticError::undefined_variable(name, span));
         return HirLValue::Error;
     };
-    // Reject writes through a `const` binding (`x = v`, `x += v`,
-    // `x++`) — E0004. Only a `const` reaches that arm: `lower_param`
-    // stamps every parameter `Mutable` whatever its `OwnershipKind`, so
-    // a parameter rebinds the callee's own slot and never lands here.
-    if matches!(sym.mutability, Mutability::Const) {
+    // Reject writes through an immutable binding (`x = v`, `x += v`,
+    // `x++`) — E0004. Only a binding declared without `mut` reaches that arm:
+    // `lower_param` stamps every parameter `Mutable` whatever its
+    // `OwnershipKind`, so a parameter rebinds the callee's own slot and never
+    // lands here.
+    if matches!(sym.mutability, Mutability::Immutable) {
         ctx.err(SemanticError::immutable_assignment(name, span));
     }
     match sym.kind {
@@ -241,11 +242,15 @@ fn check_const_root(ctx: &mut LowerCtx, expr: &HirExpr, span: Span) {
 fn const_root_name(ctx: &LowerCtx, expr: &HirExpr) -> Option<String> {
     match &expr.kind {
         HirExprKind::Local(id) => match ctx.fn_ctx.scope.mutability_of_local(*id)? {
-            Mutability::Const => Some(name_of_local(ctx, *id).unwrap_or_else(|| "<local>".into())),
+            Mutability::Immutable => {
+                Some(name_of_local(ctx, *id).unwrap_or_else(|| "<local>".into()))
+            }
             _ => None,
         },
         HirExprKind::Param(id) => match ctx.fn_ctx.scope.mutability_of_param(*id)? {
-            Mutability::Const => Some(name_of_param(ctx, *id).unwrap_or_else(|| "<param>".into())),
+            Mutability::Immutable => {
+                Some(name_of_param(ctx, *id).unwrap_or_else(|| "<param>".into()))
+            }
             _ => None,
         },
         HirExprKind::Field(f) | HirExprKind::SafeField(f) => const_root_name(ctx, &f.receiver),
@@ -379,7 +384,7 @@ mod tests {
                     elem: Box::new(HirType::I32),
                     size: ArraySize::Static(3),
                 },
-                mutability: Mutability::Const,
+                mutability: Mutability::Immutable,
             },
         );
         let e = Expression::new(
@@ -517,7 +522,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(3)),
                 ty: HirType::HeapOwned(Box::new(HirType::I32)),
-                mutability: Mutability::Const,
+                mutability: Mutability::Immutable,
             },
         );
         let e = Expression::new(

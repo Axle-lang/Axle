@@ -40,7 +40,7 @@ extension in `editors/vscode/` is the reference client.
 - [`hover.md`](hover.md) — expression + declaration hover, the shared
   signature render, and the memory-behaviour block.
 - [`lints.md`](lints.md) — LSP-side editor lints (unused binding,
-  prefer-const) and their quick fixes.
+  unused-`mut`) and their quick fixes.
 - [`project-model.md`](project-model.md) — multi-file projects via
   `axle_project` (manifest, import graph, per-file model).
 - [`vscode-extension.md`](vscode-extension.md) — what the bundled

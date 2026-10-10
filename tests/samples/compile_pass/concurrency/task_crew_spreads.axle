@@ -48,7 +48,7 @@ class Crew {
 }
 
 fn takePermit(s : Semaphore) : void {
-    let got : bool = false;
+    let mut got : bool = false;
     while (!got) {
         try {
             s.acquire();
@@ -67,9 +67,9 @@ fn worker(c : Crew, me : i32) : i32 {
 }
 
 fn distinctHomes(c : Crew) : i32 {
-    let n : i32 = 0;
+    let mut n : i32 = 0;
     for (k of 0..WORKERS) {
-        let seen : bool = false;
+        let mut seen : bool = false;
         for (j of 0..k) {
             if (c.home[j] == c.home[k]) {
                 seen = true;
@@ -84,7 +84,7 @@ fn distinctHomes(c : Crew) : i32 {
 
 fn main() : i32 {
     let c : Crew = new Crew();
-    let tasks : Future<i32>[4];
+    let mut tasks : Future<i32>[4];
     for (i of 0..WORKERS) {
         tasks[i] = spawn worker(c, i);
     }

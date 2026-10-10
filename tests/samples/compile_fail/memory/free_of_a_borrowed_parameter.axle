@@ -14,7 +14,7 @@ fn release(xs : i64[]) {
 }
 
 fn main() : i32 {
-    let a : i64[] = malloc<i64>(4);
+    let mut a : i64[] = malloc<i64>(4);
     a[0] = 1;
     release(a);
     return 0;

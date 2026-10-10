@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// A bare name in an arm **binds**, whatever it resolves to above the match: the
+// arm is irrefutable, so it covers every value the earlier arms did not, and the
+// arms below it are dead.
+//
+// `n2` names an immutable local in scope, which is the shape the comparison
+// rule must *not* claim — a comparison would leave the arm refutable, the match
+// non-exhaustive and the program rejected (E0001), which is what makes this
+// sample red on a wrong implementation.
+//
+// exit codes:
+//  101 — the binding arm did not answer for the value it was handed
+//  102 — the arm above the binding was not reached first
+
+fn classify(n : i32) : i32 {
+    let n2 : i32 = 7;
+    return match n {
+        0 => 100,
+        n2 => n2 + 1,
+    };
+}
+
+fn main() : i32 {
+    if (classify(0) != 100) { return 102; }
+    if (classify(999) != 1000) { return 101; }
+    return 0;
+}

@@ -638,10 +638,10 @@ const ID: &str = "fn id(i : i32) : i32 { return i; }\n";
 fn test_double_await_through_a_copy_emits_e0510() {
     let src = format!(
         "{ID}fn main() : i32 {{\n\
-             let f : Future<i32> = spawn id(1);\n\
+             let mut f : Future<i32> = spawn id(1);\n\
              let g : Future<i32> = f;\n\
-             let a : i32 = await f;\n\
-             let b : i32 = await g;\n\
+             let mut a : i32 = await f;\n\
+             let mut b : i32 = await g;\n\
              return a + b;\n\
          }}\n"
     );
@@ -655,9 +655,9 @@ fn test_double_await_after_a_draining_call_emits_e0510() {
     let src = format!(
         "{ID}fn eat(f : Future<i32>) : i32 {{ return await f; }}\n\
          fn main() : i32 {{\n\
-             let f : Future<i32> = spawn id(1);\n\
-             let a : i32 = eat(f);\n\
-             let b : i32 = await f;\n\
+             let mut f : Future<i32> = spawn id(1);\n\
+             let mut a : i32 = eat(f);\n\
+             let mut b : i32 = await f;\n\
              return a + b;\n\
          }}\n"
     );
@@ -673,9 +673,9 @@ fn test_double_await_after_a_maybe_draining_call_is_clean() {
              return await f;\n\
          }}\n\
          fn main() : i32 {{\n\
-             let f : Future<i32> = spawn id(1);\n\
-             let a : i32 = maybe(f, true);\n\
-             let b : i32 = await f;\n\
+             let mut f : Future<i32> = spawn id(1);\n\
+             let mut a : i32 = maybe(f, true);\n\
+             let mut b : i32 = await f;\n\
              return a + b;\n\
          }}\n"
     );
@@ -689,9 +689,9 @@ fn test_double_await_of_array_elements_emits_e0510() {
     let src = format!(
         "{ID}fn main() : i32 {{\n\
              let fs : Future<i32>[] = [ spawn id(1), spawn id(2) ];\n\
-             let a : i32 = await fs[0];\n\
-             let b : i32 = await fs[1];\n\
-             let c : i32 = await fs[0];\n\
+             let mut a : i32 = await fs[0];\n\
+             let mut b : i32 = await fs[1];\n\
+             let mut c : i32 = await fs[0];\n\
              return a + b + c;\n\
          }}\n\
          fn joined() : i32 {{\n\
@@ -745,8 +745,8 @@ fn test_double_async_all_call_emits_e0510() {
              let fs : Future<i32>[] = [ spawn id(1), spawn id(2) ];\n\
              let r : Future<i32[]> = Async::all(fs);\n\
              let r2 : Future<i32[]> = Async::all(fs);\n\
-             let a : i32[] = await r;\n\
-             let b : i32[] = await r2;\n\
+             let mut a : i32[] = await r;\n\
+             let mut b : i32[] = await r2;\n\
              return a[0] + b[0];\n\
          }}\n"
     );
@@ -760,7 +760,7 @@ fn test_await_of_each_for_of_element_is_clean() {
     let src = format!(
         "{ID}fn main() : i32 {{\n\
              let fs : Future<i32>[] = [ spawn id(1), spawn id(2) ];\n\
-             let t : i32 = 0;\n\
+             let mut t : i32 = 0;\n\
              for (f of fs) {{ t = t + await f; }}\n\
              return t;\n\
          }}\n"

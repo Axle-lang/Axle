@@ -192,9 +192,6 @@ mod tests {
             var_type: Some(AxleType::I32),
             initializer: None,
             mutability: Mutability::Mutable,
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
             span: sp(),
         };
         ctx.fn_ctx.scope.push();

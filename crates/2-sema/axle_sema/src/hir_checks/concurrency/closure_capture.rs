@@ -436,9 +436,9 @@ mod tests {
              }\n\
              fn apply(b : FBox) : i32 { let g = b.f; return g(); }\n\
              fn main() : i32 {\n\
-                 let k : i32 = 3;\n\
-                 let b : FBox = new FBox(() => k * 10);\n\
-                 let t : Future<i32> = spawn apply(b);\n\
+                 let mut k : i32 = 3;\n\
+                 let mut b : FBox = new FBox(() => k * 10);\n\
+                 let mut t : Future<i32> = spawn apply(b);\n\
                  return await t - 30;\n\
              }\n",
         );

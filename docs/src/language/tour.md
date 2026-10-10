@@ -185,34 +185,37 @@ println(`hi ${name}`);      // identical; backticks also span newlines
 
 Two declaration forms:
 
-- `let` — mutable binding. Reassignment is allowed.
-- `const` — immutable binding. Reassignment is rejected at compile
-  time with **E0004 "Cannot assign to immutable variable"**, whether
-  the write is direct (`x = …`), through a field (`x.f = …`), an
-  index (`x[0] = …`), or a deref (`*x = …`). The diagnostic is the one a
-  write through a `readonly` class field raises too.
+- `let` — immutable binding. **The default.**
+- `let mut` — writable binding, and the only spelling that is.
+- `const` — a **file-scope constant**, not a local-binding keyword.
+
+Reassignment of an immutable binding is rejected at compile time with
+**E0004 "Cannot assign to immutable variable"**, whether the write is
+direct (`x = …`), through a field (`x.f = …`), an index (`x[0] = …`), or a
+deref (`*x = …`). The diagnostic is the one a write through a `readonly`
+class field raises too.
 
 ```axle
-const MAX_LINES : i32 = 1000;        // immutable, module scope
+const MAX_LINES : i32 = 1000;        // a constant, module scope
 const pi  = 3.14159;                 // type inferred → f64
 
 fn main() : i32 {
-    let count : i32 = 0;             // mutable
-    count = 1;                       // ✓ allowed
+    let count : i32 = 0;             // immutable
+    // count = 1;                    // ✗ E0004
 
-    const LIMIT : i32 = 10;          // a const may be local, too
-    // LIMIT = 0;                    // ✗ E0004
+    let mut n : i32 = 0;             // writable
+    n = n + 1;                       // ✓ allowed
 
     let name = "Alice";              // type inferred → string
     println(name);
-    return count + MAX_LINES;
+    return n + MAX_LINES;
 }
 ```
 
-`let` declares a reassignable binding; there is no separate `mut`
-qualifier on locals — every `let` binding is mutable. The ownership
-keywords described below (`own` / `mut` on parameters) are about
-calling-convention contracts, not local-binding mutability.
+One marker, one meaning: `mut` after `let` says the *binding* is written.
+The ownership keywords described below (`own` / `mut` on parameters) are a
+different channel — `mut` in a parameter list says the callee may write
+through the argument — and a declaration may carry both.
 
 Prefer `const` for any binding you don't intend to mutate — the
 compiler then propagates its value/range across the scope and
@@ -476,7 +479,8 @@ fn main() : i32 {
 ### Taking one apart
 
 `let (a, b) = …` binds every element at once, and evaluates its right-hand
-side exactly once:
+side exactly once. The binding is immutable like any other `let`; `let mut
+(a, b)` is the writable form, and its single marker covers every name:
 
 ```axle
 fn divmod(a : i32, b : i32) : (i32, i32) { return (a / b, a % b); }
@@ -484,7 +488,8 @@ fn bounds() : (i32, i32) { return (0, 100); }
 
 fn main() : i32 {
     let (quotient, remainder) = divmod(17, 5);
-    const (lo, hi) = bounds();           // `const` binds the same way, immutably
+    let mut (lo, hi) = bounds();         // one `mut` covers every name
+    lo = lo + 1;
     return quotient + remainder + lo + hi;
 }
 ```

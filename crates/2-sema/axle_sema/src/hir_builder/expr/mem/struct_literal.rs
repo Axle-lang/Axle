@@ -323,7 +323,7 @@ fn fill_from_spread(
                 name: SPREAD_BASE_NAME.to_string(),
                 ty: ty.clone(),
                 init: Some(base_hir),
-                mutability: Mutability::Const,
+                mutability: Mutability::Immutable,
             }),
             span,
         );

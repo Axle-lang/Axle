@@ -12,7 +12,7 @@
 //! functions from leaking per-fn state (e.g. `bounds_scope`,
 //! `null_scope`) into their parent.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::mem;
 
 use axle_common::id_alloc::IdAllocator;
@@ -89,13 +89,6 @@ pub(crate) struct FunctionCtx {
     /// declared inside an `unsafe` block does not inherit the marker
     /// — each function declares its own `unsafe` regions.
     pub(crate) unsafe_depth: u32,
-    /// Compile-time `bool` value of each `const` boolean local in the
-    /// function. Populated by `var_decl` for an immutable `const b = true`
-    /// binding (a `let` is `Mutable` and could be reassigned, so it is not
-    /// recorded). Read by bool-`match` exhaustiveness so a `match b { YES =>
-    /// …, NO => … }` over `const` boolean patterns is proven to cover both
-    /// `true` and `false` rather than being reported non-exhaustive.
-    pub(crate) const_bool_locals: HashMap<LocalId, bool>,
     /// Every name the body being lowered re-binds as a whole (`a = …`),
     /// collected off the AST by `rebound::rebound_names` before the walk
     /// starts. Read by `var_decl::promote_array_size`, which decides a local's
@@ -129,7 +122,6 @@ impl FunctionCtx {
             expected_lambda_sig: None,
             rebound_names: HashSet::new(),
             unsafe_depth: 0,
-            const_bool_locals: HashMap::new(),
             lambda_depth: 0,
         }
     }

@@ -16,7 +16,7 @@ class Box {
 
 fn main() : void {
     let b : Box = new Box(42);
-    let i : i32 = 0;
+    let mut i : i32 = 0;
     while (i < 3) {
         free(b);
         i = i + 1;

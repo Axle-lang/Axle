@@ -40,7 +40,7 @@ class Table {
 }
 
 fn main() : i32 {
-    let seed : i64[] = malloc<i64>(1);
+    let mut seed : i64[] = malloc<i64>(1);
     seed[0] = 32;
     let t : Table = new Table(seed[0]);
 

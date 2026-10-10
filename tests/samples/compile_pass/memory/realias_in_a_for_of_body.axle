@@ -12,12 +12,12 @@
 // is the guard.
 
 fn main() : i32 {
-    let acc : i32 = 0;
+    let mut acc : i32 = 0;
     for (i of 0..40) {
-        let a = malloc<i32>(4);
+        let mut a = malloc<i32>(4);
         a[0] = i;
         let b = a;
-        let c = malloc<i32>(4);
+        let mut c = malloc<i32>(4);
         c[0] = i + 1;
         a = c;
         acc = acc + b[0] + a[0];

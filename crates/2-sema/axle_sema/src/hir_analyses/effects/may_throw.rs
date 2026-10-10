@@ -721,7 +721,7 @@ mod tests {
         let src = "class Base {
     n : i32;
     constructor(x : i32) {
-        let f = () => { };
+        let mut f = () => { };
         f();
         self.n = x;
     }

@@ -228,7 +228,7 @@ mod tests {
         let src = format!(
             "{CELL}fn read(c : Shared<Cell>) : i32 {{ return c.n; }}\n\
              fn main() : i32 {{\n\
-                 let a : Shared<Cell> = new shared Cell(3);\n\
+                 let mut a : Shared<Cell> = new shared Cell(3);\n\
                  return read(a) + read(new shared Cell(4));\n\
              }}\n"
         );
@@ -244,7 +244,7 @@ mod tests {
             "{CELL}fn read(c : Shared<Cell>) : i32 {{ return c.n; }}\n\
              fn main() : i32 {{\n\
                  let cells : Shared<Cell>[] = [new shared Cell(1)];\n\
-                 let a : Shared<Cell> = new shared Cell(3);\n\
+                 let mut a : Shared<Cell> = new shared Cell(3);\n\
                  return read(a) + read(cells[0]);\n\
              }}\n"
         );

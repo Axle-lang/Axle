@@ -53,9 +53,9 @@ class Pair {
 fn make(v : i64) : Pair { return new Pair(v, v + 1); }
 
 fn main() : i32 {
-    let acc : i64 = 0;
+    let mut acc : i64 = 0;
     for (i of 0..100) {
-        let p : Pair = make(i);
+        let mut p : Pair = make(i);
         acc = acc + p.a.value;
     }
     if (acc != 4950) { return 1; }
@@ -249,9 +249,9 @@ fn test_alloc_stats_own_parameter_is_released_by_the_callee() {
 pub fn take(own xs : i64[]) : i64 { return xs[0]; }
 
 fn main() : i32 {
-    let k : i64 = 0;
+    let mut k : i64 = 0;
     while (k < 20) {
-        let a = malloc<i64>(4);
+        let mut a = malloc<i64>(4);
         a[0] = k;
         if (take(a) != k) { return 1; }
         k = k + 1;
@@ -266,9 +266,9 @@ fn make(v : i64) : Box { return new Box(v); }
 pub fn take(own b : Box) : i64 { return b.v; }
 
 fn main() : i32 {
-    let k : i64 = 0;
+    let mut k : i64 = 0;
     while (k < 20) {
-        let b = make(k);
+        let mut b = make(k);
         if (take(b) != k) { return 1; }
         k = k + 1;
     }
@@ -280,12 +280,12 @@ fn main() : i32 {
     // on a *provenance* a bare parameter is none of. Same fact, two answers,
     // because the fact is read off the initialiser's shape.
     const REBOUND_ARRAY: &str = r#"
-pub fn take(own xs : i64[]) : i64 { let b = xs; let c = b; return c[0]; }
+pub fn take(own xs : i64[]) : i64 { let mut b = xs; let mut c = b; return c[0]; }
 
 fn main() : i32 {
-    let k : i64 = 0;
+    let mut k : i64 = 0;
     while (k < 20) {
-        let a = malloc<i64>(4);
+        let mut a = malloc<i64>(4);
         a[0] = k;
         if (take(a) != k) { return 1; }
         k = k + 1;
@@ -297,12 +297,12 @@ fn main() : i32 {
 class Box { pub(file) v : i64; constructor(v : i64) { self.v = v; } }
 
 fn make(v : i64) : Box { return new Box(v); }
-pub fn take(own b : Box) : i64 { let c = b; let d = c; return d.v; }
+pub fn take(own b : Box) : i64 { let mut c = b; let d = c; return d.v; }
 
 fn main() : i32 {
-    let k : i64 = 0;
+    let mut k : i64 = 0;
     while (k < 20) {
-        let b = make(k);
+        let mut b = make(k);
         if (take(b) != k) { return 1; }
         k = k + 1;
     }
@@ -338,16 +338,16 @@ fn test_alloc_stats_own_parameter_handed_on_is_released_once() {
     const GIVEN_AWAY: &str = r#"
 class Holder { pub(file) buf : i64[]; constructor(buf : i64[]) { self.buf = buf; } }
 
-fn sink(own xs : i64[]) : i64 { let b = xs; return b[0]; }
-fn by_hand(own xs : i64[]) : i64 { let c = xs; let v = c[0]; free(xs); return v; }
-fn handed_back(own xs : i64[]) : i64[] { let c = xs; if (c[0] < 0) { return c; } return xs; }
-fn forwarded(own xs : i64[]) : i64 { let c = xs; let v = c[0]; return sink(xs) + v - v; }
-fn parked(own xs : i64[]) : i64 { let c = xs; let v = c[0]; let h = new Holder(xs); return h.buf[0] + v - v; }
+fn sink(own xs : i64[]) : i64 { let mut b = xs; return b[0]; }
+fn by_hand(own xs : i64[]) : i64 { let mut c = xs; let v = c[0]; free(xs); return v; }
+fn handed_back(own xs : i64[]) : i64[] { let mut c = xs; if (c[0] < 0) { return c; } return xs; }
+fn forwarded(own xs : i64[]) : i64 { let mut c = xs; let v = c[0]; return sink(xs) + v - v; }
+fn parked(own xs : i64[]) : i64 { let mut c = xs; let v = c[0]; let h = new Holder(xs); return h.buf[0] + v - v; }
 
-fn fresh(v : i64) : i64[] { let a = malloc<i64>(4); a[0] = v; return a; }
+fn fresh(v : i64) : i64[] { let mut a = malloc<i64>(4); a[0] = v; return a; }
 
 fn main() : i32 {
-    let k : i64 = 0;
+    let mut k : i64 = 0;
     while (k < 20) {
         if (by_hand(fresh(k)) != k) { return 1; }
         let back = handed_back(fresh(k));
@@ -388,15 +388,15 @@ class Node { pub(file) v : i64; constructor(v : i64) { self.v = v; } drop() { } 
 
 fn make(v : i64) : Node { return new Node(v); }
 fn hand_back(own n : Node) : Node { return n; }
-fn hand_back_rebound(own n : Node) : Node { let c = n; if (c.v < 0) { return c; } return n; }
-fn chained(own n : Node) : i64 { let c = n; return c.v; }
+fn hand_back_rebound(own n : Node) : Node { let mut c = n; if (c.v < 0) { return c; } return n; }
+fn chained(own n : Node) : i64 { let mut c = n; return c.v; }
 
 fn main() : i32 {
-    let k : i64 = 0;
+    let mut k : i64 = 0;
     while (k < 20) {
-        let a = hand_back(make(k));
+        let mut a = hand_back(make(k));
         if (a.v != k) { return 1; }
-        let b = hand_back_rebound(make(k));
+        let mut b = hand_back_rebound(make(k));
         if (b.v != k) { return 2; }
         if (chained(make(k)) != k) { return 3; }
         k = k + 1;
@@ -459,15 +459,15 @@ class Once {
 }
 
 fn main() : i32 {
-    let k : i64 = 0;
+    let mut k : i64 = 0;
     while (k < 20) {
-        let a = new Defaulted();
+        let mut a = new Defaulted();
         a.buf[0] = k;
         if (a.buf[0] != k) { return 1; }
-        let b = new ByHand();
+        let mut b = new ByHand();
         b.buf[0] = k;
         if (b.buf[0] != k) { return 2; }
-        let c = new Once();
+        let mut c = new Once();
         c.buf[0] = k;
         if (c.buf[0] != k) { return 3; }
         k = k + 1;
@@ -512,17 +512,17 @@ fn mk(v : i64) : Box { return new Box(v); }
 fn borrowed(b : Box) : i64 { return b.v; }
 fn given_away(own b : Box) : i64 { return b.v; }
 
-fn fresh(v : i64) : i64[] { let a = malloc<i64>(4); a[0] = v; return a; }
+fn fresh(v : i64) : i64[] { let mut a = malloc<i64>(4); a[0] = v; return a; }
 fn first(xs : i64[]) : i64 { return xs[0]; }
 
 fn main() : i32 {
-    let k : i64 = 0;
+    let mut k : i64 = 0;
     while (k < 20) {
-        let a : i64 = first(fresh(k));      // buffer, never bound
+        let mut a : i64 = first(fresh(k));      // buffer, never bound
         if (a != k) { return 1; }
-        let b : i64 = borrowed(mk(k));      // object, never bound, caller keeps
+        let mut b : i64 = borrowed(mk(k));      // object, never bound, caller keeps
         if (b != k) { return 2; }
-        let c : i64 = given_away(mk(k));    // object, never bound, callee takes
+        let mut c : i64 = given_away(mk(k));    // object, never bound, callee takes
         if (c != k) { return 3; }
         let held : i64[] = fresh(k);        // the control: bound first
         let d : i64 = first(held);
@@ -559,7 +559,7 @@ fn test_alloc_stats_getter_result_is_not_released_by_the_caller() {
 class Frame {
     px : i32[] = malloc<i32>(8);
     pub fn pixels(self) : i32[] { return self.px; }
-    pub fn viaLocal(self) : i32[] { let p : i32[] = self.px; return p; }
+    pub fn viaLocal(self) : i32[] { let mut p : i32[] = self.px; return p; }
 }
 
 class Leaf { pub(file) n : i32 = 0; }
@@ -574,10 +574,10 @@ fn bump(l : Leaf) : void { l.n = l.n + 1; }
 fn main() : i32 {
     let f = new Frame();
     let h = new Holder();
-    let k : i32 = 0;
+    let mut k : i32 = 0;
     while (k < 50) {
         fill(f.pixels(), k);                 // argument form
-        let p : i32[] = f.pixels();          // bound form
+        let mut p : i32[] = f.pixels();          // bound form
         p[1] = k;
         fill(f.viaLocal(), k);               // a field parked in a local first
         bump(h.inner());                     // the object control
@@ -607,16 +607,16 @@ fn main() : i32 {
 #[test]
 fn test_alloc_stats_a_returned_call_result_is_proven_through_the_chain() {
     const CHAIN: &str = r#"
-fn fresh(v : i64) : i64[] { let a = malloc<i64>(4); a[0] = v; return a; }
+fn fresh(v : i64) : i64[] { let mut a = malloc<i64>(4); a[0] = v; return a; }
 fn wrap(v : i64) : i64[] { return fresh(v); }
 fn twice(v : i64) : i64[] { let w = wrap(v); return w; }
 
 fn main() : i32 {
-    let k : i64 = 0;
+    let mut k : i64 = 0;
     while (k < 20) {
-        let a = wrap(k);
+        let mut a = wrap(k);
         if (a[0] != k) { return 1; }
-        let b = twice(k);
+        let mut b = twice(k);
         if (b[0] != k) { return 2; }
         k = k + 1;
     }
@@ -650,11 +650,11 @@ fn boom(k : i64) : i64 ! RuntimeException {
 }
 
 fn main() : i32 {
-    let k : i64 = 0;
-    let seen : i64 = 0;
+    let mut k : i64 = 0;
+    let mut seen : i64 = 0;
     while (k < 20) {
         try {
-            let b = malloc<i64>(4);
+            let mut b = malloc<i64>(4);
             b[0] = k;
             let r = boom(k);
             b[1] = r;

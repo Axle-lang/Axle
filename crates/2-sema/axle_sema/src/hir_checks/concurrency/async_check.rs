@@ -812,9 +812,9 @@ mod tests {
              }\n\
              fn reads(h : Shared<Holder>) : i32 { return h.ready; }\n\
              fn main() : i32 {\n\
-                 let f : Future<i32> = spawn id(1);\n\
+                 let mut f : Future<i32> = spawn id(1);\n\
                  let g : Future<i32> = spawn waiter(f);\n\
-                 let h : Shared<Holder> = new shared Holder();\n\
+                 let mut h : Shared<Holder> = new shared Holder();\n\
                  h.f = spawn id(2);\n\
                  let r : Future<i32> = spawn reads(h);\n\
                  return await g + await r;\n\
@@ -947,7 +947,7 @@ mod tests {
                  }\n\
              }\n\
              async fn outer() : i32 {\n\
-                 let f = spawn new Worker();\n\
+                 let mut f = spawn new Worker();\n\
                  await Async::sleep(1);\n\
                  return 0;\n\
              }\n",

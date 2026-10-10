@@ -577,7 +577,7 @@ mod tests {
                 name: "i".into(),
                 ty: HirType::I64,
                 init: Some(lit(5)),
-                mutability: Mutability::Const,
+                mutability: Mutability::Immutable,
             }),
             Span::dummy(),
         );
@@ -611,7 +611,7 @@ mod tests {
                     name: format!("v{id}"),
                     ty: HirType::I64,
                     init: Some(init),
-                    mutability: Mutability::Const,
+                    mutability: Mutability::Immutable,
                 }),
                 Span::dummy(),
             )

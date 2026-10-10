@@ -42,7 +42,7 @@ amount outside `0..64` propagates `None`.
 ## Not evaluable
 
 - Comparisons, `??`, the ternary `c ? a : b`
-- References to a `const NAME`, locals, params, field access
+- References to a file-scope `const NAME`, locals, params, field access
 - Function calls, `new T(...)`
 - Anything that reaches a binding
 

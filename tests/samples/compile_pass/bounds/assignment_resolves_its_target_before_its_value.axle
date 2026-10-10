@@ -29,9 +29,9 @@ fn bump(cell : i32[]) : i32 {
 }
 
 fn main() : i32 {
-    let a : i32[] = malloc<i32>(4);
-    let cell : i32[] = malloc<i32>(1);
-    let code : i32 = 0;
+    let mut a : i32[] = malloc<i32>(4);
+    let mut cell : i32[] = malloc<i32>(1);
+    let mut code : i32 = 0;
 
     // ── A plain store ───────────────────────────────────────────────
     a[0] = 0;

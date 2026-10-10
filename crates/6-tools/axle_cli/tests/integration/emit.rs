@@ -83,7 +83,7 @@ class Point {
 }
 
 fn main() {
-    let p : Point = new Point(1, 2);
+    let mut p : Point = new Point(1, 2);
     Console::println(p.x);
 }
 "#;

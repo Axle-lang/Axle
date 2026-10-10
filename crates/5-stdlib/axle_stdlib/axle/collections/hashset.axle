@@ -47,7 +47,7 @@ class HashSet<T> {
         self.meta = malloc<i8>(INITIAL_CAP + MIRROR_WIDTH);
         self.keys = malloc<T>(INITIAL_CAP);
 
-        let i : i64 = 0;
+        let mut i : i64 = 0;
         let metaLen : i64 = INITIAL_CAP + MIRROR_WIDTH;
         while (i < metaLen) {
             self.meta[i] = CTRL_EMPTY;
@@ -73,7 +73,7 @@ class HashSet<T> {
         let MIRROR_WIDTH : i64 = 16;
         let CTRL_EMPTY : i8 = -128 as i8;
 
-        let i : i64 = 0;
+        let mut i : i64 = 0;
         let metaLen : i64 = self.cap + MIRROR_WIDTH;
         while (i < metaLen) {
             self.meta[i] = CTRL_EMPTY;
@@ -123,8 +123,8 @@ class HashSet<T> {
             // noise of doubling throughout, at identical RSS) while keeping the
             // churn win, because a map that rehashes many times does most of
             // those rehashes while it is still small.
-            const FAST_GROWTH_LIMIT : i64 = 65536;
-            let factor : i64 = 2;
+            let FAST_GROWTH_LIMIT : i64 = 65536;
+            let mut factor : i64 = 2;
             if (self.cap < FAST_GROWTH_LIMIT) { factor = 4; }
             self.__rehashInto(self.cap * factor);
         }
@@ -133,7 +133,7 @@ class HashSet<T> {
         let h2Bits : i32 = (h & H2_MASK) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> H2_SHIFT;
-        let pos : i64 = h1 & self.mask;
+        let mut pos : i64 = h1 & self.mask;
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
@@ -141,13 +141,13 @@ class HashSet<T> {
         // has been picked, so its value never leaves `[0, mask]`. With `-1`
         // standing for "unclaimed" the interval was `[-1, mask]`, which proves
         // neither half of a bounds obligation.
-        let claimed : bool = false;
-        let claimedSlot : i64 = 0;
+        let mut claimed : bool = false;
+        let mut claimedSlot : i64 = 0;
 
         while (true) {
             let group : i8x16 = i8x16.load(self.meta, pos);
 
-            let matchMask : i32 = group.eq(needle).movemask();
+            let mut matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
@@ -215,7 +215,7 @@ class HashSet<T> {
         let h2Bits : i32 = (h & H2_MASK) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> H2_SHIFT;
-        let pos : i64 = h1 & self.mask;
+        let mut pos : i64 = h1 & self.mask;
 
         let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
 
@@ -260,14 +260,14 @@ class HashSet<T> {
         self.meta = malloc<i8>(newCap + MIRROR_WIDTH);
         self.keys = malloc<T>(newCap);
 
-        let i : i64 = 0;
+        let mut i : i64 = 0;
         let metaLen : i64 = newCap + MIRROR_WIDTH;
         while (i < metaLen) {
             self.meta[i] = CTRL_EMPTY;
             i = i + 1;
         }
 
-        let oldSlot : i64 = 0;
+        let mut oldSlot : i64 = 0;
         while (oldSlot < oldCap) {
             let metaByte : i8 = oldMeta[oldSlot];
             // MSB clear → occupied (excludes empty AND tombstone, both
@@ -299,16 +299,16 @@ class HashSet<T> {
         let h2Bits : i32 = (h & H2_MASK) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> H2_SHIFT;
-        let pos : i64 = h1 & self.mask;
+        let mut pos : i64 = h1 & self.mask;
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
-        let probed : i64 = 0;
+        let mut probed : i64 = 0;
 
         while (probed < self.cap) {
             let group : i8x16 = i8x16.load(self.meta, pos);
 
-            let matchMask : i32 = group.eq(needle).movemask();
+            let mut matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
@@ -346,16 +346,16 @@ class HashSet<T> {
         let h2Bits : i32 = (h & H2_MASK) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> H2_SHIFT;
-        let pos : i64 = h1 & self.mask;
+        let mut pos : i64 = h1 & self.mask;
 
         let needle : i8x16 = i8x16.splat(h2);
         let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
-        let probed : i64 = 0;
+        let mut probed : i64 = 0;
 
         while (probed < self.cap) {
             let group : i8x16 = i8x16.load(self.meta, pos);
 
-            let matchMask : i32 = group.eq(needle).movemask();
+            let mut matchMask : i32 = group.eq(needle).movemask();
             while (matchMask != 0) {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;

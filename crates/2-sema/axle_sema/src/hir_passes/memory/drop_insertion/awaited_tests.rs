@@ -84,8 +84,8 @@ fn object_releases(source: &str, consumer: &str, name: &str) -> usize {
 fn test_drop_insertion_awaited_fresh_value_is_released_by_its_awaiter() {
     let released = object_releases(
         "fn consume(ctr : Shared<Counter>) : i32 {
-    let f : Future<Node> = spawn fresh(7, ctr);
-    let n : Node = await f;
+    let mut f : Future<Node> = spawn fresh(7, ctr);
+    let mut n : Node = await f;
     return n.v;
 }
 fn main() : i32 { return consume(new shared Counter()) - 7; }
@@ -104,8 +104,8 @@ fn test_drop_insertion_awaited_alias_is_left_to_its_owner() {
     let released = object_releases(
         "fn consume(ctr : Shared<Counter>) : i32 {
     let h : Holder = makeHolder(ctr);
-    let f : Future<Node> = spawn child(h);
-    let n : Node = await f;
+    let mut f : Future<Node> = spawn child(h);
+    let mut n : Node = await f;
     return n.v + h.n.v;
 }
 fn main() : i32 { return consume(new shared Counter()) - 6; }
@@ -121,7 +121,7 @@ fn main() : i32 { return consume(new shared Counter()) - 6; }
 fn test_drop_insertion_awaited_handle_from_a_parameter_is_not_released() {
     let released = object_releases(
         "fn consume(f : Future<Node>) : i32 {
-    let n : Node = await f;
+    let mut n : Node = await f;
     return n.v;
 }
 fn main() : i32 {
@@ -178,7 +178,7 @@ fn test_drop_insertion_join_of_borrowed_strings_leaves_its_slots() {
 fn nameOf(n : Named) : string { return n.s; }
 fn makeNamed() : Named { return new Named(\"a\" + \"b\"); }
 fn joined() : i32 {
-    let n : Named = makeNamed();
+    let mut n : Named = makeNamed();
     let fs : Future<string>[] = [ spawn nameOf(n) ];
     let r : string[] = await all fs;
     return r.length + n.s.length;

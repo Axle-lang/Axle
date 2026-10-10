@@ -1,49 +1,70 @@
-//! Variable declaration parsing.
+//! Variable declaration parsing — one binding form, one constant form.
 //!
-//! Handles both:
-//! - Official syntax: `[const|shared|volatile] name [: type] [= value]`
-//! - TypeScript-like shorthand: `let name [: type] [= value]`
+//! A binding is `let [mut] name [: type] [= value]`: `let` alone is immutable,
+//! `let mut` is writable. A file-scope constant is `const name [: type] =
+//! value`. Both are parsed here because they share a shape; the site decides
+//! which one a declaration may be, and each is refused at the other's site by
+//! name rather than left to read as an expression — `x : i32 = 0;` and
+//! `Tile t = …;` both parse as *something*, and the diagnostic would then
+//! point at the wrong thing.
 
-use axle_ast::{DestructureBinding, DestructureDecl, Mutability, Span, VariableDecl};
+use axle_ast::{DestructureBinding, DestructureDecl, Mutability, VariableDecl};
 
 use axle_lexer::Token;
 
 use crate::error::ParseError;
+use crate::messages::ERR_DECLARATION_NEEDS_KEYWORD;
 use crate::parser::Parser;
 
-/// Variable declaration modifiers parsed from keyword tokens.
-/// Self-documenting alternative to (bool, bool, bool, bool) tuples.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct VariableModifiers {
-    pub(crate) is_const: bool,
-    pub(crate) is_shared: bool,
-    pub(crate) is_volatile: bool,
+/// Which declaration site a variable declaration is being parsed at.
+///
+/// The two differ in which keywords they accept, not in what they build: a
+/// binding is `let [mut]`, and a file-scope item additionally takes `const`.
+/// That extra spelling is the one a constant is written with — at file scope a
+/// `let` and a `const` are the same immutable global, neither carrying runtime
+/// storage — and it is refused inside a body, where `const` would read as a
+/// promise the language no longer keeps by that word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VarDeclSite {
+    /// A binding in a function body, or in a `for` header.
+    Binding,
+    /// A file-scope item.
+    FileScope,
 }
 
 impl Parser {
-    /// Parse variable modifiers: const, shared, volatile keywords.
-    /// Note: atomic is not a keyword; atomic<T> is a type wrapper.
-    pub(crate) fn parse_variable_modifiers(&mut self) -> VariableModifiers {
-        let is_const = self.match_token(&Token::Const);
-        let is_shared = self.match_token(&Token::Shared);
-        let is_volatile = self.match_token(&Token::Volatile);
-        VariableModifiers {
-            is_const,
-            is_shared,
-            is_volatile,
-        }
-    }
+    /// Parse a variable declaration in the site's form.
+    ///
+    /// The terminating `;` is consumed by [`Self::parse_variable_decl`]; a
+    /// `for`-header initialiser calls this directly, since its own `;`
+    /// separates clauses.
+    pub(crate) fn parse_variable_decl_inner(
+        &mut self,
+        site: VarDeclSite,
+    ) -> Result<VariableDecl, ParseError> {
+        let start = self.current_span();
 
-    /// Parse `let name [: type] [= value]` mutable variable declaration.
-    /// `let x = value` declares a mutable variable. Use `const x = value` for immutable.
-    pub(crate) fn parse_let_decl(&mut self, start: Span) -> Result<VariableDecl, ParseError> {
-        // A `let` binding is always mutable; `const` (handled elsewhere) is
-        // the immutable form. There is no `let mut` — `mut` is only a
-        // parameter-ownership prefix (mutable borrow), so a `mut` here is not
-        // an identifier and fails the parse below.
+        let mutability = match site {
+            VarDeclSite::Binding => {
+                if !self.match_token(&Token::Let) {
+                    return Err(self.error(ERR_DECLARATION_NEEDS_KEYWORD));
+                }
+                self.binding_mutability()
+            }
+            VarDeclSite::FileScope => {
+                if self.match_token(&Token::Const) {
+                    Mutability::Immutable
+                } else if self.match_token(&Token::Let) {
+                    self.binding_mutability()
+                } else {
+                    return Err(self.error(ERR_DECLARATION_NEEDS_KEYWORD));
+                }
+            }
+        };
+
         let name = self.expect_identifier()?;
 
-        // Type annotation is optional; can be inferred from initializer
+        // The type is optional; it is inferred from the initialiser when absent.
         let var_type = if self.match_token(&Token::Colon) {
             Some(self.parse_type()?)
         } else {
@@ -60,92 +81,47 @@ impl Parser {
             name,
             var_type,
             initializer,
-            mutability: Mutability::Mutable, // `let` = mutable; `const` = immutable
-
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
-            span: start,
-        })
-    }
-
-    /// Parse variable declaration (official syntax)
-    /// Handles: [const|shared|volatile] name [: type] [= value]
-    /// Returns the VariableDecl without consuming optional semicolon.
-    pub(crate) fn parse_variable_decl_inner(&mut self) -> Result<VariableDecl, ParseError> {
-        let start = self.current_span();
-
-        // Handle TypeScript-like "let" keyword shorthand
-        if self.match_token(&Token::Let) {
-            return self.parse_let_decl(start);
-        }
-
-        // Parse optional modifiers (const, shared, volatile)
-        let mods = self.parse_variable_modifiers();
-
-        // Official syntax: "name : type" or "name" with inferred type
-        let name = self.expect_identifier()?;
-
-        // Type annotation is optional in new syntax
-        let var_type = if self.match_token(&Token::Colon) {
-            let ty = self.parse_type()?;
-            // Handle C-style array declaration: int name[] or int name[size]
-            Some(self.parse_array_suffix(ty)?)
-        } else {
-            None // Type will be inferred from initializer
-        };
-
-        // Parse optional initializer
-        let initializer = if self.match_token(&Token::Assign) {
-            Some(self.parse_expression()?)
-        } else {
-            None
-        };
-
-        // Determine mutability: const = immutable, otherwise mutable
-        let mutability = if mods.is_const {
-            Mutability::Const
-        } else {
-            Mutability::Mutable
-        };
-
-        Ok(VariableDecl {
-            name,
-            var_type,
-            initializer,
             mutability,
-            is_shared: mods.is_shared,
-            is_atomic: false, // atomic<T> is a type wrapper, not a modifier keyword
-            is_volatile: mods.is_volatile,
             span: start,
         })
     }
 
-    /// `true` when the cursor is on `let (` or `const (` — a
-    /// destructuring binding rather than a single name.
+    /// `true` when the cursor is on `let (` or `let mut (` — a destructuring
+    /// binding rather than a single name.
     ///
-    /// Two tokens of lookahead settle it with no ambiguity to resolve: a
-    /// declaration's next token is the name it binds, and `(` is not a
-    /// name. Deciding here rather than inside the declaration parser is
-    /// what keeps the two forms from sharing a recovery path — a
-    /// half-parsed `let (a, ` must not fall back to "a variable called
-    /// `(`".
+    /// Three tokens of lookahead settle it with no ambiguity to resolve: a
+    /// declaration's next token is the name it binds, and `(` is not a name.
+    /// Deciding here rather than inside the declaration parser is what keeps
+    /// the two forms from sharing a recovery path — a half-parsed `let (a, `
+    /// must not fall back to "a variable called `(`".
     pub(crate) fn at_destructuring_binding(&self) -> bool {
-        matches!(self.peek(), Token::Let | Token::Const)
-            && matches!(self.peek_ahead(1), Token::LParen)
+        if !matches!(self.peek(), Token::Let) {
+            return false;
+        }
+        if matches!(self.peek_ahead(1), Token::Mut) {
+            return matches!(self.peek_ahead(2), Token::LParen);
+        }
+        matches!(self.peek_ahead(1), Token::LParen)
     }
 
-    /// Parse `let (a, b) = expr;` — one initialiser, several names.
+    /// Parse `let (a, b) = expr;` / `let mut (a, b) = expr;` — one initialiser,
+    /// several names.
     ///
-    /// The initialiser is mandatory and the type annotations are absent,
-    /// both by construction: there is nothing to take apart without a
-    /// value, and each name's type is the element's. Saying so here means
-    /// sema never receives a destructuring binding it has to reject for
-    /// missing either.
+    /// The initialiser is mandatory and the type annotations are absent, both
+    /// by construction: there is nothing to take apart without a value, and
+    /// each name's type is the element's. Saying so here means sema never
+    /// receives a destructuring binding it has to reject for missing either.
+    ///
+    /// One `mut` covers every name: the syntax has no per-name marker, and a
+    /// second one would make the tuple a list of declarations rather than one.
     pub(crate) fn parse_destructuring_decl(&mut self) -> Result<DestructureDecl, ParseError> {
         let start = self.current_span();
-        let is_const = matches!(self.peek(), Token::Const);
-        self.advance();
+        self.expect(Token::Let)?;
+        let mutability = if self.match_token(&Token::Mut) {
+            Mutability::Mutable
+        } else {
+            Mutability::Immutable
+        };
         self.expect(Token::LParen)?;
 
         let mut bindings = Vec::new();
@@ -170,21 +146,25 @@ impl Parser {
         Ok(DestructureDecl {
             bindings,
             initializer,
-            mutability: if is_const {
-                Mutability::Const
-            } else {
-                Mutability::Mutable
-            },
+            mutability,
             span: start.merge(self.previous_span()),
         })
     }
 
-    /// Parse a statement- / top-level variable declaration. The
-    /// terminating `;` is mandatory (the language has no ASI); a
-    /// `for`-header initialiser uses [`Self::parse_variable_decl_inner`]
-    /// directly, since its own `;` separates the clauses.
-    pub fn parse_variable_decl(&mut self) -> Result<VariableDecl, ParseError> {
-        let decl = self.parse_variable_decl_inner()?;
+    /// `mut` is the binding's own marker — `let mut x` is writable, `let x` is
+    /// not. A parameter's `mut` is the ownership prefix and is parsed in the
+    /// parameter list.
+    fn binding_mutability(&mut self) -> Mutability {
+        if self.match_token(&Token::Mut) {
+            Mutability::Mutable
+        } else {
+            Mutability::Immutable
+        }
+    }
+
+    /// Parse a variable declaration, terminating `;` included.
+    pub fn parse_variable_decl(&mut self, site: VarDeclSite) -> Result<VariableDecl, ParseError> {
+        let decl = self.parse_variable_decl_inner(site)?;
         self.expect_semicolon_recovering();
         Ok(decl)
     }

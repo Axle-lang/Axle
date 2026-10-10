@@ -24,12 +24,12 @@ const FACTORIES: &str = "use std::text::json::Json;\n\
          return 0;\n\
      }\n\
      fn make(n : i32) : Cell {\n\
-         let c : Cell = new Cell();\n\
+         let mut c : Cell = new Cell();\n\
          for (i of 0..n) { c.v = c.v + i; }\n\
          return c;\n\
      }\n\
      fn built() : i32 {\n\
-         let c : Cell = make(3);\n\
+         let mut c : Cell = make(3);\n\
          return 0;\n\
      }\n";
 

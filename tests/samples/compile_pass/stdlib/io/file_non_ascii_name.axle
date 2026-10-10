@@ -53,7 +53,7 @@ fn check() : i32 ! IOException {
     // looking for the wrong thing.
     let dir : Path = Path::from("axle_sample_été-dir");
     dir.mkdir();
-    let named : bool = false;
+    let mut named : bool = false;
     try {
         let never : FileInputStream = new FileInputStream("axle_sample_été-dir");
         never.close();
@@ -66,7 +66,7 @@ fn check() : i32 ! IOException {
 }
 
 fn main() : i32 {
-    let code : i32 = 9;
+    let mut code : i32 = 9;
     try {
         code = check();
     } catch e : IOException {

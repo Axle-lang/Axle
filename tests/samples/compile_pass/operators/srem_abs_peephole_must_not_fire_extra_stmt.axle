@@ -3,8 +3,8 @@
 // in the then-block — peephole must NOT fire. The side effect must
 // remain observable.
 fn main() : i32 {
-    let touched : i32 = 0;
-    let v : i32 = -9 % 4; // -1
+    let mut touched : i32 = 0;
+    let mut v : i32 = -9 % 4; // -1
     if (v < 0) {
         v = -v;
         touched = touched + 1; // extra stmt

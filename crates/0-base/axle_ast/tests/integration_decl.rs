@@ -145,9 +145,6 @@ fn test_declaration_variable() {
             Span::new(0, 2),
             NodeId::new(0),
         )),
-        is_shared: false,
-        is_atomic: false,
-        is_volatile: false,
         span: Span::dummy(),
     };
 

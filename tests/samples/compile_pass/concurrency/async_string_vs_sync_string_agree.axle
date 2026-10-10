@@ -24,7 +24,7 @@
 use std::text::i64ToString;
 
 fn buildSync(n : i32) : string {
-    let s : string = "";
+    let mut s : string = "";
     for (i of 0..n) {
         s = s + i64ToString(i as i64) + ",";
     }
@@ -33,7 +33,7 @@ fn buildSync(n : i32) : string {
 
 async fn buildAsync(n : i32) : string {
     await Async::sleep(1);
-    let s : string = "";
+    let mut s : string = "";
     for (i of 0..n) {
         s = s + i64ToString(i as i64) + ",";
     }

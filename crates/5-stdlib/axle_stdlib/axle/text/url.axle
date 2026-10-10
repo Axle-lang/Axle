@@ -33,10 +33,10 @@ use std::lang::ParseException;
  * @param byte    candidate byte (ASCII code point) to classify
  */
 fn __isUnreserved(byte : i32) : bool {
-    const MINUS_CHAR : i32 = 45;  // '-'
-    const UNDER_CHAR : i32 = 95;  // '_'
-    const DOT_CHAR : i32 = 46;    // '.'
-    const TILDE_CHAR : i32 = 126; // '~'
+    let MINUS_CHAR : i32 = 45;  // '-'
+    let UNDER_CHAR : i32 = 95;  // '_'
+    let DOT_CHAR : i32 = 46;    // '.'
+    let TILDE_CHAR : i32 = 126; // '~'
     return isAlphanumeric(
         byte
     ) || byte == MINUS_CHAR || byte == UNDER_CHAR || byte == DOT_CHAR || byte == TILDE_CHAR;
@@ -48,9 +48,9 @@ fn __isUnreserved(byte : i32) : bool {
  * @param byte    candidate byte (ASCII code point) to classify
  */
 fn __isSchemeByte(byte : i32) : bool {
-    const PLUS_CHAR : i32 = 43;  // '+'
-    const MINUS_CHAR : i32 = 45; // '-'
-    const DOT_CHAR : i32 = 46;   // '.'
+    let PLUS_CHAR : i32 = 43;  // '+'
+    let MINUS_CHAR : i32 = 45; // '-'
+    let DOT_CHAR : i32 = 46;   // '.'
     return isAlphanumeric(byte) || byte == PLUS_CHAR || byte == MINUS_CHAR || byte == DOT_CHAR;
 }
 
@@ -65,7 +65,7 @@ fn __substr(s : string, start : i64, end : i64) : string {
     let len : i64 = end - start;
     if (len <= 0) { return ""; }
 
-    let buffer : i8[] = malloc<i8>(len);
+    let mut buffer : i8[] = malloc<i8>(len);
 
     for (i of (0 as i64)..len) {
         buffer[i] = (s.byteAt(start + i) & 0xFF) as i8;
@@ -86,17 +86,17 @@ fn __substr(s : string, start : i64, end : i64) : string {
  * @param plusForSpace  encode a space as `+` instead of `%20`
  */
 fn __pctEncode(s : string, plusForSpace : bool) : string {
-    const PERCENT_CHAR : i32 = 37; // '%'
-    const PLUS_CHAR : i32 = 43;    // '+'
-    const SPACE_CHAR : i32 = 32;   // ' '
+    let PERCENT_CHAR : i32 = 37; // '%'
+    let PLUS_CHAR : i32 = 43;    // '+'
+    let SPACE_CHAR : i32 = 32;   // ' '
 
     let srcLen : i64 = s.byteLength;
     if (srcLen == 0) { return ""; }
 
     // Worst case is every byte becoming `%HH` (3 bytes).
-    let buffer : i8[] = malloc<i8>(srcLen * 3);
+    let mut buffer : i8[] = malloc<i8>(srcLen * 3);
 
-    let outLen : i64 = 0;
+    let mut outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (__isUnreserved(byte)) {
@@ -127,20 +127,20 @@ fn __pctEncode(s : string, plusForSpace : bool) : string {
  * @param plusIsSpace  decode `+` back to a space
  */
 fn __pctDecode(s : string, plusIsSpace : bool) : string ! ParseException {
-    const PERCENT_CHAR : i32 = 37; // '%'
-    const PLUS_CHAR : i32 = 43;    // '+'
-    const SPACE_CHAR : i32 = 32;   // ' '
+    let PERCENT_CHAR : i32 = 37; // '%'
+    let PLUS_CHAR : i32 = 43;    // '+'
+    let SPACE_CHAR : i32 = 32;   // ' '
 
     let srcLen : i64 = s.byteLength;
     if (srcLen == 0) { return ""; }
 
     // Decoding only ever shrinks (or copies), so the input length is a
     // sufficient bound.
-    let bufferStore : i8[] = malloc<i8>(srcLen);
+    let mut bufferStore : i8[] = malloc<i8>(srcLen);
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
-    let outLen : i64 = 0;
-    let pos : i64 = 0;
+    let mut outLen : i64 = 0;
+    let mut pos : i64 = 0;
     // A `%HH` escape advances 3 bytes, a plain byte 1, so the step is
     // variable — this stays a `while`.
     while (pos < srcLen) {
@@ -228,7 +228,7 @@ fn urlDecodeForm(s : string) : string ! ParseException {
  * @param srcLen   byte length of `url`
  */
 fn __schemeColon(url : string, srcLen : i64) : i64 {
-    const COLON_CHAR : i32 = 58; // ':'
+    let COLON_CHAR : i32 = 58; // ':'
 
     let colon : i64 = findByte(url, 0, srcLen, COLON_CHAR);
     if (colon <= 0) {
@@ -262,7 +262,7 @@ fn __afterScheme(url : string, srcLen : i64) : i64 {
  * @param from     byte offset at which to test for `//`
  */
 fn __hasAuthority(url : string, srcLen : i64, from : i64) : bool {
-    const SLASH_CHAR : i32 = 47; // '/'
+    let SLASH_CHAR : i32 = 47; // '/'
 
     if (from + 1 >= srcLen) { return false; }
     return (url.byteAt(from) & 0xFF) == SLASH_CHAR && (url.byteAt(from + 1) & 0xFF) == SLASH_CHAR;
@@ -277,9 +277,9 @@ fn __hasAuthority(url : string, srcLen : i64, from : i64) : bool {
  * @param authStart  byte offset where the authority region begins
  */
 fn __authorityEnd(url : string, srcLen : i64, authStart : i64) : i64 {
-    const SLASH_CHAR : i32 = 47;    // '/'
-    const QUESTION_CHAR : i32 = 63; // '?'
-    const HASH_CHAR : i32 = 35;     // '#'
+    let SLASH_CHAR : i32 = 47;    // '/'
+    let QUESTION_CHAR : i32 = 63; // '?'
+    let HASH_CHAR : i32 = 35;     // '#'
     return findFirstOf3(url, authStart, srcLen, SLASH_CHAR, QUESTION_CHAR, HASH_CHAR);
 }
 
@@ -293,17 +293,17 @@ fn __authorityEnd(url : string, srcLen : i64, authStart : i64) : i64 {
  * @param end     exclusive end byte offset of the decimal digits
  */
 fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
-    const MINUS_CHAR : i32 = 45;          // '-'
-    const PLUS_CHAR : i32 = 43;           // '+'
-    const ZERO_CHAR : i32 = 48;           // '0'
-    const NINE_CHAR : i32 = 57;           // '9'
-    const I32_MAX : i64 = 2147483647;     // i32::MAX
-    const I32_ABS_MIN : i64 = 2147483648; // |i32::MIN|
+    let MINUS_CHAR : i32 = 45;          // '-'
+    let PLUS_CHAR : i32 = 43;           // '+'
+    let ZERO_CHAR : i32 = 48;           // '0'
+    let NINE_CHAR : i32 = 57;           // '9'
+    let I32_MAX : i64 = 2147483647;     // i32::MAX
+    let I32_ABS_MIN : i64 = 2147483648; // |i32::MIN|
 
     if (end <= start) { return -1; }
 
-    let digitsStart : i64 = start;
-    let negative : bool = false;
+    let mut digitsStart : i64 = start;
+    let mut negative : bool = false;
     let first : i32 = s.byteAt(start) & 0xFF;
     if (first == MINUS_CHAR || first == PLUS_CHAR) {
         negative = first == MINUS_CHAR;
@@ -313,7 +313,7 @@ fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
         }
     }
 
-    let value : i64 = 0;
+    let mut value : i64 = 0;
     for (pos of digitsStart..end) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte < ZERO_CHAR || byte > NINE_CHAR) {
@@ -349,8 +349,8 @@ fn urlScheme(url : string) : string {
  * @param url    URL to decompose
  */
 fn urlHost(url : string) : string {
-    const AT_CHAR : i32 = 64;    // '@'
-    const COLON_CHAR : i32 = 58; // ':'
+    let AT_CHAR : i32 = 64;    // '@'
+    let COLON_CHAR : i32 = 58; // ':'
 
     let srcLen : i64 = url.byteLength;
     let after : i64 = __afterScheme(url, srcLen);
@@ -362,11 +362,11 @@ fn urlHost(url : string) : string {
     let authEnd : i64 = __authorityEnd(url, srcLen, authStart);
 
     let at : i64 = rfindByte(url, authStart, authEnd, AT_CHAR); // last '@'
-    let userStart : i64 = authStart;
+    let mut userStart : i64 = authStart;
     if (at >= 0) { userStart = at + 1; }
 
     let colon : i64 = findByte(url, userStart, authEnd, COLON_CHAR); // first ':'
-    let hostEnd : i64 = authEnd;
+    let mut hostEnd : i64 = authEnd;
     if (colon >= 0) { hostEnd = colon; }
 
     return __substr(url, userStart, hostEnd);
@@ -378,8 +378,8 @@ fn urlHost(url : string) : string {
  * @param url    URL to decompose
  */
 fn urlPort(url : string) : i32 {
-    const AT_CHAR : i32 = 64;    // '@'
-    const COLON_CHAR : i32 = 58; // ':'
+    let AT_CHAR : i32 = 64;    // '@'
+    let COLON_CHAR : i32 = 58; // ':'
 
     let srcLen : i64 = url.byteLength;
     let after : i64 = __afterScheme(url, srcLen);
@@ -391,7 +391,7 @@ fn urlPort(url : string) : i32 {
     let authEnd : i64 = __authorityEnd(url, srcLen, authStart);
 
     let at : i64 = rfindByte(url, authStart, authEnd, AT_CHAR);
-    let userStart : i64 = authStart;
+    let mut userStart : i64 = authStart;
     if (at >= 0) { userStart = at + 1; }
 
     let colon : i64 = rfindByte(url, userStart, authEnd, COLON_CHAR); // last ':'
@@ -405,13 +405,13 @@ fn urlPort(url : string) : i32 {
  * @param url    URL to decompose
  */
 fn urlPath(url : string) : string {
-    const QUESTION_CHAR : i32 = 63; // '?'
-    const HASH_CHAR : i32 = 35;     // '#'
+    let QUESTION_CHAR : i32 = 63; // '?'
+    let HASH_CHAR : i32 = 35;     // '#'
 
     let srcLen : i64 = url.byteLength;
     let after : i64 = __afterScheme(url, srcLen);
 
-    let tailStart : i64 = after;
+    let mut tailStart : i64 = after;
     if (__hasAuthority(url, srcLen, after)) {
         tailStart = __authorityEnd(url, srcLen, after + 2);
     }
@@ -426,8 +426,8 @@ fn urlPath(url : string) : string {
  * @param url    URL to decompose
  */
 fn urlQuery(url : string) : string {
-    const QUESTION_CHAR : i32 = 63; // '?'
-    const HASH_CHAR : i32 = 35;     // '#'
+    let QUESTION_CHAR : i32 = 63; // '?'
+    let HASH_CHAR : i32 = 35;     // '#'
 
     let srcLen : i64 = url.byteLength;
     let q : i64 = findByte(url, 0, srcLen, QUESTION_CHAR);
@@ -435,7 +435,7 @@ fn urlQuery(url : string) : string {
 
     let qStart : i64 = q + 1;
     let hash : i64 = findByte(url, qStart, srcLen, HASH_CHAR);
-    let qEnd : i64 = srcLen;
+    let mut qEnd : i64 = srcLen;
     if (hash >= 0) { qEnd = hash; }
     return __substr(url, qStart, qEnd);
 }
@@ -446,7 +446,7 @@ fn urlQuery(url : string) : string {
  * @param url    URL to decompose
  */
 fn urlFragment(url : string) : string {
-    const HASH_CHAR : i32 = 35; // '#'
+    let HASH_CHAR : i32 = 35; // '#'
 
     let srcLen : i64 = url.byteLength;
     let hash : i64 = findByte(url, 0, srcLen, HASH_CHAR);

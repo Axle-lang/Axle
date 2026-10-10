@@ -16,7 +16,7 @@ fn waitInside(h : Shared<Holder>) : i32 {
 }
 
 fn main() : i32 {
-    let h : Shared<Holder> = new shared Holder();
+    let mut h : Shared<Holder> = new shared Holder();
     h.f = spawn id(2);
     let t : Future<i32> = spawn waitInside(h);
     return await t;

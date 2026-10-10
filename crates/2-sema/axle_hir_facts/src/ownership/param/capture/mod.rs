@@ -449,7 +449,10 @@ mod tests {
     #[test]
     fn test_captured_params_rebind_policy_leaves_an_unrelated_leak_alone() {
         let cap = rebind_alias(vec![decl(0, addr_of(param(1)))], None);
-        assert!(cap.contains(&1), "`let b = &p1` still takes p1's address");
+        assert!(
+            cap.contains(&1),
+            "`let mut b = &p1` still takes p1's address"
+        );
     }
 
     /// A plain read of the element (`p[i]`, no address taken) stays clean —

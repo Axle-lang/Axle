@@ -780,11 +780,11 @@ mod tests {
     #[test]
     fn test_growth_copy_into_a_fresh_array_is_one_checked_copy() {
         let src = "fn grow(old : u8[], n : i32) : u8[] {
-            let grown : u8[] = malloc<u8>(n * 2);
+            let mut grown : u8[] = malloc<u8>(n * 2);
             for (i of 0..n) { grown[i] = old[i]; }
             return grown;
 }
-            fn main() : i32 { let a : u8[] = malloc<u8>(4); let b : u8[] = grow(a, 4); return b.length as i32; }
+            fn main() : i32 { let mut a : u8[] = malloc<u8>(4); let mut b : u8[] = grow(a, 4); return b.length as i32; }
 ";
         let copies = copies_in(src, "grow");
         assert!(
@@ -799,12 +799,12 @@ mod tests {
     fn test_fresh_array_named_before_the_copy_keeps_the_loop() {
         let src = "fn peek(b : u8[]) : i32 { return b[0] as i32; }
             fn fill(old : u8[], n : i32) : i32 {
-            let grown : u8[] = malloc<u8>(16);
+            let mut grown : u8[] = malloc<u8>(16);
             let first : i32 = peek(grown);
             for (i of 0..n) { grown[i] = old[i]; }
             return first + (grown[0] as i32);
 }
-            fn main() : i32 { let a : u8[] = malloc<u8>(4); return fill(a, 2); }
+            fn main() : i32 { let mut a : u8[] = malloc<u8>(4); return fill(a, 2); }
 ";
         assert!(copies_in(src, "fill").is_empty());
     }
@@ -815,13 +815,13 @@ mod tests {
     #[test]
     fn test_fresh_array_declared_outside_an_enclosing_loop_keeps_the_loop() {
         let src = "fn twice(old : u8[], n : i32) : i32 {
-            let grown : u8[] = malloc<u8>(16);
+            let mut grown : u8[] = malloc<u8>(16);
             for (r of 0..2) {
                 for (i of 0..n) { grown[i] = old[i]; }
             }
             return grown[0] as i32;
 }
-            fn main() : i32 { let a : u8[] = malloc<u8>(4); return twice(a, 2); }
+            fn main() : i32 { let mut a : u8[] = malloc<u8>(4); return twice(a, 2); }
 ";
         assert!(copies_in(src, "twice").is_empty());
     }

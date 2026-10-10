@@ -500,10 +500,7 @@ mod tests {
             name: name.to_string(),
             var_type,
             initializer,
-            mutability: Mutability::Const,
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
+            mutability: Mutability::Immutable,
             span: sp(),
         }
     }

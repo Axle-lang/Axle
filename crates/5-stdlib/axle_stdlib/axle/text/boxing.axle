@@ -45,9 +45,9 @@ use std::numeric::ieee::{__f32IsNaN, __f32IsFinite, __f32IsInfinite, __f32FromBi
  * @param width    number of low bits to render
  */
 fn __formatBinary(value : i64, width : i32) : string {
-    const ZERO_CHAR : i64 = 48; // '0'
+    let ZERO_CHAR : i64 = 48; // '0'
 
-    let hi : i32 = width - 1;
+    let mut hi : i32 = width - 1;
     while (hi > 0 && ((value >> hi) & 1) == 0) {
         hi = hi - 1;
     }
@@ -55,8 +55,8 @@ fn __formatBinary(value : i64, width : i32) : string {
     let scratch : i32[32] = i32[32];
     let base : ptr<i8> = bytePtrFromAddr((&scratch) as i64);
 
-    let out : i64 = 0;
-    let i : i32 = hi;
+    let mut out : i64 = 0;
+    let mut i : i32 = hi;
     while (i >= 0) {
         putByte(base, out, (ZERO_CHAR + ((value >> i) & 1)) as i32);
         out = out + 1;
@@ -75,10 +75,10 @@ fn __formatBinary(value : i64, width : i32) : string {
  * @param nibbles  number of 4-bit hex digits to render
  */
 fn __formatHex(value : i64, nibbles : i32) : string {
-    const ZERO_CHAR : i64 = 48;    // '0'
-    const LOWER_A_CHAR : i64 = 97; // 'a' (digits 10..15 → 'a'..'f')
+    let ZERO_CHAR : i64 = 48;    // '0'
+    let LOWER_A_CHAR : i64 = 97; // 'a' (digits 10..15 → 'a'..'f')
 
-    let hi : i32 = nibbles - 1;
+    let mut hi : i32 = nibbles - 1;
     while (hi > 0 && ((value >> (hi * 4)) & 15) == 0) {
         hi = hi - 1;
     }
@@ -86,11 +86,11 @@ fn __formatHex(value : i64, nibbles : i32) : string {
     let scratch : i32[32] = i32[32];
     let base : ptr<i8> = bytePtrFromAddr((&scratch) as i64);
 
-    let out : i64 = 0;
-    let i : i32 = hi;
+    let mut out : i64 = 0;
+    let mut i : i32 = hi;
     while (i >= 0) {
         let nib : i64 = (value >> (i * 4)) & 15;
-        let digit : i64 = ZERO_CHAR + nib; // '0'..'9'
+        let mut digit : i64 = ZERO_CHAR + nib; // '0'..'9'
         if (nib >= 10) {
             digit = LOWER_A_CHAR + (nib - 10); // 'a'..'f'
         }
@@ -111,9 +111,9 @@ fn __formatHex(value : i64, nibbles : i32) : string {
  * @param groups   number of 3-bit octal digits to render
  */
 fn __formatOctal(value : i64, groups : i32) : string {
-    const ZERO_CHAR : i64 = 48; // '0'
+    let ZERO_CHAR : i64 = 48; // '0'
 
-    let hi : i32 = groups - 1;
+    let mut hi : i32 = groups - 1;
     while (hi > 0 && ((value >> (hi * 3)) & 7) == 0) {
         hi = hi - 1;
     }
@@ -121,8 +121,8 @@ fn __formatOctal(value : i64, groups : i32) : string {
     let scratch : i32[32] = i32[32];
     let base : ptr<i8> = bytePtrFromAddr((&scratch) as i64);
 
-    let out : i64 = 0;
-    let i : i32 = hi;
+    let mut out : i64 = 0;
+    let mut i : i32 = hi;
     while (i >= 0) {
         putByte(base, out, (ZERO_CHAR + ((value >> (i * 3)) & 7)) as i32);
         out = out + 1;
@@ -206,14 +206,14 @@ fn __i64ToBin(v : i64) : string {
  * @param base     radix, `2`..=`36`
  */
 fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
-    const MINUS_CHAR : i32 = 45;    // '-'
-    const PLUS_CHAR : i32 = 43;     // '+'
-    const ZERO_CHAR : i32 = 48;     // '0'
-    const NINE_CHAR : i32 = 57;     // '9'
-    const LOWER_A_CHAR : i32 = 97;  // 'a'
-    const LOWER_Z_CHAR : i32 = 122; // 'z'
-    const CASE_FOLD_BIT : i32 = 32; // OR sets the ASCII lowercase bit
-    const BYTE_MASK : i32 = 0xFF;
+    let MINUS_CHAR : i32 = 45;    // '-'
+    let PLUS_CHAR : i32 = 43;     // '+'
+    let ZERO_CHAR : i32 = 48;     // '0'
+    let NINE_CHAR : i32 = 57;     // '9'
+    let LOWER_A_CHAR : i32 = 97;  // 'a'
+    let LOWER_Z_CHAR : i32 = 122; // 'z'
+    let CASE_FOLD_BIT : i32 = 32; // OR sets the ASCII lowercase bit
+    let BYTE_MASK : i32 = 0xFF;
 
     if (base < 2 || base > 36) {
         throw ParseException("radix base out of [2, 36]");
@@ -223,8 +223,8 @@ fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
         throw ParseException("empty string");
     }
 
-    let i : i64 = 0;
-    let neg : bool = false;
+    let mut i : i64 = 0;
+    let mut neg : bool = false;
     let first : i32 = s.byteAt(0) & BYTE_MASK;
     if (first == MINUS_CHAR) {
         neg = true;
@@ -242,17 +242,17 @@ fn __parseRadix(s : string, base : i32) : i64 ! ParseException {
     // input either sign can produce. `limit` is the most negative value this
     // parse may reach, and the two tests below are the exact pair that keeps
     // the accumulator inside it across the multiply and the subtraction.
-    const I64_MIN : i64 = (-9223372036854775807) - 1;
-    const NEG_I64_MAX : i64 = -9223372036854775807;
-    let limit : i64 = NEG_I64_MAX;
+    let I64_MIN : i64 = (-9223372036854775807) - 1;
+    let NEG_I64_MAX : i64 = -9223372036854775807;
+    let mut limit : i64 = NEG_I64_MAX;
     if (neg) { limit = I64_MIN; }
     let radix : i64 = base as i64;
     let mult_min : i64 = limit / radix;
 
-    let acc : i64 = 0;
+    let mut acc : i64 = 0;
     while (i < len) {
         let c : i32 = s.byteAt(i) & BYTE_MASK;
-        let d : i32 = -1;
+        let mut d : i32 = -1;
         if (c >= ZERO_CHAR && c <= NINE_CHAR) {
             d = c - ZERO_CHAR; // '0'..'9'
         } else {

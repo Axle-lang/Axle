@@ -33,8 +33,8 @@ fn capture(srv : ServerSocket) : string ! IOException {
     let out : SocketOutputStream = peer.getOutputStream();
     // A head and its body are two writes, and one `readString` answers
     // whatever arrived first — read until the body is in hand.
-    let text : string = "";
-    let reads : i32 = 0;
+    let mut text : string = "";
+    let mut reads : i32 = 0;
     while (reads < 8 && !text.contains("}")) {
         let part : string = inp.readString(2048) catch _ { ""; };
         if (part.isEmpty()) { reads = 8; } else { text = text + part; }

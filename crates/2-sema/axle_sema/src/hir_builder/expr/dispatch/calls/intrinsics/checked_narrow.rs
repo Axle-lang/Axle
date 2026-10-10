@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn test_checked_narrow_proven_fit_lowers_without_a_check() {
         assert_eq!(
-            cast_kind("fn f() : i8 { const x : i32 = 12; return narrowChecked<i8>(x); }"),
+            cast_kind("fn f() : i8 { let x : i32 = 12; return narrowChecked<i8>(x); }"),
             CastKind::IntTruncation
         );
     }
@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn test_checked_narrow_refusals_are_reported() {
         for src in [
-            "fn f() : i8 { const x : i32 = 300; return narrowChecked<i8>(x); }",
+            "fn f() : i8 { let x : i32 = 300; return narrowChecked<i8>(x); }",
             "fn f(n : i32) : i64 { return narrowChecked<i64>(n); }",
             "fn f() : i8 { return narrowChecked<i8>(1.5); }",
             "fn f(n : i32) : i8 { return narrowChecked<i8>(n, n); }",

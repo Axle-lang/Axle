@@ -11,9 +11,9 @@
 // once. Exit 9.
 
 fn main() : i32 {
-    let i : i32 = 0;
+    let mut i : i32 = 0;
     while (i < 100000) {
-        let s : i8[] = malloc<i8>(8);
+        let mut s : i8[] = malloc<i8>(8);
         s = malloc<i8>(16);
         i = i + 1;
     }

@@ -389,9 +389,9 @@ mod ctor_arg_tests {
     }
 }
 fn main() : i32 {
-    let a : i64[] = malloc<i64>(4);
+    let mut a : i64[] = malloc<i64>(4);
     a[0] = 7;
-    let h = new Holder(a, 3);
+    let mut h = new Holder(a, 3);
     return h.data[0] as i32 - 7;
 }
 ";
@@ -511,9 +511,9 @@ fn main() : i32 {
     }
 }
 fn main() : i32 {
-    let a : i64[] = malloc<i64>(2);
-    let b : i64[] = malloc<i64>(2);
-    let h = new Holder(a, 1);
+    let mut a : i64[] = malloc<i64>(2);
+    let mut b : i64[] = malloc<i64>(2);
+    let mut h = new Holder(a, 1);
     h = new Holder(b, 1);
     return h.data[0] as i32;
 }

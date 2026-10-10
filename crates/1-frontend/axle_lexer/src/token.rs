@@ -413,6 +413,7 @@ pub mod primitive_ty {
 /// module.
 pub mod kw {
     pub const LET: &str = "let";
+    pub const MUT: &str = "mut";
     pub const CONST: &str = "const";
     pub const USE: &str = "use";
     pub const NEW: &str = "new";
@@ -466,6 +467,7 @@ mod tests {
     #[test]
     fn kw_consts_lex_to_their_token() {
         assert_eq!(single(kw::LET), Token::Let);
+        assert_eq!(single(kw::MUT), Token::Mut);
         assert_eq!(single(kw::VOID), Token::Void);
         assert_eq!(single(kw::CONST), Token::Const);
         assert_eq!(single(kw::USE), Token::Use);

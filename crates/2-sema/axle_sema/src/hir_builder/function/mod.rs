@@ -375,9 +375,6 @@ mod tests {
                 NodeId::new(0),
             )),
             mutability: Mutability::Mutable,
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
             span: sp(),
         };
         let body = Block::new(

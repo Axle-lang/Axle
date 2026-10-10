@@ -275,10 +275,7 @@ mod tests {
             name: "x".into(),
             var_type: None,
             initializer: None,
-            mutability: Mutability::Const,
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
+            mutability: Mutability::Immutable,
             span: sp(),
         };
         let decl = Declaration::new(DeclarationKind::Variable(var), sp(), NodeId::new(0));

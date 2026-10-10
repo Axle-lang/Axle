@@ -33,7 +33,7 @@ class Res {
     }
     drop() {
         unsafe {
-            let p : ptr<i32> = self.cell as ptr<i32>;
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }
@@ -59,14 +59,14 @@ async fn boom(cell : i64) : i32 ! ArithmeticException {
 }
 
 fn main() : i32 {
-    let cell : i64 = 0;
+    let mut cell : i64 = 0;
     unsafe {
         cell = libc_malloc(4) as i64;
-        let init : ptr<i32> = cell as ptr<i32>;
+        let mut init : ptr<i32> = cell as ptr<i32>;
         *init = 0;
     }
 
-    let iters : i32 = 0;
+    let mut iters : i32 = 0;
     while (iters < 5) {
         try {
             let x : i32 = await boom(cell);
@@ -77,7 +77,7 @@ fn main() : i32 {
         iters = iters + 1;
     }
 
-    let seen : i32 = 0;
+    let mut seen : i32 = 0;
     unsafe {
         let read : ptr<i32> = cell as ptr<i32>;
         seen = *read;

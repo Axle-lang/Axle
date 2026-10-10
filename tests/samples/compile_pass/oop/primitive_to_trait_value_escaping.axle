@@ -36,7 +36,7 @@ fn build(seed : i32) : Holder {
 }
 
 fn main() : i32 {
-    let acc : i32 = 0;
+    let mut acc : i32 = 0;
     for (i of 0..50) {
         let h : Holder = build(7);
         acc = acc + h.val();

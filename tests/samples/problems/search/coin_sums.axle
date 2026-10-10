@@ -5,11 +5,11 @@
 fn main() : void {
     let target : i32 = 200;
     let coins : i32[8] = [1, 2, 5, 10, 20, 50, 100, 200];
-    let ways : i32[201] = i32[201];
+    let mut ways : i32[201] = i32[201];
     ways[0] = 1;
     for (i of 0..8) {
         let coin : i32 = coins[i];
-        let amount : i32 = coin;
+        let mut amount : i32 = coin;
         while (amount <= target) {
             ways[amount] = ways[amount] + ways[amount - coin];
             amount = amount + 1;

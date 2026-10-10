@@ -40,7 +40,7 @@ fn heap_push(h : ArrayList<i64>, size : i64, value : i64) : void ! IndexOutOfBou
     } else {
         h.add(value);
     }
-    let i : i64 = size;
+    let mut i : i64 = size;
     while (i > 0) {
         let parent : i64 = (i - 1) / 2;
         let pv : i64 = h.get(parent as i32) ?? 0;
@@ -63,13 +63,13 @@ fn heap_pop(h : ArrayList<i64>, size : i64) : i64 ! IndexOutOfBoundsException {
     let last : i64 = h.get(n as i32) ?? 0;
     if (n > 0) {
         h.set(0, last);
-        let i : i64 = 0;
+        let mut i : i64 = 0;
         while (true) {
             let l : i64 = 2 * i + 1;
             if (l >= n) {
                 break;
             }
-            let smallest : i64 = l;
+            let mut smallest : i64 = l;
             let r : i64 = l + 1;
             if (r < n && (h.get(r as i32) ?? 0) < (h.get(l as i32) ?? 0)) {
                 smallest = r;
@@ -94,9 +94,9 @@ fn main() : i32 ! IndexOutOfBoundsException {
     let INF : i64 = 1000000000000000000;
 
     // Pass 1 — out-degrees.
-    let off : i32[500001] = i32[500001];
-    let seed : i64 = 24681357;
-    let e : i64 = 0;
+    let mut off : i32[500001] = i32[500001];
+    let mut seed : i64 = 24681357;
+    let mut e : i64 = 0;
     while (e < M) {
         seed = (seed * 48271) % 2147483647;
         let u : i64 = seed % N;
@@ -105,16 +105,16 @@ fn main() : i32 ! IndexOutOfBoundsException {
         off[u + 1] = off[u + 1] + 1;
         e = e + 1;
     }
-    let i : i64 = 0;
+    let mut i : i64 = 0;
     while (i < N) {
         off[i + 1] = off[i + 1] + off[i];
         i = i + 1;
     }
 
     // Pass 2 — replay the LCG, scatter targets and weights.
-    let cursor : i32[500000] = i32[500000];
-    let adj : i32[3000000] = i32[3000000];
-    let wgt : i32[3000000] = i32[3000000];
+    let mut cursor : i32[500000] = i32[500000];
+    let mut adj : i32[3000000] = i32[3000000];
+    let mut wgt : i32[3000000] = i32[3000000];
     seed = 24681357;
     e = 0;
     while (e < M) {
@@ -131,20 +131,20 @@ fn main() : i32 ! IndexOutOfBoundsException {
         e = e + 1;
     }
 
-    let dist : i64[500000] = i64[500000];
-    let d : i64 = 0;
+    let mut dist : i64[500000] = i64[500000];
+    let mut d : i64 = 0;
     while (d < N) {
         dist[d] = INF;
         d = d + 1;
     }
 
     let heap : ArrayList<i64> = new ArrayList<i64>();
-    let hsize : i64 = 0;
+    let mut hsize : i64 = 0;
     dist[0] = 0;
     heap_push(heap, hsize, 0);
     hsize = hsize + 1;
 
-    let settled : i64 = 0;
+    let mut settled : i64 = 0;
     while (hsize > 0) {
         let packed : i64 = heap_pop(heap, hsize);
         hsize = hsize - 1;
@@ -158,7 +158,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
         let start : i64 = off[node] as i64;
         let end : i64 = off[node + 1] as i64;
-        let k : i64 = start;
+        let mut k : i64 = start;
         while (k < end) {
             let v : i64 = adj[k] as i64;
             let nd : i64 = dcur + (wgt[k] as i64);
@@ -171,8 +171,8 @@ fn main() : i32 ! IndexOutOfBoundsException {
         }
     }
 
-    let total : i64 = 0;
-    let n : i64 = 0;
+    let mut total : i64 = 0;
+    let mut n : i64 = 0;
     while (n < N) {
         if (dist[n] < INF) {
             total = total + dist[n];

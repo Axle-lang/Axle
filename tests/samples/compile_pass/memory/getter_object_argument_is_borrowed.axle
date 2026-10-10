@@ -20,7 +20,7 @@ fn bump(l : Leaf) : void {
 
 fn main() : i32 {
     let h = new Holder();
-    let turn : i32 = 0;
+    let mut turn : i32 = 0;
     while (turn < 200) {
         bump(h.inner());
         turn = turn + 1;

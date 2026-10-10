@@ -20,10 +20,10 @@
 // reduction form: s = sum(d[i]) over i in [0, 32) = 32
 // exit          = s + c[31] + c[0] = 32 + 63 + 1 = 96
 fn main() : i32 {
-    let a : i32[] = malloc<i32>(32);
-    let b : i32[] = malloc<i32>(32);
-    let c : i32[] = malloc<i32>(32);
-    let d : i32[] = malloc<i32>(32);
+    let mut a : i32[] = malloc<i32>(32);
+    let mut b : i32[] = malloc<i32>(32);
+    let mut c : i32[] = malloc<i32>(32);
+    let mut d : i32[] = malloc<i32>(32);
 
     for (i of 0..32) {
         a[i] = i + 1; // scalar (i used as a value, not an index-only load)
@@ -43,7 +43,7 @@ fn main() : i32 {
 
     // Accumulator reduction over an exact span — the seeded residual is
     // dropped here too, and `acc` must still hold the whole sum.
-    let s : i32 = 0;
+    let mut s : i32 = 0;
     for (i of 0..32) {
         s = s + d[i];
     }

@@ -1,18 +1,19 @@
 // EXPECTED_EXIT: 123
-// A pattern identifier that resolves to a `const` (local / param / global)
-// is a constant-equality pattern, not a catch-all binding: `match c { SPACE
-// => … }` behaves like `c == SPACE`. Sema's `const_value_ref` resolves the
-// constant and lowers the arm to `HirPattern::ConstEq`; codegen evaluates the
-// constant at the match site and emits a single `icmp eq`. A plain name (no
-// const of that name in scope) still introduces a binding.
+// A pattern identifier that resolves to a **file-scope constant** is a
+// constant-equality pattern, not a catch-all binding: `match c { SPACE => … }`
+// behaves like `c == SPACE`. Sema's `const_value_ref` resolves the constant and
+// lowers the arm to `HirPattern::ConstEq`; codegen evaluates the constant at
+// the match site and emits a single `icmp eq`. A name the arm's own scope binds
+// — a local or a parameter — is a fresh binding instead, whatever it holds.
 //
 // classify: 32→1, 9→2, 10→3, anything else→0 (the `_` fallthrough).
 // 1*100 + 2*10 + 3 + 0 = 123.
 
+const SPACE : i32 = 32;
+const TAB : i32 = 9;
+const NEWLINE : i32 = 10;
+
 fn classify(c : i32) : i32 {
-    const SPACE : i32 = 32;
-    const TAB : i32 = 9;
-    const NEWLINE : i32 = 10;
     return match c {
         SPACE => 1,
         TAB => 2,

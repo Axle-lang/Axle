@@ -5,9 +5,9 @@
 // for-of that only runs the counter — both the copy and the 128 counter
 // increments must still be observed.
 fn main() : i32 {
-    let src : i32[128] = i32[128];
-    let dst : i32[128] = i32[128];
-    let touched : i32 = 0;
+    let mut src : i32[128] = i32[128];
+    let mut dst : i32[128] = i32[128];
+    let mut touched : i32 = 0;
     for (i of 0..128) {
         src[i] = i * 7 + 3;
     }

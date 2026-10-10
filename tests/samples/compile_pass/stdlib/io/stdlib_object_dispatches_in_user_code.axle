@@ -27,8 +27,8 @@ use std::io::InputStream;
 // The user's own function, typed by the *trait*. Its dispatch table is built
 // here; the receiver it is handed was built over there.
 fn drain(s : InputStream) : i32 ! IOException {
-    let n : i32 = 0;
-    let b : i32 = s.read();
+    let mut n : i32 = 0;
+    let mut b : i32 = s.read();
     while (b >= 0) {
         n = n + 1;
         b = s.read();
@@ -43,7 +43,7 @@ fn main() : i32 {
         catch e { return 90; };
     // 11 bytes, one at a time — the write surface is byte-wise.
     let text : string = "hello world";
-    let i : i32 = 0;
+    let mut i : i32 = 0;
     while (i < text.length) {
         out.write(text.charAt(i) as i32) catch e { return 91; };
         i = i + 1;

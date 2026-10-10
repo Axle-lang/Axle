@@ -101,10 +101,12 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     });
 
     // A range stated here is read at every later use, so only a binding whose
-    // value cannot change may carry it: a `const`, or a `let` no write in this
-    // body reaches ([`Rebind::Never`]) — a loop's back edge would otherwise
-    // carry a range the second iteration no longer honours.
-    let carries_range = matches!(decl.mutability, Mutability::Const) || rebind == Rebind::Never;
+    // value cannot change may carry it: one declared immutable, or a `let mut`
+    // no write in this body reaches ([`Rebind::Never`]) — a loop's back edge
+    // would otherwise carry a range the second iteration no longer honours.
+    // The second arm is not redundant: a `let mut` the body happens not to
+    // write is `Mutable`, and only `Rebind::Never` proves its range.
+    let carries_range = matches!(decl.mutability, Mutability::Immutable) || rebind == Rebind::Never;
     if carries_range {
         if let Some(init_expr) = &init {
             let r = infer::infer_range(init_expr, &ctx.fn_ctx.bounds_scope);
@@ -113,15 +115,6 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
                     .bounds_scope
                     .bind_place(PlaceKey::local(local), r);
             }
-        }
-    }
-    // Record a `const b = true` binding's value so a bool `match` whose arms
-    // are these consts (`ConstEq`) can prove it covers both `true` and
-    // `false`. `const` only: the match arms are matched by *name*, and a
-    // never-written `let` is not one of them.
-    if matches!(decl.mutability, Mutability::Const) {
-        if let Some(HirExprKind::BoolLiteral(b)) = init.as_ref().map(|e| &e.kind) {
-            ctx.fn_ctx.const_bool_locals.insert(local, *b);
         }
     }
 
@@ -320,9 +313,6 @@ mod tests {
             var_type: ty,
             initializer: init,
             mutability: Mutability::Mutable,
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
             span: sp(),
         }
     }
@@ -378,7 +368,8 @@ mod tests {
     /// unknown name: its placeholder type is no second, mismatch, diagnostic.
     #[test]
     fn test_var_decl_unknown_callee_initializer_reports_only_the_unknown_name() {
-        let src = "fn main() : i32 {\n    let s : string = nowhereDefined(1);\n    return 0;\n}\n";
+        let src =
+            "fn main() : i32 {\n    let mut s : string = nowhereDefined(1);\n    return 0;\n}\n";
         let errs = crate::tests::analyze_code(src).expect_err("an unknown callee is refused");
         assert!(
             errs.iter()

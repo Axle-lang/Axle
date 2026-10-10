@@ -31,7 +31,7 @@ fn mid(s : Sink, xs : i64[]) : void {
 }
 
 fn main() : i32 {
-    let a : i64[] = malloc<i64>(4);
+    let mut a : i64[] = malloc<i64>(4);
     a[0] = 11;
     let b : Box = new Box();
     mid(b, a);

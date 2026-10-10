@@ -93,8 +93,8 @@ fn lookup(spelling: &str) -> Option<&'static str> {
 const KEYWORD_DOCS: &[(&str, &str)] = &[
     // — Declarations —
     ("fn", "Declares a function. A return type is written `: T` after the parameter list; omit the body for an `extern \"C\"` signature."),
-    ("let", "Declares a mutable local binding: `let x : T = value;`. The type annotation is required."),
-    ("const", "Declares an immutable, compile-time-constant binding. The value is inlined at every use site, not stored."),
+    ("let", "Declares an immutable local binding: `let x : T = value;`. Every write through it is refused (E0004) — write `let mut x` for a binding the body reassigns. The type annotation is required."),
+    ("const", "Declares a file-scope constant. The value must fold at compile time (E0720) and is inlined at every use site, not stored."),
     ("class", "Declares a heap-allocatable reference type with fields, methods, a `constructor`, and an optional `drop`. Instances are created with `new` and live in the `own` / `shared` tiers."),
     ("struct", "Declares a value type laid out inline — copied by value, no heap allocation, no destructor."),
     ("trait", "Declares a capability contract: a set of method signatures a type satisfies, optionally with default bodies and an `impl Self` table. Used as a polymorphic parameter / field type and a `<T : Trait>` bound."),
@@ -106,7 +106,7 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     ("new", "Heap-constructs a class instance: `new Point(1, 2)` yields an `own` pointer (or `new shared Point(...)` for a refcounted one)."),
     ("shared", "Refcounted ownership tier. `new shared T(...)` returns a `Shared<T>`; the runtime frees the object when the last reference drops."),
     ("own", "Unique-ownership tier. An `own<T>` pointer is freed deterministically when its binding goes out of scope — no refcount, no GC."),
-    ("mut", "Marks a binding / parameter as mutable through its reference, allowing in-place mutation of the pointee."),
+    ("mut", "After a `let`, the binding is writable: `let mut x = 0;` allows `x = 1;`. In a parameter list it is the ownership prefix declaring a mutable borrow, allowing in-place mutation through the reference. One word on two channels."),
     ("self", "The receiver of the enclosing instance method — the object the method was called on. Read-only unless declared `mut self`; `own self` consumes it."),
     ("super", "Refers to the base class — `super.method(...)` calls the overridden implementation, `super(...)` chains the base constructor."),
     ("constructor", "The initialiser run by `new` — assigns the object's fields. A class with no explicit constructor gets a default one."),

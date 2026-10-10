@@ -50,7 +50,7 @@ fn main() : i32 {
     // Inner scope so the array's `FreeArray` runs — and every element is
     // destructed — before `ctr.hits` is read.
     {
-        let xs : Shared<Node>[] = malloc<Shared<Node>>(4);
+        let mut xs : Shared<Node>[] = malloc<Shared<Node>>(4);
         xs[0] = new shared Node(1, ctr);
         xs[1] = new shared Node(2, ctr);
         xs[2] = new shared Node(3, ctr);
