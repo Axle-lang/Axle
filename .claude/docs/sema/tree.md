@@ -609,7 +609,7 @@ src/
       nonneg_facts.rs                        204
       purity_compose.rs                      115
       return_summary.rs                      178
-  hir_builder/                             41082  (250 fichiers)
+  hir_builder/                             41089  (250 fichiers)
     api.rs                                   416
     declaration_visitor.rs                   117
     mod.rs                                    59
@@ -805,7 +805,7 @@ src/
       orchestrate.rs                         428
       support.rs                              48
       whole_order.rs                          89
-    stdlib_class/                           6552  (34 fichiers)
+    stdlib_class/                           6559  (34 fichiers)
       body_remap.rs                          160
       ctor_shape.rs                          118
       definition.rs                          103
@@ -821,10 +821,10 @@ src/
       synthesize_struct.rs                   141
       synthesize_trait.rs                    207
       type_ref.rs                            198
-      instantiate/                          3696  (19 fichiers)
+      instantiate/                          3703  (19 fichiers)
         args.rs                              126
         body_subst.rs                         90
-        bounds.rs                            286
+        bounds.rs                            293
         element_ownership.rs                 246
         element_reclaim.rs                   383
         free_fn.rs                           176

@@ -393,7 +393,7 @@ src/
     writes.rs                                155
   naming/                                    133  (1 fichiers)
     handles.rs                               133
-  program/                                  5404  (27 fichiers)
+  program/                                  5408  (27 fichiers)
     analyses_run.rs                          140
     fingerprint.rs                           394
     invariants.rs                            172
@@ -406,14 +406,14 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       110
       node_id_uniqueness.rs                   66
-    model/                                  2415  (10 fichiers)
+    model/                                  2419  (10 fichiers)
       alloc_strategy.rs                       97
       annotation_value.rs                     92
       async_drop.rs                          131
       binding.rs                             401
       destructors.rs                          47
       dispatch_tables.rs                      79
-      function.rs                            917
+      function.rs                            921
       mod.rs                                  16
       type_def.rs                            429
       value_type.rs                          206

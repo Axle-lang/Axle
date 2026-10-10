@@ -36,7 +36,7 @@ use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
     AccessBytes, ArrayElementCleanup, ContainerMove, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
     HirFunction, HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, NodeBuilder,
-    NodeIdAllocator, ParamId,
+    NodeIdAllocator, ParamId, TypeId,
 };
 
 use super::slot_ownership::{self, SlotOwnership};
@@ -72,12 +72,14 @@ pub(super) fn insert_reclaim_and_mark_moves(
     new_fn: &mut HirFunction,
     ids: &mut NodeIdAllocator,
     owned_string_fields: &HashSet<u32>,
+    needs_teardown: &HashSet<TypeId>,
 ) {
     let mut marks: Vec<u32> = Vec::new();
     {
         let mut walker = ReclaimWalker {
             ids,
             owned_string_fields,
+            needs_teardown,
             marks: &mut marks,
         };
         walker.rewrite_block(&mut new_fn.body);
@@ -108,10 +110,12 @@ pub(super) fn resolve_slot_releases(
     new_fn: &mut HirFunction,
     ids: &mut NodeIdAllocator,
     owned_string_fields: &HashSet<u32>,
+    needs_teardown: &HashSet<TypeId>,
 ) {
     let mut walker = ResolveWalker {
         ids,
         owned_string_fields,
+        needs_teardown,
     };
     walker.rewrite_block(&mut new_fn.body);
 }
@@ -119,6 +123,7 @@ pub(super) fn resolve_slot_releases(
 struct ResolveWalker<'a> {
     ids: &'a mut NodeIdAllocator,
     owned_string_fields: &'a HashSet<u32>,
+    needs_teardown: &'a HashSet<TypeId>,
 }
 
 impl NodeBuilder for ResolveWalker<'_> {
@@ -145,7 +150,12 @@ impl HirStmtRewrite for ResolveWalker<'_> {
             return;
         };
         let receiver: &HirExpr = &slot.receiver;
-        let Some(cleanup) = slot_ownership::cleanup(&place.ty, receiver, self.owned_string_fields)
+        let Some(cleanup) = slot_ownership::cleanup(
+            &place.ty,
+            receiver,
+            self.owned_string_fields,
+            self.needs_teardown,
+        )
         else {
             return;
         };
@@ -252,6 +262,7 @@ struct StoreDisposition {
 struct ReclaimWalker<'a> {
     ids: &'a mut NodeIdAllocator,
     owned_string_fields: &'a HashSet<u32>,
+    needs_teardown: &'a HashSet<TypeId>,
     marks: &'a mut Vec<u32>,
 }
 
@@ -282,7 +293,12 @@ impl ReclaimWalker<'_> {
             return None;
         };
         let source = movable_source(value)?;
-        let ownership = slot_ownership::classify(&value.ty, receiver, self.owned_string_fields);
+        let ownership = slot_ownership::classify(
+            &value.ty,
+            receiver,
+            self.owned_string_fields,
+            self.needs_teardown,
+        );
         let (cleanup, acquire) = match ownership {
             SlotOwnership::Unowned => return None,
             // `insert_element_incs` already inc'd the source, so nothing is owed

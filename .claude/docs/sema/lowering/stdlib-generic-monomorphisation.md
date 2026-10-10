@@ -193,11 +193,20 @@ element-teardown gaps:
   each live `string` slot.
 
 **Still gated (E0604).** A *by-value owned class* element (`ArrayList<Point>`
-where `Point` has a destructor or owns a heap field) has no per-element
-store-inc and per-instance `DtorThenFree` cleanup is still frozen as `None`, so
-it would leak — `bounds::owned_element_in_carried_collection` rejects it. The
-design that lifts this is in
-[`../../../audit/design/owned-collections.md`](../../../audit/design/owned-collections.md).
+where `Point` has a destructor or owns a heap field) is refused by
+`bounds::owned_element_in_carried_collection`. The reason is **not** the
+teardown: `synth_dtor` skips a generic *template* and synthesises a destructor
+per instance from the concrete fields, and `owned_field_cleanup` hands
+`classify` `objects: SlotOwnership::Owned` unconditionally for a `T[]` field —
+so an instance whose element is `Shared<U>` already emits a per-slot walk, which
+the emitted IR shows. What is missing is the rest of the element's life:
+`element_reclaim::store_disposition` classes an owned-class store as
+consume-without-reclaim (overwriting a live slot abandons it), and
+`ArrayList::clear` resets `len` without releasing a slot. The design that lifts
+this is in
+[`../../../audit/design/owned-collections.md`](../../../audit/design/owned-collections.md);
+its "no owned-class backing stamp" step has no object, for the reason just
+given.
 
 This `carried_body` limitation is **distinct** from a *user-defined*
 generic class owning a single `own` class-typed field (`class Box<T> {

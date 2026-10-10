@@ -36,24 +36,42 @@ heap field, and the `own U` move surface over it.
 - **Instance stamping precedent.** `element_ownership::owned_string_array_fields`
   stamps `(instance, field)` into `HirProgram::owned_string_array_fields`,
   which `synth_dtor` reads to classify the backing field
-  `ArrayElementCleanup::FreeString`. An owned-class backing needs the
-  analogous stamp and consumer.
+  `ArrayElementCleanup::FreeString`. An owned-class backing needs **no
+  analogue**: `synth_dtor` classifies a `T[]` field from the field itself, with
+  `objects: SlotOwnership::Owned` handed to `classify` unconditionally.
 
 ## The remaining gap
 
 `instantiate/bounds.rs::element_needs_cleanup` rejects (E0604) any type
 argument that peels to a class declaring a destructor or owning a heap field.
-Behind that gate, two things are missing:
+Behind that gate, **one** thing about the teardown is missing, and one about the
+rest of the element's life:
 
-1. **No owned-class backing stamp.** There is no counterpart to
-   `owned_string_array_fields` for a `TypeParam(i)[]` field instantiated at an
-   owned class, so `synth_dtor` has nothing to read and emits no per-slot
-   `DtorThenFree`.
-2. **No store disposition.** `element_reclaim::store_disposition` classes an
+1. **No store disposition.** `element_reclaim::store_disposition` classes an
    owned-class store as consume-only **without** a reclaim — deliberately: a
    plain class has no destructor to run on the displaced slot, and an
    unpaired `free` would corrupt. Closing this means the reclaim becomes real
    and the double-free of an alias must be non-representable.
+2. **`clear` releases nothing.** `ArrayList::clear` is `self.len = 0;` and its
+   comment says "Drop every element" — true for a value or a `Shared` element,
+   false the moment the element is owned. The body must walk `0..len` and
+   release each live slot; the same question stands for `HashSet::clear` and
+   `HashMap::clear`.
+
+There is **no** missing stamp, and the per-instance `DtorThenFree` is **not**
+frozen to `None`: the instance's destructor is synthesised per instance from its
+concrete fields, and an instance whose element is `Shared<U>` already emits the
+per-slot walk. Measured, not deduced: `--emit=llvm` on an `ArrayList<Shared<Node>>`
+instance shows the synthesised `__dtor` (inlined) reading the length from the
+header, looping `i < len`, loading each slot, skipping null, decrementing the
+refcount, then freeing the buffer. The two earlier accounts of this — "frozen to
+`None`" in `bounds.rs` and "no backing stamp" here — were both wrong.
+
+Also the operations that **move** an element are already right and must stay so:
+`__growTo` and `removeAt` free the displaced buffer with no per-slot walk,
+because the elements moved into the new one. That is what `realloc_idiom` folds
+and what the emitted IR shows, and it is why the carried bodies' `None` is the
+correct answer there rather than a freeze to be undone.
 
 The ledger tracks this as open work in
 [`.claude/roadmap/refactor.md`](../../roadmap/refactor.md) §81 ("Collections qui
