@@ -7,6 +7,7 @@
 //! discipline. The late phases (schedules, async lowering, invariants)
 //! stay in `orchestrate`.
 
+use std::collections::HashMap;
 use std::mem;
 
 use axle_ast::declaration::UseDecl;
@@ -16,7 +17,7 @@ use axle_hir::{naming, CrateId};
 
 use super::orchestrate::SemaPipeline;
 use super::support::type_decl_name;
-use crate::hir_builder::ctx::{IdTable, LowerCtx};
+use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::exports::{CrateExports, ExportedStatic};
 use crate::hir_builder::expr::dispatch::calls;
 use crate::hir_builder::{declaration_visitor, passes, synthesis};
@@ -106,6 +107,15 @@ impl SemaPipeline<'_> {
     /// `register_names`, before `lower_bodies` and the view is cleared.
     fn record_exports(&mut self, ast: &Program, id: CrateId) {
         let mut exports = CrateExports::default();
+        // Every `pub static` a class of this crate publishes, keyed by the
+        // class's **declared** name. Kept beside `exports` because the export
+        // entry is keyed by the name a dependent writes and this one by the
+        // name this crate declares: a `pub use` that renames re-keys from here.
+        let mut statics_by_class: HashMap<String, Vec<ExportedStatic>> = HashMap::new();
+        // The re-exports, recorded after the declarations: a `pub use` of a
+        // class declared below it still finds what this walk keyed.
+        let mut reexports: Vec<&UseDecl> = Vec::new();
+
         for decl in declaration_visitor::non_synthetic_declarations(ast) {
             let public = decl.visibility.is_exported();
             match &decl.kind {
@@ -125,6 +135,10 @@ impl SemaPipeline<'_> {
                 | DeclarationKind::Enum(_)
                 | DeclarationKind::TypeAlias(_) => {
                     if let Some(name) = type_decl_name(&decl.kind) {
+                        let statics = self.public_class_statics(decl);
+                        if !statics.is_empty() {
+                            statics_by_class.insert(name.to_string(), statics);
+                        }
                         if let Some(tid) = self.ctx.naming.ids.lookup_type(name) {
                             if public {
                                 exports.types.insert(name.to_string(), tid);
@@ -134,9 +148,8 @@ impl SemaPipeline<'_> {
                                 // `Flags::RESIZABLE`. It rides with the class,
                                 // or a published constant is one only inside
                                 // the crate that declares it.
-                                let statics = self.public_class_statics(decl);
-                                if !statics.is_empty() {
-                                    exports.statics.insert(name.to_string(), statics);
+                                if let Some(statics) = statics_by_class.get(name) {
+                                    exports.statics.insert(name.to_string(), statics.clone());
                                 }
                             } else {
                                 exports.private_types.insert(name.to_string());
@@ -168,18 +181,20 @@ impl SemaPipeline<'_> {
                         }
                     }
                 }
+                // `pub use dep::item;` — a re-export. Deferred to the loop
+                // below, so it reads a complete export table. A bare `use` is
+                // left alone: it scopes a name here without saying what the
+                // crate hands on — the distinction `pub` draws.
                 DeclarationKind::Use(u) => {
-                    // `pub use dep::item;` — a re-export. `CrateExports` is
-                    // keyed by name and holds an id, not a declaration site,
-                    // so a foreign `FunctionId` sits in it like a local one.
-                    // A bare `use` is left alone: it scopes a name here
-                    // without saying what the crate hands on — the distinction
-                    // `pub` draws.
                     if public {
-                        record_reexports(&mut exports, &self.ctx.naming.ids, u);
+                        reexports.push(u);
                     }
                 }
             }
+        }
+
+        for u in reexports {
+            record_reexports(&mut exports, &self.ctx, &statics_by_class, u);
         }
         self.ctx.crate_ctx.exports.set(id, exports);
     }
@@ -239,19 +254,62 @@ impl SemaPipeline<'_> {
 /// that did not resolve was reported at its own `use` line, and re-exporting
 /// nothing is the correct answer for it.
 ///
+/// Every kind of item the export table carries is handed on: a function, a
+/// type, a top-level constant's slot — and, with a type, the `pub static`
+/// fields that ride with it. A re-export that dropped a kind would make the
+/// name resolve for a dependent crate and the constant named through it not,
+/// which reads as a name the dependency never published.
+///
 /// The alias is the exported name. `pub use dep::add as plus;` hands on
 /// `plus`, because that is the name this crate offers — a dependent that has
 /// never heard of `dep` should not have to guess the original.
-fn record_reexports(exports: &mut CrateExports, ids: &IdTable, u: &UseDecl) {
+fn record_reexports(
+    exports: &mut CrateExports,
+    ctx: &LowerCtx,
+    statics_by_class: &HashMap<String, Vec<ExportedStatic>>,
+    u: &UseDecl,
+) {
+    let ids = &ctx.naming.ids;
+    // A path rooted at a dependency alias re-exports that crate's item, so its
+    // statics are in that crate's export table; a path rooted anywhere else —
+    // `crate::`, `std::`, a bare name — re-exports this crate's own, which
+    // `statics_by_class` keys.
+    let dep_root = u
+        .path
+        .first()
+        .map(|segment| segment.name.as_str())
+        .filter(|root| ctx.crate_ctx.dep_aliases.contains_key(*root));
+
     let mut leaves = Vec::new();
     passes::collect_use_leaves(&u.tree, &mut leaves);
-    for (alias, _name) in leaves {
+    for (alias, name) in leaves {
         if let Some(fid) = ids.lookup_function(&alias) {
-            exports.functions.insert(alias.clone(), fid);
+            exports.functions.insert(alias, fid);
             continue;
         }
         if let Some(tid) = ids.lookup_type(&alias) {
+            let statics = match dep_root {
+                Some(dep) => ctx.crate_class_statics(dep, &name),
+                // This crate's own class, or one an earlier re-export in this
+                // crate already keyed: a façade that hands a dependency's
+                // class on through a module of its own reads it here.
+                None => statics_by_class
+                    .get(&name)
+                    .or_else(|| exports.statics.get(&name))
+                    .cloned()
+                    .unwrap_or_default(),
+            };
+            if !statics.is_empty() {
+                exports.statics.insert(alias.clone(), statics);
+            }
             exports.types.insert(alias, tid);
+            continue;
+        }
+        // A constant is a global slot, and the dependent binds its own name to
+        // it. A leaf of no known kind — a module, or a name whose own `use`
+        // already failed — exports nothing.
+        if let Some((gid, ty)) = ids.lookup_global(&alias) {
+            exports.globals.insert(alias, (gid, ty.clone()));
         }
     }
 }

@@ -343,3 +343,125 @@ fn main() : i32 { return quadruple(6); }
     );
     let _ = fs::remove_dir_all(&base);
 }
+
+/// A `pub use` is not a root-file privilege, and it hands on every kind of item
+/// — not only a function.
+///
+/// Three crates, because a re-export of this crate's *own* declaration proves
+/// nothing: the declaration is already in the export table, and the merged
+/// `Program` makes the line redundant. Here `corex` declares the class and the
+/// constant, `facade` declares neither and hands them on **from a module of its
+/// own** (`lib.axle` re-exports out of `src/surface.axle`, which is where the
+/// `pub use corex::…` lines sit), and `app` imports them from `facade`. A crate
+/// is one namespace lowered into one `Program`, so the file a `use` line sits in
+/// does not decide what it exports.
+///
+/// A re-export that covered functions and types alone left both names
+/// unresolved: `app` reads `SCALE` as a slot and reaches `RESIZABLE` *through*
+/// the class, which is the only way a dependent ever names a `pub static`.
+#[test]
+fn workspace_pub_use_carries_a_dependency_class_static_and_constant_from_a_module() {
+    use std::process::Command;
+
+    let base = workspace_root()
+        .join("target")
+        .join(format!("it_reexport_mod_{}", process::id()));
+    let _ = fs::remove_dir_all(&base);
+
+    let core_src = base.join("corex").join("src");
+    fs::create_dir_all(&core_src).unwrap();
+    fs::write(
+        base.join("corex").join("axle.toml"),
+        "[package]
+name = \"corex\"
+kind = \"lib\"
+",
+    )
+    .unwrap();
+    fs::write(
+        core_src.join("lib.axle"),
+        "pub class Flags {
+    pub static RESIZABLE : i32 = 5;
+}
+
+pub const SCALE : i32 = 3;
+",
+    )
+    .unwrap();
+
+    // The façade declares nothing: its whole surface is re-exports, and they
+    // are written in a module of its own rather than in its root.
+    let facade_src = base.join("facade").join("src");
+    fs::create_dir_all(&facade_src).unwrap();
+    fs::write(
+        base.join("facade").join("axle.toml"),
+        "[package]
+name = \"facade\"
+kind = \"lib\"
+
+[dependencies]
+corex = { path = \"../corex\" }
+",
+    )
+    .unwrap();
+    fs::write(
+        facade_src.join("lib.axle"),
+        "pub use crate::surface::{Flags, SCALE};
+",
+    )
+    .unwrap();
+    fs::write(
+        facade_src.join("surface.axle"),
+        "pub use corex::{Flags, SCALE};
+",
+    )
+    .unwrap();
+
+    let app = base.join("app");
+    let app_src = app.join("src");
+    fs::create_dir_all(&app_src).unwrap();
+    fs::write(
+        app.join("axle.toml"),
+        "[package]
+name = \"app\"
+
+[dependencies]
+facade = { path = \"../facade\" }
+",
+    )
+    .unwrap();
+    fs::write(
+        app_src.join("main.axle"),
+        "use facade::Flags;
+use facade::SCALE;
+fn main() : i32 { return Flags::RESIZABLE * SCALE; }
+",
+    )
+    .unwrap();
+
+    let ws = project::load_workspace(&app).expect("load workspace");
+    let sources = project::resolve_workspace(&ws, &TargetFacts::host()).expect("resolve workspace");
+    let exe = base.join(if cfg!(windows) {
+        "reexport_mod_bin.exe"
+    } else {
+        "reexport_mod_bin"
+    });
+
+    pipeline::compile_workspace_emit(
+        &sources,
+        ws.root,
+        &exe.to_string_lossy(),
+        EmitKind::Binary,
+        &PipelineOptions::default(),
+    )
+    .expect("a re-export written in a module file must resolve through its crate");
+
+    let out = Command::new(&exe).output().expect("run workspace binary");
+    assert_eq!(
+        out.status.code(),
+        Some(15),
+        "Flags::RESIZABLE * SCALE reached through `pub use` should exit 15; stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = fs::remove_dir_all(&base);
+}

@@ -305,7 +305,9 @@ pub use corex::quadruple;
 A dependent then writes `use facade::quadruple;` and never names `corex`. The
 **alias** is what is exported (`pub use corex::add as plus;` offers `plus`),
 and a bare `use` exports nothing — it only brings a name into this file's
-scope. A `pub use` of a **global** re-exports it like any other item. Full
+scope. Every kind of item crosses the boundary — a function, a type with its
+`pub static` fields, a top-level constant — while a module leaf exports
+nothing. Full
 rules:
 [`modules-and-imports.md`](modules-and-imports.md#pub-use--re-exporting).
 

@@ -10,11 +10,23 @@ use axle_parser::parse;
 use crate::{analyze_workspace, AnalyzeOptions, CrateInput, ErrorCode};
 
 fn crate_input(id: u32, name: &str, deps: &[(&str, u32)], src: &str) -> CrateInput {
-    let tokens = tokenize(src).expect("lex");
-    let program = parse(tokens).expect("parse");
     // The crate that declares dependencies is the entry bin in these
     // fixtures; a leaf lib declares none.
-    let is_root = !deps.is_empty();
+    crate_input_in(id, name, deps, !deps.is_empty(), src)
+}
+
+/// [`crate_input`] with the entry-bin flag given rather than inferred, which a
+/// three-crate chain needs: a mid-crate façade declares a dependency and is
+/// still not the binary being built.
+fn crate_input_in(
+    id: u32,
+    name: &str,
+    deps: &[(&str, u32)],
+    is_root: bool,
+    src: &str,
+) -> CrateInput {
+    let tokens = tokenize(src).expect("lex");
+    let program = parse(tokens).expect("parse");
     CrateInput {
         id: CrateId::new(id),
         name: name.to_string(),
@@ -266,4 +278,130 @@ fn run() : i32 { return ConfigError::CODE; }
         hir.functions.iter().any(|f| f.name == "run"),
         "the dependent's function must survive into the merged program"
     );
+}
+
+/// A `pub use` hands on every kind of item the export table carries, not only
+/// a function and a type.
+///
+/// A re-export is not a second mechanism: what a crate publishes is one table,
+/// and the name a dependent resolves is the same name whether the crate
+/// declared it or imported it. A re-export that covered two of the table's
+/// four maps made `use facade::SCALE` fail with E0036 — "the dependency has no
+/// such item" — for a constant the façade does publish, which names the wrong
+/// crate's mistake.
+#[test]
+fn test_workspace_reexported_global_reaches_the_dependent() {
+    let lib = crate_input(0, "mathx", &[], "pub const SCALE : i32 = 3;\n");
+    let facade = crate_input_in(
+        1,
+        "facade",
+        &[("mathx", 0)],
+        false,
+        "pub use mathx::SCALE;\n",
+    );
+    let app = crate_input_in(
+        2,
+        "app",
+        &[("facade", 1)],
+        true,
+        "use facade::SCALE;\nfn run() : i32 { return SCALE; }\n",
+    );
+    let hir = analyze(vec![lib, facade, app]).expect("a re-exported global resolves");
+    assert!(hir.functions.iter().any(|f| f.name == "run"));
+}
+
+/// A class re-exported through a façade carries its `pub static` fields, as it
+/// does when imported straight from the crate that declares it.
+///
+/// A dependent never writes `use facade::Flags::RESIZABLE` — it imports the
+/// class and writes `Flags::RESIZABLE` — so the statics travel with the class
+/// entry. A re-export that moved the type and left the statics behind made
+/// `Flags::RESIZABLE` unresolved at the call site, one step away from the
+/// declaration that is wrong.
+#[test]
+fn test_workspace_reexported_class_carries_its_statics() {
+    let lib = crate_input(
+        0,
+        "mathx",
+        &[],
+        "pub class Flags {
+    pub static RESIZABLE : i32 = 1;
+}
+",
+    );
+    let facade = crate_input_in(
+        1,
+        "facade",
+        &[("mathx", 0)],
+        false,
+        "pub use mathx::Flags;\n",
+    );
+    let app = crate_input_in(
+        2,
+        "app",
+        &[("facade", 1)],
+        true,
+        "use facade::Flags;
+fn run() : i32 { return Flags::RESIZABLE; }
+",
+    );
+    let hir = analyze(vec![lib, facade, app]).expect("a re-exported class carries its statics");
+    assert!(hir.functions.iter().any(|f| f.name == "run"));
+}
+
+/// The **alias** is what a re-export hands on, not the original name: a
+/// dependent that has never heard of `mathx` writes `quad`, the name the
+/// façade offers.
+#[test]
+fn test_workspace_reexport_exports_the_alias_not_the_original() {
+    let lib = crate_input(
+        0,
+        "mathx",
+        &[],
+        "pub fn quadruple(x : i32) : i32 { return x * 4; }\n",
+    );
+    let facade = crate_input_in(
+        1,
+        "facade",
+        &[("mathx", 0)],
+        false,
+        "pub use mathx::quadruple as quad;\n",
+    );
+    let app = crate_input_in(
+        2,
+        "app",
+        &[("facade", 1)],
+        true,
+        "use facade::quad;\nfn run() : i32 { return quad(2); }\n",
+    );
+    let hir = analyze(vec![lib, facade, app]).expect("the alias is the exported name");
+    assert!(hir.functions.iter().any(|f| f.name == "run"));
+}
+
+/// A façade that only re-exports still offers the function it hands on — the
+/// shape every `pub use` had before the other item kinds joined it.
+#[test]
+fn test_workspace_reexported_function_still_reaches_the_dependent() {
+    let lib = crate_input(
+        0,
+        "mathx",
+        &[],
+        "pub fn triple(x : i32) : i32 { return x * 3; }\n",
+    );
+    let facade = crate_input_in(
+        1,
+        "facade",
+        &[("mathx", 0)],
+        false,
+        "pub use mathx::triple;\n",
+    );
+    let app = crate_input_in(
+        2,
+        "app",
+        &[("facade", 1)],
+        true,
+        "use facade::triple;\nfn run() : i32 { return triple(2); }\n",
+    );
+    let hir = analyze(vec![lib, facade, app]).expect("a re-exported function resolves");
+    assert!(hir.functions.iter().any(|f| f.name == "run"));
 }
