@@ -7,30 +7,38 @@ use axle_codegen_kernel::machine::{self, MergeFunctions, PassPipeline};
 
 /// Optimisation level requested by the caller.
 ///
-/// One number governs two independent pipelines, and the ladder is a monotone
-/// chain over both: each level runs everything the level below it ran.
+/// One number governs three independent pipelines, and the ladder is a monotone
+/// chain over all of them: each level runs everything the level below it ran.
 ///
-/// | level | HIR transforms (sema) | LLVM IR passes |
-/// |---|---|---|
-/// | [`O0`](Self::O0) | none | none |
-/// | [`O1`](Self::O1) | all | none |
-/// | [`O2`](Self::O2) / [`O3`](Self::O3) | all | `-O2` / `-O3` |
-/// | [`Os`](Self::Os) / [`Oz`](Self::Oz) | all | size-tuned |
+/// | level | HIR transforms (sema) | LLVM IR passes | codegen scheduler |
+/// |---|---|---|---|
+/// | [`O0`](Self::O0) | none | none | LLVM `None` |
+/// | [`O1`](Self::O1) | all | the canonicalisation spec | `Less` |
+/// | [`O2`](Self::O2) / [`O3`](Self::O3) | all | `-O2` / `-O3` | `Default` / `Aggressive` |
+/// | [`Os`](Self::Os) / [`Oz`](Self::Oz) | all | size-tuned | `Default` |
 ///
-/// `O0` is the floor: it is the only level at which a HIR optimisation does not
-/// run, which is what makes it the answer to "is one of my optimisations doing
-/// this". `O1` is the default, and is where a build with no `-O` has always sat
-/// — the HIR transforms with no LLVM IR pipeline behind them.
+/// `O0` is the floor on every axis: it is the only level at which neither a HIR
+/// transform nor an LLVM IR pass runs, which is what makes it the answer to
+/// "is one of my optimisations doing this" and the anchor a debug-info pass
+/// attaches to. `O1` is the default, and is where a build with no `-O` has
+/// always sat — every HIR transform, the canonicalisation IR pipeline behind
+/// them, and nothing further.
+///
+/// The two axes below `-O2` are different questions, asked apart so each call
+/// site says which it means: [`runs_ir_pipeline`](Self::runs_ir_pipeline) is
+/// "any LLVM IR pass runs" (`-O ≥ 1`), [`runs_optimiser`](Self::runs_optimiser)
+/// is "the LLVM optimiser runs" (`-O ≥ 2`). `O1` answers yes to the first and
+/// no to the second; `O0` to neither.
 ///
 /// The consequence to know: **LLVM's own `-O1` pipeline is not reachable.** The
-/// numeric ladder spends `1` on the HIR-only tier, because a floor that still
-/// ran fifteen rewrites would not be a floor, and nothing in the tree asks for
-/// LLVM `-O1` specifically. `-O2` is the first level with an LLVM IR pipeline.
+/// numeric ladder spends `1` on the HIR-plus-canonicalisation tier, and nothing
+/// in the tree asks for LLVM `-O1` specifically. `-O2` is the first level with
+/// LLVM's optimiser.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OptLevel {
     /// The floor: no HIR transform, no LLVM IR pass.
     O0,
-    /// Every HIR transform, no LLVM IR pass. The default.
+    /// Every HIR transform and the canonicalisation IR pipeline. The default.
     #[default]
     O1,
     O2,
@@ -59,12 +67,24 @@ impl OptLevel {
         }
     }
 
-    /// True when at least one LLVM IR optimization pass should run.
+    /// True when the level runs the LLVM IR pass pipeline at all — `-O ≥ 1`.
     ///
-    /// False for [`O0`](Self::O0) *and* [`O1`](Self::O1): the two levels below
-    /// `-O2` differ in the HIR transforms they run, not in the IR pipeline
-    /// behind them.
-    pub fn enables_passes(self) -> bool {
+    /// False only at [`O0`](Self::O0), whose spec is empty. This answers "does
+    /// any IR pass run", not "does the optimiser run": below `-O2` the pipeline
+    /// is the canonicalisation spec alone, which promotes the binding
+    /// alloca/store traffic and stops there. For the optimiser's own gate see
+    /// [`runs_optimiser`](Self::runs_optimiser).
+    pub fn runs_ir_pipeline(self) -> bool {
+        !matches!(self, Self::O0)
+    }
+
+    /// True when the level runs LLVM's optimiser pipeline — `-O ≥ 2`.
+    ///
+    /// The full `default<O…>` pipeline (inlining, LICM, DSE, GVN, loop-unroll,
+    /// vectorisation), as opposed to the canonicalisation spec the levels below
+    /// it share. This is the predicate for "is the inliner running" and for
+    /// "was a fact found by the optimiser, not stamped by sema".
+    pub fn runs_optimiser(self) -> bool {
         !matches!(self, Self::O0 | Self::O1)
     }
 
@@ -88,12 +108,12 @@ impl OptLevel {
 
     /// True when codegen should replace a loop-invariant runtime divisor's
     /// hardware `idiv` with a hoistable magic-multiply (see
-    /// `hir_codegen::ops::magic_div`). Gated to the speed levels that run an
-    /// LLVM IR pipeline: the rewrite only pays off once LLVM's LICM lifts the
-    /// magic-prep call out of the loop, and a level with no IR pipeline runs no
-    /// LICM — there it would be a per-iteration division-bearing call, a net
-    /// loss. The extra code it emits is unwanted at the size levels
-    /// (`-Os`/`-Oz`).
+    /// `hir_codegen::ops::magic_div`). Gated to the levels that reach LLVM's
+    /// LICM, which lives only in the `default<O…>` pipeline: the rewrite pays
+    /// off once LICM lifts the magic-prep call out of the loop, and below `-O2`
+    /// the pipeline is canonicalisation, which has no LICM — there the rewrite
+    /// would be a per-iteration division-bearing call, a net loss. The extra
+    /// code it emits is unwanted at the size levels (`-Os`/`-Oz`).
     pub fn wants_runtime_div_magic(self) -> bool {
         matches!(self, Self::O2 | Self::O3)
     }
@@ -104,20 +124,18 @@ impl OptLevel {
     /// `run_passes`: `-O3` should make BOTH the IR passes and the code-gen
     /// scheduler maximally aggressive, not just the IR passes.
     ///
-    /// `-O0` maps to `Less`, **not** `None`. `None` selects LLVM's fast
-    /// path: no register allocation (every SSA value is spilled to a stack
-    /// slot and reloaded per use, for debuggability, as at clang `-O0`) and
-    /// no backend strength reduction (a constant `sdiv`/`srem` stays a
-    /// hardware `idiv`). On compute-bound code that made the `-O0` binary
-    /// pathologically slow — the mem2reg-cleaned IR the pipeline produces
-    /// was re-materialised straight back onto the stack. `Less` turns on the
-    /// greedy register allocator and the backend's own strength reduction
-    /// while staying cheap to run, so `-O0` keeps its *IR*-level contract
-    /// (the pipeline is still only `always-inline,mem2reg,sroa,simplifycfg`
-    /// — no IR optimisation) yet emits register-based machine code.
+    /// `-O0` maps to `None`: no register allocator and no backend strength
+    /// reduction, every SSA value spilled to a stack slot and reloaded per use
+    /// — the shape a debugger can follow, and clang's own `-O0`. The choice
+    /// travels *with* the empty pipeline spec, not against it: `None`
+    /// re-materials every value onto the stack, so it is coherent only while
+    /// the binding's alloca/store profile is left alone. Turning off the
+    /// canonicalisation is the half that makes a pass-free `-O0` a level that
+    /// means one thing, top to bottom.
     pub(crate) fn to_machine(self) -> machine::OptLevel {
         match self {
-            Self::O0 | Self::O1 => machine::OptLevel::Less,
+            Self::O0 => machine::OptLevel::None,
+            Self::O1 => machine::OptLevel::Less,
             // Os/Oz reuse the Default codegen tier (clang's approach): the IR
             // pipeline string carries the size-vs-speed signal, the codegen
             // scheduler is left at -O2-ish behaviour to keep generated code
@@ -130,44 +148,44 @@ impl OptLevel {
     /// LLVM new-pass-manager pipeline spec (see `opt -passes=...`),
     /// centralised so the string survives only at the LLVM boundary.
     ///
-    /// `O0` is not empty: it runs a minimal, semantically-neutral
-    /// canonicalization, so a default build stops shipping the all-in-memory
-    /// alloca/store profile the binding lowering emits (every param and local
-    /// is an `alloca` + `store`; without `mem2reg`/`sroa` every read is a
-    /// `load`). `always-inline` runs first so the `alwaysinline`-tagged
-    /// trivial wrappers sema stamps (`inline_decision`: `Math::sqrt` and
-    /// friends) fold into their call sites even here — otherwise every stdlib
-    /// helper call pays a thunk hop — and the inlined allocas are then
-    /// promoted by `mem2reg`/`sroa`.
+    /// `O0` is empty: no pass runs at all. The binding lowering emits every
+    /// param and local as an `alloca` + `store`, and at `-O0` that profile is
+    /// left exactly as written — the module is alloca-shaped by construction.
     ///
-    /// # Why the `-O0` spec stops there
+    /// [`O1`](Self::O1) carries the canonicalisation. `always-inline` runs
+    /// first so the `alwaysinline`-tagged trivial wrappers sema stamps
+    /// (`inline_decision`: `Math::sqrt` and friends) fold into their call sites
+    /// — otherwise every stdlib helper call pays a thunk hop — and the inlined
+    /// allocas are then promoted by `mem2reg`/`sroa`. `early-cse` is the one
+    /// redundancy fold on top: codegen emits value pairs by construction (the
+    /// sign correction of `/`, the `sext` of a read GEP beside its write GEP),
+    /// cheap in a linear pass. `simplifycfg` cleans up what that exposes.
     ///
-    /// The obvious next step is arithmetic: `simplifycfg` runs last and
-    /// exposes what nothing then folds, so a second `early-cse,simplifycfg`
-    /// round, or `sccp` + `instcombine<no-verify-fixpoint>` (which disarms the
-    /// fixpoint assert `instcombine` otherwise trips outside `default<O…>`),
-    /// would fold more of it for a small share of a pipeline. Rejected, and
-    /// not over compile time: `-O0` is the **measurement instrument** for
-    /// every guard a sema pass proved something. Those tests assert on the
-    /// shape of this module — a division that must be a bare `lshr`, a buffer
-    /// size that must carry no product, a bounds trap that must still be there
-    /// in the control sample — and can only tell "sema stamped it" from "LLVM
-    /// found it anyway" while the backend is too weak to find it. The stronger
-    /// passes red those guards, `relational_growfactor_ir`'s control among
-    /// them, where the pass deletes an `axle_panic_oob` sema deliberately did
-    /// not elide; a guard reddened this way does not fail loudly, it passes
-    /// blind against a floor nobody proved. Anything stronger therefore
-    /// belongs at `-O1`+, where no guard reads the shape.
+    /// # Why `-O0` runs nothing
     ///
-    /// `O1` shares the spec: the two levels below `-O2` differ in the HIR
-    /// transforms sema runs, not in the IR pipeline behind them, and the
-    /// guards above read this module at both.
+    /// A floor that runs five passes is a floor nobody can reason about: "did
+    /// sema stamp this, or did a pass find it?" has no answer while a pass
+    /// always runs. The canonicalisation only ever existed at `-O0` to undo the
+    /// pathology the machine choice created — `None` re-materialises onto the
+    /// stack what `mem2reg`/`sroa` just promoted — so the two are one decision
+    /// and are retired together: empty spec, `None` machine. A truly pass-free
+    /// `-O0` is also the stable anchor a debug-info pass needs to attach
+    /// `llvm.dbg` to an unoptimised module.
+    ///
+    /// # Why the guards read `-O1`
+    ///
+    /// The spec is the measuring instrument for every guard a sema pass proved
+    /// something: a test asserting a division is a bare `lshr`, a buffer size
+    /// carries no product, a bounds trap is still there, reads the *shape of
+    /// this module* to tell "sema stamped it" from "LLVM found it anyway". With
+    /// the canonicalisation at `-O1`, a guard that genuinely needs `mem2reg`
+    /// promoting an alloca reads the `-O1` module; a guard that only needs the
+    /// module as codegen wrote it reads `compile_hir_to_ir_str_raw`, which
+    /// short-circuits `run_passes` and never touches this spec.
     pub(crate) fn pass_pipeline_spec(self) -> &'static str {
         match self {
-            // `early-cse` is the one redundancy fold `-O0` gets: codegen emits
-            // value pairs by construction (the sign correction of `/`, the `sext`
-            // of a read GEP beside its write GEP), cheap in a linear pass.
-            Self::O0 | Self::O1 => "always-inline,mem2reg,sroa,early-cse,simplifycfg",
+            Self::O0 => "",
+            Self::O1 => "always-inline,mem2reg,sroa,early-cse,simplifycfg",
             Self::O2 => "default<O2>",
             Self::O3 => "default<O3>",
             // LLVM's new-pass-manager exposes `default<Os>` /
@@ -182,8 +200,8 @@ impl OptLevel {
     /// bodies (`mergefunc`) — not part of the `default<O…>` pipeline, so
     /// the [`PassPipeline`] carries it beside the spec. Axle monomorphises
     /// generics, so a generic instantiated for several concrete types
-    /// produces near-identical bodies worth folding. Skipped at `O0`
-    /// (canonicalization only) and `O1` (kept lean); on at `O2`..`Oz`.
+    /// produces near-identical bodies worth folding. Skipped at `O0` (no
+    /// pipeline) and `O1` (canonicalisation only); on at `O2`..`Oz`.
     pub(crate) fn merge_functions(self) -> MergeFunctions {
         match self {
             Self::O2 | Self::O3 | Self::Os | Self::Oz => MergeFunctions::Yes,
@@ -227,17 +245,45 @@ mod opt_level_tests {
         assert_eq!(OptLevel::from_u8(255), OptLevel::O3);
     }
 
-    /// The LLVM IR pipeline starts at `-O2`: `O0` and `O1` differ in the HIR
-    /// transforms sema runs, not in the IR passes behind them.
+    /// The IR pipeline starts at `-O1`: `O0` runs no pass at all, and every
+    /// level above it runs at least the canonicalisation. The non-vacuity pair
+    /// is `O0` versus `O1` — a predicate that answered the same for both would
+    /// red here.
     #[test]
-    fn enables_passes_starts_at_o2() {
-        assert!(!OptLevel::O0.enables_passes());
-        assert!(!OptLevel::O1.enables_passes());
-        assert!(OptLevel::O2.enables_passes());
-        assert!(OptLevel::O3.enables_passes());
-        // Size-tuned levels still run the IR pipeline.
-        assert!(OptLevel::Os.enables_passes());
-        assert!(OptLevel::Oz.enables_passes());
+    fn runs_ir_pipeline_starts_at_o1() {
+        assert!(!OptLevel::O0.runs_ir_pipeline());
+        for on in [
+            OptLevel::O1,
+            OptLevel::O2,
+            OptLevel::O3,
+            OptLevel::Os,
+            OptLevel::Oz,
+        ] {
+            assert!(on.runs_ir_pipeline(), "{on:?} must run the IR pipeline");
+        }
+    }
+
+    /// The LLVM optimiser starts at `-O2`: `O0` and `O1` differ in the IR
+    /// passes behind them, not only in the HIR transforms sema runs.
+    #[test]
+    fn runs_optimiser_starts_at_o2() {
+        assert!(!OptLevel::O0.runs_optimiser());
+        assert!(!OptLevel::O1.runs_optimiser());
+        assert!(OptLevel::O2.runs_optimiser());
+        assert!(OptLevel::O3.runs_optimiser());
+        // Size-tuned levels still run the optimiser.
+        assert!(OptLevel::Os.runs_optimiser());
+        assert!(OptLevel::Oz.runs_optimiser());
+    }
+
+    /// The two pipeline predicates are different questions, and `O1` is the
+    /// only level that tells them apart: it runs an IR pipeline without the
+    /// optimiser. A refactor collapsing them back onto one predicate reddens
+    /// here.
+    #[test]
+    fn the_two_pipeline_predicates_differ_at_o1() {
+        assert!(OptLevel::O1.runs_ir_pipeline());
+        assert!(!OptLevel::O1.runs_optimiser());
     }
 
     /// The floor, and the whole point of the ladder: `O0` is the one level that
@@ -253,19 +299,20 @@ mod opt_level_tests {
         assert!(OptLevel::Oz.enables_hir_transforms());
     }
 
-    /// The two tiers are independent axes, and the pair that proves it is
-    /// `O1`: HIR transforms on, LLVM IR pipeline off. A refactor that collapses
-    /// them back onto one predicate reddens here.
+    /// The axes behind the ladder are independent, and the pair that proves it
+    /// is `O1`: HIR transforms and the canonicalisation pipeline on, the
+    /// optimiser off. A refactor that collapses them reddens here.
     #[test]
-    fn o1_runs_hir_transforms_without_an_llvm_pipeline() {
+    fn o1_runs_hir_transforms_and_canonicalisation_without_the_optimiser() {
         assert!(OptLevel::O1.enables_hir_transforms());
-        assert!(!OptLevel::O1.enables_passes());
+        assert!(OptLevel::O1.runs_ir_pipeline());
+        assert!(!OptLevel::O1.runs_optimiser());
     }
 
-    /// The default is the HIR-only tier, so a build with no `-O` runs exactly
-    /// what it has always run: every HIR transform, no LLVM IR pass.
+    /// The default is `O1`, so a build with no `-O` runs every HIR transform
+    /// with only the canonicalisation IR pipeline behind them.
     #[test]
-    fn default_level_is_the_hir_only_tier() {
+    fn default_level_is_o1() {
         assert_eq!(OptLevel::default(), OptLevel::O1);
     }
 
@@ -283,20 +330,33 @@ mod opt_level_tests {
         assert_eq!(OptLevel::Oz.pass_pipeline_spec(), "default<Oz>");
     }
 
-    /// `O0` runs the neutral canonicalization pipeline (not empty): the
-    /// binding alloca/store traffic must be promoted even in a default
-    /// build, so the backend never receives an all-in-memory profile.
-    ///
-    /// `O1` runs the same one. The `*_ir.rs` guards read this module to tell
-    /// "sema stamped it" from "LLVM found it anyway", and they read it at the
-    /// default level — so the default level's spec is the one that has to stay
-    /// too weak to find those facts on its own.
+    /// `O0` runs no pass: the spec is empty, so the module reaches the backend
+    /// exactly as codegen wrote it. The non-vacuity assertion is `O1`, whose
+    /// spec is not empty — the claim is about `O0`, not about every level.
     #[test]
-    fn pass_pipeline_spec_is_canonicalization_below_o2() {
+    fn pass_pipeline_spec_is_empty_at_o0() {
+        assert!(OptLevel::O0.pass_pipeline_spec().is_empty());
+        assert!(!OptLevel::O1.pass_pipeline_spec().is_empty());
+    }
+
+    /// `O1` runs the canonicalisation spec; `O2` is the first level with LLVM's
+    /// own `default<O…>` pipeline.
+    #[test]
+    fn pass_pipeline_spec_canonicalises_at_o1() {
         let canonical = "always-inline,mem2reg,sroa,early-cse,simplifycfg";
-        assert_eq!(OptLevel::O0.pass_pipeline_spec(), canonical);
         assert_eq!(OptLevel::O1.pass_pipeline_spec(), canonical);
         assert_eq!(OptLevel::O2.pass_pipeline_spec(), "default<O2>");
+        assert_eq!(OptLevel::O3.pass_pipeline_spec(), "default<O3>");
+    }
+
+    /// The scheduler moves with the spec: `O0` takes LLVM's `None` (every value
+    /// spilled for debuggability), `O1` `Less`, and `O3` `Aggressive`. The
+    /// `O3` assertion keeps this from passing on a constant `None`.
+    #[test]
+    fn to_machine_none_at_o0_less_at_o1() {
+        assert_eq!(OptLevel::O0.to_machine(), machine::OptLevel::None);
+        assert_eq!(OptLevel::O1.to_machine(), machine::OptLevel::Less);
+        assert_eq!(OptLevel::O3.to_machine(), machine::OptLevel::Aggressive);
     }
 
     /// `mergefunc` is force-enabled from `O2` upward (monomorphised
@@ -318,6 +378,8 @@ mod opt_level_tests {
         let o3 = OptLevel::O3.pipeline();
         assert_eq!(o3.spec, OptLevel::O3.pass_pipeline_spec());
         assert_eq!(o3.merge_functions, MergeFunctions::Yes);
-        assert_eq!(OptLevel::O0.pipeline().merge_functions, MergeFunctions::No);
+        let o0 = OptLevel::O0.pipeline();
+        assert!(o0.spec.is_empty());
+        assert_eq!(o0.merge_functions, MergeFunctions::No);
     }
 }

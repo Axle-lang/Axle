@@ -17,7 +17,7 @@ use std::{fs, mem};
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
-use axle_codegen::Compiler;
+use axle_codegen::{Compiler, OptLevel};
 use axle_lexer::tokenize;
 use axle_parser::Parser;
 use axle_sema::{analyze_with_opts, AnalyzeOptions};
@@ -57,6 +57,30 @@ pub fn raw_ir_of(source: &str, meta: &StdlibMetadata) -> Result<String, String> 
     let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(meta)).map_err(|_| "sema")?;
     Compiler::new("engine_gate")
         .compile_hir_to_ir_str_raw(&hir)
+        .map_err(|e| format!("codegen: {e:?}"))
+}
+
+/// Drive one Axle source through the real front end (lex → parse → sema) and
+/// emit the module **after** the pass pipeline for `level`.
+///
+/// The counterpart of [`raw_ir_of`] on the other side of `run_passes`: it is
+/// the module LLVM would optimise, at a level the caller names. The front end
+/// is level-independent, so compiling one source at two levels and diffing the
+/// two modules isolates the IR pipeline — the `-O0` / `-O1` gate reads it that
+/// way.
+pub fn ir_of_at_level(
+    source: &str,
+    meta: &StdlibMetadata,
+    level: OptLevel,
+) -> Result<String, String> {
+    let tokens = tokenize(source).map_err(|_| "lexer".to_string())?;
+    let program = Parser::new(tokens)
+        .parse_program()
+        .map_err(|_| "parser".to_string())?;
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(meta)).map_err(|_| "sema")?;
+    Compiler::new("engine_gate")
+        .with_opt_level(level)
+        .compile_hir_to_ir_str(&hir)
         .map_err(|e| format!("codegen: {e:?}"))
 }
 
