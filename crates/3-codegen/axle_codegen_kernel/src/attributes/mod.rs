@@ -30,6 +30,7 @@ pub(crate) use declare::{
     set_call_conv,
 };
 pub use effects::{Access, MemoryEffectSpec};
+pub(crate) use kind::enum_kind_id;
 pub use kind::AttrKind;
 
 #[cfg(test)]

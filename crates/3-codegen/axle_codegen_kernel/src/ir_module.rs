@@ -16,6 +16,7 @@ use inkwell::context::Context as LlvmContext;
 use inkwell::module::{FlagBehavior, Linkage as LlvmLinkage, Module as LlvmModule};
 use inkwell::values::BasicValue;
 
+use crate::attributes::{enum_kind_id, AttrKind};
 use crate::builder::sealed::Wraps;
 use crate::builder::{FnRepr, Function, Global, Repr, Value};
 
@@ -142,6 +143,37 @@ impl<'ctx> Module<'ctx> {
                 continue;
             }
             let attr = self.0.get_context().create_string_attribute(key, value);
+            f.add_attribute(AttributeLoc::Function, attr);
+        }
+    }
+
+    /// Give every function this module **defines** the zero-payload enum
+    /// attribute `kind`, leaving one that already carries it as it is.
+    ///
+    /// The enum twin of [`Module::stamp_string_attribute_on_definitions`], with
+    /// the same contract: a definition is stamped so an attribute that must hold
+    /// on every body — a synthesised helper, or one folded in from a blob built
+    /// elsewhere — is reached without every declaration site remembering; a
+    /// bodyless declaration is skipped because the attribute describes a body
+    /// its definition owns elsewhere. Idempotent, so a second stamp over the
+    /// same module adds nothing.
+    ///
+    /// `kind` must name a **function**-position attribute: it is attached at
+    /// [`AttributeLoc::Function`], which LLVM rejects for a param- or
+    /// return-only kind.
+    pub fn stamp_enum_attribute_on_definitions(&self, kind: AttrKind) {
+        let kind_id = enum_kind_id(kind);
+        for f in self.0.get_functions() {
+            if f.count_basic_blocks() == 0
+                || f.get_enum_attribute(AttributeLoc::Function, kind_id)
+                    .is_some()
+            {
+                continue;
+            }
+            // Built here rather than through `attributes::kind::enum_attr`, which
+            // takes a `&Context`: this module holds the `ContextRef` view, and that
+            // is the type `create_enum_attribute` is reached through.
+            let attr = self.0.get_context().create_enum_attribute(kind_id, 0);
             f.add_attribute(AttributeLoc::Function, attr);
         }
     }

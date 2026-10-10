@@ -72,9 +72,9 @@ impl Compiler {
     /// Compile a [`HirProgram`](axle_hir::HirProgram) directly to a
     /// native binary.
     ///
-    /// At `-O ≥ 2` the host-tuned target machine is built once and
+    /// At `-O ≥ 2` the configured target machine is built once and
     /// shared between the pipeline and the object emit, so the
-    /// `create_target_machine` scrape of the host CPU name and feature
+    /// `create_target_machine` scrape of the CPU name and feature
     /// string runs once per compile rather than twice.
     /// `prof` records codegen's stages under `axle build --verbose` — the
     /// HIR→IR build, the LLVM pipeline, and object emit + link, plus the
@@ -233,10 +233,11 @@ impl Compiler {
         let module = blob.compile_module(hir, &context, &UnitPlan::whole_program())?;
         // `compile_hir_to_bitcode` bypasses `prepare_user_module` (it
         // builds the very blobs user compiles later link against), so it
-        // stamps the probes and verifies through the same shared helpers
-        // directly: an `--emit bitcode` artefact is linked by a foreign tool
-        // that never runs the post-link pass.
+        // stamps the probes and unwind tables and verifies through the same
+        // shared helpers directly: an `--emit bitcode` artefact is linked by a
+        // foreign tool that never runs the post-link pass.
         post_link::stamp_stack_probes(&module, &blob.effective_target());
+        post_link::stamp_unwind_tables(&module);
         pipeline::verify_module(&module)?;
         blob.run_passes(&module, blob.pass_target_machine()?.as_ref())?;
         // `Module::bitcode` includes the trailing nul terminator the kernel's

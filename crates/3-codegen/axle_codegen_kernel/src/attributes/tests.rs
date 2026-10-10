@@ -200,6 +200,7 @@ fn test_every_function_position_attr_kind_round_trips_in_ir() {
         (AttrKind::Inlinehint, "inlinehint"),
         (AttrKind::Alwaysinline, "alwaysinline"),
         (AttrKind::Cold, "cold"),
+        (AttrKind::Uwtable, "uwtable"),
     ];
     let context = Context::new();
     let module = context.open_module("t");

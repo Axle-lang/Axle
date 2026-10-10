@@ -29,9 +29,9 @@ use crate::ir_module::Module;
 
 /// LLVM's fixed IR string-attribute key naming the CPU a function was
 /// tuned for (e.g. `"target-cpu"="skylake"`). Fixed LLVM IR vocabulary,
-/// not an Axle concept — a back-end both *stamps* it on host-tuned
-/// definitions and *strips* it when importing a leaf for inlining, so it
-/// lives here in one place for both.
+/// not an Axle concept — a back-end both *stamps* it on the definitions it
+/// tuned and *strips* it when importing a leaf for inlining, so it lives
+/// here in one place for both.
 pub const LL_ATTR_TARGET_CPU: &str = "target-cpu";
 
 /// LLVM's fixed IR string-attribute key naming the enabled feature set
