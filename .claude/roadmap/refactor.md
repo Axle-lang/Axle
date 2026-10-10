@@ -633,6 +633,25 @@ destructeur (ci-dessous) et une surface de lecture qui ne rend pas un slot que l
 collection possède. Le retrait rend le double-free d'alias non-représentable et
 exige une validation drop-counter sur arbre propre.
 
+**Sortie d'élément : `pop` est réparé, `removeAt` reste.** `insert_return_incs`
+écarte un `Local` retourné (« a returned local is already the caller's ») — vrai
+d'une valeur construite dans la fonction, faux d'un élément **retiré du
+stockage**. `pop` rendait donc l'élément sans référence alors que le slot laissé
+derrière reste relâché par le destructeur : sur `ArrayList<Shared<T>>` c'est un
+`shared refcount: strong count underflow` (abort) sur un `pop` ordinaire. Il lit
+maintenant le slot dans son `return`, ce qui fait de la valeur un alias du
+stockage et fait émettre l'inc. `removeAt` échappe à la même règle : il prend
+l'élément dans un local **avant** de réallouer, et le nouveau buffer ne le
+contient plus, donc le `return` ne peut pas être une lecture du slot ; mesuré sur
+E0604 levé (`ArrayList<Guard>`, `Guard.drop()` incrémente une cellule partagée),
+il laisse **0** destructeur — la référence du conteneur part avec le buffer
+abandonné, que `free_array` libère nu, et le receveur n'émet rien. `get(0)` lit 1
+et n'est sain que parce que le receveur n'émet **rien**. Le balayage pleine
+capacité reste : deux éléments puis `clear()` → **2** destructeurs, donc il lit la
+longueur du buffer et non `len`. Fermer `removeAt` demande soit de borner le
+balayage (`0..len`), soit d'inc le local explicitement ; les deux moitiés se
+ferment ensemble ou pas du tout.
+
 **Le résidu rehash-before-grow.** `ArrayList`/`HashMap`/`HashSet<Shared<U>>`
 add/get/iterate/grow/rehash/set/removeAt sont sains
 (`instantiate::element_ownership` inc + destructor dec, samples drop-counter).
