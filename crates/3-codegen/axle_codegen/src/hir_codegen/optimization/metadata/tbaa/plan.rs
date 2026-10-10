@@ -14,16 +14,18 @@ use super::class::FieldDesc;
 use super::tree::FieldTbaaPlan;
 use crate::hir_codegen::{read, ProgramCodegen};
 
-/// Physical field descriptors for `origin`'s struct layout, or `None`
-/// when the type cannot be described as a flat list of single-slot
-/// scalar/pointer fields (an inline-aggregate field, or a slot count
-/// that does not match the expected `header + fields (+ trailing tag)`
+/// Physical field descriptors for `origin`'s struct layout, **in physical slot
+/// order**, or `None` when the type cannot be described as a flat list of
+/// single-slot scalar/pointer fields (an inline-aggregate field, or a slot
+/// count that does not match the expected `header + fields (+ trailing tag)`
 /// layout — a mismatch means a layout surprise we refuse to guess at).
 ///
 /// Offsets come from the same [`AbiLayout`](axle_codegen_kernel::machine::AbiLayout)
-/// oracle the field GEPs use, so a descriptor can never claim a wrong
-/// offset. The RTTI `__type_id` tag slot (leading for a normal class,
-/// trailing for a throwable) is described as its real `i32`.
+/// oracle the field GEPs use, and each field's leaf is written at the slot the
+/// layout *placed* it in — so a descriptor can claim neither a wrong offset nor
+/// a wrong type. Both readings go through `phys_field_index`, the one
+/// logical→physical door. The RTTI `__type_id` tag slot (leading for a normal
+/// class, trailing for a throwable) is described as its real `i32`.
 fn physical_field_descs(
     cg: &ProgramCodegen<'_, '_>,
     origin: TypeId,
@@ -68,21 +70,48 @@ fn physical_field_descs(
         return None;
     }
     let layout = cg.abi_layout();
-    let mut descs = Vec::with_capacity(n as usize);
-    for phys in 0..n {
-        let offset = layout.offset_of_element(st, phys)?;
-        let is_header = header_slots > 0 && phys == 0;
-        let is_trailing = trailing_tag && phys == n - 1;
-        let leaf = if is_header || is_trailing {
-            // The hidden `__type_id` RTTI tag is a real `i32` slot.
-            AliasClass::I32
-        } else {
-            let logical = (phys - header_slots) as usize;
-            user_fields.get(logical)?.ty.single_slot_alias_class()?
-        };
-        descs.push(FieldDesc { leaf, offset });
+    // Each descriptor is written where its field was **placed**, never at the
+    // index it was declared with: sema's layout is a permutation, so the two
+    // are different lists the moment a field is moved (an `i32` declared
+    // between two `f64`s is emitted after them). Indexing the declaration list
+    // by a physical slot would pair a slot's offset with another field's type,
+    // and the tag would then assert disjointness against a type that is not
+    // there.
+    let mut placed: Vec<Option<FieldDesc>> = Vec::with_capacity(n as usize);
+    placed.resize(n as usize, None);
+    // The hidden `__type_id` RTTI tag is a real `i32` slot: leading for a
+    // class, trailing for a throwable.
+    for phys in 0..header_slots {
+        placed[phys as usize] = Some(FieldDesc {
+            leaf: AliasClass::I32,
+            offset: layout.offset_of_element(st, phys)?,
+        });
     }
-    Some(descs)
+    if trailing_tag {
+        placed[(n - 1) as usize] = Some(FieldDesc {
+            leaf: AliasClass::I32,
+            offset: layout.offset_of_element(st, n - 1)?,
+        });
+    }
+    for logical in 0..user_fields.len() as u32 {
+        // The one translation door: the same logical→physical mapping the
+        // field GEPs go through, so the offset and the leaf below describe the
+        // very slot a `gep` would address.
+        let phys = cg.phys_field_index(origin, logical);
+        let slot = placed.get_mut(phys as usize)?;
+        // Two fields on one slot is not a permutation; refuse rather than
+        // describe a layout this reconstruction does not understand.
+        if slot.is_some() {
+            return None;
+        }
+        *slot = Some(FieldDesc {
+            leaf: user_fields[logical as usize].ty.single_slot_alias_class()?,
+            offset: layout.offset_of_element(st, phys)?,
+        });
+    }
+    // Every slot accounted for — the count guard above makes a `None` here
+    // unreachable, and an unreachable state must not be silent.
+    placed.into_iter().collect()
 }
 
 /// `true` when some other class / exception extends `origin` — i.e.
@@ -98,10 +127,10 @@ fn is_base_of_another(cg: &ProgramCodegen<'_, '_>, origin: TypeId) -> bool {
 /// Build the path-aware `!tbaa` plan for `origin.field_{logical_index}`,
 /// or `None` to keep the flat scheme (the enclosing struct is not fully
 /// describable as single-slot fields, or the id / index is out of
-/// range). The access leaf and offset are read back off the struct's
-/// own physical descriptor at the field's slot, so the access tag is
-/// always consistent with the struct node — never a leaf that disagrees
-/// with the node's field at that offset.
+/// range). The access leaf and offset are read back off the struct's own
+/// physical descriptor at the field's slot, so the access tag is always
+/// consistent with the struct node — never a leaf that disagrees with the
+/// node's field at that offset.
 pub(in crate::hir_codegen) fn field_tbaa_plan(
     cg: &ProgramCodegen<'_, '_>,
     origin: TypeId,
