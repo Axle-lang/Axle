@@ -55,6 +55,7 @@ API surface:
 | `set(i, v)` | indexed write, returns `bool` — `false`, and nothing written, when `i` is outside `[0, size)` |
 | `replace(i, v)` | indexed write, returns the value displaced — throws `IndexOutOfBoundsException` |
 | `removeAt(i)` | delete at index, returns removed value — throws `IndexOutOfBoundsException` |
+| `pop()` | delete the last element, returns it, or `null` when the list is empty — constant time, no allocation |
 | `indexOf(v)` | first index of `v`, or `-1` |
 | `contains(v)` | membership query |
 | `size()` / `isEmpty()` | size queries |
@@ -66,9 +67,9 @@ times without a reallocation in between.
 
 `removeAt(i)` is **O(n) and reallocates**: it copies the surviving
 elements into a fresh backing buffer (one `malloc` per call) to keep
-exactly one live reference per element. It is not a stack `pop`, so avoid
-it in a hot loop; to drain a list, iterate by descending index rather
-than repeatedly removing at `0`.
+exactly one live reference per element. To take from the end, `pop()` is
+the constant-time, allocation-free member — reach for it when the list is
+a stack, and for `removeAt` only when the position is the point.
 
 `replace` and `removeAt` are the two throwing members — a bad index is an
 `IndexOutOfBoundsException`, not a silent no-op. `set` is the non-throwing

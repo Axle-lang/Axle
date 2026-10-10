@@ -298,6 +298,29 @@ class ArrayList<T> {
     }
 
     /**
+     * Remove and return the last element, or `null` when the list is
+     * empty. The slot it leaves is dead rather than vacated: `len` is
+     * what the list is, and the element type a list admits is a value,
+     * so nothing at the old tail needs releasing.
+     *
+     * `removeAt` cannot be used for this. It is `O(n)` and allocates a
+     * fresh buffer, because a shift in place would leave the element
+     * that left duplicated past the new logical end. At the tail there
+     * is nothing to shift and nothing left behind.
+     *
+     * @return the element that was last, or `null` if the list was empty
+     */
+    pub fn pop(mut self) : T | null {
+        if (self.len == 0) {
+            return null;
+        }
+        let slot : i64 = self.len - 1;
+        let last : T = self.data[slot];
+        self.len = slot;
+        return last;
+    }
+
+    /**
      * Index of the first element equal to `value`, or -1 if absent.
      *
      * @param value  element to search for; matched by `==`
