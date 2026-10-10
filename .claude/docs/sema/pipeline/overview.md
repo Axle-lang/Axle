@@ -153,7 +153,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    → peephole_cleanup → safe_field_narrow → licm → cse     │
 │    → dce → branch_outline → uninit_alloc → monotonic_break │
 │    → auto_vectorize → gather_prefetch → strength_reduce    │
-│    → slot_class                                            │
+│    → ptr_offset → slot_class                                │
 ├────────────────────────────────────────────────────────────┤
 │ 5. Analyses (hir_analyses::run_all over the                │
 │    hir_analyses/schedule.rs table), in this order          │

@@ -75,7 +75,7 @@ The following emission decisions are unconditional:
 |---|---|
 | End-user compiles flip `with_internal_linkage_default(true)` so user functions emit `Linkage::Internal` (CLI default ; the stdlib bitcode build leaves it off) | Linker drops dead user functions; smaller binary |
 | `!noundef` on every `typed_load` value | Axle's init-at-decl invariant makes every load defined ; LLVM can fold comparisons / phi ins without a poison escape hatch |
-| Per-fn `"target-cpu"` / `"target-features"` string attrs when opt passes are enabled | LLVM's IR-level pass pipeline sees the host CPU choice before object emission ; `-O0` stays empty for reproducible builds |
+| Per-fn `"target-cpu"` string attr — the effective target's portable baseline (`x86-64` / `generic`), overridden per axis by `--target-cpu` / `--target-features`, the host CPU only under `--target-cpu native` | LLVM's IR-level pass pipeline sees the CPU choice before object emission at every level ; no level stamps the build machine's CPU |
 | Global string constants are `private unnamed_addr` | Linker folds identical literals across translation units |
 | Constant-divisor `/` `%` lower to a multiply/shift instead of `idiv` (`ops/const_div.rs`) | Keeps div-heavy loops fast at `-O0`, where no IR strength-reduction pass runs — see [`const-div.md`](const-div.md) |
 | `!range` on `Bool` (`i8 [0, 2)`) and `Char` (`i32 [0, 0x110000)`) loads | Lets LLVM drop redundant extensions and fold downstream comparisons |
@@ -90,25 +90,32 @@ gone):
 
 | Level | IR passes | Codegen scheduler (`to_machine`) |
 |---|---|---|
-| `-O0` | the canonicalisation spec `always-inline,mem2reg,sroa,early-cse,simplifycfg`, on a generic machine (`pass_target_machine` returns `None`) | `Less` — generic CPU, reproducible output |
-| `-O1` | the same spec as `-O0`: the two levels differ in the HIR transforms sema runs, not in the IR pipeline | `Less` |
+| `-O0` | **none** — the module reaches the backend exactly as codegen wrote it, on a generic machine (`pass_target_machine` returns `None`) | `None` — every value spilled to a stack slot and reloaded per use, for debuggability |
+| `-O1` | the canonicalisation spec `always-inline,mem2reg,sroa,early-cse,simplifycfg`, on a generic machine | `Less` |
 | `-O2` | `default<O2>` | `Default` |
 | `-O3` | `default<O3>` | `Aggressive` |
 | `-Os` / `-Oz` | `default<Os>` / `default<Oz>` (size signal lives in the IR pipeline string) | `Default` (clang's approach) |
 
+`OptLevel` asks two questions apart, so a call site says which it means:
+`runs_ir_pipeline()` is "any IR pass runs" (`-O ≥ 1`), `runs_optimiser()` is "the
+LLVM optimiser runs" (`-O ≥ 2`). `-O1` answers yes to the first and no to the
+second; `-O0` to neither. The canonicalisation spec is what `-O1` carries, and
+`-O0` runs no pass at all: a floor that runs five passes is a floor nobody can
+reason about, and a truly pass-free `-O0` is the anchor a debug-info pass
+attaches to.
+
 The `default<O…>` string covers mem2reg / instcombine / inlining /
 LICM / DSE / simplifycfg / GVN / loop-unroll / vectorisation in one
-shot. At `-O ≥ 2` the pass target machine is host-CPU-tuned
-(`host_cpu_attrs()`, cached per process) and shared between the pass
-run and object emission; per-fn `"target-cpu"` / `"target-features"`
-attrs are stamped only at `-O ≥ 2` too — `-O0` keeps both empty for
-host-reproducible unoptimised builds. An explicit `--target-cpu` /
-`--target-features` (`Compiler::effective_cpu_attrs`) overrides that
-default on every emit path (including `-O0`), while the no-flag branch
-stays host-tuned-or-generic so cross-compile and bitcode
-reproducibility hold. Every machine is built through the one kernel
-constructor `axle_codegen_kernel::machine::build_machine` (reloc / code-model
-SSOT).
+shot. At `-O ≥ 2` the pass target machine carries the CPU/feature pair
+`Compiler::effective_cpu_attrs` answers and is shared between the pass run and
+object emission; the same pair is stamped as per-fn `"target-cpu"` /
+`"target-features"` attrs at **every** level, so `-O2`/`-O3` no longer stamp
+a CPU the lower levels omit. That pair is the effective target's portable
+baseline (`x86-64` / `generic`) by default; the host CPU only under an
+explicit `--target-cpu native` (`Compiler::with_native_tuning`). An explicit
+`--target-cpu` / `--target-features` names its own axis and wins over the
+default. Every machine is built through the one kernel constructor
+`axle_codegen_kernel::machine::build_machine` (reloc / code-model SSOT).
 
 When stdlib bitcode was merged, `prepare_user_module` runs a
 **standalone `globaldce`** (`strip_dead_globals`, generic machine) after
@@ -169,7 +176,7 @@ the whole batch on `axle_codegen_kernel::module::NativeIrRegistry`, and
 attributes stripped — so the `default<O…>` inliner pulls the body into the
 call site while emitting no competing symbol (the real definition stays in
 the `.a`, resolving any non-inlined call). It is only inlining metadata: a
-non-host or `-O0` build keeps the plain cross-boundary call — a perf
+non-host or `-O < 2` build keeps the plain cross-boundary call — a perf
 difference, never a correctness one. Single-sourcing (`refcount.rs` /
 `marshal` import the moved bodies + constants from the self-contained module,
 tied to `axle_common::limits` by `const` assertions) means the inlined fast

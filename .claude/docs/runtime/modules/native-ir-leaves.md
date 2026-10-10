@@ -29,8 +29,8 @@ staticlib boundary as a real call.
 `axle_codegen::Compiler::with_native_ir_leaves` folds every entry into
 the user module as `available_externally` (target-features stripped),
 gated to `-O ≥ 2` on a host target (the leaf's IR carries the host data
-layout). The level is `OptLevel::enables_passes()`, the same gate the
-LLVM pass pipeline itself sits behind: folding a body in is only worth
+layout). The level is `OptLevel::runs_optimiser()`, the tier that carries
+LLVM's inliner: folding a body in is only worth
 anything where a pass manager will inline it. LLVM then **inlines** each
 leaf at its call site instead of
 crossing the `libaxle_runtime.a` boundary; the staticlib still carries

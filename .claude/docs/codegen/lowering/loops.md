@@ -93,8 +93,9 @@ loop that is not its own.
 ## For-of-range induction — `nsw` / `nuw` step
 
 `range/mod.rs` carries the induction variable `i` as a phi-driven SSA
-value (`i = lo; while i < hi { body; i += 1; }`) — no alloca, matching
-the shape `mem2reg` produces at every level. The post-increment
+value (`i = lo; while i < hi { body; i += 1; }`) — no alloca, the shape
+`mem2reg` would produce, so the `-O1` canonicalisation has nothing to
+promote. The post-increment
 (`build_induction_inc`) applies wrap flags gated on the sema-stamped
 `range.signedness`:
 

@@ -93,8 +93,8 @@ every non-negative integer argument, so `add(list, value)`'s stored
 element gets the same two `assume`s as `get(index)` twenty lines down. For
 a parameter the callee never compares, indexes or divides with, that is
 four instructions per call — two `icmp`s and two `llvm.assume`s — with no
-consumer, and at `-O0` (`always-inline,mem2reg,sroa,simplifycfg`) they
-reach ISel.
+consumer, and at `-O1` (the canonicalisation `always-inline,mem2reg,sroa,simplifycfg`)
+they reach ISel.
 
 `hir_analyses::assume_utility` runs after `nonneg_params` (the last writer
 of `nonneg_values`) and stamps `HirProgram::assume_suppressed`, the

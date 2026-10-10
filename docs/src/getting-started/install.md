@@ -144,7 +144,8 @@ The optimisation levels are not a single LLVM dial: `-O 0` runs nothing
 at all — neither the HIR transforms nor the LLVM pipeline — and is the
 level to compile at when the question is whether an optimisation is
 responsible for something. `-O 1` (the default) runs every HIR transform
-with no LLVM pipeline behind it; `-O 2` and `-O 3` add LLVM's own.
+with only the canonicalisation pipeline behind them; `-O 2` and `-O 3` add
+LLVM's own.
 
 `axle run` builds a native binary and executes it, on a bare `.axle` file
 as inside a project directory; `axle build` is the same build with the

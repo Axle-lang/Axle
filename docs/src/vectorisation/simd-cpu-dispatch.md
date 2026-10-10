@@ -116,9 +116,9 @@ they are not interchangeable:
 
 | Who answers | When | Reads |
 |---|---|---|
-| the target triple | always | the baseline x86-64 the module is built for |
+| the target triple | always, as the default | the portable baseline (`x86-64`) the module is built for — never the build machine |
 | **`--target-cpu` / `--target-features`** | when you pass them | exactly what you asked for, winning over everything below |
-| LLVM's host probe | `-O ≥ 2` on a host target, no flags given | `getHostCPUName` / `getHostCPUFeatures` — LLVM's own `XCR0` check included |
+| **`--target-cpu native`** | only when you ask for it | `getHostCPUName` / `getHostCPUFeatures` — LLVM's own `XCR0` check included |
 | **this probe** | every run of a binary that uses SIMD | `cpuid` + `XCR0`, selecting among the kernels the runtime ships |
 
 Only the last is Axle's own code, and only the last had the OS-state

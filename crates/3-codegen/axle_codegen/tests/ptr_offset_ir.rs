@@ -81,7 +81,7 @@ fn test_ptr_offset_round_trip_emits_an_inbounds_byte_gep() {
 /// The escape hatch is not touched: a bare `i64 → ptr` cast keeps its
 /// `inttoptr`, because the integer carries no base to offset from. That the
 /// node is left alone — rather than merely coming out the same — is the sema
-/// unit test's half (`ptr_offset::test_bare_ptr_to_int_cast_is_not_folded`);
+/// unit test's half (`ptr_offset::tests::test_bare_ptr_to_int_cast_is_not_folded`);
 /// here the module must still carry the instruction.
 #[test]
 fn test_bare_int_to_ptr_cast_keeps_its_inttoptr() {

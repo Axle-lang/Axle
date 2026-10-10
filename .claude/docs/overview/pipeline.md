@@ -210,6 +210,7 @@ The HIR-level passes that run by default:
 | `escape_analyse` | Stamps the escape verdict (`AllocEscape`) on every allocation and closure — the fact `drop_insertion` reads to decide who owes a scope-exit release |
 | `escape_promote` | Rewrites the allocations stamped *confined* off the heap — to `alloca`, or to the arena for a scope-local one |
 | `slot_class` | Computes per-local storage class |
+| `ptr_offset` | Folds `(p as i64 + k) as ptr<T>` into one in-bounds byte GEP, so codegen emits a `getelementptr` where it emitted a `ptrtoint`/`inttoptr` round trip that loses pointer provenance |
 | `uninit_alloc` | Skips zero-fill when the next statement fully overwrites the buffer |
 | `monotonic_break` | Rewrites `for { if (!flag) … }` into an early-exit loop |
 | `safe_field_narrow` | Rewrites a `SafeField` access node into a plain `Field`, where the guard has been proven redundant |

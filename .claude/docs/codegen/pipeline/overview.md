@@ -15,10 +15,12 @@ CLI passes stdlib + runtime) by need
 when stdlib bitcode was merged — internalizes and runs a standalone
 `globaldce` at every level, so no dead stdlib body reaches the pass
 pipeline or object emit. It then stamps the stack probe on every definition
-for a target whose task stacks grow on a fault
-(`post_link::stamp_stack_probes`, the one stamping point — the declaration
-plan carries no probe, and `compile_hir_to_bitcode` calls the same pass; see
-[`../optimization/attrs-fn.md`](../optimization/attrs-fn.md)), and on Linux
+for a target whose task stacks grow on a fault, and an unwind table on every
+definition of every target (`post_link::stamp_stack_probes` /
+`post_link::stamp_unwind_tables` — the finished module is the one stamping
+point, since the declaration plan carries neither and a synthesised thunk or a
+folded blob body never met it; `compile_hir_to_bitcode` calls the same passes;
+see [`../optimization/attrs-fn.md`](../optimization/attrs-fn.md)), and on Linux
 gives each definition its own section. After the `default<O…>` pipeline runs,
 `post_link::normalize_module_attrs` re-asserts two attribute invariants LLVM's
 inference can contradict — the entry point is not `cold`, and a body with no EH

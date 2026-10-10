@@ -43,8 +43,8 @@ shape `[v, v, …]` already builds) and never reaches `alloc_routing` at all —
 tier, no fill byte, no free, because nothing is allocated. The place is read
 from `coerce::into_slot::SlotKind`: a field, a struct slot or a call argument's
 parameter is a `Place`; a local binding's annotation is a `Binding`, which fixes
-the value's type and leaves storage to the compiler, so `let a : u8[128] =
-u8[128](0)` can still demote to a heap buffer. A fill the compiler would have to
+the value's type and leaves storage to the compiler, so a `let a : u8[128]` can
+still demote to a heap buffer. A fill the compiler would have to
 repeat is refused with **E0773** rather than evaluated N times.
 
 Must run **after** the `uninit_alloc` transform so the classifier

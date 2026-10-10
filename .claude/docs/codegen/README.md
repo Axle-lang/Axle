@@ -25,6 +25,7 @@ Compiler::new(module_name: impl Into<String>) -> Self
     .with_reloc_mode(reloc: Reloc)      -> Self   // pin the reloc model, wins over with_final_exe
     .with_final_exe(on: bool)               -> Self   // final linked ELF/Linux exe → Reloc::Static (`-no-pie`)
     .with_target_cpu_attrs(cpu, features)  -> Self   // explicit `--target-cpu`/`--target-features` override
+    .with_native_tuning(on: bool)          -> Self   // `--target-cpu native`: tune for the host CPU (host target only)
     .with_codegen_units(units: Option<usize>) -> Self // pin how many object files the binary path emits
     .opt_level(&self)                      -> OptLevel  // accessor
 

@@ -26,7 +26,7 @@ Every function is classified at compile time into one of four inline
 hints:
 
 - **A small body → always inline.** A body within a small statement
-  budget is folded on the compiler's own judgement, even at `-O0`.
+  budget is folded on the compiler's own judgement, from `-O1` up.
 - **A larger body → hint.** The compiler asks the optimiser to prefer
   inlining.
 - **Anything larger → no hint.** The body is left to LLVM's cost

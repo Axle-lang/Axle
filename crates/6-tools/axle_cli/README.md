@@ -25,8 +25,8 @@ build compiles is the port a check analyses and the listing marks:
 |---|---|---|
 | `--features NAMES` | `build` `run` `check` `ports` | turn features on in the **root** crate (comma-separated or repeated) |
 | `--target TRIPLE` | `build` `check` `ports` | cross-compile; an unrecognised triple is rejected before codegen |
-| `--target-cpu CPU` | `build` | tune for `znver3`, `skylake`, …; overrides the host-tuned default |
-| `--target-features F` | `build` | `+avx2,+fma`; overrides the host-tuned default |
+| `--target-cpu CPU` | `build` | tune for `znver3`, `skylake`, … or `native`; overrides the portable-baseline default |
+| `--target-features F` | `build` | `+avx2,+fma`; names the feature axis, overriding the default |
 | `--pie` | `build` `run` | force a position-independent executable, re-enabling ASLR on hardened distros |
 | `--codegen-units N` | `build` | object files to build from, concurrently; `1` is the single-module reference, and every non-`binary` emit uses it regardless |
 | `--alloc-stats` | `build` | count the *program's* allocations and print the tally to its stderr; costs a call and two atomics each, so measure time without it |
@@ -41,7 +41,8 @@ library) — the two are mutually exclusive.
 `-O LEVEL` is `0`..`3`: `0` runs **no** optimisation at all — neither the HIR
 transforms nor the LLVM pipeline — and is the level to compile at when the
 question is whether an optimisation is responsible for something; `1` runs every
-HIR transform with no LLVM pipeline behind it; `2` and `3` add LLVM's own. The
+HIR transform with only the canonicalisation pipeline behind them; `2` and `3`
+add LLVM's own. The
 default is `1` for `build` and `run`; `3` for `profile`. `bench` is the one
 command whose absent level means something other than a default value — it
 sweeps the whole `0..3` range in a single invocation. `build` keeps

@@ -230,10 +230,11 @@ both pass `8`. The compiler collects those sites, proves
 and the per-index guard disappear.
 
 The measurement is worth stating plainly, because it rules out the
-alternative explanation: at `-O1` no LLVM pass has run yet, so
-nothing but the compiler's own decisions can account for what
+alternative explanation: at `-O1` the LLVM optimiser has not run — only the
+canonicalisation pipeline sits behind the HIR transforms — so the compiler's
+own elision, not the optimiser, accounts for what
 changed. This program compiles to **two bounds traps at `-O0` and
-none at `-O1`** — the traps are gone before the backend sees the
+none at `-O1`** — the traps are gone before the backend's optimiser sees the
 module.
 
 The proof is only as good as its weakest site, and it is read

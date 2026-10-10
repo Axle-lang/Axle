@@ -48,7 +48,7 @@ relocation model, yet the linker needs it to decide `-no-pie`, so both
 ends must read one field rather than two arguments that can drift.
 
 `module_to_binary_with_machine`
-reuses the pass pipeline's host-tuned machine so the pass run and the
+reuses the pass pipeline's machine so the pass run and the
 emit agree on CPU/features. The fresh-machine paths build their
 `Machine` through the one kernel constructor
 `axle_codegen_kernel::machine::build_machine` (see *Reloc / code model*).
@@ -116,27 +116,32 @@ pub enum TargetCpu { Generic, Native }   // default: Generic
 ```
 
 - `Generic` — `GENERIC_CPU` + empty feature string. Reproducible
-  outputs (CI, the stdlib bitcode build, `-O0`).
+  outputs (CI, the stdlib bitcode build, a level below `-O2` that rebuilds a
+  machine on the emit path).
 - `Native` — `machine::host_cpu()`'s name + features, so
   tight loops light up AVX2 / SSE4 / etc.
 
-An explicit `--target-cpu` / `--target-features`
-(`Compiler::with_target_cpu_attrs`) overrides the host-tuned default. It
-reaches codegen as the per-fn `"target-cpu"` / `"target-features"`
-attributes and as the pass machine's CPU and feature strings. Every
+The build's **default** CPU is neither: it is the effective target's portable
+baseline (`machine::baseline_cpu` — `x86-64` / `generic`), stamped per
+function at every level and carried into the pass machine's CPU string. It
+never names the build machine, so a binary built at `-O3` on one host still
+runs on another. An explicit `--target-cpu` / `--target-features`
+(`Compiler::with_target_cpu_attrs`) names its own axis and overrides that
+default; `--target-cpu native` (`Compiler::with_native_tuning`) is the one way
+back to the host CPU, and it is honoured only on a host target. Every
 `-O ≥ 2` artefact — the linked binary and `--emit=asm|object` alike — is
 written through that pass machine (`MachineSource::Shared`), so the
-`TargetCpu` enum need not carry the flags. A machine rebuilt as `Native`
-would not do: a function whose attributes name only a CPU takes its
-features from the machine, so `--target-cpu x86-64-v3` on an AVX-512 host
-would emit AVX-512 into a binary meant for AVX2. Priority: explicit flag >
-host-tuned (when target == host, `-O ≥ 2`) > generic; the generic default
-on a cross target with no flag guards bitcode reproducibility.
+`TargetCpu` enum need not carry the flags; its `Native` variant is reached
+only where a level below `-O2` rebuilds a machine on the emit path, and a
+machine rebuilt as `Native` there would not do: a function whose attributes
+name only a CPU takes its features from the machine, so `--target-cpu x86-64-v3`
+on an AVX-512 host would emit AVX-512 into a binary meant for AVX2. Priority
+per axis: explicit flag > the baseline-or-host default.
 
 ## Optimization level
 
 The user's `-O` level **is** forwarded to the codegen scheduler:
-`OptLevel::to_machine()` maps `O0`/`O1 → Less`,
+`OptLevel::to_machine()` maps `O0 → None`, `O1 → Less`,
 `O2`/`Os`/`Oz → Default`, `O3 → Aggressive` (the IR pipeline string
 carries the size-vs-speed signal for `Os`/`Oz`; see
 [`../optimization/overview.md`](../optimization/overview.md)).
