@@ -243,7 +243,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§241` | Les traits réservés de `collections.axle` décrivent un contrat qu'aucun conteneur livré n'honore | [`refactor.md`](refactor.md) |
 | `§242` | Une place `T[N]` reçoit encore un buffer hors de l'initialiseur | [`bugs.md`](bugs.md) |
 | `§243` | Un `u32` local passé à un `f64`, puis comparé, casse codegen | [`bugs.md`](bugs.md) |
-| `§246` | Un élément `Shared` donné en rvalue à `add` n'est jamais lié, donc jamais relâché : la co-propriété du conteneur reste impaire | [`bugs.md`](bugs.md) |
 | `§244` | `HirStmtKind::TryResources` survit comme variante morte, et la retirer coûte un bump de schéma | [`refactor.md`](refactor.md) |
 
 ## Comment ajouter une entrée
