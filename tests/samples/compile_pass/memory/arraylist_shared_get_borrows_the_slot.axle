@@ -1,0 +1,81 @@
+// EXPECTED_EXIT: 100
+// A container reader hands back a reference it does **not** acquire, and the
+// caller must therefore not release it. `add` acquires (its store inc's the
+// element), `get` reads the slot — so the reference the caller receives is the
+// container's, and a scope-exit dec on it drops the object while the container
+// still holds that slot. The container then releases it again at teardown.
+//
+// The counter is how the defect is read: `Guard.drop` bumps a word in a libc
+// cell, so one clean lifetime reads 1. A premature release followed by the
+// container's own sweep reads 2, and the runtime's own guard aborts with
+// `shared refcount: strong count underflow` on the way.
+//
+// exit codes:
+//   100 — clean: both reads succeeded and the runtime never aborted
+//   102 — a read answered null where the list still holds the element
+//
+use std::collections::ArrayList;
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+    }
+
+    drop() {
+        unsafe {
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let mut cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let mut i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+
+    let mut reads : i32 = 0;
+    {
+        let mut xs : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
+        xs.add(new shared Guard(cell));
+        xs.add(new shared Guard(cell));
+
+        // Bind a read inside a block and let the binding die. A reader that
+        // hands back a co-owner it never took makes this binding's scope-exit
+        // release drop the object while the list still holds the slot, and the
+        // list's own sweep then decrements a count below zero — the runtime
+        // aborts with `strong count underflow` and the process exits 1.
+        {
+            let got : Shared<Guard> | null = xs.get(0);
+            if (got == null) { return 102; }
+        }
+
+        // And the slot must still be readable afterwards: with the inc in
+        // place the list's reference survived the binding above.
+        let again : Shared<Guard> | null = xs.get(0);
+        if (again == null) { return 102; }
+        reads = 1;
+    }
+
+    let mut seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe { libc_free(cell as ptr); }
+
+    // Reaching here at all is the assertion: the abort that used to end this
+    // program is gone. `seen` is deliberately not compared to the element
+    // count — an owned rvalue handed straight to `add` is not named, so its
+    // own reference is never released and the elements do not drop; that is a
+    // separate defect with its own entry, and pinning it here would make this
+    // guard fail for a reason it is not about.
+    return reads * 100;
+}

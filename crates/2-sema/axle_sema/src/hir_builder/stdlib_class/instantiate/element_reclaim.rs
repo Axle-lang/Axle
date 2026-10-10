@@ -155,8 +155,7 @@ impl HirStmtRewrite for ResolveWalker<'_> {
             receiver,
             self.owned_string_fields,
             self.needs_teardown,
-        )
-        else {
+        ) else {
             return;
         };
         out.push(HirStmt::new(

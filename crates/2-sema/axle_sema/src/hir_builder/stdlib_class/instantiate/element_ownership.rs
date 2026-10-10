@@ -43,13 +43,17 @@
 //! `new Class()` heap-resident, else a loop-local instance is stack-promoted and
 //! every stored element aliases one reused frame slot.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite, HirVisit};
 use axle_hir::{
-    ArraySize, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirField, HirLValue,
-    HirStmt, HirStmtKind, HirType, MethodId, NodeBuilder, NodeIdAllocator, TypeId,
+    ArraySize, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirField, HirFunction,
+    HirLValue, HirStmt, HirStmtKind, HirType, LocalId, MethodId, NodeBuilder, NodeIdAllocator,
+    TypeId,
 };
+
+use axle_hir_facts::ownership::rc;
 
 use crate::hir_builder::ctx::LowerCtx;
 
@@ -239,6 +243,94 @@ impl HirStmtRewrite for IncWalker<'_> {
                         out.push(inc);
                     }
                 }
+            }
+        }
+        walk_stmt_rewrite(self, stmt, out);
+    }
+}
+
+/// Prefix every `return` of a **strong `Shared` projection** with the
+/// `RefcountInc` that makes the value the caller receives a co-owner of its
+/// own — the return half of the pairing [`insert_element_incs`] writes for a
+/// store.
+///
+/// A carried body was concluded by the stdlib build, where the element was
+/// `TypeParam`, so `refcount_balance::return_co_own_inc`'s gate
+/// (`is_inc_balanced_shared`) answered false and no inc was ever written; and
+/// `refcount_balance` skips a carried body, so the decision is never retaken.
+/// The clone is where the element is concrete, so it is the clone that gets
+/// the inc — the same reason the two element passes beside it run at all.
+///
+/// The rule is `return_co_own_inc`'s, verbatim: a balanced-strong `Shared`
+/// whose source resolves to a pure projection, and not to a bare `Local` (a
+/// returned local is already the caller's). Deliberately **not** gated on the
+/// internal-helper test that guards the store passes: a store inside a rehash
+/// helper is a move, but a helper that *returns* a stored element hands a
+/// reference out like any other reader.
+pub(super) fn insert_return_incs(new_fn: &mut HirFunction, ids: &mut NodeIdAllocator) {
+    let local_tys: HashMap<LocalId, HirType> =
+        new_fn.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
+    let mut walker = ReturnIncWalker { ids, local_tys };
+    walker.rewrite_block(&mut new_fn.body);
+}
+
+struct ReturnIncWalker<'a> {
+    ids: &'a mut NodeIdAllocator,
+    local_tys: HashMap<LocalId, HirType>,
+}
+
+impl ReturnIncWalker<'_> {
+    /// The inc a `return value` owes, or `None` when it owes none.
+    fn return_inc(&mut self, value: &HirExpr, span: Span) -> Option<HirStmt> {
+        if !rc::is_inc_balanced_shared(&value.ty) {
+            return None;
+        }
+        let rc::RcInitSource::AliasIncDue(src) = rc::classify_init(value, &self.local_tys) else {
+            return None;
+        };
+        if matches!(src.kind, HirExprKind::Local(_)) {
+            return None;
+        }
+        let class_id = src.ty.peel_class_id();
+        let mut inner = src.clone();
+        axle_hir::refresh_subtree_ids(&mut inner, self.ids);
+        let inc = self.build_expr(
+            span,
+            HirType::Unit,
+            HirExprKind::RefcountInc {
+                nullability: Default::default(),
+                class_id,
+                inner: Box::new(inner),
+                atomicity: Default::default(),
+            },
+        );
+        Some(HirStmt::new(HirStmtKind::Expression(inc), span))
+    }
+}
+
+impl NodeBuilder for ReturnIncWalker<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
+}
+
+impl HirStmtRewrite for ReturnIncWalker<'_> {
+    fn rewrite_block(&mut self, block: &mut HirBlock) {
+        // The block's own result is a return in value position and is not a
+        // `HirStmt`, so the walk never sees it; its inc is the last statement,
+        // which is where the result is evaluated from.
+        if let Some(result) = block.result.as_ref() {
+            if let Some(inc) = self.return_inc(result, block.span) {
+                block.stmts.push(inc);
+            }
+        }
+        walk_block_rewrite(self, block);
+    }
+
+    fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
+        if let HirStmtKind::Return(Some(value)) = &stmt.kind {
+            if let Some(inc) = self.return_inc(value, stmt.span) {
+                out.push(inc);
             }
         }
         walk_stmt_rewrite(self, stmt, out);

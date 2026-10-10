@@ -232,6 +232,11 @@ fn substitute_body_types(
         // asking, present with its disposition undecided, whereas the reclaim
         // inserted below is born resolved by the compiler.
         if new_fn.carried_body {
+            // The return half of the refcount pairing, which the stdlib build
+            // concluded on an abstract element and so never wrote. Ungated by
+            // the store gate below: a helper that returns a stored element
+            // hands a reference out like any other reader.
+            element_ownership::insert_return_incs(new_fn, ids);
             element_reclaim::resolve_slot_releases(
                 new_fn,
                 ids,

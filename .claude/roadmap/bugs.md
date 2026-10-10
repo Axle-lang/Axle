@@ -618,3 +618,55 @@ repro ci-dessus est minimal et stable.
 `u32`/`u64` élargi implicitement en `f64` et relu
 (`tests/samples/compile_pass/operators/unsigned_widens_into_float_exactly.axle`,
 déjà en place).
+
+
+## §246 — Un élément `Shared` donné en rvalue à `add` n'est jamais relâché
+
+🟠 **Repro (aucune lecture)** :
+
+```axle
+class Guard {
+    cell : i64;
+    constructor(c : i64) { self.cell = c; }
+    drop() { unsafe { let mut p : ptr<i32> = self.cell as ptr<i32>; *p = *p + 1; } }
+}
+
+fn main() : i32 {
+    let mut cell : i64 = libc_malloc(4) as i64;   // le compteur
+    { let mut xs : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
+      xs.add(new shared Guard(cell)); }
+    return *cell;                                  // 0 attendu = jamais relâché
+}
+```
+
+**Le HIR le dit** — l'appelant, `main` :
+
+```
+let mut __ret5 : bool = ArrayList<Shared<Guard>>::method#5(local#2, shared Guard(local#0));
+stack_dtor[class#17](local#2);
+```
+
+Le `shared Guard(…)` est passé **en ligne**, sans temporaire nommé, donc **sans
+déc à la sortie de portée**. Et le callee, `add` :
+
+```
+refcount_inc(param#1);                            // la co-propriété du conteneur
+reclaim_slot(self.field#0[self.field#1]) [refcount_dec];
+self.field#0[self.field#1] = param#1;
+```
+
+Le paramètre est `Borrowed`, donc l'appelant ne le relâche pas non plus. Compte :
+1 (la création) → 2 (l'inc) → le destructeur de la liste → 1 → **jamais 0, jamais
+libéré**. L'élément ne tombe pas, et la fuite est invisible à toute lecture.
+
+**Ce qui manque** : `own_arg_temps` (`hir_passes/memory/own_arg_temps.rs`) lie un
+rvalue possédé à un temporaire pour lui donner son déc — il ne l'a pas fait ici.
+Sa porte est le sujet : si elle exige un paramètre `Consumes` / `own`, un
+paramètre de **co-propriété** (`Borrowed` chez l'appelant, inc chez le callee)
+passe au travers, et l'acquisition que pose le conteneur n'a aucun propriétaire
+en face. C'est la paire manquante de `insert_element_incs` : le côté
+acquisition est écrit, le côté libération de l'argument rvalue ne l'est pas.
+
+**Garde à poser** : un sample `EXPECTED_EXIT` à compteur de `drop()` — le même
+programme, exigeant que le compteur lise le nombre d'éléments ajoutés. Rouge
+aujourd'hui (il lit 0).
