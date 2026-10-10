@@ -114,7 +114,7 @@ pub(in crate::hir_builder) fn lower_rhs_for_slot(
     value: &AstExpression,
     lv_ty: &HirType,
 ) -> HirExpr {
-    into_slot::lower_into_slot(ctx, value, Some(lv_ty))
+    into_slot::lower_into_slot(ctx, value, Some(lv_ty), into_slot::SlotKind::Place)
 }
 
 /// Assignability gate shared by every assignment family (plain `=`,

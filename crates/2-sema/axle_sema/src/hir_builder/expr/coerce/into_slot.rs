@@ -3,8 +3,8 @@
 //!
 //! Pipeline role: called wherever a value meets a type the author wrote down —
 //! a `let` with an annotation, a store, a struct literal's field. Entry: the
-//! AST value and the slot's resolved type. Exit: the HIR value, built in the
-//! shape the slot needs.
+//! AST value, the slot's resolved type, and whether that slot owns storage
+//! ([`SlotKind`]). Exit: the HIR value, built in the shape the slot needs.
 //!
 //! # Why this is not "convert, then check"
 //!
@@ -32,6 +32,7 @@ use axle_hir::build::NodeBuilder;
 use axle_hir::{ArraySize, HirExpr, HirType};
 
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::collections::ArrayRepeatSlot;
 use crate::hir_builder::expr::dispatch::calls::wrap_nullable_param;
 use crate::hir_builder::expr::{self, convert_expression};
 
@@ -47,6 +48,21 @@ pub(crate) fn declared_array_elem(ty: &HirType) -> Option<&HirType> {
     }
 }
 
+/// Whether the declared slot already owns storage, or merely states what the
+/// value must be.
+///
+/// A binding's annotation fixes the value's type and leaves storage to the
+/// compiler — `let a : u8[128] = u8[128](0)` is a perfectly good request for a
+/// heap buffer. A field's declaration is also its layout: the storage is in the
+/// enclosing object, so a `u8[128]` field can hold nothing but its 128 bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SlotKind {
+    /// A local binding's declared type.
+    Binding,
+    /// Storage the enclosing object or aggregate already holds.
+    Place,
+}
+
 /// Lower `e` in the shape a slot of type `declared_ty` asks for.
 ///
 /// `None` — no annotation, so the value's own type is the answer — routes
@@ -55,12 +71,13 @@ pub(crate) fn lower_into_slot(
     ctx: &mut LowerCtx,
     e: &AstExpression,
     declared_ty: Option<&HirType>,
+    kind: SlotKind,
 ) -> HirExpr {
     let Some(declared) = declared_ty else {
         return convert_expression(ctx, e);
     };
     let declared_ty = Some(declared);
-    let mut lowered = lower_by_shape(ctx, e, declared_ty);
+    let mut lowered = lower_by_shape(ctx, e, declared_ty, kind);
     // A value widening into a `T | null` slot carries the nullable-representation
     // wrap, stamped here rather than left to whichever lowerer emits the store.
     // Over a pointer payload the two representations coincide; over a **value**
@@ -77,7 +94,12 @@ pub(crate) fn lower_into_slot(
 /// The declared type threaded into the initialiser as target context, by the
 /// shape that can use it: an `IntLiteral` adopts the declared int width, an
 /// `ArrayRepeat` re-types its fill literal, a lambda adopts the signature.
-fn lower_by_shape(ctx: &mut LowerCtx, e: &AstExpression, declared_ty: Option<&HirType>) -> HirExpr {
+fn lower_by_shape(
+    ctx: &mut LowerCtx,
+    e: &AstExpression,
+    declared_ty: Option<&HirType>,
+    kind: SlotKind,
+) -> HirExpr {
     match &e.kind {
         AstExprKind::IntLiteral(v) => {
             expr::literals::int_literal_with_target(ctx, *v, declared_ty, e.span)
@@ -112,13 +134,12 @@ fn lower_by_shape(ctx: &mut LowerCtx, e: &AstExpression, declared_ty: Option<&Hi
         // that did not, and a `[4 x i32]` into a `ptr` an internal codegen error.
         AstExprKind::ArrayRepeat { value, count } => {
             let target_elem = declared_ty.and_then(declared_array_elem);
-            let headered = slot_is_dynamic_array(declared_ty);
             expr::collections::array_repeat_with_target(
                 ctx,
                 value,
                 count,
                 target_elem,
-                headered,
+                repeat_slot(declared_ty, kind),
                 e.span,
             )
         }
@@ -179,4 +200,23 @@ fn slot_is_dynamic_array(declared_ty: Option<&HirType>) -> bool {
             ..
         })
     )
+}
+
+/// What the slot asks of a `T[N](v)` initialiser: a header-bearing buffer for a
+/// dynamic `T[]`, the place's own N elements where the storage already exists,
+/// or nothing where the declaration leaves the value's shape free.
+///
+/// The two array spellings are the two shapes a buffer can take, and a literal
+/// that guessed would be wrong for one of them: headerless is a dangling
+/// buffer under a dynamic slot's free, and a pointer is no value at all for an
+/// inline place. A binding is asked for neither — see [`SlotKind`].
+fn repeat_slot(declared_ty: Option<&HirType>, kind: SlotKind) -> ArrayRepeatSlot {
+    match declared_ty {
+        Some(HirType::Array {
+            size: ArraySize::Static(count),
+            ..
+        }) if matches!(kind, SlotKind::Place) => ArrayRepeatSlot::Inline { count: *count },
+        _ if slot_is_dynamic_array(declared_ty) => ArrayRepeatSlot::Header,
+        _ => ArrayRepeatSlot::Free,
+    }
 }

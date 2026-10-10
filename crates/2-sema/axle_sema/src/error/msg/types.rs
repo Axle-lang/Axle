@@ -257,6 +257,16 @@ impl SemanticError {
         )
     }
 
+    def_error!(
+        inline_array_place_needs_constant_fill(count: u64, elem: &str) = E0773,
+        "an inline `{elem}[{count}]` place can only be initialised from a constant, \
+         and this fill is not one",
+        hint = "The place holds its {count} elements itself, so the initialiser \
+                becomes {count} copies of the fill — a fill that reads or calls \
+                would run that many times. Store the fill in a local and write \
+                the elements with an index loop instead."
+    );
+
     /// `narrowChecked` written with anything but one type argument and one value.
     pub fn checked_narrow_shape(span: Span) -> Self {
         Self::with_hint(

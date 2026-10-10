@@ -50,7 +50,12 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         .as_ref()
         .map(|e| match (rebind, declared_ty.as_ref()) {
             (Rebind::Possible, Some(slot)) => expr::assignment::lower_rhs_for_slot(ctx, e, slot),
-            _ => expr::coerce::into_slot::lower_into_slot(ctx, e, declared_ty.as_ref()),
+            _ => expr::coerce::into_slot::lower_into_slot(
+                ctx,
+                e,
+                declared_ty.as_ref(),
+                expr::coerce::into_slot::SlotKind::Binding,
+            ),
         });
     let ty = match declared_ty {
         Some(t) => promote_array_size(t, init.as_ref().map(|e| &e.ty), rebind),

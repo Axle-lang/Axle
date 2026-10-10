@@ -512,3 +512,68 @@ code fait réellement.
 
 **Garde** : un `compile_pass` marqué `ALLOC_BALANCED` sur un enum à discriminant
 négatif dont la variante possède un champ.
+
+## §242 — Une place `T[N]` reçoit encore un buffer hors de l'initialiseur
+
+🟠 **Trois repros**, une seule cause. La forme `T[N](v)` bâtie *pour la place*
+est corrigée (`ArrayRepeatSlot::Inline`) ; ce qui reste, ce sont les trois autres
+portes par lesquelles une valeur rencontre une place `T[N]` — elles ne lui
+passent pas le type de la place, ou l'assignabilité l'autorise à tort.
+
+**(a) `return` d'un `T[N](v)`** — `hir_builder/stmt/return_stmt.rs` abaisse sa
+valeur par `convert_expression`, sans `coerce::into_slot`, donc sans type de
+destination :
+
+```axle
+fn make() : u8[128] {
+    return u8[128](5);
+}
+```
+
+→ `[E0001] Return type mismatch: expected u8[128], found i32*`. Le littéral
+`[1, 2, 3]` de la même fonction compile et tourne.
+
+**(b) un `T[]` affecté à un champ `T[N]`** — `init_extents_compatible` admet
+`(Dynamic, Static)` parce qu'« either may become the local », ce qui est vrai
+d'une **liaison** (`promote_array_size` réconcilie) et faux d'une **place** :
+
+```axle
+class C {
+    pub m : u8[128];
+    constructor() { self.m = u8[128](0); }
+    pub fn rebind(mut self) : void { self.m = malloc<u8>(128); }
+}
+```
+
+→ erreur interne de codegen, « store of a buffer pointer into an inline array
+slot ».
+
+**(c) le même `T[]` dans un littéral de struct** — même trou, autre porte, autre
+chemin de codegen :
+
+```axle
+struct P { hi : u8[300]; }
+fn main() : i32 {
+    let buf : u8[] = malloc<u8>(300);
+    let p = P { hi: buf };
+    return 0;
+}
+```
+
+→ « IR-assembly invariant violated: `store_at`: … the address holds
+`[300 x i8]`, the value is `ptr` ».
+
+**Cause** : la place est décidée à l'initialiseur (`SlotKind`), pas aux trois
+autres portes. (a) n'a pas de `SlotKind` du tout ; (b) et (c) passent
+l'assignabilité, dont la règle d'extension ne distingue pas une liaison d'une
+place.
+
+**Correctif à faire** : passer le type de la place à ces trois portes
+(`lower_into_slot(…, SlotKind::Place)` au `return`, et une règle d'assignabilité
+qui refuse `T[]` → `T[N]` là où la place n'est pas une liaison).
+
+**Garde à poser avant de basculer** : `return i32[3](0)` dans une fonction
+rendant `i32[]` — la place y donnerait un buffer *avec en-tête* là où le chemin
+actuel rend un `HeapOwned` ; et l'affectation `let a : T[N] = <T[]>` sur une
+liaison **re-liée**, dont l'élargissement est légitime et viendrait de
+`promote_array_size`. Puis un `compile_fail` par porte.

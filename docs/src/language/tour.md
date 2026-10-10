@@ -629,9 +629,13 @@ means at the site, and one that calls would run once per construction,
 resolving the callee in the site's scope.
 
 An array literal — `[e, …]` or `T[N](v)` — is a constant by that measure and
-is accepted. It is settled by its spelling, a default is evaluated once per
-literal so two values never share one buffer, and the struct's teardown
-releases what each value holds.
+is accepted. It is settled by its spelling, a fill is evaluated once per
+literal so two values never share one buffer, and a field declared `T[N]`
+holds the elements in the struct itself, so there is no buffer to release.
+A `T[N]` field's fill must be a constant for the same reason a local's need
+not be: the elements *are* the field, so a fill that reads a name would be
+evaluated once per element. Writing one is **E0773**, and the fix is the
+index loop that says what you meant.
 
 A **class** field may carry a default too, and it is not restricted: a class
 is built by its constructor, so its default is prepended to every constructor

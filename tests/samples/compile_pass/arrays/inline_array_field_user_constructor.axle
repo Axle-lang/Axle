@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// The same inline `T[N]` field under the two other ways it is written: a
+// constructor the author wrote, and a struct literal that reads the default off
+// the declaration. A class field's `= expr` is source the author would otherwise
+// have repeated in every constructor, evaluated at the top of the constructor —
+// so it reaches the field through an assignment, while a struct's reaches it
+// through the literal's own slot. One place, two doors, and a buffer pointer is
+// no value for either.
+//
+// exit codes:
+//  101 — the constructor's own fill of the field did not take
+//  102 — the field's declared default did not run after the constructor's fill
+//  103 — the struct literal's default did not reach the field's last element
+//  104 — a written struct field overrode the declared default
+
+class Written {
+    pub mem : u8[128] = u8[128](4);
+
+    constructor() {
+        self.mem = u8[128](9);
+    }
+
+    pub fn get(self, i : i32) : i32 {
+        return self.mem[i] as i32;
+    }
+}
+
+struct Pair {
+    lo : u8[300] = u8[300](1);
+    hi : u8[300] = u8[300](2);
+}
+
+fn main() : i32 {
+    let w : Written = new Written();
+    if (w.get(0) != 9) { return 101; }
+    if (w.get(127) != 9) { return 102; }
+
+    let p : Pair = Pair { };
+    if (p.lo[299] != 1) { return 103; }
+    if (p.hi[0] != 2) { return 103; }
+
+    let q : Pair = Pair { hi: u8[300](5) };
+    if (q.hi[123] != 5) { return 104; }
+    if (q.lo[123] != 1) { return 104; }
+    return 0;
+}

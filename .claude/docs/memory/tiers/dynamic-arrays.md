@@ -479,6 +479,33 @@ Split, the local was demoted to `HeapOwned<T>` while its buffer was allocated
 with the header: `.length` had nowhere to read from, a `T[]` parameter refused
 the value, and the free base and the allocation base were sixteen bytes apart.
 
+## Inline `T[N]` stored into a `T[N]` place — the one answer with no buffer
+
+There is a third slot a constructor can reach, and it takes neither of the two
+forms above: a **static `T[N]` place**. A class or struct field declared `T[N]`
+holds its N elements inside the enclosing object, so its declaration *is* its
+layout — there is no pointer slot to store into, nothing to allocate and nothing
+to free. Handing such a place a buffer pointer writes over its first elements
+while every later `place[i]` still addresses the place, so the constructor is
+instead lowered to the place's own N elements — an `ArrayInit`, exactly the
+shape `[v, v, …]` has always built for such a place, at any N.
+
+Which slot a constructor reached is decided once, in
+`collections::array_repeat_impl`, from `coerce::into_slot::SlotKind`: a field, a
+struct literal's slot and a call argument's parameter are a `Place`; a local
+binding's annotation is a `Binding`, which fixes the value's type and leaves
+storage to the compiler, so `let a : u8[128] = u8[128](0)` still demotes to a
+heap buffer through `promote_array_size`. The difference is the whole reason the
+question is asked: a field cannot be demoted, and a binding can.
+
+Because the elements are N copies of one lowered value, only a fill that does
+not read or call qualifies; any other is refused with **E0773**, which names the
+index loop that says what the author meant. Held end-to-end by
+`tests/samples/compile_pass/arrays/inline_array_field_filled_in_place.axle` —
+which straddles the size at which the initialiser used to spill to a heap
+buffer — and
+`tests/samples/compile_fail/arrays/inline_array_field_needs_constant_fill.axle`.
+
 **Unless the local is re-bound.** Every demotion `promote_array_size`
 performs states the slot's shape from the *initialiser*, and that is only
 what the binding means for as long as the binding is never rewritten. A
@@ -514,7 +541,8 @@ constructor frame pops). Freeing such a buffer as if headered
 (`ptr - 16`) corrupts the heap. So `hir_builder` stamps
 `HirExprKind::ArrayRepeat.headered = true` when the constructor flows into
 a dynamic `T[]` slot (`hir_builder::expr::assignment::lower_rhs_for_slot`
-→ `collections::array_repeat_headered`). A `headered` `ArrayRepeat`:
+→ `collections::array_repeat_impl` → codegen's `array_repeat_headered`). A
+`headered` `ArrayRepeat`:
 
 - skips stack promotion in `hir_builder` (always heap),
 - routes to `HirAllocStrategy::LibcMalloc` in `alloc_routing`

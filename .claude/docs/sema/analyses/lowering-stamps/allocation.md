@@ -34,6 +34,19 @@ thing — `Array { Dynamic }` when headered, `HeapOwned<T>` when not — because
 header and the type are what one slot asked for, and a buffer allocated with a
 header that is typed without one is freed sixteen bytes past its start.
 
+`collections::array_repeat_impl` reads one more thing about the destination —
+whether there is one that already owns storage. A `T[N]` **field** is not a
+buffer slot at all: its declaration *is* its layout, so the enclosing object
+holds the N elements and a pointer has nowhere to land. Reaching such a place,
+the constructor is lowered to the place's own N elements (an `ArrayInit`, the
+shape `[v, v, …]` already builds) and never reaches `alloc_routing` at all — no
+tier, no fill byte, no free, because nothing is allocated. The place is read
+from `coerce::into_slot::SlotKind`: a field, a struct slot or a call argument's
+parameter is a `Place`; a local binding's annotation is a `Binding`, which fixes
+the value's type and leaves storage to the compiler, so `let a : u8[128] =
+u8[128](0)` can still demote to a heap buffer. A fill the compiler would have to
+repeat is refused with **E0773** rather than evaluated N times.
+
 Must run **after** the `uninit_alloc` transform so the classifier
 sees the final `ArrayRepeat.uninit_ok`.
 

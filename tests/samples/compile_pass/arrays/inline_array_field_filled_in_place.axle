@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// A class field typed `T[N]` holds its N elements inside the object: there is
+// no buffer behind it to allocate or free, so `T[N](v)` written on that field
+// must build those N elements rather than hand the field a pointer.
+//
+// The two sizes below straddle the cliff this pins. Below 65 elements the
+// initialiser happened to build element storage anyway, so it worked; from 65
+// up it produced a heap buffer, and the field's own storage could not receive
+// one. Both sides are checked here, and the large one is checked at both ends
+// and in the middle: a field keeps its data in the object, so a write to one
+// index must leave its neighbours exactly as the fill left them.
+//
+// exit codes:
+//  101 — the 64-element field did not read back what was written to it
+//  102 — an untouched slot of the zero-filled field is not zero
+//  103 — the 4096-element field did not read back what was written to it
+//  104 — the non-zero fill did not reach a slot the writes left alone
+
+class Small {
+    pub mem : u8[64] = u8[64](0);
+
+    constructor() {
+    }
+
+    pub fn put(mut self, i : i32, v : u8) : void {
+        self.mem[i] = v;
+    }
+
+    pub fn get(self, i : i32) : i32 {
+        return self.mem[i] as i32;
+    }
+}
+
+class Big {
+    pub mem : u8[4096] = u8[4096](7);
+
+    constructor() {
+    }
+
+    pub fn put(mut self, i : i32, v : u8) : void {
+        self.mem[i] = v;
+    }
+
+    pub fn get(self, i : i32) : i32 {
+        return self.mem[i] as i32;
+    }
+}
+
+fn main() : i32 {
+    let small : Small = new Small();
+    small.put(3, 42);
+    small.put(63, 5);
+    if (small.get(3) != 42) { return 101; }
+    if (small.get(63) != 5) { return 101; }
+    if (small.get(0) != 0) { return 102; }
+
+    let big : Big = new Big();
+    big.put(0, 1);
+    big.put(4095, 2);
+    if (big.get(0) != 1) { return 103; }
+    if (big.get(4095) != 2) { return 103; }
+    if (big.get(2048) != 7) { return 104; }
+    return 0;
+}

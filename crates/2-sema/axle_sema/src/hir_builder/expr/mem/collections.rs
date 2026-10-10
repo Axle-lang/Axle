@@ -95,7 +95,14 @@ pub(crate) fn array_init_with_target(
     // four bytes into a slot holding eight.
     let hir_elems: Vec<HirExpr> = elements
         .iter()
-        .map(|e| coerce::into_slot::lower_into_slot(ctx, e, target_elem))
+        .map(|e| {
+            coerce::into_slot::lower_into_slot(
+                ctx,
+                e,
+                target_elem,
+                coerce::into_slot::SlotKind::Place,
+            )
+        })
         .collect();
 
     let elem_ty = target_elem
@@ -228,6 +235,26 @@ fn coerce_trait_elements(ctx: &mut LowerCtx, elems: &mut [HirExpr], trait_ty: &H
     }
 }
 
+/// The place a `T[count](value)` initialiser is written into, as the
+/// initialiser must see it.
+///
+/// The place decides whether there is a buffer at all, and only the enclosing
+/// declaration knows what the place is — the constructor itself cannot tell an
+/// inline field from a dynamic one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ArrayRepeatSlot {
+    /// No declared place: the value's own shape is the answer, and the
+    /// small-literal promotion below is free to choose it.
+    Free,
+    /// A dynamic `T[]` place, whose free and bounds check read a
+    /// `[capacity | length]` header the buffer must therefore carry.
+    Header,
+    /// A static `T[N]` place — storage the enclosing object or frame already
+    /// holds. There is nothing to allocate and nothing to free: the
+    /// initialiser must become those N elements.
+    Inline { count: u64 },
+}
+
 /// Lower the typed-array constructor `T[count]` (zero-init) or
 /// `T[count](value)` (explicit fill). The parser synthesises a
 /// language-default value when the explicit-fill form is omitted, so
@@ -252,7 +279,7 @@ pub(crate) fn array_repeat(
     count: &AstExpression,
     span: Span,
 ) -> HirExpr {
-    array_repeat_with_target(ctx, value, count, None, false, span)
+    array_repeat_with_target(ctx, value, count, None, ArrayRepeatSlot::Free, span)
 }
 
 /// `array_repeat` with the declared element type threaded in as the
@@ -272,28 +299,30 @@ pub(crate) fn array_repeat_with_target(
     value: &AstExpression,
     count: &AstExpression,
     target_elem: Option<&HirType>,
-    headered: bool,
+    slot: ArrayRepeatSlot,
     span: Span,
 ) -> HirExpr {
-    array_repeat_impl(ctx, value, count, target_elem, headered, span)
+    array_repeat_impl(ctx, value, count, target_elem, slot, span)
 }
 
-/// The body behind [`array_repeat_with_target`]. `headered` forces the
-/// heap-with-header dynamic-array layout: stack promotion is bypassed and the
-/// resulting `ArrayRepeat` node carries `headered = true` for `alloc_routing`
-/// + codegen to read.
+/// The body behind [`array_repeat_with_target`].
 ///
-/// That is what a store into a dynamic `T[]` slot needs — a class or struct
-/// field, or any place whose free and bounds check assume the
-/// `[ capacity | length ]` header. Without it an inline `T[N]` is a headerless
-/// (often stack-promoted, so also dangling) buffer freed as if it were
-/// headered, at `ptr - 16`: heap corruption.
+/// `slot` decides what the initialiser *is*, and an
+/// [`ArrayRepeatSlot::Header`] place forces the heap-with-header dynamic-array
+/// layout: stack promotion is bypassed and the resulting `ArrayRepeat` node
+/// carries `headered = true` for `alloc_routing` + codegen to read. That is
+/// what a store into a dynamic `T[]` slot needs — a class or struct field, or
+/// any place whose free and bounds check assume the `[ capacity | length ]`
+/// header. Without it an inline `T[N]` is a headerless (often stack-promoted,
+/// so also dangling) buffer freed as if it were headered, at `ptr - 16`: heap
+/// corruption. An [`ArrayRepeatSlot::Inline`] place takes the opposite road,
+/// through [`fill_inline_place`].
 fn array_repeat_impl(
     ctx: &mut LowerCtx,
     value: &AstExpression,
     count: &AstExpression,
     target_elem: Option<&HirType>,
-    headered: bool,
+    slot: ArrayRepeatSlot,
     span: Span,
 ) -> HirExpr {
     let hir_value = match (&value.kind, target_elem) {
@@ -316,11 +345,21 @@ fn array_repeat_impl(
         ctx.err(SemanticError::array_repeat_non_const(span));
     }
 
+    // An inline place is not a buffer at all: `T[N]` storage already exists
+    // where the value lands, so the initialiser becomes its N elements. Only
+    // the matching count is filled — a count that does not name the place's own
+    // size is a type mismatch for the assignment to report, not a fill.
+    if let ArrayRepeatSlot::Inline { count: places } = slot {
+        if int_count == Some(places) {
+            return fill_inline_place(ctx, &hir_value, elem_ty, places, span);
+        }
+    }
+
     // A `headered` store into a dynamic `T[]` slot must stay on the
     // heap-with-header path: a stack-promoted buffer carries no header and
     // dangles once its frame pops, so the field's `FreeArray` at `ptr - 16`
     // would corrupt the heap. Skip the promotion entirely for it.
-    if !headered {
+    if slot != ArrayRepeatSlot::Header {
         if let Some(c) = int_count {
             if let Some(elem_bytes) = elem_ty.storage_size_bytes() {
                 // Saturating mul: if the multiplication overflows u64 (only
@@ -362,6 +401,7 @@ fn array_repeat_impl(
     // header a dynamic `T[]` is defined by, so it takes that type — the same one
     // `[a, b, c]` takes, which is what lets `w.length` answer. Headerless, the
     // answer is the owning pointer `HeapOwned<elem>`; there is no length to read.
+    let headered = slot == ArrayRepeatSlot::Header;
     let ty = if headered {
         HirType::Array {
             elem: Box::new(elem_ty),
@@ -387,6 +427,58 @@ fn array_repeat_impl(
 }
 
 use axle_common::limits::{STACK_ARRAY_BYTES_THRESHOLD, STACK_ARRAY_MAX_COUNT};
+
+/// `T[N](v)` written into a static `T[N]` place: build the place's own N
+/// elements, so nothing is allocated and nothing is freed.
+///
+/// The place is storage the enclosing object or frame already holds — a class
+/// or struct field, whose layout the declaration fixed. A buffer pointer cannot
+/// occupy it: the write would land over the place's first bytes while every
+/// `place[i]` kept addressing the place, and the buffer it came from would
+/// outlive nothing. Elements are the one shape that fits, which is exactly what
+/// an array literal `[v, v, …]` already produces for such a place, at any N.
+///
+/// **Only a side-effect-free fill qualifies.** The elements are N copies of one
+/// lowered value, and repeating that value is N evaluations where the author
+/// wrote one — a difference no later pass can see. A fill that reads or calls is
+/// therefore refused, with a diagnostic naming the loop that says what it means,
+/// rather than quietly run N times or quietly allocated and stored as a pointer.
+fn fill_inline_place(
+    ctx: &mut LowerCtx,
+    value: &HirExpr,
+    elem_ty: HirType,
+    count: u64,
+    span: Span,
+) -> HirExpr {
+    if !is_side_effect_free(value) {
+        let pretty = ctx.pretty_type(&elem_ty);
+        ctx.err(SemanticError::inline_array_place_needs_constant_fill(
+            count, &pretty, span,
+        ));
+        // The place's fill is refused, so the value has no shape to be built
+        // in. `Error` absorbs the enclosing assignment's type comparison rather
+        // than reporting the same expression a second time as a mismatch.
+        return ctx.make_expr(span, HirType::Error, HirExprKind::Error);
+    }
+    // Each element is a fresh clone with its own node-id range: a shared
+    // `HirNodeId` across N elements breaks codegen's per-node caches and the
+    // identity-keyed sema analyses.
+    let elements = (0..count)
+        .map(|_| {
+            let mut e = value.clone();
+            refresh_subtree_ids(&mut e, ctx.node_ids());
+            e
+        })
+        .collect::<Vec<_>>();
+    ctx.make_expr(
+        span,
+        HirType::Array {
+            elem: Box::new(elem_ty),
+            size: ArraySize::Static(count),
+        },
+        HirExprKind::ArrayInit(elements),
+    )
+}
 
 /// Conservative purity check for the fill value. We only clone an
 /// expression at sema time when re-evaluating it `N` times would
@@ -574,6 +666,153 @@ mod tests {
         assert_eq!(e.ty, HirType::I32);
     }
 
+    /// The two sizes that straddle the cliff a class field of fixed array type
+    /// used to fall off: 64 elements built element storage and worked, 65 built
+    /// a heap buffer whose pointer no inline place could receive.
+    ///
+    /// Both must now come out as the place's own elements — an `ArrayInit` of
+    /// exactly `N`, typed `[N x T]`, so the value's shape *is* the place's. The
+    /// count matters as much as the shape: filling 64 elements of a 65-element
+    /// place would leave the last slot whatever the object was zeroed with.
+    #[test]
+    fn test_array_repeat_into_inline_place_builds_the_place_elements() {
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+
+        for count in [1u64, 64, 65, 4096] {
+            let mut ctx = LowerCtx::new();
+            let value = int_ast(0);
+            let count_ast = Expression::new(
+                ExpressionKind::IntLiteral(count as i128),
+                sp(),
+                NodeId::new(0),
+            );
+            let e = array_repeat_with_target(
+                &mut ctx,
+                &value,
+                &count_ast,
+                Some(&HirType::U8),
+                ArrayRepeatSlot::Inline { count },
+                sp(),
+            );
+            match &e.kind {
+                HirExprKind::ArrayInit(elems) => assert_eq!(
+                    elems.len() as u64,
+                    count,
+                    "an inline place of {count} elements takes {count} elements"
+                ),
+                other => panic!("expected ArrayInit for inline {count}, got {other:?}"),
+            }
+            assert_eq!(
+                e.ty,
+                HirType::Array {
+                    elem: Box::new(HirType::U8),
+                    size: ArraySize::Static(count),
+                },
+                "the initialiser's type must be the place's own type"
+            );
+        }
+    }
+
+    /// A count that does not name the place's size is left as it stands: the
+    /// mismatch belongs to the assignment's type comparison, and a fill of the
+    /// place's length invented here would leave the last slots unwritten while
+    /// silencing the mismatch that says so.
+    #[test]
+    fn test_array_repeat_into_inline_place_with_a_mismatched_count_keeps_its_own() {
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+
+        let mut ctx = LowerCtx::new();
+        let value = int_ast(0);
+        let count = Expression::new(ExpressionKind::IntLiteral(65), sp(), NodeId::new(0));
+        let e = array_repeat_with_target(
+            &mut ctx,
+            &value,
+            &count,
+            Some(&HirType::U8),
+            ArrayRepeatSlot::Inline { count: 128 },
+            sp(),
+        );
+        assert!(
+            matches!(e.ty, HirType::HeapOwned(_)),
+            "a 65-element fill is no 128-element place, so it keeps the shape its \
+             own count gives it — the assignment reports the mismatch. Got {:?}",
+            e.ty
+        );
+    }
+
+    /// The fill is repeated N times, so a fill that reads or calls is refused:
+    /// N evaluations where the author wrote one is a difference no later pass
+    /// can see, and silently allocating a buffer instead puts a pointer in a
+    /// place only element storage fits.
+    #[test]
+    fn test_array_repeat_into_inline_place_with_a_runtime_fill_reports_e0773() {
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+
+        let mut ctx = LowerCtx::new();
+        let value = int_ast(0);
+        let count = Expression::new(ExpressionKind::IntLiteral(128), sp(), NodeId::new(0));
+        let _ = array_repeat_with_target(
+            &mut ctx,
+            &value,
+            &count,
+            Some(&HirType::U8),
+            ArrayRepeatSlot::Inline { count: 128 },
+            sp(),
+        );
+        assert!(
+            ctx.errors.is_empty(),
+            "a constant fill is what an inline place accepts"
+        );
+
+        // An identifier fill stands in for any value the author did not bake in.
+        let mut ctx = LowerCtx::new();
+        let runtime = Expression::new(
+            ExpressionKind::Identifier("v".to_string()),
+            sp(),
+            NodeId::new(0),
+        );
+        let _ = array_repeat_with_target(
+            &mut ctx,
+            &runtime,
+            &count,
+            Some(&HirType::U8),
+            ArrayRepeatSlot::Inline { count: 128 },
+            sp(),
+        );
+        assert!(
+            ctx.errors
+                .iter()
+                .any(|e| e.code == crate::error::ErrorCode::E0773),
+            "a non-constant fill of an inline place must be refused, got {:?}",
+            ctx.errors
+        );
+    }
+
+    /// No declared place is the old behaviour, unchanged: past the small-count
+    /// cap the initialiser is still an owning heap buffer. Reading the slot as
+    /// `Free` is what keeps a local `let a : T[] = T[N](v)` on the heap.
+    #[test]
+    fn test_array_repeat_without_a_declared_place_keeps_the_heap_above_the_cap() {
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+
+        let mut ctx = LowerCtx::new();
+        let value = int_ast(0);
+        let count = Expression::new(ExpressionKind::IntLiteral(65), sp(), NodeId::new(0));
+        let e = array_repeat_with_target(
+            &mut ctx,
+            &value,
+            &count,
+            Some(&HirType::U8),
+            ArrayRepeatSlot::Free,
+            sp(),
+        );
+        assert!(
+            matches!(e.ty, HirType::HeapOwned(_)),
+            "a place-free 65-element repeat stays a heap buffer, got {:?}",
+            e.ty
+        );
+    }
+
     /// `i32[3]` with a literal value should lower to `ArrayInit`
     /// (stack) rather than `ArrayRepeat` (heap), so tight loops
     /// don't pay a malloc per iteration.
@@ -671,8 +910,14 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let value = Expression::new(ExpressionKind::FloatLiteral(0.0), sp(), NodeId::new(0));
         let count = int_ast(100);
-        let e =
-            array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::F32), false, sp());
+        let e = array_repeat_with_target(
+            &mut ctx,
+            &value,
+            &count,
+            Some(&HirType::F32),
+            ArrayRepeatSlot::Free,
+            sp(),
+        );
         match &e.ty {
             HirType::HeapOwned(inner) => assert_eq!(**inner, HirType::F32),
             other => panic!("expected HeapOwned<f32>, got {:?}", other),
@@ -688,7 +933,14 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let value = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
         let count = int_ast(100);
-        let e = array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::I8), false, sp());
+        let e = array_repeat_with_target(
+            &mut ctx,
+            &value,
+            &count,
+            Some(&HirType::I8),
+            ArrayRepeatSlot::Free,
+            sp(),
+        );
         match &e.ty {
             HirType::HeapOwned(inner) => assert_eq!(**inner, HirType::I8),
             other => panic!("expected HeapOwned<i8>, got {:?}", other),
@@ -708,8 +960,14 @@ mod tests {
         // An i64 literal fill (8 bytes) × 64 = 512 bytes = threshold.
         let value = int_ast(0);
         let count = Expression::new(ExpressionKind::IntLiteral(64), sp(), NodeId::new(0));
-        let e =
-            array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::I64), false, sp());
+        let e = array_repeat_with_target(
+            &mut ctx,
+            &value,
+            &count,
+            Some(&HirType::I64),
+            ArrayRepeatSlot::Free,
+            sp(),
+        );
         match &e.kind {
             HirExprKind::ArrayInit(elems) => assert_eq!(elems.len(), 64),
             other => panic!("count==64 of i64 (512B) must stay stack, got {:?}", other),
@@ -730,7 +988,14 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let value = int_ast(0);
         let count = Expression::new(ExpressionKind::IntLiteral(64), sp(), NodeId::new(0));
-        let e = array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::I64), true, sp());
+        let e = array_repeat_with_target(
+            &mut ctx,
+            &value,
+            &count,
+            Some(&HirType::I64),
+            ArrayRepeatSlot::Header,
+            sp(),
+        );
         assert!(
             matches!(e.kind, HirExprKind::ArrayRepeat { .. }),
             "a headered repeat stays on the heap path, got {:?}",
@@ -748,7 +1013,14 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let value = int_ast(0);
         let count = Expression::new(ExpressionKind::IntLiteral(65), sp(), NodeId::new(0));
-        let e = array_repeat_with_target(&mut ctx, &value, &count, Some(&HirType::I8), false, sp());
+        let e = array_repeat_with_target(
+            &mut ctx,
+            &value,
+            &count,
+            Some(&HirType::I8),
+            ArrayRepeatSlot::Free,
+            sp(),
+        );
         assert!(
             matches!(e.kind, HirExprKind::ArrayRepeat { .. }),
             "count==65 must spill to the heap, got {:?}",
