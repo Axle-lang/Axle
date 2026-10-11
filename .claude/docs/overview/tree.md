@@ -248,7 +248,7 @@ src/
   lib.rs                                      45
   pattern.rs                                  52
   program.rs                                  29
-  statement.rs                               184
+  statement.rs                               189
   types.rs                                   297
   declaration/                              1088  (13 fichiers)
     annotation.rs                            106
@@ -270,11 +270,11 @@ src/
     operators.rs                              96
     parts.rs                                  24
     tests.rs                                 204  [test]
-  visitor/                                   694  (4 fichiers)
+  visitor/                                   708  (4 fichiers)
     mod.rs                                    40
     walk_declarations.rs                     218
     walk_expressions.rs                      270
-    walk_statements.rs                       166
+    walk_statements.rs                       180
 ```
 
 `axle_lexer`:
@@ -339,14 +339,14 @@ src/
     mod.rs                                   173
     recovery.rs                              256
     tests.rs                                 445  [test]
-  statements/                               1022  (8 fichiers)
+  statements/                               1041  (8 fichiers)
     if_stmt.rs                                47
     jumps.rs                                  93
     loops.rs                                 293
     match_stmt.rs                             46
     mod.rs                                   266
     tests.rs                                 793  [test]
-    throw_try.rs                             106
+    throw_try.rs                             125
     variables.rs                             171
   types/                                      94  (1 fichiers)
     paren.rs                                  94
@@ -358,17 +358,17 @@ src/
 src/
   analysis.rs                                108
   ids.rs                                     437
-  lib.rs                                     181
+  lib.rs                                     179
   naming.rs                                  381
   ops.rs                                     196
   pattern.rs                                 140
-  suspension.rs                              166
-  build/                                     676  (5 fichiers)
+  suspension.rs                              165
+  build/                                     670  (5 fichiers)
     id_refresh.rs                            115
     mod.rs                                    19
     node_builder.rs                           67
     splice.rs                                147
-    type_id_rewrite.rs                       328
+    type_id_rewrite.rs                       322
   decision/                                  863  (4 fichiers)
     blocker.rs                               333
     fields.rs                                294
@@ -425,10 +425,10 @@ src/
       hierarchy.rs                            99
       mod.rs                                  13
       queries.rs                             409
-  query/                                    1400  (10 fichiers)
+  query/                                    1397  (10 fichiers)
     array_fill.rs                             98
     borrowed_return.rs                        64
-    control_flow.rs                          428
+    control_flow.rs                          425
     indices.rs                               127
     local_collect.rs                         302
     mod.rs                                    22
@@ -445,13 +445,13 @@ src/
     mod.rs                                   207
     queries.rs                               351
     types.rs                                 737
-  stmt/                                     1519  (7 fichiers)
+  stmt/                                     1497  (7 fichiers)
     bounds_precheck.rs                       127
     element_cleanup.rs                       237
     loop_unroll.rs                            48
-    loops.rs                                 121
-    mod.rs                                   407
-    payloads.rs                              540
+    loops.rs                                 120
+    mod.rs                                   403
+    payloads.rs                              523
     trip_count.rs                             39
   tables/                                   1014  (6 fichiers)
     atomics.rs                               107
@@ -485,11 +485,11 @@ src/
     mod.rs                                    67
     monitor.rs                                33
     range.rs                                  64
-  visitor/                                  1287  (4 fichiers)
-    mod.rs                                    21
-    rewrite.rs                               278
-    visit.rs                                 497
-    visit_mut.rs                             491
+  visitor/                                  1253  (4 fichiers)
+    mod.rs                                    20
+    rewrite.rs                               276
+    visit.rs                                 483
+    visit_mut.rs                             474
 ```
 
 `axle_sema_kernel`:

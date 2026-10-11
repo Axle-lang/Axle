@@ -249,7 +249,7 @@ src/
   lib.rs                                      90
   post_link.rs                               240
   target.rs                                  104
-  tests.rs                                   818  [test]
+  tests.rs                                   817  [test]
   timings.rs                                  78
   units.rs                                   269
   binary/                                   1373  (10 fichiers)
@@ -273,13 +273,13 @@ src/
     mod.rs                                   391
     parallel.rs                              149
     pipeline.rs                              385
-  error/                                    1860  (15 fichiers)
+  error/                                    1857  (15 fichiers)
     mod.rs                                   152
-    msg/                                    1708  (14 fichiers)
+    msg/                                    1705  (14 fichiers)
       builtin.rs                             276
       cast.rs                                 41
       exception.rs                           103
-      gate_violations.rs                      77
+      gate_violations.rs                      74
       layout.rs                               97
       linker.rs                              179
       mod.rs                                  51
@@ -291,7 +291,7 @@ src/
         memory.rs                            201
         mod.rs                                38
         types.rs                              82
-  hir_codegen/                             37104  (271 fichiers)
+  hir_codegen/                             37072  (271 fichiers)
     mod.rs                                   187
     aggregates/                             1856  (16 fichiers)
       enum_ctor.rs                           107
@@ -568,15 +568,15 @@ src/
       shared_state.rs                         41
       slot.rs                                 90
       spill.rs                                34
-    stmt/                                   1235  (9 fichiers)
+    stmt/                                   1203  (9 fichiers)
       break_continue.rs                       89
       cleanup.rs                              94
-      dispatcher.rs                          154
+      dispatcher.rs                          150
       drop_enum.rs                           263
       if_stmt.rs                             126
       mod.rs                                  39
       return_stmt.rs                          30
-      tests.rs                               297
+      tests.rs                               269
       var_decl.rs                            143
     types/                                  1362  (7 fichiers)
       array_storage.rs                        90
