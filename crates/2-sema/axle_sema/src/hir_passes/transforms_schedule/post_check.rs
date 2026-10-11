@@ -193,6 +193,14 @@ pub(super) fn post_check_schedule(
         // mandatory reads it, and the chain it leaves below — the authored
         // `ptrtoint`/`inttoptr` — lowers correctly, which is what makes the row
         // `Optimise`.
+        //
+        // The one behaviour the fold opens, named so the tier claim stays
+        // honest: its `getelementptr inbounds` is poison where the authored
+        // chain was an integer, so a program that forms an out-of-bounds address
+        // and never dereferences it reads differently. Writing that address out
+        // is spellable only inside the `unsafe` block the raw-pointer cast
+        // already demands, and the pass stamps `BoundsCheckPolicy::Waived` for
+        // it — sema proved nothing there, and says so.
         xform(
             "ptr_offset",
             PassTier::Optimise,
