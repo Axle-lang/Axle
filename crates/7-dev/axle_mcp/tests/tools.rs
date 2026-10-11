@@ -1205,6 +1205,13 @@ fn test_matrix_llvm_stage_counts_an_event_at_its_call_site_not_its_declaration()
     // exactly where the answer is none. `allocations` is asserted alongside it
     // because it is the same reading on a symbol that IS called once: the
     // array's `@malloc`, plus its declaration, reported two.
+    //
+    // The level is `-O1`, and that is load-bearing: bounds elision is an
+    // `Optimise`-tier analysis, so `-O0` skips it and the index keeps its
+    // runtime guard — a real call, which the counter reports as one. `-O0` is
+    // the floor that exists to answer "is one of my optimisations doing this",
+    // so the level a measurement like this one is taken at decides what it
+    // measures.
     const ONE_ALLOC_NO_TRAP: &str = "fn main() : i32 {\n\
                                      \x20   let mut a : i32[] = [1, 2, 3, 4];\n\
                                      \x20   let mut s : i32 = 0;\n\
@@ -1216,11 +1223,11 @@ fn test_matrix_llvm_stage_counts_an_event_at_its_call_site_not_its_declaration()
         &json!({
             "stage": "llvm",
             "sources": [{ "label": "proven", "inline": ONE_ALLOC_NO_TRAP }],
-            "configs": [{ "label": "O0", "opt": 0 }],
+            "configs": [{ "label": "O1", "opt": 1 }],
         }),
     );
     assert_eq!(verdict(&r), "pass", "{r}");
-    let c = cell(&r, "proven", "O0");
+    let c = cell(&r, "proven", "O1");
     assert_eq!(
         count(c, "bounds_traps"),
         0,
