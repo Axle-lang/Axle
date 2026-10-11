@@ -25,6 +25,7 @@ Compiler::new(module_name: impl Into<String>) -> Self
     .with_reloc_mode(reloc: Reloc)      -> Self   // pin the reloc model, wins over with_final_exe
     .with_final_exe(on: bool)               -> Self   // final linked ELF/Linux exe → Reloc::Static (`-no-pie`)
     .with_target_cpu_attrs(cpu, features)  -> Self   // explicit `--target-cpu`/`--target-features` override
+    .with_native_tuning(on: bool)          -> Self   // `--target-cpu native`: tune for the host CPU (host target only)
     .with_codegen_units(units: Option<usize>) -> Self // pin how many object files the binary path emits
     .opt_level(&self)                      -> OptLevel  // accessor
 
@@ -96,6 +97,7 @@ the only place in `axle_codegen` that may open `cg.hir`.
 | `read/layout.rs` | enum variants and tag shape, the program's type count |
 | `read/local.rs` | a binding's storage class, FFI-string ownership, non-null loads, and the constant element count of the buffer its initialiser fixed |
 | `read/memory.rs` | refcount atomicity, the program-wide weak-free discipline |
+| `read/parameter.rs` | the LLVM attribute set sema stamped on a parameter slot, and the type it lowers from |
 | `read/place.rs` | the `(class, field)` pair a stamped layout decision is keyed on, recovered from the single `HirExpr` a statement lowerer is handed |
 | `read/program.rs` | the conditional prologues the entry point emits (SIMD init, class registry, hash seed), the interning tables, the two stamps parked on side tables because their node has no field for them (call-site unwind cleanups, cold `if` arms), and the whole-program premises a piece of LLVM metadata rests on (the array header's write-once claim) |
 

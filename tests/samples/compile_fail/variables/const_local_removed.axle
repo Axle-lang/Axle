@@ -1,0 +1,9 @@
+// EXPECT_ERROR: PARSE
+// `const` declares a file-scope constant. Inside a body the immutable binding
+// is a plain `let` — whose immutability is the default rather than a keyword —
+// and the refusal names the keyword rather than leaving "unexpected token".
+
+fn main() : i32 {
+    const x : i32 = 0;
+    return x;
+}

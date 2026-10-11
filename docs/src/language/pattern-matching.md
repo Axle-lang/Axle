@@ -177,27 +177,30 @@ name.
 
 ### Const-equality patterns
 
-A name in pattern position usually *binds*. But if the name resolves to a
-`const` in scope, the pattern becomes an **equality test** against that
-constant's value — `SPACE => …` behaves like `x == SPACE`:
+A name in pattern position usually *binds*. But if the name is a
+**file-scope constant**, the pattern becomes an **equality test** against
+that constant's value — `SPACE => …` behaves like `c == SPACE`:
 
 ```axle
+const SPACE   : i32 = 32;
+const TAB     : i32 = 9;
+const NEWLINE : i32 = 10;
+
 fn classify(c : i32) : i32 {
-    const SPACE   : i32 = 32;
-    const TAB     : i32 = 9;
-    const NEWLINE : i32 = 10;
     return match c {
         SPACE   => 1,
         TAB     => 2,
         NEWLINE => 3,
-        _       => 0,      // still needed — the three consts don't cover i32
+        _       => 0,      // still needed — the three constants don't cover i32
     };
 }
 ```
 
 This is what lets you match against named constants instead of scattering
-magic numbers through the arms. A plain name with *no* `const` of that
-name in scope falls back to a binding.
+magic numbers through the arms. **Every other name binds**, including one
+that shadows a local of the same name: the arm's own scope is what decides,
+not what an enclosing scope holds, so `match x { n => … }` is a binding
+however many `n`s are around it.
 
 ### Range patterns
 

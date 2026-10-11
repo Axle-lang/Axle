@@ -41,7 +41,7 @@ fn program(clause_class: &str) -> String {
          }}\n\
          \n\
          fn escapes() : i32 ! Bang {{\n\
-         \x20   let buf : i8[] = malloc<i8>(32);\n\
+         \x20   let mut buf : i8[] = malloc<i8>(32);\n\
          \x20   buf[0] = 3 as i8;\n\
          \x20   try {{\n\
          \x20       boom();\n\
@@ -124,7 +124,7 @@ fn test_a_clause_on_the_base_class_keeps_the_floor_for_a_derived_raise() {
          }
          
          fn escapes() : i32 ! Derived {
-             let buf : i8[] = malloc<i8>(32);
+             let mut buf : i8[] = malloc<i8>(32);
              buf[0] = 7 as i8;
              try {
                  boom();
@@ -174,7 +174,7 @@ fn test_a_clause_on_the_derived_class_does_not_receive_the_base_raise() {
          }
          
          fn escapes() : i32 ! Base {
-             let buf : i8[] = malloc<i8>(32);
+             let mut buf : i8[] = malloc<i8>(32);
              buf[0] = 7 as i8;
              try {
                  boom();
@@ -246,7 +246,7 @@ fn test_a_finally_keeps_the_floor_for_a_class_no_clause_accepts() {
          }}\n\
          \n\
          fn escapes() : i32 ! Bang {{\n\
-         \x20   let buf : i8[] = malloc<i8>({huge});\n\
+         \x20   let mut buf : i8[] = malloc<i8>({huge});\n\
          \x20   buf[0] = 5 as i8;\n\
          \x20   try {{\n\
          \x20       boom();\n\

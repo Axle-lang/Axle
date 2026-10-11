@@ -38,8 +38,8 @@ match c {
 A `match` that names every variant is **exhaustive** — no `_` arm is
 required, and a missing variant is a compile error that names the gap. The
 same holds for a `bool` scrutinee whose arms cover `true` and `false`,
-whether they are written as literals or as `const bool`s declared in the
-function or at module level, and for a class scrutinee matched by a struct
+whether they are written as literals or as `const bool`s declared at
+module level, and for a class scrutinee matched by a struct
 pattern whose fields all bind or ignore their value (`Point { x: a, y: _ }`
 matches every `Point`; on `Point | null` it leaves `null` uncovered).
 
@@ -144,12 +144,14 @@ the scrutinee as an untyped value.
 A range's bounds must agree in kind. `char` and the integer types both
 lower to `i32`, so `'a'..9` is rejected here or nowhere.
 
-A pattern identifier that **resolves to a `const`** (a local / parameter /
-top-level constant of an integer, `bool`, `char`, or `string` type) is a
-*constant-equality* pattern — `match c { SPACE => … }` matches when
-`c == SPACE`, not a catch-all binding. Any other identifier introduces a
-binding. So a name that happens to shadow a `const` resolves as a
-comparison; to bind, choose a different name.
+A pattern identifier that **names a file-scope constant** — a `const`, of
+an integer, `bool`, `char`, or `string` type — is a *constant-equality*
+pattern: `match c { SPACE => … }` matches when `c == SPACE`, not a
+catch-all binding. **Any other identifier binds**, including one that
+shadows an immutable local of the same name: a local is the arm's own
+name, whatever it holds. The rule is the arm's alone — nothing above the
+`match` decides it — which is what keeps `match x { n => … }` a binding
+however many `n`s the enclosing scopes declare.
 
 Two arms naming the same literal value is an error: the second can never
 be the first to succeed. The check is per-value, so `0 => …, 0 | 1 => …`

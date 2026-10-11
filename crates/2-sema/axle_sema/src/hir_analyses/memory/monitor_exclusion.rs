@@ -160,8 +160,8 @@ fn bump(c : Counter) : i32 {{
 }}
 fn launch(c : Counter) : Future<i32> {{ return spawn bump(c); }}
 fn main() : i32 {{
-    let c : Counter = new Counter();
-    let f : Future<i32> = launch(c);
+    let mut c : Counter = new Counter();
+    let mut f : Future<i32> = launch(c);
     synchronized (c) {{ c.n = c.n + 1; }}
     return await f;
 }}
@@ -177,7 +177,7 @@ fn main() : i32 {{
         let source = format!(
             "{COUNTER}
 fn main() : i32 {{
-    let c : Counter = new Counter();
+    let mut c : Counter = new Counter();
     synchronized (c) {{ c.n = c.n + 1; }}
     return c.n;
 }}

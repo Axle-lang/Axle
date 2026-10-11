@@ -29,7 +29,7 @@ three-tier rule (`verdict`), each tier reading the count its own question
 needs:
 
 - `Always` — the body's **own** statement count is ≤
-  `INLINE_ALWAYS_STMT_THRESHOLD` (`folds_into_caller`). At `-O0` nothing but
+  `INLINE_ALWAYS_STMT_THRESHOLD` (`folds_into_caller`). At `-O1` nothing but
   `always-inline` runs, so this *is* the decision: no cost model sits behind it
   to weigh code growth against the call it removes. The tier and the bodies it
   charges read one predicate, so they cannot disagree. Excluded: a function on a
@@ -46,7 +46,7 @@ needs:
   as *unfoldable*, which both the tier and the expansion table read, so they
   still agree on what a body costs. The budget reads an expansion computed with
   every small body folded — an over-estimate — so it errs towards a call at
-  `-O0`, never towards the explosion.
+  `-O1`, never towards the explosion.
 - `Hint` — the body's **expanded** size is ≤ `INLINE_HINT_STMT_THRESHOLD`, or a
   small body the `Always` gates above withdrew. Expanded is what the body becomes once its `Always` callees have landed in it,
   which is the size LLVM's cost model will see.
@@ -107,7 +107,7 @@ monomorphised in the consuming compilation, which runs this pass itself.
 
 ## Why sema decides rather than LLVM alone
 
-LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-based (LoC, callee complexity). Sema computes the hint at HIR level — where the body budget and the expanded count both live, and where `always-inline` at `-O0` is the only inliner that will run — so codegen stamps `alwaysinline` / `inlinehint` without re-deriving anything.
+LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-based (LoC, callee complexity). Sema computes the hint at HIR level — where the body budget and the expanded count both live, and where `always-inline` at `-O1` is the only inliner that will run — so codegen stamps `alwaysinline` / `inlinehint` without re-deriving anything.
 
 ## See also
 
@@ -118,11 +118,11 @@ LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-ba
 
 ## Why there is no `Never` tier
 
-At `-O0` the only inliner that runs is `always-inline`, so no cost model can
+At `-O1` the only inliner that runs is `always-inline`, so no cost model can
 weigh code growth against the call it removes: a transitive budget has nothing
 to hold on to. Measured, threshold by threshold:
 
-| change | measured effect at `-O0` |
+| change | measured effect at `-O1` |
 |---|---|
 | demote `StringBuilder.append` (own 6, expanded 17) | `churn` **+157 %** |
 | demote `StringBuilder._writeI64` (own 15, expanded 31) | `int_format` **+22 %** |

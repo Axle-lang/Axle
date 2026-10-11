@@ -96,9 +96,13 @@ of a multi-catch union must derive from `Exception` (E0001).
 - When a `catch` clause does not match, the `finally` still runs on the
   rethrow path, and a non-throwing `finally` preserves the in-flight
   exception (message included) for the next handler up.
-- `finally` is **per-construct**; `defer` is **per-function**. On a shared
-  exit path the `finally` blocks run first, then the function's deferred
-  statements.
+- `finally` is **per-construct** (it fires when its `try` exits); `defer` is
+  **per-block** (it fires when the block that registered it exits — at the top
+  level of a function body, that is function exit). Leaving both at once runs
+  the deferred bodies **first**: they are HIR statements `drop_insertion` placed
+  ahead of the terminator, while the `finally` is a step of the exit chain the
+  terminator begins. Pinned by
+  `tests/samples/compile_pass/control_flow/defer_runs_before_a_finally_it_leaves.axle`.
 - A checked `throw` *inside* a `finally` sits outside the protected region:
   it must be listed in the enclosing `!` error set or caught by an
   enclosing handler (E0005 otherwise).

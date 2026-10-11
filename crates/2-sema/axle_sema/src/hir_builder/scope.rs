@@ -301,7 +301,7 @@ mod tests {
     fn test_find_local_name_unknown_id_returns_none() {
         let mut env = ScopeEnv::new();
         // A param binding must not answer a local reverse-lookup.
-        env.declare("p".into(), param(0, HirType::I32, Mutability::Const));
+        env.declare("p".into(), param(0, HirType::I32, Mutability::Immutable));
         assert_eq!(env.find_local_name(LocalId::new(0)), None);
     }
 

@@ -50,8 +50,9 @@
     to its end and its outcome is released rather than handed to anyone.
 - Structural gates, all scoped to an `async fn` **body**: **E0721**
   await-in-loop, **E0722** await-in-`defer` / `synchronized` /
-  `try`-with-`finally` / `try`-with-resources (a bare `try`/`catch` is
-  **allowed**), **E0723** async `main`, **E0725** arena-in-async, and
+  `try`-with-`finally` (a bare `try`/`catch` is
+  **allowed**; a `try (r : T = …)` resource's close is a `defer`),
+  **E0723** async `main`, **E0725** arena-in-async, and
   **E0767** for anything that would park the task driving the machine with
   the machine's frame on its stack — a `synchronized` block, or a call that
   reaches a `@wait(parks)` native or a body that waits. The same shapes are

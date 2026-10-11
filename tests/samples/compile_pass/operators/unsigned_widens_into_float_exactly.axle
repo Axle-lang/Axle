@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// An unsigned integer widens into a float exactly as a signed one does: the
+// criterion is the significand, and every `u32` fits an `f64`'s 53 bits. The
+// reading comes off the source type — an LLVM integer carries none, so
+// `4000000000` and `-294967296` are the same bits and only the HIR type says
+// which was meant.
+//
+// exit codes:
+//  101 — a `u32` past `i32`'s maximum was read as its signed bit pattern
+//  102 — the same value read back through its signed twin
+//  103 — a `u16` did not widen into an `f32` exactly
+
+fn main() : i32 {
+    let u : u32 = 4000000000;
+    let x : f64 = u;
+    if (x != 4000000000.0) { return 101; }
+    if (x == 0.0 - 294967296.0) { return 102; }
+
+    let small : u16 = 65535;
+    let y : f32 = small;
+    if (y != 65535.0) { return 103; }
+    return 0;
+}

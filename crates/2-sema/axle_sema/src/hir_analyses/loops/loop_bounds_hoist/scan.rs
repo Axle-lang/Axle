@@ -114,8 +114,6 @@ impl HirVisit for BodyScan<'_> {
             }
             // A base constructor, invoked with no `Call` node to classify.
             HirStmtKind::SuperCall(_) => self.note_relocator("a constructor call in the body"),
-            // Its implicit `close()` on each resource is a user call.
-            HirStmtKind::TryResources(_) => self.note_relocator("a resource close in the body"),
             // A monitor is a synchronisation point: another thread that holds
             // it may reallocate a shared array between two iterations, and
             // the program is race-free by the lock, not by accident.

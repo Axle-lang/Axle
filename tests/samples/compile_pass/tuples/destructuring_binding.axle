@@ -21,7 +21,7 @@ fn main() : i32 {
     if (calls[0] != 1) { return 3; }
 
     // `const` binds the same way, immutably.
-    const (lo, hi) = divmod(9, 4, calls);
+    let (lo, hi) = divmod(9, 4, calls);
     if (lo != 2 || hi != 1) { return 4; }
 
     // A name may shadow an outer one, as a single-name `let` may.

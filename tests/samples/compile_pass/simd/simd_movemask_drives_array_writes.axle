@@ -19,7 +19,7 @@
 //  3..6 — a specific slot disagrees with its lane's sign bit
 
 fn main() : i32 {
-    let d : i32[] = malloc<i32>(4);
+    let mut d : i32[] = malloc<i32>(4);
     for (i of 0..4) {
         d[i] = 0;
     }

@@ -9,7 +9,7 @@
 //! would be internally consistent.
 //!
 //! It lives in L0 for that reason: `axle_project` may not depend on
-//! `axle_codegen` (R-01…R-08), so the shared vocabulary descends to the
+//! `axle_codegen` (R-01…R-09), so the shared vocabulary descends to the
 //! crate they both already sit above. `axle_codegen::TargetSpec` pairs
 //! [`Platform`] with [`Arch`] and adds what only a backend needs — a
 //! linker, a library-decoration scheme.

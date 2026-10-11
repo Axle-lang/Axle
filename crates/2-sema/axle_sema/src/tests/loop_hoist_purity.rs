@@ -146,7 +146,7 @@ fn test_loop_hoist_call_to_a_callee_that_writes_through_a_param_keeps_the_guard(
              return b.x;\n\
          }\n\
          fn sumWithPoison(a : i32[], b : Holder, n : i32) : i32 {\n\
-             let total : i32 = 0;\n\
+             let mut total : i32 = 0;\n\
              for (i of 0..n) {\n\
                  total = total + a[i];\n\
                  poison(b);\n\

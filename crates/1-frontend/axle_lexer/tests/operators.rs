@@ -39,6 +39,7 @@ fn test_assignment_operators() {
 #[test]
 fn test_comparison_operators() {
     assert_lex("==", Token::EqEq);
+    assert_lex("===", Token::StrictEqEq);
     assert_lex("!=", Token::NotEq);
     assert_lex("<", Token::Less);
     assert_lex("<=", Token::LessEq);
@@ -151,6 +152,12 @@ fn test_operator_priority() {
     let tokens = tokenize("==").unwrap();
     assert_eq!(tokens[0].token, Token::EqEq);
     assert_eq!(tokens.len(), 2); // EqEq + EOF, not Assign + Assign
+
+    // `===` beats `==`, which beats `=` — the longest match wins, so the
+    // strict comparison is one token and not `==` followed by `=`.
+    let tokens = tokenize("===").unwrap();
+    assert_eq!(tokens[0].token, Token::StrictEqEq);
+    assert_eq!(tokens.len(), 2);
 
     let tokens = tokenize("!=").unwrap();
     assert_eq!(tokens[0].token, Token::NotEq);

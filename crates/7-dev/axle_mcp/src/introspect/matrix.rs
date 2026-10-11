@@ -404,8 +404,8 @@ mod tests {
     const PRELUDE: &str = "use std::sys::now;
 
 fn main() : i32 ! IndexOutOfBoundsException {
-    let a : i32[] = [1, 2, 3, 4];
-    let i : i64 = now() % 3;
+    let mut a : i32[] = [1, 2, 3, 4];
+    let mut i : i64 = now() % 3;
 ";
 
     fn count(source: &str, name: &str) -> usize {

@@ -13,11 +13,11 @@ class Box {
 }
 
 fn main() : i32 {
-    let fallback : Box = new Box();
+    let mut fallback : Box = new Box();
     fallback.value = 7;
 
-    let acc : i32 = 0;
-    let turns : i32 = 0;
+    let mut acc : i32 = 0;
+    let mut turns : i32 = 0;
     while (true) {
         turns = turns + 1;
         // `maybe` alternates null / non-null; `??` falls back to `fallback`

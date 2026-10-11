@@ -54,8 +54,8 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     if let HirType::Vec { elem, .. } = result_ty {
         return arith_vector(cg, op, l, r, elem.scalar_signedness());
     }
-    let l = coerce_numeric(cg, l, result_ty)?;
-    let r = coerce_numeric(cg, r, result_ty)?;
+    let l = coerce_numeric(cg, l, &b.lhs.ty, result_ty)?;
+    let r = coerce_numeric(cg, r, &b.rhs.ty, result_ty)?;
     if result_ty.is_float() {
         let lf = downcast::expect_float(l, "float result type coerces the LHS to a float")?;
         let rf = downcast::expect_float(r, "float result type coerces the RHS to a float")?;

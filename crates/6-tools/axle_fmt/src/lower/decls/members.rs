@@ -63,7 +63,7 @@ pub(super) fn field_prefix(f: &StructField) -> String {
     if f.is_static {
         head.push_str("static ");
     }
-    if f.mutability == Mutability::Const {
+    if f.mutability == Mutability::Immutable {
         head.push_str("const ");
     }
     if f.is_readonly {

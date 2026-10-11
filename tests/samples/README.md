@@ -31,7 +31,7 @@ emitting `E0280`.
 
 Kept as live documentation of features tracked but not yet fully
 implemented (destructuring in for-of, type operations, nested classes,
-try-with-resources, local multi-file import resolution, a throw out of a
+local multi-file import resolution, a throw out of a
 `synchronized` body in a spawned task). These files are
 skipped by sema/codegen tests but still lex + parse — they ensure the
 surface syntax remains parseable while the backends catch up.

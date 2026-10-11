@@ -16,9 +16,9 @@ class Holder {
 }
 
 fn main() : i32 {
-    let h = new Holder();
-    let parked = h.data;
-    let other = malloc<i32>(4);
+    let mut h = new Holder();
+    let mut parked = h.data;
+    let mut other = malloc<i32>(4);
     other[0] = 3;
 
     h.data = malloc<i32>(4);

@@ -40,17 +40,17 @@ class Guard {
     }
     drop() {
         unsafe {
-            let p : ptr<i32> = self.cell as ptr<i32>;
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }
 }
 
 fn main() : i32 {
-    let cell : i64 = 0;
+    let mut cell : i64 = 0;
     unsafe {
         cell = libc_malloc(4) as i64;
-        let init : ptr<i32> = cell as ptr<i32>;
+        let mut init : ptr<i32> = cell as ptr<i32>;
         *init = 0;
     }
 
@@ -75,7 +75,7 @@ fn main() : i32 {
         // `recovered` destructs here — destruction #2.
     }
 
-    let seen : i32 = 0;
+    let mut seen : i32 = 0;
     unsafe {
         let read : ptr<i32> = cell as ptr<i32>;
         seen = *read;

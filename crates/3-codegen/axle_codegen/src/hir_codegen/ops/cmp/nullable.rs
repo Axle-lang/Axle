@@ -8,7 +8,7 @@ use axle_hir::{CmpOp, HirType, ScalarSignedness};
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Value;
 
-use super::{value_cmp, CmpOperand};
+use super::{value_cmp, CmpOperand, Operands};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{nullable, ProgramCodegen};
 use crate::labels;
@@ -84,7 +84,7 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
         let lv = nullable::extract_value(cg, nv)?;
         let rv = nullable::extract_value(cg, other_raw)?;
         let payload_cmp = downcast::expect_int(
-            value_cmp(cg, op, lv, rv, inner, signedness)?,
+            value_cmp(cg, op, Operands::both(lv, rv, inner), inner, signedness)?,
             "nullable payload compare yields i1",
         )?;
         let both_present =
@@ -113,7 +113,13 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
     // present flag. An absent nullable yields the `absent` constant.
     let value = nullable::extract_value(cg, nv)?;
     let payload_cmp = downcast::expect_int(
-        value_cmp(cg, op, value, other_raw, inner, signedness)?,
+        value_cmp(
+            cg,
+            op,
+            Operands::both(value, other_raw, inner),
+            inner,
+            signedness,
+        )?,
         "nullable payload cmp yields i1",
     )?;
     let res = cg

@@ -292,11 +292,6 @@ impl<'a> HirVisit for FrameWalker<'a> {
                     self.mark_frame(a);
                 }
             }
-            HirStmtKind::TryResources(tr) => {
-                for r in &tr.resources {
-                    self.mark_frame(&r.init);
-                }
-            }
             // No frame-escape decision at this statement (see the exhaustive
             // `visit_expr` arm below for the rationale). Enumerated (not `_`)
             // so a NEW `HirStmtKind` that could carry an arena pointer into an

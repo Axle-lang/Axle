@@ -294,19 +294,19 @@ fn __f64CeilToInt(x : f64) : i64 {
 
 /** π — ratio of a circle's circumference to its diameter. */
 fn pi() : f64 {
-    const PI : f64 = 3.141592653589793;
+    let PI : f64 = 3.141592653589793;
     return PI;
 }
 
 /** e — base of the natural logarithm (Euler's number). */
 fn e() : f64 {
-    const E : f64 = 2.718281828459045;
+    let E : f64 = 2.718281828459045;
     return E;
 }
 
 /** τ — one full turn in radians (2·π). */
 fn tau() : f64 {
-    const TAU : f64 = 6.283185307179586;
+    let TAU : f64 = 6.283185307179586;
     return TAU;
 }
 

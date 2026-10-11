@@ -4,16 +4,20 @@
 //! `throw` is a one-to-one wrapper. `try/catch` walks the try body
 //! plus each catch clause; each clause allocates a fresh `LocalId`
 //! for the exception variable and registers it in the catch body's
-//! scope. `try(resources)` allocates a local per resource, same
-//! idea.
+//! scope. `try(resources)` is a desugar into plain `let` + `defer`,
+//! so nothing downstream needs a node for it.
 
-use axle_ast::statement::{Block as AstBlock, CatchClause, ResourceDecl};
-use axle_ast::{AxleType, Expression as AstExpression, ExpressionKind, Mutability};
+use axle_ast::{
+    AxleType, Block as AstBlock, CatchClause, Expression as AstExpression, ExpressionKind,
+    Mutability, ResourceDecl, Statement as AstStatement, StatementKind, VariableDecl,
+};
 use axle_common::lang::exception_name;
+use axle_common::NodeId;
 use axle_diagnostics::Span;
-use axle_hir::{HirBlock, HirCatchClause, HirExpr, HirResourceDecl, HirStmt, HirStmtKind, HirType};
+use axle_hir::naming::CLOSEABLE_RELEASE_METHOD;
+use axle_hir::{HirCatchClause, HirExpr, HirStmt, HirStmtKind, HirType};
 
-use super::{block, convert_statement_seq};
+use super::block;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::mem::allocation::new_expr;
@@ -122,34 +126,93 @@ pub(crate) fn try_catch(
     )
 }
 
+/// Desugar `try (r : T = init; …) { body }` into the resource bindings, one
+/// `defer r.close()` per resource, and the body — all in one block.
+///
+/// This is the shape a program writes by hand (`let f = open(); defer
+/// f.close(); …`), so nothing downstream needs a node for try-with-resources:
+/// `drop_insertion` splices each deferred close at every exit of the block, on
+/// the throw path as well as the normal one. The closes run in reverse
+/// declaration order — LIFO among the entries of one frame — and a resource
+/// whose own initialiser throws still has the resources bound before it closed,
+/// because each `defer` is registered before the next binding.
+///
+/// A `catch` / `finally` tail guards that same block, so the releases run
+/// before the first matching catch and before the `finally` — the order a Java
+/// `try (…) { … } catch (…) { … }` has.
 pub(crate) fn try_resources(
     ctx: &mut LowerCtx,
     resources: &[ResourceDecl],
     body: &AstBlock,
+    catches: &[CatchClause],
+    finally_block: Option<&AstBlock>,
     span: Span,
 ) -> HirStmt {
-    // try-with-resources lowers to a try/finally; the finally arm
-    // unwinds via the same class registry as catch handlers.
-    ctx.program.uses_exceptions = true;
-    let (hir_resources, body_hir) = ctx.with_scope(|ctx| {
-        let hir_resources: Vec<HirResourceDecl> =
-            resources.iter().map(|r| lower_resource(ctx, r)).collect();
-        // Lower the body without an extra scope push: the resource
-        // bindings must remain visible inside it.
-        let stmts = body
-            .statements
-            .iter()
-            .flat_map(|s| convert_statement_seq(ctx, s))
-            .collect();
-        let body_hir = HirBlock::new(stmts, body.span);
-        (hir_resources, body_hir)
-    });
-    HirStmt::new(
-        HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt {
-            resources: hir_resources,
-            body: body_hir,
+    let guarded = guarded_block(resources, body);
+    if catches.is_empty() && finally_block.is_none() {
+        return HirStmt::new(HirStmtKind::Block(block::convert(ctx, &guarded)), span);
+    }
+    try_catch(ctx, &guarded, catches, finally_block, span)
+}
+
+/// The resources and the guarded body as one AST block — the region a `catch`
+/// or a `finally` on the same `try` covers.
+///
+/// Each resource contributes its binding and then its close, in that order, so
+/// a resource whose own initialiser throws has the ones declared before it
+/// closed and does not close itself.
+fn guarded_block(resources: &[ResourceDecl], body: &AstBlock) -> AstBlock {
+    let mut statements = Vec::with_capacity(resources.len() * 2 + body.statements.len());
+    for r in resources {
+        statements.push(resource_binding(r));
+        statements.push(resource_close(r));
+    }
+    statements.extend(body.statements.iter().cloned());
+    AstBlock::new(statements, body.span)
+}
+
+/// `let r : T = init;` — the resource's binding. An immutable local, matching
+/// the `let f = open();` a program writes before its own `defer f.close();`,
+/// so the release is the only thing that touches the binding.
+fn resource_binding(r: &ResourceDecl) -> AstStatement {
+    AstStatement::new(
+        StatementKind::VariableDecl(VariableDecl {
+            name: r.name.clone(),
+            var_type: Some(r.resource_type.clone()),
+            initializer: Some(r.initializer.clone()),
+            mutability: Mutability::Immutable,
+            span: r.span,
         }),
-        span,
+        r.span,
+        NodeId::synthetic(),
+    )
+}
+
+/// `defer r.close();` — the release. The method name is the trait's own
+/// ([`CLOSEABLE_RELEASE_METHOD`]), so the spelling the desugar emits is the one
+/// the resource's contract declares.
+fn resource_close(r: &ResourceDecl) -> AstStatement {
+    let receiver = AstExpression::new(
+        ExpressionKind::Identifier(r.name.clone()),
+        r.span,
+        NodeId::synthetic(),
+    );
+    let call = AstExpression::new(
+        ExpressionKind::MethodCall {
+            object: Box::new(receiver),
+            method: CLOSEABLE_RELEASE_METHOD.to_string(),
+            method_span: r.span,
+            args: Vec::new(),
+            generic_args: Vec::new(),
+        },
+        r.span,
+        NodeId::synthetic(),
+    );
+    let inner = AstStatement::new(StatementKind::Expression(call), r.span, NodeId::synthetic());
+    AstStatement::new(
+        StatementKind::Defer(Box::new(inner)),
+        r.span,
+        NodeId::synthetic(),
     )
 }
 
@@ -206,32 +269,6 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
         span: c.span,
         frame_field: None,
         binding_owned,
-    }
-}
-
-fn lower_resource(ctx: &mut LowerCtx, r: &ResourceDecl) -> HirResourceDecl {
-    let ty = resolve_type(ctx, &r.resource_type, r.span);
-    let init = expr::convert_expression(ctx, &r.initializer);
-    let local = ctx.alloc_local_id();
-    ctx.fn_ctx.scope.declare(
-        r.name.clone(),
-        Symbol {
-            kind: SymbolKind::Local(local),
-            ty: ty.clone(),
-            mutability: Mutability::Mutable,
-        },
-    );
-    // Mirror `var_decl`: push onto `current_locals` so codegen sees
-    // the resource binding when assembling the function. Same
-    // rationale as `lower_catch` — without this, the name resolves
-    // in scope but lacks an alloca slot.
-    ctx.push_local(local, &r.name, ty.clone(), r.span);
-    HirResourceDecl {
-        local,
-        name: r.name.clone(),
-        ty,
-        init,
-        span: r.span,
     }
 }
 
@@ -337,7 +374,7 @@ mod tests {
     }
 
     #[test]
-    fn try_resources_keeps_bindings_visible_in_body() {
+    fn try_resources_desugars_binding_and_close_into_one_block() {
         let mut ctx = LowerCtx::new();
         let r = ResourceDecl {
             name: "f".into(),
@@ -345,14 +382,25 @@ mod tests {
             initializer: Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0)),
             span: sp(),
         };
-        let s = try_resources(&mut ctx, &[r], &AstBlock::empty(sp()), sp());
-        let HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt { resources, .. }) = s.kind
-        else {
-            panic!();
+        let s = try_resources(&mut ctx, &[r], &AstBlock::empty(sp()), &[], None, sp());
+        let HirStmtKind::Block(block) = s.kind else {
+            panic!("try-with-resources must desugar to a block");
         };
-        assert_eq!(resources.len(), 1);
-        assert_eq!(resources[0].name, "f");
-        // Out of the `try` scope now.
+        assert!(
+            matches!(
+                block.stmts.first().map(|s| &s.kind),
+                Some(HirStmtKind::VariableDecl(_))
+            ),
+            "the resource binding comes first"
+        );
+        assert!(
+            block
+                .stmts
+                .iter()
+                .any(|s| matches!(s.kind, HirStmtKind::Defer(_))),
+            "the close is a `defer` in the same block, so it fires at the block's exit"
+        );
+        // The binding is confined to the desugared block.
         assert!(ctx.fn_ctx.scope.lookup("f").is_none());
     }
 
@@ -371,7 +419,7 @@ mod tests {
             initializer: Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0)),
             span: sp(),
         };
-        let _ = try_resources(&mut ctx, &[r], &AstBlock::empty(sp()), sp());
+        let _ = try_resources(&mut ctx, &[r], &AstBlock::empty(sp()), &[], None, sp());
         let depth_after = ctx.fn_ctx.bounds_scope.frame_count();
         assert_eq!(
             depth_before, depth_after,

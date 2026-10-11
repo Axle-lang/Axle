@@ -200,7 +200,6 @@ struct Block {
     /// The body rows, from the header line through the line before the fence.
     rows: Vec<String>,
 }
-
 /// Report every registered page whose blocks disagree with the tree.
 pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
     let mut findings = Vec::new();
@@ -304,6 +303,12 @@ fn compare(page: &str, block: &Block, want: &[String], findings: &mut Vec<Findin
 
 /// The fenced inventory blocks of a page, in order — each a fence followed by
 /// a directory header, whatever the directory is called.
+///
+/// A row carries no line ending. `text.split('\n')` leaves the `\r` of a CRLF
+/// checkout on the row, and a generated row never has one, so a page read on a
+/// Windows tree would report every row of every block — with both sides
+/// printing character for character identical. The artefact belongs to the
+/// checkout, not to the page: strip it where the row is read.
 fn blocks_of(text: &str) -> Vec<Block> {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut out = Vec::new();
@@ -320,7 +325,10 @@ fn blocks_of(text: &str) -> Vec<Block> {
         }
         out.push(Block {
             line: start + 1,
-            rows: lines[start..j].iter().map(|s| s.to_string()).collect(),
+            rows: lines[start..j]
+                .iter()
+                .map(|s| s.trim_end_matches('\r').to_string())
+                .collect(),
         });
         i = j;
     }
@@ -455,5 +463,29 @@ mod tests {
         assert!(!is_block_header("`tokenize_recovering` /"));
         assert!(!is_block_header("path/to/"));
         assert!(!is_block_header("src"));
+    }
+
+    /// A page whose working-tree checkout is CRLF is not a page that drifted.
+    ///
+    /// Windows' `core.autocrlf=true` leaves the checkout in CRLF while git
+    /// stores LF, so a row read from such a page carries a trailing `\r` the
+    /// generated row does not. Comparing the two verbatim reports every row of
+    /// every block, and prints both sides character for character identical —
+    /// a report that names no repair, since `--write` regenerates the very rows
+    /// it would have to change.
+    #[test]
+    fn test_a_crlf_page_is_not_reported_stale_against_lf_rows() {
+        let page = "# sema\r\n\r\n```\r\nsrc/\r\n  lib.rs  12\r\n```\r\n";
+        let blocks = blocks_of(page);
+        assert_eq!(blocks.len(), 1, "the fixture holds one fenced block");
+
+        let want = vec!["src/".to_string(), "  lib.rs  12".to_string()];
+        let mut findings = Vec::new();
+        compare("page.md", &blocks[0], &want, &mut findings);
+
+        assert!(
+            findings.is_empty(),
+            "a CRLF checkout is not a divergence, got {findings:?}"
+        );
     }
 }

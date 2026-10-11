@@ -52,7 +52,7 @@ extern "C" fn __activeProcessorCount(group : i32) : i32;
 @target(os=windows)
 fn cpuCount() : i32 {
     /** `ALL_PROCESSOR_GROUPS`. */
-    const EVERY_GROUP : i32 = 65535;
+    let EVERY_GROUP : i32 = 65535;
     let count : i32 = __activeProcessorCount(EVERY_GROUP);
     if (count < 1) { return 1; }
     return count;
@@ -144,7 +144,7 @@ fn hostname() : string {
     if (__gethostname(addrAsPtr(bufferAddr(buf)), cap) != 0) {
         return "";
     }
-    let i : i64 = 0;
+    let mut i : i64 = 0;
     while (i < cap) {
         if (buf[i] == 0) { return bytesToString(buf, i); }
         i = i + 1;

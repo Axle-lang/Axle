@@ -21,8 +21,8 @@
 #     entries here at all: they are builtins carrying `bare_prelude`
 #     (`axle_hir::tables::builtins`),
 #   - the integer-typed system / process free fns,
-#   - the stateful facades that survive — `Console`, `Random`,
-#     `Async`, `ProcessBuilder`, `Process`.
+#   - the facades that survive — `Console`, `Random`, `Async`,
+#     `ProcessBuilder`, `Process`, `Float`, `Char`.
 # Everything else — collections (`HashMap`, `ArrayList`, …), I/O
 # streams, net, concurrent sync primitives, regex, time, boxing
 # wrappers, `Pair` / `Optional` / `Path` — is *library* and needs

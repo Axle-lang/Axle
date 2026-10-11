@@ -22,7 +22,7 @@ class Node {
 }
 
 fn main() : i32 {
-    let cur : Shared<Node> = new shared Node(7);
+    let mut cur : Shared<Node> = new shared Node(7);
     let other : Shared<Node> = new shared Node(9);
     if (true) {
         let alias : Shared<Node> = cur;

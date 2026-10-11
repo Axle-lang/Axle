@@ -24,9 +24,10 @@ it). The array-bounds guard is the parallel case on the memory side —
 A hardware signed `idiv` is a long-latency, poorly pipelined instruction, so
 it dominates any div-heavy loop. At `-O ≥ 2` LLVM's
 own strength reduction replaces a constant-divisor `idiv` with a
-multiply/shift, but below `-O2` only the canonicalisation spec runs
-(`always-inline,mem2reg,sroa,early-cse,simplifycfg`), so the `idiv` survives
-into the object file and dominates any div-heavy loop. `const_div.rs`
+multiply/shift, but below `-O2` the only pipeline is the canonicalisation spec
+`always-inline,mem2reg,sroa,early-cse,simplifycfg` — and it runs at `-O1`
+alone, `-O0` running no pass at all — so the `idiv` survives into the object
+file and dominates any div-heavy loop. `const_div.rs`
 performs the substitution during lowering, so the profile holds even in
 an unoptimised build — the one place codegen emits a *shape* the backend
 would otherwise reach on its own, done here because that pass is not in the

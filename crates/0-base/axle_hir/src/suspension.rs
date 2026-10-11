@@ -140,7 +140,6 @@ impl HirStmt {
             | HirStmtKind::Continue
             | HirStmtKind::Throw(_)
             | HirStmtKind::TryCatch(_)
-            | HirStmtKind::TryResources(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)
             | HirStmtKind::FreeArray { .. }

@@ -11,6 +11,7 @@ pub mod container_acquire;
 pub mod materialize_temps;
 pub mod own_arg_temps;
 pub(crate) mod param_rc_convention;
+pub mod ptr_offset;
 pub mod refcount_balance;
 
 pub mod drop_insertion;

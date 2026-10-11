@@ -19,29 +19,36 @@ assignability; `bool` and `char` are **not** numeric here, so `bool → i32`
 No implicit narrowing — `i64 → i32` requires explicit `as`.
 
 No implicit `float → int` — in **every** context (including the loose
-ones below). The conversion is lossy and its rounding / out-of-range
-behaviour must be named, exactly as the surface `as` cast requires
-(`type_ops::cast` emits `float_to_int_cast_forbidden`). The implicit
-path emits the sibling `implicit_float_to_int_forbidden` at the call /
-return / coercion boundary, so `g(3.9)` into an `i32` param and
-`return 3.9;` from an `i32` function are rejected just like
-`3.9 as i32`. `numeric_assignable` (`rules.rs`) refuses the
-`(float, int)` pair before any context-specific rule runs.
+ones below). The rounding has to be named: `x as i32` truncates toward zero
+and saturates out of range, and `round()` / `floorToInt()` / `ceilToInt()`
+name the other three. The implicit path emits
+`implicit_float_to_int_forbidden` at the call / return / coercion boundary,
+so `g(3.9)` into an `i32` param and `return 3.9;` from an `i32` function are
+rejected. `numeric_assignable` (`rules.rs`) refuses the `(float, int)` pair
+before any context-specific rule runs.
 
-**The int-narrowing / float→int asymmetry is intentional.** An `int → int`
-narrowing is legal through an explicit `as` (`i64 as i32`, a
-`CastKind::IntTruncation`); a `float → int` conversion is refused *even with*
-an explicit `as` in user code (only stdlib may write it, lowered as saturating
-`fptosi.sat`). Integer truncation is total and defined — it drops the high
-bits — whereas float→int rounding / out-of-range behaviour is not, so it must
-be named through `x.round()` / `x.truncToInt()` / … rather than spelled `as`.
+**An `int → float` widening is implicit when it is exact**
+(`rules.rs::int_fits_float_exactly`). The criterion is the significand: an
+`f32` holds 24 bits and an `f64` holds 53, so `i32 → f64` is implicit while
+`i32 → f32` and `i64 → f64` are not — the first drops bits the second would
+keep. Exactness is what earns the silence: nothing at the site can read a
+rounding that did not happen. A width that does not fit needs `as`, where the
+author says they know.
+
+Signedness does not enter it. The conversion reads the reading off the
+*source* type it is handed (`coerce_numeric`'s `from`), because an LLVM integer
+carries no signedness — `4000000000` and `-294967296` are the same bits, and
+`sitofp` on the first hands back `-294967296.0`. `u32 → f64` is therefore
+implicit like `i32 → f64`, and `u16 → f32` like `i16 → f32`.
 
 In `VariableInit` context the rule is the strict width ordering above
-(`numeric_rank(from) <= numeric_rank(to)`, with `f32 → f64` the only
-cross-float widening). Every other context (`Return`, `CallArgument`,
-comparison, ternary, match-arm) accepts any **lossless** numeric ↔
-numeric pair (int widening, `int → float`, `f32 → f64`; `float → int`
-excluded as above) and lets codegen reconcile the representation.
+(`numeric_rank(from) <= numeric_rank(to)`, plus the exact `int → float`
+widening and `f32 → f64`). Every other context (`Return`, `CallArgument`,
+comparison, ternary, match-arm) accepts any numeric ↔ numeric pair with
+`float → int` excluded as above, and lets codegen reconcile the
+representation — so an `i64 → f32` argument is admitted where a
+`let x : f32 = someI64` is not. That looseness is deliberate: a call's
+parameter type is stated at the callee, where the author reads it.
 
 ### Nullable
 - `T → T | null`: allowed (wraps in `Nullable<T>`)

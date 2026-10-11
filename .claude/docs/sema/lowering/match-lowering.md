@@ -29,7 +29,7 @@ directly (no dependency on `axle_ast::Pattern`):
 | `StringLiteral { value, scrutinee_nullable }` | `"start"` | `__stringEquals`, guarded by a present check when `scrutinee_nullable` |
 | `NullLiteral` | `null` | `is_null scrutinee` |
 | `IntRange { lo, hi, inclusive }` | `lo..hi` / `lo..=hi` / `'a'..='z'` | `(scrut >= lo) && (scrut <[=] hi)` |
-| `ConstEq { value, scrutinee_nullable }` | a pattern name that resolved to a `const` | `icmp eq`, or `__stringEquals` when the const is a `string` — guarded by a present check when `scrutinee_nullable` |
+| `ConstEq { value, scrutinee_nullable }` | a pattern name that named a file-scope constant | `icmp eq`, or `__stringEquals` when the constant is a `string` — guarded by a present check when `scrutinee_nullable` |
 | `Or(Vec<HirPattern>)` | `a \| b \| c` | branches folded with `or` |
 | `Struct { class_id, fields }` | `Point { x: 0 }` | GEP each listed field, recurse, `and` the results |
 | `EnumVariant { enum_ty, variant_index, discriminant, bindings }` | `Color::Red` / `Some(x)` | compare the tag against `discriminant`, then bind payload fields |
@@ -86,11 +86,16 @@ binding that swallows every input silently, and skipping the variant check
 turns a bare `Red` into a catch-all that mis-flags every later arm
 unreachable.
 
-- **Name resolving to a `const`** (`const_value_ref`) — an immutable
-  local / param / global of a type an arm can compare (integer / `bool` /
-  `char` / `string`) is a constant-equality pattern, lowered to `ConstEq`,
-  not a fresh binding. A mutable `let`/`var` or a const of a type with no
-  arm-emittable equality (`float`, a class) stays a binding. `string`
+- **Name naming a file-scope constant** (`const_value_ref`) — a global of
+  a type an arm can compare (integer / `bool` / `char` / `string`) is a
+  constant-equality pattern, lowered to `ConstEq`, not a fresh binding. A
+  name the arm's own scope binds — a local or a parameter, whatever its
+  mutability — or a constant of a type with no arm-emittable equality
+  (`float`, a class) stays a binding. The rule is deliberately not
+  scope-derived for locals: `let` is immutable by default, so keying on
+  mutability would turn `match x { n => … }` into a comparison against
+  whatever `n` holds, silently, for every immutable `n` in scope.
+  `string`
   belongs in that set for the same reason the others do: as a binding it
   would be irrefutable, so `match cmd { START => … }` took that arm for
   every input and reported nothing.
@@ -237,10 +242,9 @@ a conversion.
    leaves the arm refutable — the safe direction.
 2. The scrutinee is `bool` and both `true` and `false` appear unguarded
    across the arms (`collect_bool_literals` flattens or-branches and also
-   honours a `ConstEq` naming a `const bool`: a function-local one through
-   `FunctionCtx::const_bool_locals`, a module-level one through the value
-   the pre-pass evaluated into `HirGlobal::init` — the two forms get one
-   answer).
+   honours a `ConstEq` naming a file-scope `const bool` through the value
+   the pre-pass evaluated into `HirGlobal::init`; a local never reaches a
+   pattern as a comparison).
 
 For an **enum** scrutinee, `missing_enum_variants` names the uncovered
 variants (a guarded arm never contributes coverage). Coverage is by variant

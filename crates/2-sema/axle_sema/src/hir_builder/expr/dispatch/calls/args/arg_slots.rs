@@ -98,7 +98,7 @@ fn convert_with_expected(
                 // The array literal goes through the same door a `let`, a
                 // field store and a `return` take, so the four answer alike.
                 (ExpressionKind::ArrayInit(_) | ExpressionKind::ArrayRepeat { .. }, Some(_)) => {
-                    into_slot::lower_into_slot(ctx, a, slot)
+                    into_slot::lower_into_slot(ctx, a, slot, into_slot::SlotKind::Place)
                 }
                 (ExpressionKind::Lambda { .. }, Some(HirType::Function(sig))) => {
                     // Consumed immediately by the very next `convert_expression`
@@ -217,7 +217,7 @@ class Box {\n\
     constructor(cb : (i32, i32) => i32) { self.f = cb; }\n\
 }\n\
 fn use_it() : i32 {\n\
-    let b : Box = new Box((x, y) => x - y);\n\
+    let mut b : Box = new Box((x, y) => x - y);\n\
     return 0;\n\
 }\n\
 ";

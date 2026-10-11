@@ -176,7 +176,11 @@ element-teardown gaps:
   `HirStmtKind::ReclaimSlot` before every move-in / co-own element store, so a
   store that overwrites a still-live slot without moving it out (`HashMap.put`
   over an existing key, an insert into a `remove` tombstone) drops the
-  displaced element first (a null slot is a no-op drop). The same walker also
+  displaced element first (a null slot is a no-op drop). A store spelled as the
+  enclosing block's *value* — `{ data[i] = value }`, which is how `ArrayList.set`
+  writes — is not a statement, so the rewriters reach it through
+  `HirStmtRewrite::rewrite_block_result`, the seam a sibling insert needs since
+  the value expression follows every statement. The same walker also
   settles **which element stores are moves**: a `string`, an owned class and a
   `Weak<U>` are taken from the caller, so the parameter is stamped
   `ContainerMove::Consumes` and a caller's use-after-move fires E0501. What makes
@@ -193,9 +197,16 @@ element-teardown gaps:
   each live `string` slot.
 
 **Still gated (E0604).** A *by-value owned class* element (`ArrayList<Point>`
-where `Point` has a destructor or owns a heap field) has no per-element
-store-inc and per-instance `DtorThenFree` cleanup is still frozen as `None`, so
-it would leak — `bounds::owned_element_in_carried_collection` rejects it. The
+where `Point` has a destructor or owns a heap field) is refused by
+`bounds::owned_element_in_carried_collection`. The reason is **not** the
+teardown: `synth_dtor` skips a generic *template* and synthesises a destructor
+per instance from the concrete fields, and `owned_field_cleanup` hands
+`classify` `objects: SlotOwnership::Owned` unconditionally for a `T[]` field —
+so an instance whose element is `Shared<U>` already emits a per-slot walk, which
+the emitted IR shows. What the element's life still lacks is everything around
+that teardown: the caller-side sole-ownership guarantee covers only a `string`
+(`hir_passes::container_acquire` detaches nothing else), `get` hands back a slot
+the collection still owns, and `clear` resets `len` without releasing one. The
 design that lifts this is in
 [`../../../audit/design/owned-collections.md`](../../../audit/design/owned-collections.md).
 

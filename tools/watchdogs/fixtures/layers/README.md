@@ -1,6 +1,6 @@
 # `check_layers` fixtures
 
-R-01…R-08: every dependency edge descends. The gate has two passes and each
+R-01…R-09: every dependency edge descends. The gate has two passes and each
 misses what the other catches — the enumerated table names pairs with their
 reason, the derived pass compares declared layers so a crate nobody enumerated
 is still checked.

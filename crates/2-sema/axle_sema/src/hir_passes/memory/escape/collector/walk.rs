@@ -31,12 +31,6 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                     self.mark_if_heap(a);
                 }
             }
-            HirStmtKind::TryResources(tr) => {
-                for r in &tr.resources {
-                    // Ownership transferred to the try-with-resources machinery.
-                    self.mark_if_heap(&r.init);
-                }
-            }
             // The slot is born here: pin the loop depth it lives at, so a
             // later write can tell an iteration-local slot from one the
             // loop merely reuses (`outlives_iteration`).

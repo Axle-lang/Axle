@@ -164,7 +164,6 @@ fn stmt_is_preserving(kind: &HirStmtKind) -> bool {
         // question was posed for.
         HirStmtKind::Throw(_)
         | HirStmtKind::TryCatch(_)
-        | HirStmtKind::TryResources(_)
         | HirStmtKind::Synchronized(_)
         | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)

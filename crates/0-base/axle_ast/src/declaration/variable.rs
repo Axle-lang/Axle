@@ -17,9 +17,6 @@ pub struct VariableDecl {
     pub var_type: Option<AxleType>,
     pub initializer: Option<Expression>,
     pub mutability: Mutability,
-    pub is_shared: bool,
-    pub is_atomic: bool,
-    pub is_volatile: bool,
     pub span: Span,
 }
 
@@ -46,8 +43,9 @@ pub struct DestructureDecl {
     /// element `i`.
     pub bindings: Vec<DestructureBinding>,
     pub initializer: Expression,
-    /// `let` binds mutably, `const` immutably — the same choice a
-    /// single-name declaration makes, applied to every name at once.
+    /// One flag for every name: `let` binds immutably, `let mut` mutably.
+    /// The syntax has no per-name marker, and a second one would make the
+    /// binding a list of declarations rather than one.
     pub mutability: Mutability,
     pub span: Span,
 }

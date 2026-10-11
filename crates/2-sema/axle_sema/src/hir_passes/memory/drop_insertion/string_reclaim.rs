@@ -240,12 +240,12 @@ mod tests {
     fn test_string_accumulator_store_releases_the_superseded_value() {
         let program = tests::analyze_code_uninlined(
             "fn grow(n : i32) : string {
-    let s : string = \"x\";
+    let mut s : string = \"x\";
     for (i of 0..n) { s = s + \"y\"; }
     return s;
 }
 fn main() : i32 {
-    let t : string = grow(3);
+    let mut t : string = grow(3);
     return t.length - 4;
 }
 ",
@@ -263,8 +263,8 @@ fn main() : i32 {
     fn test_string_accumulator_aliased_by_a_binding_is_not_taken_over() {
         let program = tests::analyze_code_uninlined(
             "fn keep(n : i32) : string {
-    let s : string = \"x\";
-    let t : string = s;
+    let mut s : string = \"x\";
+    let mut t : string = s;
     for (i of 0..n) { s = s + \"y\"; }
     return t;
 }

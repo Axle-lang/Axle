@@ -35,10 +35,16 @@ pub(super) fn verify(
     args: &[HirType],
     span: Span,
 ) -> bool {
-    // E0604: a carried-body generic collection (`ArrayList` / `HashMap` / …)
-    // freezes its per-element cleanup to `ArrayElementCleanup::None`, so an
-    // owned / heap class element that carries a destructor would leak. Reject
-    // the instantiation; value / primitive elements (no cleanup) pass through.
+    // E0604: an owned / heap class element in a carried-body generic
+    // collection is refused. The *teardown* is not why — the instance's
+    // destructor is synthesised per instance from its concrete fields, so a
+    // `Shared<U>` element's per-slot walk is visible in the emitted IR, and
+    // `slot_ownership::classify` already answers `DtorThenFree` for an owned
+    // class that owes one. What the element's life still lacks is everything
+    // around that teardown: the caller-side sole-ownership guarantee covers only
+    // a `string` (`hir_passes::container_acquire`), a reader hands back a slot
+    // the collection still owns, and `ArrayList::clear` resets `len` without
+    // releasing a slot. Value / primitive elements pass through.
     if let Some(bad) = owned_element_in_carried_collection(ctx, template_id, args) {
         let elem = ctx.pretty_type(bad);
         ctx.errors
@@ -225,6 +231,19 @@ fn element_needs_cleanup(ctx: &LowerCtx, ty: &HirType) -> bool {
     let Some(class_id) = ty.peel_class_id() else {
         return false;
     };
+    class_needs_teardown(ctx, class_id)
+}
+
+/// `true` when a value of `class_id` owns something its release must run: it
+/// declares a destructor, or carries a field that owns a heap allocation.
+///
+/// The one predicate two callers ask: [`element_needs_cleanup`] gates an
+/// instantiation on it, and the per-instance element rewrites ask it to decide
+/// what a displaced slot owes. A class that owns a heap field answers `true`
+/// before `synth_dtor` has synthesised its destructor — which is what makes the
+/// verdict decidable at instantiation time, where `DtorThenFree(class)` is
+/// emitted and resolved at codegen.
+pub(super) fn class_needs_teardown(ctx: &LowerCtx, class_id: TypeId) -> bool {
     class_declares_dtor(ctx, class_id) || class_owns_heap_field(ctx, class_id)
 }
 

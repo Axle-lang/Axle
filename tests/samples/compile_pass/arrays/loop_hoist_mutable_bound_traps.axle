@@ -8,8 +8,8 @@
 // which then traps at `a[4]` (`axle_panic_oob`, exit 1) instead of reading
 // stack garbage. This locks the bound-invariance requirement.
 fn f(a : i32[]) : i32 {
-    let n : i32 = 4;
-    let sum : i32 = 0;
+    let mut n : i32 = 4;
+    let mut sum : i32 = 0;
     for (i of 0..n) {
         sum = sum + a[i];
         if (i == 2) { n = 1000; }

@@ -20,16 +20,17 @@ use axle_codegen_kernel::module::{Module, ModuleLinkError};
 use super::{alloc_stats, Compiler};
 use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
 use crate::post_link::{internalize_post_link, link_visible_symbols, prune_dead_externals};
+use crate::target::{Arch, TargetSpec};
 use crate::units::UnitPlan;
-use crate::{hir_codegen, post_link, TargetSpec};
+use crate::{hir_codegen, post_link};
 
 /// Whether a compile may tune for the machine it is running on.
 ///
-/// A two-variant enum rather than a `bool`, because the two consumers read it
-/// at call sites where `true` would say nothing about which way safety runs.
-/// `Refused` is the conservative answer: a generic CPU costs the instructions a
-/// tight loop would have used, and `Allowed` on a foreign target costs a
-/// `SIGILL` nothing reports.
+/// A two-variant enum rather than a `bool`, because the answer names which way
+/// safety runs at the one site that reads it, and `true` would not. `Refused`
+/// is the conservative answer and the default: the target's portable baseline
+/// costs the instructions a tight loop would have used, and `Allowed` on a
+/// foreign target costs a `SIGILL` nothing reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum HostTuning {
     Allowed,
@@ -38,11 +39,11 @@ pub(super) enum HostTuning {
 
 impl Compiler {
     /// Lower HIR to a fresh module with stdlib metadata routed and
-    /// per-fn `target-cpu` / `target-features` attrs sourced from the
-    /// host — only where an LLVM pass pipeline runs (`-O ≥ 2`) AND the
-    /// effective target is the host ([`Compiler::host_tuning`]). Below that, and
-    /// for a cross-compile target, the attrs stay empty (generic CPU) for
-    /// portable codegen.
+    /// per-fn `target-cpu` / `target-features` attrs sourced from
+    /// [`Compiler::effective_cpu_attrs`]: the effective target's portable
+    /// baseline by default, the host CPU only on an explicit
+    /// `--target-cpu native` request against a host target, and an explicit
+    /// `--target-cpu` / `--target-features` override where one was given.
     pub(crate) fn compile_module<'ctx>(
         &self,
         hir: &axle_hir::HirProgram,
@@ -116,6 +117,12 @@ impl Compiler {
             self.strip_dead_globals(&module)?;
         }
         post_link::stamp_stack_probes(&module, &self.effective_target());
+        // Unwind tables on every target: what makes a stack walk through the
+        // emitted bodies possible in a crash dump and across an `extern "C"`
+        // boundary. Stamped here, beside the probe, because a synthesised thunk
+        // and a body folded in from a blob never went through a
+        // declaration-time plan.
+        post_link::stamp_unwind_tables(&module);
         // ELF only: put each defined symbol in its own section so the linker's
         // `--gc-sections` can drop an unreferenced one — the manual equivalent
         // of `-ffunction-sections`. Runs after internalize/globaldce, and never
@@ -175,12 +182,13 @@ impl Compiler {
             .map_err(|e| vec![CodegenError::from(e)])
     }
 
-    /// Build the host-tuned target machine — `None` below `-O2`, so callers
-    /// run the canonicalisation spec on a generic machine instead and emit
-    /// through `module_to_binary_with_cpu`, which keeps unoptimised output
+    /// Build the configured target machine — the CPU/feature pair
+    /// [`Compiler::effective_cpu_attrs`] answers — or `None` below `-O2`, so
+    /// callers run the canonicalisation spec on a generic machine instead and
+    /// emit through `module_to_binary_with_cpu`, which keeps unoptimised output
     /// reproducible across hosts.
     pub(crate) fn pass_target_machine(&self) -> Result<Option<Machine>, Vec<CodegenError>> {
-        if !self.opt_level.enables_passes() {
+        if !self.opt_level.runs_optimiser() {
             return Ok(None);
         }
         let (cpu, features) = self.effective_cpu_attrs();
@@ -197,18 +205,24 @@ impl Compiler {
 
     /// Run the pass pipeline for the current level.
     ///
-    /// `Some(machine)` is the host-tuned machine from
-    /// `pass_target_machine` (`-O ≥ 2`) — the full `default<O…>`
-    /// pipeline. `None` is below `-O2`: rather than skip passes entirely, run
-    /// the canonicalisation spec (`always-inline,mem2reg,sroa,early-cse,
-    /// simplifycfg`) against a *generic* machine so the binding
-    /// alloca/store traffic is promoted even in a default build. Both
-    /// funnel through `machine::run_pipeline`, which reads the level's spec.
+    /// `Some(machine)` is the configured machine from `pass_target_machine`
+    /// (`-O ≥ 2`, `runs_optimiser()`) — the full `default<O…>` pipeline.
+    /// `None` is below it: the canonicalisation spec
+    /// (`always-inline,mem2reg,sroa,early-cse,simplifycfg`) runs on a *generic*
+    /// machine, promoting the binding's alloca/store traffic at `-O1`, and at
+    /// `-O0` the spec is empty and nothing runs. Both funnel through
+    /// `machine::run_pipeline`, which reads the level's spec.
     pub(crate) fn run_passes(
         &self,
         module: &Module<'_>,
         machine: Option<&Machine>,
     ) -> Result<(), Vec<CodegenError>> {
+        // `-O0` names no pass at all, and the pass manager refuses an empty
+        // pipeline string rather than accepting it as a no-op — so the level
+        // that runs nothing must not call it.
+        if !self.opt_level.runs_ir_pipeline() {
+            return Ok(());
+        }
         match machine {
             Some(machine) => self.run_pipeline(module, machine),
             None => {
@@ -237,46 +251,54 @@ impl Compiler {
 
     /// Whether this compile may tune for the machine it is running on.
     ///
-    /// The host CPU name and feature string (`+avx512f`, …) describe the
-    /// machine running the compiler. Handing them to the backend for a
-    /// cross-compile target tells it to emit instructions the *target* CPU may
-    /// not implement — a `SIGILL` on the target, at runtime, with no
-    /// diagnostic anywhere in the build. So the answer is `Allowed` only when
-    /// passes run at all (`-O ≥ 2`) **and** the effective target is the host.
+    /// `Allowed` only when the caller asked for it explicitly
+    /// ([`Compiler::with_native_tuning`], set by `--target-cpu native`) **and**
+    /// the effective target is the host. The host CPU name and feature string
+    /// (`+avx512f`, …) describe the machine running the compiler; handing them
+    /// to a cross-compile target tells the backend to emit instructions the
+    /// *target* CPU may not implement — a `SIGILL` on the target, at runtime,
+    /// with no diagnostic anywhere in the build. So a build that names no CPU
+    /// is `Refused` and gets the target's portable baseline instead.
     ///
-    /// The two consumers spell the consequence differently — a CPU/feature
-    /// attribute pair here, a `TargetCpu` on the object-emit path — and this is
-    /// the one place the question is asked. Two copies of a predicate whose
-    /// failure has no diagnostic is two chances to answer it differently.
+    /// The two machines that read a CPU choice — the pass/emit machine and the
+    /// per-fn attribute pair — both read this answer through
+    /// [`Compiler::effective_cpu_attrs`], so the question is asked once rather
+    /// than derived twice.
     pub(super) fn host_tuning(&self) -> HostTuning {
-        if self.opt_level.enables_passes() && self.effective_target() == TargetSpec::host() {
+        if self.native_tuning && self.effective_target() == TargetSpec::host() {
             HostTuning::Allowed
         } else {
             HostTuning::Refused
         }
     }
 
-    /// The host-tuned pair, or `(None, None)` for a generic CPU.
-    fn host_tuned_cpu_attrs(&self) -> (Option<String>, Option<String>) {
+    /// The CPU/feature attribute pair a build gets on an axis no explicit
+    /// `--target-cpu` / `--target-features` named: the host's when the build
+    /// asked to tune for it ([`Compiler::host_tuning`]), otherwise the effective
+    /// target's portable baseline — at **every** optimisation level, so an `-O2`
+    /// artefact is no more host-bound than an `-O0` one.
+    fn default_cpu_attrs(&self) -> (Option<String>, Option<String>) {
         match self.host_tuning() {
             HostTuning::Allowed => host_cpu_attrs(),
-            HostTuning::Refused => (None, None),
+            HostTuning::Refused => baseline_cpu_attrs(self.effective_target().arch),
         }
     }
 
-    /// CPU + feature attribute pair the emit paths actually use, in
-    /// priority order: an explicit `--target-cpu` /
-    /// `--target-features` (either axis) wins unconditionally;
-    /// otherwise the host-tuned default (host CPU at `-O ≥ 2` on a host
-    /// target, else generic). Keeping the no-flag branch on
-    /// `host_tuned_cpu_attrs` preserves the cross-compile-safety and
-    /// bitcode-reproducibility guarantees (a cross target with no flag
-    /// stays generic).
+    /// CPU + feature attribute pair the emit paths actually use, in priority
+    /// order: an explicit `--target-cpu` names the CPU axis and an explicit
+    /// `--target-features` the feature axis, each winning its axis
+    /// unconditionally and falling back to [`Self::default_cpu_attrs`] where it
+    /// names nothing. No branch renders `(None, None)`: the baseline is what
+    /// keeps the no-flag build portable without dropping the CPU choice.
     pub(super) fn effective_cpu_attrs(&self) -> (Option<String>, Option<String>) {
+        let default = self.default_cpu_attrs();
         if self.target_cpu.is_none() && self.target_features.is_none() {
-            return self.host_tuned_cpu_attrs();
+            return default;
         }
-        (self.target_cpu.clone(), self.target_features.clone())
+        (
+            self.target_cpu.clone().or(default.0),
+            self.target_features.clone(),
+        )
     }
 }
 
@@ -328,7 +350,7 @@ thread_local! {
 }
 
 /// Host CPU + feature attribute pair, cached for the process lifetime.
-/// Consulted by `host_tuned_cpu_attrs` for both the per-fn attrs
+/// Consulted by `default_cpu_attrs` for both the per-fn attrs
 /// (`compile_module`) and the machine ctor (`pass_target_machine`); the
 /// LLVM scrape isn't free, so amortising the callers behind one cache
 /// matters in long-running consumers (LSP, test harnesses driving many
@@ -344,6 +366,21 @@ fn host_cpu_attrs() -> (Option<String>, Option<String>) {
             )
         })
         .clone()
+}
+
+/// The effective target's portable baseline attribute pair — the CPU name the
+/// architecture guarantees (`x86-64` / `generic`), no feature string. Each
+/// empty half becomes `None`, so nothing is stamped for it.
+fn baseline_cpu_attrs(arch: Arch) -> (Option<String>, Option<String>) {
+    let (cpu, features) = machine::baseline_cpu(arch);
+    (
+        if cpu.is_empty() { None } else { Some(cpu) },
+        if features.is_empty() {
+            None
+        } else {
+            Some(features)
+        },
+    )
 }
 
 #[cfg(test)]

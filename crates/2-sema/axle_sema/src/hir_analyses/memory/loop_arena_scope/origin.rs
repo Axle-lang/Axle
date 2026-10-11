@@ -208,7 +208,6 @@ fn collect_block_decls(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
         | HirStmtKind::Break
         | HirStmtKind::Continue
         | HirStmtKind::Throw(_)
-        | HirStmtKind::TryResources(_)
         | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }

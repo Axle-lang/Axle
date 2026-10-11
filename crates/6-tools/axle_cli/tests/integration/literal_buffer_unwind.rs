@@ -34,7 +34,7 @@ fn boom() : i32 ! Boom { throw Boom("x"); }
 fn base() : i32 { return 1; }
 
 fn main() : i32 {
-    let i : i32 = 0;
+    let mut i : i32 = 0;
     while (i < @TURNS@) {
         try {
             let xs : i32[] = [1, @ELEMENT@, 3];

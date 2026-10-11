@@ -479,7 +479,7 @@ fn test_free_array_declaration_alias_through_deref_of_addr_of_freed_once() {
     assert_eq!(
         count_free_arrays(&prog.functions[0].body),
         1,
-        "`let b = *&a` names one buffer and must free it exactly once"
+        "`let mut b = *&a` names one buffer and must free it exactly once"
     );
 }
 

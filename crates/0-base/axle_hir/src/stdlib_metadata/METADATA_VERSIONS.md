@@ -927,3 +927,24 @@ not the largest `HirStmtKind` variant, so its growth moves no pinned size.
 **Why the stamp exists.** Whether a `synchronized` block's monitor can be
 observed is settled once, by sema, and read by codegen, which then emits no
 lock.
+
+## 64 — `HirStmtKind::TryResources` is deleted, and every variant after it moves
+
+**What changed:** the `HirStmtKind::TryResources(HirTryResourcesStmt)` variant,
+its payload struct and the resource-declaration struct it carried are gone. The
+statement has no producer — sema lowers `try (r : T = init; …) { … }` to a
+`let` + `defer` block, so no node of that shape was ever built, and the variant
+survived only as a tripwire for a codegen drift that cannot happen.
+
+**Why the bytes move:** bincode writes a variant **index**, so deleting one
+renumbers every variant declared after it — `Synchronized`, `Defer`, `Free`,
+`FreeArray`, … all shift down by one. The enum is reached from the blob through
+a generic method's carried body (`HirFunctionExport::generic_body`) and a trait
+default's (`HirTraitMethodExport::default_body`).
+
+**What the mis-decode would have cost:** a stale reader meeting a `synchronized`
+block in a carried body would take its index for whichever variant moved into
+that slot, read a block's struct as a different payload, and decode every
+statement after it out of phase — a carried body silently becoming a different
+statement list. Nothing reports it: the bytes are well-formed, and the size
+canary below cannot see an enum that shrank.

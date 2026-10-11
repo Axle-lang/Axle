@@ -476,7 +476,7 @@ mod tests {
     }
 }
 fn main() : void {
-    let buf : i64[] = malloc<i64>(2);
+    let mut buf : i64[] = malloc<i64>(2);
     let h = new Holder(buf);
 }
 ";
@@ -501,7 +501,7 @@ fn main() : void {
     }
 }
 fn main() : void {
-    let c = new Counter(3);
+    let mut c = new Counter(3);
 }
 ";
         let hir = analyze_code(src).expect("the guard program must compile");
@@ -577,7 +577,7 @@ class Counter {
     #[test]
     fn test_keep_of_reads_a_declared_own_as_sole_and_a_read_as_nothing() {
         let src = "fn take(own xs : i64[]) : void {
-    let n : i64 = xs.length;
+    let mut n : i64 = xs.length;
 }
 fn peek(xs : i64[]) : i64 {
     return xs.length;

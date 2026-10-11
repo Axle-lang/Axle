@@ -145,13 +145,13 @@ fn test_buf_count_survives_and_is_dropped_through_the_front_end() {
 
     const STABLE: &str = r#"
 fn main() : i32 {
-    let a : i32[] = malloc<i32>(64);
+    let mut a : i32[] = malloc<i32>(64);
     return a[0];
 }
 "#;
     const REBOUND: &str = r#"
 fn main() : i32 {
-    let a : i32[] = malloc<i32>(64);
+    let mut a : i32[] = malloc<i32>(64);
     a = malloc<i32>(4);
     return a[0];
 }

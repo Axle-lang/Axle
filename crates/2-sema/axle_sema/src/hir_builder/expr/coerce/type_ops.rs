@@ -134,19 +134,6 @@ pub(crate) fn cast(
         ctx.err(SemanticError::invalid_cast(&from_p, &to_p, span));
         return ctx.make_error(span, to);
     };
-    // Float→int via surface `as` is rejected — the conversion is lossy and its
-    // rounding / out-of-range semantics must be named by the user (`Math::round`
-    // / `truncToInt` / …); stdlib code keeps the cast (the sanctioned saturating
-    // `fptosi.sat` lowering). The *implicit* coercion path (call argument /
-    // return / match arm) refuses the same pair in `rules::numeric_assignable`,
-    // so `g(3.9)` against `fn g(x: i32)` is rejected like `3.9 as i32`.
-    if matches!(kind, CastKind::FloatToInt) && !ctx.opts.is_stdlib_module {
-        let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
-        ctx.err(SemanticError::float_to_int_cast_forbidden(
-            &from_p, &to_p, span,
-        ));
-        return ctx.make_error(span, to);
-    }
     // Raw-pointer casts (`i64 → ptr<T>`, `ptr<T> → i64`, `ptr → ptr`,
     // `array → ptr`) defeat provenance and bounds tracking, so they are only
     // legal inside `unsafe`. The gate keys on the raw `HirType::Ptr` — managed
@@ -296,29 +283,44 @@ mod tests {
         Expression::new(ExpressionKind::FloatLiteral(v), sp(), NodeId::new(0))
     }
 
-    /// `f as i32` in user code is rejected: a lossy float→int cast must
-    /// be named (`Math::round` / `truncToInt` / …).
+    /// `f as iN` is the conversion itself — truncation toward zero, saturating —
+    /// and earns no diagnostic in user code.
     #[test]
-    fn float_to_int_cast_rejected_in_user_code() {
-        let mut ctx = LowerCtx::new(); // is_stdlib_module = false
-        let e = cast(&mut ctx, &flt(3.9), &AxleType::I32, sp());
-        assert!(matches!(e.kind, HirExprKind::Error));
-        assert!(
-            ctx.errors
-                .iter()
-                .any(|d| d.message.contains("float-to-int")),
-            "expected float-to-int-forbidden diagnostic, got: {:?}",
-            ctx.errors
-        );
+    fn float_to_int_cast_is_a_float_to_int_cast() {
+        for (target, expected) in [
+            (AxleType::I32, CastKind::FloatToInt),
+            (AxleType::I64, CastKind::FloatToInt),
+        ] {
+            let mut ctx = LowerCtx::new();
+            let e = cast(&mut ctx, &flt(3.9), &target, sp());
+            assert!(
+                ctx.errors.is_empty(),
+                "`f as iN` is the conversion, not a diagnostic: {:?}",
+                ctx.errors
+            );
+            let HirExprKind::Cast(c) = e.kind else {
+                panic!("expected a Cast node");
+            };
+            assert_eq!(c.kind, expected);
+        }
     }
 
-    /// The same cast is allowed inside stdlib code — that's the single
-    /// sanctioned float→int site (lowered as saturating `fptosi.sat`).
+    /// `f as iN` lowers the same way whichever module wrote it — the
+    /// saturating `fptosi.sat` the stdlib's named roundings already reached.
+    /// The stdlib flag stopped deciding this pair the day the surface spelling
+    /// was admitted.
     #[test]
-    fn float_to_int_cast_allowed_in_stdlib_module() {
-        let mut ctx = LowerCtx::new();
-        ctx.opts.is_stdlib_module = true;
-        let e = cast(&mut ctx, &flt(3.9), &AxleType::I64, sp());
+    fn float_to_int_cast_lowers_the_same_in_stdlib_and_user_code() {
+        let mut user = LowerCtx::new();
+        let e = cast(&mut user, &flt(3.9), &AxleType::I64, sp());
+        let HirExprKind::Cast(c) = e.kind else {
+            panic!("expected a Cast node");
+        };
+        assert_eq!(c.kind, CastKind::FloatToInt);
+
+        let mut stdlib = LowerCtx::new();
+        stdlib.opts.is_stdlib_module = true;
+        let e = cast(&mut stdlib, &flt(3.9), &AxleType::I64, sp());
         let HirExprKind::Cast(c) = e.kind else {
             panic!("expected a Cast node");
         };

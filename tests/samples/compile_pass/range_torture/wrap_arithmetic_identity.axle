@@ -6,8 +6,8 @@
 // a non-wrapping (`nsw`) add/mul, or the analysis induced a wrong constant fold,
 // one of these equalities would fail.
 fn main() : i32 {
-    let bad : i32 = 0;
-    let a : i32 = -2000000000;
+    let mut bad : i32 = 0;
+    let mut a : i32 = -2000000000;
     while (a < 2000000000) {
         let k : i32 = 1234567;
         if ((a + k) - k != a) {

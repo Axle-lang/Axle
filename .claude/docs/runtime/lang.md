@@ -32,7 +32,7 @@ Marker for resources that own a releasable handle (file descriptor, socket, mute
 
 The promise is only keepable because a handle class has a **second**, separate release. Its instance *is* the address of a Rust `Box`, so handing the registry slot back reconstructs that box — the one operation in the surface that must happen exactly once, and the exact opposite of what this contract promises about `close()`. The two therefore have different names and different owners: `close()` gives the resource back and a program calls it as often as it likes; `__release` ([`naming::HANDLE_RELEASE_METHOD`](../../../crates/0-base/axle_hir/src/naming.rs)) gives the registration back, is named by no source, and is stamped once on the sole owner by `drop_insertion`. Collapsing them is what made a double `close()` heap corruption — the call the contract invited was the call that freed the box. `tools/watchdogs/check_handle_release_is_compiler_owned.sh` holds them apart in both directions.
 
-Used by the future `try (let r = …) { … }` resource-management sugar; every implementer becomes a valid try-resource binding that auto-closes on scope exit.
+Used by `try (r : T = init; …) { … }`: the lowering desugars the statement to `{ let r = init; defer r.close(); … body }`, so every implementer is a valid try-resource binding that auto-closes on scope exit.
 
 Method: `close() : void ! IOException` (the `!` effect annotation marks `close()` as able to throw `IOException`).
 

@@ -12,7 +12,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{ArrayElementCleanup, HirExpr, HirExprKind, HirType};
+use axle_hir::{ArrayElementCleanup, HirExpr, HirExprKind, HirType, TypeId};
 
 /// What the slot owes for an element of type `elem`, `receiver` being the backing
 /// array it sits in.
@@ -41,6 +41,7 @@ pub(super) fn classify(
     elem: &HirType,
     receiver: &HirExpr,
     owned_string_fields: &HashSet<u32>,
+    needs_teardown: &HashSet<TypeId>,
 ) -> SlotOwnership {
     match elem {
         HirType::HeapShared(_) => SlotOwnership::CoOwned(ArrayElementCleanup::RefcountDec(
@@ -55,11 +56,19 @@ pub(super) fn classify(
         // A weak has no `WeakInc`, so the store moves it; the displaced slot is
         // `WeakDec`'d, never torn down as a strong owner.
         HirType::HeapWeak(_) => SlotOwnership::Moved(Some(ArrayElementCleanup::WeakDec)),
-        // A heap-owned **class** moves in and its slot runs no destructor, so it
-        // owes no per-slot release. Any other `HeapOwned` payload is not an
-        // element shape a container instantiates, and falls to the group below.
+        // A heap-owned **class** moves in. Its slot owes whatever the class
+        // owes: a class that owns nothing owes no release (a `free` here would
+        // be unmatched by any construction), and one that declares a destructor
+        // or carries a heap field owes `DtorThenFree` — the displaced element
+        // would otherwise be abandoned by the overwriting store. Any other
+        // `HeapOwned` payload is not an element shape a container instantiates,
+        // and falls to the group below.
         HirType::HeapOwned(inner) if matches!(inner.as_ref(), HirType::User(_)) => {
-            SlotOwnership::Moved(None)
+            let class = inner.peel_class_id();
+            match class.filter(|c| needs_teardown.contains(c)) {
+                Some(c) => SlotOwnership::Moved(Some(ArrayElementCleanup::DtorThenFree(c))),
+                None => SlotOwnership::Moved(None),
+            }
         }
         HirType::String
         | HirType::I8
@@ -98,8 +107,9 @@ pub(super) fn cleanup(
     elem: &HirType,
     receiver: &HirExpr,
     owned_string_fields: &HashSet<u32>,
+    needs_teardown: &HashSet<TypeId>,
 ) -> Option<ArrayElementCleanup> {
-    match classify(elem, receiver, owned_string_fields) {
+    match classify(elem, receiver, owned_string_fields, needs_teardown) {
         SlotOwnership::Unowned => None,
         SlotOwnership::CoOwned(cleanup) => Some(cleanup),
         SlotOwnership::Moved(cleanup) => cleanup,

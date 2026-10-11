@@ -73,7 +73,7 @@ and the call site read).
 
 **`alwaysinline` bodies are replicated, not partitioned.** An `alwaysinline`
 callee has to be a *definition* in the module that calls it — a `declare` cannot
-be inlined — and below `-O2` the always-inliner is the only inliner that runs. A
+be inlined — and at `-O1` the always-inliner is the only inliner that runs. A
 body stamped `InlineHint::Always` therefore carries `BodyRole::Replicated`:
 every unit emits it, with `internal` linkage so K copies are not K definitions
 of one symbol, and `globaldce` drops the copies a unit never calls before the

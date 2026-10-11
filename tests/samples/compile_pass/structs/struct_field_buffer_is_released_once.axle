@@ -87,7 +87,7 @@ fn main() : i32 {
 
     // Many, so a missing release accumulates and a double release has
     // repeated chances to land.
-    let k : i32 = 0;
+    let mut k : i32 = 0;
     while (k < 500) {
         let each : Written = Written { a: [k, k + 1], n: k };
         let alias : Written = each;

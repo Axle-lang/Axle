@@ -65,7 +65,7 @@ axle build --incremental      # skip codegen + link when nothing moved
 | `--link-lib LIB` | link a native library |
 | `--lib-path DIR` | add a directory to the native-library search path |
 | `--target TRIPLE` | cross-compile |
-| `--target-cpu CPU` | tune for a named CPU (`znver3`, `skylake`, …) |
+| `--target-cpu CPU` | tune for a named CPU (`znver3`, `skylake`, …) or `native` for the building machine |
 | `--target-features F` | `+avx2,+fma` |
 | `--pie` | force a position-independent executable |
 | `--codegen-units N` | how many object files to build from, concurrently; the default follows the program's size and the machine's cores, and `N` is a ceiling (lowered to 8, and to the number of function bodies there are to split) |
@@ -213,8 +213,8 @@ failure of the run.
 
 | Level | What runs |
 |---|---|
-| `0` | nothing — neither the HIR transforms nor the LLVM pipeline |
-| `1` | every HIR transform, no LLVM pipeline |
+| `0` | nothing — neither the HIR transforms nor the LLVM pipeline; the module reaches the backend exactly as codegen wrote it |
+| `1` | every HIR transform, with the canonicalisation pipeline (inline the stamped thunks, promote the binding allocas, fold the obvious) behind them |
 | `2` | … plus LLVM's own pipeline |
 | `3` | … plus LLVM's more aggressive passes |
 
@@ -261,11 +261,14 @@ error: …` rather than a stack trace.
   instruments every allocation and `--profile-hooks` emits the profiler's
   entry / exit hooks; both measure or trace a program that is not the one
   you would ship, which is why the build cache keys on them.
-- **`--target-cpu` / `--target-features` override the host-tuned default.**
-  Left unset, the compiler tunes for the building machine at `-O ≥ 2` and
-  cross-compiles generically below it; a feature you name applies to the
-  code the `--target` triple describes, whether or not the machine that
-  runs it has it.
+- **`--target-cpu` / `--target-features` override the portable default.** Left
+  unset, the compiler tunes for the target triple's baseline (`x86-64` on
+  x86-64, `generic` on AArch64) at every `-O` level, so a binary built at `-O3`
+  on one machine still runs on another. `--target-cpu native` is the explicit
+  way back: it tunes for the machine compiling, which is what you want for a
+  throwaway build and not for one you ship. A feature you name applies to the
+  code the `--target` triple describes, whether or not the machine that runs it
+  has it.
 
 ## See also
 

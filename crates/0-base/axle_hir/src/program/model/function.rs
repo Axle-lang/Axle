@@ -531,10 +531,9 @@ pub struct HirFunction {
     /// refcount_balance, escape::promote_stack_allocations}`) must skip it, or
     /// they would re-insert / desync those statements (double free, unbalanced
     /// refcount, stack-pointer free). Set by `stdlib_class::generic_template`,
-    /// inherited by every instance clone. (Per-element cleanup is frozen at
-    /// template time as `None` and not re-classified per instance, so a generic
-    /// collection of concrete owned objects would leak — a precondition the
-    /// owned-collections work must close.)
+    /// inherited by every instance clone. The instance's destructor is not
+    /// carried — `synth_dtor` synthesises it per instance from the concrete
+    /// fields (`sema/lowering/stdlib-generic-monomorphisation.md`).
     /// Defaults to `false`. `#[serde(default)]` only keeps the derive total
     /// (a value built without this field still constructs); it is not a
     /// wire-compatibility mechanism. The metadata blob carrying this

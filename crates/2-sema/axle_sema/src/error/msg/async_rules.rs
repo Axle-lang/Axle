@@ -16,8 +16,6 @@ use crate::error::SemanticError;
 pub enum ProtectedScope {
     /// A `try` carrying a `finally` block.
     TryFinally,
-    /// A `try (let r = …)` whose resources are closed at its exit.
-    TryWithResources,
     /// A `synchronized` block, which releases its monitor at its exit.
     Synchronized,
     /// A `defer`, whose body runs at the scope's exit.
@@ -28,7 +26,6 @@ impl fmt::Display for ProtectedScope {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             ProtectedScope::TryFinally => "try/finally",
-            ProtectedScope::TryWithResources => "try-with-resources",
             ProtectedScope::Synchronized => "synchronized",
             ProtectedScope::Defer => "defer",
         })

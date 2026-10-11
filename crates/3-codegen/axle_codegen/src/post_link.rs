@@ -164,6 +164,19 @@ pub(crate) fn stamp_stack_probes(module: &Module<'_>, target: &TargetSpec) {
     }
 }
 
+/// Give every body in `module` an unwind table (`uwtable`).
+///
+/// On **every** target, as clang and Rust do: the table is what makes a stack
+/// walk through an Axle frame possible — naming the calls in a crash dump, and
+/// letting an exception unwind across an `extern "C"` boundary into Axle code.
+/// Stamped on the finished module rather than at each declaration, because a
+/// task's first frame is a synthesised thunk and the folded stdlib bodies were
+/// built elsewhere; neither goes through a declaration-time plan. A body
+/// already carrying the attribute is left as it is.
+pub(crate) fn stamp_unwind_tables(module: &Module<'_>) {
+    module.stamp_enum_attribute_on_definitions(AttrKind::Uwtable);
+}
+
 /// Re-assert the two attribute invariants a later pass can break: the entry
 /// point is not `cold`, and a pad-less body carries no personality. It runs
 /// **after** LLVM's `default<O…>` pipeline, which is where both are inferred —
@@ -237,7 +250,7 @@ mod tests {
 
     use super::{
         apply_section_partitioning, internalize_post_link, normalize_module_attrs,
-        prune_dead_externals, stamp_stack_probes,
+        prune_dead_externals, stamp_stack_probes, stamp_unwind_tables,
     };
     use crate::target::{Arch, Platform, TargetSpec};
     use axle_codegen_kernel::widths::SignFill;
@@ -380,6 +393,61 @@ mod tests {
             !windows.ir_text().contains("\"probe-stack\""),
             "a Windows target relies on __chkstk"
         );
+    }
+
+    /// `stamp_unwind_tables` gives every **definition** `uwtable`, leaves a
+    /// bodyless declaration bare, and is idempotent — a second call leaves the
+    /// module's text unchanged.
+    #[test]
+    fn test_stamp_unwind_tables_covers_definitions_only_and_is_idempotent() {
+        let ctx = Context::new();
+        let module = ctx.open_module("unwind_probe");
+        let fn_ty = FnParams::new().fn_type_void(ctx.types());
+        let builder = ctx.open_builder();
+        let ir = builder.ir();
+        for body in ["first", "second"] {
+            let f = module.declare_function(body, fn_ty, None);
+            ir.position(ir.append_in(f, "entry"));
+            ir.ret(None).expect("ret must build");
+        }
+        module.declare_function("extern_fn", fn_ty, None);
+
+        stamp_unwind_tables(&module);
+        let once = module.ir_text();
+        stamp_unwind_tables(&module);
+        let twice = module.ir_text();
+
+        assert_eq!(
+            once.matches("define void @").count(),
+            2,
+            "both bodies must be defined; got:\n{once}"
+        );
+        assert!(
+            once.contains("uwtable"),
+            "a defined body must carry the unwind table; got:\n{once}"
+        );
+        assert!(
+            once.lines()
+                .filter(|l| l.starts_with("define "))
+                .all(|l| l.contains(" #")),
+            "every definition must reference the attribute group; got:\n{once}"
+        );
+        assert!(
+            once.lines()
+                .filter(|l| l.starts_with("declare "))
+                .all(|l| !l.contains(" #")),
+            "a declaration must stay bare; got:\n{once}"
+        );
+        // Idempotency: LLVM may fold identical attribute groups, so the token
+        // count is not one-per-body — but a second stamp must not change the
+        // text at all.
+        assert_eq!(
+            twice, once,
+            "a second stamp must add nothing (idempotent); got:\n{twice}"
+        );
+        module
+            .verify()
+            .expect("module must verify with uwtable stamped");
     }
 
     /// `internalize_post_link` demotes a *defined* `External` global to

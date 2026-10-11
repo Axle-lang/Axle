@@ -10,7 +10,7 @@
 use std::collections::ArrayList;
 
 fn okI64(l : ArrayList<i64>) : i64 {
-    let i : i64 = 1;
+    let mut i : i64 = 1;
     let n : i64 = l.size() as i64;
     while (i < n) {
         if ((l.get(i as i32) ?? 0) < (l.get((i - 1) as i32) ?? 0)) { return 0; }
@@ -20,7 +20,7 @@ fn okI64(l : ArrayList<i64>) : i64 {
 }
 
 fn main() : i32 {
-    let fails : i64 = 0;
+    let mut fails : i64 = 0;
 
     // empty
     let e : ArrayList<i64> = new ArrayList<i64>();
@@ -46,7 +46,7 @@ fn main() : i32 {
     // already sorted stays sorted (reserve pre-sizes the buffer)
     let a : ArrayList<i64> = new ArrayList<i64>();
     a.reserve(100);
-    let i : i64 = 0;
+    let mut i : i64 = 0;
     while (i < 100) { a.add(i); i = i + 1; }
     a.sort();
     if (okI64(a) == 0) { fails = fails + 64; }

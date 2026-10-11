@@ -139,7 +139,7 @@ fn findByte(s : string, start : i64, end : i64, target : i32) : i64 {
  * @return byte index of the last matching byte, or -1 if none in the window
  */
 fn rfindByte(s : string, start : i64, end : i64, target : i32) : i64 {
-    let pos : i64 = end - 1;
+    let mut pos : i64 = end - 1;
     while (pos >= start) {
         if ((s.byteAt(pos) & 0xFF) == target) {
             return pos;
@@ -223,8 +223,8 @@ fn byteRangeCompare(
     bStart : i64,
     bEnd : i64
 ) : i32 {
-    let ai : i64 = aStart;
-    let bi : i64 = bStart;
+    let mut ai : i64 = aStart;
+    let mut bi : i64 = bStart;
     while (ai < aEnd && bi < bEnd) {
         let ca : i32 = a.byteAt(ai) & 0xFF;
         let cb : i32 = b.byteAt(bi) & 0xFF;
@@ -257,15 +257,15 @@ fn byteRangeCompare(
  */
 fn putUtf8(buffer : ptr<i8>, offset : i64, codepoint : i32) : i64 {
     // First codepoint needing N bytes.
-    const UTF8_1BYTE_MAX : i32 = 0x80;    // < 0x80    → 1 byte (ASCII)
-    const UTF8_2BYTE_MAX : i32 = 0x800;   // < 0x800   → 2 bytes
-    const UTF8_3BYTE_MAX : i32 = 0x10000; // < 0x10000 → 3 bytes
+    let UTF8_1BYTE_MAX : i32 = 0x80;    // < 0x80    → 1 byte (ASCII)
+    let UTF8_2BYTE_MAX : i32 = 0x800;   // < 0x800   → 2 bytes
+    let UTF8_3BYTE_MAX : i32 = 0x10000; // < 0x10000 → 3 bytes
     // Lead-byte tags + the continuation-byte low-6-bits mask.
-    const UTF8_2BYTE_LEAD : i32 = 0xC0; // 110xxxxx
-    const UTF8_3BYTE_LEAD : i32 = 0xE0; // 1110xxxx
-    const UTF8_4BYTE_LEAD : i32 = 0xF0; // 11110xxx
-    const UTF8_CONT_TAG : i32 = 0x80;   // 10xxxxxx
-    const UTF8_CONT_MASK : i32 = 0x3F;  // low 6 bits carried per byte
+    let UTF8_2BYTE_LEAD : i32 = 0xC0; // 110xxxxx
+    let UTF8_3BYTE_LEAD : i32 = 0xE0; // 1110xxxx
+    let UTF8_4BYTE_LEAD : i32 = 0xF0; // 11110xxx
+    let UTF8_CONT_TAG : i32 = 0x80;   // 10xxxxxx
+    let UTF8_CONT_MASK : i32 = 0x3F;  // low 6 bits carried per byte
 
     if (codepoint < UTF8_1BYTE_MAX) {
         putByte(buffer, offset, codepoint);
@@ -305,18 +305,18 @@ fn putUtf8(buffer : ptr<i8>, offset : i64, codepoint : i32) : i64 {
  */
 fn utf8Valid(buffer : ptr<i8>, len : i64) : bool {
     // Lead / continuation byte boundaries.
-    const UTF8_CONT_MIN : i32 = 0x80; // continuation bytes are 0x80..0xBF
-    const UTF8_CONT_MAX : i32 = 0xBF;
-    const UTF8_LEAD_2MIN : i32 = 0xC2;   // 0x80..0xC1 are lone-cont / overlong leads
-    const UTF8_LEAD_3MIN : i32 = 0xE0;   // 0xE0..0xEF start a 3-byte sequence
-    const UTF8_LEAD_4MIN : i32 = 0xF0;   // 0xF0..0xF4 start a 4-byte sequence
-    const UTF8_LEAD_MAX : i32 = 0xF5;    // 0xF5..0xFF are always invalid
-    const UTF8_E0_CONT_MIN : i32 = 0xA0; // E0 80..9F is overlong
-    const UTF8_ED_CONT_MAX : i32 = 0x9F; // ED A0..BF is a surrogate
-    const UTF8_F0_CONT_MIN : i32 = 0x90; // F0 80..8F is overlong
-    const UTF8_F4_CONT_MAX : i32 = 0x8F; // F4 90..BF is above U+10FFFF
+    let UTF8_CONT_MIN : i32 = 0x80; // continuation bytes are 0x80..0xBF
+    let UTF8_CONT_MAX : i32 = 0xBF;
+    let UTF8_LEAD_2MIN : i32 = 0xC2;   // 0x80..0xC1 are lone-cont / overlong leads
+    let UTF8_LEAD_3MIN : i32 = 0xE0;   // 0xE0..0xEF start a 3-byte sequence
+    let UTF8_LEAD_4MIN : i32 = 0xF0;   // 0xF0..0xF4 start a 4-byte sequence
+    let UTF8_LEAD_MAX : i32 = 0xF5;    // 0xF5..0xFF are always invalid
+    let UTF8_E0_CONT_MIN : i32 = 0xA0; // E0 80..9F is overlong
+    let UTF8_ED_CONT_MAX : i32 = 0x9F; // ED A0..BF is a surrogate
+    let UTF8_F0_CONT_MIN : i32 = 0x90; // F0 80..8F is overlong
+    let UTF8_F4_CONT_MAX : i32 = 0x8F; // F4 90..BF is above U+10FFFF
 
-    let pos : i64 = 0;
+    let mut pos : i64 = 0;
 
     while (pos < len) {
         let lead : i32 = getByte(buffer, pos);

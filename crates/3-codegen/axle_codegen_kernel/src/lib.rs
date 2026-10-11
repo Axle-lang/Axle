@@ -276,9 +276,9 @@ pub mod machine {
     pub use crate::lld::{link as lld_link, Flavor as LldFlavor, LldError};
     pub use crate::passes::{run_pipeline, MergeFunctions, PassPipeline};
     pub use crate::target::{
-        build_machine, build_machine_for_key, ensure_backends_for, host_cpu, host_triple,
-        pin_reloc_flags, pin_to_triple, records_pic, Machine, MachineCache, MachineKey, OptLevel,
-        Reloc, TargetMachineError, DEFAULT_RELOC,
+        baseline_cpu, build_machine, build_machine_for_key, ensure_backends_for, host_cpu,
+        host_triple, pin_reloc_flags, pin_to_triple, records_pic, Machine, MachineCache,
+        MachineKey, OptLevel, Reloc, TargetMachineError, DEFAULT_RELOC,
     };
     pub use crate::units::{emit_units, UnitEmitError};
 }

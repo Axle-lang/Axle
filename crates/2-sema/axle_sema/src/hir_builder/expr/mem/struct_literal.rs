@@ -81,7 +81,12 @@ fn fill_defaults_and_report_omissions(
         match layout[index as usize].default.clone() {
             Some(expr) => {
                 let slot_ty = layout[index as usize].ty.clone();
-                let value = coerce::into_slot::lower_into_slot(ctx, &expr, Some(&slot_ty));
+                let value = coerce::into_slot::lower_into_slot(
+                    ctx,
+                    &expr,
+                    Some(&slot_ty),
+                    coerce::into_slot::SlotKind::Place,
+                );
                 defaulted.push(HirFieldInit {
                     index,
                     value,
@@ -195,7 +200,12 @@ pub(crate) fn struct_init(ctx: &mut LowerCtx, lit: StructLiteral<'_>) -> HirExpr
             // no field has no slot; the value is still lowered so its own
             // subexpressions keep their diagnostics.
             let slot_ty = index.and_then(|idx| layout.as_ref().map(|l| l[idx].ty.clone()));
-            let mut value = coerce::into_slot::lower_into_slot(ctx, &f.value, slot_ty.as_ref());
+            let mut value = coerce::into_slot::lower_into_slot(
+                ctx,
+                &f.value,
+                slot_ty.as_ref(),
+                coerce::into_slot::SlotKind::Place,
+            );
             if let Some(slot) = &slot_ty {
                 check_field_assignable(ctx, name, &f.name, &mut value, slot, f.span);
             }
@@ -323,7 +333,7 @@ fn fill_from_spread(
                 name: SPREAD_BASE_NAME.to_string(),
                 ty: ty.clone(),
                 init: Some(base_hir),
-                mutability: Mutability::Const,
+                mutability: Mutability::Immutable,
             }),
             span,
         );

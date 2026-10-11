@@ -83,7 +83,7 @@ fn lower_decl_kind(cx: &mut LowerCtx, kind: &DeclarationKind, span: axle_ast::Sp
     let body_end = span.end();
     match kind {
         DeclarationKind::Function(f) => function_decl_doc(cx, f),
-        DeclarationKind::Variable(v) => var_decl_doc(cx, v, true),
+        DeclarationKind::Variable(v) => const_decl_doc(cx, v),
         DeclarationKind::Struct(s) => aggregates::struct_doc(cx, s, body_end),
         DeclarationKind::Class(c) => aggregates::class_doc(cx, c, body_end),
         DeclarationKind::Exception(e) => aggregates::exception_doc(cx, e, body_end),
@@ -211,22 +211,31 @@ pub fn throws_doc(throws: &[axle_ast::AxleType]) -> Doc {
     text(format!(" ! {}", list.join(", ")))
 }
 
-/// A variable declaration. `semicolon` is false in a `for`-header where
-/// the loop's own clause separators terminate it.
+/// A binding — `let name [: T] [= v];`, or `let mut` when it is written.
+/// `semicolon` is false in a `for`-header, where the loop's own clause
+/// separators terminate it.
 pub fn var_decl_doc(cx: &mut LowerCtx, v: &VariableDecl, semicolon: bool) -> Doc {
-    let mut head = String::new();
-    if v.mutability == Mutability::Const {
-        head.push_str("const ");
-    }
-    if v.is_shared {
-        head.push_str("shared ");
-    }
-    if v.is_volatile {
-        head.push_str("volatile ");
-    }
-    if head.is_empty() {
-        head.push_str("let ");
-    }
+    let keyword = if v.mutability == Mutability::Mutable {
+        "let mut"
+    } else {
+        "let"
+    };
+    var_decl_with(cx, v, keyword, semicolon)
+}
+
+/// A file-scope constant — `const NAME [: T] [= v];`.
+///
+/// Its own entry point rather than a keyword chosen from the declaration: a
+/// `const` and an immutable `let` binding carry the same mutability, so the
+/// node alone cannot say which site it was written at, and printing the wrong
+/// one would rewrite a file-scope constant into a binding on every `axle fmt`.
+pub fn const_decl_doc(cx: &mut LowerCtx, v: &VariableDecl) -> Doc {
+    var_decl_with(cx, v, "const", true)
+}
+
+fn var_decl_with(cx: &mut LowerCtx, v: &VariableDecl, keyword: &str, semicolon: bool) -> Doc {
+    let mut head = String::from(keyword);
+    head.push(' ');
     head.push_str(&v.name);
     if let Some(ty) = &v.var_type {
         let s = type_str(ty);
@@ -245,14 +254,15 @@ pub fn var_decl_doc(cx: &mut LowerCtx, v: &VariableDecl, semicolon: bool) -> Doc
     concat(parts)
 }
 
-/// A destructuring declaration — `let (a, b) = init;`.
+/// A destructuring binding — `let (a, b) = init;`, or `let mut` when any name
+/// is written.
 ///
 /// The name list is never broken across lines: it is a fixed, short list of
 /// bare identifiers, and a wrap would put the `=` on a line whose left side
 /// reads as a call.
 pub fn destructure_doc(cx: &mut LowerCtx, d: &DestructureDecl) -> Doc {
-    let keyword = if d.mutability == Mutability::Const {
-        "const"
+    let keyword = if d.mutability == Mutability::Mutable {
+        "let mut"
     } else {
         "let"
     };

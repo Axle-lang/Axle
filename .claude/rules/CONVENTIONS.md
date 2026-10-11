@@ -612,7 +612,7 @@ to existing targets.
 **Why**: an agent reading `memory/` must find the complete memory model, not a
 partial one; a broken reference sends it nowhere.
 **✅**: `.claude/docs/overview/{pipeline,crate-layout}.md` describe the real
-pipeline + R-01…R-08.
+pipeline + R-01…R-09.
 **❌**: a reference to a file that does not exist at the cited path.
 **Enforcement**: hard — `axle_doccheck` (`crates/7-dev/axle_doccheck/`), run on
 every `cargo test --workspace` and in CI, checks the roots and closed sets

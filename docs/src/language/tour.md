@@ -185,34 +185,37 @@ println(`hi ${name}`);      // identical; backticks also span newlines
 
 Two declaration forms:
 
-- `let` — mutable binding. Reassignment is allowed.
-- `const` — immutable binding. Reassignment is rejected at compile
-  time with **E0004 "Cannot assign to immutable variable"**, whether
-  the write is direct (`x = …`), through a field (`x.f = …`), an
-  index (`x[0] = …`), or a deref (`*x = …`). The diagnostic is the one a
-  write through a `readonly` class field raises too.
+- `let` — immutable binding. **The default.**
+- `let mut` — writable binding, and the only spelling that is.
+- `const` — a **file-scope constant**, not a local-binding keyword.
+
+Reassignment of an immutable binding is rejected at compile time with
+**E0004 "Cannot assign to immutable variable"**, whether the write is
+direct (`x = …`), through a field (`x.f = …`), an index (`x[0] = …`), or a
+deref (`*x = …`). The diagnostic is the one a write through a `readonly`
+class field raises too.
 
 ```axle
-const MAX_LINES : i32 = 1000;        // immutable, module scope
+const MAX_LINES : i32 = 1000;        // a constant, module scope
 const pi  = 3.14159;                 // type inferred → f64
 
 fn main() : i32 {
-    let count : i32 = 0;             // mutable
-    count = 1;                       // ✓ allowed
+    let count : i32 = 0;             // immutable
+    // count = 1;                    // ✗ E0004
 
-    const LIMIT : i32 = 10;          // a const may be local, too
-    // LIMIT = 0;                    // ✗ E0004
+    let mut n : i32 = 0;             // writable
+    n = n + 1;                       // ✓ allowed
 
     let name = "Alice";              // type inferred → string
     println(name);
-    return count + MAX_LINES;
+    return n + MAX_LINES;
 }
 ```
 
-`let` declares a reassignable binding; there is no separate `mut`
-qualifier on locals — every `let` binding is mutable. The ownership
-keywords described below (`own` / `mut` on parameters) are about
-calling-convention contracts, not local-binding mutability.
+One marker, one meaning: `mut` after `let` says the *binding* is written.
+The ownership keywords described below (`own` / `mut` on parameters) are a
+different channel — `mut` in a parameter list says the callee may write
+through the argument — and a declaration may carry both.
 
 Prefer `const` for any binding you don't intend to mutate — the
 compiler then propagates its value/range across the scope and
@@ -370,7 +373,7 @@ for the complete rules. A free function can also be generic
 ## Operators
 
 The usual arithmetic (`+ - * / %`), comparison
-(`== != < <= > >=`), logical (`&& || !`) and bitwise
+(`== != === < <= > >=`), logical (`&& || !`) and bitwise
 (`& | ^ ~ << >> >>>`, integer operands) sets, plus:
 
 ```axle
@@ -408,6 +411,22 @@ since its receiver would be evaluated twice).
 choose a value inside one: an `if` is a statement, so there is no
 `let x = if …` form to reach for instead.
 
+`===` is equality with nothing converted: both sides must be the **same
+type**, and a pair that would meet only after a widening (`i32` against
+`i64`) is refused with E0772 rather than answered. Two `string`s compare by
+**content**, as they do under `==`; an object compares by its address. The
+literal is the exception that makes it usable — `n === 0` on an `i64` is
+one type, because `0` has no type of its own. `match` is the third way to
+choose a value, and
+it is worth reaching for when the choice is a table rather than a test:
+
+```axle
+let (tint, shade) = match fuse >= 0 {
+    true  => ("charged", "gold"),
+    false => ("plain", "green"),
+};
+```
+
 ```axle
 fn main() : i32 {
     let lum : f64 = 0.8;
@@ -431,11 +450,16 @@ spelling a static member with `.` is rejected (E0027).
 
 Two guard rails on the numeric operators:
 
-- A float→int conversion via `as` is **rejected at compile time** —
-  it is lossy, so its rounding must be named. Use `x.round()`
-  (nearest), `x.truncToInt()` (toward zero), `x.floorToInt()`
-  or `x.ceilToInt()` instead; each returns an `i64` and saturates
-  an out-of-range value (`NaN` maps to `0`).
+- `x as i32` converts a float to an integer: it **truncates toward zero**
+  and **saturates** at the target's bounds rather than wrapping or
+  trapping, and `NaN` maps to `0` — so no input is undefined. The three
+  other roundings are named, not spelled: `x.round()` (nearest),
+  `x.floorToInt()`, `x.ceilToInt()`. Each of those returns an `i64` and
+  saturates the same way.
+- An integer widens into a float slot **without `as`** when every value of
+  its type is exact there — `i32 → f64` is, since an `f64` holds 53 bits of
+  significand. `i32 → f32` and `i64 → f64` keep their `as`: each would drop
+  bits. An unsigned source is no different — `u32 → f64` is implicit too.
 - Division by zero is an **error**, never an `Inf` / `NaN` producer.
   A literal zero divisor — integer `x / 0` or float `x / 0.0` alike —
   is rejected at compile time (**E0019**); float division does not
@@ -463,7 +487,8 @@ fn main() : i32 {
 ### Taking one apart
 
 `let (a, b) = …` binds every element at once, and evaluates its right-hand
-side exactly once:
+side exactly once. The binding is immutable like any other `let`; `let mut
+(a, b)` is the writable form, and its single marker covers every name:
 
 ```axle
 fn divmod(a : i32, b : i32) : (i32, i32) { return (a / b, a % b); }
@@ -471,7 +496,8 @@ fn bounds() : (i32, i32) { return (0, 100); }
 
 fn main() : i32 {
     let (quotient, remainder) = divmod(17, 5);
-    const (lo, hi) = bounds();           // `const` binds the same way, immutably
+    let mut (lo, hi) = bounds();         // one `mut` covers every name
+    lo = lo + 1;
     return quotient + remainder + lo + hi;
 }
 ```
@@ -611,9 +637,13 @@ means at the site, and one that calls would run once per construction,
 resolving the callee in the site's scope.
 
 An array literal — `[e, …]` or `T[N](v)` — is a constant by that measure and
-is accepted. It is settled by its spelling, a default is evaluated once per
-literal so two values never share one buffer, and the struct's teardown
-releases what each value holds.
+is accepted. It is settled by its spelling, a fill is evaluated once per
+literal so two values never share one buffer, and a field declared `T[N]`
+holds the elements in the struct itself, so there is no buffer to release.
+A `T[N]` field's fill must be a constant for the same reason a local's need
+not be: the elements *are* the field, so a fill that reads a name would be
+evaluated once per element. Writing one is **E0773**, and the fix is the
+index loop that says what you meant.
 
 A **class** field may carry a default too, and it is not restricted: a class
 is built by its constructor, so its default is prepended to every constructor
@@ -1019,9 +1049,23 @@ the end of that block, where what it names is still in scope.
 Conditional cleanup needs an explicit `if` around the resource
 acquisition, not around the `defer` itself.
 
-`defer` is the cleanup mechanism. The language has no
-`try (resource = open())` with-resources form — pair each
-acquisition with a `defer` for its release.
+`try (a : T = init; …) { body }` is the same cleanup in one line: each
+resource is closed with `close()` at every exit of the block, in reverse
+declaration order — on the normal path and on an uncaught throw — so a
+manually paired `let` + `defer` and the with-resources form lower to the
+same thing. The resource's type must declare `close()`.
+
+A `catch` / `finally` tail may follow, as on a bare `try`. The resources
+close **before** the `catch` runs and before the `finally`, which is the
+order Java gives the same spelling:
+
+```axle
+try (f : BufferedReader = open(p)) {
+    readAll(f);
+} catch e : IOException {
+    report(e);
+}
+```
 
 ## Concurrency
 
@@ -1270,8 +1314,9 @@ Places where the surface stops short of what the syntax may suggest:
   `Weak<T>` field unwritten — or declaring such a field on a class with no
   constructor at all — is `E0740`. Numbers, booleans and `T | null` fields
   are exempt.
-- **A float→int `as` conversion is rejected.** The rounding must be named:
-  `round`, `truncToInt`, `floorToInt`, `ceilToInt`.
+- **An implicit float→int conversion is rejected.** The rounding must be
+  named: `x as i32` (toward zero, saturating), or `round`, `floorToInt`,
+  `ceilToInt` for the other three.
 - **No glob import.** `use std::collections::*;` does not parse; list every
   name.
 - **`Thread` is not a prelude word.** A file that names it needs

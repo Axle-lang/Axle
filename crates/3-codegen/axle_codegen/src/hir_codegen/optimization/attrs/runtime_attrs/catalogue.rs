@@ -215,8 +215,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
     //
     // The placement does not rest on this column: codegen emits the call in the
     // entry block, above every loop whose size test it feeds, and re-uses the
-    // value from there (`mem/prefetch.rs`). `-O1` runs no LLVM pipeline at all,
-    // so nothing was lifting it.
+    // value from there (`mem/prefetch.rs`). `-O1` runs only the canonicalisation
+    // pipeline, which has no LICM, so nothing was lifting it.
     //
     // Not `speculatable` either — the first call stores, and LLVM reads that
     // attribute as permission to run a call where the program would not have.

@@ -147,15 +147,15 @@ src/
 
 ```
 axle/
-  collections/                              1845  (4 fichiers)
-    arraylist.axle                           668
+  collections/                              1868  (4 fichiers)
+    arraylist.axle                           691
     collections.axle                         129
     hashmap.axle                             656
     hashset.axle                             392
   concurrent/                                582  (1 fichiers)
     concurrent.axle                          582
-  core/                                     1071  (5 fichiers)
-    ascii.axle                               252
+  core/                                     1049  (5 fichiers)
+    ascii.axle                               230
     bits.axle                                224
     bytes.axle                               385
     checks.axle                              132

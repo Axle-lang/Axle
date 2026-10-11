@@ -33,7 +33,7 @@ every HeapAlloc(node_id), by default
         │         container (⟺ drop_insertion elides its StackDtor)
         │ no ──▶ child unchanged
         ▼
-3. arena/ sub-pass  (a third HirVisit + HirVisitMut, over still-StackAlloc nodes)
+3. arena/ sub-pass  (a third HirVisit + HirVisitMut, over the HeapAllocs the stack pass declined)
    frame-escape fixpoint over the alloc dependency graph
    (ctor args via ctor_ownership, struct fields, array elements,
     field writes through a local receiver)
@@ -41,9 +41,9 @@ every HeapAlloc(node_id), by default
    escapes only to scope-only positions (never return/throw/spawn/
    Param-or-Deref-lvalue-write/ownership-taking callee), not a stdlib
    handle class, and (if non-trivial) has a registered destructor?
-        │ yes ──▶ StackAlloc → ArenaAlloc (finalizer registered when
+        │ yes ──▶ HeapAlloc → ArenaAlloc (finalizer registered when
         │         the class's teardown is non-trivial — see below)
-        │ no  ──▶ stays StackAlloc
+        │ no  ──▶ stays HeapAlloc
 ```
 
 Every stage keeps the fact separate from the rewrite: `escape_analyse` stamps
@@ -161,12 +161,12 @@ multi-write.
 ### 3. `arena/` sub-pass
 
 `hir_passes/memory/escape/arena/{mod, escape, promote, frame_util}.rs` —
-a third sub-pass runs after the heap → stack rewrite. It promotes
-still-`StackAlloc` allocations whose destructors would otherwise have
-to fire at frame pop to `ArenaAlloc` (deferred reset at function exit).
-It walks every non-async, non-native, non-carried body
-(`arena/mod.rs`); a body with no arena-eligible allocation simply yields
-nothing.
+a third sub-pass runs after the heap → stack rewrite. It promotes the
+`HeapAlloc`s the stack pass declined — a value that escapes its block but
+stays confined to the frame — to `ArenaAlloc` (bulk-reclaimed by the
+function's exit reset). It walks every non-async, non-native, non-carried
+body (`arena/mod.rs`); a body with no arena-eligible allocation simply
+yields nothing.
 
 `ArenaPromoter::visit_expr` (`arena/promote.rs`) keeps three shapes on the
 heap and takes the rest, in this order:

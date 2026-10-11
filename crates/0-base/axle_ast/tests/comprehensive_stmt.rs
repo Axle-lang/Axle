@@ -11,9 +11,6 @@ fn test_statement_variable_decl() {
         var_type: Some(AxleType::I32),
         initializer: None,
         mutability: Mutability::Mutable,
-        is_shared: false,
-        is_atomic: false,
-        is_volatile: false,
         span: Span::dummy(),
     };
     let stmt = Statement::new(
@@ -340,6 +337,8 @@ fn test_statement_try_resources() {
         StatementKind::TryResources {
             resources: vec![resource],
             body,
+            catches: vec![],
+            finally_block: None,
         },
         Span::new(0, 34),
         NodeId::new(0),

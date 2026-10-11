@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// `pop` hands the element over with a reference of its own.
+//
+// The list keeps its slot for the element it just returned, and its teardown
+// releases that slot. A `pop` that returned a binding rather than the storage
+// read handed the caller an element the list still counted, so the caller's own
+// release and the list's teardown both decremented one count that had been
+// raised once — the runtime aborts with `shared refcount: strong count
+// underflow`. Reading the slot makes the return carry the reference with it, and
+// the two releases balance.
+//
+// The counter is how the defect is read: `Guard.drop` bumps a shared word, so
+// two elements popped-and-dropped plus left-and-dropped read 2. A missing
+// reference never reaches the counter — it aborts first.
+
+use std::collections::ArrayList;
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Guard {
+    c : Shared<Counter>;
+
+    constructor(ctr : Shared<Counter>) {
+        self.c = ctr;
+    }
+
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    {
+        let mut xs : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
+        xs.add(new shared Guard(ctr));
+        xs.add(new shared Guard(ctr));
+        // One element leaves through `pop` (released by the binding's scope
+        // exit), one stays in the list (released by its teardown).
+        let g : Shared<Guard> | null = xs.pop();
+    }
+    if (ctr.hits != 2) { return 1; }
+    return 0;
+}

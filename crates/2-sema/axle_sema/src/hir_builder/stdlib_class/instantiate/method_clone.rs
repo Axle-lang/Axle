@@ -198,6 +198,15 @@ fn substitute_body_types(
     store_inc_allowed: bool,
     owned_string_fields: &HashSet<u32>,
 ) {
+    // Which of this instance's own element classes owe a teardown. Asked here,
+    // once, because `class_needs_teardown` reads the program and the closure
+    // below holds it mutably; the answer is per-instantiation, and a class that
+    // owns a heap field answers before its destructor is synthesised.
+    let needs_teardown: HashSet<TypeId> = resolved_args
+        .iter()
+        .filter_map(|a| a.peel_class_id())
+        .filter(|c| super::bounds::class_needs_teardown(ctx, *c))
+        .collect();
     let failures = ctx.with_node_ids(|ids| {
         // Fresh node-id range first; the doc above says why uniqueness matters.
         axle_hir::refresh_block_ids(&mut new_fn.body, ids);
@@ -223,7 +232,17 @@ fn substitute_body_types(
         // asking, present with its disposition undecided, whereas the reclaim
         // inserted below is born resolved by the compiler.
         if new_fn.carried_body {
-            element_reclaim::resolve_slot_releases(new_fn, ids, owned_string_fields);
+            // The return half of the refcount pairing, which the stdlib build
+            // concluded on an abstract element and so never wrote. Ungated by
+            // the store gate below: a helper that returns a stored element
+            // hands a reference out like any other reader.
+            element_ownership::insert_return_incs(new_fn, ids);
+            element_reclaim::resolve_slot_releases(
+                new_fn,
+                ids,
+                owned_string_fields,
+                &needs_teardown,
+            );
         }
         if new_fn.carried_body && store_inc_allowed {
             element_ownership::insert_element_incs(&mut new_fn.body, ids);
@@ -231,7 +250,12 @@ fn substitute_body_types(
             // move-in / co-own store (closing the put-overwrite / slot-reuse
             // leak) and mark a moved-in `string` source parameter consumed so
             // a later user read fires E0501. Same gate — never a rehash helper.
-            element_reclaim::insert_reclaim_and_mark_moves(new_fn, ids, owned_string_fields);
+            element_reclaim::insert_reclaim_and_mark_moves(
+                new_fn,
+                ids,
+                owned_string_fields,
+                &needs_teardown,
+            );
         }
         failures
     });

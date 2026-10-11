@@ -200,10 +200,11 @@ always matches the stdlib that shipped with your `axle` binary.
 
 ## Limitations
 
-- **Only the facade classes are auto-imported.** `Console`, `Random`,
-  `Async`, `ProcessBuilder`, `Process`, `Float`, `Char` and the exception
-  hierarchy resolve by bare name; every other type — collections, I/O
-  streams, `Pattern`, `LocalDateTime`, `Path` — needs an explicit `use`.
+- **Only the facade classes and the language's own primitives are
+  auto-imported.** `Console`, `Random`, `Async`, `ProcessBuilder`, `Process`,
+  `Float`, `Char`, `String` and the exception hierarchy resolve by bare name;
+  every other type — collections, I/O streams, `Pattern`, `LocalDateTime`,
+  `Path` — needs an explicit `use`.
 - **The short module paths are aliases, not the layout.** `use std::math;`
   and `use std::numeric::math;` name the same module; the long path is the
   one an on-disk file backs.

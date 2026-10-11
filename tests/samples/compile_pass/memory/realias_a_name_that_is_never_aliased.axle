@@ -11,9 +11,9 @@
 // is the guard.
 
 fn main() : i32 {
-    let a = malloc<i64>(4);
+    let mut a = malloc<i64>(4);
     a[0] = 1;
-    let c = malloc<i64>(4);
+    let mut c = malloc<i64>(4);
     c[0] = 2;
     a = c;
 

@@ -225,33 +225,6 @@ fn test_dispatch_defer_returns_internal_err() {
     );
 }
 
-/// `HirStmtKind::TryResources` reaching codegen is a sema↔codegen
-/// drift (sema's `unsupported_features` rejects it with E0703). The
-/// dispatcher must surface a typed `internal_err`.
-#[test]
-fn test_dispatch_try_resources_returns_internal_err() {
-    use axle_hir::HirTryResourcesStmt;
-
-    let stmts = vec![HirStmt::new(
-        HirStmtKind::TryResources(HirTryResourcesStmt {
-            resources: vec![],
-            body: HirBlock::new(vec![], Span::dummy()),
-        }),
-        Span::dummy(),
-    )];
-    let f = mk("f", HirType::Unit, stmts);
-    let ctx = Context::new();
-    let mut hir = HirProgram::new();
-    hir.push_function(f);
-    let errs = compile_hir_to_module(&hir, &ctx, "t")
-        .expect_err("TryResources reaching codegen must bail out");
-    assert!(
-        errs.iter()
-            .any(|e| matches!(e, CodegenError::Internal { .. })),
-        "TryResources must produce a typed internal error, got {errs:?}"
-    );
-}
-
 /// `HirStmtKind::NestedItem(Type)` reaching codegen is a sema↔codegen
 /// drift (sema rejects nested types with E0705). The dispatcher must
 /// surface a typed `internal_err`.

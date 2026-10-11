@@ -140,9 +140,10 @@ fn table_exceeds_llc<'ctx, 'hir>(
 /// The entry block dominates every prefetch site, so one value serves them all
 /// — and, crucially, it is outside every loop without anything having to hoist
 /// it. That distinction is the whole reason this is not a plain call at the
-/// site: `-O1` is the default level and runs no LLVM pipeline at all, so LICM is
-/// not there to lift it, and a call per iteration of a gather loop is slower
-/// than issuing no hint at all — on a table the size test then declines to hint.
+/// site: `-O1` is the default level and runs only the canonicalisation pipeline,
+/// which carries no LICM, so nothing lifts a per-iteration call — and a call per
+/// iteration of a gather loop is slower than issuing no hint at all — on a table
+/// the size test then declines to hint.
 ///
 /// At `-O2`+ this changes nothing the optimiser would not have done; it is the
 /// level below it that could not.

@@ -69,7 +69,7 @@ impl Compiler {
         context: &'ctx Context,
     ) -> Result<(), Vec<CodegenError>> {
         // Only `-O ≥ 2` runs the inliner, and the IR carries the host layout.
-        if !self.opt_level.enables_passes() || self.effective_target() != TargetSpec::host() {
+        if !self.opt_level.runs_optimiser() || self.effective_target() != TargetSpec::host() {
             return Ok(());
         }
         if !self.native_ir.is_empty() {

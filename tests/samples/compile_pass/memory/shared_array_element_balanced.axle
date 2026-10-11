@@ -26,29 +26,29 @@ class Guard {
     }
     drop() {
         unsafe {
-            let p : ptr<i32> = self.cell as ptr<i32>;
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
             *p = *p + 1;
         }
     }
 }
 
 fn main() : i32 {
-    let cell : i64 = 0;
+    let mut cell : i64 = 0;
     unsafe {
         cell = libc_malloc(4) as i64;
-        let i : ptr<i32> = cell as ptr<i32>;
+        let mut i : ptr<i32> = cell as ptr<i32>;
         *i = 0;
     }
 
     let p : Shared<Guard> = new shared Guard(cell); // count 1
     {
-        let arr : Shared<Guard>[] = malloc<Shared<Guard>>(2);
+        let mut arr : Shared<Guard>[] = malloc<Shared<Guard>>(2);
         arr[0] = p; // inc → count 2
         let z : i32 = 0;
     } // arr freed: per-slot dec → count 1; p still alive
 
     let v : i32 = p.val; // must read the live object → 77
-    let seen_mid : i32 = 0;
+    let mut seen_mid : i32 = 0;
     unsafe {
         let r : ptr<i32> = cell as ptr<i32>;
         seen_mid = *r; // must be 0 — p not dropped yet

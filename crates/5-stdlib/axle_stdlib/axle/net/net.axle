@@ -51,8 +51,8 @@ fn maxWriteBytes() : i64 {
  */
 fn stringBytes(data : string) : i8[] {
     let n : i64 = data.byteLength;
-    let buf : i8[] = malloc<i8>(n + 1);
-    let i : i64 = 0;
+    let mut buf : i8[] = malloc<i8>(n + 1);
+    let mut i : i64 = 0;
     while (i < n) {
         buf[i] = data.byteAt(i) as i8;
         i = i + 1;
@@ -106,7 +106,7 @@ class Wire {
         // served one native call's worth at a time — the caller's loop reads
         // on — rather than narrowed, where a wrapped count reads as a clean
         // end of stream on the TLS half.
-        let want : i64 = len;
+        let mut want : i64 = len;
         if (want > maxWriteBytes()) {
             want = maxWriteBytes();
         }
@@ -135,7 +135,7 @@ class Wire {
         let buf : i8[] = stringBytes(data);
         let at : ptr = addrAsPtr(bufferAddr(buf));
         if (self.secure) {
-            let sent : i32 = 0;
+            let mut sent : i32 = 0;
             while (sent < (n as i32)) {
                 let got : i32 = tlsWrite(
                     self.handle,
@@ -233,12 +233,12 @@ class SocketInputStream : Closeable {
      */
     pub fn skip(self, n : i64) : i64 ! IOException {
         if (n <= 0) { return 0; }
-        let chunk : i64 = n;
+        let mut chunk : i64 = n;
         if (chunk > 4096) { chunk = 4096; }
         let sink : i8[] = malloc<i8>(chunk);
-        let done : i64 = 0;
+        let mut done : i64 = 0;
         while (done < n) {
-            let want : i64 = n - done;
+            let mut want : i64 = n - done;
             if (want > chunk) { want = chunk; }
             let got : i32 = self.readInto(addrAsPtr(bufferAddr(sink)), want as i32);
             if (got <= 0) { return done; }
@@ -316,7 +316,7 @@ class SocketOutputStream : Closeable {
      * @param b  source value; only its low 8 bits are emitted
      */
     pub fn write(self, b : i32) : void ! IOException {
-        let one : i8[] = malloc<i8>(1);
+        let mut one : i8[] = malloc<i8>(1);
         one[0] = (b & 255) as i8;
         self.writeFrom(addrAsPtr(bufferAddr(one)), 1);
     }

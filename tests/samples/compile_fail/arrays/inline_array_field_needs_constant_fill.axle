@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0773
+// An inline `u8[128]` field holds its 128 elements in the object, so its
+// initialiser becomes 128 copies of the fill value. A fill that reads a
+// parameter would be evaluated 128 times where the author wrote it once, which
+// is not what the source says — refused, with the index loop that does say it.
+class Buffer {
+    pub mem : u8[128];
+
+    constructor() {
+    }
+
+    pub fn fill(mut self, v : u8) : void {
+        self.mem = u8[128](v);
+    }
+}
+
+fn main() : i32 {
+    let mut b : Buffer = new Buffer();
+    b.fill(3);
+    return 0;
+}

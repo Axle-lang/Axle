@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// An owned `Shared` rvalue handed straight to a **co-owning** callee must be
+// named, or the caller's own reference is never released. `add` inc's what it
+// stores, so the element carries two counts and only the container's is ever
+// given back: the elements never drop, and the list leaks in a way no read can
+// show.
+//
+// The temporary this pass mints is what carries the caller's count to a scope
+// exit. A borrowing callee leaves the same count to be released there, so the
+// rule is one rule and not two. What is *not* named is an argument whose value
+// already has a destination — a store into a field, whose lvalue owns it and
+// whose store files the acquisition (`oop/l1b_ctor_nested_field_assign` is the
+// sample that holds that half).
+//
+// exit codes:
+//  101 — the elements did not drop (fewer than were added)
+//  102 — more drops than adds (a second releaser appeared)
+
+use std::collections::ArrayList;
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+    }
+
+    drop() {
+        unsafe {
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let mut cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let mut i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+
+    {
+        let mut xs : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
+        xs.add(new shared Guard(cell));
+        xs.add(new shared Guard(cell));
+        xs.add(new shared Guard(cell));
+    }
+
+    let mut seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe { libc_free(cell as ptr); }
+
+    if (seen < 3) { return 101; }
+    if (seen > 3) { return 102; }
+    return 0;
+}

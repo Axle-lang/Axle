@@ -41,7 +41,7 @@ fn test_store_consume_reading_a_buffer_after_a_spliced_ctor_parked_it_emits_e050
 }
 
 fn main() : i32 {
-    let mine : i8[] = malloc<i8>(32);
+    let mut mine : i8[] = malloc<i8>(32);
     mine[0] = 7;
     {
         let w : Wrapper = new Wrapper(mine);
@@ -85,7 +85,7 @@ class Wrapper : Base {
 }
 
 fn main() : i32 {
-    let mine : i8[] = malloc<i8>(32);
+    let mut mine : i8[] = malloc<i8>(32);
     mine[0] = 7;
     {
         let w : Wrapper = new Wrapper(mine);
@@ -119,9 +119,9 @@ fn test_store_consume_reading_a_buffer_after_a_field_store_took_it_emits_e0501()
 }
 
 fn main() : i32 {
-    let mine : i8[] = malloc<i8>(32);
+    let mut mine : i8[] = malloc<i8>(32);
     mine[0] = 7;
-    let h : Holder = new Holder(4);
+    let mut h : Holder = new Holder(4);
     h.w = mine;
     return mine[0] as i32;
 }
@@ -158,7 +158,7 @@ class Wrapper {
 }
 
 fn main() : i32 {
-    let h : Holder = new Holder(8);
+    let mut h : Holder = new Holder(8);
     h.buf[0] = 7;
     {
         let w : Wrapper = new Wrapper(h.buf);
@@ -195,8 +195,8 @@ fn test_store_consume_reading_a_buffer_after_an_element_alias_is_clean() {
 }
 
 fn main() : i32 {
-    let src : Node[] = malloc<Node>(1);
-    let dst : Node[] = malloc<Node>(1);
+    let mut src : Node[] = malloc<Node>(1);
+    let mut dst : Node[] = malloc<Node>(1);
     src[0] = new Node(4);
     dst[0] = src[0];
     return src[0].n + dst[0].n;
@@ -240,9 +240,9 @@ class Spare {
 }
 
 fn main() : i32 {
-    let p : Shared<Leaf> = new shared Leaf(7);
-    let h : Holder = new Holder(p);
-    let s : Spare = new Spare();
+    let mut p : Shared<Leaf> = new shared Leaf(7);
+    let mut h : Holder = new Holder(p);
+    let mut s : Spare = new Spare();
     s.leaf = p;
     return (p.id + h.leaf.id + s.leaf.id) as i32;
 }
@@ -277,8 +277,8 @@ class Board {
 }
 
 fn main() : i32 {
-    let p : Point = Point { x: 3, y: 4 };
-    let b : Board = new Board(p);
+    let mut p : Point = Point { x: 3, y: 4 };
+    let mut b : Board = new Board(p);
     b.place(p);
     b.at = p;
     return p.x + p.y;
@@ -311,9 +311,9 @@ class Wrapper {
 }
 
 fn main() : i32 {
-    let h : Holder = new Holder(8);
+    let mut h : Holder = new Holder(8);
     let w : Wrapper = new Wrapper(h.buf);
-    let n : i32 = 3;
+    let mut n : i32 = 3;
     if (n > 2) {
         return 0;
     }

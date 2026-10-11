@@ -8,6 +8,8 @@ use crate::error::ParseError;
 use crate::messages::{ERR_EXPECTED_FOR_PATTERN, ERR_FOR_PATTERN_EXPECTED_CLOSE};
 use crate::parser::Parser;
 
+use super::variables::VarDeclSite;
+
 impl Parser {
     /// Parse for or foreach loop, optionally carrying a `@vectorize`
     /// hint to attach onto whichever shape the body resolves to.
@@ -223,7 +225,7 @@ impl Parser {
     pub(super) fn parse_for_init(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
         if self.is_variable_decl_start() {
-            let decl = self.parse_variable_decl_inner()?;
+            let decl = self.parse_variable_decl_inner(VarDeclSite::Binding)?;
             Ok(self.make_stmt(
                 StatementKind::VariableDecl(decl),
                 start.merge(self.previous_span()),

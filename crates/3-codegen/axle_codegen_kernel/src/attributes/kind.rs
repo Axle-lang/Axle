@@ -81,6 +81,11 @@ pub enum AttrKind {
     /// LLVM 21 spelling of the retired standalone `nocapture` attribute;
     /// the empty capture set is its integer payload `0`.
     CapturesNone,
+    /// `uwtable` — the function carries an unwind table, so a stack walk can
+    /// step through its frame: what a crash dump needs to name the calls that
+    /// led there, and what a C++ exception crossing an `extern "C"` boundary
+    /// needs to unwind through an Axle frame. Stamped on every definition.
+    Uwtable,
 }
 
 impl AttrKind {
@@ -105,6 +110,7 @@ impl AttrKind {
             AttrKind::ReadonlyParam => "readonly",
             AttrKind::WriteonlyParam => "writeonly",
             AttrKind::CapturesNone => "captures",
+            AttrKind::Uwtable => "uwtable",
         }
     }
 }
@@ -112,14 +118,14 @@ impl AttrKind {
 /// The LLVM kind id `kind` resolves to — the same lookup
 /// [`enum_attr`] builds the attribute from, exposed on its own because
 /// removing an attribute needs the id and not a fresh `Attribute`.
-pub(super) fn enum_kind_id(kind: AttrKind) -> u32 {
+pub(crate) fn enum_kind_id(kind: AttrKind) -> u32 {
     Attribute::get_named_enum_kind_id(kind.spelling())
 }
 
 /// Build the zero-payload enum attribute for `kind` in `context`. The
 /// kind id resolves non-zero for every [`AttrKind`] variant on the pinned
 /// LLVM build, so no fallible / no-op branch exists.
-pub(super) fn enum_attr(context: &Context, kind: AttrKind) -> Attribute {
+pub(crate) fn enum_attr(context: &Context, kind: AttrKind) -> Attribute {
     context.create_enum_attribute(enum_kind_id(kind), 0)
 }
 

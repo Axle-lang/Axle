@@ -4,9 +4,9 @@ use std::collections::HashSet;
 
 fn main() : i32 {
     let s : HashSet<i64> = new HashSet<i64>();
-    let i : i64 = 0;
+    let mut i : i64 = 0;
     while (i < 10) {
-        let j : i64 = 0;
+        let mut j : i64 = 0;
         while (j < 10) {
             s.add(i + j);
             j = j + 1;

@@ -28,7 +28,7 @@ const ROUNDS : i64 = 1000;
 fn main() : i32 {
     // ── The unset lookup: a buffer taken, nothing to put in it ───────
     unsetEnv("AXLE_E2E_NEVER_SET");
-    let i : i64 = 0;
+    let mut i : i64 = 0;
     while (i < ROUNDS) {
         if (getEnv("AXLE_E2E_NEVER_SET").length != 0) { return 1; }
         if (hasEnv("AXLE_E2E_NEVER_SET")) { return 2; }

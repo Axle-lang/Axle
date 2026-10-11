@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository. This file is the
 | Question | Canonical source |
 |---|---|
 | How is the compiler structured? (pipeline, 26 crates, L0–L4, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| How do I write the code? (CONV-001…039, Rust hygiene G-1…G-6) | [.claude/rules/CONVENTIONS.md](.claude/rules/CONVENTIONS.md) |
+| How do I write the code? (CONV-001…039, Rust hygiene G-1…G-7) | [.claude/rules/CONVENTIONS.md](.claude/rules/CONVENTIONS.md) |
 | How do I get to a green PR? (prerequisites, definition of done) | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ---

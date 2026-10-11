@@ -246,10 +246,10 @@ mettre la distinction dans le type (CONV-016).
   announces "Statements whose runtime implementation is pending…", but the
   constructs it names are not pending: `TryCatch` routes to
   `exceptions::lower_try_catch`, `Synchronized` to
-  `synchronized::lower_synchronized`, and the three arms that still return
-  `internal_err` (`TryResources` E0703, `Defer` removed by
-  `drop_insertion`, `NestedItemRef::Type` E0705) are **defence in depth**,
-  each already naming the upstream check that makes it unreachable. The
+  `synchronized::lower_synchronized`, and the two arms that still return
+  `internal_err` (`Defer`, removed by `drop_insertion`; `NestedItemRef::Type`,
+  E0705) are **defence in depth**, each already naming the upstream check that
+  makes it unreachable. The
   header contradicts the six lines under it; rewrite it to say the arms are
   depth, not a pending implementation.
 - **Raw-cast triage not done.** The bulk of `as usize` is the benign
@@ -619,16 +619,38 @@ d'écrasement par `element_reclaim::insert_reclaim_and_mark_moves` sous le
 gate public-mutator.
 
 Ce qui manque — la généralisation à l'élément owned-class (`HeapOwned<U>[]`).
-`ArrayElementCleanup::classify` / `DtorThenFree` sont déjà génériques, mais un
-backing field owned-class n'est ni stampé (pas d'équivalent
-`owned_string_array_fields`) ni consommé : `store_disposition` classe
-`HeapOwned<User(_)>` en consume-only **sans reclaim** (une classe sans dtor n'a
-rien à libérer per-slot ; un `free` non-apparié corromprait). Fermer ça = un
-stamp de backing owned-class + consommation `synth_dtor`
-(`DtorThenFree`/`free`) + retrait du gate d'instance. Ce dernier rend le
-double-free d'alias non-représentable et exige une validation drop-counter sur
-arbre propre — même machinerie (`drop_insertion::field_store` / `synth_dtor` / codegen
-`array_free`) que le résidu rehash-before-grow ci-dessous.
+Le store d'écrasement et le retrait de slot la portent déjà :
+`slot_ownership::classify` rend `Moved(Some(DtorThenFree))` pour une classe qui
+déclare un destructeur ou porte un champ heap, donc `store_disposition` émet le
+`ReclaimSlot` et `resolve_slot_releases` remplit le `releaseSlot` du source — et
+les deux atteignent désormais un store écrit en **position de valeur de bloc**
+(`{ data[i] = v }`, la forme d'`ArrayList.set`, qui échappait à un walker keyé sur
+une forme d'instruction). Pas de stamp de backing à ajouter non plus :
+`synth_dtor` classe un champ `T[]` depuis le champ lui-même. Ce qui reste avant
+de retirer le gate d'instance : la garantie de propriété unique côté appelant
+(`container_acquire` ne détache qu'un `string`), la longueur balayée par le
+destructeur (ci-dessous) et une surface de lecture qui ne rend pas un slot que la
+collection possède. Le retrait rend le double-free d'alias non-représentable et
+exige une validation drop-counter sur arbre propre.
+
+**Sortie d'élément : `pop` est réparé, `removeAt` reste.** `insert_return_incs`
+écarte un `Local` retourné (« a returned local is already the caller's ») — vrai
+d'une valeur construite dans la fonction, faux d'un élément **retiré du
+stockage**. `pop` rendait donc l'élément sans référence alors que le slot laissé
+derrière reste relâché par le destructeur : sur `ArrayList<Shared<T>>` c'est un
+`shared refcount: strong count underflow` (abort) sur un `pop` ordinaire. Il lit
+maintenant le slot dans son `return`, ce qui fait de la valeur un alias du
+stockage et fait émettre l'inc. `removeAt` échappe à la même règle : il prend
+l'élément dans un local **avant** de réallouer, et le nouveau buffer ne le
+contient plus, donc le `return` ne peut pas être une lecture du slot ; mesuré sur
+E0604 levé (`ArrayList<Guard>`, `Guard.drop()` incrémente une cellule partagée),
+il laisse **0** destructeur — la référence du conteneur part avec le buffer
+abandonné, que `free_array` libère nu, et le receveur n'émet rien. `get(0)` lit 1
+et n'est sain que parce que le receveur n'émet **rien**. Le balayage pleine
+capacité reste : deux éléments puis `clear()` → **2** destructeurs, donc il lit la
+longueur du buffer et non `len`. Fermer `removeAt` demande soit de borner le
+balayage (`0..len`), soit d'inc le local explicitement ; les deux moitiés se
+ferment ensemble ou pas du tout.
 
 **Le résidu rehash-before-grow.** `ArrayList`/`HashMap`/`HashSet<Shared<U>>`
 add/get/iterate/grow/rehash/set/removeAt sont sains

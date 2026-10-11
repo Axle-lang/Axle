@@ -355,6 +355,23 @@ a lambda that captures nothing. Three things make one word impossible, and
 each says so in its own way (**E0748**): the function captures, it can
 throw, or it is `async`.
 
+A thin slot may also be left with **no** function. `null` takes the thin
+type directly — "no function" is the zero word — so a callback field can be
+declared, initialised to `null`, cleared with `null`, and tested against
+`null`, all without `unsafe`:
+
+```axle
+struct Dispatch { pCreateBuffer : extern "C" (i64, ptr, ptr, ptr) => i32; }
+
+let mut table = Dispatch { pCreateBuffer: null };
+if (table.pCreateBuffer == null) { /* not loaded yet */ }
+table.pCreateBuffer = createBuffer;    // a named fn degrades
+```
+
+That is what a C dispatch table is: a record of callbacks a loader fills in
+later, where an entry may stay unset. The `unsafe` is owed only by the
+`ptr` ↔ thin-fn cast below, where an address *is* being made callable.
+
 The reverse — a runtime address made callable — is a cast, and `unsafe`,
 because nothing about it can be checked:
 

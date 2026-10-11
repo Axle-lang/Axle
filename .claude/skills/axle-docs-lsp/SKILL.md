@@ -22,7 +22,7 @@ type, scope, overload, ownership and exception decision originates in
 - @.claude/docs/lsp/hover.md — the two-step cursor resolution and the up-to-three markdown blocks it assembles.
 - @.claude/docs/lsp/identifier-spans.md — how position-dependent handlers refer to just the identifier part of a node.
 - @.claude/docs/lsp/doc-comments.md — both documentation syntaxes recovered from source rather than carried on the HIR, and why.
-- @.claude/docs/lsp/lints.md — the editor-only diagnostics (`axle.unused`, `axle.prefer-const`) computed from HIR outside the sema diagnostic stream.
+- @.claude/docs/lsp/lints.md — the editor-only diagnostics (`axle.unused`, `axle.unused-mut`) computed from HIR outside the sema diagnostic stream.
 
 ## Project and client
 

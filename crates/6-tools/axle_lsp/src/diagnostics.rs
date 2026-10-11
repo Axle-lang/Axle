@@ -105,7 +105,7 @@ pub fn collect_for_source(report: &AnalysisReport, source: SourceId) -> Vec<Diag
             out.push(semantic_to_diagnostic(e, report));
         }
     }
-    // Editor lints (unused / prefer-const) — only when sema succeeded, so
+    // Editor lints (unused / unused-`mut`) — only when sema succeeded, so
     // the usage walk runs on a well-formed HIR.
     if let Some(analysis) = &report.analysis {
         for lint in lints::collect(&analysis.hir, source) {

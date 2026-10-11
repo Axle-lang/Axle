@@ -37,9 +37,6 @@ fn test_variable_decl() {
         var_type: Some(AxleType::I32),
         initializer: None,
         mutability: Mutability::Mutable,
-        is_shared: false,
-        is_atomic: false,
-        is_volatile: false,
         span: Span::dummy(),
     };
     assert_eq!(var.name, "x");
@@ -142,8 +139,8 @@ fn test_enum_decl() {
 #[test]
 fn test_mutability_variants() {
     assert_eq!(Mutability::Mutable, Mutability::Mutable);
-    assert_eq!(Mutability::Const, Mutability::Const);
-    assert_ne!(Mutability::Const, Mutability::Mutable);
+    assert_eq!(Mutability::Immutable, Mutability::Immutable);
+    assert_ne!(Mutability::Immutable, Mutability::Mutable);
 }
 
 #[test]

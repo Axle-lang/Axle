@@ -5,10 +5,10 @@ fn digit_signature(n : i32) : i32 {
     // Encode the multiset of digits as sum of 11^digit. Two numbers
     // share a signature iff they share digit multisets (within int range
     // for our search bounds).
-    let sig : i32 = 0;
+    let mut sig : i32 = 0;
     while (n > 0) {
         let d : i32 = n % 10;
-        let pow : i32 = 1;
+        let mut pow : i32 = 1;
         for (i of 0..d) {
             pow = pow * 11;
         }
@@ -19,7 +19,7 @@ fn digit_signature(n : i32) : i32 {
 }
 
 fn main() : void {
-    let x : i32 = 1;
+    let mut x : i32 = 1;
     while (true) {
         let s : i32 = digit_signature(x);
         if (digit_signature(2 * x) == s

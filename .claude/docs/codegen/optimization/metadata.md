@@ -205,7 +205,15 @@ leading `__type_id` header for a `Tagged` class, a trailing tag for a
 throwable, and no tag slot at all for a `Tagless` one (so "no header" is
 never read as "trailing tag", which would make every tagless class expect
 one slot too many and fall back to the flat scheme);
-offsets come from the same `TargetData` oracle the field GEPs use. Any inline-aggregate field (SIMD `Vec`, static array, tuple,
+offsets come from the same `TargetData` oracle the field GEPs use, and every
+descriptor is written at the slot the layout **placed** its field in — leaf and
+offset alike, through `ProgramCodegen::phys_field_index`, the one
+logical→physical door the field GEPs also go through. The layout packs a type's
+fields by descending alignment, so placement is a permutation of the declaration
+order and the two lists differ the moment a field moves: pairing a physical
+offset with the declaration-order field would tag a slot with a type that is not
+there, and LLVM would then prove a read disjoint from the very write it aliases.
+Any inline-aggregate field (SIMD `Vec`, static array, tuple,
 `Range`, tagged `Nullable<scalar>`, inline user struct) makes the whole
 struct opt back to the flat scheme, so a whole-aggregate access is never
 falsely disjoined from a field access. Value structs are held in SSA

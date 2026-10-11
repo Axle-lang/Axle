@@ -507,7 +507,7 @@ mod tests {
                 name: "r".into(),
                 ty: HirType::I64,
                 init: Some(node(HirExprKind::SelfExpr)),
-                mutability: Mutability::Const,
+                mutability: Mutability::Immutable,
             }),
             Span::dummy(),
         );
@@ -542,7 +542,7 @@ mod tests {
                     name: format!("v{dst}"),
                     ty: HirType::I64,
                     init: Some(init),
-                    mutability: Mutability::Const,
+                    mutability: Mutability::Immutable,
                 }),
                 Span::dummy(),
             )
@@ -554,7 +554,7 @@ mod tests {
         let aliases = self_alias_locals(&body);
         assert!(
             aliases.contains(&8),
-            "`let s = r` inherits `r`'s self-alias"
+            "`let mut s = r` inherits `r`'s self-alias"
         );
         assert!(contains_field_barrier(&self_alias_call(local(8)), &aliases));
     }

@@ -62,7 +62,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     // Coerce to the slot width before store — sema accepts narrower
     // initialisers for wider slots (e.g. `let n : i64 = i32_param`),
     // but LLVM `store` needs an exact-width match.
-    let v = coerce_numeric(cg, v, target_ty)?;
+    let v = coerce_numeric(cg, v, &value.ty, target_ty)?;
     // Widen `Bool` to its array storage shape (i8) when writing to an
     // array element so LLVM sees consecutive byte-wide stores and can
     // vectorise / memset / memcpy them.
@@ -121,8 +121,8 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     }
     let rhs = cg.lower_expr(value)?;
     let combined = match op {
-        CompoundOp::Arith(a) => apply_arith_op(cg, a, current, rhs, result_ty)?,
-        CompoundOp::Bit(b) => apply_bit_op(cg, b, current, rhs, result_ty)?,
+        CompoundOp::Arith(a) => apply_arith_op(cg, a, current, rhs, &value.ty, result_ty)?,
+        CompoundOp::Bit(b) => apply_bit_op(cg, b, current, rhs, &value.ty, result_ty)?,
     };
     // Widen the result back to the storage shape (i1 → i8 for `bool[]`)
     // before the store so the byte-wide slot is fully written; the
@@ -156,6 +156,7 @@ fn apply_bit_op<'ctx, 'hir>(
     op: BitOp,
     lhs: Value<'ctx>,
     rhs: Value<'ctx>,
+    rhs_ty: &HirType,
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     // `coerce_numeric` is a no-op on `Vec` and the integer extractions below
@@ -165,8 +166,8 @@ fn apply_bit_op<'ctx, 'hir>(
         let reading = Signedness::from_signed(result_ty.scalar_signedness().is_signed());
         return ops::bit_vector(cg, op, lhs, rhs, reading);
     }
-    let lhs = coerce_numeric(cg, lhs, result_ty)?;
-    let rhs = coerce_numeric(cg, rhs, result_ty)?;
+    let lhs = coerce_numeric(cg, lhs, result_ty, result_ty)?;
+    let rhs = coerce_numeric(cg, rhs, rhs_ty, result_ty)?;
     // Defence in depth: sema's compound bitwise gate rejects non-integer
     // operands (E0001), so both sides are integers here. Extract through the
     // typed guard so a narrowing that assumed the kind could not crash the
@@ -213,6 +214,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     op: ArithOp,
     lhs: Value<'ctx>,
     rhs: Value<'ctx>,
+    rhs_ty: &HirType,
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     // SIMD compound (`v += w`, `v /= w`): route through the shared vector path so
@@ -222,8 +224,8 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     if let HirType::Vec { elem, .. } = result_ty {
         return ops::arith_vector(cg, op, lhs, rhs, elem.scalar_signedness());
     }
-    let lhs = coerce_numeric(cg, lhs, result_ty)?;
-    let rhs = coerce_numeric(cg, rhs, result_ty)?;
+    let lhs = coerce_numeric(cg, lhs, result_ty, result_ty)?;
+    let rhs = coerce_numeric(cg, rhs, rhs_ty, result_ty)?;
     if result_ty.is_float() {
         // Delegate to the standalone float path so the divisor-zero
         // guard (and FpMode stamping) fires on compound `x /= y` too;

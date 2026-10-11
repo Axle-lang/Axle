@@ -37,19 +37,24 @@
 //! element (via [`HirStmtKind::ReclaimSlot`]) before the store, and stamps the
 //! source parameter `ContainerMove::Consumes` for a move-in owned `string` element,
 //! so a use-after-move fires E0501. A null slot is a no-op drop. An owned-class
-//! element (`HeapOwned<User(_)>`) is `Consumes`-stamped too but carries **no**
-//! reclaim — a plain class has no destructor, so nothing frees it and an unmatched
-//! per-slot free would corrupt; the consume stamp alone keeps a moved-in
-//! `new Class()` heap-resident, else a loop-local instance is stack-promoted and
-//! every stored element aliases one reused frame slot.
+//! element (`HeapOwned<User(_)>`) is `Consumes`-stamped as well and owes whatever
+//! its own classification says — `DtorThenFree` when it declares a destructor or
+//! carries a heap field, nothing when it owns nothing, an unmatched per-slot free
+//! being a corruption. The consume stamp keeps a moved-in `new Class()`
+//! heap-resident, else a loop-local instance is stack-promoted and every stored
+//! element aliases one reused frame slot.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite, HirVisit};
+use axle_diagnostics::Span;
+use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite, HirVisit};
 use axle_hir::{
-    ArraySize, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirField, HirLValue,
-    HirStmt, HirStmtKind, HirType, MethodId, NodeBuilder, NodeIdAllocator, TypeId,
+    ArraySize, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirField, HirFunction,
+    HirLValue, HirStmt, HirStmtKind, HirType, LocalId, MethodId, NodeBuilder, NodeIdAllocator,
+    TypeId,
 };
+
+use axle_hir_facts::ownership::rc;
 
 use crate::hir_builder::ctx::LowerCtx;
 
@@ -226,19 +231,137 @@ impl NodeBuilder for IncWalker<'_> {
 }
 
 impl HirStmtRewrite for IncWalker<'_> {
-    fn rewrite_block(&mut self, block: &mut HirBlock) {
-        walk_block_rewrite(self, block);
-    }
-
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         if let HirStmtKind::Expression(e) = &stmt.kind {
             if let HirExprKind::Assign(a) = &e.kind {
-                if matches!(a.target, HirLValue::Index { .. }) {
-                    if let Some(src) = Self::co_owning_param(&a.value) {
-                        let inc = self.mk_inc_stmt(src, stmt.span);
-                        out.push(inc);
-                    }
-                }
+                self.place_inc(&a.target, &a.value, stmt.span, out);
+            }
+        }
+        walk_stmt_rewrite(self, stmt, out);
+    }
+
+    /// The store shape reached in a block's **value position** (`{ data[i] = v }`)
+    /// is not a statement, so the statement walk never sees it and its inc would
+    /// be skipped — the element would be stored under-counted. Prepending to the
+    /// statements the value expression follows is the order a statement-position
+    /// store gets.
+    fn rewrite_block_result(&mut self, block: &mut HirBlock) {
+        let span = block.span;
+        let mut out = Vec::new();
+        if let Some(result) = block.result.as_ref() {
+            if let HirExprKind::Assign(a) = &result.kind {
+                self.place_inc(&a.target, &a.value, span, &mut out);
+            }
+        }
+        block.stmts.append(&mut out);
+    }
+}
+
+impl IncWalker<'_> {
+    /// Prepend the inc a `self.<arr>[i] = <param>` store of a co-owning element
+    /// owes, when the store has that shape at all.
+    fn place_inc(
+        &mut self,
+        target: &HirLValue,
+        value: &HirExpr,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) {
+        if !matches!(target, HirLValue::Index { .. }) {
+            return;
+        }
+        let Some(src) = Self::co_owning_param(value) else {
+            return;
+        };
+        let inc = self.mk_inc_stmt(src, span);
+        out.push(inc);
+    }
+}
+
+/// Prefix every `return` of a **strong `Shared` projection** with the
+/// `RefcountInc` that makes the value the caller receives a co-owner of its
+/// own — the return half of the pairing [`insert_element_incs`] writes for a
+/// store.
+///
+/// A carried body was concluded by the stdlib build, where the element was
+/// `TypeParam`, so `refcount_balance::return_co_own_inc`'s gate
+/// (`is_inc_balanced_shared`) answered false and no inc was ever written; and
+/// `refcount_balance` skips a carried body, so the decision is never retaken.
+/// The clone is where the element is concrete, so it is the clone that gets
+/// the inc — the same reason the two element passes beside it run at all.
+///
+/// The rule is `return_co_own_inc`'s, verbatim: a balanced-strong `Shared`
+/// whose source resolves to a pure projection, and not to a bare `Local` (a
+/// returned local is already the caller's). Deliberately **not** gated on the
+/// internal-helper test that guards the store passes: a store inside a rehash
+/// helper is a move, but a helper that *returns* a stored element hands a
+/// reference out like any other reader.
+pub(super) fn insert_return_incs(new_fn: &mut HirFunction, ids: &mut NodeIdAllocator) {
+    let local_tys: HashMap<LocalId, HirType> =
+        new_fn.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
+    let mut walker = ReturnIncWalker { ids, local_tys };
+    walker.rewrite_block(&mut new_fn.body);
+}
+
+struct ReturnIncWalker<'a> {
+    ids: &'a mut NodeIdAllocator,
+    local_tys: HashMap<LocalId, HirType>,
+}
+
+impl ReturnIncWalker<'_> {
+    /// The inc a `return value` owes, or `None` when it owes none.
+    fn return_inc(&mut self, value: &HirExpr, span: Span) -> Option<HirStmt> {
+        if !rc::is_inc_balanced_shared(&value.ty) {
+            return None;
+        }
+        let rc::RcInitSource::AliasIncDue(src) = rc::classify_init(value, &self.local_tys) else {
+            return None;
+        };
+        if matches!(src.kind, HirExprKind::Local(_)) {
+            return None;
+        }
+        let class_id = src.ty.peel_class_id();
+        let mut inner = src.clone();
+        axle_hir::refresh_subtree_ids(&mut inner, self.ids);
+        let inc = self.build_expr(
+            span,
+            HirType::Unit,
+            HirExprKind::RefcountInc {
+                nullability: Default::default(),
+                class_id,
+                inner: Box::new(inner),
+                atomicity: Default::default(),
+            },
+        );
+        Some(HirStmt::new(HirStmtKind::Expression(inc), span))
+    }
+}
+
+impl NodeBuilder for ReturnIncWalker<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
+}
+
+impl HirStmtRewrite for ReturnIncWalker<'_> {
+    /// The block's own result is a return in value position and is not a
+    /// `HirStmt`, so the statement walk never sees it; the inc goes last, which
+    /// is where the result is evaluated from.
+    fn rewrite_block_result(&mut self, block: &mut HirBlock) {
+        let span = block.span;
+        let inc = match block.result.as_ref() {
+            Some(result) => self.return_inc(result, span),
+            None => None,
+        };
+        if let Some(inc) = inc {
+            block.stmts.push(inc);
+        }
+    }
+
+    fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
+        if let HirStmtKind::Return(Some(value)) = &stmt.kind {
+            if let Some(inc) = self.return_inc(value, stmt.span) {
+                out.push(inc);
             }
         }
         walk_stmt_rewrite(self, stmt, out);

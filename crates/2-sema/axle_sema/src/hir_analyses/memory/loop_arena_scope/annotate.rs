@@ -82,7 +82,6 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
         | HirStmtKind::Break
         | HirStmtKind::Continue
         | HirStmtKind::Throw(_)
-        | HirStmtKind::TryResources(_)
         | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }

@@ -15,8 +15,9 @@ section covers it.
 
 | Keyword / construct | Documented in |
 |---|---|
-| `let` (mutable binding) | [Language tour → Variables](./tour.md#variables) |
-| `const` (immutable binding) | [Language tour → Variables](./tour.md#variables) |
+| `let` (immutable binding) | [Language tour → Variables](./tour.md#variables) |
+| `let mut` (writable binding) | [Language tour → Variables](./tour.md#variables) |
+| `const` (file-scope constant) | [Language tour → Variables](./tour.md#variables) |
 | `fn` (free function) | [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
 | `class` / `trait` | [Language tour → Top-level declarations](./tour.md#top-level-declarations) · [OOP recipe](../recipes/oop.md) |
 | `class Foo : Base, Trait` (unified supertype list) | [OOP recipe → Unified class header](../recipes/oop.md#unified-class-header--class-foo--base-trait) |
@@ -166,7 +167,7 @@ section covers it.
 | `E0745` | Argument label not matching the parameter at its position | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0747` | `..base` of the wrong struct type | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0601` | Generic bound not satisfied at instantiation site | [Generics and traits → bounds](./generics-and-traits.md#generic-bounds--t--a--b) |
-| `E0700`–`E0705` | Unimplemented features (async lambda, `async { … }` block, try-with-resources, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0700`–`E0705` | Unimplemented features (async lambda, `async { … }` block, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |
 | `E0708` | `getUnchecked` / `setUnchecked`, or an unchecked word access, outside an `unsafe { }` block | [FFI — unchecked array access](../interop/ffi.md) |
 | `E0763` | A word access whose buffer is not a byte-array variable or field | [FFI — word access](../interop/ffi.md) |

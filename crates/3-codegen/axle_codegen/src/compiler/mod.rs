@@ -98,14 +98,21 @@ pub struct Compiler {
     /// it off so they stay PIC.
     final_exe: bool,
     /// Explicit `"target-cpu"` override from `--target-cpu`. When
-    /// `Some`, it wins over the host-tuned default at every emit path
-    /// (stamped as a per-fn attribute and handed to the pass machine).
-    /// `None` keeps the host-tuned-or-generic default that guards
-    /// cross-compile safety and bitcode reproducibility.
+    /// `Some`, it names the CPU axis and wins over the default at every emit
+    /// path (stamped as a per-fn attribute and handed to the pass machine).
+    /// `None` keeps the default — the effective target's portable baseline, or
+    /// the host CPU under [`Compiler::with_native_tuning`].
     target_cpu: Option<String>,
     /// Explicit `"target-features"` override from `--target-features`,
     /// paired with [`Compiler::target_cpu`].
     target_features: Option<String>,
+    /// Intent bit: this build asked, explicitly, to tune for the machine it is
+    /// running on (`--target-cpu native`). Off by default, so an ordinary build
+    /// gets the effective target's portable baseline
+    /// ([`axle_codegen_kernel::machine::baseline_cpu`]) rather than the host
+    /// CPU. Read through [`Compiler::host_tuning`]; a cross-compile target
+    /// still refuses it, because the host's features are not the target's.
+    native_tuning: bool,
     /// Intent bit: this build counts its allocations. Redirects the linked
     /// module's allocator declarations onto the runtime's counting stand-ins
     /// (see `alloc_stats`), which then
@@ -151,6 +158,7 @@ impl Compiler {
             final_exe: false,
             target_cpu: None,
             target_features: None,
+            native_tuning: false,
             alloc_stats: false,
             profile: false,
             codegen_units: None,
@@ -333,15 +341,28 @@ impl Compiler {
 
     /// Set the explicit `"target-cpu"` / `"target-features"` overrides —
     /// the `--target-cpu` / `--target-features` passthrough. Each axis
-    /// is independent: a features-only override keeps the generic CPU
-    /// with the requested feature set. When either is `Some`, the
-    /// override wins over the host-tuned default on every emit path;
-    /// both `None` (the default) preserves the host-tuned-or-generic
-    /// behaviour that guards cross-compile safety and bitcode
-    /// reproducibility.
+    /// is independent: an explicit `--target-cpu` wins the CPU axis
+    /// outright, and an explicit `--target-features` wins the feature
+    /// axis, each falling back to the build's default
+    /// ([`Compiler::with_native_tuning`]) on the axis it does not name.
+    /// Both `None` (the default) leaves the whole pair to that default.
     pub fn with_target_cpu_attrs(mut self, cpu: Option<String>, features: Option<String>) -> Self {
         self.target_cpu = cpu;
         self.target_features = features;
+        self
+    }
+
+    /// Tune this build for the machine the compiler is running on — the
+    /// `--target-cpu native` request, resolved by the CLI.
+    ///
+    /// Off by default: an ordinary build gets the effective target's portable
+    /// baseline ([`axle_codegen_kernel::machine::baseline_cpu`]) at every
+    /// optimisation level, so a binary built at `-O2` on one machine still runs
+    /// on another. On, [`Compiler::effective_cpu_attrs`] answers the host CPU +
+    /// feature pair on a host target, and the baseline on a cross-compile
+    /// target where the host's features do not apply.
+    pub fn with_native_tuning(mut self, on: bool) -> Self {
+        self.native_tuning = on;
         self
     }
 

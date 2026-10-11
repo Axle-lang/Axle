@@ -11,13 +11,13 @@
 // integration tests.
 
 fn main() : i32 {
-    let a = malloc<i64>(4);
+    let mut a = malloc<i64>(4);
     a[0] = 1;
     let b = a;
 
-    let c = malloc<i64>(4);
+    let mut c = malloc<i64>(4);
     c[0] = 2;
-    let d = malloc<i64>(4);
+    let mut d = malloc<i64>(4);
     d[0] = 3;
 
     a = c;

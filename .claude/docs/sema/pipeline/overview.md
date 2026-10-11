@@ -130,7 +130,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    nullable_repr::check     — E0001 (owning `T | null`)    │
 │    extern_layout::check     — E0749 / E0750                │
 │    catalogued_import::check — E0764                        │
-│    unsupported_features::check  — E0700/E0701/E0703/E0705/ │
+│    unsupported_features::check  — E0700/E0701/E0705/       │
 │                                   E0710-E0713              │
 │    aggregate_equality::check — E0761                       │
 │    allocation_count::check  — E0762                        │
@@ -153,7 +153,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    → peephole_cleanup → safe_field_narrow → licm → cse     │
 │    → dce → branch_outline → uninit_alloc → monotonic_break │
 │    → auto_vectorize → gather_prefetch → strength_reduce    │
-│    → slot_class                                            │
+│    → ptr_offset → slot_class                                │
 ├────────────────────────────────────────────────────────────┤
 │ 5. Analyses (hir_analyses::run_all over the                │
 │    hir_analyses/schedule.rs table), in this order          │

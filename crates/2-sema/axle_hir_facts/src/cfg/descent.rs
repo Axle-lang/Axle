@@ -202,16 +202,14 @@ impl<D: Descend> Descent<'_, D> {
             }
             // Control flow this descent does not model. `defer` runs its block
             // at every exit of the enclosing scope, and `try`-with-resources
-            // wraps one in an implicit handler; wiring either as a leaf would
+            // wraps one in an implicit handler; wiring a `defer` as a leaf would
             // claim a straight line where there are edges, which is the
             // direction that proves too much. No wildcard follows: a new
             // `HirStmtKind` breaks this match instead of joining them silently.
             // `Error` joins them for a different reason: it is a statement
             // lowering could not build, so there is no control flow to model
             // and the program is already being rejected.
-            HirStmtKind::Defer(_) | HirStmtKind::TryResources(_) | HirStmtKind::Error => {
-                self.bail()
-            }
+            HirStmtKind::Defer(_) | HirStmtKind::Error => self.bail(),
         }
     }
 
@@ -464,7 +462,7 @@ mod tests {
     #[test]
     fn test_descend_joins_both_branch_arms_and_neither_dominates_the_join() {
         let cfg = cfg_of(
-            "fn probe(c : bool, a : i64) : i64 {\n    let r : i64 = a;\n    if (c) {\n        r = a + 1;\n    } else {\n        r = a + 2;\n    }\n    return r;\n}\n",
+            "fn probe(c : bool, a : i64) : i64 {\n    let mut r : i64 = a;\n    if (c) {\n        r = a + 1;\n    } else {\n        r = a + 2;\n    }\n    return r;\n}\n",
         )
         .expect("modellable");
         let join = first_join(&cfg).expect("the two arms meet");
@@ -483,7 +481,7 @@ mod tests {
     #[test]
     fn test_descend_closes_a_while_loop_with_a_back_edge() {
         let cfg = cfg_of(
-            "fn probe(n : i64) : i64 {\n    let i : i64 = 0;\n    while (i < n) {\n        i = i + 1;\n    }\n    return i;\n}\n",
+            "fn probe(n : i64) : i64 {\n    let mut i : i64 = 0;\n    while (i < n) {\n        i = i + 1;\n    }\n    return i;\n}\n",
         )
         .expect("modellable");
         assert!(
@@ -504,7 +502,7 @@ mod tests {
     #[test]
     fn test_descend_does_not_let_a_do_while_body_dominate_what_follows() {
         let cfg = cfg_of(
-            "fn probe(n : i64) : i64 {\n    let i : i64 = 0;\n    do {\n        i = i + 1;\n    } while (i < n);\n    return i;\n}\n",
+            "fn probe(n : i64) : i64 {\n    let mut i : i64 = 0;\n    do {\n        i = i + 1;\n    } while (i < n);\n    return i;\n}\n",
         )
         .expect("modellable");
         let header = *cfg.headers().first().expect("a loop header");
@@ -530,7 +528,7 @@ mod tests {
     #[test]
     fn test_descend_places_a_for_init_before_the_header() {
         let cfg = cfg_of(
-            "fn probe(n : i64) : i64 {\n    let total : i64 = 0;\n    for (let i : i64 = 0; i < n; i = i + 1) {\n        total = total + i;\n    }\n    return total;\n}\n",
+            "fn probe(n : i64) : i64 {\n    let mut total : i64 = 0;\n    for (let mut i : i64 = 0; i < n; i = i + 1) {\n        total = total + i;\n    }\n    return total;\n}\n",
         )
         .expect("modellable");
         let header = *cfg.headers().first().expect("a loop header");
@@ -548,7 +546,7 @@ mod tests {
     #[test]
     fn test_descend_does_not_let_the_try_body_dominate_the_handler() {
         let cfg = cfg_of(
-            "fn boom(a : i64) : i64 ! IllegalStateException {\n    if (a < 0) {\n        throw IllegalStateException(\"neg\");\n    }\n    return a;\n}\nfn probe(a : i64) : i64 {\n    let r : i64 = a;\n    try {\n        r = boom(a);\n        r = r + 1;\n    } catch e : IllegalStateException {\n        r = 0;\n    }\n    return r;\n}\n",
+            "fn boom(a : i64) : i64 ! IllegalStateException {\n    if (a < 0) {\n        throw IllegalStateException(\"neg\");\n    }\n    return a;\n}\nfn probe(a : i64) : i64 {\n    let mut r : i64 = a;\n    try {\n        r = boom(a);\n        r = r + 1;\n    } catch e : IllegalStateException {\n        r = 0;\n    }\n    return r;\n}\n",
         )
         .expect("modellable");
         let join = first_join(&cfg).expect("the two paths meet");
@@ -567,7 +565,7 @@ mod tests {
     #[test]
     fn test_descend_puts_finally_after_the_join_of_both_paths() {
         let cfg = cfg_of(
-            "fn boom(a : i64) : i64 ! IllegalStateException {\n    if (a < 0) {\n        throw IllegalStateException(\"neg\");\n    }\n    return a;\n}\nfn probe(a : i64) : i64 {\n    let r : i64 = a;\n    try {\n        r = boom(a);\n    } catch e : IllegalStateException {\n        r = 0;\n    } finally {\n        r = r + 5;\n    }\n    return r;\n}\n",
+            "fn boom(a : i64) : i64 ! IllegalStateException {\n    if (a < 0) {\n        throw IllegalStateException(\"neg\");\n    }\n    return a;\n}\nfn probe(a : i64) : i64 {\n    let mut r : i64 = a;\n    try {\n        r = boom(a);\n    } catch e : IllegalStateException {\n        r = 0;\n    } finally {\n        r = r + 5;\n    }\n    return r;\n}\n",
         )
         .expect("modellable");
         let join = first_join(&cfg).expect("both paths join");
@@ -585,7 +583,7 @@ mod tests {
     #[test]
     fn test_descend_bails_the_whole_body_on_a_refused_statement() {
         let hir = analyze_code(
-            "fn probe(n : i64) : i64 {\n    let i : i64 = 0;\n    while (i < n) {\n        i = i + 1;\n    }\n    return i;\n}\n",
+            "fn probe(n : i64) : i64 {\n    let mut i : i64 = 0;\n    while (i < n) {\n        i = i + 1;\n    }\n    return i;\n}\n",
         )
         .expect("compiles");
         let f = hir
@@ -608,7 +606,7 @@ mod tests {
     #[test]
     fn test_descend_wires_break_and_continue_without_losing_the_loop() {
         let cfg = cfg_of(
-            "fn probe(n : i64) : i64 {\n    let i : i64 = 0;\n    while (i < n) {\n        i = i + 1;\n        if (i > 3) {\n            break;\n        }\n        continue;\n    }\n    return i;\n}\n",
+            "fn probe(n : i64) : i64 {\n    let mut i : i64 = 0;\n    while (i < n) {\n        i = i + 1;\n        if (i > 3) {\n            break;\n        }\n        continue;\n    }\n    return i;\n}\n",
         )
         .expect("modellable");
         assert!(
@@ -630,10 +628,10 @@ mod tests {
     #[test]
     fn test_descend_flattens_a_nested_block_into_its_enclosing_chain() {
         let flat =
-            cfg_of("fn probe(a : i64) : i64 {\n    let r : i64 = a + 1;\n    return r;\n}\n")
+            cfg_of("fn probe(a : i64) : i64 {\n    let mut r : i64 = a + 1;\n    return r;\n}\n")
                 .expect("modellable");
         let nested = cfg_of(
-            "fn probe(a : i64) : i64 {\n    let r : i64 = a;\n    {\n        r = a + 1;\n    }\n    return r;\n}\n",
+            "fn probe(a : i64) : i64 {\n    let mut r : i64 = a;\n    {\n        r = a + 1;\n    }\n    return r;\n}\n",
         )
         .expect("modellable");
         assert!(

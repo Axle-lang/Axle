@@ -169,9 +169,16 @@ A bare `use` is left alone — it brings a name into this file's scope and says
 nothing about what the crate hands on, which is the whole distinction `pub`
 draws here.
 
-A `pub use` of a **global** re-exports it like any other item: a `const`
-or type-first variable carries its slot into the export table, so a
-dependent's `use` binds the declaring crate's own storage.
+**Every kind of item the export table carries is handed on**, because a
+re-export is not a second mechanism: what a crate publishes is one table, and
+the name a dependent resolves is the same name whether the crate declared it or
+imported it. So a re-exported **function**, **type** and top-level **constant**
+all cross the boundary, and a re-exported class carries its `pub static` fields
+with it exactly as a direct import does (`Flags::RESIZABLE` works through the
+façade). A `pub use` of a global binds the declaring crate's own slot.
+
+A **module** is the one leaf that exports nothing: the table is keyed by bare
+name and has no namespace, so `pub use crate::math;` re-exports no member.
 
 ## A path may resolve to a per-backend file
 

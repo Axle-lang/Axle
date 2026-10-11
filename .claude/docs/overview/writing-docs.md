@@ -60,7 +60,7 @@ Both are enumerated with the rest under
 
 ## See also
 
-- [`doc-integrity.md`](doc-integrity.md) — the duty, the five checks and what
+- [`doc-integrity.md`](doc-integrity.md) — the duty, the checks and what
   each decides, the exception file, the mesh and coverage readings.
 - [`../README.md`](../README.md) — the tree index, its reading order, and the
   status convention.

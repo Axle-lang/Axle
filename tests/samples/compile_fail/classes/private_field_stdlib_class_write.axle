@@ -9,7 +9,7 @@
 use std::text::StringBuilder;
 
 fn main() : i32 {
-    let sb : StringBuilder = new StringBuilder();
+    let mut sb : StringBuilder = new StringBuilder();
     sb.cap = 999999;
     return 0;
 }

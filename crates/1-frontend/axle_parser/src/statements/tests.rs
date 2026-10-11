@@ -39,7 +39,7 @@ mod tests {
 
         use crate::Parser;
 
-        let source = "for (let i : i32 = 0; i < 10; i++) { }";
+        let source = "for (let mut i : i32 = 0; i < 10; i++) { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -66,31 +66,86 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_let_mut_rejected() {
+    fn test_parse_let_mut_is_writable() {
+        use axle_ast::{Mutability, StatementKind};
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
 
-        // A `let` binding is already mutable, so `let mut x` is rejected at
-        // parse time — `mut` is only a parameter-ownership prefix.
+        // `let mut x` is the writable spelling; `mut` here is the binding's own
+        // marker, not the parameter-ownership prefix.
         let source = "let mut x : i32 = 0;";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
-        assert!(parser.parse_statement().is_err());
+        let stmt = parser.parse_statement().expect("`let mut` must parse");
+        let StatementKind::VariableDecl(decl) = stmt.kind else {
+            panic!("expected a variable declaration, got {:?}", stmt.kind);
+        };
+        assert_eq!(decl.mutability, Mutability::Mutable);
     }
 
     #[test]
-    fn test_parse_let_plain_still_mutable() {
+    fn test_parse_let_plain_is_immutable() {
+        use axle_ast::{Mutability, StatementKind};
+
         use axle_lexer::tokenize;
 
         use crate::Parser;
 
-        // The plain `let x` form keeps parsing — only the redundant `mut`
-        // spelling is rejected.
+        // `let x` is immutable: writing it afterwards is E0004 at sema.
         let source = "let x : i32 = 0;";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
-        assert!(parser.parse_statement().is_ok());
+        let stmt = parser.parse_statement().expect("`let x` must parse");
+        let StatementKind::VariableDecl(decl) = stmt.kind else {
+            panic!("expected a variable declaration, got {:?}", stmt.kind);
+        };
+        assert_eq!(decl.mutability, Mutability::Immutable);
+    }
+
+    #[test]
+    fn test_parse_const_in_a_body_is_rejected() {
+        use axle_lexer::tokenize;
+
+        use crate::Parser;
+
+        // `const` is a file-scope spelling; inside a body the immutable form is
+        // a plain `let`, so the refusal names the keyword rather than leaving
+        // the author with "unexpected token".
+        let source = "const x : i32 = 0;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+        let err = parser
+            .parse_statement()
+            .expect_err("a local `const` must be rejected");
+        assert!(
+            err.message.contains("local-binding"),
+            "the message must name the keyword, got {:?}",
+            err.message
+        );
+        assert!(err.hint.is_some(), "the refusal must carry the fix");
+    }
+
+    #[test]
+    fn test_parse_let_mut_destructuring_is_writable() {
+        use axle_ast::{Mutability, StatementKind};
+
+        use axle_lexer::tokenize;
+
+        use crate::Parser;
+
+        // One `mut` covers every name: `let mut (a, b) = t;` binds two writable
+        // locals, which is what the old bare `let (a, b)` meant.
+        let source = "let mut (a, b) = t;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+        let stmt = parser.parse_statement().expect("`let mut (` must parse");
+        let StatementKind::Destructure(decl) = stmt.kind else {
+            panic!("expected a destructuring declaration, got {:?}", stmt.kind);
+        };
+        assert_eq!(decl.mutability, Mutability::Mutable);
+        assert_eq!(decl.bindings.len(), 2);
     }
 
     #[test]
@@ -460,9 +515,9 @@ mod tests {
         use crate::Parser;
 
         let source = "
-            let a : atomic<i32> = 1;
-            let b : atomic<i64> = 100;
-            let c : atomic<bool> = false;
+            let mut a : atomic<i32> = 1;
+            let mut b : atomic<i64> = 100;
+            let mut c : atomic<bool> = false;
         ";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
@@ -492,15 +547,17 @@ mod tests {
         }
     }
 
+    /// A binding whose type is an `atomic<T>` wrapper — the declaration is a
+    /// `let`, `atomic` being a type and not a modifier keyword.
     #[test]
-    fn test_parse_const_with_atomic_type() {
+    fn test_parse_let_with_atomic_type() {
         use axle_ast::StatementKind;
 
         use axle_lexer::tokenize;
 
         use crate::Parser;
 
-        let source = "const INITIAL : atomic<i32> = 0;";
+        let source = "let INITIAL : atomic<i32> = 0;";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -570,7 +627,7 @@ mod tests {
 
         use crate::Parser;
 
-        let source = "@vectorize(disable) for (let i : i32 = 0; i < 4; i++) { }";
+        let source = "@vectorize(disable) for (let mut i : i32 = 0; i < 4; i++) { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
         let stmt = parser.parse_statement().expect("parse @vectorize(disable)");

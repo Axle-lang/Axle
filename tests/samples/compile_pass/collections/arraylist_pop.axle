@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// `pop()` takes the element that was last and shortens the list by one, in
+// constant time and without allocating — `removeAt` cannot do that job: it
+// shifts every later element and builds a fresh buffer. It answers `null`
+// when the list is empty, which is what makes it usable as the head of a
+// drain loop.
+//
+// exit codes:
+//  101 — the popped value was not the one pushed last
+//  102 — the list did not shrink by exactly one
+//  103 — the second pop returned the wrong element
+//  104 — a pop on an emptied list did not answer null
+//  105 — a pop on a list that was never filled did not answer null
+//  106 — the elements left behind did not keep their order
+
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let mut xs : ArrayList<i32> = new ArrayList<i32>();
+    xs.add(10);
+    xs.add(20);
+    xs.add(30);
+    if (xs.size() != 3) { exit(101); }
+
+    let top : i32 | null = xs.pop();
+    if (top != 30) { exit(101); }
+    if (xs.size() != 2) { exit(102); }
+
+    let next : i32 | null = xs.pop();
+    if (next != 20) { exit(103); }
+
+    let third : i32 | null = xs.pop();
+    if (third != 10) { exit(103); }
+
+    // Emptied one element at a time: the next pop has nothing to take.
+    if (xs.pop() != null) { exit(104); }
+    if (!xs.isEmpty()) { exit(104); }
+
+    // And one that was never filled reads the same way.
+    let mut empty : ArrayList<i32> = new ArrayList<i32>();
+    if (empty.pop() != null) { exit(105); }
+
+    // What is left keeps its order and its indices.
+    let mut kept : ArrayList<i32> = new ArrayList<i32>();
+    kept.add(1);
+    kept.add(2);
+    kept.add(3);
+    kept.add(4);
+    kept.pop();
+    if (kept.size() != 3) { exit(106); }
+    if (kept.get(0) != 1) { exit(106); }
+    if (kept.get(1) != 2) { exit(106); }
+    if (kept.get(2) != 3) { exit(106); }
+
+    println("ok");
+    return 0;
+}

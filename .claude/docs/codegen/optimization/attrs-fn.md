@@ -30,8 +30,10 @@ substring search cannot answer.
 | `nofree` | `purity.no_free` | `hir_analyses::purity` (+ the call-graph `hir_analyses::nofree`) |
 | `nosync` | `purity.no_sync` | `hir_analyses::purity` |
 | `"probe-stack"="inline-asm"` | every **defined** function, on a target whose task stacks grow on a fault — stamped on the finished module, not by the plan | `TargetSpec::probes_its_own_stack` — a target fact, not a sema one |
+| `uwtable` | every **defined** function, on every target — stamped on the finished module, not by the plan | a policy fact of the back end (a walkable stack); no sema input |
 
-**`probe-stack` is stamped on the finished module, never at declaration.**
+**`probe-stack` and `uwtable` are stamped on the finished module, never at
+declaration.**
 A task's stack is a reservation whose next page down is a guard; on unix the
 runtime's fault handler grows it one fault at a time, and a frame larger than a
 page that moves the stack pointer past the guard in one step writes into
@@ -50,6 +52,15 @@ and the stdlib blob), which never reaches `prepare_user_module`. A function
 that skipped the probe is exactly the one whose frame steps over a guard
 unfaulted. A declaration stays bare, and a function that already carries the
 attribute is left as it is.
+
+**`uwtable` rides the same finished-module point**
+(`post_link::stamp_unwind_tables`), but on **every** target: the table is what
+lets a stack walk step through an Axle frame — a crash dump naming the calls
+that led there, and a C++ exception unwinding across an `extern "C"` boundary
+into Axle code. It is unconditional where the probe is target-gated, and
+idempotent (a definition already carrying it is left alone) for the same
+reason: the synthesised thunks and folded blob bodies never met the
+declaration plan.
 
 `.with_purity` projects the sema `MemoryEffect` onto LLVM's **typed**
 `memory(...)` attribute via `memory_effect::memory_effect_spec`, which maps the

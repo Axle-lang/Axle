@@ -165,13 +165,14 @@ its **backing** width and by that type's signedness, so `enum E : u8 { B =
 200 }` gives `E::B as i32 == 200` and a signed repr keeps sign-extending.
 
 A **narrowing** is refused when sema can prove no value of the target's
-width is the operand — `300 as i8` (E0001), and the same through a `const`
-binding. The window is the width read *either way*, so a byte pattern
-(`0xFF as i8`) loses nothing and is accepted, as is any operand whose range
-sema cannot bound: `as` truncates there, which is what it is for. The proof
-comes from the same range inference bounds-check elision reads
-([`../sema/typing/bounds-analysis.md`](../sema/typing/bounds-analysis.md)),
-so it follows a `const` and stops at a `let` (no invalidation on write).
+width is the operand — `300 as i8` (E0001), and the same through an
+immutable binding. The window is the width read *either way*, so a byte
+pattern (`0xFF as i8`) loses nothing and is accepted, as is any operand
+whose range sema cannot bound: `as` truncates there, which is what it is
+for. The proof comes from the same range inference bounds-check elision
+reads ([`../sema/typing/bounds-analysis.md`](../sema/typing/bounds-analysis.md)),
+so it follows an immutable `let` and stops at a `let mut` (whose range
+would need invalidating on every write).
 
 `narrowChecked<T>(x)` is the other narrowing: it **asserts** rather than
 truncates. Where `as` names a width and takes whatever arrives, this
@@ -221,8 +222,9 @@ confined".
   - The buffer carries a `[ capacity | length ]` header and an unprovable index traps via a runtime length-compare (`axle_panic_oob`).
   - A constant-count buffer checks against its compile-time size.
 - `(T, U)` — tuples. Read by position (`t.0` / `t.1`), bound several names at
-  once with `let (a, b) = t;` — a `const (a, b) = …` binds the same way,
-  immutably — and, when the *type* named its positions, read by name.
+  once with `let (a, b) = t;` — `let mut (a, b) = t;` makes every name
+  writable, the syntax having no per-name marker — and, when the *type* named
+  its positions, read by name.
   - `fn clientSize() : (w: i32, h: i32)` makes `size.w` legal beside `size.0`.
   - **A name is a reading aid over a position, not part of the type**:
     `(w: i32, h: i32)` and `(i32, i32)` are the same type, assignable in both

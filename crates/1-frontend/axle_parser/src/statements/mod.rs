@@ -27,7 +27,10 @@ use axle_ast::{Block, Statement, StatementKind, VectorizeHint};
 use axle_lexer::Token;
 
 use crate::error::ParseError;
+use crate::messages;
 use crate::parser::Parser;
+
+use self::variables::VarDeclSite;
 
 impl Parser {
     /// Parse statement - dispatcher.
@@ -91,8 +94,15 @@ impl Parser {
                     start.merge(self.previous_span()),
                 ))
             }
+            // `const` is a file-scope spelling, and this is a body: named here
+            // rather than left to the declaration parser, so the message says
+            // which of the two the author reached for.
+            Token::Const => Err(self.error_hint(
+                messages::ERR_CONST_LOCAL_IS_LET,
+                messages::HINT_CONST_LOCAL_IS_LET,
+            )),
             _ if self.is_variable_decl_start() => {
-                let decl = self.parse_variable_decl()?;
+                let decl = self.parse_variable_decl(VarDeclSite::Binding)?;
                 Ok(self.make_stmt(
                     StatementKind::VariableDecl(decl),
                     start.merge(self.previous_span()),

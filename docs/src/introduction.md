@@ -74,8 +74,9 @@ compiler does the optimisations a hand-tuned C version would.
   output and does not widen it. See [SIMD and
   auto-vectorisation](./vectorisation/simd.md) and
   [SIMD CPU dispatch](./vectorisation/simd-cpu-dispatch.md).
-- **Deterministic cleanup with `defer`.** No try-with-resources
-  ceremony — `defer f.close();` runs on every exit path.
+- **Deterministic cleanup with `defer`.** `defer f.close();` runs on every
+  exit path, and `try (f : FileInputStream = open(p)) { … }` is the same
+  cleanup in one line.
 - **One handle, two task surfaces, plus a thread.** `Future<T>` is what a
   `spawn` and an `async fn` call hand back, and `await` is the one verb that
   consumes it — the handle says which surface it came from, so the call site

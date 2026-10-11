@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0002
+// The resource binding lives inside the block the form desugars to and no
+// longer, so reading it afterwards is the ordinary E0002 an out-of-scope name
+// earns — the same property as
+// `try_resource_binding_is_immutable`, from the other side.
+
+class Handle {
+    pub(file) id : i32;
+
+    constructor(i : i32) {
+        self.id = i;
+    }
+
+    pub fn close(self) : void { }
+}
+
+fn main() : void {
+    try (h : Handle = new Handle(1)) {
+        println(h.id);
+    }
+    println(h.id);
+}

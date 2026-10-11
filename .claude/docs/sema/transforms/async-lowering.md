@@ -60,7 +60,7 @@ HIR) and whenever a blocking check errored.
 
 The structural gates the machine cannot express are rejected *before*
 the transform by `hir_checks/concurrency/async_check` (E0721 await-in-loop, E0722
-await-in-`defer`/`synchronized`/`try`-with-`finally`/`try`-with-resources
+await-in-`defer`/`synchronized`/`try`-with-`finally`
 — a **bare `try`/`catch` is allowed**, see
 [`async-exceptions.md`](async-exceptions.md), E0723 async main,
 E0725 arena-in-async, E0726 async-fn-no-suspension, E0767 direct call to

@@ -20,7 +20,7 @@ is finished; load this one before the first edit.
 
 ## The reflex — before the first edit
 
-- @CLAUDE.md — §3, "Docs first — how, concretely": the three rules of reading.
+- @CLAUDE.md — §3, "Docs first — how, concretely": the rules of reading.
   The load-bearing one is that **intent in the page outranks what the code
   appears to do** — a field's name is not its contract, the page is, and reading
   the name instead of the page has already cost a real bug.
@@ -52,7 +52,7 @@ that protection is part of the change, not a detail it can leave behind.
   timeless statement, the why that the source cannot give back, the mark a
   not-yet-built design carries, and the link that keeps it out of the orphan
   list.
-- @.claude/docs/overview/doc-integrity.md — the mechanical half: the five checks
+- @.claude/docs/overview/doc-integrity.md — the mechanical half: the checks
   and the closed set each decides against, why code is blanked rather than
   deleted, the exception file and the stale-entry rule, and the `--full` mesh
   and coverage readings.

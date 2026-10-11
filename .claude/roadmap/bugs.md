@@ -512,3 +512,111 @@ code fait réellement.
 
 **Garde** : un `compile_pass` marqué `ALLOC_BALANCED` sur un enum à discriminant
 négatif dont la variante possède un champ.
+
+## §242 — Une place `T[N]` reçoit encore un buffer hors de l'initialiseur
+
+🟠 **Trois repros**, une seule cause. La forme `T[N](v)` bâtie *pour la place*
+est corrigée (`ArrayRepeatSlot::Inline`) ; ce qui reste, ce sont les trois autres
+portes par lesquelles une valeur rencontre une place `T[N]` — elles ne lui
+passent pas le type de la place, ou l'assignabilité l'autorise à tort.
+
+**(a) `return` d'un `T[N](v)`** — `hir_builder/stmt/return_stmt.rs` abaisse sa
+valeur par `convert_expression`, sans `coerce::into_slot`, donc sans type de
+destination :
+
+```axle
+fn make() : u8[128] {
+    return u8[128](5);
+}
+```
+
+→ `[E0001] Return type mismatch: expected u8[128], found i32*`. Le littéral
+`[1, 2, 3]` de la même fonction compile et tourne.
+
+**(b) un `T[]` affecté à un champ `T[N]`** — `init_extents_compatible` admet
+`(Dynamic, Static)` parce qu'« either may become the local », ce qui est vrai
+d'une **liaison** (`promote_array_size` réconcilie) et faux d'une **place** :
+
+```axle
+class C {
+    pub m : u8[128];
+    constructor() { self.m = u8[128](0); }
+    pub fn rebind(mut self) : void { self.m = malloc<u8>(128); }
+}
+```
+
+→ erreur interne de codegen, « store of a buffer pointer into an inline array
+slot ».
+
+**(c) le même `T[]` dans un littéral de struct** — même trou, autre porte, autre
+chemin de codegen :
+
+```axle
+struct P { hi : u8[300]; }
+fn main() : i32 {
+    let buf : u8[] = malloc<u8>(300);
+    let p = P { hi: buf };
+    return 0;
+}
+```
+
+→ « IR-assembly invariant violated: `store_at`: … the address holds
+`[300 x i8]`, the value is `ptr` ».
+
+**Cause** : la place est décidée à l'initialiseur (`SlotKind`), pas aux trois
+autres portes. (a) n'a pas de `SlotKind` du tout ; (b) et (c) passent
+l'assignabilité, dont la règle d'extension ne distingue pas une liaison d'une
+place.
+
+**Correctif à faire** : passer le type de la place à ces trois portes
+(`lower_into_slot(…, SlotKind::Place)` au `return`, et une règle d'assignabilité
+qui refuse `T[]` → `T[N]` là où la place n'est pas une liaison).
+
+**Garde à poser avant de basculer** : `return i32[3](0)` dans une fonction
+rendant `i32[]` — la place y donnerait un buffer *avec en-tête* là où le chemin
+actuel rend un `HeapOwned` ; et l'affectation `let a : T[N] = <T[]>` sur une
+liaison **re-liée**, dont l'élargissement est légitime et viendrait de
+`promote_array_size`. Puis un `compile_fail` par porte.
+
+## §243 — Un `u32` local passé à un `f64`, puis comparé, casse codegen
+
+🟠 **Repro (5 lignes)** :
+
+```axle
+fn take(v : f64) : f64 { return v; }
+
+fn main() : i32 {
+    let u : u32 = 7;
+    let x : f64 = take(u);
+    if (x != 7.0) { return 1; }
+    return 0;
+}
+```
+
+→ `error[CODEGEN]: Internal codegen error: IntLiteral with non-integer HirType: F64`.
+Un `IntLiteral` typé `f64` atteint `lower_int`
+(`hir_codegen/expr/leaves/literals.rs`), qui n'accepte qu'un `int_kind()`.
+
+**Ce qui a été écarté, et par quoi** (chaque piste a un repro qui la réfute) :
+
+- **la signedness de la coercition** — c'est le défaut voisin, corrigé :
+  `coerce_numeric` reçoit désormais le type source et choisit `sitofp` / `uitofp`.
+  Un `u32` implicite en `f64` rend maintenant la bonne valeur ; ce repro-ci
+  survit à ce correctif.
+- **la substitution de `const_fold`** — `let mut u` (jamais écrit) échoue
+  exactement pareil.
+- **le littéral du `let`** — avec un **paramètre** `fn f(u : u32)` le même corps
+  compile : il faut que `u` soit un **local** initialisé par un littéral.
+- **`int_literal_with_target` / `const_int::lower`** — les deux refusent de
+  reteinter un littéral quand la cible n'est pas entière (`is_integer()`).
+
+**Reste à établir** : quelle passe construit ce `IntLiteral` en `F64`, et
+pourquoi la combinaison « local + appel + comparaison » est nécessaire. Le
+repro ci-dessus est minimal et stable.
+
+**Garde** : le repro lui-même en `compile_pass`, plus le couple
+`u32`/`u64` élargi implicitement en `f64` et relu
+(`tests/samples/compile_pass/operators/unsigned_widens_into_float_exactly.axle`,
+déjà en place).
+
+

@@ -41,9 +41,9 @@ pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
         .struct_of(&[elem_ll, elem_ll, bool_ll.into()], Packing::Padded);
 
     let lo_v = cg.lower_expr(lo)?;
-    let lo_v = numeric::coerce_numeric(cg, lo_v, elem_ty)?;
+    let lo_v = numeric::coerce_numeric(cg, lo_v, &lo.ty, elem_ty)?;
     let hi_v = cg.lower_expr(hi)?;
-    let hi_v = numeric::coerce_numeric(cg, hi_v, elem_ty)?;
+    let hi_v = numeric::coerce_numeric(cg, hi_v, &hi.ty, elem_ty)?;
     let inc_v = cg.const_bool(inclusive);
 
     // Const-fold path: both bounds are LLVM constants for `0..10` or `K..M` with

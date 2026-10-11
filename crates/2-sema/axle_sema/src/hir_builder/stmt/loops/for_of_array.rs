@@ -219,7 +219,7 @@ fn let_stmt(
             name: name.to_string(),
             ty: ty.clone(),
             init,
-            mutability: Mutability::Const,
+            mutability: Mutability::Immutable,
         }),
         span,
     )

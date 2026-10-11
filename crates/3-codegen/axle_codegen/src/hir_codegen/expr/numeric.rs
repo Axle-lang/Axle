@@ -31,6 +31,7 @@ use crate::labels;
 pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     v: Value<'ctx>,
+    from: &HirType,
     target: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     let target_ll = cg.mcg.type_mapper.map(target)?;
@@ -41,6 +42,7 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
         HirType::F32 | HirType::F64 => coerce_to_float(
             cg,
             v,
+            from,
             downcast::expect_float_type(
                 target_ll,
                 "numeric coercion float target is a float type",
@@ -77,13 +79,21 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
 fn coerce_to_float<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     v: Value<'ctx>,
+    from: &HirType,
     f_target: FloatRepr<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
     if let Some(i) = v.as_int() {
-        return Ok(cg
-            .ir()
-            .int_to_float(i, f_target, Signedness::Signed, labels::LL_SITOFP)?
-            .into());
+        // The instruction depends on the *source*'s signedness, which an LLVM
+        // integer type does not carry: `u32` 4000000000 is the same bits as
+        // `i32` -294967296, and only the HIR type says which one was meant.
+        // `sitofp` would hand the float the signed reading.
+        let signed = from.scalar_signedness().is_signed();
+        let (reading, label) = if signed {
+            (Signedness::Signed, labels::LL_SITOFP)
+        } else {
+            (Signedness::Unsigned, labels::LL_UITOFP)
+        };
+        return Ok(cg.ir().int_to_float(i, f_target, reading, label)?.into());
     }
     let Some(f) = v.as_float() else {
         return Ok(v);

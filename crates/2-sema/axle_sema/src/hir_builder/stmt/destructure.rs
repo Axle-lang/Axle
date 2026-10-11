@@ -87,7 +87,7 @@ pub(crate) fn lower(ctx: &mut LowerCtx, decl: &AstDestructureDecl) -> Vec<HirStm
         TEMP_NAME,
         temp_ty.clone(),
         Some(init),
-        Mutability::Const,
+        Mutability::Immutable,
         span,
     ));
 

@@ -29,7 +29,7 @@ fn main() : i32 {
         return 3;
     }
     // Proven in range at compile time: no compare, no branch, no trap.
-    const small : i32 = 12;
+    let small : i32 = 12;
     let proven : i8 = narrowChecked<i8>(small);
     if ((proven as i32) != 12) {
         return 4;

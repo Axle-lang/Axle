@@ -204,7 +204,6 @@ fn count_in_stmt(stmt: &HirStmt, self_id: FunctionId, arity: usize) -> usize {
         | HirStmtKind::Continue
         | HirStmtKind::Throw(_)
         | HirStmtKind::TryCatch(_)
-        | HirStmtKind::TryResources(_)
         | HirStmtKind::Synchronized(_)
         | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)

@@ -311,11 +311,13 @@ fn emit_stdlib_artifacts(
     // Names are mangled to their FFI symbols before merging, so two modules
     // can reuse a short name (`fileNew`, `socketNew`) without colliding.
     //
-    // Compiles stay at `O0`: above it codegen bakes the build machine's
-    // `target-cpu` / `target-features` into the shipped `stdlib.bc`, a
-    // portability regression (`SIGILL` on a CPU the build never saw), locked by
-    // `target_attrs_track_opt_level`. Only the merge below is raised, and it
-    // stamps no per-fn attribute.
+    // Compiles carry the target's portable baseline CPU (`x86-64` /
+    // `generic`), never the build machine's: codegen stamps the effective
+    // target's baseline at every level, so the shipped `stdlib.bc` is not
+    // tinted by whichever CPU built it — the portability the build depends on
+    // (`SIGILL` on a CPU the build never saw) is now the default rather than a
+    // level's side effect. Only the merge below is raised, and it stamps no
+    // per-fn attribute.
     let mut per_module: Vec<(String, Vec<u8>)> = Vec::with_capacity(compiled.len());
     for (module_path, hir, _throws, _rungs) in compiled {
         let mut mangled = hir.clone();
@@ -837,7 +839,7 @@ fn prediscover_stdlib_classes(
                 // without the export a sibling needing the value copied it —
                 // the drift a constant exists to prevent.
                 DeclarationKind::Variable(v)
-                    if v.mutability == Mutability::Const
+                    if v.mutability == Mutability::Immutable
                         && matches!(decl.visibility, axle_ast::Visibility::Public) =>
                 {
                     if let Some(export) = const_export(&m.module_path, v) {

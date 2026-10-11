@@ -82,14 +82,6 @@ impl SemanticError {
     );
 
     def_error!(
-        try_resources_not_implemented() = E0703,
-        "`try (resource) {{ ... }}` (try-with-resources) is not yet implemented",
-        hint = "Manage the resource manually — acquire before the try, \
-                release in a `defer` or in a `catch e : E` arm. RAII-style \
-                resource cleanup is queued."
-    );
-
-    def_error!(
         nested_type_not_implemented(kind: &str) = E0705,
         "nested {kind} declaration inside a function body is not yet implemented",
         hint = "Move the type to module scope. Only nested `fn` is \

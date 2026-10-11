@@ -8,9 +8,9 @@
 //! The walks enumerate every `HirPattern` variant rather than wildcarding,
 //! so a pattern shape added later must declare what it covers.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
-use axle_hir::{HirConstValue, HirExprKind, HirGlobal, HirMatchArm, HirPattern, HirType, LocalId};
+use axle_hir::{HirConstValue, HirExprKind, HirGlobal, HirMatchArm, HirPattern, HirType};
 
 use super::pattern_variant::{enum_def, peel_user_id};
 use crate::hir_builder::ctx::LowerCtx;
@@ -89,8 +89,7 @@ pub(super) fn pattern_is_irrefutable(pat: &HirPattern, scrutinee_ty: &HirType) -
 ///    (`pattern_is_irrefutable`).
 /// 2. The scrutinee is `bool` and both literals (`true` / `false`)
 ///    appear unguarded across the arm set. Or-pattern branches are
-///    flattened, and a `const bool` names its value whether it is a
-///    function local (`const_bools`) or a module global (`globals`).
+///    flattened, and a file-scope `const bool` names its value (`globals`).
 ///
 /// Anything else returns `false` and the caller emits a
 /// `match_not_exhaustive` diagnostic. Integer / class exhaustiveness is
@@ -98,7 +97,6 @@ pub(super) fn pattern_is_irrefutable(pat: &HirPattern, scrutinee_ty: &HirType) -
 pub(super) fn is_match_exhaustive(
     arms: &[HirMatchArm],
     scrutinee_ty: &HirType,
-    const_bools: &HashMap<LocalId, bool>,
     globals: &[HirGlobal],
 ) -> bool {
     let irrefutable = |arm: &HirMatchArm| {
@@ -114,13 +112,7 @@ pub(super) fn is_match_exhaustive(
             if arm.guard.is_some() {
                 continue;
             }
-            collect_bool_literals(
-                &arm.pattern,
-                const_bools,
-                globals,
-                &mut has_true,
-                &mut has_false,
-            );
+            collect_bool_literals(&arm.pattern, globals, &mut has_true, &mut has_false);
         }
         return has_true && has_false;
     }
@@ -215,14 +207,13 @@ pub(super) fn pattern_covers_null(pat: &HirPattern) -> bool {
 
 /// Walk a pattern looking for `bool`-covering leaves (including those
 /// inside an or-pattern). A `BoolLiteral` covers its value directly; a
-/// `ConstEq` naming a `const bool` (`match b { YES => … }`) covers that
-/// const's value. A function-local const carries its value in
-/// `const_bools`; a module-level const lowers to a `Global` whose value
-/// the pre-pass already evaluated into `HirGlobal::init`, so both forms
-/// prove coverage the same way. Used by [`is_match_exhaustive`].
+/// `ConstEq` naming a file-scope `const bool` (`match b { YES => … }`) covers
+/// that const's value, which the pre-pass already evaluated into
+/// `HirGlobal::init`. Only a file-scope constant reaches a pattern as a
+/// comparison, so no other `ConstEq` carries a value to read. Used by
+/// [`is_match_exhaustive`].
 fn collect_bool_literals(
     pat: &HirPattern,
-    const_bools: &HashMap<LocalId, bool>,
     globals: &[HirGlobal],
     has_true: &mut bool,
     has_false: &mut bool,
@@ -236,22 +227,16 @@ fn collect_bool_literals(
     };
     match pat {
         HirPattern::BoolLiteral(b) => cover(*b),
-        HirPattern::ConstEq { value, .. } => match &value.kind {
-            HirExprKind::Local(id) => {
-                if let Some(b) = const_bools.get(id) {
-                    cover(*b);
-                }
-            }
-            HirExprKind::Global(gid) => {
+        HirPattern::ConstEq { value, .. } => {
+            if let HirExprKind::Global(gid) = &value.kind {
                 if let Some(HirConstValue::Bool(b)) = globals.get(gid.0 as usize).map(|g| &g.init) {
                     cover(*b);
                 }
             }
-            _ => {}
-        },
+        }
         HirPattern::Or(branches) => {
             for b in branches {
-                collect_bool_literals(b, const_bools, globals, has_true, has_false);
+                collect_bool_literals(b, globals, has_true, has_false);
             }
         }
         // Enumerated for the same reason as `collect_covered_variants`: a

@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// An argument is still reached when the receiver is a cast.
+//
+// A method called on a `Shared<U>` spells its receiver as a payload cast, and
+// the argument window walks the arguments in order: a receiver that is not
+// recognised as inert closes the window before the argument behind it, so an
+// owned rvalue handed to a `Shared`-held container stayed unnamed and its count
+// was never given back. Reading the handle and yielding the object is inert —
+// it writes, allocates, calls and throws nothing.
+//
+// The counter is how the defect is read: `Guard.drop` bumps a shared word, so a
+// released element reads 1 and a leaked reference reads 0.
+
+use std::collections::ArrayList;
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Guard {
+    c : Shared<Counter>;
+
+    constructor(ctr : Shared<Counter>) {
+        self.c = ctr;
+    }
+
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    {
+        let mut inner : Shared<ArrayList<Shared<Guard>>> = new shared ArrayList<Shared<Guard>>();
+        // The receiver is `inner as ArrayList<…>`; the argument behind it is a
+        // fresh co-owner the list raises a count on.
+        inner.add(new shared Guard(ctr));
+    }
+    if (ctr.hits != 1) { return 1; }
+    return 0;
+}

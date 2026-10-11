@@ -121,7 +121,7 @@ fn seed_preheader<'ctx, 'hir>(
     // φ-driven SSA value rather than an alloca, the shape `mem2reg` would
     // produce at `-O1`.
     let lo_val = cg.lower_expr(&range.lo)?;
-    let lo_val = numeric::coerce_numeric(cg, lo_val, elem_ty)?;
+    let lo_val = numeric::coerce_numeric(cg, lo_val, &range.lo.ty, elem_ty)?;
 
     precheck::emit_bounds_prechecks(cg, bounds_prechecks)?;
 

@@ -135,7 +135,6 @@ impl Scan {
             | HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::TryCatch(_)
-            | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::FreeArray { .. }

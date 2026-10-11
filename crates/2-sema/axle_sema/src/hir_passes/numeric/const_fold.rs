@@ -34,8 +34,8 @@ use axle_sema_kernel::pass::Changed;
 
 use crate::hir_builder::int_eval;
 
-/// How far the local substitution reaches: to declared `const` bindings only,
-/// or to any `let` the body provably never writes.
+/// How far the local substitution reaches: to no local at all, or to any
+/// binding the body provably never writes.
 ///
 /// A named pair rather than a `bool`, because both call sites pass it
 /// positionally and `fold_program(p, false)` says nothing about which half of
@@ -48,11 +48,11 @@ pub(crate) enum LetPropagation {
     /// facts — `for (i of 0..N)` is the loop `0..64` is to the vectoriser and
     /// the bounds hoist.
     Substitute,
-    /// Leave the identifier standing, and fold only what the user declared
-    /// `const` inside a body. The editor path: a `let` replaced by its literal is a name the
-    /// span index no longer holds, so hover and go-to-definition on it resolve
-    /// to nothing — the same trade the `dce` / `peephole` / `licm` toggles make
-    /// for the LSP.
+    /// Leave every local identifier standing and fold only the arithmetic
+    /// around it. The editor path: a binding replaced by its literal is a name
+    /// the span index no longer holds, so hover and go-to-definition on it
+    /// resolve to nothing — the same trade the `dce` / `peephole` / `licm`
+    /// toggles make for the LSP.
     ///
     /// The default, so a caller that has not thought about it rewrites less
     /// rather than more.
@@ -293,13 +293,17 @@ fn record_const_local_binding(
     let HirStmtKind::VariableDecl(d) = &stmt.kind else {
         return;
     };
-    // A declared `const` qualifies outright — sema rejects a write to it
-    // (E0004), so nothing has to be proved. A `let` qualifies only when the
-    // body is shown never to write it, which is the same guarantee arrived at
-    // by proof instead of by declaration.
-    let declared_const = matches!(d.mutability, Mutability::Const);
+    // Substituting is what the caller asked for by passing the write set; the
+    // editor path passes `None` and substitutes no local at all, because a name
+    // replaced by its literal is a name its span index no longer holds.
+    let substituting = never_written.is_some();
+    // An immutable binding qualifies outright — sema rejects every write
+    // through it (E0004), so nothing has to be proved. A `let mut` qualifies
+    // only when the body is shown never to write it, the same guarantee
+    // arrived at by proof instead of by declaration.
+    let declared_immutable = substituting && matches!(d.mutability, Mutability::Immutable);
     let proven_unwritten = never_written.is_some_and(|w| !w.contains(&d.local));
-    if !declared_const && !proven_unwritten {
+    if !declared_immutable && !proven_unwritten {
         return;
     }
     let Some(init) = &d.init else {
@@ -521,12 +525,17 @@ mod tests {
                 name: "K".into(),
                 ty: HirType::I32,
                 init: Some(binop(ArithOp::Mul, lit(2), lit(8))),
-                mutability: Mutability::Const,
+                mutability: Mutability::Immutable,
             }),
             Span::dummy(),
         );
         let mut map = HashMap::new();
-        record_const_local_binding(&stmt, None, &mut map);
+        // `Some` is the codegen path: it hands in the set of written bindings,
+        // and only then is an immutable binding's value recorded. The editor
+        // path passes `None` and substitutes no local at all, because a name
+        // replaced by its literal is a name its span index no longer holds.
+        let unwritten = HashSet::new();
+        record_const_local_binding(&stmt, Some(&unwritten), &mut map);
         assert_eq!(map.get(&3), Some(&16));
     }
 
@@ -564,7 +573,7 @@ mod tests {
                 name: "K".into(),
                 ty: HirType::I8,
                 init: Some(init),
-                mutability: Mutability::Const,
+                mutability: Mutability::Immutable,
             }),
             Span::dummy(),
         );
@@ -587,7 +596,7 @@ mod tests {
                     name: "N".into(),
                     ty: HirType::I32,
                     init: Some(lit(21)),
-                    mutability: Mutability::Const,
+                    mutability: Mutability::Immutable,
                 }),
                 Span::dummy(),
             ),
@@ -625,7 +634,11 @@ mod tests {
             span: Span::dummy(),
             ..Default::default()
         };
-        ConstFolder::default().visit_function(&mut f);
+        let mut folder = ConstFolder {
+            lets: LetPropagation::Substitute,
+            ..Default::default()
+        };
+        folder.visit_function(&mut f);
         let HirStmtKind::Return(Some(ret_expr)) = &f.body.stmts[1].kind else {
             panic!("expected return");
         };

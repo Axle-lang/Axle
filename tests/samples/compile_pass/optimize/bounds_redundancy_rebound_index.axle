@@ -17,14 +17,14 @@
 // the non-negativity half of the rule and prove nothing about the
 // stability half.
 fn main() : i32 {
-    let a : i64[] = malloc<i64>(16);
-    let i : i64 = 0;
+    let mut a : i64[] = malloc<i64>(16);
+    let mut i : i64 = 0;
     while (i < 16) {
         a[i] = i;
         i = i + 1;
     }
 
-    let v : i64 = 0;
+    let mut v : i64 = 0;
     let seen : i64 = a[v + 2];
     v = 100000;
     // Guarded: `v` is no longer the value the dominating access proved

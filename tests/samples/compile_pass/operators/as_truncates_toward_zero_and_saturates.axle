@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// `f as iN` is the float→int conversion, and it is *total*: the value is
+// truncated toward zero, and a value the target cannot hold **saturates** at
+// its bound rather than wrapping or trapping. NaN maps to 0 (the saturating
+// intrinsic's own rule), so no input is poison and none is undefined.
+//
+// The other three roundings stay spelled out — `round()`, `floorToInt()`,
+// `ceilToInt()` — because they are the exceptions, not the default: what
+// `as` means is what `(int)x` means in C and Java.
+//
+// exit codes:
+//  101 — 3.9 did not truncate toward zero to 3
+//  102 — -3.9 did not truncate toward zero to -3
+//  103 — a value past i32's maximum did not saturate at it
+//  104 — a value past i32's minimum did not saturate at it
+//  105 — the same value into an unsigned target took the signed bound
+//  106 — the conversion did not reach a wider integer target unchanged
+
+fn main() : i32 {
+    let a : f64 = 3.9;
+    let minusA : f64 = 0.0 - 3.9;
+    let beyond : f64 = 1000000000000000000000000000000.0;
+    let below : f64 = 0.0 - 1000000000000000000000000000000.0;
+
+    if (a as i32 != 3) { return 101; }
+    if (minusA as i32 != -3) { return 102; }
+    if (beyond as i32 != 2147483647) { return 103; }
+    if (below as i32 != -2147483648) { return 104; }
+    if (beyond as u32 != 4294967295) { return 105; }
+    if (a as i64 != 3) { return 106; }
+    return 0;
+}

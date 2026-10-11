@@ -15,7 +15,7 @@ use std::text::StringBuilder;
 /** `n` bytes of digits, for a line whose length decides where its terminator lands. */
 fn digits(n : i64) : string {
     let sb : StringBuilder = new StringBuilder();
-    let i : i64 = 0;
+    let mut i : i64 = 0;
     while (i < n) {
         sb.appendChar((48 + i % 10) as i32);
         i = i + 1;
@@ -24,7 +24,7 @@ fn digits(n : i64) : string {
 }
 
 fn main() : i32 ! IOException, FileNotFoundException {
-    const BLOCK : i64 = 4096;
+    let BLOCK : i64 = 4096;
 
     // Bytes [0, BLOCK - 1) of content, CR at BLOCK - 1, LF at BLOCK.
     let first : string = digits(BLOCK - 1);

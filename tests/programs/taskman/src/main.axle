@@ -70,17 +70,17 @@ fn run() : void ! PlatformError {
     let uif : Font = new Font(FACE_UI);
     let bigf : Font = new Font(FACE_BIG);
     let t : Table = new Table(cpuCount());
-    let a : App = new App();
+    let mut a : App = new App();
 
     let freq : i64 = clock.frequency();
-    let due : i64 = 0;
-    let running : bool = true;
+    let mut due : i64 = 0;
+    let mut running : bool = true;
 
     while (running && win.isOpen()) {
         events.pump(win, clock.ticks());
         while (events.hasNext()) {
             let e : Event = events.next();
-            let act : i32 = input::ACT_NONE;
+            let mut act : i32 = input::ACT_NONE;
 
             if (e.kind == EventKind::Quit) {
                 running = false;

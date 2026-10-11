@@ -7,7 +7,7 @@
 // at scope exit, after those assignments).
 fn main() : i32 {
     let x : i32;
-    let sink : i32 = 0;
+    let mut sink : i32 = 0;
     defer sink = x;
     return 0;
 }

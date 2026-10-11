@@ -899,8 +899,9 @@ fn runWith(h : FileHandle) : i32 {
 }
 ```
 
-`defer` statements run at function exit in LIFO order, on every
-exit path — normal return, early return, or a propagating
+`defer` statements run when the block that registered them exits — at the
+top level of a function body, that is function exit — in LIFO order, on
+every exit path: normal return, early return, or a propagating
 exception. Memory itself needs no hand-written hook : the compiler
 inserts the drop when a heap instance leaves scope, and a
 `Shared<T>` frees when its refcount hits zero.

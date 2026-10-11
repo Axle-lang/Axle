@@ -13,12 +13,12 @@ use std::io::FileOutputStream;
 use std::text::StringBuilder;
 
 fn main() : i32 ! IOException, FileNotFoundException {
-    const ROUNDS : i64 = 500;
-    const LONG_BYTES : i64 = 5000;
+    let ROUNDS : i64 = 500;
+    let LONG_BYTES : i64 = 5000;
 
     let chunk : string = "0123456789";
     let sb : StringBuilder = new StringBuilder();
-    let i : i64 = 0;
+    let mut i : i64 = 0;
     while (i < ROUNDS) {
         sb.append(chunk);
         i = i + 1;

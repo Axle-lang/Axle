@@ -8,8 +8,9 @@ use std::rc::Rc;
 
 use crate::ir::Context;
 use crate::machine::{
-    build_machine, build_machine_for_key, host_triple, pin_reloc_flags, pin_to_triple, records_pic,
-    MachineCache, MachineKey, OptLevel, Reloc, TargetMachineError, DEFAULT_RELOC,
+    baseline_cpu, build_machine, build_machine_for_key, host_triple, pin_reloc_flags,
+    pin_to_triple, records_pic, MachineCache, MachineKey, OptLevel, Reloc, TargetMachineError,
+    DEFAULT_RELOC,
 };
 
 /// The host-triple key at the default configuration, tuned for `cpu`.
@@ -21,6 +22,31 @@ fn host_key(cpu: &str) -> MachineKey {
         opt: OptLevel::None,
         reloc: DEFAULT_RELOC,
     }
+}
+
+/// The default CPU per architecture is the portable baseline, never the host's,
+/// and its feature half is empty. `x86-64` (the SSE2 floor) for x86-64, `generic` for AArch64
+/// — the last assertion is what makes the mapping decision real rather than a
+/// spelling: the wrong arch must not answer the other's name.
+#[test]
+fn test_baseline_cpu_is_architecture_correct_with_no_features() {
+    let (x86, x86_feats) = baseline_cpu(axle_common::target::Arch::X86_64);
+    assert_eq!(
+        x86, "x86-64",
+        "x86-64's baseline is the architectural floor"
+    );
+    assert!(
+        x86_feats.is_empty(),
+        "a baseline names a CPU; its features are LLVM-derived, not spelled"
+    );
+
+    let (arm, arm_feats) = baseline_cpu(axle_common::target::Arch::Aarch64);
+    assert_eq!(
+        arm, "generic",
+        "AArch64 has no level above its generic model"
+    );
+    assert!(arm_feats.is_empty(), "seen above applies to AArch64 too");
+    assert_ne!(x86, arm, "the two architectures must not answer one name");
 }
 
 /// The default (PIC) machine for the host triple must construct — the

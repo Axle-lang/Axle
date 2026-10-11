@@ -48,7 +48,7 @@ The full helper set, as methods on `f64`:
 | Trig | `sin`, `cos`, `tan`, `asin`, `acos`, `atan` |
 | Hyperbolic | `sinh`, `cosh`, `tanh` |
 | Rounding (→ `f64`) | `floor`, `ceil`, `trunc` |
-| Rounding (→ `i64`) | `round`, `truncToInt`, `floorToInt`, `ceilToInt` |
+| Rounding (→ `i64`) | `round`, `truncToInt`, `floorToInt`, `ceilToInt` — or `as iN`, which truncates toward zero and saturates |
 | Sign / classify | `sign`, `isNaN`, `isInfinite`, `isFinite` |
 
 On `i32` and `i64` : `abs`, `absChecked`, `min`, `max`, `toHex`, `toBin`.
@@ -406,28 +406,36 @@ fn main() : i32 {
 fn main() : i32 {
     let a : i32 = 42;
     let b : i64 = a as i64;                      // widening — always safe
-    let c : f64 = a as f64;                      // i32 → f64 — exact for |a| < 2^53
-    let d : i32 = (3.9).truncToInt() as i32;     // 3 — truncate toward zero
-    let e : i32 = (-3.9).truncToInt() as i32;    // -3
+    let c : f64 = a;                             // i32 → f64 — exact, so no `as`
+    let d : i32 = 3.9 as i32;                    // 3 — truncates toward zero
+    let e : i32 = (0.0 - 3.9) as i32;            // -3
     println(b.toString() + c.toString() + d.toString() + e.toString());
     return 0;
 }
 ```
 
-`as` converts between integer widths and to `f64`, but **not** from a
-float to an integer — that rounding decision must be explicit. Use
-`truncToInt()` to truncate toward zero, or `round()` /
-`floorToInt()` / `ceilToInt()` to round:
+`as` converts between integer widths and between floats and integers. A
+float→int `as` **truncates toward zero and saturates** — `1e30 as i32` is
+`2147483647`, and `NaN as i32` is `0` — so it never wraps and never traps.
+The three other roundings are named: `truncToInt()` (toward zero, the same
+answer `as` gives), `round()`, `floorToInt()`, `ceilToInt()`:
 
 ```axle
 fn main() : i32 {
-    let t : i32 = (3.9).truncToInt() as i32;     // 3 — toward zero
+    let t : i32 = 3.9 as i32;                    // 3 — toward zero
     let r : i64 = (3.5).round();                 // 4
     let q : i64 = (2.5).round();                 // 3 — halves round away from zero
     println(t.toString() + r.toString() + q.toString());
     return 0;
 }
 ```
+
+An integer widens into a float **without `as`** whenever the widening is
+exact: `i32 → f64` and `u32 → f64` qualify, because an `f64` holds 53 bits of
+significand and every value of either fits. `i32 → f32` and `i64 → f64` keep
+their `as` — each would drop bits. The same holds for an
+implicit **float→int**, which is refused outright: `let n : i32 = 3.14;`
+names no rounding, so it has none.
 
 ## Overflow semantics
 

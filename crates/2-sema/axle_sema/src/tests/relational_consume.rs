@@ -62,8 +62,8 @@ class Ring {
         self.buf = malloc<i64>(newCap);
     }
     pub fn guardedProbe(self, h : i64) : i64 {
-        let probed : i64 = 0;
-        let pos : i64 = h & self.mask;
+        let mut probed : i64 = 0;
+        let mut pos : i64 = h & self.mask;
         while (probed < self.cap) {
             let slot : i64 = pos & self.mask;
             if (self.buf[slot] == h) { return slot; }
@@ -73,7 +73,7 @@ class Ring {
         return 0 - 1;
     }
     pub fn unguardedProbe(self, h : i64) : i64 {
-        let pos : i64 = h & self.mask;
+        let mut pos : i64 = h & self.mask;
         while (true) {
             let slot : i64 = pos & self.mask;
             if (self.buf[slot] == h) { return slot; }
@@ -135,7 +135,7 @@ class WriteGood {
     }
     pub fn insert(mut self, h : i64) : i64 {
         if (self.cap < 4) { self.__regrow(self.cap * 2); }
-        let pos : i64 = h & self.mask;
+        let mut pos : i64 = h & self.mask;
         while (true) {
             let slot : i64 = pos & self.mask;
             if (self.buf[slot] == h) { return slot; }
@@ -169,7 +169,7 @@ class WriteBad {
         self.__regrow(capacity);
     }
     pub fn insert(mut self, h : i64) : i64 {
-        let pos : i64 = h & self.mask;
+        let mut pos : i64 = h & self.mask;
         while (true) {
             let slot : i64 = pos & self.mask;
             if (self.buf[slot] == h) { return slot; }

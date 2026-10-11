@@ -465,10 +465,10 @@ Guarantees you can rely on:
 - When no `catch` matches, the `finally` still runs on the way out, and a
   `finally` that completes normally preserves the in-flight exception
   (message included) for the next handler up.
-- `finally` is **per-construct** (it fires when its `try` exits);
-  `defer` is **per-function** (it fires at function exit). On a shared
-  exit path the `finally` blocks run first, then the function's deferred
-  statements.
+- `finally` is **per-construct** (it fires when its `try` exits); `defer`
+  is **per-block** (it fires when the block that registered it exits — at
+  the top level of a function body, that is function exit). Leaving both at
+  once runs the deferred bodies first, then the `finally`.
 
 ## Cleanup with `defer`
 
@@ -802,7 +802,7 @@ failure into a 500 / error log.
 | `panicMsg` cannot stand in a value position | it is typed `: void`, and the language has no diverging / `Never` type |
 | A `catch e : A \| B` clause binds `e` to the nearest common base | only the members shared across the caught types are reachable on it |
 | A plain `class` may not extend `Exception` | a throwable type is declared with the `exception` keyword (**E0001**) |
-| `defer` is per-function, not per-block | a `defer` written in a loop body registers once per iteration and fires at function exit |
+| `defer` is per-block, not per-function | a `defer` written in a loop body fires at the end of every iteration, not once at function exit |
 | `?` binds as propagation only where it cannot be the ternary `?` | feed a propagated value into an operator by parenthesising it: `(read(p)?) + 1` |
 
 ## See also

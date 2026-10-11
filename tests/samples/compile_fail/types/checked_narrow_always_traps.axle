@@ -4,7 +4,7 @@
 // rather than at the first run: the belief the assertion carries is wrong,
 // not merely unproven.
 fn main() : i32 {
-    const x : i32 = 300;
+    let x : i32 = 300;
     let y : i8 = narrowChecked<i8>(x);
     return y as i32;
 }

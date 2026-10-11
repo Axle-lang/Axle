@@ -138,6 +138,6 @@ fn lower_init<'ctx, 'hir>(
     ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     let v = cg.lower_expr(init_expr)?;
-    let v = numeric::coerce_numeric(cg, v, ty)?;
+    let v = numeric::coerce_numeric(cg, v, &init_expr.ty, ty)?;
     nullable::coerce_nullable_boundary(cg, ty, v)
 }

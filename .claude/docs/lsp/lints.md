@@ -11,11 +11,11 @@ published (a multi-file unit only lints the active document).
 | Code | Severity | Trigger |
 |---|---|---|
 | `axle.unused` | `WARNING`, tagged `Unnecessary` (editors grey it out) | A local or parameter never read nor written |
-| `axle.prefer-const` | `HINT` | A `let` binding sema proved is never reassigned and never address-taken (`slot_class == Direct`) |
+| `axle.unused-mut` | `HINT` | A `let mut` binding sema proved is never written and never address-taken (`slot_class == Direct`) |
 
-The prefer-const decision reads sema's stamp — `SlotClass::Direct`
-means the binding needs no addressable slot, so flipping it to `const`
-is always safe. No fact is re-derived in the LSP.
+The unused-`mut` decision reads sema's stamp — `SlotClass::Direct`
+means the binding needs no addressable slot and is never written, so
+dropping the `mut` is always safe. No fact is re-derived in the LSP.
 
 ## Algorithm
 
@@ -28,8 +28,9 @@ in `source`, skipping synthetic functions
   **including the bodies of the lambdas it spawns** (lambdas live on
   `HirProgram.lambdas`, not inline, so the walk descends into them
   explicitly);
-- `let_locals` — ids introduced by a `let` declaration (the
-  prefer-const candidate set).
+- `mut_locals` — ids introduced by a `let mut` declaration (the
+  unused-`mut` candidate set). An immutable `let` is not a candidate:
+  there is no marker to drop.
 
 Bindings named `_` / `_foo` and the implicit `self` receiver are
 intentionally allowed to be unused (`skip_name`). The unused message
@@ -40,8 +41,8 @@ suggests the `_` prefix as the silencing idiom.
 `diagnostics.rs` appends the lints to the sema diagnostics published
 on every (re)analysis. `code_actions.rs` recognises the stable `code`
 strings and offers quick fixes: delete / prefix-with-`_` for
-`axle.unused`, and a `let` → `const` text edit for
-`axle.prefer-const`.
+`axle.unused`, and a drop-the-`mut` text edit for
+`axle.unused-mut` (the `let` keyword is rewritten over `let mut `).
 
 Tests: `crates/6-tools/axle_lsp/tests/lints.rs`.
 

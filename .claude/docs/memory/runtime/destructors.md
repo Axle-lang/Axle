@@ -101,7 +101,7 @@ class Buffer {
 Auto-invoked at every scope exit by `hir_passes::drop_insertion` :
 
 - **`HeapShared` binding** → `RefcountDec` ; on `count == 0` the dec branch calls the destructor then `axle_shared_free`.
-- **`HeapAlloc` / `MallocArray`** → `libc::free(ptr)` ; if the type carries a `drop()`, the destructor fires from the dec branch of an enclosing `Shared<T>` wrapper.
+- **`HeapAlloc` / `MallocArray`** → an owned class object is `DropOwnedObject` — the class's `drop()` (when it has one) then `libc::free` at the raw pointer, behind a null guard when the binding is nullable, a classless payload a plain free. A heap-owned class is torn down here directly, never through an enclosing `Shared<T>` wrapper; a `MallocArray` buffer takes the tier-correct `FreeArray` / `DropArray` release (the element-walk line below).
 - **`StackAlloc` of a user class with `drop()`** → `StackDtor` cleanup kind ; codegen emits a direct `<class>::__dtor(ptr)` at frame pop, no `free` (the alloca is reclaimed by the LLVM frame).
 - **`T[]` with refcounted, destructor-bearing, or owned-`string` element type** → element walk before `libc::free(arr)` ; each non-null slot is dec'd, destructed, or `axle_string_free`d individually. See [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md#element-cleanup-walk).
 - **A reassigned `string` accumulator** (`s = s + x`, every value it holds its own, every read a copy) → `StringFree` of the value each store supersedes, emitted after the store so the store may read it, and `StringFree` of the final value at scope exit unless a `return` hands it out (`drop_insertion::string_reclaim`). A returned accumulator is the caller's: `returns_owned_string` counts it as an owning producer, by the one predicate both passes read (`hir_analyses::memory::string_accumulator`). A literal it started from is tagged static, and its release is a no-op.
@@ -304,12 +304,27 @@ value to bind. Guard:
 
 ## `try-resources`
 
-Sema **rejects** `try (resource) { … }` with **E0703**
-(`hir_checks::unsupported_features`); it is not accepted or lowered. A
-`TryResources` node reaching codegen is a sema↔codegen drift, surfaced as
-a typed `internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)` at
-`stmt/dispatcher.rs`, never `CodegenError::Unsupported`. Deterministic
-cleanup is written with plain `try` + `defer`.
+`try (a : T = init; …) { body }` is lowered by a desugar — `{ let a =
+init; defer a.close(); … body }` — so the closes are ordinary `defer`
+bodies, spliced by `drop_insertion` at every exit of the block (reverse
+declaration order, on the throw path as well as the normal one).
+
+The desugar happens in lowering, so the HIR holds **no** statement kind for
+try-with-resources at all: there is no node to lower, to walk, or to reject,
+and the construct exists only as the `let` + `defer` block it becomes. That is
+what keeps one cleanup engine rather than two — a resource's close and a
+hand-written `defer` are the same statement by the time anything downstream
+reads them.
+
+A `catch` / `finally` tail on the same `try` guards that block: the statement
+lowers to the ordinary `try`/`catch`/`finally` with the desugared block as its
+try-block, so the closes run before the first matching catch and before the
+`finally`. A `finally` therefore puts the whole form under the async gate that
+refuses an `await` inside a `try`-with-`finally`
+([`../../errors/codes/concurrency.md`](../../errors/codes/concurrency.md)).
+
+Guards: `tests/samples/compile_pass/errors/try_with_resources.axle` (the plain
+form) and `…/errors/try_with_resources_catch.axle` (the tail and its order).
 
 ## Cleanup ordering at function exit
 

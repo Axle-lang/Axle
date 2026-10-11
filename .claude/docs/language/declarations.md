@@ -48,7 +48,8 @@ The rule, its module key and its exemptions are in
 | `pub` … `pub(crate)` … `pub(file)` … `pub(derived)` | **The visibility ladder** — `pub` optionally narrowed, never a `public` / `private` / `protected` keyword. On a top-level item, `pub` exports it **across the crate boundary** and its absence keeps it crate-private. On a class **member** — field or method alike — the rungs nest: the declaring class (a `struct`'s or `enum`'s: its file), `pub(derived)`, `pub(file)`, `pub(crate)`, `pub`. Sema enforces them at the one point each kind of access is built; the full rule, the module key and the exemptions are in [`sema/checks/visibility.md`](../sema/checks/visibility.md). See also [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
 | `static` | **Class-level, not per instance.** On a method: no receiver, called `Class::method(…)`. On a **class** field: one slot for the class, read as `Class::FIELD`, taking no space in any instance and no GEP offset. It requires a constant initialiser — nothing constructs a class-level slot per object, so there is no later moment at which it could be given a value — and that value is materialised at each use, so a static field is a class-scoped **constant**. A `struct` field and an `enum` variant refuse it at parse: a struct is a value with no class behind it, and a variant is not storage. Written after the visibility, like every other field modifier. |
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `self`); any other write is **E0004**. |
-| `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
+| `const` | On a **field** (with `[static] [const] [readonly] [volatile]` above): a field-mutability marker. At **file scope**: a top-level constant. It is not a local-binding keyword — inside a body, write `let` (immutable) or `let mut`. See [Variable declarations](#variable-declarations). |
+| `mut` | After a `let`: the binding is writable (`let mut x = 0;`). In a parameter list: the ownership prefix declaring a mutable borrow. One word on two channels — see [Variable declarations](#variable-declarations). |
 | `volatile` | (PARTIAL — not observed by codegen) |
 | `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`../memory/tiers/shared-refcount.md`](../memory/tiers/shared-refcount.md)) |
 | `async` | `async fn` only — the body is rewritten into a coroutine state machine; calling it mints `Future<T>`. See [`async fn`](#async-fn) below. |
@@ -60,9 +61,11 @@ These modifiers span **three orthogonal channels** — keep them distinct:
    argument*, only at a parameter position.
 2. **Sharing of a heap value** — the `Shared<T>` *type* (refcounted,
    cross-thread). It governs *aliasing/lifetime*, and is a type, not a prefix.
-3. **Writability of a binding/field** — `const` (binding) and `readonly`
-   (field) reject post-init writes (E0004); `volatile` marks a field's reads
-   ordered. They govern *mutation*, not ownership or sharing.
+3. **Writability of a binding/field** — `let` without `mut` (binding) and
+   `readonly` (field) reject post-init writes (E0004); `volatile` marks a
+   field's reads ordered. They govern *mutation*, not ownership or sharing —
+   which is why the `mut` of channel 1 and the `mut` of channel 3 can sit on
+   the same parameter without contradicting each other.
 
 ### `async fn`
 
@@ -78,7 +81,7 @@ shapes are legal in an ordinary function:
 | Code | Refuses |
 |---|---|
 | E0721 | `await` inside a loop |
-| E0722 | `await` inside `defer` / `synchronized` / `try`-with-`finally` / `try`-with-resources — a bare `try`/`catch` around an `await` is allowed (the NodeJS model) |
+| E0722 | `await` inside `defer` / `synchronized` / `try`-with-`finally` — a bare `try`/`catch` around an `await` is allowed (the NodeJS model). A `try (r : T = …)` resource's close is a `defer`, so the rule reaches it through the `defer` spelling, not the `try` — except when the form carries its own `finally`, which is a `try`-with-`finally` and refused as one |
 | E0723 | `async fn main` |
 | E0725 | an arena allocation |
 | E0726 | a body with no suspension point |
@@ -120,34 +123,45 @@ a `for (init; cond; step)` header separates clauses, not statements.
 
 ## Variable declarations
 
-Two forms — `let` for mutable bindings, `const` for immutable ones.
-The type annotation is optional; it is inferred from the initialiser
-when absent.
+A binding is written with `let`, and it is **immutable** unless it says
+`mut`. The type annotation is optional; it is inferred from the
+initialiser when absent.
 
 ```axle
-let x : i32 = 0;          // mutable; reassignment allowed
+let x : i32 = 0;          // immutable; every write through it is E0004
 let y = "hello";          // type inferred → string
-
-const MAX : i32 = 1024;   // immutable; reassignment is E0004
-const pi = 3.14159;       // type inferred → f64
+let mut n : i32 = 0;      // writable
+n = n + 1;                // the marker is what allows this
 ```
 
-`let` always declares a mutable binding, so `let mut x = …` is **rejected** —
-`mut` is only a parameter-ownership prefix (mutable borrow), never a `let`
-modifier. `const` is the only way to opt into immutability.
+**One marker, one meaning.** `mut` after `let` says the *binding* is
+written; `mut` in a parameter list says the callee may write through the
+argument (`fn f(mut x : i32)`) — a different channel, and a declaration
+may carry both.
 
-### `const` semantics
+A destructuring binding takes the same marker, and it covers every name it
+introduces — the syntax has no per-name form:
 
-- **Immutable root.** Sema rejects every write that bottoms out on a
-  `const` binding — direct (`MAX = 7`), through a field
-  (`MAX.field = 7`), through an index (`MAX[0] = 7`), or through a
-  deref (`*MAX = 7`). All four surface as **E0004
-  "Cannot assign to immutable variable"**.
+```axle
+let (q, r) = divmod(17, 5);
+let mut (a, b) = pair();   // both names writable
+```
+
+### Immutable-by-default semantics
+
+- **Immutable root.** Sema rejects every write that bottoms out on an
+  immutable binding — direct (`x = 7`), through a field (`x.field = 7`),
+  through an index (`x[0] = 7`), or through a deref (`*x = 7`). All four
+  surface as **E0004 "Cannot assign to immutable variable"**. The
+  refusal is on the *binding*, so a writable binding reaches a container
+  it holds: `let mut a = …; a[0] = 1;` is legal and `let a = …; a[0] = 1;`
+  is not.
 - **Range tracking.** Because the value cannot change after init, sema
   carries the inferred `[lo, hi]` range of the initialiser across the
-  whole scope and uses it for bounds analysis on later reads. Mutable
-  bindings would need invalidation on every write, so the analysis is
-  intentionally limited to `const`.
+  whole scope and uses it for bounds analysis on later reads. A `let mut`
+  binding would need invalidation on every write, so the analysis is
+  limited to the immutable ones — which is now the default rather than an
+  opt-in.
 - **Compile-time `const`.** When the initialiser is a constant
   integer expression, the value participates in `T[N]` array sizes
   and other compile-time slots — see
@@ -161,7 +175,7 @@ modifier. `const` is the only way to opt into immutability.
 
 ```axle
 fn main() : void {
-    const limit : i32 = 10;
+    let limit : i32 = 10;
     for (i of 0..limit) {
         print(i);
     }
@@ -178,6 +192,12 @@ const SCREEN_W : i32 = 960;
 const GRAVITY  : f64 = -9.81;
 const TITLE          = "axle";   // type inferred → string
 ```
+
+The two spellings are synonyms *there* and nowhere else: neither carries
+runtime storage, so both are the same immutable global. `let` at file
+scope is the older spelling; `const` is the one that says what the item
+is. Inside a body, `const` is refused — a local binding is a `let`, and
+being immutable is what a `let` already is.
 
 The initialiser must be a compile-time constant — a literal, optionally
 negated (`-7`, `-9.81`). A missing or non-constant initialiser is **E0720

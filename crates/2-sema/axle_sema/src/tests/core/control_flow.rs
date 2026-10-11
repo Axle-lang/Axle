@@ -118,7 +118,7 @@ fn test_array_for_loop_desugars_to_a_counted_loop() {
 fn test_class_handle_for_loop_rejected_until_iterator_protocol() {
     let result = analyze_code(
         "class Bag { n : i32; constructor() { self.n = 0; } } \
-         fn main() : void { let b = new shared Bag(); for x of b { } }",
+         fn main() : void { let mut b = new shared Bag(); for x of b { } }",
     );
     assert!(
         result.is_err(),
@@ -151,23 +151,24 @@ fn test_if_condition_non_bool() {
 #[test]
 fn test_while_loop() {
     assert!(
-        analyze_code("fn main() : void { let i : i32 = 0; while i < 10 { i = i + 1; } }").is_ok()
+        analyze_code("fn main() : void { let mut i : i32 = 0; while i < 10 { i = i + 1; } }")
+            .is_ok()
     );
 }
 
 #[test]
 fn test_do_while_loop() {
-    assert!(
-        analyze_code("fn main() : void { let i : i32 = 0; do { i = i + 1; } while i < 10; }")
-            .is_ok()
-    );
+    assert!(analyze_code(
+        "fn main() : void { let mut i : i32 = 0; do { i = i + 1; } while i < 10; }"
+    )
+    .is_ok());
 }
 
 #[test]
 fn test_for_loop_with_condition() {
     // Classic C-style for loop with declared loop variable
     assert!(analyze_code(
-        "fn main() : void { let i : i32 = 0; for ; i < 10; i = i + 1 { Console::println(i); } }"
+        "fn main() : void { let mut i : i32 = 0; for ; i < 10; i = i + 1 { Console::println(i); } }"
     )
     .is_ok());
 }
@@ -188,12 +189,13 @@ fn test_match_same_types() {
 
 #[test]
 fn test_match_bool_const_patterns_is_exhaustive() {
-    // `const YES`/`const NO` boolean patterns cover both `true` and `false`,
-    // so the match is exhaustive. Previously reported non-exhaustive because
-    // the `ConstEq` arms weren't recognised as bool coverage.
-    let src = "fn choose(b : bool) : i32 { \
-                   const YES : bool = true; \
-                   const NO : bool = false; \
+    // Two file-scope `const bool`s named as patterns cover both `true` and
+    // `false`, so the match is exhaustive. A *local* of the same name would be
+    // the arm's own binding instead: the comparison is for a name the arm does
+    // not bind, and a local is one it does.
+    let src = "const YES : bool = true; \
+               const NO : bool = false; \
+               fn choose(b : bool) : i32 { \
                    match b { \
                      YES => { return 1; } \
                      NO => { return 0; } \

@@ -27,6 +27,7 @@ use inkwell::targets::{
 };
 use inkwell::OptimizationLevel;
 
+use axle_common::target::Arch;
 use axle_common::IntBits;
 
 use crate::builder::Types;
@@ -284,6 +285,33 @@ pub fn host_cpu() -> (String, String) {
         LlvmMachine::get_host_cpu_name().to_string(),
         LlvmMachine::get_host_cpu_features().to_string(),
     )
+}
+
+/// The portable CPU name for `arch`, and an empty feature string — the default
+/// a build gets when it names no CPU.
+///
+/// Tuning for the host is **not** the default: an artefact must run wherever the
+/// target triple says it does, and a binary built at `-O2` on one machine's CPU
+/// and shipped to another dies with `SIGILL` at run time, with no diagnostic
+/// anywhere in the build. [`host_cpu`] is the explicit request
+/// (`--target-cpu native`), reached only when a caller asks for it, never a
+/// default. `x86-64` is LLVM's own name for the architectural floor (SSE2),
+/// which every x86-64 implementation runs — a higher microarchitecture level
+/// such as `x86-64-v3` (AVX2) would make a plain build die with `SIGILL` on an
+/// older CPU or a VM that hides AVX2. AArch64 uses the architecture's
+/// `generic` model.
+///
+/// The feature half is empty and stays so. A baseline is a *named CPU* whose
+/// feature set LLVM derives, so naming a feature here would re-derive what the
+/// name already implies and could contradict it — the reason the name is the
+/// whole answer and no feature string is derivable from it.
+#[must_use]
+pub fn baseline_cpu(arch: Arch) -> (String, String) {
+    let name = match arch {
+        Arch::X86_64 => "x86-64",
+        Arch::Aarch64 => "generic",
+    };
+    (name.to_string(), String::new())
 }
 
 /// Register whichever LLVM backends `triple` needs, once per process.

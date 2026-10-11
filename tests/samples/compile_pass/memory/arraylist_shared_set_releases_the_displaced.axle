@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// An overwriting store must release the element it displaces, wherever that
+// store is spelled.
+//
+// `ArrayList.set` writes through its enclosing block's **value** expression
+// (`{ data[i] = value }`), not a statement. A rewriter keyed on a statement
+// shape walks `block.stmts` and never sees it, so the displaced element is
+// abandoned — one leaked object per `set`, on every element type, invisible to
+// an exit code because nothing crashes. The counter is what makes it visible:
+// `Guard.drop` bumps a shared word, so a balanced pair of stores reads 2 and a
+// skipped reclaim reads 1.
+//
+// The displaced element is a co-owned `Shared`, whose release is a decrement
+// rather than a `free`: the same store shape carries a reclaim for every
+// classification, and this is the one the sample can observe without needing an
+// owned-class element (refused in a carried collection until the whole
+// per-element teardown lands).
+
+use std::collections::ArrayList;
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Guard {
+    c : Shared<Counter>;
+
+    constructor(ctr : Shared<Counter>) {
+        self.c = ctr;
+    }
+
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    // Inner scope so the list's teardown runs before `hits` is read.
+    {
+        let mut xs : ArrayList<Shared<Guard>> = new ArrayList<Shared<Guard>>();
+        xs.add(new shared Guard(ctr));
+        // Displacing the first element releases it here; the replacement is
+        // released by the list's teardown. Both must be destructed exactly once.
+        xs.set(0, new shared Guard(ctr));
+    }
+    if (ctr.hits != 2) { return 1; }
+    return 0;
+}

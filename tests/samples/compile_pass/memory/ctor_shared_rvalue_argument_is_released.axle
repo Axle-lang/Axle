@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// An owned rvalue handed straight to a *constructor* is released like any other.
+//
+// A constructor stores what it is handed, raising the element's count when the
+// field co-owns it. The rvalue had no name, so nothing released the caller's
+// reference and the object outlived every owner that named it — invisible, since
+// the field's teardown still decremented once and the count simply never reached
+// zero. The same position a function argument takes, on a `new T(…)` instead of
+// a call; the temp naming covers both.
+//
+// The counter is how the defect is read: `Guard.drop` bumps a shared word, so one
+// clean lifetime reads 1 and a leaked reference reads 0.
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Guard {
+    c : Shared<Counter>;
+
+    constructor(ctr : Shared<Counter>) {
+        self.c = ctr;
+    }
+
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+class Holder {
+    g : Shared<Guard>;
+
+    constructor(gg : Shared<Guard>) {
+        self.g = gg;
+    }
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    {
+        // The `Shared` is written inline as the constructor's argument: the
+        // field co-owns it, and the caller's own reference must be given back.
+        let h : Holder = new Holder(new shared Guard(ctr));
+    }
+    if (ctr.hits != 1) { return 1; }
+    return 0;
+}

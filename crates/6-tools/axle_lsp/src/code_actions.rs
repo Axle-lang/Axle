@@ -54,9 +54,9 @@ pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCom
         let Some(code_str) = diag_code(diag) else {
             continue;
         };
-        // `let` → `const` quick fix for the prefer-const lint.
-        if code_str == lints::PREFER_CONST {
-            if let Some(action) = prefer_const_action(doc, diag, &params.text_document.uri) {
+        // Drop-the-`mut` quick fix for the unused-`mut` lint.
+        if code_str == lints::UNUSED_MUT {
+            if let Some(action) = drop_mut_action(doc, diag, &params.text_document.uri) {
                 out.push(CodeActionOrCommand::CodeAction(action));
             }
             continue;
@@ -87,13 +87,14 @@ pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCom
     out
 }
 
-/// Quick fix for the prefer-const lint: rewrite the `let` keyword that
-/// introduces the flagged binding to `const`. The lint's range is the
-/// identifier; the `let` is found just before it on the same line. The
-/// scan works on bytes, so the found offset is converted back to the
-/// UTF-16 column the editor expects (text before the keyword may be
-/// non-ASCII).
-fn prefer_const_action(
+/// Quick fix for the unused-`mut` lint: drop the `mut` between the `let`
+/// keyword and the flagged binding, so `let mut x` reads `let x`.
+///
+/// The lint's range is the identifier; the `let` is found just before it on the
+/// same line, and the `mut` between the two. The scan works on bytes, so the
+/// found offsets are converted back to the UTF-16 columns the editor expects
+/// (text before the keyword may be non-ASCII).
+fn drop_mut_action(
     doc: &Document,
     diag: &tower_lsp::lsp_types::Diagnostic,
     uri: &Url,
@@ -108,22 +109,29 @@ fn prefer_const_action(
         return None;
     }
     let head = doc.rope.byte_slice(line_start..diag_off).to_string();
-    let kw_at = last_word(&head, kw::LET)?;
-    let kw_col: u32 = head[..kw_at].chars().map(|c| c.len_utf16() as u32).sum();
+    let let_at = last_word(&head, kw::LET)?;
+    let mut_at = last_word(&head, kw::MUT)?;
+    if mut_at < let_at {
+        return None;
+    }
+    let col_of = |byte: usize| -> u32 { head[..byte].chars().map(|c| c.len_utf16() as u32).sum() };
+    // `let mut x` -> `let x`: everything from the `let` up to the identifier is
+    // replaced by `let ` — the `mut` and the whitespace around it go, so the
+    // removal leaves a single space and no gap.
     let range = Range {
-        start: Position::new(diag.range.start.line, kw_col),
-        end: Position::new(diag.range.start.line, kw_col + kw::LET.len() as u32),
+        start: Position::new(diag.range.start.line, col_of(let_at)),
+        end: diag.range.start,
     };
     let mut changes = HashMap::new();
     changes.insert(
         uri.clone(),
         vec![TextEdit {
             range,
-            new_text: kw::CONST.to_string(),
+            new_text: kw::LET.to_string() + " ",
         }],
     );
     Some(CodeAction {
-        title: "Change `let` to `const`".to_string(),
+        title: "Drop the `mut`".to_string(),
         kind: Some(CodeActionKind::QUICKFIX),
         diagnostics: Some(vec![diag.clone()]),
         edit: Some(WorkspaceEdit {

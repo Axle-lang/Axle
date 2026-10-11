@@ -257,3 +257,19 @@ pub const ERR_EXPECTED_FOR_PATTERN: &str =
 // === visibility ===
 pub const ERR_UNKNOWN_VISIBILITY_SCOPE: &str =
     "expected `file`, `crate` or `derived` inside `pub(…)` — the three a `pub` narrows to";
+
+// === variable declarations ===
+/// A declaration that names neither `let` nor `const`. The retired bare
+/// `name : T = v` and type-first `T name = v` spellings both parse as
+/// *something*, so the refusal has to name the keyword rather than let a stray
+/// parse error point at the wrong token.
+pub const ERR_DECLARATION_NEEDS_KEYWORD: &str =
+    "a declaration begins with `let` — write `let name : T = value`, or `let mut` if it is \
+     written afterwards";
+
+/// A `const` written inside a function body. `const` declares a file-scope
+/// constant; a binding is a `let`, and being immutable is what a `let` already
+/// is.
+pub const ERR_CONST_LOCAL_IS_LET: &str = "`const` is not a local-binding keyword";
+pub const HINT_CONST_LOCAL_IS_LET: &str =
+    "use `let` for an immutable binding, or `let mut` for a mutable one";

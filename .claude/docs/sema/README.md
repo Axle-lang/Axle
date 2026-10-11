@@ -29,7 +29,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 | [`pipeline/`](pipeline/) | 6-stage orchestration, pre-passes, configuration |
 | [`lowering/`](lowering/) | AST→HIR contract; `LowerCtx`; type resolution; [match lowering](lowering/match-lowering.md); stdlib class synthesis; [generic monomorphisation](lowering/stdlib-generic-monomorphisation.md); int eval |
 | [`typing/`](typing/) | Assignability; nullable & type narrowing; bounds analysis; [traits & generics](typing/traits-and-generics.md) |
-| [`transforms/`](transforms/) | Pre-check & post-check rewrites; [overview](transforms/overview.md) lists all 23 scheduled pass rows (19 distinct `Transform` variants) in order |
+| [`transforms/`](transforms/) | Pre-check & post-check rewrites; [overview](transforms/overview.md) lists all 24 scheduled pass rows (20 distinct `Transform` variants) in order |
 | [`checks/`](checks/) | Blocking diagnostics; [ownership E0501-E0508](checks/ownership.md); [field visibility E0004](checks/visibility.md); exceptions; flow reachability; range checks; async gates; trait conformance |
 | [`analyses/`](analyses/) | Read-only fact gathering (per-area breakdown below) |
   - [`analyses/effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`, `cold_fn`, `ffi_string_ownership`
@@ -166,7 +166,7 @@ answers. The rows, then :
 
 Run before any HIR rewrite that depends on their decisions. Diagnostics carry their span and an actionable hint; the checker collects every error in the function before returning, never bails on the first one.
 
-- **Ownership** — `mut` / `own` parameter prefixes (+ `Shared<T>` type) drive consume / borrow tracking. Descends into the bodies of `Throw`, `TryCatch`, `TryResources`, `Synchronized`, `SuperCall` and `Defer`.
+- **Ownership** — `mut` / `own` parameter prefixes (+ `Shared<T>` type) drive consume / borrow tracking. Descends into the bodies of `Throw`, `TryCatch`, `Synchronized`, `SuperCall` and `Defer`.
 - **Exception** — every thrown / propagated exception must be listed in the enclosing `!` error set or caught (E0005); throwing a non-exception value is rejected (E0001, `throw_non_exception` / `catch_non_throwable`). The hierarchy is walked structurally via `is_exception_class()`, not against a name allowlist, and the rule is the same on both sides of the stdlib seam: there is one error model and no unchecked exemption.
 - **Type** — assignability, nullable narrowing, bounds inference (`N < i` mirror form, `i == N` equality narrowing on `Add` / `Sub` / `Mul`).
 - **Flow reachability** — unreachable-code detection, missing-return detection on non-`void` functions, try-catch exhaustiveness.

@@ -105,8 +105,8 @@ pub(crate) enum Commands {
         /// Optimisation level. `0` runs no optimisation at all — neither the
         /// HIR transforms nor the LLVM pipeline — and is the level to compile at
         /// when the question is whether an optimisation is responsible for
-        /// something. `1` (the default) runs every HIR transform with no LLVM
-        /// pipeline behind it; `2` and `3` add LLVM's own.
+        /// something. `1` (the default) runs every HIR transform with only the
+        /// canonicalisation pipeline behind them; `2` and `3` add LLVM's own.
         ///
         /// `Option` rather than a default value: `--optimize` fills it in only
         /// when the user named no level, so an explicit `-O 1` beside
@@ -171,13 +171,19 @@ pub(crate) enum Commands {
         target: Option<String>,
 
         /// Target CPU to tune for (e.g. `znver3`, `skylake`), passed
-        /// through to LLVM as the `target-cpu`. Overrides the
-        /// host-tuned default; omit for portable, reproducible codegen.
+        /// through to LLVM as the `target-cpu`. Overrides the default,
+        /// which is the target triple's portable baseline (`x86-64`
+        /// on x86-64, `generic` on AArch64) rather than the build
+        /// machine. Pass `native` to tune for the machine compiling —
+        /// the only spelling that does, and the one to avoid for a
+        /// binary you will ship to other machines.
         #[arg(long = "target-cpu", value_name = "CPU")]
         target_cpu: Option<String>,
 
         /// Target feature string (e.g. `+avx2,+fma`), passed through to
-        /// LLVM as `target-features`. Overrides the host-tuned default.
+        /// LLVM as `target-features`. Its own axis: an explicit value
+        /// overrides the default feature set while `--target-cpu` (or
+        /// the baseline) still chooses the CPU.
         #[arg(long = "target-features", value_name = "FEATURES")]
         target_features: Option<String>,
 
@@ -213,8 +219,8 @@ pub(crate) enum Commands {
         /// Optimisation level. `0` runs no optimisation at all — neither the
         /// HIR transforms nor the LLVM pipeline — and is the level to compile at
         /// when the question is whether an optimisation is responsible for
-        /// something. `1` (the default) runs every HIR transform with no LLVM
-        /// pipeline behind it; `2` and `3` add LLVM's own.
+        /// something. `1` (the default) runs every HIR transform with only the
+        /// canonicalisation pipeline behind them; `2` and `3` add LLVM's own.
         #[arg(short = 'O', value_name = "LEVEL", default_value_t = 1)]
         opt_level: u8,
 

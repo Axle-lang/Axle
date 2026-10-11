@@ -75,7 +75,7 @@ pub(crate) fn lower(
     // a bare literal took its own default `i32` and the gate below reported
     // "cannot assign i32 to a slot of type u32" about a value that fits.
     let slot = compound_slot_type(ctx, &lv, op);
-    let rhs = into_slot::lower_into_slot(ctx, value, slot.as_ref());
+    let rhs = into_slot::lower_into_slot(ctx, value, slot.as_ref(), into_slot::SlotKind::Place);
 
     // Upstream already diagnosed an invalid target. Its type maps to
     // `Unit`, which the arith / bit assignability gates below would

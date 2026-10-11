@@ -30,12 +30,13 @@ pub fn next_enum_discriminant(previous: i128) -> i128 {
 /// Mutability qualifier on variable / parameter bindings.
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Mutability {
-    /// `let`-declared or `var`-declared binding — writable.
+    /// `let mut`-declared binding — writable, and the only form that is.
     #[default]
     Mutable,
-    /// `const`-declared binding — write attempts are rejected at
-    /// sema (E0004).
-    Const,
+    /// `let` / `const`-declared binding — every write that bottoms out on it
+    /// is rejected at sema (E0004), and because the value cannot change sema
+    /// carries its inferred range across the whole scope.
+    Immutable,
 }
 
 /// Ownership kind for function parameters.

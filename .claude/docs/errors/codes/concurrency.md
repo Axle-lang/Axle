@@ -126,7 +126,7 @@ in an ordinary function. See
 | Code | Trigger |
 |---|---|
 | E0721 | `await` (or `.timeout(ms)`) inside a `while` / `do-while` / `for` / `for-of` loop in an `async fn` body — the loop+dispatch machine cannot re-enter a structured loop |
-| E0722 | `await` (or `.timeout(ms)`) inside `defer` / `synchronized` / a `try` carrying a `finally` / try-with-resources in an `async fn` body — the per-invocation cleanup scopes would fire at every suspension. A bare `try`/`catch` is allowed. |
+| E0722 | `await` (or `.timeout(ms)`) inside `defer` / `synchronized` / a `try` carrying a `finally` in an `async fn` body — the per-invocation cleanup scopes would fire at every suspension. A bare `try`/`catch` is allowed. A `try (r : T = …)` resource's close is a `defer`, so it is covered through the `defer` spelling; an `await` in the resource *body* is an ordinary block await and is allowed, unless the form carries a `finally` — that tail is a `try`/`finally` the release runs ahead of, so it is refused here |
 | E0723 | `async fn main` — the entry point cannot be a lazily-pumped coroutine |
 | E0725 | Arena allocation in an `async fn` body — the arena resets at every exit and a suspension is an exit |
 | E0726 | `async fn` without a suspension point (`await` / `.timeout`) — a one-state machine is a plain function paying coroutine overhead |

@@ -111,6 +111,13 @@ pub struct TransformsToggle {
     // and copy loop — into `<name>$tail`, kept out of line, so every caller
     // folds the test and not the loop (`transforms::branch_outline`).
     pub branch_outline: bool,
+
+    // Folds `(p as i64 + k) as ptr<T>` into one in-bounds byte GEP
+    // (`transforms::ptr_offset`) so codegen emits `getelementptr inbounds i8`
+    // instead of a `ptrtoint`/`inttoptr` round trip that loses provenance. Runs
+    // in `run_post_check`: it only reshapes an address, and every check has
+    // already observed the authored cast chain.
+    pub ptr_offset: bool,
 }
 
 impl TransformsToggle {
@@ -168,6 +175,7 @@ impl TransformsToggle {
             Transform::SafeFieldNarrow => &mut self.safe_field_narrow,
             Transform::GatherPrefetch => &mut self.gather_prefetch,
             Transform::BranchOutline => &mut self.branch_outline,
+            Transform::PtrOffset => &mut self.ptr_offset,
         }
     }
     /// Every transform on — the set `-O1` and above run.
@@ -197,6 +205,7 @@ impl TransformsToggle {
             safe_field_narrow: true,
             gather_prefetch: true,
             branch_outline: true,
+            ptr_offset: true,
         }
     }
 
@@ -333,6 +342,11 @@ impl PipelineConfig {
         // A split moves user statements into a synthesised function; hover on
         // them would resolve inside a body the user never wrote.
         cfg.transforms.branch_outline = false;
+        // Folding the pointer-offset round trip replaces the cast nodes the user
+        // wrote — hover on `(p as i64 + k) as ptr<T>` would find an `AddrOf` the
+        // span index never saw, and an editor never codegens, so the GEP buys it
+        // nothing.
+        cfg.transforms.ptr_offset = false;
         cfg.diagnostics = DiagnosticToggle::ErrorsOnly;
         cfg
     }

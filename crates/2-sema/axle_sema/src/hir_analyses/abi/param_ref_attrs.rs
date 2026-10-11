@@ -462,7 +462,6 @@ impl HirVisit for RefWalk {
             | S::Continue
             | S::Throw(_)
             | S::TryCatch(_)
-            | S::TryResources(_)
             | S::Synchronized(_)
             | S::Defer(_)
             | S::Free(_)

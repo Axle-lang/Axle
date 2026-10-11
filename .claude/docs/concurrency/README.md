@@ -285,7 +285,7 @@ function is `async`):
 | Code | Trigger |
 |---|---|
 | E0721 | `await` or `.timeout(ms)` inside a `while` / `do-while` / `for` / `for-of` loop |
-| E0722 | `await` or `.timeout(ms)` inside `defer` / `synchronized` / a `try` carrying a `finally` / try-with-resources (a bare `try`/`catch` is allowed) |
+| E0722 | `await` or `.timeout(ms)` inside `defer` / `synchronized` / a `try` carrying a `finally` (a bare `try`/`catch` is allowed; a `try (r : T = …)` resource's close is a `defer`, and its own `finally`, if any, is a `try`-with-`finally`) |
 | E0723 | `async fn main` |
 | E0725 | Arena allocation in an `async fn` body |
 | E0726 | `async fn` with no suspension point |

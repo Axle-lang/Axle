@@ -185,6 +185,29 @@ pub(super) fn post_check_schedule(
             |t, _| t.strength_reduce,
             strength_reduce::run,
         ),
+        // Reshapes an address, not an expression's value: `(p as i64 + k) as
+        // ptr<T>` becomes the byte GEP `&(p as ptr<i8>)[k]`. Deliberately last,
+        // and with no `requires`: the fold's output is a node no later rewriter
+        // has a rule for, so running it after the loop-shaping passes keeps the
+        // arithmetic those passes recognise intact. It carries no fact, nothing
+        // mandatory reads it, and the chain it leaves below — the authored
+        // `ptrtoint`/`inttoptr` — lowers correctly, which is what makes the row
+        // `Optimise`.
+        //
+        // The one behaviour the fold opens, named so the tier claim stays
+        // honest: its `getelementptr inbounds` is poison where the authored
+        // chain was an integer, so a program that forms an out-of-bounds address
+        // and never dereferences it reads differently. Writing that address out
+        // is spellable only inside the `unsafe` block the raw-pointer cast
+        // already demands, and the pass stamps `BoundsCheckPolicy::Waived` for
+        // it — sema proved nothing there, and says so.
+        xform(
+            "ptr_offset",
+            PassTier::Optimise,
+            FactSet::NONE,
+            |t, _| t.ptr_offset,
+            ptr_offset::run,
+        ),
         // Final annotation: after `self_tail_call` / `auto_vectorize` so it
         // keeps their reassigned induction/shadow locals as `Alloca`.
         xform_req(

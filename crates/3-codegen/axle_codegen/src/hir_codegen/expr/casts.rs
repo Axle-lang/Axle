@@ -231,10 +231,10 @@ fn int_to_float<'ctx, 'hir>(
 /// Float → signed int via the **saturating** intrinsic
 /// `@llvm.fptosi.sat.iN.fM`: out-of-range inputs clamp to the target
 /// int bounds and NaN maps to `0`, so the conversion is total (never
-/// poison). This is the single sanctioned float→int path — surface
-/// `as` is rejected in sema (`coerce::type_ops::cast`), so every call
-/// reaching here originates from a stdlib conversion (`Math::round`,
-/// `Math::truncToInt` / `floorToInt` / `ceilToInt`).
+/// poison) — which is what lets one spelling serve both `x as i32` and the
+/// stdlib's named roundings (`Math::round`, `truncToInt` / `floorToInt` /
+/// `ceilToInt`): they differ in how they round the *value*, and this is the
+/// step that then makes it fit.
 fn float_to_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: Value<'ctx>,

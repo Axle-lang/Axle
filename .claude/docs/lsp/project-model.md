@@ -34,9 +34,13 @@ drift.
 
 `Manifest::load(project_dir)` parses `axle.toml`: `[package]` (name,
 optional `kind = "bin" | "lib"` → `CrateKind`, optional `entry`
-override), `[link]` (`libs` + search `paths` threaded to the linker —
-see [`../codegen/binary/linker.md`](../codegen/binary/linker.md)), and
-path `[dependencies]`. `entry_path` defaults to `src/main.axle` for a
+override, and `targets`), `[link]` (`libs` + search `paths` threaded to
+the linker — see
+[`../codegen/binary/linker.md`](../codegen/binary/linker.md)), path
+`[dependencies]`, the `[features]` and `[port.<name>]` tables
+[`../overview/ports.md`](../overview/ports.md) documents, and the
+`[workspace]` / `[fmt]` tables.
+`entry_path` defaults to `src/main.axle` for a
 `bin` crate and `src/lib.axle` for a `lib` crate (inferred from the
 `src/` layout when `kind` is absent); `dependency_roots` yields
 `(name, src-root)` pairs.

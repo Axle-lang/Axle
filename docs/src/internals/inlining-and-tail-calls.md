@@ -71,10 +71,10 @@ Never   — emit `noinline`; the optimiser must not inline
 The classifier applies a four-tier rule :
 
 - **A small body → `Always`.** A body within a small statement budget
-  takes it without being asked. At `-O0` the only inliner that runs is
-  `always-inline`, so at that level this *is* the decision — no cost
+  takes it without being asked. At `-O1` the only LLVM inliner that runs
+  is `always-inline`, so at that level this *is* the decision — no cost
   model sits behind it to weigh code growth against the call it
-  removes.
+  removes. (`-O0` runs no inliner at all.)
 - **A body within a wider expanded budget → `Hint`.** The count is
   the body's size *after* its `Always` callees have landed in it,
   which is what LLVM's cost model will see. A body the `Always` gates

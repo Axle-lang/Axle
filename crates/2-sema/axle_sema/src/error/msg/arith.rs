@@ -55,6 +55,15 @@ impl SemanticError {
     );
 
     def_error!(
+        strict_equality_requires_same_type(lhs: &str, rhs: &str) = E0772,
+        "`===` compares two operands of the same type, got {lhs} and {rhs}",
+        hint = "`===` converts nothing, so `{lhs} === {rhs}` has no one type to \
+                compare in. Write `==` to let the wider of the two answer (it \
+                widens an `i32` to an `i64`, and floats a `T | null` against a \
+                concrete value), or cast one side so both are the same type."
+    );
+
+    def_error!(
         logical_compound_target_impure() = E0001,
         "the target of `&&=` / `||=` / `??=` must be a plain variable or field chain",
         hint = "An index or call in the target would be evaluated twice \

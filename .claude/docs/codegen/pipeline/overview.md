@@ -15,10 +15,12 @@ CLI passes stdlib + runtime) by need
 when stdlib bitcode was merged — internalizes and runs a standalone
 `globaldce` at every level, so no dead stdlib body reaches the pass
 pipeline or object emit. It then stamps the stack probe on every definition
-for a target whose task stacks grow on a fault
-(`post_link::stamp_stack_probes`, the one stamping point — the declaration
-plan carries no probe, and `compile_hir_to_bitcode` calls the same pass; see
-[`../optimization/attrs-fn.md`](../optimization/attrs-fn.md)), and on Linux
+for a target whose task stacks grow on a fault, and an unwind table on every
+definition of every target (`post_link::stamp_stack_probes` /
+`post_link::stamp_unwind_tables` — the finished module is the one stamping
+point, since the declaration plan carries neither and a synthesised thunk or a
+folded blob body never met it; `compile_hir_to_bitcode` calls the same passes;
+see [`../optimization/attrs-fn.md`](../optimization/attrs-fn.md)), and on Linux
 gives each definition its own section. After the `default<O…>` pipeline runs,
 `post_link::normalize_module_attrs` re-asserts two attribute invariants LLVM's
 inference can contradict — the entry point is not `cold`, and a body with no EH
@@ -254,10 +256,12 @@ Expr/stmt dispatchers have **no** wildcard arm on `HirExprKind` / `HirStmtKind` 
 
 Variants sema rejects upstream (`AsyncBlock` → E0701, `Lambda` → E0700)
 reach `expr/stubs.rs`, which returns an `internal_err` — unreachable in
-a sema-clean compile, firing only on a bypassed check. Statement kinds
-sema lowers away or rejects upstream (`TryResources` → E0703,
-`NestedItem::Type` → E0705) return an `internal_err` at their dispatcher
-arm. Genuinely-unsupported shapes that slip through (e.g.
+a sema-clean compile, firing only on a bypassed check. A statement kind
+sema rejects upstream (`NestedItem::Type` → E0705) returns an `internal_err`
+at its dispatcher arm; one sema lowers away contributes no arm at all —
+`try (r : T = …) { … }` is desugared while lowering, so the HIR holds no
+statement kind for it. Genuinely-unsupported
+shapes that slip through (e.g.
 `CastKind::Downcast` without RTTI, `HirCallTarget::Import`) return
 `CodegenError::Unsupported { feature }` at their site; the
 `axle_internal_lint` `unsupported-ratchet` watchdog caps those sites. Every path

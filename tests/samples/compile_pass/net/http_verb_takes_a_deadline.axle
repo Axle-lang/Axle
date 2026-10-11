@@ -71,7 +71,7 @@ fn main() : i32 ! IOException {
     // must come back on its own deadline, well inside the hold.
     let silent : Future<i32> = spawn stall(srv);
     let started : i64 = nanoTime();
-    let waited : i64 = 0;
+    let mut waited : i64 = 0;
     try {
         HttpClient::request(url).timeoutMillis(300).get();
         waited = millisSince(started);

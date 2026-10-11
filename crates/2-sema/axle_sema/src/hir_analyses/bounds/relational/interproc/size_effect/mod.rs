@@ -226,7 +226,7 @@ class MiniVec {
         let oldData : i64[] = self.data;
         self.data = malloc<i64>(newCap);
         self.cap = newCap;
-        let i : i64 = 0;
+        let mut i : i64 = 0;
         while (i < self.len) { self.data[i] = oldData[i]; i = i + 1; }
     }
     pub fn size(self) : i64 { return self.len; }

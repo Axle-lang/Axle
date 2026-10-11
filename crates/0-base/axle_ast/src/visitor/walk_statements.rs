@@ -108,12 +108,26 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
                 walk_block(visitor, finally_block);
             }
         }
-        StatementKind::TryResources { resources, body } => {
+        StatementKind::TryResources {
+            resources,
+            body,
+            catches,
+            finally_block,
+        } => {
             for resource in resources {
                 walk_type(visitor, &resource.resource_type);
                 walk_expression(visitor, &resource.initializer);
             }
             walk_block(visitor, body);
+            for catch in catches {
+                for ty in &catch.exception_types {
+                    walk_type(visitor, ty);
+                }
+                walk_block(visitor, &catch.body);
+            }
+            if let Some(finally_block) = finally_block {
+                walk_block(visitor, finally_block);
+            }
         }
         StatementKind::Synchronized { lock, body } => {
             walk_expression(visitor, lock);
@@ -293,9 +307,6 @@ mod tests {
             var_type: Some(AxleType::I32),
             initializer: Some(expr_int(1)),
             mutability: Mutability::Mutable,
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
             span: Span::new(0, 1),
         };
         let stmt = Statement::new(
@@ -322,9 +333,6 @@ mod tests {
             var_type: None,
             initializer: None,
             mutability: Mutability::Mutable,
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
             span: Span::new(0, 1),
         };
         let stmt = Statement::new(
@@ -442,9 +450,6 @@ mod tests {
             var_type: Some(AxleType::I32),
             initializer: Some(expr_int(0)),
             mutability: Mutability::Mutable,
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
             span: Span::new(0, 1),
         };
         let init_stmt = Statement::new(
@@ -700,6 +705,8 @@ mod tests {
             StatementKind::TryResources {
                 resources: vec![resource],
                 body: Block::new(vec![stmt_expr(6)], Span::new(0, 1)),
+                catches: vec![],
+                finally_block: None,
             },
             Span::new(0, 1),
             NodeId::new(0),

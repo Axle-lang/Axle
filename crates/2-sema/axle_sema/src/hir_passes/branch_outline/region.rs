@@ -237,7 +237,6 @@ impl HirVisit for Scan<'_> {
             HirStmtKind::Return(_)
             | HirStmtKind::Throw(_)
             | HirStmtKind::TryCatch(_)
-            | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::SuperCall(_)

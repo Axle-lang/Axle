@@ -30,6 +30,7 @@ use axle_lexer::Token;
 use crate::error::ParseError;
 use crate::messages::{self, ERR_EXPECTED_TYPE_AFTER_ASYNC};
 use crate::parser::Parser;
+use crate::statements::variables::VarDeclSite;
 
 impl Parser {
     /// Emit a parse error if `is_async` is set. `message` is one of
@@ -107,14 +108,15 @@ impl Parser {
                 self.parse_class_decl()?
             }
             Token::Extern => self.parse_fn_function_decl(is_async, visibility)?,
-            // A leading type keyword at top level introduces a (type-first)
-            // variable declaration; functions always use the `fn` form.
+            // A leading type keyword at top level reaches the constant parser,
+            // which refuses it by name: a file-scope item is declared with
+            // `const`, and functions always use the `fn` form.
             token if Self::is_type_token(&token) || is_async => {
                 if !Self::is_type_token(&token) {
                     return Err(self.error(ERR_EXPECTED_TYPE_AFTER_ASYNC));
                 }
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_VARIABLE_DECL)?;
-                DeclarationKind::Variable(self.parse_variable_decl()?)
+                DeclarationKind::Variable(self.parse_variable_decl(VarDeclSite::FileScope)?)
             }
             Token::Class => {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_CLASS)?;
@@ -146,7 +148,7 @@ impl Parser {
             }
             _ if self.is_variable_decl_start() => {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_VARIABLE_DECL)?;
-                let var_decl = self.parse_variable_decl()?;
+                let var_decl = self.parse_variable_decl(VarDeclSite::FileScope)?;
                 DeclarationKind::Variable(var_decl)
             }
             // A well-formed statement that is simply in the wrong place

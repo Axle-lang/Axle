@@ -20,7 +20,7 @@ class Counter {
 }
 
 fn bump(c : Counter) : i32 {
-    let i : i32 = 0;
+    let mut i : i32 = 0;
     while (i < 1000) {
         synchronized (c) {
             c.n = c.n + 1;
@@ -35,9 +35,9 @@ fn launch(c : Counter) : Future<i32> {
 }
 
 fn main() : i32 {
-    let c : Counter = new Counter();
+    let mut c : Counter = new Counter();
     let f : Future<i32> = launch(c);
-    let i : i32 = 0;
+    let mut i : i32 = 0;
     while (i < 1000) {
         synchronized (c) {
             c.n = c.n + 1;

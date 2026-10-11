@@ -56,8 +56,9 @@ Three things about that shape are load-bearing:
   block dominates every prefetch site and sits outside every loop by
   construction, so the body keeps a compare and a branch and no call. The
   placement is not an optimisation and must not be left to one: `-O1` is the
-  default level and runs no LLVM pipeline, so no LICM is there to lift a
-  per-site call, and leaving one in a gather loop is measured **slower than no
+  default level and runs only the canonicalisation pipeline, which carries no
+  LICM, so nothing there lifts a
+  per-site call — and leaving one in a gather loop is measured **slower than no
   hint at all** — on a table the size test then declines to hint. The symbol
   is still declared `memory(none)`, which is what lets the rest of the
   comparison fold with it above `-O1`. A guard left in the body still answers

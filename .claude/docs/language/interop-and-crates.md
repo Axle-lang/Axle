@@ -215,6 +215,26 @@ invoke and wait on). A value that merely *holds* a function — a binding, a
 field — is refused too: what is handed over is a function's own address, so
 it has to be one this program declares.
 
+A thin slot can also be left with **no** function. The bare `null` literal
+takes the thin type directly, "no function" being the zero word — the one
+value that reaches a one-word slot without naming a function, and therefore
+without `unsafe`. A field, parameter or local of function type may be
+initialised to `null`, assigned `null` to clear it, and compared against
+`null` to ask whether one is set:
+
+```axle
+struct Dispatch { pCreateBuffer : extern "C" (i64, ptr, ptr, ptr) => i32; }
+
+let mut table = Dispatch { pCreateBuffer: null };
+if (table.pCreateBuffer == null) { … }
+table.pCreateBuffer = createBuffer;        // a named fn degrades, as above
+```
+
+This is the shape a C dispatch table needs — a record of callbacks a loader
+fills in later, where an entry may stay unset. The `unsafe` is owed only by
+the `ptr` ↔ thin-fn cast, where a loader's address *is* made callable;
+leaving a typed slot empty claims no such thing.
+
 The other direction is a cast, because nothing about it can be checked:
 
 ```axle
@@ -305,7 +325,9 @@ pub use corex::quadruple;
 A dependent then writes `use facade::quadruple;` and never names `corex`. The
 **alias** is what is exported (`pub use corex::add as plus;` offers `plus`),
 and a bare `use` exports nothing — it only brings a name into this file's
-scope. A `pub use` of a **global** re-exports it like any other item. Full
+scope. Every kind of item crosses the boundary — a function, a type with its
+`pub static` fields, a top-level constant — while a module leaf exports
+nothing. Full
 rules:
 [`modules-and-imports.md`](modules-and-imports.md#pub-use--re-exporting).
 

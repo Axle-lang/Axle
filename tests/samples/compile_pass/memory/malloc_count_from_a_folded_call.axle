@@ -18,7 +18,7 @@ fn size() : i32 {
 
 fn main() : i32 {
     let n : i32 = size();
-    let a : i32[] = malloc<i32>(n);
+    let mut a : i32[] = malloc<i32>(n);
     a[0] = 1;
     a[9] = 2;
     free(a);

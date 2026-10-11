@@ -189,7 +189,7 @@ impl Walker<'_> {
                 });
                 Mutability::Mutable
             } else {
-                Mutability::Const
+                Mutability::Immutable
             };
             entry.stmts.push(HirStmt::new(
                 HirStmtKind::VariableDecl(HirVariableDecl {

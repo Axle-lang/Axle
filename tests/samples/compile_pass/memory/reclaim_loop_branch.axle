@@ -7,8 +7,8 @@
 // RSS held flat under iteration scaling) that no store leaks its old value.
 
 fn main() : i32 {
-    let s : i8[] = malloc<i8>(8);
-    let i : i32 = 0;
+    let mut s : i8[] = malloc<i8>(8);
+    let mut i : i32 = 0;
     while (i < 3) {
         s = malloc<i8>(16);
         if (i == 1) {

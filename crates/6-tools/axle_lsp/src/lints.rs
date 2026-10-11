@@ -3,8 +3,8 @@
 //!
 //! - **unused** local / parameter (never read or written) — tagged
 //!   `Unnecessary` so editors grey it out;
-//! - **prefer const** — a `let` binding sema proved is never reassigned
-//!   and never `&`-taken (`slot_class == Direct`), so it can be `const`.
+//! - **unused `mut`** — a `let mut` binding sema proved is never written and
+//!   never `&`-taken (`slot_class == Direct`), so the `mut` says nothing.
 //!
 //! Both are computed only when sema succeeded (the HIR is present), so the
 //! usage walk runs on a well-formed program. Findings are filtered to the
@@ -23,8 +23,8 @@ use axle_hir::{
 
 /// Diagnostic `code` for an unused binding.
 pub const UNUSED: &str = "axle.unused";
-/// Diagnostic `code` for a `let` that could be `const`.
-pub const PREFER_CONST: &str = "axle.prefer-const";
+/// Diagnostic `code` for a `let mut` whose `mut` is never exercised.
+pub const UNUSED_MUT: &str = "axle.unused-mut";
 
 /// A computed editor lint (not a sema error).
 pub struct Lint {
@@ -55,7 +55,7 @@ fn lint_function(hir: &HirProgram, f: &HirFunction, source: SourceId, out: &mut 
         hir,
         locals: HashSet::new(),
         params: HashSet::new(),
-        let_locals: HashSet::new(),
+        mut_locals: HashSet::new(),
     };
     walk_hir_function(&mut usage, f);
 
@@ -88,15 +88,19 @@ fn lint_function(hir: &HirProgram, f: &HirFunction, source: SourceId, out: &mut 
             });
             continue;
         }
-        // A `let` sema proved is never reassigned and never address-taken
-        // (`slot_class == Direct`) can be `const`.
-        if usage.let_locals.contains(&l.id.0) && l.slot_class == SlotClass::Direct {
+        // A `let mut` sema proved is never written and never address-taken
+        // (`slot_class == Direct`): the marker says the binding changes, and
+        // nothing does, so dropping it is free.
+        if usage.mut_locals.contains(&l.id.0) && l.slot_class == SlotClass::Direct {
             out.push(Lint {
                 span: l.span,
-                message: format!("`{}` is never reassigned — consider `const`", l.name),
+                message: format!(
+                    "`{}` is declared `mut` but never written — drop the `mut`",
+                    l.name
+                ),
                 severity: DiagnosticSeverity::HINT,
                 unnecessary: false,
-                code: PREFER_CONST,
+                code: UNUSED_MUT,
             });
         }
     }
@@ -117,15 +121,15 @@ struct Usage<'a> {
     locals: HashSet<u32>,
     /// Param ids that are read or written anywhere.
     params: HashSet<u32>,
-    /// Local ids introduced by a `let` (mutable) declaration.
-    let_locals: HashSet<u32>,
+    /// Local ids introduced by a `let mut` declaration.
+    mut_locals: HashSet<u32>,
 }
 
 impl HirVisit for Usage<'_> {
     fn visit_stmt(&mut self, s: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &s.kind {
             if d.mutability == Mutability::Mutable {
-                self.let_locals.insert(d.local.0);
+                self.mut_locals.insert(d.local.0);
             }
         }
         walk_hir_stmt(self, s);

@@ -375,7 +375,7 @@ from field reads) qualifies too.
 
 Two separate mechanisms fold these calls, and they run at different
 times. Codegen stamps `alwaysinline` off the function's inline hint, so
-LLVM's own `AlwaysInliner` opens the call sites from `-O0` up whether
+LLVM's own `AlwaysInliner` opens the call sites from `-O1` up whether
 this pass ran or not. This pass is the sema half — a post-check
 transform, off at the `-O0` floor — and what it buys is not the call
 overhead but the shape the later passes see.

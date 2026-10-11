@@ -269,7 +269,6 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::Throw(_)
-            | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::NestedItem(_)
@@ -695,7 +694,7 @@ mod tests {
     fn test_definite_assignment_shortcircuit_and_rhs_only_assign_reports_e0010() {
         let src = "\
 fn choose(c : bool) : i32 {\n\
-    let x : i32;\n\
+    let mut x : i32;\n\
     let ok : bool = c && ((x = 1) > 0);\n\
     if (ok) { return 1; }\n\
     return x;\n\
@@ -712,7 +711,7 @@ fn choose(c : bool) : i32 {\n\
     fn test_definite_assignment_nullcoalesce_rhs_only_assign_reports_e0010() {
         let src = "\
 fn choose(c : i32 | null) : i32 {\n\
-    let x : i32;\n\
+    let mut x : i32;\n\
     let ok : i32 = c ?? (x = 1);\n\
     return x;\n\
 }\n\
@@ -730,7 +729,7 @@ fn choose(c : i32 | null) : i32 {\n\
         let src = "\
 exception Boom : IOException {}\n\
 fn attempt() : i32 {\n\
-    let x : i32;\n\
+    let mut x : i32;\n\
     try {\n\
         x = 1;\n\
     } catch e : Boom {\n\
@@ -750,7 +749,7 @@ fn attempt() : i32 {\n\
         let src = "\
 exception Boom : IOException {}\n\
 fn attempt() : i32 {\n\
-    let x : i32;\n\
+    let mut x : i32;\n\
     try {\n\
         x = 1;\n\
     } catch e : Boom {\n\
@@ -777,7 +776,7 @@ fn attempt() : i32 {\n\
     fn test_definite_assignment_match_every_arm_assigns_still_reports_e0010() {
         let src = "\
 fn choose(n : i32) : i32 {\n\
-    let x : i32;\n\
+    let mut x : i32;\n\
     let dummy : i32 = match n {\n\
         v if v > 0 => (x = 1),\n\
         _ => (x = 2),\n\
@@ -797,8 +796,8 @@ fn choose(n : i32) : i32 {\n\
     fn test_definite_assignment_defer_read_of_later_assigned_is_silent() {
         let src = "\
 fn f() : i32 {\n\
-    let x : i32;\n\
-    let sink : i32 = 0;\n\
+    let mut x : i32;\n\
+    let mut sink : i32 = 0;\n\
     defer sink = x;\n\
     x = 5;\n\
     return sink;\n\
@@ -820,8 +819,8 @@ fn f() : i32 {\n\
     fn test_definite_assignment_defer_read_of_never_assigned_reports_e0010() {
         let src = "\
 fn f() : i32 {\n\
-    let x : i32;\n\
-    let sink : i32 = 0;\n\
+    let mut x : i32;\n\
+    let mut sink : i32 = 0;\n\
     defer sink = x;\n\
     return sink;\n\
 }\n\
@@ -837,7 +836,7 @@ fn f() : i32 {\n\
     fn test_definite_assignment_while_body_assign_does_not_survive_loop() {
         let src = "\
 fn f(c : bool) : i32 {\n\
-    let x : i32;\n\
+    let mut x : i32;\n\
     while (c) {\n\
         x = 1;\n\
     }\n\

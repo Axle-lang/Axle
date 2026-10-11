@@ -146,19 +146,21 @@ pub(super) fn declare_pattern_local(
     local
 }
 
-/// If `name` (in pattern position) resolves to a `const` of a type an
-/// arm can compare — an integer, `bool`, `char`, or `string` — return
-/// its value as a HIR expression (a `Local` / `Param` / `Global`
-/// reference). The caller turns that into a [`HirPattern::ConstEq`].
+/// If `name` (in pattern position) names a **file-scope constant** of a type an
+/// arm can compare — an integer, `bool`, `char`, or `string` — return its value
+/// as a HIR expression. The caller turns that into a [`HirPattern::ConstEq`].
 ///
-/// Returns `None` — so the caller keeps the current binding behaviour —
-/// when the name is a mutable binding, an unknown name (a genuine new
-/// binding), or a `const` of a type with no equality an arm can emit
-/// (`float`, a class, …). The scope path tests mutability because a local
-/// `let` is genuinely rebindable and turning one into a comparison would
-/// be silent. The global path needs no such test: a top-level binding
-/// requires a constant initialiser and `HirLValue` carries no `Global`
-/// variant, so it is written once, where it is declared.
+/// Returns `None` — so the caller keeps the binding behaviour — when a local or
+/// a parameter of that name is in scope, when no constant declares it (a
+/// genuine new binding), or when its type has no equality an arm can emit
+/// (`float`, a class, …).
+///
+/// Only the file scope compares: immutability is what a `let` binding already
+/// has, so it cannot separate "a name that denotes a constant" from "the arm's
+/// own name". Reading an immutable local as a comparison would turn
+/// `match x { n => … }` into a compare against whatever `n` holds at that point,
+/// which never binds and flags the arms below it unreachable — the silent wrong
+/// answer the `string` case above was.
 ///
 /// `string` belongs in that set for the same reason the others do, and
 /// its absence was not a limitation but a silent wrong answer: a
@@ -166,25 +168,16 @@ pub(super) fn declare_pattern_local(
 /// binding*, which is irrefutable, so `match cmd { START => … }` took
 /// that arm for every input and flagged nothing.
 fn const_value_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirExpr> {
-    let value = match ctx.fn_ctx.scope.lookup(name).cloned() {
-        Some(sym) => {
-            if sym.mutability != Mutability::Const {
-                return None;
-            }
-            let kind = match sym.kind {
-                SymbolKind::Local(id) => HirExprKind::Local(id),
-                SymbolKind::Param(id) => HirExprKind::Param(id),
-            };
-            ctx.make_expr(span, sym.ty, kind)
-        }
-        None => {
-            let (gid, ty): (GlobalId, HirType) = {
-                let (gid, ty) = ctx.naming.ids.lookup_global(name)?;
-                (gid, ty.clone())
-            };
-            ctx.make_expr(span, ty, HirExprKind::Global(gid))
-        }
+    // A name the arm's own scope binds is the arm's own, shadowing whatever the
+    // file declares.
+    if ctx.fn_ctx.scope.lookup(name).is_some() {
+        return None;
+    }
+    let (gid, ty): (GlobalId, HirType) = {
+        let (gid, ty) = ctx.naming.ids.lookup_global(name)?;
+        (gid, ty.clone())
     };
+    let value = ctx.make_expr(span, ty, HirExprKind::Global(gid));
     let comparable = value.ty.is_integer()
         || value.ty.is_bool()
         || matches!(value.ty, HirType::Char | HirType::String);
@@ -413,23 +406,42 @@ mod tests {
     }
 
     #[test]
-    fn binding_naming_a_const_lowers_to_const_eq() {
+    fn binding_naming_a_global_const_lowers_to_const_eq() {
+        // A **file-scope** `const SPACE : i32` — a pattern naming it is a
+        // comparison, and the arm keeps its later arms reachable.
         let mut ctx = LowerCtx::new();
-        // `const SPACE : i32` in scope — a pattern naming it is a comparison.
+        ctx.naming
+            .ids
+            .insert_global("SPACE".into(), GlobalId::new(0), HirType::I32);
+        let p = AstPattern::Binding("SPACE".into());
+        let hir = convert_pattern(&mut ctx, &p, &HirType::I32, sp());
+        assert!(
+            matches!(hir, HirPattern::ConstEq { .. }),
+            "a file-scope constant in pattern position is a comparison, got {hir:?}"
+        );
+    }
+
+    #[test]
+    fn binding_naming_a_local_stays_a_binding() {
+        // A name the arm's own scope binds is the arm's own, however immutable
+        // it is: `let` is immutable by default, so keying the comparison on
+        // mutability would turn `match x { n => … }` into a compare against
+        // whatever `n` held, silently, for every immutable `n` in scope.
+        let mut ctx = LowerCtx::new();
         let id = ctx.alloc_local_id();
         ctx.fn_ctx.scope.declare(
             "SPACE".into(),
             Symbol {
                 kind: SymbolKind::Local(id),
                 ty: HirType::I32,
-                mutability: Mutability::Const,
+                mutability: Mutability::Immutable,
             },
         );
         let p = AstPattern::Binding("SPACE".into());
         let hir = convert_pattern(&mut ctx, &p, &HirType::I32, sp());
         assert!(
-            matches!(hir, HirPattern::ConstEq { .. }),
-            "a const name in pattern position is a constant comparison, got {hir:?}"
+            matches!(hir, HirPattern::Binding(_)),
+            "a local name in pattern position binds, got {hir:?}"
         );
     }
 

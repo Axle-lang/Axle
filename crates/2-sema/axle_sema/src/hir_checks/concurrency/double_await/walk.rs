@@ -294,7 +294,6 @@ impl HirVisit for DoubleConsume<'_> {
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::ArrayMove(_)
-            | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::Defer(_)

@@ -17,7 +17,7 @@ use std::lang::IllegalStateException;
 // deduped size is exactly `m`.
 fn dedup(n : i64, m : i64, out : AtomicI32) : void {
     let s : HashSet<i64> = new HashSet<i64>();
-    let i : i64 = 0;
+    let mut i : i64 = 0;
     while (i < n) {
         s.add(i % m);
         i = i + 1;

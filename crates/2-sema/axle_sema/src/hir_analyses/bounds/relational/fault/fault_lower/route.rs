@@ -78,7 +78,6 @@ impl Lower<'_> {
                     self.block(fin, guards);
                 }
             }
-            HirStmtKind::TryResources(tr) => self.block(&mut tr.body, guards),
             HirStmtKind::Synchronized(sy) => {
                 self.expr(&mut sy.lock, guards);
                 self.block(&mut sy.body, guards);

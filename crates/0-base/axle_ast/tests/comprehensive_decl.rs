@@ -83,9 +83,6 @@ fn test_decl_variable() {
             NodeId::new(0),
         )),
         mutability: Mutability::Mutable,
-        is_shared: false,
-        is_atomic: false,
-        is_volatile: false,
         span: Span::dummy(),
     };
     let decl = Declaration::new(
@@ -310,9 +307,6 @@ fn test_program_creation() {
             var_type: Some(AxleType::I32),
             initializer: None,
             mutability: Mutability::Mutable,
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
             span: Span::dummy(),
         }),
         Span::new(0, 5),

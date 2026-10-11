@@ -140,9 +140,19 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
             catches,
             finally_block,
         } => exceptions::try_catch(ctx, try_block, catches, finally_block.as_ref(), stmt.span),
-        StatementKind::TryResources { resources, body } => {
-            exceptions::try_resources(ctx, resources, body, stmt.span)
-        }
+        StatementKind::TryResources {
+            resources,
+            body,
+            catches,
+            finally_block,
+        } => exceptions::try_resources(
+            ctx,
+            resources,
+            body,
+            catches,
+            finally_block.as_ref(),
+            stmt.span,
+        ),
 
         StatementKind::Synchronized { lock, body } => {
             synchronized::synchronized(ctx, lock, body, stmt.span)
@@ -275,10 +285,7 @@ mod tests {
             name: "x".into(),
             var_type: None,
             initializer: None,
-            mutability: Mutability::Const,
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
+            mutability: Mutability::Immutable,
             span: sp(),
         };
         let decl = Declaration::new(DeclarationKind::Variable(var), sp(), NodeId::new(0));

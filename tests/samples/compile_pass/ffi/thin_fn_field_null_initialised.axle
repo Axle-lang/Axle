@@ -1,0 +1,81 @@
+// EXPECTED_EXIT: 0
+// A thin `extern "C"` function-pointer slot can be left with no function and
+// no `unsafe`: "no function" is the zero word, so the bare `null` literal is a
+// value of the function type exactly as it is a value of a `T | null` slot.
+// That covers every declared position — a struct field, a local, a parameter —
+// for a null initialiser, a `null` store that clears the slot, and a
+// `== null` / `!= null` test.
+//
+// This is the shape a C dispatch table needs: a record of callbacks a loader
+// fills in later, where an entry may stay unset. Without it the field had to be
+// a `ptr`, and every call re-spelled the signature inside `unsafe`.
+//
+// The `unsafe` stays where it belongs — on the `ptr` ↔ thin-fn cast that makes
+// a loader's address callable. Nothing here casts, because nothing here is an
+// address the type system cannot name.
+
+// A plain struct field of function type.
+struct Handlers {
+    onEvent : extern "C" (i32) => i32;
+    tag : i32;
+}
+
+// The same field inside a C-layout record — the dispatch-table shape.
+extern "C" struct Dispatch {
+    pCreateBuffer : extern "C" (i64) => i32;
+    size : i64;
+}
+
+fn twice(v : i32) : i32 {
+    return v * 2;
+}
+
+fn makeBuffer(n : i64) : i32 {
+    return (n + 1) as i32;
+}
+
+/** The parameter position: a null thin slot is handed over as one word. */
+fn isAbsent(f : extern "C" (i32) => i32) : bool {
+    return f == null;
+}
+
+fn main() : i32 {
+    // Initialised to nothing in the literal, and read back as nothing.
+    let mut h = Handlers { onEvent: null, tag: 7 };
+    if (h.onEvent != null) { return 1; }
+    if (h.tag != 7) { return 2; }
+
+    // A named function fills the one-word slot; the neighbouring field must
+    // not be clobbered by the store.
+    h.onEvent = twice;
+    if (h.onEvent == null) { return 3; }
+    if (h.onEvent(21) != 42) { return 4; }
+    if (h.tag != 7) { return 5; }
+
+    // Assigning `null` back clears it, and the comparison sees the zero word.
+    h.onEvent = null;
+    if (h.onEvent != null) { return 6; }
+
+    // The declaration position: a local of function type, left null then set.
+    let mut g : extern "C" (i32) => i32 = null;
+    if (g != null) { return 7; }
+    g = twice;
+    if (g == null) { return 8; }
+    if (g(10) != 20) { return 9; }
+
+    // The parameter position, both ways.
+    if (!isAbsent(null)) { return 10; }
+    if (isAbsent(twice)) { return 11; }
+
+    // A C-layout record takes the same null, and its one-word field does not
+    // run into the neighbouring `i64`.
+    let mut d = Dispatch { pCreateBuffer: null, size: 1000 };
+    if (d.pCreateBuffer != null) { return 12; }
+    if (d.size != 1000) { return 13; }
+
+    d.pCreateBuffer = makeBuffer;
+    if (d.pCreateBuffer(41) != 42) { return 14; }
+    if (d.size != 1000) { return 15; }
+
+    return 0;
+}

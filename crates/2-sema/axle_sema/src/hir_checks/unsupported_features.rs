@@ -2,8 +2,8 @@
 //!
 //! The HIR can carry several variants that sema accepts (parsing /
 //! type-checking succeeds) but for which no LLVM lowering exists
-//! yet: lambdas, async blocks, try-with-resources, nested type
-//! declarations, and `spawn` targets the thunk cannot schedule.
+//! yet: lambdas, async blocks, nested type declarations, and `spawn`
+//! targets the thunk cannot schedule.
 //! Without this check, codegen would surface these as a spanless
 //! `CodegenError::Unsupported`; the user would see
 //! `Unsupported feature: lambda` with no line/column.
@@ -16,7 +16,6 @@
 //! Codes:
 //! * E0700 — Lambda / closure
 //! * E0701 — `async { ... }` block at expression position
-//! * E0703 — `try (resource) { … }` (try-with-resources)
 //! * E0705 — Nested type declaration (`class` / `struct` / … in fn)
 //! * E0710 — `spawn` of a `#[axle_native]` function
 //! * E0711 — `spawn` of a stdlib handle-class method
@@ -49,10 +48,6 @@ struct UnsupportedCheck<'a> {
 impl<'a> HirVisit for UnsupportedCheck<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
-            HirStmtKind::TryResources(_) => {
-                self.errors
-                    .push(SemanticError::try_resources_not_implemented(stmt.span));
-            }
             HirStmtKind::NestedItem(NestedItemRef::Type(tid)) => {
                 let kind = self
                     .program
@@ -221,23 +216,6 @@ mod tests {
         let errs = run_expr(&program, &expr(HirExprKind::AsyncBlock(block)));
         assert_eq!(errs.len(), 1);
         assert_eq!(errs[0].code, ErrorCode::E0701);
-    }
-
-    /// `try (resource) { … }` (try-with-resources) is rejected with
-    /// E0703.
-    #[test]
-    fn test_unsupported_try_resources_reports_e0703() {
-        let program = HirProgram::new();
-        let stmt = HirStmt::new(
-            HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt {
-                resources: vec![],
-                body: HirBlock::new(vec![], sp()),
-            }),
-            sp(),
-        );
-        let errs = run_stmt(&program, &stmt);
-        assert_eq!(errs.len(), 1);
-        assert_eq!(errs[0].code, ErrorCode::E0703);
     }
 
     /// A nested type declaration inside a function body is rejected

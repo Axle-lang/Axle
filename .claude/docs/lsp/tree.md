@@ -105,7 +105,7 @@ src/
   analysis.rs                                187
   call_hierarchy.rs                          190
   capabilities.rs                            107
-  code_actions.rs                            350
+  code_actions.rs                            358
   code_actions_gen.rs                        388
   code_lens.rs                               221
   conversions.rs                              51
@@ -124,7 +124,7 @@ src/
   imports.rs                                  77
   inlay_hints.rs                             368
   lib.rs                                      95
-  lints.rs                                   165
+  lints.rs                                   169
   logging.rs                                  26
   memory.rs                                  137
   references.rs                              428
@@ -143,7 +143,7 @@ src/
     axle-lsp.rs                               22
   code_actions/                              160  (1 fichiers)
     unused.rs                                160
-  completion/                               1971  (9 fichiers)
+  completion/                               1976  (9 fichiers)
     context.rs                               211
     doc_tags.rs                               70
     import.rs                                242
@@ -151,7 +151,7 @@ src/
     mod.rs                                   258
     scope.rs                                 430
     scoped.rs                                163
-    snippets.rs                              206
+    snippets.rs                              211
     type_ref.rs                               55
   hover/                                     214  (2 fichiers)
     arguments.rs                              84

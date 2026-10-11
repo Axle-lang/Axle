@@ -289,13 +289,6 @@ pub struct HirTryCatchStmt {
     pub finally_block: Option<HirBlock>,
 }
 
-/// `try(resources) { body }` payload — try-with-resources.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct HirTryResourcesStmt {
-    pub resources: Vec<HirResourceDecl>,
-    pub body: HirBlock,
-}
-
 /// `synchronized (lock) { body }` payload — the parenthesised lock is
 /// required, so the field is never absent.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -515,16 +508,6 @@ pub struct HirCatchClause {
     /// Stamped by `hir_builder`'s try/catch lowering.
     #[serde(default)]
     pub binding_owned: bool,
-}
-
-/// One resource binding inside a `try(…) { … }`.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct HirResourceDecl {
-    pub local: LocalId,
-    pub name: String,
-    pub ty: HirType,
-    pub init: HirExpr,
-    pub span: Span,
 }
 
 /// Reference to a declaration that appears nested inside a block.

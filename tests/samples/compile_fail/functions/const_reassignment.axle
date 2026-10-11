@@ -1,6 +1,7 @@
 // EXPECT_ERROR: E0004
-// `const` bindings cannot be reassigned.
+// A plain `let` is immutable: reassigning it is the same refusal `const` used
+// to raise, and `let mut` is the spelling that says the binding is written.
 fn main() : void {
-    const PI : f64 = 3.14;
+    let PI : f64 = 3.14;
     PI = 6.28;
 }

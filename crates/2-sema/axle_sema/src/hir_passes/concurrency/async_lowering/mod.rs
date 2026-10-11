@@ -634,7 +634,7 @@ async fn double(x : i32) : i32 {
 }
 
 async fn pick(flag : bool, x : i32) : i32 {
-    let r : i32 = 0;
+    let mut r : i32 = 0;
     if (flag) {
         r = await double(x);
     } else {
@@ -644,7 +644,7 @@ async fn pick(flag : bool, x : i32) : i32 {
 }
 
 fn main() : i32 {
-    let a : i32 = await pick(true, 10);
+    let mut a : i32 = await pick(true, 10);
     return a;
 }
 "#;
@@ -830,7 +830,7 @@ async fn fetch(k : i32) : i32 {
 }
 
 async fn pick(flag : bool) : i32 {
-    let r : i32 = flag ? (await fetch(3)) : 0;
+    let mut r : i32 = flag ? (await fetch(3)) : 0;
     return r;
 }
 
@@ -1022,11 +1022,11 @@ async fn safe(tag : string) : i32 {
 }
 
 fn main() : i32 {
-    let f : Future<i32> = outer(false, "x");
+    let mut f : Future<i32> = outer(false, "x");
     let g : Future<i32> = safe("y");
     try {
-        let a : i32 = await f;
-        let b : i32 = await g;
+        let mut a : i32 = await f;
+        let mut b : i32 = await g;
         return a + b - 4;
     } catch e : RuntimeException {
         return 7;
