@@ -155,12 +155,12 @@ pub(super) fn declare_pattern_local(
 /// genuine new binding), or when its type has no equality an arm can emit
 /// (`float`, a class, …).
 ///
-/// Only the file scope compares, and that is a consequence of `let` being
-/// immutable: mutability used to separate "a name that denotes a constant" from
-/// "the arm's own name", and it no longer does. Reading an immutable local as a
-/// comparison would turn `match x { n => … }` into a compare against whatever
-/// `n` happens to hold, which never binds and flags the arms below it
-/// unreachable — the silent wrong answer the `string` case above was.
+/// Only the file scope compares: immutability is what a `let` binding already
+/// has, so it cannot separate "a name that denotes a constant" from "the arm's
+/// own name". Reading an immutable local as a comparison would turn
+/// `match x { n => … }` into a compare against whatever `n` holds at that point,
+/// which never binds and flags the arms below it unreachable — the silent wrong
+/// answer the `string` case above was.
 ///
 /// `string` belongs in that set for the same reason the others do, and
 /// its absence was not a limitation but a silent wrong answer: a

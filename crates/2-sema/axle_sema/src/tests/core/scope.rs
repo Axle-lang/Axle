@@ -29,8 +29,7 @@ fn test_mutable_variable_modification() {
 
 #[test]
 fn test_immutable_variable_modification() {
-    // A `let` binding is immutable: the write is E0004, the same refusal the
-    // `const` spelling used to raise.
+    // A `let` binding is immutable: the write is E0004.
     let result = analyze_code("fn main() : void { let x = 42; x = 100; }");
     assert!(result.is_err());
 }

@@ -666,14 +666,14 @@ mod tests {
         assert_eq!(e.ty, HirType::I32);
     }
 
-    /// The two sizes that straddle the cliff a class field of fixed array type
-    /// used to fall off: 64 elements built element storage and worked, 65 built
-    /// a heap buffer whose pointer no inline place could receive.
+    /// A class field of fixed array type takes its own elements as the
+    /// initialiser, at every declared `N` — no size builds a heap buffer whose
+    /// pointer an inline place could not receive.
     ///
-    /// Both must now come out as the place's own elements — an `ArrayInit` of
-    /// exactly `N`, typed `[N x T]`, so the value's shape *is* the place's. The
-    /// count matters as much as the shape: filling 64 elements of a 65-element
-    /// place would leave the last slot whatever the object was zeroed with.
+    /// The value must come out as an `ArrayInit` of exactly `N`, typed
+    /// `[N x T]`, so the value's shape *is* the place's. The count matters as
+    /// much as the shape: filling 64 elements of a 65-element place would leave
+    /// the last slot whatever the object was zeroed with.
     #[test]
     fn test_array_repeat_into_inline_place_builds_the_place_elements() {
         use axle_ast::{Expression, ExpressionKind, NodeId};

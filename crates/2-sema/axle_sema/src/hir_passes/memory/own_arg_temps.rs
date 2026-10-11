@@ -241,9 +241,10 @@ fn is_inert(e: &HirExpr) -> bool {
 /// and a strong `Shared`, whose discipline is exactly-*balanced* — a balance
 /// needs both ends named, and an rvalue handed straight to a **co-owning**
 /// callee is the case that proves it: the container inc's what it stores, so the
-/// caller's count is left with no owner and the element never drops (ledger
-/// §246). Naming the temp balances both — a borrowing callee leaves the temp's
-/// count to its scope exit, a co-owning one has already raised it.
+/// caller's count is left with no owner, the count never returns to zero, and
+/// the element is never destructed. Naming the temp balances both — a borrowing
+/// callee leaves the temp's count to its scope exit, a co-owning one has already
+/// raised it.
 ///
 /// And the expression must not already have an owner: [`is_already_named`] for
 /// the names and views, and a value **assigned somewhere** is owned by that

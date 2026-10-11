@@ -621,10 +621,9 @@ fn fastcc_on_internal_leaf_symmetric_and_vtable_member_stays_ccc() {
 }
 
 /// The default CPU is the effective target's portable baseline, not the build
-/// machine's, and it is stamped at **every** level. `-O2`/`-O3` used to be the
-/// only levels that stamped anything, and stamped the host CPU; both halves are
-/// wrong — a shipped binary must not carry the build machine's CPU — so both
-/// are asserted here across the level ladder.
+/// machine's, and it is stamped at **every** level. Both halves are asserted
+/// here across the level ladder: a level that stamped nothing, or one that
+/// stamped the host CPU, ships a binary carrying the build machine's CPU.
 #[test]
 fn target_attrs_default_to_the_baseline_cpu_at_every_level() {
     let mut hir = HirProgram::new();
