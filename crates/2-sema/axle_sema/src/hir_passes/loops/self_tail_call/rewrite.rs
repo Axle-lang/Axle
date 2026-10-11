@@ -115,7 +115,6 @@ impl Tre<'_> {
             | HirStmtKind::Continue
             | HirStmtKind::Throw(_)
             | HirStmtKind::TryCatch(_)
-            | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)
@@ -178,7 +177,6 @@ impl Tre<'_> {
             | HirStmtKind::Continue
             | HirStmtKind::Throw(_)
             | HirStmtKind::TryCatch(_)
-            | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)

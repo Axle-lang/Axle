@@ -256,10 +256,11 @@ Expr/stmt dispatchers have **no** wildcard arm on `HirExprKind` / `HirStmtKind` 
 
 Variants sema rejects upstream (`AsyncBlock` → E0701, `Lambda` → E0700)
 reach `expr/stubs.rs`, which returns an `internal_err` — unreachable in
-a sema-clean compile, firing only on a bypassed check. Statement kinds
-sema lowers away or rejects upstream (`TryResources` is desugared to a
-`let` + `defer` block, so no node is built; `NestedItem::Type` → E0705)
-return an `internal_err` at their dispatcher arm. Genuinely-unsupported
+a sema-clean compile, firing only on a bypassed check. A statement kind
+sema rejects upstream (`NestedItem::Type` → E0705) returns an `internal_err`
+at its dispatcher arm; one sema lowers away contributes no arm at all —
+`try (r : T = …) { … }` is desugared while lowering, so the HIR holds no
+statement kind for it. Genuinely-unsupported
 shapes that slip through (e.g.
 `CastKind::Downcast` without RTTI, `HirCallTarget::Import`) return
 `CodegenError::Unsupported { feature }` at their site; the

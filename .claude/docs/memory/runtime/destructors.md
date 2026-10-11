@@ -307,12 +307,24 @@ value to bind. Guard:
 `try (a : T = init; …) { body }` is lowered by a desugar — `{ let a =
 init; defer a.close(); … body }` — so the closes are ordinary `defer`
 bodies, spliced by `drop_insertion` at every exit of the block (reverse
-declaration order, on the throw path as well as the normal one). No
-`TryResources` node is built; one reaching codegen would be a
-sema↔codegen drift, surfaced as a typed
-`internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)` at
-`stmt/dispatcher.rs`, never `CodegenError::Unsupported`. Guard:
-`tests/samples/compile_pass/errors/try_with_resources.axle`.
+declaration order, on the throw path as well as the normal one).
+
+The desugar happens in lowering, so the HIR holds **no** statement kind for
+try-with-resources at all: there is no node to lower, to walk, or to reject,
+and the construct exists only as the `let` + `defer` block it becomes. That is
+what keeps one cleanup engine rather than two — a resource's close and a
+hand-written `defer` are the same statement by the time anything downstream
+reads them.
+
+A `catch` / `finally` tail on the same `try` guards that block: the statement
+lowers to the ordinary `try`/`catch`/`finally` with the desugared block as its
+try-block, so the closes run before the first matching catch and before the
+`finally`. A `finally` therefore puts the whole form under the async gate that
+refuses an `await` inside a `try`-with-`finally`
+([`../../errors/codes/concurrency.md`](../../errors/codes/concurrency.md)).
+
+Guards: `tests/samples/compile_pass/errors/try_with_resources.axle` (the plain
+form) and `…/errors/try_with_resources_catch.axle` (the tail and its order).
 
 ## Cleanup ordering at function exit
 

@@ -101,7 +101,7 @@ pub(super) fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, stat
 /// - `walk_loop_body_fixpoint` forgets these between iterations so
 ///   the lattice doesn't smear a body-local's terminal state into
 ///   the next turn's entry.
-/// - `walk_stmt`'s `If` / `TryCatch` / `TryResources`
+/// - `walk_stmt`'s `If` / `TryCatch`
 ///   arms forget per-arm bindings before the branch `meet`, so the
 ///   join state never carries entries for locals that are not in
 ///   scope after the branch.

@@ -16,9 +16,6 @@ pub const LAMBDA_LEAKED_PAST_SEMA: &str =
 pub const ASYNC_BLOCK_LEAKED_PAST_SEMA: &str =
     "HirExprKind::AsyncBlock reached codegen — sema's `checks::unsupported_features` \
      should have rejected with E0701";
-pub const TRY_RESOURCES_LEAKED_PAST_SEMA: &str =
-    "HirStmtKind::TryResources reached codegen — try-with-resources is lowered to a \
-     `let` + `defer` desugar, so no node of this shape is ever built";
 pub const DEFER_LEAKED_PAST_SEMA: &str =
     "HirStmtKind::Defer reached codegen — `hir_passes::drop_insertion` owns the \
      deferred body's schedule and emits it at every exit of its frame";

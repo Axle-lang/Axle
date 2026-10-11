@@ -67,7 +67,6 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
                     .as_ref()
                     .is_some_and(body_contains_outer_continue)
         }
-        HirStmtKind::TryResources(t) => body_contains_outer_continue(&t.body),
         HirStmtKind::Synchronized(s) => body_contains_outer_continue(&s.body),
         HirStmtKind::Defer(inner) => stmt_has_outer_continue(inner),
         // Nested loops swallow their own `continue` — don't recurse.

@@ -10,9 +10,9 @@ Variants reaching codegen without a runtime lowering are handled as data, never
 
 - **Variants sema rejects upstream** (`AsyncBlock` → E0701, `Lambda` → E0700;
   `NestedItem::Type` → E0705) return an `internal_err` — unreachable in a
-  sema-clean compile. So does the statement kind sema lowers away
-  (`TryResources` is desugared to a `let` + `defer` block, so no node is
-  built).
+  sema-clean compile. `try (r : T = …) { … }` contributes no arm at all: it is
+  desugared while lowering, so the HIR holds no statement kind for it and there
+  is nothing for the dispatcher to reject.
 - **Genuinely-unsupported shapes** that slip through return
   `CodegenError::Unsupported { feature }` at their site (e.g.
   `CastKind::Downcast` without RTTI, unsupported match patterns).

@@ -378,26 +378,4 @@ mod tests {
             "synchronized whose body returns must terminate the function"
         );
     }
-
-    /// `try (r = …) { return 1; }` as the sole statement terminates —
-    /// tested directly here because `unsupported_features` rejects
-    /// try-resources upstream, so the flow check is otherwise never
-    /// exercised on it.
-    #[test]
-    fn try_resources_returning_body_terminates() {
-        let body = HirBlock::new(
-            vec![HirStmt::new(
-                HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt {
-                    resources: vec![],
-                    body: HirBlock::new(vec![return_one()], sp()),
-                }),
-                sp(),
-            )],
-            sp(),
-        );
-        assert!(
-            check(body).is_empty(),
-            "try-resources whose body returns must terminate the function"
-        );
-    }
 }

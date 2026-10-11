@@ -55,7 +55,6 @@ pub(super) fn loop_class(kind: &HirStmtKind, addr_taken: &HashSet<Root>) -> Loop
         | HirStmtKind::Continue
         | HirStmtKind::Throw(_)
         | HirStmtKind::TryCatch(_)
-        | HirStmtKind::TryResources(_)
         | HirStmtKind::Synchronized(_)
         | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)

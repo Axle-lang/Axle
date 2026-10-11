@@ -169,7 +169,6 @@ impl HirVisit for LocalFree {
             | HirStmtKind::Continue
             | HirStmtKind::Throw(_)
             | HirStmtKind::TryCatch(_)
-            | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::SuperCall(_)

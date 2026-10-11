@@ -25,8 +25,7 @@
 //! - [`expr`] — `HirExpr`, `HirExprKind`, `HirLValue`,
 //!   `HirCallTarget`, `HirMatchArm`, `HirFieldInit`, `IncDecOp`.
 //! - [`stmt`] — `HirStmt`, `HirStmtKind`, `HirBlock`, plus ancillary
-//!   `HirCatchClause` / `HirResourceDecl` /
-//!   `HirForPattern` / `NestedItemRef`.
+//!   `HirCatchClause` / `HirForPattern` / `NestedItemRef`.
 //! - [`pattern`] — `HirPattern`, the match-arm pattern model.
 //! - [`program`] — `HirProgram` top-level container plus
 //!   `HirFunction`, `HirParameter`, `HirLocal`, `HirLambda`,
@@ -143,9 +142,9 @@ pub use stmt::{
     HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirBoundsPrecheck,
     HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt,
     HirForPattern, HirIfStmt, HirLoop, HirLoopMeta, HirLoopMut, HirPrecheckLevel,
-    HirPrecheckWindow, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSynchronizedStmt,
-    HirThrowStmt, HirTripCount, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
-    HirWhileStmt, LoopUnrollDirective, NestedItemRef, SlotOwnership,
+    HirPrecheckWindow, HirStmt, HirStmtKind, HirSuperCall, HirSynchronizedStmt, HirThrowStmt,
+    HirTripCount, HirTryCatchStmt, HirVariableDecl, HirWhileStmt, LoopUnrollDirective,
+    NestedItemRef, SlotOwnership,
 };
 pub use ty::nullable;
 pub use ty::{
@@ -172,9 +171,8 @@ pub use visitor::{
     walk_hir_catch_clause_mut, walk_hir_expr, walk_hir_expr_mut, walk_hir_field_init,
     walk_hir_field_init_mut, walk_hir_function, walk_hir_function_mut, walk_hir_lambda,
     walk_hir_lambda_mut, walk_hir_lvalue, walk_hir_lvalue_mut, walk_hir_match_arm,
-    walk_hir_match_arm_mut, walk_hir_program, walk_hir_program_mut, walk_hir_resource_decl,
-    walk_hir_resource_decl_mut, walk_hir_stmt, walk_hir_stmt_mut, walk_stmt_rewrite,
-    HirStmtRewrite, HirVisit, HirVisitMut,
+    walk_hir_match_arm_mut, walk_hir_program, walk_hir_program_mut, walk_hir_stmt,
+    walk_hir_stmt_mut, walk_stmt_rewrite, HirStmtRewrite, HirVisit, HirVisitMut,
 };
 
 pub use axle_common::layout::{solve as layout_solve, FieldShape, LayoutPolicy, RecordLayout};

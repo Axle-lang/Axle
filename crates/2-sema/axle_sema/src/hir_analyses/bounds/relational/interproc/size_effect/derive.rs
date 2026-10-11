@@ -151,7 +151,6 @@ impl<'a> Ctx<'a> {
             | HirStmtKind::Continue
             | HirStmtKind::Throw(_)
             | HirStmtKind::TryCatch(_)
-            | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::Block(_)

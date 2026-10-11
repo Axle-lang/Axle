@@ -179,12 +179,6 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
             env
         }
         HirStmtKind::TryCatch(tc) => exec_try_catch(ctx, tc, env, stamp),
-        HirStmtKind::TryResources(tr) => {
-            for r in &mut tr.resources {
-                eval(ctx, &mut env, &mut r.init, stamp);
-            }
-            exec_block(ctx, &mut tr.body, env, stamp)
-        }
         HirStmtKind::Synchronized(s) => {
             eval(ctx, &mut env, &mut s.lock, stamp);
             exec_block(ctx, &mut s.body, env, stamp)

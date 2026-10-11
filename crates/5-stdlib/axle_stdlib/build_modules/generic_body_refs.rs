@@ -17,7 +17,7 @@
 use std::collections::BTreeMap;
 
 use axle_hir::stdlib_metadata::GenericBodyRefs;
-use axle_hir::stmt::{ArrayElementCleanup, HirCatchClause, HirResourceDecl};
+use axle_hir::stmt::{ArrayElementCleanup, HirCatchClause};
 use axle_hir::visitor::{self, HirVisit};
 use axle_hir::{HirLValue, HirMatchTypePattern};
 
@@ -331,7 +331,6 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
             | S::Break
             | S::Continue
             | S::TryCatch(_)
-            | S::TryResources(_)
             | S::Synchronized(_)
             | S::Defer(_)
             | S::Free(_)
@@ -361,11 +360,6 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
             .iter()
             .for_each(|t| self.note_type(t));
         visitor::walk_hir_catch_clause(self, clause);
-    }
-
-    fn visit_resource_decl(&mut self, resource: &HirResourceDecl) {
-        self.note_type(&resource.ty);
-        visitor::walk_hir_resource_decl(self, resource);
     }
 }
 

@@ -273,7 +273,6 @@ impl<'a> PurityWalker<'a> {
             | HirStmtKind::Continue
             | HirStmtKind::Throw(_)
             | HirStmtKind::TryCatch(_)
-            | HirStmtKind::TryResources(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::ReclaimSlot { .. }

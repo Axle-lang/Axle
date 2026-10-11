@@ -98,17 +98,6 @@ pub(super) fn write_stmt(
             let _ = writeln!(out, "throw {};", expr_to_str(program, &throw.value));
         }
         HirStmtKind::TryCatch(t) => write_try_catch(out, program, detail, t, indent),
-        HirStmtKind::TryResources(t) => {
-            write_indent(out, indent);
-            let _ = writeln!(
-                out,
-                "try-with-resources ({} resource(s)) {{",
-                t.resources.len()
-            );
-            write_block(out, program, detail, &t.body, indent + 2);
-            write_indent(out, indent);
-            out.push_str("}\n");
-        }
         HirStmtKind::Synchronized(s) => {
             write_indent(out, indent);
             let lock = expr_to_str(program, &s.lock);
@@ -372,10 +361,7 @@ pub(super) fn write_indent(out: &mut String, indent: usize) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirElse, HirExpr, HirExprKind, HirNodeId, HirResourceDecl, HirTryResourcesStmt, HirType,
-        LocalId,
-    };
+    use axle_hir::{HirElse, HirExpr, HirExprKind, HirNodeId, HirType};
 
     use super::*;
 
@@ -415,25 +401,6 @@ mod tests {
         let out = render(s);
         assert!(out.contains("if (true) {"));
         assert!(out.contains("else {"));
-    }
-
-    #[test]
-    fn test_write_stmt_try_resources_renders_count() {
-        let res = HirResourceDecl {
-            local: LocalId::new(0),
-            name: "r".into(),
-            ty: HirType::I64,
-            init: bool_expr(),
-            span: Span::dummy(),
-        };
-        let s = HirStmt::new(
-            HirStmtKind::TryResources(HirTryResourcesStmt {
-                resources: vec![res],
-                body: empty_block(),
-            }),
-            Span::dummy(),
-        );
-        assert!(render(s).contains("try-with-resources (1 resource(s)) {"));
     }
 
     #[test]

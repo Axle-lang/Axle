@@ -77,7 +77,6 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
                         .all(|c| block_terminates(&c.body, tail_is_exit)))
         }
         // Transparent wrappers: terminate iff their body does.
-        HirStmtKind::TryResources(tr) => block_terminates(&tr.body, tail_is_exit),
         HirStmtKind::Synchronized(s) => block_terminates(&s.body, tail_is_exit),
         // `while (true) { … }` / `do { … } while (true)` / C-style
         // `for (init; ; update)` with no break reachable from the body's
@@ -270,7 +269,6 @@ fn stmt_leaves_via_jump(stmt: &HirStmt) -> bool {
         | HirStmtKind::ForLoop(_)
         | HirStmtKind::ForOf(_)
         | HirStmtKind::TryCatch(_)
-        | HirStmtKind::TryResources(_)
         | HirStmtKind::Synchronized(_)
         | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)
@@ -346,7 +344,6 @@ fn stmt_can_break(stmt: &HirStmt, also_continue: bool) -> bool {
                     .as_ref()
                     .is_some_and(|b| body_can_break_impl(b, also_continue))
         }
-        HirStmtKind::TryResources(tr) => body_can_break_impl(&tr.body, also_continue),
         HirStmtKind::Synchronized(s) => body_can_break_impl(&s.body, also_continue),
         HirStmtKind::Defer(inner) => stmt_can_break(inner, also_continue),
         // Statement-position expressions can carry a control-flow shape

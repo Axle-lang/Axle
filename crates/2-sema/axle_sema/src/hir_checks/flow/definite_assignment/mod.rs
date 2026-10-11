@@ -269,7 +269,6 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             | HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::Throw(_)
-            | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::NestedItem(_)

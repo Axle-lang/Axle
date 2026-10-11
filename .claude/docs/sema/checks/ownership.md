@@ -166,7 +166,7 @@ E0765.
 
 The walker descends into all statement kinds that can move or borrow a binding:
 
-- `Throw`, `TryCatch`, `TryResources`, `Synchronized`, `SuperCall`, `Defer`
+- `Throw`, `TryCatch`, `Synchronized`, `SuperCall`, `Defer`
 - `ArrayFill` / `ArrayCopy` (emitted by `array_idioms`)
 - Scoped-block statements share the `walk_scoped_block` helper (walk, then forget scope-locals)
 

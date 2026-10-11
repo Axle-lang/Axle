@@ -202,16 +202,14 @@ impl<D: Descend> Descent<'_, D> {
             }
             // Control flow this descent does not model. `defer` runs its block
             // at every exit of the enclosing scope, and `try`-with-resources
-            // wraps one in an implicit handler; wiring either as a leaf would
+            // wraps one in an implicit handler; wiring a `defer` as a leaf would
             // claim a straight line where there are edges, which is the
             // direction that proves too much. No wildcard follows: a new
             // `HirStmtKind` breaks this match instead of joining them silently.
             // `Error` joins them for a different reason: it is a statement
             // lowering could not build, so there is no control flow to model
             // and the program is already being rejected.
-            HirStmtKind::Defer(_) | HirStmtKind::TryResources(_) | HirStmtKind::Error => {
-                self.bail()
-            }
+            HirStmtKind::Defer(_) | HirStmtKind::Error => self.bail(),
         }
     }
 

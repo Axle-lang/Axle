@@ -124,7 +124,6 @@ impl HirVisit for AsyncRules<'_> {
                 walk_hir_stmt(self, stmt);
             }
             HirStmtKind::TryCatch(_) => self.scoped(ProtectedScope::TryFinally, stmt),
-            HirStmtKind::TryResources(_) => self.scoped(ProtectedScope::TryWithResources, stmt),
             HirStmtKind::Synchronized(_) => self.scoped(ProtectedScope::Synchronized, stmt),
             HirStmtKind::Defer(_) => self.scoped(ProtectedScope::Defer, stmt),
             // Only a constructor runs it, and no constructor is `async`; its own

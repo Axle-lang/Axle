@@ -218,15 +218,6 @@ impl<'a> HirVisit for CtorFieldInit<'a> {
             // zero-run arm), so thread its state straight through like a nested
             // block; divergence is already modelled by `stmt_terminates`.
             HirStmtKind::Synchronized(s) => self.visit_scope(&s.body),
-            // `try(resources) { body }` has no catch: the body either completes,
-            // its assignments holding at the normal exit, or throws and abandons
-            // the object. Resource inits and body run unconditionally.
-            HirStmtKind::TryResources(tr) => {
-                for r in &tr.resources {
-                    self.visit_expr(&r.init);
-                }
-                self.visit_scope(&tr.body);
-            }
             // A `let x = init;` initialiser runs unconditionally; a field
             // assigned in a chained initialiser (`let t = self.p = alloc()`)
             // is therefore guaranteed here.

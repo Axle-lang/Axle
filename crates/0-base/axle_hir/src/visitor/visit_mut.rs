@@ -9,8 +9,8 @@ use crate::expr::{
 use crate::pattern::HirPattern;
 use crate::program::{HirFunction, HirLambda, HirProgram};
 use crate::stmt::{
-    HirBlock, HirBoundsPrecheck, HirCatchClause, HirElse, HirForPattern, HirResourceDecl, HirStmt,
-    HirStmtKind, NestedItemRef,
+    HirBlock, HirBoundsPrecheck, HirCatchClause, HirElse, HirForPattern, HirStmt, HirStmtKind,
+    NestedItemRef,
 };
 
 /// In-place HIR visitor. Mirrors [`super::visit::HirVisit`] but
@@ -64,10 +64,6 @@ pub trait HirVisitMut {
 
     fn visit_field_init(&mut self, init: &mut HirFieldInit) {
         walk_hir_field_init_mut(self, init);
-    }
-
-    fn visit_resource_decl(&mut self, resource: &mut HirResourceDecl) {
-        walk_hir_resource_decl_mut(self, resource);
     }
 
     fn visit_for_pattern(&mut self, _pattern: &mut HirForPattern) {}
@@ -182,12 +178,6 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
             if let Some(finally_block) = tc.finally_block.as_mut() {
                 v.visit_block(finally_block);
             }
-        }
-        HirStmtKind::TryResources(tr) => {
-            for r in tr.resources.iter_mut() {
-                v.visit_resource_decl(r);
-            }
-            v.visit_block(&mut tr.body);
         }
         HirStmtKind::Synchronized(s) => {
             v.visit_expr(&mut s.lock);
@@ -481,11 +471,4 @@ pub fn walk_hir_pattern_mut<V: HirVisitMut + ?Sized>(v: &mut V, pattern: &mut Hi
 
 pub fn walk_hir_field_init_mut<V: HirVisitMut + ?Sized>(v: &mut V, init: &mut HirFieldInit) {
     v.visit_expr(&mut init.value);
-}
-
-pub fn walk_hir_resource_decl_mut<V: HirVisitMut + ?Sized>(
-    v: &mut V,
-    resource: &mut HirResourceDecl,
-) {
-    v.visit_expr(&mut resource.init);
 }

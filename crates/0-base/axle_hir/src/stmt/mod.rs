@@ -10,7 +10,7 @@
 //! like `span` stays on every node for diagnostics.
 //!
 //! Payload structs and the small enums (`HirForPattern`,
-//! `HirCatchClause`, `HirResourceDecl`, `NestedItemRef`) live in
+//! `HirCatchClause`, `NestedItemRef`) live in
 //! [`payloads`] and are re-exported here so
 //! consumers keep their `use axle_hir::stmt::HirIfStmt` etc imports
 //! unchanged. `FreeArray`'s per-slot cleanup discriminator and the evidence
@@ -31,9 +31,8 @@ pub use loops::{HirLoop, HirLoopMut};
 pub use payloads::{
     ArrayBulkMode, BulkBounds, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt,
     HirArrayMoveStmt, HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt,
-    HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta, HirResourceDecl, HirSuperCall,
-    HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
-    HirWhileStmt, NestedItemRef,
+    HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta, HirSuperCall, HirSynchronizedStmt,
+    HirThrowStmt, HirTryCatchStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
 };
 pub use trip_count::HirTripCount;
 
@@ -172,9 +171,6 @@ pub enum HirStmtKind {
 
     /// `try { try_block } catch e : T { body } …`.
     TryCatch(HirTryCatchStmt),
-
-    /// `try(resources) { body }` — try-with-resources.
-    TryResources(HirTryResourcesStmt),
 
     /// `synchronized (lock) { body }` — the lock expression is required.
     Synchronized(HirSynchronizedStmt),

@@ -5,7 +5,7 @@ use axle_diagnostics::Span;
 use axle_hir::query::control_flow::{block_terminates, stmt_terminates};
 use axle_hir::{HirStmt, HirStmtKind};
 
-use super::branches::{collect_block_locals, walk_loop_body_fixpoint};
+use super::branches::walk_loop_body_fixpoint;
 use super::expr::walk_expr;
 use super::{meet_all, walk_block, walk_scoped_block};
 use crate::error::SemanticError;
@@ -144,18 +144,6 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
                 walk_scoped_block(t, fb, &mut merged);
             }
             *state = merged;
-        }
-        HirStmtKind::TryResources(tr) => {
-            for r in &tr.resources {
-                walk_expr(t, &r.init, state);
-            }
-            walk_block(t, &tr.body, state);
-            // Resource locals are bound by `HirResourceDecl`, not by a
-            // `VariableDecl` inside the body, so `collect_block_locals`
-            // misses them — seed the list from `tr.resources` first.
-            let mut locals: Vec<u32> = tr.resources.iter().map(|r| r.local.0).collect();
-            collect_block_locals(&tr.body, &mut locals);
-            t.leave_scope(state, &locals);
         }
         HirStmtKind::Synchronized(s) => {
             walk_expr(t, &s.lock, state);

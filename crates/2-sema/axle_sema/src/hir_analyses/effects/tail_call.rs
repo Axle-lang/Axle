@@ -90,7 +90,6 @@ fn scan_block(block: &HirBlock, out: &mut HashSet<HirNodeId>) {
             | HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::Throw(_)
-            | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)

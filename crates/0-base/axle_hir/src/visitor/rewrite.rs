@@ -21,7 +21,7 @@
 //! re-emitted verbatim), `ForOf` (body only; `iterable` re-emitted
 //! verbatim), `Block`, `TryCatch` (try + catches + finally), and
 //! `Synchronized` (body only; `lock` re-emitted verbatim).
-//! `TryResources` and `Defer` are re-emitted without descent — the
+//! `Defer` is re-emitted without descent — the
 //! statement-list rewriters that use this trait do not insert into those
 //! bodies; a rewriter that needs to reach inside overrides the relevant
 //! arm. Value-position blocks living in the verbatim-re-emitted
@@ -161,7 +161,6 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
         | HirStmtKind::Break
         | HirStmtKind::Continue
         | HirStmtKind::Throw(_)
-        | HirStmtKind::TryResources(_)
         | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
@@ -253,7 +252,6 @@ pub fn rewrite_value_blocks_in_stmt<V: HirStmtRewrite + ?Sized>(v: &mut V, stmt:
         | HirStmtKind::Break
         | HirStmtKind::Continue
         | HirStmtKind::TryCatch(_)
-        | HirStmtKind::TryResources(_)
         | HirStmtKind::Synchronized(_)
         | HirStmtKind::Defer(_)
         | HirStmtKind::FreeArray { .. }

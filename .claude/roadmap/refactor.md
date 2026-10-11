@@ -246,10 +246,10 @@ mettre la distinction dans le type (CONV-016).
   announces "Statements whose runtime implementation is pending…", but the
   constructs it names are not pending: `TryCatch` routes to
   `exceptions::lower_try_catch`, `Synchronized` to
-  `synchronized::lower_synchronized`, and the three arms that still return
-  `internal_err` (`TryResources`, desugared away upstream; `Defer` removed by
-  `drop_insertion`, `NestedItemRef::Type` E0705) are **defence in depth**,
-  each already naming the upstream check that makes it unreachable. The
+  `synchronized::lower_synchronized`, and the two arms that still return
+  `internal_err` (`Defer`, removed by `drop_insertion`; `NestedItemRef::Type`,
+  E0705) are **defence in depth**, each already naming the upstream check that
+  makes it unreachable. The
   header contradicts the six lines under it; rewrite it to say the arms are
   depth, not a pending implementation.
 - **Raw-cast triage not done.** The bulk of `as usize` is the benign
@@ -953,31 +953,3 @@ traits sur ce que les conteneurs font, ou les retirer s'ils ne servent aucune
 classe utilisateur — et mettre `.claude/docs/stdlib/collections.md` au même état,
 dont la section « Reserved traits » les présente comme la surface que la
 conformité fait respecter.
-
-## §244. `HirStmtKind::TryResources` survit comme variante morte, et la retirer coûte un bump de schéma 🟡
-
-`try (r : T = init) { … }` n'est plus abaissé en nœud HIR : `stmt::exceptions::try_resources`
-**désucre** en `{ let r = init; defer r.close(); … }`, donc plus rien ne construit
-`HirStmtKind::TryResources` / `HirTryResourcesStmt` / `HirResourceDecl`, et le bras
-qui les refuse en sema (E0703) a disparu avec le code d'erreur.
-
-La variante, elle, est restée. La raison est mécanique et il faut la nommer :
-`HirStmtKind` est un enum **sérialisé en bincode positionnel** dans le blob de
-métadonnées du stdlib (`HirFunctionExport::generic_body`,
-`HirTraitMethodExport::default_body` sont des `HirFunction` entiers). Retirer un
-variant **décale l'index encodé de tous les suivants**, donc la suppression doit
-partir dans le même commit que `CURRENT_SCHEMA_VERSION` (63 → 64), son entrée
-`METADATA_VERSIONS.md` et le re-pin de `PINNED_SCHEMA_VERSION` dans
-`axle_stdlib/tests/ffi_symbols.rs` — plus le snapshot `size_of::<HirStmt>()` de ce
-même fichier, dont la nouvelle valeur ne se calcule qu'en exécutant le test.
-
-Ce qui reste accroché à la variante tant qu'elle vit : le bras de
-`stmt/dispatcher.rs` (reformulé en défense en profondeur, il ne nomme plus un
-contrôle amont qui n'existe plus), `ProtectedScope::TryWithResources` côté async,
-et la quarantaine de `match` exhaustifs qui la listent.
-
-Repro : `grep -rn "TryResources" crates/ | grep -v cfg(test)` — tout est bras
-défensif ou test. **Garde à poser avant de basculer** : un `compile_fail` qui
-prouve que la variante est inatteignable depuis la source (le chemin `try (…)`
-compile désormais, le chemin refusé est E0015 sur un type sans `close()`), et la
-relecture des index sérialisés après le bump.

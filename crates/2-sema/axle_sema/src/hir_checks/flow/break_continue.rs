@@ -101,7 +101,6 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
             | HirStmtKind::ArrayMove(_)
             | HirStmtKind::Throw(_)
             | HirStmtKind::TryCatch(_)
-            | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::Defer(_)

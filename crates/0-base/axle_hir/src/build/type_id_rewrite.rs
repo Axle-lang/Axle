@@ -1,6 +1,6 @@
 //! `HirTypeIdRewrite` — the shared exhaustive walker that rewrites every
 use crate::expr::HirLValue;
-use crate::stmt::{ArrayElementCleanup, HirCatchClause, HirResourceDecl, HirStmtKind};
+use crate::stmt::{ArrayElementCleanup, HirCatchClause, HirStmtKind};
 use crate::visitor::{self, HirVisitMut};
 use crate::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirMatchArm, HirMatchTypePattern, HirPattern,
@@ -271,7 +271,6 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::TryCatch(_)
-            | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)
@@ -318,11 +317,6 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
     fn visit_match_arm(&mut self, arm: &mut HirMatchArm) {
         self.remap_pattern(&mut arm.pattern);
         visitor::walk_hir_match_arm_mut(self, arm);
-    }
-
-    fn visit_resource_decl(&mut self, resource: &mut HirResourceDecl) {
-        resource.ty = self.ty(&resource.ty);
-        visitor::walk_hir_resource_decl_mut(self, resource);
     }
 }
 
@@ -1041,24 +1035,6 @@ mod tests {
         assert_eq!(*enum_ty, tid(11));
         assert!(matches!(subs[1], HirPattern::Wildcard));
     }
-
-    #[test]
-    fn test_rewrite_retargets_resource_decl_ty() {
-        let mut resource = HirResourceDecl {
-            local: LocalId::new(0),
-            name: "r".to_string(),
-            ty: HirType::User(tid(3)),
-            init: dummy_expr(HirType::User(tid(3))),
-            span: Span::dummy(),
-        };
-        let mut ids = NodeIdAllocator::new(0);
-        with_full_rewrite(&mut ids, false, false, true, |rw| {
-            rw.visit_resource_decl(&mut resource)
-        });
-        assert_eq!(resource.ty, HirType::User(tid(11)));
-    }
-
-    // ── visit_expr: allocation / operator / cast / call-adjacent fields ─
 
     #[test]
     fn test_rewrite_retargets_heap_alloc_ty() {
