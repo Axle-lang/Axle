@@ -64,7 +64,9 @@ under **Breaking**.
   initialiser throws still has the resources bound before it closed. The form
   desugars to `let` + `defer`, so it shares that mechanism exactly — the same
   shape you would write by hand. The old "not yet implemented" refusal
-  (**E0703**) is retired.
+  (**E0703**) is retired. A `catch` / `finally` tail may follow the resource
+  block, as on a bare `try`; the resources close **before** the `catch` runs and
+  before the `finally`, which is the order Java gives the same spelling.
 - **`x as iN` converts a float to an integer.** It truncates toward zero and
   **saturates** at the target's bounds instead of wrapping or trapping, and
   `NaN` maps to `0`, so the conversion is total. It used to be refused in user
