@@ -15,9 +15,9 @@ use axle_common::lang::exception_name;
 use axle_common::NodeId;
 use axle_diagnostics::Span;
 use axle_hir::naming::CLOSEABLE_RELEASE_METHOD;
-use axle_hir::{HirBlock, HirCatchClause, HirExpr, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirCatchClause, HirExpr, HirStmt, HirStmtKind, HirType};
 
-use super::{block, convert_statement, convert_statement_seq};
+use super::block;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::mem::allocation::new_expr;
@@ -136,27 +136,39 @@ pub(crate) fn try_catch(
 /// declaration order — LIFO among the entries of one frame — and a resource
 /// whose own initialiser throws still has the resources bound before it closed,
 /// because each `defer` is registered before the next binding.
+///
+/// A `catch` / `finally` tail guards that same block, so the releases run
+/// before the first matching catch and before the `finally` — the order a Java
+/// `try (…) { … } catch (…) { … }` has.
 pub(crate) fn try_resources(
     ctx: &mut LowerCtx,
     resources: &[ResourceDecl],
     body: &AstBlock,
+    catches: &[CatchClause],
+    finally_block: Option<&AstBlock>,
     span: Span,
 ) -> HirStmt {
-    // The bindings must stay visible inside the body, so the body is lowered in
-    // the same scope frame the resources are declared in — the `with_scope`
-    // frame is theirs, and it pops around the whole block.
-    let block = ctx.with_scope(|ctx| {
-        let mut stmts = Vec::new();
-        for r in resources {
-            stmts.extend(convert_statement_seq(ctx, &resource_binding(r)));
-            stmts.push(convert_statement(ctx, &resource_close(r)));
-        }
-        for s in &body.statements {
-            stmts.extend(convert_statement_seq(ctx, s));
-        }
-        HirBlock::new(stmts, body.span)
-    });
-    HirStmt::new(HirStmtKind::Block(block), span)
+    let guarded = guarded_block(resources, body);
+    if catches.is_empty() && finally_block.is_none() {
+        return HirStmt::new(HirStmtKind::Block(block::convert(ctx, &guarded)), span);
+    }
+    try_catch(ctx, &guarded, catches, finally_block, span)
+}
+
+/// The resources and the guarded body as one AST block — the region a `catch`
+/// or a `finally` on the same `try` covers.
+///
+/// Each resource contributes its binding and then its close, in that order, so
+/// a resource whose own initialiser throws has the ones declared before it
+/// closed and does not close itself.
+fn guarded_block(resources: &[ResourceDecl], body: &AstBlock) -> AstBlock {
+    let mut statements = Vec::with_capacity(resources.len() * 2 + body.statements.len());
+    for r in resources {
+        statements.push(resource_binding(r));
+        statements.push(resource_close(r));
+    }
+    statements.extend(body.statements.iter().cloned());
+    AstBlock::new(statements, body.span)
 }
 
 /// `let r : T = init;` — the resource's binding. An immutable local, matching
@@ -370,7 +382,7 @@ mod tests {
             initializer: Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0)),
             span: sp(),
         };
-        let s = try_resources(&mut ctx, &[r], &AstBlock::empty(sp()), sp());
+        let s = try_resources(&mut ctx, &[r], &AstBlock::empty(sp()), &[], None, sp());
         let HirStmtKind::Block(block) = s.kind else {
             panic!("try-with-resources must desugar to a block");
         };
@@ -407,7 +419,7 @@ mod tests {
             initializer: Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0)),
             span: sp(),
         };
-        let _ = try_resources(&mut ctx, &[r], &AstBlock::empty(sp()), sp());
+        let _ = try_resources(&mut ctx, &[r], &AstBlock::empty(sp()), &[], None, sp());
         let depth_after = ctx.fn_ctx.bounds_scope.frame_count();
         assert_eq!(
             depth_before, depth_after,

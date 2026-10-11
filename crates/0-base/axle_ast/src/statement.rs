@@ -127,10 +127,15 @@ pub enum StatementKind {
         finally_block: Option<Block>,
     },
 
-    /// try (resource: Type = init, ...) { body }
+    /// try (resource: Type = init, ...) { body } [catch ...] [finally { ... }]
     TryResources {
         resources: Vec<ResourceDecl>,
         body: Block,
+        /// `catch` clauses, as on a bare `try` — the resources close before
+        /// the first matching one runs.
+        catches: Vec<CatchClause>,
+        /// Optional `finally { ... }`, which runs after the resources close.
+        finally_block: Option<Block>,
     },
 
     /// synchronized (lock) { body } — the parenthesised lock expression is

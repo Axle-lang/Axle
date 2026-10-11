@@ -337,6 +337,8 @@ fn test_statement_try_resources() {
         StatementKind::TryResources {
             resources: vec![resource],
             body,
+            catches: vec![],
+            finally_block: None,
         },
         Span::new(0, 34),
         NodeId::new(0),

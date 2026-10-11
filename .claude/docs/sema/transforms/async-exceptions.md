@@ -122,7 +122,9 @@ as a bare `await` does:
   fire cleanup at scope exit, and a suspend *is* an exit; no
   suspension-aware model of them exists. A `try (r : T = …)`
   resource's close is a `defer`, so it is covered here; an `await` in
-  the resource *body* is an ordinary block await, allowed.
+  the resource *body* is an ordinary block await, allowed — unless the
+  form carries a `finally`, which is the `try`-with-`finally` case
+  below.
 - **`await` in a `try` carrying a `finally`** (E0722, narrowed) — a
   `finally` must replay on the suspend/resume edges. The bare
   `try`/`catch` is the lifted case; `finally` across a suspend is not

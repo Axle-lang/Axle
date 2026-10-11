@@ -154,6 +154,20 @@ Multiple defers in the same block fire in LIFO order (last registered → first 
 
 Nothing about the cleanup is special: each `close()` is a `defer`, so it fires by the rule above, and a resource whose own initialiser throws is left with the resources bound before it still closed. The resource's type must declare `close()` — the release is not synthesised.
 
+A `catch` / `finally` tail may follow the resource block, as on a bare `try` — and like a bare `try`, it may also be absent, since releasing the resources is the statement's whole effect:
+
+```axle
+try (f : FileInputStream = open(p)) {
+    read(f);
+} catch e : IOException {
+    report(e);
+} finally {
+    log("done");
+}
+```
+
+The tail guards the same block the resources close in, which fixes the order: **the closes run first**, then the `catch` the body routed to (the body's exception only reaches it once the block has unwound), then the `finally`. That is the order a Java `try (…) { … } catch (…) { … }` has.
+
 ## See also
 
 - [`../language.md`](../language.md) — the language spec index

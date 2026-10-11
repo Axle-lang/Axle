@@ -1055,6 +1055,18 @@ declaration order — on the normal path and on an uncaught throw — so a
 manually paired `let` + `defer` and the with-resources form lower to the
 same thing. The resource's type must declare `close()`.
 
+A `catch` / `finally` tail may follow, as on a bare `try`. The resources
+close **before** the `catch` runs and before the `finally`, which is the
+order Java gives the same spelling:
+
+```axle
+try (f : BufferedReader = open(p)) {
+    readAll(f);
+} catch e : IOException {
+    report(e);
+}
+```
+
 ## Concurrency
 
 Axle backs one handle type, `Future<T>`, with two execution surfaces, plus

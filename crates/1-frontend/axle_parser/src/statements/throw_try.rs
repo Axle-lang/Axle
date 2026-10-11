@@ -1,6 +1,6 @@
 //! Parse `throw` and `try-catch` / `try-with-resources` statements.
 
-use axle_ast::{CatchClause, ResourceDecl, Statement, StatementKind};
+use axle_ast::{Block, CatchClause, ResourceDecl, Statement, StatementKind};
 
 use axle_lexer::Token;
 
@@ -52,18 +52,50 @@ impl Parser {
 
             self.expect(Token::RParen)?;
             let body = self.parse_block()?;
+            // The resources are a prologue to the guarded block, so the tail a
+            // bare `try` takes — `catch` clauses, then `finally` — follows here
+            // too. Unlike a bare `try`, no tail is required: releasing the
+            // resources is the statement's whole effect.
+            let (catches, finally_block) = self.parse_catch_clauses()?;
 
-            return Ok(self.make_stmt(StatementKind::TryResources { resources, body }, start));
+            return Ok(self.make_stmt(
+                StatementKind::TryResources {
+                    resources,
+                    body,
+                    catches,
+                    finally_block,
+                },
+                start,
+            ));
         }
 
-        // Regular try-catch
         let try_block = self.parse_block()?;
+        let (catches, finally_block) = self.parse_catch_clauses()?;
+
+        // A `try` needs at least one catch OR a finally block
+        // (`try { } finally { }` with no catch is valid).
+        if catches.is_empty() && finally_block.is_none() {
+            return Err(self.error(ERR_TRY_MUST_HAVE_CATCH));
+        }
+
+        Ok(self.make_stmt(
+            StatementKind::TryCatch {
+                try_block,
+                catches,
+                finally_block,
+            },
+            start,
+        ))
+    }
+
+    /// The `catch` / `finally` tail both `try` forms share, in that order.
+    fn parse_catch_clauses(&mut self) -> Result<(Vec<CatchClause>, Option<Block>), ParseError> {
         let mut catches = vec![];
 
         while self.match_token(&Token::Catch) {
             let catch_start = self.current_span();
             // Name-first form `catch e : T` — consistent with `let x : T`,
-            // parameters `name : T`, and the try-with-resources binding above.
+            // parameters `name : T`, and the try-with-resources binding.
             let variable_name = self.expect_identifier()?;
             self.expect(Token::Colon)?;
             // Multi-catch: `catch e : X | Y | Z`. `parse_type` leaves any
@@ -88,19 +120,6 @@ impl Parser {
             None
         };
 
-        // A `try` needs at least one catch OR a finally block
-        // (`try { } finally { }` with no catch is valid).
-        if catches.is_empty() && finally_block.is_none() {
-            return Err(self.error(ERR_TRY_MUST_HAVE_CATCH));
-        }
-
-        Ok(self.make_stmt(
-            StatementKind::TryCatch {
-                try_block,
-                catches,
-                finally_block,
-            },
-            start,
-        ))
+        Ok((catches, finally_block))
     }
 }

@@ -108,7 +108,12 @@ pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
             catches,
             finally_block,
         } => try_catch(cx, try_block, catches, finally_block),
-        StatementKind::TryResources { resources, body } => try_resources(cx, resources, body),
+        StatementKind::TryResources {
+            resources,
+            body,
+            catches,
+            finally_block,
+        } => try_resources(cx, resources, body, catches, finally_block),
         StatementKind::Synchronized { lock, body } => {
             let head = concat(vec![
                 text("synchronized ("),
@@ -302,7 +307,20 @@ fn try_catch(
     catches: &[CatchClause],
     finally_block: &Option<Block>,
 ) -> Doc {
-    let mut doc = with_block(cx, text("try"), try_block);
+    let doc = with_block(cx, text("try"), try_block);
+    catch_tail(cx, doc, catches, finally_block)
+}
+
+/// Append a `catch` / `finally` tail to an already-lowered `try` head.
+///
+/// Both `try` forms take the same tail, in the same order, so they share the
+/// one renderer rather than each spelling it.
+fn catch_tail(
+    cx: &mut LowerCtx,
+    mut doc: Doc,
+    catches: &[CatchClause],
+    finally_block: &Option<Block>,
+) -> Doc {
     for clause in catches {
         let head = catch_head(clause);
         let body = lower_block(cx, &clause.body);
@@ -328,11 +346,18 @@ fn catch_head(clause: &CatchClause) -> Doc {
     ))
 }
 
-/// A `try (res : T = init; …) { … }` resource block.
+/// A `try (res : T = init; …) { … }` resource block, with the `catch` /
+/// `finally` tail it may carry on the same `try`.
 ///
 /// The separator is a `;`, which is what the resource grammar takes — the
 /// `,` a value list uses would not re-parse.
-fn try_resources(cx: &mut LowerCtx, resources: &[ResourceDecl], body: &Block) -> Doc {
+fn try_resources(
+    cx: &mut LowerCtx,
+    resources: &[ResourceDecl],
+    body: &Block,
+    catches: &[CatchClause],
+    finally_block: &Option<Block>,
+) -> Doc {
     let docs: Vec<Doc> = resources
         .iter()
         .map(|r| {
@@ -344,7 +369,8 @@ fn try_resources(cx: &mut LowerCtx, resources: &[ResourceDecl], body: &Block) ->
         })
         .collect();
     let head = concat(vec![text("try "), punctuated_with(docs, "(", ")", ";")]);
-    with_block(cx, head, body)
+    let doc = with_block(cx, head, body);
+    catch_tail(cx, doc, catches, finally_block)
 }
 
 /// Render a for-loop binding pattern.

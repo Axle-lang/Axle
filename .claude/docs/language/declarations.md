@@ -81,7 +81,7 @@ shapes are legal in an ordinary function:
 | Code | Refuses |
 |---|---|
 | E0721 | `await` inside a loop |
-| E0722 | `await` inside `defer` / `synchronized` / `try`-with-`finally` — a bare `try`/`catch` around an `await` is allowed (the NodeJS model). A `try (r : T = …)` resource's close is a `defer`, so the rule reaches it through the `defer` spelling, not the `try` |
+| E0722 | `await` inside `defer` / `synchronized` / `try`-with-`finally` — a bare `try`/`catch` around an `await` is allowed (the NodeJS model). A `try (r : T = …)` resource's close is a `defer`, so the rule reaches it through the `defer` spelling, not the `try` — except when the form carries its own `finally`, which is a `try`-with-`finally` and refused as one |
 | E0723 | `async fn main` |
 | E0725 | an arena allocation |
 | E0726 | a body with no suspension point |

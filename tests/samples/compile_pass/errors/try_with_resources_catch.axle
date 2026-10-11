@@ -1,0 +1,90 @@
+// EXPECTED_EXIT: 0
+// `try (r : T = …) { body } catch e : E { … } finally { … }` — the resources
+// close **before** the first matching catch runs, and the `finally` runs after
+// it. That is the order a Java `try (…) { … } catch (…) { … }` has, and it
+// falls out of the desugar: the closes are `defer`s inside the guarded block,
+// so `drop_insertion` fires them at that block's exits — the throw path
+// included — and only then does the enclosing catch see the exception.
+//
+// A `catch` or a `finally` is optional here, as on a bare `try`, and so is
+// their absence: releasing the resources is the statement's whole effect.
+//
+// exit codes:
+//   1 — the close ran after the catch
+//   2 — the close did not run at all
+//   3 — the catch did not run
+//   4 — `finally` ran before the catch
+//   5 — `finally` did not run
+//   6 — the catch ran on the clean path
+//   7 — the clean path missed a close
+
+exception Boom {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+/// The order the three observations happened in, as one counter the program
+/// reads back — a shared `Log` both the close and the handlers record into.
+class Log {
+    pub(file) step : i32;
+    pub(file) closeAt : i32;
+    pub(file) catchAt : i32;
+    pub(file) finallyAt : i32;
+
+    constructor() {
+        self.step = 0;
+        self.closeAt = -1;
+        self.catchAt = -1;
+        self.finallyAt = -1;
+    }
+}
+
+class Res {
+    log : Shared<Log>;
+
+    constructor(l : Shared<Log>) {
+        self.log = l;
+    }
+
+    pub fn close(mut self) : void {
+        self.log.step = self.log.step + 1;
+        self.log.closeAt = self.log.step;
+    }
+}
+
+fn boom() : void ! Boom {
+    throw Boom("boom");
+}
+
+fn main() : i32 {
+    // The throw path: close, then catch, then finally.
+    let mut log : Shared<Log> = new shared Log();
+    try (r : Res = new Res(log)) {
+        boom();
+    } catch e : Boom {
+        log.step = log.step + 1;
+        log.catchAt = log.step;
+    } finally {
+        log.step = log.step + 1;
+        log.finallyAt = log.step;
+    }
+    if (log.closeAt == -1) { return 2; }
+    if (log.catchAt == -1) { return 3; }
+    if (log.closeAt > log.catchAt) { return 1; }
+    if (log.finallyAt < log.catchAt) { return 4; }
+    if (log.finallyAt == -1) { return 5; }
+
+    // The clean path: the catch is present and must not run.
+    let mut log2 : Shared<Log> = new shared Log();
+    try (s : Res = new Res(log2)) {
+        println("clean");
+    } catch e : Boom {
+        log2.step = log2.step + 1;
+        log2.catchAt = log2.step;
+    }
+    if (log2.catchAt != -1) { return 6; }
+    if (log2.closeAt == -1) { return 7; }
+
+    return 0;
+}
