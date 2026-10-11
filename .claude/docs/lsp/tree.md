@@ -105,7 +105,7 @@ src/
   analysis.rs                                187
   call_hierarchy.rs                          190
   capabilities.rs                            107
-  code_actions.rs                            357
+  code_actions.rs                            358
   code_actions_gen.rs                        388
   code_lens.rs                               221
   conversions.rs                              51

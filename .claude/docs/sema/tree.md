@@ -609,7 +609,7 @@ src/
       nonneg_facts.rs                        204
       purity_compose.rs                      115
       return_summary.rs                      178
-  hir_builder/                             41307  (250 fichiers)
+  hir_builder/                             41271  (250 fichiers)
     api.rs                                   416
     declaration_visitor.rs                   117
     mod.rs                                    59
@@ -629,11 +629,11 @@ src/
       mod.rs                                 205
       propagate.rs                           166
       scope.rs                               264
-    ctx/                                    1457  (11 fichiers)
+    ctx/                                    1449  (11 fichiers)
       callable.rs                            111
       crate_ctx.rs                            85
       diagnostics.rs                         111
-      function_ctx.rs                        156
+      function_ctx.rs                        148
       generics.rs                             78
       lower_ctx.rs                           351
       mod.rs                                  26
@@ -641,7 +641,7 @@ src/
       scope_doors.rs                         119
       snapshot.rs                            166
       synthesis_guards.rs                    119
-    expr/                                  16710  (103 fichiers)
+    expr/                                  16691  (103 fichiers)
       layout_query.rs                        154
       mod.rs                                 335
       tests.rs                               321  [test]
@@ -677,15 +677,15 @@ src/
         string_concat.rs                     144
         type_ops.rs                          266
         unary.rs                             155
-      ctrl/                                 2061  (9 fichiers)
+      ctrl/                                 2042  (9 fichiers)
         catch_expr.rs                        240
         lambda.rs                            331
         lambda_capture.rs                    186
         match_type.rs                        141
         mod.rs                                93
-        match_expr/                         1070  (4 fichiers)
-          exhaustive.rs                      270
-          mod.rs                             267
+        match_expr/                         1051  (4 fichiers)
+          exhaustive.rs                      256
+          mod.rs                             262
           pattern_lower.rs                   375
           pattern_variant.rs                 158
       dispatch/                             7173  (49 fichiers)
@@ -842,7 +842,7 @@ src/
           mod.rs                             255
           rewrite.rs                         384
           verify.rs                          176
-    stmt/                                   2203  (14 fichiers)
+    stmt/                                   2194  (14 fichiers)
       block.rs                               114
       defer.rs                                15
       destructure.rs                         182
@@ -855,7 +855,7 @@ src/
       return_stmt.rs                          67
       super_call.rs                          150
       synchronized.rs                         94
-      var_decl.rs                            308
+      var_decl.rs                            299
       loops/                                 226  (1 fichiers)
         for_of_array.rs                      226
     synth_dtor/                             1218  (5 fichiers)
@@ -981,7 +981,7 @@ src/
       enum_payload.rs                         45
       mod.rs                                  10
       nullable_repr.rs                       138
-  hir_passes/                              30890  (164 fichiers)
+  hir_passes/                              30972  (164 fichiers)
     mod.rs                                    52
     pipeline.rs                              381
     temp_local.rs                            114
@@ -1066,13 +1066,13 @@ src/
         mod.rs                                68
         rewrite.rs                           303
         transform.rs                         229
-    memory/                                13942  (76 fichiers)
+    memory/                                14024  (76 fichiers)
       container_acquire.rs                   260
       materialize_temps.rs                   330
       mod.rs                                  20
-      own_arg_temps.rs                       257
+      own_arg_temps.rs                       315
       param_rc_convention.rs                 164
-      ptr_offset.rs                          228
+      ptr_offset.rs                          252
       refcount_balance.rs                    415
       drop_insertion/                       8391  (44 fichiers)
         acquisition.rs                       223

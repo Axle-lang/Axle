@@ -612,7 +612,7 @@ src/
   scoped_cache.rs                            256
   synth_fn.rs                                105
   tag_switch.rs                              140
-  target.rs                                  432
+  target.rs                                  434
   units.rs                                   100
   attributes/                                560  (7 fichiers)
     align.rs                                  58
@@ -674,7 +674,7 @@ src/
     distinct.rs                               88
     mod.rs                                   163
     writer.rs                                244
-  tests/                                   11411  (44 fichiers)  [test]
+  tests/                                   11414  (44 fichiers)  [test]
     abi64.rs                                 399
     addr.rs                                  490
     arith_ops.rs                             506
@@ -715,7 +715,7 @@ src/
     sizes.rs                                 117
     synth_fn.rs                              133
     tag_switch.rs                            262
-    target.rs                                301
+    target.rs                                304
     terminators.rs                           413
     vector.rs                                224
     window.rs                                161
