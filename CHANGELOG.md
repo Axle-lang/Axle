@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-10-12
+
 ### Breaking
 
 - **`let` is immutable; `let mut` is the writable spelling. `const` is no
