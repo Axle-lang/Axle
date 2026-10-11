@@ -198,7 +198,7 @@ expect_gate pass check_no_hir_stmt_walk_wildcard.sh \
     "${FIXTURES}/no_hir_stmt_walk_wildcard/good" \
     "a targeted router, and a visitor riding walk_hir_stmt, are accepted"
 
-# check_layers — R-01…R-08. The `bad_path_dep` fixture is the one that matters:
+# check_layers — R-01…R-09. The `bad_path_dep` fixture is the one that matters:
 # every in-workspace edge is a `path = "…"`, so a gate matching only the bare
 # dependency key would check nothing at all in this repo while reporting OK on
 # every crate. The `good` fixture plants the forbidden name in

@@ -144,7 +144,7 @@ prouvé), et le `_ =>` qui avale une variante en silence.
    les données remontent par les valeurs de retour (`Result`), jamais par des
    imports. Une arête qui remonte est un design mort — que la pile ait 4
    couches ou 10 (L0→L9, même loi). Vérité mécanique :
-   `tools/watchdogs/check_layers.sh` (R-01…R-08).
+   `tools/watchdogs/check_layers.sh` (R-01…R-09).
 4. **Discipline de mutation.** Chaque donnée a UN propriétaire, UN écrivain,
    UNE fenêtre d'écriture, puis `freeze()` — et le monde entier lit par `&`.
    `&mut` est un privilège de phase ; `clone()` sans justification écrite est
@@ -363,7 +363,7 @@ VERDICT: BLOCKED (2 bloquants, 2 pesticides proposés)
 | Un bug précis à reproduire/isoler | `@debugger` |
 | Le fix demande un refacto multi-fichiers | `@dev` |
 | Le nid révèle une mauvaise frontière sema/codegen | `@arch` |
-| Une violation de couches (R-01…R-08) | `@coherence` |
+| Une violation de couches (R-01…R-09) | `@coherence` |
 
 ---
 
