@@ -5,7 +5,7 @@ description: "The Axle standard library — the `std/*` module surface (collecti
 
 # Axle — standard library (`std/*`)
 
-42 `.axle` modules under `crates/5-stdlib/axle_stdlib/axle/`, plus Rust shims
+The `.axle` modules under `crates/5-stdlib/axle_stdlib/axle/`, plus Rust shims
 under `native/` for the modules the **language cannot express** — not for
 "the ones that touch the OS".
 

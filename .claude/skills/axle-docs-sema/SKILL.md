@@ -88,7 +88,7 @@ workaround.
 
 ## Checks (diagnostics)
 
-- @.claude/docs/sema/checks/ownership.md — the four ownership walkers and the codes they emit.
+- @.claude/docs/sema/checks/ownership.md — the ownership walkers and the codes they emit.
 - @.claude/docs/sema/checks/flow-reachability.md — reachability, missing return/value, definite assignment, `break` / `continue` placement (E0001, E0008–E0013).
 - @.claude/docs/sema/checks/exception-and-return.md — thrown-type coverage at call sites, and return-type compatibility.
 - @.claude/docs/sema/checks/range-and-double-await.md — iterable shape checks and one-shot handle consumption (E0510, E0517/E0518).

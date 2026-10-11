@@ -1,6 +1,6 @@
 ---
 name: axle-docs-simd
-description: "Axle's SIMD subsystem — the `Vec<elem, lanes>` type family, the 17 `VectorOp` builtins end to end (splat, load/store, fma, sum/max/min, compare + movemask, select, shuffle, lane extract/insert), vector arithmetic and bitwise operators, the sema auto-vectorize rewrite plus `@vectorize` / `@unroll` loop hints, target-feature detection (`SimdCapabilities`), and the runtime CPU multi-version dispatch kernels. Load for anything touching vector types, vector builtins, or automatic vectorisation."
+description: "Axle's SIMD subsystem — the `Vec<elem, lanes>` type family, the `VectorOp` builtins end to end (splat, load/store, fma, sum/max/min, compare + movemask, select, shuffle, lane extract/insert), vector arithmetic and bitwise operators, the sema auto-vectorize rewrite plus `@vectorize` / `@unroll` loop hints, target-feature detection (`SimdCapabilities`), and the runtime CPU multi-version dispatch kernels. Load for anything touching vector types, vector builtins, or automatic vectorisation."
 ---
 
 # Axle — SIMD
@@ -17,7 +17,7 @@ lexer → sema → HIR → codegen → runtime for the whole subsystem.
 
 ## Builtins
 
-- @.claude/docs/simd/builtins.md — the index over all 17 `VectorOp` variants: surface syntax, sema arity/arg validation, codegen lowering, runtime, per variant.
+- @.claude/docs/simd/builtins.md — the index over every `VectorOp` variant: surface syntax, sema arity/arg validation, codegen lowering, runtime, per variant.
 - @.claude/docs/simd/builtins/construct-and-memory.md — `Splat`, `LiteralConstruct`, `Load`, `Store`.
 - @.claude/docs/simd/builtins/arithmetic-and-reduction.md — `Fma`, `Sum`, `Max`, `Min`.
 - @.claude/docs/simd/builtins/compare-and-mask.md — `Eq`, `Lt`, `Gt`, `Movemask`, `EqMovemask`, `Select`, `Shuffle`: mask representation and NaN behaviour.

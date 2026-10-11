@@ -22,7 +22,7 @@ catalogue, never invented at a site.
 - @.claude/docs/errors/codes/closures-and-arrays.md — lambda capture restrictions, array spread/concat element-ownership rules, the `await all` join surface.
 - @.claude/docs/errors/codes/simd.md — vector builtin dispatch errors and the `@vectorize` width gate.
 - @.claude/docs/errors/codes/internal-and-codegen.md — diagnostics that report a compiler bug rather than a user error, and the `CodegenError` surface.
-- @.claude/docs/errors/codes/unimplemented.md — surface the parser accepts and sema rejects (E0700–E0708), naming the reserved shape and the blocking gap.
+- @.claude/docs/errors/codes/unimplemented.md — surface the parser accepts and sema rejects (E0700–E0709), naming the reserved shape and the blocking gap.
 
 ## Related
 

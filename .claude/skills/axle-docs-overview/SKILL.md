@@ -19,7 +19,7 @@ Canonical companions: `ARCHITECTURE.md` (pipeline, 26 crates, L0–L4, R-01…R-
 
 - @.claude/docs/overview/philosophy.md — why Axle exists: Kotlin-like write-ability without GC and without a user-facing borrow checker, and the tradeoff it refuses.
 - @.claude/docs/overview/pipeline.md — the whole chain end to end (`.axle` → lexer → parser → AST → sema → HIR → LLVM IR → object → `lld` → binary) and who owns each stage.
-- @.claude/docs/overview/crate-layout.md — the workspace crates grouped in five layers L0–L4, and which layer may depend on which (R-01…R-08).
+- @.claude/docs/overview/crate-layout.md — the workspace crates grouped in five layers L0–L4, and which layer may depend on which (R-01…R-09).
 - @.claude/docs/north-star.md — the coherent **target** surface against where the shipped branch stands; tells an intended-but-unbuilt construct from an absent one.
 - @.claude/docs/overview/ports.md — one module path, one implementation per target, with no `cfg` expression language (`@target(os = …)`).
 - @.claude/docs/overview/introspection.md — asking the compiler why an optimisation did not apply: the `axle_mcp` tools over the decision journal and the pass trace.

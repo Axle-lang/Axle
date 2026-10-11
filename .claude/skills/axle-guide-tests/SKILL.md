@@ -31,8 +31,9 @@ half of CONV-037) and `node_id_uniqueness.rs`.
 Write a grep gate against the **rustfmt-formatted** shape of what it
 forbids, and add both fixtures — one the gate must reject, one it must
 accept — under `tools/watchdogs/fixtures/<gate>/`, wired into
-`test_watchdogs.sh`. The raw-builder gate reported OK over 68 violations
-because its pattern assumed one line.
+`test_watchdogs.sh`. A gate written against the pre-rustfmt shape passes
+over every violation rustfmt later split across lines; the rule lives as a
+lint pass for that reason.
 
 ## The run that can actually fail
 
