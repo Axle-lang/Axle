@@ -44,7 +44,7 @@ summary of it and are still written by hand.
 
 | Directory | Lines | Files | Role |
 |---|---:|---:|---|
-| `hir_analyses/` | 31 446 | 196 | Derive-and-stamp passes. Supplies the 57-row analyses table. |
+| `hir_analyses/` | 31 446 | 196 | Derive-and-stamp passes. Supplies the 61-row analyses table. |
 | `hir_passes/` | 28 849 | 150 | HIR-rewriting passes. Supplies the two transform tables, six rows of the check table, one row of the analyses table, and four hand-placed steps. |
 | `hir_builder/` | 40 150 | 246 | AST → HIR lowering, id tables, stdlib synthesis, generic instantiation, **and** the pipeline orchestrator. |
 | `hir_checks/` | 7 987 | 56 | Diagnostic-only walkers. Supplies 20 rows of the check table and 2 post-analyses steps. |
@@ -108,8 +108,8 @@ by nothing but `check_pass_is_scheduled.sh`, which rejects an eleventh.
 | 11 | `ffi_string_ownership::compute` | 1 | hand | ❌ |
 | 12 | `ffi_string_ownership::compute_array_elems` | 1 | hand | ❌ |
 | 13 | `async_lowering::run` | 1 | hand | ❌ |
-| 14 | post-check transforms | 15 | `Pipeline` (`post_check::post_check_schedule`) | ✅ per row |
-| 15 | analyses | 57 | `Pipeline` (`hir_analyses::schedule`) | ✅ per row |
+| 14 | post-check transforms | 16 | `Pipeline` (`post_check::post_check_schedule`) | ✅ per row |
+| 15 | analyses | 61 | `Pipeline` (`hir_analyses::schedule`) | ✅ per row |
 | 16 | `assert_invariants` (debug) then `value_trait_use` + `trait_field_gate` + `trait_handle_dispatch` | 4 | hand | ❌ |
 
 Stages 11–13 and 16 do not appear in `axle build --verbose`; they are the four
@@ -132,7 +132,7 @@ main_present(gated)
 `⟂` marks a rewriting transform. `drop_insertion` both rewrites and pushes
 errors. `main_present` is the one gated row (`require_main && !is_stdlib_module`).
 
-### Stage 15 — analyses (57 rows)
+### Stage 15 — analyses (61 rows)
 
 ```
 may_throw · tail_call · call_effects · purity · termination · cold_fn
@@ -140,23 +140,24 @@ arena_usage · nofree · ctor_init · zero_init · loop_shape · alloc_routing
 loop_arena_scope · trip_count · loop_unroll · len_source · buf_count
 field_len · index_signedness · scalar_signedness · div_guard · range · bounds_dom
 bounds_redundancy · template_body · realloc_idiom · relational
-accessor_shape · fault_lower · positive_range · loop_invariant_divisor
-main_signature · tail_expr · param_abi_attrs · param_ref_attrs
-load_abi_attrs · inline_decision · subclass_closure · trait_dispatch_rows
-thread_locality · trait_box_synth · trait_impl_closure · rtti_layout
-field_inline · field_layout · shared_weak_usage · loop_bounds_hoist
-intrinsic_lowering · join_release · thread_result_release · address_taken
-nonneg_params · length_narrowing · malloc_check_downgrade · assume_utility
-access_bytes · hash_key_usage
+accessor_shape · fault_lower · may_throw_post_fault · call_effects_post_fault
+positive_range · loop_invariant_divisor · main_signature · tail_expr
+param_abi_attrs · param_ref_attrs · load_abi_attrs · inline_decision
+subclass_closure · trait_dispatch_rows · thread_locality · trait_box_synth
+trait_impl_closure · rtti_layout · field_inline · field_layout
+shared_weak_usage · loop_bounds_hoist · intrinsic_lowering · atomic_lowering
+join_release · thread_result_release · address_taken · nonneg_params
+length_narrowing · malloc_check_downgrade · assume_utility · access_bytes
+monitor_exclusion · hash_key_usage
 ```
 
 Three rows rewrite the HIR rather than only stamping it — `realloc_idiom` (whose
 body lives in `hir_passes`), `fault_lower`, and `trait_box_synth` — and are built
 from `RewritePass` so they declare what they destroy; all three answer
-`FactSet::NONE`, each for a reason written at its row. The other fifty-four are a
+`FactSet::NONE`, each for a reason written at its row. The other fifty-eight are a
 `StampPass`, whose set is empty by construction and has nothing to declare.
 
-Eighteen rows carry `optional(…)` and are skipped at `-O0`. Flipping an
+Twenty-one rows carry `optional(…)` and are skipped at `-O0`. Flipping an
 `AnalysesRun` bit is *not* what decides that: seven bitless rows are mandatory
 (`len_source`, `buf_count`, `scalar_signedness`, `trait_box_synth`,
 `join_release`, `thread_result_release`, `access_bytes`), each for the reason
@@ -227,9 +228,9 @@ one sequence — `hir_builder::pipeline::whole_order` concatenates the four tabl
 `OrderSpec`s once per process, which is the scope at which the two tier rules
 mean anything.
 
-The tier is claimed only by the nineteen transforms (`Transform::tier`), where two
-differential guards hold it to its word. Of the 57 analyses rows, the 39 mandatory
-ones declare `Lower`; the 18 wrapped in `optional(…)` declare `Optimise` and are
+The tier is claimed only by the twenty transforms (`Transform::tier`), where two
+differential guards hold it to its word. Of the 61 analyses rows, the 40 mandatory
+ones declare `Lower`; the 21 wrapped in `optional(…)` declare `Optimise` and are
 held to that claim by the same two guards.
 
 ## Observability
@@ -244,7 +245,7 @@ Two tiers, per [`analyses/decision-journal.md`](analyses/decision-journal.md):
   "ran / changed nothing / gated out". It sees only scheduled rows, so the
   ten hand-placed steps are outside it.
 
-`AnalysesRun` carries 38 bits, 36 of which `HirProgram::assert_analyses_ran`
+`AnalysesRun` carries 39 bits, 37 of which `HirProgram::assert_analyses_ran`
 requires in debug builds. The two it does not — `accessor_shape`,
 `class_invariants` — are the optional rows' bits, which is why "is the bit
 asserted" is no more a tier heuristic than "does the row have a bit". Four are
@@ -264,8 +265,8 @@ the assertion says so rather than leaving the program to free a frame address.
 | level | HIR transforms | LLVM IR passes | codegen scheduler |
 |---|---|---|---|
 | `-O0` | only the `PassTier::Lower` ones | none | LLVM `None` |
-| `-O1` *(default)* | all nineteen | the canonicalisation spec | `Less` |
-| `-O2` / `-O3` | all nineteen | `-O2` / `-O3` | `Default` / `Aggressive` |
+| `-O1` *(default)* | all twenty | the canonicalisation spec | `Less` |
+| `-O2` / `-O3` | all twenty | `-O2` / `-O3` | `Default` / `Aggressive` |
 
 The two axes below `-O2` are different questions, asked apart so a call site says
 which it means: `OptLevel::runs_ir_pipeline()` is "any LLVM IR pass runs"
@@ -282,7 +283,7 @@ rewrites, not only of LLVM.
 level: it names *individual* passes to drop. Its callers are the `axle_mcp`
 `axle_matrix` tool and the diagnostics differential.
 
-The analyses honour the floor too: 18 of the 57 rows carry `optional(…)` and are
+The analyses honour the floor too: 21 of the 61 rows carry `optional(…)` and are
 skipped at `-O0`, each because its own comment states the conservative default
 its absent stamp leaves behind. The rows it skips are the heavy ones, so the
 floor's run is shorter — which matters less for speed than for

@@ -305,26 +305,37 @@ returned from a `#[axle_native]` shim. Stamps
 stamped locals.
 
 A candidate is disqualified (flag dropped) when it is reassigned,
-returned, parked in a longer-lived aggregate / non-local lvalue, or
-**moved into a callee `own` parameter**. The move case resolves the
-callee through the shared `axle_hir_facts::ownership::retention::OwnershipFacts`
-— the same table `drop_insertion` and the escape promoter consult — so
-a string handed to an `own` parameter is never freed both by the callee
-and by this pass's scope-exit `axle_string_free`. Two conservative
-widenings sit on top (`arg_is_moved`): an unresolved callee (no static
-parameter list) is treated as a move, and **any `Method` target** is
-treated as a move regardless of its declared convention — a user-class
-method can park a borrowed argument in a field it owns with no
-ownership annotation to capture it. Dropping the flag leaks
-(memory-safe); the conservative direction is always to drop.
+returned, parked in a longer-lived aggregate / non-local lvalue, handed to
+a callee that retains it, reached by a `spawn` launch, aliased into another
+binding (`let o = s`, `out = seg`), or has its address taken. The move case
+is [`arg_is_moved`], a
+per-callee policy on top of the shared
+`axle_hir_facts::ownership::retention::OwnershipFacts`. It answers by kind
+of callee: a **builtin** off its append-only retention row (none retains,
+so `Console::print(s)` leaves `s` owned by this scope); a declared **`own`**
+parameter, or **any `async`** callee (whose frame keeps every argument it is
+handed), moves the buffer; a callee with **no body** — a native shim,
+whichever call-target spelling — is cleared by its declared signature (a
+borrowed `AxleString` parameter is a view the shim copies out of when it
+retains); and a callee **with a body** is moved unless a per-parameter proof
+clears it, since only stdlib collection mutators carry the precise
+`container_move` stamp and a bodied method can otherwise park a borrowed
+argument in an owned field. This is the table and the proof the escape
+promoter also reads, so a string handed to an `own` parameter is never freed
+both by the callee and by this pass's scope-exit `axle_string_free`. When no
+proof exists — an async body, a carried stdlib body, an unresolvable target
+— the buffer is treated as retained, so the flag drops: dropping the flag
+leaks (memory-safe), while keeping it would free a pointer the callee still
+holds — a use-after-free. The conservative direction is always to drop.
 
 The ownership flag lives on the HIR (`HirLocal::owns_ffi_string`),
 read off the field — codegen keeps no `EmitState` mirror set.
 
 The candidate rule follows the owned *value*, not one syntactic shape: a local
 is flagged when its type is `string`, its initialiser produces an owned buffer —
-a `+` concatenation, a `Call` to a native `string` shim, or a call to a user
-function proven `returns_owned_string` — it is never reassigned (no `Assign` /
+a `+` concatenation, a `Call` to a native `string` shim, a call to a user
+function proven `returns_owned_string`, or an `await` (or `.timeout(ms)`) of a
+launch proven to hand its `String` over — it is never reassigned (no `Assign` /
 `Compound` / `IncDec` targeting it), and its value never leaves the scope. So
 `let s = (i64ToString(n) + "\n").repeat(k)` is flagged exactly as
 `let s = native()` is. Anything broader risks a double free (reassignment

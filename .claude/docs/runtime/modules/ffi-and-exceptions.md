@@ -242,7 +242,7 @@ the variadic boundary well-defined — see
 | Get byte length | `marshal::string_len::axle_string_byte_len` | O(1) header read |
 | Get byte at index | `marshal::byte_at::axle_string_byte_at` | Bounds-checked |
 | Get char count | `marshal::char_count::axle_string_char_count_prefix` | UTF-8 scan from header |
-| Free | `axle_string_free(ptr - STRING_HEADER_SIZE)` | Releases libc base |
+| Free | `axle_string_free(ptr)` — the data pointer; the function subtracts the header itself | Returns the buffer to the string-buffer recycler (`axle_string_pool_free`), never libc `free`; a static-literal buffer (`STATIC_LEN_TAG` set) is left alone |
 
 See the "String representation" section of
 [`../../codegen/types/type-mapping.md`](../../codegen/types/type-mapping.md).

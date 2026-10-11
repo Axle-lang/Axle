@@ -144,9 +144,9 @@ allocator — that path is taken only by large **array** allocations
 Sema's [`hir_passes::escape`](../../sema/transforms/escape-promote.md)
 pass picks the tier by rewriting the `HirExprKind` variant
 (`HeapAlloc` → `StackAlloc` when the value doesn't escape;
-`StackAlloc` → `ArenaAlloc` for non-trivial dtors inside a `fn` body
-that uses an arena). Codegen never re-derives the decision — it reads
-the variant and emits the matching allocation site.
+`HeapAlloc` → `ArenaAlloc` for a value that still escapes its block but
+stays confined to the frame). Codegen never re-derives the decision — it
+reads the variant and emits the matching allocation site.
 
 The orthogonal binding-storage axis (does the **binding** live as an
 SSA value or as an entry-block alloca?) is decided by
