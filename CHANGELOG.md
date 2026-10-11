@@ -208,6 +208,24 @@ under **Breaking**.
   index loop that says what was meant. A local binding is unaffected by all of
   this — `let a : u8[128] = u8[128](0)` is still free to become a heap buffer.
 
+- **`ArrayList<Shared<U>>.get` aborted the process; with `string` elements the
+  same shape corrupted the heap in silence.** The reader handed its element back
+  with no increment while its caller — whose initialiser is a call, and so a
+  sole owner — released it. The list still held the slot, so the count went
+  below zero and the runtime aborted with `strong count underflow`, before the
+  value was ever touched. The rule was already right for user code; it was not
+  re-taken for a *carried* stdlib body, whose element is still a type parameter
+  when the stdlib build concludes it. Guard:
+  `tests/samples/compile_pass/memory/arraylist_shared_get_borrows_the_slot.axle`.
+
+- **A trailing comma closes a tuple or an argument list.** `(a, b,)`, `f(x, y,)`
+  and a `match` arm list ending in a comma were refused at the closing token,
+  the comma being read as expecting another element — the shape a list takes the
+  moment it is wrapped, and one a `match` yielding a 5-tuple reaches on every
+  element and every arm. Guard:
+  `tests/samples/compile_pass/match_expr/creeper_shape_destructure_from_match.axle`,
+  plus a parser test per site, each seen red without the fix.
+
 - **`pub use` hands on every kind of item, not only functions and types.** A
   façade crate that re-exported a top-level constant, or a class whose `pub
   static` fields a dependent reads, published nothing for it: `use
