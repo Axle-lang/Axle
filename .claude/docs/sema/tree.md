@@ -364,7 +364,7 @@ src/
       tuple.rs                                46
       types.rs                               421
       unsupported.rs                         145
-  hir_analyses/                            32932  (207 fichiers)
+  hir_analyses/                            32933  (207 fichiers)
     mod.rs                                   122
     schedule.rs                              443
     abi/                                    1113  (5 fichiers)
@@ -567,7 +567,7 @@ src/
         small_unroll.rs                       24
         strided.rs                           149
         vector_main.rs                        50
-    memory/                                 5312  (32 fichiers)
+    memory/                                 5313  (32 fichiers)
       address_taken.rs                       208
       ctor_init.rs                           200
       join_release.rs                         55
@@ -584,10 +584,10 @@ src/
         mod.rs                               231
         strategy.rs                          382
         tests.rs                             379  [test]
-      ffi_string_ownership/                 1255  (5 fichiers)
+      ffi_string_ownership/                 1256  (5 fichiers)
         disqualify.rs                        295
         facts.rs                             263
-        mod.rs                               178
+        mod.rs                               179
         array_elems/                         519  (2 fichiers)
           disqualify.rs                      314
           mod.rs                             205
@@ -616,7 +616,7 @@ src/
       nonneg_facts.rs                        204
       purity_compose.rs                      115
       return_summary.rs                      178
-  hir_builder/                             41293  (250 fichiers)
+  hir_builder/                             41292  (250 fichiers)
     api.rs                                   416
     declaration_visitor.rs                   117
     mod.rs                                    59
@@ -648,7 +648,7 @@ src/
       scope_doors.rs                         119
       snapshot.rs                            166
       synthesis_guards.rs                    119
-    expr/                                  16691  (103 fichiers)
+    expr/                                  16690  (103 fichiers)
       layout_query.rs                        154
       mod.rs                                 335
       tests.rs                               321  [test]
@@ -684,14 +684,14 @@ src/
         string_concat.rs                     144
         type_ops.rs                          266
         unary.rs                             155
-      ctrl/                                 2042  (9 fichiers)
+      ctrl/                                 2041  (9 fichiers)
         catch_expr.rs                        240
         lambda.rs                            331
         lambda_capture.rs                    186
         match_type.rs                        141
         mod.rs                                93
-        match_expr/                         1051  (4 fichiers)
-          exhaustive.rs                      256
+        match_expr/                         1050  (4 fichiers)
+          exhaustive.rs                      255
           mod.rs                             262
           pattern_lower.rs                   375
           pattern_variant.rs                 158
