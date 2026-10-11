@@ -8,6 +8,13 @@
 //! names decide, including withholding a release for an argument the callee takes
 //! with `own` (a move out of the temp).
 //!
+//! A `new T(…)` argument is that same position for a strong `Shared`, and only
+//! for one: a constructor stores what it is handed, so the field co-owns the
+//! count it raises while the caller's own end has no name —
+//! `new Holder(new shared G())` leaks that end. An owning allocation passed to a
+//! constructor is the object's from that point, and naming it would release it
+//! twice.
+//!
 //! # Where it may lift, and where it declines
 //!
 //! It hoists only when the call **is** the statement's whole expression (a bare
@@ -58,15 +65,30 @@ struct Binder<'a> {
 }
 
 impl Binder<'_> {
+    /// The arguments of the root expression, with what owns them. A `new T(…)`
+    /// hands its arguments the way a call does, and a strong `Shared` rvalue
+    /// handed to a constructor is owed a release for the same reason one handed
+    /// to a function is: the constructor stores it and raises its count, and
+    /// nothing else names the caller's own end.
+    fn root_args(expr: &mut HirExpr) -> Option<(&mut Vec<HirExpr>, ArgsOwner)> {
+        match &mut expr.kind {
+            HirExprKind::Call(c) => Some((&mut c.args, ArgsOwner::Call)),
+            HirExprKind::StackAlloc(a)
+            | HirExprKind::HeapAlloc(a)
+            | HirExprKind::SharedAlloc(a) => Some((&mut a.args, ArgsOwner::Constructor)),
+            _ => None,
+        }
+    }
+
     /// Replace each owned rvalue argument of `call` with a read of a fresh
     /// local, returning the declarations to place ahead of the statement.
     fn bind_args(&mut self, call: &mut HirExpr) -> Vec<HirStmt> {
-        let HirExprKind::Call(c) = &mut call.kind else {
+        let Some((args, owner)) = Self::root_args(call) else {
             return Vec::new();
         };
         let mut decls = Vec::new();
-        for arg in c.args.iter_mut() {
-            if !needs_a_name(arg) {
+        for arg in args.iter_mut() {
+            if !needs_a_name(arg, owner) {
                 // Lifting a *subset* of the arguments is not lifting them "in
                 // order": a hoisted one lands ahead of every predecessor left
                 // behind, unobservable only while those predecessors are inert.
@@ -105,16 +127,17 @@ impl Binder<'_> {
         decls
     }
 
-    /// The call a statement *is*, when it is one — the only position this pass
-    /// hoists out of. See the module docs for why the nested positions decline.
-    fn root_call(stmt: &mut HirStmt) -> Option<&mut HirExpr> {
+    /// The argument-bearing expression a statement *is*, when it is one — the
+    /// only position this pass hoists out of. See the module docs for why the
+    /// nested positions decline.
+    fn root_with_args(stmt: &mut HirStmt) -> Option<&mut HirExpr> {
         let e = match &mut stmt.kind {
             HirStmtKind::Expression(e) => e,
             HirStmtKind::Return(Some(e)) => e,
             HirStmtKind::VariableDecl(d) => d.init.as_mut()?,
             _ => return None,
         };
-        matches!(e.kind, HirExprKind::Call(_)).then_some(e)
+        Self::root_args(e).is_some().then_some(e)
     }
 }
 
@@ -128,7 +151,7 @@ impl HirStmtRewrite for Binder<'_> {
         // value to bind, and a `Unit` local is a slot nothing reads.
         if let Some(boxed) = block.result.as_mut() {
             let result: &mut HirExpr = boxed.as_mut();
-            if matches!(result.kind, HirExprKind::Call(_)) && result.ty != HirType::Unit {
+            if Binder::root_args(result).is_some() && result.ty != HirType::Unit {
                 let decls = self.bind_args(result);
                 if !decls.is_empty() {
                     let span = result.span;
@@ -163,7 +186,7 @@ impl HirStmtRewrite for Binder<'_> {
     }
 
     fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
-        if let Some(call) = Binder::root_call(&mut stmt) {
+        if let Some(call) = Binder::root_with_args(&mut stmt) {
             let decls = self.bind_args(call);
             out.extend(decls);
         }
@@ -185,6 +208,16 @@ impl HirStmtRewrite for Binder<'_> {
 /// A hoisted argument becomes a `Local` read, so hoisting one keeps the prefix
 /// inert and a run of owned arguments lifts whole.
 fn is_inert(e: &HirExpr) -> bool {
+    // A payload projection reads the handle and yields the object. It writes,
+    // allocates, calls and throws nothing — which is what the exclusion list
+    // below is made of, and the reason a method on a `Shared` receiver (whose
+    // receiver is such a cast) must not close the door on its own arguments.
+    if let HirExprKind::Cast(c) = &e.kind {
+        return matches!(
+            c.kind,
+            CastKind::SharedPayload | CastKind::SharedArrayPayload
+        );
+    }
     matches!(
         e.kind,
         HirExprKind::IntLiteral(_)
@@ -216,7 +249,13 @@ fn is_inert(e: &HirExpr) -> bool {
 /// the names and views, and a value **assigned somewhere** is owned by that
 /// destination — `depth(self.a = new shared Node(1))` stores a count into a
 /// field, and naming the store's value again would file a second release for it.
-fn needs_a_name(arg: &HirExpr) -> bool {
+///
+/// The **receiver** settles the rest. A function may borrow, so an owning rvalue
+/// outlives the call and its temporary owes the release; a constructor stores
+/// what it is handed, so an owning allocation is the object's from that point.
+/// Only the balanced discipline still owes the caller an end there, which is why
+/// the `Constructor` arm is `Shared`-only — [`ArgsOwner`] carries the argument.
+fn needs_a_name(arg: &HirExpr, owner: ArgsOwner) -> bool {
     let owned = matches!(
         arg.ty,
         HirType::Array {
@@ -225,7 +264,24 @@ fn needs_a_name(arg: &HirExpr) -> bool {
         } | HirType::HeapOwned(_)
             | HirType::HeapShared(_)
     );
-    owned && !is_already_named(arg)
+    if !owned || is_already_named(arg) {
+        return false;
+    }
+    owner == ArgsOwner::Call || matches!(arg.ty, HirType::HeapShared(_))
+}
+
+/// What receives the arguments an expression carries, which decides whether an
+/// owning rvalue handed there still owes its caller a release.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ArgsOwner {
+    /// A function or method. It may only borrow what it is handed, so an owning
+    /// rvalue outlives the call and its temporary owes the release.
+    Call,
+    /// A `new T(…)`. A constructor stores what it is handed, so an owning
+    /// allocation is the object's from that point and a temporary named for it
+    /// would be released a second time — by the temp, then by the field's own
+    /// teardown.
+    Constructor,
 }
 
 /// Whether the expression's value already has an owner — a place the program
@@ -293,7 +349,24 @@ mod tests {
     /// A call result in argument position owns an allocation and has no name.
     #[test]
     fn test_needs_a_name_accepts_an_owned_call_result() {
-        assert!(needs_a_name(&a_call(Vec::new(), owned_ty())));
+        assert!(needs_a_name(
+            &a_call(Vec::new(), owned_ty()),
+            ArgsOwner::Call
+        ));
+
+        // A constructor takes possession of an owning allocation, so naming the
+        // temporary would file a second release for it. A strong `Shared` is the
+        // exception: the count the constructor raised is the caller's to give
+        // back, which is what makes a `new T(new shared U())` balanced.
+        let shared_ty = HirType::HeapShared(Box::new(HirType::User(TypeId::new(1))));
+        assert!(needs_a_name(
+            &a_call(Vec::new(), shared_ty),
+            ArgsOwner::Constructor
+        ));
+        assert!(!needs_a_name(
+            &a_call(Vec::new(), owned_ty()),
+            ArgsOwner::Constructor
+        ));
     }
 
     /// The half that keeps it from naming everything: a bare local already is
@@ -305,7 +378,7 @@ mod tests {
             HirExprKind::Param(ParamId::new(0)),
             HirExprKind::SelfExpr,
         ] {
-            assert!(!needs_a_name(&node(named, owned_ty())));
+            assert!(!needs_a_name(&node(named, owned_ty()), ArgsOwner::Call));
         }
     }
 
@@ -313,7 +386,10 @@ mod tests {
     /// or no name.
     #[test]
     fn test_needs_a_name_refuses_an_unowned_type() {
-        assert!(!needs_a_name(&a_call(Vec::new(), HirType::I64)));
+        assert!(!needs_a_name(
+            &a_call(Vec::new(), HirType::I64),
+            ArgsOwner::Call
+        ));
     }
 
     // ── the order rule ───────────────────────────────────────────────────
@@ -365,6 +441,6 @@ mod tests {
             )),
             owned_ty(),
         );
-        assert!(!needs_a_name(&field));
+        assert!(!needs_a_name(&field, ArgsOwner::Call));
     }
 }

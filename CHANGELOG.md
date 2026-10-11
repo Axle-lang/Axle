@@ -136,6 +136,14 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `Shared` built inline as a constructor argument outlived every owner.**
+  `new Holder(new shared G())` handed the rvalue straight to the constructor,
+  which stored it and raised its count — while the caller's own reference had no
+  name to be released under. The count never came back to zero, so the object was
+  never destructed: invisible, because the field's own teardown still ran and the
+  leak was one count. The temporary is now named exactly as one passed to a
+  function already was.
+
 - **`ArrayList.pop()` on a list of `Shared<T>` aborted the process.** The
   element was handed back from a binding rather than from the storage slot it
   sits in, so the caller received the value without a reference to it while the
