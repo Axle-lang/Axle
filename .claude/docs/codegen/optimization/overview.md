@@ -75,7 +75,7 @@ The following emission decisions are unconditional:
 |---|---|
 | End-user compiles flip `with_internal_linkage_default(true)` so user functions emit `Linkage::Internal` (CLI default ; the stdlib bitcode build leaves it off) | Linker drops dead user functions; smaller binary |
 | `!noundef` on every `typed_load` value | Axle's init-at-decl invariant makes every load defined ; LLVM can fold comparisons / phi ins without a poison escape hatch |
-| Per-fn `"target-cpu"` string attr — the effective target's portable baseline (`x86-64` / `generic`), overridden per axis by `--target-cpu` / `--target-features`, the host CPU only under `--target-cpu native` | LLVM's IR-level pass pipeline sees the CPU choice before object emission at every level ; no level stamps the build machine's CPU |
+| Per-fn `"target-cpu"` string attr — the effective target's portable baseline (`x86-64-v2` / `generic`), overridden per axis by `--target-cpu` / `--target-features`, the host CPU only under `--target-cpu native` | LLVM's IR-level pass pipeline sees the CPU choice before object emission at every level ; no level stamps the build machine's CPU |
 | Global string constants are `private unnamed_addr` | Linker folds identical literals across translation units |
 | Constant-divisor `/` `%` lower to a multiply/shift instead of `idiv` (`ops/const_div.rs`) | Keeps div-heavy loops fast at `-O0`, where no IR strength-reduction pass runs — see [`const-div.md`](const-div.md) |
 | `!range` on `Bool` (`i8 [0, 2)`) and `Char` (`i32 [0, 0x110000)`) loads | Lets LLVM drop redundant extensions and fold downstream comparisons |
@@ -111,7 +111,7 @@ shot. At `-O ≥ 2` the pass target machine carries the CPU/feature pair
 object emission; the same pair is stamped as per-fn `"target-cpu"` /
 `"target-features"` attrs at **every** level, so `-O2`/`-O3` no longer stamp
 a CPU the lower levels omit. That pair is the effective target's portable
-baseline (`x86-64` / `generic`) by default; the host CPU only under an
+baseline (`x86-64-v2` / `generic`) by default; the host CPU only under an
 explicit `--target-cpu native` (`Compiler::with_native_tuning`). An explicit
 `--target-cpu` / `--target-features` names its own axis and wins over the
 default. Every machine is built through the one kernel constructor

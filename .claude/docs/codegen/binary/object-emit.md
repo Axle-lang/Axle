@@ -122,7 +122,7 @@ pub enum TargetCpu { Generic, Native }   // default: Generic
   tight loops light up AVX2 / SSE4 / etc.
 
 The build's **default** CPU is neither: it is the effective target's portable
-baseline (`machine::baseline_cpu` — `x86-64` / `generic`), stamped per
+baseline (`machine::baseline_cpu` — `x86-64-v2` / `generic`), stamped per
 function at every level and carried into the pass machine's CPU string. It
 never names the build machine, so a binary built at `-O3` on one host still
 runs on another. An explicit `--target-cpu` / `--target-features`

@@ -369,7 +369,7 @@ fn host_cpu_attrs() -> (Option<String>, Option<String>) {
 }
 
 /// The effective target's portable baseline attribute pair — the CPU name the
-/// architecture guarantees (`x86-64` / `generic`), no feature string. Each
+/// architecture's baseline names (`x86-64-v2` / `generic`), no feature string. Each
 /// empty half becomes `None`, so nothing is stamped for it.
 fn baseline_cpu_attrs(arch: Arch) -> (Option<String>, Option<String>) {
     let (cpu, features) = machine::baseline_cpu(arch);

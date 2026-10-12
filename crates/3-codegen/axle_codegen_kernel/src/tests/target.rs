@@ -25,15 +25,15 @@ fn host_key(cpu: &str) -> MachineKey {
 }
 
 /// The default CPU per architecture is the portable baseline, never the host's,
-/// and its feature half is empty. `x86-64` (the SSE2 floor) for x86-64, `generic` for AArch64
+/// and its feature half is empty. `x86-64-v2` (SSE4.2 and POPCNT) for x86-64, `generic` for AArch64
 /// — the last assertion is what makes the mapping decision real rather than a
 /// spelling: the wrong arch must not answer the other's name.
 #[test]
 fn test_baseline_cpu_is_architecture_correct_with_no_features() {
     let (x86, x86_feats) = baseline_cpu(axle_common::target::Arch::X86_64);
     assert_eq!(
-        x86, "x86-64",
-        "x86-64's baseline is the architectural floor"
+        x86, "x86-64-v2",
+        "x86-64's baseline is the v2 level, not the host's CPU and not the AVX2 one"
     );
     assert!(
         x86_feats.is_empty(),

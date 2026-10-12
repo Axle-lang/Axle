@@ -262,9 +262,11 @@ error: …` rather than a stack trace.
   entry / exit hooks; both measure or trace a program that is not the one
   you would ship, which is why the build cache keys on them.
 - **`--target-cpu` / `--target-features` override the portable default.** Left
-  unset, the compiler tunes for the target triple's baseline (`x86-64` on
-  x86-64, `generic` on AArch64) at every `-O` level, so a binary built at `-O3`
-  on one machine still runs on another. `--target-cpu native` is the explicit
+  unset, the compiler tunes for the target triple's baseline (`x86-64-v2` on
+  x86-64 — SSE4.2 and POPCNT, which every x86-64 CPU since about 2009 has —
+  and `generic` on AArch64) at every `-O` level, so a binary built at `-O3` on
+  one machine still runs on another. `--target-cpu x86-64-v3` adds AVX2 and
+  FMA for a machine known to have them. `--target-cpu native` is the explicit
   way back: it tunes for the machine compiling, which is what you want for a
   throwaway build and not for one you ship. A feature you name applies to the
   code the `--target` triple describes, whether or not the machine that runs it

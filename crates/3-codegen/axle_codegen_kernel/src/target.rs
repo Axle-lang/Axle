@@ -295,11 +295,15 @@ pub fn host_cpu() -> (String, String) {
 /// and shipped to another dies with `SIGILL` at run time, with no diagnostic
 /// anywhere in the build. [`host_cpu`] is the explicit request
 /// (`--target-cpu native`), reached only when a caller asks for it, never a
-/// default. `x86-64` is LLVM's own name for the architectural floor (SSE2),
-/// which every x86-64 implementation runs — a higher microarchitecture level
-/// such as `x86-64-v3` (AVX2) would make a plain build die with `SIGILL` on an
-/// older CPU or a VM that hides AVX2. AArch64 uses the architecture's
-/// `generic` model.
+/// default. `x86-64-v2` is the baseline a plain build targets on x86-64: SSE3,
+/// SSSE3, SSE4.1, SSE4.2, POPCNT and CMPXCHG16B, which every x86-64 CPU sold
+/// since about 2009 implements and which Windows 11 requires of the machine it
+/// runs on. It lets the vectoriser use blends, packed min/max and `popcnt`
+/// where the SSE2 floor (`x86-64`) must emulate them. A higher level such as
+/// `x86-64-v3` (AVX2, FMA) would make a plain build die with `SIGILL` on an
+/// older CPU or a VM that hides AVX2, so it stays an explicit request
+/// (`--target-cpu x86-64-v3`), as does the host (`--target-cpu native`).
+/// AArch64 uses the architecture's `generic` model.
 ///
 /// The feature half is empty and stays so. A baseline is a *named CPU* whose
 /// feature set LLVM derives, so naming a feature here would re-derive what the
@@ -308,7 +312,7 @@ pub fn host_cpu() -> (String, String) {
 #[must_use]
 pub fn baseline_cpu(arch: Arch) -> (String, String) {
     let name = match arch {
-        Arch::X86_64 => "x86-64",
+        Arch::X86_64 => "x86-64-v2",
         Arch::Aarch64 => "generic",
     };
     (name.to_string(), String::new())
