@@ -364,7 +364,7 @@ src/
       tuple.rs                                46
       types.rs                               421
       unsupported.rs                         145
-  hir_analyses/                            33382  (208 fichiers)
+  hir_analyses/                            33316  (208 fichiers)
     mod.rs                                   122
     schedule.rs                              450
     abi/                                    1113  (5 fichiers)
@@ -495,9 +495,9 @@ src/
       trait_box_synth.rs                      38
       trait_dispatch_rows.rs                 109
       trait_impl_closure.rs                   51
-    effects/                                2581  (16 fichiers)
+    effects/                                2515  (16 fichiers)
       arena_usage.rs                          48
-      call_effects.rs                        437
+      call_effects.rs                        371
       cold_fn.rs                             220
       error_numbering.rs                      33
       may_throw.rs                           267

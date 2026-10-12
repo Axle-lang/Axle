@@ -191,7 +191,7 @@ src/
   lang.rs                                    123
   layout.rs                                  204
   lib.rs                                      62
-  limits.rs                                  624
+  limits.rs                                  625
   node_id.rs                                  42
   profiling.rs                               149
   redact.rs                                   60
@@ -374,10 +374,10 @@ src/
     fields.rs                                294
     mod.rs                                   131
     subject.rs                               105
-  expr/                                     4450  (16 fichiers)
+  expr/                                     4419  (16 fichiers)
     access_bytes.rs                           52
     arg_mem.rs                               155
-    call_effect.rs                           208
+    call_effect.rs                           177
     call_target.rs                           178
     closure.rs                               148
     effect.rs                                143
@@ -615,7 +615,7 @@ src/
   scoped_cache.rs                            256
   synth_fn.rs                                105
   tag_switch.rs                              140
-  target.rs                                  434
+  target.rs                                  438
   units.rs                                   100
   attributes/                                560  (7 fichiers)
     align.rs                                  58
