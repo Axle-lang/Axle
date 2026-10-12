@@ -250,7 +250,7 @@ unsafe {
 it over. Both are **E0707** outside `unsafe` — the address may be null, may
 have another signature, may not point at code at all.
 
-`ptr<T>` is the FFI bridge and is **unchecked**: dereferencing it or casting `i64 ↔ ptr<T>` is only allowed inside an `unsafe { … }` block (E0707 otherwise), so the raw-pointer surface stays confined and grep-exhaustive. ABI names come from `axle_common::abi`.
+`ptr<T>` is the FFI bridge and is **unchecked**. Three operations are only allowed inside an `unsafe { … }` block, each **E0707** otherwise: dereferencing a `ptr<T>`, casting `i64 ↔ ptr<T>`, and casting between a `ptr` and a thin C function pointer in either direction (`f as ptr` above, and the `addr as extern "C" (…) => …` beside it). The two bounds-guard-skipping intrinsics carry the sibling gate (**E0708**). The gate is on those operations and **not on the call**: a direct call to a top-level `extern "C" fn` — libc's `getpid()` from safe code — and a call through a function-pointer *value* both compile without `unsafe`. ABI names come from `axle_common::abi`.
 
 ## Crates & workspaces
 

@@ -472,8 +472,10 @@ Guarantees you can rely on:
 ## Cleanup with `defer`
 
 `defer` is the idiomatic way to release resources on every exit path
-(normal return, throw, fall-through). It runs at **function exit**, in
-LIFO order:
+(normal return, throw, fall-through). It runs when the **block that
+registered it** exits — at the top level of a function body, that is
+function exit; inside a nested `if` / `for` / `{ … }`, the end of that
+block — in LIFO order:
 
 ```axle
 use std::io::FileInputStream;
@@ -489,7 +491,7 @@ fn copyFile(src : string, dst : string)
     let output : FileOutputStream = new FileOutputStream(dst, FileOpenMode::WRITE);
     defer output.close();
 
-    let b : i32 = input.read();
+    let mut b : i32 = input.read();
     while (b >= 0) { output.write(b); b = input.read(); }
 }
 ```
@@ -501,42 +503,30 @@ still fire:
 
 Only then does the failure propagate.
 
-### Scope quirk : `defer` in a nested block
+### `defer` in a nested block
+
+A `defer` is bound to the **block that registers it**, not to the
+function. Written inside a loop body it fires at the end of every
+iteration, so each handle is released before the next one is taken:
 
 ```axle
-use std::io::File;
+use std::io::FileInputStream;
 
-fn loop() : void ! IOException {
-    let acc : i64 = 0;
-    for (i of 0..10) {
-        let f : File = new File("/tmp/" + i + ".txt");
-        defer f.close();                        // <-- bug !
-        acc = acc + f.length();
+fn total(paths : string[]) : i64 ! IOException, FileNotFoundException {
+    let mut acc : i64 = 0;
+    for (p of paths) {
+        let f : FileInputStream = new FileInputStream(p);
+        defer f.close();                        // fires at the end of this iteration
+        acc = acc + 1;
     }
-    // f.close() runs HERE, at function exit — 10 files leak !
+    return acc;
 }
 ```
 
-The `defer` is bound to the **enclosing function**, not the `for` body.
-Each iteration registers a fresh `defer` that piles up until the function
-returns. Fix : wrap the body in a helper:
-
-```axle
-use std::io::File;
-
-fn loadOne(i : i32) : i64 ! IOException {
-    let f : File = new File("/tmp/" + i + ".txt");
-    defer f.close();                            // closes when loadOne returns
-    return f.length();
-}
-
-fn loop() : void ! IOException {
-    let acc : i64 = 0;
-    for (i of 0..10) {
-        acc = acc + loadOne(i);
-    }
-}
-```
+The same rule fires the deferred body on a `break` / `continue` that
+leaves the block, and at function exit when the `defer` sits at the top
+level of the body — which is why `copyFile` above registers both handles
+in one block and still closes them in LIFO order at function exit.
 
 ## Failing constructors
 

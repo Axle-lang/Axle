@@ -290,12 +290,13 @@ handful of iterations.
 
 **`toString()` allocates a fresh owned string every call** — the builder
 keeps its buffer and stays usable, but the result is a new heap string
-whose ownership moves to you. Bind it or return it, and let scope release
-it; a `toString()` whose result is dropped leaks that allocation. A
-builder reused across a loop must therefore call `toString()` **once**, at
-the end (as `buildCsv` and `join` above do) — calling it per iteration
-allocates a string each pass. Use `clear()` to reset the buffer for reuse
-without freezing.
+whose ownership moves to you. Bind it or return it; a temporary that is
+never bound is still released, so a dropped `toString()` frees what it
+allocated rather than leaking it. A builder reused across a loop should
+still call `toString()` **once**, at the end (as `buildCsv` and `join`
+above do) — calling it per iteration allocates a string each pass, and it
+is the allocation, not a leak, that the loop pays. Use `clear()` to reset
+the buffer for reuse without freezing.
 
 A `string` carries its byte length in a header just before the
 bytes, so `byteLength` and `byteAt` are O(1) (a header read, not a

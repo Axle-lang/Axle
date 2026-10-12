@@ -78,10 +78,14 @@ The honesty above cuts both ways — these are real holes the model does
 ## Raw pointers are confined, not blessed
 
 `ptr<T>` is the FFI bridge and is **unchecked**. Every raw-pointer
-operation — dereferencing a `ptr<T>`, or casting `i64 ↔ ptr<T>` — is a
-compile error (**E0707**) outside an `unsafe { … }` block. The unsafe
-surface is therefore *confined and grep-exhaustive*: all dangerous code
-is marked. `unsafe` does not make the operation safe; it marks that the
+operation — dereferencing a `ptr<T>`, casting `i64 ↔ ptr<T>`, and casting
+between a `ptr` and a thin C function pointer in either direction — is a
+compile error (**E0707**) outside an `unsafe { … }` block. The
+confinement is on those operations, and `grep unsafe` finds every
+dereference and every pointer cast; it does **not** find every foreign
+call, because a direct call to a top-level `extern "C" fn` — and a call
+through a function-pointer value — compile from safe code. `unsafe` does
+not make the operation safe; it marks that the
 author has taken responsibility for a guarantee the compiler cannot give.
 Prefer a bounds-checked array / buffer to a raw `ptr<T>` wherever the
 bytes are owned rather than borrowed across the FFI seam.

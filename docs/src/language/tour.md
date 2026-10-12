@@ -242,11 +242,11 @@ The ownership keywords described below (`own` / `mut` on parameters) are a
 different channel — `mut` in a parameter list says the callee may write
 through the argument — and a declaration may carry both.
 
-Prefer `const` for any binding you don't intend to mutate — the
-compiler then propagates its value/range across the scope and
-refuses accidental writes through the binding. When the right-hand
-side is a constant expression, the `const` also participates in
-compile-time slots like `T[N]` array sizes.
+Reach for `let mut` only when the binding is actually written — an
+immutable `let` is the default, and the compiler rejects the stray write
+(**E0004** above). At file scope, a `const` whose right-hand side is a
+constant expression participates in compile-time slots like `T[N]` array
+sizes.
 
 ## Nullable types
 
@@ -317,7 +317,7 @@ For the null-handling operators (`??`, `??=`), see
 ```axle
 fn main() : i32 {
     let x : i32 = 1;
-    let i : i32 = 0;
+    let mut i : i32 = 0;
     let n : i32 = 4;
     let xs : i32[] = [1, 2, 3];
     let cond : bool = false;
@@ -1324,7 +1324,8 @@ Places where the surface stops short of what the syntax may suggest:
   over a `T[]` or `T[N]` is fine; over an `ArrayList` or a `string` it is
   `E0517`. Index a collection over `0..items.size()` instead.
 - **A `struct` pattern destructures a `class`, not a `struct`.** Sema
-  admits a value-type scrutinee and codegen stops with an internal error.
+  admits a value-type scrutinee and codegen stops with an internal error —
+  a gap in the compiler, not a designed refusal.
   See [Pattern matching → Limitations](./pattern-matching.md#limitations).
 - **`@derive` takes a non-generic class.** Deriving on a generic class is
   unsupported, and `@derive` on an `exception` is rejected outright — an

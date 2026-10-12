@@ -73,7 +73,7 @@ fn main() : i32 {
         squares.add(i * i);                  // 0, 1, 4, 9, …, 81
     }
 
-    let sum : i32 = 0;
+    let mut sum : i32 = 0;
     for (j of 0..squares.size()) {
         sum = sum + (squares.get(j) ?? 0);   // in range — never null
     }
@@ -132,8 +132,9 @@ the [Language tour](../language/tour.md) and
 
 - **`println` does not take a `struct` value.** A value-type `struct` has
   no static type `println` knows how to print, and codegen stops with an
-  internal error rather than a diagnostic. Print the fields — `p.x`, or a
-  `toString` your class provides — instead.
+  internal error rather than a diagnostic — a gap in the compiler, not a
+  designed refusal: sema accepts the call and codegen fails on it. Print
+  the fields — `p.x`, or a `toString` your class provides — instead.
 - **A class prints as its address.** `println(obj)` is a pointer, not a
   rendering; give the class a `toString` and print that when the address is
   not what you meant.

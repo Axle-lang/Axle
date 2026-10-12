@@ -8,13 +8,18 @@ Exception subclass cascade. Every type empty (zero own fields, zero methods) —
 >
 > **Constructor inheritance is NOT** — an exception that needs a ctor declares one in its body (class grammar); it forwards the message to the base with `super(message)` (first statement), then sets its own fields. A ctor never assigns `self.message` directly.
 >
-> **Error sets ride the `!` syntax** — a fallible signature lists the exceptions it raises after a `!` (`fn read() : i32 ! IOException`). There is no `throws` keyword; `!` is the single surface for checked-error declaration, and `catch` / the `?` operator consume it.
+> **Error sets ride the `!` syntax** — a fallible signature lists the exceptions it raises after a `!` (`fn read() : i32 ! IOException`). There is no `throws` keyword; `!` is the single surface for checked-error declaration, and `catch` consumes it.
 >
 > **Subclass `catch` dispatch is wired** — codegen's dispatch chain (`exceptions/dispatch.rs`) matches the caught class id against the expected id *and every subclass id* (`catch_id_set`), so `catch e : Exception` covers all descendants, mirroring sema's polymorphic exception check.
 
-## Unchecked — `RuntimeException` family
+## `RuntimeException` family — bug-shaped, still witnessed
 
-Sema does **not** require a `!` error-set declaration or a `catch`.
+Conceptually the panic-like family: a `RuntimeException` marks a
+programming bug rather than a recoverable condition, and the runtime
+catches it like any other throwable (`catch e : Exception` covers it).
+It carries **no sema exemption** — a `throw RuntimeException(…)`, or any
+call that may raise one, must be declared in the enclosing `!` error set
+or caught, else **E0005**, the same rule every family obeys.
 
 - `exception RuntimeException`
 - `exception IllegalArgumentException : RuntimeException`
@@ -27,7 +32,9 @@ Sema does **not** require a `!` error-set declaration or a `catch`.
 - `exception NoSuchElementException : RuntimeException`
 - `exception ConcurrentModificationException : RuntimeException`
 
-## Checked — sema E0005 requires a `!` error set or `catch`
+## Recoverable families — `IOException` / `ParseException` / …
+
+The other half of the hierarchy, under the same E0005 rule:
 
 - `exception IOException`
 - `exception FileNotFoundException : IOException`

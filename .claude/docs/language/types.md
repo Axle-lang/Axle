@@ -184,13 +184,16 @@ proves never fits is a compile error, and everything between carries the
 runtime compare. A target that holds every value of the source is refused
 too — a check that cannot fire is not one. The name is reserved (E0003).
 
-**A float→int conversion via `as` is rejected** (E0001) — it is lossy and its rounding / out-of-range
-behaviour must be named. Name it with a method on the value instead:
+An **implicit** float→int conversion is rejected (**E0001**) — it is
+lossy, and the rounding it would take has to be named at the site. Two
+spellings name it. `x as i32` is the explicit, truncating one
+(`CastKind::FloatToInt`): it rounds toward zero and saturates out of
+range. The method family on the value names the other three roundings:
 `x.round()` (nearest), `x.truncToInt()` (toward zero), `x.floorToInt()`,
 or `x.ceilToInt()`. These return `i64` and
 are **total**: an out-of-range value saturates to the `i64` bound and
-`NaN` maps to `0` (the conversion lowers through the saturating
-`llvm.fptosi.sat` intrinsic — the single sanctioned float→int site).
+`NaN` maps to `0` (they lower through the saturating
+`llvm.fptosi.sat` intrinsic).
 
 Division by zero is an **error**, never an `±Inf` / `NaN` producer:
 a literal `x / 0` / `x / 0.0` is rejected at compile time (E0019), and

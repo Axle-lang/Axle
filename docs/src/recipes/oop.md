@@ -299,9 +299,10 @@ signature. The inherited default is callable both on a **concrete**
 binding (`lbl.print()` above) and through a **trait-typed** receiver
 (`fn run(p : Printable) { p.print(); }`), and resolves regardless of
 declaration order — a defaulted method may be called *before* its class
-is declared in the file. One edge remains: a default body on a trait
-imported from another crate / the stdlib is not grafted (the body is not
-carried in the package metadata).
+is declared in the file. The graft crosses a **crate boundary** too: a
+default body on a trait imported from another crate — the stdlib's
+`Rankable` included — travels in the package metadata and is grafted onto
+the implementer all the same.
 
 ### `impl Self` — a type satisfies a trait without declaring it
 

@@ -215,12 +215,12 @@ not there".
 ## Function declarations
 
 ```axle
-fn name(p1 : T1, p2 : T2 = default) : R ! Exc1, Exc2 {
+fn name(p1 : T1, p2 : T2) : R ! Exc1, Exc2 {
     // body
 }
 ```
 
-- Default args supported
+- No default arguments — every parameter is written at every call site. A `Parameter` carries a name, a type, an ownership kind and a `noalias` flag and nothing else; the parser has no branch for `=`, so `p2 : T2 = v` stops at the `=`.
 - `! Exc1, Exc2` error set in the return type — see [§Exceptions](exceptions.md#exceptions)
 - Ownership prefixes on params: `mut name: T` (mutable borrow), `own name: T` (move/consume), nothing (read-only borrow)
 - Refcounted handles use the `Shared<T>` type (not a prefix): `fn f(x: Shared<Cell>)`

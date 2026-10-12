@@ -20,7 +20,7 @@ stdlib examples and the `axle` tooling output.
 | Boolean queries | `is…` / `has…` / `can…` | `isEmpty`, `hasNext`, `canRead` |
 | Constants (module-level) | `SCREAMING_SNAKE` | `MAX_BUFFER_SIZE` |
 | Type parameters | single uppercase letter | `T`, `K`, `V`, `E` |
-| Modules / files | `lower_snake` | `text_json`, `core_util` |
+| Modules / files | `lower_snake` | `std::text::json`, `std::core::util` |
 
 Stdlib follows mainstream OO conventions deliberately — coming from C#,
 Kotlin or Swift, every name maps to its expected shape (`size()`
@@ -466,7 +466,7 @@ process exit code :
 ```axle
 // Checks compound assignment on locals.
 fn main() : i32 {
-    let x : i32 = 40;
+    let mut x : i32 = 40;
     x += 2;
     if (x == 42) { return 0; }       // 0 = pass
     return 1;                        // non-zero = which check failed

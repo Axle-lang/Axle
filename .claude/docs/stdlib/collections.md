@@ -96,7 +96,8 @@ See [`../memory/runtime/destructors.md`](../memory/runtime/destructors.md)
 |---|---|---|
 | `add(value)` | `(T) : bool` — always `true` (matches `List`/`Collection`) | — |
 | `get(index)` | `(i32) : T \| null` — `null` when out of range | — |
-| `set(index, value)` | `(i32, T) : T` | `IndexOutOfBoundsException` |
+| `set(index, value)` | `(i32, T) : bool` — `false`, and nothing written, when out of range | — |
+| `replace(index, value)` | `(i32, T) : T` — the displaced value | `IndexOutOfBoundsException` |
 | `removeAt(index)` | `(i32) : T` | `IndexOutOfBoundsException` |
 | `pop()` | `() : T \| null` — the last element, removed; `null` when empty | — |
 | `indexOf(value)` / `contains(value)` | `(T) : i32` / `(T) : bool` | — |

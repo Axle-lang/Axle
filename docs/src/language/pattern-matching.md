@@ -485,7 +485,8 @@ fails to compile — the compiler becomes your checklist.
   `E0004` — the same rule as a field read.
 - **A value-type `struct` scrutinee is not supported.** Sema admits
   `Vec2 { x: 0 }` against a `struct`, and codegen stops with an internal
-  error rather than a diagnostic. Read the fields directly instead.
+  error rather than a diagnostic — a gap in the compiler, not a designed
+  refusal. Read the fields directly instead.
 - **Exhaustiveness stops at the outer pattern.** The compiler descends into
   an or-pattern, but not into a nested class pattern: `Outer { inner: Inner
   { value: v } }` counts as refutable, so a redundant `_` is required. The
