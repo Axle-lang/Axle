@@ -120,10 +120,33 @@ that refuses is louder and true.
    changes the shape of every function that can raise, the preloaded stdlib
    bitcode with it (rebuild), and the meaning of an `extern "C"` definition
    (which cannot take the parameter — hence the boundary rule above).
-2. **Where the tag is returned when the caller cannot be inlined** — a register
-   pair is the target; a struct return is the fallback. **To measure** on a hot
-   fallible function before freezing: a convention that costs a stack slot per
-   call would trade one tax for another.
+2. **Where the tag is returned when the caller cannot be inlined** — **measured,
+   and settled**: `{i64 tag, T}` in registers, the payload in the caller's
+   emplacement.
+
+   Measured with `llc -O2` on both targets, at a call site whose callee is only
+   *declared* (so the ABI, not an inlining decision, decides):
+
+   | return | x86-64 SysV | Windows x64 |
+   |---|---|---|
+   | `{i64, i64}` / `{i64, ptr}` (1 mot de valeur) | `RAX:RDX`, aucun accès mémoire | `RAX:RDX` |
+   | `{i64, i32}` / `{i64, i8}` (paire non alignée) | `RAX:RDX` | `RAX:RDX` |
+   | `{i64, ptr, i64}` (la forme d'une `string`, 3 mots) | `RAX:RDX:RCX` | `RAX:RDX:RCX` |
+
+   Le *fallback* « tag seul en retour + emplacement de valeur fourni par
+   l'appelant » a été mesuré au même endroit : il coûte un **store dans le
+   callee et un load dans l'appelant à chaque appel** (`leaq 4(%rsp), %rsi`
+   avant l'appel, `load` après). La paire gagne sur les deux cibles pour toutes
+   les formes testées.
+
+   Ce que la mesure a aussi corrigé : le `subq $40, %rsp` de Windows x64 est le
+   **home area obligatoire** de tout appel, présent même pour un retour `i64` —
+   ce n'est pas un `sret` caché, et l'agrégat ne passe pas par la mémoire.
+
+   Ce qui reste ouvert : une valeur de retour **plus large que trois mots** (un
+   tuple, une grosse structure). Rien ne l'exige encore ; si elle apparaît, la
+   forme de repli est le tag dans l'emplacement de l'appelant *pour ces types
+   seuls*, et elle se mesurera de la même façon.
 3. **The dynamic tag** — a payload whose class is not known statically (a
    handle's outcome, a trait-dispatched payload) needs a runtime tag alongside
    the dense static ones. Its range, and whether the static tags stay dense

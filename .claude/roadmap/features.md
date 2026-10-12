@@ -1706,11 +1706,18 @@ beaucoup de fichiers), et une frontière C **arrête** au lieu de laisser passer
 704 → 113 polls mesurés sur voxel-axle, et plus un seul faux positif parmi les
 113.
 
-**Ce qui le bloque** : une décision d'ABI (la convention des fonctions
-faillibles) et sa **mesure** avant de la figer — un tag en registre, pas un slot
-de pile — plus la bitcode stdlib à reconstruire et la règle de bord à écrire
-pour `extern "C"`. Rien de sémantique : la surface, E0005 et le câblage des
-nettoyages par site (`UnwindEdge`, `fault_lower`) ne bougent pas ; c'est le
+**Mesuré** (`llc -O2`, les deux cibles, à un site dont le callee est seulement
+*déclaré*) : la paire `{i64 tag, T}` revient en **registres** pour toutes les
+formes testées — un mot de valeur (`RAX:RDX`), une paire non alignée, et même
+`{i64, ptr, i64}` (la forme d'une `string`) — sur x86-64 SysV **et** Windows
+x64 ; la variante « tag seul + emplacement fourni par l'appelant » coûte au
+contraire un store et un load **par appel**. Le `subq $40, %rsp` de Windows est
+le home area obligatoire de tout appel, pas un `sret` caché.
+
+**Ce qui le bloque** : rien de décisionnel — l'ordre d'implémentation, la
+bitcode stdlib à reconstruire quand la signature change, et la règle de bord à
+écrire pour `extern "C"`. Rien de sémantique : la surface, E0005 et le câblage
+des nettoyages par site (`UnwindEdge`, `fault_lower`) ne bougent pas ; c'est le
 **transport** qui change, pas le modèle d'erreur.
 
 **Garde** : la mesure de l'ABI d'abord ; puis, par étape (sema/kernel, codegen,
