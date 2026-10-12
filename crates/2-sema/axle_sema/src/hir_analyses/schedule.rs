@@ -115,12 +115,9 @@ fn optional(row: Row) -> Row {
 pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, FactSet>, KernelError>
 {
     let rows: Vec<Row> = vec![
-        // Dense ranks for the exception classes — the domain an escaping set
-        // is indexed on, so the set is a bit per rank. Runs before the set it
-        // describes, and reads only the types.
+        // Dense ranks for the exception classes: what a raise set indexes.
         analysis!("error_numbering", error_numbering::run, flips = error_ranks),
-        // Which classes can leave which function — read by codegen's post-call
-        // poll skip, and by every pass that classifies a raising site.
+        // Which classes can leave which function.
         analysis!(
             "may_throw",
             may_throw::compute,

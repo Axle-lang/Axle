@@ -21,4 +21,5 @@ pub mod edge;
 pub mod from_hir;
 pub mod param_index;
 pub mod resolve;
+pub mod sites;
 pub mod suspending;
