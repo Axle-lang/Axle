@@ -358,7 +358,7 @@ src/
 src/
   analysis.rs                                108
   ids.rs                                     437
-  lib.rs                                     179
+  lib.rs                                     180
   naming.rs                                  400
   ops.rs                                     196
   pattern.rs                                 140
@@ -374,10 +374,10 @@ src/
     fields.rs                                294
     mod.rs                                   131
     subject.rs                               105
-  expr/                                     4419  (16 fichiers)
+  expr/                                     4450  (16 fichiers)
     access_bytes.rs                           52
     arg_mem.rs                               155
-    call_effect.rs                           177
+    call_effect.rs                           208
     call_target.rs                           178
     closure.rs                               148
     effect.rs                                143
@@ -393,11 +393,12 @@ src/
     writes.rs                                155
   naming/                                    133  (1 fichiers)
     handles.rs                               133
-  program/                                  5403  (27 fichiers)
-    analyses_run.rs                          140
-    fingerprint.rs                           394
+  program/                                  5629  (28 fichiers)
+    analyses_run.rs                          141
+    error_mask.rs                            205
+    fingerprint.rs                           400
     invariants.rs                            172
-    mod.rs                                   976
+    mod.rs                                   975
     facts/                                   169  (3 fichiers)
       class_facts.rs                         106
       class_invariant.rs                      54
@@ -406,14 +407,14 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       110
       node_id_uniqueness.rs                   66
-    model/                                  2414  (10 fichiers)
+    model/                                  2429  (10 fichiers)
       alloc_strategy.rs                       97
       annotation_value.rs                     92
       async_drop.rs                          131
       binding.rs                             401
       destructors.rs                          47
       dispatch_tables.rs                      79
-      function.rs                            916
+      function.rs                            931
       mod.rs                                  16
       type_def.rs                            429
       value_type.rs                          206
@@ -446,13 +447,13 @@ src/
     mod.rs                                   207
     queries.rs                               351
     types.rs                                 737
-  stmt/                                     1497  (7 fichiers)
+  stmt/                                     1509  (7 fichiers)
     bounds_precheck.rs                       127
     element_cleanup.rs                       237
     loop_unroll.rs                            48
     loops.rs                                 120
     mod.rs                                   403
-    payloads.rs                              523
+    payloads.rs                              535
     trip_count.rs                             39
   tables/                                   1014  (6 fichiers)
     atomics.rs                               107
@@ -475,7 +476,7 @@ src/
     reach.rs                                  77
     tier.rs                                  230
     tuple.rs                                 181
-  verdict/                                  1018  (10 fichiers)
+  verdict/                                  1048  (11 fichiers)
     abi.rs                                   344
     arith.rs                                  33
     class.rs                                 228
@@ -483,9 +484,10 @@ src/
     div.rs                                   112
     escape.rs                                 60
     last_drop.rs                              31
-    mod.rs                                    67
+    mod.rs                                    69
     monitor.rs                                33
     range.rs                                  64
+    rethrow.rs                                28
   visitor/                                  1253  (4 fichiers)
     mod.rs                                    20
     rewrite.rs                               276
