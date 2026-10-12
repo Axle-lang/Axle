@@ -591,6 +591,21 @@ mod tests {
         ));
     }
 
+    /// A numeric payload flows only as itself: the nullable wrap retypes the
+    /// value without widening it.
+    #[test]
+    fn test_nullable_target_refuses_a_widened_numeric_payload() {
+        let nullable_i64 = Nullable(Box::new(I64));
+        for ctx in [
+            AssignContext::VariableInit,
+            AssignContext::Return,
+            AssignContext::CallArgument,
+        ] {
+            assert!(!is_assignable_checked(&I32, &nullable_i64, ctx, |a, b| a == b));
+            assert!(is_assignable_checked(&I64, &nullable_i64, ctx, |a, b| a == b));
+        }
+    }
+
     /// A subclass reaches the **payload** of a `T | null` target: the
     /// widening branch recurses on the inner type, so the class-base walker
     /// decides it exactly as it does for a non-nullable target. An equality

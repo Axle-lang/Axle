@@ -211,6 +211,12 @@ fn nullable_absorbs(
         // `Io` reaches an `Exception | null` slot through the class hierarchy —
         // the shape a `cause` field and a base-typed handler parameter are.
         (other, HirType::Nullable(inner_to)) if !matches!(other, HirType::Nullable(_)) => {
+            // A numeric payload is stored as it is: the nullable wrap retypes the
+            // value without widening it, so `i32` into `i64 | null` would insert a
+            // narrow value into a wide field. Only the identical type flows.
+            if other.is_numeric() && inner_to.is_numeric() {
+                return other == inner_to.as_ref();
+            }
             // Two rules, both required. The **binding** one: a tagged nullable
             // holds its value at the payload's width, so an `i64` argument does
             // not reach an `i32 | null` parameter. The outer context's own: a

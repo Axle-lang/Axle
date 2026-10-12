@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// An `i32` argument is not accepted by an `i64 | null` parameter: the wrap
+// keeps the width of what it wraps.
+fn take(v : i64 | null) : i64 { return v ?? -1; }
+fn main() : i32 {
+    let n : i32 = 3;
+    let r : i64 = take(n);
+    return 0;
+}

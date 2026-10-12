@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0001
+// A numeric payload is stored in a `T | null` slot at its own width: the
+// nullable wrap does not widen, so an `i32` is not accepted where the slot
+// holds an `i64`. The value comes from a parameter, which no constant fold
+// can retype to the slot.
+
+fn bind(n : i32) : i32 {
+    let x : i64 | null = n;
+    return 0;
+}
+
+fn main() : i32 {
+    return bind(5);
+}

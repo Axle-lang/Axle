@@ -96,9 +96,12 @@ pub(crate) fn lower_into_slot(
     // Asking here leaves such a value unwrapped, and the caller's check then
     // reports it. `VariableInit` is the context every caller of this function
     // checks under (an annotated `let`, a field store, a reassignment).
-    if let HirType::Nullable(inner) = declared {
+    if matches!(declared, HirType::Nullable(_)) {
+        // Asked of the whole nullable slot, so the wrap and the caller's check
+        // share the one rule (`nullable_absorbs`): a payload that rule refuses,
+        // a wider numeric among them, stays unwrapped and is reported.
         if !matches!(lowered.ty, HirType::Nullable(_))
-            && ctx.is_assignable_in(&lowered.ty, inner.as_ref(), AssignContext::VariableInit)
+            && ctx.is_assignable_in(&lowered.ty, declared, AssignContext::VariableInit)
         {
             wrap_nullable_param(ctx.node_ids(), &mut lowered, declared);
         }
