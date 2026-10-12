@@ -34,7 +34,7 @@ pub(super) fn is_assignable_dyn(
     // a `Nullable<T>` slot, and a `Nullable<T>` value only into another
     // `Nullable<T>`. A `null → non-nullable` coercion would contradict the
     // language's non-null-by-default invariant.
-    if nullable_absorbs(from, to, ctx) {
+    if nullable_absorbs(from, to, ctx, class_base) {
         return true;
     }
 
@@ -225,12 +225,10 @@ fn init_extents_compatible(from: ArraySize, to: ArraySize) -> bool {
 /// assignability cascade and is most likely rejected.
 ///
 /// 1. **Identity** — `Nullable<T>` ↔ `Nullable<T>` flows in any
-///    storage / comparison context. The early `from == to` guard
-///    already covers exact identity; this rule additionally accepts
-///    inner-type subtyping (handled by recursing through
-///    `is_assignable_dyn` on the inner types in storage contexts —
-///    callers go through `pointer_wrapper_compatible` for the
-///    pointer case).
+///    storage / comparison context. Exact identity alone: the early
+///    `from == to` guard already covers the case both sides name the
+///    same `Nullable`, and a payload difference (`Nullable<Io>` into
+///    `Exception | null`) is refused here.
 ///
 /// 2. **Null literal** — `Nullable<Unit>` (the AST `null` literal)
 ///    flows into any `Nullable<T>` slot in storage / comparison /
@@ -239,13 +237,31 @@ fn init_extents_compatible(from: ArraySize, to: ArraySize) -> bool {
 ///    `q == null` typecheck. Flowing into a non-`Nullable<_>`
 ///    slot is still rejected — `null` is a distinct type.
 ///
-/// 3. **Source widening** — non-null `T` flows into `Nullable<T>`
-///    in any storage / call-arg / match-arm / return context. Lets
-///    `let q : Box | null = new Box();` and `q == nonNullValue`
-///    typecheck without a manual `as Box?`. The reverse direction
-///    (`Nullable<T>` → `T`) is intentionally **not** accepted —
-///    that would silently strip the null guard.
-fn nullable_absorbs(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
+/// 3. **Source widening** — a non-null `T` flows into `Nullable<U>`
+///    when `T` reaches `U` under the ordinary rules, judged in the
+///    **storage** context: a tagged nullable holds its value at the
+///    payload's width, so a loose-numeric pairing (an `i64` argument
+///    into an `i32 | null` parameter) would reach codegen a value the
+///    slot cannot hold. A match arm is a comparison context, and
+///    `peels_pointers` stops there by design — a wrapped payload
+///    reaches the slot only where a value is stored. The test
+///    **recurses** on the payload rather than asking `T == U`:
+///    `Exception | null`'s payload is `Exception`, and an `Io` reaches
+///    it only through the class-hierarchy arm — an equality test would
+///    refuse every subclass, which is the shape a nullable target
+///    exists for (a
+///    `cause` field, a handler's base-typed parameter). Lets
+///    `let q : Box | null = new Box();`, `return new Io();` from
+///    `Exception | null`, and `q == nonNullValue` typecheck without a
+///    manual `as Box?`. The reverse direction (`Nullable<U>` → `U`) is
+///    intentionally **not** accepted — that would silently strip the
+///    null guard.
+fn nullable_absorbs(
+    from: &HirType,
+    to: &HirType,
+    ctx: AssignContext,
+    class_base: &dyn Fn(TypeId, TypeId) -> bool,
+) -> bool {
     let storage = matches!(
         ctx,
         AssignContext::VariableInit
@@ -267,12 +283,23 @@ fn nullable_absorbs(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
         }
         // Same-shape Nullable on both sides.
         (HirType::Nullable(a), HirType::Nullable(b)) if a == b => true,
-        // T → Nullable<T> widening. Do NOT widen the reverse
-        // direction (would lose the null guard).
-        (other, HirType::Nullable(inner_to))
-            if !matches!(other, HirType::Nullable(_)) && other == inner_to.as_ref() =>
-        {
-            true
+        // `T → Nullable<U>` widening: `T` must reach the payload `U` under
+        // the ordinary rules (item 3 of the doc). Do NOT widen the reverse
+        // direction (`Nullable<U> → U`), which would lose the null guard.
+        //
+        // The recursion carries `ctx` through, so this branch inherits the
+        // pointer-peeling gate below: it fires where a value is **stored**
+        // into the slot. The two branches above do not peek inside, so a
+        // `null` or an identical payload still flows in a comparison context
+        // — a match arm is one, and `peels_pointers` stops there on purpose.
+        (other, HirType::Nullable(inner_to)) if !matches!(other, HirType::Nullable(_)) => {
+            // The payload is a **storage** position whatever the outer
+            // context is: a tagged nullable holds its value at the payload's
+            // width, so a loose-numeric pairing — an `i64` argument into an
+            // `i32 | null` parameter — hands codegen a value the slot cannot
+            // hold. The binding rule is the strict one (same width, or a
+            // widening), so the payload is judged there.
+            is_assignable_dyn(other, inner_to, AssignContext::VariableInit, class_base)
         }
         _ => false,
     }

@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// A subclass flows into a `Base | null` slot in every storage context, not
+// only in a `let`: the return slot, a free-function argument, a constructor
+// argument and a setter argument all widen through the same rule. A nullable
+// target recurses on its payload, so `Io` reaches `Exception` by the class
+// base chain the non-nullable `Io → Exception` already walks. The `let`
+// binding is the half that already worked; the other four are the ones an
+// equality test on the payload used to refuse.
+//
+// exit codes: 1  the free-function argument was refused
+//             2/3/4  a widening value did not land in its slot
+
+exception Io {
+    constructor(m : string) {
+        super(m);
+    }
+}
+
+class Holder {
+    pub c : Exception | null;
+
+    constructor(own c : Exception | null) {
+        self.c = c;
+    }
+
+    pub fn set(mut self, own c : Exception | null) : void {
+        self.c = c;
+    }
+}
+
+fn put(e : Exception | null) : i32 {
+    return 0;
+}
+
+fn get() : Exception | null {
+    let f : Io = new Io("x");
+    return f;
+}
+
+fn main() : i32 {
+    let f : Io = new Io("x");
+    let bound : Exception | null = f;          // the `let` binding
+    let h : Holder = new Holder(new Io("a"));  // constructor argument
+    h.set(new Io("b"));                        // setter argument
+    if (put(f) != 0) { return 1; }             // free-function argument
+    let g : Exception | null = get();          // return slot
+    if (bound == null) { return 2; }
+    if (g == null) { return 3; }
+    if (h.c == null) { return 4; }
+    return 0;
+}

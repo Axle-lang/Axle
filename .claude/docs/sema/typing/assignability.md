@@ -51,9 +51,36 @@ representation — so an `i64 → f32` argument is admitted where a
 parameter type is stated at the callee, where the author reads it.
 
 ### Nullable
-- `T → T | null`: allowed (wraps in `Nullable<T>`)
-- `T | null → T`: requires a check (`x != null` flow narrowing — see [`nullable-narrowing.md`](nullable-narrowing.md))
-- `null → T | null`: allowed
+
+Three forms, and only the last one recurses (`rules.rs::nullable_absorbs`),
+in the storage / call-arg / match-arm / return contexts:
+
+- **Identity** — `T | null → T | null`: allowed, exact payload only.
+- **Null literal** — `null → T | null`: allowed. `null` is `Nullable<Unit>`
+  and flows into any nullable slot; into a non-nullable one it is still
+  refused (`null` is a distinct type).
+- **Source widening** — `T → U | null`: allowed when `T` reaches the
+  payload `U` under the **ordinary** rules. The test recurses on `U` rather
+  than asking `T == U`, so a subclass reaches a base-typed payload —
+  `Io → Exception | null` flows through the class base chain, exactly as the
+  non-nullable `Io → Exception` does. This is the shape a
+  `cause : Exception | null` field, a constructor parameter and a setter all
+  need.
+
+`T | null → T` is the one direction still refused: it requires a check
+(`x != null` flow narrowing — see [`nullable-narrowing.md`](nullable-narrowing.md)).
+
+**The coercion materialises an assignability already established.** Where a
+value is lowered into a declared `T | null` slot (`let`, struct-literal field,
+assignment RHS), the `NullableWrap` `Cast` retypes it to the whole nullable
+type. It is applied only once the value is assignable to the slot's **inner**
+type: the wrap turns `Nullable(X)` into `Nullable(X)`, so wrapping a payload
+that does not reach `X` would let the caller's `from == to` fast path answer
+for a payload it never looked at — a `42` accepted into an `Exception | null`
+slot, an `Io` into a `Bar | null` field. A refused payload stays unwrapped,
+and the caller's assignability check reports it. (At a call argument the wrap
+already runs *after* the check, `signature.rs::coerce_call_args`; `into_slot`
+now asks the same question before wrapping.)
 
 ### Heap variants
 - `HeapOwned<T>` vs `HeapShared<T>` vs `Borrow<T>` vs `ArenaRef<T>`: all addressable as `T` behind a pointer, but assignment between them carries strict ownership rules. See [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md).

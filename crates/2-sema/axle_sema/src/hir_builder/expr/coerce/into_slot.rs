@@ -31,6 +31,7 @@ use axle_ast::Expression as AstExpression;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{ArraySize, HirExpr, HirType};
 
+use crate::assignability::AssignContext;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::collections::ArrayRepeatSlot;
 use crate::hir_builder::expr::dispatch::calls::wrap_nullable_param;
@@ -85,8 +86,22 @@ pub(crate) fn lower_into_slot(
     // present flag — the flag reads the value's low bit and the value reads 0.
     // Three paths share this function (an annotated `let`, a struct literal's
     // field, an assignment RHS) and stamping once keeps them in step.
-    if matches!(declared, HirType::Nullable(_)) && !matches!(lowered.ty, HirType::Nullable(_)) {
-        wrap_nullable_param(ctx.node_ids(), &mut lowered, declared);
+    //
+    // The wrap materialises an assignability already established on the
+    // **payload**; it never creates one. It retypes the value to the whole
+    // nullable type, so wrapping a payload that does not reach the slot's inner
+    // type would hand the caller's check `Nullable(X)` on both sides, and the
+    // `from == to` fast path would answer for the payload no one looked at —
+    // a `42` in an `Exception | null` slot, an `Io` in a `Bar | null` field.
+    // Asking here leaves such a value unwrapped, and the caller's check then
+    // reports it. `VariableInit` is the context every caller of this function
+    // checks under (an annotated `let`, a field store, a reassignment).
+    if let HirType::Nullable(inner) = declared {
+        if !matches!(lowered.ty, HirType::Nullable(_))
+            && ctx.is_assignable_in(&lowered.ty, inner.as_ref(), AssignContext::VariableInit)
+        {
+            wrap_nullable_param(ctx.node_ids(), &mut lowered, declared);
+        }
     }
     lowered
 }

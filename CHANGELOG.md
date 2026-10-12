@@ -47,6 +47,19 @@ under **Breaking**.
 
 ### Fixed
 
+- **A slot declared `T | null` now checks what flows into it.** Two faces of one
+  rule were wrong. A subclass of the payload was **refused** — an `Io` into an
+  `Exception | null` returned from a function, passed as an argument, or handed
+  to a constructor or a setter — because the widening arm compared the source to
+  the payload by equality instead of asking the class hierarchy. And *anything
+  else was accepted*: the `NullableWrap` coercion rewrote the initialiser's type
+  before the check ran, so `let x : Exception | null = 42;`,
+  `let b : Bar | null = new Io("x");` and `let s : string | null = 42;` all
+  compiled, and using one of them failed later in codegen
+  (`safe_field expects a pointer receiver, got i32`) instead of at the binding.
+  The payload is now checked on the value it really is, at the line that is
+  wrong; a subclass flows in, an unrelated type does not.
+
 - **`axle bench` reports the compiler's peak memory.** The per-variant
   `compile` statistics carried the elapsed time and nothing else, so a report
   never had a compile-time RSS to show and every consumer read `0 KB` for it

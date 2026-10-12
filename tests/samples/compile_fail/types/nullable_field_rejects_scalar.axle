@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0001
+// A struct-literal field runs the same payload check a `let` does: a
+// `string | null` field cannot be written by an `i32`. The field's slot is
+// what the value is lowered into, and the wrap does not stand in for the
+// check.
+
+struct Box {
+    pub label : string | null;
+}
+
+fn main() : i32 {
+    let b : Box = Box { label: 42 };
+    return 0;
+}

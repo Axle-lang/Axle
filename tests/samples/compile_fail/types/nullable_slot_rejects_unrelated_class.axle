@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0001
+// Two unrelated classes: an `Io` is not a `Bar`, so it cannot fill a
+// `Bar | null` slot. `Bar` is nowhere in `Io`'s base chain, and the nullable
+// target recurses on its payload to find that out.
+
+exception Io {
+    constructor(m : string) {
+        super(m);
+    }
+}
+
+class Bar {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn main() : i32 {
+    let b : Bar | null = new Io("x");
+    return 0;
+}

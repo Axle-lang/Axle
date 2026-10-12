@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0001
+// The widening is one-way. A subclass reaches the payload of a `Base | null`
+// slot; a *base* value does not reach a `Sub | null` slot, which would strip
+// the payload the slot promises.
+class Base {
+    pub t : i32;
+    constructor(t : i32) { self.t = t; }
+}
+class Sub : Base {
+    constructor(t : i32) { super(t); }
+}
+fn main() : i32 {
+    let b : Base = new Base(1);
+    let x : Sub | null = b;
+    return 0;
+}

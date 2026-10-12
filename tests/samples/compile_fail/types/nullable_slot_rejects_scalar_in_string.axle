@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0001
+// A `string | null` slot holds a string or nothing. `42` is neither: the
+// payload is `string`, and an `i32` does not reach it.
+
+fn main() : i32 {
+    let s : string | null = 42;
+    return 0;
+}

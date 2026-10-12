@@ -591,6 +591,63 @@ mod tests {
         ));
     }
 
+    /// A subclass reaches the **payload** of a `T | null` target: the
+    /// widening branch recurses on the inner type, so the class-base walker
+    /// decides it exactly as it does for a non-nullable target. An equality
+    /// test on the payload would refuse every subclass, which is the shape a
+    /// nullable target is written for (a `cause` field, a handler's base-typed
+    /// parameter).
+    #[test]
+    fn test_nullable_target_accepts_a_subclass_of_its_payload() {
+        let base = User(TypeId::new(1));
+        let sub = User(TypeId::new(2));
+        let unrelated = User(TypeId::new(3));
+        let sub_walk = |s: TypeId, p: TypeId| -> bool {
+            s == p || (s == TypeId::new(2) && p == TypeId::new(1))
+        };
+        // Wrapped the way a class name resolves, so the pointer peel is in
+        // play and the walker runs through `HeapOwned`.
+        let owned_sub = HeapOwned(Box::new(sub));
+        let nullable_base = Nullable(Box::new(HeapOwned(Box::new(base))));
+        // The widening branch *recurses on the payload*, so it inherits the
+        // pointer-peeling gate: it fires where a value is **stored** into the
+        // slot. A match arm is a comparison context — `peels_pointers` stops
+        // there on purpose — and the arm-join rule refuses a subclass and a
+        // `null` peer before the slot is consulted, so the three below are the
+        // whole set.
+        for ctx in [
+            AssignContext::VariableInit,
+            AssignContext::Return,
+            AssignContext::CallArgument,
+        ] {
+            assert!(
+                is_assignable_checked(&owned_sub, &nullable_base, ctx, sub_walk),
+                "a subclass must reach the payload of its base's nullable slot in {ctx:?}"
+            );
+        }
+        // And the boundary is pinned rather than left silent: widening the
+        // peeling gate to a match arm is a language decision, so this test
+        // should be the thing that makes somebody take it deliberately.
+        assert!(
+            !is_assignable_checked(
+                &owned_sub,
+                &nullable_base,
+                AssignContext::MatchArm,
+                sub_walk,
+            ),
+            "a match arm compares values; it does not store into the slot"
+        );
+        // And the payload test is the whole rule: an unrelated class stays
+        // refused, so the recursion widens rather than accepting anything.
+        let nullable_unrelated = Nullable(Box::new(HeapOwned(Box::new(unrelated))));
+        assert!(!is_assignable_checked(
+            &owned_sub,
+            &nullable_unrelated,
+            AssignContext::VariableInit,
+            sub_walk,
+        ));
+    }
+
     /// Unrelated user types are rejected both under the hierarchy
     /// walker (no edge between them) and under bare `is_assignable`
     /// (identity-only fallback).

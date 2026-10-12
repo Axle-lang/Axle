@@ -125,6 +125,12 @@ which an annotated `let`, a struct literal's field and an assignment's
 right-hand side all pass through. Codegen transcribes the cast and decides
 nothing about it.
 
+The wrap is applied only once the value reaches the slot's **inner** type (the
+"Nullable" section of [assignability.md](assignability.md)): it retypes the
+value to the whole nullable type, so wrapping a payload the slot would refuse
+would leave the caller's later check comparing `Nullable(X)` with `Nullable(X)`
+and accepting on identity a payload no one inspected.
+
 That single point is the whole guarantee. Over a *pointer* payload the two
 representations coincide and a missing wrap is invisible; over a **value**
 payload the nullable is the tagged `{ i1 present, T }` pair, and a bare `T`

@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0001
+// A class with no edge to the payload is refused, whether the argument is a
+// literal or a class: the payload test is the whole rule, so the recursion
+// completes an assignability rather than accepting everything.
+class Left {
+    pub t : i32;
+    constructor(t : i32) { self.t = t; }
+}
+class Right {
+    pub t : i32;
+    constructor(t : i32) { self.t = t; }
+}
+class Base {
+    pub t : i32;
+    constructor(t : i32) { self.t = t; }
+}
+fn main() : i32 {
+    let r : Right = new Right(2);
+    let x : Base | null = r;
+    return 0;
+}
