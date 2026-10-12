@@ -38,6 +38,24 @@ under **Breaking**.
 
 ### Changed
 
+- **The default x86-64 target is now `x86-64-v2`.** A build that names no CPU
+  tunes for SSE3, SSSE3, SSE4.1, SSE4.2, POPCNT and CMPXCHG16B instead of the
+  SSE2 floor: every x86-64 CPU sold since about 2009 has them, and Windows 11
+  requires them. The vectoriser gets blends and packed min / max, and `popcnt`
+  is one instruction. AVX2 and FMA stay opt-in (`--target-cpu x86-64-v3`), as
+  does the host (`--target-cpu native`); `--target-cpu x86-64` brings back the
+  old floor for a machine that predates the v2 set.
+
+- **`-O2` and `-O3` no longer force every small function into its callers.**
+  Sema marks a function of a few statements as worth folding, and codegen
+  turned that into `alwaysinline` at every level. Where the optimiser's own
+  inliner runs (`-O2` and up) that took the decision away from the one pass that
+  knows how many callers there are and how large each has grown: nine in ten
+  functions of a large program were folded unconditionally, and startup
+  routines ended up as single bodies of tens of thousands of lines. The mark is
+  now an `inlinehint` there. `-O0` and `-O1`, which have no other inliner, and
+  `@inline(always)`, which is a demand, behave as before.
+
 - **A thrown exception no longer goes through the runtime to reach its
   `catch`.** A function that can raise now returns its failure to its caller
   (a tag in the return value, the exception object and its class in storage the
