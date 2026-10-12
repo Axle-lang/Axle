@@ -1,0 +1,57 @@
+// A failure raised three calls below the `try` that answers it, one iteration
+// in sixteen, over ten million iterations: the cost of a call chain that can
+// fail when it does not (the success path), and of carrying a failure up to its
+// handler when it does.
+//
+// The three functions are kept out of line so the chain is real: inlined, the
+// whole loop folds and nothing is measured. The failing iteration builds an
+// exception object, as a `throw` does in every language here; what differs is
+// how it travels up the chain.
+//
+// One line is printed: the checksum of the answers, with -1 for a failed
+// iteration.
+//
+// Equivalent to exception_chain.{cpp,rs} — same chain, same failure rate, same
+// checksum.
+
+exception Odd : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+@inline(never)
+fn leaf(n : i64) : i64 ! Odd {
+    if (n % 16 == 0) {
+        throw Odd("sixteenth");
+    }
+    return n * 3 + 1;
+}
+
+@inline(never)
+fn middle(n : i64) : i64 ! Odd {
+    return leaf(n) + 2;
+}
+
+@inline(never)
+fn top(n : i64) : i64 ! Odd {
+    return middle(n) ^ 5;
+}
+
+@inline(never)
+fn attempt(n : i64) : i64 {
+    try {
+        return top(n);
+    } catch e : Odd {
+        return -1;
+    }
+}
+
+fn main() : i32 {
+    let mut sum : i64 = 0;
+    let mut i : i64 = 1;
+    while (i <= 10000000) {
+        sum = sum + attempt(i);
+        i = i + 1;
+    }
+    println(sum);
+    return 0;
+}
