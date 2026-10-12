@@ -1,4 +1,9 @@
-//! The derivation: seeds, caller edges, one fixpoint.
+//! Which frames suspend, and which hold a call this program cannot name.
+//!
+//! Two answers, one fixpoint each, over the **caller** edges the graph build
+//! already resolved: a frame parks on its own `await` / `@wait(parks)`, or it
+//! calls something that does. The second set asks the same reach question of a
+//! call the program cannot name, and reports a different verdict for it.
 
 use std::collections::HashSet;
 
@@ -14,23 +19,21 @@ use super::SuspendingFrames;
 /// Every function whose own frame reaches a suspension, plus every function
 /// whose own frame reaches a call **this program cannot name**.
 ///
-/// The first set seeds from a non-`async` function whose own frame parks (an
-/// `await`, or `@wait(parks)`); an `async fn`'s suspension belongs to its
-/// caller's `await`. The second seeds from the `unresolved` sites the graph
-/// build already collected.
-///
-/// An `Err` is the graph build's, handed on rather than turned into a verdict:
-/// either default would accept a bad program or refuse a good one.
+/// The first seeds from a non-`async` function whose own frame parks (an
+/// `await`, or a native declaring `@wait(parks)`); an `async fn`'s suspension
+/// belongs to its caller's `await`. The second seeds from the `unresolved` sites
+/// the graph build already collected.
 pub fn derive(program: &HirProgram, traits: TraitPolicy<'_>) -> Result<SuspendingFrames, CfgError> {
     derive_with_known_parks(program, traits, &HashSet::new())
 }
 
 /// [`derive`], with `known_to_park` seeding beside what each function declares
-/// or awaits.
+/// or awaits — for the stdlib build, which sees a sibling module's wrapper
+/// around a parking native as a bodiless import declaring nothing, and so
+/// iterates the modules to a fixpoint.
 ///
-/// For the stdlib build, which sees a sibling module's wrapper around a parking
-/// native as a bodiless import declaring nothing, and so iterates the modules
-/// to a fixpoint, handing each the imports found to park.
+/// `Err` is the graph build's, handed on rather than turned into a verdict:
+/// either default would accept a bad program or refuse a good one.
 pub fn derive_with_known_parks(
     program: &HirProgram,
     traits: TraitPolicy<'_>,
@@ -38,41 +41,41 @@ pub fn derive_with_known_parks(
 ) -> Result<SuspendingFrames, CfgError> {
     let sites = from_hir::build(program, EdgeSemantics::CallerFrameOnly, traits)?;
 
-    let seeds: Vec<u32> = program
-        .functions
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| !f.is_async && (frame_parks(f) || known_to_park.contains(&f.id)))
-        .filter_map(|(node, _)| u32::try_from(node).ok())
-        .collect();
-
-    let unnameable_seeds: Vec<u32> = sites
-        .unresolved
-        .iter()
-        .enumerate()
-        .filter(|(_, misses)| misses.iter().any(|e| e.is_unnameable_frame()))
-        .filter_map(|(node, _)| u32::try_from(node).ok())
-        .collect();
+    let seeds = positions(
+        program
+            .functions
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| !f.is_async && (frame_parks(f) || known_to_park.contains(&f.id)))
+            .map(|(node, _)| node),
+    );
+    let unnameable_seeds = positions(
+        sites
+            .unresolved
+            .iter()
+            .enumerate()
+            .filter(|(_, misses)| misses.iter().any(|e| e.is_unnameable_frame()))
+            .map(|(node, _)| node),
+    );
 
     // Node **positions** throughout, never `FunctionId.0`: the two coincide only
-    // by dense minting, and a mix would not panic. Ids come back off the payloads.
+    // by dense minting, and mixing them would not panic — it would answer about
+    // another function. Ids come back off the payloads at the end.
     let callers = sites.graph.preds();
     let callers_of = |node: u32| -> Vec<u32> {
         callers
             .get(node as usize)
-            .map_or(&[][..], |c| c.as_slice())
-            .iter()
-            .filter_map(|&n| u32::try_from(n).ok())
-            .collect()
+            .map_or(Vec::new(), |callers| positions(callers.iter().copied()))
     };
     // Both sets travel the same edges: a frame is reached the same way whether
     // what it holds is an `await` or a call the compiler cannot name.
     let reaches = dataflow::propagate(seeds, &callers_of);
     let unnameable_reaches = dataflow::propagate(unnameable_seeds, &callers_of);
-    let ids_of = |nodes: &HashSet<u32>| -> HashSet<FunctionId> {
-        nodes
+    let ids_of = |reached: &HashSet<u32>| -> HashSet<FunctionId> {
+        let nodes = sites.graph.nodes();
+        reached
             .iter()
-            .filter_map(|&n| sites.graph.nodes().get(n as usize).copied())
+            .filter_map(|&node| nodes.get(node as usize).copied())
             .collect()
     };
 
@@ -82,6 +85,19 @@ pub fn derive_with_known_parks(
         ctors: sites.ctors,
         dtors: sites.dtors,
     })
+}
+
+/// The kernel's node ids for a walk of positions.
+///
+/// Its worklist is `u32`-indexed while the function table is addressed by
+/// `usize`, so the conversion lives here rather than at each seed: a table past
+/// `u32::MAX` would drop the node, and one statement of that is one place to
+/// read it.
+fn positions(nodes: impl IntoIterator<Item = usize>) -> Vec<u32> {
+    nodes
+        .into_iter()
+        .filter_map(|node| u32::try_from(node).ok())
+        .collect()
 }
 
 #[cfg(test)]
@@ -475,7 +491,7 @@ mod tests {
         assert!(
             sites.unresolved[1]
                 .iter()
-                .any(|e| matches!(e, CallEdge::Opaque)),
+                .any(|e| matches!(e, CallEdge::Opaque { .. })),
             "the site is published, and it is the site that seeds the other set"
         );
         assert!(

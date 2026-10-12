@@ -55,9 +55,10 @@ use super::handle_origins::{self, carries_handle, HandleOrigins};
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
 
-// The identity questions this walk asks live beside it; re-exported so a
+// The identity questions this walk asks live in `axle_hir`, where the
+// call-fact builder asks the same two about a call site; re-exported so a
 // consumer names one module rather than two halves of one subject.
-pub(in crate::hir_checks) use super::exception_taxonomy::{
+pub(in crate::hir_checks) use axle_hir::query::exception_coverage::{
     is_covered_chain, thrown_chains, thrown_name_chain, type_name, user_facing_callee,
 };
 

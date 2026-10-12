@@ -361,13 +361,6 @@ la mauvaise ».
 
 ## 3. Les effets — ce qu'un appel ne fait pas
 
-### 3.1 — Le poll d'exception d'un accès prouvablement non-throwing
-
-`arraylist.set()` poll `axle_has_exception` : 500 k appels PLT, **le coût par
-itération le plus élevé du bench**. Une fois les bornes prouvées, `set()` est
-prouvablement non-throwing — le poll et la chaîne d'unwind partent.
-**Où** : `may_throw` / inférence d'effets. Dépend de §1.1.
-
 ### 3.4 — Le chemin froid d'un `catch` n'est pas marqué froid
 
 Toute fonction est `nounwind` et `axle_register_exception_class` porte sa ligne

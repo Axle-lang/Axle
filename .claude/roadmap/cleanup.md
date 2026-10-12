@@ -1016,7 +1016,8 @@ tronquée a prouvé moins, jamais inventé.
   `#[allow(dead_code)]`). Les 91 `ErrorCode::E0xxx` « sans nommant » sont un
   **faux positif** de la mesure par nom nu : ils sont mintés par le DSL
   `name(...) = E0745` et par le tableau `ALL`, en forme nue. Le rapport a
-  d'ailleurs **signalé** `hir_checks/exception_taxonomy.rs` comme non
+  d'ailleurs **signalé** `hir_checks/exception_taxonomy.rs` (aujourd'hui
+  `axle_hir/src/query/exception_coverage.rs`) comme non
   parsable : c'était le lot FLAT-2 en cours d'écriture, corrigé dans son commit.
 - **2026-09-30** — **Les deux exports morts du balayage sont retirés.**
   `StdlibMetadata::lookup_class` et `msg::op::SCALE_OFFSET` avaient chacun

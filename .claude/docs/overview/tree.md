@@ -264,16 +264,16 @@ src/
     type_alias.rs                              9
     use_decl.rs                               84
     variable.rs                               51
-  expression/                                561  (5 fichiers)
+  expression/                                554  (5 fichiers)
     lambda.rs                                 17
-    mod.rs                                   424
+    mod.rs                                   417
     operators.rs                              96
     parts.rs                                  24
     tests.rs                                 204  [test]
-  visitor/                                   708  (4 fichiers)
+  visitor/                                   705  (4 fichiers)
     mod.rs                                    40
     walk_declarations.rs                     218
-    walk_expressions.rs                      270
+    walk_expressions.rs                      267
     walk_statements.rs                       180
 ```
 
@@ -297,7 +297,7 @@ src/
 src/
   error.rs                                    85
   lib.rs                                      59
-  messages.rs                                275
+  messages.rs                                280
   operator.rs                                 96
   patterns.rs                                271
   types.rs                                   384
@@ -323,12 +323,12 @@ src/
       struct_decl.rs                         101
       trait_decl.rs                          195
       type_alias.rs                           20
-  expressions/                              1527  (10 fichiers)
+  expressions/                              1529  (10 fichiers)
     alloc.rs                                  88
     infix.rs                                 180
     lambda.rs                                140
     match_expr.rs                             69
-    mod.rs                                   230
+    mod.rs                                   232
     postfix.rs                               221
     prefix.rs                                380
     strings.rs                               132
@@ -359,22 +359,22 @@ src/
   analysis.rs                                108
   ids.rs                                     437
   lib.rs                                     179
-  naming.rs                                  381
+  naming.rs                                  400
   ops.rs                                     196
   pattern.rs                                 140
   suspension.rs                              165
-  build/                                     670  (5 fichiers)
+  build/                                     678  (5 fichiers)
     id_refresh.rs                            115
     mod.rs                                    19
     node_builder.rs                           67
     splice.rs                                147
-    type_id_rewrite.rs                       322
+    type_id_rewrite.rs                       330
   decision/                                  863  (4 fichiers)
     blocker.rs                               333
     fields.rs                                294
     mod.rs                                   131
     subject.rs                               105
-  expr/                                     4371  (16 fichiers)
+  expr/                                     4419  (16 fichiers)
     access_bytes.rs                           52
     arg_mem.rs                               155
     call_effect.rs                           177
@@ -382,7 +382,7 @@ src/
     closure.rs                               148
     effect.rs                                143
     mod.rs                                   536
-    payloads.rs                             1078
+    payloads.rs                             1126
     predicates.rs                            389
     project.rs                               304
     realloc.rs                                73
@@ -425,13 +425,14 @@ src/
       hierarchy.rs                            99
       mod.rs                                  13
       queries.rs                             409
-  query/                                    1397  (10 fichiers)
+  query/                                    1547  (11 fichiers)
     array_fill.rs                             98
     borrowed_return.rs                        64
     control_flow.rs                          425
-    indices.rs                               127
+    exception_coverage.rs                    128
+    indices.rs                               148
     local_collect.rs                         302
-    mod.rs                                    22
+    mod.rs                                    23
     probes.rs                                 62
     return_sites.rs                           99
     span_index.rs                            137
@@ -460,7 +461,7 @@ src/
     intrinsics.rs                             60
     mod.rs                                    10
     primitive_methods.rs                     281
-  ty/                                       2909  (13 fichiers)
+  ty/                                       2919  (13 fichiers)
     alias.rs                                 194
     classify.rs                             1070
     dimension.rs                             257
@@ -472,7 +473,7 @@ src/
     param_abi.rs                              38
     peel.rs                                  322
     reach.rs                                  77
-    tier.rs                                  220
+    tier.rs                                  230
     tuple.rs                                 181
   verdict/                                  1018  (10 fichiers)
     abi.rs                                   344

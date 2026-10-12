@@ -115,7 +115,10 @@ computes `may_throw`; codegen skips the poll for calls proven
 non-throwing → zero cost for the normal hot path. The set is built over every
 call shape — a `Call`, the constructor an allocation runs, and the base
 constructor a `super(...)` statement runs — so the poll after `new Derived()`
-is present whenever any constructor up the chain can throw.
+is present whenever any constructor up the chain can throw. The proof is a
+property of the **site as well as the callee**: a call written inside a `try`
+whose clauses catch everything the callee's `!` set names lets nothing out, so
+neither the surrounding function nor its callers carry a poll for it.
 
 **That includes a virtual call.** A trait dispatch reaches a closed set of
 bodies: `expr/trait_dispatch.rs` emits a `switch` over exactly the
@@ -123,6 +126,11 @@ bodies: `expr/trait_dispatch.rs` emits a `switch` over exactly the
 arm calls `axle_panic_msg` and aborts — a receiver outside the set runs no body
 at all. So the join of `may_throw` over the rows bounds what the dispatch can
 raise; if that set were wrong, the `switch` would be wrong first.
+
+An **indirect** call is the one site with no callee to classify it by, so the
+lowerer asks the value's own type instead: a thin value is a bare C code
+address, which cannot leave a pending exception, and `expr/calls.rs` skips the
+poll for it. A fat (Axle) value may hold a closure that throws, and keeps it.
 
 - `may_throw` takes those rows as precise call edges rather than tainting every
   dispatching function `unresolvable` — the taint that would make one virtual

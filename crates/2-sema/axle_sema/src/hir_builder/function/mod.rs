@@ -534,7 +534,7 @@ mod tests {
             throws: vec![],
             body: Block::empty(sp()),
         };
-        let hf = convert_constructor(&mut ctx, "Missing", &ctor, sp());
+        let hf = convert_constructor(&mut ctx, "Missing", "Missing::__ctor", &ctor, sp());
         assert!(matches!(hf.kind, HirFunctionKind::Free));
         let errs = ctx.take_errors();
         assert!(

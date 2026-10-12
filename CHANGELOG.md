@@ -38,6 +38,18 @@ under **Breaking**.
 
 ### Changed
 
+- **A `try` no longer costs a poll at every call above it, and an FFI call
+  stops faking one.** `may_throw` propagated along every call edge, so a
+  function that wraps a fallible call in a `try` — the shape every helper has —
+  was itself "may throw", and so was every function above it; the
+  `axle_has_exception` poll after each of those calls could never be skipped.
+  The analysis now propagates along the sites that let an exception **out**, so
+  a `try` that catches the whole `!` set of the call it wraps leaves its
+  callers clean, and a call through an `extern "C" fn` value stops tainting
+  entirely (a bare code address cannot raise an Axle exception). On the
+  74 000-line voxel-axle game the raw module goes from **704 polls to 113**,
+  and from 272 functions carrying one to 53.
+
 - **`axle bench` measures longer by default: `--runs` is now 30 and `--warmup`
   10** (was 10 and 3). A median and its median absolute deviation over three
   times the rounds are far harder for one interrupted run to move, and the ten

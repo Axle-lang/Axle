@@ -7,10 +7,13 @@ codegen to attach LLVM attributes.
 ## `hir_analyses/effects/may_throw.rs`
 
 Computes for each `HirFunction` whether it **can** throw (directly or
-via a transitive callee) via a worklist fixpoint over the call graph —
-the direct throwers seed `axle_sema_kernel::dataflow::propagate`, which
-taints along the inverse (caller) edges built in one body walk per
-function. A function with a body is classified by that body alone; only bodyless (`extern "C"`, native) and `async` functions are seeded by a declared `throws`. The pass runs again after `fault_lower` (`may_throw_post_fault`, followed by `call_effects_post_fault`), so a function that lost its last throw site stops being polled; the second run only shrinks the set. The canonical store is `HirProgram::may_throw: HashSet<FunctionId>`
+via a transitive callee) via a worklist fixpoint — the direct throwers seed
+`axle_sema_kernel::dataflow::propagate`, which taints along the sites that let
+an exception **out** of a body (`CallSites::tainting`, built in one body walk
+per function): a resolved site the `catch` clauses around it do not cover, and
+an unresolved one this pass reads conservatively. A `try` that handles the whole
+`!` set of the call it wraps leaves its caller clean, which is what keeps a
+`try`-wrapping helper from forcing a poll through its entire caller chain. A function with a body is classified by that body alone; only bodyless (`extern "C"`, native) and `async` functions are seeded by a declared `throws`. The pass runs again after `fault_lower` (`may_throw_post_fault`, followed by `call_effects_post_fault`), so a function that lost its last throw site stops being polled; the second run only shrinks the set. The canonical store is `HirProgram::may_throw: HashSet<FunctionId>`
 (queried through `HirProgram::may_throw_for(id)`); the same result is
 mirrored onto each `HirFunction.may_throw: bool` flag, kept strictly in
 lockstep so a consumer can read either representation.
@@ -21,7 +24,13 @@ classifies each site as a `CallEdge` and, crucially, **reports** a miss instead
 of judging one. This pass then applies its own policy to that classification,
 and the policy is stated at the arm rather than implied by the resolution: an
 unknown callee taints, because the taint only ever adds a poll while assuming
-non-throwing drops one and lets an exception cross the call unhandled.
+non-throwing drops one and lets an exception cross the call unhandled. Two
+facts the edge carries invert that reading, each with its reason at the arm: a
+stdlib handle class' synthesised `_new` declaring no `throws`, and a call
+through a value of the **C ABI** — a bare code address has no thread-local to
+leave a pending exception in, and no coercion crosses the two ABIs (the one
+cast pair is `ptr ↔ thin fn`), so an FFI table accessor does not mark its whole
+caller chain throwing.
 
 A `new Foo(args)` lowers to an allocation expression (`HeapAlloc` /
 `StackAlloc` / `SharedAlloc` / `ArenaAlloc`), never a

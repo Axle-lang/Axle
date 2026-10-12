@@ -609,12 +609,11 @@ mod tests {
         // play and the walker runs through `HeapOwned`.
         let owned_sub = HeapOwned(Box::new(sub));
         let nullable_base = Nullable(Box::new(HeapOwned(Box::new(base))));
-        // The widening branch *recurses on the payload*, so it inherits the
-        // pointer-peeling gate: it fires where a value is **stored** into the
-        // slot. A match arm is a comparison context — `peels_pointers` stops
-        // there on purpose — and the arm-join rule refuses a subclass and a
-        // `null` peer before the slot is consulted, so the three below are the
-        // whole set.
+        // The widening branch *recurses on the payload*, under the binding rule
+        // **and** under the outer context's own: it fires where a value is
+        // stored into the slot, and a match arm — a comparison, where
+        // `peels_pointers` stops on purpose — keeps refusing the subclass in
+        // the three contexts above and in its own.
         for ctx in [
             AssignContext::VariableInit,
             AssignContext::Return,

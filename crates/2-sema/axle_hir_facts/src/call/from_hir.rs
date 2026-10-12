@@ -53,6 +53,7 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
+use axle_hir::query::exception_coverage::caught_here;
 use axle_hir::suspension::SuspensionKind;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
@@ -118,8 +119,8 @@ pub fn shares_caller_frame(
     }
 }
 
-/// What one build produces: the graph, what it could not resolve, and the
-/// constructor index it resolved through.
+/// What one build produces: the graph, what it could not resolve, the
+/// per-site taint relation, and the constructor index it resolved through.
 ///
 /// Plain fields, deliberately without accessors — a method here
 /// would either forward to `CfgGraph` (an indirection that hides whose
@@ -133,6 +134,25 @@ pub struct CallSites {
     /// Per caller node, the sites whose callee could not be named — with the
     /// [`CallEdge`] saying why, so each consumer applies its own direction.
     pub unresolved: Vec<Vec<CallEdge>>,
+    /// Per caller node, the callees it reaches at a site that does **not**
+    /// catch what they declare.
+    ///
+    /// The graph's edges answer "does this body reach `g`"; this answers "can
+    /// what `g` raises get out of this body where it calls it", which is the
+    /// relation a taint travels along and the reason a `try` that handles a
+    /// callee's whole `!` set leaves its caller clean.
+    pub tainting: Vec<HashSet<FunctionId>>,
+    /// Per caller node, the callees **a** site of which catches what they
+    /// declare.
+    ///
+    /// The complement of `tainting`, and read with it: a consumer must still
+    /// ask one more question before treating such a site as harmless, because a
+    /// declaration names what the callee raises *through the checked channel*,
+    /// and a verb that raises outside it (a refused `spawn`, a `Thread.join`
+    /// re-stash, a site the resolver could not name) is not something a `catch`
+    /// can have covered. A callee reached at both a covered and an uncovered
+    /// site lands in both sets, which reads correctly: the uncovered one taints.
+    pub covered: Vec<HashSet<FunctionId>>,
     /// The class → constructor index the edges were resolved through, handed
     /// on so a per-site reader resolves `new T(...)` by the same one.
     pub ctors: CtorIndex,
@@ -169,6 +189,8 @@ pub fn build(
     let ctors = CtorIndex::build_with(program, &index_of);
     let dtors = DtorIndex::build(program);
     let mut unresolved: Vec<Vec<CallEdge>> = vec![Vec::new(); program.functions.len()];
+    let mut tainting: Vec<HashSet<FunctionId>> = vec![HashSet::new(); program.functions.len()];
+    let mut covered: Vec<HashSet<FunctionId>> = vec![HashSet::new(); program.functions.len()];
     for (caller, f) in program.functions.iter().enumerate() {
         let mut scan = EdgeScan {
             program,
@@ -183,6 +205,9 @@ pub fn build(
             },
             callees: HashSet::new(),
             unresolved: Vec::new(),
+            frames: Vec::new(),
+            tainting: HashSet::new(),
+            covered: HashSet::new(),
         };
         walk_hir_block(&mut scan, &f.body);
         for callee in mem::take(&mut scan.callees) {
@@ -191,7 +216,7 @@ pub fn build(
             // nothing", and a pass whose verdict turns on an unknown callee
             // would then prove the opposite of what it should.
             let Some(callee) = index_of.of(callee) else {
-                scan.unresolved.push(CallEdge::Opaque);
+                scan.unresolved.push(CallEdge::Opaque { fn_abi: None });
                 continue;
             };
             // `add_edge(caller, callee)` makes the caller a predecessor of
@@ -202,10 +227,18 @@ pub fn build(
         if let Some(slot) = unresolved.get_mut(caller) {
             *slot = mem::take(&mut scan.unresolved);
         }
+        if let Some(slot) = tainting.get_mut(caller) {
+            *slot = mem::take(&mut scan.tainting);
+        }
+        if let Some(slot) = covered.get_mut(caller) {
+            *slot = mem::take(&mut scan.covered);
+        }
     }
     Ok(CallSites {
         graph,
         unresolved,
+        tainting,
+        covered,
         ctors,
         dtors,
     })
@@ -227,6 +260,17 @@ struct EdgeScan<'a> {
     /// reads this graph.
     callees: HashSet<FunctionId>,
     unresolved: Vec<CallEdge>,
+    /// The `catch` frames the cursor sits inside, innermost last — the
+    /// clauses that cover a site written in the `try` body they belong to.
+    /// Maintained exactly as `exception_check` maintains its own, so a
+    /// coverage verdict here and a charge there cannot disagree.
+    frames: Vec<HashSet<TypeId>>,
+    /// The callees reached at a site that does not catch what they declare —
+    /// the relation a taint travels along, kept apart from `callees` (the
+    /// graph's edges) because the two answer different questions.
+    tainting: HashSet<FunctionId>,
+    /// The callees reached at a site that does catch it.
+    covered: HashSet<FunctionId>,
 }
 
 impl EdgeScan<'_> {
@@ -291,9 +335,7 @@ impl EdgeScan<'_> {
     /// the rows to expand it with.
     fn file(&mut self, edge: CallEdge) {
         if let Some(fid) = edge.callee() {
-            if self.runs_on_this_frame(fid) {
-                self.callees.insert(fid);
-            }
+            self.note_site(fid);
             return;
         }
         if let CallEdge::TraitSlot {
@@ -311,9 +353,7 @@ impl EdgeScan<'_> {
                     let mut reached = false;
                     for row in bodies {
                         if let Some(&fid) = row.get(method_index as usize) {
-                            if self.runs_on_this_frame(fid) {
-                                self.callees.insert(fid);
-                            }
+                            self.note_site(fid);
                             reached = true;
                         }
                     }
@@ -333,10 +373,51 @@ impl EdgeScan<'_> {
             self.unresolved.push(edge);
         }
     }
+
+    /// Record one resolved site: the callee as an edge, and — when the
+    /// exceptions it declares are not all caught where the call is written —
+    /// as a taint its caller has to answer for.
+    fn note_site(&mut self, fid: FunctionId) {
+        if !self.runs_on_this_frame(fid) {
+            return;
+        }
+        let covered = self
+            .program
+            .try_function(fid)
+            .is_some_and(|f| caught_here(self.program, &f.throws, &self.frames));
+        self.callees.insert(fid);
+        if covered {
+            self.covered.insert(fid);
+        } else {
+            self.tainting.insert(fid);
+        }
+    }
 }
 
 impl HirVisit for EdgeScan<'_> {
     fn visit_stmt(&mut self, s: &HirStmt) {
+        // The `try` body runs inside its clauses; its handlers do not — a
+        // throw inside `catch e : IOException` leaves past the clause that
+        // caught it, not back into it — so the frame is pushed, popped before
+        // the handlers, and the descent is by hand for exactly that order.
+        if let HirStmtKind::TryCatch(tc) = &s.kind {
+            let caught: HashSet<TypeId> = tc
+                .catches
+                .iter()
+                .flat_map(|c| &c.exception_types)
+                .filter_map(|ty| ty.peel_class_id())
+                .collect();
+            self.frames.push(caught);
+            walk_hir_block(self, &tc.try_block);
+            self.frames.pop();
+            for c in &tc.catches {
+                walk_hir_block(self, &c.body);
+            }
+            if let Some(finally_block) = &tc.finally_block {
+                walk_hir_block(self, finally_block);
+            }
+            return;
+        }
         // `super(args)` is the one constructor call that is neither a `Call`
         // expression nor an allocation: it is a statement, and the default
         // descent visits only its arguments. The base ctor it runs is already
@@ -346,7 +427,7 @@ impl HirVisit for EdgeScan<'_> {
         if let HirStmtKind::SuperCall(sc) = &s.kind {
             match sc.base_ctor {
                 Some(fid) => self.file(CallEdge::Ctor(fid)),
-                None if self.base_chain_runs_a_ctor() => self.file(CallEdge::Opaque),
+                None if self.base_chain_runs_a_ctor() => self.file(CallEdge::Opaque { fn_abi: None }),
                 None => {}
             }
         }
@@ -531,7 +612,7 @@ class Derived : Base {
         assert!(
             sites.unresolved[derived]
                 .iter()
-                .any(|e| matches!(e, CallEdge::Opaque)),
+                .any(|e| matches!(e, CallEdge::Opaque { .. })),
             "and is filed as an unresolved site every consumer must widen on"
         );
     }

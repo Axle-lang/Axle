@@ -63,7 +63,17 @@ pub enum CallEdge {
     },
     /// A call through a function value, or a cross-module import. Any body
     /// at all can sit behind it.
-    Opaque,
+    ///
+    /// `fn_abi` is read off the callee's own function type and carried rather
+    /// than assumed, because the two ABIs answer differently: a value of
+    /// `FnAbi::C` is a bare code address with no frame and no thread-local to
+    /// leave a pending exception in, so a call through it cannot raise an Axle
+    /// one. `None` is an import, or a site whose type says nothing — read as
+    /// unknown, the direction a lost fact fails in.
+    Opaque {
+        /// The callee's ABI, when its function type names one.
+        fn_abi: Option<axle_hir::FnAbi>,
+    },
     /// A compiler intrinsic (`Builtin` / `VectorBuiltin`): lowered inline,
     /// no Axle body, no call instruction into user code.
     Intrinsic,
@@ -80,7 +90,7 @@ impl CallEdge {
             CallEdge::UnresolvedBody
             | CallEdge::UnresolvedCtor { .. }
             | CallEdge::TraitSlot { .. }
-            | CallEdge::Opaque
+            | CallEdge::Opaque { .. }
             | CallEdge::Intrinsic => None,
         }
     }
@@ -92,6 +102,6 @@ impl CallEdge {
     /// missed, `UnresolvedCtor` a class whose ctor runs no body here, and a
     /// `TraitSlot` is the policy of a consumer holding the dispatch rows.
     pub(crate) fn is_unnameable_frame(self) -> bool {
-        matches!(self, CallEdge::Opaque)
+        matches!(self, CallEdge::Opaque { .. })
     }
 }

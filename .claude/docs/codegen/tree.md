@@ -291,7 +291,7 @@ src/
         memory.rs                            201
         mod.rs                                38
         types.rs                              82
-  hir_codegen/                             37072  (271 fichiers)
+  hir_codegen/                             37089  (271 fichiers)
     mod.rs                                   187
     aggregates/                             1856  (16 fichiers)
       enum_ctor.rs                           107
@@ -311,7 +311,7 @@ src/
         layout.rs                             84
         mod.rs                                40
         repeat.rs                            247
-    alloc/                                  3268  (18 fichiers)
+    alloc/                                  3283  (18 fichiers)
       arena_alloc.rs                         302
       arena_finalizer.rs                     101
       arena_inline.rs                        395
@@ -319,11 +319,11 @@ src/
       array_free.rs                          330
       dtor.rs                                 98
       free.rs                                142
-      heap.rs                                359
+      heap.rs                                362
       mod.rs                                  37
-      site.rs                                 85
+      site.rs                                 97
       stack.rs                               144
-      tests.rs                               288  [test]
+      tests.rs                               290  [test]
       tier_resolver.rs                       141
       transitions.rs                         226
       refcount/                              627  (4 fichiers)
@@ -355,7 +355,7 @@ src/
       drop_env.rs                             95
       env_layout.rs                           29
       mod.rs                                  41
-    concurrency/                            2693  (19 fichiers)
+    concurrency/                            2697  (19 fichiers)
       abi64_map.rs                           121
       await_op.rs                            251
       contract_tests.rs                      889  [test]
@@ -369,7 +369,7 @@ src/
       join_resume.rs                         285
       mod.rs                                  61
       raw_alloc.rs                            24
-      spawn.rs                               420
+      spawn.rs                               424
       spawn_args_layout.rs                    46
       spawn_door.rs                           85
       tests.rs                               392  [test]
@@ -413,9 +413,9 @@ src/
       clean.rs                               210
       mod.rs                                  14
       termination.rs                          38
-    expr/                                   3370  (25 fichiers)
+    expr/                                   3365  (25 fichiers)
       args.rs                                232
-      calls.rs                               205
+      calls.rs                               200
       casts.rs                               339
       control.rs                             220
       dispatcher.rs                          239
@@ -475,7 +475,7 @@ src/
       realloc_guard.rs                        95
       reclaim_slot.rs                         95
       struct_init.rs                          67
-      tests.rs                              1746  [test]
+      tests.rs                              1747  [test]
       index/                                1032  (7 fichiers)
         field_gep.rs                          59
         gep.rs                               384
@@ -542,7 +542,7 @@ src/
           mod.rs                              39
           plan.rs                            152
           tree.rs                            372
-    read/                                   1154  (14 fichiers)
+    read/                                   1157  (14 fichiers)
       function.rs                            247
       layout.rs                               40
       local.rs                                49
@@ -551,13 +551,13 @@ src/
       parameter.rs                            25
       place.rs                                35
       program.rs                             160
-      class/                                 529  (6 fichiers)
+      class/                                 532  (6 fichiers)
         hierarchy.rs                         143
         layout.rs                            147
         mod.rs                                33
         naming.rs                            104
         policy.rs                             48
-        registry.rs                           54
+        registry.rs                           57
     runtime/                                 480  (4 fichiers)
       call_builder.rs                        308
       mod.rs                                  24

@@ -63,9 +63,13 @@ in the storage / call-arg / match-arm / return contexts:
   payload `U` under the **ordinary** rules. The test recurses on `U` rather
   than asking `T == U`, so a subclass reaches a base-typed payload —
   `Io → Exception | null` flows through the class base chain, exactly as the
-  non-nullable `Io → Exception` does. This is the shape a
-  `cause : Exception | null` field, a constructor parameter and a setter all
-  need.
+  non-nullable `Io → Exception` does. Two rules decide that recursion, and a
+  payload must satisfy both: the **binding** one (a tagged nullable holds its
+  value at the payload's width, so an `i64` argument does not reach an
+  `i32 | null` parameter) and the outer context's own — a match arm compares
+  rather than stores, and `peels_pointers` stops there on purpose. This is the
+  shape a `cause : Exception | null` field, a constructor parameter and a
+  setter all need.
 
 `T | null → T` is the one direction still refused: it requires a check
 (`x != null` flow narrowing — see [`nullable-narrowing.md`](nullable-narrowing.md)).

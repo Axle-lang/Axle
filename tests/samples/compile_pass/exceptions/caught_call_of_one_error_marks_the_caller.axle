@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// The control for `caught_call_marks_no_caller.axle`, one clause short: the
+// wrapper catches `Boom` and lets `Bang` out, so the wrapper itself answers for
+// it and the call into it keeps its poll. exit 1 / 2 / 3 on a wrong value.
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+
+exception Bang : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+
+fn risky(n : i32) : i32 ! Boom, Bang {
+    if (n < 0) {
+        throw Boom("negative");
+    }
+    if (n == 0) {
+        throw Bang("zero");
+    }
+    return n;
+}
+
+fn partial(n : i32) : i32 ! Bang {
+    try {
+        return risky(n);
+    } catch e : Boom {
+        return -1;
+    }
+}
+
+fn caller(n : i32) : i32 ! Bang {
+    return partial(n) + 1;
+}
+
+fn main() : i32 {
+    try {
+        if (caller(1) != 2) {
+            return 1;
+        }
+        if (caller(-1) != 0) {
+            return 2;
+        }
+        if (caller(0) != 0) {
+            return 3;
+        }
+        return 0;
+    } catch e : Bang {
+        return 0;
+    }
+}
