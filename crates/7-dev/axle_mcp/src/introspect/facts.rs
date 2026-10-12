@@ -28,6 +28,23 @@ fn kind_tag(kind: &HirFunctionKind) -> &'static str {
     }
 }
 
+/// The classes a function can let out, by name, with `"<unnamed>"` standing for
+/// an escape no class names (an `await`'s re-raise, an opaque callee).
+fn escapes_of(unit: &Unit, escapes: &axle_hir::ErrorMask) -> Vec<String> {
+    let types = &unit.hir.types;
+    let mut named: Vec<String> = escapes
+        .ranks()
+        .map(|rank| match unit.hir.errors.class_at(rank) {
+            Some(class) => pretty_type(types, &axle_hir::HirType::User(class)),
+            None => format!("<rank {rank}>"),
+        })
+        .collect();
+    if escapes.has_unnamed() {
+        named.push("<unnamed>".to_string());
+    }
+    named
+}
+
 /// The full fact record codegen consumes for one function.
 ///
 /// Taken apart by pattern with no `..`: a field added to [`HirFunction`] fails
@@ -44,6 +61,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         is_native,
         c_export,
         may_throw,
+        escapes,
         return_nullability,
         returns_owned_string,
         returns_fresh_alloc,
@@ -98,6 +116,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         "is_native": is_native,
         "c_export": c_export,
         "may_throw": may_throw,
+        "escapes": escapes_of(unit, escapes),
         "return_nullability": format!("{return_nullability:?}"),
         "returns_owned_string": returns_owned_string,
         "returns_fresh_alloc": returns_fresh_alloc.value,
