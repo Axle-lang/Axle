@@ -317,6 +317,8 @@ mod trait_dispatch_poll_ir;
 
 #[path = "integration/exception_poll_coverage_ir.rs"]
 mod exception_poll_coverage_ir;
+#[path = "integration/inline_attr_ir.rs"]
+mod inline_attr_ir;
 
 #[path = "integration/arena_hot_slots_ir.rs"]
 mod arena_hot_slots_ir;

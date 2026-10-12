@@ -107,7 +107,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // half-applied — so a test compares the positions as values.
     let plan = FnAttrPlan::default()
         .with_target(cg)
-        .with_inline_hint(f)
+        .with_inline_hint(cg, f)
         .with_unwind()
         .with_purity(cg, f)
         .with_cold(cg, f)
@@ -157,8 +157,8 @@ trait DeclaredAttrs {
     /// finished module (`post_link::stamp_stack_probes`).
     fn with_target(self, cg: &ProgramCodegen<'_, '_>) -> Self;
 
-    /// The inlining attribute sema's stamp earns, if any.
-    fn with_inline_hint(self, f: &HirFunction) -> Self;
+    /// The inlining attribute sema's stamp earns at the level being built, if any.
+    fn with_inline_hint(self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self;
 
     /// File LLVM's `nounwind` function attribute. Without it every
     /// call site downstream must assume the callee may unwind —
@@ -246,8 +246,8 @@ impl DeclaredAttrs for FnAttrPlan {
         self
     }
 
-    fn with_inline_hint(mut self, f: &HirFunction) -> Self {
-        self.fn_attrs.extend(inline_hint::attr(f));
+    fn with_inline_hint(mut self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self {
+        self.fn_attrs.extend(inline_hint::attr(cg, f));
         self
     }
 

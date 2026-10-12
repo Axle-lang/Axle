@@ -7,8 +7,8 @@
 use axle_hir::analysis::{PurityInfo, TerminationInfo};
 use axle_hir::{
     AsyncDropKind, AsyncFrameDrop, AtomicLowering, ClosureEnvLayout, FunctionId, HirBlock,
-    HirFunction, HirFunctionKind, HirParameter, HirType, InlineHint, IntrinsicLowering,
-    PointerNullability, SelfAbiKind, TypeId,
+    HirFunction, HirFunctionKind, HirParameter, HirType, InlineHint, InlineRequest,
+    IntrinsicLowering, PointerNullability, SelfAbiKind, TypeId,
 };
 
 use crate::hir_codegen::optimization::attrs::call_conv;
@@ -16,7 +16,7 @@ use crate::hir_codegen::types::FailShape;
 use crate::hir_codegen::ProgramCodegen;
 
 /// Whether `f` carries the failure transport in its own signature: a trailing
-/// emplacement its caller owns, and a return of `{ i64 tag, T }` — the tag
+/// failure record its caller owns, and a return of `{ i64 tag, T }` — the tag
 /// alone for a callee that answers nothing.
 ///
 /// Only a function whose signature is **this program's own business** can take
@@ -35,7 +35,7 @@ use crate::hir_codegen::ProgramCodegen;
 /// machine the reactor drives, a constructor the allocation path calls, a
 /// destructor the runtime invokes through a function pointer, and any function
 /// whose address is taken — a dispatch row, a spawn target, a first-class
-/// value. Each has a caller holding no emplacement to hand over.
+/// value. Each has a caller holding no failure record to hand over.
 pub(in crate::hir_codegen) fn takes_failure_slot(
     cg: &ProgramCodegen<'_, '_>,
     f: &HirFunction,
@@ -68,7 +68,7 @@ pub(in crate::hir_codegen) fn fail_shape(
 }
 
 /// [`fail_shape`] for a callee named by id — the question a call site asks.
-/// An id this program carries no body for takes no emplacement: nothing here
+/// An id this program carries no body for takes no failure record: nothing here
 /// declared its signature.
 pub(in crate::hir_codegen) fn fail_shape_of(
     cg: &ProgramCodegen<'_, '_>,
@@ -201,6 +201,12 @@ pub(in crate::hir_codegen) fn c_export(f: &HirFunction) -> bool {
 /// `hir_analyses::inline_decision`).
 pub(in crate::hir_codegen) fn inline_hint(f: &HirFunction) -> InlineHint {
     f.inline_hint
+}
+
+/// What the author asked of the inliner (`@inline(always)` / `@inline(never)`),
+/// as opposed to the verdict sema reached by size.
+pub(in crate::hir_codegen) fn inline_request(f: &HirFunction) -> InlineRequest {
+    f.inline_request
 }
 
 /// The environment a function body captures, or `None` when it captures none.

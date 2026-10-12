@@ -222,9 +222,11 @@ fn lightest_unit(load: &[u64]) -> usize {
 
 /// Whether a function is emitted in every unit rather than one.
 ///
-/// `alwaysinline` and nothing else: the callee must be a definition where it is
-/// called. An `extern "C"` export and the entry point are excluded — the binary
-/// owes the outside world exactly one of each.
+/// A body stamped `Always` and nothing else: it must be a definition where it is
+/// called, because it is either forced there (`alwaysinline`, `-O0` / `-O1`) or
+/// offered to the cost model as a hint (`-O2` and up), which can only fold a body
+/// it can see. An `extern "C"` export and the entry point are excluded — the
+/// binary owes the outside world exactly one of each.
 fn is_replicated(f: &HirFunction) -> bool {
     f.inline_hint == InlineHint::Always && !f.c_export && !f.is_program_entry()
 }

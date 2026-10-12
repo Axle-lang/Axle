@@ -71,10 +71,11 @@ declaration and keeps the C convention on both sides
 (`optimization/attrs/call_conv.rs` is the one predicate both the definition
 and the call site read).
 
-**`alwaysinline` bodies are replicated, not partitioned.** An `alwaysinline`
-callee has to be a *definition* in the module that calls it — a `declare` cannot
-be inlined — and at `-O1` the always-inliner is the only inliner that runs. A
-body stamped `InlineHint::Always` therefore carries `BodyRole::Replicated`:
+**`Always` bodies are replicated, not partitioned.** A callee has to be a
+*definition* in the module that calls it — a `declare` cannot be inlined — and at
+`-O1` the always-inliner is the only inliner that runs, while from `-O2` the
+cost model folds the bodies it can see (the same stamp is an `inlinehint` there).
+A body stamped `InlineHint::Always` therefore carries `BodyRole::Replicated`:
 every unit emits it, with `internal` linkage so K copies are not K definitions
 of one symbol, and `globaldce` drops the copies a unit never calls before the
 backend sees them. Without this a split build silently emits out-of-line calls

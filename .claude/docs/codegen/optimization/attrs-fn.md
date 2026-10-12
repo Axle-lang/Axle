@@ -18,8 +18,8 @@ substring search cannot answer.
 
 | Attribute | When | Source |
 |---|---|---|
-| `alwaysinline` | `inline_hint == Always` | `hir_analyses::inline_decision` — a body within `INLINE_ALWAYS_STMT_THRESHOLD`, or any body declared `@inline(always)`; refused on a call cycle or an arena body |
-| `inlinehint` | `inline_hint == Hint` | `hir_analyses::inline_decision` — expanded size within `INLINE_HINT_STMT_THRESHOLD`, or a small body the `Always` gates refused |
+| `alwaysinline` | `inline_hint == Always` **and** (`-O0` / `-O1`, or the body is declared `@inline(always)`) | `hir_analyses::inline_decision` — a body within `INLINE_ALWAYS_STMT_THRESHOLD`, or any body declared `@inline(always)`; refused on a call cycle or an arena body. From `-O2` a size-derived `Always` is only an `inlinehint`, because the cost model runs and must keep its say |
+| `inlinehint` | `inline_hint == Hint`, or a size-derived `Always` at `-O2` and up | `hir_analyses::inline_decision` — expanded size within `INLINE_HINT_STMT_THRESHOLD`, or a small body the `Always` gates refused |
 | `noinline` | `inline_hint == Never` | `hir_analyses::inline_decision` — a body `branch_outline` split out of its caller, or one declared `@heat(cold)` or `@inline(never)` (`kept_out_of_line`) |
 | `cold` | function always throws (+ transitive callers), never the entry point | `hir_analyses::cold_fn` (`HirProgram::cold_functions`), gated by `is_program_entry` |
 | `noreturn` | a runtime helper on `abi::never_returns`, or LLVM's inference on a body whose every path leaves without returning (value-returning included) | `axle_common::abi::runtime_fn::never_returns`; never stripped — a fact about the body |

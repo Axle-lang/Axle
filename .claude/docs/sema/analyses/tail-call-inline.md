@@ -29,9 +29,13 @@ three-tier rule (`verdict`), each tier reading the count its own question
 needs:
 
 - `Always` — the body's **own** statement count is ≤
-  `INLINE_ALWAYS_STMT_THRESHOLD` (`folds_into_caller`). At `-O1` nothing but
-  `always-inline` runs, so this *is* the decision: no cost model sits behind it
-  to weigh code growth against the call it removes. The tier and the bodies it
+  `INLINE_ALWAYS_STMT_THRESHOLD` (`folds_into_caller`). At `-O0` / `-O1` nothing
+  but `always-inline` runs, so this *is* the decision: no cost model sits behind
+  it to weigh code growth against the call it removes. Codegen turns the verdict
+  into `alwaysinline` only there (and for an authored `@inline(always)`, at every
+  level); from `-O2` it is an `inlinehint` and the optimiser's cost model keeps
+  its say — see `attrs/inline_hint.rs`. The stamp is a statement about the body,
+  the attribute a statement about the level. The tier and the bodies it
   charges read one predicate, so they cannot disagree. Excluded: a function on a
   direct-call cycle (`alwaysinline` on one is an LLVM hard error) and a
   `uses_arena` body (folding it merges two arena scopes).

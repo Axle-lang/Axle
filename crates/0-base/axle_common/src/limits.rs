@@ -159,9 +159,10 @@ pub const MEMCPY_INLINE_MAX_BYTES: u64 = 64;
 pub const INLINE_HINT_STMT_THRESHOLD: usize = 32;
 
 /// Maximum recursive statement count (statements at every nesting depth, not
-/// just top-level) for sema to stamp `InlineHint::Always`. At `-O0` the only
-/// inliner that runs is `always-inline`, so folding a small body has to be
-/// requested explicitly here — LLVM's cost-model inliner never runs.
+/// just top-level) for sema to stamp `InlineHint::Always`. At `-O0` and `-O1`
+/// the only inliner that runs is `always-inline`, so folding a small body has to
+/// be requested explicitly there — LLVM's cost-model inliner never runs. From
+/// `-O2` codegen emits the same stamp as a hint and the cost model decides.
 ///
 /// A *moderate* budget: large enough to fold a hot leaf helper with a loop,
 /// small enough to bound code growth and compile time. Both directions cost:

@@ -64,17 +64,24 @@ Every function is classified as one of four inline hints :
 ```
 None    — emit no inline attribute; the LLVM cost model decides
 Hint    — emit `inlinehint`; the optimiser should prefer inlining
-Always  — emit `alwaysinline`; the optimiser must inline
+Always  — worth folding: `alwaysinline` where nothing else inlines, `inlinehint` where the cost model runs
 Never   — emit `noinline`; the optimiser must not inline
 ```
 
 The classifier applies a four-tier rule :
 
 - **A small body → `Always`.** A body within a small statement budget
-  takes it without being asked. At `-O1` the only LLVM inliner that runs
-  is `always-inline`, so at that level this *is* the decision — no cost
-  model sits behind it to weigh code growth against the call it
-  removes. (`-O0` runs no inliner at all.)
+  takes it without being asked. What the verdict becomes depends on the
+  level. At `-O0` no inliner runs and at `-O1` the only one is
+  `always-inline`, so there the verdict is emitted as `alwaysinline`: it
+  *is* the decision, with no cost model behind it to weigh code growth
+  against the call it removes. From `-O2` the cost model runs, and it knows
+  what the statement count cannot — how many sites call the body, how hot
+  they are, how large the caller has grown — so the same verdict is emitted
+  as `inlinehint` and the model decides. Forcing it there folded nine in ten
+  functions of a large program into their callers whatever those had become.
+  `@inline(always)` is the exception: it is a demand, and stays
+  `alwaysinline` at every level.
 - **A body within a wider expanded budget → `Hint`.** The count is
   the body's size *after* its `Always` callees have landed in it,
   which is what LLVM's cost model will see. A body the `Always` gates
