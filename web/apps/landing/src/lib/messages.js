@@ -26,10 +26,10 @@ const messages = {
     benchmarks: {
       seoTitle: 'Benchmarks',
       seoDesc:
-        'Axle measured against C++ and Rust — run time, CPU, peak RAM and binary size, with the source for every program.',
+        'Axle measured against C++ and Rust — run time, peak RAM and binary size, with the source for every program.',
       eyebrow: 'Benchmarks',
       title: "Measured against the languages you'd compare to.",
-      lead: 'Every number comes from axle bench: run time, CPU time, peak RAM at compile and run, and binary size — with the exact source for each language.',
+      lead: 'Every number comes from axle bench: run time, peak RAM at compile and run, and binary size — with the exact source for each language.',
       // Version badge above the table, e.g. “Benchmarks for v0.3.1”.
       runFor: 'Benchmarks for {version}',
       // Shown in place of the table until the bench CI has produced real

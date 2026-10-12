@@ -57,7 +57,7 @@ bench:
   eyebrow: Benchmarks
   title: Every optimisation level, measured.
   note: >-
-    Compile- and run-time peak RAM, CPU time, wall-clock and binary size across -O0…-O3 —
+    Compile- and run-time peak RAM, wall-clock and binary size across -O0…-O3 —
     straight from axle bench.
 roadmap:
   eyebrow: Roadmap

@@ -24,9 +24,13 @@ const cargoToml = readFileSync(resolve(repoRoot, 'Cargo.toml'), 'utf8');
 const version =
   cargoToml.match(/\[workspace\.package\][\s\S]*?\bversion\s*=\s*"([^"]+)"/)?.[1] ?? null;
 
+// One time column per group, not two. On a single-threaded program the CPU
+// time a run costs tracks its wall clock within a few percent, so the pair
+// reads as the same number twice; the wall clock is the one a user waits for
+// and the one the rows are sorted by. The only programs that separate the two
+// are the concurrent ones, where `axle bench` reports the split locally.
 const METRICS = [
   { key: 'runMs', label: 'Run time', unit: 'ms', group: 'Run', lowerBetter: true },
-  { key: 'cpuMs', label: 'CPU time', unit: 'ms', group: 'Run', lowerBetter: true },
   { key: 'runRssKb', label: 'RAM', unit: 'KB', group: 'Run', lowerBetter: true },
   { key: 'compileMs', label: 'Compile time', unit: 'ms', group: 'Compile', lowerBetter: true },
   { key: 'compileRssKb', label: 'RAM', unit: 'KB', group: 'Compile', lowerBetter: true },
@@ -48,7 +52,6 @@ if (files.length === 0) {
 const manifestPath = resolve(repoRoot, 'tests/bench/manifest.json');
 const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : {};
 
-const cpu = (s) => Math.round((s?.mean_user_ms ?? 0) + (s?.mean_system_ms ?? 0));
 const langs = new Set();
 
 function readSources(inputPath) {
@@ -74,7 +77,6 @@ const programs = files.map((f) => {
       lang,
       opt: `-O${v.opt_level}`,
       runMs: Math.round(v.exec?.mean_ms ?? 0),
-      cpuMs: cpu(v.exec),
       runRssKb: v.exec?.peak_max_rss_kb ?? 0,
       compileMs: Math.round(v.compile?.mean_ms ?? 0),
       compileRssKb: v.compile?.peak_max_rss_kb ?? 0,
