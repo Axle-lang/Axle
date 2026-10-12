@@ -121,7 +121,7 @@ pub fn run_benchmark(spec: BenchSpec<'_>) -> Result<BenchReport, BenchError> {
 /// A variant with everything measured of it so far.
 struct Measured {
     variant: Variant,
-    compile_ms: Vec<f64>,
+    compile: Vec<RunOutcome>,
     warmup_ms: Vec<f64>,
     exec: Vec<RunOutcome>,
 }
@@ -156,7 +156,7 @@ where
         .into_iter()
         .map(|variant| Measured {
             variant,
-            compile_ms: Vec::new(),
+            compile: Vec::new(),
             warmup_ms: Vec::new(),
             exec: Vec::new(),
         })
@@ -176,7 +176,7 @@ where
             let m = &mut measured[v];
             match run_once(&m.variant.compile_cmd, &m.variant.label, Failure::Compile) {
                 Ok(o) => {
-                    m.compile_ms.push(o.elapsed_ms);
+                    m.compile.push(o);
                     Ok(Standing::Active)
                 }
                 Err(e) => drop_or_fail(&m.variant, e, v, &mut dropped),
@@ -293,19 +293,14 @@ fn drop_or_fail(
 fn report_of(m: Measured, timing: CompileTiming) -> Result<LangReport, BenchError> {
     let compile = match timing {
         CompileTiming::Untimed => None,
-        CompileTiming::EveryRound | CompileTiming::Once => Some(Stats::from_samples(m.compile_ms)?),
+        CompileTiming::EveryRound | CompileTiming::Once => Some(Stats::from_runs(&m.compile)?),
     };
     let first_stdout = m
         .exec
         .first()
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default();
-    let user: Vec<Option<f64>> = m.exec.iter().map(|o| o.user_ms).collect();
-    let system: Vec<Option<f64>> = m.exec.iter().map(|o| o.system_ms).collect();
-    let rss: Vec<Option<u64>> = m.exec.iter().map(|o| o.max_rss_kb).collect();
-    let exec = Stats::from_samples(m.exec.iter().map(|o| o.elapsed_ms).collect())?
-        .with_cpu_breakdown(&user, &system)
-        .with_peak_rss(&rss);
+    let exec = Stats::from_runs(&m.exec)?;
     Ok(LangReport {
         language: m.variant.label,
         opt_level: m.variant.opt_level,
@@ -362,7 +357,41 @@ fn normalise(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::process::ExitStatus;
+
     use super::*;
+
+    /// A run that reported no CPU or peak RSS would be indistinguishable from
+    /// one that used none, so both series must carry what the host measured.
+    #[test]
+    fn test_report_of_carries_the_cpu_and_peak_rss_of_both_series() {
+        let run = |elapsed_ms: f64, rss_kb: u64| RunOutcome {
+            elapsed_ms,
+            user_ms: Some(elapsed_ms / 2.0),
+            system_ms: Some(elapsed_ms / 4.0),
+            max_rss_kb: Some(rss_kb),
+            status: ExitStatus::default(),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        };
+        let m = Measured {
+            variant: Variant {
+                label: "axle".into(),
+                opt_level: 3,
+                stake: Stake::Required,
+                compile_cmd: Vec::new(),
+                bin: PathBuf::new(),
+            },
+            compile: vec![run(20.0, 512)],
+            warmup_ms: Vec::new(),
+            exec: vec![run(5.0, 128)],
+        };
+        let report = report_of(m, CompileTiming::EveryRound).expect("a report");
+        let compile = report.compile.expect("a timed compile");
+        assert_eq!(compile.peak_max_rss_kb, Some(512));
+        assert_eq!(compile.mean_user_ms, Some(10.0));
+        assert_eq!(report.exec.peak_max_rss_kb, Some(128));
+    }
 
     #[test]
     fn test_normalise_strips_crlf_and_trailing() {

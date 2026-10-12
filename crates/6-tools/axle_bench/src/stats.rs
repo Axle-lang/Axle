@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use crate::error::{msg, BenchError};
+use crate::process::RunOutcome;
 use crate::resample::{median_interval, Interval};
 
 /// Descriptive stats for a series of execution-time samples (ms).
@@ -73,6 +74,19 @@ impl Stats {
             mean_system_ms: None,
             peak_max_rss_kb: None,
         })
+    }
+
+    /// Statistics over a measured series — the elapsed time of every run,
+    /// plus the CPU split and peak resident set the host reported for those
+    /// same runs.
+    pub fn from_runs(runs: &[RunOutcome]) -> Result<Self, BenchError> {
+        let user: Vec<Option<f64>> = runs.iter().map(|r| r.user_ms).collect();
+        let system: Vec<Option<f64>> = runs.iter().map(|r| r.system_ms).collect();
+        let rss: Vec<Option<u64>> = runs.iter().map(|r| r.max_rss_kb).collect();
+        let elapsed: Vec<f64> = runs.iter().map(|r| r.elapsed_ms).collect();
+        Ok(Self::from_samples(elapsed)?
+            .with_cpu_breakdown(&user, &system)
+            .with_peak_rss(&rss))
     }
 
     /// Attach user/system CPU breakdown computed from per-run samples.
