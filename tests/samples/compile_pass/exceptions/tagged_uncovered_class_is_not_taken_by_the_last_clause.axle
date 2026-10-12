@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// The control of the sample above: the callee can raise a class no clause of
+// the inner `try` names, so the chain must keep falling through to the outer
+// one instead of entering the last clause with an object of another class.
+exception Alpha : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+exception Beta : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+exception Gamma : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+fn raiser(which : i32) : i32 ! Alpha, Beta, Gamma {
+    if (which == 1) { throw Alpha("a"); }
+    if (which == 2) { throw Beta("b"); }
+    if (which == 3) { throw Gamma("g"); }
+    return 7;
+}
+
+fn probe(which : i32) : i32 {
+    try {
+        try {
+            return raiser(which);
+        } catch a : Alpha {
+            return 100;
+        } catch b : Beta {
+            return 200;
+        }
+    } catch g : Gamma {
+        return 300;
+    }
+}
+
+fn main() : i32 {
+    if (probe(0) != 7) { return 1; }
+    if (probe(1) != 100) { return 2; }
+    if (probe(2) != 200) { return 3; }
+    if (probe(3) != 300) { return 4; }
+    return 0;
+}

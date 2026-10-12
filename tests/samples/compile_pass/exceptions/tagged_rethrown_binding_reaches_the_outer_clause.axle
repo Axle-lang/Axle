@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// A handler that throws the exception it caught: the class is only known at run
+// time, so the inner `try` keeps its way out and the outer clause takes it.
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+fn source() : i32 ! Boom { throw Boom("b"); }
+
+fn relay() : i32 ! Boom {
+    try {
+        return source();
+    } catch e : Boom {
+        throw e;
+    }
+}
+
+fn main() : i32 {
+    try {
+        let v : i32 = relay();
+        return 1;
+    } catch e : Boom {
+        return 0;
+    }
+}

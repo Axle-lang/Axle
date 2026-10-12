@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// A coroutine machine is driven by the runtime and carries no failure record of
+// its own signature, so a fallible plain function it calls reports through the
+// machine's own record: caught inside the body, and forwarded out of it to the
+// `await` that consumes the future.
+exception Bad : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+fn check(n : i32) : i32 ! Bad {
+    if (n < 0) { throw Bad("negative"); }
+    return n * 2;
+}
+
+async fn caught(n : i32) : i32 {
+    await Async::sleep(1);
+    try {
+        return check(n);
+    } catch e : Bad {
+        return -1;
+    }
+}
+
+async fn forwarded(n : i32) : i32 ! Bad {
+    await Async::sleep(1);
+    return check(n);
+}
+
+fn main() : i32 {
+    if (await caught(4) != 8) { return 1; }
+    if (await caught(-4) != -1) { return 2; }
+    try {
+        if (await forwarded(3) != 6) { return 3; }
+        let v : i32 = await forwarded(-3);
+        return 4;
+    } catch e : Bad {
+        return 0;
+    }
+}

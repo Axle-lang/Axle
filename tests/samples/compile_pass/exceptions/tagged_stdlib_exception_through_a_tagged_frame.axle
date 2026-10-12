@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// A stdlib exception is raised by the runtime (`axle_native_throw`), not by the
+// frame's own record write; a tagged frame must still report it to its caller
+// through the tag, and the caller's clause must take it by class.
+fn checked(n : i32) : i32 ! IllegalStateException {
+    if (n < 0) { throw IllegalStateException("negative"); }
+    return n;
+}
+
+fn forward(n : i32) : i32 ! IllegalStateException {
+    return checked(n) + 1;
+}
+
+fn main() : i32 {
+    try {
+        if (forward(1) != 2) { return 1; }
+    } catch e : IllegalStateException {
+        return 2;
+    }
+    try {
+        let v : i32 = forward(-1);
+        return 3;
+    } catch e : IllegalStateException {
+        return 0;
+    }
+}

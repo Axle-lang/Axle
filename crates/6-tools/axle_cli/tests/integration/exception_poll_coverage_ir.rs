@@ -74,3 +74,74 @@ fn a_partly_caught_call_keeps_the_callers_check() {
          compiler that never emits one"
     );
 }
+
+/// The runtime symbols that read or write the per-thread exception slot.
+const SLOT_SYMBOLS: [&str; 3] = [
+    "axle_current_exception_class_id",
+    "axle_take_exception",
+    "__axle_throw",
+];
+
+/// Calls in one function of the raw module that touch the runtime's per-thread
+/// exception slot.
+fn runtime_slot_calls_in(ir: &str, function: &str) -> usize {
+    let mut inside = false;
+    let mut calls = 0;
+    for line in ir.lines() {
+        if line.starts_with("define ") {
+            inside = line.contains(&format!("@{function}("));
+        } else if inside
+            && line.contains("call ")
+            && SLOT_SYMBOLS.iter().any(|symbol| line.contains(symbol))
+        {
+            calls += 1;
+        }
+    }
+    calls
+}
+
+/// Lines of one function that read the failure out of the record.
+fn record_reads_in(ir: &str, function: &str) -> usize {
+    let mut inside = false;
+    let mut reads = 0;
+    for line in ir.lines() {
+        if line.starts_with("define ") {
+            inside = line.contains(&format!("@{function}("));
+        } else if inside && line.contains("load") && line.contains("%fail.") {
+            reads += 1;
+        }
+    }
+    reads
+}
+
+#[test]
+fn a_try_around_a_tagged_callee_never_touches_the_runtime_slot() {
+    let ir = raw(FULLY_CAUGHT);
+    assert!(
+        record_reads_in(&ir, "swallows") > 0,
+        "the wrapper must read the failure from the record, or the guard below proves nothing"
+    );
+    assert_eq!(
+        runtime_slot_calls_in(&ir, "swallows"),
+        0,
+        "the callee reports through its tag and its record: no class-id probe, no take,          and no re-arming, since every class that can arrive is caught here"
+    );
+}
+
+#[test]
+fn a_try_that_covers_the_whole_callee_set_has_no_rethrow_tail() {
+    let ir = raw(FULLY_CAUGHT);
+    assert!(
+        !ir.contains("try.rethrow"),
+        "a clause covering everything the callee can raise leaves no class to fall through on"
+    );
+}
+
+#[test]
+fn a_try_that_covers_part_of_the_callee_set_keeps_its_rethrow_tail() {
+    let ir = raw(PARTLY_CAUGHT);
+    assert!(
+        ir.contains("try.rethrow"),
+        "an uncovered class must still reach the tail — without this half the guard above          also passes on a compiler that never emits one"
+    );
+}
