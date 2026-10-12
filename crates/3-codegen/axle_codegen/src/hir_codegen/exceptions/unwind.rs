@@ -40,7 +40,7 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator(
         return Ok(());
     }
     // A tagged frame reports the failure in its own return: the caller reads
-    // the tag where it used to read the runtime slot.
+    // the tag instead of probing the runtime slot.
     if cg.current_fn_takes_failure_slot() {
         return cg.emit_tagged_return(FailureTag::Left, None);
     }

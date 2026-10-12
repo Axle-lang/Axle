@@ -48,18 +48,22 @@ impl ErrorMask {
         }
     }
 
+    /// Whether the set carries the escape no class names.
     pub fn has_unnamed(&self) -> bool {
         self.unnamed
     }
 
+    /// Add the unnamed escape.
     pub fn mark_unnamed(&mut self) {
         self.unnamed = true;
     }
 
+    /// Nothing can escape: no rank and no unnamed escape.
     pub fn is_empty(&self) -> bool {
         !self.unnamed && self.len() == 0
     }
 
+    /// Whether `rank` is in the set.
     pub fn contains(&self, rank: u32) -> bool {
         let (word, bit) = (rank as usize / 64, rank % 64);
         match &self.bits {
@@ -69,6 +73,7 @@ impl ErrorMask {
         }
     }
 
+    /// Add `rank`, widening the storage past the first word when it must.
     pub fn insert(&mut self, rank: u32) {
         let (word, bit) = (rank as usize / 64, rank % 64);
         match (&mut self.bits, word) {
@@ -104,6 +109,7 @@ impl ErrorMask {
         })
     }
 
+    /// How many ranks the set holds (the unnamed escape is not a rank).
     pub fn len(&self) -> usize {
         self.words().iter().map(|w| w.count_ones() as usize).sum()
     }
@@ -118,6 +124,7 @@ impl ErrorMask {
                 .all(|(word, bits)| other.words().get(word).is_some_and(|o| bits & !o == 0))
     }
 
+    /// Join `other` into `self`, the unnamed escape included.
     pub fn union_assign(&mut self, other: &ErrorMask) {
         self.unnamed |= other.unnamed;
         for rank in other.ranks() {
@@ -142,6 +149,7 @@ pub struct ErrorRanks {
 }
 
 impl ErrorRanks {
+    /// Number `classes` in iteration order.
     pub fn of(classes: impl IntoIterator<Item = TypeId>) -> ErrorRanks {
         let mut ranks = ErrorRanks::default();
         for class in classes {
@@ -161,18 +169,22 @@ impl ErrorRanks {
         rank
     }
 
+    /// The rank of `class`, or `None` when the program did not number it.
     pub fn rank_of(&self, class: TypeId) -> Option<u32> {
         self.index.get(&class).copied()
     }
 
+    /// The class holding `rank`.
     pub fn class_at(&self, rank: u32) -> Option<TypeId> {
         self.order.get(rank as usize).copied()
     }
 
+    /// How many classes are numbered.
     pub fn len(&self) -> usize {
         self.order.len()
     }
 
+    /// Whether no class is numbered.
     pub fn is_empty(&self) -> bool {
         self.order.is_empty()
     }
@@ -222,6 +234,68 @@ mod tests {
         assert!(both.has_unnamed());
         assert!(!both.is_subset_of(&named));
         assert!(!both.is_empty());
+    }
+
+    #[test]
+    fn a_mask_widened_in_place_keeps_growing() {
+        let mut mask = ErrorMask::of(70);
+        mask.insert(300);
+        mask.insert(1);
+        assert_eq!(mask.ranks().collect::<Vec<_>>(), vec![1, 70, 300]);
+        assert_eq!(mask.len(), 3);
+        assert!(!mask.contains(10_000));
+    }
+
+    #[test]
+    fn inserting_the_same_rank_twice_changes_nothing() {
+        let mut mask = ErrorMask::of(5);
+        let once = mask.clone();
+        mask.insert(5);
+        assert_eq!(mask, once);
+    }
+
+    #[test]
+    fn the_empty_mask_is_a_subset_of_everything_and_holds_no_unnamed() {
+        let empty = ErrorMask::default();
+        assert!(empty.is_subset_of(&ErrorMask::of(2)));
+        assert!(empty.is_subset_of(&empty));
+        assert!(!empty.has_unnamed());
+        assert!(!ErrorMask::of(2).is_subset_of(&empty));
+    }
+
+    #[test]
+    fn a_wide_mask_is_a_subset_only_when_every_word_fits() {
+        let mut wide = ErrorMask::of(1);
+        wide.insert(130);
+        let mut other = ErrorMask::of(1);
+        assert!(!wide.is_subset_of(&other));
+        other.insert(130);
+        assert!(wide.is_subset_of(&other));
+    }
+
+    #[test]
+    fn union_with_a_wide_mask_widens_the_receiver() {
+        let mut small = ErrorMask::of(0);
+        let mut wide = ErrorMask::of(0);
+        wide.insert(99);
+        small.union_assign(&wide);
+        assert!(small.contains(99) && small.contains(0));
+    }
+
+    #[test]
+    fn an_unnamed_only_mask_is_not_empty_and_holds_no_rank() {
+        let m = ErrorMask::unnamed();
+        assert!(!m.is_empty() && m.len() < 1 && m.ranks().next().is_none());
+    }
+
+    #[test]
+    fn ranks_of_classes_follow_the_iteration_order_and_skip_repeats() {
+        let ranks = ErrorRanks::of([TypeId::new(4), TypeId::new(2), TypeId::new(4)]);
+        assert_eq!(ranks.len(), 2);
+        assert_eq!(ranks.rank_of(TypeId::new(2)), Some(1));
+        assert_eq!(ranks.rank_of(TypeId::new(9)), None);
+        assert_eq!(ranks.class_at(7), None);
+        assert!(ErrorRanks::default().is_empty());
     }
 
     #[test]

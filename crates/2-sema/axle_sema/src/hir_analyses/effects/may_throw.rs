@@ -186,7 +186,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // One loop writes all three carriers of one fact — the mask, the node flag,
     // and the id set — so they cannot disagree. `push_function` hands a copied
     // function a fresh id while it keeps the source's flag, so the two can
-    // drift; line 0 re-syncs them.
+    // drift; recomputing both from the mask re-syncs them.
     let mut set: HashSet<FunctionId> = HashSet::new();
     for (node, f) in program.functions.iter_mut().enumerate() {
         let mask = labels.get(node).cloned().unwrap_or_default();
@@ -954,7 +954,7 @@ class Derived : Base {
 
     /// A `try` catching everything the callee declares leaves nothing for the
     /// caller to answer for — the shape every `try`-wrapping helper has, and the
-    /// one that used to force a poll through the whole caller chain.
+    /// one a plain call-edge propagation would charge to the whole caller chain.
     #[test]
     fn test_call_caught_at_the_site_does_not_mark_the_caller() {
         let src = "\
@@ -1179,6 +1179,91 @@ fn runner() : i32 {
             !runner.escapes.is_empty(),
             "the unnamed escape keeps the mask from reading as the empty `cannot raise` set"
         );
+    }
+
+    const TWO_CLASSES: &str = "exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+exception Child : Boom {
+    constructor(m : string) { super(m); }
+}
+";
+
+    /// A clause naming an ancestor answers a descendant `throw`.
+    #[test]
+    fn test_escapes_throw_of_a_descendant_under_an_ancestor_clause_is_empty() {
+        let src = format!(
+            "{TWO_CLASSES}fn f() : i32 {{ try {{ throw Child(\"c\"); }} catch e : Boom {{ return 1; }} }}
+"
+        );
+        let program = analyze_code(&src).expect("the fixture compiles");
+        assert!(user_fn(&program, "f").escapes.is_empty());
+    }
+
+    /// A clause naming the descendant does not answer an ancestor `throw`.
+    #[test]
+    fn test_escapes_throw_of_an_ancestor_under_a_descendant_clause_escapes() {
+        let src = format!(
+            "{TWO_CLASSES}fn f() : i32 ! Boom {{ try {{ throw Boom(\"b\"); }} catch e : Child {{ return 1; }} }}
+"
+        );
+        let program = analyze_code(&src).expect("the fixture compiles");
+        let boom = rank_of_class(&program, "Boom");
+        assert!(user_fn(&program, "f").escapes.contains(boom));
+    }
+
+    /// A `throw` inside a handler leaves past the clause that caught the first.
+    #[test]
+    fn test_escapes_throw_inside_a_catch_handler_is_not_covered_by_its_own_try() {
+        let src = format!(
+            "{TWO_CLASSES}fn f() : i32 ! Boom {{ try {{ return 1; }} catch e : Boom {{ throw Boom(\"again\"); }} }}
+"
+        );
+        let program = analyze_code(&src).expect("the fixture compiles");
+        let boom = rank_of_class(&program, "Boom");
+        assert!(user_fn(&program, "f").escapes.contains(boom));
+    }
+
+    /// A `throw` inside a `finally` is outside the `try` body's clauses too.
+    #[test]
+    fn test_escapes_throw_inside_finally_is_not_covered_by_the_clauses() {
+        let src = format!(
+            "{TWO_CLASSES}fn f() : i32 ! Boom {{ try {{ return 1; }} catch e : Boom {{ return 2; }} finally {{ throw Boom(\"fin\"); }} }}
+"
+        );
+        let program = analyze_code(&src).expect("the fixture compiles");
+        let boom = rank_of_class(&program, "Boom");
+        assert!(user_fn(&program, "f").escapes.contains(boom));
+    }
+
+    /// Two raisers of different classes: a caller carries exactly the union.
+    #[test]
+    fn test_escapes_of_a_caller_is_the_union_of_what_its_callees_leave() {
+        let src = "exception A : RuntimeException { constructor(m : string) { super(m); } }
+exception B : RuntimeException { constructor(m : string) { super(m); } }
+fn ra() : i32 ! A { throw A(\"a\"); }
+fn rb() : i32 ! B { throw B(\"b\"); }
+fn both() : i32 ! A, B { return ra() + rb(); }
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let (a, b) = (rank_of_class(&program, "A"), rank_of_class(&program, "B"));
+        let both = &user_fn(&program, "both").escapes;
+        assert!(both.contains(a) && both.contains(b));
+        assert_eq!(both.len(), 2);
+    }
+
+    /// A mask is a property of the function, not of the program: a pure
+    /// function next to a raiser keeps an empty one.
+    #[test]
+    fn test_escapes_of_a_pure_function_stays_empty_beside_a_raiser() {
+        let src = format!(
+            "{TWO_CLASSES}fn r() : i32 ! Boom {{ throw Boom(\"b\"); }}
+fn pure() : i32 {{ return 1; }}
+"
+        );
+        let program = analyze_code(&src).expect("the fixture compiles");
+        assert!(user_fn(&program, "pure").escapes.is_empty());
+        assert!(!program.may_throw_for(user_fn(&program, "pure").id));
     }
 
     /// The flag, the mask and the program set are written in one loop, so they

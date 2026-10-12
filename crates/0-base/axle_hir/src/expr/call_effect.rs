@@ -158,6 +158,7 @@ pub enum SiteShape {
 /// The site's classification, and the classes it answers for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EscapePlan {
+    /// What the site does with a failure its callee can leave.
     pub shape: SiteShape,
     /// What the callee can leave, copied from its summary — the ranks the
     /// handler chain is tested against.

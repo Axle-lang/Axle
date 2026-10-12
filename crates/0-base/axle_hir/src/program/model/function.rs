@@ -805,14 +805,14 @@ impl HirFunction {
             .filter(|p| p.ownership == OwnershipKind::Mutable)
     }
 
-    /// Stamp [`Self::may_throw`] — the fact's one write door (CONV-040).
-    /// `hir_analyses::may_throw` is the single pass that concludes the flag.
     /// Stamp [`Self::escapes`] — the fact's one write door (CONV-040).
     /// `hir_analyses::may_throw` is the single pass that concludes it.
     pub fn set_escapes(&mut self, escapes: crate::ErrorMask) {
         self.escapes = escapes;
     }
 
+    /// Stamp [`Self::may_throw`] — the fact's one write door (CONV-040).
+    /// `hir_analyses::may_throw` is the single pass that concludes the flag.
     pub fn set_may_throw(&mut self, may_throw: bool) {
         self.may_throw = may_throw;
     }
