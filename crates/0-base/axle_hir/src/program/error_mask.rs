@@ -285,7 +285,8 @@ mod tests {
     #[test]
     fn an_unnamed_only_mask_is_not_empty_and_holds_no_rank() {
         let m = ErrorMask::unnamed();
-        assert!(!m.is_empty() && m.len() < 1 && m.ranks().next().is_none());
+        assert!(!m.is_empty() && m.ranks().next().is_none());
+        assert_eq!(m.len(), 0);
     }
 
     #[test]
