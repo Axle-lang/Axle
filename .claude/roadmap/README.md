@@ -256,6 +256,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§260` | Un refus nommé dans un corps de lambda est avalé par la spéculation | [`bugs.md`](bugs.md) |
 | `§261` | `??=` sur un nullable tagué stocke le résultat du coalesce sans son enveloppe | [`bugs.md`](bugs.md) |
 | `§262` | Deux programmes acceptés finissent en erreur interne de codegen | [`bugs.md`](bugs.md) |
+| `§263` | L'échec doit voyager dans le flot de valeurs, plus dans un état par thread | [`features.md`](features.md) |
 
 ## Comment ajouter une entrée
 

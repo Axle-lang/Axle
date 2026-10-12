@@ -49,6 +49,7 @@ same facts in a form tools (the LSP) can act on without parsing prose:
 
 ## See also
 
+- [`failure-transport.md`](failure-transport.md) — **SPEC ONLY**: what should carry a failure between two functions, and how a handler is chosen (the transport in force is polling, below)
 - [`catalogue.md`](catalogue.md) — the master index: every `ErrorCode` with its condition, status (live / reserved / retired) and mint site, generated against the enum
 - [`codes/`](codes/) — per-family detail: [types & members](codes/types-and-members.md), [ownership & bounds](codes/ownership-and-bounds.md), [concurrency](codes/concurrency.md), [closures & arrays](codes/closures-and-arrays.md), [SIMD](codes/simd.md), [unimplemented](codes/unimplemented.md), [internal & codegen](codes/internal-and-codegen.md)
 - `.claude/docs/sema/checks/` — emitting checks

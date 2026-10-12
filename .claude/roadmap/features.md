@@ -1684,3 +1684,35 @@ est refusé, et un bras de `match` doit fabriquer une valeur bidon).
 
 **Garde** : un `compile_pass` qui wrap et relit la cause sur trois niveaux ; un
 `compile_fail` sur un `catch` qui construit sans transmettre `e`.
+
+#### 263. L'échec doit voyager dans le flot de valeurs, plus dans un état par thread 🟠
+
+`throw` écrit un état caché du thread et **retourne normalement**. De là, cinq
+coûts sans rapport entre eux : chaque site dont le callee peut lever doit lire
+cet état (un appel au runtime par site) ; un état par thread vit en permanence
+et doit être échangé à chaque changement de tâche ; jeter alloue un objet ; une
+exception Axle peut traverser une frame C et laisser derrière elle les
+nettoyages des frames franchies ; et les ensembles qui s'échappent sont
+recalculés sur tout le programme, deux fois.
+
+Le modèle de remplacement est sur
+[`errors/failure-transport.md`](../../docs/errors/failure-transport.md) : une
+fonction faillible reçoit un **emplacement d'échec chez l'appelant** et rend un
+**tag dense**, `catch` devient un `switch` sur ce tag, l'ensemble qui s'échappe
+devient un **masque par fonction** (donc par fichier, ce qui tient un contexte à
+beaucoup de fichiers), et une frontière C **arrête** au lieu de laisser passer.
+
+**Livré** : la moitié « un callee qui ne peut pas lever n'émet aucun garde » —
+704 → 113 polls mesurés sur voxel-axle, et plus un seul faux positif parmi les
+113.
+
+**Ce qui le bloque** : une décision d'ABI (la convention des fonctions
+faillibles) et sa **mesure** avant de la figer — un tag en registre, pas un slot
+de pile — plus la bitcode stdlib à reconstruire et la règle de bord à écrire
+pour `extern "C"`. Rien de sémantique : la surface, E0005 et le câblage des
+nettoyages par site (`UnwindEdge`, `fault_lower`) ne bougent pas ; c'est le
+**transport** qui change, pas le modèle d'erreur.
+
+**Garde** : la mesure de l'ABI d'abord ; puis, par étape (sema/kernel, codegen,
+bord et porteurs dynamiques), un échantillon qui **compile et s'exécute** — un
+désaccord de convention ne se voit pas dans l'IR, il se voit en crash.
