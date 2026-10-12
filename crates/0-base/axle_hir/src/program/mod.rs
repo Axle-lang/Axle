@@ -17,6 +17,7 @@ mod facts;
 mod fingerprint;
 #[cfg(debug_assertions)]
 mod invariants;
+mod error_mask;
 mod mint;
 mod model;
 mod query;
@@ -26,6 +27,7 @@ use std::collections::{HashMap, HashSet};
 pub use crate::tables::atomics::{AtomicCell, AtomicLowering, AtomicOperation};
 pub use crate::tables::intrinsics::IntrinsicLowering;
 pub use analyses_run::AnalysesRun;
+pub use error_mask::{ErrorMask, ErrorRanks};
 pub use facts::class_facts::ClassFacts;
 pub use facts::class_invariant::{HirClassInvariant, HirFieldTerm};
 pub use fingerprint::hash_program;

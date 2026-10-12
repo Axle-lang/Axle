@@ -121,8 +121,9 @@ pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
     duplicate_node_ids, AnnotationValue, AsyncDropKind, AsyncFrameDrop, AtomicCell, AtomicLowering,
-    AtomicOperation, ClassFacts, ContainerMove, DeclaredKind, FpMode, Heat, HirAccessor,
-    HirAllocStrategy, HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm,
+    AtomicOperation, ClassFacts, ContainerMove, DeclaredKind, ErrorMask, ErrorRanks, FpMode, Heat,
+    HirAccessor, HirAllocStrategy, HirClassInvariant, HirConstValue, HirEnumVariant, HirField,
+    HirFieldTerm,
     HirFunction, HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram,
     HirReturnBound, HirTraitMethod, HirTypeDef, ImplSelfMethod, InlineHint, InlineRequest,
     IntrinsicLowering, MallocRuntimeCheck, MapUpsertOps, NodeIdAllocator, ParamAbiAttrs,
