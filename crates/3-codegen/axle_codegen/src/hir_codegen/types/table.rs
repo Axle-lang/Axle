@@ -18,6 +18,7 @@ use axle_codegen_kernel::types::{
     array_type_of, FloatBits, FnRepr, Packing, PointerRepr, Repr, StructRepr, Types,
 };
 
+use super::FailShape;
 use crate::error::{internal_err, msg, CodegenError};
 
 /// Mapper from [`HirType`] to LLVM [`Repr`]. Caches named
@@ -392,14 +393,24 @@ impl<'ctx> HirTypeMapper<'ctx> {
         &self,
         return_type: &HirType,
         params: &[&HirType],
+        fail: FailShape,
     ) -> Result<FnRepr<'ctx>, CodegenError> {
-        let mut param_tys = FnParams::with_capacity(params.len());
+        // The user parameters and the failure emplacement.
+        let mut param_tys = FnParams::with_capacity(params.len() + 1);
         for p in params {
             param_tys.push(self.param_abi_type(p)?);
         }
-        Ok(match return_type {
-            HirType::Unit => param_tys.fn_type_void(self.types),
-            other => param_tys.fn_type(self.map(other)?),
+        if fail == FailShape::Tagged {
+            param_tys.push(self.types.pointer());
+        }
+        let ret = match return_type {
+            HirType::Unit => None,
+            other => Some(self.map(other)?),
+        };
+        let ret = self.carry_failure(ret, fail);
+        Ok(match ret {
+            None => param_tys.fn_type_void(self.types),
+            Some(t) => param_tys.fn_type(t),
         })
     }
 
@@ -458,7 +469,9 @@ mod tests {
     fn unit_function_returns_void() {
         let ctx = Context::new();
         let m = HirTypeMapper::new(ctx.types());
-        let fty = m.function_type(&HirType::Unit, &[]).unwrap();
+        let fty = m
+            .function_type(&HirType::Unit, &[], FailShape::None)
+            .unwrap();
         assert!(fty.returns().is_none());
     }
 
@@ -466,7 +479,9 @@ mod tests {
     fn i32_function_returns_i32() {
         let ctx = Context::new();
         let m = HirTypeMapper::new(ctx.types());
-        let fty = m.function_type(&HirType::I32, &[&HirType::I32]).unwrap();
+        let fty = m
+            .function_type(&HirType::I32, &[&HirType::I32], FailShape::None)
+            .unwrap();
         assert!(fty.returns().is_some());
     }
 

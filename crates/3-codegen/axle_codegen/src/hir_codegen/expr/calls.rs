@@ -21,6 +21,7 @@ use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
 use crate::hir_codegen::optimization::attrs::call_conv;
 use crate::hir_codegen::read::function;
+use crate::hir_codegen::types::FailShape;
 use crate::hir_codegen::{ops, vector_builtins};
 use crate::labels::{LL_CALL, LL_FNVAL_CODE, LL_FNVAL_ENV};
 
@@ -165,10 +166,12 @@ fn lower_indirect_call<'ctx, 'hir>(
             .split_fat_pointer(fat, LL_FNVAL_CODE, LL_FNVAL_ENV)?;
         Callee::Fat { code, env }
     };
-    let fn_ty =
-        cg.mcg
-            .type_mapper
-            .callable_fn_type(&sig.return_type, &param_refs, callee_value.shape())?;
+    let fn_ty = cg.mcg.type_mapper.callable_fn_type(
+        &sig.return_type,
+        &param_refs,
+        callee_value.shape(),
+        FailShape::None,
+    )?;
     let lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
     let site = cg
         .ir()

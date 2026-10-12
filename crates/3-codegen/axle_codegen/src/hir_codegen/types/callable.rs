@@ -10,14 +10,30 @@
 //! the env itself would be a second definition of the convention, and the
 //! two would agree until one of them was edited.
 
+use axle_common::IntBits;
 use axle_hir::HirType;
 
 use axle_codegen_kernel::calls::{CallShape, FnParams};
-use axle_codegen_kernel::types::{FnRepr, StructRepr};
+use axle_codegen_kernel::types::{FnRepr, Packing, Repr, StructRepr};
 use axle_codegen_kernel::{calls, types};
 
 use super::table::HirTypeMapper;
 use crate::error::CodegenError;
+
+/// How a callable carries a failure, if at all.
+///
+/// [`Self::Tagged`] is what a function this program compiles takes when
+/// something can leave it: a trailing `ptr` — the emplacement its caller owns
+/// and the callee writes the payload into — and a return of `{ i64 tag, T }`,
+/// `tag == 0` meaning `T` is the result. Last for the reason the closure
+/// environment is last: the user parameters keep their LLVM slots, so every
+/// param-position stamp needs no offset.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(in crate::hir_codegen) enum FailShape {
+    #[default]
+    None,
+    Tagged,
+}
 
 impl<'ctx> HirTypeMapper<'ctx> {
     /// The uniform fat-pointer representation of a first-class function
@@ -45,7 +61,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         return_type: &HirType,
         params: &[&HirType],
     ) -> Result<FnRepr<'ctx>, CodegenError> {
-        self.callable_fn_type(return_type, params, CallShape::Fat)
+        self.callable_fn_type(return_type, params, CallShape::Fat, FailShape::None)
     }
 
     /// The LLVM signature a callable of `shape` carries, with the HIR
@@ -55,15 +71,100 @@ impl<'ctx> HirTypeMapper<'ctx> {
         return_type: &HirType,
         params: &[&HirType],
         shape: CallShape,
+        fail: FailShape,
     ) -> Result<FnRepr<'ctx>, CodegenError> {
-        let mut param_tys = FnParams::with_capacity(params.len() + 1);
+        // The user parameters, the closure environment, the failure emplacement.
+        let mut param_tys = FnParams::with_capacity(params.len() + 2);
         for p in params {
             param_tys.push(self.param_abi_type(p)?);
+        }
+        if fail == FailShape::Tagged {
+            param_tys.push(self.types.pointer());
         }
         let ret = match return_type {
             HirType::Unit => None,
             other => Some(self.map(other)?),
         };
-        Ok(calls::code_fn_type(self.types, ret, &param_tys, shape))
+        Ok(calls::code_fn_type(
+            self.types,
+            self.carry_failure(ret, fail),
+            &param_tys,
+            shape,
+        ))
+    }
+
+    /// The LLVM return type a callable of `fail` carries.
+    ///
+    /// The tag leads, so a `void ! E` callee returns a bare `i64` and every
+    /// other return is the pair the caller branches on.
+    pub(in crate::hir_codegen) fn carry_failure(
+        &self,
+        ret: Option<Repr<'ctx>>,
+        fail: FailShape,
+    ) -> Option<Repr<'ctx>> {
+        match (fail, ret) {
+            (FailShape::None, ret) => ret,
+            // Nothing to carry but the tag, so the pair collapses to it.
+            (FailShape::Tagged, None) => Some(self.types.int(IntBits::B64).into()),
+            (FailShape::Tagged, Some(value)) => {
+                let fields = vec![self.types.int(IntBits::B64).into(), value];
+                Some(self.types.struct_of(&fields, Packing::Padded).into())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_codegen_kernel::ir::Context;
+
+    use super::*;
+
+    /// The tagged shape adds the emplacement and the pair, and nothing else:
+    /// the user parameters keep their slots, which is what every
+    /// param-position stamp rests on.
+    #[test]
+    fn tagged_carries_one_more_parameter_and_a_tagged_return() {
+        let ctx = Context::new();
+        let m = HirTypeMapper::new(ctx.types());
+        let params = [&HirType::I32, &HirType::Bool];
+
+        let plain = m
+            .callable_fn_type(&HirType::Unit, &params, CallShape::Fat, FailShape::None)
+            .expect("a plain shape");
+        let tagged = m
+            .callable_fn_type(&HirType::Unit, &params, CallShape::Fat, FailShape::Tagged)
+            .expect("a tagged shape");
+
+        assert_eq!(
+            tagged.param_count(),
+            plain.param_count() + 1,
+            "the emplacement is one parameter"
+        );
+        assert!(plain.returns().is_none(), "a `void` callee answers nothing");
+        assert!(
+            tagged.returns().is_some(),
+            "and the tagged one answers with its tag"
+        );
+    }
+
+    /// The tag leads the return, so a `void` callee's pair is the tag alone.
+    #[test]
+    fn tagged_void_returns_the_tag_alone() {
+        let ctx = Context::new();
+        let m = HirTypeMapper::new(ctx.types());
+        let tagged = m
+            .callable_fn_type(&HirType::Unit, &[], CallShape::Thin, FailShape::Tagged)
+            .expect("a tagged shape");
+        assert_eq!(
+            tagged
+                .returns()
+                .expect("a tagged callee returns a value")
+                .as_int()
+                .expect("the tag is an integer")
+                .bits(),
+            64,
+            "`void ! E` answers with the tag and nothing else"
+        );
     }
 }

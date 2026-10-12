@@ -17,4 +17,5 @@ pub(crate) mod nullable;
 mod rtti_tag;
 mod table;
 
+pub(in crate::hir_codegen) use callable::FailShape;
 pub(crate) use table::HirTypeMapper;

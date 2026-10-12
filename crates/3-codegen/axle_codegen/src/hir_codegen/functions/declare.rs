@@ -16,6 +16,7 @@ use super::return_policy::signature_return_type;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::attrs::{self, call_conv, memory_effect};
 use crate::hir_codegen::optimization::{inline_hint, param_attrs, return_attrs, runtime_attrs};
+use crate::hir_codegen::types::FailShape;
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::units::BodyRole;
 
@@ -60,7 +61,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     } else {
         cg.mcg
             .type_mapper
-            .function_type(&effective_return, &param_types)?
+            .function_type(&effective_return, &param_types, FailShape::None)?
     };
     // An `extern "C"` **export** exists so something outside can call it, and a
     // symbol the linker cannot see is not one; `main` is the same case. A
