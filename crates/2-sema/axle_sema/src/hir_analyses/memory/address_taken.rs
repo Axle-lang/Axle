@@ -108,7 +108,10 @@ impl SpawnScanner<'_> {
         // `spawn new Class(args)` lowers to a `HeapAlloc`, whose ctor is
         // recovered from the allocation's class type.
         if let Some(ty) = inner.allocation_ctor_type() {
-            if let Some(fid) = self.program.resolve_ctor_fid(ty) {
+            if let Some(fid) = inner
+                .allocation_ctor_fid()
+                .or_else(|| self.program.resolve_ctor_fid(ty))
+            {
                 self.taken.insert(fid);
             }
         }

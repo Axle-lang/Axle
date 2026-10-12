@@ -200,7 +200,12 @@ fn seed_spawn_target(
         return;
     }
     if let Some(ty) = inner.allocation_ctor_type() {
-        if let Some(fid) = program.resolve_ctor_fid(ty) {
+        // The constructor sema resolved for this site; the by-name lookup only
+        // names the first of an overloaded set.
+        if let Some(fid) = inner
+            .allocation_ctor_fid()
+            .or_else(|| program.resolve_ctor_fid(ty))
+        {
             seed_from_function(program, fid, escaping, reachable, worklist);
         }
     }
