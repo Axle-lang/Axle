@@ -35,7 +35,7 @@ sabotage of the contract — rejected on sight.
 ## 1 · Measure first — skipping this leaves you with nothing
 
 ```bash
-cargo run -p axle_cli -- bench hot.axle --iters 50 --warmup 10
+cargo run -p axle_cli -- bench hot.axle --runs 50 --warmup 10
 cargo run -p axle_cli -- bench hot.axle --compare rust,cpp     # where you stand
 cargo run -p axle_cli -- build hot.axle --timings              # which stage costs
 ```
