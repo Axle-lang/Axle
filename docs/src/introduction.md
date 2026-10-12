@@ -59,9 +59,9 @@ compiler does the optimisations a hand-tuned C version would.
 - **Error sets in the type.** A function's failure set is part of its
   return type — `: R ! E1, E2` ("returns `R`, or fails with `E`").
   A caller must handle every listed failure: declare it onward in its own
-  `!` set — optionally marking each propagating call site with a postfix
-  `?` so the fallible steps read at a glance — or catch it. No silent
-  escapes, and no unchecked exemption. A value that may be absent is a nullable `T | null`; a value
+  `!` set, or catch it. The declaration is the whole contract, so the call
+  site carries no marker — a failure leaves the frame rather than producing
+  a value. No silent escapes, and no unchecked exemption. A value that may be absent is a nullable `T | null`; a value
   that may fail carries an error set `T ! E`. See
   [Error handling](./errors/error-handling.md).
 - **First-class SIMD.** `a.fma(b, c)`, `v.sum()`, vector arithmetic

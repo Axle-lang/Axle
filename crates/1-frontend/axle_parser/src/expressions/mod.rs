@@ -125,15 +125,19 @@ impl Parser {
                 continue;
             }
 
-            // `expr?` postfix error-propagation. `?` stays the ternary
-            // infix by default; it binds as postfix-propagate only when
-            // the next token cannot continue a ternary then-branch
-            // (conservative FOLLOW set → zero regression on ternaries).
+            // A `?` in propagation position is refused by name. `?` is the
+            // absence family's glyph — `?.` reads a member of a present
+            // receiver, `??` supplies a value for an absent one — and a failure
+            // does not belong to it: a failure leaves the frame, it does not
+            // produce a value. The enclosing `!` error set already declares it,
+            // so the site has nothing to mark. Refused here rather than left to
+            // the ternary that shares this token, whose "expected `:`" would
+            // name the wrong cause.
             if matches!(token, Token::Question) && self.question_is_propagate() {
-                self.advance(); // consume '?'
-                let span = start.merge(self.previous_span());
-                left = self.make_expr(ExpressionKind::TryPropagate(Box::new(left)), span);
-                continue;
+                return Err(self.error_hint(
+                    messages::ERR_POSTFIX_QUESTION_UNSUPPORTED,
+                    messages::HINT_POSTFIX_QUESTION,
+                ));
             }
 
             // `expr catch e { … }` inline catch. The expression-position `catch`
@@ -208,12 +212,10 @@ impl Parser {
         Ok(left)
     }
 
-    /// `true` when a `?` at the cursor is the postfix error-propagation
-    /// operator rather than the ternary `? … :`. Conservative: only the
-    /// tokens that can never begin a ternary then-branch trigger it, so
-    /// every existing ternary keeps parsing as before. Chaining a
-    /// propagation into a binary operator therefore needs parentheses
-    /// (`(read()?) + 1`), matching the Rust/Swift terminal-`?` idiom.
+    /// `true` when the `?` at the cursor sits in propagation position rather
+    /// than opening the ternary `? … :` — the tokens that can never begin a
+    /// ternary then-branch. Only that reading is refused, so every ternary
+    /// parses as it always did.
     fn question_is_propagate(&self) -> bool {
         matches!(
             self.peek_ahead(1),

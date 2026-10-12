@@ -79,14 +79,6 @@ fn test_assignment_and_compound_assignment_pad_operator() {
 }
 
 #[test]
-fn test_try_propagate_operator_has_no_leading_space() {
-    assert_formats(
-        "fn f() : i32 ! Err { return risky()?; }\n",
-        "fn f() : i32 ! Err {\n    return risky()?;\n}\n",
-    );
-}
-
-#[test]
 fn test_scoped_path_double_colon_no_spaces() {
     assert_formats(
         "fn f() : i32 { return Math::PI; }\n",

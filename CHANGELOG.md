@@ -25,6 +25,17 @@ under **Breaking**.
   against the base's own set rather than only its first. This retires the
   workaround of exposing a second construction path as a `static fn`.
 
+### Breaking
+
+- **A postfix `?` no longer propagates a failure.** It never did any work: the
+  enclosing `!` error set is the contract, and a call whose failure that set
+  lists rides the post-call unwind path whether or not the site is marked.
+  A trailing `?` is now a parse error with a message that names it, rather than
+  being silently accepted. Migration: delete it — `let raw = read(p)?;` becomes
+  `let raw = read(p);`. The glyph belongs to the absence family alone
+  (`?.` reads a member of a receiver that is present, `??` supplies a value
+  where one is absent, `??=` assigns one); `? … :` stays the conditional.
+
 ### Changed
 
 - **`axle bench` measures longer by default: `--runs` is now 30 and `--warmup`

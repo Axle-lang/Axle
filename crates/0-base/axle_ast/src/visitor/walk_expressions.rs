@@ -120,9 +120,6 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         ExpressionKind::AwaitAll(futures) => {
             walk_expression(visitor, futures);
         }
-        ExpressionKind::TryPropagate(inner) => {
-            walk_expression(visitor, inner);
-        }
         ExpressionKind::CatchExpr { body, handler, .. } => {
             walk_expression(visitor, body);
             walk_block(visitor, handler);
@@ -825,29 +822,15 @@ mod tests {
     }
 
     #[test]
-    fn test_walk_expression_await_and_try_propagate_visit_inner() {
+    fn test_walk_expression_await_visits_its_operand() {
         let await_expr = Expression::new(
             ExpressionKind::Await(Box::new(int(1))),
             Span::new(0, 1),
             NodeId::new(0),
         );
-        let try_expr = Expression::new(
-            ExpressionKind::TryPropagate(Box::new(int(2))),
-            Span::new(0, 1),
-            NodeId::new(0),
-        );
         let mut v = TaggingVisitor::default();
         walk_expression(&mut v, &await_expr);
-        walk_expression(&mut v, &try_expr);
-        assert_eq!(
-            v.events,
-            vec![
-                "e:?".to_string(),
-                "e:1".to_string(),
-                "e:?".to_string(),
-                "e:2".to_string(),
-            ]
-        );
+        assert_eq!(v.events, vec!["e:?".to_string(), "e:1".to_string()]);
     }
 
     #[test]

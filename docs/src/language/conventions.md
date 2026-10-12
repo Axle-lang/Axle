@@ -148,7 +148,7 @@ details.
 
 A function's failure set lives in its return type — `: R ! E1, E2`. A
 function that can fail **must** list it there ; callers must either
-propagate (declare it onward, or mark the site with `?`) or catch. This
+propagate (declare it onward) or catch. This
 holds for every family — there is no unchecked exemption ; for a bug you
 never want to surface, hard-abort with `std::ffi::runtime::panicMsg`.
 
@@ -172,10 +172,10 @@ fn parseConfig(text : string) : Config ! ParseException {
     return new Config(text);
 }
 
-// Caller propagates (the `!` set lists both; `?` marks each site).
+// Caller propagates — the `!` set lists both, and the calls need no marker.
 fn load() : Config ! ParseException, IOException {
-    let text : string = readFile("/etc/app.conf")?;
-    return parseConfig(text)?;
+    let text : string = readFile("/etc/app.conf");
+    return parseConfig(text);
 }
 
 // Caller catches — must restore a meaningful state.

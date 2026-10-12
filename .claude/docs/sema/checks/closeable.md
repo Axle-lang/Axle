@@ -75,7 +75,7 @@ closed releases its buffer through the destructor like any other object. Held
 to this check they would need a `close()` call that does nothing, written only
 to satisfy the checker.
 
-The seam is the program's **provenance**, not the `!` / `?` model: that model is
+The seam is the program's **provenance**, not the `!` model: that model is
 now the same on both sides
 ([`exception-and-return.md`](exception-and-return.md)), so reading it here would
 turn this check on over the stdlib as a side effect of a decision about

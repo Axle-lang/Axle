@@ -30,7 +30,7 @@ machinery, not a separate value type.
 
 **What this page covers:** how a failure travels · why it lives in the return
 type · the exception hierarchy and how to declare your own · `throw`,
-propagation with `?`, `catch`, `try` and `finally` · `defer` · failing
+propagation, `catch`, `try` and `finally` · `defer` · failing
 constructors · choosing between a nullable, an error set and an abort · when
 to reach for exceptions and when not to · the pitfalls, and what the model
 cannot do.
@@ -81,7 +81,7 @@ Two properties follow, and they are the whole point of the model:
 - **Visible.** The failure is written in the type. You can never call
   `read` and be surprised by an `IOException` that wasn't declared.
 - **Never silent.** The compiler forces every listed failure to be either
-  propagated (re-declared in your own `!` set, or marked with `?`) or
+  propagated (re-declared in your own `!` set) or
   caught. There is no path — not even an accidental one — where a declared
   failure vanishes.
 
@@ -99,7 +99,7 @@ for at compile time, never a surprise at runtime:
     │                │               ▼   IOException becomes pending and…
     │                │        …rides up because load's `! IOException`
     │                ▼        set declared it could…
-    │         load re-declares it (or marks the call `?`) — the
+    │         load re-declares it — the
     │         failure keeps climbing…
     ▼
    main wraps the call in try { … } catch e : IOException { … }
@@ -319,21 +319,20 @@ fn safeDivide(a : i32, b : i32) : i32 ! ArithmeticException {
 }
 ```
 
-You can also mark a propagation site **explicitly** with a postfix `?` —
-`expr?` returns early with the same failure if `expr` fails. It reads at
-the call site and is the idiom when you want every fallible step visible:
+Because the signature is the whole contract, the call site carries **no
+marker** — there is nothing left for it to say:
 
 ```axle
 fn load(p : string) : Config ! IOException, ParseException {
-    let raw : string = readFile(p)?;      // propagate IOException
-    return parseConfig(raw)?;             // propagate ParseException
+    let raw : string = readFile(p);       // may fail with IOException
+    return parseConfig(raw);              // may fail with either
 }
 ```
 
-`?` binds as propagation only where it cannot be the ternary `? … :` —
-i.e. when it is immediately followed by `;`, `)`, `]`, `}`, `,`, `.`,
-`?.`, or end of input. To feed a propagated value straight into an
-operator, parenthesise it: `(read(p)?) + 1`.
+A postfix `?` is **refused** (a parse error, with a named message). `?` is the
+absence family's glyph — `?.` reads a member of a receiver that is present, `??`
+supplies a value where one is absent — and a failure does not belong to it: a
+failure leaves the frame, it does not produce a value.
 
 ## Handling inline — `catch` as an expression
 
@@ -803,12 +802,12 @@ failure into a 500 / error log.
 | A `catch e : A \| B` clause binds `e` to the nearest common base | only the members shared across the caught types are reachable on it |
 | A plain `class` may not extend `Exception` | a throwable type is declared with the `exception` keyword (**E0001**) |
 | `defer` is per-block, not per-function | a `defer` written in a loop body fires at the end of every iteration, not once at function exit |
-| `?` binds as propagation only where it cannot be the ternary `?` | feed a propagated value into an operator by parenthesising it: `(read(p)?) + 1` |
+| A postfix `?` no longer propagates | the `!` error set is the contract, so the call site carries no marker: delete the `?` |
 
 ## See also
 
 - [Reading compiler errors](./errors.md) — diagnostic format
-- [Exception dispatch](./exception-dispatch.md) — how `throw` / `?` / `catch` resolve underneath
+- [Exception dispatch](./exception-dispatch.md) — how `throw` / `catch` resolve underneath
 - [`std/lang` reference](../stdlib/reference/lang.md) — exception class details
 - [Conventions § Error handling](../language/conventions.md) — style guide
 - [Concept index](../language/concept-index.md) — every exception concept cross-linked

@@ -953,7 +953,7 @@ that failure. There are exactly three ways to discharge it:
 | Way | Written as | Meaning |
 |---|---|---|
 | **Handle inline** | `divide(a, b) catch e { … }` | run a recovery block right at the call |
-| **Propagate** | `divide(a, b)?` | re-throw to the caller — the `!` set of *this* fn must already list the error |
+| **Propagate** | `divide(a, b);` | re-throw to the caller — the `!` set of *this* fn must already list the error, and the call site carries no marker |
 | **Handle in a block** | `try { … } catch e : T { … }` | a `try` covering several fallible calls, one clause per error type |
 
 Any failure a function doesn't list in its `!` set must be caught — the

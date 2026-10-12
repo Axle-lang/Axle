@@ -150,8 +150,13 @@ pub const ERR_UNEXPECTED_POSTFIX: &str = "Unexpected postfix operator";
 pub const ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED: &str =
     "capturing a fallible expression's outcome with a postfix `!` is not supported";
 pub const HINT_POSTFIX_BANG_CAPTURE: &str =
-    "handle the failure directly: propagate with `?`, recover with an inline \
-     `catch`, or use a `try` statement";
+    "handle the failure directly: recover with an inline `catch`, or use a \
+     `try` statement";
+pub const ERR_POSTFIX_QUESTION_UNSUPPORTED: &str =
+    "`?` does not propagate a failure — it is the absence operator";
+pub const HINT_POSTFIX_QUESTION: &str =
+    "the failure is declared in the enclosing `!` error set, so the call needs \
+     no marker; convert it with `catch` if the caller expects another type";
 pub const ERR_TUPLE_INDEX_TOO_LARGE: &str =
     "tuple element index is too large — must fit in a 32-bit unsigned integer";
 pub const ERR_TUPLE_CHAINED_ACCESS_AMBIGUOUS: &str =

@@ -1,8 +1,8 @@
 // EXPECTED_EXIT: 0
-// `expr?` propagation. `load` propagates `readRaw`'s failure with `?`;
-// the error set `! ConfigError` declares it. The successful call returns
-// its value; the failing one rides the existing post-call unwind path
-// up through `load` to `main`'s try/catch. Exit 2 if propagation breaks.
+// A fallible call needs no marker at the site. `load`'s `! ConfigError` set is
+// the contract, and the failure rides the existing post-call unwind path up
+// through `load` to `main`'s try/catch whether or not the call is written with
+// a marker. Exit 2 if the propagation breaks.
 
 exception ConfigError : ParseException {
     constructor(message : string) {
@@ -18,7 +18,7 @@ fn readRaw(fail : bool) : i32 ! ConfigError {
 }
 
 fn load(fail : bool) : i32 ! ConfigError {
-    let v : i32 = readRaw(fail)?; // propagate on failure
+    let v : i32 = readRaw(fail);
     return v;
 }
 

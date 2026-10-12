@@ -107,7 +107,7 @@ of a multi-catch union must derive from `Exception` (E0001).
   it must be listed in the enclosing `!` error set or caught by an
   enclosing handler (E0005 otherwise).
 
-**Error sets (`!`), propagation (`?`), inline `catch`.** The failure component
+**Error sets (`!`), propagation, inline `catch`.** The failure component
 of a function is part of its return type, written `: R ! E1, E2` — `! E` reads
 "returns `R`, or fails with `E`". It is the sole spelling — `throws` is not
 a keyword (it lexes as a plain identifier) — and feeds the exception machinery:
@@ -117,17 +117,22 @@ fn read(path : string) : string ! IOException { … }          // fails with IOE
 fn parse(src : string) : Config ! IOException, ParseException { … }
 ```
 
-A fallible call propagates with a postfix `?` — `expr?` returns early with the
-same failure if `expr` fails. `?` binds as propagation only when it cannot be
-the ternary `? … :` (it is followed by `;`, `)`, `]`, `}`, `,`, `.`, `?.`, or
-end of input); chain it into an operator with parentheses (`(read()?) + 1`):
+**A fallible call needs no marker.** The `!` set is the contract, so a call whose
+failure the enclosing set already lists simply rides the post-call unwind path:
 
 ```axle
 fn load(p : string) : Config ! IOException, ParseException {
-    let raw : string = read(p)?;     // propagate IOException
-    return parse(raw)?;              // propagate either error
+    let raw : string = read(p);      // may fail with IOException
+    return parse(raw);               // may fail with either
 }
 ```
+
+A postfix `?` in that position is **refused** (a parse error, with a named
+message): `?` is the absence family's glyph — `?.` reads a member of a receiver
+that is present, `??` supplies a value where one is absent — and a failure is
+not a value that family can produce. It leaves the frame. Marking the site would
+also be a second declaration of what the signature already says, which is why
+the surface has none.
 
 An inline `expr catch e { … }` handles a single fallible expression in value
 position: it yields `expr`'s value on success, or binds the exception and runs
@@ -141,7 +146,7 @@ let cfg : Config = load("app.toml") catch e {
 };
 ```
 
-`!`/`?`/`catch` are surface spellings over the existing polling-based exception
+`!`/`catch` are surface spellings over the existing polling-based exception
 machinery (the binary is unchanged); `Option` is `T | null`, `Result` is `T ! E`.
 **Non-silence is total**: every thrown or propagated exception — *any* family,
 `RuntimeException` and `Error` included — must be declared in the enclosing `!`

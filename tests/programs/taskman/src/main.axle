@@ -52,9 +52,9 @@ fn main() : void {
 }
 
 fn run() : void ! PlatformError {
-    let platform = new Platform()?;
+    let platform = new Platform();
     defer platform.close();
-    let win = platform.createWindow("Axle Task Manager", WIN_W, WIN_H, WindowFlags::none())?;
+    let win = platform.createWindow("Axle Task Manager", WIN_W, WIN_H, WindowFlags::none());
     defer win.close();
     let device = new SoftDevice(WIN_W, WIN_H);
     defer device.close();
