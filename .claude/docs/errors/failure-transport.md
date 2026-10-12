@@ -1,15 +1,20 @@
 # Failure transport — what carries an exception between two functions
 
 > **STATUS** : the model is being landed, and the page says what is built.
-> **The fact is in**: the escaping set is a mask with dense ranks
-> (`ErrorMask` / `ErrorRanks`), each call site is classified
-> (`CallSiteFacts::escape`), and a function's signature can carry the failure
-> (`read::function::fail_shape`). **The transport in force is still the polling
-> one** — `throw` writes a per-thread hidden slot and returns normally, and a
-> site whose callee raises through that slot reads it. A *tagged* frame arms
-> that slot **and** returns the pair, so both transports run side by side:
-> [`../codegen/lowering/exceptions.md`](../codegen/lowering/exceptions.md) is
-> the contract for what ships. Nothing here changes what a program can observe.
+> **Built**: the escaping set is a mask with dense ranks (`ErrorMask` /
+> `ErrorRanks`); each call site is classified (`CallSiteFacts::escape`); a
+> function's signature can carry the failure (`read::function::fail_shape`); the
+> payload travels in the caller-owned **failure record** and the site branches on
+> the tag, with no runtime call on that path; and a `try` whose clauses cover
+> everything that can reach it has no rethrow tail (`HirTryCatchStmt::rethrow`).
+> **Not built**: the tag is still a single bit, so the handler is chosen by the
+> class id carried in the record rather than by the tag itself; the C-frame
+> abort and the dynamic carriers. Sites whose callee cannot carry the failure
+> (a foreign declaration, a constructor, an `await`, a spawn) still probe the
+> per-thread slot, and a frame crossing from one transport to the other moves
+> the pair between them.
+> [`../codegen/lowering/exceptions.md`](../codegen/lowering/exceptions.md) is the
+> contract for what ships. Nothing here changes what a program can observe.
 
 ## The question
 
@@ -197,12 +202,13 @@ The fact first, the transport second:
    the per-site classification (`cannot raise` / `raises, caught here` /
    `raises, escapes`). This is pure logic over the call graph the kernel
    already builds, and it is what the codegen below reads. **Built.**
-2. **codegen** — the site's shape: nothing, a `switch` on the tag, or the
-   function's own tag return. The failure slot is filled by the callee.
-   **Half built**: the signature axis and the emplacement exist, the site
-   branches on the tag; the callee does not write the payload into the
-   emplacement yet, and the dispatch is still the `i32 ==` chain rather than a
-   `switch` — so the payload still rides the slot.
+2. **codegen** — the site's shape: nothing, a test of the tag, or the
+   function's own tag return, with the failure record filled by the callee.
+   **Built**, except that the dispatch is still a chain of class-id comparisons
+   rather than a `switch` on a dense tag. A dense tag would need every `throw` to
+   know its class statically, and a rethrown binding does not; the class id the
+   record carries answers that case, and LLVM turns the chain into a `switch` on
+   its own.
 3. **boundary and dynamic carriers** — the C-frame abort, the task record, the
    coroutine frame. **Not started.**
 

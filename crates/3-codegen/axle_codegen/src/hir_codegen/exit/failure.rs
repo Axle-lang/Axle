@@ -9,11 +9,21 @@
 //! the signature declares.
 //!
 //! The emplacement — the trailing `ptr` the same signature takes — is the
-//! caller-owned storage a failure's payload goes to. It is threaded here so a
-//! callee can name it; the payload itself still travels in the runtime slot
-//! until the sites stop polling for it.
+//! caller-owned **failure record**, `{ ptr payload, class id }`. A tagged frame
+//! writes its failure there just before it returns [`FailureTag::Left`], and the
+//! site that sees the tag reads it back; the runtime's per-thread slot is not
+//! touched on that path.
+//!
+//! One record serves a whole frame. A tagged frame hands its callees the record
+//! it was itself given, so a failure it only forwards is already where its
+//! caller will look; a frame with no emplacement of its own (the entry point,
+//! a coroutine machine, a function the runtime calls) keeps one record and, when
+//! a failure leaves it, re-arms the runtime slot for the caller that polls.
 
-use axle_codegen_kernel::ir::{Int, Pointer, Value};
+use axle_common::abi::EXCEPTION_CLASS_ID_KIND;
+
+use axle_codegen_kernel::ir::{Addr, Int, Pointer, Value};
+use axle_codegen_kernel::types::{Packing, StructRepr};
 use axle_codegen_kernel::{calls, downcast};
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -50,11 +60,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// The emplacement **this** function was handed by its own caller, or
-    /// `None` when its signature takes none. A site forwarding a failure it
-    /// cannot keep hands this one on.
-    pub(in crate::hir_codegen) fn current_fn_emplacement(
-        &self,
-    ) -> Result<Option<Pointer<'ctx>>, CodegenError> {
+    /// `None` when its signature takes none.
+    fn current_fn_emplacement(&self) -> Result<Option<Pointer<'ctx>>, CodegenError> {
         let Some(f) = self.current_fn() else {
             return Ok(None);
         };
@@ -70,19 +77,70 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         )?))
     }
 
-    /// The emplacement of last resort: a frame that takes none of its own and
-    /// has no `try` slot to hand over still owes the failure an owner, and one
-    /// slot per calling function is what it costs.
-    pub(in crate::hir_codegen) fn failure_scratch(
-        &mut self,
-    ) -> Result<Pointer<'ctx>, CodegenError> {
+    /// The `{ ptr payload, class id }` layout of a failure record.
+    fn failure_record_type(&self) -> StructRepr<'ctx> {
+        let types = self.types();
+        let class_id = types.int_of(EXCEPTION_CLASS_ID_KIND);
+        types.struct_of(&[types.pointer().into(), class_id.into()], Packing::Padded)
+    }
+
+    /// The failure record this frame hands its fallible callees and reads
+    /// their failures back from.
+    ///
+    /// A tagged frame answers with the one it was given, so a failure that
+    /// passes through it needs no copy. Any other frame owns one slot for the
+    /// whole function, allocated on first use so a frame that calls no fallible
+    /// function pays no `alloca`.
+    pub(in crate::hir_codegen) fn failure_record(&mut self) -> Result<Pointer<'ctx>, CodegenError> {
+        if let Some(given) = self.current_fn_emplacement()? {
+            return Ok(given);
+        }
         if let Some(slot) = self.state.bindings.failure_emplacement {
             return Ok(slot.ptr());
         }
-        let ty = self.pointer_type();
-        let slot = self.entry_slot(ty.into(), labels::LL_FAIL_EMPLACE)?;
+        let record = self.failure_record_type();
+        let slot = self.entry_slot(record.into(), labels::LL_FAIL_EMPLACE)?;
         self.state.bindings.failure_emplacement = Some(slot);
         Ok(slot.ptr())
+    }
+
+    /// The address of each field of `record`: the payload, then the class id.
+    fn failure_record_fields(
+        &mut self,
+        record: Pointer<'ctx>,
+    ) -> Result<(Addr<'ctx>, Addr<'ctx>), CodegenError> {
+        let layout = self.failure_record_type();
+        let payload = self
+            .ir()
+            .struct_gep(layout, record, 0, labels::LL_FAIL_PAYLOAD)?;
+        let class_id = self
+            .ir()
+            .struct_gep(layout, record, 1, labels::LL_FAIL_CLASS)?;
+        Ok((payload, class_id))
+    }
+
+    /// Write `(payload, class id)` into `record`.
+    pub(in crate::hir_codegen) fn write_failure_record(
+        &mut self,
+        record: Pointer<'ctx>,
+        payload: Pointer<'ctx>,
+        class_id: Int<'ctx>,
+    ) -> Result<(), CodegenError> {
+        let (payload_at, class_at) = self.failure_record_fields(record)?;
+        self.ir().store_at(payload_at, payload)?;
+        self.ir().store_at(class_at, class_id)?;
+        Ok(())
+    }
+
+    /// Read `(payload, class id)` back out of `record`.
+    pub(in crate::hir_codegen) fn read_failure_record(
+        &mut self,
+        record: Pointer<'ctx>,
+    ) -> Result<(Pointer<'ctx>, Int<'ctx>), CodegenError> {
+        let (payload_at, class_at) = self.failure_record_fields(record)?;
+        let payload = self.ir().load_ptr_at(payload_at, labels::LL_FAIL_PAYLOAD)?;
+        let class_id = self.ir().load_int_at(class_at, labels::LL_FAIL_CLASS)?;
+        Ok((payload, class_id))
     }
 
     /// Close the current block with the tagged return: the pair, or the tag

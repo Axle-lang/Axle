@@ -7,17 +7,22 @@ Two transports carry a failure out of a callee, and a function carries one or
 the other, never both:
 
 - **in the value** — a function the failure transport tagged takes a trailing
-  `ptr` (the emplacement its caller owns) and returns `{ i64 tag, T }`, the tag
-  alone when it answers nothing. Its sites branch on that tag.
+  `ptr` (the failure record its caller owns) and returns `{ i64 tag, T }`, the
+  tag alone when it answers nothing. It writes `(payload, class id)` into the
+  record just before it returns the non-zero tag, and its sites branch on that
+  tag and read the record. The runtime slot is not touched on that path.
 - **in the runtime slot** — everything else: a foreign declaration, an exported
   body, the entry point, a coroutine machine, a constructor, a function
   reached through a value. Their sites probe `axle_has_exception`.
 
-The tagged frames still arm the slot as well — the two transports run side by
-side so a site may move from one to the other without the ABI moving with it;
-the payload itself still travels in the slot until the sites stop probing for
-it. [`failure-transport.md`](../../errors/failure-transport.md) is the model
-being landed.
+A failure crosses from one transport to the other at exactly two places, both
+in `exceptions/unwind.rs` and `post_call_check.rs`: a frame that is **not**
+tagged re-arms the slot (`__axle_throw`) with what it read from a record, and a
+**tagged** frame that meets a failure raised through the slot (a constructor, an
+`await`, a native throw) takes it out of the slot into its own record.
+`FailureSource` says which of the two a site's arm reads.
+[`failure-transport.md`](../../errors/failure-transport.md) is the model and its
+remaining steps.
 
 ## Why polling
 
@@ -98,8 +103,8 @@ whole-program or split build of one program, and the shipped stdlib bitcode is
 untouched by it.
 
 `types::callable::carry_failure` builds the tagged return —
-`{ i64 tag, T }`, or the bare `i64` when `T` is `void` — and the emplacement
-trails the user parameters for the reason the closure environment does: every
+`{ i64 tag, T }`, or the bare `i64` when `T` is `void` — and the failure record
+pointer trails the user parameters for the reason the closure environment does: every
 param-position attribute keeps its slot.
 
 The return *position* is the one thing the pair costs. `return_attrs` states
@@ -116,7 +121,7 @@ terminator), and the same with `FailureTag::Left` from
 `unwind::emit_unwind_terminator`, which is the failure exit. Nothing else ends a
 tagged body.
 
-At the site, `expr/calls.rs` appends the emplacement and reads the tag back:
+At the site, `expr/calls.rs` appends the failure record and reads the tag back:
 
 ```llvm
 %pair = call { i64, T } @f(args…, ptr %emplace)
@@ -127,18 +132,24 @@ br i1 %fail, label %dispatch.exc, label %normal.continue
 ```
 
 `extractvalue` on a register the call just produced is what the optimiser sees
-through; a tagged call is never marked `tail`, because the emplacement points
+through; a tagged call is never marked `tail`, because the record points
 into the calling frame and a tail call would let the callee's frame start where
 that one ends.
 
-**The emplacement is chosen from the site's stamped classification**
-(`CallSiteFacts::escape`): a site whose callee's classes are all caught hands
-the enclosing `try`'s own `value_slot` — the slot the dispatch chain already
-owns; a site that lets a failure leave the frame forwards the emplacement it
-was given; a frame given none (the entry point, an allocation the runtime
-drives) keeps one scratch slot of its own (`EmitState::failure_emplacement`,
-allocated on first need). The payload is not written to it yet — that is the
-half of the transport still riding the slot.
+**One failure record serves a whole frame** (`ProgramCodegen::failure_record`).
+A tagged frame hands its callees the record it was itself given, so a failure it
+only forwards is already where its caller will look and needs no copy; a frame
+given none (the entry point, a coroutine machine, anything the runtime drives)
+keeps one `{ ptr payload, class id }` slot of its own
+(`EmitState::failure_emplacement`, allocated on first need). The arm of a
+failing site loads `(payload, class id)` from it into SSA *before* any `finally`
+or cleanup runs, which is what lets a later failure caught inside that code
+overwrite the record without losing the first.
+
+The record is also why a `throw` costs no runtime call: `emit_failure_exit`
+writes the pair and returns the tag. The one throw that still goes through the
+runtime is a stdlib exception (`axle_native_throw` resolves the class by name),
+whose slot is emptied into the record at once.
 
 ## Throw
 
@@ -201,9 +212,9 @@ br i1 %has_exc, label %dispatch.exc, label %normal.continue
 (`emit_post_call_unwind_check`) and runs the same arm behind either;
 `emit_polled_unwind_check` is the door for the sites whose callee cannot carry
 it — the runtime verbs (`await`, `join`, a timeout), a constructor, a
-dispatch-row body, a spawn target. The two transports agree on the answer for a
-tagged frame, which is what lets the payload stay in the slot while the
-question moves.
+dispatch-row body, a spawn target. The arm that runs is the same
+for both; only where it finds the pair differs (`FailureSource`), and two sites
+of one cleanup set share an arm only when they read it from the same place.
 
 Sema's [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md)
 computes `may_throw`; codegen skips the check for calls proven
@@ -287,11 +298,11 @@ terminator — no try-scope, no active `finally`, no call-site unwind
 cleanup for this site, and an empty `ctx::cleanup::steps` (no
 `synchronized` unlock, no owned-FFI-string, no arena mark).
 `is_bare_unwind_edge` tests exactly
-those four, one conjunct per thing the edge can emit, and the block
-collapses to the terminator alone: the exception stays in the runtime
-thread-local where the callee left it, and the caller's own poll
-observes the very slot this frame would otherwise have cleared and
-rewritten. Taking it out and handing it straight back is three opaque
+those four plus one about the failure itself — it must already sit where this
+frame's caller looks (the slot for a frame the caller polls, the record for a
+tagged frame) — and the block collapses to the terminator alone: the exception
+stays where the callee left it, and the caller observes the very place this
+frame would otherwise have cleared and rewritten. Taking it out and handing it straight back is three opaque
 runtime calls that restore the state they found.
 
 `cleanup::steps::is_empty` folds the same list `cleanup::steps::emit`
@@ -379,9 +390,17 @@ catch.1:
   br label %try.exit
 
 try.rethrow:                         ; no catch matched
-  ; reload value + class, propagate to outer try-scope or
-  ; re-stash via __axle_throw if none.
+  ; reload value + class, propagate to outer try-scope or hand
+  ; the failure out of the frame (record + tag, or __axle_throw).
 ```
+
+**The tail is not always there.** `HirTryCatchStmt::rethrow` is a sema verdict
+(`Rethrow::Never` when every class that can reach the `try` is covered by one of
+its clauses). Codegen then allocates no `try.rethrow` block, tests only the
+clauses before the last, and enters the last one unconditionally; a `try` with a
+single clause reads no class at all. Absent a verdict the default is `Possible`
+and the chain is the one above — the asymmetric mistake is `Never`, which would
+run a clause on an object of another class.
 
 Subclass dispatch is wired through the closure: each catch arm
 compares against `HirProgram::catch_closure(expected)` — `expected` plus

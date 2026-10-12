@@ -510,10 +510,14 @@ pub const LL_FAIL_TAG: &str = "fail.tag";
 /// The result field of a tagged return — field 1, undefined on the failure
 /// path.
 pub const LL_FAIL_VALUE: &str = "fail.value";
-/// The emplacement a fallible callee writes its payload into, owned by its
-/// caller. One slot per calling function, for a site that has no try-scope to
-/// hand it and no emplacement of its own to forward.
+/// The failure record a fallible callee writes its payload into, owned by its
+/// caller. One slot per calling function that was handed none of its own to
+/// forward.
 pub const LL_FAIL_EMPLACE: &str = "fail.emplace";
+/// The payload field of a failure record.
+pub const LL_FAIL_PAYLOAD: &str = "fail.payload";
+/// The class-id field of a failure record.
+pub const LL_FAIL_CLASS: &str = "fail.class";
 /// The `tag != 0` test a site that reads the tag branches on, in place of the
 /// runtime slot probe.
 pub const LL_FAIL_GUARD: &str = "fail.guard";

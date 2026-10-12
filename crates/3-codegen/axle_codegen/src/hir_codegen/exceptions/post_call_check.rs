@@ -27,16 +27,28 @@ use crate::hir_codegen::stmt::dispatcher;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
+/// Where a failing site finds what failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FailureSource {
+    /// The runtime's per-thread slot: the callee raised through `__axle_throw`
+    /// and returned normally.
+    RuntimeSlot,
+    /// The frame's failure record: the callee returned the failure tag and wrote
+    /// its payload there, leaving the runtime slot untouched.
+    Record,
+}
+
 /// Emit the post-call failure check. Inserted by `lower_llvm_call` after every
 /// user-function call whose callee can raise; on hit, either routes into the
-/// current try-scope's dispatch BB (loading ptr + class_id from the runtime
-/// thread-locals) or runs the propagation chain (cleanups + return undef OR
+/// current try-scope's dispatch BB (taking ptr + class_id from `source`) or
+/// runs the propagation chain (cleanups, then the frame's own way out: its
+/// tagged return, a return of undef after re-arming the runtime slot, or
 /// `axle_unhandled_exception` for `main`).
 ///
 /// `raised` is what the hit is: a tagged callee's site passes the `tag != 0`
 /// test on the value it just received, a site calling through the runtime slot
-/// passes [`poll_raised`]. The arm that runs is the same either way — it is
-/// the *question* that the transport moved.
+/// passes [`poll_raised`]. `source` says where the arm finds the failure —
+/// the answer to the same two transports.
 ///
 /// `replay` is the site's own unwind edge: the owned-local releases it must
 /// run, and the set they belong to.
@@ -47,6 +59,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     replay: UnwindReplay<'_>,
     has_exc: Cond<'ctx>,
+    source: FailureSource,
 ) -> Result<(), CodegenError> {
     // Skip the check when the current block is already terminated —
     // the call we just emitted may have been a tail-call wrapped in
@@ -63,7 +76,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx>(
     let shareable = frame_allows_shared_arm(cg, set);
 
     if shareable {
-        if let Some(arm) = shared_arm_for(cg, replay) {
+        if let Some(arm) = shared_arm_for(cg, replay, source) {
             let split = cg
                 .ir()
                 .guard_split_reusing(has_exc, arm, labels::LL_POST_CALL_CONT)?
@@ -85,11 +98,12 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx>(
             },
         )?
         .ok_or_else(|| internal_err(msg::POST_CALL_GUARD_FOLDED))?;
-    // Nothing runs on this edge before the terminator, so taking the exception
-    // out of the thread-local only to hand it back via `__axle_throw` would be a
-    // round-trip: leave it armed — `main` aborts on it, another frame returns
-    // undef, and the caller's own poll observes the slot.
-    if is_bare_unwind_edge(cg, unwind_cleanups) {
+    // Nothing runs on this edge before the terminator, and the failure already
+    // sits where this frame's caller will look: a runtime-slot failure in a
+    // frame whose caller polls the slot (`main` aborts on it, another frame
+    // returns undef), a recorded one in a frame that returns the tag. Taking it
+    // only to put it back would be a round-trip.
+    if is_bare_unwind_edge(cg, unwind_cleanups, source) {
         emit_unwind_terminator(cg)?;
         return weight_unwind_edge(cg, split);
     }
@@ -97,7 +111,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx>(
     // (non-clearing), then `take_exception` (clearing) — so the thread-local is
     // clear before any `finally` runs; otherwise a call inside it re-observes
     // this exception via its own poll and spuriously unwinds.
-    let (ptr_val, class_val) = take_exception_into_ssa(cg)?;
+    let (ptr_val, class_val) = take_failure(cg, source)?;
     match cg.state.scopes.try_catch_stack.last().copied() {
         Some(scope) => route_into_try_scope(cg, scope, unwind_cleanups, ptr_val, class_val)?,
         None => propagate_out_of_frame(cg, unwind_cleanups, ptr_val, class_val)?,
@@ -109,6 +123,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx>(
             SharedArm {
                 block: split.abort(),
                 cleanup_len: unwind_cleanups.len(),
+                source,
             },
         );
     }
@@ -128,7 +143,8 @@ fn frame_allows_shared_arm(cg: &ProgramCodegen, set: CleanupSetId) -> bool {
 }
 
 /// The arm an earlier site of `replay`'s set already emitted, when this site
-/// may branch to it.
+/// may branch to it — same cleanups, and the same source to read the failure
+/// from.
 ///
 /// The cleanup count is part of the match: it is the one thing about a reused
 /// arm this site can check for itself, and a list edited apart from its twins
@@ -136,11 +152,12 @@ fn frame_allows_shared_arm(cg: &ProgramCodegen, set: CleanupSetId) -> bool {
 fn shared_arm_for<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     replay: UnwindReplay<'_>,
+    source: FailureSource,
 ) -> Option<Block<'ctx>> {
     cg.state
         .caches
         .unwind_arm(replay.set)
-        .filter(|arm| arm.cleanup_len == replay.stmts.len())
+        .filter(|arm| arm.cleanup_len == replay.stmts.len() && arm.source == source)
         .map(|arm| arm.block)
 }
 
@@ -160,7 +177,7 @@ pub(in crate::hir_codegen) fn emit_polled_unwind_check<'ctx>(
         return Ok(());
     }
     let raised = poll_raised(cg)?;
-    emit_post_call_unwind_check(cg, replay, raised)
+    emit_post_call_unwind_check(cg, replay, raised, FailureSource::RuntimeSlot)
 }
 
 /// Whether an exception is armed in the thread slot — the question a site
@@ -274,14 +291,33 @@ fn propagate_out_of_frame<'ctx>(
 ///   re-observe the in-flight exception through its own post-call poll —
 ///   that is the whole reason the take happens before it;
 /// * a call-site unwind cleanup releases the owned locals live here;
+/// * a failure sitting somewhere this frame's caller does not look has to be
+///   moved first ([`failure_is_where_the_caller_looks`]);
 /// * a non-empty [`steps`] runs `synchronized` unlocks,
 ///   owned-FFI-string frees, the caught objects of the handlers the exception
 ///   is leaving, or the arena rewind.
 ///
 /// Any one of them makes the take load-bearing. All four absent, and the take
 /// plus its matching `__axle_throw` cancel out.
-fn is_bare_unwind_edge(cg: &ProgramCodegen, unwind_cleanups: &[HirStmt]) -> bool {
-    frame_contributes_no_cleanup(cg) && unwind_cleanups.is_empty()
+fn is_bare_unwind_edge(
+    cg: &ProgramCodegen,
+    unwind_cleanups: &[HirStmt],
+    source: FailureSource,
+) -> bool {
+    frame_contributes_no_cleanup(cg)
+        && unwind_cleanups.is_empty()
+        && failure_is_where_the_caller_looks(cg, source)
+}
+
+/// Whether a failure found at `source` is already what this frame's caller
+/// reads: the runtime slot for a frame the caller polls, the record for a frame
+/// that returns the tag. The fifth conjunct of [`is_bare_unwind_edge`], and the
+/// only one about the failure rather than the frame.
+fn failure_is_where_the_caller_looks(cg: &ProgramCodegen, source: FailureSource) -> bool {
+    match source {
+        FailureSource::RuntimeSlot => !cg.current_fn_takes_failure_slot(),
+        FailureSource::Record => cg.current_fn_takes_failure_slot(),
+    }
 }
 
 /// The three conjuncts above that are about the **frame** rather than about the
@@ -299,6 +335,23 @@ fn frame_contributes_no_cleanup(cg: &ProgramCodegen) -> bool {
         && steps::is_empty(cg)
 }
 
+/// The pending failure as SSA values, from wherever `source` keeps it.
+///
+/// A record is read in place: the runtime slot was never armed on that path, so
+/// there is nothing to clear before a `finally` runs.
+fn take_failure<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    source: FailureSource,
+) -> Result<(Pointer<'ctx>, Int<'ctx>), CodegenError> {
+    match source {
+        FailureSource::RuntimeSlot => take_exception_into_ssa(cg),
+        FailureSource::Record => {
+            let record = cg.failure_record()?;
+            cg.read_failure_record(record)
+        }
+    }
+}
+
 /// Take the pending exception out of the runtime thread-local into SSA
 /// values: read `CURRENT_EXCEPTION_CLASS_ID` (non-clearing) then
 /// `TAKE_EXCEPTION` (clears both runtime slots). After this call the
@@ -306,7 +359,7 @@ fn frame_contributes_no_cleanup(cg: &ProgramCodegen) -> bool {
 /// re-observe the in-flight exception through its own post-call poll.
 /// The returned `(ptr, class_id)` carry the exception for the dispatch
 /// chain or a re-stash before frame-by-frame propagation.
-fn take_exception_into_ssa<'ctx>(
+pub(super) fn take_exception_into_ssa<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
 ) -> Result<(Pointer<'ctx>, Int<'ctx>), CodegenError> {
     let class_id = RuntimeCall::new(cg, symbol::CURRENT_EXCEPTION_CLASS_ID)

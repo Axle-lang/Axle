@@ -57,20 +57,39 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator(
     Ok(())
 }
 
-/// The cleanup chain, then `__axle_throw` to re-arm the exception, then
-/// [`emit_unwind_terminator`] — the post-call polling path with no try-scope
-/// active.
+/// The cleanup chain, then the failure handed out of the frame by
+/// [`emit_failure_exit`] — the propagation path with no try-scope active.
 ///
 /// The caller takes the exception into SSA *before* running any active
 /// `finally` (so a call inside a `finally` cannot re-observe a pending
-/// exception), so the runtime thread-local is clear here and this re-stashes
-/// `(value, class_id)` for the caller's frame-by-frame poll.
+/// exception), so the runtime thread-local is clear here and the
+/// `(value, class_id)` pair is all that is left of the failure.
 pub(super) fn emit_unwind_propagation<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     value: Pointer<'ctx>,
     class_id: Int<'ctx>,
 ) -> Result<(), CodegenError> {
     steps::emit(cg)?;
+    emit_failure_exit(cg, value, class_id)
+}
+
+/// Hand the failure `(value, class_id)` to the frame's caller, by the way that
+/// caller looks for it, and close the block.
+///
+/// A tagged frame writes the record it was given and returns the tag; any other
+/// frame re-arms the runtime slot with `__axle_throw` and takes its ordinary
+/// terminator. The two ends of the transport meet here and in
+/// [`super::post_call_check::FailureSource`], and nowhere else.
+pub(super) fn emit_failure_exit<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    value: Pointer<'ctx>,
+    class_id: Int<'ctx>,
+) -> Result<(), CodegenError> {
+    if cg.current_fn_takes_failure_slot() {
+        let record = cg.failure_record()?;
+        cg.write_failure_record(record, value, class_id)?;
+        return emit_unwind_terminator(cg);
+    }
     RuntimeCall::new(cg, symbol::THROW)
         .arg(value)
         .arg(class_id)

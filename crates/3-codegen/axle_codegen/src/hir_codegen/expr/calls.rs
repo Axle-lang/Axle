@@ -12,22 +12,22 @@
 //! carries the failure returns the tag that says so, and the site branches on
 //! it, while a site whose callee raises through the runtime slot — a foreign
 //! declaration, the one shape that cannot honour the transport — probes that
-//! slot. The site also hands the callee the emplacement its failure will be
-//! written to, which [`emplacement`] picks from the same classification.
+//! slot. The site also hands the callee the failure record its failure will be
+//! written to: the frame's own (see `ProgramCodegen::failure_record`).
 
 use std::mem;
 
-use axle_hir::expr::SiteShape;
 use axle_hir::{CallEffect, FunctionId, HirCallTarget, HirExpr, HirType, TailPosition};
 
 use axle_codegen_kernel::calls::Callee;
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Function, Int, Pointer, Value};
+use axle_codegen_kernel::ir::{Function, Int, Value};
 
 use super::{allocation, args, builtins, exceptions, trait_dispatch, ProgramCodegen};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
+use crate::hir_codegen::exceptions::FailureSource;
 use crate::hir_codegen::optimization::attrs::call_conv;
 use crate::hir_codegen::read::function;
 use crate::hir_codegen::types::FailShape;
@@ -104,7 +104,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
     }
 }
 
-/// Emit a call to a resolved declaration, with the emplacement a fallible
+/// Emit a call to a resolved declaration, with the failure record a fallible
 /// callee takes and the check that follows it.
 fn lower_llvm_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -117,7 +117,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     let fail = function::fail_shape_of(cg, callee);
     let mut lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
     if fail == FailShape::Tagged {
-        lowered.push(emplacement(cg, effect)?);
+        lowered.push(cg.failure_record()?);
     }
     // The callee marks the arena cursor at its entry, so the bump slot the fast
     // path holds must reach the global before the call; it may then swap the
@@ -130,7 +130,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     // tail-call optimisation; `musttail` is left for a pass that can verify ABI
     // match. Read off the call node's stamped `effect`.
     //
-    // A tagged callee is never tail-marked: the emplacement points into this
+    // A tagged callee is never tail-marked: the failure record points into this
     // frame, and a tail call lets the callee's own frame start where this one
     // ends — the pointer would then name memory the callee is free to reuse.
     if matches!(effect.tail_position, TailPosition::Tail) && fail == FailShape::None {
@@ -158,7 +158,12 @@ fn lower_llvm_call<'ctx, 'hir>(
                     cg.ir().const_u64(0),
                     labels::LL_FAIL_GUARD,
                 )?;
-                exceptions::emit_post_call_unwind_check(cg, effect.unwind_replay(), raised)?;
+                exceptions::emit_post_call_unwind_check(
+                    cg,
+                    effect.unwind_replay(),
+                    raised,
+                    FailureSource::Record,
+                )?;
             }
             // A callee that raises through the runtime slot — foreign, so it
             // cannot honour the transport — keeps the probe.
@@ -166,36 +171,6 @@ fn lower_llvm_call<'ctx, 'hir>(
         }
     }
     Ok(result)
-}
-
-/// The emplacement a tagged callee is handed — the caller-owned storage its
-/// failure payload goes to.
-///
-/// Sema classified the site: one whose callee's classes are all caught here,
-/// under a single enclosing `try`, hands that `try`'s own slot, which the
-/// dispatch chain already owns; one that lets a failure leave this frame forwards the emplacement it
-/// was given, and a frame that was given none — the entry point, a frame the
-/// runtime drives — keeps one of its own.
-fn emplacement<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    effect: &CallEffect,
-) -> Result<Pointer<'ctx>, CodegenError> {
-    let caught_here = effect
-        .site
-        .as_ref()
-        .is_some_and(|facts| facts.escape.shape == SiteShape::CaughtHere);
-    // Only a lone `try` is known to be the one that catches: with several
-    // nested, the site's classification names the union of their clauses, not
-    // which frame answers, so the innermost slot could belong to the wrong one.
-    if caught_here && cg.state.scopes.try_catch_stack.len() == 1 {
-        if let Some(scope) = cg.state.scopes.try_catch_stack.last().copied() {
-            return Ok(scope.value_slot.ptr());
-        }
-    }
-    match cg.current_fn_emplacement()? {
-        Some(slot) => Ok(slot),
-        None => cg.failure_scratch(),
-    }
 }
 
 /// The tag field of a tagged callee's return — the whole value when the callee

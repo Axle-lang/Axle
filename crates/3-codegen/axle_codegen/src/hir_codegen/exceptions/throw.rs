@@ -7,7 +7,8 @@ use axle_hir::{HirThrowStmt, HirType};
 
 use axle_codegen_kernel::ir::{Int, Pointer};
 
-use super::unwind::emit_unwind_terminator;
+use super::post_call_check::take_exception_into_ssa;
+use super::unwind::{emit_failure_exit, emit_unwind_terminator};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::steps;
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
@@ -126,6 +127,12 @@ fn emit_native_throw_and_unwind<'ctx, 'hir>(
             .arg(value)
             .build(labels::LL_EXCEPTION_FREE_CALL)?;
     }
+    // The runtime armed its own slot; a tagged frame reports through its record,
+    // so the failure is moved there before the frame returns.
+    if cg.current_fn_takes_failure_slot() {
+        let (armed, class_id) = take_exception_into_ssa(cg)?;
+        return emit_failure_exit(cg, armed, class_id);
+    }
     emit_unwind_terminator(cg)
 }
 
@@ -158,8 +165,9 @@ pub(super) fn emit_runtime_stash<'ctx, 'hir>(
     Ok(())
 }
 
-/// Stash via `__axle_throw` and emit the matching abort terminator
-/// (`axle_unhandled_exception` + `unreachable`). Used when the throw
+/// Hand the failure out of the frame: a tagged frame writes its failure record
+/// and returns the tag, any other stashes via `__axle_throw` and emits the
+/// matching terminator (`axle_unhandled_exception` + `unreachable` in `main`). Used when the throw
 /// has no enclosing try-scope to land in — cleanups must be flushed
 /// by the caller before invoking this.
 pub(super) fn emit_runtime_throw<'ctx, 'hir>(
@@ -167,6 +175,10 @@ pub(super) fn emit_runtime_throw<'ctx, 'hir>(
     ptr: Pointer<'ctx>,
     class_id: Option<u32>,
 ) -> Result<(), CodegenError> {
+    if cg.current_fn_takes_failure_slot() {
+        let class_const = class_id_const(cg, class_id);
+        return emit_failure_exit(cg, ptr, class_const);
+    }
     emit_runtime_stash(cg, ptr, class_id)?;
     emit_unwind_terminator(cg)
 }

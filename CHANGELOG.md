@@ -38,6 +38,16 @@ under **Breaking**.
 
 ### Changed
 
+- **A thrown exception no longer goes through the runtime to reach its
+  `catch`.** A function that can raise now returns its failure to its caller
+  (a tag in the return value, the exception object and its class in storage the
+  caller owns), instead of parking it in a per-thread slot the caller then
+  probes and empties with two runtime calls. A `try` whose clauses cover every
+  class that can reach it also drops its fall-through tail and enters the last
+  clause without a test. Observable behaviour is unchanged; the failure path
+  loses its runtime calls, and an inlined call whose failure cannot happen
+  folds to nothing.
+
 - **A `try` no longer costs a poll at every call above it, and an FFI call
   stops faking one.** `may_throw` propagated along every call edge, so a
   function that wraps a fallible call in a `try` — the shape every helper has —
