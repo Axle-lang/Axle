@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// A function answering nothing but a failure: the tag is the whole return.
+exception Stop : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+class Hits {
+    pub n : i32;
+    constructor() { self.n = 0; }
+    pub fn bump(mut self) : void { self.n = self.n + 1; }
+}
+
+fn check(h : Hits, n : i32) : void ! Stop {
+    h.bump();
+    if (n > 2) { throw Stop("too big"); }
+}
+
+fn main() : i32 {
+    let h : Hits = new Hits();
+    try {
+        check(h, 1);
+        check(h, 2);
+    } catch e : Stop {
+        return 4;
+    }
+    if (h.n != 2) { return 1; }
+    try {
+        check(h, 3);
+        return 2;
+    } catch e : Stop {
+        if (h.n != 3) { return 3; }
+        return 0;
+    }
+}

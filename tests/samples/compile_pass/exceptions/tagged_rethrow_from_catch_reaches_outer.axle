@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// A handler that throws leaves past its own clause and is caught one frame up.
+exception First : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+exception Second : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+fn source() : i32 ! First { throw First("f"); }
+
+fn translate() : i32 ! Second {
+    try {
+        return source();
+    } catch e : First {
+        throw Second("s");
+    }
+}
+
+fn main() : i32 {
+    try {
+        let v : i32 = translate();
+        return 1;
+    } catch e : Second {
+        return 0;
+    }
+}
