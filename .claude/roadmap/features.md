@@ -1687,51 +1687,35 @@ est refusé, et un bras de `match` doit fabriquer une valeur bidon).
 
 #### 263. L'échec doit voyager dans le flot de valeurs, plus dans un état par thread 🟠
 
-`throw` écrit un état caché du thread et **retourne normalement**. De là, cinq
-coûts sans rapport entre eux : chaque site dont le callee peut lever doit lire
-cet état (un appel au runtime par site) ; un état par thread vit en permanence
-et doit être échangé à chaque changement de tâche ; jeter alloue un objet ; une
-exception Axle peut traverser une frame C et laisser derrière elle les
-nettoyages des frames franchies ; et les ensembles qui s'échappent sont
-recalculés sur tout le programme, deux fois.
+Le transport en valeur est en place (tag dans le retour, `{ ptr, class id }` dans
+un enregistrement qu'appartient à l'appelant, plus d'appel runtime sur ce chemin,
+et un `try` qui ne relance rien n'a plus de queue de relance). Ce qui reste, et
+qui garde `axle_has_exception` vivant — 99 à 148 appels dans voxel-axle de O1 à
+O3, mesurés :
 
-Le modèle de remplacement est sur
-[`errors/failure-transport.md`](../../docs/errors/failure-transport.md) : une
-fonction faillible reçoit un **emplacement d'échec chez l'appelant** et rend un
-**tag dense**, `catch` devient un `switch` sur ce tag, l'ensemble qui s'échappe
-devient un **masque par fonction** (donc par fichier, ce qui tient un contexte à
-beaucoup de fichiers), et une frontière C **arrête** au lieu de laisser passer.
+- **Les appelés qui ne peuvent pas porter le tag** : la stdlib (le blob
+  bitcode est compilé depuis *son* programme, donc sans le `address_taken` d'un
+  binaire ; `has_internal_linkage` le tient hors du transport), ses natifs
+  `#[axle_native]` (`process_argAt`, `stringToI64`… dont la signature C ne porte
+  pas de tag), les constructeurs, les destructeurs, `await` / `join` / `spawn`,
+  les lignes de dispatch et les valeurs de fonction. Chacun garde la sonde de la
+  slot ; le passage d'un transport à l'autre se fait à deux endroits
+  (`emit_failure_exit`, `FailureSource`).
+- **Le tag est un bit.** Le `switch` sur un tag dense n'est pas fait : un `throw e`
+  d'une variable attrapée ne connaît pas sa classe statiquement, donc le
+  gestionnaire se choisit par l'identifiant de classe que porte l'enregistrement.
+  LLVM transforme la chaîne d'`icmp` en `switch` de lui-même.
+- **La frontière C n'abandonne pas encore** : une exception Axle peut traverser une
+  frame C et laisser les nettoyages des frames franchies. Non commencé.
+- **Les porteurs dynamiques** : l'enregistrement d'une frame de coroutine est un
+  `alloca` de la fonction de reprise ; il ne survit pas à une suspension. Le jour
+  où un payload devra être tenu à travers un `await`, il lui faut un champ de la
+  frame. Non commencé.
+- **`await` ou `spawn` dans un `try` force `Possible`** : leur échappée est « sans
+  nom », qu'aucune clause ne couvre. Nommer l'ensemble déclaré de l'appelé
+  attendu rendrait la queue de relance supprimable là où le code asynchrone en a
+  le plus besoin.
 
-**Livré** : la moitié « un callee qui ne peut pas lever n'émet aucun garde » —
-704 → 113 polls mesurés sur voxel-axle, et plus un seul faux positif parmi les
-113. Puis le fait : `ErrorMask` / `ErrorRanks` (l'ensemble qui s'échappe, un bit
-par rang) et `may_throw` réécrit en fixpoint à valeurs d'ensemble qui écrit les
-trois porteurs en lockstep. Puis l'axe « échec » de la signature
-(`read::function::fail_shape`) : une fonction qui peut lever prend l'emplacement
-en queue et rend `{i64 tag, T}`, ses sites branchent sur le tag, et le payload
-voyage encore dans la slot — les deux transports côte à côte.
+**Garde** : par étape, un échantillon qui **compile et s'exécute** — un désaccord
+de convention ne se voit pas dans l'IR, il se voit en crash.
 
-**Trouvé en le câblant** : le prédicat doit être gardé par
-`call_conv::has_internal_linkage`, la porte que `is_fastcc_eligible` lit déjà.
-Sans elle, le blob bitcode de la stdlib — compilé depuis *son* programme, donc
-avec *son* `address_taken` — définirait `f` tagué alors que le binaire le
-déclare nu : UB. Le blob ne tague donc rien, et **la bitcode stdlib n'a pas à
-être reconstruite** : son ABI ne bouge pas.
-
-**Mesuré** (`llc -O2`, les deux cibles, à un site dont le callee est seulement
-*déclaré*) : la paire `{i64 tag, T}` revient en **registres** pour toutes les
-formes testées — un mot de valeur (`RAX:RDX`), une paire non alignée, et même
-`{i64, ptr, i64}` (la forme d'une `string`) — sur x86-64 SysV **et** Windows
-x64 ; la variante « tag seul + emplacement fourni par l'appelant » coûte au
-contraire un store et un load **par appel**. Le `subq $40, %rsp` de Windows est
-le home area obligatoire de tout appel, pas un `sret` caché.
-
-**Ce qui le bloque** : rien de décisionnel — l'ordre d'implémentation, la
-règle de bord à écrire pour `extern "C"`, et le `switch` sur les tags à la place
-de la chaîne d'`icmp`. Rien de sémantique : la surface, E0005 et le câblage
-des nettoyages par site (`UnwindEdge`, `fault_lower`) ne bougent pas ; c'est le
-**transport** qui change, pas le modèle d'erreur.
-
-**Garde** : la mesure de l'ABI d'abord ; puis, par étape (sema/kernel, codegen,
-bord et porteurs dynamiques), un échantillon qui **compile et s'exécute** — un
-désaccord de convention ne se voit pas dans l'IR, il se voit en crash.

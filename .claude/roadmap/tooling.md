@@ -1065,3 +1065,25 @@ sa date, à l'endroit où le sous-module est utilisé, plus un avertissement qua
 vérifie que le gate le dit — et, pour la note, la date dans le fichier qui cite le
 corpus.
 
+## §273 — `dijkstra_heap` lit son tas par un accès qui se tait hors bornes 🟢
+
+`tests/bench/graphs/dijkstra_heap/dijkstra_heap.axle` écrit `h.get(i) ?? 0` pour
+lire le tas : un index hors bornes rend `0`, c'est-à-dire « distance 0, nœud 0 »,
+l'entrée la plus prioritaire possible, et `set` rend `false` hors bornes sans que
+le programme regarde. Un tel bug corromprait le résultat au lieu de paniquer. Le
+C++ et le Rust équivalents doivent garder la même logique (la mesure compare le
+même algorithme) : corriger les trois ensemble. L'empaquetage `packed % SHIFT` /
+`packed / SHIFT` sur des signés oblige aussi LLVM à une correction de signe à
+chaque `pop` ; `>> 20` et `& 0xFFFFF` disent la même chose sans.
+
+**Garde** : les deux lignes imprimées (nœuds atteints, somme des distances) restent
+identiques dans les trois langages après le changement.
+
+## §274 — Les tags `llvm.ident` de rustc survivent dans un module sans code Rust 🟢
+
+Le module émis porte `!llvm.ident = !{!2, !2, !2, !2, !2}` avec « rustc version
+1.94.1 » cinq fois : du bitcode du runtime est lié puis éliminé, et ses
+métadonnées restent. Sans conséquence ; sale. L'effacer à la finalisation du module
+(`post_link`) ou ne pas fusionner la métadonnée.
+
+**Garde** : `grep rustc` sur le module émis ne trouve rien.

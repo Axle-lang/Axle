@@ -1379,4 +1379,56 @@ et lit le mot d'état ×2, `round.rs:91-105`) est inchangé et **marginal** : le
 accès `thread_local!` sont bon marché et le mot d'état est une ligne de cache
 chaude. Ne pas toucher sans un profil qui l'exhibe.
 
+#### 269. Rien ne dit qu'une fonction ne s'exécute qu'une fois 🟡
 
+Dans voxel-axle, `GpuBackend.draw`, `AudioManager::__ctor`, `Game::__ctor` et
+`main` sont du code de démarrage ou de rendu d'image. Un `alwaysinline` forcé à
+tous les niveaux les avait repliés en corps de 20 000 à 117 000 lignes d'IR (à
+-O2, avec le déroulage des boucles de sondage de fichiers : 276 `fseek`, 148
+`fopen` inlinés dans un seul constructeur) ; le coût de taille et de compilation
+est maintenant tenu par le modèle de coût de LLVM, qui ne sait pas non plus qu'un
+constructeur de singleton s'exécute une fois. Un indice de fréquence (`cold` /
+`optsize` sur le point d'entrée et sur ce que seul lui appelle) est un fait que
+sema pourrait établir (graphe d'appels depuis `main`, hors boucle) et que rien
+n'établit.
+
+**Garde** : mesure de taille d'IR et de binaire de voxel-axle à O2 avant/après ;
+un test d'IR sur un constructeur appelé une fois qui porte l'attribut.
+
+#### 270. Les concaténations de littéraux et le formatage d'entiers littéraux ne se replient pas 🟡
+
+`txtFormatDecimal(i64 1)` est appelé à l'exécution avec un littéral, et des
+chaînes de quatre `string_concat` à littéraux sont suivies d'un
+`axle_string_pool_free` : 1 001 `string_concat`, 1 145 `axle_string_pool_free` et
+347 `txtFormatDecimal` dans voxel-axle à -O2. Ni sema ni LLVM ne les repliraient
+(l'allocation du pool est opaque pour LLVM). Un repli sema de « littéral + littéral »
+et « formatage d'un entier littéral » en un littéral statique supprimerait
+l'appel et sa libération.
+
+**Garde** : `compile_pass` qui construit `"a/" + 3 + ".wav"` et un test d'IR
+qu'aucun `string_concat` n'est émis pour une chaîne toute constante.
+
+#### 271. Des comptes de références atomiques dans du code qui ne sort jamais du thread 🟡
+
+173 `atomicrmw` et 85 `fence` subsistent à tous les niveaux dans voxel-axle,
+surtout dans les chemins de vérification (`runLightCheck` 61, `main` 46,
+`Game::__ctor` 20). `thread_locality` garde les compteurs atomiques parce que le
+programme lance un pool de tâches : sa preuve de confinement est par classe, pas
+par chemin. Ça ne touche pas le chemin chaud du rendu.
+
+**Garde** : un échantillon dont une classe `Shared` ne franchit jamais un
+`spawn` alors que le programme en contient un, et un test d'IR sur l'absence
+d'`atomicrmw`.
+
+#### 272. Une base de pointeur qui vient d'un `i64` perd la provenance, et ses accès sont `align 1` 🟡
+
+Un pointeur reconstruit par `inttoptr` depuis un entier est opaque à l'analyse
+d'alias ; `ptr_offset` a ramené `(p as i64 + k) as ptr<T>` à un `getelementptr
+inbounds`, ce qui rend l'arithmétique visible à SCEV et au vectoriseur, mais la
+**base** vient toujours d'un `i64` (l'API `Raw` / `Mem.addressOf` de smalt), donc
+deux tampons restent indistinguables. Les accès par pointeur brut sont émis sans
+tag d'alias et en `align 1` (le correctif du miscompile de punning, volontaire) :
+743 chargements en `align 1` restent à O1 sur le rapport d'IR.
+
+**Garde** : un échantillon de deux tampons `Raw` dont une boucle lit l'un et écrit
+l'autre, et un test d'IR sur l'absence d'`alias` ou de rechargement entre les deux.

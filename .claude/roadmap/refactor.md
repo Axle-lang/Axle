@@ -953,3 +953,32 @@ traits sur ce que les conteneurs font, ou les retirer s'ils ne servent aucune
 classe utilisateur — et mettre `.claude/docs/stdlib/collections.md` au même état,
 dont la section « Reserved traits » les présente comme la surface que la
 conformité fait respecter.
+
+## §267 — Trois parcours des cadres `catch`, trois relations de couverture 🟡
+
+`exception_check` (pile `catch_stack` d'identifiants), `EdgeScan`
+(`HashSet<TypeId>` testé contre le `throws` **déclaré** de l'appelé) et
+`CallEffectPass` (rangs testés contre le **masque** réel) tiennent chacun leur
+propre pile de cadres. Les relations ne sont pas les mêmes : un appelé qui fait
+`await` d'une classe dynamique et déclare `! Boom` est « couvert » pour `EdgeScan`
+et « non couvert » pour `call_effects` (l'échappée sans nom ne se couvre jamais).
+Aucun défaut observable aujourd'hui — seul le masque est lu — mais c'est le piège
+de la prochaine passe qui lira l'autre. Un type de cadres unique dans `axle_hir`,
+avec une seule fonction « cette classe est-elle couverte », supprime la
+divergence.
+
+**Garde** : un test qui construit un appelé `await` sous un `try` et exige que les
+trois parcours rendent le même verdict.
+
+## §268 — `HirCallTarget::Constructor` n'a plus de producteur, et la résolution de constructeur par nom ne voit que le premier 🟡
+
+Sema ne construit plus `HirCallTarget::Constructor` (la construction passe par une
+allocation avec le `FunctionId` résolu stampé), mais la variante et ses chemins
+(`ctor_fid_by_class`, `resolve_ctor_fid`, `CtorIndex::edge`) restent, et résolvent
+**par nom** — donc le premier constructeur seulement, faux pour une classe qui en
+déclare plusieurs. `address_taken` et `thread_locality` lisent maintenant le
+constructeur du nœud ; `inherited_ctors` de `call_effects` cherche en remontant la
+chaîne. Retirer la variante et ces chemins, ou les faire refuser une classe
+surchargée.
+
+**Garde** : le retrait de la variante casse la compilation de chaque consommateur.

@@ -257,6 +257,18 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§261` | `??=` sur un nullable tagué stocke le résultat du coalesce sans son enveloppe | [`bugs.md`](bugs.md) |
 | `§262` | Deux programmes acceptés finissent en erreur interne de codegen | [`bugs.md`](bugs.md) |
 | `§263` | L'échec doit voyager dans le flot de valeurs, plus dans un état par thread | [`features.md`](features.md) |
+| `§264` | `realloc` appliqué à un ancien tampon que rien ne dit libc | [`bugs.md`](bugs.md) |
+| `§265` | Le discriminant `mmap` de `huge_free` est un alignement, pas une propriété du bloc | [`bugs.md`](bugs.md) |
+| `§266` | `ArrayList.size()` rend un `i32` sur une longueur `i64`, et l'API mélange les deux largeurs | [`bugs.md`](bugs.md) |
+| `§267` | Trois parcours des cadres `catch`, trois relations de couverture | [`refactor.md`](refactor.md) |
+| `§268` | `HirCallTarget::Constructor` n'a plus de producteur, et la résolution par nom ne voit que le premier constructeur | [`refactor.md`](refactor.md) |
+| `§269` | Rien ne dit qu'une fonction ne s'exécute qu'une fois | [`perf.md`](perf.md) |
+| `§270` | Les concaténations de littéraux et le formatage d'entiers littéraux ne se replient pas | [`perf.md`](perf.md) |
+| `§271` | Des comptes de références atomiques dans du code qui ne sort jamais du thread | [`perf.md`](perf.md) |
+| `§272` | Une base de pointeur qui vient d'un `i64` perd la provenance, et ses accès sont `align 1` | [`perf.md`](perf.md) |
+| `§273` | `dijkstra_heap` lit son tas par un accès qui se tait hors bornes | [`tooling.md`](tooling.md) |
+| `§274` | Les tags `llvm.ident` de rustc survivent dans un module sans code Rust | [`tooling.md`](tooling.md) |
+| `§275` | `fuse_entries` laisse la moitié « clés » libérée avec le stride du type d'origine | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

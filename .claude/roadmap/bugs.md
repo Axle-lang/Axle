@@ -892,3 +892,103 @@ tagué a dû en être **retiré** pour que l'échantillon passe, et le retrait e
 commenté sur place pour que personne ne le remette en croyant que c'est couvert.
 
 **Garde** : le repro en `compile_pass` avec `EXPECTED_EXIT: 0`.
+
+## §264 — `realloc` appliqué à un ancien tampon que rien ne dit libc 🟠
+
+L'idiome `malloc` + copie + `free` d'un tampon qui grandit est recompilé en un
+seul `libc::realloc(ancienne_base, total)` (`realloc_idiom`). La passe ne contrôle
+que la famille du **nouveau** tampon (`reallocatable()` exige `LibcMalloc`,
+`recognise.rs`) ; elle ne regarde jamais ce que l'ancien tampon contient **à
+l'exécution**. Or un `T[]` peut tenir un bloc `mmap` : `malloc<T>(N)` ou
+`T[N](v)` d'un total constant ≥ 2 Mio est routé vers le tier huge, et
+`free_dynamic_array_buffer` le dit lui-même (« a `T[]` slot may hold either a
+libc buffer or an mmap'd huge one, depending on the size of the value last
+stored »).
+
+**Repro, Linux seulement** (sous Windows le tier huge retombe sur `malloc`, donc
+sain) : une classe utilisateur dont le champ `data : i64[]` reçoit
+`malloc<i64>(1048576)` (8 Mio, constant), puis grandit par
+`let old = self.data; self.data = malloc<i64>(n); copie; free(old)`. L'idiome
+émet `realloc` sur une base alignée 2 Mio qui n'est pas un bloc de `malloc` :
+abandon de glibc (`realloc(): invalid pointer`) ou segfault. Les conteneurs de la
+stdlib ne sont pas touchés (`ArrayList` alloue toujours en libc).
+
+**Non mesuré** : ce constat est un raisonnement sur le code (hôte Windows), pas
+une exécution.
+
+**Pour le fermer** — deux voies, la seconde plus petite :
+- porter la famille dans l'en-tête du tableau (un bit de la capacité), que
+  `huge_free` lit au lieu de la deviner par l'alignement, et faire retomber
+  l'idiome sur « allouer, copier, `huge_free` » quand le bit est posé ; change la
+  disposition de l'en-tête, donc tous ses lecteurs (index, `join.rs`, natifs) ;
+- un helper runtime `__axle_runtime_buffer_realloc(ancien, taille_ancienne,
+  taille_nouvelle)` qui teste `is_mmap_block` puis fait `munmap` + copie ou
+  `libc::realloc` ; un symbole d'ABI de plus, pas de changement d'en-tête.
+
+**Garde** : un `compile_pass` Linux-seulement avec `EXPECTED_EXIT: 0` qui fait
+grandir ce champ, plus une garde IR que le site ne contient plus un `realloc`
+nu sur un tampon d'origine inconnue. Rouge sans le correctif, sur Linux.
+
+## §265 — Le discriminant `mmap` de `huge_free` est un alignement, pas une propriété du bloc 🟡
+
+`__axle_runtime_huge_free(ptr, size)` ne `munmap` qu'un bloc dont `size ≥ 2 Mio`
+**et** dont la base est alignée sur 2 Mio (`is_mmap_block`) : c'est ce qui rend un
+bloc de `malloc` libérable par ce chemin, et ce que `huge-alloc.md` documente.
+Le résidu : sous Linux, un bloc ≥ 2 Mio pris sur le tas `brk` de glibc (le seuil
+`mmap` dynamique monte jusqu'à 32 Mio après la première libération d'un bloc
+`mmap`é) a une base alignée 2 Mio avec une probabilité d'environ 1 sur 131 072 ;
+`huge_free` le `munmap`erait, avec une longueur qu'il n'a jamais mappée.
+
+**Non mesuré.** Une garde exigerait de forcer l'alignement, ce que glibc ne
+permet pas sans `posix_memalign` : un test du discriminant sur une base alignée
+construite à la main tiendrait lieu de garde du *prédicat*, pas du bug.
+
+**Pour le fermer** : la famille dans l'en-tête (voir §264) ou un registre des
+bases `mmap` du tier. Même décision que §264 ; les deux se ferment ensemble.
+
+## §266 — `ArrayList.size()` rend un `i32` sur une longueur `i64`, et l'API mélange les deux largeurs 🟡
+
+`size()` fait `self.len as i32`, `get` et `set` prennent un index `i32`, alors
+que `len` et `cap` sont des `i64`. Un rapport d'IR relève un `trunc nsw` dans
+`size()` : le drapeau `nsw` n'est posé que là où `narrowing_fit` est prouvé
+(`width_stamp`), mais une liste de plus de 2³¹ éléments (16 Go d'`i64`) n'est pas
+refusée à l'`add`, et la troncature est alors silencieuse. Chaque accès paie aussi
+un aller-retour `sext`/`trunc` tant que l'API reste `i32`.
+
+**À confirmer** : le drapeau sur `size()` lui-même (sur l'IR, pas sur la source).
+**À trancher** : index et taille en `i64` casse le code utilisateur qui écrit
+`let n : i32 = list.size()`.
+
+**Garde** : `compile_pass` qui fait dépasser 2³¹ à `len` n'est pas praticable ;
+une garde IR sur `size()` qui interdit un `trunc nsw` non prouvé, plus un test du
+refus d'un `add` qui passerait la borne.
+
+## §275 — `fuse_entries` laisse la moitié « clés » libérée avec le stride du type d'origine 🟠
+
+Pour une `HashMap<i64, i64>` (clé et valeur scalaires), `fuse_entries` remplace
+`keys : K[]` + `values : V[]` par un seul `entries : Entry[]` de 16 octets.
+`__rehashInto` lie l'ancien tableau à deux locals (`oldKeys`, `oldVals`) ; la
+réécriture retype ces locals, supprime le `FreeArray` de la moitié valeurs, mais
+**garde celui de la moitié clés tel quel**, et le `ptr` de ce `FreeArray` porte
+toujours le type `i64[]` issu de la substitution. Codegen tire le stride de ce
+type (`free_dynamic_array_buffer`, `arr_ty.array_element()`), d'où
+`huge_free(base, cap * 8 + 16)` sur un tampon alloué avec `cap * 16 + 16`.
+Constaté sur l'IR de `tests/bench/collections/hashmap_mixed/hashmap_mixed.axle`
+à -O0 (`arr.size.mul.val61 = mul cap, 8`, contre `llvm.umul…(n, 16)` à
+l'allocation) et que le destructeur de la map, lui, libère à `cap * 16`.
+
+**Effet** : sous Windows aucun (`huge_free` retombe sur `free`, qui ignore la
+taille). Sous Linux, pour un tampon `mmap` (≥ 2 Mio), `munmap` reçoit une
+longueur moitié moindre : la moitié haute du mapping fuit, à chaque croissance
+d'une map de plus de 2¹⁷ entrées. Pas de corruption ; fuite d'espace d'adressage
+et de pages.
+
+**Pour le fermer** : dans `rewrite.rs`, là où le `FreeArray` de la moitié valeurs
+est supprimé, retyper le `ptr` du `FreeArray` de la moitié clés en `entry_array()`
+(les deux porteurs, type du local et type du nœud `Local`, sont distincts — voir
+la note de `point_at_entries`).
+
+**Garde** : un test d'IR dans `fused_entries_ir.rs` : le `huge_free` de
+`HashMap<i64, i64>.__rehashInto` multiplie la capacité par 16, pas par 8. Rouge
+sans le correctif.
+
