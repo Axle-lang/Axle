@@ -115,8 +115,18 @@ fn optional(row: Row) -> Row {
 pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, FactSet>, KernelError>
 {
     let rows: Vec<Row> = vec![
-        // Which functions may raise — read by codegen's post-call poll skip.
-        analysis!("may_throw", may_throw::compute, flips = may_throw),
+        // Dense ranks for the exception classes — the domain an escaping set
+        // is indexed on, so the set is a bit per rank. Runs before the set it
+        // describes, and reads only the types.
+        analysis!("error_numbering", error_numbering::run, flips = error_ranks),
+        // Which classes can leave which function — read by codegen's post-call
+        // poll skip, and by every pass that classifies a raising site.
+        analysis!(
+            "may_throw",
+            may_throw::compute,
+            requires = &["error_numbering"],
+            flips = may_throw
+        ),
         // Tail-call sites — read by codegen's `tail` qualifier.
         analysis!("tail_call", tail_call::compute, flips = tail_call),
         // Projects both sets above onto each `Call`'s `effect`.
@@ -237,7 +247,7 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         optional(analysis!(
             "may_throw_post_fault",
             may_throw::compute,
-            requires = &["fault_lower"],
+            requires = &["fault_lower", "error_numbering"],
             flips = may_throw
         )),
         optional(analysis!(
@@ -449,6 +459,7 @@ mod tests {
     /// downstream stamps depend on. Pinned so an accidental reorder or a
     /// dropped row reddens here, not in a hard-to-trace miscompile.
     const EXPECTED_ORDER: &[&str] = &[
+        "error_numbering",
         "may_throw",
         "tail_call",
         "call_effects",

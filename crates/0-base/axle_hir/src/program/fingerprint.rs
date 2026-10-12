@@ -99,6 +99,9 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         // and the node that carries it is hashed where it lands.
         node_ids: _,
         may_throw,
+        // Derived, and held in a map whose iteration order is not stable —
+        // hashing it would make two encodings of one program differ.
+        errors: _,
         cold_functions,
         cold_if_arms,
         purity,
@@ -276,6 +279,9 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         heat,
         inline_request,
         wait,
+        // Derived from the body and the classes, and ranked by a numbering that
+        // belongs to one compilation.
+        escapes: _,
     } = function;
 
     debug_hash(id, h);

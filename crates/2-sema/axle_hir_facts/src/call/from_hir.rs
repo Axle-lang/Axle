@@ -427,7 +427,9 @@ impl HirVisit for EdgeScan<'_> {
         if let HirStmtKind::SuperCall(sc) = &s.kind {
             match sc.base_ctor {
                 Some(fid) => self.file(CallEdge::Ctor(fid)),
-                None if self.base_chain_runs_a_ctor() => self.file(CallEdge::Opaque { fn_abi: None }),
+                None if self.base_chain_runs_a_ctor() => {
+                    self.file(CallEdge::Opaque { fn_abi: None })
+                }
                 None => {}
             }
         }

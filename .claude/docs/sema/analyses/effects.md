@@ -6,17 +6,27 @@ codegen to attach LLVM attributes.
 
 ## `hir_analyses/effects/may_throw.rs`
 
-Computes for each `HirFunction` whether it **can** throw (directly or
-via a transitive callee) via a worklist fixpoint — the direct throwers seed
-`axle_sema_kernel::dataflow::propagate`, which taints along the sites that let
-an exception **out** of a body (`CallSites::tainting`, built in one body walk
-per function): a resolved site the `catch` clauses around it do not cover, and
-an unresolved one this pass reads conservatively. A `try` that handles the whole
-`!` set of the call it wraps leaves its caller clean, which is what keeps a
-`try`-wrapping helper from forcing a poll through its entire caller chain. A function with a body is classified by that body alone; only bodyless (`extern "C"`, native) and `async` functions are seeded by a declared `throws`. The pass runs again after `fault_lower` (`may_throw_post_fault`, followed by `call_effects_post_fault`), so a function that lost its last throw site stops being polled; the second run only shrinks the set. The canonical store is `HirProgram::may_throw: HashSet<FunctionId>`
-(queried through `HirProgram::may_throw_for(id)`); the same result is
-mirrored onto each `HirFunction.may_throw: bool` flag, kept strictly in
-lockstep so a consumer can read either representation.
+Computes, for each `HirFunction`, **which** exception classes can leave it —
+a set, not a flag: `HirFunction::escapes`, an [`axle_hir::ErrorMask`] over the
+program's dense ranks (`HirProgram::errors`, numbered by `error_numbering`
+before this pass). The engine is `axle_sema_kernel::dataflow::propagate_joined`
+over the sites that let an exception **out** of a body (`CallSites::tainting`,
+one body walk per function): a resolved site the `catch` clauses around it do
+not cover, plus the covered sites of a callee that raises beyond its
+declaration. A `try` that handles the whole `!` set of the call it wraps leaves
+its caller clean, which is what keeps a `try`-wrapping helper from forcing a
+poll through its entire caller chain. A class the program cannot name — a
+`Thread.join` re-stash, an `await`, a site the resolver could not reach — is
+the mask's `unnamed` bit rather than a rank. The pass runs again after
+`fault_lower` (`may_throw_post_fault`, followed by `call_effects_post_fault`),
+so a function that lost its last throw site stops being polled; the second run
+only shrinks the set.
+
+Two older carriers survive beside the mask and are written in the same loop, so
+they cannot disagree: `HirProgram::may_throw: HashSet<FunctionId>` (read
+through `HirProgram::may_throw_for`) and the per-node `HirFunction.may_throw:
+bool`. Both are the mask's shadow — `!escapes.is_empty()` — and a test pins the
+equality on a real program, which is what lets either be retired.
 
 Which body a call site enters is not resolved here. It comes from
 `axle_hir_facts::call` — the one resolution six passes read — which

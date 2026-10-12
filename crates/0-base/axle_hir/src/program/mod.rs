@@ -5,19 +5,19 @@
 //! of declaration Axle supports; AST→HIR construction is a separate
 //! phase in `axle_sema`.
 //!
-//! The container itself + every `impl HirProgram` method live in
-//! this file. Its sub-shapes are grouped by the question they answer
-//! — `model` (what the program holds), `query` (what is asked of it),
-//! `facts` (what an analysis proved about a class), `mint` (the node-id
-//! space) — and re-exported here so the historical
+//! The container and its own methods live here; the `impl HirProgram`
+//! blocks a subject owns live beside it. Its sub-shapes are grouped by the
+//! question they answer — `model` (what the program holds), `query` (what is
+//! asked of it), `facts` (what an analysis proved about a class), `mint` (the
+//! node-id space) — and re-exported here so the historical
 //! `use axle_hir::program::HirFunction` paths keep working.
 
 mod analyses_run;
+mod error_mask;
 mod facts;
 mod fingerprint;
 #[cfg(debug_assertions)]
 mod invariants;
-mod error_mask;
 mod mint;
 mod model;
 mod query;
@@ -61,14 +61,18 @@ use crate::ids::{FunctionId, GlobalId, HirNodeId, LambdaId, StringId, TypeId};
 use crate::stmt::ColdArm;
 use crate::ty::LayoutRepr;
 
-/// Top-level HIR container. Every item is addressed by id;
-/// references are Copy-cheap indices.
+/// Top-level HIR container.
 ///
 /// **Write-once contract.** The id-addressed tables are append-only
 /// through the `push_*` / `set_*` / `intern_string` helpers, which
 /// mint each id from the table's length (`table[id.0].id == id`);
 /// `assert_well_formed` re-checks density in debug builds at the end
 /// of sema. A direct push silently shifts the id↔slot mapping.
+///
+/// **Derived tables.** The `HirNodeId`-keyed maps and the analysis sets below
+/// are rebuilt by every compilation and never serialised, so a body carried in
+/// the stdlib metadata arrives with them empty and the pass that owns each one
+/// refills it.
 #[derive(Debug, Clone, Default)]
 pub struct HirProgram {
     /// Top-level user functions plus stdlib synthesis.
@@ -77,20 +81,14 @@ pub struct HirProgram {
     /// to maintain it; pushing onto the field directly would shift
     /// the id↔slot mapping `axle_codegen::hir_codegen::ctx::program_codegen::ProgramCodegen` relies on.
     pub functions: Vec<HirFunction>,
-    /// User-defined types (struct / class / trait / enum /
-    /// alias). **Invariant**: each entry's `TypeId` matches its
-    /// position in the vec. Use [`Self::add_type`] (or its alias
-    /// [`Self::push_type`]) to append; the
-    /// public field stays accessible for read-side iteration but
-    /// mutating it skips the invariant guard.
+    /// User-defined types (struct / class / trait / enum / alias). Each
+    /// entry's `TypeId` is its position in the vec.
     ///
-    /// Kept `pub` for the dozens of read-side iterations that scan
-    /// `.types` directly (LSP, codegen, pretty-print, assignability).
-    /// Writes route exclusively through [`Self::add_type`] (append) and
-    /// [`Self::types_def_mut`] (in place — a stdlib class's method list, an
-    /// instantiated class's `when` methods, the class facts analyses stamp).
-    /// External code that pushes into `.types` directly silently breaks the
-    /// `id == index` invariant.
+    /// Kept `pub` for the read-side iterations that scan `.types` directly
+    /// (LSP, codegen, pretty-print, assignability). Writes route through
+    /// [`Self::add_type`] (append) and [`Self::types_def_mut`] (in place — a
+    /// stdlib class's method list, an instantiated class's `when` methods, the
+    /// class facts analyses stamp).
     pub types: Vec<(TypeId, HirTypeDef)>,
     /// The type slots pass 1 has **reserved** and no lowering has filled in.
     ///
@@ -126,8 +124,8 @@ pub struct HirProgram {
     /// consume one), so the Axle side follows suit.
     ///
     /// Kept `pub` for the read-side `.contains(&ty)` queries
-    /// (`axle_codegen::hir_codegen::ctx::program_codegen::ProgramCodegen::is_stdlib_handle_class`,
-    /// `transforms::escape::promoter`). Writes funnel through
+    /// (`axle_codegen::hir_codegen::ctx::program_codegen::ProgramCodegen::is_stdlib_handle`,
+    /// `hir_passes::memory::escape::promoter`). Writes funnel through
     /// [`Self::add_stdlib_handle_class`] so external code
     /// can't accidentally smuggle a non-handle TypeId into the
     /// set and break the i32-vs-pointer ABI.
@@ -230,23 +228,23 @@ pub struct HirProgram {
     /// [`Self::alloc_node_id`] / [`Self::take_node_id_allocator`].
     ///
     /// Private, and moved only by that minting API: node-id uniqueness is
-    /// what the ten `HirNodeId`-keyed tables above rest on, so a hand-written
+    /// what the `HirNodeId`-keyed tables above rest on, so a hand-written
     /// rewind of the counter would re-issue an id already carried by a live
     /// node and silently merge two nodes' stamped facts. Read it with
     /// [`Self::node_id_watermark`], publish a producer's own mark with
     /// [`Self::set_node_id_watermark`].
     node_ids: mint::node_id_alloc::NodeIdWatermark,
-    /// Functions whose body **may** propagate an exception to the
-    /// caller — either through a direct `throw` statement, a `throws T`
-    /// declaration, or a transitive call to another function in this
-    /// set. Populated by `axle_sema::hir_analyses::may_throw::compute`
-    /// after the structural passes run.
+    /// Functions whose body **may** propagate an exception to the caller —
+    /// through a `throw`, a declared `!` set, or a transitive call to a
+    /// function in this set. Populated by
+    /// `axle_sema::hir_analyses::may_throw::compute` after the structural
+    /// passes run. Its shadow of the same fact is
+    /// [`HirFunction::escapes`](crate::HirFunction::escapes), which names the
+    /// classes rather than answering yes or no.
     ///
-    /// Codegen's polling-model post-call check
-    /// (`emit_post_call_unwind_check`) consults this set to skip the
-    /// `axle_has_exception` check on calls whose callee is proven
-    /// non-throwing. Functions absent from the set never throw under
-    /// any reachable execution.
+    /// Codegen reads it at the call site, to skip the `axle_has_exception`
+    /// poll after a callee proven non-throwing. Functions absent from the set
+    /// never throw under any reachable execution.
     ///
     /// Conservatism: native / extern / unresolved targets are members
     /// (they may throw arbitrarily), and a call graph
@@ -258,6 +256,11 @@ pub struct HirProgram {
     /// the unresolvable-graph path to taint, since it must never leave
     /// the set empty by accident.
     pub may_throw: HashSet<FunctionId>,
+
+    /// Each exception class, densely ranked most-derived-first — the domain an
+    /// escaping set is indexed on. Written by
+    /// `axle_sema::hir_analyses::error_numbering`.
+    pub errors: ErrorRanks,
 
     /// User functions whose body unconditionally terminates in a
     /// `throw` on every path — error-reporting helpers that never
@@ -278,8 +281,7 @@ pub struct HirProgram {
     /// lowering reads it to attach a `!prof` `branch_weights` node steering
     /// the optimiser away from the cold arm. Advisory only (a wrong or
     /// absent value pessimises, never miscompiles); an absent key means the
-    /// conservative `ColdArm::Neither` (no weight). Rebuilt every compile;
-    /// not serialised.
+    /// conservative `ColdArm::Neither` (no weight).
     pub cold_if_arms: HashMap<HirNodeId, ColdArm>,
 
     /// Per-function memory-effect / purity summary, populated by
@@ -293,10 +295,11 @@ pub struct HirProgram {
     /// `mustprogress`.
     pub termination: HashMap<FunctionId, TerminationInfo>,
 
-    /// `HirNodeId`s of `Call` expressions in tail position.
-    /// Codegen consults this set after `build_call` and stamps the
-    /// LLVM `tail` qualifier on the call site. Sema's
-    /// `hir_analyses::tail_call::compute` is the sole writer.
+    /// `HirNodeId`s of `Call` expressions in tail position. Sema's
+    /// `hir_analyses::tail_call::compute` is the sole writer, and
+    /// `hir_analyses::call_effects` folds it into each call's own
+    /// `tail_position` — which is what codegen reads. A direct read here would
+    /// be a second derivation of the same fact.
     pub tail_call_sites: HashSet<HirNodeId>,
 
     /// The full proven [`Interval`] of every integer expression the `range`
@@ -314,7 +317,7 @@ pub struct HirProgram {
     /// default, and what an un-run pass leaves) keeps every guard and the
     /// signed form — correct, just unoptimised. The lattice only ever
     /// tightens what is recorded, never widens a stored bound past what was
-    /// proven. Rebuilt every compile; not serialised.
+    /// proven.
     pub nonneg_values: HashMap<HirNodeId, Interval>,
 
     /// Per function, what its return value is proven to be **given** an interval
@@ -373,7 +376,7 @@ pub struct HirProgram {
     /// Keyed by `HirNodeId` like [`Self::nonneg_values`], whose entries
     /// it filters; a stale or colliding key can only drop an assume,
     /// never invent one. `hir_analyses::assume_utility` is the sole
-    /// writer. Rebuilt every compile; not serialised.
+    /// writer.
     pub assume_suppressed: HashSet<HirNodeId>,
 
     /// The `HirNodeId` of every call whose **conditional fault** the relational
@@ -424,8 +427,7 @@ pub struct HirProgram {
     /// container-shaped parameters and nothing else; it was the wrong shape and
     /// is not what this is.
     ///
-    /// `hir_analyses::relational` is the sole writer. Rebuilt every compile; not
-    /// serialised.
+    /// `hir_analyses::relational` is the sole writer.
     pub call_interface_facts: HashMap<HirNodeId, Dbc>,
 
     /// For each class `TypeId`, the list of every class whose `base`
@@ -440,9 +442,9 @@ pub struct HirProgram {
     /// `FunctionId` to run for each trait method, indexed in the
     /// same order as `HirTypeDef::Trait.methods`. Codegen selects
     /// the row by the receiver's runtime `__type_id` and indexes it by
-    /// the call's `method_index`. Empty until the trait-dispatch-row
-    /// analysis fills it; the field exists ahead of that so call sites
-    /// don't churn. Sema's trait-dispatch-row pass is the sole writer.
+    /// the call's `method_index`. Filled by
+    /// `hir_analyses::dispatch::trait_dispatch_rows`, the sole writer; every
+    /// module declaring a class is in it.
     ///
     /// **Not a vtable**, despite what dispatch through a trait usually means.
     /// Nothing here is emitted: no table of function pointers exists in the
@@ -665,7 +667,6 @@ pub struct HirProgram {
     /// it stays `ccc` on both sides. Populated by
     /// `axle_sema::hir_analyses::address_taken`; an empty set (an un-run
     /// pass) keeps every function `ccc` — correct, just unoptimised.
-    /// Rebuilt every compile; not serialised.
     pub address_taken: HashSet<FunctionId>,
 
     /// Per-analysis "has-run" flags. `assert_well_formed` consults
@@ -717,8 +718,7 @@ pub struct HirProgram {
     /// Empty (the default) keeps every class on the atomic path, so an
     /// un-run pass — or a class this analysis cannot prove confined — is
     /// always correct, merely unoptimised. Populated by
-    /// `axle_sema::hir_analyses::thread_locality`. Rebuilt every compile;
-    /// not serialised.
+    /// `axle_sema::hir_analyses::thread_locality`.
     pub thread_local_shared_classes: HashSet<TypeId>,
 }
 
@@ -926,12 +926,9 @@ impl HirProgram {
         id
     }
 
-    /// Add a top-level global and return its [`GlobalId`]. The id is
-    /// the index into `globals`, kept in lockstep here so no caller
-    /// open-codes the `GlobalId::new(globals.len())` computation — the
-    /// failure mode of a direct `globals.push` that forgets to
-    /// recompute the id, shifting the id↔slot mapping
-    /// `HirExprKind::Global` reads. The incoming `g.id` is overwritten.
+    /// Add a top-level global and return its [`GlobalId`] — append-only for
+    /// the same reason as [`Self::push_function`]. The incoming `g.id` is
+    /// overwritten.
     pub fn push_global(&mut self, mut g: HirGlobal) -> GlobalId {
         let id = GlobalId::new(self.globals.len() as u32);
         g.id = id;
@@ -952,9 +949,9 @@ impl HirProgram {
         id
     }
 
-    // Read-side accessors live in [`queries`], node-id minting in
-    // [`node_id_alloc`], the uniqueness audit in [`node_id_uniqueness`],
-    // debug-only invariants in [`invariants`].
+    // Read-side accessors live in [`query`], node-id minting in
+    // [`mint::node_id_alloc`], the uniqueness audit in
+    // [`mint::node_id_uniqueness`], debug-only invariants in [`invariants`].
 }
 
 /// One function's conditional return summary: what it returns, and the premise

@@ -65,8 +65,8 @@ pub(crate) use dispatch::{
     trait_box_synth, trait_dispatch_rows, trait_impl_closure,
 };
 pub(crate) use effects::{
-    arena_usage, call_effects, cold_fn, may_throw, nofree, purity, tail_call, tail_expr,
-    termination,
+    arena_usage, call_effects, cold_fn, error_numbering, may_throw, nofree, purity, tail_call,
+    tail_expr, termination,
 };
 pub(crate) use layout::{access_bytes, field_inline, field_layout, hash_key_usage, rtti_layout};
 pub(crate) use length::{buf_count, field_len, len_source, length_narrowing};

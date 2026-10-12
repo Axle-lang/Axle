@@ -44,7 +44,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
+    ErrorMask, FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
+    HirType, TypeId,
 };
 
 use axle_hir_facts::call::edge::CallEdge;
@@ -70,11 +71,11 @@ pub(crate) fn compute(program: &mut HirProgram) {
     ) {
         Ok(sites) => sites,
         Err(_) => {
-            // No edge is trustworthy, and an empty set is not how that reads:
-            // it is consumed by a bare `contains`, so empty says "nothing
-            // throws". Mark every function — the direction a lost graph fails in.
+            // No edge is trustworthy. An empty mask would read as "nothing
+            // escapes", so every function answers the unnamed escape instead.
             let all: HashSet<FunctionId> = program.functions.iter().map(|f| f.id).collect();
             for f in program.functions.iter_mut() {
+                f.set_escapes(ErrorMask::unnamed());
                 f.set_may_throw(true);
             }
             program.may_throw = all;
@@ -82,30 +83,46 @@ pub(crate) fn compute(program: &mut HirProgram) {
         }
     };
 
-    let mut seeds: Vec<u32> = Vec::new();
-    // Per node: whether the function can raise something its `!` set does not
-    // name. A `catch` around a call to it cannot have covered that, so the
-    // caller answers for it even when the declaration is fully caught.
+    let mut seeds: Vec<(u32, ErrorMask)> = Vec::new();
+    // Whether a function can raise something its `!` set does not name; a
+    // `catch` around a call to it cannot have covered that, so its caller
+    // answers for it even when the declaration is fully caught.
     let mut unattested: Vec<bool> = vec![false; program.functions.len()];
     for (node, f) in program.functions.iter().enumerate() {
-        // The taints a body carries on its own, which no edge contributes.
         let mut local = LocalThrow::default();
         walk_hir_block(&mut local, &f.body);
 
-        // The FFI contract is a declared `throws`; an unreadable row taints.
         let unresolved_taints = sites
             .unresolved
             .get(node)
             .is_none_or(|edges| edges.iter().any(taints));
-        // Stated by the callee, not its body: a verb re-raising a captured
-        // exception (`Thread.join`), whose `!` set does not name it.
         let rearming = program.reraises_captured_exception.contains(&f.id);
         unattested[node] = local.raises_unattested || unresolved_taints || rearming;
-        if (declares_only_by_signature(f) && !f.throws.is_empty())
-            || local.saw_throw
-            || unattested[node]
+
+        let mut seed = ErrorMask::default();
+        let declared: &[HirType] = if declares_only_by_signature(f) {
+            &f.throws
+        } else {
+            &[]
+        };
+        for thrown in local
+            .thrown
+            .iter()
+            .copied()
+            .chain(declared.iter().map(|thrown| thrown.peel_class_id()))
         {
-            seeds.push(node as u32);
+            match thrown.and_then(|class| program.errors.rank_of(class)) {
+                Some(rank) => seed.insert(rank),
+                // A class the program did not number, or a `throw` that names
+                // none: unnamed keeps the handler able to answer it.
+                None => seed.mark_unnamed(),
+            }
+        }
+        if local.unnamed || unattested[node] {
+            seed.mark_unnamed();
+        }
+        if !seed.is_empty() {
+            seeds.push((node as u32, seed));
         }
     }
 
@@ -147,23 +164,31 @@ pub(crate) fn compute(program: &mut HirProgram) {
             }
         }
     }
-    let tainted = dataflow::propagate(seeds, |g| {
-        tainters
-            .get(g as usize)
-            .map_or(&[][..], |c| c.as_slice())
-            .to_vec()
-    });
-    let set: HashSet<FunctionId> = tainted
-        .iter()
-        .filter_map(|&n| sites.graph.nodes().get(n as usize).copied())
-        .collect();
+    let labels = dataflow::propagate_joined(
+        program.functions.len(),
+        ErrorMask::default(),
+        seeds,
+        |node| tainters.get(node as usize).cloned().unwrap_or_default(),
+        |reaching, incoming| {
+            let mut joined = reaching.clone();
+            joined.union_assign(incoming);
+            joined
+        },
+    );
 
-    // Both carriers of one fact, written in one loop so they cannot disagree: the
-    // `HashSet` answers the id-keyed readers, the per-node `bool` the readers that
-    // hold an `HirFunction`. `push_function` hands a copied function a fresh id
-    // while it keeps the source's `bool`, so the two can drift; line 0 re-syncs them.
-    for f in program.functions.iter_mut() {
-        f.set_may_throw(set.contains(&f.id));
+    // One loop writes all three carriers of one fact — the mask, the node flag,
+    // and the id set — so they cannot disagree. `push_function` hands a copied
+    // function a fresh id while it keeps the source's flag, so the two can
+    // drift; line 0 re-syncs them.
+    let mut set: HashSet<FunctionId> = HashSet::new();
+    for (node, f) in program.functions.iter_mut().enumerate() {
+        let mask = labels.get(node).cloned().unwrap_or_default();
+        let may = !mask.is_empty();
+        f.set_may_throw(may);
+        f.set_escapes(mask);
+        if may {
+            set.insert(f.id);
+        }
     }
     program.may_throw = set;
 }
@@ -185,23 +210,27 @@ fn declares_only_by_signature(f: &HirFunction) -> bool {
 /// cannot have covered, so the caller still answers for it.
 #[derive(Default)]
 struct LocalThrow {
-    saw_throw: bool,
+    /// The class of each `throw` in the body, `None` when it names none.
+    thrown: Vec<Option<TypeId>>,
+    /// A raise no class names: an `await` / `spawn` re-raises what somebody
+    /// else chose.
+    unnamed: bool,
     raises_unattested: bool,
 }
 
 impl HirVisit for LocalThrow {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if matches!(stmt.kind, HirStmtKind::Throw(_)) {
-            self.saw_throw = true;
+        if let HirStmtKind::Throw(t) = &stmt.kind {
+            self.thrown.push(t.thrown_class);
         }
         walk_hir_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         match expr.kind {
-            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => self.saw_throw = true,
+            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => self.unnamed = true,
             HirExprKind::Spawn(_) => {
-                self.saw_throw = true;
+                self.unnamed = true;
                 self.raises_unattested = true;
             }
             _ => {}
@@ -238,13 +267,13 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::naming::ctor_of;
     use axle_hir::{
-        FnAbi, FunctionSig, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-        HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirTypeDef, ImportId,
-        LocalId, TypeId,
+        FnAbi, FunctionSig, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+        HirFunction, HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirTypeDef,
+        ImportId, LocalId, TypeId,
     };
 
     use super::*;
-    use crate::tests::analyze_code;
+    use crate::tests::{analyze_code, user_fn};
 
     fn dummy_fn(name: &str, body: HirBlock, throws: Vec<HirType>) -> HirFunction {
         HirFunction {
@@ -965,6 +994,152 @@ fn partial() : i32 ! Bang {
         assert!(
             p.may_throw.contains(&via_axle),
             "an Axle function value may hold a closure that throws"
+        );
+    }
+
+    /// The rank `error_numbering` gave the exception class `name`.
+    fn rank_of_class(program: &HirProgram, name: &str) -> u32 {
+        program
+            .types
+            .iter()
+            .find_map(|(id, def)| match def {
+                HirTypeDef::Exception { name: n, .. } if n == name => program.errors.rank_of(*id),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("`{name}` is a numbered exception class"))
+    }
+
+    /// A `throw Boom(...)` seeds the mask with the rank `error_numbering` gave
+    /// `Boom`: the escaping set names the class, not merely "it throws".
+    #[test]
+    fn test_escapes_of_a_body_that_throws_names_the_thrown_class_rank() {
+        let src = "\
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+fn risky() : i32 ! Boom { throw Boom(\"x\"); }
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let boom = rank_of_class(&program, "Boom");
+        assert!(
+            user_fn(&program, "risky").escapes.contains(boom),
+            "the body throws `Boom`, so its rank is in the escaping set"
+        );
+    }
+
+    /// A caller that leaves the callee's exception uncaught carries the callee's
+    /// rank — a fixpoint over call sites, not a scan of the caller's own body.
+    #[test]
+    fn test_escapes_reaches_a_caller_that_leaves_the_call_uncaught() {
+        let src = "\
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+fn risky() : i32 ! Boom { throw Boom(\"x\"); }
+fn relay() : i32 ! Boom { return risky(); }
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let boom = rank_of_class(&program, "Boom");
+        assert!(
+            user_fn(&program, "relay").escapes.contains(boom),
+            "the uncaught `Boom` of the callee is in the caller's escaping set"
+        );
+    }
+
+    /// A `try` covering the class empties the wrapper's mask, where the covered
+    /// call was the body's only fallible site.
+    #[test]
+    fn test_escapes_of_a_caller_that_catches_the_class_at_the_site_is_empty() {
+        let src = "\
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+fn risky() : i32 ! Boom { throw Boom(\"x\"); }
+fn swallows() : i32 {
+    try {
+        return risky();
+    } catch e : Boom {
+        return 0;
+    }
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        assert!(
+            user_fn(&program, "swallows").escapes.is_empty(),
+            "a `catch` over the whole `!` set leaves nothing to escape"
+        );
+    }
+
+    /// An `await` re-raises a class no declaration can name, so the mask carries
+    /// the unnamed escape rather than the empty set that reads as "cannot raise".
+    #[test]
+    fn test_escapes_of_an_awaiting_body_carries_the_unnamed_escape() {
+        let src = "\
+fn work() : i32 { return 42; }
+fn runner() : i32 {
+    let f : Future<i32> = spawn work();
+    return await f;
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let runner = user_fn(&program, "runner");
+        assert!(
+            runner.escapes.has_unnamed(),
+            "the await re-raises a dynamically chosen class"
+        );
+        assert!(
+            !runner.escapes.is_empty(),
+            "the unnamed escape keeps the mask from reading as the empty `cannot raise` set"
+        );
+    }
+
+    /// The flag, the mask and the program set are written in one loop, so they
+    /// cannot disagree — the lock that lets a carrier be dropped later without a
+    /// reader left on a stale fact.
+    #[test]
+    fn test_may_throw_flag_mask_and_program_set_agree_on_a_real_program() {
+        let src = "\
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+fn risky() : i32 ! Boom { throw Boom(\"x\"); }
+fn swallows() : i32 {
+    try {
+        return risky();
+    } catch e : Boom {
+        return 0;
+    }
+}
+fn relay() : i32 ! Boom { return risky(); }
+fn pure() : i32 { return 1; }
+fn work() : i32 { return 42; }
+fn runner() : i32 {
+    let f : Future<i32> = spawn work();
+    return await f;
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let mut raising = 0;
+        for f in &program.functions {
+            assert_eq!(
+                f.may_throw,
+                !f.escapes.is_empty(),
+                "`{}`: the flag mirrors the mask",
+                f.name
+            );
+            assert_eq!(
+                program.may_throw.contains(&f.id),
+                f.may_throw,
+                "`{}`: the program set mirrors the flag",
+                f.name
+            );
+            if f.may_throw {
+                raising += 1;
+            }
+        }
+        assert!(
+            raising > 0 && raising < program.functions.len(),
+            "the fixture holds raisers and non-raisers, so the lock is not vacuous"
         );
     }
 }

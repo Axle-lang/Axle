@@ -1704,7 +1704,9 @@ beaucoup de fichiers), et une frontière C **arrête** au lieu de laisser passer
 
 **Livré** : la moitié « un callee qui ne peut pas lever n'émet aucun garde » —
 704 → 113 polls mesurés sur voxel-axle, et plus un seul faux positif parmi les
-113.
+113. Puis le fait : `ErrorMask` / `ErrorRanks` (l'ensemble qui s'échappe, un bit
+par rang) et `may_throw` réécrit en fixpoint à valeurs d'ensemble qui écrit les
+trois porteurs en lockstep.
 
 **Mesuré** (`llc -O2`, les deux cibles, à un site dont le callee est seulement
 *déclaré*) : la paire `{i64 tag, T}` revient en **registres** pour toutes les
