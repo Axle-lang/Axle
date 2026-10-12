@@ -13,6 +13,23 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Changed
+
+- **`axle bench` measures longer by default: `--runs` is now 30 and `--warmup`
+  10** (was 10 and 3). A median and its median absolute deviation over three
+  times the rounds are far harder for one interrupted run to move, and the ten
+  discarded warmup rounds leave the page cache, the CPU's clock ramp and the
+  allocator's warm state where they will be for the measured ones. Each variant
+  costs about three times what it did, the interleaved compile rounds included.
+
+### Fixed
+
+- **`axle bench` reports the compiler's peak memory.** The per-variant
+  `compile` statistics carried the elapsed time and nothing else, so a report
+  never had a compile-time RSS to show and every consumer read `0 KB` for it
+  (the website's Compile RAM column among them). The compile series now carries
+  the same user / system CPU split and peak resident set the run series does.
+
 ## [0.17.0] - 2026-10-12
 
 ### Breaking
