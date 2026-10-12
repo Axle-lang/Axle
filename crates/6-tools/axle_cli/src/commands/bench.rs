@@ -34,12 +34,12 @@ pub(crate) struct BenchRequest {
 
     /// Number of measured rounds — every variant runs once per round, in
     /// interleaved order. Becomes the floor when `--min-seconds` is set.
-    #[arg(long, default_value_t = 10)]
+    #[arg(long, default_value_t = 30)]
     pub(crate) runs: u32,
 
     /// Number of warmup rounds (discarded from stats; their medians
     /// calibrate `--min-seconds`).
-    #[arg(long, default_value_t = 3)]
+    #[arg(long, default_value_t = 10)]
     pub(crate) warmup: u32,
 
     /// Auto-size the measured round count from the warmup so each

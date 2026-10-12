@@ -154,8 +154,8 @@ them. Times are reported as median ± median absolute deviation.
 | Flag | Default | Effect |
 |---|---|---|
 | `-O LEVEL` | sweeps `0`…`3` | a single level instead of the sweep |
-| `--runs N` | 10 | measured rounds (and timed builds per variant) |
-| `--warmup N` | 3 | untimed rounds first; their medians calibrate `--min-seconds` |
+| `--runs N` | 30 | measured rounds (and timed builds per variant) |
+| `--warmup N` | 10 | untimed rounds first; their medians calibrate `--min-seconds` |
 | `--min-seconds S` | — | size the round count so each variant is measured for about `S` seconds, `--runs` becoming the floor |
 | `--compare cpp,rust,…` | — | build and run other-language baselines from `<stem>.cpp` / `<stem>.rs` next to the input |
 | `--cpp-source FILE` | — | the C++ source to compare against, wherever it is; implies `--compare cpp` |
