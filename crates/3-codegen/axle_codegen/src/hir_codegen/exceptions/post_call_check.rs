@@ -16,7 +16,7 @@ use axle_codegen_kernel::bounds::{GuardSplit, SplitLabels};
 use axle_codegen_kernel::ir::{Block, Cond, Int, Pointer};
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::cache::block_cache_state::SharedArm;
+use crate::hir_codegen::ctx::cache::block_cache_state::{FailureSource, SharedArm};
 use crate::hir_codegen::ctx::cleanup::steps;
 use crate::hir_codegen::ctx::TryScope;
 use crate::hir_codegen::exceptions::unwind::{emit_unwind_propagation, emit_unwind_terminator};
@@ -26,17 +26,6 @@ use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::stmt::dispatcher;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-
-/// Where a failing site finds what failed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FailureSource {
-    /// The runtime's per-thread slot: the callee raised through `__axle_throw`
-    /// and returned normally.
-    RuntimeSlot,
-    /// The frame's failure record: the callee returned the failure tag and wrote
-    /// its payload there, leaving the runtime slot untouched.
-    Record,
-}
 
 /// Emit the post-call failure check. Inserted by `lower_llvm_call` after every
 /// user-function call whose callee can raise; on hit, either routes into the

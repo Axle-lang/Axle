@@ -27,7 +27,7 @@ use axle_codegen_kernel::ir::{Function, Int, Value};
 use super::{allocation, args, builtins, exceptions, trait_dispatch, ProgramCodegen};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
-use crate::hir_codegen::exceptions::FailureSource;
+use crate::hir_codegen::ctx::cache::block_cache_state::FailureSource;
 use crate::hir_codegen::optimization::attrs::call_conv;
 use crate::hir_codegen::read::function;
 use crate::hir_codegen::types::FailShape;

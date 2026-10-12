@@ -8,15 +8,15 @@
 //! declaration chose. One door, so the pair a caller destructures is the pair
 //! the signature declares.
 //!
-//! The emplacement — the trailing `ptr` the same signature takes — is the
-//! caller-owned **failure record**, `{ ptr payload, class id }`. A tagged frame
+//! The trailing `ptr` the same signature takes is the caller-owned **failure
+//! record**, `{ ptr payload, class id }`. A tagged frame
 //! writes its failure there just before it returns [`FailureTag::Left`], and the
 //! site that sees the tag reads it back; the runtime's per-thread slot is not
 //! touched on that path.
 //!
 //! One record serves a whole frame. A tagged frame hands its callees the record
 //! it was itself given, so a failure it only forwards is already where its
-//! caller will look; a frame with no emplacement of its own (the entry point,
+//! caller will look; a frame with no failure record of its own (the entry point,
 //! a coroutine machine, a function the runtime calls) keeps one record and, when
 //! a failure leaves it, re-arms the runtime slot for the caller that polls.
 
@@ -36,14 +36,14 @@ pub(in crate::hir_codegen) enum FailureTag {
     /// The callee reached a `return`; field 1 holds its result.
     Answered,
     /// A failure left the callee; field 1 is undefined, and the payload is in
-    /// the emplacement its caller handed it.
+    /// the failure record its caller handed it.
     Left,
 }
 
 impl FailureTag {
     /// The constant the tag field carries. Non-zero for [`Self::Left`] because
-    /// a caller branches on "not zero", and a later increment replaces the
-    /// single bit with the dense rank of the class that left.
+    /// a caller branches on "not zero"; which class left is in the record, not
+    /// in the tag.
     fn code(self) -> u64 {
         match self {
             FailureTag::Answered => 0,
@@ -59,9 +59,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .is_some_and(|f| read::function::takes_failure_slot(self, f))
     }
 
-    /// The emplacement **this** function was handed by its own caller, or
+    /// The failure record **this** function was handed by its own caller, or
     /// `None` when its signature takes none.
-    fn current_fn_emplacement(&self) -> Result<Option<Pointer<'ctx>>, CodegenError> {
+    fn given_failure_record(&self) -> Result<Option<Pointer<'ctx>>, CodegenError> {
         let Some(f) = self.current_fn() else {
             return Ok(None);
         };
@@ -73,7 +73,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .map_err(|_| internal_err(msg::TAGGED_RETURN_NOT_A_PAIR))?;
         Ok(Some(downcast::expect_ptr(
             param,
-            "the trailing failure emplacement is a pointer",
+            "the trailing failure record is a pointer",
         )?))
     }
 
@@ -92,15 +92,15 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// whole function, allocated on first use so a frame that calls no fallible
     /// function pays no `alloca`.
     pub(in crate::hir_codegen) fn failure_record(&mut self) -> Result<Pointer<'ctx>, CodegenError> {
-        if let Some(given) = self.current_fn_emplacement()? {
+        if let Some(given) = self.given_failure_record()? {
             return Ok(given);
         }
-        if let Some(slot) = self.state.bindings.failure_emplacement {
+        if let Some(slot) = self.state.bindings.failure_record_slot {
             return Ok(slot.ptr());
         }
         let record = self.failure_record_type();
-        let slot = self.entry_slot(record.into(), labels::LL_FAIL_EMPLACE)?;
-        self.state.bindings.failure_emplacement = Some(slot);
+        let slot = self.entry_slot(record.into(), labels::LL_FAIL_RECORD)?;
+        self.state.bindings.failure_record_slot = Some(slot);
         Ok(slot.ptr())
     }
 

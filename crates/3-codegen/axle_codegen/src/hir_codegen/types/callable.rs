@@ -23,7 +23,7 @@ use crate::error::CodegenError;
 /// How a callable carries a failure, if at all.
 ///
 /// [`Self::Tagged`] is what a function this program compiles takes when
-/// something can leave it: a trailing `ptr` — the emplacement its caller owns
+/// something can leave it: a trailing `ptr` — the failure record its caller owns
 /// and the callee writes the payload into — and a return of `{ i64 tag, T }`,
 /// `tag == 0` meaning `T` is the result. Last for the reason the closure
 /// environment is last: the user parameters keep their LLVM slots, so every
@@ -73,7 +73,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         shape: CallShape,
         fail: FailShape,
     ) -> Result<FnRepr<'ctx>, CodegenError> {
-        // The user parameters, the closure environment, the failure emplacement.
+        // The user parameters, the closure environment, the failure record.
         let mut param_tys = FnParams::with_capacity(params.len() + 2);
         for p in params {
             param_tys.push(self.param_abi_type(p)?);
@@ -120,7 +120,7 @@ mod tests {
 
     use super::*;
 
-    /// The tagged shape adds the emplacement and the pair, and nothing else:
+    /// The tagged shape adds the failure record and the pair, and nothing else:
     /// the user parameters keep their slots, which is what every
     /// param-position stamp rests on.
     #[test]
@@ -139,7 +139,7 @@ mod tests {
         assert_eq!(
             tagged.param_count(),
             plain.param_count() + 1,
-            "the emplacement is one parameter"
+            "the failure record is one parameter"
         );
         assert!(plain.returns().is_none(), "a `void` callee answers nothing");
         assert!(

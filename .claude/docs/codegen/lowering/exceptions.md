@@ -141,7 +141,7 @@ A tagged frame hands its callees the record it was itself given, so a failure it
 only forwards is already where its caller will look and needs no copy; a frame
 given none (the entry point, a coroutine machine, anything the runtime drives)
 keeps one `{ ptr payload, class id }` slot of its own
-(`EmitState::failure_emplacement`, allocated on first need). The arm of a
+(`EmitState::failure_record_slot`, allocated on first need). The arm of a
 failing site loads `(payload, class id)` from it into SSA *before* any `finally`
 or cleanup runs, which is what lets a later failure caught inside that code
 overwrite the record without losing the first.

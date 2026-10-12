@@ -2,7 +2,7 @@
 
 > **STATUS** : the model is being landed, and the page says what is built.
 > **Built**: the escaping set is a mask with dense ranks (`ErrorMask` /
-> `ErrorRanks`); each call site is classified (`CallSiteFacts::escape`); a
+> `ErrorRanks`); a
 > function's signature can carry the failure (`read::function::fail_shape`); the
 > payload travels in the caller-owned **failure record** and the site branches on
 > the tag, with no runtime call on that path; and a `try` whose clauses cover
@@ -199,9 +199,9 @@ that refuses is louder and true.
 The fact first, the transport second:
 
 1. **sema / kernel** — the escaping set as a compact summary per function, and
-   the per-site classification (`cannot raise` / `raises, caught here` /
-   `raises, escapes`). This is pure logic over the call graph the kernel
-   already builds, and it is what the codegen below reads. **Built.**
+   what reaches each `try` from it (`HirTryCatchStmt::rethrow`). This is pure
+   logic over the call graph the kernel already builds, and it is what the
+   codegen below reads. **Built.**
 2. **codegen** — the site's shape: nothing, a test of the tag, or the
    function's own tag return, with the failure record filled by the callee.
    **Built**, except that the dispatch is still a chain of class-id comparisons

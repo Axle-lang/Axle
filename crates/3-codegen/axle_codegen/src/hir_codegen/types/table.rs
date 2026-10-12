@@ -395,7 +395,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         params: &[&HirType],
         fail: FailShape,
     ) -> Result<FnRepr<'ctx>, CodegenError> {
-        // The user parameters and the failure emplacement.
+        // The user parameters and the failure record.
         let mut param_tys = FnParams::with_capacity(params.len() + 1);
         for p in params {
             param_tys.push(self.param_abi_type(p)?);

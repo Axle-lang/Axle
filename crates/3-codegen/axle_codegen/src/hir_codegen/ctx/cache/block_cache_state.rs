@@ -30,7 +30,17 @@ use axle_codegen_kernel::ir::{Block, Instruction, Int, Pointer, Value};
 
 use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 use crate::hir_codegen::ctx::emit_state::HeapPtrSlot;
-use crate::hir_codegen::exceptions::FailureSource;
+
+/// Where a failing site finds what failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FailureSource {
+    /// The runtime's per-thread slot: the callee raised through `__axle_throw`
+    /// and returned normally.
+    RuntimeSlot,
+    /// The frame's failure record: the callee returned the failure tag and wrote
+    /// its payload there, leaving the runtime slot untouched.
+    Record,
+}
 
 /// An unwind arm already emitted for a cleanup set, and what a later site checks
 /// before branching to it.

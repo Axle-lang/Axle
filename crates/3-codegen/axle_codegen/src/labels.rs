@@ -513,7 +513,7 @@ pub const LL_FAIL_VALUE: &str = "fail.value";
 /// The failure record a fallible callee writes its payload into, owned by its
 /// caller. One slot per calling function that was handed none of its own to
 /// forward.
-pub const LL_FAIL_EMPLACE: &str = "fail.emplace";
+pub const LL_FAIL_RECORD: &str = "fail.record";
 /// The payload field of a failure record.
 pub const LL_FAIL_PAYLOAD: &str = "fail.payload";
 /// The class-id field of a failure record.

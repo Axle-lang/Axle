@@ -46,7 +46,7 @@ mod vector_shape;
 mod writes;
 
 pub use access_bytes::AccessBytes;
-pub use call_effect::{CallEffect, EscapePlan, SiteShape, TailPosition};
+pub use call_effect::{CallEffect, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
 pub use closure::{
     Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirClosure, OwnedEnvField,

@@ -116,10 +116,6 @@ pub struct CallEffect {
 // because neither fact means anything in another compilation.
 #[derive(Debug, Clone, Default)]
 pub struct CallSiteFacts {
-    /// What this site does with a failure its callee can leave — the site's
-    /// half of the transport, decided once by `hir_analyses::call_effects` and
-    /// transcribed by codegen.
-    pub escape: EscapePlan,
     /// The owned-local scope-exit cleanups live at this call, and the set they
     /// belong to — the same [`crate::UnwindCleanups`] an allocation or an
     /// `await` carries, so the two carriers of one fact have one shape.
@@ -136,33 +132,6 @@ pub struct CallSiteFacts {
     /// already carries the withheld-announcement verdict, so nothing asks which
     /// pass concluded the bound.
     pub arg_ranges: Vec<ProvenRange>,
-}
-
-/// What a site does with a failure its callee can leave.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum SiteShape {
-    /// Nothing concluded: the site answers as codegen did before the site was
-    /// classified — read the global slot when the callee may raise.
-    #[default]
-    Unstamped,
-    /// The callee cannot raise.
-    CannotRaise,
-    /// The callee raises, and everything it can leave is caught here.
-    CaughtHere,
-    /// The callee raises and something leaves this frame.
-    Escapes,
-    /// The callee is foreign — it raises through the slot, not through a value.
-    Foreign,
-}
-
-/// The site's classification, and the classes it answers for.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct EscapePlan {
-    /// What the site does with a failure its callee can leave.
-    pub shape: SiteShape,
-    /// What the callee can leave, copied from its summary — the ranks the
-    /// handler chain is tested against.
-    pub callee_escapes: crate::ErrorMask,
 }
 
 impl CallEffect {

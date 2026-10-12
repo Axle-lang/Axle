@@ -2,8 +2,8 @@
 //!
 //! Mirrors the facts codegen reads at a `Call` node onto the node itself
 //! (`HirCallExpr.effect`), so codegen reads the field instead of an
-//! external `HirNodeId`-keyed program map or re-deriving the fact. Three
-//! facts are stamped:
+//! external `HirNodeId`-keyed program map or re-deriving the fact. Two
+//! facts are stamped on calls, and one on each `try`:
 //!
 //! - `tail_position`: copied from `tail_call`'s site set (the program map
 //!   stays the source of truth; this is its read-side projection).
@@ -12,10 +12,6 @@
 //!   it. A non-throwing `Function` target with all-by-value-scalar args,
 //!   a side-effect-free builtin, or a pure vector builtin qualifies;
 //!   everything else stays `false`.
-//! - `site.escape`: what this site does with a failure its callee can
-//!   leave. Codegen's post-call lowering reads the shape rather than
-//!   re-deriving "can this callee raise, and does a `try` here catch it"
-//!   from the callee's escaping set and the enclosing `catch` frames.
 //! - `rethrow` on each `try`: whether a class that can reach its dispatch chain
 //!   is left uncovered by every clause. The walk that classifies sites already
 //!   maintains the `catch` frames, so the same descent collects what arrives at
@@ -25,33 +21,33 @@
 //! Entry invariant: `error_numbering`, `tail_call::compute` and
 //! `may_throw::compute` have run (`HirProgram::errors`, `tail_call_sites`,
 //! `may_throw` and every `HirFunction::escapes` populated). Exit
-//! invariant: every `Call` carries its final `effect`.
+//! invariant: every `Call` carries its final `effect` and every `try` its
+//! `rethrow` verdict.
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_hir::expr::{EscapePlan, SiteShape};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
     builtins, ErrorMask, ErrorRanks, FunctionId, HirCallTarget, HirCatchClause, HirExpr,
-    HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
+    HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType, HirTypeDef,
     MethodId, Rethrow, TailPosition, TypeId,
 };
 
-/// Stamp `effect.tail_position`, `effect.preserves_caller_locals` and
-/// `effect.site.escape` on every call.
+/// Stamp `effect.tail_position` and `effect.preserves_caller_locals` on every
+/// call, and `rethrow` on every `try`.
 pub(crate) fn run(program: &mut HirProgram) {
     // Detach every read the visitor makes, so it can hold them as context
     // while mutating `program.functions` through `&mut self`.
     let sites = mem::take(&mut program.tail_call_sites);
     let may_throw = mem::take(&mut program.may_throw);
-    let callees: HashMap<FunctionId, CalleeSummary> = program
+    let callees: HashMap<FunctionId, ErrorMask> = program
         .functions
         .iter()
-        .map(|f| (f.id, CalleeSummary::of(f)))
+        .map(|f| (f.id, f.escapes.clone()))
         .collect();
     let methods = method_targets(program);
-    let ctors = program.ctor_fid_by_class();
+    let ctors = inherited_ctors(program);
     let catch_ranks = catch_ranks(program);
     let handle_ctors = handle_ctors(program);
     let errors = program.errors.clone();
@@ -71,27 +67,6 @@ pub(crate) fn run(program: &mut HirProgram) {
     }
     program.tail_call_sites = sites;
     program.may_throw = may_throw;
-}
-
-/// What classifying a resolved callee needs: whether it can leave a failure,
-/// and whether it raises through the hidden slot rather than through a value.
-struct CalleeSummary {
-    /// The classes its body can let out — the callee's `escapes` mask.
-    escapes: ErrorMask,
-    /// `extern "C"` in either direction: a body-less declaration, or a
-    /// definition whose symbol something outside the program calls. A foreign
-    /// callee cannot honour the value transport, so a site calling one keeps
-    /// the poll whatever its escaping set says.
-    foreign: bool,
-}
-
-impl CalleeSummary {
-    fn of(f: &HirFunction) -> Self {
-        Self {
-            escapes: f.escapes.clone(),
-            foreign: f.is_native || f.c_export,
-        }
-    }
 }
 
 /// The `(class, method) → FunctionId` table, indexed positionally as
@@ -142,6 +117,24 @@ fn catch_ranks(program: &HirProgram) -> HashMap<TypeId, ErrorMask> {
     covered
 }
 
+/// The constructor an allocation of each class runs when its site stamped none:
+/// the class's own, or the nearest ancestor's — the walk codegen's
+/// `resolve_ctor` makes — so a subclass that declares no constructor is not read
+/// as one that runs no body.
+fn inherited_ctors(program: &HirProgram) -> HashMap<TypeId, FunctionId> {
+    let own = program.ctor_fid_by_class();
+    program
+        .types
+        .iter()
+        .filter_map(|(class, _)| {
+            program
+                .base_chain(*class)
+                .find_map(|ancestor| own.get(&ancestor).copied())
+                .map(|ctor| (*class, ctor))
+        })
+        .collect()
+}
+
 /// Each stdlib handle class's nominated native constructor — the body a
 /// `new` of that class runs, which no constructor index names.
 fn handle_ctors(program: &HirProgram) -> HashMap<TypeId, FunctionId> {
@@ -156,37 +149,18 @@ fn handle_ctors(program: &HirProgram) -> HashMap<TypeId, FunctionId> {
         .collect()
 }
 
-/// A site whose callee cannot raise, so codegen neither polls nor branches.
-fn cannot_raise() -> EscapePlan {
-    EscapePlan {
-        shape: SiteShape::CannotRaise,
-        callee_escapes: ErrorMask::default(),
-    }
-}
-
-/// A site whose callee can raise, with the classes unknown — the conservative
-/// answer for a target this pass cannot resolve to a body (a vtable slot, a
-/// link-time import, an Axle function value).
-fn escapes_unnamed() -> EscapePlan {
-    EscapePlan {
-        shape: SiteShape::Escapes,
-        callee_escapes: ErrorMask::unnamed(),
-    }
-}
-
 struct CallEffectPass<'a> {
     tail_sites: &'a HashSet<HirNodeId>,
     may_throw: &'a HashSet<FunctionId>,
-    callees: &'a HashMap<FunctionId, CalleeSummary>,
+    callees: &'a HashMap<FunctionId, ErrorMask>,
     methods: &'a HashMap<(TypeId, MethodId), FunctionId>,
     ctors: &'a HashMap<TypeId, FunctionId>,
     catch_ranks: &'a HashMap<TypeId, ErrorMask>,
     handle_ctors: &'a HashMap<TypeId, FunctionId>,
     errors: &'a ErrorRanks,
-    /// The `catch` frames the cursor sits inside, innermost last — the clauses
-    /// that cover a site written in the `try` body they belong to. Maintained
-    /// as `EdgeScan` maintains its own, so this classification and the taint
-    /// relation cannot disagree about what a `try` catches.
+    /// The `try` bodies the cursor sits inside, innermost last. The same shape
+    /// `EdgeScan` keeps for the taint relation, holding ranks and what has
+    /// arrived so far instead of class ids.
     frames: Vec<CatchFrame>,
 }
 
@@ -198,16 +172,6 @@ struct CatchFrame {
 }
 
 impl CallEffectPass<'_> {
-    /// The union of every enclosing `catch` frame — what a callee's escaping
-    /// set must fit inside to be caught at this site.
-    fn covered_ranks(&self) -> ErrorMask {
-        let mut covered = ErrorMask::default();
-        for frame in &self.frames {
-            covered.union_assign(&frame.covered);
-        }
-        covered
-    }
-
     /// Record what the construct under the cursor can raise: it reaches the
     /// innermost open `try`, or leaves the function when none is open.
     fn raises(&mut self, mask: &ErrorMask) {
@@ -225,12 +189,13 @@ impl CallEffectPass<'_> {
         }
     }
 
-    /// What running a body declared by `callee` can leave; the unnamed escape
-    /// for an id this program holds no summary for.
+    /// What running the body of `callee` can leave; the unnamed escape for an id
+    /// this program holds no summary for.
     fn escapes_of(&self, callee: FunctionId) -> ErrorMask {
         self.callees
             .get(&callee)
-            .map_or_else(ErrorMask::unnamed, |summary| summary.escapes.clone())
+            .cloned()
+            .unwrap_or_else(ErrorMask::unnamed)
     }
 
     /// What the constructor an allocation runs can leave. A site that stamped
@@ -247,7 +212,7 @@ impl CallEffectPass<'_> {
     }
 
     /// The ranks a `try`'s clauses cover — the union over every type of every
-    /// clause of that type's `catch_closure`, so a clause covers its
+    /// clause of the ranks that type covers, so a clause covers its
     /// descendants.
     fn frame_ranks(&self, catches: &[HirCatchClause]) -> ErrorMask {
         let mut frame = ErrorMask::default();
@@ -263,105 +228,95 @@ impl CallEffectPass<'_> {
         frame
     }
 
-    /// Classify one call site's failure.
-    fn classify(&self, target: &HirCallTarget) -> EscapePlan {
-        match target {
-            HirCallTarget::Function(id) => self.resolved(*id),
-            HirCallTarget::Method { class, method } => match self.methods.get(&(*class, *method)) {
-                Some(id) => self.resolved(*id),
-                None => escapes_unnamed(),
-            },
-            HirCallTarget::Constructor(class) => match self.ctors.get(class) {
-                Some(id) => self.resolved(*id),
-                None => escapes_unnamed(),
-            },
-            // A vtable slot or a link-time import names no body this pass can
-            // read, so the classes it can leave are unknown.
-            HirCallTarget::TraitMethod { .. } | HirCallTarget::Import(_) => escapes_unnamed(),
-            // A builtin or a vector op lowers to an intrinsic; neither enters
-            // an Axle body that could raise.
-            HirCallTarget::Builtin(_) | HirCallTarget::VectorBuiltin { .. } => cannot_raise(),
-            HirCallTarget::Indirect(callee) => match &callee.ty {
-                // A value of the C ABI is a bare code address: no frame of its
-                // own and no place to leave an Axle failure.
-                HirType::Function(sig) if sig.abi.is_thin() => cannot_raise(),
-                _ => escapes_unnamed(),
-            },
+    /// What a statement other than a `try` can let out: a `throw` puts its class
+    /// in flight, and `super(...)` runs the base constructor.
+    fn raised_by_statement(&self, kind: &HirStmtKind) -> Option<ErrorMask> {
+        match kind {
+            HirStmtKind::Throw(throw) => Some(self.thrown(throw.thrown_class)),
+            HirStmtKind::SuperCall(call) => Some(
+                call.base_ctor
+                    .map_or_else(ErrorMask::unnamed, |ctor| self.escapes_of(ctor)),
+            ),
+            _ => None,
         }
     }
 
-    /// Classify a call whose target resolved to a body.
-    fn resolved(&self, callee: FunctionId) -> EscapePlan {
-        let Some(summary) = self.callees.get(&callee) else {
-            // An id this program's table does not hold: its body, and so its
-            // escaping set, is unknown.
-            return escapes_unnamed();
-        };
-        if summary.escapes.is_empty() {
-            return cannot_raise();
+    /// What an expression other than a call can let out: an allocation runs a
+    /// constructor, and `await` / `spawn` re-raise or refuse what somebody else
+    /// chose, which no class names.
+    fn raised_by_expression(&self, expr: &HirExpr) -> Option<ErrorMask> {
+        match &expr.kind {
+            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) | HirExprKind::Spawn(_) => {
+                Some(ErrorMask::unnamed())
+            }
+            _ => self.constructed(expr),
         }
-        if summary.foreign {
-            return EscapePlan {
-                shape: SiteShape::Foreign,
-                callee_escapes: summary.escapes.clone(),
-            };
+    }
+
+    /// Walk a `try`, recording the verdict on it.
+    ///
+    /// The body runs inside its clauses; its handlers and its `finally` do not —
+    /// a throw in a handler leaves past the clause that caught it, not back into
+    /// it — so the frame is pushed, popped before the handlers, and the descent
+    /// is by hand for exactly that order. What no clause covers is passed to the
+    /// next `try` out, and when nothing is left the chain has no class to fall
+    /// through on.
+    fn visit_try_catch(&mut self, tc: &mut HirTryCatchStmt) {
+        let covered = self.frame_ranks(&tc.catches);
+        self.frames.push(CatchFrame {
+            covered,
+            inflow: ErrorMask::default(),
+        });
+        self.visit_block(&mut tc.try_block);
+        if let Some(frame) = self.frames.pop() {
+            let uncovered = frame.inflow.difference(&frame.covered);
+            tc.set_rethrow(if uncovered.is_empty() {
+                Rethrow::Never
+            } else {
+                Rethrow::Possible
+            });
+            self.raises(&uncovered);
         }
-        let shape = if summary.escapes.is_subset_of(&self.covered_ranks()) {
-            SiteShape::CaughtHere
-        } else {
-            SiteShape::Escapes
-        };
-        EscapePlan {
-            shape,
-            callee_escapes: summary.escapes.clone(),
+        for clause in tc.catches.iter_mut() {
+            self.visit_block(&mut clause.body);
+        }
+        if let Some(finally_block) = &mut tc.finally_block {
+            self.visit_block(finally_block);
+        }
+    }
+
+    /// What a call through `target` can let out. A target this pass cannot read a
+    /// body for (a vtable slot, a link-time import, an Axle function value) is
+    /// the unnamed escape; an intrinsic and a bare C address raise nothing, the
+    /// latter having no frame of its own to leave an Axle failure in.
+    fn raised_by(&self, target: &HirCallTarget) -> ErrorMask {
+        match target {
+            HirCallTarget::Function(id) => self.escapes_of(*id),
+            HirCallTarget::Method { class, method } => self
+                .methods
+                .get(&(*class, *method))
+                .map_or_else(ErrorMask::unnamed, |id| self.escapes_of(*id)),
+            HirCallTarget::Constructor(class) => self
+                .ctors
+                .get(class)
+                .map_or_else(ErrorMask::unnamed, |id| self.escapes_of(*id)),
+            HirCallTarget::TraitMethod { .. } | HirCallTarget::Import(_) => ErrorMask::unnamed(),
+            HirCallTarget::Builtin(_) | HirCallTarget::VectorBuiltin { .. } => ErrorMask::default(),
+            HirCallTarget::Indirect(callee) => match &callee.ty {
+                HirType::Function(sig) if sig.abi.is_thin() => ErrorMask::default(),
+                _ => ErrorMask::unnamed(),
+            },
         }
     }
 }
 
 impl HirVisitMut for CallEffectPass<'_> {
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
-        // The `try` body runs inside its clauses; its handlers and its
-        // `finally` do not — a throw in a handler leaves past the clause that
-        // caught it, not back into it — so the frame is pushed, popped before
-        // the handlers, and the descent is by hand for exactly that order.
-        match &stmt.kind {
-            HirStmtKind::Throw(throw) => {
-                let thrown = self.thrown(throw.thrown_class);
-                self.raises(&thrown);
-            }
-            HirStmtKind::SuperCall(call) => {
-                let base = call
-                    .base_ctor
-                    .map_or_else(ErrorMask::unnamed, |ctor| self.escapes_of(ctor));
-                self.raises(&base);
-            }
-            _ => {}
+        if let Some(raised) = self.raised_by_statement(&stmt.kind) {
+            self.raises(&raised);
         }
         if let HirStmtKind::TryCatch(tc) = &mut stmt.kind {
-            let covered = self.frame_ranks(&tc.catches);
-            self.frames.push(CatchFrame {
-                covered,
-                inflow: ErrorMask::default(),
-            });
-            self.visit_block(&mut tc.try_block);
-            if let Some(frame) = self.frames.pop() {
-                // What no clause covers is passed to the next `try` out, and
-                // when nothing is left the chain has no class to fall through
-                // on.
-                let uncovered = frame.inflow.difference(&frame.covered);
-                tc.set_rethrow(if uncovered.is_empty() {
-                    Rethrow::Never
-                } else {
-                    Rethrow::Possible
-                });
-                self.raises(&uncovered);
-            }
-            for clause in tc.catches.iter_mut() {
-                self.visit_block(&mut clause.body);
-            }
-            if let Some(finally_block) = &mut tc.finally_block {
-                self.visit_block(finally_block);
-            }
+            self.visit_try_catch(tc);
             return;
         }
         walk_hir_stmt_mut(self, stmt);
@@ -369,15 +324,8 @@ impl HirVisitMut for CallEffectPass<'_> {
 
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         let id = expr.id;
-        let raised = match &expr.kind {
-            HirExprKind::Call(_) => None,
-            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) | HirExprKind::Spawn(_) => {
-                Some(ErrorMask::unnamed())
-            }
-            _ => self.constructed(expr),
-        };
-        if let Some(mask) = raised {
-            self.raises(&mask);
+        if let Some(raised) = self.raised_by_expression(expr) {
+            self.raises(&raised);
         }
         if let HirExprKind::Call(call) = &mut expr.kind {
             if self.tail_sites.contains(&id) {
@@ -385,9 +333,7 @@ impl HirVisitMut for CallEffectPass<'_> {
             }
             call.effect.preserves_caller_locals =
                 preserves_caller_locals(&call.target, &call.args, self.may_throw);
-            let plan = self.classify(&call.target);
-            let raised = plan.callee_escapes.clone();
-            call.effect.site_mut().escape = plan;
+            let raised = self.raised_by(&call.target);
             self.raises(&raised);
         }
         walk_hir_expr_mut(self, expr);
@@ -438,7 +384,7 @@ fn preserves_caller_locals(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+    use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
     use axle_hir::{
         CallEffect, HirCallExpr, HirType, LocalId, MethodId, TypeId, VectorElem, VectorOp,
         VectorShape,
@@ -562,7 +508,7 @@ mod tests {
     struct EmptyTables {
         tail_sites: HashSet<HirNodeId>,
         may_throw: HashSet<FunctionId>,
-        callees: HashMap<FunctionId, CalleeSummary>,
+        callees: HashMap<FunctionId, ErrorMask>,
         methods: HashMap<(TypeId, MethodId), FunctionId>,
         ctors: HashMap<TypeId, FunctionId>,
         catch_ranks: HashMap<TypeId, ErrorMask>,
@@ -607,119 +553,6 @@ mod tests {
         assert_eq!(stamped_tail(&e), TailPosition::No);
     }
 
-    /// Every call site of one function, with its resolved callee name and its
-    /// stamped escape classification.
-    fn call_sites(program: &HirProgram, function: &str) -> Vec<(Option<String>, EscapePlan)> {
-        struct Collect<'p> {
-            program: &'p HirProgram,
-            sites: Vec<(Option<String>, EscapePlan)>,
-        }
-        impl HirVisit for Collect<'_> {
-            fn visit_expr(&mut self, expr: &HirExpr) {
-                if let HirExprKind::Call(call) = &expr.kind {
-                    let callee = self
-                        .program
-                        .resolve_call_fid(&call.target)
-                        .map(|id| self.program.function(id).name.clone());
-                    let plan = call
-                        .effect
-                        .site
-                        .as_ref()
-                        .map_or_else(EscapePlan::default, |facts| facts.escape.clone());
-                    self.sites.push((callee, plan));
-                }
-                walk_hir_expr(self, expr);
-            }
-        }
-        let f = user_fn(program, function);
-        let mut collect = Collect {
-            program,
-            sites: Vec::new(),
-        };
-        walk_hir_block(&mut collect, &f.body);
-        collect.sites
-    }
-
-    /// The escape plan stamped at the call to `callee` in `function`. The
-    /// lookup panics when no such site exists: the site *is* the premise, and a
-    /// test that silently found nothing would prove nothing.
-    fn plan_at(program: &HirProgram, function: &str, callee: &str) -> EscapePlan {
-        call_sites(program, function)
-            .into_iter()
-            .find(|(name, _)| name.as_deref() == Some(callee))
-            .unwrap_or_else(|| panic!("`{function}` must call `{callee}`"))
-            .1
-    }
-
-    const THROWER: &str = "\
-exception Boom : RuntimeException {
-    constructor(m : string) { super(m); }
-}
-fn risky() : i32 ! Boom { throw Boom(\"x\"); }
-fn caught() : i32 {
-    try { return risky(); } catch e : Boom { return 0; }
-}
-fn propagated() : i32 ! Boom { return risky(); }
-";
-
-    #[test]
-    fn test_call_effects_call_inside_a_covering_try_is_caught_here() {
-        let program = analyze_code(THROWER).expect("the fixture compiles");
-        let plan = plan_at(&program, "caught", "risky");
-        assert_eq!(plan.shape, SiteShape::CaughtHere);
-        assert!(
-            !plan.callee_escapes.is_empty(),
-            "the callee's class is carried so the handler chain can be tested"
-        );
-    }
-
-    #[test]
-    fn test_call_effects_call_outside_any_try_escapes() {
-        let program = analyze_code(THROWER).expect("the fixture compiles");
-        let plan = plan_at(&program, "propagated", "risky");
-        assert_eq!(plan.shape, SiteShape::Escapes);
-        assert!(!plan.callee_escapes.is_empty());
-    }
-
-    const CLEAN: &str = "\
-fn pure(x : i32) : i32 {
-    if (x > 0) { return 1; }
-    return 0;
-}
-fn uses() : i32 { return pure(2); }
-";
-
-    #[test]
-    fn test_call_effects_call_to_a_nonthrowing_function_cannot_raise() {
-        let program = analyze_code(CLEAN).expect("the fixture compiles");
-        let plan = plan_at(&program, "uses", "pure");
-        assert_eq!(plan.shape, SiteShape::CannotRaise);
-        assert!(plan.callee_escapes.is_empty());
-    }
-
-    const NATIVE_METHOD: &str = "\
-use std::net::Socket;
-fn link(s : Socket) : i32 ! IOException {
-    s.connect();
-    return 0;
-}
-";
-
-    #[test]
-    fn test_call_effects_native_method_is_foreign() {
-        let program = analyze_code(NATIVE_METHOD).expect("the fixture compiles");
-        let sites = call_sites(&program, "link");
-        assert!(
-            !sites.is_empty(),
-            "`link` must hold the `Socket.connect` site, else the test proves nothing"
-        );
-        assert!(
-            sites
-                .iter()
-                .any(|(_, plan)| plan.shape == SiteShape::Foreign),
-            "a native method raises through the slot, not a value: {sites:?}"
-        );
-    }
     /// The `rethrow` verdict of every `try` in one function, outermost first.
     fn rethrow_verdicts(program: &HirProgram, function: &str) -> Vec<Rethrow> {
         struct Collect(Vec<Rethrow>);
@@ -850,5 +683,65 @@ fn f() : i32 ! Bad {
 ";
         let program = analyze_code(src).expect("the fixture compiles");
         assert_eq!(rethrow_verdicts(&program, "f"), vec![Rethrow::Possible]);
+    }
+    /// A native method raises through the runtime, not through a value, and its
+    /// declared set is still the account of what it can let out.
+    #[test]
+    fn test_rethrow_a_native_method_is_covered_by_the_class_it_declares() {
+        let src = "use std::net::Socket;
+fn f(s : Socket) : i32 {
+    try { s.connect(); return 0; } catch e : IOException { return 1; }
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        assert_eq!(rethrow_verdicts(&program, "f"), vec![Rethrow::Never]);
+    }
+
+    #[test]
+    fn test_rethrow_a_native_method_declaring_another_class_keeps_the_tail() {
+        let src = "use std::net::Socket;
+exception Mine : RuntimeException { constructor(m : string) { super(m); } }
+fn f(s : Socket) : i32 ! IOException {
+    try { s.connect(); return 0; } catch e : Mine { return 1; }
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        assert_eq!(rethrow_verdicts(&program, "f"), vec![Rethrow::Possible]);
+    }
+
+    /// A subclass that declares no constructor runs its ancestor's, so a
+    /// raising ancestor constructor counts at the allocation of the subclass.
+    #[test]
+    fn test_rethrow_a_subclass_runs_the_constructor_it_inherits() {
+        let src = "exception Bad : RuntimeException { constructor(m : string) { super(m); } }
+exception Other : RuntimeException { constructor(m : string) { super(m); } }
+class Base {
+    pub v : i32;
+    constructor(n : i32) ! Bad { if (n < 0) { throw Bad(\"n\"); } self.v = n; }
+}
+class Derived : Base { }
+fn f() : i32 ! Bad {
+    try { let d : Derived = new Derived(1); return d.v; } catch e : Other { return 0; }
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        assert_eq!(rethrow_verdicts(&program, "f"), vec![Rethrow::Possible]);
+    }
+
+    /// The control: the same shape over a constructor that raises nothing.
+    #[test]
+    fn test_rethrow_a_subclass_over_a_quiet_constructor_raises_nothing() {
+        let src = "exception Other : RuntimeException { constructor(m : string) { super(m); } }
+class Base {
+    pub v : i32;
+    constructor(n : i32) { self.v = n; }
+}
+class Derived : Base { }
+fn f() : i32 {
+    try { let d : Derived = new Derived(1); return d.v; } catch e : Other { return 0; }
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        assert_eq!(rethrow_verdicts(&program, "f"), vec![Rethrow::Never]);
     }
 }

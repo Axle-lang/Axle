@@ -63,7 +63,7 @@ After every call to a function the compiler has proven may throw
 makes), the emitted IR carries one of two checks.
 
 A function that can raise **carries the failure in its own return**: it takes
-one extra trailing parameter — the emplacement its caller owns — and returns
+one extra trailing parameter — the failure record its caller owns — and returns
 `{ i64 tag, T }`, the tag alone when it answers nothing. `tag == 0` means it
 returned a result:
 
