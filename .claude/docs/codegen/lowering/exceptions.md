@@ -1,7 +1,23 @@
-# Exceptions lowering — polling MVP + throw/catch + class registration
+# Exceptions lowering — the failure transport, throw/catch + class registration
 
 `hir_codegen/exceptions/` — Axle's try/catch implementation is a
 **polling MVP**, not strict LLVM-EH.
+
+Two transports carry a failure out of a callee, and a function carries one or
+the other, never both:
+
+- **in the value** — a function the failure transport tagged takes a trailing
+  `ptr` (the emplacement its caller owns) and returns `{ i64 tag, T }`, the tag
+  alone when it answers nothing. Its sites branch on that tag.
+- **in the runtime slot** — everything else: a foreign declaration, an exported
+  body, the entry point, a coroutine machine, a constructor, a function
+  reached through a value. Their sites probe `axle_has_exception`.
+
+The tagged frames still arm the slot as well — the two transports run side by
+side so a site may move from one to the other without the ABI moving with it;
+the payload itself still travels in the slot until the sites stop probing for
+it. [`failure-transport.md`](../../errors/failure-transport.md) is the model
+being landed.
 
 ## Why polling
 
@@ -20,7 +36,7 @@ them as string literals.
 |---|---|---|
 | `symbol::THROW` | `__axle_throw` | The single throw entry point: stashes `(ptr, class_id)` into the thread-local slot and returns normally. `fn_name::THROW = "throw"` is the ABI key `abi::resolve_symbol` maps to this symbol (and `InternalRole::Throw` its overridable role) — not a separate runtime façade. |
 | `symbol::NATIVE_THROW` | `axle_native_throw` | Pure `(class_name_ptr, message_ptr)` shape — called from `#[axle_native]` Rust code; the runtime resolves `class_name → class_id` and hands off to `__axle_throw`. |
-| `symbol::HAS_EXCEPTION` | `axle_has_exception` | `i1` poll, emitted after every call inside a may-throw function. |
+| `symbol::HAS_EXCEPTION` | `axle_has_exception` | `i1` probe of the runtime slot — the question a site whose callee raises through the slot asks after a call, and the one a spawn thunk asks before it reads a result. |
 | `symbol::TAKE_EXCEPTION` | `axle_take_exception` | Consume the thread-local exception slot; returns the `ptr` payload (clears both `ptr` and `class_id`). |
 | `symbol::CURRENT_EXCEPTION_CLASS_ID` | `axle_current_exception_class_id` | Read the stashed `class_id` without clearing the slot — feeds the dispatch chain's `i32 == expected_id` compare. |
 | `symbol::UNHANDLED_EXCEPTION` | `axle_unhandled_exception` | Terminal abort: print the class and its `message`, free the arena, `exit(1)`. Emitted by `emit_unwind_terminator` in `main`. The class comes from the registry by id, or — for a native raise the registry could not place — from the name kept at the throw. |
@@ -58,9 +74,73 @@ check (`exception_check.rs`, see
 a throw sema accepts as
 covered must be captured by the matching catch here, and vice versa.
 
-## The polling
+## The signature axis
 
-### Throw
+`read::function::fail_shape(cg, f)` is the one answer both the declaration and
+every call site read:
+
+- **`None`** — the plain signature. Every function a program does not compile
+  the body of, plus the shapes whose signature something outside decides: a
+  native symbol, an `extern "C"` export, the entry point, a coroutine machine,
+  a constructor (called by the allocation path), a destructor (called through a
+  function pointer by the runtime), a function whose address is taken (a
+  dispatch row, a spawn target, a first-class value).
+- **`Tagged`** — the failure transport, for a function that escapes
+  (`HirFunction::escapes` non-empty) and is reached only by a direct call this
+  program emits.
+
+The gate that leads is `call_conv::has_internal_linkage` — the same one
+`is_fastcc_eligible` asks. A relocatable bitcode blob (the stdlib and runtime
+build) is compiled from its own program, so the `address_taken` set it sees is
+not the one a binary linking it computes; shaping a signature there would ship
+a definition whose caller declares another. So the transport is confined to a
+whole-program or split build of one program, and the shipped stdlib bitcode is
+untouched by it.
+
+`types::callable::carry_failure` builds the tagged return —
+`{ i64 tag, T }`, or the bare `i64` when `T` is `void` — and the emplacement
+trails the user parameters for the reason the closure environment does: every
+param-position attribute keeps its slot.
+
+The return *position* is the one thing the pair costs. `return_attrs` states
+`nonnull`, `noundef`, `dereferenceable` and `noalias` about the value a function
+returns, and a tagged declaration has no such value: its return slot holds the
+aggregate. So a tagged function is declared with no return attributes at all
+(`declare.rs`'s `with_return`), and a fallible factory loses the `noalias` its
+fresh allocation had earned. Stating it per field is not something LLVM offers.
+
+Two doors write the tag, and both read the return type the declaration chose:
+`exit/failure.rs::emit_tagged_return(FailureTag::Answered, value)` on the clean
+exit funnel (every `return`, every tail expression, the fall-through
+terminator), and the same with `FailureTag::Left` from
+`unwind::emit_unwind_terminator`, which is the failure exit. Nothing else ends a
+tagged body.
+
+At the site, `expr/calls.rs` appends the emplacement and reads the tag back:
+
+```llvm
+%pair = call { i64, T } @f(args…, ptr %emplace)
+%tag  = extractvalue { i64, T } %pair, 0
+%v    = extractvalue { i64, T } %pair, 1
+%fail = icmp ne i64 %tag, 0
+br i1 %fail, label %dispatch.exc, label %normal.continue
+```
+
+`extractvalue` on a register the call just produced is what the optimiser sees
+through; a tagged call is never marked `tail`, because the emplacement points
+into the calling frame and a tail call would let the callee's frame start where
+that one ends.
+
+**The emplacement is chosen from the site's stamped classification**
+(`CallSiteFacts::escape`): a site whose callee's classes are all caught hands
+the enclosing `try`'s own `value_slot` — the slot the dispatch chain already
+owns; a site that lets a failure leave the frame forwards the emplacement it
+was given; a frame given none (the entry point, an allocation the runtime
+drives) keeps one scratch slot of its own (`EmitState::failure_emplacement`,
+allocated on first need). The payload is not written to it yet — that is the
+half of the transport still riding the slot.
+
+## Throw
 
 `throw Foo(args)` builds the exception object, writes
 `(value_ptr, class_id)` into the active try-scope's slots (when one
@@ -101,17 +181,32 @@ the same object — giving it away there frees it twice. A borrowed parameter an
 a `catch` binding hold no release at all. All three stay `false`, which leaks
 on this path rather than freeing what another owner still has.
 
-### Post-call check
+### The post-call check
 
-After each call to a fn whose `may_throw` is `true`, codegen emits:
+After each call to a fn whose `may_throw` is `true`, codegen emits one of two
+questions — never both:
 
 ```llvm
+; a callee that carries the failure in its return
+%tag  = extractvalue { i64, T } %pair, 0
+%fail = icmp ne i64 %tag, 0
+br i1 %fail, label %dispatch.exc, label %normal.continue
+
+; a callee that raises through the runtime slot
 %has_exc = call i1 @axle_has_exception()
 br i1 %has_exc, label %dispatch.exc, label %normal.continue
 ```
 
+`exceptions/post_call_check.rs` takes the question as an argument
+(`emit_post_call_unwind_check`) and runs the same arm behind either;
+`emit_polled_unwind_check` is the door for the sites whose callee cannot carry
+it — the runtime verbs (`await`, `join`, a timeout), a constructor, a
+dispatch-row body, a spawn target. The two transports agree on the answer for a
+tagged frame, which is what lets the payload stay in the slot while the
+question moves.
+
 Sema's [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md)
-computes `may_throw`; codegen skips the poll for calls proven
+computes `may_throw`; codegen skips the check for calls proven
 non-throwing → zero cost for the normal hot path. The set is built over every
 call shape — a `Call`, the constructor an allocation runs, and the base
 constructor a `super(...)` statement runs — so the poll after `new Derived()`

@@ -31,7 +31,7 @@ use axle_codegen_kernel::widths::Abi64Encoding;
 
 use super::abi64_map::abi64_encoding_of;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::exceptions::emit_post_call_unwind_check;
+use crate::hir_codegen::exceptions::emit_polled_unwind_check;
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::runtime::returned;
 use crate::hir_codegen::ProgramCodegen;
@@ -58,7 +58,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     // The backing (stackful task or state machine) is a run-time fact of the
     // handle table, so one door serves every `Future<T>`.
     let raw_i64 = consume(cg, handle_i64)?;
-    emit_post_call_unwind_check(cg, unwind)?;
+    emit_polled_unwind_check(cg, unwind)?;
 
     narrow_i64_to_hir_type(cg, raw_i64, result_ty)
 }
@@ -150,7 +150,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     let done = Cond::assume(returned::narrow::<Int>(waited, symbol::CORO_WAIT_FOR)?);
     // A refused OS thread handle answers `true` with a raise in flight: poll
     // before the consume edge calls `axle_await` on it.
-    emit_post_call_unwind_check(cg, unwind)?;
+    emit_polled_unwind_check(cg, unwind)?;
 
     let region = CondBranch::open(
         &cg.ir(),
@@ -164,7 +164,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
 
     // ── the handle settled in time: consume it ──────────────────────────────
     let raw = consume(cg, handle)?;
-    emit_post_call_unwind_check(cg, unwind)?;
+    emit_polled_unwind_check(cg, unwind)?;
     let resolved = narrow_i64_to_hir_type(cg, raw, result_ty)?;
     let region = region.otherwise(&cg.ir(), Some(resolved))?;
 
@@ -190,7 +190,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     // or propagates it. The consume edge was already polled before its narrow,
     // so it only reaches here exception-free. Emitted after the join so the φ
     // stays the merge block's first instruction.
-    emit_post_call_unwind_check(cg, unwind)?;
+    emit_polled_unwind_check(cg, unwind)?;
     Ok(joined)
 }
 

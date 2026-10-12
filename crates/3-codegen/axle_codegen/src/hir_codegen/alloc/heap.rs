@@ -279,7 +279,7 @@ fn call_ctor<'ctx, 'hir>(
         // The allocating expression's own unwind edge carries sema's stamped
         // owned-local cleanup list, so a throwing ctor releases the frame's live
         // owned locals on the unwind edge just like a throwing call.
-        exceptions::emit_post_call_unwind_check(cg, unwind)?;
+        exceptions::emit_polled_unwind_check(cg, unwind)?;
     }
     Ok(())
 }

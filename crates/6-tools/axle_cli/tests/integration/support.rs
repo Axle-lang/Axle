@@ -11,10 +11,28 @@ use std::sync::{Mutex, OnceLock};
 use std::{env, process};
 
 use axle_cli::pipeline::{compile_emit_with_opts, AnalysisOutcome, EmitKind, PipelineOptions};
-use axle_codegen::OptLevel;
+use axle_codegen::{labels, OptLevel};
 
 use crate::parallel::PermitGuard;
 use crate::scratch::ScratchExe;
+
+/// Whether one IR line **is** a post-call failure check: the probe of the
+/// runtime slot, or the test of the tag a callee that carries its failure
+/// returns.
+///
+/// The question both transports answer, so a guard on "does this site ask?"
+/// counts both. Each needle is the line that *defines* the check and not the
+/// name it defines, so the branch testing it is not counted beside it — the
+/// two lines a tag site emits are one check.
+pub(crate) fn is_failure_check(line: &str) -> bool {
+    line.contains("call i1 @axle_has_exception")
+        || (line.contains(" = icmp") && line.contains(labels::LL_FAIL_GUARD))
+}
+
+/// The failure checks a whole module carries — see [`is_failure_check`].
+pub(crate) fn failure_checks(ir: &str) -> usize {
+    ir.lines().filter(|line| is_failure_check(line)).count()
+}
 
 pub(crate) fn workspace_root() -> PathBuf {
     // Walk up from this crate's manifest to the ancestor whose Cargo.toml

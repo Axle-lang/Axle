@@ -12,7 +12,7 @@ LLVM exception-handling model (`invoke` / `landingpad` /
 catches dispatch.
 
 **What this page covers:** why polling instead of LLVM EH · how a `throw`
-lowers · the poll after every may-throw call · how a `catch` picks its
+lowers · the check after a may-throw call · how a `catch` picks its
 handler · what `finally` runs on · every runtime symbol the model uses.
 
 ## Why polling
@@ -46,9 +46,8 @@ context :
   thread-local slot via `__axle_throw`, which **returns normally**
   (it does not abort), then terminate the block: `main` calls
   `axle_unhandled_exception()` (print + exit 1) followed by
-  `unreachable`, while any other function returns `undef` of its
-  return type so the caller's post-call poll picks the pending
-  exception up and the chain unwinds frame by frame.
+  `unreachable`, while any other function returns a failure its
+  caller observes, so the chain unwinds frame by frame.
 
 A throw of a **stdlib** exception class on the abort path routes
 through `axle_native_throw(class_name, message)` instead — the class
@@ -57,29 +56,48 @@ the runtime resolves the class id from its name registry — the stdlib
 module and the user program assign different local `TypeId`s to the
 same class, and the name lookup canonicalises across that boundary.
 
-## Post-call poll
+## The check after a call
 
 After every call to a function the compiler has proven may throw
 (through its declared `!` error set or an uncaught throwing call it
-makes), the emitted IR includes a poll :
+makes), the emitted IR carries one of two checks.
+
+A function that can raise **carries the failure in its own return**: it takes
+one extra trailing parameter — the emplacement its caller owns — and returns
+`{ i64 tag, T }`, the tag alone when it answers nothing. `tag == 0` means it
+returned a result:
+
+```llvm
+%pair = call { i64, T } @f(args…, ptr %emplace)
+%tag  = extractvalue { i64, T } %pair, 0
+%v    = extractvalue { i64, T } %pair, 1
+%fail = icmp ne i64 %tag, 0
+br i1 %fail, label %dispatch.exc, label %normal.continue
+```
+
+The other shapes — a native or `extern "C"` callee, the entry point, a
+coroutine machine, a constructor, a function reached through a value — keep
+the plain signature and raise through a runtime slot, so their sites probe it:
 
 ```llvm
 %has_exc = call i1 @axle_has_exception()
 br i1 %has_exc, label %dispatch.exc, label %normal.continue
 ```
 
-If `has_exc` is true, control jumps to the enclosing try-scope's
-dispatch block (after reading the class id and taking the exception
-into SSA), or — with no try-scope active — runs the cleanup chain
-and propagates outward. Calls to fns proven non-throwing skip the
-poll entirely — zero hot-path cost for the common case.
+Both questions open the same arm. If it fires, control jumps to the enclosing
+try-scope's dispatch block (after reading the class id and taking the exception
+into SSA), or — with no try-scope active — runs the cleanup chain and
+propagates outward. Calls to fns proven non-throwing carry no check at all —
+zero hot-path cost for the common case.
 
 The unwind edge is tagged with a cold branch weight (≈ 1 / 2000) so
 LLVM's block layout pushes the propagation path off the hot path.
 `axle_has_exception` carries `nounwind`, which lets LLVM drop the
-unwind tables around the poll. The poll itself is one load + one
+unwind tables around the probe. The probe itself is one load + one
 branch on the hot path (predicted false forever when nothing
-throws). It carries no `memory(read)` effect — which would let LLVM fold
+throws); the tag test is one compare on a register the call just
+produced, which the optimiser folds away once the callee is inlined. It
+carries no `memory(read)` effect — which would let LLVM fold
 the load across consecutive call sites — because the runtime-function table
 names a signature and nothing else: `axle_has_exception` is declared with no
 memory-effect annotation.
@@ -159,7 +177,7 @@ compiler never types them as inline string literals.
 |---|---|
 | `__axle_throw` | `(value_ptr, class_id)` — stashes the payload + class id into the thread-local exception slots and **returns normally**. No abort, no print. |
 | `axle_native_throw` | `(class_name_ptr, message_ptr)` — called from Rust-side native code and from the stdlib-exception abort path. The runtime resolves `class_name → class_id` and hands off to `__axle_throw`. |
-| `axle_has_exception` | `i1` poll, emitted after every call inside a may-throw function. |
+| `axle_has_exception` | `i1` probe of the runtime slot, emitted after a call whose callee raises through that slot rather than in its return. |
 | `axle_current_exception_class_id` | `i32` — reads the pending exception's class id **without clearing** the slot. The dispatch chain compares against it before committing to a handler. |
 | `axle_take_exception` | Consumes the thread-local slot ; returns the `ptr` payload and clears both slots so a call inside the handler (or a `finally`) doesn't re-observe the same exception. |
 | `axle_unhandled_exception` | diverging — terminal abort (print + exit 1), emitted on the no-catch path of `main`. |

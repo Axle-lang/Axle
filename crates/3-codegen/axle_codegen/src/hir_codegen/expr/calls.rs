@@ -5,16 +5,25 @@
 //! each is what [`exceptions::emit_post_call_unwind_check`] is gated on: the
 //! **callee id**, for a target that resolves to a declaration, and the callee's
 //! **ABI**, for one that is a function value. A callee `may_throw` proved clean
-//! carries no poll, and neither does a bare C address, which cannot leave an
-//! Axle exception at all.
+//! carries no check at all, and neither does a bare C address, which cannot
+//! leave an Axle exception.
+//!
+//! What that check *tests* is the other stamped fact: a callee whose signature
+//! carries the failure returns the tag that says so, and the site branches on
+//! it, while a site whose callee raises through the runtime slot — a foreign
+//! declaration, the one shape that cannot honour the transport — probes that
+//! slot. The site also hands the callee the emplacement its failure will be
+//! written to, which [`emplacement`] picks from the same classification.
 
 use std::mem;
 
+use axle_hir::expr::SiteShape;
 use axle_hir::{CallEffect, FunctionId, HirCallTarget, HirExpr, HirType, TailPosition};
 
 use axle_codegen_kernel::calls::Callee;
+use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{CallSite, Function, Value};
+use axle_codegen_kernel::ir::{Function, Int, Pointer, Value};
 
 use super::{allocation, args, builtins, exceptions, trait_dispatch, ProgramCodegen};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
@@ -23,6 +32,7 @@ use crate::hir_codegen::optimization::attrs::call_conv;
 use crate::hir_codegen::read::function;
 use crate::hir_codegen::types::FailShape;
 use crate::hir_codegen::{ops, vector_builtins};
+use crate::labels;
 use crate::labels::{LL_CALL, LL_FNVAL_CODE, LL_FNVAL_ENV};
 
 pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
@@ -94,8 +104,8 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
     }
 }
 
-/// Emit a call to a resolved declaration, and the post-call poll unless sema
-/// proved the callee cannot leave an exception.
+/// Emit a call to a resolved declaration, with the emplacement a fallible
+/// callee takes and the check that follows it.
 fn lower_llvm_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fn_val: Function<'ctx>,
@@ -104,7 +114,11 @@ fn lower_llvm_call<'ctx, 'hir>(
     callee: FunctionId,
     effect: &CallEffect,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
+    let fail = function::fail_shape_of(cg, callee);
+    let mut lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
+    if fail == FailShape::Tagged {
+        lowered.push(emplacement(cg, effect)?);
+    }
     // The callee marks the arena cursor at its entry, so the bump slot the fast
     // path holds must reach the global before the call; it may then swap the
     // active chunk or rewind to its own mark, so the slots are refilled after.
@@ -115,30 +129,97 @@ fn lower_llvm_call<'ctx, 'hir>(
     // (tail-position Return + by-value-scalar args). It permits (not forces)
     // tail-call optimisation; `musttail` is left for a pass that can verify ABI
     // match. Read off the call node's stamped `effect`.
-    if matches!(effect.tail_position, TailPosition::Tail) {
+    //
+    // A tagged callee is never tail-marked: the emplacement points into this
+    // frame, and a tail call lets the callee's own frame start where this one
+    // ends — the pointer would then name memory the callee is free to reuse.
+    if matches!(effect.tail_position, TailPosition::Tail) && fail == FailShape::None {
         site.mark_tail_call();
     }
     // Mirror the declaration's calling convention (`functions::declare`): the
     // same `is_fastcc_eligible` predicate gates both sides, so a fastcc callee
     // is fastcc here and an ineligible one stays `ccc`.
     call_conv::apply_to_call_site(cg, site, callee);
-    let result = call_result(cg, site, result_ty)?;
-    // Polling-model propagation: the callee may have stashed an exception and
-    // returned `undef`, so a site that can observe it needs the check. Sema's
-    // `may_throw` proves which callees never propagate one.
+    let raw = downcast::call_site_basic(site);
+    let tag = match (fail, raw) {
+        (FailShape::Tagged, Some(value)) => Some(failure_tag(cg, value)?),
+        _ => None,
+    };
+    let result = call_result(cg, raw, result_ty, fail)?;
     if cg.callee_may_throw(callee) {
-        exceptions::emit_post_call_unwind_check(cg, effect.unwind_replay())?;
+        match tag {
+            // A callee that carries the failure in its return needs no probe:
+            // the tag says the same thing, one instruction away, and the
+            // optimiser can see it.
+            Some(tag) => {
+                let raised = cg.ir().int_compare(
+                    IntCmp::Ne,
+                    tag,
+                    cg.ir().const_u64(0),
+                    labels::LL_FAIL_GUARD,
+                )?;
+                exceptions::emit_post_call_unwind_check(cg, effect.unwind_replay(), raised)?;
+            }
+            // A callee that raises through the runtime slot — foreign, so it
+            // cannot honour the transport — keeps the probe.
+            None => exceptions::emit_polled_unwind_check(cg, effect.unwind_replay())?,
+        }
     }
     Ok(result)
+}
+
+/// The emplacement a tagged callee is handed — the caller-owned storage its
+/// failure payload goes to.
+///
+/// Sema classified the site: one whose callee's classes are all caught here
+/// hands the enclosing `try`'s own slot, which the dispatch chain already
+/// owns; one that lets a failure leave this frame forwards the emplacement it
+/// was given, and a frame that was given none — the entry point, a frame the
+/// runtime drives — keeps one of its own.
+fn emplacement<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    effect: &CallEffect,
+) -> Result<Pointer<'ctx>, CodegenError> {
+    let caught_here = effect
+        .site
+        .as_ref()
+        .is_some_and(|facts| facts.escape.shape == SiteShape::CaughtHere);
+    if caught_here {
+        if let Some(scope) = cg.state.scopes.try_catch_stack.last().copied() {
+            return Ok(scope.value_slot.ptr());
+        }
+    }
+    match cg.current_fn_emplacement()? {
+        Some(slot) => Ok(slot),
+        None => cg.failure_scratch(),
+    }
+}
+
+/// The tag field of a tagged callee's return — the whole value when the callee
+/// answers with nothing else.
+fn failure_tag<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    raw: Value<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
+    let tag = match raw.as_struct() {
+        Some(pair) => cg.ir().extract_field(pair, 0, labels::LL_FAIL_TAG)?,
+        None => raw,
+    };
+    Ok(downcast::expect_int(
+        tag,
+        "the failure tag is an integer — the signature declares it i64",
+    )?)
 }
 
 /// Lower a call through a function value, invoked with the LLVM signature its
 /// stamped `FunctionSig` gives.
 ///
-/// That same signature carries the ABI the poll is gated on: a thin value is a
-/// bare C code address, which has no frame and no thread-local to leave a
-/// pending Axle exception in. A fat (Axle) value may hold a closure that throws,
-/// and no callee id exists to classify it by.
+/// That same signature decides the check: a thin value is a bare C code
+/// address, which has no frame and no thread-local to leave a pending Axle
+/// exception in. A fat (Axle) value may hold a closure that throws, and no
+/// callee id exists to classify it by — and a value-called function is one
+/// whose address is taken, so its signature never carries the failure
+/// transport either.
 fn lower_indirect_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     callee: &HirExpr,
@@ -176,9 +257,10 @@ fn lower_indirect_call<'ctx, 'hir>(
     let site = cg
         .ir()
         .call_through(fn_ty, callee_value, &lowered, LL_CALL)?;
-    let result = call_result(cg, site, result_ty)?;
+    let raw = downcast::call_site_basic(site);
+    let result = call_result(cg, raw, result_ty, FailShape::None)?;
     if !sig.abi.is_thin() {
-        exceptions::emit_post_call_unwind_check(cg, effect.unwind_replay())?;
+        exceptions::emit_polled_unwind_check(cg, effect.unwind_replay())?;
     }
     Ok(result)
 }
@@ -189,16 +271,33 @@ fn lower_indirect_call<'ctx, 'hir>(
 /// the surrounding expression still has a value. A void callee where HIR
 /// expected a non-Unit return is a sema bug: reported, rather than papered over
 /// with a zero the LLVM verifier may or may not catch downstream.
+///
+/// A tagged callee's LLVM result is the pair, so the value HIR expects is its
+/// second field — `tag == 0` is what makes it a result at all, and the caller
+/// has branched on the tag before it reads one.
 fn call_result<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    site: CallSite<'ctx>,
+    raw: Option<Value<'ctx>>,
     result_ty: &HirType,
+    fail: FailShape,
 ) -> Result<Value<'ctx>, CodegenError> {
-    match (downcast::call_site_basic(site), result_ty) {
-        (Some(value), _) => Ok(value),
-        (None, HirType::Unit) => Ok(cg.unit_placeholder()),
-        (None, _) => Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
+    let Some(raw) = raw else {
+        return match result_ty {
+            HirType::Unit => Ok(cg.unit_placeholder()),
+            _ => Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
+        };
+    };
+    if fail == FailShape::Tagged {
+        return match raw.as_struct() {
+            Some(pair) => Ok(cg.ir().extract_field(pair, 1, labels::LL_FAIL_VALUE)?),
+            // `void ! E`: the return is the tag alone, and HIR expects no value.
+            None => match result_ty {
+                HirType::Unit => Ok(cg.unit_placeholder()),
+                _ => Err(internal_err(msg::TAGGED_RETURN_NOT_A_PAIR)),
+            },
+        };
     }
+    Ok(raw)
 }
 
 #[cfg(test)]

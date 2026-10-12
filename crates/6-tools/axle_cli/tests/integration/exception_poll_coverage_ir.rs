@@ -1,39 +1,42 @@
 //! IR-text guard: a call into a function whose exceptions are all caught where
-//! it is written emits no `axle_has_exception` poll in **its** caller.
+//! it is written emits no failure check in **its** caller.
 //!
 //! `may_throw` propagates along the sites that let an exception out, not along
 //! the plain call edges: a `try` that handles the whole `!` set of the call it
 //! wraps leaves nothing for the enclosing function to answer for, so that
-//! function is clean and its own callers pay no poll.
+//! function is clean and its own callers pay no check.
 //!
-//! Both halves are asserted on one program. Inside the wrapper the poll must
+//! Both halves are asserted on one program. Inside the wrapper the check must
 //! **stay** — it is the mechanism the `catch` dispatches on — while at the call
 //! *into* the wrapper it must be gone. A guard asserting only the second would
-//! pass on a compiler that emitted no poll anywhere.
+//! pass on a compiler that emitted no check anywhere.
 //!
-//! Read on the **raw** module: the poll is codegen's, and the `-O1` pipeline
+//! Read on the **raw** module: the check is codegen's, and the `-O1` pipeline
 //! would erase or duplicate it before the count meant anything.
 
 use axle_codegen::OptLevel;
 
-use super::support::{emit_ir_raw, workspace_root};
+use super::support::{emit_ir_raw, is_failure_check, workspace_root};
 
 const FULLY_CAUGHT: &str = "tests/samples/compile_pass/exceptions/caught_call_marks_no_caller.axle";
 const PARTLY_CAUGHT: &str =
     "tests/samples/compile_pass/exceptions/caught_call_of_one_error_marks_the_caller.axle";
 
-/// The `axle_has_exception` polls inside one function of the raw module.
-fn polls_in(ir: &str, function: &str) -> usize {
+/// The failure checks inside one function of the raw module — a probe of the
+/// runtime slot, or the test of the tag a callee carrying the failure returns.
+/// Which one a site asks is the transport's business; *whether* it asks is this
+/// guard's, so both count (see [`is_failure_check`]).
+fn checks_in(ir: &str, function: &str) -> usize {
     let mut inside = false;
-    let mut polls = 0;
+    let mut checks = 0;
     for line in ir.lines() {
         if line.starts_with("define ") {
             inside = line.contains(&format!("@{function}("));
-        } else if inside && line.contains("call i1 @axle_has_exception") {
-            polls += 1;
+        } else if inside && is_failure_check(line) {
+            checks += 1;
         }
     }
-    polls
+    checks
 }
 
 fn raw(sample: &str) -> String {
@@ -42,32 +45,32 @@ fn raw(sample: &str) -> String {
 }
 
 #[test]
-fn a_fully_caught_call_leaves_the_caller_poll_free() {
+fn a_fully_caught_call_leaves_the_caller_check_free() {
     let ir = raw(FULLY_CAUGHT);
     assert_eq!(
-        polls_in(&ir, "swallows"),
+        checks_in(&ir, "swallows"),
         1,
-        "the wrapper still polls: that poll is what its `catch` dispatches on"
+        "the wrapper still asks: that question is what its `catch` dispatches on"
     );
     assert!(
         ir.contains("@swallows("),
         "the caller must actually call the wrapper, or the guard proves nothing"
     );
     assert_eq!(
-        polls_in(&ir, "caller"),
+        checks_in(&ir, "caller"),
         0,
         "everything the wrapper can raise is caught inside it, so the call into \
-         it has nothing to poll for"
+         it has nothing to ask about"
     );
 }
 
 #[test]
-fn a_partly_caught_call_keeps_the_callers_poll() {
+fn a_partly_caught_call_keeps_the_callers_check() {
     let ir = raw(PARTLY_CAUGHT);
     assert!(
-        polls_in(&ir, "caller") > 0,
-        "an exception the wrapper lets out must keep the poll at the call into \
-         it — without this half, a guard asserting 0 polls would also pass on a \
+        checks_in(&ir, "caller") > 0,
+        "an exception the wrapper lets out must keep the check at the call into \
+         it — without this half, a guard asserting 0 checks would also pass on a \
          compiler that never emits one"
     );
 }

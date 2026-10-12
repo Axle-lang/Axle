@@ -108,6 +108,14 @@ exists to answer. `nullable_boxes` is read over the whole module on purpose: it
 counts a *type*, and a `{ i1, i64 }` in a signature is a box that crosses the ABI
 whether or not this module ever builds one.
 
+`exception_polls` is the narrowest of the three, and says so in its name: it
+counts the `axle_has_exception` probe, which is the question a site asks when
+its callee raises through the runtime slot. A callee that carries the failure in
+its own return is asked about by a tag test instead, so a module compiled
+whole-program can answer `0` here and still ask at every site —
+[`../codegen/lowering/exceptions.md`](../codegen/lowering/exceptions.md) has the
+two transports.
+
 ## `axle_trace` — the path the compiler took
 
 The profiler's ordered samples joined to the journal's verdicts, per pass:

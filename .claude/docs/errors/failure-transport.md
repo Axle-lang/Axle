@@ -1,11 +1,15 @@
 # Failure transport — what carries an exception between two functions
 
-> **STATUS** : **SPEC ONLY**. Nothing here is built. The transport in force is
-> the **polling** one: `throw` writes a per-thread hidden slot and returns
-> normally, and every call site of a callee that may raise reads that slot —
+> **STATUS** : the model is being landed, and the page says what is built.
+> **The fact is in**: the escaping set is a mask with dense ranks
+> (`ErrorMask` / `ErrorRanks`), each call site is classified
+> (`CallSiteFacts::escape`), and a function's signature can carry the failure
+> (`read::function::fail_shape`). **The transport in force is still the polling
+> one** — `throw` writes a per-thread hidden slot and returns normally, and a
+> site whose callee raises through that slot reads it. A *tagged* frame arms
+> that slot **and** returns the pair, so both transports run side by side:
 > [`../codegen/lowering/exceptions.md`](../codegen/lowering/exceptions.md) is
-> the contract for what ships. This page is the design for replacing that
-> transport, and it changes **nothing** a program can observe.
+> the contract for what ships. Nothing here changes what a program can observe.
 
 ## The question
 
@@ -53,7 +57,35 @@ Two consequences, both structural:
   hot path by ordinary constant propagation. That is the point: not a cheaper
   guard, but a guard that stops existing.
 
-### 2. A handler is chosen by a dense tag, not by a runtime lookup
+### 2. Which functions carry it, and which cannot
+
+The transport is a *signature* decision, so it reaches exactly the functions
+whose signature this program decides and whose callers can hand over an
+emplacement. Everything else keeps the plain signature, and a caller of one
+polls the slot as today:
+
+| the function | why not |
+|---|---|
+| a **native** symbol the linker resolves | the signature is the C library's |
+| an **`extern "C"` export** | something outside the program calls it, with no slot to fill |
+| the **entry point** | the C runtime decides its signature; its unhandled path is the abort |
+| a **coroutine machine** | the reactor calls it through a function pointer |
+| a **constructor** | the allocation path calls it, before the object exists |
+| a **destructor** | the runtime invokes it through a function pointer |
+| a **first-class value** — a dispatch row, a spawn target, a lifted lambda | reached through the fat-pointer ABI, which has no slot for one |
+
+…and, above all of them, the **linkage gate**: a relocatable bitcode blob (the
+stdlib and runtime build) is compiled from its own program, so the
+`address_taken` set it sees is not the one a binary linking it computes.
+Shaping a signature there would ship a definition whose caller declares
+another one — undefined behaviour, not a diagnostic. So a blob never carries
+the transport, and the shipped stdlib keeps the plain ABI.
+
+Both sides — the definition and every call site — read one predicate
+(`read::function::fail_shape`), for the reason the `fastcc` decision does: a
+signature two places disagree about is a crash, not a compile error.
+
+### 3. A handler is chosen by a dense tag, not by a runtime lookup
 
 At the front end a `throw E` / `! E` / `catch e : E` is an **effect and a
 name**; the class hierarchy is not the mechanism, it is only the answer to one
@@ -67,8 +99,7 @@ order the source wrote, resolved statically. What follows: no class id searched
 at run time, no dispatch table to register at startup, no vtable. Selecting a
 handler is a comparison of small integers.
 
-### 3. Every dynamic case carries its failure with its carrier
-
+### 4. Every dynamic case carries its failure with its carrier
 Three shapes cannot be resolved statically. None of them needs a global:
 
 | shape | carrier |
@@ -77,7 +108,7 @@ Three shapes cannot be resolved statically. None of them needs a global:
 | a **coroutine** that suspends inside a `try` | its frame, exactly like a local. Nothing is saved at a park and nothing restored at a resume, because there is no per-thread state to keep in step |
 | a **C frame** between the throw and the handler | nothing — and that is the rule, see below |
 
-### 4. The boundary rule is where the model gets *safer*, not less capable
+### 5. The boundary rule is where the model gets *safer*, not less capable
 
 C code cannot carry an Axle failure. So a failure **does not cross a C frame**:
 a `throw` that would leave an Axle callback by unwinding through the C code
@@ -103,9 +134,12 @@ that refuses is louder and true.
 ## What it reuses, deliberately
 
 - **The escaping set** is already computed, and already computed as *what
-  escapes* rather than *what the body mentions* (`hir_analyses::effects::may_throw`).
-  The chantier changes its representation (bitmask + summary) and stops
-  recomputing it whole-program.
+  escapes* rather than *what the body mentions*
+  (`hir_analyses::effects::may_throw`): both halves read the body's own `catch`
+  frames — a site whose `catch` covers everything its callee can leave
+  propagates nothing, and a `throw` no enclosing clause answers is the only one
+  that seeds. The chantier changes its representation (bitmask + summary) and
+  stops recomputing it whole-program.
 - **The per-site cleanup** is already stamped: `UnwindEdge` / `UnwindReplay`
   name the releases a site must run when a failure leaves it, and `fault_lower`
   already retargets bounded accesses. Those statements become the blocks the
@@ -162,11 +196,15 @@ The fact first, the transport second:
 1. **sema / kernel** — the escaping set as a compact summary per function, and
    the per-site classification (`cannot raise` / `raises, caught here` /
    `raises, escapes`). This is pure logic over the call graph the kernel
-   already builds, and it is what the codegen below reads.
+   already builds, and it is what the codegen below reads. **Built.**
 2. **codegen** — the site's shape: nothing, a `switch` on the tag, or the
    function's own tag return. The failure slot is filled by the callee.
+   **Half built**: the signature axis and the emplacement exist, the site
+   branches on the tag; the callee does not write the payload into the
+   emplacement yet, and the dispatch is still the `i32 ==` chain rather than a
+   `switch` — so the payload still rides the slot.
 3. **boundary and dynamic carriers** — the C-frame abort, the task record, the
-   coroutine frame.
+   coroutine frame. **Not started.**
 
 Every step's guard is a sample that **compiles and runs**: a convention
 mismatch does not show up in the IR, it shows up as a crash.
@@ -174,7 +212,7 @@ mismatch does not show up in the IR, it shows up as a crash.
 ## See also
 
 - [`../language/exceptions.md`](../language/exceptions.md) — the surface: `!` sets, `throw`, `catch`, `finally`
-- [`../codegen/lowering/exceptions.md`](../codegen/lowering/exceptions.md) — the transport in force (polling), and its poll
+- [`../codegen/lowering/exceptions.md`](../codegen/lowering/exceptions.md) — the transport in force, and its two questions
 - [`../sema/analyses/effects.md`](../sema/analyses/effects.md) — `may_throw`, the fact this page's model is built on
 - [`catalogue.md`](catalogue.md) — the diagnostics that refuse a bad `!` set (E0005, E0001)
 - [`.claude/roadmap/features.md`](../../roadmap/features.md) — `§263`, the entry that carries this chantier

@@ -69,6 +69,23 @@ use super::resolve::{
     DtorIndex, FunctionIndex,
 };
 
+/// Whether a `throw` of `class` is answered by one of the `catch` frames the
+/// statement sits inside.
+///
+/// The `throw` side of the question [`EdgeScan::note_site`] asks of a callee's
+/// `!` set, read off the **same** frames: a `try` the body writes around its
+/// own `throw` leaves nothing behind, and the two halves of one body cannot
+/// disagree about what it answers for. Polymorphic in the same direction — an
+/// ancestor in a frame covers a descendant throw, never the converse.
+///
+/// A `throw` naming no class cannot be covered: no frame can be shown to hold a
+/// class the program did not resolve.
+fn throw_is_covered(program: &HirProgram, class: TypeId, frames: &[HashSet<TypeId>]) -> bool {
+    frames
+        .iter()
+        .any(|frame| program.base_chain(class).any(|id| frame.contains(&id)))
+}
+
 /// How a vtable slot is treated.
 #[derive(Debug)]
 pub enum TraitPolicy<'a> {
@@ -153,6 +170,15 @@ pub struct CallSites {
     /// can have covered. A callee reached at both a covered and an uncovered
     /// site lands in both sets, which reads correctly: the uncovered one taints.
     pub covered: Vec<HashSet<FunctionId>>,
+    /// Per caller node, the class of each `throw` its body can actually **let
+    /// out** — the ones no enclosing `catch` answers, `None` for a statement
+    /// naming no class.
+    ///
+    /// The `throw` half of what `tainting` carries for sites, and the same
+    /// question: a body that raises inside its own `try` has already answered
+    /// for that class, and reading the statement alone would charge the body —
+    /// and, through it, every caller — for an exception that never leaves.
+    pub escaping_throws: Vec<Vec<Option<TypeId>>>,
     /// The class → constructor index the edges were resolved through, handed
     /// on so a per-site reader resolves `new T(...)` by the same one.
     pub ctors: CtorIndex,
@@ -191,6 +217,7 @@ pub fn build(
     let mut unresolved: Vec<Vec<CallEdge>> = vec![Vec::new(); program.functions.len()];
     let mut tainting: Vec<HashSet<FunctionId>> = vec![HashSet::new(); program.functions.len()];
     let mut covered: Vec<HashSet<FunctionId>> = vec![HashSet::new(); program.functions.len()];
+    let mut escaping_throws: Vec<Vec<Option<TypeId>>> = vec![Vec::new(); program.functions.len()];
     for (caller, f) in program.functions.iter().enumerate() {
         let mut scan = EdgeScan {
             program,
@@ -208,6 +235,7 @@ pub fn build(
             frames: Vec::new(),
             tainting: HashSet::new(),
             covered: HashSet::new(),
+            escaping_throws: Vec::new(),
         };
         walk_hir_block(&mut scan, &f.body);
         for callee in mem::take(&mut scan.callees) {
@@ -233,12 +261,16 @@ pub fn build(
         if let Some(slot) = covered.get_mut(caller) {
             *slot = mem::take(&mut scan.covered);
         }
+        if let Some(slot) = escaping_throws.get_mut(caller) {
+            *slot = mem::take(&mut scan.escaping_throws);
+        }
     }
     Ok(CallSites {
         graph,
         unresolved,
         tainting,
         covered,
+        escaping_throws,
         ctors,
         dtors,
     })
@@ -271,6 +303,9 @@ struct EdgeScan<'a> {
     tainting: HashSet<FunctionId>,
     /// The callees reached at a site that does catch it.
     covered: HashSet<FunctionId>,
+    /// The classes this body's own `throw`s can let out — see
+    /// [`CallSites::escaping_throws`].
+    escaping_throws: Vec<Option<TypeId>>,
 }
 
 impl EdgeScan<'_> {
@@ -396,6 +431,17 @@ impl EdgeScan<'_> {
 
 impl HirVisit for EdgeScan<'_> {
     fn visit_stmt(&mut self, s: &HirStmt) {
+        // A `throw` is a raise of this body, like a call is — and it is read
+        // through the frames below for the same reason a site is: one this
+        // body's own `try` answers never leaves it.
+        if let HirStmtKind::Throw(t) = &s.kind {
+            if !t
+                .thrown_class
+                .is_some_and(|class| throw_is_covered(self.program, class, &self.frames))
+            {
+                self.escaping_throws.push(t.thrown_class);
+            }
+        }
         // The `try` body runs inside its clauses; its handlers do not — a
         // throw inside `catch e : IOException` leaves past the clause that
         // caught it, not back into it — so the frame is pushed, popped before

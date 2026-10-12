@@ -8,7 +8,9 @@
 //! - it is bodyless (`extern "C"`, native) or `async` and declares a non-empty
 //!   `throws` — a function with a body is classified by the body alone, since
 //!   `fault_lower` can remove its last throw site;
-//! - its body contains a `HirStmtKind::Throw`;
+//! - its body contains a `throw` no enclosing `catch` answers — the statement
+//!   is read through the same `catch` frames the call half reads, so a `try`
+//!   the body writes around its own raise leaves nothing behind;
 //! - its body contains `await` / `.timeout(ms)` — a dynamically chosen
 //!   exception re-raised on the awaiting thread — or a `spawn` / `Thread::run`,
 //!   whose launch door raises when the platform refuses the stack or thread;
@@ -22,9 +24,12 @@
 //!
 //! ## What reads it
 //!
-//! Codegen's `emit_post_call_unwind_check` skips the `axle_has_exception` poll
-//! for a clean callee, so the common case — arithmetic helpers, accessors, pure
-//! utilities — pays no load.
+//! Codegen's post-call lowering skips the failure check for a clean callee, so
+//! the common case — arithmetic helpers, accessors, pure utilities — pays
+//! nothing. The same flag decides whether a callee's signature can carry the
+//! failure at all (`read::function::fail_shape`), so an over-charge is paid
+//! twice: a dead check at every site, and the wider ABI on a function that
+//! cannot raise.
 //!
 //! ## Conservative edges
 //!
@@ -42,10 +47,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
-    ErrorMask, FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
-    HirType, TypeId,
+    ErrorMask, FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram, HirType, TypeId,
 };
 
 use axle_hir_facts::call::edge::CallEdge;
@@ -105,8 +109,11 @@ pub(crate) fn compute(program: &mut HirProgram) {
         } else {
             &[]
         };
-        for thrown in local
-            .thrown
+        // The `throw`s the shared walk judged able to leave this body, then the
+        // classes a bodyless signature declares — the two ways a raise is named.
+        let escaping: &[Option<TypeId>] =
+            sites.escaping_throws.get(node).map_or(&[], Vec::as_slice);
+        for thrown in escaping
             .iter()
             .copied()
             .chain(declared.iter().map(|thrown| thrown.peel_class_id()))
@@ -198,9 +205,8 @@ fn declares_only_by_signature(f: &HirFunction) -> bool {
     f.is_native || f.is_async
 }
 
-/// The taints a body carries on its own, independent of who it calls: a `throw`,
-/// and the verbs that raise through a path no `!` clause names and no edge
-/// carries.
+/// The taints a body carries beyond its calls and its `throw`s: the verbs that
+/// raise through a path no `!` clause names and no edge carries.
 ///
 /// `await` / `.timeout(ms)` re-raise a dynamically chosen exception on the
 /// awaiting thread, which the awaited fn's own `throws` names; `spawn` /
@@ -208,10 +214,14 @@ fn declares_only_by_signature(f: &HirFunction) -> bool {
 /// names and codegen polls (`concurrency/spawn.rs`). Only the second is
 /// `raises_unattested`: it is what a `catch` around a call to this function
 /// cannot have covered, so the caller still answers for it.
+///
+/// A `throw` is deliberately not here: which of a body's throws can *leave* it
+/// turns on the `catch` frames the statement sits inside, and that walk is
+/// [`from_hir::EdgeScan`]'s — the one already maintaining them, and the one the
+/// call half of this analysis reads. A second walk here would be a second
+/// answer to "what does this `try` answer for".
 #[derive(Default)]
 struct LocalThrow {
-    /// The class of each `throw` in the body, `None` when it names none.
-    thrown: Vec<Option<TypeId>>,
     /// A raise no class names: an `await` / `spawn` re-raises what somebody
     /// else chose.
     unnamed: bool,
@@ -219,13 +229,6 @@ struct LocalThrow {
 }
 
 impl HirVisit for LocalThrow {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::Throw(t) = &stmt.kind {
-            self.thrown.push(t.thrown_class);
-        }
-        walk_hir_stmt(self, stmt);
-    }
-
     fn visit_expr(&mut self, expr: &HirExpr) {
         match expr.kind {
             HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => self.unnamed = true,
@@ -390,6 +393,91 @@ mod tests {
         compute(&mut p);
         assert_eq!(p.may_throw.len(), 1);
     }
+
+    /// A `throw` the body's own `try` answers never leaves it, so the function
+    /// asks nothing of its callers — and, since the mask also decides whether a
+    /// signature carries the failure, is not made to carry one.
+    ///
+    /// Both halves of the analysis meet here: the call half already reads a
+    /// body's `catch` frames, and a `throw` half reading the statement alone
+    /// would charge the function, and every caller with it, for an exception it
+    /// has already answered for.
+    #[test]
+    fn test_may_throw_throw_the_body_catches_itself_escapes_nothing() {
+        let program = analyze_code(SWALLOWS).expect("the fixture compiles");
+        let f = user_fn(&program, "swallows");
+        assert!(
+            f.escapes.is_empty(),
+            "`swallows` answers its own `Boom`, so nothing leaves it: {:?}",
+            f.escapes
+        );
+        assert!(!program.may_throw_for(f.id));
+    }
+
+    const SWALLOWS: &str = "\
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+fn swallows(x : i32) : i32 {
+    try {
+        if (x < 0) { throw Boom(\"x\"); }
+        return x;
+    } catch e : Boom {
+        return -1;
+    }
+}
+";
+
+    /// Control for the test above: the same `throw` with no clause answering it
+    /// keeps its class. Without this half, a `throw` seed that dropped every
+    /// statement would pass the guard.
+    #[test]
+    fn test_may_throw_throw_no_clause_answers_stays_in_the_set() {
+        let program = analyze_code(LETS_OUT).expect("the fixture compiles");
+        let f = user_fn(&program, "lets_out");
+        assert!(
+            !f.escapes.is_empty(),
+            "no clause answers this `throw`, so it leaves the body"
+        );
+        assert!(program.may_throw_for(f.id));
+    }
+
+    const LETS_OUT: &str = "\
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+fn lets_out() : i32 ! Boom {
+    throw Boom(\"x\");
+}
+";
+
+    /// The clause that answers the `throw` must be the one that *covers* it: a
+    /// `try` around a different class leaves the statement seeding its own.
+    #[test]
+    fn test_may_throw_throw_under_a_clause_of_another_class_still_escapes() {
+        let program = analyze_code(WRONG_CLAUSE).expect("the fixture compiles");
+        let f = user_fn(&program, "mismatched");
+        assert!(
+            !f.escapes.is_empty(),
+            "`catch e : Bag` answers nothing about the `Boom` it is thrown"
+        );
+    }
+
+    const WRONG_CLAUSE: &str = "\
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+exception Bag : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+fn mismatched() : i32 ! Boom {
+    try {
+        throw Boom(\"x\");
+    } catch e : Bag {
+        return 1;
+    }
+}
+";
 
     #[test]
     fn function_calling_throwing_target_is_in_set() {

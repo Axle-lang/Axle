@@ -59,9 +59,11 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
             .type_mapper
             .closure_code_fn_type(&effective_return, &param_types)?
     } else {
-        cg.mcg
-            .type_mapper
-            .function_type(&effective_return, &param_types, FailShape::None)?
+        cg.mcg.type_mapper.function_type(
+            &effective_return,
+            &param_types,
+            read::function::fail_shape(cg, f),
+        )?
     };
     // An `extern "C"` **export** exists so something outside can call it, and a
     // symbol the linker cannot see is not one; `main` is the same case. A
@@ -308,7 +310,10 @@ impl DeclaredAttrs for FnAttrPlan {
     }
 
     fn with_return(mut self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction, ret: &HirType) -> Self {
-        if !read::function::is_native(f) {
+        // A tagged declaration's return position holds the pair, not the value
+        // those facts describe — and LLVM refuses the pointer ones on an
+        // aggregate (`noalias applied to incompatible type`).
+        if !read::function::is_native(f) && read::function::fail_shape(cg, f) == FailShape::None {
             self.ret = return_attrs::plan(cg, ret, f);
         }
         self

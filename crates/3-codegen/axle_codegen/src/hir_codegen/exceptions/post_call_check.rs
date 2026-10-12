@@ -1,11 +1,12 @@
-//! Post-call exception polling — `axle_has_exception()` check
-//! inserted after every user-function call by `lower_llvm_call`.
+//! Post-call failure checks — what a site emits after a call that can raise.
 //!
-//! [`poll_raised`] is the one emission of that poll: the spawn thunk asks the
-//! same question before it reads its target's result, and shares the call and
-//! its label rather than spelling a second copy.
+//! [`poll_raised`] is the runtime-slot probe: the question a foreign callee's
+//! site asks, and the one a spawn thunk asks before it reads a value a raising
+//! target left undefined. A callee that carries the failure in its own return
+//! needs no probe — its site reads the tag instead — so this is the poll, not
+//! the only way in.
 //!
-//! The cold arm a poll opens is emitted once per cleanup set, not once per
+//! The cold arm a check opens is emitted once per cleanup set, not once per
 //! site: [`shared_arm_for`] says when one site may branch to another's arm.
 
 use axle_common::abi::symbol;
@@ -26,27 +27,26 @@ use crate::hir_codegen::stmt::dispatcher;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Emit the post-call exception-polling check. Inserted by
-/// `lower_llvm_call` after every user-function call — checks
-/// `axle_has_exception()`; on hit, either routes into the current
-/// try-scope's dispatch BB (loading ptr + class_id from the runtime
-/// thread-locals) or runs the propagation chain (cleanups + return
-/// undef OR `axle_unhandled_exception` for `main`).
+/// Emit the post-call failure check. Inserted by `lower_llvm_call` after every
+/// user-function call whose callee can raise; on hit, either routes into the
+/// current try-scope's dispatch BB (loading ptr + class_id from the runtime
+/// thread-locals) or runs the propagation chain (cleanups + return undef OR
+/// `axle_unhandled_exception` for `main`).
+///
+/// `raised` is what the hit is: a tagged callee's site passes the `tag != 0`
+/// test on the value it just received, a site calling through the runtime slot
+/// passes [`poll_raised`]. The arm that runs is the same either way — it is
+/// the *question* that the transport moved.
 ///
 /// `replay` is the site's own unwind edge: the owned-local releases it must
 /// run, and the set they belong to.
 ///
-/// The hot path (no exception) is a single load + zero-branch.
-/// `axle_has_exception` carries `memory(read)`, `nounwind`, `nofree`,
-/// `nosync` and `willreturn` from its `catalogue::CATALOG` row, so LLVM
-/// may coalesce the load across consecutive polls and needs no unwind tables
-/// around them.
-///
 /// The unwind arm is emitted only when something has to run on it; see
 /// [`is_bare_unwind_edge`].
-pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
-    cg: &mut ProgramCodegen,
+pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
     replay: UnwindReplay<'_>,
+    has_exc: Cond<'ctx>,
 ) -> Result<(), CodegenError> {
     // Skip the check when the current block is already terminated —
     // the call we just emitted may have been a tail-call wrapped in
@@ -61,7 +61,6 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
         set,
     } = replay;
     let shareable = frame_allows_shared_arm(cg, set);
-    let has_exc = poll_raised(cg)?;
 
     if shareable {
         if let Some(arm) = shared_arm_for(cg, replay) {
@@ -145,9 +144,28 @@ fn shared_arm_for<'ctx>(
         .map(|arm| arm.block)
 }
 
-/// Whether an exception is armed in the thread slot — the poll after a call
-/// that may raise, and the question a spawn thunk asks before it reads a value
-/// a raising target left undefined.
+/// [`emit_post_call_unwind_check`] for a site whose callee raises through the
+/// runtime slot: a runtime verb, a constructor the allocation path calls, a
+/// dispatch-row body, a spawn target. None of them can carry the failure in
+/// its own return, so the question is the probe.
+///
+/// The block is asked first because the probe is a call: this door is what a
+/// site right after an arbitrary emission uses, where the previous step may
+/// have sealed the block.
+pub(in crate::hir_codegen) fn emit_polled_unwind_check<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    replay: UnwindReplay<'_>,
+) -> Result<(), CodegenError> {
+    if cg.current_block_is_terminated() {
+        return Ok(());
+    }
+    let raised = poll_raised(cg)?;
+    emit_post_call_unwind_check(cg, replay, raised)
+}
+
+/// Whether an exception is armed in the thread slot — the question a site
+/// whose callee raises through the runtime asks after a call, and the one a
+/// spawn thunk asks before it reads a value a raising target left undefined.
 ///
 /// `axle_has_exception` returns an `extern "C" bool`, ABI-equal to an `i8`
 /// carrying a canonical 0/1. Reading it as the `i1` its row declares is sound

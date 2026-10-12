@@ -248,6 +248,11 @@ pub(crate) struct BindingState<'ctx> {
     /// function has one entry and many exits, and the exits are emitted from
     /// several places that do not share a path.
     pub(crate) prof_depth_slot: Option<Addr<'ctx>>,
+    /// The slot this frame hands a fallible callee when it has nothing better:
+    /// no `try` of its own to hold the payload and no emplacement it was given
+    /// to forward. `None` until a site needs one, so a frame that calls none
+    /// pays no `alloca`.
+    pub(crate) failure_emplacement: Option<Addr<'ctx>>,
 }
 
 /// Per-function scope stacks. Reset between functions via

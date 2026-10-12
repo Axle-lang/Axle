@@ -19,7 +19,41 @@
 
 use axle_codegen::{labels, OptLevel};
 
-use super::support::{block_named, block_with, emit_ir_raw, function_body, workspace_root};
+use super::support::{block_named, emit_ir_raw, function_body, workspace_root};
+
+/// The offset of the first `ret` carrying `value`.
+///
+/// The *shape* of that return depends on the failure axis its signature
+/// carries — `ret i32 7`, or the tagged pair `{ i64 0, i32 7 }` — and which
+/// transport a function uses is not what these guards are about. What they ask
+/// is that the `finally` ran before the return *and* that the return carries
+/// the value the source wrote; a needle pinned to one spelling would go red on
+/// the other for a reason that has nothing to do with the fact under test.
+fn return_offset(body: &str, value: &str) -> Option<usize> {
+    let mut at = 0;
+    for line in body.split_inclusive('\n') {
+        let trimmed = line.trim_end();
+        let carries = trimmed.ends_with(value) || trimmed.contains(&format!("{value} }}"));
+        if trimmed.trim_start().starts_with("ret ") && carries {
+            return Some(at);
+        }
+        at += line.len();
+    }
+    None
+}
+
+/// The blank-line-separated block holding the `ret` that carries `value` — the
+/// window [`return_offset`] locates, so a guard on what the block *runs before*
+/// the return stops depending on how the return is spelled.
+fn block_returning<'a>(body: &'a str, value: &str) -> &'a str {
+    let offset = return_offset(body, value)
+        .unwrap_or_else(|| panic!("no `ret` in the body carries {value}:\n{body}"));
+    let start = body[..offset].rfind("\n\n").map_or(0, |i| i + 2);
+    let end = body[offset..]
+        .find("\n\n")
+        .map_or(body.len(), |i| offset + i);
+    &body[start..end]
+}
 
 /// A `return` inside the try body, with a side effect in the `finally`.
 const RETURN_IN_TRY: &str =
@@ -48,8 +82,7 @@ fn test_return_inside_a_try_runs_the_finally_before_it_leaves() {
     let finally = run.find("store i32 42").unwrap_or_else(|| {
         panic!("`run`'s `finally` never wrote 42 — the `return` edge skipped it:\n{run}")
     });
-    let ret = run
-        .find("ret i32 5")
+    let ret = return_offset(run, "i32 5")
         .unwrap_or_else(|| panic!("`run` must return the try body's 5:\n{run}"));
     assert!(
         finally < ret,
@@ -65,19 +98,29 @@ fn test_return_inside_a_try_runs_the_finally_before_it_leaves() {
 /// `finally` ran) and returns `7` (the return value was read before it). A
 /// `finally` skipped on the catch's `return` edge leaves no `store i32 107` at all
 /// — the try-tail stores live in the separate `try.rethrow` block.
+///
+/// The same body proves the other half: `run` answers its own `Boom`, so nothing
+/// leaves it and it must not be declared as a function that carries a failure —
+/// a `throw` the body's own clause catches is not an escape, and a seed that
+/// read the statement alone would widen this signature and every site's check
+/// with it.
 #[test]
 fn test_return_inside_a_catch_runs_the_finally_before_it_leaves() {
     let path = workspace_root().join(RETURN_IN_CATCH);
     let ir = emit_ir_raw(&path, OptLevel::O0).expect("the sample must compile");
     let run = function_body(&ir, "run");
+    let declaration = run.lines().next().expect("the body starts at its `define`");
+    assert!(
+        !declaration.contains("{ i64, i32 }"),
+        "`run` answers its own `Boom`, so its signature carries no failure:\n{declaration}"
+    );
     let finally = run.find("store i32 107").unwrap_or_else(|| {
         panic!(
             "`run`'s `finally` never ran on the catch's `return` edge — no \
              `store i32 107`:\n{run}"
         )
     });
-    let ret = run
-        .find("ret i32 7")
+    let ret = return_offset(run, "i32 7")
         .unwrap_or_else(|| panic!("`run` must return the catch body's 7:\n{run}"));
     assert!(
         finally < ret,
@@ -101,7 +144,7 @@ fn test_finally_runs_on_the_return_and_the_unmatched_throw_exit() {
     let is_finally_add =
         |l: &str| l.contains("add") && l.contains("i32") && l.trim_end().ends_with(", 10");
 
-    let ret_block = block_with(step, "ret i32 1");
+    let ret_block = block_returning(step, "i32 1");
     assert!(
         ret_block.lines().any(is_finally_add),
         "the `finally` must run before the normal `return 1`:\n{ret_block}"

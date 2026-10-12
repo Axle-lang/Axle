@@ -1706,7 +1706,17 @@ beaucoup de fichiers), et une frontière C **arrête** au lieu de laisser passer
 704 → 113 polls mesurés sur voxel-axle, et plus un seul faux positif parmi les
 113. Puis le fait : `ErrorMask` / `ErrorRanks` (l'ensemble qui s'échappe, un bit
 par rang) et `may_throw` réécrit en fixpoint à valeurs d'ensemble qui écrit les
-trois porteurs en lockstep.
+trois porteurs en lockstep. Puis l'axe « échec » de la signature
+(`read::function::fail_shape`) : une fonction qui peut lever prend l'emplacement
+en queue et rend `{i64 tag, T}`, ses sites branchent sur le tag, et le payload
+voyage encore dans la slot — les deux transports côte à côte.
+
+**Trouvé en le câblant** : le prédicat doit être gardé par
+`call_conv::has_internal_linkage`, la porte que `is_fastcc_eligible` lit déjà.
+Sans elle, le blob bitcode de la stdlib — compilé depuis *son* programme, donc
+avec *son* `address_taken` — définirait `f` tagué alors que le binaire le
+déclare nu : UB. Le blob ne tague donc rien, et **la bitcode stdlib n'a pas à
+être reconstruite** : son ABI ne bouge pas.
 
 **Mesuré** (`llc -O2`, les deux cibles, à un site dont le callee est seulement
 *déclaré*) : la paire `{i64 tag, T}` revient en **registres** pour toutes les
@@ -1717,8 +1727,8 @@ contraire un store et un load **par appel**. Le `subq $40, %rsp` de Windows est
 le home area obligatoire de tout appel, pas un `sret` caché.
 
 **Ce qui le bloque** : rien de décisionnel — l'ordre d'implémentation, la
-bitcode stdlib à reconstruire quand la signature change, et la règle de bord à
-écrire pour `extern "C"`. Rien de sémantique : la surface, E0005 et le câblage
+règle de bord à écrire pour `extern "C"`, et le `switch` sur les tags à la place
+de la chaîne d'`icmp`. Rien de sémantique : la surface, E0005 et le câblage
 des nettoyages par site (`UnwindEdge`, `fault_lower`) ne bougent pas ; c'est le
 **transport** qui change, pas le modèle d'erreur.
 

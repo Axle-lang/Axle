@@ -503,6 +503,21 @@ pub const LL_CLASS_ID_LOAD_CALL: &str = "class_id.call";
 /// of the runtime thread-local (clears both slots).
 pub const LL_TAKE_EXCEPTION_CALL: &str = "take_exception.call";
 
+// ── failure transport (`{ i64 tag, T }` in a fallible signature) ────────────
+/// The tag field of a tagged return — field 0, `0` for a result and non-zero
+/// when a failure left the callee.
+pub const LL_FAIL_TAG: &str = "fail.tag";
+/// The result field of a tagged return — field 1, undefined on the failure
+/// path.
+pub const LL_FAIL_VALUE: &str = "fail.value";
+/// The emplacement a fallible callee writes its payload into, owned by its
+/// caller. One slot per calling function, for a site that has no try-scope to
+/// hand it and no emplacement of its own to forward.
+pub const LL_FAIL_EMPLACE: &str = "fail.emplace";
+/// The `tag != 0` test a site that reads the tag branches on, in place of the
+/// runtime slot probe.
+pub const LL_FAIL_GUARD: &str = "fail.guard";
+
 // ── try / catch — compile-time class match ──────────────────────────────────
 pub const LL_TRY_VALUE: &str = "try.value";
 pub const LL_TRY_CLASS: &str = "try.class";

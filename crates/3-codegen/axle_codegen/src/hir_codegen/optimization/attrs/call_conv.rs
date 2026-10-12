@@ -59,7 +59,15 @@ pub(in crate::hir_codegen) fn is_fastcc_eligible(
 /// the body is a definition in every unit. An owned body of a split build is
 /// reached from another object file through a declaration and stays external,
 /// which is why the unit's plan is asked rather than the knob alone.
-fn has_internal_linkage(cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> bool {
+///
+/// Also the question a signature-shaping decision asks first: a relocatable
+/// bitcode blob (the stdlib and runtime build) forces the knob off and owns
+/// every body, so nothing it emits answers `true` — which is what keeps it
+/// from shipping an ABI its linkers do not declare.
+pub(in crate::hir_codegen) fn has_internal_linkage(
+    cg: &ProgramCodegen<'_, '_>,
+    f: &HirFunction,
+) -> bool {
     cg.opts.internal_linkage_default
         || cg.opts.unit.bodies.role(f.id.index()) == BodyRole::Replicated
 }

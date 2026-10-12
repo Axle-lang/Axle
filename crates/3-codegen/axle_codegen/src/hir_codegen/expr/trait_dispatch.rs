@@ -131,7 +131,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // reachable callees are exactly `rows`, read through the same `may_throw` stamp.
     let any_case_throws = rows.iter().any(|(_, fid)| cg.callee_may_throw(*fid));
     if any_case_throws {
-        exceptions::emit_post_call_unwind_check(cg, effect.unwind_replay())?;
+        exceptions::emit_polled_unwind_check(cg, effect.unwind_replay())?;
     }
     match slot {
         Some(slot) => Ok(cg.typed_load(slot, result_ty, labels::LL_TRAIT_DISPATCH_VAL)?),

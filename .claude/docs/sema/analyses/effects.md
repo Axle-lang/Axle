@@ -113,6 +113,15 @@ counts, not quadratic in call-graph depth. Builtins, runtime calls, lambdas and
 imports are added conservatively: they go through call paths that never reach
 `lower_llvm_call`, so they gate no poll.
 
+Both halves of the seed read the body's own `catch` frames. The **call** half
+answers it through `caught_here` — a site written inside a `try` whose clauses
+catch everything its callee can leave seeds nothing — and the **`throw`** half
+through the same frames, from the same walk: a `throw` no enclosing clause
+answers is the only one that seeds. So the mask is what can *leave* the body,
+never what it mentions, and a `try` the body writes around its own raise costs
+it nothing at the signatures that carry the failure
+(`read::function::fail_shape`).
+
 A verb whose call **re-raises an exception its producer captured** seeds
 without an edge, from the callee's own registration. `Thread.join` waits for the
 thread body, then re-stashes onto the joining thread whatever that body threw.
@@ -141,8 +150,11 @@ here rather than only at the reader a change is aimed at. `licm` and
 own snapshot through this same `compute`; the phase-3 table recomputes it on the final HIR, superseding
 that snapshot for every reader below.
 
-Codegen uses it to skip the `axle_has_exception()` post-call poll when
-`may_throw == false` (zero hot-path cost). It does **not** decide `nounwind`:
+Codegen reads it twice: it skips the post-call failure check when
+`may_throw == false` (zero hot-path cost), and it gives a function that can leave
+a failure the signature that carries it
+([`../../errors/failure-transport.md`](../../errors/failure-transport.md)). It does
+**not** decide `nounwind`:
 "may throw" is a language fact and "may unwind" an ABI one, and no Axle function
 unwinds — a throw stashes a thread-local and returns — so every function carries
 `nounwind` ([`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md)).

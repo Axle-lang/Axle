@@ -38,6 +38,7 @@ use axle_codegen_kernel::ir::Value;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::widen_value_to_i64;
 use crate::hir_codegen::ctx::cleanup;
+use crate::hir_codegen::exit::FailureTag;
 use crate::hir_codegen::functions::prof_hooks;
 use crate::hir_codegen::nullable;
 use crate::hir_codegen::optimization::lifetime;
@@ -120,6 +121,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         match valued {
             Some(v) => self.emit_valued_terminator(v)?,
             None => {
+                if self.current_fn_takes_failure_slot() {
+                    return self.emit_tagged_return(FailureTag::Answered, None);
+                }
                 self.ir().ret(None)?;
             }
         }
@@ -145,6 +149,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             let exit_fn = self.declare_runtime(symbol::EXIT)?;
             self.ir().call(exit_fn, &CallArgs::new().and(code), "")?;
             self.ir().unreachable()?;
+        } else if self.current_fn_takes_failure_slot() {
+            // The entry point is the one function outside the transport: it is
+            // never tagged, so this arm and the one above are disjoint.
+            self.emit_tagged_return(FailureTag::Answered, Some(v))?;
         } else {
             self.ir().ret(Some(v))?;
         }

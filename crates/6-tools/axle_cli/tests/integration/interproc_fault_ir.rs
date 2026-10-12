@@ -26,7 +26,7 @@
 
 use axle_codegen::OptLevel;
 
-use super::support::{emit_ir, workspace_root};
+use super::support::{emit_ir, failure_checks, workspace_root};
 
 const COVERED: &str = "tests/samples/compile_pass/optimize/relational_interproc_fault_covered.axle";
 const UNCOVERED: &str =
@@ -88,9 +88,6 @@ fn oob_throws(ir: &str) -> usize {
 /// retarget that removed the call while leaving the poll behind would satisfy
 /// every other assertion in this file. The poll is an opaque call plus a
 /// thread-local flag read, on whatever path the accessor sat on.
-fn exception_polls(ir: &str) -> usize {
-    ir.matches("@axle_has_exception").count()
-}
 
 #[test]
 fn relational_interproc_size_entry_fact_elides_bounded_read_box() {
@@ -308,43 +305,44 @@ fn relational_interproc_set_discharge_elides_bounded_write_throw() {
     );
 }
 
-/// Discharging a bounded accessor takes its caller's poll with it.
+/// Discharging a bounded accessor takes its caller's failure check with it.
 ///
 /// `fault_lower` retargets `h.set(i, v)` to a raw store, so the call — and the
-/// obligation to ask the runtime whether it threw — is gone with it. The control
-/// cannot discharge and keeps both.
+/// obligation to ask whether it failed — is gone with it. The control cannot
+/// discharge and keeps both.
 ///
-/// Read at `-O1`, because the poll is emitted by codegen: this is a claim about
+/// Read at `-O1`, because the check is emitted by codegen: this is a claim about
 /// what sema licensed, not about what LLVM later folded away.
 #[test]
-fn relational_interproc_discharge_removes_the_caller_exception_poll() {
+fn relational_interproc_discharge_removes_the_caller_exception_check() {
     let c =
         emit_ir(&workspace_root().join(SET_COVERED), OptLevel::O1).expect("O1 emit set covered");
     let u = emit_ir(&workspace_root().join(SET_UNCOVERED), OptLevel::O1)
         .expect("O1 emit set uncovered");
     assert!(
-        exception_polls(&u) > 0,
-        "the control must keep a poll, or this test measures nothing:\n{u}"
+        failure_checks(&u) > 0,
+        "the control must keep a check, or this test measures nothing:\n{u}"
     );
     assert!(
-        exception_polls(&c) < exception_polls(&u),
-        "a discharged write leaves no call to poll after: covered = {}, \
+        failure_checks(&c) < failure_checks(&u),
+        "a discharged write leaves no call to ask after: covered = {}, \
          uncovered = {}\ncovered IR:\n{c}",
-        exception_polls(&c),
-        exception_polls(&u),
+        failure_checks(&c),
+        failure_checks(&u),
     );
 }
 
 /// `fill` still declares `! IndexOutOfBoundsException`, but its only `set` was
-/// retargeted to a raw store, so `main` does not poll after calling it.
+/// retargeted to a raw store, so nothing is left in the module that could
+/// raise — and nothing asks.
 #[test]
-fn test_discharged_callee_that_still_declares_throws_is_not_polled_after() {
+fn test_discharged_callee_that_still_declares_throws_is_not_asked_after() {
     let c =
         emit_ir(&workspace_root().join(SET_COVERED), OptLevel::O1).expect("O1 emit set covered");
-    let poll_calls = c.matches("call i1 @axle_has_exception").count();
     assert_eq!(
-        poll_calls, 0,
-        "nothing left in the module can raise, so nothing is polled:
+        failure_checks(&c),
+        0,
+        "nothing left in the module can raise, so nothing asks:
 {c}"
     );
 }
