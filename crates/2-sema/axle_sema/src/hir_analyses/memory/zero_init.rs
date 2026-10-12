@@ -44,33 +44,42 @@ pub(crate) fn run(program: &mut HirProgram) {
 }
 
 /// Mirror of codegen's former `needs_zero_init`: `true` (memset required)
-/// when no ctor is registered for `ty`, the ctor function is missing, or
-/// the ctor does not initialise every field along the straight-line path.
+/// when no ctor is registered for `ty`, a ctor function is missing, or **any**
+/// ctor leaves a field unwritten along its straight-line path.
+///
+/// Every constructor can run at some site, so the zero-init decision must hold
+/// against all of them: a memset elided because one ctor writes every field
+/// would leave a field of an object built by another ctor holding whatever the
+/// allocator handed over.
 fn needs_zero_init(program: &HirProgram, indices: &TypeIndices<'_>, ty: TypeId) -> bool {
-    // A surviving memset is a per-allocation cost with no diagnostic, and all
-    // three ways of earning one leave the same `true` behind. Which one it was
-    // decides what a reader does about it: write a constructor, or finish the
-    // one that already exists.
-    let (needed, outcome, detail) = match indices
-        .constructors
-        .get(&ty)
-        .and_then(|fid| program.functions.get(fid.0 as usize))
-    {
-        None => (
+    // A surviving memset is a per-allocation cost with no diagnostic, and every
+    // way of earning one leaves the same `true` behind. Which one it was decides
+    // what a reader does about it: write a constructor, or finish the one that
+    // already exists.
+    let ctors = indices.constructors_of(ty);
+    let (needed, outcome, detail) = if ctors.is_empty() {
+        (
             true,
             Outcome::Declined(Blocker::BodyNotAnalysable),
             "the class has no constructor body to inspect",
-        ),
-        Some(ctor) if ctor.ctor_inits_all => (
+        )
+    } else if ctors.iter().all(|fid| {
+        program
+            .functions
+            .get(fid.0 as usize)
+            .is_some_and(|c| c.ctor_inits_all)
+    }) {
+        (
             false,
             Outcome::Applied(Reason::ProvenBoundIsInert),
-            "the constructor writes every field before anything reads one",
-        ),
-        Some(_) => (
+            "every constructor writes every field before anything reads one",
+        )
+    } else {
+        (
             true,
             Outcome::Declined(Blocker::ObligationNeverPosed),
-            "the constructor leaves at least one field unwritten",
-        ),
+            "at least one constructor leaves a field unwritten",
+        )
     };
     record(move || Decision {
         pass: "zero_init",

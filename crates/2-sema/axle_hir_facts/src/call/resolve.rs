@@ -239,6 +239,14 @@ pub(crate) fn resolve_alloc(
     ctors: &CtorIndex,
     expr: &HirExpr,
 ) -> Option<CallEdge> {
+    // The constructor sema resolved for this site, when it stamped one: a class
+    // may declare several, and the edge must reach the one the site runs —
+    // resolving by class would reach the first, missing a throwing constructor
+    // behind it. A class with no constructor of its own carries no stamp, and
+    // falls back to the class-level (ancestor) edge.
+    if let Some(fid) = expr.allocation_ctor_fid() {
+        return Some(CallEdge::Body(fid));
+    }
     expr.allocation_ctor_type()
         .map(|class| ctors.edge(program, class))
 }

@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// Three constructors of the same class, one per arity, each reached by its
+// own call. Exit 1/2/3 names the arity whose resolution broke.
+class Accum {
+    pub v : i32;
+    pub tag : i32;
+    constructor() { self.v = 0; self.tag = 0; }
+    constructor(a : i32) { self.v = a; self.tag = 1; }
+    constructor(a : i32, b : i32) { self.v = a + b; self.tag = 2; }
+}
+fn main() : i32 {
+    let z : Accum = new Accum();
+    let o : Accum = new Accum(7);
+    let t : Accum = new Accum(3, 4);
+    if (z.v != 0 || z.tag != 0) { return 1; }
+    if (o.v != 7 || o.tag != 1) { return 2; }
+    if (t.v != 7 || t.tag != 2) { return 3; }
+    return 0;
+}

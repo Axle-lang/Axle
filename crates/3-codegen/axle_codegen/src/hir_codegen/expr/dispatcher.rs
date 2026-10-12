@@ -157,7 +157,7 @@ fn lower_kind<'ctx, 'hir>(
         // never rewrites an arena site, so its constructor is always invoked.
         HirExprKind::ArenaAlloc(a) => allocation::arena_alloc(
             cg,
-            allocation::AllocSite::invoked(a.ty, &a.args, a.unwind.replay())
+            allocation::AllocSite::invoked(a.ty, &a.args, a.unwind.replay(), a.ctor_fid)
                 .with_finalizer(a.finalizer),
         ),
         HirExprKind::SharedAlloc(a) => allocation::shared_alloc(cg, allocation::AllocSite::new(a)),

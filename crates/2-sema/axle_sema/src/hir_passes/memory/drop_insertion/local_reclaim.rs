@@ -670,6 +670,7 @@ mod tests {
             HirExprKind::HeapAlloc(HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                ctor_fid: None,
                 ty: TypeId::new(1),
                 args: vec![local(0)],
                 strategy: HirAllocStrategy::LibcMalloc,

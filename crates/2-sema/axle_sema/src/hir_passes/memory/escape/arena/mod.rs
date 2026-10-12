@@ -93,6 +93,7 @@ mod tests {
             HirExprKind::HeapAlloc(HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                ctor_fid: None,
                 ty,
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
@@ -449,6 +450,7 @@ mod tests {
             HirExprKind::HeapAlloc(HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                ctor_fid: None,
                 ty: box_ty,
                 args: vec![inner],
                 strategy: Default::default(),
@@ -520,6 +522,7 @@ mod tests {
             HirExprKind::HeapAlloc(HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                ctor_fid: None,
                 ty: box_ty,
                 args: vec![inner],
                 strategy: Default::default(),

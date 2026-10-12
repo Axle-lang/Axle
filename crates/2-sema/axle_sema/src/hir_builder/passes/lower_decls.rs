@@ -240,14 +240,14 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
 /// Lower each member of a class body into its reserved function slot.
 ///
 /// Methods pair with their reserved `FunctionId` through the shared
-/// [`SignatureTable::class_methods_with_fids`] iterator — the single
-/// source of truth for the positional `(method, fid)` matching, also
-/// consumed by `type_def::class::lower_class_members`. Relying on the
-/// IdTable's `lookup_function(<class>::<name>)` instead would write every
-/// overload's body to the same (last-inserted) slot. Constructors /
-/// destructors have a single name, so they resolve through the IdTable
-/// directly. Each member lowers into a disjoint reserved slot, so methods
-/// and ctor/dtor can be walked in two passes without observable effect.
+/// [`SignatureTable::class_methods_with_fids`] iterator, constructors through
+/// the per-class declaration-order `class_ctor_decl_fids` — overloads have no
+/// single name to look up. Relying on the IdTable's
+/// `lookup_function(<class>::<name>)` instead would write every overload's body
+/// to the same (last-inserted) slot. Destructors have a single name, so they
+/// resolve through the IdTable directly. Each member lowers into a disjoint
+/// reserved slot, so methods and ctor/dtor can be walked in two passes without
+/// observable effect.
 fn lower_class_members(ctx: &mut LowerCtx, c: ClassBody<'_>, id: axle_hir::TypeId, span: Span) {
     // Snapshot the `(method, fid)` pairing up front so the iterator's
     // shared borrow of `ctx.naming.sigs` is released before the mutable
@@ -257,9 +257,34 @@ fn lower_class_members(ctx: &mut LowerCtx, c: ClassBody<'_>, id: axle_hir::TypeI
     for (fd, reserved) in pairs {
         lower_method(ctx, c, id, fd, reserved, span);
     }
+    // Constructors are paired with their reserved ids by declaration position,
+    // the same way methods are: a class may declare several, each reserved under
+    // its own indexed key, and the IdTable's canonical `Class::__ctor` key holds
+    // only the first.
+    let ctor_fids: Vec<axle_hir::FunctionId> = ctx
+        .naming
+        .sigs
+        .class_ctor_decl_fids
+        .get(&id)
+        .cloned()
+        .unwrap_or_default();
+    let mut ctor_pos = 0usize;
     for m in c.members {
         match m {
-            ClassMember::Constructor(ctor) => lower_constructor(ctx, c.name, ctor, span),
+            ClassMember::Constructor(ctor) => {
+                let index = ctor_pos;
+                ctor_pos += 1;
+                let key = naming::ctor_of_indexed(c.name, index);
+                match ctor_fids.get(index).copied() {
+                    Some(reserved) => {
+                        lower_constructor_into(ctx, c.name, &key, ctor, reserved, span)
+                    }
+                    None => ctx.err(SemanticError::pre_pass_missing(
+                        &pre_pass_label::constructor(&key),
+                        span,
+                    )),
+                }
+            }
             ClassMember::Destructor(body) => lower_destructor(ctx, c.name, body, span),
             ClassMember::Method(_) | ClassMember::Field(_) => {}
         }
@@ -376,7 +401,10 @@ fn lower_enum_methods(ctx: &mut LowerCtx, e: &EnumDecl, id: axle_hir::TypeId, sp
 }
 
 /// Lower a class constructor into its reserved slot, resolved through
-/// the IdTable by its single canonical name (`naming::ctor_of`).
+/// the IdTable by its single canonical name (`naming::ctor_of`). The
+/// synthesised constructor (the field defaults of a class that declares none)
+/// takes this path; a user-declared one is lowered positionally, through
+/// [`lower_constructor_into`], because a class may declare several.
 fn lower_constructor(ctx: &mut LowerCtx, class_name: &str, ctor: &ConstructorDecl, span: Span) {
     let key = naming::ctor_of(class_name);
     let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
@@ -386,7 +414,22 @@ fn lower_constructor(ctx: &mut LowerCtx, class_name: &str, ctor: &ConstructorDec
         ));
         return;
     };
-    let hf = function::convert_constructor(ctx, class_name, ctor, span);
+    lower_constructor_into(ctx, class_name, &key, ctor, reserved, span);
+}
+
+/// Lower a constructor into the `FunctionId` its declaration position reserved,
+/// naming the resulting function `fn_key` (the indexed key it was reserved
+/// under). The pairing is positional, so two constructors cannot collide on the
+/// canonical key the way the IdTable's last-write-wins would.
+fn lower_constructor_into(
+    ctx: &mut LowerCtx,
+    class_name: &str,
+    fn_key: &str,
+    ctor: &ConstructorDecl,
+    reserved: axle_hir::FunctionId,
+    span: Span,
+) {
+    let hf = function::convert_constructor(ctx, class_name, fn_key, ctor, span);
     ctx.program.set_function(reserved, hf);
 }
 

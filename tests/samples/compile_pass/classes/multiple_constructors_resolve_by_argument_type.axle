@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// Two constructors of the same arity, distinguished by parameter type: only one
+// accepts each argument, so each call resolves to the constructor it names.
+
+class C {
+    pub v : i64;
+
+    constructor(a : i32) {
+        self.v = a;
+    }
+
+    constructor(s : string) {
+        self.v = s.length;
+    }
+}
+
+fn main() : i32 {
+    let n : C = new C(41);
+    let t : C = new C("hello");
+    if (n.v != 41) {
+        return 1;
+    }
+    if (t.v != 5) {
+        return 2;
+    }
+    return 0;
+}

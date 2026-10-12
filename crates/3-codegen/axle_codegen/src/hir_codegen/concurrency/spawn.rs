@@ -219,7 +219,11 @@ fn resolve_target<'a, 'ctx, 'hir>(
             if cg.is_stdlib_handle(alloc.ty) {
                 return Err(internal_err(msg::SPAWN_HANDLE_CLASS_CTOR_LEAKED_PAST_SEMA));
             }
-            let ctor_fid = read::class::constructor(cg, alloc.ty)
+            // The constructor sema resolved for this site, read off the node; a
+            // class that declares none of its own falls back to the ancestor's.
+            let ctor_fid = alloc
+                .ctor_fid
+                .or_else(|| read::class::constructor(cg, alloc.ty))
                 .ok_or_else(|| internal_err(msg::SPAWN_CLASS_NO_CTOR_LEAKED_PAST_SEMA))?;
             Ok(SpawnTarget {
                 kind: SpawnKind::Constructor {

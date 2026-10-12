@@ -385,6 +385,7 @@ mod tests {
             args: Vec::new(),
             strategy: HirAllocStrategy::default(),
             unwind: Default::default(),
+            ctor_fid: None,
         }
     }
 
@@ -417,6 +418,7 @@ mod tests {
                 strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
                 finalizer: None,
+                ctor_fid: None,
             })),
             expr(HirExprKind::Await(HirAwait {
                 future: operand(),

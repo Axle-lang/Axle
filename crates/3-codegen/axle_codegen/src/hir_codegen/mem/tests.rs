@@ -182,6 +182,7 @@ fn heap_alloc_invokes_registered_constructor() {
         HirType::HeapOwned(Box::new(HirType::User(box_id))),
         HirExprKind::HeapAlloc(axle_hir::HirAllocation {
             ctor: Default::default(),
+            ctor_fid: None,
             ty: box_id,
             args: vec![int(7)],
             strategy: HirAllocStrategy::default(),

@@ -239,6 +239,7 @@ mod router {
         HirAllocation {
             escape: Default::default(),
             ctor: Default::default(),
+            ctor_fid: None,
             ty: TypeId::new(1),
             args: vec![],
             strategy: HirAllocStrategy::default(),
@@ -291,6 +292,7 @@ mod router {
             strategy: HirAllocStrategy::default(),
             unwind: Default::default(),
             finalizer: None,
+            ctor_fid: None,
         }));
         match e.kind {
             HirExprKind::ArenaAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::ArenaBump),

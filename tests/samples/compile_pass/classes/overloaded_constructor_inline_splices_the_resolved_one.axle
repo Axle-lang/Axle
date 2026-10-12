@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// Two constructors of the same arity, on a class the constructor inliner will
+// splice. Each site must splice the constructor it resolved by argument type —
+// not the last one declared. Splicing the other body is silent: the fields
+// simply hold the values the wrong constructor wrote, so `p.a.value` and
+// `p.b.value` are the tripwire.
+
+class Wrap {
+    pub value : i32;
+
+    constructor(v : i32) {
+        self.value = v;
+    }
+}
+
+class Pair {
+    pub a : Wrap;
+    pub b : Wrap;
+
+    constructor(n : i32) {
+        self.a = new Wrap(n);
+        self.b = new Wrap(0);
+    }
+
+    constructor(k : string) {
+        self.a = new Wrap(0);
+        self.b = new Wrap(9);
+    }
+}
+
+fn main() : i32 {
+    let p : Pair = new Pair(5);
+    if (p.a.value != 5) {
+        return 1;
+    }
+    if (p.b.value != 0) {
+        return 2;
+    }
+
+    let q : Pair = new Pair("x");
+    if (q.a.value != 0) {
+        return 3;
+    }
+    if (q.b.value != 9) {
+        return 4;
+    }
+    return 0;
+}

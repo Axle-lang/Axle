@@ -102,6 +102,7 @@ impl RegisterVisitor<'_> {
         id: TypeId,
         member: &ClassMember,
         span: Span,
+        ctor_index: &mut usize,
     ) {
         match member {
             ClassMember::Method(meth) => {
@@ -120,9 +121,23 @@ impl RegisterVisitor<'_> {
                     .push(fid);
             }
             ClassMember::Constructor(_) => {
-                let ctor = naming::ctor_of(owner);
-                let fid = self.take_fn(ctx, &ctor, span);
-                reg_fn(&mut ctx.naming.ids, &mut ctx.errors, ctor, fid, span);
+                // A class may declare several constructors, so each is reserved
+                // under its own declaration-indexed key — the canonical
+                // `Class::__ctor` for the first, a suffixed one for the rest.
+                // The IdTable would otherwise reject the second on the first
+                // key as a duplicate (E0003). They still group under
+                // `naming::CTOR_NAME` in the method table, which the call-site
+                // resolution reads.
+                let key = naming::ctor_of_indexed(owner, *ctor_index);
+                *ctor_index += 1;
+                let fid = self.take_fn(ctx, &key, span);
+                reg_fn(&mut ctx.naming.ids, &mut ctx.errors, key, fid, span);
+                ctx.naming
+                    .sigs
+                    .class_ctor_decl_fids
+                    .entry(id)
+                    .or_default()
+                    .push(fid);
             }
             ClassMember::Destructor(_) => {
                 let dtor = naming::dtor_of(owner);
@@ -247,8 +262,9 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         span: Span,
     ) {
         let id = self.reserve_body_type(ctx, DeclaredKind::Class, &c.name, span);
+        let mut ctor_index = 0usize;
         for m in &c.members {
-            self.reserve_member(ctx, &c.name, id, m, span);
+            self.reserve_member(ctx, &c.name, id, m, span, &mut ctor_index);
         }
         self.reserve_synthetic_ctor(ctx, &c.name, &c.members, span);
         type_def::reserve_trait_default_grafts(ctx, c, id, &self.traits, &self.classes, span);
@@ -265,8 +281,9 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         // `class_is_throwable` answers for a throwable declared below its use.
         // No trait grafts: an exception implements none (E0609).
         let id = self.reserve_body_type(ctx, DeclaredKind::Exception, &e.name, span);
+        let mut ctor_index = 0usize;
         for m in &e.members {
-            self.reserve_member(ctx, &e.name, id, m, span);
+            self.reserve_member(ctx, &e.name, id, m, span, &mut ctor_index);
         }
         self.reserve_synthetic_ctor(ctx, &e.name, &e.members, span);
     }

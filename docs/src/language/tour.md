@@ -75,6 +75,31 @@ traits, and `enum` declarations all live at the top level of a
 `.axle` file. Inside classes: fields first (each terminated by
 `;`), then `constructor` / `drop()` (the destructor), then methods.
 
+A class may declare **several constructors**, and both `new C(args)` and
+`super(args)` pick one by **arity, then by argument type** — so a class can be
+built two ways without inventing a `static fn` for the second:
+
+```axle
+class Texture {
+    pub px : i32;
+    constructor(size : i32) { self.px = size; }
+    constructor(name : string) { self.px = name.length; }
+}
+fn main() : i32 {
+    let a : Texture = new Texture(128);     // the i32 overload
+    let b : Texture = new Texture("hero");  // the string one
+    if (a.px + b.px != 132) { return 1; }
+    return 0;
+}
+```
+
+An argument the compiler would widen reaches every candidate that accepts the
+wider type, so two candidates that stand in a widening relation — `(i32)` and
+`(i64)` — make the call **E0774** rather than a guess: `new Texture(1)` is
+refused, and so is `let n : i32 = 1; new Texture(n)`, because an `i32` argument
+is assignable to both. Give the constructors different arities, or parameter
+types neither of which accepts the other.
+
 The class header places the base class and any traits in one
 `:` list — `class Sprite : Shape, Renderable, Serialisable { … }`.
 The `:` list is the only supertype syntax. A trait may

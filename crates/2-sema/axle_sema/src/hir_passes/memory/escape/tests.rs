@@ -24,6 +24,7 @@ fn heap_node(id: u32, ty: TypeId) -> HirExpr {
         HirExprKind::HeapAlloc(axle_hir::HirAllocation {
             escape: Default::default(),
             ctor: Default::default(),
+            ctor_fid: None,
             ty,
             args: vec![],
             strategy: HirAllocStrategy::default(),
@@ -230,6 +231,7 @@ fn pair_wrap_prog(arg_own: axle_common::OwnershipKind) -> HirProgram {
         HirExprKind::HeapAlloc(axle_hir::HirAllocation {
             escape: Default::default(),
             ctor: Default::default(),
+            ctor_fid: None,
             ty: pair,
             args: vec![inner],
             strategy: HirAllocStrategy::default(),

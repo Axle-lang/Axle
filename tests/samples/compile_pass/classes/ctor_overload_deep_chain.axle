@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// Three levels, each declaring two constructors, each level calling the one
+// below it with an arity of its own choosing.
+class A {
+    pub v : i32;
+    constructor(a : i32) { self.v = a; }
+    constructor(a : i32, b : i32) { self.v = a + b; }
+}
+class B : A {
+    constructor(a : i32) { super(a, 100); }
+    constructor(a : i32, b : i32) { super(a, b); }
+}
+class C : B {
+    pub tag : i32;
+    constructor(a : i32) { super(a); self.tag = 1; }
+    constructor(a : i32, b : i32) { super(a, b); self.tag = 2; }
+}
+fn main() : i32 {
+    let one : C = new C(1);
+    let two : C = new C(1, 2);
+    if (one.v != 101 || one.tag != 1) { return 1; }
+    if (two.v != 3 || two.tag != 2) { return 2; }
+    return 0;
+}

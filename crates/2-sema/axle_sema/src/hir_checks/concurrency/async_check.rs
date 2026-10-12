@@ -412,6 +412,7 @@ mod tests {
                 strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
                 finalizer: None,
+                ctor_fid: None,
             }),
         );
         // Keep a real suspension so E0726 (no-await) does not also fire.

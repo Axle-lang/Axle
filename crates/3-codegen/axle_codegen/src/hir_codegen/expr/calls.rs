@@ -84,7 +84,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // `alloc_and_construct` invoke the ctor. This path always
             // heap-allocates — a stack-promoted construction arrives as
             // `StackAlloc`, so reaching here means the receiver genuinely escapes.
-            let site = allocation::AllocSite::invoked(*ty, args, effect.unwind_replay());
+            let site = allocation::AllocSite::invoked(*ty, args, effect.unwind_replay(), None);
             allocation::heap_alloc(cg, site)
         }
         // Indirect call through a function value (a hoisted lambda / function

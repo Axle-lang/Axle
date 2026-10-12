@@ -28,6 +28,7 @@ fn mk_arena_alloc() -> HirExpr {
             strategy: HirAllocStrategy::ArenaBump,
             unwind: Default::default(),
             finalizer: None,
+            ctor_fid: None,
         }),
         HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
     )
@@ -449,6 +450,7 @@ fn auto_promoted_arena_smuggled_to_outer_local_disqualifies() {
             strategy: HirAllocStrategy::ArenaBump,
             unwind: Default::default(),
             finalizer: None,
+            ctor_fid: None,
         }),
         heap_ty.clone(),
     );

@@ -188,6 +188,7 @@ mod tests {
         let alloc = axle_hir::HirAllocation {
             escape: Default::default(),
             ctor: Default::default(),
+            ctor_fid: None,
             ty: report_id,
             args: Vec::new(),
             strategy: HirAllocStrategy::default(),
@@ -221,6 +222,7 @@ mod tests {
         let alloc = axle_hir::HirAllocation {
             escape: Default::default(),
             ctor: Default::default(),
+            ctor_fid: None,
             ty: report_id,
             args: Vec::new(),
             strategy: HirAllocStrategy::default(),

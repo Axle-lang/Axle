@@ -624,6 +624,13 @@ pub enum ErrorCode {
     /// times where the author wrote it once. Refused rather than repeated or
     /// allocated.
     E0773,
+    /// `new C(…)` (or `super(…)`) against a class that declares several
+    /// constructors, where more than one accepts the arguments — resolved by
+    /// arity then by argument types, an argument the compiler would widen
+    /// reaches every candidate that accepts the wider type. Refused rather than
+    /// picking one by declaration order, which would run a constructor the
+    /// source never selected. Raised by `hir_builder::expr::mem::ctor_check`.
+    E0774,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -665,7 +672,7 @@ error_code_wire!(
     E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740,
     E0741, E0742, E0743, E0744, E0745, E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753,
     E0754, E0755, E0756, E0757, E0758, E0759, E0760, E0761, E0762, E0763, E0764, E0765, E0766,
-    E0767, E0769, E0770, E0771, E0772, E0773,
+    E0767, E0769, E0770, E0771, E0772, E0773, E0774,
 );
 
 impl fmt::Display for ErrorCode {

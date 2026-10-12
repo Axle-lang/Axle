@@ -177,7 +177,7 @@ fn construct_into<'ctx, 'hir>(
     let call = match site
         .ctor
         .emits_call()
-        .then(|| resolve_ctor(cg, ty))
+        .then(|| resolve_ctor(cg, site))
         .flatten()
     {
         Some(fid) => Some((
@@ -255,11 +255,14 @@ fn emit_shared_alloc<'ctx, 'hir>(
 // Phase 3 — ctor invocation + RTTI tag
 // ─────────────────────────────────────────────────────────────────
 
-/// The constructor `ty` runs: its own, or the nearest ancestor's so a subclass
-/// without one still initialises its inherited fields. `None` when no class in
-/// the chain registers one.
-fn resolve_ctor(cg: &ProgramCodegen<'_, '_>, ty: TypeId) -> Option<axle_hir::FunctionId> {
-    read::class::base_chain(cg, ty).find_map(|t| read::class::constructor(cg, t))
+/// The constructor `ty` runs: the one sema resolved and stamped on the site,
+/// or — when the site carries none, a class that declares no constructor of its
+/// own — its nearest ancestor's, so a subclass without one still initialises its
+/// inherited fields. `None` when no class in the chain registers one.
+fn resolve_ctor(cg: &ProgramCodegen<'_, '_>, site: AllocSite<'_>) -> Option<axle_hir::FunctionId> {
+    site.ctor_fid.or_else(|| {
+        read::class::base_chain(cg, site.ty).find_map(|t| read::class::constructor(cg, t))
+    })
 }
 
 /// Emit the constructor call over already-lowered arguments, plus the

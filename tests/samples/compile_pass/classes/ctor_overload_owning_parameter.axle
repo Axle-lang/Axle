@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 0
+// The overloads differ by ownership as well as type: one consumes a string,
+// the other takes an int. A consumed argument is the constructor's, so the
+// caller must not read it afterwards.
+class Len {
+    pub n : i32;
+    constructor(own s : string) { self.n = s.length; }
+    constructor(k : i32) { self.n = k; }
+}
+fn main() : i32 {
+    let a : Len = new Len("four");
+    let b : Len = new Len(9);
+    if (a.n != 4) { return 1; }
+    if (b.n != 9) { return 2; }
+    return 0;
+}

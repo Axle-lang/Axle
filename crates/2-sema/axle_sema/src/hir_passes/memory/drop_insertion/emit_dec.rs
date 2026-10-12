@@ -362,6 +362,7 @@ mod tests {
             HirExprKind::SharedAlloc(HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                ctor_fid: None,
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: HirAllocStrategy::default(),

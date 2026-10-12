@@ -82,6 +82,10 @@ pub(in crate::hir_builder) fn class_methods(
     // method counter, so the interleaved ordering (ctor / dtor included) holds.
     let method_fids = ctx.naming.class_method_fids(decl);
     let mut method_pos: usize = 0;
+    // Constructors may overload, so each is looked up under its own
+    // declaration-indexed key while the table still binds them all under
+    // `CTOR_NAME` (the group the call-site resolution reads).
+    let mut ctor_index: usize = 0;
 
     for member in decl.members {
         match member {
@@ -105,7 +109,8 @@ pub(in crate::hir_builder) fn class_methods(
                 out.push_entry(m.name.clone(), fid, visibility, ctx.current_module);
             }
             ClassMember::Constructor(_) => {
-                let key = naming::ctor_of(decl.name);
+                let key = naming::ctor_of_indexed(decl.name, ctor_index);
+                ctor_index += 1;
                 register_member_fn(
                     ctx,
                     MemberFn {

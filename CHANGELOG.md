@@ -13,6 +13,18 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- **Constructor overloading.** A class may declare several `constructor`s, and
+  both `new C(args)` and `super(args)` select one by **arity, then by argument
+  type**. An argument the compiler would widen reaches every candidate that
+  accepts the wider type, so `new C(n)` with an `n : i32` against an `(i32)` and
+  an `(i64)` is **E0774** — refused rather than run by declaration order, which
+  would call a constructor the source never named. A class that declares no
+  constructor of its own still reaches its ancestor's, and `super(…)` resolves
+  against the base's own set rather than only its first. This retires the
+  workaround of exposing a second construction path as a `static fn`.
+
 ### Changed
 
 - **`axle bench` measures longer by default: `--runs` is now 30 and `--warmup`

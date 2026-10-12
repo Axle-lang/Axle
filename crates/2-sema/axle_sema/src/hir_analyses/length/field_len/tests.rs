@@ -386,6 +386,7 @@ fn construction(args: Vec<HirExpr>) -> HirExpr {
             args,
             strategy: HirAllocStrategy::default(),
             ctor: Default::default(),
+            ctor_fid: None,
             escape: Default::default(),
             unwind: Default::default(),
         }),

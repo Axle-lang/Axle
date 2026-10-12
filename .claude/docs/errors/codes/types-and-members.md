@@ -71,6 +71,30 @@ a branch a method name would be a grammar change, not a diagnostic. Guards: the
 `crates/2-sema/axle_sema/src/tests/core/declarations.rs` unit tests (the one-method trait keeps its table). `E0768` stays
 reserved; `E0771` took the next free slot after `E0770`.
 
+### E0774 — an ambiguous constructor call
+
+A class may declare several constructors, and `new C(args)` (or a subclass's
+`super(args)`) selects one by **arity first, then argument type**: the candidates
+whose parameter count equals the call's, then those whose every parameter accepts
+the corresponding argument. An argument the compiler would **widen** is assignable
+to every candidate that accepts the wider type, so `new C(n)` with `n : i32`
+against `(i32)` and `(i64)` reaches both — the call names no single constructor,
+and is refused rather than resolved by declaration order, which would run one the
+source never selected.
+
+The resolution lives in one place (`hir_builder::expr::mem::ctor_check`, read by
+both the `new` site and `super`), and the chosen constructor is stamped on the
+allocation node (`HirAllocation::ctor_fid`) so codegen calls it rather than
+re-selecting by class. E0774 is raised there and names every candidate. Passing a
+value that selects one candidate, or giving the constructors different arities,
+resolves it. The wrong-argument-count case (no candidate takes that many
+arguments) stays **E0006**. Guards: the
+`tests/samples/compile_fail/classes/ambiguous_constructor_call.axle` sample and
+the
+`tests/samples/compile_pass/classes/multiple_constructors_resolve_by_arity.axle`
+sample. `E0773` (a fixed-size field's non-constant `T[N](…)` fill) precedes it
+and `E0774` is the next free slot after it.
+
 ## Cross-crate resolution (E0028, E0036)
 
 Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reaches into a declared dependency.

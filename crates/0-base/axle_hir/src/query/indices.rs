@@ -20,12 +20,16 @@ use crate::{FunctionId, TypeId};
 /// [`TypeIndices::compute`] returns.
 #[derive(Debug, Default, Clone)]
 pub struct TypeIndices<'hir> {
-    /// Class `TypeId` → its `__ctor` [`FunctionId`].
+    /// Class `TypeId` → its constructor [`FunctionId`]s, in declaration order.
     ///
-    /// Populated only for classes whose `RegisterVisitor` pushed a
-    /// `{ClassName}::__ctor` function; stdlib handle classes and
-    /// classes whose ctor synthesis failed early will be absent.
-    pub constructors: HashMap<TypeId, FunctionId>,
+    /// A class may declare several constructors; which one a call runs is
+    /// resolved in sema and stamped on the allocation node, so this index is the
+    /// whole set — a consumer that needs one answer asks [`Self::constructor`].
+    ///
+    /// Populated only for classes that pushed a `{ClassName}::__ctor` function;
+    /// stdlib handle classes and classes whose ctor synthesis failed early will
+    /// be absent.
+    pub constructors: HashMap<TypeId, Vec<FunctionId>>,
 
     /// Class `TypeId` → its `__dtor` [`FunctionId`]. Populated only
     /// for classes that declared an explicit `destructor` block.
@@ -78,16 +82,10 @@ impl<'hir> TypeIndices<'hir> {
         for f in &program.functions {
             match f.kind {
                 HirFunctionKind::Constructor { class, .. } => {
-                    // Two ctors claiming the same TypeId is a sema
-                    // invariant violation — surface it in debug
-                    // builds so the upstream bug is caught here
-                    // rather than as a missing ctor body downstream.
-                    debug_assert!(
-                        !indices.constructors.contains_key(&class),
-                        "two Constructor functions for class TypeId({})",
-                        class.0,
-                    );
-                    indices.constructors.entry(class).or_insert(f.id);
+                    // A class may declare several constructors; each is
+                    // appended in `functions` order (declaration order, since
+                    // pass 1 reserves them in source order).
+                    indices.constructors.entry(class).or_default().push(f.id);
                 }
                 HirFunctionKind::Destructor { class, .. } => {
                     debug_assert!(
@@ -110,7 +108,7 @@ impl<'hir> TypeIndices<'hir> {
             if let HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } = def {
                 if !indices.constructors.contains_key(class_id) {
                     if let Some(fid) = by_name.get(ctor_of(name).as_str()) {
-                        indices.constructors.insert(*class_id, *fid);
+                        indices.constructors.insert(*class_id, vec![*fid]);
                     }
                 }
                 if !indices.destructors.contains_key(class_id) {
@@ -122,6 +120,29 @@ impl<'hir> TypeIndices<'hir> {
         }
 
         indices
+    }
+
+    /// The class's constructors, in declaration order.
+    pub fn constructors_of(&self, class: TypeId) -> &[FunctionId] {
+        self.constructors
+            .get(&class)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    /// The class's constructor as a single answer — the **first** in
+    /// declaration order.
+    ///
+    /// For a caller that must name *a* constructor and has no allocation node to
+    /// read the resolved one off (a `Foo(args)` call target, which carries no
+    /// `ctor_fid`). A site that runs a specific constructor reads it off the node
+    /// (`HirAllocation::ctor_fid`); this is the class-level fallback, and it is
+    /// the right answer only for a class that declares one constructor.
+    pub fn constructor(&self, class: TypeId) -> Option<FunctionId> {
+        self.constructors
+            .get(&class)
+            .and_then(|ctors| ctors.first())
+            .copied()
     }
 }
 
@@ -179,7 +200,7 @@ mod tests {
         assert_eq!(idx.class_by_name.get("Cat"), Some(&child_id));
         assert_eq!(idx.class_bases.get(&parent_id), Some(&None));
         assert_eq!(idx.class_bases.get(&child_id), Some(&Some(parent_id)));
-        assert_eq!(idx.constructors.get(&child_id), Some(&cat_ctor));
+        assert_eq!(idx.constructors.get(&child_id), Some(&vec![cat_ctor]));
         assert!(!idx.constructors.contains_key(&parent_id));
         assert!(idx.class_defs.contains_key(&parent_id));
         assert!(idx.class_defs.contains_key(&child_id));

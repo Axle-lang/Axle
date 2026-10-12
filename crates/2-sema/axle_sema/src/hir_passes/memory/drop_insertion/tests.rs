@@ -129,6 +129,7 @@ fn function_yielding_owned_local() -> HirFunction {
         HirExprKind::SharedAlloc(HirAllocation {
             escape: Default::default(),
             ctor: Default::default(),
+            ctor_fid: None,
             ty: TypeId::new(1),
             args: vec![],
             strategy: HirAllocStrategy::default(),
@@ -233,6 +234,7 @@ fn test_value_block_owning_binding_gets_one_dec() {
         HirExprKind::SharedAlloc(HirAllocation {
             escape: Default::default(),
             ctor: Default::default(),
+            ctor_fid: None,
             ty: TypeId::new(1),
             args: vec![],
             strategy: HirAllocStrategy::default(),
@@ -803,6 +805,7 @@ fn seed_handle(id: u32) -> HirStmt {
             HirExprKind::HeapAlloc(axle_hir::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                ctor_fid: None,
                 ty: TypeId::new(5),
                 args: vec![],
                 strategy: Default::default(),
@@ -972,6 +975,7 @@ fn test_returns_fresh_alloc_factory_is_stamped_true() {
         HirExprKind::HeapAlloc(HirAllocation {
             escape: Default::default(),
             ctor: Default::default(),
+            ctor_fid: None,
             ty: TypeId::new(1),
             args: vec![],
             strategy: HirAllocStrategy::default(),
@@ -1070,6 +1074,7 @@ fn program_with_two_throwing_sites() -> HirProgram {
         HirExprKind::HeapAlloc(HirAllocation {
             escape: Default::default(),
             ctor: Default::default(),
+            ctor_fid: None,
             ty: TypeId::new(1),
             args: vec![],
             strategy: HirAllocStrategy::default(),
@@ -1202,6 +1207,7 @@ fn test_async_fn_confined_heap_alloc_registers_scope_exit_cleanup() {
         HirExprKind::HeapAlloc(HirAllocation {
             escape: AllocEscape::Confined,
             ctor: Default::default(),
+            ctor_fid: None,
             ty: TypeId::new(1),
             args: vec![],
             strategy: HirAllocStrategy::default(),
@@ -1335,6 +1341,7 @@ fn bare_heap_alloc_program(escape: axle_hir::AllocEscape) -> HirProgram {
         HirExprKind::HeapAlloc(HirAllocation {
             escape,
             ctor: Default::default(),
+            ctor_fid: None,
             ty: TypeId::new(1),
             args: vec![],
             strategy: HirAllocStrategy::default(),
@@ -1439,6 +1446,7 @@ fn net_zero_alias_function(exit: impl FnOnce(Vec<HirStmt>) -> HirBlock) -> HirPr
         HirExprKind::SharedAlloc(HirAllocation {
             escape: Default::default(),
             ctor: Default::default(),
+            ctor_fid: None,
             ty: TypeId::new(1),
             args: vec![],
             strategy: HirAllocStrategy::default(),

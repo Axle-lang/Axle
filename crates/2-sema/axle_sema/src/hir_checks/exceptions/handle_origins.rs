@@ -98,7 +98,7 @@ pub(super) fn call_fid(
     target: &HirCallTarget,
 ) -> Option<FunctionId> {
     if let HirCallTarget::Constructor(class) = target {
-        return indices.constructors.get(class).copied();
+        return indices.constructor(*class);
     }
     program.resolve_call_fid(target)
 }
@@ -113,7 +113,7 @@ pub(super) fn ctor_fid(
     indices: &TypeIndices<'_>,
     class: TypeId,
 ) -> Option<FunctionId> {
-    indices.constructors.get(&class).copied().or_else(|| {
+    indices.constructor(class).or_else(|| {
         program
             .types
             .get(class.0 as usize)

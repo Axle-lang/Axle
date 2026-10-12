@@ -595,6 +595,7 @@ mod tests {
             HirExprKind::HeapAlloc(axle_hir::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                ctor_fid: None,
                 ty: class,
                 args: vec![],
                 strategy: Default::default(),

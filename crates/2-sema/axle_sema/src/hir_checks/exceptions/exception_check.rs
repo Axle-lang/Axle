@@ -180,7 +180,15 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
             | HirExprKind::StackAlloc(_)
             | HirExprKind::SharedAlloc(_)
             | HirExprKind::ArenaAlloc(_) => {
-                if let Some(class) = expr.allocation_ctor_type() {
+                // The constructor this site runs, when the lowering resolved
+                // one. The class-level edge reaches the class's *first*
+                // constructor, so a throwing overload behind it would go
+                // unattested and its checked exception would cross a caller
+                // that never declared it. A class with no constructor of its
+                // own carries no stamp, and only then is the ancestor's read.
+                if let Some(fid) = expr.allocation_ctor_fid() {
+                    self.check_callee_throws(fid, expr.span, ChargeSite::Call);
+                } else if let Some(class) = expr.allocation_ctor_type() {
                     self.check_ctor_throws(class, expr.span);
                 }
                 self.charge_each_leaving(expr.allocation_args().unwrap_or(&[]));
@@ -365,14 +373,17 @@ impl<'a> ExceptionVisitor<'a> {
         }
     }
 
-    /// The constructor `hir_codegen::expr::super_call` falls back to when the
-    /// node carries none: the immediate base of the enclosing class, read out
-    /// of the same constructor index codegen holds. Not the base *chain* —
-    /// mirroring the emitter is the whole point, and a climb here would
-    /// attest a callee no call site names.
+    /// The immediate base's constructor, for a `super(…)` site the lowering
+    /// did not resolve. The immediate base and not the base *chain*: a climb
+    /// would attest a callee no call site names.
+    ///
+    /// The lowering resolves the target for every `super(…)` it accepts, so a
+    /// node reaching here with none is on a path whose refusal has already
+    /// been reported — this read keeps the coverage verdict from depending on
+    /// which of the two errors a caller reads first.
     fn enclosing_base_ctor(&self) -> Option<FunctionId> {
         let base = (*self.indices.class_bases.get(&self.enclosing_class?)?)?;
-        self.indices.constructors.get(&base).copied()
+        self.indices.constructor(base)
     }
 
     /// Reject a catch target that does not derive from `Exception` —

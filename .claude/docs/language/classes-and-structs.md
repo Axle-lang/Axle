@@ -25,9 +25,22 @@ class MyClass : Parent, Iface1, Iface2 {
 
 - Single inheritance + multiple traits
 - Constructors are declared with the `constructor` keyword (`new` is
-  only the instantiation expression). A class with no explicit
-  constructor gets a synthesised zero-argument default: `new Box()`
-  works out of the box, with every field zero-initialised.
+  only the instantiation expression). A class may declare **several**;
+  `new C(args)` selects one by **arity first, then argument type** — the
+  candidate whose every parameter accepts the corresponding argument. A
+  class with no explicit constructor gets a synthesised zero-argument
+  default: `new Box()` works out of the box, with every field
+  zero-initialised.
+- **Constructor resolution is by assignability, not exactness.** An
+  argument the compiler would widen reaches every candidate that accepts
+  the wider type, so `new C(n)` with `n : i32` against `(i32)` and `(i64)`
+  is **E0774** — ambiguous — rather than resolved to the exact one. Pass a
+  value that selects a single candidate, or give the constructors
+  different arities. A call whose argument count matches no candidate is
+  **E0006** (wrong argument count).
+- `super(args)` resolves against the **base's** constructor set by the
+  same rule, walking the base chain to the nearest base that declares a
+  constructor.
 - Destructors are declared with the reserved `drop()` member (no
   parameters). The compiler still synthesises per-field cleanup; the
   `drop()` body runs first. A class with no `drop()` relies entirely on

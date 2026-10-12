@@ -281,6 +281,7 @@ mod tests {
                 args: vec![],
                 strategy: Default::default(),
                 unwind: Default::default(),
+                ctor_fid: None,
             }),
         );
         let mut f = func(&format!("allocates{id}"), ret(alloc));

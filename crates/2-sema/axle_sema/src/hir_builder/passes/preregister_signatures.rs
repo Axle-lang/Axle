@@ -141,21 +141,29 @@ fn record_member(
     self_class: Option<axle_hir::TypeId>,
     span: Span,
     m: &ClassMember,
+    ctor_index: &mut usize,
 ) {
     match m {
         ClassMember::Method(meth) => record_method(ctx, class_name, self_class, span, meth),
-        ClassMember::Constructor(ctor) => SignatureVisitor::record_with_self(
-            ctx,
-            SignatureDesc {
-                fn_name: &naming::ctor_of(class_name),
-                return_ty: HirType::Unit,
-                ast_params: &ctor.params,
-                span,
-                self_class,
-                kind: member_kind(self_class, MemberShape::Constructor),
-                is_async: false,
-            },
-        ),
+        ClassMember::Constructor(ctor) => {
+            // Each constructor records under its own declaration-indexed key —
+            // the same key pass 1 reserved it under — so a forward `new` (or a
+            // second constructor) sees this one's arity, not the first's.
+            let key = naming::ctor_of_indexed(class_name, *ctor_index);
+            *ctor_index += 1;
+            SignatureVisitor::record_with_self(
+                ctx,
+                SignatureDesc {
+                    fn_name: &key,
+                    return_ty: HirType::Unit,
+                    ast_params: &ctor.params,
+                    span,
+                    self_class,
+                    kind: member_kind(self_class, MemberShape::Constructor),
+                    is_async: false,
+                },
+            );
+        }
         ClassMember::Destructor(_) => SignatureVisitor::record_with_self(
             ctx,
             SignatureDesc {
@@ -282,8 +290,9 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         let type_param_names: Vec<String> =
             c.generic_params.iter().map(|p| p.name.clone()).collect();
         ctx.with_type_param_scope(&type_param_names, |ctx| {
+            let mut ctor_index = 0usize;
             for m in &c.members {
-                record_member(ctx, &c.name, self_class, span, m);
+                record_member(ctx, &c.name, self_class, span, m, &mut ctor_index);
             }
         });
     }
@@ -299,8 +308,9 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         // write is refused when its body lowers. Its members take the same implicit `self` a
         // class's do, and its constructor signature is what a subclass's `super(...)` checks against.
         let self_class = ctx.naming.ids.lookup_type(&e.name);
+        let mut ctor_index = 0usize;
         for m in &e.members {
-            record_member(ctx, &e.name, self_class, span, m);
+            record_member(ctx, &e.name, self_class, span, m, &mut ctor_index);
         }
     }
 }

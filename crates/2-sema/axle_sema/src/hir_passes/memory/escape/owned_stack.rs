@@ -268,6 +268,7 @@ mod tests {
             args: vec![],
             strategy: HirAllocStrategy::default(),
             unwind: Default::default(),
+            ctor_fid: None,
         };
         let kind = if stack {
             HirExprKind::StackAlloc(payload)

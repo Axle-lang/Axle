@@ -57,6 +57,25 @@ pub fn ctor_of(class: &str) -> String {
     format!("{}{}", class, CTOR_SUFFIX)
 }
 
+/// Return the HIR function key for the `index`-th constructor of `class`, in
+/// declaration order.
+///
+/// Index 0 keeps the canonical [`ctor_of`] spelling, so every name-based lookup
+/// written before constructors could overload still resolves a class's
+/// constructor. A later one carries the index, and the key keeps the terminal
+/// `::__ctor` suffix so [`is_synthetic_function`] and the LSP still recognise
+/// it. `$` cannot appear in a source identifier, so the key never collides with
+/// a real function.
+///
+/// Example: `ctor_of_indexed("Box", 1)` → `"Box$1::__ctor"`.
+pub fn ctor_of_indexed(class: &str, index: usize) -> String {
+    if index == 0 {
+        ctor_of(class)
+    } else {
+        format!("{class}${index}{CTOR_SUFFIX}")
+    }
+}
+
 /// Strip the class qualifier from a method's HIR name, yielding the bare
 /// member name. Handles both conventions: `"HashMap.put"` → `"put"`
 /// (instance/static method, `.` separator) and `"HashMap::__ctor"` →
@@ -387,6 +406,16 @@ mod tests {
     fn ctor_of_appends_suffix() {
         assert_eq!(ctor_of("Box"), "Box::__ctor");
         assert_eq!(ctor_of("MyClass"), "MyClass::__ctor");
+    }
+
+    #[test]
+    fn ctor_of_indexed_keeps_the_canonical_name_only_for_the_first() {
+        assert_eq!(ctor_of_indexed("Box", 0), ctor_of("Box"));
+        assert_eq!(ctor_of_indexed("Box", 1), "Box$1::__ctor");
+        assert!(
+            is_synthetic_function(&ctor_of_indexed("Box", 1)),
+            "an indexed ctor key still reads as synthetic (terminal suffix)"
+        );
     }
 
     #[test]

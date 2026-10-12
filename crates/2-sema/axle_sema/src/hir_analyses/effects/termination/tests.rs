@@ -420,6 +420,7 @@ fn heap_alloc(ty: TypeId) -> HirExpr {
     node(HirExprKind::HeapAlloc(HirAllocation {
         escape: Default::default(),
         ctor: Default::default(),
+        ctor_fid: None,
         ty,
         args: vec![],
         strategy: HirAllocStrategy::default(),
