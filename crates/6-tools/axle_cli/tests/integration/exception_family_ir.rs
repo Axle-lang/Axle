@@ -67,7 +67,10 @@ const RETURN_IN_CATCH: &str =
 const BOTH_PATHS: &str = "tests/samples/compile_pass/control_flow/finally_runs_on_both_paths.axle";
 
 /// One clause catching two classes by union.
-const MULTI_CATCH: &str = "tests/samples/compile_pass/control_flow/try_multi_catch.axle";
+const MULTI_CATCH: &str =
+    "tests/samples/compile_pass/control_flow/try_multi_catch_leaves_an_uncovered_class.axle";
+/// The same clause with nothing else to arrive: every class is the clause's.
+const MULTI_CATCH_COVERING: &str = "tests/samples/compile_pass/control_flow/try_multi_catch.axle";
 
 /// A `return` inside a try body leaves through its own edge, so the `finally`
 /// must be lowered inline on that edge, before the `ret`.
@@ -175,5 +178,25 @@ fn test_a_multi_catch_clause_tests_every_member_id() {
         main.contains(&first) && main.contains(&second) && main.contains(&union),
         "`ErrA | ErrB` must test both class ids and OR them — one member at \
          least is missing (want `{first}`, `{second}`, `{union}`):\n{main}"
+    );
+}
+
+/// A clause that covers every class that can arrive is entered without a test:
+/// there is nothing to compare, so no class id is read or tested.
+#[test]
+fn test_a_clause_covering_everything_that_arrives_is_entered_untested() {
+    let path = workspace_root().join(MULTI_CATCH_COVERING);
+    let ir = emit_ir_raw(&path, OptLevel::O0).expect("the sample must compile");
+    let main = function_body(&ir, "main");
+
+    assert!(
+        !main.contains(&labels::ll_try_dispatch_cmp_sub(0, 0)),
+        "no class id is compared when the one clause takes them all:
+{main}"
+    );
+    assert!(
+        !main.contains(labels::LL_TRY_RETHROW),
+        "and no rethrow tail is emitted:
+{main}"
     );
 }

@@ -121,6 +121,7 @@ pub(crate) fn try_catch(
             try_block: try_hir,
             catches: hir_catches,
             finally_block,
+            rethrow: Default::default(),
         }),
         span,
     )

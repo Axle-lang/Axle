@@ -6,7 +6,7 @@ use axle_hir::{HirBlock, HirCatchClause};
 
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Cond, Function, Int, Value};
+use axle_codegen_kernel::ir::{Block, Cond, Function, Int, Value};
 
 use super::finally::{BlockAfterFinally, RunnableFinally};
 use super::try_layout::TryCatchLayout;
@@ -50,11 +50,14 @@ pub(super) fn emit_try_body_with_scope<'ctx, 'hir>(
     Ok(())
 }
 
-/// Phase 3 — emit the dispatch chain at `dispatch_bb`. Loads the
-/// stored class id once, then chains an `i32 == expected` compare
-/// per catch clause, branching to the matching handler or the
-/// next test. After the loop, the builder sits on the "no match"
-/// block (which the rethrow tail consumes).
+/// Phase 3 — emit the dispatch chain at `dispatch_bb`: the thrown class is
+/// loaded once and compared against each catch clause in order, branching to the
+/// matching handler or the next test.
+///
+/// A `try` that keeps its rethrow tail ends the chain there, and the builder
+/// sits on that block for [`emit_rethrow_tail`]. One sema proved to rethrow
+/// nothing has no such tail: whatever arrives is some clause's, so the last
+/// clause is entered without a test.
 pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     function: Function<'ctx>,
@@ -62,43 +65,73 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
     catches: &[HirCatchClause],
 ) -> Result<(), CodegenError> {
     cg.ir().position(layout.dispatch_bb);
-    // No catches: route the dispatch entry directly to the rethrow
-    // tail so the rethrow_bb is reachable in the CFG. The class load
-    // below is only needed to compare against catch ids, so it sits
-    // after this early return — an empty chain emits no dead load.
-    if catches.is_empty() {
-        cg.ir().br(layout.rethrow_bb)?;
-        cg.ir().position(layout.rethrow_bb);
+    match (layout.rethrow_bb, catches.split_last()) {
+        (Some(rethrow_bb), _) => emit_clause_tests(cg, function, layout, catches, rethrow_bb),
+        (None, Some((_, earlier))) => {
+            let last = layout.handler_bbs[earlier.len()];
+            emit_clause_tests(cg, function, layout, earlier, last)
+        }
+        // Nothing can reach a `try` that has no clause and rethrows nothing.
+        (None, None) => {
+            cg.ir().unreachable()?;
+            Ok(())
+        }
+    }
+}
+
+/// Test `clauses` in order against the thrown class, falling to `otherwise`
+/// when none matches, and leave the builder on `otherwise`.
+///
+/// With no clause to test the dispatch entry goes straight to `otherwise`, and
+/// the class is not loaded: the load exists only to be compared.
+fn emit_clause_tests<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    function: Function<'ctx>,
+    layout: &TryCatchLayout<'ctx>,
+    clauses: &[HirCatchClause],
+    otherwise: Block<'ctx>,
+) -> Result<(), CodegenError> {
+    if clauses.is_empty() {
+        cg.ir().br(otherwise)?;
+        cg.ir().position(otherwise);
         return Ok(());
     }
     let class_val = cg
         .ir()
         .load_int_at(layout.class_slot, labels::LL_TRY_CLASS_LOAD)?;
-    for (i, catch) in catches.iter().enumerate() {
-        // Union every member's subclass id-set: a multi-catch `X | Y` matches a
-        // thrown class in ANY member's closure, mirroring sema. A non-class type
-        // is an Internal error (sema rejects it upstream) rather than orphaning
-        // `handler_bbs[i]` in the CFG.
-        let mut ids: Vec<u32> = Vec::new();
-        for ty in &catch.exception_types {
-            let Some(expected) = ty.peel_class_id() else {
-                return Err(internal_err(msg::CATCH_NON_CLASS_TYPE.to_string()));
-            };
-            // The `TypeId` stays a `TypeId` all the way to the id set; only
-            // the LLVM constants below take the raw discriminant (CONV-016).
-            ids.extend(read::class::catch_accepts(cg, expected).iter().map(|t| t.0));
-        }
-        let next_bb = if i + 1 < catches.len() {
+    for (i, clause) in clauses.iter().enumerate() {
+        let ids = clause_class_ids(cg, clause)?;
+        let next_bb = if i + 1 == clauses.len() {
+            otherwise
+        } else {
             cg.ir()
                 .append_in(function, &labels::ll_try_dispatch_next(i))
-        } else {
-            layout.rethrow_bb
         };
         let cond = match_any_id(cg, class_val, &ids, i)?;
         cg.ir().cond_br(cond, layout.handler_bbs[i], next_bb)?;
         cg.ir().position(next_bb);
     }
     Ok(())
+}
+
+/// Every class id a clause accepts: the union of each member's subclass id-set,
+/// so a multi-catch `X | Y` matches a thrown class in ANY member's closure,
+/// mirroring sema. A non-class type is an Internal error (sema rejects it
+/// upstream) rather than an orphaned handler block.
+fn clause_class_ids<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    clause: &HirCatchClause,
+) -> Result<Vec<u32>, CodegenError> {
+    let mut ids = Vec::new();
+    for ty in &clause.exception_types {
+        let Some(expected) = ty.peel_class_id() else {
+            return Err(internal_err(msg::CATCH_NON_CLASS_TYPE.to_string()));
+        };
+        // The `TypeId` stays a `TypeId` all the way to the id set; only the LLVM
+        // constants take the raw discriminant (CONV-016).
+        ids.extend(read::class::catch_accepts(cg, expected).iter().map(|t| t.0));
+    }
+    Ok(ids)
 }
 
 /// Emit `class_val == ids[0] || class_val == ids[1] || …` as a chain
@@ -144,7 +177,10 @@ pub(super) fn emit_rethrow_tail<'ctx, 'hir>(
     layout: &TryCatchLayout<'ctx>,
     finally: &RunnableFinally<'_>,
 ) -> Result<(), CodegenError> {
-    cg.ir().position(layout.rethrow_bb);
+    let Some(rethrow_bb) = layout.rethrow_bb else {
+        return Ok(());
+    };
+    cg.ir().position(rethrow_bb);
     match finally.emit_inline(cg)? {
         // The `finally` returned or threw: it superseded the in-flight
         // exception, which is dropped with the sealed block.

@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 7
+// Multi-catch next to a class the clause does not name: `ErrB` is matched by the
+// SECOND member of `catch e : ErrA | ErrB`, while `ErrC`, which the same `try`
+// can also let out, falls through the test of both members to the outer clause.
+exception ErrA {}
+
+exception ErrB {}
+
+exception ErrC {}
+
+fn pick(n : i32) : void ! ErrC {
+    if (n > 0) {
+        throw ErrC("ErrC");
+    }
+}
+
+fn main() : i32 {
+    let mut x : i32 = 0;
+    try {
+        try {
+            pick(0);
+            throw ErrB("ErrB");
+        } catch e : ErrA | ErrB {
+            x = 7;
+        }
+        pick(1);
+    } catch c : ErrC {
+        x = x + 100;
+    }
+    return x - 100;
+}

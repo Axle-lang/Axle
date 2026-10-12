@@ -116,7 +116,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             try_block,
             catches,
             finally_block,
-        }) => exceptions::lower_try_catch(cg, try_block, catches, finally_block.as_ref()),
+            rethrow,
+        }) => exceptions::lower_try_catch(cg, try_block, catches, finally_block.as_ref(), *rethrow),
         HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt {
             lock,
             body,

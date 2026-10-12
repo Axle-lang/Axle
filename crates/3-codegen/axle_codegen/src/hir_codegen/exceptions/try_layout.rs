@@ -4,7 +4,7 @@
 //! body / dispatch / handler emission phases.
 
 use axle_common::abi::EXCEPTION_CLASS_ID_KIND;
-use axle_hir::HirBlock;
+use axle_hir::{HirBlock, Rethrow};
 
 use axle_codegen_kernel::ir::{Addr, Block, Function};
 
@@ -36,7 +36,11 @@ pub(super) struct TryCatchLayout<'ctx> {
     /// `LL_TRY_RETHROW` name is harmless — a block name is cosmetic, LLVM
     /// renames the collision, and the CSE caches key on SSA identity rather
     /// than on block names.
-    pub(super) rethrow_bb: Block<'ctx>,
+    ///
+    /// `None` when sema proved ([`Rethrow::Never`]) every class that can arrive
+    /// is covered by a clause: there is then no tail to fill, and the last
+    /// clause is entered without a test.
+    pub(super) rethrow_bb: Option<Block<'ctx>>,
     /// `Some` block that emits the `finally` body for the two normal
     /// completion paths — the try-body fall-through and each catch
     /// handler's fall-through — then branches to `exit_bb`. `None`
@@ -61,6 +65,7 @@ impl<'ctx> TryCatchLayout<'ctx> {
         function: Function<'ctx>,
         n_catches: usize,
         finally: Option<&HirBlock>,
+        rethrow: Rethrow,
     ) -> Result<Self, CodegenError> {
         let ptr_ty = cg.pointer_type();
         // The class slot's width is the runtime's, not this site's — every
@@ -75,7 +80,10 @@ impl<'ctx> TryCatchLayout<'ctx> {
         for i in 0..n_catches {
             handler_bbs.push(cg.ir().append_in(function, &labels::ll_try_handler(i)));
         }
-        let rethrow_bb = cg.ir().append_in(function, labels::LL_TRY_RETHROW);
+        let rethrow_bb = match rethrow {
+            Rethrow::Possible => Some(cg.ir().append_in(function, labels::LL_TRY_RETHROW)),
+            Rethrow::Never => None,
+        };
         let finally_bb = finally.map(|_| cg.ir().append_in(function, labels::LL_TRY_FINALLY));
         Ok(Self {
             value_slot,

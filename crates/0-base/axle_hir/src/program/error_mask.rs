@@ -124,6 +124,19 @@ impl ErrorMask {
                 .all(|(word, bits)| other.words().get(word).is_some_and(|o| bits & !o == 0))
     }
 
+    /// The ranks of `self` that `other` does not hold, with the unnamed escape
+    /// kept unless `other` carries it too.
+    pub fn difference(&self, other: &ErrorMask) -> ErrorMask {
+        let mut left = ErrorMask::default();
+        for rank in self.ranks().filter(|rank| !other.contains(*rank)) {
+            left.insert(rank);
+        }
+        if self.unnamed && !other.unnamed {
+            left.mark_unnamed();
+        }
+        left
+    }
+
     /// Join `other` into `self`, the unnamed escape included.
     pub fn union_assign(&mut self, other: &ErrorMask) {
         self.unnamed |= other.unnamed;
@@ -280,6 +293,27 @@ mod tests {
         wide.insert(99);
         small.union_assign(&wide);
         assert!(small.contains(99) && small.contains(0));
+    }
+
+    #[test]
+    fn difference_keeps_only_what_the_other_side_lacks() {
+        let mut a = ErrorMask::of(1);
+        a.insert(70);
+        a.insert(3);
+        let mut b = ErrorMask::of(3);
+        b.insert(200);
+        let left = a.difference(&b);
+        assert_eq!(left.ranks().collect::<Vec<_>>(), vec![1, 70]);
+        assert!(a.difference(&a).is_empty());
+        assert_eq!(ErrorMask::default().difference(&a), ErrorMask::default());
+    }
+
+    #[test]
+    fn difference_keeps_the_unnamed_escape_a_clause_cannot_cover() {
+        let mut a = ErrorMask::of(1);
+        a.mark_unnamed();
+        assert!(a.difference(&ErrorMask::of(1)).has_unnamed());
+        assert!(!a.difference(&ErrorMask::unnamed()).has_unnamed());
     }
 
     #[test]

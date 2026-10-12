@@ -159,6 +159,29 @@ a failure the signature that carries it
 unwinds — a throw stashes a thread-local and returns — so every function carries
 `nounwind` ([`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md)).
 
+### What reaches each `try` — `HirTryCatchStmt::rethrow`
+
+`call_effects` (`hir_analyses/effects/call_effects.rs`) walks every body with
+the `catch` frames the cursor sits inside, to classify each call site. The same
+descent answers a second question for each `try`: *can a class reach its
+dispatch chain that none of its clauses covers?* Every construct that can raise
+belongs to the innermost open `try` — a `throw` (its rank, or the unnamed escape
+when it names no numbered class), a call (the callee's mask), the constructor an
+allocation or a `super(...)` runs, and `await` / `spawn` (unnamed). When the
+`try` closes, whatever its clauses do not cover is passed to the next one out, and
+`rethrow` is `Never` exactly when nothing is left. A handler body and a `finally`
+are walked after the frame is popped, so what they raise goes to the `try`
+outside, as it does at run time.
+
+The mistake is asymmetric. A `try` wrongly stamped `Never` sends a class no
+clause names into the last handler, which then reads an object of another class
+as its own; one wrongly stamped `Possible` keeps a tail that never runs. So the
+default is `Possible`, an unnamed escape is never covered (a clause cannot be
+shown to name a class nobody named), and the verdict is recomputed by
+`call_effects_post_fault` against the final masks. Codegen reads it in
+`exceptions::dispatch::emit_dispatch_chain`; see
+[`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md).
+
 ## `hir_analyses/effects/purity.rs`
 
 Computes a per-function **memory effect** summary plus side-effect

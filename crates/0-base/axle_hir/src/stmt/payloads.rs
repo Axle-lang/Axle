@@ -287,6 +287,18 @@ pub struct HirTryCatchStmt {
     /// (normal completion, each catch handler, and the rethrow/unwind
     /// path when no catch matches).
     pub finally_block: Option<HirBlock>,
+    /// Whether the dispatch chain can fall through every clause — written
+    /// through [`Self::set_rethrow`] by `hir_analyses::call_effects` alone.
+    /// Not persisted: it is derived from the classes the program numbered.
+    #[serde(skip)]
+    pub rethrow: crate::Rethrow,
+}
+
+impl HirTryCatchStmt {
+    /// Stamp [`Self::rethrow`] — the fact's one write door (CONV-040).
+    pub fn set_rethrow(&mut self, rethrow: crate::Rethrow) {
+        self.rethrow = rethrow;
+    }
 }
 
 /// `synchronized (lock) { body }` payload — the parenthesised lock is

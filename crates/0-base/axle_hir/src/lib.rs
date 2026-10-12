@@ -154,7 +154,7 @@ pub use ty::{
 };
 pub use verdict::{
     AllocEscape, ArithExactness, ClassOrigin, CtorDisposition, DivFacts, DivGuard, DtorOrigin,
-    Finalization, LastDrop, MonitorExclusion, PointerNullability, ProvenRange, RttiLayout,
+    Finalization, LastDrop, MonitorExclusion, PointerNullability, ProvenRange, Rethrow, RttiLayout,
     SelfAbiKind,
 };
 

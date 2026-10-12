@@ -483,6 +483,7 @@ mod tests {
                 try_block,
                 catches,
                 finally_block,
+                rethrow: Default::default(),
             }),
             Span::dummy(),
         )

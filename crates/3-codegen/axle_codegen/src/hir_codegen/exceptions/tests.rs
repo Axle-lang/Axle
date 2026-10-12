@@ -133,6 +133,7 @@ fn test_dispatch_chain_empty_catches_routes_to_rethrow() {
         )]),
         catches: vec![],
         finally_block: Some(block(vec![])),
+        rethrow: Default::default(),
     };
     let ir = compile_try(try_stmt);
     assert!(
@@ -151,6 +152,7 @@ fn test_dispatch_chain_non_class_catch_type_is_internal_err() {
         try_block: block(vec![]),
         catches: vec![catch_clause(HirType::I32, block(vec![]))],
         finally_block: None,
+        rethrow: Default::default(),
     };
     let stmts = vec![
         HirStmt::new(HirStmtKind::TryCatch(try_stmt), sp()),
@@ -185,6 +187,7 @@ fn test_try_finally_runs_finally_on_normal_completion() {
         try_block: block(vec![]),
         catches: vec![],
         finally_block: Some(finally),
+        rethrow: Default::default(),
     };
     let ir = compile_try(try_stmt);
     assert!(
@@ -202,6 +205,7 @@ fn test_try_finally_empty_bodies_verify() {
         try_block: block(vec![]),
         catches: vec![],
         finally_block: Some(block(vec![])),
+        rethrow: Default::default(),
     };
     // `compile_try` already asserts `module.verify()`; reaching here
     // without a panic is the assertion.
@@ -230,6 +234,7 @@ fn test_catch_owned_binding_frees_object_may_escape_does_not() {
             try_block: block(vec![]),
             catches: vec![catch],
             finally_block: None,
+            rethrow: Default::default(),
         })
     }
     let owned = catch_ir(true);
@@ -273,6 +278,7 @@ fn test_catch_abrupt_exit_frees_object_rethrow_does_not() {
             try_block: block(vec![]),
             catches: vec![catch],
             finally_block: None,
+            rethrow: Default::default(),
         })
     }
     fn fresh_throw(class: u32) -> HirStmt {
@@ -372,6 +378,7 @@ fn test_throw_to_a_try_inside_a_handler_leaves_the_outer_object_alone() {
         try_block: block(vec![]),
         catches: vec![inner_x],
         finally_block: None,
+        rethrow: Default::default(),
     };
     // `q` is stamped non-owning, as sema would for a body that lets the binding
     // escape, so it releases nothing and the count stays a clean 2 (inner_x +
@@ -391,6 +398,7 @@ fn test_throw_to_a_try_inside_a_handler_leaves_the_outer_object_alone() {
         try_block: block(vec![HirStmt::new(HirStmtKind::TryCatch(t_c), sp())]),
         catches: vec![q],
         finally_block: None,
+        rethrow: Default::default(),
     };
     let outer_e = HirCatchClause {
         exception_types: vec![owned_class_ty(1)],
@@ -408,6 +416,7 @@ fn test_throw_to_a_try_inside_a_handler_leaves_the_outer_object_alone() {
         try_block: block(vec![]),
         catches: vec![outer_e],
         finally_block: None,
+        rethrow: Default::default(),
     };
     let stmts = vec![HirStmt::new(HirStmtKind::TryCatch(t_a), sp()), i32ret(0)];
     let mut hir = HirProgram::new();
@@ -477,6 +486,7 @@ fn test_post_call_unwind_no_try_scope_clears_exception_before_finally() {
             block(vec![expr_stmt(unit_call(0))]),
         )],
         finally_block: Some(block(vec![expr_stmt(unit_call(1))])),
+        rethrow: Default::default(),
     };
     let stmts = vec![
         HirStmt::new(HirStmtKind::TryCatch(try_stmt), sp()),
@@ -530,6 +540,7 @@ fn test_match_any_id_unions_subclass_ids() {
         try_block: block(vec![]),
         catches: vec![catch_clause(owned_class_ty(9), block(vec![]))],
         finally_block: None,
+        rethrow: Default::default(),
     };
     let stmts = vec![
         HirStmt::new(HirStmtKind::TryCatch(try_stmt), sp()),
@@ -587,6 +598,7 @@ fn test_post_call_unwind_into_same_frame_try_replays_stamped_releases() {
         try_block: block(vec![expr_stmt(call)]),
         catches: vec![catch_clause(owned_class_ty(1), block(vec![]))],
         finally_block: None,
+        rethrow: Default::default(),
     };
     let stmts = vec![
         HirStmt::new(HirStmtKind::TryCatch(try_stmt), sp()),
