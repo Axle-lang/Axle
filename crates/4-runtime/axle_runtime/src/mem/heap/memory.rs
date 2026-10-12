@@ -279,16 +279,18 @@ unsafe fn apply_huge_hints(ptr: *mut c_void, size: usize) {
 /// Pair of [`__axle_runtime_huge_alloc`] for an explicit free path.
 /// The dynamic-array teardown (`FreeArray` in codegen) routes every
 /// array-buffer release here, passing the byte size recovered from the
-/// `[capacity|length]` header, so one entry point frees both tiers. `size`
-/// discriminates: a huge (`>= HUGE_THRESHOLD`) allocation `munmap`s, a
-/// smaller one `libc::free`s.
+/// `[capacity|length]` header, so one entry point frees both tiers. The block
+/// decides: one the `mmap` path produced (`size >= HUGE_THRESHOLD` **and** a
+/// 2 MiB-aligned base, see [`is_mmap_block`]) is `munmap`ped, anything else is
+/// `libc::free`d — so a libc block whose recomputed size is huge is released
+/// correctly.
 ///
 /// # Safety
 ///
-/// `ptr` must come from a paired call to [`__axle_runtime_huge_alloc`]
-/// or [`__axle_runtime_huge_calloc`] with the same `size`. Mixing
-/// allocators (libc-malloc'd pointer freed via this function, or
-/// vice-versa) is undefined behaviour.
+/// `ptr` must come from [`__axle_runtime_huge_alloc`],
+/// [`__axle_runtime_huge_calloc`] or libc's allocator, and for an `mmap`ped
+/// block `size` must be the size it was allocated with, which fixes the
+/// `munmap` length.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_runtime_huge_free(ptr: *mut c_void, size: usize) {
     if ptr.is_null() {

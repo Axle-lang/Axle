@@ -135,7 +135,10 @@ pub(crate) unsafe fn alloc_string(bytes: &[u8]) -> *const c_char {
 /// Layout-only variant of [`alloc_string`] that returns null on OOM
 /// **without** raising. Used by the exception-throw bridge, where raising
 /// would recurse back into the throw path. The header / NUL layout is
-/// identical, so the buffer is released the same way (`free(ptr - 8)`).
+/// identical, so the buffer is released the same way: through
+/// [`axle_string_free`], which returns it to the string-buffer recycler. Never
+/// through `libc::free`, which would hand the recycler's size class a block
+/// it did not take.
 ///
 /// # Safety
 /// Same contract as [`alloc_string`].

@@ -116,8 +116,9 @@ pub const THROW: &str = "__axle_throw";
 pub const HUGE_ALLOC: &str = "__axle_runtime_huge_alloc";
 pub const HUGE_CALLOC: &str = "__axle_runtime_huge_calloc";
 /// Paired deallocator for `HUGE_ALLOC` / `HUGE_CALLOC`. Takes
-/// `(ptr, size)` and self-routes: `munmap` when `size >=
-/// HUGE_PAGE_MIN_BYTES` (the original mmap path), else `libc::free`.
+/// `(ptr, size)` and self-routes on the block: `munmap` for one the mmap path
+/// produced (`size >= HUGE_PAGE_MIN_BYTES` and a huge-page-aligned base), else
+/// `libc::free`, which also releases a libc block of a huge size.
 /// Codegen passes the exact original allocation byte size so the
 /// `munmap` length matches the `mmap`.
 pub const HUGE_FREE: &str = "__axle_runtime_huge_free";
@@ -256,9 +257,10 @@ pub const WEAK_DECREMENT: &str = "axle_weak_decrement";
 /// else null.
 pub const WEAK_UPGRADE: &str = "axle_weak_upgrade";
 
-/// Free the libc-allocated buffer behind an owned `AxleString`
-/// (the `from_rust`-shaped return of a `#[axle_native]` shim).
-/// Codegen emits a call to this symbol at the scope-exit of
+/// Release the buffer behind an owned `AxleString` — back to the string-buffer
+/// recycler ([`STRING_POOL_FREE`]), not to libc, and a no-op for a null pointer
+/// or a static literal (the `from_rust`-shaped return of a `#[axle_native]`
+/// shim). Codegen emits a call to this symbol at the scope-exit of
 /// every binding that received such an owned string.
 pub const STRING_FREE: &str = "axle_string_free";
 
