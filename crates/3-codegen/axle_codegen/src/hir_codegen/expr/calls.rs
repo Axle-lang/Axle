@@ -171,9 +171,9 @@ fn lower_llvm_call<'ctx, 'hir>(
 /// The emplacement a tagged callee is handed — the caller-owned storage its
 /// failure payload goes to.
 ///
-/// Sema classified the site: one whose callee's classes are all caught here
-/// hands the enclosing `try`'s own slot, which the dispatch chain already
-/// owns; one that lets a failure leave this frame forwards the emplacement it
+/// Sema classified the site: one whose callee's classes are all caught here,
+/// under a single enclosing `try`, hands that `try`'s own slot, which the
+/// dispatch chain already owns; one that lets a failure leave this frame forwards the emplacement it
 /// was given, and a frame that was given none — the entry point, a frame the
 /// runtime drives — keeps one of its own.
 fn emplacement<'ctx, 'hir>(
@@ -184,7 +184,10 @@ fn emplacement<'ctx, 'hir>(
         .site
         .as_ref()
         .is_some_and(|facts| facts.escape.shape == SiteShape::CaughtHere);
-    if caught_here {
+    // Only a lone `try` is known to be the one that catches: with several
+    // nested, the site's classification names the union of their clauses, not
+    // which frame answers, so the innermost slot could belong to the wrong one.
+    if caught_here && cg.state.scopes.try_catch_stack.len() == 1 {
         if let Some(scope) = cg.state.scopes.try_catch_stack.last().copied() {
             return Ok(scope.value_slot.ptr());
         }
