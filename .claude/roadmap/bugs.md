@@ -46,10 +46,22 @@ mangué. Pour deux liaisons utilisateur, le suffixe ne résout rien et le
 programme échoue au link, sans position. E0764 ne couvre que les symboles du
 catalogue `abi::runtime_fn`.
 
-**Pour le fermer** : une règle de sema qui compare les formes marshalées des
-liaisons natives *utilisateur* liant un même symbole non catalogué (les
-surcharges stdlib restant exemptées par leur module), et refuse la seconde avec
-son `Span`. **Garde** : ce repro en `compile_fail`.
+**Et la forme à signatures identiques tombe par la même porte.** Le déclencheur
+n'est pas la divergence de signature : c'est la **seconde déclaration** du même
+symbole, quelle qu'elle soit. Un corpus réel qui déclare `poll` / `PollFd` dans
+deux fichiers de port — jamais les deux actifs dans un même build — le contourne
+par une règle de bibliothèque (« une déclaration par symbole par programme »), et
+le symptôme rapporté est le même nom suffixé dans la ligne de liens. Une règle de
+sema qui ne refuserait que les formes marshalées *différentes* laisserait donc un
+trou : deux liaisons **identiques** d'un même symbole non catalogué doivent être
+refusées (ou dédupliquées) autant que deux liaisons divergentes.
+
+**Pour le fermer** : une règle de sema qui compare les liaisons natives
+*utilisateur* liant un même symbole non catalogué — formes marshalées **et**
+signatures identiques — refuse la seconde avec son `Span` (les surcharges stdlib
+restant exemptées par leur module). **Garde** : ce repro en `compile_fail`, plus
+un `compile_pass` sur une **seule** déclaration du même symbole, pour que la
+déduplication ne se paie pas d'un refus légitime.
 
 ---
 
@@ -619,4 +631,264 @@ repro ci-dessus est minimal et stable.
 (`tests/samples/compile_pass/operators/unsigned_widens_into_float_exactly.axle`,
 déjà en place).
 
+---
 
+## §245 — Une méthode de `struct` doit être déclarée avant son premier appel, et le diagnostic parle d'arité 🟡
+
+```axle
+pub struct Frame {
+    pub fn clipRect(self) : Rect { return …; }
+
+    pub fn fill(self, packed : i32) : void {
+        self.fillRect(self.clipRect(), packed);   // E0006: expected 0, found 3
+    }
+    pub fn fillRect(self, r : Rect, packed : i32) : void { }
+}
+```
+
+Deux défauts pour un : la règle — une méthode de `struct` n'est résolue que si
+elle est déclarée **plus haut** dans le corps — et le message, `E0006` décrivant
+une arité là où la cause est une méthode pas encore connue. Un
+`expected 0, found 3` envoie l'auteur compter les arguments d'une méthode qui
+n'existe pas encore.
+
+**Ce qui diffère des `class`** : la résolution sur tout le corps y est livrée
+(« a method resolves wherever its class is declared ») ; les `struct` n'ont pas
+suivi. Le corpus réel contourne en réordonnant le fichier à la main —
+`render/frame.axle` place `fillRect` au-dessus de `fill` pour cette seule raison.
+
+**Pour le fermer** : appliquer la même collecte que la voie `class` — et, si la
+règle subsiste quelque part, un diagnostic qui la nomme au lieu d'un message
+d'arité.
+
+**Garde** : le corps ci-dessus en `compile_pass` (aujourd'hui rouge), plus le
+réordonnancement libre du fichier consommateur.
+
+---
+
+## §262 — Deux programmes acceptés finissent en erreur interne de codegen 🟠
+
+| Programme accepté par sema | Aujourd'hui |
+|---|---|
+| `println(unStruct)` — un `struct` en argument de `println` | `error[CODEGEN]: Internal codegen error: print: unsupported HIR type User(TypeId(13))` |
+| `match s { P { x: _, y: _ } => … }` — motif de `struct` sur une scrutinee `struct` | `error[CODEGEN]: Internal codegen error: struct pattern scrutinee is not a pointer (sema must have rejected the mismatch)` |
+
+Les deux messages sont **mesurés**, sur `target/debug/axle build` — et le second
+dit lui-même la vérité du manque : *« sema must have rejected the mismatch »*,
+c'est-à-dire que le refus appartient à un étage qui ne le fait pas.
+
+Le contrat est « rien n'échoue en silence » ; une erreur interne est un diagnostic
+manquant, avec un span qui ne dit pas où regarder. Les deux cas sont **documentés
+comme tels** par la doc publique (`docs/src/getting-started/hello.md` §Limitations,
+`docs/src/language/tour.md` §Limitations) — donc la spécification du refus est déjà
+écrite, c'est le code qui manque.
+
+**Pour le fermer** : refuser à sema ce que codegen ne sait pas abaisser — un
+`println` d'un type sans rendu, un motif de `struct` — chacun avec son
+contournement (le motif : déstructurer puis comparer ; le `println` : imprimer les
+champs ou passer par un `toString`).
+
+**Garde** : un `compile_fail` par cas, avec l'attendu.
+
+---
+
+## §247 — `println(bool)` imprime `1` / `0` quand `bool.toString()` dit `true` / `false` 🟢
+
+```axle
+let b : bool = false;
+println(b);              // affiche `0`
+println(b.toString());   // affiche `false`
+```
+
+Deux surfaces du langage rendent la même valeur différemment, et **la plus courte
+est la fausse**. Vérifié dans le codegen : `coerce_print_arg` route `Bool` sur
+`%d` (`crates/3-codegen/axle_codegen/src/hir_codegen/builtins/print.rs:221` —
+`HirType::Bool => Ok((&PRINTF_D_SPEC, zext_to_i32(cg, value)?, None))`), quand
+`__boolToString` (`axle/text/text.axle:954`) rend les deux littéraux. La recette
+`docs/src/recipes/strings-text.md:108` le **documente** — ce qui est le bon
+réflexe de documentation sur le mauvais choix.
+
+**Pour le fermer** : router le `bool` de `print` / `eprint` et de leurs variantes
+`ln` sur les deux littéraux, et retirer la ligne de la recette **dans le même
+commit** (CONV-035).
+
+**Garde** : le harnais n'observe pas stdout, donc la garde est côté runtime (le
+format d'un `bool` dans `axle_printf_*`) ou un échantillon qui capture sa propre
+sortie. Sans l'une des deux, la ligne de la recette reste le seul endroit qui dit
+ce que le programme imprime — et elle deviendrait fausse.
+
+---
+
+## §256 — Un constructeur dérivé qui n'appelle pas `super(…)` compile, et laisse la base à zéro 🟠
+
+```axle
+class Base { pub v : i32; constructor(v : i32) { self.v = v; } }
+class Derived : Base { pub w : i32; constructor(w : i32) { self.w = w; } }
+
+fn main() : i32 {
+    let d = new Derived(3);
+    return d.v + d.w;      // `d.v` n'a jamais été assigné — aucune erreur
+}
+```
+
+`✓ Check successful` — vérifié. Le constructeur de `Base` prend un argument,
+**rien ne l'appelle**, et la moitié héritée de l'objet garde les octets zéro de son
+allocation. La doc publique l'énonce comme un fait
+(`docs/src/recipes/oop.md` : *« A derived constructor that never calls
+`super(...)` still [compiles] »*) — le bon réflexe de documentation sur le mauvais
+comportement.
+
+**Le voisinage est déjà gardé, et c'est ce qui rend le trou visible** : E0740
+refuse **un champ de la classe** d'un type référence qu'aucun chemin qui complète
+n'assigne, et refuse une telle classe sans constructeur. Il ne regarde pas les
+champs de la **base**, et il est de toute façon restreint aux types référence — un
+`i32` non assigné est exempt des deux côtés. C'est correct pour un champ déclaré,
+faux pour un champ dont **l'unique écrivain** est un constructeur de base que rien
+n'appelle.
+
+**Pour le fermer** : étendre la vérification de construction à la base — un
+`super(…)` qu'**aucun** chemin complétant n'atteint, quand la base déclare un
+constructeur qui prend des arguments, est une erreur sur le constructeur dérivé.
+Une base à constructeur sans argument (explicite ou synthétisé) reste légale :
+rien n'est alors laissé derrière.
+
+**Garde** : le repro ci-dessus en `compile_fail`, l'erreur visant le `constructor` ;
+plus un `compile_pass` sur une dérivation qui appelle `super(…)` et sur une base à
+constructeur vide.
+
+---
+
+## §259 — Deux analyses redérivent le constructeur depuis la classe au lieu de lire le fid du nœud 🟡
+
+La surcharge de constructeur pose le constructeur **résolu** sur le nœud
+d'allocation (`HirAllocation::ctor_fid`, lu par `alloc::heap::resolve_ctor`). Deux
+analyses d'amorçage ne le lisent pas : elles refont la résolution **par classe**,
+donc prennent le **premier** constructeur d'une classe qui en déclare plusieurs.
+
+- `hir_analyses/memory/address_taken.rs:102,111` — `program.resolve_ctor_fid(*tid)`
+- `hir_analyses/memory/thread_locality/seed.rs:184` — le même appel
+
+C'est la dérivation que CONV-001 interdit un cran plus loin : le fait existe — le
+nœud le porte — et le lecteur le recalcule, donc les deux réponses divergent dès
+qu'une classe a deux constructeurs. **La direction de l'erreur n'est pas la même
+aux deux sites, et c'est ce qui les sépare :**
+
+| Site | Ce que fait le premier constructeur seul | Direction |
+|---|---|---|
+| `thread_locality::seed` | n'amorce que lui ; l'autre n'est pas marqué | conservatrice |
+| `address_taken` | marque **le mauvais** ; celui qui prend réellement l'adresse ne l'est pas | **optimiste** — la dangereuse |
+
+**Repro à écrire** : une classe à deux constructeurs dont **un seul** prend
+l'adresse d'un de ses champs (ou dont le `new` est passé à `spawn`), appelée par
+l'autre — deux variantes d'un même `compile_pass`, l'une lançant le constructeur
+qui prend l'adresse, l'autre non, comparées au banc. Sans le correctif, les deux
+doivent répondre la même chose sur un programme où elles diffèrent.
+
+**Pour le fermer** : lire `ctor_fid` sur le nœud aux deux sites, comme
+`alloc::heap::resolve_ctor` le fait déjà — une seule résolution, celle que sema a
+stampée.
+
+**Le chemin `HirCallTarget::Constructor(ty)` est mort** : aucune source de
+production ne construit cette variante (seuls des tests l'écrivent). Son arm,
+l'`AllocSite::invoked(…, None)` qui le suit et le `skip` silencieux de
+`indices.constructor` quand une classe à plusieurs constructeurs l'atteindrait
+sont donc **latents, pas vivants** — à supprimer avec le reste, mais ils ne
+peuvent pas mordre aujourd'hui.
+
+**Et un troisième site, celui-là vivant, est fermé** : `exception_check` chargeait
+le constructeur **de la classe** à chaque site d'allocation, donc attestait le
+premier — une exception vérifiée pouvait traverser un `main` qui ne la déclarait
+pas, sans un mot. Il lit maintenant le fid stampé (repli sur la classe quand il
+n'y en a pas), et le message nomme le constructeur résolu (`C$1::__ctor`).
+
+**Garde** : l'échantillon ci-dessus, et un `git grep resolve_ctor_fid` qui ne rend
+plus ni `address_taken` ni `thread_locality`.
+
+---
+
+## §260 — Un refus nommé dans un corps de lambda est avalé par la spéculation 🟡
+
+`?` postfixe hors d'une position de propagation donne un diagnostic **nommé**
+(« `?` ne propage pas un échec — c'est l'opérateur d'absence »). Dans cinq
+positions il sort tel quel ; **dans un corps de lambda, non** :
+
+```axle
+exception E { constructor(m : string) { super(m); } }
+fn g(x : i32) : i32 ! E { throw E("x"); }
+fn main() : i32 {
+    let f = (x : i32) => g(x)?;      // <- refus nommé, jamais vu par l'auteur
+    return f(1);
+}
+```
+→ `[PARSE] expected ')', found ':'`, **le curseur sur la liste de paramètres**
+(`x : i32`), pas sur le `?`.
+
+**Mécanisme, lu dans le code** : `expressions/lambda.rs:17` parse la lambda sous
+`with_speculation`. Le corps est bien abaissé par `parse_expression`
+(`lambda.rs:34`), donc la branche de refus **tire** — mais dans une spéculation,
+donc l'erreur est **jetée**, la position restaurée, et le parseur retente `(` comme
+parenthèse : il échoue sur `x :` et c'est *ce* message que l'auteur lit.
+
+**La portée dépasse le `?`** : tout refus *dur* dans un corps de lambda subit le
+même sort (un jeton étranger, un `@` mal placé, un mot-clé réservé). La cause est
+la politique de la spéculation, pas l'opérateur — celui-ci ne fait que la rendre
+visible.
+
+**Pour le fermer** : une erreur *signpostée* (un hint non vide, un jeton refusé par
+son nom) ne devrait pas être avalée par une spéculation — la spéculation existe
+pour lever une **ambiguïté**, pas pour choisir entre « une erreur claire » et
+« une erreur obscure ». Le point de décision est `with_speculation` ; le
+changement vaut pour tous ses appelants (lambda, `<` générique, …), donc il se
+pose comme une décision, pas comme un effet de bord.
+
+**Repro** : le programme ci-dessus. **Garde** : un `compile_fail` dont l'attendu est
+le message nommé **et** le span sur le `?` — aujourd'hui il rougit, et c'est ce
+qu'il doit faire.
+
+---
+
+## §261 — `??=` sur un nullable tagué stocke le résultat du coalesce sans son enveloppe 🟠
+
+```axle
+fn main() : i32 { let mut slot : i32 | null = null; slot ??= 5; return slot ?? -1; }
+```
+
+```
+error[CODEGEN]: Internal codegen error: IR-assembly invariant violated: store_at:
+the value is not what the address holds (the address holds "{ i1, i32 }", the
+value is "i32") — sema↔codegen contract breach
+```
+
+`{ i1, i32 }` est la représentation **taguée** d'un nullable de type valeur —
+une primitive n'a pas de bit à sacrifier, donc elle porte un `present` à côté
+(`language/types.md`). Le résultat de `x ?? e` est **non nullable** par la règle
+du `??`, donc l'affectation composée doit le ré-envelopper pour le slot, et elle
+ne le fait pas.
+
+**Les contrôles qui bornent le défaut**, tous mesurés :
+
+| Forme | Verdict |
+|---|---|
+| `slot ??= 5` avec `slot : i32 \| null` | **erreur interne de codegen** |
+| `let a : i32 \| null = null; a ?? 7` (le `??` seul) | ✓ |
+| `s ??= new B(1)` avec `s : B \| null` (représentation pointeur) | ✓ |
+
+**Mécanisme** : `??=` ne passe pas par `HirCompoundExpr` — il est abaissé par
+`logical_compound` (`expr/assignment/compound.rs`), qui reconstruit `a = a ?? b`.
+`check_null_coalesce` rend sa valeur **non nullable** par la règle du `??`, et
+l'assignation émise porte ce nœud tel quel, jamais ré-enveloppé pour le slot.
+`compound_slot_type` rend `None` pour cette famille (le RHS est ré-abaissé par
+`logical_compound` lui-même), donc `SlotKind::Place` n'entre pas en jeu ici :
+c'est une **enveloppe absente**, pas une enveloppe mal placée.
+
+**Présumé pré-existant, à confirmer** : la porte ajoutée à la coercition nullable
+exige que la charge soit assignable au type interne, et `i32 → i32` l'est — elle
+ne peut donc pas être la cause. Un **worktree sur `main`** avec ce repro tranche ;
+le raisonnement dit « déjà là », la mesure décide.
+
+**Trouvé par** un échantillon e2e qui exerce les quatre sens restants de `?`
+(`compile_pass/operators/question_mark_family_survives.axle`) : le `??=` sur un
+tagué a dû en être **retiré** pour que l'échantillon passe, et le retrait est
+commenté sur place pour que personne ne le remette en croyant que c'est couvert.
+
+**Garde** : le repro en `compile_pass` avec `EXPECTED_EXIT: 0`.

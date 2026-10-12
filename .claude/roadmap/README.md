@@ -232,7 +232,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§230` | La boucle `for … of` n'exprime pas ce que `while` couvre encore | [`features.md`](features.md) |
 | `§231` | Aucune coercition élargissante implicite | [`features.md`](features.md) |
 | `§232` | Moteur d'annotations unifié (`axle_attr`) — conception non construite, jamais prise | [`features.md`](features.md) |
-| `§233` | `let` immuable par défaut, `let mut` légal, `const` local retiré — revirement non construit | [`features.md`](features.md) |
 | `§234` | Une famille d'analyses exposée aux agents : sous-commande `axle` ou outil MCP ? | [`tooling.md`](tooling.md) |
 | `§235` | Une pile de portée vidée en trop rend `None` en silence | [`bugs.md`](bugs.md) |
 | `§236` | Le `//!` d'`escape` n'énonce pas le contrat inter-passe de la promotion stack | [`bugs.md`](bugs.md) |
@@ -243,6 +242,20 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§241` | Les traits réservés de `collections.axle` décrivent un contrat qu'aucun conteneur livré n'honore | [`refactor.md`](refactor.md) |
 | `§242` | Une place `T[N]` reçoit encore un buffer hors de l'initialiseur | [`bugs.md`](bugs.md) |
 | `§243` | Un `u32` local passé à un `f64`, puis comparé, casse codegen | [`bugs.md`](bugs.md) |
+| `§245` | Une méthode de `struct` doit être déclarée avant son premier appel, et le diagnostic parle d'arité | [`bugs.md`](bugs.md) |
+| `§247` | `println(bool)` imprime `1` / `0` quand `bool.toString()` dit `true` / `false` | [`bugs.md`](bugs.md) |
+| `§249` | `volatile` est lexé et parsé puis jeté (à retirer du langage), et trois pages documentent le contournement de deux erreurs internes | [`docs.md`](docs.md) |
+| `§251` | Aucun label de boucle | [`features.md`](features.md) |
+| `§252` | Un mot réservé est réservé partout, et le diagnostic ne le dit pas | [`features.md`](features.md) |
+| `§253` | Aucun paramètre par défaut | [`features.md`](features.md) |
+| `§254` | Aucune découverte automatique des modules | [`features.md`](features.md) |
+| `§255` | Le sous-module `smalt` est en retard, et rien ne le dit | [`tooling.md`](tooling.md) |
+| `§256` | Un constructeur dérivé qui n'appelle pas `super(…)` compile, et laisse la base à zéro | [`bugs.md`](bugs.md) |
+| `§257` | Un wrap d'exception perd la cause, et rien ne convertit à la propagation | [`features.md`](features.md) |
+| `§259` | Deux analyses redérivent le constructeur depuis la classe au lieu de lire le fid du nœud | [`bugs.md`](bugs.md) |
+| `§260` | Un refus nommé dans un corps de lambda est avalé par la spéculation | [`bugs.md`](bugs.md) |
+| `§261` | `??=` sur un nullable tagué stocke le résultat du coalesce sans son enveloppe | [`bugs.md`](bugs.md) |
+| `§262` | Deux programmes acceptés finissent en erreur interne de codegen | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

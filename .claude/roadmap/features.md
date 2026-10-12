@@ -682,9 +682,9 @@ loop is always a trailing `!`.
 2. **Parser** — replace the reservation with real production: in the
    `parse_expression_bp_inner` postfix loop, on a trailing `Token::Not`
    emit `ExpressionKind::Capture(Box<Expression>)` (new AST variant in
-   `axle_ast::expression::mod.rs`, next to `TryPropagate`/`CatchExpr`).
-   Binding power: postfix-tight (like `?`), tighter than any infix, so
-   `f()! + 1` captures `f()` only. Reject a `Capture` whose inner cannot
+   `axle_ast::expression::mod.rs`, next to `CatchExpr`).
+   Binding power: postfix-tight, the slot `PostIncrement` / `PostDecrement`
+   hold, tighter than any infix, so `f()! + 1` captures `f()` only. Reject a `Capture` whose inner cannot
    throw at sema, not parse (the parser cannot know the error set).
 3. **HIR data** — add `HirExprKind::Capture(Box<HirExpr>)`
    (`axle_hir::expr::mod.rs`) and the two value types
@@ -1305,6 +1305,22 @@ générique — la page et le code doivent dire la même chose (CONV-035).
 implémenteur concret de `Iterator`, avec son homologue `compile_fail`
 aujourd'hui.
 
+**Deuxième conséquence, mesurée : la conversion d'erreur par trait est
+inexprimable.** Le même manque interdit d'écrire le `impl From<E> for T` dont le
+`?` de Rust se sert pour convertir à la propagation (§257, le wrap). Un trait
+générique et une implémentation **correcte** de ses méthodes sont refusés :
+
+```axle
+trait Wrap<T> { fn w(self, v : T) : i32; }
+class A : Wrap<i32> { constructor() { } fn w(self, v : i32) : i32 { return v; } }
+```
+
+→ `E0029: method 'w' on class 'A' does not match the signature declared by trait
+'Wrap'` : le `i32` a été jeté à l'arête `:`, donc la conformance compare
+`w(self, TypeParam)` à `w(self, i32)`. Toute conversion qui passerait par un
+trait est donc fermée tant que cette entrée l'est — ce qui est l'argument de la
+clause `from(…)` portée par la classe elle-même plutôt que par un trait.
+
 ## §117 — Une lecture ou une écriture de fichier bloquante tient le porteur 🟠
 
 **Ce que le runtime possède se gare.** Canal, `synchronized`, `ReentrantLock`,
@@ -1539,21 +1555,132 @@ doit **pas** re-proposer un ordonnanceur, il doit se raccorder à ce qui existe
 (`verdict` / `Stamped`, la porte `read/` de codegen). Reprendre = trancher
 d'abord la surface utilisateur.
 
-#### 233. `let` immuable par défaut, `let mut` légal, `const` local retiré — revirement non construit
+#### 251. Aucun label de boucle 🟢
 
-Aujourd'hui `let x = v;` parse toujours en `Mutability::Mutable` et
-`const x = v;` en `Mutability::Const` : `let` est mutable par défaut, et `let mut`
-n'existe pas (un commentaire du parser le dit encore). Le plan **inverse** les
-deux : `let` devient immuable par défaut, `let mut` devient légal et prend le sens
-« mutable », et `const` cesse d'être une orthographe de liaison locale (il reste
-un modificateur de champ, position distincte, non touchée).
+`StatementKind::Break` / `Continue` ne portent pas de label
+(`crates/0-base/axle_ast/src/statement.rs:104`), et la doc l'énonce sans le
+déplorer (« nested loops are swallowed by the inner-most »). Sortir d'une double
+boucle s'écrit donc avec un booléen sentinelle relu en tête de boucle externe, ou
+en extrayant une fonction — deux formes que le corpus réel emploie.
 
-C'est le **revirement** d'une décision antérieure, pas une décision neuve — et il
-est borné : `Mutability` n'est ni renommé ni restructuré, seul change quel token
-produit quelle variante, donc aucun lecteur de `Mutability::Const` / `Mutable`
-(codé sur le variant, jamais sur l'orthographe) ne bouge. Migration mécanique du
-corpus (`let` → `let mut` là où le binding est réassigné) et réécriture du
-commentaire périmé du parser (`statements/variables.rs`) plus de la page `docs/`
-qui promet le contraire — dans le même commit (CONV-031/035). L'argument et le
-statut sont consignés dans [`../audit/decisions/README.md`](../audit/decisions/README.md) ;
-le plan détaillé est [`../audit/design/language/remove-const-plan.md`](../audit/design/language/remove-const-plan.md).
+**Ce qui le bloque** : rien. Un champ dans les deux nœuds AST, un dans le HIR
+(ciblage du `BreakStmt` / `ContinueStmt`), un label LLVM par boucle étiquetée.
+C'est le plus petit chantier de langage identifié dans ce ledger.
+
+**Garde** : un `compile_pass` à deux boucles imbriquées sortant par
+`break outer;`, plus un `compile_fail` sur un label qui ne nomme aucune boucle
+enclavante.
+
+#### 252. Un mot réservé est réservé partout, et le diagnostic ne le dit pas 🟢
+
+`KEYWORDS` (`crates/1-frontend/axle_lexer/src/keywords.rs`) est une liste **plate**,
+et elle contient `type`, `of`, `malloc`, `free`, `drop`, `super`. Trois d'entre eux
+ne sont significatifs que dans **un** contexte : `of` n'a de sens que dans
+`for (x of xs)`, et `malloc` / `free` ne sont pas des mots-clés du langage mais des
+**builtins** atteints par résolution.
+
+Le refus se paie deux fois — un nom impossible (`BytePool::free()`,
+`BitmapFont::of(face)`, tout champ nommé `type`) et un message qui **pointe le nom
+sans dire qu'il est pris**, ce qui envoie l'auteur chercher une faute de frappe là
+où il y a une collision.
+
+**Pour le fermer** : un diagnostic qui nomme le mot réservé ; un `of` **contextuel**
+(seul le parseur d'en-tête de `for` le reconnaît) ; `malloc` / `free` rendus à
+l'identifiant, leur appel restant résolu comme builtin — à trancher, parce que la
+résolution d'un nom libre contre un builtin n'est pas la même chose qu'un mot-clé.
+
+**Garde** : un `compile_fail` par mot, dont le message le nomme, et un
+`compile_pass` qui déclare une méthode `free` sur une classe utilisateur.
+
+#### 253. Aucun paramètre par défaut 🟡
+
+`Parameter` porte `{ name, param_type, ownership, span, noalias }` — **aucun champ
+de valeur par défaut**, et le parser n'a aucune branche pour en lire un
+(`crates/0-base/axle_ast/src/declaration/function.rs:176`). La stdlib entière
+compense par des **familles de noms** — `appendI32` / `appendI64` / `appendF64` /
+`appendBool`, `substring` / `substringFrom`, `nextLine` / `nextI32` / `nextI64` —
+et le consommateur par le motif *options record*, qui est bon mais **imposé** :
+sans défaut de paramètre, une classe qui veut un second chemin de construction
+passe par une `static fn` — la surcharge de **constructeur**, elle, est livrée.
+
+**Ce qui le bloque** : rien de structurel. Le champ est à ajouter à `Parameter`,
+la règle de remplissage est celle qui existe déjà pour les défauts de `struct`
+(**expression constante**, E0760), et les arguments nommés (E0745) fournissent
+déjà la liaison argument → paramètre. Le point à trancher est l'**ordre
+d'évaluation** quand un défaut suit un argument nommé.
+
+**Garde** : un `compile_pass` sur `fn f(x : i32, scale : f64 = 1.0)` appelé des
+trois façons (positionnel complet, tronqué, nommé), et un `compile_fail` sur un
+défaut non constant, aligné sur E0760.
+
+#### 254. Aucune découverte automatique des modules 🟢
+
+Un crate doit **lister chacun de ses modules** pour qu'ils soient compilés. Le
+corpus réel le fait à la main, et l'oubli d'une ligne est une erreur silencieuse :
+le fichier existe, n'est pas compilé, et rien ne le dit. Aucune page ne promet
+l'inverse, mais rien n'avertit non plus.
+
+**Pour le fermer** : tout `.axle` sous `src/` — et sous les répertoires du port
+actif — fait partie du crate ; le fichier racine ne déclare plus que les
+réexports. Le système de ports sait déjà **quelle** racine est active
+(`axle.toml`), donc le reste est une énumération de répertoire.
+
+**Garde** : un projet à trois modules dont le fichier racine n'en nomme aucun
+compile et atteint le troisième ; plus le cas refusé (deux fichiers du même
+répertoire déclarant le même nom de module).
+
+#### 257. Un wrap d'exception perd la cause, et rien ne convertit à la propagation
+
+Les deux gestes qui font vivre un modèle d'erreurs au quotidien manquent, et ils
+se cumulent.
+
+**1. Aucun chaînage.** `Exception` n'a que `message` : `cause` n'existe ni dans
+la hiérarchie (`axle/lang/lang.axle`, `axle_runtime/axle/`) ni dans le runtime.
+L'idiome de wrap documenté est donc une perte volontaire
+(`docs/src/errors/error-handling.md` : *« the original `IOException` is not
+reachable from the wrapper — carry its message in the new one »*) :
+
+```axle
+catch e : IOException {
+    throw ConfigParseException(0, "io error: " + e.message);
+}
+```
+
+**2. Aucune conversion à la propagation.** `?` n'est pas effacé *vers* une
+conversion : l'obligation est portée par l'appartenance à l'ensemble, donc
+passer d'un `! Io` à un `! App` exige un `try`/`catch` **par frontière** :
+
+```axle
+fn read(p : string) : string ! Io { … }
+fn f(p : string) : string ! App { return read(p); }
+```
+
+→ `E0005: call to read may raise Io, which is neither caught nor declared…`
+(mesuré). La forme la plus courte qui existe est d'une ligne —
+`return read(p) catch e { throw App(1, "io: " + e.message); };` (mesurée) — mais
+elle **remplace** au lieu de convertir, donc elle paie la perte du point 1.
+
+**Ce que ça bloque, et c'est le vrai sujet.** Sans conversion, la seule façon de
+ne pas énumérer une erreur jusqu'en haut est d'**élargir** la signature. Les deux
+soupapes existent et fonctionnent (mesurées) : `! Exception`, et
+`! RuntimeException` qui couvre les neuf classes de la famille d'un seul nom —
+mais aucune n'est écrite dans les pages publiques. Un langage dont le modèle
+existe pour porter le type de l'échec finit donc par récompenser `! Exception`,
+qui le détruit : la perte est dans la signature (le `catch` en aval garde le
+type — mesuré), mais c'est la signature qui documente.
+
+**Pour le fermer** : un champ `cause : Exception | null` sur `Exception`, posé
+par le constructeur (`super(message, cause)`), **et** une règle de sema qui
+signale un `catch` construisant une exception **sans** y passer `e` — sans quoi
+un wrap qui transporte le contexte et un wrap qui le détruit restent
+indistinguables. La conversion à la propagation (`?` + quelque chose comme
+`From`) vient **après** la détection d'ambiguïté de surcharge (§5.12), et c'est
+le même préalable que §77.
+
+**Corollaire indépendant, à prendre dans le même lot** : `panicMsg` est
+`: void`, et la langue n'a pas de type `Never`, donc une assertion d'invariant ne
+peut pas tenir une position de valeur (`let v = ok() catch e { panicMsg(…) };`
+est refusé, et un bras de `match` doit fabriquer une valeur bidon).
+
+**Garde** : un `compile_pass` qui wrap et relit la cause sur trois niveaux ; un
+`compile_fail` sur un `catch` qui construit sans transmettre `e`.

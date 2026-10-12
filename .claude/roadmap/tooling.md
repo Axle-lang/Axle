@@ -1037,3 +1037,31 @@ comme restées non construites côté MCP. La spec CLI est un draft
 ([`../audit/design/tooling/AXLE_LLM_TOOLING_SPEC.md`](../audit/design/tooling/AXLE_LLM_TOOLING_SPEC.md)),
 dont l'en-tête dit lui-même « recouvrement à trancher avant de reprendre ».
 
+---
+
+## §255 — Le sous-module `smalt` est en retard, et rien ne le dit 🟡
+
+`tests/programs/smalt` est épinglé à un commit du **2026-10-02** quand
+`origin/main` est au **2026-10-12** : 21 334 lignes de `.axle` contre 41 598,
+**zéro** `let mut` contre 345, sans les exemples GPU. Aucun gate ne compare les
+deux et le dépôt ne dit nulle part de quel commit il s'agit.
+
+**Le coût est mesuré, et c'est le pire mode d'échec : une mesure fausse tenue avec
+confiance.** Deux relectures du langage faites la même semaine se contredisent sur
+le même dépôt — l'une lit le sous-module et conclut que la 0.17 interdit `let mut`
+(`0` occurrence), l'autre lit `origin/main` et conclut que la bibliothèque a migré
+(`345`) — et la contradiction s'attribue au **langage** au lieu de l'instantané.
+C'est la même famille que la dérive de la stdlib (`axle_stdlib_drift`) et du
+binaire MCP (§210) : un artefact qui ne dit pas son âge.
+
+**Ce qui le bloque** : le sous-module n'a pas de fetch automatique, donc un gate
+local ne peut comparer qu'à un `origin/main` **déjà récupéré** — assez pour
+attraper un retard de quinze commits, pas pour garantir la fraîcheur. La version
+honnête est donc plus faible qu'un gate : une note qui donne le commit épinglé et
+sa date, à l'endroit où le sous-module est utilisé, plus un avertissement quand
+`HEAD` a divergé de `origin/main` local. À trancher entre les deux avant d'écrire.
+
+**Garde** : pour l'avertissement, un test qui fabrique un sous-module en retard et
+vérifie que le gate le dit — et, pour la note, la date dans le fichier qui cite le
+corpus.
+
