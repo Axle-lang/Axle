@@ -7,6 +7,23 @@
 //! that turns each `Confined` one into `StackAlloc`, keeping its `ty` — codegen
 //! dispatches on kind, not type, so the type is untouched.
 //!
+//! # The contract the argument rule rests on
+//!
+//! An allocation passed as a call or constructor argument stays promotable
+//! unless the callee keeps it — the retention facts answer `own`, an `async`
+//! frame, or a body that parks the value past the call. That reading holds only
+//! because a `Borrowed` / `Mutable` parameter's referent **does not survive the
+//! call**. Survival, not immutability, is what it turns on: `Borrowed`,
+//! `Mutable` and `own` share one axis (`OwnershipKind`), and a callee may write
+//! *through* a class reference or a `mut self` it does not own, so the statement
+//! owed is that the referent does not outlive the call — not that the callee
+//! never mutates it. The property belongs to the borrow-escape check
+//! (`hir_checks::ownership::borrow_escape`, E0513), which refuses any body that
+//! returns such a binding or stores it into a field, an array element or through
+//! a pointer — a `borrow` parameter parked in a surviving field does not
+//! compile. Withdraw it and a callee keeps a referent the caller's frame has
+//! already promoted and reused.
+//!
 //! # The two tiers below the stack
 //!
 //! [`arena`] promotes the frame-confined remainder inside an arena-using function;

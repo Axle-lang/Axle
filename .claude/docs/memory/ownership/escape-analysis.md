@@ -133,7 +133,7 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   declaration value with its finalizer like the stores. The cost is a stack
   promotion the declaration could have had.
 
-Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays a stack candidate.
+Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)` flowing into a borrow stays a stack candidate. What the rule turns on is **survival**, not immutability: `self` and class parameters are written *through* yet read off the same `OwnershipKind`, so the question is whether the referent outlives the call, and the ownership check `hir_checks::ownership::borrow_escape` (**E0513**) is what guarantees no `Borrowed` / `Mutable` parameter does — it refuses a body that returns such a binding or stores it into a field, an array element or through a pointer. Withdraw it and a callee could hold a referent the caller's frame has already promoted and reused.
 
 Collects a `HashSet<HirNodeId>` of escaped allocs.
 
@@ -449,6 +449,41 @@ and
 `tests/samples/compile_pass/ownership/returned_element_of_a_borrowed_container_outlives_the_call.axle`
 (an element of a container, reached through the receiver and through an
 argument — the exit that pruned it on the argument's convention).
+
+### A dependence fact reaches a fresh result, never a projection
+
+The fact the branches above lack is **dependence** — what the result is *made
+of*, rather than whether it *is* an operand. It is a real gap, and it would
+decide some shapes: a callee whose body the compiler reads, every return path of
+which builds a value that reads no parameter, reaches none of its operands, so
+those operands are freeable where an `i8[]` or an unproven `string` result holds
+them today.
+
+**The dependence fact does not reach a projection**, and no formulation of it
+does.
+
+- When a callee returns a field or an element of what it was handed, the
+  result *is* the operand's storage: every reading of "what the result is made
+  of" places that operand in the answer, and the binding is retained.
+- `fn field(self) : i8[] { return self.buf; }` on a binding the frame owns
+  retains the binding because the binding's teardown frees the very buffer the
+  caller was handed. Pruning it is a use-after-free, not a reclaimed leak.
+- A `get(0)` whose callee body this compilation cannot read
+  (`ArrayList::get`) earns the same verdict for the same reason: nothing
+  proves the element is not the list's.
+- A projection retains identically through the receiver and through a
+  non-receiver operand, so a dependence fact cannot separate the two.
+
+**What a projection leaks.**
+
+- The **object that held the returned storage**, never the storage itself.
+  `tests/samples/compile_pass/ownership/getter_result_relayed_through_a_local.axle`
+  and
+  `tests/samples/compile_pass/ownership/returned_field_of_a_borrowed_arg_outlives_the_call.axle`
+  pin the storage as live.
+- Reclaiming that object means **moving the field out** of it: its teardown
+  skips the field's release, and the object is then freed. That is a
+  handover, not a dependence fact, and this pass does not perform it.
 
 ## Limits
 
