@@ -1298,6 +1298,9 @@ pub const LL_THUNK_RESULT_RELEASE_END_BB: &str = "thunk.result.release.end";
 /// runs. Named apart from `ll_thunk_arg`: that one numbers a launched argument,
 /// and a dump of the thunk must not read the result as one.
 pub const LL_THUNK_RESULT_SLOT: &str = "thunk.result.slot";
+/// The call releasing a discarded handle-class result: the class's native
+/// `__release`, over the `i64` registry index the worker built.
+pub const LL_THUNK_HANDLE_RELEASE_CALL: &str = "thunk.handle.release.call";
 
 // ── RTTI ─────────────────────────────────────────────────────────────────────
 pub const LL_RTTI_TAG_PTR: &str = "rtti_tag_ptr";

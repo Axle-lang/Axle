@@ -31,6 +31,11 @@ const THREAD_ARRAY: &str = "tests/samples/compile_pass/memory/thread_result_arra
 const THREAD_STRUCT: &str =
     "tests/samples/compile_pass/memory/thread_result_struct_is_released.axle";
 
+/// A `Thread` entry returning a stdlib handle — an `i64` registry index, not
+/// storage, so its release is a call to the class's `__release`.
+const THREAD_HANDLE: &str =
+    "tests/samples/compile_pass/memory/thread_result_handle_is_released.axle";
+
 /// A task's composite result is boxed and handed over the slot: the consumer's
 /// `await` unboxes it, and only the thunk's own return carries it.
 #[test]
@@ -137,6 +142,34 @@ fn test_a_thread_struct_result_runs_its_destructor() {
     assert!(
         thunk.contains("__dtor"),
         "the release must run the struct's destructor:\n{thunk}"
+    );
+}
+
+/// A handle result no `AsyncDropKind` names is released by calling the class's
+/// native `__release` over the `i64` index the worker built — the same call a
+/// scope-exit `CloseStdlibHandle` makes, not a `free` of a value that is a
+/// number.
+///
+/// The allocation count cannot be the witness: the mint and the release both
+/// run inside the runtime, which the `--alloc-stats` redirect does not reach.
+#[test]
+fn test_a_thread_handle_result_is_released_by_its_worker() {
+    let ir = raw_ir(THREAD_HANDLE);
+    let thunk = spawn_thunk_body(&ir);
+    assert!(
+        thunk.contains("openHandle"),
+        "the thunk must enter the entry, or the release proves nothing:\n{thunk}"
+    );
+    assert!(
+        thunk.contains("thunk.result.release:"),
+        "the discarded handle needs a release edge:\n{thunk}"
+    );
+    let releases = call_sites(thunk, "AtomicI32___release");
+    assert_eq!(
+        releases.len(),
+        1,
+        "the worker must call the handle's `__release` exactly once, not free \
+         the index:\n{thunk}"
     );
 }
 

@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// A thread's result is discarded by `join()`, so the worker is the last place
+// that holds it. A stdlib handle the entry minted is an `i64` registry index,
+// not storage: the worker calls the class's native `__release`, the same call
+// `drop_insertion` stamps at a handle local's scope exit. The registry entry
+// the entry minted is the worker's to hand back.
+//
+// The missing release shows in an exit code never — the registry would only
+// grow — and no `// ALLOC_BALANCED` marker is claimed either: the handle's slot
+// is registered and handed back inside the staticlib, the shape the alloc-stats
+// harness itself reads as `allocs=0`. The witness is the emitted IR: the thunk
+// calls the class's `__release`.
+//
+// exit codes:
+//  1 — a launch did not return
+
+use std::concurrent::AtomicI32;
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+fn openHandle() : AtomicI32 {
+    return new AtomicI32(0);
+}
+
+fn main() : i32 ! IllegalStateException {
+    let mut k : i32 = 0;
+    while (k < 200) {
+        let t : Thread = Thread::run(openHandle);
+        t.join();
+        k = k + 1;
+    }
+    if (k != 200) { return 1; }
+    return 0;
+}

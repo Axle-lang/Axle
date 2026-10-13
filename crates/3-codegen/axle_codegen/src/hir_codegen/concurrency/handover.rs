@@ -16,6 +16,7 @@
 
 use axle_hir::{ArgHandover, CountSource, HandedRelease, HirType, RefcountAtomicity};
 
+use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::ir::Value;
 use axle_codegen_kernel::types::Repr;
 
@@ -129,6 +130,19 @@ pub(super) fn release_one<'ctx, 'hir>(
             let slot = cg.ir().slot_in_entry(arg.repr, spill)?;
             cg.ir().store_at(slot, arg.value)?;
             dtor::emit_required(cg, *id, slot.ptr())
+        }
+        HandedRelease::Handle(teardown) => {
+            // A handle is an `i64` registry index: its release is the class's
+            // native `__release` call, not a free of the value. Emitted directly,
+            // as `dtor::emit` does — the thunk holds no try-scope to route a
+            // raise into.
+            let teardown_fn = cg.resolve_function(*teardown)?;
+            cg.ir().call(
+                teardown_fn,
+                &CallArgs::new().and(arg.value),
+                labels::LL_THUNK_HANDLE_RELEASE_CALL,
+            )?;
+            Ok(())
         }
     }
 }

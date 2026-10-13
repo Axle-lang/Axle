@@ -25,21 +25,30 @@ stdlib's synthesised `Thread` (`hir_builder::expr::dispatch::concurrency::is_std
 member of `HirProgram::stdlib_classes`) — never by its spelling, so a user class
 named `Thread` is an ordinary class and its static `run` an ordinary call.
 
-**A `Thread` entry's value is released by the worker, never transported.**
-`join` yields nothing, so nothing on the joining side could take ownership of
-what the entry returned. The node's `HirSpawn::result` is
-`SpawnResult::Discarded`, and the analysis `thread_result_release` names the
-release the worker owes — only when the entry is proven to hand its caller
-ownership of the value (a fresh object, an owned `string`, a `Shared` strong
-count). An entry that may hand back an argument
-(`fn same(p : Payload) : Payload { return p; }`) is released by nobody on the
-worker: the launching
-frame still owns what it passed, and freeing it on the worker too would be a
-double free. The thunk releases what the stamp names and answers `0`. For the
-same reason E0729 does not apply to a synchronous `Thread` entry's result: it
-never rides the handle slot. An `async fn` entry's does — the coroutine widens
-its result into its own handle's slot before the worker reads it — so E0729
-still refuses a non-portable one there.
+### Who releases a Thread entry's value
+
+The worker releases it; nothing is transported. `join` yields nothing, so
+nothing on the joining side could take ownership of what the entry returned.
+The node's `HirSpawn::result` is `SpawnResult::Discarded`.
+
+- **Shapes `AsyncDropKind` names.** The analysis `thread_result_release` names
+  the release the worker owes, only when the entry is proven to hand its
+  caller ownership of the value (a fresh object, an owned `string`, a `Shared`
+  strong count).
+- **Shapes `AsyncDropKind` cannot name.** A `T[]`, a destructor-bearing struct
+  or a stdlib handle is named instead by the escape pass's
+  `HirSpawn::result_release`. The worker walks the buffer, runs the
+  destructor, or calls the handle class's native `__release` (an `i64`
+  registry index, so not a `free` of the value).
+- **Alias return.** An entry that may hand back an argument
+  (`fn same(p : Payload) : Payload { return p; }`) is released by nobody on
+  the worker. The launching frame still owns what it passed, and freeing it on
+  the worker too would be a double free.
+- **Thunk.** It releases what the stamp names and answers `0`.
+- **E0729.** It does not apply to a synchronous `Thread` entry's result, which
+  never rides the handle slot. An `async fn` entry's does: the coroutine
+  widens its result into its own handle's slot before the worker reads it, so
+  E0729 still refuses a non-portable one there.
 
 ---
 

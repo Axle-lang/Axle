@@ -192,7 +192,18 @@ consumes the task narrows it against the same `T` the coroutine widened.
 | `SpawnResult` | What the thunk does with the value |
 |---|---|
 | `Handed` (every `spawn`) | a native value goes through `widen_call_result`; a coroutine's `i64` is the slot as it is |
-| `Discarded(release)` (a `Thread` entry — `join` yields nothing) | `discard::release_discarded` releases it on the worker and the slot answers `i64 0`. A `T[]` or a struct with a destructor, which `release` cannot name, is released by `HirSpawn::result_release` through `release_one` — the code a transferred argument of that shape gets — behind the `axle_has_exception()` flag, since a struct is a by-value aggregate with no pointer to replace by null when the target raised. The thunk cache key carries both |
+| `Discarded(release)` (a `Thread` entry — `join` yields nothing) | `discard::release_discarded` releases it on the worker and the slot answers `i64 0`; see below |
+
+Where `release` cannot name the shape (a `T[]`, a struct with a destructor, or
+a stdlib handle):
+
+- `HirSpawn::result_release` releases it through `release_one`, behind the
+  `axle_has_exception()` flag, since a struct is a by-value aggregate with no
+  pointer to replace by null when the target raised.
+- A `T[]` and a struct get the code a transferred argument of that shape gets.
+- A handle gets a call to the class's native `__release`, not a `free` of the
+  `i64` index it is.
+- The thunk cache key carries both.
 
 `widen_call_result` boxes a result whose `Abi64Encoding` projection says it
 needs a box — a `Tuple`, an `Array`, a non-handle `User` — through
@@ -200,8 +211,7 @@ needs a box — a `Tuple`, an `Array`, a non-handle `User` — through
 (`exceptions::post_call_check::poll_raised`, the one emission of that poll the
 post-call check also rides): with a throw pending the runtime discards the
 return value, so boxing would orphan the allocation — that path returns `i64 0`
-instead. Every
-other encoding goes straight through `widen_value_to_i64`. Whether a box is
+instead. Every other encoding goes straight through `widen_value_to_i64`. Whether a box is
 needed is the projection's answer, never the type's shape: a stdlib handle
 class is a `User` type whose value already *is* the `i64` registry handle.
 
@@ -236,10 +246,16 @@ its caller ownership of that value. Stamped `None` instead:
 
 - an entry that may return an alias of an argument (`return p;`), because the
   launching frame still releases what it passed;
-- a shape no release is stamped for — a tuple with owned fields, a handle class.
+- a shape no release is stamped for — a tuple with owned fields.
 
-A `Thread` entry's `T[]` or destructor-bearing struct result is released by the
-walk `HirSpawn::result_release` stamps (below); a task's is not.
+A `Thread` entry's `T[]`, destructor-bearing struct or stdlib handle result is
+released by the walk `HirSpawn::result_release` stamps (below); a task's is not.
+A handle's release is not a `free`: its value is an `i64` registry index, so the
+walk carries a `HandedRelease::Handle` and the worker calls the class's native
+`__release` — the same call `drop_insertion` stamps at a handle local's scope
+exit — rather than freeing a number. A handle stays uncovered as a shape
+`AsyncDropKind` names (`of_value` refuses a handle class), which is why it rides
+`result_release` like a `T[]`.
 
 Each leaks rather than frees storage another owner holds, or frees through the
 wrong primitive.

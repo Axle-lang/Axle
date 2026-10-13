@@ -802,6 +802,14 @@ pub enum HandedRelease {
     /// A struct value whose type owns heap fields: its destructor over the
     /// worker's copy, which the frame reclaims.
     Struct(TypeId),
+    /// A stdlib handle-class instance — an `i64` registry index, not storage,
+    /// so `free` would be handed a number. The release is the class's native
+    /// `__release` ([`crate::naming::HANDLE_RELEASE_METHOD`]), the same call
+    /// `drop_insertion` stamps at a handle local's scope exit. Carries the
+    /// resolved [`FunctionId`] — read off
+    /// [`crate::HirProgram::stdlib_handle_teardowns`] by the pass that stamps
+    /// it — so codegen needs no second lookup.
+    Handle(FunctionId),
 }
 
 /// The handover an argument has when no analysis wrote one.
@@ -855,15 +863,15 @@ pub struct HirSpawn {
     #[serde(skip)]
     pub unclaimed_release: Option<AsyncDropKind>,
     /// The release a `Thread` entry's discarded value is owed when
-    /// [`Self::result`]'s [`AsyncDropKind`] cannot name it: a `T[]` or a struct
-    /// with a destructor, whose teardown is a walk by element or by address
-    /// rather than a runtime call. The same classification an argument handed to
-    /// a worker gets, kept only when the entry is proven to hand its caller
-    /// ownership of the value. `None` for a task, for a value
+    /// [`Self::result`]'s [`AsyncDropKind`] cannot name it: a `T[]`, a struct
+    /// with a destructor, or a stdlib handle, whose teardown is a walk by
+    /// element, a call by address, or a call to the class's native `__release`
+    /// rather than a runtime primitive. Kept only when the entry is proven to
+    /// hand its caller ownership of the value. `None` for a task, for a value
     /// [`SpawnResult::Discarded`] already releases, and for an unproven entry.
     /// Written through [`Self::set_result_release`] by the escape pass's
-    /// handover stamp, which holds the sole-owner verdict for array and struct
-    /// returns; read by codegen, which releases the value in the worker.
+    /// handover stamp, which holds the sole-owner verdict for array, struct and
+    /// handle returns; read by codegen, which releases the value in the worker.
     ///
     /// Not persisted: the pass rewrites it on every body of every compilation
     /// before codegen reads it.
