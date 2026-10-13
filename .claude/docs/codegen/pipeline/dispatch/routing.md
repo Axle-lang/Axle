@@ -171,9 +171,16 @@ known at the call site, so the second family costs a dispatch row rather than a
 branch on every print.
 
 Each argument is normalised to the wrapper's ABI shape before the call: sub-`i32`
-integers `sext` to `i32`, `bool` (an `i1`) **zext**s so `true` prints `1` rather
-than the `-1` a `sext` would produce, `f32` `fpext`s to `f64`, and pointer kinds
-go through `ptrtoint i64`. Full surface:
+integers `sext` to `i32`, `bool` (an `i1`) **zext**s to the `i32` the `%b`
+directive reads, `f32` `fpext`s to `f64`, and pointer kinds go through
+`ptrtoint i64`.
+
+The directive, not only the wrapper, decides how a slot renders: `%c` and `%b`
+share `axle_printf_d` with `%d` — a `char` is an `i32` code point and a `bool` an
+`i32` too at the ABI, so the value alone cannot say which rendering the program
+asked for. Sema refuses an argument whose type has none — `HirType::renders_in_print`
+mirrors `coerce_print_arg` — so a `struct` value is E0775 at the call rather
+than an internal error here. Full surface:
 [`../../../runtime/console.md`](../../../runtime/console.md).
 
 #### Bit intrinsic lowerings

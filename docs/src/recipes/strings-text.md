@@ -93,9 +93,9 @@ fn main() : i32 {
 fn main() : i32 {
     let path : string = "/usr/local/bin/axle";
 
-    println(path.startsWith("/usr"));            // 1     (true)
-    println(path.endsWith("/axle"));             // 1     (true)
-    println(path.contains("local"));             // 1     (true)
+    println(path.startsWith("/usr"));            // true
+    println(path.endsWith("/axle"));             // true
+    println(path.contains("local"));             // true
     println(path.indexOf("/"));                  // 0     (first match)
     println(path.lastIndexOf("/"));              // 14    (last match)
     println(path.indexOf("nope"));               // -1    (sentinel)
@@ -104,9 +104,6 @@ fn main() : i32 {
 ```
 
 `indexOf` / `lastIndexOf` return `-1` when the substring is absent.
-
-`println` renders a `bool` as `1` / `0`; call `bool.toString()` to read
-`true` / `false`.
 
 ## Transformation
 

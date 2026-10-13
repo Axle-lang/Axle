@@ -58,6 +58,14 @@ pub const PRINTF_CHAR_SPEC: PrintfSpec = PrintfSpec {
     symbol: fn_name::PRINTF_D,
 };
 
+/// `%b` — `axle_printf_d` again, for the same reason: a `bool` crosses as the
+/// `i32` its `i1` widens to, and the directive is what says to render
+/// `true` / `false` rather than that `1` / `0`.
+pub const PRINTF_B_SPEC: PrintfSpec = PrintfSpec {
+    fmt: "%b",
+    symbol: fn_name::PRINTF_D,
+};
+
 // ─── stderr twins — `eprint(...)` / `eprintln(...)` ─────────────────────
 //
 // Same format strings as the stdout family above; only the runtime symbol
@@ -100,5 +108,11 @@ pub const EPRINTF_S_SPEC: PrintfSpec = PrintfSpec {
 /// `%c` — reuses `axle_eprintf_d`, mirroring [`PRINTF_CHAR_SPEC`].
 pub const EPRINTF_CHAR_SPEC: PrintfSpec = PrintfSpec {
     fmt: "%c",
+    symbol: fn_name::EPRINTF_D,
+};
+
+/// `%b` — reuses `axle_eprintf_d`, mirroring [`PRINTF_B_SPEC`].
+pub const EPRINTF_B_SPEC: PrintfSpec = PrintfSpec {
+    fmt: "%b",
     symbol: fn_name::EPRINTF_D,
 };

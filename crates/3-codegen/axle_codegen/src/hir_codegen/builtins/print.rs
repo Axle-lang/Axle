@@ -113,9 +113,9 @@ fn stream_spec(
     spec: &'static PrintfSpec,
 ) -> Result<&'static PrintfSpec, CodegenError> {
     use axle_common::abi::printf_spec::{
-        EPRINTF_CHAR_SPEC, EPRINTF_D_SPEC, EPRINTF_F_SPEC, EPRINTF_LD_SPEC, EPRINTF_LU_SPEC,
-        EPRINTF_S_SPEC, PRINTF_CHAR_SPEC, PRINTF_D_SPEC, PRINTF_F_SPEC, PRINTF_LD_SPEC,
-        PRINTF_LU_SPEC, PRINTF_S_SPEC,
+        EPRINTF_B_SPEC, EPRINTF_CHAR_SPEC, EPRINTF_D_SPEC, EPRINTF_F_SPEC, EPRINTF_LD_SPEC,
+        EPRINTF_LU_SPEC, EPRINTF_S_SPEC, PRINTF_B_SPEC, PRINTF_CHAR_SPEC, PRINTF_D_SPEC,
+        PRINTF_F_SPEC, PRINTF_LD_SPEC, PRINTF_LU_SPEC, PRINTF_S_SPEC,
     };
     if stream == PrintStream::Stdout {
         return Ok(spec);
@@ -126,6 +126,7 @@ fn stream_spec(
         PRINTF_LU_SPEC => Ok(&EPRINTF_LU_SPEC),
         PRINTF_F_SPEC => Ok(&EPRINTF_F_SPEC),
         PRINTF_CHAR_SPEC => Ok(&EPRINTF_CHAR_SPEC),
+        PRINTF_B_SPEC => Ok(&EPRINTF_B_SPEC),
         PRINTF_D_SPEC => Ok(&EPRINTF_D_SPEC),
         _ => Err(internal_err(msg::printf_spec_has_no_stderr_twin(
             spec.symbol,
@@ -213,12 +214,14 @@ fn coerce_print_arg<'ctx, 'hir>(
     ty: &HirType,
 ) -> Result<PrintArg<'ctx>, CodegenError> {
     use axle_common::abi::printf_spec::{
-        PRINTF_CHAR_SPEC, PRINTF_D_SPEC, PRINTF_F_SPEC, PRINTF_LD_SPEC, PRINTF_LU_SPEC,
-        PRINTF_S_SPEC,
+        PRINTF_B_SPEC, PRINTF_CHAR_SPEC, PRINTF_D_SPEC, PRINTF_F_SPEC, PRINTF_LD_SPEC,
+        PRINTF_LU_SPEC, PRINTF_S_SPEC,
     };
     match ty {
-        // Bool is i1: zero-extend, never sign-extend (sext i1 1 → -1).
-        HirType::Bool => Ok((&PRINTF_D_SPEC, zext_to_i32(cg, value)?, None)),
+        // `%b` over the same `axle_printf_d` wrapper `%c` uses: a `bool` is an
+        // `i1` widened to the wrapper's `i32`, and the directive is what says
+        // to render `true` / `false` rather than the widened `1` / `0`.
+        HirType::Bool => Ok((&PRINTF_B_SPEC, zext_to_i32(cg, value)?, None)),
         HirType::I8 | HirType::I16 | HirType::I32 => {
             Ok((&PRINTF_D_SPEC, sext_to_i32(cg, value)?, None))
         }
@@ -355,8 +358,8 @@ fn sext_to_i32<'ctx, 'hir>(
     })
 }
 
-/// Zero-extend a sub-i32 integer to i32. Used for `Bool` (i1) so
-/// `true` prints as `1`, not `-1` (which `sext i1` would produce).
+/// Zero-extend a sub-i32 integer to i32 — what a `bool` needs before it
+/// reaches the `%b` directive: `sext i1 1` would be `-1`.
 fn zext_to_i32<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Value<'ctx>,
