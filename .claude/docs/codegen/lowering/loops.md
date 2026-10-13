@@ -199,6 +199,11 @@ directive translates to `!llvm.loop.vectorize.enable` /
 via `metadata::attach_loop_metadata`. **Attached at the latch branch**,
 never at the body.
 
+Codegen transcribes the stamp and nothing else: a loop sema leaves on
+`Inherit` carries no `unroll.count`. The raised random-access factor is
+withheld by sema from large or call-holding bodies, so code size is decided
+there, not at the latch.
+
 ## See also
 
 - [`control-flow.md`](control-flow.md)

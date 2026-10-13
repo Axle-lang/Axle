@@ -164,6 +164,9 @@ mod synchronized_monitor_ir;
 #[path = "integration/array_element_align_ir.rs"]
 mod array_element_align_ir;
 
+#[path = "integration/gather_unroll_boost_ir.rs"]
+mod gather_unroll_boost_ir;
+
 #[path = "integration/net_zero_pair_ir.rs"]
 mod net_zero_pair_ir;
 

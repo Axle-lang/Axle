@@ -145,7 +145,10 @@ at the latch and translates it to `!llvm.loop.*` metadata.
 
 - **Affine** + small body → vectorize.enable + unroll
 - **Nested** → outer unroll.disable + inner vectorize
-- **Random access** → unroll.disable
+- **Random access** (scattered indexed read) in a small, call-free body →
+  `unroll.count` = `RANDOM_ACCESS_UNROLL_FACTOR`; a large body or one holding a
+  call keeps the back end's default (see
+  [`loops-and-calls.md`](../sema/analyses/lowering-stamps/loops-and-calls.md))
 - **Strided** → vectorize with adapted width
 - **Small const-N** → full unroll
 

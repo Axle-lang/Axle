@@ -8,7 +8,8 @@
 //!   1. Source-level `@vectorize` (always wins).
 //!   2. for-of: small `0..K` trip count + heavy inner loop
 //!      → `Disable`.
-//!   3. for-of with `Identifier` pattern + non-affine indexed read
+//!   3. for-of with `Identifier` pattern + non-affine indexed read, in a
+//!      body that is small and call-free (`boost_cost`)
 //!      → `Boost(RANDOM_ACCESS_UNROLL_FACTOR)`.
 //!   4. for: the vector main loop `auto_vectorize` emitted
 //!      → `Boost(AUTOVEC_INTERLEAVE_FACTOR)`.
@@ -19,6 +20,7 @@
 //! whatever `meta.unroll_directive` a loop carries, so it — not the
 //! transform — is where the vector loop's interleave factor is decided.
 
+mod boost_cost;
 mod nested;
 mod random_access;
 mod small_unroll;
@@ -193,8 +195,8 @@ fn decide_no_induction(
 
 /// Decision for `for-of`: the source hint always wins; if absent, the
 /// (small-trip + nested) combo disables unroll; else a non-affine
-/// indexed read with a known induction local boosts unroll; else
-/// default.
+/// indexed read with a known induction local boosts unroll, unless the body
+/// is large or holds a call; else default.
 fn decide_for_with_induction(
     source: Option<axle_common::VectorizeHint>,
     iterable: &HirExpr,
@@ -212,7 +214,9 @@ fn decide_for_with_induction(
         return LoopUnrollDirective::Disable;
     }
     if let Some(ind) = induction {
-        if random_access::has_non_affine_indexed_read(body, ind) {
+        if random_access::has_non_affine_indexed_read(body, ind)
+            && boost_cost::body_earns_boost(body)
+        {
             // `RANDOM_ACCESS_UNROLL_FACTOR` is pinned non-zero by a
             // `const _: () = assert!` in `axle_common::limits`, so the
             // `NonZeroU32` build cannot fail.
@@ -227,6 +231,7 @@ fn decide_for_with_induction(
 
 #[cfg(test)]
 mod tests {
+    use axle_common::limits::RANDOM_ACCESS_BOOST_BODY_COST_MAX;
     use axle_common::VectorizeHint;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -300,6 +305,71 @@ mod tests {
         let factor =
             NonZeroU32::new(RANDOM_ACCESS_UNROLL_FACTOR).expect("factor is non-zero in test");
         assert_eq!(d, LoopUnrollDirective::Boost(factor));
+    }
+
+    /// `random_access_body` followed by enough filler statements to pass the
+    /// boost's cost bound.
+    fn large_random_access_body() -> HirBlock {
+        let mut body = random_access_body();
+        let filler = RANDOM_ACCESS_BOOST_BODY_COST_MAX as usize;
+        body.stmts.extend((0..filler).map(|_| {
+            HirStmt::new(
+                HirStmtKind::Expression(expr(HirExprKind::IntLiteral(1))),
+                Span::dummy(),
+            )
+        }));
+        body
+    }
+
+    /// `random_access_body` followed by a call to a non-vector target.
+    fn random_access_body_with_call() -> HirBlock {
+        use axle_hir::{CallEffect, FunctionId, HirCallExpr, HirCallTarget};
+        let call = expr(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(0)),
+            args: Vec::new(),
+            callee_span: Span::dummy(),
+            effect: CallEffect::default(),
+        }));
+        let mut body = random_access_body();
+        body.stmts
+            .push(HirStmt::new(HirStmtKind::Expression(call), Span::dummy()));
+        body
+    }
+
+    #[test]
+    fn test_decide_for_with_induction_large_body_does_not_boost() {
+        let d = decide_for_with_induction(
+            None,
+            &range_0_to(100),
+            &large_random_access_body(),
+            Some(LocalId::new(0)),
+            HirTripCount::Unknown,
+        );
+        assert_eq!(d, LoopUnrollDirective::Inherit);
+    }
+
+    #[test]
+    fn test_decide_for_with_induction_body_with_call_does_not_boost() {
+        let d = decide_for_with_induction(
+            None,
+            &range_0_to(100),
+            &random_access_body_with_call(),
+            Some(LocalId::new(0)),
+            HirTripCount::Unknown,
+        );
+        assert_eq!(d, LoopUnrollDirective::Inherit);
+    }
+
+    #[test]
+    fn test_decide_for_with_induction_source_hint_wins_over_large_body() {
+        let d = decide_for_with_induction(
+            Some(VectorizeHint::Enable),
+            &range_0_to(100),
+            &large_random_access_body(),
+            Some(LocalId::new(0)),
+            HirTripCount::Unknown,
+        );
+        assert_eq!(d, LoopUnrollDirective::Source(VectorizeHint::Enable));
     }
 
     #[test]

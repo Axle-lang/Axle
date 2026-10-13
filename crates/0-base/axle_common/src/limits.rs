@@ -426,6 +426,21 @@ pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;
 /// statements is that bench.
 pub const RANDOM_ACCESS_UNROLL_FACTOR: u32 = 8;
 
+/// Largest loop body, counted in HIR statements plus expressions, that still
+/// earns the [`RANDOM_ACCESS_UNROLL_FACTOR`] boost.
+///
+/// The boost overlaps the index-then-load chain of several iterations, which
+/// only matters when that chain is most of the body. In a large body the
+/// chain is a small share, so the factor copies the whole body for no extra
+/// overlap and the cost lands in code size and instruction-cache pressure —
+/// and inlining clones such loops, multiplying it.
+///
+/// Conservative in the direction of **smaller code**: a loop just over the
+/// bound loses the boost and the memory-level parallelism it bought, which is
+/// the cheaper error. The bound sits above the widest k-mer histogram loop in
+/// `tests/bench/algorithms/nucleotides`, the shape the boost exists for.
+pub const RANDOM_ACCESS_BOOST_BODY_COST_MAX: u32 = 160;
+
 /// How many iterations ahead a gather prefetch reaches.
 ///
 /// A count of iterations, not a size: it says how far in front of the load the
@@ -605,6 +620,8 @@ const _: () = assert!(HUGE_PAGE_MIN_BYTES == 2 * 1024 * 1024);
 // `NonZeroU32::new(...)` build in `loop_unroll` is genuinely
 // infallible — fail the build here rather than at the `.expect`.
 const _: () = assert!(RANDOM_ACCESS_UNROLL_FACTOR > 0);
+// A zero bound would refuse the boost to every loop.
+const _: () = assert!(RANDOM_ACCESS_BOOST_BODY_COST_MAX > 0);
 // A zero distance would prefetch the line the loop is already reading.
 const _: () = assert!(PREFETCH_DISTANCE > 0);
 const _: () = assert!(AUTOVEC_INTERLEAVE_FACTOR > 0);
