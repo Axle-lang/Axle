@@ -1878,7 +1878,7 @@ fn test_own_counts_the_stamped_string_free_as_a_release() {
     const STRINGS: &str = "\
 fn main() : i32 {\n\
     let lowered : string = \"HELLO\".toLowerCase();\n\
-    let joined : string = \"a\" + \"b\";\n\
+    let joined : string = lowered + \"b\";\n\
     return (lowered.byteAt(0) as i32) + (joined.byteAt(0) as i32);\n\
 }\n";
 
