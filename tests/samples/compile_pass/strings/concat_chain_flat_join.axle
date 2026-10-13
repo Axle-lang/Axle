@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// A `+` chain with non-constant operands is one flat concatenation joined in a
+// single pass, with the adjacent constants merged. The result and the freeing of
+// the joined buffer (and of the stringified `i32` part) are checked by value
+// and by exit code.
+fn joinWavPath(name : string, n : i32) : string {
+    return "a/" + n + "/" + name + ".wav";
+}
+
+fn main() : i32 {
+    let p : string = joinWavPath("kick", 7);
+    if (!p.equals("a/7/kick.wav")) { return 1; }
+
+    let mut total : i32 = 0;
+    for (i of 0..200) {
+        let q : string = joinWavPath("snare", i);
+        total = total + (q.byteAt(0) as i32);
+    }
+    // 'a' = 97
+    if (total != 19400) { return 2; }
+    return 0;
+}

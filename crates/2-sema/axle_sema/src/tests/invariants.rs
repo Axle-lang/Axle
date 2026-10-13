@@ -233,7 +233,7 @@ fn test_resolved_type_on_unfoldable_binary() {
 fn test_no_type_collision_on_same_span_start() {
     // Return uses both bindings so DCE keeps the surrounding decls.
     let tp = analyze_code(
-        "fn run(n : i32) : i32 { let x : i32 = n + 2; let y : string = \"a\" + \"b\"; \
+        "fn run(n : i32, s : string) : i32 { let x : i32 = n + 2; let y : string = \"a\" + s; \
          Console::println(y); return x; }",
     )
     .unwrap();

@@ -166,6 +166,8 @@ mod array_element_align_ir;
 
 #[path = "integration/gather_unroll_boost_ir.rs"]
 mod gather_unroll_boost_ir;
+#[path = "integration/string_concat_fold_ir.rs"]
+mod string_concat_fold_ir;
 
 #[path = "integration/net_zero_pair_ir.rs"]
 mod net_zero_pair_ir;

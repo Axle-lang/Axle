@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// Flattening a `+` chain keeps every operand once and in source order: two calls
+// with a visible side effect, separated by constants that merge around them.
+class Ticker {
+    pub calls : i32,
+    constructor() {
+        self.calls = 0;
+    }
+
+    pub fn tick(mut self) : string {
+        self.calls = self.calls + 1;
+        return "<" + self.calls + ">";
+    }
+}
+
+fn main() : i32 {
+    let t : Ticker = new Ticker();
+    let s : string = "[" + t.tick() + "|" + "-" + t.tick() + "]";
+    if (!s.equals("[<1>|-<2>]")) { return 1; }
+    if (t.calls != 2) { return 2; }
+
+    let r : string = "(" + t.tick() + (t.tick() + ")");
+    if (!r.equals("(<3><4>)")) { return 3; }
+    return 0;
+}

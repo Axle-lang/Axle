@@ -3,6 +3,14 @@
 //! Both shapes lower to the first-class `StringConcat` HIR variant
 //! so codegen can emit a single runtime call rather than walking a
 //! left-leaning `Binary(Add)` chain.
+//!
+//! Every `StringConcat` leaves this module in normal form: nested
+//! concatenations are spliced into one flat part list (so `a + b + c` is one
+//! three-part node, which codegen joins in a single pass), and adjacent
+//! compile-time-constant parts are merged into one `StringLiteral` (a
+//! decimal `i32`/`i64` literal and a `bool` literal count as constant text,
+//! exactly as the stdlib stringifiers would render them). A concatenation of
+//! constants only is therefore a plain `StringLiteral`.
 
 use axle_ast::expression::StringPart;
 use axle_diagnostics::Span;
@@ -21,15 +29,94 @@ use crate::hir_builder::{expr, stdlib_class};
 /// Operands whose type has no stringify path surface a typed E0001
 /// pointing at `std/text` for the right helper.
 pub(crate) fn concat_two(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
-    let lhs = ensure_string(ctx, lhs);
-    let rhs = ensure_string(ctx, rhs);
+    let lhs = operand_part(ctx, lhs);
+    let rhs = operand_part(ctx, rhs);
+    normal_form(ctx, vec![lhs, rhs], span)
+}
+
+/// The text `expr` evaluates to when it is known at compile time: a string
+/// literal, a decimal `i32` / `i64` literal (the range check keeps the
+/// rendering identical to the stdlib stringifier's, which sees the value at
+/// its declared width), or a `bool` literal. Floats and chars are left to
+/// the runtime formatter.
+fn constant_text(ctx: &LowerCtx, expr: &HirExpr) -> Option<String> {
+    match (&expr.kind, &expr.ty) {
+        (HirExprKind::StringLiteral(id), _) => Some(ctx.program.string(*id).to_string()),
+        (HirExprKind::IntLiteral(v), HirType::I32) if i32::try_from(*v).is_ok() => {
+            Some(v.to_string())
+        }
+        (HirExprKind::IntLiteral(v), HirType::I64) if i64::try_from(*v).is_ok() => {
+            Some(v.to_string())
+        }
+        (HirExprKind::BoolLiteral(b), HirType::Bool) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+/// One operand as a string part: a non-string constant becomes its literal
+/// text directly (no stringify call), anything else goes through
+/// [`ensure_string`].
+fn operand_part(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
+    if !matches!(expr.ty, HirType::String) {
+        if let Some(text) = constant_text(ctx, &expr) {
+            return literals::string_literal(ctx, &text, expr.span);
+        }
+    }
+    ensure_string(ctx, expr)
+}
+
+/// Build the `StringConcat` for `operands`, flattened and with adjacent
+/// constants merged (see the module doc).
+///
+/// Splicing a nested concatenation, on either side, keeps the left-to-right
+/// order of every operand and evaluates each exactly once, and string
+/// concatenation is associative, so the result is the same string.
+fn normal_form(ctx: &mut LowerCtx, operands: Vec<HirExpr>, span: Span) -> HirExpr {
+    let mut flat: Vec<HirExpr> = Vec::with_capacity(operands.len());
+    for operand in operands {
+        match operand.kind {
+            HirExprKind::StringConcat { parts } => flat.extend(parts),
+            _ => flat.push(operand),
+        }
+    }
+    let mut merged: Vec<HirExpr> = Vec::with_capacity(flat.len());
+    let mut run: Vec<(HirExpr, String)> = Vec::new();
+    for part in flat {
+        match constant_text(ctx, &part) {
+            Some(text) => run.push((part, text)),
+            None => {
+                flush_constant_run(ctx, &mut run, &mut merged, span);
+                merged.push(part);
+            }
+        }
+    }
+    flush_constant_run(ctx, &mut run, &mut merged, span);
+    if merged.len() == 1 && matches!(merged[0].kind, HirExprKind::StringLiteral(_)) {
+        return merged.remove(0);
+    }
     ctx.make_expr(
         span,
         HirType::String,
-        HirExprKind::StringConcat {
-            parts: vec![lhs, rhs],
-        },
+        HirExprKind::StringConcat { parts: merged },
     )
+}
+
+/// Move `run` (adjacent constant parts with their text) into `out` as a single
+/// literal; a run of one is moved untouched.
+fn flush_constant_run(
+    ctx: &mut LowerCtx,
+    run: &mut Vec<(HirExpr, String)>,
+    out: &mut Vec<HirExpr>,
+    span: Span,
+) {
+    match run.len() {
+        0 => {}
+        1 => out.extend(run.drain(..).map(|(part, _)| part)),
+        _ => {
+            let text: String = run.drain(..).map(|(_, text)| text).collect();
+            out.push(literals::string_literal(ctx, &text, span));
+        }
+    }
 }
 
 /// Coerce `expr` to `HirType::String`. No-op when it already is; for
@@ -131,15 +218,11 @@ pub(crate) fn from_interpolation(ctx: &mut LowerCtx, parts: &[StringPart], span:
             StringPart::Literal(s) => literals::string_literal(ctx, s, span),
             StringPart::Expression(expr) => {
                 let lowered = expr::convert_expression(ctx, expr);
-                ensure_string(ctx, lowered)
+                operand_part(ctx, lowered)
             }
         })
         .collect();
-    ctx.make_expr(
-        span,
-        HirType::String,
-        HirExprKind::StringConcat { parts: hir_parts },
-    )
+    normal_form(ctx, hir_parts, span)
 }
 
 #[cfg(test)]
@@ -152,17 +235,116 @@ mod tests {
         Span::new(0, 1)
     }
 
+    /// A dynamic string operand: a `Param` typed `string`, so it is never constant.
+    fn dynamic(ctx: &mut LowerCtx) -> HirExpr {
+        ctx.make_expr(
+            sp(),
+            HirType::String,
+            HirExprKind::Param(axle_hir::ParamId::new(0)),
+        )
+    }
+
+    fn literal_text(ctx: &LowerCtx, part: &HirExpr) -> String {
+        let HirExprKind::StringLiteral(id) = part.kind else {
+            panic!("expected a StringLiteral part, got {:?}", part.kind);
+        };
+        ctx.program.string(id).to_string()
+    }
+
     #[test]
-    fn concat_two_strings() {
+    fn test_concat_two_literals_folds_to_one_literal() {
         let mut ctx = LowerCtx::new();
         let a = literals::string_literal(&mut ctx, "a", sp());
         let b = literals::string_literal(&mut ctx, "b", sp());
         let e = concat_two(&mut ctx, a, b, sp());
         assert_eq!(e.ty, HirType::String);
+        assert_eq!(literal_text(&ctx, &e), "ab");
+    }
+
+    #[test]
+    fn test_concat_two_dynamic_operand_keeps_two_parts() {
+        let mut ctx = LowerCtx::new();
+        let a = literals::string_literal(&mut ctx, "a", sp());
+        let b = dynamic(&mut ctx);
+        let e = concat_two(&mut ctx, a, b, sp());
         let HirExprKind::StringConcat { parts } = e.kind else {
             panic!("expected StringConcat");
         };
         assert_eq!(parts.len(), 2);
+    }
+
+    /// `x + "a" + "b"` splices the left concat and merges the trailing
+    /// constants: `[x, "ab"]`, with `x` still first.
+    #[test]
+    fn test_concat_two_chain_splices_and_merges_trailing_constants() {
+        let mut ctx = LowerCtx::new();
+        let x = dynamic(&mut ctx);
+        let a = literals::string_literal(&mut ctx, "a", sp());
+        let b = literals::string_literal(&mut ctx, "b", sp());
+        let xa = concat_two(&mut ctx, x, a, sp());
+        let e = concat_two(&mut ctx, xa, b, sp());
+        let HirExprKind::StringConcat { parts } = e.kind else {
+            panic!("expected StringConcat");
+        };
+        assert_eq!(parts.len(), 2);
+        assert!(matches!(parts[0].kind, HirExprKind::Param(_)));
+        assert_eq!(literal_text(&ctx, &parts[1]), "ab");
+    }
+
+    /// Four operands with a dynamic middle part flatten to one three-part
+    /// node (`"a/" + 3` merged), the shape codegen joins in one pass.
+    #[test]
+    fn test_concat_two_four_part_chain_flattens_to_one_node() {
+        let mut ctx = LowerCtx::new();
+        let head = literals::string_literal(&mut ctx, "a/", sp());
+        let three = ctx.make_expr(sp(), HirType::I32, HirExprKind::IntLiteral(3));
+        let mid = dynamic(&mut ctx);
+        let tail = literals::string_literal(&mut ctx, ".wav", sp());
+        let left = concat_two(&mut ctx, head, three, sp());
+        let left = concat_two(&mut ctx, left, mid, sp());
+        let e = concat_two(&mut ctx, left, tail, sp());
+        let HirExprKind::StringConcat { parts } = e.kind else {
+            panic!("expected StringConcat");
+        };
+        assert_eq!(parts.len(), 3);
+        assert_eq!(literal_text(&ctx, &parts[0]), "a/3");
+        assert!(matches!(parts[1].kind, HirExprKind::Param(_)));
+        assert_eq!(literal_text(&ctx, &parts[2]), ".wav");
+    }
+
+    /// A right-hand concatenation is spliced in place, so its operands keep
+    /// their left-to-right position.
+    #[test]
+    fn test_concat_two_right_nested_concat_is_spliced_in_order() {
+        let mut ctx = LowerCtx::new();
+        let x = dynamic(&mut ctx);
+        let y = dynamic(&mut ctx);
+        let z = dynamic(&mut ctx);
+        let yz = concat_two(&mut ctx, y, z, sp());
+        let e = concat_two(&mut ctx, x, yz, sp());
+        let HirExprKind::StringConcat { parts } = e.kind else {
+            panic!("expected StringConcat");
+        };
+        assert_eq!(parts.len(), 3);
+    }
+
+    #[test]
+    fn test_concat_two_bool_and_negative_range_i32_render_like_the_stringifier() {
+        let mut ctx = LowerCtx::new();
+        let t = ctx.make_expr(sp(), HirType::Bool, HirExprKind::BoolLiteral(true));
+        let big = ctx.make_expr(sp(), HirType::I64, HirExprKind::IntLiteral(-9_000_000_000));
+        let e = concat_two(&mut ctx, t, big, sp());
+        assert_eq!(literal_text(&ctx, &e), "true-9000000000");
+    }
+
+    /// A float operand is left to the runtime formatter.
+    #[test]
+    fn test_concat_two_float_literal_is_not_folded() {
+        let mut ctx = LowerCtx::new();
+        let a = literals::string_literal(&mut ctx, "a", sp());
+        let f = ctx.make_expr(sp(), HirType::F64, HirExprKind::FloatLiteral(1.5));
+        let e = concat_two(&mut ctx, a, f, sp());
+        assert!(matches!(e.kind, HirExprKind::StringConcat { .. }));
     }
 
     #[test]
@@ -179,12 +361,7 @@ mod tests {
         ];
         let e = from_interpolation(&mut ctx, &parts, sp());
         assert_eq!(e.ty, HirType::String);
-        let HirExprKind::StringConcat { parts } = e.kind else {
-            panic!("expected StringConcat");
-        };
-        assert_eq!(parts.len(), 2);
-        assert!(matches!(parts[0].kind, HirExprKind::StringLiteral(_)));
-        assert!(matches!(parts[1].kind, HirExprKind::IntLiteral(1)));
+        assert_eq!(literal_text(&ctx, &e), "hello 1");
     }
 
     /// Register a stub `HirFunction` named `fn_name` in `ctx.program` /

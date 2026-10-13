@@ -1,20 +1,17 @@
 //! `"a" + "b"` / string interpolation lowering.
 //!
 //! A flat `StringConcat` of [`STRING_CONCAT_VARIADIC_MIN_PARTS`] or more parts
-//! (a wide interpolation) is emitted as a single variadic
+//! (a `+` chain or an interpolation) is emitted as a single variadic
 //! `axle_string_concat_n(parts, count)` — one allocation, each part copied
 //! once (O(N)). A 2-part concat (`a + b`) keeps the binary path, which routes
 //! through [`AbiResolver`] so a custom stdlib can override the concat symbol
 //! via `StdlibMetadata::internal_functions`.
 //!
 //! The parts vec is the fact sema stamped: codegen reads its length, it never
-//! re-derives a concat shape by walking HIR (CONV-001). The number of parts is
-//! exactly what materialised on the node — a left-folded `a + b + c` binary
-//! chain reaches codegen already split into 2-part `StringConcat` temps by
-//! `sema::hir_passes::materialize_temps`, so the wide-parts path here fires for
-//! the flat interpolation shape; folding the binary chain into a single
-//! variadic call is a sema-side flattening (a flat `StringConcat`), not a
-//! codegen shape decision.
+//! re-derives a concat shape by walking HIR (CONV-001). Sema's lowering
+//! flattens a `+` chain into one node and merges adjacent constants, so a
+//! `a + b + c` chain and an interpolation arrive in the same flat shape and
+//! the variadic path here fires for both.
 
 use axle_common::abi::symbol;
 use axle_common::limits::STRING_CONCAT_VARIADIC_MIN_PARTS;

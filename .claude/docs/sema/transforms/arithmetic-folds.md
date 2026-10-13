@@ -4,15 +4,9 @@ Four complementary passes reducing arithmetic expressions. Const_fold + peephole
 
 ## `const_fold`
 
-`hir_passes/numeric/const_fold.rs` — folds pure literal expressions.
-
-```
-2 + 3        → 5
-!true        → false
-"a" + "b"    → "ab"
-```
-
-Doesn't touch expressions with a single non-literal operand.
+`hir_passes/numeric/const_fold.rs` — folds pure literal **integer** arithmetic
+(`2 + 3` becomes `5`) and leaves any expression with a non-literal operand
+alone. Strings are not this pass's: see [String concatenation](#string-concatenation-is-folded-at-lowering).
 
 A `const x : iN = <init>` binding whose `init` is const-foldable (any tree
 `int_eval::try_eval` evaluates, not only a bare literal — e.g. `const K =
@@ -28,6 +22,24 @@ the literal loop they are: the vectoriser's bound gate and the bounds hoist's
 stride reader see one spelling of a constant and read no globals table. The
 editor path (`ConstOnly`) leaves the name standing, as it does for a `let`, so
 hover still resolves it.
+
+### String concatenation is folded at lowering
+
+Not a pass: `hir_builder/expr/coerce/string_concat.rs` builds every
+`StringConcat` (a `+` chain or an interpolation) in normal form, at every `-O`.
+
+- **Flat.** A nested concatenation on either side is spliced, so
+  `a + b + c` is one three-part node (codegen joins it with the single-pass
+  `axle_string_concat_n`). Operands keep their left-to-right order and are
+  evaluated once.
+- **Constant runs merge.** Adjacent constant parts become one `StringLiteral`:
+  `"a" + "b"` → `"ab"`, `"a/" + 3 + x + ".wav"` → `["a/3", x, ".wav"]`.
+- **What is constant.** String literals, `i32` / `i64` literals (decimal,
+  `-` sign, no padding, as `__i32ToString` / `__i64ToString` render them) and
+  `bool` literals (`true` / `false`). Floats, chars and narrower integers go
+  through the runtime stringifier.
+- **Ownership.** An all-constant concatenation is a borrowed static literal,
+  never freed; any other node still yields an owned buffer.
 
 ### The second turn — `const_fold_cleanup`
 

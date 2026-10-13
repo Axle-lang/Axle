@@ -136,10 +136,8 @@ fn test_atomic_strong_count_is_monotonic_inc_release_dec_with_an_acquire_fence()
 ///
 /// The two compute the same string; the difference is the O(N) single pass
 /// versus recopying the growing prefix at every `+`. The variadic path only
-/// fires because `materialize_temps` left the interpolation **flat** — a
-/// `+`-chain reaches codegen already split into two-part temps, so this is a
-/// property of the flat node codegen actually received, which no hand-built HIR
-/// reproduces.
+/// fires because the interpolation reaches codegen as one **flat** node, a
+/// property of what the front end produced that no hand-built HIR reproduces.
 ///
 /// Reddens if `string_concat` stops routing `>= STRING_CONCAT_VARIADIC_MIN_PARTS`
 /// parts to `concat_variadic`, which would put the binary shim in `main` in its
