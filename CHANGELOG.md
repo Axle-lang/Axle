@@ -139,6 +139,29 @@ under **Breaking**.
   allocator's warm state where they will be for the measured ones. Each variant
   costs about three times what it did, the interleaved compile rounds included.
 
+- **A `+` chain of strings is joined in one pass, and constants are folded at
+  compile time.** `a + b + c` used to allocate an intermediate string per `+`
+  and recopy the growing prefix; it is now one flat concatenation, and adjacent
+  constants (`"a/" + 3 + ".wav"`, string, `i32` / `i64` and `bool` literals)
+  merge into a single literal, so a chain of constants costs nothing at run
+  time.
+
+- **A float division whose divisor the compiler can show is not zero loses its
+  zero check.** The check blocked hoisting and vectorising the division. It now
+  goes for a non-zero literal, an integer converted after a positivity test, a
+  value an earlier `if (d > 0.0)` or `if (d == 0.0) { return; }` excludes zero
+  from, and sums like `x * x + 1.0`. A divisor that is zero at run time still
+  stops the program.
+
+- **The random-access unroll boost no longer applies to large or call-holding
+  loops.** Copying the body eight times only pays when the index-then-load chain
+  is most of it; a loop with a call or a large body now keeps the default
+  unrolling, which shrinks the code. An explicit `@unroll` / `@vectorize` still
+  wins.
+
+- **`-O0` builds carry no stack-slot lifetime markers.** Nothing consumes them
+  at that level, so every local no longer costs a pair of dead instructions.
+
 ### Fixed
 
 - **A `Thread` entry's discarded result is released when it is a stdlib handle.**
