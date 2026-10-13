@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// The unsigned widths reach the primitive-method surface their signed
+// neighbours carry: `min` / `max` compare with the *unsigned* ordering, and
+// `toString` / `toHex` render the value rather than its two's-complement
+// reading.
+//
+// The u32 / u64 cases are the ones a signed implementation cannot pass: a
+// value above `i32::MAX` / `i64::MAX` reads negative under a signed compare
+// and under a signed decimal formatter, so the wrong answer differs from the
+// right one at run time rather than passing quietly.
+//
+// exit codes name the operation that disagreed.
+
+fn main() : i32 {
+    // u8 / u16 — ordering on the small widths.
+    let a : u8 = 200;
+    let b : u8 = 30;
+    if (a.min(b) != b) { return 1; }
+    if (a.max(b) != a) { return 2; }
+
+    let c : u16 = 40000;
+    let d : u16 = 7;
+    if (c.min(d) != d) { return 3; }
+    if (c.max(d) != c) { return 4; }
+
+    // u32 — `3000000000` is above `i32::MAX`: a signed compare orders it below
+    // 7 and a signed formatter reads it negative.
+    let big : u32 = 3000000000;
+    let seven : u32 = 7;
+    if (big.min(seven) != seven) { return 5; }
+    if (big.max(seven) != big) { return 6; }
+    if (!big.toString().equals("3000000000")) { return 7; }
+    if (!big.toHex().equals("b2d05e00")) { return 8; }
+
+    // u64 — one above `i64::MAX`, whose signed rendering is negative.
+    let top : u64 = 9223372036854775807;
+    let over : u64 = top + 1;
+    if (over.max(top) != over) { return 9; }
+    if (over.min(top) != top) { return 10; }
+    if (!over.toString().equals("9223372036854775808")) { return 11; }
+    if (!over.toHex().equals("8000000000000000")) { return 12; }
+
+    return 0;
+}

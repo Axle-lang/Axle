@@ -61,6 +61,73 @@ declare_stdlib_symbols! {
     /// `x.isInfinite()` — exponent saturated, mantissa zero, either sign.
     F64_IS_INFINITE = "__f64IsInfinite",
 
+    // ── f32: the whole f64 surface, at the narrower width ───────
+    // The `f32` twin of every `f64` row above: `f32` is a receiver the
+    // primitive method gate admits, so `x.sqrt()` resolves here rather than
+    // through the `Float` facade. Each delegates to its `f64` twin (widening
+    // is exact, and the `f64` result narrows back) except the predicates,
+    // which read the 32-bit encoding in `std/numeric/ieee`.
+    /// `x.sqrt()`.
+    F32_SQRT = "__f32Sqrt",
+    /// `x.pow(e)`.
+    F32_POW = "__f32Pow",
+    /// `x.floor()`.
+    F32_FLOOR = "__f32Floor",
+    /// `x.ceil()`.
+    F32_CEIL = "__f32Ceil",
+    /// `x.trunc()`.
+    F32_TRUNC = "__f32Trunc",
+    /// `x.round()` — half away from zero, narrowed to `i64`.
+    F32_ROUND = "__f32Round",
+    /// `x.abs()`.
+    F32_ABS = "__f32Abs",
+    /// `a.min(b)`.
+    F32_MIN = "__f32Min",
+    /// `a.max(b)`.
+    F32_MAX = "__f32Max",
+    /// `x.cbrt()`.
+    F32_CBRT = "__f32Cbrt",
+    /// `x.exp()`.
+    F32_EXP = "__f32Exp",
+    /// `x.ln()`.
+    F32_LN = "__f32Ln",
+    /// `x.log2()`.
+    F32_LOG2 = "__f32Log2",
+    /// `x.log10()`.
+    F32_LOG10 = "__f32Log10",
+    /// `x.sin()`.
+    F32_SIN = "__f32Sin",
+    /// `x.cos()`.
+    F32_COS = "__f32Cos",
+    /// `x.tan()`.
+    F32_TAN = "__f32Tan",
+    /// `x.asin()`.
+    F32_ASIN = "__f32Asin",
+    /// `x.acos()`.
+    F32_ACOS = "__f32Acos",
+    /// `x.atan()`.
+    F32_ATAN = "__f32Atan",
+    /// `x.sinh()`.
+    F32_SINH = "__f32Sinh",
+    /// `x.cosh()`.
+    F32_COSH = "__f32Cosh",
+    /// `x.tanh()`.
+    F32_TANH = "__f32Tanh",
+    /// `x.sign()`.
+    F32_SIGN = "__f32Sign",
+    /// `x.truncToInt()`.
+    F32_TRUNC_TO_INT = "__f32TruncToInt",
+    /// `x.floorToInt()`.
+    F32_FLOOR_TO_INT = "__f32FloorToInt",
+    /// `x.ceilToInt()`.
+    F32_CEIL_TO_INT = "__f32CeilToInt",
+    /// `x.isNaN()` — read off the 32-bit encoding in `std/numeric/ieee`.
+    F32_IS_NAN = "__f32IsNaN",
+    /// `x.isFinite()`.
+    F32_IS_FINITE = "__f32IsFinite",
+    /// `x.isInfinite()`.
+    F32_IS_INFINITE = "__f32IsInfinite",
+
     // ── i32 / i64: magnitude and ordering ───────────────────────
     /// `n.abs()` — wraps on the type's minimum, whose negation overflows.
     I32_ABS = "__i32Abs",
@@ -70,6 +137,35 @@ declare_stdlib_symbols! {
     I64_ABS = "__i64Abs",
     I64_MIN_OF = "__i64Min",
     I64_MAX_OF = "__i64Max",
+
+    // ── u8 / u16 / u32 / u64: ordering ──────────────────────────
+    // The unsigned widths carry no `abs` (an unsigned value has no sign to
+    // strip), so their magnitude row is `min` / `max` alone. The comparison
+    // an unsigned `min` makes is the unsigned one (`ult` over `slt`),
+    // selected from the receiver's type — a signed compare would order a
+    // `u64` above `i64::MAX` wrongly.
+    U8_MIN_OF = "__u8Min",
+    U8_MAX_OF = "__u8Max",
+    U16_MIN_OF = "__u16Min",
+    U16_MAX_OF = "__u16Max",
+    U32_MIN_OF = "__u32Min",
+    U32_MAX_OF = "__u32Max",
+    U64_MIN_OF = "__u64Min",
+    U64_MAX_OF = "__u64Max",
+
+    // ── u8 / u16 / u32 / u64: radix rendering ───────────────────
+    // The unsigned interpretation is the natural one here (the signed rows
+    // mask to unsigned before rendering), so each width names the shared
+    // `__formatHex` / `__formatBinary` in `text/boxing.axle` at its own
+    // digit count.
+    U8_TO_HEX = "__u8ToHex",
+    U8_TO_BIN = "__u8ToBin",
+    U16_TO_HEX = "__u16ToHex",
+    U16_TO_BIN = "__u16ToBin",
+    U32_TO_HEX = "__u32ToHex",
+    U32_TO_BIN = "__u32ToBin",
+    U64_TO_HEX = "__u64ToHex",
+    U64_TO_BIN = "__u64ToBin",
     /// `n.absChecked()` — throws `ArithmeticException` on the type's minimum
     /// instead of wrapping, unlike the plain `abs()` above.
     I32_ABS_CHECKED = "__i32AbsChecked",

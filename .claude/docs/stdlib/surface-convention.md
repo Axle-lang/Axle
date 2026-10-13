@@ -99,8 +99,10 @@ construction. A static on a class is not a reachable target, so the
 implementations are free functions and nothing delegates to a class.
 
 The receiver gate (`hir_builder::…::calls::method`) admits `string`, `i32`,
-`i64`, `f64` and `bool`. Rows are keyed on **exact** receiver equality — `min`
-on `i32` and on `i64` are two rows — because the resolved function's own
+`i64`, `f64`, `f32`, `char`, `bool`, and the four unsigned widths (`u8` / `u16`
+/ `u32` / `u64`) — admission is derived from the table, so a receiver is offered
+exactly when a row names it. Rows are keyed on **exact** receiver equality —
+`min` on `i32` and on `i64` are two rows — because the resolved function's own
 signature is what `check_call_signature` widens the arguments against, and one
 row cannot stand for two signatures.
 
@@ -141,14 +143,13 @@ calls — question 2 — and the fact that it lives process-wide rather than
 per-instance does not make it absent. What the class buys here is that every
 call demonstrably reaches the one stream.
 
-**`Float` and `Char` are classes because the receiver gate does not admit
-`f32` or `char`.** Nothing in either has a method form to collapse into: a
-`Float::parse(s)` cannot become `s.toF32()` while `f32` is not a receiver the
-dispatcher accepts, and `Char::toI32(c)` cannot become `c.toI32()` while `char`
-is not. Widening that gate is a sema decision — a row in
-`primitive_methods` *and* an arm in the receiver gate, per type. Taking it
-retires these two classes; short of that they are the third answer wearing the
-second's clothes, and they say so.
+**`Float` and `Char` are classes for their producers alone.** The receiver gate
+admits `f32` and `char`, so every *value* operation of either is a method —
+`x.toString()`, `c.toI32()` — and the classes hold only what has no receiver to
+hang on: `Float::parse` (which a `s.toF32()` would make a method on the text,
+one row away), and `Char::fromI32` / `parse` / `min` / `max`. A method body
+delegates to the same `__`-prefixed free function the table names, so the two
+spellings — `c.isDigit()` and `Char::isDigit(c)` — cannot answer differently.
 
 **`ProcessBuilder` and `Process` are classes.** A pid and live stdio handles
 are exactly what question 2 asks about. What they do not carry is a stateless

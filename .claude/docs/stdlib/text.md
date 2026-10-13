@@ -55,14 +55,21 @@ Called by name in user code:
 | `parseI32` / `parseI64` / `parseF64` / `parseBool` | `(string) : i32`/`i64`/`f64`/`bool` | `ParseException` |
 | `i64ToString` / `f64ToString` | `(i64) : string` / `(f64) : string` | — |
 
-Rendering a value as text is a method on the value — `v.toString()` for
-`i32` / `i64` / `f64` / `bool`, resolving through `primitive_methods` onto
-`__i32ToString` / `__boolToString` / … . Parsing is a method on the text —
-`s.toI32()` / `s.toI64()` / `s.toF64()` / `s.toBool()`, onto `__stringToI32`
-and friends, which wrap the `parseI32` / `parseI64` / `parseF64` / `parseBool`
-natives. The throwing contract travels with the method: each declares
-`ParseException`, so the caller needs its `try` or an enclosing `!` exactly as
-for a written-out `parseI32(s)`.
+- **Rendering is a method on the value.**
+  - `v.toString()` for `i32` / `i64` / `f64` / `f32` / `bool` and the four
+    unsigned widths, resolving through `primitive_methods` onto
+    `__i32ToString` / `__boolToString` / … .
+  - The `f32` formatter renders through the `f64` one (every `f32` widens
+    exactly).
+  - The `u64` formatter is unsigned end to end, since a value above
+    `i64::MAX` has no signed rendering.
+- **Parsing is a method on the text.**
+  - `s.toI32()` / `s.toI64()` / `s.toF64()` / `s.toBool()`, onto
+    `__stringToI32` and friends, which wrap the `parseI32` / `parseI64` /
+    `parseF64` / `parseBool` natives.
+  - The throwing contract travels with the method: each declares
+    `ParseException`, so the caller needs its `try` or an enclosing `!` exactly
+    as for a written-out `parseI32(s)`.
 
 The module also exposes two safe FFI bridges its own string builders use to
 materialise a `string` from a scratch byte buffer — `bytesToString(buf : i8[],
@@ -111,12 +118,19 @@ Nothing in this module duplicates them, and no fieldless `I32` / `I64` / `F64`
 / `Bool` class holds them: each would be a class with no field, which the
 surface convention does not admit.
 
+The `char` value operations (`c.toI32()`, `c.isDigit()`, `c.toUpperCase()`, …)
+are methods on the value too, resolving through `primitive_methods` onto the
+`__char*` free functions in this module, and the `Char` facade's method bodies
+delegate to those same functions so the two spellings answer identically.
+
 ### Radix free functions
 
-The radix (binary / hex / octal) rendering has a method form —
-`v.toHex()` / `v.toBin()` / `v.toOct()`, backed by the `__i32ToHex` /
-`__i64ToBin` / … free functions declared here. What has no method row is the
-**parse-with-explicit-base** form, since the base is a second subject:
+The radix (binary / hex) rendering has a method form for every integer width —
+`v.toHex()` / `v.toBin()` (`v.toOct()` on `i32`), backed by the `__i32ToHex` /
+`__i64ToBin` / `__u32ToHex` / … free functions declared here; the unsigned
+renderers share `__formatHex` / `__formatBinary` with the signed ones. What has
+no method row is the **parse-with-explicit-base** form, since the base is a
+second subject:
 
 | fn | sig | throws |
 |---|---|---|
@@ -132,26 +146,29 @@ inside the range it checks.
 
 ### `class Float`
 
-The `f32` sibling of the `f64` method surface — a class **only because the
-primitive-receiver gate does not admit `f32`**
-([`surface-convention.md`](surface-convention.md)). Nothing in it has a method
-form to collapse into until that gate widens, which is a sema decision (a
-`primitive_methods` row *and* an arm in the gate).
+The `f32` facade holds only what has no receiver — the `parse` producer
+and the special constants. The value operations are methods on the value
+(`x.toString()`, `x.isNaN()`, `x.sqrt()`), resolving through the
+`primitive_methods` table onto the `__f32*` free functions in
+`std/numeric/math` and `std/numeric/ieee`; the primitive-receiver gate admits
+`f32` ([`surface-convention.md`](surface-convention.md)).
 
-Parsing / formatting round-trip through the `f64` primitives (narrowing and
-widening between `f32` and `f64` is a lossless-both-ways `as` cast). The
-special constants and the three predicates are the IEEE encoding read at the
-narrow width, and the façade only delegates: `__f32FromBits`, `__f32IsNaN`,
-`__f32IsFinite` and `__f32IsInfinite` all live in `std/numeric/ieee` beside
-their `f64` twins, imported here with `use std::numeric::ieee::{…}`. Why the
-encoding and not `v != v` is argued once, there
-([`numeric.md`](numeric.md#ieee-classification-reads-the-encoding)).
+Parsing round-trips through the `f64` primitive (widening `f32 → f64` is a
+lossless `as` cast). The special constants and the three predicates are the
+IEEE encoding read at the narrow width, and the façade only delegates:
+`__f32FromBits`, `__f32IsNaN`, `__f32IsFinite` and `__f32IsInfinite` all live
+in `std/numeric/ieee` beside their `f64` twins, imported here with
+`use std::numeric::ieee::{…}`. Why the encoding and not `v != v` is argued
+once, there ([`numeric.md`](numeric.md#ieee-classification-reads-the-encoding)).
 
-| Method | Signature | Throws |
+| Remaining method (no receiver) | Signature | Throws |
 |---|---|---|
 | `parse(s)` | `(string) : f32` | `ParseException` |
-| `toString(v)` / `isNaN(v)` / `isInfinite(v)` / `isFinite(v)` | `(f32) : string` / `bool` | — |
 | `min` (smallest positive normal) / `max` (largest finite) / `positiveInfinity` / `negativeInfinity` / `notANumber` | `() : f32` | — |
+
+`toString` / `isNaN` / `isInfinite` / `isFinite` stay on the class as thin
+delegations to the method surface, for a caller that reached the class form
+first; the method `x.isNaN()` is the spelling to prefer.
 
 ### `class Char`
 
@@ -165,14 +182,18 @@ and `i32` are both 4-byte stack slots and a `char`'s storage representation
 Every other method composes on the existing Unicode-aware `string` primitives
 (case fold, blank test) instead of re-implementing classification.
 
-| Method | Signature | Throws |
+| Remaining method (no receiver) | Signature | Throws |
 |---|---|---|
-| `toI32(c)` / `fromI32(cp)` | `(char) : i32` / `(i32) : char` | — / `IllegalArgumentException` (invalid scalar value) |
+| `fromI32(cp)` | `(i32) : char` | `IllegalArgumentException` (invalid scalar value) |
 | `parse(s)` (`s` must hold exactly one character) | `(string) : char` | `ParseException` |
-| `toString(c)` | `(char) : string` | — |
 | `min` (`U+0000`) / `max` (`U+10FFFF`) | `() : char` | — |
-| `isDigit(c)` (ASCII `'0'..'9'`) / `isWhitespace(c)` (Unicode, via `string.isBlank()`) | `(char) : bool` | — |
-| `toUpperCase(c)` / `toLowerCase(c)` (Unicode fold; unchanged when the fold changes the character count, e.g. German `ß`) | `(char) : char` | — |
+
+The value operations are methods on the receiver, each delegating to the same
+`__char*` free function the facade calls: `c.toI32()` / `c.toString()` /
+`c.isDigit()` (ASCII `'0'..'9'`) / `c.isWhitespace()` (Unicode, via
+`string.isBlank()`) / `c.toUpperCase()` / `c.toLowerCase()` (Unicode fold;
+unchanged when the fold changes the character count, e.g. German `ß`). The
+`Char::` spellings above the table stay reachable and answer identically.
 
 Neither class needs a compiler-side `char`/`i32` or `f32` FFI boundary: `f32`
 lowers to a real LLVM type with existing `as`-cast support, and the

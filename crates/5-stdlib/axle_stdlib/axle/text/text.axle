@@ -981,6 +981,70 @@ fn f64ToString(v : f64) : string {
     return __f64ToString(v);
 }
 
+/**
+ * `v.toString()` on an out-of-range `f32` — the primitive-method entry for
+ * `f32`, rendering through the `f64` formatter. Every `f32` widens to `f64`
+ * exactly, so the shortest `f64` round-trip text is the shortest `f32` one.
+ *
+ * @param v    `f32` to render
+ */
+fn __f32ToString(v : f32) : string {
+    return f64ToString(v as f64);
+}
+
+/**
+ * `v.toString()` on the unsigned widths that fit an `i64`. `u8` / `u16` /
+ * `u32` all widen into `i64` without loss, so the signed decimal formatter
+ * renders them exactly.
+ *
+ * @param v    `u8` to render in base 10
+ */
+fn __u8ToString(v : u8) : string {
+    return __txtFormatDecimal(v as i64);
+}
+
+/** `v.toString()` — @param v `u16` to render in base 10. */
+fn __u16ToString(v : u16) : string {
+    return __txtFormatDecimal(v as i64);
+}
+
+/** `v.toString()` — @param v `u32` to render in base 10. */
+fn __u32ToString(v : u32) : string {
+    return __txtFormatDecimal(v as i64);
+}
+
+/**
+ * `v.toString()` on a `u64` — the widths above `i64::MAX` have no signed
+ * rendering, so this formats unsigned end to end. The digits are produced
+ * least-significant first by repeated division and written into a heap buffer
+ * right to left, so the buffer already reads most-significant first when
+ * [`bytesToString`] copies it out.
+ *
+ * @param v    `u64` to render in base 10
+ */
+fn __u64ToString(v : u64) : string {
+    let ZERO_CHAR : i64 = 48; // '0'
+
+    // Digit count first: the fill below writes backwards from the end.
+    let mut digits : i64 = 1;
+    let mut scale : u64 = v;
+    while (scale >= 10) {
+        scale = scale / 10;
+        digits = digits + 1;
+    }
+
+    let mut buffer : i8[] = malloc<i8>(digits);
+    let mut n : u64 = v;
+    let mut pos : i64 = digits;
+    while (pos > 0) {
+        pos = pos - 1;
+        let digit : i64 = (n % 10) as i64;
+        buffer[pos] = (ZERO_CHAR + digit) as i8;
+        n = n / 10;
+    }
+    return bytesToString(buffer, digits);
+}
+
 // ─── StringBuilder — mutable byte buffer (pure Axle) ────────
 
 /**

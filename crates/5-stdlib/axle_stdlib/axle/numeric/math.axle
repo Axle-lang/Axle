@@ -173,6 +173,206 @@ fn __i64AbsChecked(x : i64) : i64 ! ArithmeticException {
     return x;
 }
 
+// ─── u8 / u16 / u32 / u64 — ordering ─────────────────────────
+//
+// The unsigned widths carry no `abs`: a value with no sign has no magnitude
+// to strip. What they do carry is the ordering pair, and the comparison each
+// one makes is the unsigned one — `ugt` / `ult`, selected from the receiver's
+// type, so a `u64` above `i64::MAX` orders above every signed value rather
+// than wrapping negative.
+
+/** `a.min(b)`. */
+fn __u8Min(a : u8, b : u8) : u8 {
+    if (a < b) { return a; }
+    return b;
+}
+
+/** `a.max(b)`. */
+fn __u8Max(a : u8, b : u8) : u8 {
+    if (a > b) { return a; }
+    return b;
+}
+
+/** `a.min(b)`. */
+fn __u16Min(a : u16, b : u16) : u16 {
+    if (a < b) { return a; }
+    return b;
+}
+
+/** `a.max(b)`. */
+fn __u16Max(a : u16, b : u16) : u16 {
+    if (a > b) { return a; }
+    return b;
+}
+
+/** `a.min(b)`. */
+fn __u32Min(a : u32, b : u32) : u32 {
+    if (a < b) { return a; }
+    return b;
+}
+
+/** `a.max(b)`. */
+fn __u32Max(a : u32, b : u32) : u32 {
+    if (a > b) { return a; }
+    return b;
+}
+
+/** `a.min(b)`. */
+fn __u64Min(a : u64, b : u64) : u64 {
+    if (a < b) { return a; }
+    return b;
+}
+
+/** `a.max(b)`. */
+fn __u64Max(a : u64, b : u64) : u64 {
+    if (a > b) { return a; }
+    return b;
+}
+
+// ─── f32 — the f64 surface at the narrower width ─────────────
+//
+// `f32` is a receiver the primitive method surface admits, so `x.sqrt()`
+// resolves here rather than through the `Float` facade. Every function
+// widens to `f64` (exact — every `f32` is an `f64`), delegates to the `f64`
+// implementation above, and narrows the result back. The three
+// classification predicates are the exception: they read the 32-bit encoding
+// in `std/numeric/ieee` (`__f32IsNaN` …), for the reason argued there.
+
+/** `x.sqrt()` — `NaN` for a negative `x`, `+inf` for `+inf`. */
+fn __f32Sqrt(x : f32) : f32 {
+    return __f64Sqrt(x as f64) as f32;
+}
+
+/** `x.pow(e)`. */
+fn __f32Pow(base : f32, exponent : f32) : f32 {
+    return __f64Pow(base as f64, exponent as f64) as f32;
+}
+
+/** `x.floor()`. */
+fn __f32Floor(x : f32) : f32 {
+    return __f64Floor(x as f64) as f32;
+}
+
+/** `x.ceil()`. */
+fn __f32Ceil(x : f32) : f32 {
+    return __f64Ceil(x as f64) as f32;
+}
+
+/** `x.trunc()`. */
+fn __f32Trunc(x : f32) : f32 {
+    return __f64Trunc(x as f64) as f32;
+}
+
+/** `x.round()` — half away from zero, narrowed to `i64`. */
+fn __f32Round(x : f32) : i64 {
+    return __f64Round(x as f64);
+}
+
+/** `x.abs()`. */
+fn __f32Abs(x : f32) : f32 {
+    return __f64Abs(x as f64) as f32;
+}
+
+/** `a.min(b)` — `b` when either is `NaN`. */
+fn __f32Min(a : f32, b : f32) : f32 {
+    return __f64Min(a as f64, b as f64) as f32;
+}
+
+/** `a.max(b)`. */
+fn __f32Max(a : f32, b : f32) : f32 {
+    return __f64Max(a as f64, b as f64) as f32;
+}
+
+/** `x.cbrt()`. */
+fn __f32Cbrt(x : f32) : f32 {
+    return __f64Cbrt(x as f64) as f32;
+}
+
+/** `x.exp()`. */
+fn __f32Exp(x : f32) : f32 {
+    return __f64Exp(x as f64) as f32;
+}
+
+/** `x.ln()`. */
+fn __f32Ln(x : f32) : f32 {
+    return __f64Ln(x as f64) as f32;
+}
+
+/** `x.log2()`. */
+fn __f32Log2(x : f32) : f32 {
+    return __f64Log2(x as f64) as f32;
+}
+
+/** `x.log10()`. */
+fn __f32Log10(x : f32) : f32 {
+    return __f64Log10(x as f64) as f32;
+}
+
+/** `x.sin()`. */
+fn __f32Sin(x : f32) : f32 {
+    return __f64Sin(x as f64) as f32;
+}
+
+/** `x.cos()`. */
+fn __f32Cos(x : f32) : f32 {
+    return __f64Cos(x as f64) as f32;
+}
+
+/** `x.tan()`. */
+fn __f32Tan(x : f32) : f32 {
+    return __f64Tan(x as f64) as f32;
+}
+
+/** `x.asin()`. */
+fn __f32Asin(x : f32) : f32 {
+    return __f64Asin(x as f64) as f32;
+}
+
+/** `x.acos()`. */
+fn __f32Acos(x : f32) : f32 {
+    return __f64Acos(x as f64) as f32;
+}
+
+/** `x.atan()`. */
+fn __f32Atan(x : f32) : f32 {
+    return __f64Atan(x as f64) as f32;
+}
+
+/** `x.sinh()`. */
+fn __f32Sinh(x : f32) : f32 {
+    return __f64Sinh(x as f64) as f32;
+}
+
+/** `x.cosh()`. */
+fn __f32Cosh(x : f32) : f32 {
+    return __f64Cosh(x as f64) as f32;
+}
+
+/** `x.tanh()`. */
+fn __f32Tanh(x : f32) : f32 {
+    return __f64Tanh(x as f64) as f32;
+}
+
+/** `x.sign()` — `-1.0` / `0.0` / `1.0`, `NaN` passed through. */
+fn __f32Sign(x : f32) : f32 {
+    return __f64Sign(x as f64) as f32;
+}
+
+/** `x.truncToInt()`. */
+fn __f32TruncToInt(x : f32) : i64 {
+    return __f64TruncToInt(x as f64);
+}
+
+/** `x.floorToInt()`. */
+fn __f32FloorToInt(x : f32) : i64 {
+    return __f64FloorToInt(x as f64);
+}
+
+/** `x.ceilToInt()`. */
+fn __f32CeilToInt(x : f32) : i64 {
+    return __f64CeilToInt(x as f64);
+}
+
 // ─── f64 — cube root and the remaining transcendentals ───────
 
 /** `x.cbrt()` — real cube root, defined for every real, negatives included. */
@@ -358,10 +558,9 @@ fn sinCos(x : f64) : (f64, f64) {
  * conversions are exact — every `f32` is an `f64`, and the magnitude of an
  * `f32` is an `f32` — so the round trip changes nothing but the sign bit.
  *
- * `f32` is not part of the primitive-receiver gate
- * (`hir_builder::…::calls::method`), so — unlike `f64.abs()` — this stays a
- * free function rather than a method; admitting `f32` there is a receiver-
- * gate decision, not a stdlib one.
+ * A method form exists too — `x.abs()` on an `f32` resolves to [`__f32Abs`]
+ * through the primitive-method table. The free function is also reachable
+ * as `math::absF32(x)`.
  *
  * @param x  value whose magnitude is taken
  */

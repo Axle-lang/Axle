@@ -114,17 +114,21 @@ A primitive answers about itself. `x.sqrt()`, `n.abs()`, `a.min(b)`,
 no import, no qualifier, and the chain reads in the order it happens:
 `x.abs().sqrt()`.
 
-The receivers that admit methods are `string`, `i32`, `i64`, `f64` and
-`bool`. `f32`, `char` and the unsigned widths are not receivers; what they
-need is reached as a free function (`math::absF32(x)`) or through the
-`Float` / `Char` classes.
+The receivers that admit methods are `string`, `i32`, `i64`, `f32`, `f64`,
+`bool`, `char` and the four unsigned widths (`u8` / `u16` / `u32` / `u64`).
+A width absent from the table below (an unsigned width's `abs`, an `i8` /
+`i16` receiver) is a `method not found`: the receiver is offered only when a
+row names it.
 
 | Receiver | Methods |
 |---|---|
 | `string` | `isEmpty` `isBlank` `substring` `substringFrom` `trim` `trimStart` `trimEnd` `toLowerCase` `toUpperCase` `startsWith` `endsWith` `contains` `indexOf` `lastIndexOf` `replace` `repeat` `concat` `reverse` `equals` `equalsIgnoreCase` `compareTo` `charAt` `charCodeAt` `byteAt` `padStart` `padEnd` `hashCode` `toI32` `toI64` `toF64` `toBool` — plus the `.length` (codepoints) and `.byteLength` (octets, a header read with no call) properties |
 | `f64` | `sqrt` `pow` `cbrt` `exp` `ln` `log2` `log10` `sin` `cos` `tan` `asin` `acos` `atan` `sinh` `cosh` `tanh` `floor` `ceil` `trunc` `round` `abs` `sign` `min` `max` `isNaN` `isFinite` `isInfinite` `truncToInt` `floorToInt` `ceilToInt` `toString` |
+| `f32` | the whole `f64` list above, at the narrower width |
 | `i32` | `abs` `absChecked` `min` `max` `toHex` `toBin` `toOct` `toString` |
 | `i64` | `abs` `absChecked` `min` `max` `toHex` `toBin` `toString` |
+| `u8` `u16` `u32` `u64` | `min` `max` `toHex` `toBin` `toString` |
+| `char` | `toI32` `toString` `isDigit` `isWhitespace` `toUpperCase` `toLowerCase` |
 | `bool` | `toString` |
 
 **The return type is the method's, not the receiver's.** `x.round()` on an

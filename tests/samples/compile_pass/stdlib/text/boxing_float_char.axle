@@ -1,6 +1,8 @@
 // EXPECTED_EXIT: 0
-// Smoke-test std/boxing — Float (f32) / Char static-utility facades,
-// the two receivers the primitive-method gate does not admit.
+// Smoke-test std/boxing — the Float (f32) / Char facades. Their value
+// operations are methods on the receiver now that the primitive-method gate
+// admits `f32` and `char`; what stays a class here is the producers
+// (`Float::parse`, `Char::fromI32`) and the constants.
 
 fn main() : i32 ! ParseException, IllegalArgumentException {
     // Float ----------------------------------------------------------

@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// A `char` answers about itself — `c.toI32()`, `c.toString()`,
+// `c.isDigit()`, `c.toUpperCase()` — resolving through the primitive-method
+// surface rather than the `Char` facade, which delegates to the same
+// free functions.
+//
+// `c.toI32()` is checked against the codepoint of a character whose wrong
+// reading (its byte, or a zero) differs from the right one, and the
+// round-trip through `Char::fromI32` closes the loop.
+
+fn main() : i32 ! IllegalArgumentException {
+    let c : char = 'A';
+    if (c.toI32() != 65) { return 1; }
+    if (!c.toString().equals("A")) { return 2; }
+    if (c.isDigit()) { return 3; }
+    if (c.isWhitespace()) { return 4; }
+    if (c.toLowerCase() != 'a') { return 5; }
+    if (c.toUpperCase() != 'A') { return 6; }
+
+    let d : char = '7';
+    if (!d.isDigit()) { return 7; }
+    if (d.toI32() != 55) { return 8; }
+
+    let sp : char = ' ';
+    if (!sp.isWhitespace()) { return 9; }
+
+    let low : char = 'a';
+    if (low.toUpperCase() != 'A') { return 10; }
+    // The codepoint round-trips back to the same character.
+    if (Char::fromI32(low.toI32()) != low) { return 11; }
+
+    return 0;
+}

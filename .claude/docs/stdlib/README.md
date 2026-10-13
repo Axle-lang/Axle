@@ -174,15 +174,24 @@ Four sections, plus one vocabulary that is not in the file at all:
 - `[builtin_classes]` — auto-synthesised, with `Class.method(args)` routed to
   a `__`-prefixed dispatch id when one exists and to the regular handle FFI
   when it does not. Seven entries, each earning its place under the surface
-  convention: `Random` and `Async` carry a stream; `ProcessBuilder` and
-  `Process` carry a pid and live stdio handles; `Float` and `Char`
-  (`std/text/boxing`) exist because the primitive-receiver gate admits neither
-  `f32` nor `char`. `Console` (`runtime/console`) is the one entry the
-  convention does not justify, and it stays for a reason stated in
-  [`../runtime/console.md`](../runtime/console.md). A fieldless namespace class
-  — `Math`, `System`, `I32`, `I64`, `F64`, `Bool` — has no entry here and no
-  file anywhere: each such member is a method on the value it is about, or a
-  free function of its module.
+  convention:
+
+  | Entry | Module | Why a class |
+  |---|---|---|
+  | `Random` | | carries a stream |
+  | `Async` | | carries a stream |
+  | `ProcessBuilder` | | carries a pid and live stdio handles |
+  | `Process` | | carries a pid and live stdio handles |
+  | `Float` | `std/text/boxing` | holds only what has no receiver: the producers `Float::parse` and the `f32` special constants |
+  | `Char` | `std/text/boxing` | holds only what has no receiver: the producers `Char::fromI32` / `parse` and the `char` bounds |
+  | `Console` | `runtime/console` | the one entry the convention does not justify; it stays for the reason in [`../runtime/console.md`](../runtime/console.md) |
+
+  - Every value operation of an `f32` or a `char` is a method on the value
+    (`x.sqrt()`, `c.toI32()`), the primitive-receiver gate having admitted
+    both.
+  - A fieldless namespace class (`Math`, `System`, `I32`, `I64`, `F64`,
+    `Bool`) has no entry here and no file anywhere: each such member is a
+    method on the value it is about, or a free function of its module.
 - `[internal]` — compiler-lowered fns (prefix `__`): `__string_concat`
   (`std/text`), `__array_index_get` / `__array_index_set`
   (`std/collections`). The `spawn` / `await` lowering is built into sema, not

@@ -83,9 +83,13 @@ pub struct NumericMethod {
 /// Keyed on **exact** receiver equality, so `min` on `i32` and on `i64` are
 /// two rows: the resolved stdlib function's own signature is what
 /// `check_call_signature` widens the argument against, and one row cannot
-/// stand for two signatures. `f32` and the unsigned widths are absent because
-/// no row names them: [`admits_receiver`] derives admission from this table,
-/// so adding the rows is the whole edit — there is no second gate to update.
+/// stand for two signatures. [`admits_receiver`] derives admission from this
+/// table, so naming a receiver here is what offers it to the primitive path —
+/// there is no second gate to update. The row's `symbol` must still name a
+/// top-level function the stdlib actually declares, and a row's `ret` must be
+/// the type that function returns; the tests below check the return type,
+/// and the CLI integration test `primitive_method_table` checks the symbol
+/// resolves in the shipped metadata.
 pub const NUMERIC_METHODS: &[NumericMethod] = &[
     // f64 — roots and powers.
     n(HirType::F64, "sqrt", math_sym::F64_SQRT, HirType::F64),
@@ -202,6 +206,142 @@ pub const NUMERIC_METHODS: &[NumericMethod] = &[
     n(HirType::I32, "toOct", math_sym::I32_TO_OCT, HirType::String),
     n(HirType::I64, "toHex", math_sym::I64_TO_HEX, HirType::String),
     n(HirType::I64, "toBin", math_sym::I64_TO_BIN, HirType::String),
+    // f32 — the whole f64 surface, at the narrower width. `f32` is a
+    // neighbour of `f64` and must not be missing an operation it has: every
+    // f64 row above is mirrored here, the predicates reading the 32-bit
+    // encoding (`__f32IsNaN` in `std/numeric/ieee`) and the rest delegating
+    // to their `f64` twins through the exact widening cast.
+    n(HirType::F32, "sqrt", math_sym::F32_SQRT, HirType::F32),
+    n(HirType::F32, "pow", math_sym::F32_POW, HirType::F32),
+    n(HirType::F32, "floor", math_sym::F32_FLOOR, HirType::F32),
+    n(HirType::F32, "ceil", math_sym::F32_CEIL, HirType::F32),
+    n(HirType::F32, "trunc", math_sym::F32_TRUNC, HirType::F32),
+    n(HirType::F32, "round", math_sym::F32_ROUND, HirType::I64),
+    n(HirType::F32, "abs", math_sym::F32_ABS, HirType::F32),
+    n(HirType::F32, "min", math_sym::F32_MIN, HirType::F32),
+    n(HirType::F32, "max", math_sym::F32_MAX, HirType::F32),
+    n(HirType::F32, "isNaN", math_sym::F32_IS_NAN, HirType::Bool),
+    n(
+        HirType::F32,
+        "isFinite",
+        math_sym::F32_IS_FINITE,
+        HirType::Bool,
+    ),
+    n(
+        HirType::F32,
+        "isInfinite",
+        math_sym::F32_IS_INFINITE,
+        HirType::Bool,
+    ),
+    n(HirType::F32, "cbrt", math_sym::F32_CBRT, HirType::F32),
+    n(HirType::F32, "exp", math_sym::F32_EXP, HirType::F32),
+    n(HirType::F32, "ln", math_sym::F32_LN, HirType::F32),
+    n(HirType::F32, "log2", math_sym::F32_LOG2, HirType::F32),
+    n(HirType::F32, "log10", math_sym::F32_LOG10, HirType::F32),
+    n(HirType::F32, "sin", math_sym::F32_SIN, HirType::F32),
+    n(HirType::F32, "cos", math_sym::F32_COS, HirType::F32),
+    n(HirType::F32, "tan", math_sym::F32_TAN, HirType::F32),
+    n(HirType::F32, "asin", math_sym::F32_ASIN, HirType::F32),
+    n(HirType::F32, "acos", math_sym::F32_ACOS, HirType::F32),
+    n(HirType::F32, "atan", math_sym::F32_ATAN, HirType::F32),
+    n(HirType::F32, "sinh", math_sym::F32_SINH, HirType::F32),
+    n(HirType::F32, "cosh", math_sym::F32_COSH, HirType::F32),
+    n(HirType::F32, "tanh", math_sym::F32_TANH, HirType::F32),
+    n(HirType::F32, "sign", math_sym::F32_SIGN, HirType::F32),
+    n(
+        HirType::F32,
+        "truncToInt",
+        math_sym::F32_TRUNC_TO_INT,
+        HirType::I64,
+    ),
+    n(
+        HirType::F32,
+        "floorToInt",
+        math_sym::F32_FLOOR_TO_INT,
+        HirType::I64,
+    ),
+    n(
+        HirType::F32,
+        "ceilToInt",
+        math_sym::F32_CEIL_TO_INT,
+        HirType::I64,
+    ),
+    n(
+        HirType::F32,
+        "toString",
+        sym::F32_TO_STRING,
+        HirType::String,
+    ),
+    // u8 / u16 / u32 / u64 — the operations an unsigned value has. `abs` and
+    // `absChecked` are deliberately absent: a value with no sign has no
+    // magnitude to strip, and a row that returned its argument unchanged
+    // would be a method that lies. `min` / `max` compare with the unsigned
+    // ordering the receiver's type selects.
+    n(HirType::U8, "min", math_sym::U8_MIN_OF, HirType::U8),
+    n(HirType::U8, "max", math_sym::U8_MAX_OF, HirType::U8),
+    n(HirType::U16, "min", math_sym::U16_MIN_OF, HirType::U16),
+    n(HirType::U16, "max", math_sym::U16_MAX_OF, HirType::U16),
+    n(HirType::U32, "min", math_sym::U32_MIN_OF, HirType::U32),
+    n(HirType::U32, "max", math_sym::U32_MAX_OF, HirType::U32),
+    n(HirType::U64, "min", math_sym::U64_MIN_OF, HirType::U64),
+    n(HirType::U64, "max", math_sym::U64_MAX_OF, HirType::U64),
+    n(HirType::U8, "toHex", math_sym::U8_TO_HEX, HirType::String),
+    n(HirType::U8, "toBin", math_sym::U8_TO_BIN, HirType::String),
+    n(HirType::U16, "toHex", math_sym::U16_TO_HEX, HirType::String),
+    n(HirType::U16, "toBin", math_sym::U16_TO_BIN, HirType::String),
+    n(HirType::U32, "toHex", math_sym::U32_TO_HEX, HirType::String),
+    n(HirType::U32, "toBin", math_sym::U32_TO_BIN, HirType::String),
+    n(HirType::U64, "toHex", math_sym::U64_TO_HEX, HirType::String),
+    n(HirType::U64, "toBin", math_sym::U64_TO_BIN, HirType::String),
+    n(HirType::U8, "toString", sym::U8_TO_STRING, HirType::String),
+    n(
+        HirType::U16,
+        "toString",
+        sym::U16_TO_STRING,
+        HirType::String,
+    ),
+    n(
+        HirType::U32,
+        "toString",
+        sym::U32_TO_STRING,
+        HirType::String,
+    ),
+    n(
+        HirType::U64,
+        "toString",
+        sym::U64_TO_STRING,
+        HirType::String,
+    ),
+    // char — the member surface of a Unicode scalar value. `fromI32` / `parse`
+    // / `min` / `max` are producers with no receiver, so they stay `Char`
+    // facades; these six are the operations *about* a `char`, and each names
+    // the free function the `Char` facade delegates to.
+    n(HirType::Char, "toI32", sym::CHAR_TO_I32, HirType::I32),
+    n(
+        HirType::Char,
+        "toString",
+        sym::CHAR_TO_STRING,
+        HirType::String,
+    ),
+    n(HirType::Char, "isDigit", sym::CHAR_IS_DIGIT, HirType::Bool),
+    n(
+        HirType::Char,
+        "isWhitespace",
+        sym::CHAR_IS_WHITESPACE,
+        HirType::Bool,
+    ),
+    n(
+        HirType::Char,
+        "toUpperCase",
+        sym::CHAR_TO_UPPER_CASE,
+        HirType::Char,
+    ),
+    n(
+        HirType::Char,
+        "toLowerCase",
+        sym::CHAR_TO_LOWER_CASE,
+        HirType::Char,
+    ),
 ];
 
 const fn m(name: &'static str, symbol: &'static str, ret: HirType) -> PrimitiveMethod {
@@ -300,12 +440,81 @@ mod tests {
         assert!(!admits_receiver(&HirType::Nullable(Box::new(HirType::I64))));
     }
 
-    /// A receiver no row names is not offered — the property that makes
-    /// adding a row the whole edit for a new width.
+    /// A receiver no row names is not offered, and one a row names is — the
+    /// property that makes naming the receiver the whole gate. `i8` / `i16`
+    /// stand in as the widths still without a row.
     #[test]
-    fn test_admits_receiver_refuses_a_width_no_row_names() {
-        assert!(!admits_receiver(&HirType::F32));
-        assert!(!admits_receiver(&HirType::U32));
+    fn test_admits_receiver_follows_the_rows() {
+        assert!(admits_receiver(&HirType::F32));
+        assert!(admits_receiver(&HirType::Char));
+        assert!(admits_receiver(&HirType::U32));
+        assert!(!admits_receiver(&HirType::I8));
+        assert!(!admits_receiver(&HirType::I16));
+    }
+
+    /// The narrowed widths reach the members their neighbours have: `f32`
+    /// carries the whole f64 surface, the unsigned widths carry `min` / `max`
+    /// / `toString` / the radix renderers, and `char` carries its scalar
+    /// conversions. Each of these reads `E0015 method not found` if its row
+    /// goes missing — a silent loss, which is why the resolution is pinned.
+    #[test]
+    fn test_numeric_method_narrow_widths_resolve() {
+        for name in [
+            "sqrt",
+            "pow",
+            "floor",
+            "ceil",
+            "trunc",
+            "round",
+            "abs",
+            "min",
+            "max",
+            "isNaN",
+            "isFinite",
+            "isInfinite",
+            "sign",
+            "toString",
+        ] {
+            assert!(
+                numeric_method(&HirType::F32, name).is_some(),
+                "f32.{name}() must resolve"
+            );
+        }
+        for name in ["min", "max", "toString", "toHex", "toBin"] {
+            for recv in [HirType::U8, HirType::U16, HirType::U32, HirType::U64] {
+                assert!(
+                    numeric_method(&recv, name).is_some(),
+                    "{recv:?}.{name}() must resolve"
+                );
+            }
+        }
+        for name in [
+            "toI32",
+            "toString",
+            "isDigit",
+            "isWhitespace",
+            "toUpperCase",
+            "toLowerCase",
+        ] {
+            assert!(
+                numeric_method(&HirType::Char, name).is_some(),
+                "char.{name}() must resolve"
+            );
+        }
+    }
+
+    /// The absent operations are absent deliberately: an unsigned width has
+    /// no sign to strip, so `abs` names no row — a call reads `E0015`, which
+    /// is the honest answer rather than a method that returns its argument.
+    #[test]
+    fn test_numeric_method_unsigned_has_no_abs() {
+        for recv in [HirType::U8, HirType::U16, HirType::U32, HirType::U64] {
+            assert!(
+                numeric_method(&recv, "abs").is_none(),
+                "{recv:?}.abs() must not resolve — an unsigned value has no magnitude"
+            );
+        }
+        assert!(numeric_method(&HirType::Char, "sqrt").is_none());
     }
 
     /// The table is keyed on exact receiver equality, which is the whole

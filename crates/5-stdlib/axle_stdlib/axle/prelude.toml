@@ -148,10 +148,10 @@ Async   = "std/concurrent"
 ProcessBuilder = "std/sys/process"
 Process        = "std/sys/process"
 
-# The two conversion facades that survive, and only because the primitive
-# method surface cannot reach their receiver: the dispatcher's gate admits
-# `i32` / `i64` / `f64` / `bool`, not `f32` or `char`. When it does, these
-# follow the other four out.
+# The two conversion facades, for their **producers** only —
+# `Float::parse`, `Char::fromI32`, which have no receiver to dispatch on. The
+# gate admits `f32` and `char`, so every operation about the value is a method
+# on it (`x.sqrt()`, `c.toI32()`); a producer is not.
 Float = "std/text/boxing"
 Char  = "std/text/boxing"
 

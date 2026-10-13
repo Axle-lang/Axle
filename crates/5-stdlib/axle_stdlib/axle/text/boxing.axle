@@ -5,12 +5,17 @@
  * `i32` and `i64` decimal parsing, decimal rendering, and IEEE
  * classification all resolve through the primitive method surface
  * (`s.toI32()`, `v.toString()`, …) or the `std/numeric/math` bounds
- * (`math::i32Min()`, …) — nothing here duplicates them. What's left is
- * the radix (binary / hex / octal) surface, which has no primitive-method
- * table row of its own for the parse-with-explicit-base form, plus `f32`
- * and `char`: neither is admitted by the primitive-receiver gate
- * (`hir_builder::…::calls::method`), so their conversions stay
- * static-utility facades (`Float`, `Char`) rather than methods.
+ * (`math::i32Min()`, …) — nothing here duplicates them. The radix
+ * (binary / hex) rendering is a method on the value for every integer
+ * width (`v.toHex()` / `v.toBin()`), backed by the free functions
+ * below; what has no method row is the parse-with-explicit-base form,
+ * since the base is a second subject.
+ *
+ * `f32` and `char` are admitted by the primitive-receiver gate
+ * (`hir_builder::…::calls::method`), so their value operations are
+ * methods too — `x.sqrt()`, `c.toI32()`. The `Float` and `Char` facades
+ * keep only what has no receiver to hang on: the producers `parse` /
+ * `fromI32` / `min` / `max`, and the `f32` special constants.
  *
  * Pure Axle end to end — no native shim. The IEEE parser / formatter for
  * `f64` are the runtime-backed primitives of `std/text` (`parseF64` /
@@ -188,6 +193,53 @@ fn __i64ToBin(v : i64) : string {
     return __formatBinary(v, 64);
 }
 
+// ─── u8 / u16 / u32 / u64 — radix rendering ──────────────────
+//
+// Each widens into the `i64` the shared formatter indexes by bit; `u8` /
+// `u16` / `u32` zero-extend (their type's signedness, so no value is lost),
+// and `u64` reinterprets the same 64 bits. The digit count is the width's
+// own — the formatter drops leading zeros either way.
+
+/** `v.toHex()` — lowercase hex of `v`'s 8-bit interpretation. */
+fn __u8ToHex(v : u8) : string {
+    return __formatHex(v as i64, 2);
+}
+
+/** `v.toBin()` — binary of `v`'s 8-bit interpretation (no `0b`). */
+fn __u8ToBin(v : u8) : string {
+    return __formatBinary(v as i64, 8);
+}
+
+/** `v.toHex()` — lowercase hex of `v`'s 16-bit interpretation. */
+fn __u16ToHex(v : u16) : string {
+    return __formatHex(v as i64, 4);
+}
+
+/** `v.toBin()` — binary of `v`'s 16-bit interpretation (no `0b`). */
+fn __u16ToBin(v : u16) : string {
+    return __formatBinary(v as i64, 16);
+}
+
+/** `v.toHex()` — lowercase hex of `v`'s 32-bit interpretation. */
+fn __u32ToHex(v : u32) : string {
+    return __formatHex(v as i64, 8);
+}
+
+/** `v.toBin()` — binary of `v`'s 32-bit interpretation (no `0b`). */
+fn __u32ToBin(v : u32) : string {
+    return __formatBinary(v as i64, 32);
+}
+
+/** `v.toHex()` — lowercase hex of `v`'s 64-bit interpretation. */
+fn __u64ToHex(v : u64) : string {
+    return __formatHex(v as i64, 16);
+}
+
+/** `v.toBin()` — binary of `v`'s 64-bit interpretation (no `0b`). */
+fn __u64ToBin(v : u64) : string {
+    return __formatBinary(v as i64, 64);
+}
+
 // ─── Radix parsing (pure Axle) ─────────────────────────────────
 
 /**
@@ -357,22 +409,89 @@ fn __isValidScalarValue(cp : i32) : bool {
     return true;
 }
 
+// ─── char — primitive-method implementations ─────────────────
+//
+// The member surface of a `char` receiver. Each is a top-level free function
+// (the primitive path cannot reach a class member), and each is the *body*
+// the `Char` facade delegates to — so `c.isDigit()` and `Char::isDigit(c)`
+// cannot answer differently. `fromI32` / `parse` / `min` / `max` stay on the
+// facade: a producer has no receiver to hang a method on.
+
+/**
+ * One-character text of `c`.
+ *
+ * @param c    char to render
+ */
+fn __charToString(c : char) : string {
+    let sb : StringBuilder = new StringBuilder();
+    sb.appendChar(__charToI32(c));
+    return sb.toString();
+}
+
+/**
+ * `true` for an ASCII decimal digit (`'0'`..`'9'`).
+ *
+ * @param c    char to classify
+ */
+fn __charIsDigit(c : char) : bool {
+    let cp : i32 = __charToI32(c);
+    return cp >= 48 && cp <= 57;
+}
+
+/**
+ * `true` for Unicode whitespace — delegates to `string`'s Unicode-aware blank
+ * test rather than re-implementing the classification table.
+ *
+ * @param c    char to classify
+ */
+fn __charIsWhitespace(c : char) : bool {
+    let sb : StringBuilder = new StringBuilder();
+    sb.appendChar(__charToI32(c));
+    return sb.toString().isBlank();
+}
+
+/**
+ * Unicode uppercase of `c`. When the fold changes the character count (e.g.
+ * German `ß` → `"SS"`), `c` has no single-character uppercase form and is
+ * returned unchanged.
+ *
+ * @param c    char to fold
+ */
+fn __charToUpperCase(c : char) : char {
+    let sb : StringBuilder = new StringBuilder();
+    sb.appendChar(__charToI32(c));
+    let upper : string = sb.toString().toUpperCase();
+    if (upper.length != 1) { return c; }
+    return __i32ToCharUnchecked(upper.charAt(0));
+}
+
+/**
+ * Unicode lowercase of `c`. Returned unchanged when the fold changes the
+ * character count.
+ *
+ * @param c    char to fold
+ */
+fn __charToLowerCase(c : char) : char {
+    let sb : StringBuilder = new StringBuilder();
+    sb.appendChar(__charToI32(c));
+    let lower : string = sb.toString().toLowerCase();
+    if (lower.length != 1) { return c; }
+    return __i32ToCharUnchecked(lower.charAt(0));
+}
+
 // ─── Float — f32 conversions ──────────────────────────────────
 
 /**
- * Static-utility facade for `f32`. `f32` is not part of the primitive-
- * receiver gate (`hir_builder::…::calls::method`) that admits
- * `i32` / `i64` / `f64` / `bool`, so unlike those types' conversions —
- * all removed from this file in favour of `s.toI32()` / `v.toString()` /
- * the bounds in `std::numeric::math` — `f32`'s parse / format /
- * classify / bounds surface has no method or free-function form to
- * collapse into, and stays a class. Parsing and formatting round-trip
- * through the `f64` primitives (there is no dedicated single-precision
- * parser / formatter, and narrowing / widening between `f32` and `f64`
- * is a lossless-both-ways-representable `as` cast already supported by
- * every numeric target); the classification predicates are pure IEEE
- * comparisons and the special constants are materialised from their
- * exact 32-bit patterns.
+ * Static-utility facade for `f32`. The value operations of an `f32`
+ * are methods on the value — `v.toString()`, `x.isNaN()`, `x.sqrt()`,
+ * `x.abs()` — resolving through the primitive-method table onto the
+ * `__f32*` free functions in `std/numeric/math` and `std/numeric/ieee`.
+ * What stays here is what has no receiver: the `parse` producer and
+ * the special constants, which name no particular value. Parsing
+ * round-trips through the `f64` primitives (no dedicated
+ * single-precision parser exists, and narrowing `f64 as f32` is always
+ * accepted); the constants are materialised from their exact 32-bit
+ * patterns.
  */
 class Float {
     /**
@@ -461,12 +580,17 @@ class Float {
 /**
  * Static-utility facade for `char` — a `char` is a 32-bit Unicode
  * scalar value, distinct from the plain `i32` codepoints `string`'s
- * per-character surface (`charAt` / `appendChar`) uses. `Char` is the
- * bridge between the two: [`toI32`](Char::toI32) /
- * [`fromI32`](Char::fromI32) convert to/from that codepoint form, and
- * every other method composes on top of the existing Unicode-aware
- * `string` primitives (case fold, blank test) rather than
- * re-implementing Unicode classification.
+ * per-character surface (`charAt` / `appendChar`) uses. The value
+ * operations are methods on the value — `c.toI32()`, `c.isDigit()`,
+ * `c.toUpperCase()` — resolving through the primitive-method table onto
+ * the `__char*` free functions above; each method body delegates to
+ * that same function, so the two spellings cannot answer differently.
+ * What stays here is the producers: `fromI32` (the inverse of `toI32`),
+ * `parse`, and the `min` / `max` bounds. The conversions between the
+ * two forms are a same-width pointer-reinterpret, and every `char`
+ * operation composes on the existing Unicode-aware `string` primitives
+ * (case fold, blank test) rather than re-implementing Unicode
+ * classification.
  */
 class Char {
     /**
@@ -511,9 +635,7 @@ class Char {
      * @param c    char to render
      */
     pub static fn toString(c : char) : string {
-        let sb : StringBuilder = new StringBuilder();
-        sb.appendChar(__charToI32(c));
-        return sb.toString();
+        return __charToString(c);
     }
 
     /** Smallest `char` (the NUL scalar value, `U+0000`). */
@@ -532,8 +654,7 @@ class Char {
      * @param c    char to classify
      */
     pub static fn isDigit(c : char) : bool {
-        let cp : i32 = __charToI32(c);
-        return cp >= 48 && cp <= 57;
+        return __charIsDigit(c);
     }
 
     /**
@@ -544,9 +665,7 @@ class Char {
      * @param c    char to classify
      */
     pub static fn isWhitespace(c : char) : bool {
-        let sb : StringBuilder = new StringBuilder();
-        sb.appendChar(__charToI32(c));
-        return sb.toString().isBlank();
+        return __charIsWhitespace(c);
     }
 
     /**
@@ -558,11 +677,7 @@ class Char {
      * @param c    char to fold
      */
     pub static fn toUpperCase(c : char) : char {
-        let sb : StringBuilder = new StringBuilder();
-        sb.appendChar(__charToI32(c));
-        let upper : string = sb.toString().toUpperCase();
-        if (upper.length != 1) { return c; }
-        return __i32ToCharUnchecked(upper.charAt(0));
+        return __charToUpperCase(c);
     }
 
     /**
@@ -572,10 +687,6 @@ class Char {
      * @param c    char to fold
      */
     pub static fn toLowerCase(c : char) : char {
-        let sb : StringBuilder = new StringBuilder();
-        sb.appendChar(__charToI32(c));
-        let lower : string = sb.toString().toLowerCase();
-        if (lower.length != 1) { return c; }
-        return __i32ToCharUnchecked(lower.charAt(0));
+        return __charToLowerCase(c);
     }
 }

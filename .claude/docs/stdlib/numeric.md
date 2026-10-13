@@ -31,9 +31,22 @@ disambiguates the width, so one idea carries one name: `n.abs()` answers for
 | `f64` | `truncToInt` `floorToInt` `ceilToInt` | `i64` |
 | `f64` | `abs` `sign` `min` `max` | `f64` |
 | `f64` | `isNaN` `isFinite` `isInfinite` | `bool` |
+| `f32` | the whole `f64` surface above, at the narrower width | `f32` / `i64` / `bool` |
 | `i32` / `i64` | `abs` `min` `max` | same width |
 | `i32` / `i64` | `absChecked` (raises on the type's minimum) | same width |
 | `i32` / `i64` | `toHex` `toBin` (`toOct` on `i32`) | `string` |
+| `u8` `u16` `u32` `u64` | `min` `max` | same width |
+| `u8` `u16` `u32` `u64` | `toHex` `toBin` | `string` |
+
+`f32` mirrors `f64` row for row — a width must not be missing an operation its
+neighbour has — and every `f32` function delegates to its `f64` twin through
+the exact widening cast (`x as f64`, then narrow back). `min` / `max` on the
+unsigned widths compare with the *unsigned* ordering (`ugt` / `ult`), selected
+from the receiver's type, so a `u64` above `i64::MAX` orders above every value;
+they carry no `abs` — a value with no sign has no magnitude to strip, and a row
+returning its argument would be a method that lies
+(`tests/samples/compile_pass/integers/unsigned_width_methods.axle` locks it,
+including the `u64` case a signed formatter renders negative).
 
 `round` and the three `*ToInt` narrow to `i64` through an `as i64` boundary
 cast, which lowers via the saturating `fptosi.sat` intrinsic: an out-of-range
@@ -78,18 +91,19 @@ reinterpret: a stack slot read back as `ptr<i64>` inside an `unsafe` block, the
 inverse of `__f64FromBits`. `sign` reads `__f64IsNaN` rather than a
 self-compare, for the same reason.
 
-**The mechanism lives in `std/numeric/ieee`, at both widths.** That module
-carries `__f64Magnitude` / `__f64FromBits` and the three `f64` predicates
-alongside their `f32` twins (`__f32Magnitude`, `__f32FromBits`,
-`__f32IsNaN` / `__f32IsFinite` / `__f32IsInfinite`), plus the two infinity
-patterns they order against. The reinterpret, the mask and the ordering
-argument above are width-independent, so they are written once: split across
-the two modules that consume them — `std/numeric/math` for `f64`, the `Float`
-façade of `std/text/boxing` for `f32` — the argument is restated per width and
-a correction lands on one copy. `math.axle` reaches them with
-`use std::numeric::ieee::{…}`; the primitive-method surface reaches
-`__f64IsNaN` and friends by Axle name, so which module declares them is not
-something the compiler side keys on.
+**The mechanism lives in `std/numeric/ieee`, at both widths.**
+
+- The module carries `__f64Magnitude` / `__f64FromBits` and the three `f64`
+  predicates alongside their `f32` twins (`__f32Magnitude`, `__f32FromBits`,
+  `__f32IsNaN` / `__f32IsFinite` / `__f32IsInfinite`), plus the two infinity
+  patterns they order against.
+- The reinterpret, the mask and the ordering argument above are
+  width-independent, so they are written once: split across the two widths,
+  the argument is restated per width and a correction lands on one copy.
+- `math.axle` reaches them with `use std::numeric::ieee::{…}`.
+- The primitive-method surface reaches `__f64IsNaN` / `__f32IsNaN` and friends
+  by Axle name, so which module declares them is not something the compiler
+  side keys on.
 
 The two `*_INFINITY_BITS` constants are module-private: a `const` does not
 export across modules (E0756), and a caller reads the ordering through the

@@ -79,8 +79,9 @@ without `use std::lang::IOException`. Sema must therefore synthesise a class ref
 
 Same for the auto-imported classes listed in `prelude.toml::[builtin_classes]` —
 the few that hold state between calls (`Random`, `Async`, `ProcessBuilder` /
-`Process`) plus `Console`, and the two conversion facades `Float` / `Char`
-whose receivers the primitive method surface cannot reach. A class earns that
+`Process`) plus `Console`, and the two conversion facades `Float` / `Char`,
+which keep only the producers (`Float::parse`, `Char::fromI32`) now that the
+primitive method surface admits `f32` and `char`. A class earns that
 slot by holding state; an
 operation about a single value is a method on the value
 ([`../../language/types.md`](../../language/types.md#methods-on-primitive-values)),

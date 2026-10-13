@@ -33,7 +33,7 @@ tells you how to call a symbol before you open its reference page.
 
 - **Façade classes** — a class with only *static* methods and no
   instance state, reached through `::`: `Random::seed(42)`,
-  `Console::println("hi")`, `Float::toString(1.0)`. A façade is just a
+  `Float::toString(1.0)`. A façade is just a
   namespace for related operations — there is nothing to construct. The
   prelude classes (`Console`, `Random`, `Async`, `ProcessBuilder`,
   `Process`, `Float`, `Char`) need no `use`.
