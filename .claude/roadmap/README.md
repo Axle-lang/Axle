@@ -244,7 +244,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§267` | Trois parcours des cadres `catch`, trois relations de couverture | [`refactor.md`](refactor.md) |
 | `§268` | `HirCallTarget::Constructor` n'a plus de producteur, et la résolution par nom ne voit que le premier constructeur | [`refactor.md`](refactor.md) |
 | `§269` | Rien ne dit qu'une fonction ne s'exécute qu'une fois | [`perf.md`](perf.md) |
-| `§270` | Les concaténations de littéraux et le formatage d'entiers littéraux ne se replient pas | [`perf.md`](perf.md) |
 | `§271` | Des comptes de références atomiques dans du code qui ne sort jamais du thread | [`perf.md`](perf.md) |
 | `§272` | Une base de pointeur qui vient d'un `i64` perd la provenance, et ses accès sont `align 1` | [`perf.md`](perf.md) |
 | `§273` | `dijkstra_heap` lit son tas par un accès qui se tait hors bornes | [`tooling.md`](tooling.md) |
@@ -260,6 +259,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§287` | `ctor_field_init::super_required` re-dérive deux faits de `ctor_check` | [`refactor.md`](refactor.md) |
 | `§288` | Un `return` passe toujours par `lower_into_slot`, et seul `bounded_reads` pèle le `NullableWrap` | [`refactor.md`](refactor.md) |
 | `§289` | L'unicité d'un symbole C (E0778) se vérifie par crate, la doc dit « par programme » | [`refactor.md`](refactor.md) |
+| `§290` | Un `x /= d` flottant garde son test de zéro, même quand `d` est prouvé non nul | [`perf.md`](perf.md) |
+| `§291` | `range` n'enregistre pas l'intervalle de l'opérande d'un cast | [`perf.md`](perf.md) |
 
 ## Comment ajouter une entrée
 

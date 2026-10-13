@@ -222,16 +222,6 @@ behaviour change.
   the two operands). Marking the divisor independently in `range/eval.rs`
   is the sound extension that recovers the rest of the variable-divisor
   guard elisions.
-- **Skip `malloc_array` count<=0 guard when provably positive**
-  (E-4, malloc half — open). The guard codegen now emits is
-  `count >= 0` (a `count == 0` empty allocation is valid), so the
-  `≥ 0` `nonneg` fact already suffices; the gap is that
-  `decide_malloc_array` only elides on a literal count
-  (`count.as_int_literal()`), never on a `Local` the range analysis
-  proved `>= 0`. Wiring the proven interval into `decide_malloc_array`
-  (as `positive_range` does for the divisor's signed UB guard) closes it. A
-  real `-O0` win — LLVM does not const-fold the surviving branch at
-  `-O0`.
 - **Enum payload read via spill + GEP/load instead of `extractvalue`.**
   `bind_enum_payload` (`expr/match_enum.rs:80-96`) spills the whole enum into
   an entry alloca then `struct_gep` + load for each bound field, each field
@@ -239,13 +229,12 @@ behaviour change.
   value and every field index is a constant. `extractvalue` reads a field with
   no memory at all (the crate already uses it, `types/nullable.rs`). Strictly
   finer IR on the hot `match` of an interpreter / lexer; no new sema fact.
-- **`llvm.lifetime` markers on allocas `mem2reg` will promote.**
-  `alloc/stack.rs:66-74` emits a `lifetime.start`/`end` pair for **every** entry
-  alloca, including scalars the canonicalisation spec promotes — the pair is
-  dead the moment `mem2reg` runs, but it was emitted, registered and walked at
-  every function exit. Emit it only on slots an analysis marks non-promotable
-  (the same fact that separates owned-string handles). Marginal — a real gain
-  only on functions heavy in scalar temporaries `(à confirmer)`.
+- **`llvm.lifetime` markers on allocas `mem2reg` will promote.** The `-O0` floor
+  emits none (nothing consumes them there); `-O1` and above still emit a
+  `start`/`end` pair for **every** entry alloca, including scalars `mem2reg`
+  promotes, where the pair is dead once it runs. `entry_slot` has no local in hand
+  to read a slot class from, so skipping those slots needs the caller to pass the
+  stamped class down rather than codegen re-deriving it. Marginal `(à confirmer)`.
 
 #### 6.8 Le temps de build est le backend LLVM, et le backend est les bounds-checks
 
@@ -1395,19 +1384,6 @@ n'établit.
 **Garde** : mesure de taille d'IR et de binaire de voxel-axle à O2 avant/après ;
 un test d'IR sur un constructeur appelé une fois qui porte l'attribut.
 
-#### 270. Les concaténations de littéraux et le formatage d'entiers littéraux ne se replient pas 🟡
-
-`txtFormatDecimal(i64 1)` est appelé à l'exécution avec un littéral, et des
-chaînes de quatre `string_concat` à littéraux sont suivies d'un
-`axle_string_pool_free` : 1 001 `string_concat`, 1 145 `axle_string_pool_free` et
-347 `txtFormatDecimal` dans voxel-axle à -O2. Ni sema ni LLVM ne les repliraient
-(l'allocation du pool est opaque pour LLVM). Un repli sema de « littéral + littéral »
-et « formatage d'un entier littéral » en un littéral statique supprimerait
-l'appel et sa libération.
-
-**Garde** : `compile_pass` qui construit `"a/" + 3 + ".wav"` et un test d'IR
-qu'aucun `string_concat` n'est émis pour une chaîne toute constante.
-
 #### 271. Des comptes de références atomiques dans du code qui ne sort jamais du thread 🟡
 
 173 `atomicrmw` et 85 `fence` subsistent à tous les niveaux dans voxel-axle,
@@ -1444,3 +1420,28 @@ après. Le correctif envisagé — court-circuiter sous `HUGE_THRESHOLD` — n'e
 que si la taille recalculée à la libération est toujours celle de l'allocation,
 ce que le teardown d'un `T[]` de taille dynamique ne garantit pas : le prouver
 d'abord, ou passer à une table de hachage sans pré-filtre.
+
+#### 290. Un `x /= d` flottant garde son test de zéro, même quand `d` est prouvé non nul 🟢
+
+`float_divisor` estampille le plan de garde sur le nœud `ArithBinary`. Le composé
+(`x /= d`, `x %= d`) n'a pas de nœud arithmétique propre : `assign::apply_arith_op`
+passe donc toujours `Emit`, et `if (d > 0.0) { x /= d; }` garde son `fcmp` et son
+bord de panique.
+
+**Repro** : `fn f(x : f64, d : f64) : f64 { let mut y = x; if (d > 0.0) { y /= d; } return y; }`
+puis compter `fdiv.guard.rzero` à `-O1`.
+
+**Garde** : un échantillon par paire (prouvé / non prouvé) lu par un test d'IR, comme
+`float_div_guard_ir.rs`. Ce qui bloque : un champ de plan sur `HirCompound` (schéma +1),
+ou la réécriture du composé en `x = x / d` avant la passe.
+
+#### 291. `range` n'enregistre pas l'intervalle de l'opérande d'un cast 🟢
+
+`float_divisor` prouve `a / (n as f64)` avec la comparaison dominante sur `n`, faute de
+pouvoir lire l'intervalle de `n` : `nonneg_values` n'a pas d'entrée pour l'opérande d'un
+`Cast`. Un entier borné par l'intervalle seul (`n = k & 0xff`, puis `+ 1`) n'est donc pas
+reconnu non nul.
+
+**Garde** : un échantillon `a / ((k & 255) + 1) as f64` dont l'IR n'a plus de garde ;
+rouge aujourd'hui. Ce qui bloque : que `bounds/range` consigne l'intervalle de chaque
+opérande de cast qu'elle évalue.

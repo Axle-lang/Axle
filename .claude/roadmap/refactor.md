@@ -175,12 +175,6 @@ mettre la distinction dans le type (CONV-016).
 
 #### 6.6 Other open codegen items
 
-- **`a + b + c` is not flattened, so it keeps the O(N²) path.** The variadic
-  O(N) lowering (`axle_string_concat_n`) fires on a *flat* `StringConcat` of ≥ 3
-  parts — the wide-interpolation shape. A left-folded chain of binary `+` is
-  split by `materialize_temps` into nested 2-part concats, so it still pays the
-  prefix recopy. Closing it is a sema-side flattening of the `+`-chain into one
-  flat `StringConcat`.
 - `BasicTypeEnum::ScalableVectorType` / `BasicValueEnum::ScalableVectorValue`
   match arms — a silent dependency on ARM SVE LLVM types. They live in
   `axle_codegen_kernel/src/builder/{consts,downcast,call_args}.rs`, the only
