@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    CmpOp, FunctionId, HirAccessor, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt,
+    CastKind, CmpOp, FunctionId, HirAccessor, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt,
     HirStmtKind, LogicOp, TypeId,
 };
 
@@ -65,14 +65,16 @@ pub(super) fn bounded_reads(program: &HirProgram) -> HashMap<FunctionId, Bounded
         let Some(index_bits) = f.params.get(param).and_then(|p| int_bits(&p.ty)) else {
             continue;
         };
+        // The slot's `NullableWrap` is not the value: the payload is.
+        let happy = peel_nullable_wrap(happy_path);
         out.insert(
             f.id,
             BoundedRead {
                 class,
                 param,
                 bound_field: *bound_field,
-                elem_scalar: happy_path.ty.is_value_primitive(),
-                happy_path: (**happy_path).clone(),
+                elem_scalar: happy.ty.is_value_primitive(),
+                happy_path: happy.clone(),
                 index_bits,
             },
         );
@@ -247,6 +249,16 @@ pub(super) fn self_field(e: &HirExpr) -> Option<u32> {
 
 fn is_self(e: &HirExpr) -> bool {
     matches!(&e.kind, HirExprKind::SelfExpr) || matches!(&e.kind, HirExprKind::Param(p) if p.0 == 0)
+}
+
+/// Strip the `NullableWrap` the accessor's return slot introduced, so the
+/// payload — the thing whose scalarity the gate asks about — is what the caller
+/// gets. A numeric narrowing is **not** stripped: the gate must still see it.
+fn peel_nullable_wrap(e: &HirExpr) -> &HirExpr {
+    match &e.kind {
+        HirExprKind::Cast(c) if c.kind == CastKind::NullableWrap => peel_nullable_wrap(&c.expr),
+        _ => e,
+    }
 }
 
 pub(super) fn peel_cast(e: &HirExpr) -> &HirExpr {

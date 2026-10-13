@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 0
+// The other direction of the same door: a repeat returned into a `T[]` slot
+// takes the **dynamic** shape, so the buffer carries the `[capacity | length]`
+// header the caller's bounds check and free read. An over-eager inline shape
+// here would be silent heap corruption rather than a diagnostic, which is why
+// the door asks the slot rather than trusting the value's own lowering.
+fn make() : i32[] {
+    return i32[3](0);
+}
+
+fn main() : i32 {
+    let a = make();
+    if (a.length != 3) { return 1; }
+    if (a[2] != 0) { return 2; }
+    return 0;
+}
