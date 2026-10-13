@@ -16,17 +16,23 @@
 //! already applied). Together: `0 <= X <= 2^(TP-1) - 1`, so `sext(trunc X to
 //! iTP) == X`.
 //!
-//! The third link is the one worth stating plainly, because it is *not* an
-//! axiom that lengths fit in `i32`. `ArrayList.len` is declared `i64`; nothing
-//! in the type system forbids a larger one. What holds is narrower and already
-//! load-bearing: `size_ctx` equates `recv.size()` with the term
-//! `ContainerSize(recv)`, and that equation is only true if the accessor's own
-//! `self.len as i32` is value-preserving. **Every** `BoundsCheckPolicy::Elided`
-//! this engine has ever stamped on a `ContainerSize`-seeded guard already rests
-//! on it. So this pass adds no premise the shipped bounds elision does not
-//! carry: if the premise fails, the program is already performing an unguarded
-//! out-of-bounds access, and the marginal harm of the `nsw` is to turn a wrong
-//! value into poison in a program that is already writing out of bounds.
+//! The third link is the one worth stating plainly, because what it rests on
+//! is a fact about the **value the accessor hands back**, not about the
+//! container: `size()` is declared `i32`, so the number the index is bounded by
+//! is at most `i32::MAX` — whatever the field behind it holds, and whatever the
+//! accessor does to reach it. The claim this pass stamps is `X <= 2^(TP-1) - 1`,
+//! and `X < size()` (discharged above) together with that declared width is the
+//! whole of it.
+//!
+//! What would need more — and what this pass therefore does **not** lean on — is
+//! the further equation `size() == the container's true length`. A truncating
+//! accessor over an `i64` field (`ArrayList.len`) reports a size that need not be
+//! the length, and *that* equation is what `size_ctx` costs: every
+//! `BoundsCheckPolicy::Elided` stamped on a `ContainerSize`-seeded guard already
+//! rests on it. That is the engine's own accepted risk, and it is a separate
+//! one: withdrawing the witness here would cost the fold and remove no
+//! unsoundness, the guard the value came through having been elided on the same
+//! equation.
 //!
 //! Cases excluded, by construction rather than by filter: a class with no
 //! recognised length accessor has no `size_bits` entry, so the gate is `None`
