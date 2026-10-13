@@ -59,7 +59,8 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     if result_ty.is_float() {
         let lf = downcast::expect_float(l, "float result type coerces the LHS to a float")?;
         let rf = downcast::expect_float(r, "float result type coerces the RHS to a float")?;
-        Ok(arith_float(cg, op, lf, rf)?.into())
+        let guard = div_guard::float_guard(b);
+        Ok(arith_float_planned(cg, op, lf, rf, guard)?.into())
     } else {
         let li = downcast::expect_int(l, "non-float arithmetic coerces the LHS to an int")?;
         let ri = downcast::expect_int(r, "non-float arithmetic coerces the RHS to an int")?;
@@ -276,13 +277,32 @@ pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
 /// `±Inf` / `NaN`. A literal-zero divisor is already rejected at sema
 /// (`binary::arith::is_literal_zero`, E0019), so the runtime guard
 /// only fires for a non-literal divisor that turns out to be zero.
+///
+/// The compound path has no arithmetic node to carry sema's plan, so it always
+/// keeps the guard; [`arith_float_planned`] is the form that reads one.
 pub(in crate::hir_codegen) fn arith_float<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: Float<'ctx>,
     r: Float<'ctx>,
 ) -> Result<Float<'ctx>, CodegenError> {
-    if matches!(op, ArithOp::Div | ArithOp::Mod) && !div_guard::is_const_nonzero_float(r) {
+    arith_float_planned(cg, op, l, r, SignedDivGuard::Emit)
+}
+
+/// [`arith_float`] under the guard decision read off the node's stamped plan
+/// ([`div_guard::float_guard`]). `Elide` drops the divisor-zero compare when sema
+/// proved the divisor is not `±0.0`.
+fn arith_float_planned<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: ArithOp,
+    l: Float<'ctx>,
+    r: Float<'ctx>,
+    guard: SignedDivGuard,
+) -> Result<Float<'ctx>, CodegenError> {
+    if matches!(op, ArithOp::Div | ArithOp::Mod)
+        && matches!(guard, SignedDivGuard::Emit)
+        && !div_guard::is_const_nonzero_float(r)
+    {
         div_guard::emit_float_div_guard(cg, r)?;
     }
     let result = build_float_op(cg.ir(), op, l, r)?;

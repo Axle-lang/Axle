@@ -66,6 +66,43 @@ residual path for the literal `idiv` sites that survive that rewrite. Like
 
 ---
 
+## `float_divisor` — the non-zero proof for a float `/` and `%`
+
+A float division by zero is an error rather than `±Inf`, so codegen guards it
+with `fcmp oeq divisor, 0.0` and a panic edge — a branch that blocks hoisting and
+vectorising the division. `hir_analyses::float_divisor` (`requires =
+["div_guard"]`, scheduled after `positive_range`) stamps the node's plan when the
+divisor is proven not `±0.0` where it is evaluated. A `NaN` divisor passes the
+guard (`x / NaN` is not a zero-divide), so a proof only has to exclude the two
+zeros.
+
+| Rule | Proves the divisor non-zero when |
+|---|---|
+| Literal | it is non-zero in the division's own type (an `f32` literal that flushes to `0` is refused) |
+| Conversion | it is an integer-to-float cast, a widening or a checked narrowing of a non-zero operand (magnitude `≥ 1` never rounds to zero), or a negation of one |
+| Dominating test | a comparison against a constant excludes zero — `if (d > c)`, `d >= c` with `c > 0`, `d != 0.0`, `if (d == 0.0) { return; }` — and the binding is not written in between |
+| Sum | a strictly positive term plus a non-negative one (`x * x + 1.0`) |
+
+The comparison rule is exact: a test proves `d != 0` iff the same test evaluated
+at `d = 0` gives the opposite outcome, which needs no special case for `NaN`.
+Facts survive `if` / `else`, early exits, `&&`, `||`, `!` and the ternary; they are
+dropped on any write, around `try`, at a loop head for a binding the loop writes,
+and intersect at branch merges. An address-taken or closure-captured binding never
+holds a fact.
+
+Refused on purpose: a product of non-zero floats (it can underflow to zero) and a
+float narrowing (it can flush to zero). The compound `x /= d` keeps its guard —
+it has no node to carry the plan.
+
+The proof rides on the existing `DivGuard::ProvenPositiveDivisor` half, which on a
+float division means "not `±0.0`"; the integer-only `INT_MIN / -1` clause has no
+float counterpart, so no new variant and no schema bump. Guards:
+`float_divisor_proven_nonzero.axle` against `float_divisor_unproven_keeps_guard.axle`
+read by `crates/6-tools/axle_cli/tests/integration/float_div_guard_ir.rs`, plus the pass's own unit tests, each
+paired with a keep-the-guard neighbour.
+
+---
+
 ## See also
 
 - [range.md](range.md) — the interval-based recovery path via `positive_range`

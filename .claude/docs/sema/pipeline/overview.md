@@ -169,7 +169,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    scalar_signedness · div_guard · range · bounds_dom      │
 │    bounds_redundancy · template_body · realloc_idiom       │
 │    relational · accessor_shape · fault_lower               │
-│    positive_range · loop_invariant_divisor                 │
+│    positive_range · float_divisor · loop_invariant_divisor │
 │    main_signature · tail_expr · param_abi_attrs            │
 │    param_ref_attrs · load_abi_attrs                        │
 │    inline_decision · subclass_closure · trait_dispatch_rows      │

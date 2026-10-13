@@ -259,6 +259,12 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             positive_range::run,
             requires = &["div_guard", "range"]
         )),
+        // Float `/` `%` guard elision; after `div_guard`, whose reset would erase it.
+        optional(analysis!(
+            "float_divisor",
+            float_divisor::run,
+            requires = &["div_guard"]
+        )),
         // Magic-multiply for a loop-invariant divisor; a profitability gate only.
         optional(analysis!(
             "loop_invariant_divisor",
@@ -483,6 +489,7 @@ mod tests {
         "may_throw_post_fault",
         "call_effects_post_fault",
         "positive_range",
+        "float_divisor",
         "loop_invariant_divisor",
         "main_signature",
         "tail_expr",

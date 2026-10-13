@@ -202,6 +202,7 @@ the float `f / 0.0` guard is `emit_float_div_guard`, both in
 | Signed vs unsigned `div`/`rem` | `ScalarSignedness` on the arith node | `hir_analyses::scalar_signedness` |
 | Divisor loop-invariant → magic-multiply | `HirArithBinary::div` (`DivFacts.guard`) | `hir_analyses::loop_invariant_divisor` |
 | Dividend / operands proven `≥ 0` → `udiv`/`urem` | `HirProgram::nonneg_values` | `hir_analyses::range` |
+| Float divisor proven not `±0.0` → drop the zero compare | `HirArithBinary::div` (`DivFacts.guard`), read by `ops::div_guard::float_guard` | `hir_analyses::float_divisor` |
 
 Codegen never inspects the operand range or re-classifies signedness at
 the emission site; it reads the stamped fact and emits the matching

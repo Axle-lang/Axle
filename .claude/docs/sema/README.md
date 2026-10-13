@@ -120,7 +120,7 @@ HIR rewrites. The pre-check / post-check ones are two schedule tables in `hir_pa
 
 Read-only post-check stamps driven by `hir_analyses::run_all` over the `hir_analyses/schedule.rs` table.
 
-**Rows, in order:** `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `nofree`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `trip_count`, `loop_unroll/`, `len_source`, `buf_count`, `field_len`, `index_signedness/`, `scalar_signedness`, `div_guard`, `range/`, `bounds_dom/`, `bounds_redundancy/`, `template_body`, `realloc_idiom`, `relational/`, `accessor_shape`, `fault_lower`, `positive_range`, `loop_invariant_divisor`, `main_signature`, `tail_expr`, `param_abi_attrs`, `param_ref_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `trait_dispatch_rows`, `thread_locality/`, `trait_box_synth`, `trait_impl_closure`, `rtti_layout`, `field_inline`, `field_layout`, `shared_weak_usage`, `loop_bounds_hoist/`, `intrinsic_lowering`, `atomic_lowering`, `join_release`, `thread_result_release`, `address_taken`, `nonneg_params`, `malloc_check_downgrade`, `assume_utility`, `access_bytes`, `hash_key_usage`.
+**Rows, in order:** `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `nofree`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `trip_count`, `loop_unroll/`, `len_source`, `buf_count`, `field_len`, `index_signedness/`, `scalar_signedness`, `div_guard`, `range/`, `bounds_dom/`, `bounds_redundancy/`, `template_body`, `realloc_idiom`, `relational/`, `accessor_shape`, `fault_lower`, `positive_range`, `float_divisor`, `loop_invariant_divisor`, `main_signature`, `tail_expr`, `param_abi_attrs`, `param_ref_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `trait_dispatch_rows`, `thread_locality/`, `trait_box_synth`, `trait_impl_closure`, `rtti_layout`, `field_inline`, `field_layout`, `shared_weak_usage`, `loop_bounds_hoist/`, `intrinsic_lowering`, `atomic_lowering`, `join_release`, `thread_result_release`, `address_taken`, `nonneg_params`, `malloc_check_downgrade`, `assume_utility`, `access_bytes`, `hash_key_usage`.
 
 **Run earlier:** `returns_owned_string` and `ffi_string_ownership` run in `pipeline/orchestrate.rs` because they need a pre-rewrite HIR shape.
 
@@ -134,7 +134,7 @@ Twenty-four rows carry no `flips` entry, most because their stamp is default-saf
 | `scalar_signedness` | defaults to the conservative `Signed` |
 | `nofree` | only ever *adds* a `nofree` flag to `purity`, so an un-run pass leaves the strict body-local classification untouched |
 | `len_source` / `field_len` | only ever move a length stamp towards a constant |
-| `div_guard` / `range` / `bounds_dom` / `bounds_redundancy` / `relational` / `accessor_shape` / `fault_lower` / `positive_range` / `loop_invariant_divisor` | an un-run pass keeps every guard and every faulting call |
+| `div_guard` / `range` / `bounds_dom` / `bounds_redundancy` / `relational` / `accessor_shape` / `fault_lower` / `positive_range` / `float_divisor` / `loop_invariant_divisor` | an un-run pass keeps every guard and every faulting call |
 | `thread_locality` | an un-run pass, or a program with no `Shared<T>`, keeps every class on the atomic refcount path |
 | `trait_box_synth` | verified through the dispatch it emits |
 | `loop_bounds_hoist` | an un-run pass keeps every per-iteration guard |

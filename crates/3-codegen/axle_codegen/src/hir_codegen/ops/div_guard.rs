@@ -10,7 +10,9 @@
 //! The one thing read off the LLVM values is compile-time constness, which is an
 //! LLVM property sema cannot see.
 
-use axle_hir::{ArithOp, HirArithBinary, HirType, Interval, ProvenRange, ScalarSignedness};
+use axle_hir::{
+    ArithOp, DivGuard, HirArithBinary, HirType, Interval, ProvenRange, ScalarSignedness,
+};
 
 use axle_codegen_kernel::compare::{FloatCmp, IntCmp};
 use axle_codegen_kernel::ir::{Float, Int};
@@ -23,18 +25,21 @@ use crate::hir_codegen::runtime_call::emit_runtime_guard;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Whether codegen must emit the div/mod UB guard for a node, or sema proved it
+/// Whether codegen must emit the div/mod guard for a node, or sema proved it
 /// dead.
 ///
 /// `Elide` is set only when the node's stamped [`axle_hir::DivGuard`] answers
-/// `needs_zero_guard() == false` — the divisor is proven `>= 1`, which rules out
-/// both the `divisor == 0` and the `INT_MIN / -1` shapes at once, so the guard is
-/// dead on the signed and the unsigned path alike.
+/// `needs_zero_guard() == false`. For an integer division the divisor is proven
+/// `>= 1`, which rules out both the `divisor == 0` and the `INT_MIN / -1` shapes
+/// at once, so the guard is dead on the signed and the unsigned path alike. For a
+/// float division the divisor is proven not `±0.0`, the only shape that guard
+/// traps.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::hir_codegen) enum SignedDivGuard {
     /// Emit the runtime guard (the conservative default).
     Emit,
-    /// Skip the guard — sema proved the divisor `>= 1`.
+    /// Skip the guard — sema proved the divisor `>= 1` (integer) or not `±0.0`
+    /// (float).
     Elide,
 }
 
@@ -61,11 +66,7 @@ pub(in crate::hir_codegen) struct DivPlan {
 /// imply `!= 0`, and `udiv x, 0` is as much poison as `sdiv x, 0`.
 pub(in crate::hir_codegen) fn plan(b: &HirArithBinary) -> DivPlan {
     let facts = b.div_facts();
-    let guard = if (*facts.guard).needs_zero_guard() {
-        SignedDivGuard::Emit
-    } else {
-        SignedDivGuard::Elide
-    };
+    let guard = guard_of(*facts.guard);
     let signedness = if matches!(b.op, ArithOp::Div | ArithOp::Mod)
         && proven_nonneg(*facts.lhs_range)
         && proven_nonneg(*facts.rhs_range)
@@ -75,6 +76,25 @@ pub(in crate::hir_codegen) fn plan(b: &HirArithBinary) -> DivPlan {
         b.signedness
     };
     DivPlan { guard, signedness }
+}
+
+/// Read the node's stamped plan into the float division's guard decision.
+///
+/// A float division has no overflow shape and no signedness to pick, so the
+/// zero-divisor half of the plan is the whole question. An unstamped node
+/// answers `Emit`: a missed proof costs one compare and branch, never a silent
+/// divide-by-zero.
+pub(in crate::hir_codegen) fn float_guard(b: &HirArithBinary) -> SignedDivGuard {
+    guard_of(*b.div_facts().guard)
+}
+
+/// The zero-divisor guard decision a stamped plan answers.
+fn guard_of(plan: DivGuard) -> SignedDivGuard {
+    if plan.needs_zero_guard() {
+        SignedDivGuard::Emit
+    } else {
+        SignedDivGuard::Elide
+    }
 }
 
 /// Whether the interval analysis proved the value `>= 0`.
@@ -270,6 +290,29 @@ mod tests {
             ..Default::default()
         })));
         assert!(matches!(p.guard, SignedDivGuard::Emit));
+    }
+
+    #[test]
+    fn test_float_guard_unstamped_division_keeps_the_guard() {
+        assert!(matches!(float_guard(&div_node(None)), SignedDivGuard::Emit));
+    }
+
+    #[test]
+    fn test_float_guard_proven_nonzero_divisor_elides_the_guard() {
+        let node = div_node(Some(DivFacts {
+            guard: Stamped::conservative(DivGuard::ProvenPositiveDivisor),
+            ..Default::default()
+        }));
+        assert!(matches!(float_guard(&node), SignedDivGuard::Elide));
+    }
+
+    #[test]
+    fn test_float_guard_loop_invariance_alone_keeps_the_guard() {
+        let node = div_node(Some(DivFacts {
+            guard: Stamped::conservative(DivGuard::MagicMultiplyInvariant),
+            ..Default::default()
+        }));
+        assert!(matches!(float_guard(&node), SignedDivGuard::Emit));
     }
 
     #[test]

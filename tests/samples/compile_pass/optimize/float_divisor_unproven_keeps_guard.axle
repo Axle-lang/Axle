@@ -1,0 +1,12 @@
+// EXPECTED_EXIT: 0
+// The control for `float_divisor_proven_nonzero.axle`: the divisor is non-zero at
+// run time (64 - 63 = 1) but nothing the compiler can read says so — it is a
+// difference of two floats, which can be zero for operands that are not — so the
+// zero-divisor guard stays. Read against its twin, this is what says the guard
+// goes on a proof and not on the divisor's spelling.
+fn main() : i32 {
+    let a : f64 = "@".byteAt(0) as f64;
+    let q : f64 = a / (a - 63.0);
+    if (q != 64.0) { return 1; }
+    return 0;
+}
