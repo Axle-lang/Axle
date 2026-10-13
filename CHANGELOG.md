@@ -87,6 +87,15 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `HashMap` fed a steady stream of puts and removes no longer grows without
+  bound.** `remove` retires a slot as empty, not as a tombstone, when no probe
+  could have run past it, and a table that is at most half full of live keys
+  rehashes at its current capacity instead of doubling or quadrupling it. A
+  cache that holds a constant number of keys now keeps a constant table.
+- **A `HashMap<i64, i64>` releases its previous buffer at its true size after a
+  rehash.** The release was sized for half the bytes the allocation took, which
+  on a platform that maps large blocks directly unmapped only part of one.
+
 - **A slot declared `T | null` now checks what flows into it.** Two faces of one
   rule were wrong. A subclass of the payload was **refused** — an `Io` into an
   `Exception | null` returned from a function, passed as an argument, or handed

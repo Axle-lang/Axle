@@ -963,32 +963,38 @@ un aller-retour `sext`/`trunc` tant que l'API reste `i32`.
 une garde IR sur `size()` qui interdit un `trunc nsw` non prouvé, plus un test du
 refus d'un `add` qui passerait la borne.
 
-## §275 — `fuse_entries` laisse la moitié « clés » libérée avec le stride du type d'origine 🟠
+## §276 — Un appel dont le trap est le seul effet est supprimé, sur une fonction `memory(argmem: read)` + `mustprogress` 🟠
 
-Pour une `HashMap<i64, i64>` (clé et valeur scalaires), `fuse_entries` remplace
-`keys : K[]` + `values : V[]` par un seul `entries : Entry[]` de 16 octets.
-`__rehashInto` lie l'ancien tableau à deux locals (`oldKeys`, `oldVals`) ; la
-réécriture retype ces locals, supprime le `FreeArray` de la moitié valeurs, mais
-**garde celui de la moitié clés tel quel**, et le `ptr` de ce `FreeArray` porte
-toujours le type `i64[]` issu de la substitution. Codegen tire le stride de ce
-type (`free_dynamic_array_buffer`, `arr_ty.array_element()`), d'où
-`huge_free(base, cap * 8 + 16)` sur un tampon alloué avec `cap * 16 + 16`.
-Constaté sur l'IR de `tests/bench/collections/hashmap_mixed/hashmap_mixed.axle`
-à -O0 (`arr.size.mul.val61 = mul cap, 8`, contre `llvm.umul…(n, 16)` à
-l'allocation) et que le destructeur de la map, lui, libère à `cap * 16`.
+`with_purity` pose `memory(argmem: read)` et `mustprogress` sur une fonction
+dont le corps contient une garde de bornes. LLVM déduit de cette conjonction
+que la fonction revient toujours et n'écrit rien : si son résultat est mort,
+l'appel est supprimé, **et le trap avec lui**. Le programme continue là où il
+devait sortir en erreur.
 
-**Effet** : sous Windows aucun (`huge_free` retombe sur `free`, qui ignore la
-taille). Sous Linux, pour un tampon `mmap` (≥ 2 Mio), `munmap` reçoit une
-longueur moitié moindre : la moitié haute du mapping fuit, à chaque croissance
-d'une map de plus de 2¹⁷ entrées. Pas de corruption ; fuite d'espace d'adressage
-et de pages.
+**Repro** : `tests/samples/compile_pass/arrays/index_i64_min_on_a_dynamic_array_traps.axle`
+attend le code 1 (`axle_panic_oob`). À -O2 et -O3 il sort 127, 16 ou 144 selon
+l'exécution : le module optimisé finit sur `__axle_exit(i32 undef)`, l'appel de
+`readAt` et sa branche d'erreur ayant disparu. Sur le module brut
+(`--emit=llvm-raw`), `opt -passes='default<O2>'` le reproduit ; retirer
+`mustprogress` **et** `memory(argmem: read)` de `readAt` garde l'appel, retirer
+l'un seul ne suffit pas.
 
-**Pour le fermer** : dans `rewrite.rs`, là où le `FreeArray` de la moitié valeurs
-est supprimé, retyper le `ptr` du `FreeArray` de la moitié clés en `entry_array()`
-(les deux porteurs, type du local et type du nœud `Local`, sont distincts — voir
-la note de `point_at_entries`).
+**Cause** : l'attribut `memory(argmem: read)` ignore que la branche d'erreur
+appelle un point d'entrée qui termine le processus, et le commentaire de
+`with_purity` ne traite que `willreturn`. Le défaut préexistait : un
+`alwaysinline` forcé à tous les niveaux repliait les petites fonctions avant
+qu'IPSCCP ne voie l'appelé seul. Depuis qu'un verdict dérivé de la taille n'est
+qu'un `inlinehint` à partir de O2, `readAt` est analysé en tant que fonction.
 
-**Garde** : un test d'IR dans `fused_entries_ir.rs` : le `huge_free` de
-`HashMap<i64, i64>.__rehashInto` multiplie la capacité par 16, pas par 8. Rouge
-sans le correctif.
+**Portée** : un trap manquant, pas une corruption mémoire — l'appel n'est
+supprimé que si son résultat est mort. Toute fonction lecture seule gardée par
+un trap et non inlinée est exposée.
 
+**Pour le fermer** : ne poser `mustprogress` que sur une fonction qui ne peut
+pas trapper (fait à établir en sema, dans `TerminationInfo`), ou ne pas la
+déclarer lecture seule quand un trap est atteignable. Le coût de la seconde voie
+est un attribut mémoire perdu sur toute fonction qui garde un index.
+
+**Garde** : l'échantillon ci-dessus, déjà couvert par `opt_floor_equivalence`
+(rouge aujourd'hui) ; un test d'IR sur `readAt` à O2 qui exige que l'appel et
+`axle_panic_oob` survivent.
