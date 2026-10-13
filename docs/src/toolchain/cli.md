@@ -164,6 +164,7 @@ them. Times are reported as median ± median absolute deviation.
 | `--build-once` | off | build each variant once rather than once per round |
 | `--no-compile-timing` | off | build each variant once and leave compile times out |
 | `--pin` | off | run the measured programs on one core at raised priority |
+| `--target-cpu CPU` | the compiler's baseline | build every Axle variant for `CPU`, as `axle build --target-cpu` does (`native` for this machine). C++ and Rust comparisons are always built for the host, so pass it to compare like with like |
 | `--format text\|json` | `text` | report format |
 | `--output PATH` | — | write the report to a file (`--format json`; stdout otherwise) |
 

@@ -15,6 +15,10 @@ under **Breaking**.
 
 ### Added
 
+- **`axle bench --target-cpu CPU`.** Builds every Axle variant for the given CPU
+  (`native` for the build machine), as `axle build --target-cpu` does. C++ and
+  Rust comparisons are always built for the host, so a comparison run with the
+  default baseline measured the instruction set as much as the compiler.
 - **Constructor overloading.** A class may declare several `constructor`s, and
   both `new C(args)` and `super(args)` select one by **arity, then by argument
   type**. An argument the compiler would widen reaches every candidate that

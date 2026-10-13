@@ -44,6 +44,7 @@ pub(crate) const BIN_PERF: &str = "perf";
 pub(crate) const FLAG_VERSION: &str = "--version";
 pub(crate) const FLAG_OUTPUT_SHORT: &str = "-o";
 pub(crate) const FLAG_OPT_SHORT: &str = "-O";
+pub(crate) const FLAG_TARGET_CPU: &str = "--target-cpu";
 
 // ── Axle CLI ──────────────────────────────────────────────────────
 
