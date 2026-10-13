@@ -140,12 +140,12 @@ fn test_a_handle_whose_index_is_read_out_is_released_by_nobody() {
     assert_eq!(
         streams, 2,
         "this guard reads a function that binds two streams over one socket; \
-         `ask` no longer does:\n{ask}"
+         `ask` here binds {streams}:\n{ask}"
     );
     assert!(
         ask.contains("new Wire("),
         "…and hands one of their indices to a `Wire` that outlives it; `ask` \
-         no longer builds one:\n{ask}"
+         builds none:\n{ask}"
     );
     assert_eq!(
         ask.matches(RELEASE).count(),

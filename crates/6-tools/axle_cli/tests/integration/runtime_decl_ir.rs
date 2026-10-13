@@ -192,7 +192,7 @@ fn test_the_corpus_reaches_every_runtime_family() {
         .collect();
     assert!(
         missing.is_empty(),
-        "the corpus no longer reaches {missing:?}; it reached {reached:?}"
+        "the corpus reaches none of {missing:?}; it reached {reached:?}"
     );
     assert!(
         reached.len() >= REACHED_FLOOR,

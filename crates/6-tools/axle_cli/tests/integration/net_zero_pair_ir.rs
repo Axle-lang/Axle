@@ -78,6 +78,6 @@ fn test_the_sample_really_moves_a_refcount() {
     let body = run_body();
     assert!(
         body.contains("shared Node("),
-        "the sample no longer allocates a shared Node — nothing is being counted:\n{body}"
+        "the sample allocates no shared Node, so nothing is counted:\n{body}"
     );
 }
