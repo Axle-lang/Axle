@@ -79,6 +79,7 @@ impl Fixture {
             self_param: None,
             adopted_params: HashSet::new(),
             scopes: Vec::new(),
+            abandoned_futures: HashSet::new(),
             next_scope_serial: ScopeSerial(0),
             local_tys: HashMap::new(),
             local_nullability: HashMap::new(),

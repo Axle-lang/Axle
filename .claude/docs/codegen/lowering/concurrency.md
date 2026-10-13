@@ -137,17 +137,36 @@ that function's values from inside this one.
 
 ### A task's value nobody consumes
 
-A `.timeout(ms)` that expires gives up the handle while the task runs on. The
-value it settles with later has no consumer, so the task door is handed the
-release beside the thunk: `HirSpawn::unclaimed_release`, the
-`AsyncDropKind::of_value` of the task's result type, kept only when the target
-is proven to hand its caller ownership of the value — a target returning a
-field of its argument leaves the value to its holder — stamped by
-`hir_analyses::thread_result_release` and passed as its `ASYNC_DROP_*`
-discriminant and the class `__dtor` (null when none). The runtime decodes it
-through `ResultDrop::of_task` and runs it when the abandoned outcome settles.
-An OS-thread launch never reaches a handle, so its door takes no pair
-(`DoorRelease::NotOwed`).
+#### Releasing a value nobody settles
+
+**A `.timeout(ms)` that gave up on the handle.**
+
+- The task keeps running, and the value it settles with later has no consumer.
+- The task door is handed the release beside the thunk:
+  `HirSpawn::unclaimed_release`, the `AsyncDropKind::of_value` of the task's
+  result type, stamped by `hir_analyses::thread_result_release`.
+- It is kept only when the target is proven to hand its caller ownership of
+  the value; a target returning a field of its argument leaves the value to
+  its holder.
+- It is passed as its `ASYNC_DROP_*` discriminant and the class `__dtor`
+  (null when none). The runtime decodes it through `ResultDrop::of_task` and
+  runs it when the abandoned outcome settles.
+- An OS-thread launch never reaches a handle, so its door takes no pair
+  (`DoorRelease::NotOwed`).
+
+**A handle that dies with its frame.**
+
+- A `Future<T>` local that **every** path reads out of the body leaves unread
+  is released by the other site: drop-insertion stamps
+  `HirStmtKind::CancelFutureHandle` on the binding, and `stmt/cleanup.rs`
+  emits `axle_coro_cancel(handle)`, the same verb the timeout's expiry edge
+  uses.
+- The polarity is must, not may: the cancel is emitted once at an exit every
+  reaching path shares. A handle read on any one path (awaited, stored into a
+  surviving place, returned) is not stamped at all, rather than a cancel that
+  would release a row that path's owner still holds.
+- The runtime skips a handle whose row is already gone (a `.timeout` that gave
+  up first), so the release runs at most once.
 
 `AsyncCoroutine`'s frame is built and registered on the **task's own stack**
 deliberately: the coroutine's task table and reactor must be those of the

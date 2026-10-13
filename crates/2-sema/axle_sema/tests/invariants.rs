@@ -1256,3 +1256,150 @@ fn a_declaration_under_a_library_class_name_reserves_nothing() {
             .collect::<Vec<_>>()
     );
 }
+
+/// **Invariant**: the `CancelFutureHandle` drop-insertion stamps names a handle
+/// **no** path reads — the must-polarity dual of the some-path set `E0769`
+/// refuses on. A handle read on one path only (stored into a place that outlives
+/// the frame) is read on that path, so the release must not be emitted: it fires
+/// once at a shared exit and would free the row the surviving owner still names.
+///
+/// Both halves are asserted, because the some-path set alone satisfies either
+/// one: the conditional store must leave `g` uncancelled, and an unconditionally
+/// abandoned handle must still be cancelled — a release set the pass emptied
+/// entirely would pass the first half vacuously.
+#[test]
+fn a_conditionally_handed_on_handle_is_not_cancelled() {
+    use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+    use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
+
+    /// The locals a `CancelFutureHandle` statement names in `f`'s body.
+    fn cancelled(f: &axle_hir::HirFunction) -> Vec<LocalId> {
+        #[derive(Default)]
+        struct Named {
+            ids: Vec<LocalId>,
+        }
+        impl HirVisit for Named {
+            fn visit_expr(&mut self, expr: &HirExpr) {
+                if let HirExprKind::Local(id) = &expr.kind {
+                    self.ids.push(*id);
+                }
+                walk_hir_expr(self, expr);
+            }
+        }
+        #[derive(Default)]
+        struct Cancels {
+            ids: Vec<LocalId>,
+        }
+        impl HirVisit for Cancels {
+            fn visit_stmt(&mut self, stmt: &HirStmt) {
+                if let HirStmtKind::CancelFutureHandle { handle } = &stmt.kind {
+                    let mut read = Named::default();
+                    read.visit_expr(handle);
+                    self.ids.extend(read.ids);
+                }
+                walk_hir_stmt(self, stmt);
+            }
+        }
+        let mut c = Cancels::default();
+        c.visit_block(&f.body);
+        c.ids
+    }
+
+    fn local_named(f: &axle_hir::HirFunction, name: &str) -> LocalId {
+        f.locals
+            .iter()
+            .find(|l| l.name == name)
+            .map(|l| l.id)
+            .unwrap_or_else(|| panic!("`{name}` must be a local of `{}`", f.name))
+    }
+
+    let hir = analyze_hir(
+        r#"
+        fn work() : i32 { return 1; }
+
+        class Box {
+            pub(file) f : Future<i32>;
+            constructor() { }
+        }
+
+        fn run(take : bool) : Box {
+            let mut b : Box = new Box();
+            let g : Future<i32> = spawn work();
+            if (take) { b.f = g; }
+            return b;
+        }
+
+        fn drop_always() : i32 {
+            let h : Future<i32> = spawn work();
+            return 0;
+        }
+
+        fn branch_scoped(c : bool) : i32 {
+            if (c) {
+                let inner : Future<i32> = spawn work();
+            }
+            return 0;
+        }
+
+        fn loop_scoped(n : i32) : i32 {
+            let mut i : i32 = 0;
+            while (i < n) {
+                let each : Future<i32> = spawn work();
+                i = i + 1;
+            }
+            return 0;
+        }
+
+        fn main() : i32 {
+            let b : Box = run(true);
+            let v : i32 = await b.f;
+            return v - 1;
+        }
+        "#,
+    );
+
+    let run = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "run")
+        .expect("the fixture declares `run`");
+    let g = local_named(run, "g");
+    assert!(
+        !cancelled(run).contains(&g),
+        "a handle one path stores into a surviving place must not be cancelled \
+         — the cancel fires at the shared exit and would free the row that \
+         store's owner still holds. got {:?}",
+        cancelled(run)
+    );
+
+    // Non-vacuity: a handle no path reads is still cancelled, so a release set
+    // the pass left empty cannot pass the assertion above by cancelling nothing.
+    let drop = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "drop_always")
+        .expect("the fixture declares `drop_always`");
+    let h = local_named(drop, "h");
+    assert!(
+        cancelled(drop).contains(&h),
+        "a handle no path reads must still be cancelled, or the pass releases \
+         nothing. got {:?}",
+        cancelled(drop)
+    );
+
+    // A handle whose scope only some paths enter is still abandoned on the paths
+    // that enter it: the arm that never declared it is not a path that read it.
+    for (function, name) in [("branch_scoped", "inner"), ("loop_scoped", "each")] {
+        let f = hir
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .unwrap_or_else(|| panic!("the fixture declares `{function}`"));
+        let handle = local_named(f, name);
+        assert!(
+            cancelled(f).contains(&handle),
+            "`{name}` is declared in a branch or loop body and never read;              the join with the path that skips its scope must not clear it. got {:?}",
+            cancelled(f)
+        );
+    }
+}

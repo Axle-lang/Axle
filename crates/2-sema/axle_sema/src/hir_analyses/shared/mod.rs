@@ -8,6 +8,7 @@
 //! once. The four at the bottom are visible to this phase alone.
 
 pub(crate) mod enumerated_calls;
+pub(crate) mod handle_flow;
 pub(crate) mod inline_expansion;
 pub(crate) mod mul_induction;
 pub(crate) mod nonneg_facts;

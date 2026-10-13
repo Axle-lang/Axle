@@ -172,6 +172,16 @@ pub(super) struct Walker<'a> {
     /// never a double-free). The resolved id is copied onto the emitted
     /// statement so codegen needs no second lookup.
     pub(super) handle_teardowns: &'a HashMap<TypeId, FunctionId>,
+    /// The scalar `Future<T>` locals a launch minted that **every** exit of the
+    /// function leaves unread. A `let` of one registers a scope-exit
+    /// `CancelFutureHandle`, so the task nothing joins releases the result it
+    /// settles. A handle read on any path — awaited, stored, returned, passed —
+    /// is absent, because the cancel is emitted once at an exit every reaching
+    /// path shares and would otherwise release a row that path's owner still
+    /// holds; such a handle leaks if another path abandons it, the direction
+    /// that leaks rather than the one that frees twice. Computed by
+    /// [`super::abandoned_future_handles`] before the walk rewrites the body.
+    pub(super) abandoned_futures: HashSet<LocalId>,
     /// Class `TypeId`s that own a user destructor. Read at array
     /// cleanup classification time to decide between
     /// `RefcountDec` (for `Shared<U>` elements) and

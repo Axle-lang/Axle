@@ -91,6 +91,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirStmtKind::CloseStdlibHandle { handle, teardown } => {
             cleanup::lower_close_stdlib_handle(cg, handle, *teardown)
         }
+        HirStmtKind::CancelFutureHandle { handle } => {
+            cleanup::lower_cancel_future_handle(cg, handle)
+        }
         HirStmtKind::StackDtor { class, ptr } => cleanup::lower_stack_dtor(cg, *class, ptr),
         HirStmtKind::DropOwnedObject {
             class_id,

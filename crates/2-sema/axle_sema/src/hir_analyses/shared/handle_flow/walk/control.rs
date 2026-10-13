@@ -17,7 +17,7 @@ use axle_hir::{
 };
 
 use super::{DoubleConsume, LoopExits};
-use crate::hir_checks::concurrency::double_await::flow::{meet, Binding, Flow};
+use crate::hir_analyses::shared::handle_flow::flow::{meet, Binding, Flow};
 
 impl DoubleConsume<'_> {
     /// `b` is read: a handle it held that was waiting on a reading is settled.
@@ -29,7 +29,7 @@ impl DoubleConsume<'_> {
             exits.read.insert(b);
         }
         if let Some(flow) = self.state.as_mut() {
-            flow.settle_pending(b);
+            flow.settle(b);
         }
     }
 
@@ -40,7 +40,7 @@ impl DoubleConsume<'_> {
         let read = mem::take(&mut self.loop_read);
         if let Some(flow) = self.state.as_mut() {
             for b in read {
-                flow.settle_pending(b);
+                flow.settle(b);
             }
         }
     }
@@ -130,7 +130,7 @@ impl DoubleConsume<'_> {
         for c in &tc.catches {
             self.state = entry.clone();
             if let Some(flow) = self.state.as_mut() {
-                flow.forget_pending();
+                flow.forget_unread();
             }
             self.visit_block(&c.body);
             out = meet(out, self.state.take());

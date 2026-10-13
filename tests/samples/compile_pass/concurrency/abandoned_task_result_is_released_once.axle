@@ -1,0 +1,73 @@
+// EXPECTED_EXIT: 0
+// Deliberately NOT `ALLOC_BALANCED`: the release this sample observes is run by
+// the *runtime* when it settles the abandoned outcome, and the allocation
+// counter's redirect only rewrites the user module — so the count reads
+// `1 allocations, 0 releases` whether or not the fix is in place. The marker
+// would be a claim that cannot go red. What the exit code asserts is the thing
+// that matters and that does fail without the fix: the abandoned result is
+// destroyed exactly once (`ctr.hits == 1`).
+// A `Future<T>` handle nobody reads dies with its frame. The task runs on to
+// its end, and the value it then returns has no consumer: the frame's exit
+// cancels the handle (`axle_coro_cancel`), the task is abandoned, and the
+// runtime releases the result it settles — exactly once.
+//
+// The task waits on a channel only `main` feeds after `abandon` returns, so
+// the handle is dropped while the task is still parked; its completion is
+// observed on a second channel, and the release runs when a carrier settles
+// the abandoned outcome, which `main` waits for by sleeping in bounded steps.
+//
+// exit codes:
+//  1 — the launching function did not return
+//  2 — the task did not run on to its end
+//  3 — the abandoned value was not destroyed exactly once
+use std::concurrent::{Async, UnboundedChannel};
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Payload {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn late(ch : UnboundedChannel, done : UnboundedChannel, ctr : Shared<Counter>) : Payload ! InterruptedException {
+    let v : i32 = ch.receive();
+    done.send(v);
+    return new Payload(v, ctr);
+}
+
+// The handle is bound and never read again: no `await` names it, so nothing
+// takes the task over and the frame cancels it on the way out.
+fn abandon(ch : UnboundedChannel, done : UnboundedChannel, ctr : Shared<Counter>) : i32 {
+    let t : Future<Payload> = spawn late(ch, done, ctr);
+    return 0;
+}
+
+fn main() : i32 ! InterruptedException {
+    let ctr : Shared<Counter> = new shared Counter();
+    let ch : UnboundedChannel = new UnboundedChannel();
+    let done : UnboundedChannel = new UnboundedChannel();
+    if (abandon(ch, done, ctr) != 0) { return 1; }
+    ch.send(7);
+    if (done.receive() != 7) { return 2; }
+    let mut waited : i32 = 0;
+    while (ctr.hits == 0 && waited < 5000) {
+        await Async::sleep(1);
+        waited = waited + 1;
+    }
+    if (ctr.hits != 1) { return 3; }
+    return 0;
+}

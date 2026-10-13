@@ -36,6 +36,7 @@ The module is re-exported to the rest of `hir_codegen` as `dispatch_stmt`.
 | `StringFree(e)` | `cleanup` | `lower_string_free` |
 | `MutexDestroy(e)` | `cleanup` | `lower_mutex_destroy` |
 | `CloseStdlibHandle { handle, teardown }` | `cleanup` | `lower_close_stdlib_handle` |
+| `CancelFutureHandle { handle }` | `cleanup` | `lower_cancel_future_handle` |
 | `StackDtor { class, ptr }` | `cleanup` | `lower_stack_dtor` |
 | `DropOwnedObject { … }` | `alloc` | `lower_drop_owned_object` |
 | `DropArray { … }` | `alloc` | `lower_drop_array` |
@@ -55,7 +56,7 @@ The module is re-exported to the rest of `hir_codegen` as `dispatch_stmt`.
 
 Sibling files under `stmt/`:
 - `if_stmt.rs`, `var_decl.rs`, `return_stmt.rs`, `break_continue.rs`
-- `cleanup.rs` (StringFree, MutexDestroy, StackDtor — emitted by sema's `drop_insertion`)
+- `cleanup.rs` (StringFree, MutexDestroy, CancelFutureHandle, StackDtor — emitted by sema's `drop_insertion`)
 - `drop_enum.rs`
 
 Free/FreeArray/drop statements route into `alloc/{free,array_free}.rs`; loops and

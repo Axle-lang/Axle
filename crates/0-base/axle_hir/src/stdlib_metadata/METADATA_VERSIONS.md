@@ -948,3 +948,23 @@ that slot, read a block's struct as a different payload, and decode every
 statement after it out of phase — a carried body silently becoming a different
 statement list. Nothing reports it: the bytes are well-formed, and the size
 canary below cannot see an enum that shrank.
+
+## 65 — a statement releases a `Future<T>` handle nobody joins
+
+**What changed:** `HirStmtKind::CancelFutureHandle { handle }` is added, after
+`CloseStdlibHandle`, carrying the `Local` a drop-insertion pass stamps on an
+abandoned `Future<T>` binding.
+
+**Why the bytes move:** bincode writes a variant **index**, so inserting one
+after `CloseStdlibHandle` renumbers `StackDtor`, `DropOwnedObject`,
+`DropEnumPayload`, `DropArray`, `DropClosureEnv`, `SuperCall`, `Block`,
+`ArrayFill`, `ArrayCopy`, `ArrayMove`, `NestedItem` and `Error`. The enum is
+reached from the blob through a generic method's carried body
+(`HirFunctionExport::generic_body`) and a trait default's
+(`HirTraitMethodExport::default_body`).
+
+**What the mis-decode would have cost:** a stale reader meeting a `stack_dtor`
+in a carried body would take its index for `DropOwnedObject`, read the payload
+as a different struct, and decode every statement after it out of phase — a
+carried body silently becoming a different statement list, reported by nothing.
+

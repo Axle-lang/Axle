@@ -69,6 +69,7 @@ mod explicit_free;
 mod field_plan;
 mod field_store;
 mod first_store;
+mod future_handle;
 mod handle_decl;
 mod handle_return;
 mod handle_stmt;
@@ -109,6 +110,7 @@ pub use driver::run;
 // item lives, and so moving one between submodules stays a one-line change.
 use closure_env::ClosureEnvDrop;
 use collectors::collect_locals;
+use future_handle::abandoned_future_handles;
 use owned_object::{drop_owned_object_nullable, is_drop_owned_object};
 use scope::{CleanupEntry, CleanupScope, ScopeSerial};
 use walker::Walker;

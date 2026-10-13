@@ -85,9 +85,13 @@ array binding.
 
 ### What the walk names
 
-`double_await.rs` wires four parts under `double_await/`: `handles` (which
-bindings are tracked), `flow` (the per-path state), `walk` (the `HirVisit`
-walker) and `summary` (what a callee drains).
+`hir_checks/concurrency/double_await.rs` runs the shared walk
+`hir_analyses/shared/handle_flow/` over every user function. The mechanism is
+shared because three readers ask it a question: this check (E0510), `async_check`
+(E0769, through `handles_unread_at_exit`) and drop-insertion (the cancel of an
+abandoned handle). Its four parts: `handles` (which bindings are tracked),
+`flow` (the per-path state), `walk` (the `HirVisit` walker) and `summary` (what
+a callee drains).
 
 - **Bindings.** Every `Local` / `Param` typed `Future<T>`, or an array of
   them. A copy (`let g = f;`, `g = f;`) names the same handle as its source:

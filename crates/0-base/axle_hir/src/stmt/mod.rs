@@ -5,7 +5,8 @@
 //! Beyond those source-mirror variants, `HirStmtKind` carries a family
 //! of *compiler-inserted* scope-exit releases — `Free`, `FreeArray`,
 //! `DropArray`, `StringFree`, `MutexDestroy`, `StackDtor`,
-//! `DropOwnedObject`, `DropEnumPayload` — synthesised by the
+//! `CloseStdlibHandle`, `CancelFutureHandle`, `DropOwnedObject`,
+//! `DropEnumPayload` — synthesised by the
 //! drop-insertion passes; these have no source equivalent. Decoration
 //! like `span` stays on every node for diagnostics.
 //!
@@ -256,6 +257,27 @@ pub enum HirStmtKind {
         handle: HirExpr,
         teardown: FunctionId,
     },
+
+    /// Compiler-inserted release of a `Future<T>` handle whose task nobody
+    /// joins, at the exit of the frame that dropped it (`axle_coro_cancel`).
+    /// `handle` reads the owning local — an `i64` registry index, like every
+    /// other handle.
+    ///
+    /// A task that is never awaited outlives every name to it: the result it
+    /// settles (an owned `string`, object or `T[]`) is filed for an awaiter
+    /// that never comes. The cancel verb releases that result at handle death
+    /// — it abandons a live task (the outcome is released when it settles) and
+    /// releases a settled one outright — so the value a program abandons is
+    /// freed rather than stranded.
+    ///
+    /// Stamped by `axle_sema`'s drop-insertion on a `Future<T>` local a launch
+    /// (`spawn`, an `async fn` call) minted and no exit of the function reads
+    /// again — the handle that dies with its frame, untouched. A handle handed
+    /// on (awaited, stored, returned, passed) is read, so no cancel is stamped
+    /// and codegen leaves the runtime's row alone. The cancel skips a handle
+    /// whose row is already gone, so it is a no-op on every path that consumed
+    /// the handle first.
+    CancelFutureHandle { handle: HirExpr },
 
     /// Compiler-inserted destructor call for a stack-promoted user
     /// class instance at frame pop. Emits `<class>::__dtor(ptr)`

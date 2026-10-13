@@ -58,6 +58,13 @@ impl Walker<'_> {
             );
         }
         let inner = self.build_expr(span, local_ty.clone(), HirExprKind::Local(local));
+        // A `Future<T>` handle the frame abandons: release the task nobody
+        // joins. `handle_decl` registers this only for a launch-minted handle
+        // **every** exit leaves unread, so a handle any path read is never the
+        // operand — the release cannot race an owner that survives the frame.
+        if local_ty.is_future_handle() {
+            return HirStmt::new(HirStmtKind::CancelFutureHandle { handle: inner }, span);
+        }
         // Only a `string` accumulator registers here (`string_reclaim`); the
         // string door skips a static literal.
         if matches!(local_ty, HirType::String) {

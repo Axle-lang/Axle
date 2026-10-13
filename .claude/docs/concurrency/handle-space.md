@@ -107,7 +107,13 @@ same answer on every path:
 
 ### An abandoned task reads as consumed
 
-A `.timeout` that expires on a `Stackful` or `OnLoan` row cancels the handle.
+A handle nobody waits on is cancelled through `axle_coro_cancel`. Two sites
+reach the verb: a `.timeout` that expires, and the death of a `Future<T>` local
+drop-insertion found **no** path reads — every exit of the frame leaves it
+unread, so the handle dies with its frame (`HirStmtKind::CancelFutureHandle`).
+The polarity is the load-bearing half: the cancel is emitted once at a scope
+exit every reaching path shares, so a handle read on any one path is another
+owner's and is left uncancelled. On a `Stackful` or `OnLoan` row
 `axle_coro_cancel` cannot stop a live task — it owns a stack and may hold a
 lock — so it abandons the handle instead (`TaskTable::abandon`):
 
@@ -131,6 +137,17 @@ finishes and a loan carries home. Codegen launches every `spawn` through
 its caller ownership of the value, none for one that may return an alias its
 holder still owns. A spawn naming no release (that pair, or `axle_task_spawn`)
 leaks its owned result, never frees it twice.
+
+The abandoned-handle path and the unclaimed-release pair are two halves of one
+question — *who releases a result no awaiter took* — answered by two facts: the
+handle's death (`axle_coro_cancel` at the `Future<T>` local's exit, sema-stamped
+by drop-insertion for a local **every** path leaves unread) and the task door's
+release pair (stamped by `hir_analyses::thread_result_release`). A handle any
+path reads — awaited, stored into a surviving place, returned, passed on — is
+not stamped at all: the caller's release never runs under an owner that survives
+the frame, and a handle another path abandons leaks rather than frees twice. A
+handle whose row is already gone when the cancel does run — one a `.timeout`
+gave up first — is skipped by the runtime, so the release runs at most once.
 
 ### Two peeks, one per question
 

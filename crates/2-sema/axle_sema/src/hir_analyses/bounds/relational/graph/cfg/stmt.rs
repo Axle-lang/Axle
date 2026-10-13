@@ -132,6 +132,7 @@ impl Cfg<'_> {
             | HirStmtKind::ArrayMove(_)
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }

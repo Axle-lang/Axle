@@ -20,7 +20,7 @@ use super::handles::Handles;
 use super::walk::DoubleConsume;
 
 /// The parameter positions each summarised function drains.
-pub(super) type ParamSummaries = HashMap<FunctionId, Vec<usize>>;
+pub(crate) type ParamSummaries = HashMap<FunctionId, Vec<usize>>;
 
 pub(super) fn param_consumption(program: &HirProgram) -> ParamSummaries {
     let none = ParamSummaries::new();

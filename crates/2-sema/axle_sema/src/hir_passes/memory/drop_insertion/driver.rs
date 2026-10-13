@@ -335,6 +335,9 @@ pub(super) fn rewrite_function(
     let net_zero_pairs = stamped_local_ids(f, |l| l.refcount_pair_is_net_zero);
     let shared_roots = shared_alias_roots(f, &local_tys, &net_zero_pairs, &rebound_locals);
     let net_zero_sources = NetZeroSources::of_function(f, &net_zero_pairs);
+    // Read off the body before a single cleanup is inserted: which `Future<T>`
+    // handles the frame abandons, so the walk stamps a cancel for them.
+    let abandoned_futures = super::abandoned_future_handles(f);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
@@ -362,6 +365,7 @@ pub(super) fn rewrite_function(
         field_plan: tables.field_plan,
         field_stores: FieldStoreRule::for_function(f),
         handle_teardowns: tables.handle_teardowns,
+        abandoned_futures,
         destructors: tables.destructors,
         // Locals the body writes after their declaration. A `StackDtor` is
         // registered against a *local*, and codegen runs it over whatever that

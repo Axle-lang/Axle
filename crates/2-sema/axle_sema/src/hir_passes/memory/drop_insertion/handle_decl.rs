@@ -53,6 +53,14 @@ impl Walker<'_> {
             self.stamp_throwing_calls(init, span);
             self.record_borrow_alias(decl.local, init);
         }
+        // An abandoned `Future<T>` handle (see `future_handle`): registered
+        // directly, like a `Shared` dec, since a handle is a scalar index and
+        // not a backing the ledger collapses.
+        if self.abandoned_futures.contains(&decl.local) {
+            self.register_cleanup(decl.local);
+            out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+            return;
+        }
         // Track every binding whose type carries a heap allocation we own.
         // The emit-site looks the type back up to pick the right cleanup
         // shape (`RefcountDec` / `FreeArray` / `LibcFree`).

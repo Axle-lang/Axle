@@ -96,7 +96,8 @@ impl<'a> DoubleConsume<'a> {
     }
 
     /// Track, besides double consumption, the handles minted from a launch
-    /// `marks_launch` recognises: each is `pending` until the binding is read.
+    /// `marks_launch` recognises: each is unread, under both polarities, until
+    /// the binding is read.
     pub(super) fn tracking_launches(mut self, marks_launch: &'a dyn Fn(&HirExpr) -> bool) -> Self {
         self.marks_launch = Some(marks_launch);
         self
@@ -182,9 +183,9 @@ impl<'a> DoubleConsume<'a> {
         if let Some(flow) = self.state.as_mut() {
             flow.rebind(b, copy_of);
             if minted {
-                flow.mint_pending(b);
+                flow.mint(b);
             } else {
-                flow.settle_pending(b);
+                flow.settle(b);
             }
         }
     }
@@ -309,6 +310,11 @@ impl HirVisit for DoubleConsume<'_> {
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::Error => walk_hir_stmt(self, stmt),
+            // The source reads nothing here: this release is the compiler's own,
+            // emitted for a handle no source use reaches again. Counting its
+            // operand as a read would settle exactly the binding E0769 exists to
+            // see left unread, so the operand is not walked.
+            HirStmtKind::CancelFutureHandle { .. } => {}
         }
     }
 

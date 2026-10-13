@@ -184,6 +184,14 @@ pub(super) fn write_stmt(
                 expr_to_str(program, handle)
             );
         }
+        HirStmtKind::CancelFutureHandle { handle } => {
+            write_indent(out, indent);
+            let _ = writeln!(
+                out,
+                "cancel_future_handle({});",
+                expr_to_str(program, handle)
+            );
+        }
         HirStmtKind::DropOwnedObject {
             class_id,
             ptr,

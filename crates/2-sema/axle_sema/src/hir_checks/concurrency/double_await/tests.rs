@@ -5,13 +5,13 @@ use axle_hir::{
     HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId,
 };
 
-use super::summary::ParamSummaries;
 use crate::error::{ErrorCode, SemanticError};
+use crate::hir_analyses::shared::handle_flow::{self, ParamSummaries};
 use crate::hir_checks::test_support::fn_with_locals as fn_with;
 use crate::tests::analyze_code_recovering;
 
 fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
-    super::check_function(&ParamSummaries::new(), f, errors);
+    handle_flow::check_function(&ParamSummaries::new(), f, errors);
 }
 
 fn sp() -> Span {

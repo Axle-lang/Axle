@@ -110,8 +110,14 @@ is lost. Samples:
 `tests/samples/compile_pass/concurrency/task_handle_awaited_on_every_exit_borrowing_a_local.axle`.
 
 Not refused: a handle held only in a field, a throw inside a `try` (the frame may
-go on), an exception a call raises between the launch and the `await`, and an
-abandoned task that borrows nothing — its owned result leaks.
+go on), and an exception a call raises between the launch and the `await`. An
+abandoned task that borrows nothing is not a refusal either — its result is
+released: drop-insertion stamps a `HirStmtKind::CancelFutureHandle` on a
+`Future<T>` local **no path leaving the frame reads**, and codegen lowers it to
+`axle_coro_cancel`, which abandons the task so the result it settles is released.
+A handle any path reads — handed on, stored, returned — is not stamped: it is
+left to that owner, and leaks where another path abandons it (see
+[`../../concurrency/handle-space.md`](../../concurrency/handle-space.md)).
 
 ## Async structural gates (E0721-E0723, E0725-E0726, E0767)
 

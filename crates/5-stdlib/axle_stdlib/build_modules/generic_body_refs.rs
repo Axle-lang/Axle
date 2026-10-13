@@ -339,6 +339,8 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
             | S::StringFree(_)
             | S::MutexDestroy(_)
             | S::CloseStdlibHandle { .. }
+            // Inserted only at instantiation; a template body never carries it.
+            | S::CancelFutureHandle { .. }
             | S::DropArray { .. }
             // Inserted only at instantiation; a template body never carries it.
             | S::DropClosureEnv { .. }

@@ -10,6 +10,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::{LocalId, ParamId};
 
+use super::Unread;
+
 /// A binding that names a handle, or an array of handles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Binding {
@@ -77,32 +79,68 @@ pub(super) struct Flow {
     /// on **some** path reaching here. The opposite polarity to `drained`:
     /// a join keeps what either arm still owes, because one path that never
     /// touches the handle again is enough for the handle to be abandoned.
+    ///
+    /// This is the refusal's polarity ([`Unread::SomePath`]); the release reads
+    /// the dual [`Self::must_unread`].
     pending: HashSet<Binding>,
+    /// The bindings minted from a launch a caller marked that **every** path
+    /// reaching here left unread — the must-polarity dual of `pending`, joined
+    /// by **intersection over the arms that minted the binding**, so a handle
+    /// read on one arm of a branch is not reported as unread, while one minted
+    /// inside a single arm stays unread at the join.
+    ///
+    /// The release reads this rather than `pending` because a
+    /// `CancelFutureHandle` is emitted once at a scope exit every reaching path
+    /// shares: naming a handle one path read would release a row that path's
+    /// owner still holds. `pending`'s some-path answer is right for E0769, whose
+    /// refusal fires when a single path abandons a borrow.
+    must_unread: HashSet<Binding>,
+    /// The bindings minted on some path reaching here, read or not. Lets a join
+    /// tell an arm that read a handle from an arm the handle's scope never
+    /// entered: only the first one disqualifies it from `must_unread`.
+    minted: HashSet<Binding>,
 }
 
 impl Flow {
-    /// `b` holds a marked handle nothing has read yet.
-    pub(super) fn mint_pending(&mut self, b: Binding) {
+    /// `b` holds a marked handle nothing has read on this path yet: unread
+    /// under both polarities — it is one path, so "some path" and "every path"
+    /// agree here.
+    pub(super) fn mint(&mut self, b: Binding) {
         self.pending.insert(b);
+        self.must_unread.insert(b);
+        self.minted.insert(b);
     }
 
     /// `b` is read, or overwritten by a value that is not a marked handle:
-    /// either way it owes no reading.
-    pub(super) fn settle_pending(&mut self, b: Binding) {
+    /// either way it owes no reading on this path, under either polarity.
+    pub(super) fn settle(&mut self, b: Binding) {
         self.pending.remove(&b);
+        self.must_unread.remove(&b);
     }
 
-    /// Owe no reading from here on. A `catch` starts from a point the `try`
-    /// body may have left after reading any handle it names, so none is known
-    /// to be unread there.
-    pub(super) fn forget_pending(&mut self) {
+    /// Owe no reading from here on, under either polarity. A `catch` starts from
+    /// a point the `try` body may have left after reading any handle it names,
+    /// so none is known to be unread there — and `must_unread` is cleared too:
+    /// the path that threw may have read a handle before it, so the release must
+    /// not name one the catch's handler still owes.
+    pub(super) fn forget_unread(&mut self) {
         self.pending.clear();
+        self.must_unread.clear();
     }
 
-    /// The bindings holding a marked handle that some path reaching here never
-    /// read.
-    pub(super) fn pending(&self) -> impl Iterator<Item = Binding> + '_ {
-        self.pending.iter().copied()
+    /// The bindings holding a marked handle left unread under `polarity` — on
+    /// some path, or on every path. See [`Unread`].
+    pub(super) fn unread(&self, polarity: Unread) -> impl Iterator<Item = Binding> + '_ {
+        match polarity {
+            Unread::SomePath => self.pending.iter(),
+            Unread::EveryPath => self.must_unread.iter(),
+        }
+        .copied()
+    }
+
+    /// `true` unless this path minted `b` and then read it.
+    pub(super) fn unread_or_unminted(&self, b: Binding) -> bool {
+        self.must_unread.contains(&b) || !self.minted.contains(&b)
     }
 
     fn owner(&self, b: Binding) -> Binding {
@@ -188,14 +226,25 @@ impl Flow {
 pub(super) fn meet(a: Option<Flow>, b: Option<Flow>) -> Option<Flow> {
     match (a, b) {
         (None, other) | (other, None) => other,
-        (Some(a), Some(b)) => Some(Flow {
-            drained: a.drained.intersection(&b.drained).copied().collect(),
-            copies: a
-                .copies
-                .into_iter()
-                .filter(|(copy, owner)| b.copies.get(copy) == Some(owner))
-                .collect(),
-            pending: a.pending.union(&b.pending).copied().collect(),
-        }),
+        (Some(a), Some(b)) => {
+            let must_unread = a
+                .must_unread
+                .iter()
+                .chain(&b.must_unread)
+                .filter(|x| a.unread_or_unminted(**x) && b.unread_or_unminted(**x))
+                .copied()
+                .collect();
+            Some(Flow {
+                drained: a.drained.intersection(&b.drained).copied().collect(),
+                copies: a
+                    .copies
+                    .into_iter()
+                    .filter(|(copy, owner)| b.copies.get(copy) == Some(owner))
+                    .collect(),
+                pending: a.pending.union(&b.pending).copied().collect(),
+                must_unread,
+                minted: a.minted.union(&b.minted).copied().collect(),
+            })
+        }
     }
 }
