@@ -319,6 +319,8 @@ mod trait_dispatch_poll_ir;
 mod exception_poll_coverage_ir;
 #[path = "integration/inline_attr_ir.rs"]
 mod inline_attr_ir;
+#[path = "integration/trap_survives_readonly_ir.rs"]
+mod trap_survives_readonly_ir;
 
 #[path = "integration/arena_hot_slots_ir.rs"]
 mod arena_hot_slots_ir;

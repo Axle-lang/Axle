@@ -268,7 +268,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§272` | Une base de pointeur qui vient d'un `i64` perd la provenance, et ses accès sont `align 1` | [`perf.md`](perf.md) |
 | `§273` | `dijkstra_heap` lit son tas par un accès qui se tait hors bornes | [`tooling.md`](tooling.md) |
 | `§274` | Les tags `llvm.ident` de rustc survivent dans un module sans code Rust | [`tooling.md`](tooling.md) |
-| `§276` | Un appel dont le trap est le seul effet est supprimé, sur une fonction lecture seule `mustprogress` | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

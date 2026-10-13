@@ -87,6 +87,12 @@ under **Breaking**.
 
 ### Fixed
 
+- **A failed bounds check in a function that only reads is no longer dropped at
+  `-O2` and `-O3`.** The optimiser treated such a function as one that always
+  returns and deleted a call whose result went unused, trap included, so a
+  program that should stop with an out-of-range error carried on and exited with
+  an arbitrary code. Functions that write nothing no longer claim forward
+  progress.
 - **A `HashMap` fed a steady stream of puts and removes no longer grows without
   bound.** `remove` retires a slot as empty, not as a tombstone, when no probe
   could have run past it, and a table that is at most half full of live keys

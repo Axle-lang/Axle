@@ -25,7 +25,7 @@ substring search cannot answer.
 | `noreturn` | a runtime helper on `abi::never_returns`, or LLVM's inference on a body whose every path leaves without returning (value-returning included) | `axle_common::abi::runtime_fn::never_returns`; never stripped — a fact about the body |
 | `nounwind` | every function | the polling exception model: a throw returns, and a native `extern "C"` aborts on panic — no function unwinds |
 | `willreturn` | never stamped — LLVM infers it | a trap ends a path without returning, which `willreturn` makes undefined (see below) |
-| `mustprogress` | `termination.must_progress` | `hir_analyses::termination` |
+| `mustprogress` | `termination.must_progress` **and** the function may write memory | `hir_analyses::termination`; withheld from a read-only function, where LLVM reads it as `willreturn` (see below) |
 | `memory(...)` | `purity.memory_effect` (any non-default variant) | `hir_analyses::purity` |
 | `nofree` | `purity.no_free` | `hir_analyses::purity` (+ the call-graph `hir_analyses::nofree`) |
 | `nosync` | `purity.no_sync` | `hir_analyses::purity` |
@@ -134,6 +134,16 @@ abort is undefined, so LLVM deletes the check and the access runs out of bounds
 (`arrays/index_i64_min_on_a_dynamic_array_traps.axle` at `-O2`). The abort
 entry points carry no `willreturn`, so LLVM's own inference grants it exactly
 to the functions that reach none.
+
+`mustprogress` reaches the same place by another road: on a function declared
+`memory(read)` or `memory(none)`, LLVM takes `mustprogress` for `willreturn`
+without looking at what the body calls. The `memory` attribute is sema's claim
+that nothing is written, and the abort on a guard's error path is not counted in
+it, so the pair let LLVM delete a call whose result was dead and the trap with
+it (the same sample at `-O2`, once its callee was no longer folded into the
+caller). A function that writes no memory therefore carries no `mustprogress`;
+the cost is the attribute on pure and read-only bodies, nothing on a body that
+writes.
 
 ## See also
 

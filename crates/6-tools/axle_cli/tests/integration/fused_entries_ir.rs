@@ -13,7 +13,7 @@
 
 use axle_codegen::OptLevel;
 
-use super::support::{emit_hir, emit_ir_raw, workspace_root};
+use super::support::{emit_hir, emit_ir_raw, function_body, workspace_root};
 
 /// `HashMap<i64, i64>` — both elements scalar, so the pair fuses.
 const SCALAR: &str = "tests/samples/compile_pass/collections/hashmap_int_survives_a_rehash.axle";
@@ -69,23 +69,16 @@ fn fused_entries_declines_a_pointer_key() {
 }
 
 /// The instance method that grows the table and releases the buffer it leaves.
-const REHASH: &str = "HashMap<i64, i64>.__rehashInto";
+/// LLVM quotes a name that holds `<`, so the closing quote is part of the match.
+const REHASH: &str = "HashMap<i64, i64>.__rehashInto\"";
 
 /// Bytes per slot of a `{ i64, i64 }` entry, and of the bare `i64` key it fused.
 const ENTRY_STRIDE: &str = "16";
 const KEY_STRIDE: &str = "8";
 
-/// The lines of the function `ir` defines under `name`, `define` to closing brace.
-fn function_body<'a>(ir: &'a str, name: &str) -> Vec<&'a str> {
-    ir.lines()
-        .skip_while(|l| !(l.starts_with("define ") && l.contains(name)))
-        .take_while(|l| *l != "}")
-        .collect()
-}
-
 /// The per-slot byte count each array release multiplies the header capacity by.
-fn release_strides<'a>(body: &[&'a str]) -> Vec<&'a str> {
-    body.iter()
+fn release_strides(body: &str) -> Vec<&str> {
+    body.lines()
         .filter(|l| l.contains("mul i64 %arr.free.cap"))
         .filter_map(|l| l.rsplit(", ").next())
         .collect()
@@ -99,7 +92,7 @@ fn release_strides<'a>(body: &[&'a str]) -> Vec<&'a str> {
 fn fused_entries_free_the_old_buffer_at_the_entry_stride() {
     let ir =
         emit_ir_raw(&workspace_root().join(SCALAR), OptLevel::O0).expect("IR for the scalar map");
-    let strides = release_strides(&function_body(&ir, REHASH));
+    let strides = release_strides(function_body(&ir, REHASH));
     assert!(
         strides.contains(&ENTRY_STRIDE),
         "the fused buffer must be released at the entry stride: {strides:?}"

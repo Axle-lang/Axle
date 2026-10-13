@@ -274,11 +274,13 @@ impl DeclaredAttrs for FnAttrPlan {
         // were rejected from LLVM 16 onwards. `InaccessibleMem` / `Unknown`
         // no-op (default = full r/w, the conservative shape).
         self.memory = memory_effect::memory_effect_spec(info.memory_effect);
-        // `mustprogress` only: sema's `will_return` counts a trap as an
-        // ending, LLVM's `willreturn` does not (see `TerminationInfo`), and
-        // LLVM infers the attribute itself where no trap is reachable.
+        // `mustprogress` is withheld from a function that writes no memory: LLVM
+        // reads `mustprogress` on such a function as `willreturn`, whatever its
+        // body calls, and a call it then judges dead is deleted along with the
+        // trap on its error path. A function that may write keeps the attribute,
+        // since LLVM infers `willreturn` itself only where no trap is reachable.
         if let Some(term) = read::function::termination(cg, f.id) {
-            if term.must_progress {
+            if term.must_progress && !info.memory_effect.writes_nothing() {
                 self.fn_attrs.push(AttrKind::Mustprogress);
             }
         }

@@ -345,8 +345,10 @@ everywhere else — an unresolved edge denies the proof — so the failure mode 
 a missed edge is a lost `willreturn`, except for that one spinning-dtor corner.
 
 Stored on `HirProgram::termination: HashMap<FunctionId, TerminationInfo>`.
-Codegen attaches `mustprogress` (from `must_progress`); a bounded looping
-function that never returns still earns it. `will_return` is its callee gate
+Codegen attaches `mustprogress` (from `must_progress`) to a function that may
+write memory; a bounded looping function that never returns still earns it. A
+function that writes nothing never does — LLVM would read the pair as
+`willreturn`. `will_return` is its callee gate
 and never becomes `willreturn`: a proven path may end in a trap, which LLVM's
 `willreturn` makes undefined (see
 [`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md)).

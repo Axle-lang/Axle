@@ -962,39 +962,3 @@ un aller-retour `sext`/`trunc` tant que l'API reste `i32`.
 **Garde** : `compile_pass` qui fait dépasser 2³¹ à `len` n'est pas praticable ;
 une garde IR sur `size()` qui interdit un `trunc nsw` non prouvé, plus un test du
 refus d'un `add` qui passerait la borne.
-
-## §276 — Un appel dont le trap est le seul effet est supprimé, sur une fonction `memory(argmem: read)` + `mustprogress` 🟠
-
-`with_purity` pose `memory(argmem: read)` et `mustprogress` sur une fonction
-dont le corps contient une garde de bornes. LLVM déduit de cette conjonction
-que la fonction revient toujours et n'écrit rien : si son résultat est mort,
-l'appel est supprimé, **et le trap avec lui**. Le programme continue là où il
-devait sortir en erreur.
-
-**Repro** : `tests/samples/compile_pass/arrays/index_i64_min_on_a_dynamic_array_traps.axle`
-attend le code 1 (`axle_panic_oob`). À -O2 et -O3 il sort 127, 16 ou 144 selon
-l'exécution : le module optimisé finit sur `__axle_exit(i32 undef)`, l'appel de
-`readAt` et sa branche d'erreur ayant disparu. Sur le module brut
-(`--emit=llvm-raw`), `opt -passes='default<O2>'` le reproduit ; retirer
-`mustprogress` **et** `memory(argmem: read)` de `readAt` garde l'appel, retirer
-l'un seul ne suffit pas.
-
-**Cause** : l'attribut `memory(argmem: read)` ignore que la branche d'erreur
-appelle un point d'entrée qui termine le processus, et le commentaire de
-`with_purity` ne traite que `willreturn`. Le défaut préexistait : un
-`alwaysinline` forcé à tous les niveaux repliait les petites fonctions avant
-qu'IPSCCP ne voie l'appelé seul. Depuis qu'un verdict dérivé de la taille n'est
-qu'un `inlinehint` à partir de O2, `readAt` est analysé en tant que fonction.
-
-**Portée** : un trap manquant, pas une corruption mémoire — l'appel n'est
-supprimé que si son résultat est mort. Toute fonction lecture seule gardée par
-un trap et non inlinée est exposée.
-
-**Pour le fermer** : ne poser `mustprogress` que sur une fonction qui ne peut
-pas trapper (fait à établir en sema, dans `TerminationInfo`), ou ne pas la
-déclarer lecture seule quand un trap est atteignable. Le coût de la seconde voie
-est un attribut mémoire perdu sur toute fonction qui garde un index.
-
-**Garde** : l'échantillon ci-dessus, déjà couvert par `opt_floor_equivalence`
-(rouge aujourd'hui) ; un test d'IR sur `readAt` à O2 qui exige que l'appel et
-`axle_panic_oob` survivent.
