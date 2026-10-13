@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0509
+// A struct is a value, so it lives in the caller's frame; its inherent methods
+// receive `self` as a pointer to that storage (a value receiver is wrapped in
+// `&receiver` at the call). `spawn c.get()` therefore hands the task a pointer
+// into the caller's frame, which the task may outlive — the argument-capture
+// guard on a launch refuses it, flagging the `AddrOf(Local)` that stands in
+// the launch's argument list. A class receiver is already a pointer and is not
+// affected; only the by-address value receiver is.
+
+struct Counter {
+    v : i32,
+
+    pub fn get(self) : i32 {
+        return self.v;
+    }
+}
+
+fn main() : i32 {
+    let c : Counter = Counter { v: 7 };
+    let f : Future<i32> = spawn c.get();
+    return await f;
+}
