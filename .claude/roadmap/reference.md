@@ -97,7 +97,7 @@ code.
 - **Stdlib metadata is load-bearing.** `stdlib_metadata()` panics
   on bad deserialisation.
 - **Builtin registry is centralised.** `axle_hir::builtins`
-  (`axle_hir/src/tables/builtins.rs`) — one declarative `BuiltinSpec`
+  (`axle_hir/src/tables/builtins/table.rs`) — one declarative `BuiltinSpec`
   per builtin (name, arity, return type, memory/ownership effect) — is
   the single source of truth.
 - **All HIR walkers ride `HirVisit`.** Adding a new variant must
@@ -189,9 +189,6 @@ For any pass touching HIR / stdlib / runtime :
 
 ### 0.2 — Reliquat de session (ordre de reprise)
 
-- **PROP-012 (warning `volatile`)** est bloqué : sema n'a pas de canal
-  warning, et aucune famille `W0xxx` n'est déclarée nulle part — ouvrir le
-  canal est une décision de design préalable, pas un ajout de code.
 - **P4 — query system** : le cache d'artefact entier existe
   (`axle_cli::build_cache`, `.axle-cache/`), pas la couche de requêtes.
   Stage 0 = scaffold `crates/axle_db` (Query/Db/MemoryCache + détection

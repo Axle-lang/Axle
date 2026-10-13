@@ -982,3 +982,41 @@ chaîne. Retirer la variante et ces chemins, ou les faire refuser une classe
 surchargée.
 
 **Garde** : le retrait de la variante casse la compilation de chaque consommateur.
+
+### 286. La liste des types affichables est écrite deux fois 🟡
+
+`HirType::renders_in_print` (sema, E0775) et `coerce_print_arg` (codegen) sont deux
+`match` exhaustifs sur le même ensemble. L'exhaustivité attrape une variante
+ajoutée, pas une variante *déplacée* dans un seul des deux.
+
+**Garde** : `HirType::print_rendering() -> Option<PrintRendering>` dans `axle_hir`
+(Bool / SignedNarrow / I64 / U64 / UnsignedNarrow / F32 / F64 / Char / String /
+Address / Nullable / Deferred) ; sema refuse `None`, codegen ne matche que
+l'énumération.
+
+### 287. `ctor_field_init::super_required` re-dérive deux faits de `ctor_check` 🟢
+
+L'ensemble des constructeurs (`TypeIndices::constructors_of` contre
+`own_ctor_candidates` pour la résolution de `super(…)`) et l'arité
+(`params.len() <= 1`, un `user_arity` écrit à la main).
+
+**Garde** : exposer `ctor_check::inherited_ctor_candidates` / `user_arity` et les
+lire ici, ou estampiller « la base exige `super` » une fois.
+
+### 288. Un `return` passe toujours par `lower_into_slot`, et seul `bounded_reads` pèle le `NullableWrap` 🟡
+
+Un retour nullable gagne une racine `Cast(NullableWrap)`. `recognise.rs` pèle
+(`peel_nullable_wrap`) ; les autres lecteurs de la forme du retour
+(`accessor_shape`, `tail_call`, les estampilles « retourne du frais ») n'ont pas
+été audités — une estampille perdue en silence ne coûte que de la performance.
+
+**Garde** : un helper partagé qui pèle une fois, lu par chaque `sole_return` /
+`body.result` matcher.
+
+### 289. L'unicité d'un symbole C (E0778) se vérifie par crate, la doc dit « par programme » 🟢
+
+`reject_duplicate_native_symbols` tourne dans `preregister_ids`, une fois par AST de
+crate, avec une table neuve : deux crates d'un workspace qui lient le même symbole
+non catalogué ne sont pas comparées.
+
+**Garde** : collecter sur `crates` comme `declared_type_names`, ou dire « par crate ».

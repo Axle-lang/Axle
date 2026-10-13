@@ -83,28 +83,3 @@ artefact que `web/tools/gen-docs.mjs` régénère depuis `docs/src` au `prebuild
 
 ---
 
-## §249 — Des pages contredisent le compilateur 🟡
-
-Catalogue des contradictions **vérifiées dans le code**, chacune accompagnée du
-site qui la tranche. Elles sont d'une autre nature que §53 : §53 tient les
-**blocs de code**, ceci tient la **prose** — et une phrase fausse se lit
-exactement comme une phrase vraie, ce qui est le coût entier de l'entrée.
-
-Les pages de ce catalogue ont été remises d'aplomb ; au tableau ne restent que
-les lignes dont le correctif appartient au **compilateur**, chacune gardant la
-citation du site qui la tranche pour qu'une relecture qui change ce site voie ce
-qu'elle invalide.
-
-| Page | Ce qu'elle dit | Ce que le code fait | Qui a raison |
-|---|---|---|---|
-| `.claude/docs/language/declarations.md:53` | `volatile` : « PARTIAL — not observed by codegen » | le mot est lexé et parsé (`Token::Volatile`, `is_volatile` sur la déclaration de champ), puis jeté : sema écrit `is_volatile: false` en dur (`field_layouts.rs:152`, `type_def/mod.rs:161`) et codegen ne le lit jamais | le code — le mot n'est câblé nulle part : à **retirer** du langage, et la page avec lui |
-| `docs/src/getting-started/hello.md` §Limitations, `docs/src/language/tour.md` §Limitations, `docs/src/language/pattern-matching.md` §Limitations | décrivent le **contournement** d'une erreur interne | les deux cas sont des diagnostics manquants (§262), et l'erreur interne est **confirmée au build** (`print: unsupported HIR type User(TypeId(13))`, `struct pattern scrutinee is not a pointer`) | le code |
-
-**Ce qui bloque** : chaque ligne restante attend un correctif **dans le code**, pas
-dans la prose, et rien de mécanique ne le prépare — retirer `volatile` (le token du
-lexer, la branche du parser, le champ `is_volatile` de l'AST et ses sites, la ligne
-de `declarations.md`), et produire les deux diagnostics manquants que §262 porte.
-
-Le sujet voisin — les cinq traits réservés de `collections.axle` dont la doc
-décrit un contrat que rien n'honore — vit déjà en `§241` (refactor.md), et n'est
-pas dupliqué ici.

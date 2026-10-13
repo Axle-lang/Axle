@@ -1087,3 +1087,36 @@ métadonnées restent. Sans conséquence ; sale. L'effacer à la finalisation du
 (`post_link`) ou ne pas fusionner la métadonnée.
 
 **Garde** : `grep rustc` sur le module émis ne trouve rien.
+
+## §276 — Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » 🟢
+
+`alloc_balanced::every_marked_sample_releases_what_it_allocates` échoue sur
+`tests/samples/compile_pass/classes/class_string_field_from_own_param_is_released.axle` :
+`allocs=1 frees=2 sized_freed_bytes=11`. Le fichier de test **documente déjà** ce
+cas — « a string-heavy sample reports more releases than allocations », les deux
+compteurs comptant deux populations différentes — et ceux-là sont
+délibérément **non marqués** ; cet échantillon porte le marqueur alors qu'il
+appartient à cette famille.
+
+Le rouge est **antérieur à la branche de travail courante**, vérifié par A/B :
+un arbre de travail sur `HEAD` (87b35c122) donne la lecture identique
+(`-O 2` → `allocs=1 frees=2`, `-O 1` → `allocs=1 frees=1`). Le second `free` est
+`axle_string_pool_free` — l'IR à `-O 2` montre `Box::__dtor` (le champ `string`)
+puis `free` (l'objet) : rien n'est libéré deux fois, c'est l'*allocation* de la
+chaîne qui passe par un chemin que la redirection ne compte pas.
+
+**Pour le fermer** — une seule voie : compter, dans un build `--alloc-stats`,
+les allocations que le **runtime** fait pour lui-même. Le tampon d'une
+concaténation naît dans une `String` Rust de l'archive (donc sous l'allocateur
+global, invisible à la redirection du module) et se libère par
+`axle_string_pool_free`, que le module appelle : deux populations, un
+déséquilibre qui ne veut rien dire. La voie courte — retirer le marqueur de
+l'échantillon — est **écartée** : le marqueur est la seule garde du fix qui l'a
+posé, puisque ses codes de sortie n'observent pas une fuite (un tampon fuité
+garde le bon texte). Il faut donc un drapeau runtime (positionné par un prologue
+que codegen émet dans un build instrumenté) lu par l'allocateur global de
+`mem/heap/global_alloc.rs` — ~40 lignes, et un chargement plus une branche par
+allocation dans les builds ordinaires.
+
+**Garde** : le balayage vert, et un échantillon « string » marqué qui reste
+équilibré — sans quoi la voie 2 se vérifie sur du vide.

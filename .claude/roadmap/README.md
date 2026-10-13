@@ -185,7 +185,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§138` | Le garde du contrat de slot ABI ne voit pas une variante classifiée mais absente de sa liste | [`tooling.md`](tooling.md) |
 | `§139` | Le pool d'offload plafonne : au-delà, les orthographes bloquantes s'y mettent en file | [`features.md`](features.md) |
 | `§141` | Un `Shared<T>` produit par un appel et jamais lié n'est jamais décrémenté | [`bugs.md`](bugs.md) |
-| `§142` | Deux liaisons utilisateur d'un même symbole C non catalogué, à deux signatures, échouent au link | [`bugs.md`](bugs.md) |
 | `§145` | L'injecteur est un `Mutex<VecDeque>` unique, pris par chaque `spawn` de trame | [`perf.md`](perf.md) |
 | `§146` | La fin d'un job d'offload coroutine réveille tous les porteurs parqués sur sa condvar | [`perf.md`](perf.md) |
 | `§148` | Un `spawn` réparti suivi d'un `await` coûte ~44× le même aller-retour local | [`perf.md`](perf.md) |
@@ -195,7 +194,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§168` | Depuis la réservation des porteurs, une équipe de tâches lancée en rafale se tasse de nouveau | [`perf.md`](perf.md) |
 | `§174` | Le résultat d'une entrée de `Thread` qu'aucune libération ne couvre fuit | [`bugs.md`](bugs.md) |
 | `§177` | Sur Windows, la pile de contextes d'activation est partagée entre les tâches d'un porteur | [`bugs.md`](bugs.md) |
-| `§178` | Un handle de tâche abandonné qui n'emprunte rien laisse fuir son résultat | [`bugs.md`](bugs.md) |
 | `§179` | La fin d'un job d'offload ne réveille pas un porteur parqué sur sa file d'événements | [`perf.md`](perf.md) |
 | `§180` | Une échéance de tâche n'est pas retirée quand la tâche repart avant elle | [`perf.md`](perf.md) |
 | `§181` | Un `close()` diffuse l'abandon à tous les fils qui ont une boucle d'événements | [`perf.md`](perf.md) |
@@ -233,33 +231,16 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§231` | Aucune coercition élargissante implicite | [`features.md`](features.md) |
 | `§232` | Moteur d'annotations unifié (`axle_attr`) — conception non construite, jamais prise | [`features.md`](features.md) |
 | `§234` | Une famille d'analyses exposée aux agents : sous-commande `axle` ou outil MCP ? | [`tooling.md`](tooling.md) |
-| `§235` | Une pile de portée vidée en trop rend `None` en silence | [`bugs.md`](bugs.md) |
-| `§236` | Le `//!` d'`escape` n'énonce pas le contrat inter-passe de la promotion stack | [`bugs.md`](bugs.md) |
-| `§237` | `E0508` et `E0509` sont vivants sans fixture `compile_fail` | [`bugs.md`](bugs.md) |
-| `§238` | Deux faits de concurrence qu'aucun échantillon n'observe | [`bugs.md`](bugs.md) |
-| `§239` | Un discriminant d'enum peut être négatif, et le codegen ne le dit pas | [`bugs.md`](bugs.md) |
+| `§237` | `E0508` est mort dans le pipeline (ordonnancement) | [`bugs.md`](bugs.md) |
 | `§240` | La boucle de round réalloue son `Vec` de coroutines à chaque passe interne | [`perf.md`](perf.md) |
 | `§241` | Les traits réservés de `collections.axle` décrivent un contrat qu'aucun conteneur livré n'honore | [`refactor.md`](refactor.md) |
-| `§242` | Une place `T[N]` reçoit encore un buffer hors de l'initialiseur | [`bugs.md`](bugs.md) |
-| `§243` | Un `u32` local passé à un `f64`, puis comparé, casse codegen | [`bugs.md`](bugs.md) |
-| `§245` | Une méthode de `struct` doit être déclarée avant son premier appel, et le diagnostic parle d'arité | [`bugs.md`](bugs.md) |
-| `§247` | `println(bool)` imprime `1` / `0` quand `bool.toString()` dit `true` / `false` | [`bugs.md`](bugs.md) |
-| `§249` | `volatile` est lexé et parsé puis jeté (à retirer du langage), et trois pages documentent le contournement de deux erreurs internes | [`docs.md`](docs.md) |
 | `§251` | Aucun label de boucle | [`features.md`](features.md) |
 | `§252` | Un mot réservé est réservé partout, et le diagnostic ne le dit pas | [`features.md`](features.md) |
 | `§253` | Aucun paramètre par défaut | [`features.md`](features.md) |
 | `§254` | Aucune découverte automatique des modules | [`features.md`](features.md) |
 | `§255` | Le sous-module `smalt` est en retard, et rien ne le dit | [`tooling.md`](tooling.md) |
-| `§256` | Un constructeur dérivé qui n'appelle pas `super(…)` compile, et laisse la base à zéro | [`bugs.md`](bugs.md) |
 | `§257` | Un wrap d'exception perd la cause, et rien ne convertit à la propagation | [`features.md`](features.md) |
-| `§259` | Deux analyses redérivent le constructeur depuis la classe au lieu de lire le fid du nœud | [`bugs.md`](bugs.md) |
-| `§260` | Un refus nommé dans un corps de lambda est avalé par la spéculation | [`bugs.md`](bugs.md) |
-| `§261` | `??=` sur un nullable tagué stocke le résultat du coalesce sans son enveloppe | [`bugs.md`](bugs.md) |
-| `§262` | Deux programmes acceptés finissent en erreur interne de codegen | [`bugs.md`](bugs.md) |
 | `§263` | L'échec doit voyager dans le flot de valeurs, plus dans un état par thread | [`features.md`](features.md) |
-| `§264` | `realloc` appliqué à un ancien tampon que rien ne dit libc | [`bugs.md`](bugs.md) |
-| `§265` | Le discriminant `mmap` de `huge_free` est un alignement, pas une propriété du bloc | [`bugs.md`](bugs.md) |
-| `§266` | `ArrayList.size()` rend un `i32` sur une longueur `i64`, et l'API mélange les deux largeurs | [`bugs.md`](bugs.md) |
 | `§267` | Trois parcours des cadres `catch`, trois relations de couverture | [`refactor.md`](refactor.md) |
 | `§268` | `HirCallTarget::Constructor` n'a plus de producteur, et la résolution par nom ne voit que le premier constructeur | [`refactor.md`](refactor.md) |
 | `§269` | Rien ne dit qu'une fonction ne s'exécute qu'une fois | [`perf.md`](perf.md) |
@@ -268,6 +249,17 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§272` | Une base de pointeur qui vient d'un `i64` perd la provenance, et ses accès sont `align 1` | [`perf.md`](perf.md) |
 | `§273` | `dijkstra_heap` lit son tas par un accès qui se tait hors bornes | [`tooling.md`](tooling.md) |
 | `§274` | Les tags `llvm.ident` de rustc survivent dans un module sans code Rust | [`tooling.md`](tooling.md) |
+| `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | [`tooling.md`](tooling.md) |
+| `§280` | La libération d'un handle abandonné est un ensemble *must*, donc elle laisse fuir | [`bugs.md`](bugs.md) |
+| `§281` | Deux trous de la revue du langage : les exemples de `docs/src` que rien ne compile, et des mots réservés sans contexte | [`bugs.md`](bugs.md) |
+| `§282` | Un refus de nom de bibliothèque est re-décidé par chaque pré-passe | [`bugs.md`](bugs.md) |
+| `§283` | Un refus nommé survit à la spéculation à un seul des sept sites | [`bugs.md`](bugs.md) |
+| `§284` | Un nom de prélude déclaré par une crate le masque pour toutes les autres | [`bugs.md`](bugs.md) |
+| `§285` | Chaque `FreeArray` prend un verrou global et parcourt un `Vec` | [`perf.md`](perf.md) |
+| `§286` | La liste des types affichables est écrite deux fois | [`refactor.md`](refactor.md) |
+| `§287` | `ctor_field_init::super_required` re-dérive deux faits de `ctor_check` | [`refactor.md`](refactor.md) |
+| `§288` | Un `return` passe toujours par `lower_into_slot`, et seul `bounded_reads` pèle le `NullableWrap` | [`refactor.md`](refactor.md) |
+| `§289` | L'unicité d'un symbole C (E0778) se vérifie par crate, la doc dit « par programme » | [`refactor.md`](refactor.md) |
 
 ## Comment ajouter une entrée
 

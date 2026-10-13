@@ -789,7 +789,7 @@ state machines (`hir_passes/concurrency/async_lowering`, runtime pump in
   shrinks the frame (trait ready: `frame_resident` set).
 - **Cancellation / drop of an unconsumed handle** — a never-consumed handle
   leaks what its backing holds: a coroutine frame, a stackful task's owned
-  result (§178), a `Thread`'s table row (§130).
+  result (§280), a `Thread`'s table row (§130).
 - **Sharpen `may_throw`'s conservative Await taint** — an `await` taints its
   enclosing function with more than the awaited handle can actually raise.
   An exception crossing a handle propagates on its own (the settled row's
@@ -824,8 +824,6 @@ entrées, chacune reproduite :
   est une erreur de parse.
 - PROP-029 : `parse_field_separator` accepte toujours indifféremment `,`, `;`
   ou rien entre deux champs — le corpus a été normalisé, pas la grammaire.
-- PROP-012 : `volatile` parsé puis ignoré, bloqué faute de canal de warning
-  (cf. §75).
 - PROP-057 : un `use` **module-qualifié** est rejeté — seul l'import
   item-par-item est accepté, le binding d'un namespace de module n'est pas
   résolu (`use std::math; math::sqrt(2.0);` ne passe pas, §5.1 chemin 1).

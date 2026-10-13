@@ -1432,3 +1432,15 @@ tag d'alias et en `align 1` (le correctif du miscompile de punning, volontaire) 
 
 **Garde** : un échantillon de deux tampons `Raw` dont une boucle lit l'un et écrit
 l'autre, et un test d'IR sur l'absence d'`alias` ou de rechargement entre les deux.
+
+#### 285. Chaque `FreeArray` prend un verrou global et parcourt un `Vec` 🟢
+
+Sous Linux, `__axle_runtime_huge_free` demande à `mmap_registry` si le bloc est un
+mapping : un `Mutex` process-global et un parcours linéaire du `Vec`, à **chaque**
+libération de tampon, mapping ou non. Le paramètre `size` est ignoré.
+
+**Garde** : un bench de libérations de petits tampons en fils concurrents avant /
+après. Le correctif envisagé — court-circuiter sous `HUGE_THRESHOLD` — n'est sûr
+que si la taille recalculée à la libération est toujours celle de l'allocation,
+ce que le teardown d'un `T[]` de taille dynamique ne garantit pas : le prouver
+d'abord, ou passer à une table de hachage sans pré-filtre.
