@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// A negative integer a spawned task returns reaches its awaiter exactly. The
+// thunk widens the target's result into the uniform `i64` slot and `await`
+// narrows it back; `concurrency::abi64_map::abi64_encoding_of` is the one
+// derivation both directions read, so the awaiter must see the value the target
+// returned — sign and all. A narrow that decoded at the wrong width, or through
+// the wrong encoding, would land a different value in the binding the
+// comparisons below read.
+//
+// Three signed widths:
+//   - `i8` returning `-1` (its unsigned reading is `255`);
+//   - `i32` returning `-2000000000` (unsigned reading `2294967296`);
+//   - `i64` returning `-5000000000`, a magnitude the slot carries only whole.
+//
+// exit codes:
+//  1 — the `i8` value did not come back negative
+//  2 — the `i32` value did not come back negative
+//  3 — the `i64` value did not come back whole
+
+fn negativeByte() : i8 {
+    return -1;
+}
+
+fn negativeInt() : i32 {
+    return -2000000000;
+}
+
+fn negativeLong() : i64 {
+    let base : i64 = 5000000000;
+    return -base;
+}
+
+fn main() : i32 {
+    let a : Future<i8> = spawn negativeByte();
+    let b : Future<i32> = spawn negativeInt();
+    let c : Future<i64> = spawn negativeLong();
+
+    let x : i8 = await a;
+    if ((x as i32) != -1) { return 1; }
+
+    let y : i32 = await b;
+    if (y != -2000000000) { return 2; }
+
+    let z : i64 = await c;
+    let wide : i64 = 5000000000;
+    if (z != -wide) { return 3; }
+
+    return 0;
+}
