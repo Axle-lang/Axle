@@ -459,15 +459,29 @@ the closure itself is built from) and looks for a clause class on it: the same
 relation, asked in the direction whose evidence is final at that point in the
 schedule.
 
-Every ignorance reads as "this `try` receives it", because a floor too low
-releases a binding the handler still reads: an unresolved callee, a callee
-declaring no `throws` at all, a clause whose type names no class, and a `try`
-carrying a `finally` — that last one because a `finally` runs on the way out
-and may read below the floor, while a `throw` statement's releases are ordinary
-statements emitted before it. The call-site edge does not need that last
-reservation (codegen replays its list after the finallies) and pays it anyway,
-which leaks rather than double-frees on that edge; separating the two is open
-work.
+**Every ignorance reads as "this `try` receives it".** A floor too low
+releases a binding the handler still reads. The ignorances:
+
+- an unresolved callee;
+- a callee declaring no `throws` at all;
+- a clause whose type names no class;
+- a `try` carrying a `finally`: it runs on the way out and may read below the
+  floor, while a `throw` statement's releases are ordinary statements emitted
+  before it.
+
+**A `try` carrying a `finally` withholds the releases below it on every path
+out**, the call-site edge included:
+
+- The list a call site replays rides the edge that *enters* the dispatch
+  chain, and the `finally` of the `try` being left runs in the rethrow block
+  that chain ends in, after it.
+- Freeing there would release under a `finally` that may reread the storage;
+  measured on an mmap-tier buffer, it faults instead of reading freed pages.
+- The price is a leak on the path where the exception leaves the frame. The
+  release is owed *after* the last `finally`, which the shared rethrow block
+  cannot carry; see
+  [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)
+  for the shape that closes it.
 
 When the throwing site is a suspension **inside an `async fn`'s own
 machine**, the snapshot needs two more steps: `drop_insertion` stamped it

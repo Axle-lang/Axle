@@ -506,6 +506,92 @@ catches (it runs outside the protected region) — sema's
 `exception_check` walks the finally body only after popping that try's
 catch frame, so an uncaught checked throw there is **E0005**.
 
+#### What a `finally` withholds, and where the release is owed
+
+**What is withheld.**
+
+- A raising site releases the owned locals `drop_insertion` stamped on its
+  unwind edge, bounded at the floor `drop_insertion::unwind_reach` gives it.
+- A `try` carrying a `finally` receives **every** class: the `finally` runs on
+  the way out and may read a binding declared before the `try`. The site's
+  floor is that `try` body's first scope, so the owned locals declared
+  *before* the `try` (scopes `[0..floor]`) are **withheld** on its unwind
+  edge.
+- On the path where no clause accepts the class and the exception leaves the
+  frame, those withheld locals are released nowhere: the allocation is
+  counted and no release is.
+  `crates/6-tools/axle_cli/tests/integration/unwind_floor_reach.rs` pins it
+  with an mmap-tier buffer, so a floor that moved faults inside the `finally`
+  rather than quietly reading freed storage.
+
+**Why the release cannot ride the entry edge.**
+
+- Releasing on the entry edge, the shape the floor was chosen against, is
+  wrong (measured).
+- The release rides the edge *into* the dispatch chain, and the `finally` of
+  the `try` being left runs at the rethrow block that chain ends in, so the
+  buffer is freed under the `finally` that goes on to read it.
+- The release must run **after** the `finally`, on the frame-exit path.
+
+**Why one shared block cannot carry it.**
+
+- The only point after the `finally` is the shared `try.rethrow` block
+  (`exceptions/dispatch.rs::emit_rethrow_tail`).
+- Every raising site of the `try` body enters it, directly or through a nested
+  `try`'s rethrow, with no site identity left in it.
+- The set owed there is **per-site**: a site nested in an inner `try` whose
+  `finally` receives is stamped at that inner floor, a site directly in the
+  body at the outer one, and the two withheld sets differ.
+
+**Three shapes, and what each costs.**
+
+- **Duplicate the dispatch chain and the `finally` per site.**
+  - Each raising site gets its own rethrow: its `finally`, its withheld
+    release, its propagation.
+  - Plain CFG, no new ABI.
+  - The `finally` (arbitrary user code) is emitted once per raising site and
+    the chain once per site: a body with N raising sites and C clauses writes
+    O(N·(C+1)) blocks where the shared chain writes O(C).
+- **A landing pad.**
+  - A per-frame selector slot beside the value/class slots: each raising site
+    stores its own index before branching into the dispatch chain, and the
+    rethrow, after the `finally`, runs a `switch` on it (`i32 k → %cont_k`,
+    default → the propagation), with `%cont_k` running that site's withheld
+    release before rejoining.
+  - One slot, one store per site, one block per site, one `switch` per
+    rethrow.
+  - The `switch` over an integer is the kernel's `TagSwitch`
+    (`axle_codegen_kernel`), already emitted for trait dispatch
+    (`expr/trait_dispatch.rs`) and enum teardown (`stmt/drop_enum.rs`), so no
+    new IR construct.
+  - It reuses the single `finally` emission and the shared chain, and is the
+    shape that fits this codegen.
+- **The existing routing.** None affords it: the release has to follow the
+  `finally`, and nothing after the `finally` knows the site.
+
+**The landing pad is specced, not built.** Both of its inputs are sema's and
+live in `hir_passes::memory::drop_insertion`:
+
+1. the **withheld list** — the owned locals in scopes `[0..floor]`, which only
+   the walker that holds the scope entries can build
+   (`walker_ops::stamp_throwing_calls`); codegen re-deriving them would be the
+   fact-derivation the pipeline forbids;
+2. the **floor** — `unwind_reach::floor_for` computes it, but the walker does
+   not carry it out of the walk: the site's `UnwindEdge::cleanups` hold only
+   `[floor..]`.
+
+**When the release is owed.**
+
+- Only on the path where the exception **leaves the frame**. A rethrow that
+  routes into an enclosing `try` must not run it, because that handler reads
+  below the outer floor and the withheld locals are still live.
+- The selector is consumed where `rethrow_exception` decides there is no outer
+  scope, and the withheld list it names is delayed until the last `finally` on
+  that path has run.
+- Until the two facts are stamped and read there, a `try` with a `finally`
+  keeps the floor and leaks what it was entered with when the exception
+  leaves.
+
 ## Class registration
 
 At `main`'s prologue, codegen lays every user-visible exception class out as
