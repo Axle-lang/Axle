@@ -429,8 +429,12 @@ fn main() : i32 {
     let b : Point = new Point(1, 2);
     let c : Point = new Point(3, 4);
 
-    if (a.equals(b)) { println("equal"); }
-    if (a.compareTo(c) < 0) { println("a < c"); }
+    if (a.equals(b)) {
+        println("equal");
+    }
+    if (a.compareTo(c) < 0) {
+        println("a < c");
+    }
     println(a.toString());
     return 0;
 }

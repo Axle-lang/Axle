@@ -30,7 +30,9 @@ enum Color { Red, Green, Blue }
 
 fn main() : i32 {
     let c : Color = Color::Green;
-    if (c == Color::Green) { println("green"); }
+    if (c == Color::Green) {
+        println("green");
+    }
     return 0;
 }
 ```

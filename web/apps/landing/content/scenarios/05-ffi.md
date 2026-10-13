@@ -19,7 +19,7 @@ notes:
 extern "C" fn getpid() : i32;
 
 fn main() : i32 {
-    Console::println(getpid());
+    println(getpid());
     return 0;
 }
 ```

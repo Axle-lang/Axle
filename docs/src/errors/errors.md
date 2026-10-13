@@ -288,7 +288,7 @@ fn main() : i32 {
 ```axle
 fn main() : i32 {
     for (i of 0..2) {
-        let f : f64 = i as f64;
+        let f : f64 = i;              // i32 → f64 is implicit
         println(f.toString());
     }
     return 0;

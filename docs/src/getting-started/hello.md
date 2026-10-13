@@ -38,7 +38,7 @@ Four things to read off that program:
   Declaring your own `fn println(...)` shadows the prelude word — your
   function is what a bare `println(...)` calls from then on.
 - **`::`** reaches a namespace member — a static method on a class
-  (`Console::println`), a module function (`math::pi()`), an enum variant
+  (`Random::seed(42)`), a module function (`math::pi()`), an enum variant
   (`Color::Red`). `.` is for instance members. More on that in the tour.
 - **No `free`, no garbage collector.** The compiler decides where each
   value lives and inserts its cleanup for you — see the

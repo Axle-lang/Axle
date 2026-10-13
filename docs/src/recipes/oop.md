@@ -517,10 +517,13 @@ class Derived : Base {
 Rules:
 - Call `super(...)` as the first statement of a derived
   constructor.
-- A derived constructor that never calls `super(...)` still
-  compiles — the base's fields stay zero-initialised, which is
-  rarely what you want.
-- A class with no base class in its `:` clause needs no `super()` call.
+- When the constructor set `super(…)` resolves against — the nearest ancestor
+  that declares constructors — has no zero-argument entry, a derived constructor
+  that never reaches a `super(...)` is `E0777`: the object is allocated zeroed,
+  so the inherited fields would read as `0` / `null`.
+- A class with no base class in its `:` clause needs no `super()` call, and a
+  base with a zero-argument constructor (or no constructor at all) needs none
+  either.
 
 ## Field access and `self`
 
@@ -915,13 +918,15 @@ inserts the drop when a heap instance leaves scope, and a
 class Derived : Base {
     extra : string;
     constructor(extra : string) {
-        self.extra = extra;                     // base fields stay zero-initialised !
+        self.extra = extra;        // E0777 — the base constructor never runs
     }
 }
 ```
 
-This compiles — the base constructor simply never runs, so `id`
-silently reads as `0`. Call `super(id)` explicitly.
+The base constructor never runs, so `id` would read as `0`. The compiler
+refuses it: when no `super(…)` can be written without arguments, one has to be
+called on every path that completes the constructor. Call `super(id)`
+explicitly.
 
 ### Mutating a field through `self` in the wrong constructor
 

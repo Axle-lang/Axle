@@ -121,7 +121,10 @@ fn produce(ch : UnboundedChannel) : void ! InterruptedException {
 fn consume(ch : UnboundedChannel) : i32 ! InterruptedException {
     let total : i32 = 0;
     let v : i32 = ch.receive();
-    while (v != -1) { total = total + v; v = ch.receive(); }
+    while (v != -1) {
+        total = total + v;
+        v = ch.receive();
+    }
     return total;
 }
 

@@ -361,7 +361,7 @@ pub fn clampI32(v : i32, lo : i32, hi : i32) : i32 {   // `pub` = importable
 use mathx::clampI32;
 
 fn main() : void {
-    Console::println("clamped: " + clampI32(15, 0, 10));   // clamped: 10
+    println("clamped: " + clampI32(15, 0, 10));   // clamped: 10
 }
 ```
 

@@ -204,7 +204,10 @@ fn lineCount(path : string) : i32 ! IOException, FileNotFoundException {
     defer reader.close();
     let n : i32 = 0;
     let line : string = reader.readLine();
-    while (!line.isEmpty()) { n = n + 1; line = reader.readLine(); }
+    while (!line.isEmpty()) {
+        n = n + 1;
+        line = reader.readLine();
+    }
     return n;
 }
 
@@ -332,7 +335,9 @@ nothing the task raises.
 use std::lang::IllegalStateException;
 
 fn boom(v : i32) : i32 ! IllegalStateException {
-    if (v > 0) { throw IllegalStateException("from the task"); }
+    if (v > 0) {
+        throw IllegalStateException("from the task");
+    }
     return v;
 }
 
@@ -354,7 +359,9 @@ function's own `!` set that must declare what the handle may raise:
 use std::lang::IllegalStateException;
 
 fn boom(v : i32) : i32 ! IllegalStateException {
-    if (v > 0) { throw IllegalStateException("from the task"); }
+    if (v > 0) {
+        throw IllegalStateException("from the task");
+    }
     return v;
 }
 

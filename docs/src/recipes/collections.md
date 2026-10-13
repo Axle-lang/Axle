@@ -166,7 +166,9 @@ fn evens(list : ArrayList<i32>) : ArrayList<i32> {
     let i : i32 = 0;
     while (i < list.size()) {
         let v : i32 = list.get(i) ?? 0;
-        if (v % 2 == 0) { out.add(v); }
+        if (v % 2 == 0) {
+            out.add(v);
+        }
         i = i + 1;
     }
     return out;

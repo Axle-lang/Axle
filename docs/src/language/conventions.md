@@ -61,7 +61,7 @@ fn main() : i32 {
     let cfg : ArrayList<string> = loadConfig("app.conf") catch _ {
         new ArrayList<string>();
     };
-    return cfg.size() as i32;
+    return cfg.size();
 }
 ```
 
@@ -74,7 +74,10 @@ prefix only when the contract really differs :
 class Rectangle {
     pub w : f64;      // `pub` — `area` reads them from outside the class
     pub h : f64;
-    constructor(w : f64, h : f64) { self.w = w; self.h = h; }
+    constructor(w : f64, h : f64) {
+        self.w = w;
+        self.h = h;
+    }
 }
 
 // Borrowed — the default. The caller keeps ownership and the
@@ -120,7 +123,10 @@ explicitly are heap (`new T(…)`) and shared (`new shared T(…)`).
 class Point {
     pub x : f64;
     pub y : f64;
-    constructor(x : f64, y : f64) { self.x = x; self.y = y; }
+    constructor(x : f64, y : f64) {
+        self.x = x;
+        self.y = y;
+    }
 }
 
 // The compiler picks stack — `pt` never leaves `area`.
@@ -154,13 +160,21 @@ never want to surface, hard-abort with `std::ffi::runtime::panicMsg`.
 
 ```axle
 class Config {
-    name : string;
-    constructor(name : string) { self.name = name; }
-    pub static fn defaults() : Config { return new Config("default"); }
+    name : string,
+
+    constructor(name : string) {
+        self.name = name;
+    }
+
+    pub static fn defaults() : Config {
+        return new Config("default");
+    }
 }
 
 fn readFile(path : string) : string ! IOException {
-    if (path.isEmpty()) { throw FileNotFoundException("no path given"); }
+    if (path.isEmpty()) {
+        throw FileNotFoundException("no path given");
+    }
     return "name=" + path;
 }
 
@@ -256,7 +270,10 @@ fn copyFile(src : string, dst : string)
     defer output.close();
 
     let b : i32 = input.read();
-    while (b >= 0) { output.write(b); b = input.read(); }
+    while (b >= 0) {
+        output.write(b);
+        b = input.read();
+    }
 }
 ```
 

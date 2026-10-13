@@ -241,7 +241,9 @@ fn buildCsv(rows : ArrayList<i32>) : string {
     let sb : StringBuilder = new StringBuilder();
     let i : i32 = 0;
     while (i < rows.size()) {
-        if (i > 0) { sb.append(","); }
+        if (i > 0) {
+            sb.append(",");
+        }
         sb.appendI32(rows.get(i) ?? 0);     // in range — never null
         i = i + 1;
     }
@@ -504,7 +506,9 @@ fn main() : i32 ! ParseException {
     let id : string = uuid::uuidV4();            // "f47ac10b-58cc-4372-a567-0e02b2c3d479"
     let hex : string = uuid::uuidV4Hex();        // same, 32 hex chars, no dashes
 
-    if (uuid::uuidIsValid(id)) { println("ok"); }
+    if (uuid::uuidIsValid(id)) {
+        println("ok");
+    }
 
     let canon : string = uuid::uuidNormalize("F47AC10B-58CC-4372-A567-0E02B2C3D479");
     // → "f47ac10b58cc4372a5670e02b2c3d479" — dashes stripped, lowercased;
@@ -534,7 +538,9 @@ use std::text::version;
 
 fn main() : i32 ! ParseException {
     let cmp : i32 = version::versionCompare("1.2.0", "1.10.0");   // -1 (older)
-    if (version::versionIsValid("2.0.1-rc.1")) { println("valid"); }
+    if (version::versionIsValid("2.0.1-rc.1")) {
+        println("valid");
+    }
 
     let major : i32 = version::versionMajor("2.0.1");            // 2
     let pre : string = version::versionPrerelease("2.0.1-rc.1"); // "rc.1"
@@ -582,7 +588,9 @@ fn join(parts : ArrayList<string>, sep : string) : string {
     let sb : StringBuilder = new StringBuilder();
     let i : i32 = 0;
     while (i < parts.size()) {
-        if (i > 0) { sb.append(sep); }
+        if (i > 0) {
+            sb.append(sep);
+        }
         sb.append(parts.get(i) ?? "");      // in range — never null
         i = i + 1;
     }
@@ -606,7 +614,10 @@ fn formatI32Padded(v : i32, width : i32) : string {
 class Point {
     x : i32;
     y : i32;
-    constructor(x : i32, y : i32) { self.x = x; self.y = y; }
+    constructor(x : i32, y : i32) {
+        self.x = x;
+        self.y = y;
+    }
 }
 
 let p : Point = new Point(1, 2);

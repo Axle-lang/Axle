@@ -31,7 +31,7 @@ fn main() : i32 {
         qsort((&xs[0]) as ptr, 5, sizeof<i32>(), ascending);
     }
 
-    Console::println(xs[0]);   // 3 — C sorted it in place
+    println(xs[0]);   // 3 — C sorted it in place
     return 0;
 }
 ```

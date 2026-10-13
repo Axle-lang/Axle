@@ -200,7 +200,10 @@ fn loadLines(path : string) : i32 ! IOException, FileNotFoundException {
     defer reader.close();
     let n : i32 = 0;
     let line : string = reader.readLine();
-    while (!line.isEmpty()) { n = n + 1; line = reader.readLine(); }
+    while (!line.isEmpty()) {
+        n = n + 1;
+        line = reader.readLine();
+    }
     return n;
 }
 

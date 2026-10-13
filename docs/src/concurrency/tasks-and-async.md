@@ -353,7 +353,7 @@ struct Report {
 }
 
 fn analyse(path : string) : Report {
-    let r : Report = Report { rows: path.length, bytes: path.length as i64 };
+    let r : Report = Report { rows: path.length, bytes: path.length };
     return r;
 }
 

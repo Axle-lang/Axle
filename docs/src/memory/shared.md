@@ -676,7 +676,10 @@ The forward strong link is a nullable `Shared<T>` field, which accepts a
 class Node {
     pub v : i64;
     pub next : Shared<Node> | null;
-    constructor(val : i64) { self.v = val; self.next = null; }
+    constructor(val : i64) {
+        self.v = val;
+        self.next = null;
+    }
 }
 
 fn main() : i32 {

@@ -269,15 +269,23 @@ first, then any snippet below drops in beside it:
 
 ```axle
 class Config {
-    name : string;
-    constructor(name : string) { self.name = name; }
-    pub static fn defaults() : Config { return new Config("default"); }
+    name : string,
+
+    constructor(name : string) {
+        self.name = name;
+    }
+
+    pub static fn defaults() : Config {
+        return new Config("default");
+    }
 }
 
 fn defaultConfig() : Config { return Config::defaults(); }
 
 fn readFile(path : string) : string ! IOException {
-    if (path.isEmpty()) { throw FileNotFoundException("no path given"); }
+    if (path.isEmpty()) {
+        throw FileNotFoundException("no path given");
+    }
     return "name=" + path;
 }
 
@@ -491,7 +499,10 @@ fn copyFile(src : string, dst : string)
     defer output.close();
 
     let mut b : i32 = input.read();
-    while (b >= 0) { output.write(b); b = input.read(); }
+    while (b >= 0) {
+        output.write(b);
+        b = input.read();
+    }
 }
 ```
 

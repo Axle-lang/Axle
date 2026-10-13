@@ -405,8 +405,8 @@ fn main() : i32 {
 ```axle
 fn main() : i32 {
     let a : i32 = 42;
-    let b : i64 = a as i64;                      // widening — always safe
-    let c : f64 = a;                             // i32 → f64 — exact, so no `as`
+    let b : i64 = a;                             // i32 → i64 — widening, so no `as`
+    let c : f64 = a;                             // i32 → f64 — exact, so no `as` either
     let d : i32 = 3.9 as i32;                    // 3 — truncates toward zero
     let e : i32 = (0.0 - 3.9) as i32;            // -3
     println(b.toString() + c.toString() + d.toString() + e.toString());

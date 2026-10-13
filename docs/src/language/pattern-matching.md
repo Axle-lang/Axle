@@ -429,7 +429,10 @@ enum Direction { North, East, South, West }
 class Point {
     pub x : i32;
     pub y : i32;
-    constructor(x : i32, y : i32) { self.x = x; self.y = y; }
+    constructor(x : i32, y : i32) {
+        self.x = x;
+        self.y = y;
+    }
 }
 
 fn main() : i32 {
@@ -483,10 +486,10 @@ fails to compile — the compiler becomes your checklist.
 - **A destructured field needs its visibility marker.** An unmarked field
   belongs to its declaring class, so a pattern written elsewhere stops with
   `E0004` — the same rule as a field read.
-- **A value-type `struct` scrutinee is not supported.** Sema admits
-  `Vec2 { x: 0 }` against a `struct`, and codegen stops with an internal
-  error rather than a diagnostic — a gap in the compiler, not a designed
-  refusal. Read the fields directly instead.
+- **A value-type `struct` scrutinee is not supported.** A struct pattern reads
+  each listed field through the scrutinee's address, and a `struct` value has
+  none, so `Vec2 { x: 0 }` against a `struct` is `E0776`. Read the fields
+  directly instead. An empty pattern (`Vec2 {}`) reads nothing and is accepted.
 - **Exhaustiveness stops at the outer pattern.** The compiler descends into
   an or-pattern, but not into a nested class pattern: `Outer { inner: Inner
   { value: v } }` counts as refutable, so a redundant `_` is required. The

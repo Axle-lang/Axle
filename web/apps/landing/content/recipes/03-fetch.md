@@ -15,13 +15,13 @@ fn main() : i32 {
         let url = "https://api.github.com/repos/axle-lang/axle";
         let body = http.get(url).body();
         if (!jsonValidate(body)) {
-            Console::println("not JSON");
+            println("not JSON");
             return 1;
         }
-        Console::println("ok, " + body.length + " bytes");
+        println("ok, " + body.length + " bytes");
     } catch e : IOException {
         // `get` declares `! IOException`. Not optional.
-        Console::println("fetch failed: " + e.message);
+        println("fetch failed: " + e.message);
         return 1;
     }
     return 0;

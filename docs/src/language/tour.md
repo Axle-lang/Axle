@@ -322,10 +322,16 @@ fn main() : i32 {
     let xs : i32[] = [1, 2, 3];
     let cond : bool = false;
 
-    if (x > 0) { println("pos"); } else if (x == 0) { println("zero"); } else { println("neg"); }
+    println(match x {
+        0           => "zero",
+        n if n > 0  => "pos",
+        _           => "neg",
+    });
 
     while (i < n) { i = i + 1; }
-    do { i = i - 1; } while (cond);
+    do {
+        i = i - 1;
+    } while (cond);
 
     for (idx of 0..n) { println(idx.toString()); }   // exclusive upper bound
     for (idx of 0..=n) { println(idx.toString()); }  // inclusive upper bound
@@ -602,7 +608,10 @@ would keep its zero bytes rather than a value you chose. A field whose value
 comes from a binding of the same name may be written in shorthand:
 
 ```axle
-struct Point { x : i32; y : i32; }
+struct Point {
+    x : i32;
+    y : i32;
+}
 
 fn main() : i32 {
     let x = 1;
@@ -638,7 +647,10 @@ A struct whose fields all carry a default is written `S { }` — the literal
 that names nothing and means all of them:
 
 ```axle
-struct Opts { retries : i32 = 3; label : string = "none"; }
+struct Opts {
+    retries : i32 = 3;
+    label : string = "none";
+}
 
 fn main() : i32 {
     let quiet = Opts { };               // retries 3, label "none"
@@ -817,7 +829,10 @@ declares the calling-convention contract. Borrowed (no keyword)
 is the default and the most common.
 
 ```axle
-struct Point { x : i64; y : i64; }
+struct Point {
+    x : i64;
+    y : i64;
+}
 
 fn read   (p : Point)        : i64  { return p.x; }    // borrowed — caller keeps ownership
 fn modify (mut p : Point)    : void { p.x = p.x + 1; } // mutable in place
@@ -855,7 +870,11 @@ swapped. An argument may carry the name of the parameter it is written in
 front of, so the call site says what each value is:
 
 ```axle
-struct Colour { r : f64; g : f64; b : f64; }
+struct Colour {
+    r : f64;
+    g : f64;
+    b : f64;
+}
 
 class Texture {
     pub px : i32;
@@ -934,7 +953,9 @@ the seam between them.
 
 ```axle
 fn divide(a : i32, b : i32) : i32 ! ArithmeticException {
-    if (b == 0) { throw ArithmeticException("division by zero"); }
+    if (b == 0) {
+        throw ArithmeticException("division by zero");
+    }
     return a / b;
 }
 
@@ -1012,7 +1033,9 @@ exception NotFound {
 }
 
 fn lookup(path : string) : i32 ! NotFound {
-    if (path.isEmpty()) { throw NotFound(path); }
+    if (path.isEmpty()) {
+        throw NotFound(path);
+    }
     return 0;
 }
 ```
@@ -1106,10 +1129,15 @@ fn heavyWork(x : i32) : i32 { return x * 2; }
 fn quickWork() : i32 { return 1; }
 
 fn main() : i32 {
-    let t : Future<i32> = spawn heavyWork(42);   // a stack, handed to the pool
+    // A stack, handed to the pool.
+    let t : Future<i32> = spawn heavyWork(42);
     let other : i32 = quickWork();
-    if (t.isAlive()) { println("still running"); }   // non-consuming peek
-    let result : i32 = await t;                // waits for the end, takes the result
+    // A non-consuming peek.
+    if (t.isAlive()) {
+        println("still running");
+    }
+    // Waits for the end, takes the result.
+    let result : i32 = await t;
     return result + other;
 }
 ```
@@ -1323,9 +1351,10 @@ Places where the surface stops short of what the syntax may suggest:
 - **A `for … of` head iterates a range or an array only.** `for (v of xs)`
   over a `T[]` or `T[N]` is fine; over an `ArrayList` or a `string` it is
   `E0517`. Index a collection over `0..items.size()` instead.
-- **A `struct` pattern destructures a `class`, not a `struct`.** Sema
-  admits a value-type scrutinee and codegen stops with an internal error —
-  a gap in the compiler, not a designed refusal.
+- **`Name { field: … }` destructures a `class`, not a `struct`.** The braces
+  name stored fields, which the pattern reads through the reference — so a
+  value-type `struct` scrutinee, which has no reference, is `E0776`. An empty
+  pattern (`P {}`) lists no field, reads nothing, and stays legal.
   See [Pattern matching → Limitations](./pattern-matching.md#limitations).
 - **`@derive` takes a non-generic class.** Deriving on a generic class is
   unsupported, and `@derive` on an `exception` is rejected outright — an

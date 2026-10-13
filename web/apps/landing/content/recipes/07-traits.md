@@ -34,7 +34,7 @@ fn pull(r : dyn Reader) : i32 {
 
 fn main() : i32 {
     let n : i32 = pull(new Mem(30)) + pull(new Const());
-    Console::println(n);                        // 42
+    println(n);                        // 42
     return 0;
 }
 ```

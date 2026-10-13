@@ -111,7 +111,7 @@ struct Report {
 }
 
 fn analyse(path : string) : Report {
-    let r : Report = Report { rows: path.length, bytes: path.length as i64 };
+    let r : Report = Report { rows: path.length, bytes: path.length };
     return r;
 }
 
@@ -138,7 +138,10 @@ fn produce(ch : UnboundedChannel) : void ! InterruptedException {
 fn consume(ch : UnboundedChannel) : i32 ! InterruptedException {
     let total : i32 = 0;
     let v : i32 = ch.receive();
-    while (v != -1) { total = total + v; v = ch.receive(); }
+    while (v != -1) {
+        total = total + v;
+        v = ch.receive();
+    }
     return total;
 }
 
@@ -294,7 +297,10 @@ Cross-thread example :
 ```axle
 fn bump1000(hits : AtomicI32) : i32 {
     let i : i32 = 0;
-    while (i < 1000) { hits.incrementAndGet(); i = i + 1; }
+    while (i < 1000) {
+        hits.incrementAndGet();
+        i = i + 1;
+    }
     return 0;
 }
 
@@ -653,7 +659,9 @@ fn main() : i32 ! InterruptedException {
     for (i of 0..8) { served = served + await batch[i]; }
 
     // Eight permits, eight tasks already settled: no acquire() ever waits.
-    if (connPool.tryAcquire()) { connPool.release(); }
+    if (connPool.tryAcquire()) {
+        connPool.release();
+    }
     return served;                               // 0+1+…+7 = 28
 }
 ```
