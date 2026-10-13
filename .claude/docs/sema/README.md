@@ -44,33 +44,116 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 
 ## Crate layout (`crates/2-sema/axle_sema/src/`)
 
-Sema is organised as four sibling top-level modules — the heavy AST→HIR
-builder, plus three thematic post-build groupings, so each surface
-(analyses / checks / passes) has its own pub directory.
+Sema is organised as four sibling top-level modules: the heavy AST→HIR builder, plus three thematic post-build groupings (analyses / checks / passes), each with its own pub directory.
 
-The pass *mechanics* live one layer down, in the L0 crate
-`axle_sema_kernel` (language-agnostic per R-09): `pass.rs` provides the
-generic `Pipeline` / `PipelineEntry` scheduler — `Pipeline::try_new` is the
-sole constructor and rejects a table whose `requires` labels are unmet
-or duplicated, in every build profile — and `dataflow/` provides the
-monotone-fixpoint engines: the least-fixpoint pair `grow_fixpoint`
-(whole-set predicate) and `propagate` (worklist over an edge relation),
-the structured `forward_dataflow` family (plain / converged / widened),
-the greatest-fixpoint refiner `refine_greatest_fixpoint`, and the
-co-inductive `assume_verify_loop_invariants`. Sema's checks, transforms
-and analyses are each authored as a schedule *table* run by that kernel;
-a malformed table surfaces as the internal diagnostic
-`SemanticError::pass_schedule_invalid` (via
-`axle_sema::pass::report`) instead of running out of order.
+**The pass mechanics live one layer down**, in the L0 crate `axle_sema_kernel` (language-agnostic per R-09):
+
+- `pass.rs` — the generic `Pipeline` / `PipelineEntry` scheduler. `Pipeline::try_new` is the sole constructor and rejects a table whose `requires` labels are unmet or duplicated, in every build profile.
+- `dataflow/` — the monotone-fixpoint engines:
+  - least fixpoint: `grow_fixpoint` (whole-set predicate) and `propagate` (worklist over an edge relation);
+  - `forward_dataflow` family (plain / converged / widened);
+  - greatest fixpoint: `refine_greatest_fixpoint`;
+  - co-inductive: `assume_verify_loop_invariants`.
+
+Sema's checks, transforms and analyses are each authored as a schedule *table* run by that kernel. A malformed table surfaces as the internal diagnostic `SemanticError::pass_schedule_invalid` (via `axle_sema::pass::report`) instead of running out of order.
+
+### Directory map
 
 | Sub-dir | Role |
 |---|---|
-| `hir_builder/` | The AST→HIR builder itself: `mod.rs` (module wiring and the re-exports) + `api.rs` (`AnalyzeOptions`, `CrateInput`, the entry points; `build_with_ctx` is the one-line delegator to `SemaPipeline::new(ast, ctx, profiler).run()`) + `pipeline/` (`orchestrate.rs` = `SemaPipeline` named-stage driver for the late phases, `front.rs` = the per-crate lowering half — synthesis, name registration, exports, body lowering, crate-symbol mangling, `checks_schedule.rs` = the blocking-check schedule table), `ctx/`, `expr/`, `stmt/`, `function/`, `passes/` (pre-passes: `preregister_ids`, `preregister_signatures`, `field_layouts`, `lower_declarations`), `type_def/`, `types/`, `stdlib_class/`, `bounds/`, `int_eval/`, `scope.rs`, `module_key.rs`, `rebound.rs`, `tables/` (`names.rs` = phase-1 name → id maps, `signatures.rs` = phase-2 shape tables, `exports.rs`), `annotation/`, `narrowing/` (`null_propagate.rs`, `null_scope.rs`), `synth_dtor/`, `visibility/`, `synthesis/`, `declaration_visitor.rs`, `util/`. |
-| `hir_checks/` | Blocking diagnostics, sequenced by the `checks_schedule.rs` table (run by the kernel `Pipeline`), one folder per family: `ownership/` (with `flow/`, plus `closeable_check` E0511 — `Closeable` local without `close()`), `exceptions/` (`exception_check` E0005, `type_circuit` E0001 — a class/exception circuit separation violation), `concurrency/` (`double_await`, `async_check` E0721-E0726 — async state-machine structural gates; E0767 — an `async fn` body reaching a suspension through the functions it calls, or through a constructor it runs with `new T(…)`, resolved transitively by `axle_hir_facts::call::suspending`; E0769 — a task's handle leaving the function while the task borrows a local that function keeps, read off the launch's `ArgHandover::Lent` stamp and traced by `exceptions/handle_origins`; `closure_capture` E0734 — capturing closure crossing a concurrency boundary), `traits/` (`trait_conformance` E0026/E0029/E0030, `trait_field_gate` E0709, `trait_handle_dispatch` E0610; `value_trait_use` E0605 runs later, after the analyses, since it needs `trait_dispatch_rows`), `types/` (`aggregate_equality` E0761 — `==` on a value compared as a whole: a `struct`, a tuple, a `T[N]`, a vector, late for the same reason `extern_layout` is, since "is this operand a struct" reads another type's definition; `enum_payload`; `nullable_repr`), `ffi/` (`extern_layout`, `catalogued_import`), and `flow/` (reachability + non-bool condition, `return_type`, `range_check`), plus `ctor_field_init/` (E0740 — a ctor that may leave a non-nullable heap field uninitialised, and the class that declares no constructor to fill one); a check with no sibling family stays at the root: `allocation_count` (E0762 — an `malloc<T>(count)` whose count is a compile-time constant describing no buffer: negative, or a `header + count * sizeof(elem)` total leaving `u64`. A constant count is read while compiling, so no runtime guard can stand in front of it — the refusal has to be a diagnostic), `unsupported_features`, `main_present`. `harness.rs::for_each_user_function` owns the shared iterate-user-functions skeleton (skips `is_native` only — stdlib carried bodies are NOT skipped there; a check that must ignore them adds that guard itself). |
-| `hir_passes/` | HIR rewrites. The pre-check / post-check ones are two schedule tables in `hir_passes/transforms_schedule/` (entry points `run_pre_check` / `run_post_check`; the toggle table + presets stay in `hir_passes/pipeline.rs`). Pre-check: `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `factory_inline/`, `ctor_inline/`, `escape_analyse`, `escape/`. Post-check: `inline_trivial/`, `self_tail_call/`, `const_fold`/`peephole` cleanup, `safe_field_narrow`, `licm/`, `cse`, `dce`, `branch_outline/`, `uninit_alloc/`, `monotonic_break/`, `auto_vectorize/`, `gather_prefetch/`, `strength_reduce`, `slot_class/`. The check-interleaved transforms (`own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `drop_insertion/`, `return_widening`) are rows of the `checks_schedule.rs` table. `hir_passes::LocalMinter` is the single pass-temporary local minter (seeded one past the current max `LocalId`; used by `cse`, `self_tail_call`, `drop_insertion`, async normalize). |
-| `hir_analyses/` | Read-only post-check stamps driven by `hir_analyses::run_all` over the `hir_analyses/schedule.rs` table, in order: `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `nofree`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `trip_count`, `loop_unroll/`, `len_source`, `buf_count`, `field_len`, `index_signedness/`, `scalar_signedness`, `div_guard`, `range/`, `bounds_dom/`, `bounds_redundancy/`, `template_body`, `realloc_idiom`, `relational/`, `accessor_shape`, `fault_lower`, `positive_range`, `loop_invariant_divisor`, `main_signature`, `tail_expr`, `param_abi_attrs`, `param_ref_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `trait_dispatch_rows`, `thread_locality/`, `trait_box_synth`, `trait_impl_closure`, `rtti_layout`, `field_inline`, `field_layout`, `shared_weak_usage`, `loop_bounds_hoist/`, `intrinsic_lowering`, `atomic_lowering`, `join_release`, `thread_result_release`, `address_taken`, `nonneg_params`, `malloc_check_downgrade`, `assume_utility`, `access_bytes`, `hash_key_usage`. Two more — `returns_owned_string` and `ffi_string_ownership` — run earlier (in `pipeline/orchestrate.rs`) because they need a pre-rewrite HIR shape. Each row flips its bit on `HirProgram::analyses_run` via the schedule's `on_ran` hook so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program. Twenty-four rows carry no `flips` entry, most because their stamp is default-safe — `join_release` / `thread_result_release` (an absent release is a leak, never a double free — mandatory all the same, since the leak is real), `scalar_signedness` (defaults to the conservative `Signed`), `nofree` (only ever *adds* a `nofree` flag to `purity`, so an un-run pass leaves the strict body-local classification untouched), `len_source` / `field_len` (only ever move a length stamp towards a constant), `div_guard` / `range` / `bounds_dom` / `bounds_redundancy` / `relational` / `accessor_shape` / `fault_lower` / `positive_range` / `loop_invariant_divisor` (an un-run pass keeps every guard and every faulting call), `thread_locality` (an un-run pass, or a program with no `Shared<T>`, keeps every class on the atomic refcount path), `trait_box_synth` (verified through the dispatch it emits), `loop_bounds_hoist` (an un-run pass keeps every per-iteration guard), and `nonneg_params` (an un-seeded parameter keeps the signed lowering), plus `trip_count`, `malloc_check_downgrade`, `assume_utility` and `access_bytes` (a node it never reached keeps the `Reinterpreted` default, which states nothing). Two rows are a third case, and grepping for `on_ran` will not find them: `accessor_shape` and `class_invariants` raise their bits from inside the pass body — read the pass before concluding it has none. `buf_count` is the exception among the bitless rows: it *removes* a stale `static_buf_count` rather than adding a stamp, so skipping it restores the hazard its consumers read — what holds it is the asserted `EXPECTED_ORDER` row, not a runtime bit. Eight modules in the folder are **mechanisms** and not rows — `call_graph`, `div_facts`, `enumerated_calls`, `inline_expansion`, `mul_induction`, `nonneg_facts`, `purity_compose`, `return_summary`: a row calls one and records the answer it returns, so a mechanism has no conservative default to state and needs no row. |
-| `pass/` | The Axle half of the kernel's pass driver, read by all three schedule tables and owned by none: `facts.rs` (`FactSet` / `SemaFact` — *which* facts exist, so a row declares what its rewrite destroys and the driver clears it; applying an invalidation **clears** rather than recomputes, so the direction of conservativity inverts here and a row declares a fact only when it genuinely breaks it), `report.rs` (the one sink turning a kernel `OrderError`, or a refused request to drop a mandatory transform, into `SemanticError::pass_schedule_invalid`), `watch.rs` (the observer at the single loop driving every pass — did it run, did the program come out different). None of the three derives anything from a program, which is what keeps them out of `axle_hir_facts`. |
-| `assignability/`, `typing/`, `pretty/`, `error/` | Supporting modules — assignability rules, nullable narrowing helpers, HIR pretty-printer, named diagnostic factories. |
+| [`hir_builder/`](#hir_builder) | The AST→HIR builder itself |
+| [`hir_checks/`](#hir_checks) | Blocking diagnostics, one folder per family |
+| [`hir_passes/`](#hir_passes) | HIR rewrites (pre-check, post-check, check-interleaved) |
+| [`hir_analyses/`](#hir_analyses) | Read-only post-check stamps |
+| [`pass/`](#pass) | The Axle half of the kernel's pass driver |
+| `assignability/`, `typing/`, `pretty/`, `error/` | Supporting modules — assignability rules, nullable narrowing helpers, HIR pretty-printer, named diagnostic factories |
+
+#### `hir_builder/`
+
+- `mod.rs` — module wiring and re-exports.
+- `api.rs` — `AnalyzeOptions`, `CrateInput`, the entry points; `build_with_ctx` is the one-line delegator to `SemaPipeline::new(ast, ctx, profiler).run()`.
+- `pipeline/`
+  - `orchestrate.rs` — `SemaPipeline`, the named-stage driver for the late phases.
+  - `front.rs` — the per-crate lowering half: synthesis, name registration, exports, body lowering, crate-symbol mangling.
+  - `checks_schedule.rs` — the blocking-check schedule table.
+- `passes/` — pre-passes: `preregister_ids`, `preregister_signatures`, `field_layouts`, `lower_declarations`.
+- `tables/` — `names.rs` (phase-1 name → id maps), `signatures.rs` (phase-2 shape tables), `exports.rs`.
+- `narrowing/` — `null_propagate.rs`, `null_scope.rs`.
+- Lowering folders: `ctx/`, `expr/`, `stmt/`, `function/`, `type_def/`, `types/`, `stdlib_class/`, `bounds/`, `int_eval/`.
+- Other: `scope.rs`, `module_key.rs`, `rebound.rs`, `annotation/`, `synth_dtor/`, `visibility/`, `synthesis/`, `declaration_visitor.rs`, `util/`.
+
+#### `hir_checks/`
+
+Blocking diagnostics, sequenced by the `checks_schedule.rs` table (run by the kernel `Pipeline`), one folder per family:
+
+| Folder | Checks |
+|---|---|
+| `ownership/` | with `flow/`; `closeable_check` E0511 (`Closeable` local without `close()`) |
+| `exceptions/` | `exception_check` E0005; `type_circuit` E0001 (class/exception circuit separation violation) |
+| `concurrency/` | `double_await`; `async_check` E0721-E0726 (async state-machine structural gates), E0767, E0769; `closure_capture` E0734 |
+| `traits/` | `trait_conformance` E0026/E0029/E0030; `trait_field_gate` E0709; `trait_handle_dispatch` E0610. `value_trait_use` E0605 runs later, after the analyses, since it needs `trait_dispatch_rows` |
+| `types/` | `aggregate_equality` E0761; `print_args` E0775; `enum_payload`; `nullable_repr` |
+| `ffi/` | `extern_layout`, `catalogued_import` |
+| `flow/` | reachability + non-bool condition, `return_type`, `range_check` |
+| `ctor_field_init/` | E0740 (a ctor that may leave a non-nullable heap field uninitialised, and the class that declares no constructor to fill one); E0777 (a derived constructor that may complete without reaching `super(...)`) |
+| root | `allocation_count` E0762, `unsupported_features`, `main_present` |
+
+Detail on the less obvious rows:
+
+- **E0767** — an `async fn` body reaching a suspension through the functions it calls, or through a constructor it runs with `new T(…)`, resolved transitively by `axle_hir_facts::call::suspending`.
+- **E0769** — a task's handle leaving the function while the task borrows a local that function keeps, read off the launch's `ArgHandover::Lent` stamp and traced by `exceptions/handle_origins`.
+- **E0761** — `==` on a value compared as a whole (a `struct`, a tuple, a `T[N]`, a vector). Late for the same reason `extern_layout` is: "is this operand a struct" reads another type's definition.
+- **E0775** — a `print` argument with no rendering; late so a `for … of` over an integer reports the loop head, not the print.
+- **E0762** — an `malloc<T>(count)` whose count is a compile-time constant describing no buffer: negative, or a `header + count * sizeof(elem)` total leaving `u64`. A constant count is read while compiling, so no runtime guard can stand in front of it — the refusal has to be a diagnostic.
+- **`harness.rs::for_each_user_function`** owns the shared iterate-user-functions skeleton. It skips `is_native` only: stdlib carried bodies are NOT skipped there, and a check that must ignore them adds that guard itself.
+
+#### `hir_passes/`
+
+HIR rewrites. The pre-check / post-check ones are two schedule tables in `hir_passes/transforms_schedule/` (entry points `run_pre_check` / `run_post_check`; the toggle table + presets stay in `hir_passes/pipeline.rs`).
+
+- **Pre-check:** `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `factory_inline/`, `ctor_inline/`, `escape_analyse`, `escape/`.
+- **Post-check:** `inline_trivial/`, `self_tail_call/`, `const_fold`/`peephole` cleanup, `safe_field_narrow`, `licm/`, `cse`, `dce`, `branch_outline/`, `uninit_alloc/`, `monotonic_break/`, `auto_vectorize/`, `gather_prefetch/`, `strength_reduce`, `slot_class/`.
+- **Check-interleaved:** `own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `drop_insertion/`, `return_widening` are rows of the `checks_schedule.rs` table.
+- **`hir_passes::LocalMinter`** is the single pass-temporary local minter (seeded one past the current max `LocalId`; used by `cse`, `self_tail_call`, `drop_insertion`, async normalize).
+
+#### `hir_analyses/`
+
+Read-only post-check stamps driven by `hir_analyses::run_all` over the `hir_analyses/schedule.rs` table.
+
+**Rows, in order:** `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `nofree`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `trip_count`, `loop_unroll/`, `len_source`, `buf_count`, `field_len`, `index_signedness/`, `scalar_signedness`, `div_guard`, `range/`, `bounds_dom/`, `bounds_redundancy/`, `template_body`, `realloc_idiom`, `relational/`, `accessor_shape`, `fault_lower`, `positive_range`, `loop_invariant_divisor`, `main_signature`, `tail_expr`, `param_abi_attrs`, `param_ref_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `trait_dispatch_rows`, `thread_locality/`, `trait_box_synth`, `trait_impl_closure`, `rtti_layout`, `field_inline`, `field_layout`, `shared_weak_usage`, `loop_bounds_hoist/`, `intrinsic_lowering`, `atomic_lowering`, `join_release`, `thread_result_release`, `address_taken`, `nonneg_params`, `malloc_check_downgrade`, `assume_utility`, `access_bytes`, `hash_key_usage`.
+
+**Run earlier:** `returns_owned_string` and `ffi_string_ownership` run in `pipeline/orchestrate.rs` because they need a pre-rewrite HIR shape.
+
+**`analyses_run` bits.** Each row flips its bit on `HirProgram::analyses_run` via the schedule's `on_ran` hook, so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program.
+
+Twenty-four rows carry no `flips` entry, most because their stamp is default-safe:
+
+| Row(s) | Why an un-run pass is safe |
+|---|---|
+| `join_release` / `thread_result_release` | an absent release is a leak, never a double free — mandatory all the same, since the leak is real |
+| `scalar_signedness` | defaults to the conservative `Signed` |
+| `nofree` | only ever *adds* a `nofree` flag to `purity`, so an un-run pass leaves the strict body-local classification untouched |
+| `len_source` / `field_len` | only ever move a length stamp towards a constant |
+| `div_guard` / `range` / `bounds_dom` / `bounds_redundancy` / `relational` / `accessor_shape` / `fault_lower` / `positive_range` / `loop_invariant_divisor` | an un-run pass keeps every guard and every faulting call |
+| `thread_locality` | an un-run pass, or a program with no `Shared<T>`, keeps every class on the atomic refcount path |
+| `trait_box_synth` | verified through the dispatch it emits |
+| `loop_bounds_hoist` | an un-run pass keeps every per-iteration guard |
+| `nonneg_params` | an un-seeded parameter keeps the signed lowering |
+| `trip_count`, `malloc_check_downgrade`, `assume_utility`, `access_bytes` | a node it never reached keeps the `Reinterpreted` default, which states nothing |
+
+Other cases:
+
+- **Bits raised inside the pass body.** `accessor_shape` and `class_invariants` — grepping for `on_ran` will not find them; read the pass before concluding it has none.
+- **`buf_count`** is the exception among the bitless rows: it *removes* a stale `static_buf_count` rather than adding a stamp, so skipping it restores the hazard its consumers read. What holds it is the asserted `EXPECTED_ORDER` row, not a runtime bit.
+- **Mechanisms, not rows.** Nine modules in `hir_analyses/shared/`: `call_graph`, `div_facts`, `enumerated_calls`, `handle_flow`, `inline_expansion`, `mul_induction`, `nonneg_facts`, `purity_compose`, `return_summary`. A row calls one and records the answer it returns, so a mechanism has no conservative default to state and needs no row.
+
+#### `pass/`
+
+The Axle half of the kernel's pass driver, read by all three schedule tables and owned by none. None of the three files derives anything from a program, which is what keeps them out of `axle_hir_facts`.
+
+- `facts.rs` — `FactSet` / `SemaFact`: *which* facts exist, so a row declares what its rewrite destroys and the driver clears it. Applying an invalidation **clears** rather than recomputes, so the direction of conservativity inverts here and a row declares a fact only when it genuinely breaks it.
+- `report.rs` — the one sink turning a kernel `OrderError`, or a refused request to drop a mandatory transform, into `SemanticError::pass_schedule_invalid`.
+- `watch.rs` — the observer at the single loop driving every pass: did it run, did the program come out different.
 
 The facts more than one of those families reads live one layer down, in
 [`axle_hir_facts`](../../../crates/2-sema/axle_hir_facts/README.md): the
