@@ -168,6 +168,26 @@ fn test_list_tools_is_populated() {
     assert!(n >= 12, "expected the full tool catalogue, got {n}");
 }
 
+/// The client launches the release binary, so the rebuild the restart tool
+/// tells an agent to run must build that one: a debug build refreshes a binary
+/// nobody runs and the restarted server answers from the old compiler.
+#[test]
+fn test_restart_description_names_the_release_rebuild() {
+    let tools = axle_mcp::list_tools();
+    let description = tools
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|t| t.get("name").and_then(Value::as_str) == Some("axle_restart"))
+        .and_then(|t| t.get("description"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    assert!(
+        description.contains("`cargo build --release -p axle_mcp`"),
+        "the restart tool must tell the agent to rebuild the release binary: {description}"
+    );
+}
+
 #[test]
 fn test_run_hello_exits_zero() {
     let r = axle_mcp::call_tool("axle_run", &json!({ "inline": VALID }));

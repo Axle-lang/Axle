@@ -210,7 +210,10 @@ pub fn list_json() -> Value {
         ),
         tool(
             "axle_restart",
-            "Exit the server so the client relaunches it — picks up a rebuilt axle-mcp binary (the compiler is linked in-process, so a rebuild only takes effect on a fresh process). Rebuild first (`cargo build -p axle_mcp`), then call this after any compiler-crate change to refresh the introspection tools.",
+            &format!(
+                "Exit the server so the client relaunches it — picks up a rebuilt axle-mcp binary (the compiler is linked in-process, so a rebuild only takes effect on a fresh process). Rebuild first (`{}`), then call this after any compiler-crate change to refresh the introspection tools.",
+                health::REBUILD_COMMAND
+            ),
             json!({}),
         ),
     ])

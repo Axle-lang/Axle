@@ -32,7 +32,11 @@ const CANARY: &str = "fn main() : void { }";
 /// Command that rebuilds the embedded stdlib blobs into this binary.
 /// Naming the package rather than the workspace keeps the suggestion to
 /// the one binary the caller is running.
-const REBUILD_COMMAND: &str = "cargo build -p axle_mcp";
+///
+/// `--release` because the client launches `target/release/axle-mcp`: a
+/// debug build refreshes a binary nobody runs, and the server then keeps
+/// answering from a compiler older than the tree while looking healthy.
+pub(super) const REBUILD_COMMAND: &str = "cargo build --release -p axle_mcp";
 
 /// `axle_restart` — ask the server to exit so the MCP client relaunches it.
 ///
@@ -40,7 +44,7 @@ const REBUILD_COMMAND: &str = "cargo build -p axle_mcp";
 /// running instance is pinned to the compiler it was built with; a rebuilt
 /// `axle-mcp` binary only takes effect on a fresh process. This tool closes
 /// that gap without a manual session reload: rebuild first
-/// (`cargo build -p axle_mcp`), then call this. The response envelope is
+/// ([`REBUILD_COMMAND`]), then call this. The response envelope is
 /// written, then a detached thread exits the process a moment later; the
 /// MCP client relaunches the (now-fresh) binary on the disconnect.
 pub fn restart(_args: &Value) -> Envelope {
@@ -58,7 +62,7 @@ pub fn restart(_args: &Value) -> Envelope {
     )
     .with_data(json!({
         "action": "restart",
-        "note": "rebuild axle-mcp BEFORE calling this, else the relaunched server is byte-identical",
+        "note": format!("rebuild axle-mcp BEFORE calling this (`{REBUILD_COMMAND}`), else the relaunched server is byte-identical"),
     }))
 }
 
@@ -136,5 +140,17 @@ fn drift_tag(drift: &SourceDrift) -> &'static str {
         SourceDrift::Unavailable => "unknown",
         SourceDrift::Fresh => "fresh",
         SourceDrift::Stale { .. } => "stale",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The recipe builds the release binary the client launches, not the debug
+    /// one nobody runs.
+    #[test]
+    fn test_rebuild_command_builds_the_release_binary() {
+        assert_eq!(REBUILD_COMMAND, "cargo build --release -p axle_mcp");
     }
 }
