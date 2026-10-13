@@ -120,7 +120,7 @@ src/
   highlight.rs                                71
   hover.rs                                   333
   hover_docs.rs                              199
-  hover_keyword.rs                           157
+  hover_keyword.rs                           156
   imports.rs                                  77
   inlay_hints.rs                             368
   lib.rs                                      95

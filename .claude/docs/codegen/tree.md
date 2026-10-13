@@ -245,7 +245,7 @@ src/
   attribution.rs                             148
   bitcode_link.rs                            115
   config.rs                                  225
-  labels.rs                                 1351
+  labels.rs                                 1354
   lib.rs                                      90
   post_link.rs                               240
   target.rs                                  104
@@ -265,17 +265,17 @@ src/
       mod.rs                                  19
       plan.rs                                 96
       scratch.rs                             112
-  compiler/                                 1513  (7 fichiers)
-    alloc_stats.rs                            56
+  compiler/                                 1514  (7 fichiers)
+    alloc_stats.rs                            57
     codegen_options.rs                        44
     emit.rs                                  368
     fold.rs                                  120
     mod.rs                                   391
     parallel.rs                              149
     pipeline.rs                              385
-  error/                                    1861  (15 fichiers)
+  error/                                    1862  (15 fichiers)
     mod.rs                                   152
-    msg/                                    1709  (14 fichiers)
+    msg/                                    1710  (14 fichiers)
       builtin.rs                             276
       cast.rs                                 41
       exception.rs                           103
@@ -283,15 +283,15 @@ src/
       layout.rs                               97
       linker.rs                              179
       mod.rs                                  51
-      runtime.rs                             160
-      invariants/                            728  (6 fichiers)
-        concurrency.rs                       118
-        control_flow.rs                      127
+      runtime.rs                             145
+      invariants/                            744  (6 fichiers)
+        concurrency.rs                       120
+        control_flow.rs                      141
         hir_contract.rs                      162
         memory.rs                            201
         mod.rs                                38
         types.rs                              82
-  hir_codegen/                             37703  (272 fichiers)
+  hir_codegen/                             37820  (272 fichiers)
     mod.rs                                   187
     aggregates/                             1856  (16 fichiers)
       enum_ctor.rs                           107
@@ -339,12 +339,12 @@ src/
       mod.rs                                 169
       store_shape.rs                          52
       tests.rs                              1111  [test]
-    builtins/                               2208  (9 fichiers)
+    builtins/                               2211  (9 fichiers)
       bits.rs                                294
       cmp3.rs                                209
       hash.rs                                298
       mod.rs                                 200
-      print.rs                               408
+      print.rs                               411
       sortkey.rs                             202
       string_clone.rs                        293
       strings.rs                             171
@@ -355,14 +355,14 @@ src/
       drop_env.rs                             95
       env_layout.rs                           29
       mod.rs                                  41
-    concurrency/                            2697  (19 fichiers)
+    concurrency/                            2712  (19 fichiers)
       abi64_map.rs                           121
       await_op.rs                            251
       contract_tests.rs                      889  [test]
       coro_create.rs                         156
-      discard.rs                             220
+      discard.rs                             221
       drop_table.rs                          129
-      handover.rs                            134
+      handover.rs                            148
       handover_tests.rs                      350  [test]
       join_create.rs                         163
       join_narrow.rs                         109
@@ -375,10 +375,10 @@ src/
       tests.rs                               392  [test]
       thunk.rs                               399
       thunk_cache.rs                          90
-    ctx/                                    3199  (21 fichiers)
+    ctx/                                    3263  (21 fichiers)
       cleanup_chain.rs                       225
       emit_fn_ctx.rs                          63
-      emit_state.rs                          378
+      emit_state.rs                          442
       llvm_helpers.rs                        343
       local_index.rs                         125
       mod.rs                                  51
@@ -399,9 +399,9 @@ src/
         dispatch.rs                           36
         mod.rs                                49
         steps.rs                             122
-    exceptions/                             1358  (9 fichiers)
+    exceptions/                             1363  (9 fichiers)
       dispatch.rs                            348
-      finally.rs                             131
+      finally.rs                             136
       mod.rs                                  45
       post_call_check.rs                     377
       tests.rs                               671  [test]
@@ -441,10 +441,10 @@ src/
         locals.rs                             55
         mod.rs                                26
         string_literal.rs                    151
-    functions/                              1015  (8 fichiers)
+    functions/                              1017  (8 fichiers)
       arena_scope.rs                         101
       bind_params.rs                          62
-      declare.rs                             346
+      declare.rs                             348
       emit_body.rs                           207
       main_prologue.rs                       106
       mod.rs                                  26
@@ -559,21 +559,21 @@ src/
         naming.rs                            104
         policy.rs                             48
         registry.rs                           57
-    runtime/                                 480  (4 fichiers)
+    runtime/                                 478  (4 fichiers)
       call_builder.rs                        308
       mod.rs                                  24
       returned.rs                             65
-      synchronized.rs                         83
+      synchronized.rs                         81
     state/                                   178  (4 fichiers)
       mod.rs                                  13
       shared_state.rs                         41
       slot.rs                                 90
       spill.rs                                34
-    stmt/                                   1204  (9 fichiers)
+    stmt/                                   1234  (9 fichiers)
       break_continue.rs                       89
-      cleanup.rs                              94
-      dispatcher.rs                          151
-      drop_enum.rs                           263
+      cleanup.rs                             118
+      dispatcher.rs                          154
+      drop_enum.rs                           266
       if_stmt.rs                             126
       mod.rs                                  39
       return_stmt.rs                          30

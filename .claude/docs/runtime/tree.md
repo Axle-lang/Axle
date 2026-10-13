@@ -145,7 +145,7 @@ src/
   halt.rs                                     51
   hash.rs                                     89
   lazy_slot.rs                               109
-  lib.rs                                     433
+  lib.rs                                     439
   stackfmt.rs                                115
   strength_reduce.rs                         129
   thread_teardown.rs                         101
@@ -284,12 +284,12 @@ src/
     slot.rs                                  140
     stash.rs                                  82
     verbose.rs                                64
-  ffi/                                      5632  (35 fichiers)
+  ffi/                                      5657  (35 fichiers)
     ffi.rs                                    97
     os_env.rs                                248
     os_sleep.rs                              224
     os_time.rs                               320
-    printf.rs                                427
+    printf.rs                                449
     win32.rs                                  59
     fs_shims/                               2354  (15 fichiers)
       abi.rs                                 341
@@ -309,11 +309,11 @@ src/
         query.rs                             124
         walk.rs                               84
         wide.rs                              258
-    marshal/                                 940  (8 fichiers)
+    marshal/                                 943  (8 fichiers)
       byte_at.rs                              60
       char_count.rs                           61
       exception.rs                           179
-      mod.rs                                 374
+      mod.rs                                 377
       string_clone.rs                         60
       string_concat.rs                        64
       string_free.rs                          88
@@ -331,7 +331,7 @@ src/
     cpu_count.rs                             242
     llc.rs                                   235
     mod.rs                                    25
-  mem/                                      3708  (15 fichiers)
+  mem/                                      3801  (16 fichiers)
     arena/                                  1461  (6 fichiers)
       bump.rs                                297
       chunk.rs                               126
@@ -339,9 +339,10 @@ src/
       mod.rs                                 391
       slot.rs                                314
       state.rs                               193
-    heap/                                    520  (2 fichiers)
+    heap/                                    593  (3 fichiers)
       global_alloc.rs                        185
-      memory.rs                              335
+      memory.rs                              357
+      mmap_registry.rs                        51
     recycle/                                 616  (3 fichiers)
       block_cache.rs                         347
       shared_cache.rs                        141
@@ -349,8 +350,8 @@ src/
     shared/                                  543  (2 fichiers)
       refcount.rs                            205
       shared_obj.rs                          338
-    stats/                                   568  (2 fichiers)
-      alloc_stats.rs                         378
+    stats/                                   588  (2 fichiers)
+      alloc_stats.rs                         398
       alloc_track.rs                         190
   profile/                                   779  (3 fichiers)
     dump.rs                                  274
