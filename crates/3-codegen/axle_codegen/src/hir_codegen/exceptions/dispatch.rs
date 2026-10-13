@@ -41,7 +41,7 @@ pub(super) fn emit_try_body_with_scope<'ctx, 'hir>(
         caught_exception_depth,
     });
     let body_result = dispatch_stmt::lower_block(cg, try_block);
-    cg.state.scopes.try_catch_stack.pop();
+    cg.state.scopes.pop_try_catch()?;
     body_result?;
     // Normal try-body completion routes through `finally_bb` (run the
     // finally, then branch to `exit_bb`) when a `finally` is present.
@@ -226,7 +226,7 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
         }
         let body_result = dispatch_stmt::lower_block(cg, &catch.body);
         if catch.binding_owned {
-            cg.state.scopes.caught_exception_owners.pop();
+            cg.state.scopes.pop_caught_exception_owner()?;
         }
         body_result?;
         // Catch-binding drop glue: free when sema proved the caught pointer

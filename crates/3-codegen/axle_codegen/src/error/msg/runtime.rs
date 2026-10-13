@@ -143,18 +143,3 @@ pub fn runtime_symbol_uncatalogued(symbol: impl Display) -> String {
         symbol
     )
 }
-
-/// The per-function cleanup stack lost the frame a lowering had just
-/// pushed — a structural invariant breach (the body emission popped a
-/// frame it does not own). `context` names the lowering whose frame
-/// went missing (`"synchronized"`, …). Surfaced as a typed
-/// `internal_err` instead of being silently absorbed, which would
-/// leave the resource (e.g. a held mutex) released by nobody — a
-/// latent deadlock with no diagnostic.
-pub fn cleanup_stack_unbalanced(context: &str) -> String {
-    format!(
-        "cleanup stack unbalanced in `{}` lowering: the pushed cleanup \
-         frame was popped by the body emission — internal codegen invariant breach",
-        context
-    )
-}

@@ -153,6 +153,16 @@ non-draining walk — and `lifetime_slots`, whose `@llvm.lifetime.end` is
 best-effort on throw paths; both are cleared by the between-functions
 reset.
 
+The opposite imbalance is the one `assert_clean` cannot see, because it
+surfaces on the pop itself: a pop with no matching push, a scope removed one
+time too many. Every stack is therefore popped through a typed door on
+`ScopeStacks` (`pop_loop`, `pop_try_catch`, `pop_finally`, `pop_cleanup`,
+`pop_caught_exception_owner`), each returning `Result<Frame, CodegenError>` and
+raising an `Internal` error naming the stack and the lowering that closed it when
+the stack is empty. A bare `Vec::pop` would return `None` in silence, and the
+imbalance would read downstream as a fact that was never established rather than
+as a fault.
+
 - `loop_stack: Vec<LoopContext<'ctx>>` — break/continue targets. Each
   frame snapshots the `cleanup_stack` / `owned_ffi_strings` /
   `finally_stack` depths at loop entry (`cleanup_depth`,

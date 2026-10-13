@@ -13,7 +13,7 @@ use axle_codegen_kernel::ir::{Addr, Block, Int, Pointer};
 
 use super::block_cache_state::BlockCaches;
 use super::ProgramCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline::ChunkSlots;
 use crate::hir_codegen::optimization::lifetime::LifetimeSlot;
 use crate::hir_codegen::slot;
@@ -259,6 +259,14 @@ pub(crate) struct BindingState<'ctx> {
 /// [`Self::reset`]. The `assert_clean` invariant catches stack
 /// leaks across function boundaries — every push must have a
 /// matching pop, and `emit_body` exits with every stack empty.
+///
+/// The opposite imbalance — a pop with no matching push, a scope removed one
+/// time too many — has no `assert_clean` to catch it: it surfaces on the pop
+/// itself. Every pop therefore goes through a typed door (`pop_loop`,
+/// `pop_try_catch`, `pop_finally`, `pop_cleanup`, `pop_caught_exception_owner`)
+/// that names the stack in an `Internal` error rather than returning the bare
+/// `Vec::pop`'s silent `None` — a missing frame otherwise reads downstream as a
+/// fact that was never established, never as a fault.
 #[derive(Default)]
 pub(crate) struct ScopeStacks<'ctx> {
     /// Stack of loop contexts for `break` / `continue` resolution.
@@ -358,6 +366,62 @@ impl<'ctx> ScopeStacks<'ctx> {
             caught_exception_owners.len(),
         );
     }
+
+    /// Pop the innermost loop context. Pushed by
+    /// `ProgramCodegen::push_loop_context`, closed by both loop engines after
+    /// the body is lowered (`emit_body_and_latch`, `emit_range_body`).
+    pub(in crate::hir_codegen) fn pop_loop(&mut self) -> Result<LoopContext<'ctx>, CodegenError> {
+        pop_or_underflow(&mut self.loop_stack, "loop_stack", "loop body")
+    }
+
+    /// Pop the innermost try-scope. Pushed and closed by
+    /// `emit_try_body_with_scope`, which owns both sides of the pair.
+    pub(in crate::hir_codegen) fn pop_try_catch(&mut self) -> Result<TryScope<'ctx>, CodegenError> {
+        pop_or_underflow(&mut self.try_catch_stack, "try_catch_stack", "try body")
+    }
+
+    /// Pop the innermost `finally` frame. Pushed by `ActiveFinally::push` and
+    /// closed by `ActiveFinally::pop`, the two halves of one type-state pair.
+    pub(in crate::hir_codegen) fn pop_finally(
+        &mut self,
+    ) -> Result<axle_hir::HirBlock, CodegenError> {
+        pop_or_underflow(&mut self.finally_stack, "finally_stack", "finally block")
+    }
+
+    /// Pop the innermost cleanup frame. Pushed and closed by
+    /// `lower_synchronized`, which owns both sides of the pair.
+    pub(in crate::hir_codegen) fn pop_cleanup(
+        &mut self,
+    ) -> Result<Vec<Cleanup<'ctx>>, CodegenError> {
+        pop_or_underflow(
+            &mut self.cleanup_stack,
+            "cleanup_stack",
+            "synchronized block",
+        )
+    }
+
+    /// Pop the innermost caught-exception owner. Pushed and closed by
+    /// `emit_catch_handlers`, which owns both sides of the pair.
+    pub(in crate::hir_codegen) fn pop_caught_exception_owner(
+        &mut self,
+    ) -> Result<CaughtExceptionOwner<'ctx>, CodegenError> {
+        pop_or_underflow(
+            &mut self.caught_exception_owners,
+            "caught_exception_owners",
+            "catch handler",
+        )
+    }
+}
+
+/// The single door every scope-stack pop goes through: a pop that finds no
+/// frame is a scope removed one time too many — an internal fault the caller
+/// must surface, not the silent `None` a bare `Vec::pop` returns. `stack` names
+/// the `ScopeStacks` field and `context` the lowering that closed it, so the
+/// diagnostic says both which stack and where.
+fn pop_or_underflow<T>(frames: &mut Vec<T>, stack: &str, context: &str) -> Result<T, CodegenError> {
+    frames
+        .pop()
+        .ok_or_else(|| internal_err(msg::scope_stack_underflow(stack, context)))
 }
 
 /// Per-function ephemeral codegen state, split into three thematic
@@ -378,10 +442,51 @@ pub(crate) struct EmitState<'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::LOCAL_INDEX_NONE;
+    use axle_diagnostics::Span;
+    use axle_hir::HirBlock;
+
+    use super::{ScopeStacks, LOCAL_INDEX_NONE};
 
     // `DenseMap` lives behind `axle_codegen_kernel::caches`, which owns its
     // round-trip / grow / out-of-range unit tests.
+
+    /// The nominal path of a typed pop door: a frame that was pushed comes back.
+    /// `finally_stack` carries a plain `HirBlock`, so the door is exercised
+    /// without an LLVM context.
+    #[test]
+    fn test_pop_finally_returns_the_pushed_frame() {
+        let mut stacks = ScopeStacks::default();
+        stacks.finally_stack.push(HirBlock::empty(Span::dummy()));
+        let popped = stacks
+            .pop_finally()
+            .expect("a pushed finally frame must pop");
+        assert!(popped.stmts.is_empty());
+    }
+
+    /// The error path the entry exists for: a pop with no frame names the stack
+    /// it underflowed. Every door is asked on an empty stack, and the message —
+    /// not merely the failure — is what is asserted (CONV-033).
+    #[test]
+    fn test_pop_scope_stack_on_empty_reports_named_underflow() {
+        let mut stacks = ScopeStacks::default();
+        let empty = [
+            ("loop_stack", stacks.pop_loop().err()),
+            ("try_catch_stack", stacks.pop_try_catch().err()),
+            ("finally_stack", stacks.pop_finally().err()),
+            ("cleanup_stack", stacks.pop_cleanup().err()),
+            (
+                "caught_exception_owners",
+                stacks.pop_caught_exception_owner().err(),
+            ),
+        ];
+        for (stack, err) in empty {
+            let err = err.unwrap_or_else(|| panic!("popping `{stack}` on an empty stack"));
+            assert!(
+                err.to_string().contains(stack),
+                "the error must name the `{stack}` it underflowed; got: {err}"
+            );
+        }
+    }
 
     #[test]
     fn test_local_index_none_is_unreachable_position() {

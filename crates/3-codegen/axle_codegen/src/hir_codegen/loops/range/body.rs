@@ -59,7 +59,7 @@ pub(super) fn emit_range_body<'ctx, 'hir>(
         arena_finalizer_mark,
     );
     let body_result = lower_block(cg, plan.body);
-    cg.state.scopes.loop_stack.pop();
+    cg.state.scopes.pop_loop()?;
     body_result?;
 
     // Free this iteration's owned FFI strings before the back-edge, as break /

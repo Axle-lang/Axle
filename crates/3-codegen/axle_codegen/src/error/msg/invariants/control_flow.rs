@@ -1,11 +1,13 @@
 //! Invariants of the statement and expression forms that carry control:
-//! `if`, loops, `match` and its patterns, compound assignment, `inc`/`dec`.
+//! `if`, loops, `match` and its patterns, compound assignment, `inc`/`dec`,
+//! and the per-function scope stacks those constructs push and pop.
 //!
 //! Two kinds live here and read alike. Most are sema gates a program slipped
 //! past — `f &= g`, a float for-of range, an ordered comparison on pointers —
 //! where a diagnostic exists upstream and reaching codegen means it did not
 //! run. The rest are kernel contract breaches: an `if` that returned without
-//! closing its merge, an or-pattern with no branches.
+//! closing its merge, an or-pattern with no branches, a scope stack popped one
+//! time too many.
 //!
 //! Two of these constants are *runtime* panic text rather than a compiler
 //! error — the non-exhaustive `match` and the trait-dispatch default arm. They
@@ -125,3 +127,15 @@ pub const MATCH_OR_EMPTY_BRANCHES: &str = "or-pattern emitted with zero branches
 pub const CMP_POINTERS_ORDERED_UNSUPPORTED: &str =
     "ordered comparison on pointers reached codegen — sema's \
      `is_ordered` should reject this";
+
+/// A per-function scope stack on `ScopeStacks` was popped with no frame to
+/// return — a scope removed one time too many. `stack` names the field and
+/// `context` the lowering that closed it, so the diagnostic says both which
+/// stack and where. A bare `Vec::pop` would answer a silent `None` instead,
+/// leaving the imbalance to read downstream as a fact never established.
+pub fn scope_stack_underflow(stack: &str, context: &str) -> String {
+    format!(
+        "scope stack `{stack}` underflowed while closing the {context}: a pop \
+         found no frame — internal codegen invariant breach"
+    )
+}

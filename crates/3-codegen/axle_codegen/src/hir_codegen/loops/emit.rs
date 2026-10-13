@@ -144,7 +144,7 @@ pub(super) fn emit_body_and_latch<'ctx, 'hir>(
         arena_finalizer_mark,
     );
     let body_result = lower_block(cg, body);
-    cg.state.scopes.loop_stack.pop();
+    cg.state.scopes.pop_loop()?;
     body_result?;
 
     // End-of-iteration cleanups before the back-edge, exactly as `break` and

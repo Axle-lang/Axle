@@ -36,7 +36,7 @@ pub(in crate::hir_codegen) fn lower_try_catch<'ctx, 'hir>(
     // Popping before either of the two remaining paths lowers the body is what
     // keeps a `throw` / `return` inside `finally` bound for the OUTER
     // construct — see `finally`'s module docs.
-    let finally = active_finally.pop(cg);
+    let finally = active_finally.pop(cg)?;
 
     // No-catch-matched tail: the `finally` runs, then the pending exception
     // (held in the slots, not the thread-local) propagates.
