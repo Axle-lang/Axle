@@ -56,7 +56,7 @@ The deallocator is chosen statically: *sema decides, codegen transcribes*.
 
 Deallocator mismatches (freeing mmap with `libc::free`) are impossible by construction. The huge tier only triggers on constant counts, so `byte_size` is always a compile-time constant.
 
-### The mismatch in the other direction — `is_mmap_block`
+### The mismatch in the other direction — the mapping registry
 
 The size the caller hands back is not evidence of which allocator served the
 request. A huge *size* reaches `__axle_runtime_huge_free` holding a libc pointer
@@ -65,15 +65,28 @@ carry, is released at whatever total its header records; and an `mmap` that
 failed under memory pressure fell back to `libc::malloc` inside the alloc path
 itself. `munmap`ping such a block hands the kernel a length it never mapped.
 
-So the release side reads the **pointer**, not the size. `is_mmap_block(addr,
-size)` (`axle_runtime::memory`) is the single discriminator: a block is a
-mapping only when its size clears `HUGE_PAGE_MIN_BYTES` *and* its base is
-`HUGE_PAGE_MIN_BYTES`-aligned. Only `mmap_aligned` produces such a base — every
-libc pointer sits past the allocator's chunk header, a few bytes off a page
-boundary. Which way it errs: requiring both terms means the surviving mistake
-would be `libc::free`ing an `mmap` base found under the threshold, and the alloc
-path takes the `mmap` branch only at or above that same threshold, so no such
-block exists.
+The family is not a property of the pointer either: libc can serve a 2 MiB-sized
+block on a 2 MiB-aligned base, which no alignment test separates from a mapping.
+So the allocator records what it mapped — `axle_runtime::mmap_registry`, one
+entry per live block, base → mapped length — and the release asks it. A recorded
+base is `munmap`ped with the length it was mapped with; anything else is
+`libc::free`d. The record is what keeps a second release from `munmap`ping a
+region the kernel already unmapped.
+
+## Growing a buffer that may be a mapping
+
+The `realloc_idiom` rewrite deletes the explicit copy and free of a hand-grown
+buffer, so the allocation it leaves behind has to carry the old contents. A bare
+`libc::realloc` cannot do it: the buffer may be a mapping of this tier, whose
+base libc never issued, and `realloc` on it aborts (`realloc(): invalid
+pointer`) or corrupts the allocator's bookkeeping. Which tier a buffer holds at
+run time is not a stamp — a `T[]` slot may hold a libc buffer or a mapping
+depending on the size of the value last stored.
+
+So the grow is one runtime call, `__axle_runtime_buffer_realloc(base, new_size)`
+(`mem::malloc_array::emit_buffer_realloc`): `libc::realloc` when the base is
+libc's, allocate-copy-release through the registry when it is a mapping. A null
+base is a first growth and allocates.
 
 ## ABI symbols
 
@@ -82,6 +95,7 @@ block exists.
 | `__axle_runtime_huge_alloc` | `axle_runtime::memory` | `HUGE_ALLOC` |
 | `__axle_runtime_huge_calloc` | `axle_runtime::memory` | `HUGE_CALLOC` |
 | `__axle_runtime_huge_free` | `axle_runtime::memory` | `HUGE_FREE` |
+| `__axle_runtime_buffer_realloc` | `axle_runtime::memory` | `BUFFER_REALLOC` |
 
 All three symbols are declared in `axle_common::abi::symbol::*` (the role name `fn_name::HUGE_FREE` resolves to the symbol via `abi_resolver`). See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
 

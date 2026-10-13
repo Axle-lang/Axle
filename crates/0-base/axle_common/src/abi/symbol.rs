@@ -59,6 +59,10 @@ pub const STATS_FREE: &str = "__axle_stats_free";
 pub const STATS_HUGE_ALLOC: &str = "__axle_stats_huge_alloc";
 pub const STATS_HUGE_CALLOC: &str = "__axle_stats_huge_calloc";
 pub const STATS_HUGE_FREE: &str = "__axle_stats_huge_free";
+// An array buffer's grow is a runtime function too (`BUFFER_REALLOC`): the
+// `realloc` it performs happens inside the staticlib, so the libc `realloc`
+// redirect never sees it.
+pub const STATS_BUFFER_REALLOC: &str = "__axle_stats_buffer_realloc";
 
 // The string-buffer recycler is an allocator like any other: counting the libc
 // entries without it reports every one of its allocations as missing. An
@@ -116,12 +120,17 @@ pub const THROW: &str = "__axle_throw";
 pub const HUGE_ALLOC: &str = "__axle_runtime_huge_alloc";
 pub const HUGE_CALLOC: &str = "__axle_runtime_huge_calloc";
 /// Paired deallocator for `HUGE_ALLOC` / `HUGE_CALLOC`. Takes
-/// `(ptr, size)` and self-routes on the block: `munmap` for one the mmap path
-/// produced (`size >= HUGE_PAGE_MIN_BYTES` and a huge-page-aligned base), else
-/// `libc::free`, which also releases a libc block of a huge size.
-/// Codegen passes the exact original allocation byte size so the
-/// `munmap` length matches the `mmap`.
+/// `(ptr, size)` and self-routes on what the block **is** — the runtime
+/// recorded every mapping it made, so a mapping is `munmap`ped and anything
+/// else, including a libc block of a huge size, is `libc::free`d.
 pub const HUGE_FREE: &str = "__axle_runtime_huge_free";
+/// Grow of an array buffer: `(old_base, new_size) -> base`.
+///
+/// The `realloc_idiom` rewrite deletes the explicit copy and free, so the
+/// grown block has to keep the old contents. A bare `libc::realloc` cannot: the
+/// buffer may be a mapping of `HUGE_ALLOC`, whose base libc never issued. The
+/// runtime picks the door — `realloc`, or allocate-copy-release.
+pub const BUFFER_REALLOC: &str = "__axle_runtime_buffer_realloc";
 /// Re-export of the canonical huge-page threshold so call sites
 /// that pull in the ABI module can read it without touching
 /// `axle_common::limits` separately. Source of truth lives in

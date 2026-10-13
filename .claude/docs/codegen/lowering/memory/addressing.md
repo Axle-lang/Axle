@@ -196,11 +196,12 @@ is a separate question from how long the buffer is.
 
 **The `Header` load's `!invariant.load` is conditional.** The metadata claims the
 word at `ptr - 8` never changes, and `realloc_idiom` withdrew that: a stamped
-`HirReallocSource` makes codegen grow the block through `realloc`
-(`mem/malloc_array.rs`), which extends it **in place** whenever the allocator
-can and then rewrites the same header word. With the metadata attached, LLVM
-could answer a post-grow bounds guard from a pre-grow load — at an address
-`realloc` is entitled to have moved. So `mem/index/length.rs` attaches it only
+`HirReallocSource` makes codegen grow the block through
+`__axle_runtime_buffer_realloc` (`mem/malloc_array.rs`), which extends it **in
+place** whenever the allocator can and then rewrites the same header word — and
+moves it when it cannot, or when the buffer is one of the huge tier's mappings.
+With the metadata attached, LLVM could answer a post-grow bounds guard from a
+pre-grow load — at an address the grow is entitled to have moved. So `mem/index/length.rs` attaches it only
 while `read::program::array_header_is_write_once` holds, which reads
 `HirProgram::has_buffer_realloc` — the flag `realloc_idiom` raises when a stamp
 lands, not when the pass runs.
@@ -211,10 +212,10 @@ produced it. Which way that runs: one grow anywhere costs every length load its
 metadata, and never the reverse — the cost of the false negative is one reload
 per guard, the cost of a false positive is a read through a freed block.
 
-**A folded copy that was guarded keeps its guard.** When the copy a `realloc`
+**A folded copy that was guarded keeps its guard.** When the copy the grow
 replaces carried checked accesses, sema stamps `CopyBounds::Checked` on the
 `HirReallocSource`, and `mem/realloc_guard.rs` emits one comparison in front of
-the `realloc`: the count the loop ran to against the smaller of the old length
+the grow: the count the loop ran to against the smaller of the old length
 (0 for a null buffer, read through an always-loadable slot rather than the word
 before null) and the new count, aborting at that index as the loop would have.
 Codegen reads the stamp and the count sema proved stable; it decides neither.

@@ -135,19 +135,25 @@ once and a site that allocates three times per iteration are the same stamp.
 
 `axle build --alloc-stats` closes that. The build redirects the **linked**
 module's allocator declarations onto counting stand-ins in
-`axle_runtime::alloc_stats`, which print at exit. Nine entries, not four: the
-libc `malloc` / `calloc` / `realloc` / `free`, the huge tier's sized trio
-(`__axle_runtime_huge_alloc` / `_huge_calloc` / `_huge_free`), and the
-string-buffer recycler's pair (`axle_string_pool_alloc` /
-`axle_string_pool_free`) — the authoritative list is
+`axle_runtime::alloc_stats`, which print at exit. Ten allocator entries, not four:
+
+- the libc `malloc` / `calloc` / `realloc` / `free`;
+- the huge tier's sized trio (`__axle_runtime_huge_alloc` / `_huge_calloc` /
+  `_huge_free`);
+- the array-buffer grow (`__axle_runtime_buffer_realloc`), whose `realloc`
+  happens inside the staticlib;
+- the string-buffer recycler's pair (`axle_string_pool_alloc` /
+  `axle_string_pool_free`).
+
+The authoritative list is
 `axle_codegen::compiler::alloc_stats::ALLOC_STATS_REDIRECTS`, which a test holds
-complete. Each of the last two families was added because its absence was
+complete. Each of the last three families was added because its absence was
 *measured*, and an entry left out reads as a program that allocates less. The
 string pool counts as its own family rather than under `malloc` because it *is*
 the allocator for string buffers ([`../memory/runtime/block-cache.md`](../memory/runtime/block-cache.md)),
 and string buffers are the volume.
 
-A tenth row is in the table and is not an allocator: `__axle_exit`, swapped for
+An eleventh row is in the table and is not an allocator: `__axle_exit`, swapped for
 the entry that writes the tally. Deciding that at compile time is what lets the
 linker discard the reporter — and the formatting and panic path behind it —
 from a build that did not ask to be measured, so `--alloc-stats` off is

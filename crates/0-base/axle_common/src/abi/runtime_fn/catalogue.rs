@@ -40,13 +40,23 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
-    // The huge tier: `mmap` / `VirtualAlloc` behind the runtime, so the free
-    // takes back the size it was given — the mapping's length is not recorded
-    // in a header the way `malloc`'s is.
+    // The huge tier: `mmap` / `VirtualAlloc` behind the runtime. What decides
+    // `munmap` against `free` is the runtime's record of what it mapped; the
+    // size the free takes back is what the `--alloc-stats` shim counts as
+    // bytes released.
     RuntimeFnDef {
         axle_name: None,
         llvm_symbol: symbol::HUGE_ALLOC,
         params: &[ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    // The buffer grow that may face a mapping: `realloc` for a libc block,
+    // allocate-copy-release for one of the huge tier's. A bare `realloc` here
+    // would abort or corrupt the allocator on a mapping's base.
+    RuntimeFnDef {
+        axle_name: None,
+        llvm_symbol: symbol::BUFFER_REALLOC,
+        params: &[ParamTy::Ptr, ParamTy::I64],
         ret: ReturnTy::Ptr,
     },
     RuntimeFnDef {

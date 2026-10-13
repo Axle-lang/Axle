@@ -31,7 +31,7 @@ placement.**
 | `mem/recycle/shared_cache.rs` | the `Shared<T>` instance of the recycler | `axle_shared_cache_alloc` / `_free` |
 | `mem/recycle/string_cache.rs` | the string-buffer instance of the recycler | `axle_string_pool_alloc` / `_free` |
 | `concurrency/frame_pool.rs` | spawn-args and coroutine frames | `frame_pool::alloc` / `free` |
-| `mem/stats/alloc_stats.rs` | counting stand-ins, linked only under `--alloc-stats` | nine `__axle_stats_*` shims |
+| `mem/stats/alloc_stats.rs` | counting stand-ins, linked only under `--alloc-stats` | ten `__axle_stats_*` shims |
 
 ## `mem/arena/` — bump allocator, one per execution context
 
@@ -172,8 +172,8 @@ bounded by `BUCKET_CAP` per size per thread, returned at the thread's teardown.
 
 **Linked only when `axle build --alloc-stats` is on.**
 
-- nine `__axle_stats_*` shims — the libc four, the huge trio, the string-pool
-  pair;
+- ten `__axle_stats_*` shims — the libc four, the huge trio, the buffer grow,
+  the string-pool pair;
 - feeding five atomic counters plus a 32-band power-of-two histogram of
   requested sizes;
 - printed at exit as two fixed-shape lines. `report` always answers in a

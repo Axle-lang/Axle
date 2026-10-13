@@ -1,11 +1,11 @@
-//! The stamped `realloc` reaches emission.
+//! The stamped buffer grow reaches emission.
 //!
 //! `hir_passes::idioms::realloc_idiom` folds an allocation / copy / free into one
 //! stamped [`axle_hir::HirMallocArray::supersedes`], **deleting** the copy and
 //! the free on the strength of the allocator carrying the contents across. The
 //! two halves fail invisibly through each other: a stamp codegen never reads
 //! looks exactly like a shape sema never recognised, and both leave a program
-//! that compiles. What distinguishes them is whether `realloc` is in the module.
+//! that compiles. What distinguishes them is whether the buffer grow is in the module.
 //!
 //! That is not hypothetical. The recogniser once ran during the **stdlib build**,
 //! where the rewrite was baked into the serialised `generic_body` while the
@@ -23,19 +23,19 @@ const GROWTH: &str = "tests/samples/compile_pass/optimize/realloc_growth.axle";
 const PUBLISHED: &str = "tests/samples/compile_pass/optimize/realloc_growth_published.axle";
 const ARRAYLIST: &str = "tests/samples/compile_pass/stdlib/collections/arraylist_i64_fill_sum.axle";
 
-/// A hand-written grow must reach the allocator as one `realloc`, with the
+/// A hand-written grow must reach the allocator as one grow call, with the
 /// copy and the free it subsumes gone from the module.
 #[test]
-fn realloc_idiom_folds_a_hand_written_grow_into_one_realloc() {
+fn realloc_idiom_folds_a_hand_written_grow_into_one_call() {
     let ir = emit_ir(&workspace_root().join(GROWTH), OptLevel::O1).expect("O1 emit realloc growth");
 
     assert!(
-        ir.contains("@realloc"),
-        "the stamped allocation must grow the block through `realloc`:\n{ir}"
+        ir.contains("@__axle_runtime_buffer_realloc"),
+        "the stamped allocation must grow the block through the runtime grow call:\n{ir}"
     );
     assert!(
         !ir.contains("call void @free("),
-        "the free the fold subsumes must be gone — `realloc` releases the old \
+        "the free the fold subsumes must be gone — the grow releases the old \
          block itself, so keeping it is a double free:\n{ir}"
     );
 }
@@ -45,7 +45,7 @@ fn realloc_idiom_folds_a_hand_written_grow_into_one_realloc() {
 /// source — the release is a **reclaim the compiler splices in** ahead of the
 /// field store, so the fold has to subsume a free that nothing in the program
 /// text names. `realloc_growth_published.axle` already guards the run (a
-/// surviving reclaim frees a block `realloc` consumed, a dropped copy loses the
+/// surviving reclaim frees a block the grow consumed, a dropped copy loses the
 /// prefix); this pins the emitted shape, which is what distinguishes "the fold
 /// fired" from "the fold was never attempted and the scalar copy is simply
 /// correct".
@@ -55,12 +55,12 @@ fn realloc_idiom_folds_the_publish_a_temp_spelling() {
         emit_ir(&workspace_root().join(PUBLISHED), OptLevel::O1).expect("O1 emit published grow");
 
     assert!(
-        ir.contains("@realloc"),
-        "the publish-a-temp grow must reach the allocator as one `realloc`:\n{ir}"
+        ir.contains("@__axle_runtime_buffer_realloc"),
+        "the publish-a-temp grow must reach the allocator as one grow call:\n{ir}"
     );
     assert!(
         !ir.contains("call void @free("),
-        "the spliced reclaim must be gone — `realloc` releases the old block \
+        "the spliced reclaim must be gone — the grow releases the old block \
          itself, so keeping it is a double free:\n{ir}"
     );
 }
@@ -75,9 +75,9 @@ fn realloc_idiom_folds_a_carried_generic_container_body() {
         emit_ir(&workspace_root().join(ARRAYLIST), OptLevel::O1).expect("O1 emit arraylist fill");
 
     assert!(
-        ir.contains("@realloc"),
+        ir.contains("@__axle_runtime_buffer_realloc"),
         "`ArrayList<i64>.__growTo` arrives as a carried generic body and must be \
-         folded in this compile; no `realloc` means the idiom was either consumed \
+         folded in this compile; no grow call means the idiom was either consumed \
          at stdlib-build time or never recognised:\n{ir}"
     );
 }

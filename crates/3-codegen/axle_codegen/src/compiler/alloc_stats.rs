@@ -22,13 +22,13 @@ use axle_codegen_kernel::module::Module;
 ///   panic path behind it, from a build that did not ask to be measured.
 /// * **The libc four**, `free` included: the gap between allocations and frees
 ///   is itself a reading.
-/// * **The huge tier**, whose `libc::malloc` / `libc::free` happen inside the
-///   staticlib where no module-level redirect reaches them. Without these an
-///   array-heavy program reads as never freeing.
+/// * **The huge tier and the buffer grow**, whose `libc::malloc` / `libc::free` /
+///   `libc::realloc` happen inside the staticlib where no module-level redirect
+///   reaches them. Without these an array-heavy program reads as never freeing.
 /// * **The string-buffer recycler**, where a string buffer actually goes. An
 ///   allocation the compiler routed somewhere new is not one that stopped
 ///   happening.
-pub(crate) const ALLOC_STATS_REDIRECTS: [(&str, &str); 10] = [
+pub(crate) const ALLOC_STATS_REDIRECTS: [(&str, &str); 11] = [
     (symbol::EXIT, symbol::STATS_EXIT),
     (symbol::MALLOC, symbol::STATS_MALLOC),
     (symbol::CALLOC, symbol::STATS_CALLOC),
@@ -37,6 +37,7 @@ pub(crate) const ALLOC_STATS_REDIRECTS: [(&str, &str); 10] = [
     (symbol::HUGE_ALLOC, symbol::STATS_HUGE_ALLOC),
     (symbol::HUGE_CALLOC, symbol::STATS_HUGE_CALLOC),
     (symbol::HUGE_FREE, symbol::STATS_HUGE_FREE),
+    (symbol::BUFFER_REALLOC, symbol::STATS_BUFFER_REALLOC),
     (symbol::STRING_POOL_ALLOC, symbol::STATS_STRING_POOL_ALLOC),
     (symbol::STRING_POOL_FREE, symbol::STATS_STRING_POOL_FREE),
 ];
@@ -85,6 +86,7 @@ mod tests {
             symbol::HUGE_ALLOC,
             symbol::HUGE_CALLOC,
             symbol::HUGE_FREE,
+            symbol::BUFFER_REALLOC,
             symbol::STRING_POOL_ALLOC,
             symbol::STRING_POOL_FREE,
         ] {

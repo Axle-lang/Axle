@@ -2,10 +2,10 @@
 //! `!invariant.load`.
 //!
 //! The metadata says the word at that address never changes. `realloc_idiom`
-//! stamps allocations that grow a block through `realloc`, which extends it in
-//! place whenever the allocator can and rewrites exactly that word — so in a
-//! program holding one grow, LLVM may answer a post-grow bounds guard from a
-//! pre-grow load, at an address `realloc` is entitled to have moved.
+//! stamps allocations that grow a block through `__axle_runtime_buffer_realloc`,
+//! which extends it in place whenever the allocator can and rewrites exactly
+//! that word — so in a program holding one grow, LLVM may answer a post-grow
+//! bounds guard from a pre-grow load, at an address the grow may have moved.
 //!
 //! Both directions are the assertion, because each failure is invisible on its
 //! own. Withdrawn where it need not be, every counted loop over a plain array
@@ -69,8 +69,8 @@ fn test_a_program_that_grows_a_buffer_withdraws_the_invariance_claim() {
     // assertion below would hold over a program that simply never grows, which
     // is the other test.
     assert!(
-        ir.contains("@realloc("),
-        "{GROWS} must emit the `realloc` grow, or the withdrawal below is \
+        ir.contains("@__axle_runtime_buffer_realloc("),
+        "{GROWS} must emit the buffer grow, or the withdrawal below is \
          vacuous — IR:\n{ir}"
     );
     let claimed: Vec<&str> = length_loads(&ir)
@@ -79,7 +79,7 @@ fn test_a_program_that_grows_a_buffer_withdraws_the_invariance_claim() {
         .collect();
     assert!(
         claimed.is_empty(),
-        "a grow rewrites the length word in a block `realloc` may have moved, \
+        "a grow rewrites the length word in a block it may have moved, \
          so no length load in this program may claim the word never \
          changes — these do:\n{}",
         claimed.join("\n")

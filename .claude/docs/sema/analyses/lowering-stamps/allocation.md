@@ -74,7 +74,9 @@ belongs to the pass that creates the hazard
 ([`../../../codegen/lowering/memory/addressing.md`](../../../codegen/lowering/memory/addressing.md)).
 
 Codegen reads the field in `mem::malloc_array` and grows the block through
-libc `realloc` on the header base; ignoring it emits an allocation nothing
+`__axle_runtime_buffer_realloc` on the header base — a `realloc` for a libc
+block, an allocate-copy-release for one of the huge tier's mappings; ignoring it
+emits an allocation nothing
 fills, so this is the one stamp on this page a consumer may not skip. The
 fact recognised is *a buffer copied into another and then released* — growth,
 shrink-to-fit and compaction are instances; it is not keyed on a grow helper.

@@ -313,23 +313,22 @@ LLVM eliminates redundant checks (`if (b > 2)` when `b` is bool, e.g.).
 call argument (`CallEffect::arg_range`) and a `Div`/`Mod` operand
 (`HirArithBinary::div_facts`). They are **not** stamped as `!range`.
 
-Every range in this module is a *representation* invariant: it holds on
-every execution of the load, which is what `!range` asserts — LLVM is
-free to move a speculatable load and the metadata travels with it. A
-`ProvenRange` is the converged state of a forward, **flow-sensitive**
-abstract interpretation: it describes the value at one program point, on
-the paths that reach it. Hoisting a load above the branch that
-established such a bound turns a true interval into a false one, and a
-false `!range` is poison that folds every dependent path to
-`unreachable`. Those proofs are announced where they are established
-instead — `@llvm.assume` in `expr::args`, which is control-dependent by
-construction.
+- **Every range in this module is a representation invariant.** It holds on
+  every execution of the load, which is what `!range` asserts: LLVM is free to
+  move a speculatable load and the metadata travels with it.
+- **A `ProvenRange` is not.** It is the converged state of a forward,
+  **flow-sensitive** abstract interpretation, describing the value at one
+  program point, on the paths that reach it.
+- **Why that excludes `!range`.** Hoisting a load above the branch that
+  established such a bound turns a true interval into a false one, and a false
+  `!range` is poison that folds every dependent path to `unreachable`.
+- **Where those proofs are announced.** Where they are established, through
+  `@llvm.assume` in `expr::args`, which is control-dependent by construction.
 
-The vehicle that *would* carry a flow-sensitive bound soundly is LLVM
-19+'s `range(iN lo, iN hi)` **call-site parameter attribute**, which is
-scoped to the one call rather than to the value's definition. It is not
-reachable today: it is a ConstantRange attribute
-(`LLVMCreateConstantRangeAttribute`), and
+**The vehicle that would carry a flow-sensitive bound soundly** is LLVM 19+'s
+`range(iN lo, iN hi)` **call-site parameter attribute**, scoped to the one call
+rather than to the value's definition. It is not reachable: it is a
+ConstantRange attribute (`LLVMCreateConstantRangeAttribute`), and
 `axle_codegen_kernel::annotate::AttrKind` exposes no such kind.
 
 ## `!invariant.load`
@@ -337,13 +336,13 @@ reachable today: it is a ConstantRange attribute
 `optimization/metadata/invariant_md.rs` — on loads of immutable objects:
 - RTTI class_id (never mutated post-allocation)
 - Dynamic-array length header — but only in a program where no allocation
-  supersedes another (`HirProgram::has_buffer_realloc`). A `realloc` grow
-  (`mem/malloc_array.rs`) extends the block in place and rewrites the same header
-  word, so `mem/index/length.rs` gates the attach on
+  supersedes another (`HirProgram::has_buffer_realloc`). A grow
+  (`mem/malloc_array.rs`) extends the block in place when the allocator can and
+  rewrites the same header word, so `mem/index/length.rs` gates the attach on
   `read::program::array_header_is_write_once`. See
   [`../lowering/memory/addressing.md`](../lowering/memory/addressing.md).
-- Vtable entries (future, gated on virtual dispatch wired)
-- Immutable user fields (future, gated on a field non-reassignment +
+- Vtable entries (not emitted; gated on virtual dispatch being wired)
+- Immutable user fields (not emitted; gated on a field non-reassignment +
   no-aliased-write analysis stamping the load site — a field slot is
   writable through a `Deref` lvalue or an aliased pointer, so proving a
   field never observes a post-construction store needs an escape/alias

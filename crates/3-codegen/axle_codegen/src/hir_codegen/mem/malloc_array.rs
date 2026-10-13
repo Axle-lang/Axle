@@ -251,17 +251,22 @@ fn malloc_array_core_with<'ctx, 'hir>(
     Ok(handle.into())
 }
 
-/// Grow the block behind `old_user` to `total` bytes through libc `realloc`,
-/// returning the new **header base**.
+/// Grow the block behind `old_user` to `total` bytes, returning the new
+/// **header base**.
 ///
-/// `realloc` owns the whole `[ header | data ]` block, so it takes the header
-/// base — `old_user` walked back to `ARRAY_CAP_OFFSET` — and the header is
-/// rewritten by the caller exactly as on the fresh path. The old contents come
-/// across for free, which is the entire point: the recogniser deleted the copy
-/// on the strength of it.
+/// The grow is one runtime call — `__axle_runtime_buffer_realloc`, which the
+/// caller could not make itself: the buffer must be grown in place when it is
+/// libc's and copied into a fresh block when it is one of the huge tier's
+/// mappings, and which of the two it is depends on the platform and on the size
+/// actually stored, not on the tier sema stamped. A bare `libc::realloc` aborts
+/// on a mapping's base — `realloc(): invalid pointer` — which is the miscompile
+/// this helper exists to make unrepresentable.
 ///
-/// Only the `LibcMalloc` tier reaches here; the recogniser refuses every other,
-/// because no other tier's deallocator pairs with `realloc`.
+/// It owns the whole `[ header | data ]` block, so it takes the header base —
+/// `old_user` walked back to `ARRAY_CAP_OFFSET` — and the header is rewritten
+/// by the caller exactly as on the fresh path. The old contents come across,
+/// which is the entire point: the recogniser deleted the copy on the strength
+/// of it.
 fn emit_buffer_realloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     total: Int<'ctx>,
@@ -286,13 +291,8 @@ fn emit_buffer_realloc<'ctx, 'hir>(
         raw_base,
         labels::LL_REALLOC_OLD_BASE,
     )?;
-    let realloc = cg.declare_runtime(symbol::REALLOC)?;
-    cg.emit_checked_alloc(
-        realloc,
-        &CallArgs::new().and(old_base).and(total),
-        align,
-        None,
-    )
+    let grow = cg.declare_runtime(symbol::BUFFER_REALLOC)?;
+    cg.emit_checked_alloc(grow, &CallArgs::new().and(old_base).and(total), align, None)
 }
 
 /// Allocate the raw `[ header | data ]` buffer for the sema-stamped
