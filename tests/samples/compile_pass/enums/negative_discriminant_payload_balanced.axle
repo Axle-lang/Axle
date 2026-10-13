@@ -1,0 +1,75 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A payload-bearing enum whose owning variant carries a **negative**
+// discriminant (`Full = -1`). Sema bounds a discriminant by the backing's own
+// range (`limits::fits`), which a signed `i32` admits down to `-1` — so
+// `Full = -1` is a representable tag, not an upstream breach. Its bits must
+// round-trip on all three sides: `aggregates::enum_ctor` writes the tag through
+// `const_exact` at the backing width, `expr::match_enum` compares against the
+// equal backing-width pattern, and the scope-exit `DropEnumPayload`
+// (`stmt/drop_enum`) builds its switch case through the same door.
+//
+// The desync this guards against: build the drop case unsigned, or at a width
+// other than the backing's, and the switch misses `Full`. The `Shared<Guard>`
+// payload is then never dec'd — `Guard::drop()` never runs (the heap cell stays
+// 0), and the `Shared` object is never freed (the counters drift), so both the
+// exit code and the marker catch it. A desynchronised *match* tag would fall
+// through to `Empty` instead, which the exit code catches.
+//
+// After the inner scope the cell must read exactly 1.
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Guard {
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+    }
+    drop() {
+        unsafe {
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+enum Held : i32 {
+    Full(Shared<Guard>) = -1,
+    Empty,
+}
+
+fn peek(h : Held) : i32 {
+    return match h {
+        Held::Full(g) => 1,
+        Held::Empty => 0,
+    };
+}
+
+fn main() : i32 {
+    let mut cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let mut init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    {
+        let h : Held = Held::Full(new shared Guard(cell));
+        let tag : i32 = peek(h);
+        if (tag != 1) { return 3; } // match tag desynced: fell through to Empty
+    }
+
+    let mut seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+    if (seen == 0) { return 1; } // drop case missed Full: the Guard leaked
+    if (seen != 1) { return 2; } // doubled
+    return 0;
+}
