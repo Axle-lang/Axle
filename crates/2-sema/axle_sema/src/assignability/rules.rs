@@ -162,15 +162,20 @@ fn array_compatible_for_init(
 
 /// Whether a value of extent `from` may initialise a slot declared `to`.
 ///
-/// A `Dynamic` on either side is the interchange this context exists for. Two
-/// `Static` extents must agree instead: the slot is sized by the annotation
-/// while the value keeps its own `[N x T]`, and a store whose type differs from
-/// its address's is not expressible in LLVM.
+/// Two `Static` extents must agree — the value keeps its `[N x T]` while the
+/// slot is sized by the annotation, and a store whose type differs from its
+/// address's is not expressible in LLVM.
+///
+/// `Static → Dynamic` is the interchange this context exists for: the buffer
+/// gains the `[capacity | length]` header a `T[]` value is. The reverse is a
+/// pointer meeting inline storage, and it reached here only from a **place** —
+/// `promote_array_size` widens a declared `T[N]` binding first, so a binding
+/// never presents the pair.
 fn init_extents_compatible(from: ArraySize, to: ArraySize) -> bool {
     match (from, to) {
         (ArraySize::Static(from), ArraySize::Static(to)) => from == to,
         (ArraySize::Static(_), ArraySize::Dynamic) => true,
-        (ArraySize::Dynamic, ArraySize::Static(_)) => true,
+        (ArraySize::Dynamic, ArraySize::Static(_)) => false,
         (ArraySize::Dynamic, ArraySize::Dynamic) => true,
     }
 }

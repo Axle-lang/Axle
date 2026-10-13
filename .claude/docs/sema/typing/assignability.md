@@ -96,7 +96,21 @@ now asks the same question before wrapping.)
 `Array → Array` is admitted in **`VariableInit` only** (`rules.rs::array_compatible_for_init`), on two conditions:
 
 - **the two elements are identical.** An array is shared by pointer, so a wider element is a different GEP stride and indexing the slot reads out of bounds. Element *width* is not this rule's business — it is settled upstream, when the initialiser is lowered into the slot's element type, so `let a : i8[4] = i32[4](1)` is an `i8[4]` value by the time the rule sees it.
-- **two `Static` extents must be equal.** A `Dynamic` on either side is the interchange this context exists for: a `T[]` slot carries its extent in the `[ capacity | length ]` header its bounds check and `.length` read, so any static count may initialise one, and a `T[N]` slot may take a dynamic value. Two static extents have nothing to reconcile them — the slot is sized by its annotation while the value keeps its own `[N x T]` — so `let a : i32[8] = i32[4](42)` is refused with E0001 rather than reaching codegen as a store whose value and address have different types. A reassignment is answered by the same rule, `AssignContext::VariableInit` being the single init/reassign context.
+- **a `Dynamic` value needs a `Dynamic` slot, and two `Static` extents must be
+  equal.** A `T[]` slot carries its extent in the `[ capacity | length ]` header
+  its bounds check and `.length` read, so any static count may initialise one.
+  The reverse is not the slot's to grant: a `T[]` value is a pointer to such a
+  buffer, a `T[N]` slot is inline storage, and nothing coerces one into the
+  other. Only a **binding** can be re-shaped — `promote_array_size` widens a
+  declared `T[N]` binding that holds a dynamic buffer into `T[]`, and it runs
+  before this rule, so a binding never presents the pair. A **place** keeps its
+  storage: `self.m = malloc<u8>(128)` against an `m : u8[128]` field is E0001,
+  and so is a struct-literal field of static extent. Two static extents have
+  nothing to reconcile them either — the slot is sized by its annotation while
+  the value keeps its own `[N x T]` — so `let a : i32[8] = i32[4](42)` is refused
+  the same way, rather than reaching codegen as a store whose value and address
+  have different types. A reassignment is answered by the same rule,
+  `AssignContext::VariableInit` being the single init/reassign context.
 
 ### Dynamic-array decay (`as ptr`)
 
