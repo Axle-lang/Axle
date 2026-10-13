@@ -37,12 +37,12 @@
  * 128-bit OS-CSPRNG `@axle_hash_seed_lo/_hi` key (HashDoS-safe).
  * Load factor target 7/8 (hashbrown convention) ; the sum of `len` and
  * `tombstones` counts toward the trigger so a churning workload
- * doesn't degrade to O(n) probe chains. Rehash doubles the
- * capacity and re-inserts every live entry (tombstones are
- * dropped).
+ * doesn't degrade to O(n) probe chains. Rehash grows the capacity
+ * (unless live keys fill at most half of it, then it keeps it) and
+ * re-inserts every live entry (tombstones are dropped).
  *
- * Bit-twiddling on the SIMD match mask goes through `cttz_i32`
- * (compiler builtin → `@llvm.cttz.i32` → one `tzcnt` on x86).
+ * Bit-twiddling on the SIMD match mask goes through `cttz_i32` and
+ * `ctlz_i32` (compiler builtins → `@llvm.cttz.i32` / `@llvm.ctlz.i32`).
  */
 class HashMap<K, V> {
     meta       : i8[];
@@ -152,9 +152,15 @@ class HashMap<K, V> {
             // goes back to doubling, which recovers that exactly while keeping
             // the churn win, because a map that rehashes many times does most
             // of those rehashes while it is still small.
+            //
+            // Neither applies when tombstones, not live keys, tripped the trigger:
+            // a table at most half full of live keys needs its tombstones evicted,
+            // not more room, and growing it on every trigger is what makes a
+            // steady put/remove stream balloon without bound.
             let FAST_GROWTH_LIMIT : i64 = 65536;
             let mut factor : i64 = 2;
             if (self.cap < FAST_GROWTH_LIMIT) { factor = 4; }
+            if (self.len * 2 <= self.cap) { factor = 1; }
             self.__rehashInto(self.cap * factor);
         }
 
@@ -589,9 +595,37 @@ class HashMap<K, V> {
     }
 
     /**
-     * Delete by key. Marks the slot as a tombstone (0xFE) rather than
-     * empty so existing probe chains through it stay intact; the
-     * tombstone counter feeds the rehash trigger.
+     * Whether a probe may have run past `slot` while it was occupied, which
+     * is what forces a removed slot to stay a tombstone. A probe stops at
+     * the first group holding an EMPTY, so it ran through `slot` only if
+     * some 16-byte window containing `slot` held no EMPTY — that is, if the
+     * run of occupied bytes through `slot` reaches a whole group.
+     *
+     * @param slot  occupied slot about to be retired
+     */
+    fn __probeRunsThrough(self, slot : i64) : bool {
+        // GROUP_WIDTH = 16; CTRL_EMPTY = 0x80.
+        let groupWidth : i64 = 16;
+        let lanes : i32 = 16;
+        // A bit just past the lane mask, so an all-occupied group counts `lanes`.
+        let beyondLanes : i32 = 1 << lanes;
+        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
+
+        let emptyBefore : i32 = i8x16.load(self.meta, (slot - groupWidth) & self.mask)
+            .eq(emptyNeedle).movemask();
+        let emptyFrom : i32 = i8x16.load(self.meta, slot).eq(emptyNeedle).movemask();
+        // The mask is `lanes` wide inside an i32: its leading zeros past that
+        // width are the occupied bytes just before `slot`, its trailing zeros
+        // the occupied bytes from `slot` on.
+        let occupiedBefore : i32 = ctlz_i32(emptyBefore) - lanes;
+        let occupiedFrom : i32 = cttz_i32(emptyFrom | beyondLanes);
+        return occupiedBefore + occupiedFrom >= lanes;
+    }
+
+    /**
+     * Delete by key. Marks the slot as a tombstone (0xFE) when a probe
+     * chain may run through it, and as empty otherwise (no group window
+     * around it was full); only a tombstone feeds the rehash trigger.
      *
      * @param key  key to delete; matched by `==`, no-op when absent
      */
@@ -622,11 +656,16 @@ class HashMap<K, V> {
                 let lane : i64 = cttz_i32(matchMask) as i64;
                 let slot : i64 = (pos + lane) & self.mask;
                 if (self.keys[slot] == key) {
-                    self.meta[slot] = ctrlTombstone;
-                    if (slot < metaMirror) {
-                        self.meta[slot + self.cap] = ctrlTombstone;
+                    let mut retired : i8 = ctrlEmpty;
+                    if (self.__probeRunsThrough(slot)) {
+                        retired = ctrlTombstone;
+                        self.tombstones = self.tombstones + 1;
                     }
-                    // Retiring the slot is what releases the entry: a tombstone
+                    self.meta[slot] = retired;
+                    if (slot < metaMirror) {
+                        self.meta[slot + self.cap] = retired;
+                    }
+                    // Retiring the slot is what releases the entry: a retired
                     // byte has its MSB set and an h2 tag never does, so no probe
                     // reaches this slot again. Left in place the entry is freed
                     // only if the slot is reused, and lost if `__rehashInto` drops
@@ -639,7 +678,6 @@ class HashMap<K, V> {
                         releaseSlot(self.values, slot);
                     }
                     self.len = self.len - 1;
-                    self.tombstones = self.tombstones + 1;
                     return true;
                 }
                 matchMask = matchMask & (matchMask - 1);
