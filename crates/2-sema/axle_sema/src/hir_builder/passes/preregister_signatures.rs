@@ -7,7 +7,9 @@
 //! body. Without this, every recursive call would surface as
 //! `E0006 Wrong number of arguments`.
 
-use axle_ast::declaration::{ClassDecl, ClassMember, ExceptionDecl, FunctionDecl, Parameter};
+use axle_ast::declaration::{
+    ClassDecl, ClassMember, ExceptionDecl, FunctionDecl, Parameter, StructDecl,
+};
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunctionKind, HirParameter, HirType, ParamId};
@@ -293,6 +295,27 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
             let mut ctor_index = 0usize;
             for m in &c.members {
                 record_member(ctx, &c.name, self_class, span, m, &mut ctor_index);
+            }
+        });
+    }
+
+    /// A struct's methods take the record exactly as a class's do. Without
+    /// this hook they keep pass 1's placeholder — an empty parameter list — so
+    /// a sibling method lowered earlier sees arity `0` and reports E0006, and
+    /// the body only compiles once its callee happens to be declared above it.
+    fn on_struct(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        s: &StructDecl,
+        span: Span,
+    ) {
+        let self_class = ctx.naming.ids.lookup_type(&s.name);
+        let type_param_names: Vec<String> =
+            s.generic_params.iter().map(|p| p.name.clone()).collect();
+        ctx.with_type_param_scope(&type_param_names, |ctx| {
+            for m in &s.methods {
+                record_method(ctx, &s.name, self_class, span, m);
             }
         });
     }

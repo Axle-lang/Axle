@@ -1,48 +1,49 @@
-//! Pass 2.6 — order-independent method tables.
+//! Install every type's method table before any body is lowered.
 //!
-//! Pass 3 (`lower_declarations`) records a class's method table while lowering
-//! that class, immediately before its own bodies. A call written *above* the
-//! declaration it names therefore resolved against a table that did not exist
-//! yet, and `resolve_method`'s `None` reached the user as
-//! `E0015 Method \`m\` not found on type \`C\`` — a diagnostic that names the
-//! type it just resolved and denies the method beside it. It struck any use
-//! site above any declaration: a static body, an instance body, a free
-//! function; a static callee or an instance one.
-//!
-//! This pass installs every user class's table before any body lowers, so
-//! resolution is a question about the program rather than about the reading
-//! order. `class_def` still rebuilds and overwrites the same entries from the
-//! same walk ([`crate::hir_builder::type_def::class_methods`]) — the copy this
-//! pass installs only guarantees availability, exactly as
-//! [`super::field_layouts`] does for inherited fields.
-//!
-//! The walk runs [`Diagnostics::Silent`] here: it covers the same members on
-//! the same spans as pass 3, which owns those diagnostics.
+//! A call written **above** the declaration it names would otherwise find no
+//! table and be refused: `E0015 Method `m` not found on type `C`` for a class,
+//! whose signature the pre-pass had recorded but whose table appeared only
+//! while the class itself was lowered. The three bodies that declare methods —
+//! a class or exception, a struct, an enum — share one job here; each is asked
+//! through the builder its own lowering uses, so the table a call resolves
+//! against and the one pass 3 installs cannot differ.
 
+use axle_ast::declaration::DeclarationKind;
 use axle_ast::Program;
 
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::type_def::{class_methods, Diagnostics};
+use crate::hir_builder::type_def::{
+    build_enum_method_table, build_struct_method_table, class_methods, Diagnostics,
+};
 
-/// Install the method table of every user class and exception in `ast`.
+/// Install the method table of every user type in `ast` that declares methods.
 pub(in crate::hir_builder) fn preregister_method_tables(ctx: &mut LowerCtx, ast: &Program) {
-    // Collected before the loop: `class_methods` takes `&mut ctx`, and the
-    // declarations are borrowed from `ast`, which it does not touch.
-    let classes: Vec<_> = ast
-        .declarations
-        .iter()
-        .filter_map(|d| {
-            let body = d.class_body()?;
-            let id = ctx.naming.ids.lookup_type(body.name)?;
-            Some((id, body, d.span))
-        })
-        .collect();
-
-    for (id, decl, span) in classes {
-        let methods = class_methods(ctx, decl, span, Diagnostics::Silent);
-        ctx.naming
-            .sigs
-            .method_tables
-            .insert(id, methods.method_table);
+    for decl in &ast.declarations {
+        // Each body that declares methods is asked through the builder its own
+        // lowering uses, so the table a call resolves against and the one pass 3
+        // installs cannot differ. Every builder keys its entries on the type's
+        // id, so that is resolved first.
+        let entry = match &decl.kind {
+            DeclarationKind::Struct(s) => ctx
+                .naming
+                .ids
+                .lookup_type(&s.name)
+                .map(|id| (id, build_struct_method_table(ctx, id, s).1)),
+            DeclarationKind::Enum(e) => ctx
+                .naming
+                .ids
+                .lookup_type(&e.name)
+                .map(|id| (id, build_enum_method_table(ctx, id, e).1)),
+            // A class and an exception share the body grammar, so both are read
+            // through the one `ClassBody` view.
+            _ => decl.class_body().and_then(|body| {
+                let id = ctx.naming.ids.lookup_type(body.name)?;
+                let table = class_methods(ctx, body, decl.span, Diagnostics::Silent).method_table;
+                Some((id, table))
+            }),
+        };
+        if let Some((id, table)) = entry {
+            ctx.naming.sigs.method_tables.insert(id, table);
+        }
     }
 }

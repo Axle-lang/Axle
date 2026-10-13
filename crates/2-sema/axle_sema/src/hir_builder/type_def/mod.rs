@@ -31,8 +31,8 @@ use std::collections::HashSet;
 pub(in crate::hir_builder) use alias::alias_def;
 pub(in crate::hir_builder) use class::{class_body, class_def, exception_body, exception_def};
 pub(in crate::hir_builder) use class_methods::{class_methods, Diagnostics};
-pub(in crate::hir_builder) use enum_::enum_def;
-pub(in crate::hir_builder) use struct_::struct_def;
+pub(in crate::hir_builder) use enum_::{build_enum_method_table, enum_def};
+pub(in crate::hir_builder) use struct_::{build_struct_method_table, struct_def};
 pub(in crate::hir_builder) use trait_def::{
     lower_impl_self_bodies, resolve_impl_self_types, trait_def,
 };
