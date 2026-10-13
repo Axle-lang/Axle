@@ -28,9 +28,59 @@ under **Breaking**.
   constructor of its own still reaches its ancestor's, and `super(…)` resolves
   against the base's own set rather than only its first. This retires the
   workaround of exposing a second construction path as a `static fn`.
+- **`f32`, `char` and the unsigned integer widths have methods.** The receiver
+  gate admitted `string`, `i32`, `i64`, `f64` and `bool` only, so `n.abs()`
+  worked on `i32` and not on `u32`, `x.sqrt()` on `f64` and not on `f32`, and
+  `c.toI32()` did not exist — `Float` and `Char` were the facades existing to
+  fill exactly that hole. `f32` now carries the whole `f64` numeric surface, the
+  unsigned widths `min` / `max` / `toHex` / `toBin` / `toString`, and `char` its
+  conversions and classification. Deliberately absent: `abs` on an unsigned
+  width and `sqrt` on a `char`, which have no meaning to give a value. `Float`
+  and `Char` stay, for the producers (`Float::parse`, `Char::fromI32`) that have
+  no receiver to dispatch on.
 
 ### Breaking
 
+- **One C symbol, one binding per crate (`E0778`).** Two top-level
+  `@link(symbol = "strlen")` declarations with different signatures compiled
+  through sema and died in the linker, which met the second symbol under a
+  suffixed name and reported a symbol rather than a line. The second binding of
+  an uncatalogued symbol is now refused at its own declaration, whatever its
+  signature, with the first one labelled beside it. A catalogued symbol stays
+  the runtime catalogue's business (`E0764`), and the standard library keeps its
+  overloads, which share one mangled stem by design.
+- **The `volatile` field modifier is gone.** It was lexed and parsed and then
+  dropped on the floor: sema wrote `is_volatile: false` at every construction
+  site and nothing but the formatter ever read the flag, so a word promising an
+  effect on memory had none. `volatile` is an ordinary identifier now, as
+  `native` is since it was retired, and a source that still writes the modifier
+  is a parse error rather than a silent no-op. There is no replacement: the
+  atomics and `Shared<T>` are what order memory here.
+- **A derived constructor that never reaches a `super(...)` is now E0777, when
+  `super(…)` has no zero-argument constructor to name** — none on the nearest
+  ancestor that declares constructors, which is the set it resolves against. The
+  object is allocated zeroed and the inherited fields are written by the base's
+  constructor, so a path that completes without running one left them at `0` /
+  `null` — silently, and every later read of an inherited field read that zero.
+  The rule is proved per constructor over the same forward dataflow as E0740,
+  and a constructor that stores the inherited fields itself counts as reaching
+  them. An ancestor with a zero-argument constructor — or with none at all —
+  needs no call and is unaffected.
+- **`print` / `println` of a `struct`, an `enum`, a tuple or a fixed-size
+  `T[N]` is now E0775.** Those types have no rendering: the typed
+  `axle_printf_*` family knows the scalar and pointer shapes, so the call
+  reached codegen and stopped there with an internal error naming a `HirType`.
+  Sema now refuses it, naming the argument. A class instance still prints as its
+  address.
+- **A struct pattern with fields against a value-type `struct` is now E0776.**
+  The pattern reads each field through the scrutinee's address and a `struct`
+  value has none; sema admitted it and codegen stopped with an internal error.
+  A `class` / `exception` scrutinee — including one behind `T | null` — is
+  unaffected, and so is an empty pattern (`Vec2 {}`), which reads nothing.
+- **`println(bool)` prints `true` / `false`.** It printed `1` / `0` while
+  `bool.toString()` printed the words, so the shorter spelling of one value was
+  the wrong one. `print`, `println` and their `eprint` twins now render the same
+  two literals.
 - **A postfix `?` no longer propagates a failure.** It never did any work: the
   enclosing `!` error set is the contract, and a call whose failure that set
   lists rides the post-call unwind path whether or not the site is marked.
@@ -91,6 +141,31 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `Thread` entry's discarded result is released when it is a stdlib handle.**
+  A registry-backed class (`AtomicI32`, a stream) returns an `i64` index, so the
+  release the thunk runs for a `T[]` or a struct with a destructor did not cover
+  it and the slot leaked. The worker now calls the class's native `__release` —
+  the registry verb, not `free`. Shapes the proof does not cover (a tuple with
+  owned fields, an alias return, an entry reached through a trait slot, an
+  `async fn` entry) still leak, deliberately: a release on a result that may
+  still be its caller's would be a double free.
+- **A task nobody awaits no longer keeps its result alive.** A `Future<T>` local
+  that no path out of the frame reads — an early `return`, a `throw`, a handle
+  that dies with its scope — got no release at all. The frame's exit now
+  cancels the handle (`axle_coro_cancel`, the verb an expired `.timeout` already
+  used to abandon a task and free what it settled), so an abandoned task's result
+  is destroyed exactly once. A handle **any** path reads — awaited, stored,
+  returned, handed to a callee — is left to that owner: it leaks on a path that
+  abandons it rather than being freed under a surviving owner.
+- **A truncation that nothing proved no longer claims it cannot wrap.**
+  `ArrayList.size()` emits `trunc i64 … to i32` (was `trunc nsw i64 … to i32`):
+  the flag came from a stamp that read the accessor's
+  *declared* return width as proof the value fits, which nothing holds for
+  `ArrayList` — `len` is an `i64` and `add` grows it without a ceiling. `nsw` is
+  an assertion LLVM may exploit as undefined behaviour, so a program whose list
+  passed 2^31 elements could have been miscompiled; the width is no longer
+  claimed. `size()` and `get` / `set` keep their `i32` surface.
+
 - **A failed bounds check in a function that only reads is no longer dropped at
   `-O2` and `-O3`.** The optimiser treated such a function as one that always
   returns and deleted a call whose result went unused, trap included, so a
@@ -124,6 +199,78 @@ under **Breaking**.
   never had a compile-time RSS to show and every consumer read `0 KB` for it
   (the website's Compile RAM column among them). The compile series now carries
   the same user / system CPU split and peak resident set the run series does.
+
+- **A buffer grown by hand no longer calls `realloc` on a block that may be a
+  2 MiB mapping.** The `malloc` + copy + `free` idiom is folded into one grow,
+  and that grow was a bare `libc::realloc`. A `T[]` slot can hold either a libc
+  buffer or one of the huge tier's `mmap`ed blocks depending on the size of the
+  value last stored, and `realloc` on a mapping's base aborts
+  (`realloc(): invalid pointer`) or corrupts the allocator — a SIGSEGV on Linux.
+  The grow is now `__axle_runtime_buffer_realloc`, which reaches `libc::realloc`
+  only when the block is libc's and otherwise allocates, copies and releases.
+- **A huge-tier block is released by what it is, not by its alignment.**
+  `__axle_runtime_huge_free` decided between `munmap` and `free` on the
+  pointer's 2 MiB alignment, and a libc block of at least 2 MiB can land on such
+  a base: `munmap` then handed the kernel a length it never mapped. The
+  allocator now records every mapping it makes, and the release reads that.
+- **`??=` on a nullable of a value type compiles.** `slot ??= 5` on an
+  `i32 | null` stored the coalesce's non-nullable result into the tagged
+  `{ i1, i32 }` slot, which codegen reported as an internal error.
+- **A named refusal inside a lambda body is reported.** `?` outside a
+  propagation position earns a message naming the operator, but the lambda's
+  body is parsed under speculation, which discarded it: the author read
+  `expected ')', found ':'` pointing at the parameter list. A signposted
+  diagnostic now survives speculation.
+- **A `struct` method resolves wherever its `struct` is declared.** A method
+  declared below its caller was reported as an `E0006` arity error at the
+  call, because the signature pre-pass ran over classes and exceptions but not
+  over structs — only a class method resolved by name. Reordering the file is no
+  longer needed.
+- **Two boot analyses read the constructor sema resolved instead of the class's
+  first.** `address_taken` and `thread_locality` re-resolved a `spawn new C(…)`
+  by class name, so on a class with several constructors they described the
+  first one rather than the one the site runs.
+- **A `T[]` no longer reaches a `T[N]` place.** The extent rule admitted a
+  dynamic value into a static slot on the ground that "either may become the
+  local", which is true of a *binding* — `promote_array_size` widens a declared
+  `T[N]` holding a dynamic buffer into `T[]` before the rule runs — and false of
+  a **place**: a field, or a struct-literal field, keeps its inline storage and
+  cannot hold a pointer. `self.m = malloc<u8>(128)` against an `m : u8[128]`
+  field was an internal codegen error (or an IR-assembly invariant violation by
+  the other door); it is `E0001` now, naming the slot.
+- **`return` builds the extent the return type asks for.** The returned value
+  was lowered against no destination at all, so `return u8[128](5)` fell back to
+  the free shape of a repeat — a headerless buffer typed `HeapOwned(i32)` — and
+  the late check refused it (`expected u8[128], found i32*`). It goes through
+  the same door an initialiser does, against the return slot, so the count
+  decides: a `T[N]` return materialises the inline `[N x T]` and a `T[]` one the
+  headered buffer the caller's bounds check reads.
+- **A `u32` (or any unsigned) value widens into a float at a call.** The
+  widening a call argument gets was spelled out over the *signed* widths, so
+  every unsigned one fell through with no conversion at all: codegen lowered the
+  argument at its own type and the program stopped with an LLVM verification
+  error — or, once `const_fold` had turned the argument into a literal the
+  inliner grafted under the call's `f64` return type, with `Internal codegen
+  error: IntLiteral with non-integer HirType: F64`. The conversion now comes
+  from the classifier that already answers this for every other cast
+  (`coerce::cast_classify`), which derives the direction from the two widths
+  instead of listing the pairs — so `take(u)` with `u : u32` and
+  `fn take(v : f64)` compiles and converts with `uitofp`: `4000000000` arrives
+  as `4.0e9`, not `-294967296.0`.
+- **A class named like a prelude class is your class.** The prelude is injected
+  ahead of your declarations, so `class Console { … }` collided with the one the
+  compiler had already built and stopped with an internal error naming
+  `Console::run`. The prelude is a fallback now and no longer offers a name you
+  declare, so your class is what every reference means. A name the library
+  needs for its own definitions is the exception — `ProcessBuilder` names
+  `Process`, so `class Process` is `E0003` — and a name an explicit `use`
+  brought in still collides, as it should.
+- **Declaring a class under a name the library already holds reports one
+  error.** `use std::collections::HashMap;` beside a `class HashMap` earned the
+  E0003 it deserved *and* an internal error per member, because the refused
+  declaration still reserved its ids: the class's methods were filed under an id
+  the name no longer resolved to. The refusal is now taken as a whole, and
+  nothing is reserved for a declaration that cannot have its name.
 
 ## [0.17.0] - 2026-10-12
 
