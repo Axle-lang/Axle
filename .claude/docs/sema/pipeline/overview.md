@@ -178,8 +178,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    shared_weak_usage · loop_bounds_hoist                  │
 │    intrinsic_lowering · atomic_lowering · join_release     │
 │    thread_result_release · address_taken · nonneg_params   │
-│    length_narrowing · malloc_check_downgrade               │
-│    assume_utility · access_bytes · hash_key_usage          │
+│    malloc_check_downgrade · assume_utility · access_bytes  │
+│    hash_key_usage                                          │
 ├────────────────────────────────────────────────────────────┤
 │ 6. Debug invariants (assert_invariants, debug builds only) │
 │    program.assert_well_formed / assert_analyses_ran        │

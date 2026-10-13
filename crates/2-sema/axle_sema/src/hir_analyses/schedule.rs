@@ -400,12 +400,6 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             nonneg_params::run,
             requires = &["range", "address_taken"]
         )),
-        // A size accessor's truncation, bounded by its declared width.
-        optional(analysis!(
-            "length_narrowing",
-            length_narrowing::run,
-            requires = &["accessor_shape", "nonneg_params"]
-        )),
         // Drops an allocation's `count < 0` guard on a count proven non-negative.
         optional(analysis!(
             "malloc_check_downgrade",
@@ -512,7 +506,6 @@ mod tests {
         "thread_result_release",
         "address_taken",
         "nonneg_params",
-        "length_narrowing",
         "malloc_check_downgrade",
         "assume_utility",
         "access_bytes",

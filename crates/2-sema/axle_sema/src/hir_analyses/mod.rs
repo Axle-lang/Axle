@@ -69,7 +69,7 @@ pub(crate) use effects::{
     tail_expr, termination,
 };
 pub(crate) use layout::{access_bytes, field_inline, field_layout, hash_key_usage, rtti_layout};
-pub(crate) use length::{buf_count, field_len, len_source, length_narrowing};
+pub(crate) use length::{buf_count, field_len, len_source};
 pub(crate) use loops::{loop_bounds_hoist, loop_shape, loop_unroll, trip_count};
 pub(crate) use memory::{
     address_taken, alloc_routing, ctor_init, ffi_string_ownership, join_release, loop_arena_scope,

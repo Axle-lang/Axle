@@ -141,10 +141,10 @@ fn arg_slot(iv: Interval, proven: bool) -> ProvenRange {
 /// optimisation.
 ///
 /// That rewrite is scoped to **this pass's own verdict**. A witness proved from
-/// a width premise (`relational`'s container bound, `length_narrowing`'s
-/// accessor) is not something an interval round may refute: the interval domain
-/// routes every field read and call result to ⊤ by construction, so its silence
-/// about such a value carries no information at all. Clearing on that silence
+/// a width premise (`relational`'s container bound) is not something an interval
+/// round may refute: the interval domain routes every field read and call result
+/// to ⊤ by construction, so its silence about such a value carries no
+/// information at all. Clearing on that silence
 /// would make the stamp depend on which pass ran last, and `nonneg_params`
 /// re-runs the interpreter over a *subset* of bodies — so the answer would
 /// differ per function for no reason a reader could reconstruct.

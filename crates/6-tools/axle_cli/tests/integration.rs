@@ -294,6 +294,9 @@ mod byte_buffer_size_ir;
 #[path = "integration/narrowing_cast_nsw_ir.rs"]
 mod narrowing_cast_nsw_ir;
 
+#[path = "integration/arraylist_size_truncation_ir.rs"]
+mod arraylist_size_truncation_ir;
+
 #[path = "integration/vector_access_align_ir.rs"]
 mod vector_access_align_ir;
 

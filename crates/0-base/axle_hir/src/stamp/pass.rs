@@ -29,9 +29,6 @@ pub enum PassId {
     BufCount,
     /// `hir_analyses::index_signedness` — index non-negativity and signedness.
     IndexSignedness,
-    /// `hir_analyses::length_narrowing` — the width a container's own size
-    /// accessor commits to.
-    LengthNarrowing,
     /// `hir_analyses::bounds_dom` — the dominating-guard walk.
     BoundsDom,
     /// `hir_analyses::bounds_redundancy` — the redundant-guard elimination.
