@@ -1,0 +1,13 @@
+// EXPECT_ERROR: PARSE
+// A postfix `?` in a lambda body is refused by name. The body is parsed under
+// speculation, and the named refusal survives the rollback instead of being
+// replaced by the parenthesis branch's "expected `)`" at the parameter list.
+
+exception E { constructor(m : string) { super(m); } }
+
+fn g(x : i32) : i32 ! E { throw E("x"); }
+
+fn main() : i32 {
+    let f = (x : i32) => g(x)?;
+    return f(1);
+}

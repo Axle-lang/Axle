@@ -281,6 +281,26 @@ fn test_parse_type_first_function_rejected() {
     assert!(crate::parse(tokens).is_err());
 }
 
+#[test]
+fn test_parse_question_in_a_lambda_body_names_the_operator() {
+    // The lambda body is parsed under speculation; the refusal that names `?`
+    // must reach the author instead of the parenthesis branch's
+    // "expected `)`" about the parameter list.
+    let tokens = axle_lexer::tokenize("fn main() : i32 { let f = (x : i32) => g(x)?; return 0; }")
+        .expect("tokenize");
+    let errors = crate::parse(tokens).expect_err("`?` in propagation position is refused");
+    assert!(
+        errors.iter().any(|e| e.is_signposted()),
+        "the named refusal must survive the rollback, got {errors:?}"
+    );
+    assert!(
+        errors
+            .iter()
+            .all(|e| !e.to_string().contains("expected `)`")),
+        "no error may blame the parameter list, got {errors:?}"
+    );
+}
+
 // ============================================================================
 // SINGLE BRANCHING CONSTRUCT — `match` is the only cases form; no `switch`
 // ============================================================================
@@ -418,7 +438,7 @@ fn test_is_variable_decl_start_false_for_bare_call_expression() {
 
 #[test]
 fn test_expect_identifier_accepts_contextual_keywords_with_lexer_spelling() {
-    // `shared` / `ptr` / `volatile` / `new` / `self` double as identifiers
+    // `shared` / `ptr` / `new` / `self` double as identifiers
     // in the few grammar spots that allow it; the returned text must be
     // the exact lexer spelling, not a hand-typed copy that could drift.
     assert_eq!(
