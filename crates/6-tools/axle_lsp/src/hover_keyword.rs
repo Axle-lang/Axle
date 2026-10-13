@@ -118,7 +118,6 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     ("ptr", "A raw, unmanaged pointer tier — no ownership, no automatic free. Dereferencing one is only allowed inside `unsafe`."),
     ("malloc", "Allocates an uninitialised array on the heap: `malloc<T>(n)`. The caller owns the buffer and must `free` it."),
     ("free", "Releases a buffer obtained from `malloc`."),
-    ("volatile", "Marks a field whose loads / stores must not be reordered or elided by the optimiser (memory-mapped I/O, shared state)."),
     ("readonly", "Marks a field that may be assigned only in the constructor and never reassigned afterwards."),
     // — Control flow —
     ("if", "Conditional. The branch condition is a `bool`; `if (x != null)` additionally narrows a `Nullable<T>` to `T` inside the branch."),

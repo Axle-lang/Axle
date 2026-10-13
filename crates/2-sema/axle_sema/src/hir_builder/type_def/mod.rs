@@ -158,7 +158,6 @@ mod tests {
             visibility: Visibility::Public,
             is_shared: false,
             mutability: Mutability::Mutable,
-            is_volatile: false,
             is_readonly: false,
             default: None,
             span: sp(),

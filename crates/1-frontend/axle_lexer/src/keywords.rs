@@ -72,7 +72,6 @@ pub const KEYWORDS: &[&str] = &[
     "async",
     "await",
     "shared",
-    "volatile",
     "readonly",
     "synchronized",
     // Exceptions
@@ -167,7 +166,6 @@ mod tests {
             "malloc",
             "free",
             "ptr",
-            "volatile",
             "synchronized",
             "as",
             "is",

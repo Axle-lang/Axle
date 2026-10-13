@@ -171,7 +171,7 @@ impl Parser {
         }
     }
 
-    /// Parse a struct/class field: [visibility] [const] [volatile] name : [own|shared] type
+    /// Parse a struct/class field: [visibility] [const] name : [own|shared] type
     /// Shared by struct and class fields; both carry their annotations.
     pub(crate) fn parse_struct_field(
         &mut self,
@@ -220,13 +220,12 @@ impl Parser {
             visibility: mods.visibility,
             is_shared,
             mutability: mods.mutability,
-            is_volatile: mods.is_volatile,
             is_readonly: mods.is_readonly,
             default,
             span: field_start,
         })
     }
-    /// Parse a class field declaration: [visibility] [const] [volatile] name : type
+    /// Parse a class field declaration: [visibility] [const] name : type
     /// Wrapper around parse_struct_field with empty annotations.
     /// Parse `constructor(params) { body }`. A base constructor is
     /// invoked from inside the body with a `super(args);` statement (the

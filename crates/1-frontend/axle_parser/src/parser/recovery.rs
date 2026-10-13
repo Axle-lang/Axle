@@ -207,7 +207,6 @@ impl Parser {
                 | Token::Async
                 | Token::Const
                 | Token::Readonly
-                | Token::Volatile
                 | Token::At
                 | Token::Identifier(_)
         )

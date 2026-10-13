@@ -39,7 +39,6 @@ fn test_declaration_struct() {
         visibility: Visibility::Private,
         is_shared: false,
         mutability: Mutability::Mutable,
-        is_volatile: false,
         is_readonly: false,
         default: None,
         span: Span::new(0, 1),

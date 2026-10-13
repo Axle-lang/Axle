@@ -1,0 +1,12 @@
+// EXPECT_ERROR: PARSE
+// `volatile` is not a keyword — it names an ordinary identifier. In this
+// modifier position it is read as the field's own name, and the real name
+// that follows is then found where the `:` belongs. Re-adding the keyword
+// is what would let this declaration parse again, which is what this
+// sample refuses.
+struct Flags {
+    volatile ready : bool;
+}
+
+fn main() : void {
+}

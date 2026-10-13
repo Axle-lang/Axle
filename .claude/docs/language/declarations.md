@@ -5,7 +5,7 @@ The shape of a declaration: what order a file's items may appear in, the visibil
 ## Canonical declaration order
 
 ```
-[visibility] [static] [const] [readonly] [volatile] name : Type [= value]
+[visibility] [static] [const] [readonly] name : Type [= value]
 ```
 
 Example:
@@ -48,9 +48,8 @@ The rule, its module key and its exemptions are in
 | `pub` … `pub(crate)` … `pub(file)` … `pub(derived)` | **The visibility ladder** — `pub` optionally narrowed, never a `public` / `private` / `protected` keyword. On a top-level item, `pub` exports it **across the crate boundary** and its absence keeps it crate-private. On a class **member** — field or method alike — the rungs nest: the declaring class (a `struct`'s or `enum`'s: its file), `pub(derived)`, `pub(file)`, `pub(crate)`, `pub`. Sema enforces them at the one point each kind of access is built; the full rule, the module key and the exemptions are in [`sema/checks/visibility.md`](../sema/checks/visibility.md). See also [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
 | `static` | **Class-level, not per instance.** On a method: no receiver, called `Class::method(…)`. On a **class** field: one slot for the class, read as `Class::FIELD`, taking no space in any instance and no GEP offset. It requires a constant initialiser — nothing constructs a class-level slot per object, so there is no later moment at which it could be given a value — and that value is materialised at each use, so a static field is a class-scoped **constant**. A `struct` field and an `enum` variant refuse it at parse: a struct is a value with no class behind it, and a variant is not storage. Written after the visibility, like every other field modifier. |
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `self`); any other write is **E0004**. |
-| `const` | On a **field** (with `[static] [const] [readonly] [volatile]` above): a field-mutability marker. At **file scope**: a top-level constant. It is not a local-binding keyword — inside a body, write `let` (immutable) or `let mut`. See [Variable declarations](#variable-declarations). |
+| `const` | On a **field** (with `[static] [const] [readonly]` above): a field-mutability marker. At **file scope**: a top-level constant. It is not a local-binding keyword — inside a body, write `let` (immutable) or `let mut`. See [Variable declarations](#variable-declarations). |
 | `mut` | After a `let`: the binding is writable (`let mut x = 0;`). In a parameter list: the ownership prefix declaring a mutable borrow. One word on two channels — see [Variable declarations](#variable-declarations). |
-| `volatile` | (PARTIAL — not observed by codegen) |
 | `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`../memory/tiers/shared-refcount.md`](../memory/tiers/shared-refcount.md)) |
 | `async` | `async fn` only — the body is rewritten into a coroutine state machine; calling it mints `Future<T>`. See [`async fn`](#async-fn) below. |
 
@@ -62,10 +61,10 @@ These modifiers span **three orthogonal channels** — keep them distinct:
 2. **Sharing of a heap value** — the `Shared<T>` *type* (refcounted,
    cross-thread). It governs *aliasing/lifetime*, and is a type, not a prefix.
 3. **Writability of a binding/field** — `let` without `mut` (binding) and
-   `readonly` (field) reject post-init writes (E0004); `volatile` marks a
-   field's reads ordered. They govern *mutation*, not ownership or sharing —
-   which is why the `mut` of channel 1 and the `mut` of channel 3 can sit on
-   the same parameter without contradicting each other.
+   `readonly` (field) reject post-init writes (E0004). They govern *mutation*,
+   not ownership or sharing — which is why the `mut` of channel 1 and the
+   `mut` of channel 3 can sit on the same parameter without contradicting
+   each other.
 
 ### `async fn`
 

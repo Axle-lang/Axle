@@ -280,7 +280,6 @@ mod tests {
             kw::SUPER,
             kw::PTR,
             kw::SHARED,
-            kw::VOLATILE,
             kw::UNSAFE,
             kw::READONLY,
         ];

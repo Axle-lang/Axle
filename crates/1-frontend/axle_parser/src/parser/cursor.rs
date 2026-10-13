@@ -189,10 +189,6 @@ impl Parser {
                 self.advance();
                 Ok(kw::PTR.to_string())
             }
-            Token::Volatile => {
-                self.advance();
-                Ok(kw::VOLATILE.to_string())
-            }
             Token::New => {
                 self.advance();
                 Ok(kw::NEW.to_string())
@@ -262,15 +258,15 @@ impl Parser {
 
     /// Check if current token can start a variable declaration.
     ///
-    /// `let` and `const` are the two that *do*; the rest — `shared` /
-    /// `volatile`, a type token before an identifier, an identifier before an
+    /// `let` and `const` are the two that *do*; the rest — `shared`,
+    /// a type token before an identifier, an identifier before an
     /// identifier or a `<` — are the retired spellings, recognised here so the
     /// declaration parser can refuse each by name. Leaving them out would send
     /// them to the expression path, where `x : i32 = 0;` fails on the colon and
     /// the diagnostic names a token the author never wrote by mistake.
     pub fn is_variable_decl_start(&self) -> bool {
         match self.peek() {
-            Token::Let | Token::Const | Token::Shared | Token::Volatile => true,
+            Token::Let | Token::Const | Token::Shared => true,
             ref t if Self::is_type_token(t) => matches!(self.peek_ahead(1), Token::Identifier(_)),
             Token::Identifier(_) => match self.peek_ahead(1) {
                 Token::Identifier(_) => true, // retired `Type Name`

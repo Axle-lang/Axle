@@ -49,22 +49,20 @@ pub(crate) enum MemberProbe {
     },
 }
 
-/// Parsed field modifiers: visibility + mutability + the `readonly`
-/// (sema-enforced) and `volatile` (parsed, not yet enforced) flags.
-/// A named struct rather than a positional bool tuple (CONV-015).
+/// Parsed field modifiers: visibility + mutability + the `readonly` flag
+/// (sema-enforced). A named struct rather than a positional bool tuple
+/// (CONV-015).
 pub(crate) struct FieldModifiers {
     pub(crate) visibility: Visibility,
     pub(crate) mutability: Mutability,
-    pub(crate) is_volatile: bool,
     pub(crate) is_readonly: bool,
 }
 
 impl Parser {
-    /// Parse the mutability + `readonly` / `volatile` modifiers on a struct /
-    /// class field. `readonly` and `volatile` may appear in any order after
-    /// the optional `const`. Visibility is **not** read here: the member probe
-    /// consumed it before it could tell a field from a method, and re-reading
-    /// it would be a second place the ladder is spelled.
+    /// Parse the mutability + `readonly` modifier on a struct / class field.
+    /// `readonly` follows the optional `const`. Visibility is **not** read
+    /// here: the member probe consumed it before it could tell a field from a
+    /// method, and re-reading it would be a second place the ladder is spelled.
     pub(crate) fn parse_field_modifiers(
         &mut self,
         visibility: Visibility,
@@ -75,22 +73,11 @@ impl Parser {
             Mutability::Mutable
         };
 
-        let mut is_readonly = false;
-        let mut is_volatile = false;
-        loop {
-            if self.match_token(&Token::Readonly) {
-                is_readonly = true;
-            } else if self.match_token(&Token::Volatile) {
-                is_volatile = true;
-            } else {
-                break;
-            }
-        }
+        let is_readonly = self.match_token(&Token::Readonly);
 
         Ok(FieldModifiers {
             visibility,
             mutability,
-            is_volatile,
             is_readonly,
         })
     }

@@ -248,12 +248,11 @@ fn test_atomic_type_parsing_string() {
 }
 
 #[test]
-fn test_const_volatile_keywords() {
-    let source = "const volatile";
+fn test_const_keyword_lexes() {
+    let source = "const";
     let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
-    assert_eq!(tokens.len(), 3); // const + volatile + EOF
+    assert_eq!(tokens.len(), 2); // const + EOF
     assert!(matches!(tokens[0].token, Token::Const));
-    assert!(matches!(tokens[1].token, Token::Volatile));
 }
 
 // ============================================================================

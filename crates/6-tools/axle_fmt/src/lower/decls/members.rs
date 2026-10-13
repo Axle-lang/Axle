@@ -50,7 +50,7 @@ pub(super) fn constructor_doc(cx: &mut LowerCtx, c: &ConstructorDecl) -> Doc {
 /// this to a shared width across a run of sibling fields.
 ///
 /// The modifiers come out in the order the grammar reads them — `pub`, then
-/// `static`, then `const`, then `readonly` / `volatile` — so what is printed
+/// `static`, then `const`, then `readonly` — so what is printed
 /// re-parses as the same field. `static` is the one that changes what the
 /// field *is*: dropped, a class-level constant becomes a per-instance slot,
 /// and every `Class::FIELD` that named it stops resolving.
@@ -68,9 +68,6 @@ pub(super) fn field_prefix(f: &StructField) -> String {
     }
     if f.is_readonly {
         head.push_str("readonly ");
-    }
-    if f.is_volatile {
-        head.push_str("volatile ");
     }
     head.push_str(&f.name);
     head
