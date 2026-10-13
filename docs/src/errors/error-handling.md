@@ -18,7 +18,6 @@ Three spellings cover the whole surface:
 | You write | Meaning |
 |---|---|
 | `fn f() : R ! E` | `f` returns `R`, or fails with `E` (the **error set**) |
-| `expr?` | propagate `expr`'s failure to the enclosing `!` set |
 | `expr catch e { … }` / `try { } catch e : E { }` | handle a failure (inline, or as a block) |
 
 Think of it as the two failure shapes split across two spellings: a value

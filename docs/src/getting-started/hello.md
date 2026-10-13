@@ -130,11 +130,9 @@ the [Language tour](../language/tour.md) and
 
 ## Limitations
 
-- **`println` does not take a `struct` value.** A value-type `struct` has
-  no static type `println` knows how to print, and codegen stops with an
-  internal error rather than a diagnostic — a gap in the compiler, not a
-  designed refusal: sema accepts the call and codegen fails on it. Print
-  the fields — `p.x`, or a `toString` your class provides — instead.
+- **`println` does not take a `struct` value.** A value-type `struct` has no
+  text form, so the call is refused with `E0775` and names the argument.
+  Print the fields — `p.x`, or a `toString` your struct provides — instead.
 - **A class prints as its address.** `println(obj)` is a pointer, not a
   rendering; give the class a `toString` and print that when the address is
   not what you meant.
