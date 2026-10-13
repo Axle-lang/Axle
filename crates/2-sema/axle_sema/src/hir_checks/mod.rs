@@ -39,7 +39,7 @@ pub use ffi::{catalogued_import, extern_layout};
 pub use flow::{range_check, return_type};
 pub use ownership::closeable_check;
 pub use traits::{trait_conformance, trait_field_gate, value_trait_use};
-pub use types::{aggregate_equality, enum_payload, nullable_repr};
+pub use types::{aggregate_equality, enum_payload, nullable_repr, print_args};
 
 pub(crate) use traits::trait_handle_dispatch;
 

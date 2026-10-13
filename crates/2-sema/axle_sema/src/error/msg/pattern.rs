@@ -51,6 +51,12 @@ pub const STRUCT_TYPE_MISMATCH: &str = "struct pattern type mismatch";
 /// on the resolved class.
 pub const STRUCT_UNKNOWN_FIELD: &str = "struct pattern with unknown field";
 
+/// `Class { field: … }` against a value-type scrutinee, which has no address
+/// for the pattern to read its fields through. Surfaced as a typed E0776
+/// first; the `Unsupported` payload is a defence-in-depth tag in case the
+/// diagnostic is suppressed.
+pub const STRUCT_SCRUTINEE_IS_A_VALUE: &str = "struct pattern over a value scrutinee";
+
 /// `a | Binding(x) | b` — or-pattern branches can't introduce
 /// bindings (would need every branch to bind the same set of
 /// names with matching types; not in scope for the MVP).

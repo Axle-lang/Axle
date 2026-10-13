@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0776
+// E0776: a struct pattern reads its fields through the scrutinee's address.
+//
+// A value-type scrutinee is refused in sema; codegen has no shape for it. The
+// empty pattern stays legal — it reads no field, so it needs no
+// address.
+struct P {
+    x : i32,
+    y : i32,
+}
+
+fn main() : i32 {
+    let p = P { x: 1, y: 2 };
+    match p {
+        P { x: n, y: _ } => {
+            return n;
+        }
+    }
+}

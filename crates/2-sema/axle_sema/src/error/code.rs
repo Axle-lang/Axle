@@ -631,6 +631,26 @@ pub enum ErrorCode {
     /// picking one by declaration order, which would run a constructor the
     /// source never selected. Raised by `hir_builder::expr::mem::ctor_check`.
     E0774,
+    /// `print` / `println` (or an `eprint` twin) of a value whose type has no
+    /// rendering: a value-type `struct` / `enum`, a fixed-size array, a tuple,
+    /// a function. Each reaches the typed `axle_printf_*` family, which knows
+    /// only the scalar and pointer shapes; refused at the call rather than
+    /// left to codegen, whose only answer is an internal error on a program
+    /// sema accepted. Hint: print the fields, or print the result of a
+    /// `toString()` method you define.
+    E0775,
+    /// A struct pattern (`Name { … }`) facing a scrutinee that is not a
+    /// pointer — a value-type `struct`. The pattern reads each field through
+    /// the scrutinee's address, so a value has nothing for it to read; refused
+    /// rather than left to codegen, whose only answer is an internal error.
+    /// Hint: read the fields directly.
+    E0776,
+    /// A derived constructor can complete without reaching any `super(...)`,
+    /// and no ancestor it could name declares a zero-argument one. The object is
+    /// allocated zeroed, so the inherited half keeps those zero bytes and every
+    /// inherited field reads as `0` / `null` — silently. Hint: call `super(…)`
+    /// on every completing path.
+    E0777,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -672,7 +692,7 @@ error_code_wire!(
     E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740,
     E0741, E0742, E0743, E0744, E0745, E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753,
     E0754, E0755, E0756, E0757, E0758, E0759, E0760, E0761, E0762, E0763, E0764, E0765, E0766,
-    E0767, E0769, E0770, E0771, E0772, E0773, E0774,
+    E0767, E0769, E0770, E0771, E0772, E0773, E0774, E0775, E0776, E0777,
 );
 
 impl fmt::Display for ErrorCode {

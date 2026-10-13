@@ -106,58 +106,92 @@ unreachable.
   that binds every value, so every later arm would be mis-flagged
   unreachable and the match wrongly judged exhaustive.
 
-Otherwise:
+Otherwise, by pattern kind:
 
-- **Literals** — `int` / `bool` / `char` map to the matching literal
-  pattern; `null` maps to `NullLiteral` only against a `Nullable<T>` (or
-  already-`Error`) scrutinee — on a non-nullable scrutinee it is dead code,
-  rejected with E0001 (`null_pattern_on_non_nullable`). A `float` literal
-  maps to `Unsupported`.
-- **String literal** — interned to a `StringId` and paired with
+#### Literal
+
+- `int` / `bool` / `char` map to the matching literal pattern.
+- `null` maps to `NullLiteral` only against a `Nullable<T>` (or
+  already-`Error`) scrutinee. On a non-nullable scrutinee it is dead code,
+  rejected with E0001 (`null_pattern_on_non_nullable`).
+- A `float` literal maps to `Unsupported`.
+
+#### String
+
+- The literal is interned to a `StringId` and paired with
   `scrutinee_nullable`, read off the scrutinee's type by
   `string_scrutinee_nullability`: `string` answers `false`,
   `string | null` answers `true`, anything else fires E0001
-  (`string_pattern_on_non_string`). The flag is stamped rather than
-  re-derived because codegen's `pattern_matches` receives the scrutinee
-  as an untyped value — and for a sub-pattern nested in a struct field it
-  could not recover the field's type at all. `__stringEquals` dereferences
-  both operands, so a `string | null` reaching it unguarded is a crash,
-  not a wrong answer (CONV-001). A `const string` named in pattern position
-  carries the same stamp for the same reason: it compares by content
-  through the same call, and the operand that call dereferences is the
-  scrutinee, about which the const's own type says nothing.
-- **Variant** (`convert_variant_pattern`, in `pattern_variant.rs`) — resolves against the
-  **scrutinee's** enum, which is the source of truth for the tag: a
-  qualified `Enum::` prefix only names the enum, and only the final segment
-  selects the variant. The stamped `discriminant` is the enum's own tag
-  value so it always matches what codegen compares. A binding list must
-  match the variant's field count (nullary binds nothing; `Some(x)` binds
-  one); a mismatch or an unknown variant fires a typed diagnostic and
-  yields `Unsupported`. Payload binders are declared as locals at their
-  field types by `bind_payload_locals`, which `zip`s each binder name to
-  the variant's field type and returns `(field_index, local)` pairs — the
-  index codegen GEPs to load the payload.
-- **Or** (`convert_or_pattern`) — each branch is lowered independently
-  against the same scrutinee type; a branch that introduces **any** binding
-  is rejected (see below).
-- **Struct** (`convert_struct_pattern`) — resolves the named type through
-  the `IdTable`, requires the scrutinee to peel to the same class id (a
-  static mismatch can never match — hard error, no runtime RTTI check), and
-  lowers each listed field's sub-pattern at that field's type. Unlisted
-  fields are implicit wildcards.
-- **Range** (`convert_range_pattern`) — both bounds are arbitrary HIR
-  expressions (literals, named constants, locals), so codegen evaluates
-  them at the match site. Codegen emits two `icmp`s over the *scrutinee's*
-  integer type, so all three of scrutinee, `lo` and `hi` must lower to an
-  integer or a `char`; each is checked and each raises a typed diagnostic
-  (`range_pattern_on_non_integer`, `range_pattern_bound_not_integer`, both
-  E0001) before yielding `Unsupported`. Float is excluded deliberately: it
-  is numeric and ordered, so it reads as a legitimate bound and lowers to
-  an `IntRange` codegen cannot materialise — an internal error at build
-  time on a program sema accepted. The two bounds must also agree in kind:
-  `char` and the integer types both lower to `i32`, so `'a'..9` would emit
-  a comparison that runs and means nothing, and this is the only place
-  that can see it (E0001, `range_pattern_bound_mismatch`).
+  (`string_pattern_on_non_string`).
+- The flag is stamped rather than re-derived because codegen's
+  `pattern_matches` receives the scrutinee as an untyped value, and for a
+  sub-pattern nested in a struct field it could not recover the field's type
+  at all.
+- `__stringEquals` dereferences both operands, so a `string | null` reaching
+  it unguarded is a crash, not a wrong answer (CONV-001).
+- A `const string` named in pattern position carries the same stamp for the
+  same reason: it compares by content through the same call, and the operand
+  that call dereferences is the scrutinee, about which the const's own type
+  says nothing.
+
+#### Variant
+
+`convert_variant_pattern`, in `pattern_variant.rs`.
+
+- **Resolution.** It resolves against the **scrutinee's** enum, which is the
+  source of truth for the tag. A qualified `Enum::` prefix only names the
+  enum, and only the final segment selects the variant. The stamped
+  `discriminant` is the enum's own tag value, so it always matches what
+  codegen compares.
+- **Binding list.** It must match the variant's field count (nullary binds
+  nothing; `Some(x)` binds one). A mismatch or an unknown variant fires a
+  typed diagnostic and yields `Unsupported`.
+- **Payload binders.** `bind_payload_locals` declares them as locals at their
+  field types: it `zip`s each binder name to the variant's field type and
+  returns `(field_index, local)` pairs, the index codegen GEPs to load the
+  payload.
+
+#### Or
+
+`convert_or_pattern`: each branch is lowered independently against the same
+scrutinee type. A branch that introduces **any** binding is rejected (see
+below).
+
+#### Struct
+
+`convert_struct_pattern`.
+
+- **Resolution.** It resolves the named type through the `IdTable` and
+  requires the scrutinee to peel to the same class id (a static mismatch can
+  never match: hard error, no runtime RTTI check). It lowers each listed
+  field's sub-pattern at that field's type. Unlisted fields are implicit
+  wildcards.
+- **Field reads need an address (E0776).** A listed field is read through the
+  scrutinee's **address**, so a non-empty pattern needs a pointer-represented
+  scrutinee: `HirProgram::is_pointer_represented`, which is false for a
+  value-type `struct` and for the tagged `{ i1, T }` pair a nullable of one
+  lowers to. A non-empty pattern on a value scrutinee is E0776.
+- **Empty pattern.** An empty field list reads nothing and needs no address,
+  so `Vec2 {}` stays legal on a value.
+
+#### Range
+
+`convert_range_pattern`.
+
+- Both bounds are arbitrary HIR expressions (literals, named constants,
+  locals), so codegen evaluates them at the match site.
+- Codegen emits two `icmp`s over the *scrutinee's* integer type, so all three
+  of scrutinee, `lo` and `hi` must lower to an integer or a `char`. Each is
+  checked and each raises a typed diagnostic (`range_pattern_on_non_integer`,
+  `range_pattern_bound_not_integer`, both E0001) before yielding
+  `Unsupported`.
+- Float is excluded deliberately: it is numeric and ordered, so it reads as a
+  legitimate bound and lowers to an `IntRange` codegen cannot materialise, an
+  internal error at build time on a program sema accepted.
+- The two bounds must also agree in kind: `char` and the integer types both
+  lower to `i32`, so `'a'..9` would emit a comparison that runs and means
+  nothing. This is the only place that can see it (E0001,
+  `range_pattern_bound_mismatch`).
 
 ### `pattern_binds` and the or-pattern binding ban
 

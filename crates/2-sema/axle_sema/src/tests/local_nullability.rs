@@ -274,7 +274,7 @@ fn test_local_nullability_cast_of_element_bound_local_is_maybe_null() {
          }\n\
          class Dog : Animal {\n\
              barks : i32;\n\
-             constructor(barks : i32) { self.barks = barks; }\n\
+             constructor(barks : i32) { super(4); self.barks = barks; }\n\
          }\n\
          fn cast_case(dogs : Shared<Dog>[]) : i32 {\n\
              let d : Shared<Dog> = dogs[0];\n\

@@ -25,6 +25,7 @@ class Dog : Animal {
     barks : i32;
 
     constructor(b : i32) {
+        super(4);
         self.barks = b;
     }
 }

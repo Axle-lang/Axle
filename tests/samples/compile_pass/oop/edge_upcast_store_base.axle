@@ -20,6 +20,7 @@ class Dog : Animal {
     barks : i32;
 
     constructor(barks : i32) {
+        super(4);
         self.barks = barks;
     }
 }
@@ -28,7 +29,8 @@ fn main() : i32 {
     let d : Dog = new Dog(2);
     // Upcast Dog -> Animal: accepted, lowered as a pointer pass-through.
     let a : Animal = d as Animal;
-    // Exercise the inherited-field load path through the base pointer.
-    let _ = a.legs;
+    // The inherited field read through the base pointer is the one the
+    // base constructor wrote.
+    if (a.legs != 4) { return 1; }
     return 0;
 }

@@ -11,14 +11,46 @@ use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, 
 use super::fields::RequiredField;
 use crate::error::SemanticError;
 
+/// The forward dataflow state at one program point: the required fields proven
+/// assigned, and whether a `super(...)` has run.
+///
+/// One state and not two walks: a `super(...)` sits inside the same `if` /
+/// loop / `try` arms a field store does, so the two facts have to be joined at
+/// the same sites by the same rule.
+#[derive(Clone)]
+struct State {
+    assigned: HashSet<u32>,
+    super_called: bool,
+}
+
+/// What a constructor owes when it completes, both halves of it.
+///
+/// They travel together — the walk establishes both in one pass, over the same
+/// arms — and neither is derivable from the other, so they are read once per
+/// constructor and carried as one value.
+pub(super) struct CtorRules<'a> {
+    /// The class's own non-nullable heap fields (E0740).
+    pub(super) required: &'a [RequiredField],
+    /// The base class's name when the inherited half must not be left at zero —
+    /// the base chain declares no zero-argument constructor, so a completing
+    /// path that neither calls `super(...)` nor writes the inherited fields
+    /// itself leaves them at zero.
+    pub(super) super_required: Option<&'a str>,
+    /// The inherited fields' layout indices: the half of the evidence
+    /// `super_required` accepts in place of a `super(...)`, since a constructor
+    /// may initialise them itself.
+    pub(super) inherited: &'a [u32],
+}
+
 /// Forward field definite-assignment dataflow. `assigned` is the set of
 /// required field indices proven assigned on every path to the current point.
 pub(super) struct CtorFieldInit<'a> {
     class: TypeId,
     class_name: String,
-    required: &'a [RequiredField],
-    assigned: HashSet<u32>,
+    rules: CtorRules<'a>,
+    state: State,
     reported: HashSet<u32>,
+    super_reported: bool,
     errors: &'a mut Vec<SemanticError>,
 }
 
@@ -28,15 +60,19 @@ impl<'a> CtorFieldInit<'a> {
     pub(super) fn new(
         class: TypeId,
         class_name: String,
-        required: &'a [RequiredField],
+        rules: CtorRules<'a>,
         errors: &'a mut Vec<SemanticError>,
     ) -> Self {
         Self {
             class,
             class_name,
-            required,
-            assigned: HashSet::new(),
+            rules,
+            state: State {
+                assigned: HashSet::new(),
+                super_called: false,
+            },
             reported: HashSet::new(),
+            super_reported: false,
             errors,
         }
     }
@@ -45,8 +81,8 @@ impl<'a> CtorFieldInit<'a> {
     /// (`return` / fall-through). `span` points at the exit. Reported once per
     /// field so one constructor doesn't rain a diagnostic per exit.
     pub(super) fn report_missing(&mut self, span: axle_diagnostics::Span) {
-        for rf in self.required {
-            if !self.assigned.contains(&rf.index) && self.reported.insert(rf.index) {
+        for rf in self.rules.required {
+            if !self.state.assigned.contains(&rf.index) && self.reported.insert(rf.index) {
                 self.errors
                     .push(SemanticError::ctor_field_maybe_uninitialized(
                         &self.class_name,
@@ -56,9 +92,30 @@ impl<'a> CtorFieldInit<'a> {
                     ));
             }
         }
+        if let Some(base) = self.rules.super_required {
+            let inherited_written = self
+                .rules
+                .inherited
+                .iter()
+                .all(|index| self.state.assigned.contains(index));
+            if !self.state.super_called && !inherited_written && !self.super_reported {
+                self.super_reported = true;
+                self.errors.push(SemanticError::ctor_missing_super_call(
+                    &self.class_name,
+                    base,
+                    span,
+                ));
+            }
+        }
     }
 
-    /// Mark the field written by `self.<index> = …` on this class.
+    /// Mark the field written by `self.<index> = …`.
+    ///
+    /// A required field is one of this class's own; an inherited one counts
+    /// too — a derived constructor may initialise the base half itself
+    /// instead of calling `super(...)`, which is exactly what the synthesised
+    /// constructor of a stdlib class does. The origin is not consulted for the
+    /// inherited half: the store is written on `self` either way.
     fn mark_self_field_write(&mut self, target: &HirLValue) {
         if let HirLValue::Field {
             receiver,
@@ -67,29 +124,38 @@ impl<'a> CtorFieldInit<'a> {
             ..
         } = target
         {
-            if *origin == self.class && matches!(receiver.kind, HirExprKind::SelfExpr) {
-                self.assigned.insert(*index);
+            if !matches!(receiver.kind, HirExprKind::SelfExpr) {
+                return;
+            }
+            if *origin == self.class || self.rules.inherited.contains(index) {
+                self.state.assigned.insert(*index);
             }
         }
     }
 
-    /// Run `body` over a clone of `assigned`, returning the arm's post-state
-    /// and leaving `self.assigned` untouched for the sibling arm.
-    fn run_branch(&mut self, body: impl FnOnce(&mut Self)) -> HashSet<u32> {
-        let saved = self.assigned.clone();
+    /// Run `body` over a clone of the state, returning the arm's post-state
+    /// and leaving `self.state` untouched for the sibling arm.
+    fn run_branch(&mut self, body: impl FnOnce(&mut Self)) -> State {
+        let saved = self.state.clone();
         body(self);
-        mem::replace(&mut self.assigned, saved)
+        mem::replace(&mut self.state, saved)
     }
 
-    /// A field is assigned after a merge only when every surviving arm
-    /// assigned it (intersection); a diverging arm contributes nothing.
-    fn join(&mut self, survivors: Vec<HashSet<u32>>) {
+    /// A fact survives a merge only when every surviving arm established it:
+    /// fields intersect, `super_called` is the conjunction. A diverging arm
+    /// contributes nothing.
+    fn join(&mut self, survivors: Vec<State>) {
         if let Some((first, rest)) = survivors.split_first() {
-            let mut merged = first.clone();
+            let mut merged = first.assigned.clone();
+            let mut super_called = first.super_called;
             for s in rest {
-                merged.retain(|id| s.contains(id));
+                merged.retain(|id| s.assigned.contains(id));
+                super_called &= s.super_called;
             }
-            self.assigned = merged;
+            self.state = State {
+                assigned: merged,
+                super_called,
+            };
         }
     }
 
@@ -145,7 +211,7 @@ impl<'a> HirVisit for CtorFieldInit<'a> {
                         (self.run_branch(|s| s.visit_stmt(ei)), stmt_leaves_join(ei))
                     }
                     // No else: the fall-through arm assigns nothing.
-                    (None, None) => (self.assigned.clone(), false),
+                    (None, None) => (self.state.clone(), false),
                 };
                 let mut survivors = Vec::new();
                 if !then_div {
@@ -229,17 +295,25 @@ impl<'a> HirVisit for CtorFieldInit<'a> {
             HirStmtKind::Expression(e) => self.visit_expr(e),
             // A nested block is entered directly.
             HirStmtKind::Block(b) => self.visit_scope(b),
+            // `super(...)` runs the base constructor, which is what initialises
+            // the inherited half of the object. It joins like any other fact:
+            // a `super` under a branch that the other arm does not reach leaves
+            // the base at zero on that path.
+            HirStmtKind::SuperCall(sc) => {
+                self.state.super_called = true;
+                for arg in &sc.args {
+                    self.visit_expr(arg);
+                }
+            }
             // The remaining variants never assign a required field and open no
             // branch join: `break`/`continue` (handled by the loop arms),
-            // `defer`/`super(...)` (a base ctor is skipped upstream), and the
-            // compiler-inserted teardown / array-idiom statements plus `Error`.
-            // Enumerated (no `_`) so a new `HirStmtKind` that could assign a field
-            // breaks this match.
+            // `defer`, and the compiler-inserted teardown / array-idiom
+            // statements plus `Error`. Enumerated (no `_`) so a new
+            // `HirStmtKind` that could assign a field breaks this match.
             HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::Free(_)
             | HirStmtKind::Defer(_)
-            | HirStmtKind::SuperCall(_)
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::ReclaimSlot { .. }
             | HirStmtKind::StringFree(_)

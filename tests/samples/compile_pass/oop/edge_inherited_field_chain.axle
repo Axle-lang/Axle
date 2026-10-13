@@ -18,6 +18,7 @@ class Car : Vehicle {
     pub(file) doors : i32;
 
     constructor(doors : i32) {
+        super(4);
         self.doors = doors;
     }
 }
@@ -26,6 +27,7 @@ class SportsCar : Car {
     pub(file) topSpeed : i32;
 
     constructor(topSpeed : i32) {
+        super(2);
         self.topSpeed = topSpeed;
     }
 }
@@ -36,7 +38,10 @@ fn main() : i32 {
     let s : SportsCar = new SportsCar(300);
 
     if (v.wheels != 4) { exit(101); }
+    if (c.wheels != 4) { exit(104); }
     if (c.doors != 2) { exit(102); }
+    if (s.wheels != 4) { exit(105); }
+    if (s.doors != 2) { exit(106); }
     if (s.topSpeed != 300) { exit(103); }
 
     return 0;

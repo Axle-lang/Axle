@@ -42,6 +42,7 @@ mod ownership;
 mod param_abi;
 mod peel;
 mod reach;
+mod render;
 mod tier;
 mod tuple;
 

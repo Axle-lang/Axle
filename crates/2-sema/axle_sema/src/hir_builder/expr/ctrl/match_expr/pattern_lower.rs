@@ -255,6 +255,16 @@ fn convert_struct_pattern(
         ));
         return HirPattern::Unsupported(pat_msg::STRUCT_TYPE_MISMATCH.to_string());
     }
+    // Each listed field is read through the scrutinee's **address**; a
+    // value-type scrutinee has none, and codegen's only answer is an internal
+    // error. An empty field list reads nothing and stays legal.
+    if !fields.is_empty() && !ctx.program.is_pointer_represented(scrutinee_ty) {
+        let actual = ctx.pretty_type(scrutinee_ty);
+        ctx.err(SemanticError::struct_pattern_scrutinee_is_a_value(
+            &actual, span,
+        ));
+        return HirPattern::Unsupported(pat_msg::STRUCT_SCRUTINEE_IS_A_VALUE.to_string());
+    }
     let mut hir_fields = Vec::with_capacity(fields.len());
     for (field_name, sub) in fields {
         let Some((idx, field_ty)) = access::lookup_field(ctx, class_id, field_name, span) else {

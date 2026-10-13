@@ -23,17 +23,26 @@ class Root {
 
 class Mid : Root {
     pub(file) b : i32;
-    constructor(v : i32) { self.b = v; }
+    constructor(v : i32) {
+        super(v);
+        self.b = v;
+    }
 }
 
 class Leaf : Mid {
     pub(file) c : i32;
-    constructor(v : i32) { self.c = v; }
+    constructor(v : i32) {
+        super(v);
+        self.c = v;
+    }
 }
 
 class Other : Root {
     pub(file) d : i32;
-    constructor(v : i32) { self.d = v; }
+    constructor(v : i32) {
+        super(v);
+        self.d = v;
+    }
 }
 
 fn main() : i32 {

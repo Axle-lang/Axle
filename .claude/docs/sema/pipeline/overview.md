@@ -94,8 +94,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (hir_builder/pipeline/checks_schedule.rs — 26 table     │
-│     rows: 20 read-only checks + 6 mutating transforms,     │
+│    (hir_builder/pipeline/checks_schedule.rs — 27 table     │
+│     rows: 21 read-only checks + 6 mutating transforms,     │
 │     run in declared order by the kernel Pipeline)          │
 │    ownership::check         — E0281/E0501/E0502/E0504/     │
 │                               E0505/E0506/E0508/E0513     │
@@ -116,7 +116,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    exception_check::check   — E0005 / E0014                │
 │    flow::check              — E0001/E0008/E0009/E0010/     │
 │                               E0013                         │
-│    ctor_field_init::check   — E0740                        │
+│    ctor_field_init::check   — E0740 / E0777                │
 │    return_type::check       — E0001                        │
 │    ⟂ return_widening::run   — widen return exprs           │
 │    range_check::check       — E0517 / E0518               │
@@ -133,6 +133,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    unsupported_features::check  — E0700/E0701/E0705/       │
 │                                   E0710-E0713              │
 │    aggregate_equality::check — E0761                       │
+│    print_args::check        — E0775                        │
 │    allocation_count::check  — E0762                        │
 │    main_present::check      — E0001 (conditional)          │
 ├────────────────────────────────────────────────────────────┤
@@ -282,7 +283,7 @@ Async lowering sits **between** the blocking checks and the post-check transform
 
 ## The blocking-check schedule
 
-The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: twenty-six table rows — twenty read-only checks plus six interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
+The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: twenty-seven table rows — twenty-one read-only checks plus six interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
 The six interleaved transforms sit inside the check block by design — listed
 here with `exception_check`, the one check whose position depends on one of

@@ -217,6 +217,8 @@ Raised in `error::msg::oop` / `error::msg::access` / `error::msg::flow` when a c
 | E0761 | `a == b` / `a != b` where an operand is an **aggregate**: a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector, or a `T \| null` over one compared against anything but the bare `null` literal. Equality lowers to a comparison of two *words* — a numeric compare on a scalar, a pointer identity on a class / exception / trait object, `__stringEquals` on a `string`, an enum's tag on an `enum` — and an aggregate is none of those. Nothing could derive one either: which fields make up a value's identity is a decision its author takes, not a property of the layout. Lowering accepts the pair, and correctly, because the two types *are* compatible; whether a lowering exists reads the operand's type **definition**, and during lowering a type declared further down the file is still a placeholder that answers "struct" for every kind — so asking there would refuse `b == Button::Right` for an `enum` declared below its use. The question is therefore asked once the type table is complete, by `hir_checks::aggregate_equality`. Fix: compare the parts that make up the identity, or declare the type a `class` and `@derive(Eq)` for an `equals` method. `x == null` on a nullable aggregate stays legal — it is a present-flag test and never looks at the payload. |
 | E0746 | retired — was: a class field declaring a default. A class field's `= expr` is prepended to every constructor body, so it has a construction site to run at |
 | E0747 | `Name { … , ..base }` where `base` is not a `Name`. The spread reads each unsupplied field out of the base **by slot**, so a base of another type reads whatever sits at that offset — or past the end of a smaller one, an out-of-bounds field read with nothing to notice it by. Refused rather than coerced: two structs' slots have no correspondence. The fields the base would have supplied then report as omitted (E0743), which is true of the program as written. Hint: spread a value of the same struct. |
+| E0775 | A `print` / `println` / `eprint` / `eprintln` argument whose type has no rendering. See [E0775](#e0775--print-of-a-type-with-no-rendering). |
+| E0776 | A struct pattern with fields in front of a value-type `struct` scrutinee. See [E0776](#e0776--struct-pattern-on-a-value). |
 
 ## Inheritance graph (E0001 subclasses-Exception, E0032 cycle, E0033 multiple bases, E0040–E0041 `super`)
 
@@ -234,6 +236,37 @@ constructor the call reaches.
 | E0033 | More than one **base class** in a `:` supertype list — `class C : A, B` where both `A` and `B` are classes. Axle is single-inheritance; the `:` list may name at most one base class (plus any number of traits). Sema classifies each supertype via the `name → DeclarationKind` registry and rejects a second class. |
 | E0040 | `super(...)` in a class that declares no base class — the call names the class above this one, and there is none. Reported at the `super(...)` span. |
 | E0041 | `super(...)` where no class from the base up the chain declares a constructor. Only a constructor **written** on a class is reachable: the compiler synthesises none, and a class with no constructor is built by `new` without a call. Reported at the `super(...)` span, which a codegen-side report could name with neither the base nor the call. |
+| E0777 | A derived constructor may complete without reaching any `super(...)`, and the constructor set `super(…)` resolves against — the nearest ancestor that declares constructors — has no zero-argument entry. The object is allocated zeroed and the inherited fields are written by the base's constructor, so a completing path that never runs one leaves that half at zero and every inherited field reads as `0` / `null` — silently, which is the defect. Raised by `hir_checks::ctor_field_init`, over the same forward dataflow as E0740: the inherited fields count as written when the constructor stores each one itself (the shape a synthesised stdlib constructor takes), and the required set is empty when some constructor on the chain takes no argument. Report is per constructor, not per field. Hint: call `super(…)` on every path that completes. |
+
+## Detail — E0775, E0776
+
+### E0775 — `print` of a type with no rendering
+
+- **Trigger:** a `print` / `println` / `eprint` / `eprintln` argument that is a
+  value-type `struct` / `enum`, a fixed-size `T[N]`, a tuple, a `Future<T>`, a
+  range or a function.
+- **Not triggered:** a class instance (prints as its address); a generic `T`
+  (answers "renderable" — the monomorphised instance carries the concrete type).
+- **Why:** every argument reaches the typed `axle_printf_*` family, which knows
+  the scalar and pointer shapes only. Without the rule codegen stops with an
+  internal error naming a `HirType`.
+- **Single source:** `HirType::renders_in_print` carries the set and mirrors the
+  codegen lowering (`hir_codegen/builtins/print.rs`).
+- **Raised by:** `hir_checks::types::print_args` — a late check, because refusing
+  during lowering would abort before the checks that report the real fault (a
+  `for … of` over an integer, whose untyped binding was what reached the print).
+- **Hint:** print the fields, or print the result of a `toString()` method you
+  define.
+
+### E0776 — struct pattern on a value
+
+- **Trigger:** `Name { field, … }` in front of a value-type `struct` scrutinee.
+- **Not triggered:** a `class` / `exception` scrutinee, including one behind
+  `T | null` (which is the pointer itself); an empty field list (`Vec2 {}`),
+  which reads nothing.
+- **Why:** each listed field is read through the scrutinee's address, and a
+  `struct` value is the aggregate itself.
+- **Hint:** read the fields directly.
 
 ## Enums (E0001 factories)
 

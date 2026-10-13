@@ -53,6 +53,58 @@ impl HirProgram {
         )
     }
 
+    /// Whether a value of `ty` is an **object address** — a pointer an
+    /// operation can read *through*: dereference, GEP, index a field, walk the
+    /// object graph.
+    ///
+    /// Not "does this lower to an LLVM pointer": a `string` and a raw `Ptr` do,
+    /// and neither addresses an object. The answer here is the one ownership,
+    /// indexing and pattern lowering hold: the memory-aware pointer wrappers, a
+    /// `User(id)` whose definition says so, and a `Nullable` of either.
+    ///
+    /// A `User(id)` is an address for a `class`, an `exception` and a trait
+    /// object, the aggregate itself for a `struct` and an `enum` — and an `i64`
+    /// for a stdlib handle class. A `Nullable` over an address *is* that
+    /// address, every bit of it, so the wrapper does not change the answer;
+    /// over a value type it is the tagged `{ i1 present, T }` pair, which is
+    /// not one.
+    pub fn is_pointer_represented(&self, ty: &HirType) -> bool {
+        match ty {
+            HirType::ArenaRef(..)
+            | HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_) => true,
+            HirType::Nullable(inner) => self.is_pointer_represented(inner),
+            HirType::User(id) => {
+                !self.is_value_type(*id) && !self.stdlib_handle_classes.contains(id)
+            }
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::Ptr(_)
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::TypeParam(_)
+            | HirType::Error => false,
+        }
+    }
+
     /// The `User` ids a `T | null` has to carry as the tagged
     /// `{ present, value }` pair — the value types, minus the stdlib
     /// handle classes, whose runtime value is an `i64` with `0` as its own
@@ -262,5 +314,19 @@ mod tests {
         );
         assert!(p.resolved_def(id).is_some());
         assert!(p.is_tag_only_enum(id), "no variant carries a field");
+    }
+
+    /// A stdlib handle class lowers to an `i64`: nothing reads *through* it, so
+    /// a pattern listing its fields must be refused, and a plain class stays an
+    /// address.
+    #[test]
+    fn test_handle_class_is_not_pointer_represented() {
+        let mut p = HirProgram::new();
+        let handle = p.reserve_type(DeclaredKind::Class, "Handle", Span::dummy());
+        let plain = p.reserve_type(DeclaredKind::Class, "Plain", Span::dummy());
+        p.stdlib_handle_classes.insert(handle);
+        assert!(!p.is_pointer_represented(&HirType::User(handle)));
+        assert!(!p.is_pointer_represented(&HirType::Nullable(Box::new(HirType::User(handle)))));
+        assert!(p.is_pointer_represented(&HirType::User(plain)));
     }
 }

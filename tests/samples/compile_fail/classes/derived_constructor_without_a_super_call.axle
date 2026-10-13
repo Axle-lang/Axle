@@ -1,0 +1,26 @@
+// EXPECT_ERROR: E0777
+// E0777: the derived constructor never reaches a `Base` constructor.
+//
+// The object is allocated zeroed and the inherited fields are written by the
+// base's constructor. `Base` declares no zero-argument one, so nothing runs it
+// on this path: `d.v` reads the zero byte the allocation left, silently.
+class Base {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Derived : Base {
+    pub w : i32;
+
+    constructor(w : i32) {
+        self.w = w;
+    }
+}
+
+fn main() : i32 {
+    let d = new Derived(3);
+    return d.v + d.w;
+}
