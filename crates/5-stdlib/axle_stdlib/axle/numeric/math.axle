@@ -135,7 +135,7 @@ fn __i32Max(a : i32, b : i32) : i32 {
  * `i32::MIN = -(i32::MAX) - 1`, where `i32::MAX = 0x7FFFFFFF`.
  */
 fn __i32AbsChecked(x : i32) : i32 ! ArithmeticException {
-    if (x == 0 - 0x7FFFFFFF - 1) {
+    if (x == -0x7FFFFFFF - 1) {
         throw ArithmeticException("absolute value overflow");
     }
     if (x < 0) { return -x; }
@@ -166,7 +166,7 @@ fn __i64Max(a : i64, b : i64) : i64 {
  * (`0x8000000000000000` exceeds `i64::MAX`).
  */
 fn __i64AbsChecked(x : i64) : i64 ! ArithmeticException {
-    if (x == 0 - 0x7FFFFFFFFFFFFFFF - 1) {
+    if (x == -0x7FFFFFFFFFFFFFFF - 1) {
         throw ArithmeticException("absolute value overflow");
     }
     if (x < 0) { return -x; }
@@ -618,7 +618,7 @@ fn f64PositiveInfinity() : f64 {
  * `0x0010000000000000` is exactly that pattern.
  */
 fn f64NegativeInfinity() : f64 {
-    return __f64FromBits(0 - 0x0010000000000000);
+    return __f64FromBits(-0x0010000000000000);
 }
 
 /** A quiet NaN. */

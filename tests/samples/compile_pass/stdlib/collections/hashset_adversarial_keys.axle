@@ -40,12 +40,12 @@ fn main() : i32 {
 
     let mut k : i64 = 0;
     while (k < n) {
-        s.add(0 - (k + 1));
+        s.add(-(k + 1));
         k = k + 1;
     }
     let mut q : i64 = 0;
     while (q < n) {
-        if (!s.contains(0 - (q + 1))) { return 4; }
+        if (!s.contains(-(q + 1))) { return 4; }
         q = q + 1;
     }
     if (s.size() != n * 2) { return 5; }

@@ -20,9 +20,9 @@ extern "C" fn longAbsolute(v : i64) : i64;
 
 fn main() : i32 {
     unsafe {
-        if (abs(0 - 7) != 7) { return 1; }
+        if (abs(-7) != 7) { return 1; }
         if (abs(7) != 7) { return 2; }
-        if (longAbsolute(0 - 9) != 9) { return 3; }
+        if (longAbsolute(-9) != 9) { return 3; }
         if (longAbsolute(9) != 9) { return 4; }
     }
     return 0;

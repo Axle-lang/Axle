@@ -45,7 +45,7 @@ fn main() : i32 {
     s.factor = n;
     if (s.factor != 3.0) { return 104; }
 
-    let mixed : f64 = 0.0 - n * 0.25;
+    let mixed : f64 = -(n * 0.25);
     if (mixed != -0.75) { return 105; }
     return 0;
 }

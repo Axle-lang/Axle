@@ -566,7 +566,7 @@ class Float {
      * `0x00800000` is exactly that pattern.
      */
     pub static fn negativeInfinity() : f32 {
-        return __f32FromBits(0 - 0x00800000);
+        return __f32FromBits(-0x00800000);
     }
 
     /** A quiet NaN. */

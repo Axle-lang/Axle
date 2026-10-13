@@ -37,6 +37,6 @@ fn sized(n : i64) : i32 {
 fn main() : i32 {
     // Below -16, so the unsigned `count + 16` total stays inside `u64` and the
     // overflow trap has nothing to report.
-    let negative : i64 = 0 - 1000;
+    let negative : i64 = -1000;
     return sized(negative);
 }

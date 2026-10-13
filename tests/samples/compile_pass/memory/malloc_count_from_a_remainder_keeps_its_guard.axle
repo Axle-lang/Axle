@@ -25,6 +25,6 @@ fn sized(x : i64) : i32 {
 }
 
 fn main() : i32 {
-    let negative : i64 = 0 - 5;
+    let negative : i64 = -5;
     return sized(negative);
 }

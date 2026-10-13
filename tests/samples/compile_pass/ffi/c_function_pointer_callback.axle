@@ -20,7 +20,7 @@ fn cmpI32(a : ptr, b : ptr) : i32 {
     unsafe {
         let pa : ptr<i32> = a as ptr<i32>;
         let pb : ptr<i32> = b as ptr<i32>;
-        if (*pa < *pb) { return 0 - 1; }
+        if (*pa < *pb) { return -1; }
         if (*pa > *pb) { return 1; }
         return 0;
     }

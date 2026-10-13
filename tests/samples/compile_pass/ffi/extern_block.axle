@@ -26,7 +26,7 @@ extern "C" from "m" {
 
 fn main() : i32 {
     unsafe {
-        if (fabs(0.0 - 2.5) != 2.5) { return 1; }
+        if (fabs(-2.5) != 2.5) { return 1; }
         if (sqrt(9.0) != 3.0) { return 2; }
     }
     return 0;

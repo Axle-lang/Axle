@@ -70,7 +70,7 @@ class Ring {
             pos = pos + 1;
             probed = probed + 1;
         }
-        return 0 - 1;
+        return -1;
     }
     pub fn unguardedProbe(self, h : i64) : i64 {
         let mut pos : i64 = h & self.mask;
@@ -79,7 +79,7 @@ class Ring {
             if (self.buf[slot] == h) { return slot; }
             pos = pos + 1;
         }
-        return 0 - 1;
+        return -1;
     }
 }
 fn main() : i32 {
@@ -141,7 +141,7 @@ class WriteGood {
             if (self.buf[slot] == h) { return slot; }
             pos = pos + 1;
         }
-        return 0 - 1;
+        return -1;
     }
 }
 fn main() : i32 {
@@ -175,7 +175,7 @@ class WriteBad {
             if (self.buf[slot] == h) { return slot; }
             pos = pos + 1;
         }
-        return 0 - 1;
+        return -1;
     }
 }
 fn main() : i32 {
