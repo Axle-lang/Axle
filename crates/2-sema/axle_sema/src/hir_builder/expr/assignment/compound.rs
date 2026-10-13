@@ -206,15 +206,22 @@ fn logical_compound(
     // short-circuiting HIR shape codegen already lowers.
     let read = convert_expression(ctx, target);
     let rhs = convert_expression(ctx, value);
-    let combined = match op {
+    let mut combined = match op {
         LogicalCompound::And => logic_binary::check(ctx, LogicOp::And, read, rhs, span),
         LogicalCompound::Or => logic_binary::check(ctx, LogicOp::Or, read, rhs, span),
         LogicalCompound::Coalesce => check_null_coalesce(ctx, read, rhs, span),
     };
-
-    check_assignable(ctx, &combined.ty, &ty, span);
+    // The invalidations read the value as the author wrote it; the wrap below
+    // only makes it *look* nullable.
     invalidate_null_narrowing(ctx, &lv, &combined);
     invalidate_type_narrowing(ctx, &lv);
+    // `??` strips nullability, so for a tagged `{ i1, T }` slot its value is
+    // re-wrapped, as a plain assignment's is.
+    if matches!(op, LogicalCompound::Coalesce) {
+        into_slot::wrap_for_nullable_slot(ctx, &mut combined, &ty);
+    }
+
+    check_assignable(ctx, &combined.ty, &ty, span);
     ctx.make_expr(
         span,
         ty,

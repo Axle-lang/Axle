@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 1
+// `slot ??= e` stores `slot ?? e`, which the `??` rule makes **non**-nullable,
+// so the assignment cannot be what put a null in the slot: a proof that the
+// slot is present has to survive it. The representation wrap this lowering adds
+// for the store's shape is not a nullable value, so `slot.v` below is not E0001.
+class C {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn main() : i32 {
+    let mut slot : C | null = new C(1);
+    if (slot == null) { return 0; }
+    slot ??= new C(3);
+    return slot.v;
+}
