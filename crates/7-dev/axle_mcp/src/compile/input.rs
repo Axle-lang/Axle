@@ -166,7 +166,6 @@ fn compile_project(
     let mut opts = AnalyzeOptions::with_stdlib(meta);
     opts.disabled_transforms = without;
     opts.profiler = profiler;
-    opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
     match axle_sema::analyze_workspace(&crate_inputs, opts) {
         Ok(hir) => {
             // The manifest's `[link]` first, then the libraries the selected
