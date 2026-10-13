@@ -1,0 +1,14 @@
+// EXPECTED_EXIT: 5
+// A C symbol declared once is not refused: the rule's subject is the *second*
+// binding of one symbol, and a lone declaration names nothing twice. This
+// mirrors the stdlib's own `cstr::strlen` binding, so a program may reach a
+// native symbol directly without importing the library's wrapper.
+@link(symbol = "strlen")
+extern "C" fn len64(s : string) : i64;
+
+fn main() : i32 {
+    unsafe {
+        let s : string = "hello";
+        return len64(s) as i32;
+    }
+}

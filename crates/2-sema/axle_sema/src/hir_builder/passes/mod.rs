@@ -40,6 +40,7 @@ mod inheritance_check;
 pub(crate) mod link_libs;
 mod lower_decls;
 mod method_tables;
+mod native_symbol_collision;
 mod preregister_ids;
 mod preregister_signatures;
 mod register_refusals;
@@ -81,6 +82,9 @@ pub(super) fn preregister_ids(ctx: &mut LowerCtx, ast: &Program) {
         classes: class_decl_map(ast),
     };
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
+    // One uncatalogued C symbol, one binding per crate: refuse the second
+    // top-level `extern "C" fn` that reaches one, before any body is lowered.
+    native_symbol_collision::reject_duplicate_native_symbols(ctx, ast);
 }
 
 /// Index the unit's `trait` declarations by name (whole-unit, not

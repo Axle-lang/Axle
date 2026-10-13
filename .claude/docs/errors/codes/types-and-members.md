@@ -237,8 +237,9 @@ constructor the call reaches.
 | E0040 | `super(...)` in a class that declares no base class — the call names the class above this one, and there is none. Reported at the `super(...)` span. |
 | E0041 | `super(...)` where no class from the base up the chain declares a constructor. Only a constructor **written** on a class is reachable: the compiler synthesises none, and a class with no constructor is built by `new` without a call. Reported at the `super(...)` span, which a codegen-side report could name with neither the base nor the call. |
 | E0777 | A derived constructor may complete without reaching any `super(...)`, and the constructor set `super(…)` resolves against — the nearest ancestor that declares constructors — has no zero-argument entry. The object is allocated zeroed and the inherited fields are written by the base's constructor, so a completing path that never runs one leaves that half at zero and every inherited field reads as `0` / `null` — silently, which is the defect. Raised by `hir_checks::ctor_field_init`, over the same forward dataflow as E0740: the inherited fields count as written when the constructor stores each one itself (the shape a synthesised stdlib constructor takes), and the required set is empty when some constructor on the chain takes no argument. Report is per constructor, not per field. Hint: call `super(…)` on every path that completes. |
+| E0778 | A second top-level `extern "C" fn` binding one uncatalogued C symbol. See [E0778](#e0778--one-c-symbol-one-binding). |
 
-## Detail — E0775, E0776
+## Detail — E0775, E0776, E0778
 
 ### E0775 — `print` of a type with no rendering
 
@@ -267,6 +268,22 @@ constructor the call reaches.
 - **Why:** each listed field is read through the scrutinee's address, and a
   `struct` value is the aggregate itself.
 - **Hint:** read the fields directly.
+
+### E0778 — one C symbol, one binding
+
+- **Trigger:** a second top-level `extern "C" fn` binding the same
+  **uncatalogued** C symbol, through `@link(symbol = …)` or its own name.
+  Raised on the second declaration, which carries a label on the first.
+- **Not triggered:** a symbol with a row in `abi::runtime_fn` (declared once
+  from its row; `E0764` judges a divergence); the stdlib build, whose overloads
+  share a mangled stem by construction; two declarations of the same name
+  (`E0003`).
+- **Why:** codegen shares one declaration between bindings that marshal alike
+  and leaves a differing twin under a suffixed name (`@strlen.1`) that no object
+  provides. Pass 1 cannot tell which pairs marshal alike, so the rule refuses
+  every second binding.
+- **Scope:** one crate's declarations per run.
+- **Raised by:** `hir_builder::passes::native_symbol_collision`.
 
 ## Enums (E0001 factories)
 

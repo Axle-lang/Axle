@@ -179,6 +179,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0775` | A `print` / `println` argument whose type has no rendering — see [E0775](codes/types-and-members.md#e0775--print-of-a-type-with-no-rendering) | live | `error/msg/access.rs` |
 | `E0776` | A struct pattern with fields against a value-type `struct` scrutinee — see [E0776](codes/types-and-members.md#e0776--struct-pattern-on-a-value) | live | `error/msg/flow.rs` |
 | `E0777` | A derived constructor that may complete without reaching `super(...)` where the base set has no zero-argument entry — see [E0777](codes/types-and-members.md) | live | `error/msg/flow.rs` |
+| `E0778` | A second top-level `extern "C" fn` binding one uncatalogued C symbol — see [E0778](codes/types-and-members.md#e0778--one-c-symbol-one-binding) | live | `error/msg/layout.rs` |
 
 ## Numbers that are not slots
 

@@ -651,6 +651,21 @@ pub enum ErrorCode {
     /// inherited field reads as `0` / `null` — silently. Hint: call `super(…)`
     /// on every completing path.
     E0777,
+    /// Two top-level `extern "C" fn` declarations bind one **uncatalogued** C
+    /// symbol — through `@link(symbol = …)` or their own name.
+    ///
+    /// Codegen shares one declaration between bindings that marshal alike and
+    /// leaves a differing twin under a suffixed name (`@strlen.1`) — the
+    /// mechanism that tells two stdlib method overloads sharing a mangled stem
+    /// apart. For a program's own bindings that suffixed name resolves to
+    /// nothing and the link fails naming a symbol no source wrote. The trigger
+    /// is the second declaration, whatever its signature: pass 1 cannot tell
+    /// which pairs marshal alike, so the rule errs towards refusing. A
+    /// symbol in the `abi::runtime_fn` catalogue is exempt — it is declared from
+    /// its row, once, however many bindings name it (E0764 judges a divergence).
+    /// So is the whole stdlib build, whose overloads share a mangled stem by
+    /// construction. Raised by `hir_builder::passes::native_symbol_collision`.
+    E0778,
 }
 
 /// Defines both directions of the stable wire spelling from a single
@@ -692,7 +707,7 @@ error_code_wire!(
     E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740,
     E0741, E0742, E0743, E0744, E0745, E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753,
     E0754, E0755, E0756, E0757, E0758, E0759, E0760, E0761, E0762, E0763, E0764, E0765, E0766,
-    E0767, E0769, E0770, E0771, E0772, E0773, E0774, E0775, E0776, E0777,
+    E0767, E0769, E0770, E0771, E0772, E0773, E0774, E0775, E0776, E0777, E0778,
 );
 
 impl fmt::Display for ErrorCode {

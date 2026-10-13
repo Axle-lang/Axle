@@ -38,6 +38,20 @@ is certain (the catalogue's integer and float widths, a pointer or dynamic
 array, `bool`, `void`) and stays silent on the rest, where codegen's own
 comparison remains the net.
 
+**One uncatalogued symbol, one binding per crate** (**E0778**):
+
+- **Rule:** a symbol the runtime catalogue does not declare takes one top-level
+  `extern "C" fn` binding per crate. The second is refused at its declaration, carrying
+  the position of the first
+  (`hir_builder::passes::native_symbol_collision`).
+- **Why:** codegen shares one declaration between bindings that marshal alike
+  and leaves a differing twin under a suffixed name (`@strlen.1`) that no object
+  provides; pass 1 cannot tell which pairs marshal alike, so every second
+  binding is refused.
+- **Exempt:** catalogued symbols (`E0764` judges a divergence) and the stdlib,
+  whose overloads share a mangled stem by construction.
+- **Detail:** [`errors/codes/types-and-members.md`](../errors/codes/types-and-members.md#e0778--one-c-symbol-one-binding).
+
 **The ABI string is required.** A bare `extern` would have to default to
 one convention, and the boundary is where a silently-defaulted guess
 cannot be recovered from: the caller passes arguments one way, the callee

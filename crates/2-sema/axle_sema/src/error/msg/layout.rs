@@ -10,8 +10,9 @@
 //! RTTI word that shifts every offset (E0750), a `@layout(packed)` with no
 //! audience (E0751), a measurement of a type nothing promised anything
 //! about (E0752), an exported signature the other side cannot build or read
-//! (E0753), and a binding to a catalogued runtime symbol that contradicts the
-//! one signature that symbol has (E0764).
+//! (E0753), a binding to a catalogued runtime symbol that contradicts the
+//! one signature that symbol has (E0764), and two bindings of one
+//! uncatalogued C symbol, which the linker resolves only once (E0778).
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;
@@ -117,6 +118,15 @@ impl SemanticError {
     );
 
     def_error!(
+        duplicate_native_symbol(func: &str, symbol: &str, first: &str) = E0778,
+        "`{func}` binds the C symbol `{symbol}`, which `{first}` already binds",
+        hint = "one C symbol is one function in the linked program, so it takes \
+                one declaration: the linker resolves `{symbol}` once and a \
+                second binding is left under a name nothing provides. Declare \
+                `{symbol}` once and call it through that binding."
+    );
+
+    def_error!(
         export_passes_record_by_value(func: &str, what: &str, ty: &str) = E0753,
         "exported `{func}` passes `{ty}` by value in its {what}, which does \
          not follow the C convention",
@@ -135,4 +145,15 @@ impl SemanticError {
                 its layout, which is what makes its size and offsets a number \
                 you can rely on."
     );
+}
+
+/// Secondary-label text builders for the foreign-binding family — the
+/// user-facing fragment kept out of the call site so it has a single home
+/// (mirrors `error::msg::types::decl_label`).
+pub mod binding_label {
+    /// The label rendered on the **first** declaration that already binds a
+    /// symbol an `E0778` names at the second.
+    pub fn first_binding(owner: &str, symbol: &str) -> String {
+        format!("`{owner}` already binds `{symbol}`")
+    }
 }
