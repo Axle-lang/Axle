@@ -285,6 +285,10 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
                 // spawn_thunk_name`, so it can carry no module mangling —
                 // it belongs to no module.
                 && !n.starts_with(symbol::SPAWN_THUNK_PREFIX)
+                // The variadic concatenation a `+` chain of enough parts folds
+                // to: a runtime entry point like the string runtime names in
+                // `RUNTIME_EXTERNS`, spelled by the ABI table.
+                && n.as_str() != symbol::STRING_CONCAT_N
                 // `axle_tls`'s surface, bound with `@link(symbol = …)` in
                 // `axle/net/tls.axle`. It carries no stdlib mangling
                 // because it is not a stdlib symbol: it lives in its own
