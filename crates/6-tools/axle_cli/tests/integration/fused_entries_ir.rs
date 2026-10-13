@@ -11,7 +11,9 @@
 //! per-element release the fused element does not model, and it is the layout
 //! measurement prefers there anyway.
 
-use super::support::{emit_hir, workspace_root};
+use axle_codegen::OptLevel;
+
+use super::support::{emit_hir, emit_ir_raw, workspace_root};
 
 /// `HashMap<i64, i64>` — both elements scalar, so the pair fuses.
 const SCALAR: &str = "tests/samples/compile_pass/collections/hashmap_int_survives_a_rehash.axle";
@@ -63,5 +65,47 @@ fn fused_entries_declines_a_pointer_key() {
     assert!(
         !fields.contains("entries:"),
         "nothing may be fused when one element needs a per-element release:\n{fields}"
+    );
+}
+
+/// The instance method that grows the table and releases the buffer it leaves.
+const REHASH: &str = "HashMap<i64, i64>.__rehashInto";
+
+/// Bytes per slot of a `{ i64, i64 }` entry, and of the bare `i64` key it fused.
+const ENTRY_STRIDE: &str = "16";
+const KEY_STRIDE: &str = "8";
+
+/// The lines of the function `ir` defines under `name`, `define` to closing brace.
+fn function_body<'a>(ir: &'a str, name: &str) -> Vec<&'a str> {
+    ir.lines()
+        .skip_while(|l| !(l.starts_with("define ") && l.contains(name)))
+        .take_while(|l| *l != "}")
+        .collect()
+}
+
+/// The per-slot byte count each array release multiplies the header capacity by.
+fn release_strides<'a>(body: &[&'a str]) -> Vec<&'a str> {
+    body.iter()
+        .filter(|l| l.contains("mul i64 %arr.free.cap"))
+        .filter_map(|l| l.rsplit(", ").next())
+        .collect()
+}
+
+/// The release of the abandoned buffer after a rehash is sized with the entry's
+/// stride. The key half's release survives the fusion and frees the fused
+/// buffer; sized from the scalar key type it would hand `huge_free` half of the
+/// bytes the allocation took, and a mapped buffer would be unmapped short.
+#[test]
+fn fused_entries_free_the_old_buffer_at_the_entry_stride() {
+    let ir =
+        emit_ir_raw(&workspace_root().join(SCALAR), OptLevel::O0).expect("IR for the scalar map");
+    let strides = release_strides(&function_body(&ir, REHASH));
+    assert!(
+        strides.contains(&ENTRY_STRIDE),
+        "the fused buffer must be released at the entry stride: {strides:?}"
+    );
+    assert!(
+        !strides.contains(&KEY_STRIDE),
+        "no release may use the bare key's stride on a fused buffer: {strides:?}"
     );
 }

@@ -224,10 +224,15 @@ impl HirVisitMut for Rewrite<'_, '_> {
             // The value half's scope-exit release. Both aliases point at one buffer now, so
             // releasing both is a double free — reachable only after a rehash creates the
             // second alias, which the single-`put` path never does.
-            if let HirStmtKind::FreeArray { ptr, .. } = &stmt.kind {
+            // The key half's release survives and frees the fused buffer, so its
+            // operand takes the entry array's type: codegen sizes the release from
+            // that type, and the scalar one would free half of what was allocated.
+            if let HirStmtKind::FreeArray { ptr, .. } = &mut stmt.kind {
                 if let HirExprKind::Local(l) = &ptr.kind {
-                    if self.alias.get(&l.0) == Some(&Half::Value) {
-                        continue;
+                    match self.alias.get(&l.0) {
+                        Some(Half::Value) => continue,
+                        Some(Half::Key) => ptr.ty = self.entry_array(),
+                        None => {}
                     }
                 }
             }
