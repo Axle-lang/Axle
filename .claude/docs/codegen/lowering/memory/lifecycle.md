@@ -348,7 +348,8 @@ For `StackAlloc`s, emits `@llvm.lifetime.start` at the function's entry block
 (after the alloca) and `@llvm.lifetime.end` immediately before every
 function-exit terminator. Granularity is **function-scope**: the intrinsics
 span the whole body rather than the lexical scope of each binding, so LLVM
-does not stack-color disjoint bindings into the same slot.
+does not stack-color disjoint bindings into the same slot. At `-O0` neither
+marker is emitted: the stack colourer that consumes them does not run there.
 
 See [`../../optimization/lifetime-fn.md`](../../optimization/lifetime-fn.md).
 

@@ -2,7 +2,8 @@
 //!
 //! The markers let LLVM's stack-colouring pass reuse one physical slot for two
 //! disjoint Axle allocas; without them every alloca pins its slot for the whole
-//! function. Emission is **function-scope**: every
+//! function. Emission is **function-scope**: above the `-O0` floor (which runs no
+//! stack colouring to consume a marker) every
 //! [`crate::hir_codegen::ProgramCodegen::entry_slot`] call registers the alloca,
 //! `start` goes right after it in the entry block, and `end` is emitted on the
 //! clean-exit chain only ([`crate::hir_codegen::exit::ExitReason`]) — throw and

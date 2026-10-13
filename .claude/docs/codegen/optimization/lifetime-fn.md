@@ -53,8 +53,14 @@ scope tracker — the lexical-scope item below.
 
 ## Gain
 
-At `-O0`: none (LLVM doesn't do stack-coloring).
-At `-O2+`: the frame shrinks on functions with many short-lived bindings.
+At `-O0`: none — the machine code generator's stack colouring does not run,
+so `entry_slot` registers nothing and emits neither marker
+(`OptLevel::runs_ir_pipeline` is the gate).
+At `-O1+`: the frame shrinks on functions with many short-lived bindings.
+
+A marker on a scalar slot that `mem2reg` promotes is dead weight at `-O1+`.
+`entry_slot` has no local in hand to read a stamped slot class from, so it
+cannot skip those slots without re-deriving the fact in codegen.
 
 ## See also
 
