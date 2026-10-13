@@ -140,6 +140,44 @@ happens to mention the name: a class with a method declaring `! X` pulls `X` in
 as a side effect, for free and for every user, which is enough to hide a hole in
 one of the paths above.
 
+### A name the program declares itself
+
+The prelude is injected, not imported: `synthesize_prelude` materialises every
+`[builtin_classes]` entry before any crate is read, so a program declaring one
+of those names competes with a class it never asked for. The rule is one line —
+**the prelude does not offer a name the program declares** — and the place it
+is applied is what keeps it sound: the filter is on the prelude's **candidate
+list** (`LowerCtx::owns_prelude_type`), not inside `synthesize`.
+
+That distinction is the whole of it. `class Console` is accepted, because
+nothing in the library needs a `Console`. `class Process` is not: materialising
+`ProcessBuilder` pulls `Process`, the library's one is the only type its own
+definition can mean, and the declaration therefore reads the `E0003` any
+duplicate earns — better than a `Process` that silently means two different
+types in one program, which is what a filter inside `synthesize` produced.
+Filtering the candidates says exactly what the compiler is entitled to say: it
+does not *inject* this name, and whether the library still *needs* it is a
+question the class's own definition answers.
+
+A name reached through an **explicit `use`** (`use std::collections::HashMap;`
+beside `class HashMap`), and one a library class needs, are both refused, and
+the refusal is taken as a **whole**: `LowerCtx::reserve_declared_type` reports
+the `E0003` and reserves nothing for it, and records the refusal, so that
+`LowerCtx::declared_type_id` leaves the declaration alone in pass 3 — the
+verdict is taken **once**, read where it is needed. Pass 3 cannot re-derive it
+for itself: it walks the AST again, the name still resolves — to the library's
+class — and a pass that took the id it found would lower the declaration over
+that class and then ask for method tables the refusal never registered.
+
+The set of names the program declares is **one set over the whole program**,
+not one per crate, because the prelude is materialised once ahead of every
+crate and so is what it declines. The consequence is worth stating: in a
+workspace, a crate declaring `class Console` removes the eager prelude `Console`
+for its siblings too, and one that still wants the library's takes it through
+the lazy path a `use` and a signature share. The alternative — deciding per
+crate — would give two crates one name and two meanings, which is what a
+program is not allowed to have.
+
 ### Naming an exception admits the ones below it
 
 The triggers above are all *mentions*, and an exception a program never

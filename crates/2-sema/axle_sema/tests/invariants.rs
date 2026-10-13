@@ -1205,3 +1205,54 @@ fn main() : i32 {
          call at {call}, scope release at {release}"
     );
 }
+
+/// **Invariant**: a declaration under a name the library already bound is
+/// refused as a **whole** — no `TypeId` is reserved for it, so no later pass
+/// reads a class split between the id the declaration minted and the id the
+/// name resolves to.
+///
+/// Two halves, and the assertion below holds them together: the `E0003` says
+/// the name was refused, and the absence of an `internal:` diagnostic says the
+/// lowering pass *read* that verdict. That pass walks the AST a second time,
+/// and the name still resolves — to the library's class — so one that took the
+/// id it found would lower the declaration over that class and ask for method
+/// tables the refusal never registered.
+#[test]
+fn a_declaration_under_a_library_class_name_reserves_nothing() {
+    let src = r#"
+        use std::collections::HashMap;
+
+        class HashMap {
+            pub v : i32,
+
+            constructor(x : i32) {
+                self.v = x;
+            }
+
+            fn read(self) : i32 {
+                return self.v;
+            }
+        }
+
+        fn main() : i32 {
+            let h = new HashMap(1);
+            return h.read();
+        }
+    "#;
+    let errs = analyze(src).expect_err("the name belongs to the library");
+    assert!(
+        errs.iter().any(|e| format!("{}", e.code) == "E0003"),
+        "the duplicate is the refusal the author reads. Got: {:?}",
+        errs.iter()
+            .map(|e| (format!("{}", e.code), &e.message))
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        !errs.iter().any(|e| e.message.contains("internal:")),
+        "refusing the declaration must reserve nothing for it; an internal \
+         error here means an id was minted that no name resolves to. Got: {:?}",
+        errs.iter()
+            .map(|e| (format!("{}", e.code), &e.message))
+            .collect::<Vec<_>>()
+    );
+}

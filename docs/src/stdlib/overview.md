@@ -43,6 +43,14 @@ tells you how to call a symbol before you open its reference page.
   value are **methods on the value itself** rather than a façade — see
   [Methods on primitives](#methods-on-primitives) below.
 
+  A prelude class name is a **fallback**: the prelude is injected ahead of your
+  declarations, so it does not offer one you declare yourself, and a file
+  writing its own `class Console` is not a duplicate — its class is the one its
+  references mean. A name the library needs for itself is the exception:
+  `ProcessBuilder` names `Process`, so `class Process` is E0003, and so is a
+  name an explicit `use` brought in (`use std::collections::HashMap;` beside
+  `class HashMap`).
+
 - **Handle-backed classes** — a class wrapping a native resource behind
   a single `handle : i64` field: file streams, `Pattern`, `Process`,
   the `net` sockets. Most are constructed directly with `new Foo(...)`;

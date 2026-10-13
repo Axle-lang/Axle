@@ -42,7 +42,10 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 ```
 ┌────────────────────────────────────────────────────────────┐
 │ 0. Stdlib synthesis (lower_all_crates)                     │
-│    synthesize_prelude        (into shared `base` view)     │
+│    synthesize_prelude        (into shared `base` view;     │
+│                               skips a name the program     │
+│                               declares — see lowering/     │
+│                               stdlib-class-synthesis.md)   │
 │    synthesize_imports        (per crate, `use` graph)      │
 │    synthesize_user_class_bases                             │
 ├────────────────────────────────────────────────────────────┤

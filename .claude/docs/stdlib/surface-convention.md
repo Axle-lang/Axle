@@ -59,9 +59,23 @@ to define — so they stay behind their module path or their receiver. Writing
 not exist in the user namespace rather than being shadowed by a library one.
 
 Both halves matter. A rare name that is unambiguous still does not earn the
-prelude — the prelude is the language's vocabulary, and every entry in it is a
-word the user cannot spend. A frequent name that is ambiguous earns it
-even less.
+prelude — the prelude is the language's vocabulary. A frequent name that is
+ambiguous earns it even less.
+
+What an entry costs the user turns on whether it is a **free function** or a
+**type**:
+
+- A bare free function in the prelude is a word the program **cannot spend**.
+  A call to `pid` is the library's however the source declares it, so `fn pid()`
+  is refused where it is written (`E0003`), rather than shadowed at every call
+  site.
+- A prelude **type** is a fallback, not a reservation. The prelude is injected
+  ahead of the program's declarations, so it does not offer a name the program
+  declares: `class Console` of its own is what `Console` means. A name a
+  *library* class needs in its own definition is another matter —
+  `ProcessBuilder` names `Process` — and a declaration under that one is the
+  duplicate it is. See
+  [`../sema/lowering/stdlib-class-synthesis.md`](../sema/lowering/stdlib-class-synthesis.md#a-name-the-program-declares-itself).
 
 The four bare builtins (`print`, `println`, `eprint`, `eprintln`) declare
 themselves so, on the builtin they describe: `BuiltinSpec::bare_prelude`

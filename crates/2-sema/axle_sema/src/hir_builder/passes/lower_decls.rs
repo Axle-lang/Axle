@@ -21,7 +21,7 @@ use axle_ast::declaration::{
 };
 use axle_ast::statement::Block;
 use axle_diagnostics::Span;
-use axle_hir::naming;
+use axle_hir::{naming, DeclaredKind};
 
 use crate::error::msg::internal::pre_pass_label;
 use crate::error::SemanticError;
@@ -66,11 +66,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         s: &StructDecl,
         span: Span,
     ) {
-        let Some(id) = ctx.naming.ids.lookup_type(&s.name) else {
-            ctx.err(SemanticError::pre_pass_missing(
-                &pre_pass_label::struct_decl(&s.name),
-                span,
-            ));
+        let Some(id) = ctx.declared_type_id(&s.name, DeclaredKind::Struct, span) else {
             return;
         };
         // Push the struct's type-parameter scope before lowering any member, as
@@ -97,11 +93,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         c: &ClassDecl,
         span: Span,
     ) {
-        let Some(id) = ctx.naming.ids.lookup_type(&c.name) else {
-            ctx.err(SemanticError::pre_pass_missing(
-                &pre_pass_label::class(&c.name),
-                span,
-            ));
+        let Some(id) = ctx.declared_type_id(&c.name, DeclaredKind::Class, span) else {
             return;
         };
         // Push the class's type-parameter scope before lowering any member: field types,
@@ -133,11 +125,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         e: &ExceptionDecl,
         span: Span,
     ) {
-        let Some(id) = ctx.naming.ids.lookup_type(&e.name) else {
-            ctx.err(SemanticError::pre_pass_missing(
-                &pre_pass_label::class(&e.name),
-                span,
-            ));
+        let Some(id) = ctx.declared_type_id(&e.name, DeclaredKind::Exception, span) else {
             return;
         };
         // No type-parameter scope and no `when` groups: an exception declares
@@ -155,11 +143,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         t: &TraitDecl,
         span: Span,
     ) {
-        let Some(id) = ctx.naming.ids.lookup_type(&t.name) else {
-            ctx.err(SemanticError::pre_pass_missing(
-                &pre_pass_label::trait_decl(&t.name),
-                span,
-            ));
+        let Some(id) = ctx.declared_type_id(&t.name, DeclaredKind::Trait, span) else {
             return;
         };
         // Push the trait's type-parameter scope before lowering any signature, as
@@ -201,11 +185,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         e: &EnumDecl,
         span: Span,
     ) {
-        let Some(id) = ctx.naming.ids.lookup_type(&e.name) else {
-            ctx.err(SemanticError::pre_pass_missing(
-                &pre_pass_label::enum_decl(&e.name),
-                span,
-            ));
+        let Some(id) = ctx.declared_type_id(&e.name, DeclaredKind::Enum, span) else {
             return;
         };
         let def = type_def::enum_def(ctx, id, e, span);
@@ -225,11 +205,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         a: &TypeAliasDecl,
         span: Span,
     ) {
-        let Some(id) = ctx.naming.ids.lookup_type(&a.name) else {
-            ctx.err(SemanticError::pre_pass_missing(
-                &pre_pass_label::type_alias(&a.name),
-                span,
-            ));
+        let Some(id) = ctx.declared_type_id(&a.name, DeclaredKind::Alias, span) else {
             return;
         };
         let def = type_def::alias_def(ctx, a, span);

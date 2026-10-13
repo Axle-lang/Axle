@@ -176,6 +176,11 @@ type TypeRef = (
 /// `println` / `exit` / `sleep` / `now`) bypass this path because
 /// they live in the `axle_hir::builtins::BUILTINS` table.
 ///
+/// A `[builtin_classes]` name the program declares is skipped — injection is
+/// what this pass does, and a declaration answers for the name. The rule is
+/// [`LowerCtx::owns_prelude_type`]'s, and the reason it filters *this* list
+/// rather than `synthesize` is on that door.
+///
 /// Exception hierarchy + the rest of the stdlib types reach user
 /// code via lazy synthesis at the point of first reference
 /// (`class MyError extends Exception` →
@@ -218,6 +223,11 @@ pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
         .collect();
     builtin_classes.sort_unstable();
     for name in builtin_classes {
+        // Filtering the *list* and not `synthesize` is what keeps a library
+        // class that names the program's class materialised (see the doc above).
+        if ctx.owns_prelude_type(&name) {
+            continue;
+        }
         stdlib_class::synthesize(ctx, &name, span);
     }
 }

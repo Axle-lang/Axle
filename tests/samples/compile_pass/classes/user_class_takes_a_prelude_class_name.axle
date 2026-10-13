@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 1
+// The prelude reaches a file that never named it, so a prelude name is a
+// *fallback*: a program declaring `Console` is answering for that name, and
+// its own class is the one every reference here means.
+//
+// `Console` is the sharp case because the prelude materialises it *eagerly*,
+// as one of `[builtin_classes]` — ahead of any declaration, which is why the
+// collision surfaced as an internal error with the class's methods filed under
+// an id no reference reached. A name the library needs for its own definitions
+// (`ProcessBuilder` names `Process`) still collides, and reads the `E0003` it
+// deserves; `Console` is one nothing else needs.
+class Console {
+    pub(file) value : i32;
+
+    constructor(v : i32) {
+        self.value = v;
+    }
+
+    pub fn read(self) : i32 {
+        return self.value;
+    }
+}
+
+fn main() : i32 {
+    let c = new Console(1);
+    return c.read();
+}
