@@ -335,6 +335,7 @@ fn all_ones_cover(v: i128) -> i128 {
 }
 
 mod bitwise;
+mod cell;
 mod transfers;
 
 /// Declared beside the implementation modules rather than after the inline

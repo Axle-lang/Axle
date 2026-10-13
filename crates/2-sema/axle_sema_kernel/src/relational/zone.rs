@@ -11,7 +11,8 @@
 //! - **forget** — [`forget_keys`] (drop a variable's relations outright) and
 //!   [`eliminate_key`] (the *exact* projection: compose the paths through it
 //!   into direct edges first, so a transitive bound survives the kill).
-//! - **re-assert** — [`shifted_edges`] (the `x := x + c` transfer) and
+//! - **re-assert** — [`shifted_edges`] (the `x := x + c` transfer for a quantity
+//!   that cannot wrap; a machine integer takes [`super::shifted_wrapping_edges`]) and
 //!   [`lower_edges`] (the half of a variable's relations that survives a
 //!   monotone change), both read from the pre-kill state and re-applied after.
 //!
@@ -137,6 +138,10 @@ pub fn eliminate_key(dbc: &mut Dbc, key: u32) {
 /// reinstate them shifted. An edge `key − Y ≤ b` becomes `key − Y ≤ b + delta`; a
 /// `Y − key ≤ b` becomes `Y − key ≤ b − delta` (saturating). The textbook zone
 /// `x := x + c` transfer, generic over keys.
+///
+/// The sum is taken in unbounded integers: exact for a quantity that cannot
+/// wrap (a container's logical size), **false for a fixed-width variable**,
+/// whose step goes through [`super::shifted_wrapping_edges`] instead.
 pub fn shifted_edges(dbc: &Dbc, key: u32, delta: i128) -> Vec<(DiffKey, MaxBound)> {
     let mut out = Vec::new();
     for (dk, mb) in dbc.iter() {
