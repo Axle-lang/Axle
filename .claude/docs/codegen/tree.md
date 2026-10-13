@@ -291,7 +291,7 @@ src/
         memory.rs                            201
         mod.rs                                38
         types.rs                              82
-  hir_codegen/                             37820  (272 fichiers)
+  hir_codegen/                             37865  (272 fichiers)
     mod.rs                                   187
     aggregates/                             1856  (16 fichiers)
       enum_ctor.rs                           107
@@ -311,7 +311,7 @@ src/
         layout.rs                             84
         mod.rs                                40
         repeat.rs                            247
-    alloc/                                  3283  (18 fichiers)
+    alloc/                                  3290  (18 fichiers)
       arena_alloc.rs                         302
       arena_finalizer.rs                     101
       arena_inline.rs                        395
@@ -322,7 +322,7 @@ src/
       heap.rs                                362
       mod.rs                                  37
       site.rs                                 97
-      stack.rs                               144
+      stack.rs                               151
       tests.rs                               290  [test]
       tier_resolver.rs                       141
       transitions.rs                         226
@@ -414,7 +414,7 @@ src/
       failure.rs                             180
       mod.rs                                  17
       termination.rs                          38
-    expr/                                   3445  (25 fichiers)
+    expr/                                   3442  (25 fichiers)
       args.rs                                232
       calls.rs                               280
       casts.rs                               339
@@ -431,7 +431,7 @@ src/
       numeric.rs                             133
       range_value.rs                         105
       rtti.rs                                138
-      strings.rs                             112
+      strings.rs                             109
       stubs.rs                                29
       super_call.rs                           43
       trait_dispatch.rs                      160
@@ -485,13 +485,13 @@ src/
         plan.rs                               85
         read.rs                               53
         receiver.rs                          243
-    ops/                                    2354  (14 fichiers)
-      arith.rs                               293
+    ops/                                    2394  (14 fichiers)
+      arith.rs                               313
       atomic.rs                              253
       bit_vector.rs                           78
       cmp.rs                                 297
       const_div.rs                           252
-      div_guard.rs                           216
+      div_guard.rs                           236
       float_intrinsic.rs                      74
       guard_msg.rs                            31
       magic_div.rs                           191
@@ -501,7 +501,7 @@ src/
       cmp/                                   313  (2 fichiers)
         nullable.rs                          129
         strings.rs                           184
-    optimization/                           3497  (35 fichiers)
+    optimization/                           3498  (35 fichiers)
       mod.rs                                  31
       attrs/                                1809  (16 fichiers)
         call_conv.rs                         100
@@ -522,10 +522,10 @@ src/
           hoist_tests.rs                     188  [test]
           mod.rs                              29
           plan.rs                           2211  [test]
-      intrinsics/                            486  (6 fichiers)
+      intrinsics/                            487  (6 fichiers)
         assume.rs                             74
         fast_math.rs                          50
-        lifetime.rs                          133
+        lifetime.rs                          134
         memcpy_inline.rs                     114
         memset_inline.rs                      95
         mod.rs                                20

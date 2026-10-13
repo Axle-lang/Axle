@@ -364,19 +364,19 @@ src/
       tuple.rs                                46
       types.rs                               421
       unsupported.rs                         145
-  hir_analyses/                            34370  (213 fichiers)
+  hir_analyses/                            35498  (222 fichiers)
     mod.rs                                   122
-    schedule.rs                              444
+    schedule.rs                              450
     abi/                                    1114  (5 fichiers)
       load_abi_attrs.rs                      228
       main_signature.rs                       19
       mod.rs                                   8
       param_abi_attrs.rs                     373
       param_ref_attrs.rs                     486
-    arithmetic/                             1720  (13 fichiers)
+    arithmetic/                             2782  (21 fichiers)
       div_guard.rs                           108
       loop_invariant_divisor.rs              239
-      mod.rs                                  16
+      mod.rs                                  17
       nonneg_params.rs                       329
       positive_range.rs                      110
       scalar_signedness.rs                   111
@@ -385,6 +385,16 @@ src/
         mod.rs                               107
         narrow.rs                             56
         tested.rs                            324
+      float_divisor/                        1061  (8 fichiers)
+        condition.rs                         139
+        flow.rs                              302
+        known.rs                             116
+        mod.rs                                65
+        proof.rs                             166
+        tests.rs                             509  [test]
+        writes.rs                            110
+        flow/                                163  (1 fichiers)
+          dispatch.rs                        163
       index_signedness/                      260  (3 fichiers)
         mod.rs                                67
         nonneg.rs                            104
@@ -541,7 +551,7 @@ src/
         tests.rs                             576  [test]
       len_source/                              0  (1 fichiers)
         tests.rs                             178  [test]
-    loops/                                  3432  (22 fichiers)
+    loops/                                  3492  (23 fichiers)
       loop_shape.rs                          104
       mod.rs                                  12
       trip_count.rs                          139
@@ -560,8 +570,9 @@ src/
         writes.rs                             91
         exactness/                             0  (1 fichiers)
           tests.rs                           167  [test]
-      loop_unroll/                           794  (6 fichiers)
-        mod.rs                               227
+      loop_unroll/                           854  (7 fichiers)
+        boost_cost.rs                         56
+        mod.rs                               231
         nested.rs                             58
         random_access.rs                     286
         small_unroll.rs                       24
@@ -624,7 +635,7 @@ src/
         walk.rs                              442
         walk/                                158  (1 fichiers)
           control.rs                         158
-  hir_builder/                             41862  (252 fichiers)
+  hir_builder/                             41945  (252 fichiers)
     api.rs                                   416
     declaration_visitor.rs                   117
     mod.rs                                    59
@@ -657,10 +668,10 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  16899  (103 fichiers)
+    expr/                                  16982  (103 fichiers)
       layout_query.rs                        154
       mod.rs                                 328
-      tests.rs                               321  [test]
+      tests.rs                               324  [test]
       thin_fn.rs                             176
       access_grp/                            889  (5 fichiers)
         access.rs                            369
@@ -684,13 +695,13 @@ src/
         mod.rs                                73
         range.rs                              81
         shift_count.rs                        92
-      coerce/                               1161  (8 fichiers)
+      coerce/                               1244  (8 fichiers)
         cast_classify.rs                     185
         const_int.rs                          86
         fn_ptr_cast.rs                        63
         into_slot.rs                         243
         mod.rs                                19
-        string_concat.rs                     144
+        string_concat.rs                     227
         type_ops.rs                          266
         unary.rs                             155
       ctrl/                                 2052  (9 fichiers)
@@ -995,7 +1006,7 @@ src/
       mod.rs                                  12
       nullable_repr.rs                       138
       print_args.rs                           63
-  hir_passes/                              31097  (165 fichiers)
+  hir_passes/                              31099  (165 fichiers)
     mod.rs                                    52
     pipeline.rs                              381
     temp_local.rs                            114
@@ -1080,9 +1091,9 @@ src/
         mod.rs                                68
         rewrite.rs                           303
         transform.rs                         229
-    memory/                                14139  (77 fichiers)
+    memory/                                14141  (77 fichiers)
       container_acquire.rs                   260
-      materialize_temps.rs                   330
+      materialize_temps.rs                   332
       mod.rs                                  20
       own_arg_temps.rs                       316
       param_rc_convention.rs                 164

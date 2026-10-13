@@ -191,7 +191,7 @@ src/
   lang.rs                                    123
   layout.rs                                  204
   lib.rs                                      62
-  limits.rs                                  625
+  limits.rs                                  642
   node_id.rs                                  42
   profiling.rs                               149
   redact.rs                                   60
@@ -480,12 +480,12 @@ src/
     render.rs                                 62
     tier.rs                                  230
     tuple.rs                                 181
-  verdict/                                  1048  (11 fichiers)
+  verdict/                                  1053  (11 fichiers)
     abi.rs                                   344
     arith.rs                                  33
     class.rs                                 228
     ctor.rs                                   46
-    div.rs                                   112
+    div.rs                                   117
     escape.rs                                 60
     last_drop.rs                              31
     mod.rs                                    69
