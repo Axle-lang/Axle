@@ -273,7 +273,7 @@ src/
       rwlock.rs                              268
       semaphore.rs                            99
       tests.rs                               696  [test]
-  exception/                                1416  (10 fichiers)
+  exception/                                1389  (10 fichiers)
     context.rs                                38
     free.rs                                   69
     mod.rs                                    68
@@ -283,10 +283,10 @@ src/
     registry.rs                              131
     slot.rs                                  140
     stash.rs                                  82
-    verbose.rs                                64
-  ffi/                                      5657  (35 fichiers)
+    verbose.rs                                37
+  ffi/                                      5703  (35 fichiers)
     ffi.rs                                    97
-    os_env.rs                                248
+    os_env.rs                                294
     os_sleep.rs                              224
     os_time.rs                               320
     printf.rs                                449
@@ -326,12 +326,12 @@ src/
     process_env/                             482  (2 fichiers)
       abi.rs                                 151
       mod.rs                                 331
-  host/                                      803  (4 fichiers)
+  host/                                      829  (4 fichiers)
     cache_query.rs                           301
-    cpu_count.rs                             242
-    llc.rs                                   235
+    cpu_count.rs                             260
+    llc.rs                                   243
     mod.rs                                    25
-  mem/                                      3801  (16 fichiers)
+  mem/                                      3802  (16 fichiers)
     arena/                                  1461  (6 fichiers)
       bump.rs                                297
       chunk.rs                               126
@@ -339,9 +339,9 @@ src/
       mod.rs                                 391
       slot.rs                                314
       state.rs                               193
-    heap/                                    593  (3 fichiers)
+    heap/                                    594  (3 fichiers)
       global_alloc.rs                        185
-      memory.rs                              357
+      memory.rs                              358
       mmap_registry.rs                        51
     recycle/                                 616  (3 fichiers)
       block_cache.rs                         347
@@ -353,8 +353,8 @@ src/
     stats/                                   588  (2 fichiers)
       alloc_stats.rs                         398
       alloc_track.rs                         190
-  profile/                                   779  (3 fichiers)
-    dump.rs                                  274
+  profile/                                   773  (3 fichiers)
+    dump.rs                                  268
     interrupt.rs                             117
     mod.rs                                   388
   simd_dispatch/                             697  (4 fichiers)
