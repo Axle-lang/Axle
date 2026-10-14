@@ -488,23 +488,40 @@ pub(crate) fn live_log(line: &str) {
     eprintln!("{}", line);
 }
 
-/// The body of the function whose `define` line names `name`, up to its
+/// The body of the function whose `define` line declares `name`, up to its
 /// closing brace.
 ///
 /// Anchored on `define ` and not on the first occurrence of the name: a call
 /// site mentions it too, and a probe that sliced from there would measure a
-/// different function and pass. Shared by the IR-text guards, which each
-/// assert a per-function count.
+/// different function and pass. The name must also begin a symbol, not end a
+/// longer one: a bare `main(` is a substring of `@remain(`, so a match without
+/// that boundary would slice the wrong function and still pass. Shared by the
+/// IR-text guards, which each assert a per-function count.
 pub fn function_body<'a>(ir: &'a str, name: &str) -> &'a str {
     let needle = format!("{name}(");
     let start = ir
         .match_indices("define ")
         .map(|(at, _)| at)
-        .find(|&at| ir[at..].lines().next().is_some_and(|l| l.contains(&needle)))
+        .find(|&at| {
+            let line = ir[at..].lines().next().unwrap_or_default();
+            line.match_indices(&needle)
+                .any(|(hit, _)| at_symbol_boundary(&line[..hit]))
+        })
         .unwrap_or_else(|| panic!("`{name}` is defined in the module:\n{ir}"));
     let rest = &ir[start..];
     let end = rest.find("\n}\n").map(|i| i + 2).unwrap_or(rest.len());
     &rest[..end]
+}
+
+/// Whether the text preceding a name occurrence ends at a symbol boundary —
+/// `@` for a bare symbol, `"` inside the quotes of a mangled one, `.` before a
+/// method — rather than mid-identifier, which is what makes `main` a false hit
+/// inside `remain`.
+fn at_symbol_boundary(before: &str) -> bool {
+    before
+        .chars()
+        .next_back()
+        .is_some_and(|c| !(c.is_alphanumeric() || c == '_'))
 }
 
 /// The attribute group a `declare` line names (`#N` → the text of

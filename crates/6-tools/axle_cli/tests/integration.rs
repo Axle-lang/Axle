@@ -33,7 +33,7 @@
 //!   exactly what it allocates. The corpus asserts exit codes, which a leak
 //!   does not change and a double free only sometimes does; this is the
 //!   reading that sees both.
-//! - [`emit`] — the `--emit={llvm,bitcode,hir}` artefact checks.
+//! - [`emit`] — the `--emit={llvm,bitcode,hir,decisions}` artefact checks.
 //! - [`ports`] — the target a build was asked for is the one whose source
 //!   reached codegen, and every refusal a declared port buys stays one.
 //! - [`nonneg_upper_bound`] — the IR-text guard for the full-interval
@@ -228,6 +228,18 @@ mod relational_bound_ir;
 #[path = "integration/relational_growfactor_ir.rs"]
 mod relational_growfactor_ir;
 
+#[path = "integration/relational_accessor_barrier_ir.rs"]
+mod relational_accessor_barrier_ir;
+
+#[path = "integration/relational_growcast_ir.rs"]
+mod relational_growcast_ir;
+
+#[path = "integration/relational_rebind_ir.rs"]
+mod relational_rebind_ir;
+
+#[path = "integration/relational_forupdate_ir.rs"]
+mod relational_forupdate_ir;
+
 #[path = "integration/malloc_count_guard_ir.rs"]
 mod malloc_count_guard_ir;
 
@@ -273,6 +285,9 @@ mod rmw_single_eval_ir;
 #[path = "integration/ptr_index_ir.rs"]
 mod ptr_index_ir;
 
+#[path = "integration/ptr_index_aligned_ir.rs"]
+mod ptr_index_aligned_ir;
+
 #[path = "integration/assume_utility_ir.rs"]
 mod assume_utility_ir;
 
@@ -315,6 +330,9 @@ mod overaligned_storage_align_ir;
 #[path = "integration/raw_pointer_access_ir.rs"]
 mod raw_pointer_access_ir;
 
+#[path = "integration/field_load_alignment_ir.rs"]
+mod field_load_alignment_ir;
+
 #[path = "integration/thrown_exception_release_ir.rs"]
 mod thrown_exception_release_ir;
 
@@ -331,6 +349,8 @@ mod trait_dispatch_poll_ir;
 mod exception_poll_coverage_ir;
 #[path = "integration/inline_attr_ir.rs"]
 mod inline_attr_ir;
+#[path = "integration/o1_inline_pipeline_ir.rs"]
+mod o1_inline_pipeline_ir;
 #[path = "integration/trap_survives_readonly_ir.rs"]
 mod trap_survives_readonly_ir;
 
