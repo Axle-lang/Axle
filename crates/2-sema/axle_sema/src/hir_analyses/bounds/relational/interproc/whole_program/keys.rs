@@ -3,19 +3,21 @@
 //! A summary is stated over the **canonical interface layout** so it outlives the
 //! `KeyMap` it was computed in; a call site binds those canonical keys to the
 //! caller's own. This module owns both directions and nothing else — the
-//! fixpoint above sequences them.
+//! fixpoint sequences them.
 
 use std::collections::HashMap;
 
+use axle_common::limits;
 use axle_hir::FunctionId;
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::relational::{summarize, tighten, Dbc, DiffKey, MaxBound};
 
-use crate::hir_analyses::relational::cfg_types::CallSiteRec;
-use crate::hir_analyses::relational::flow::meet_states;
-use crate::hir_analyses::relational::whole_program::Unit;
-use crate::hir_analyses::relational::{interface, terms, St, MAX_HOPS};
+use super::fixpoint::Unit;
+use crate::hir_analyses::relational::dataflow::flow::{meet_states, NodeFacts};
+use crate::hir_analyses::relational::domain::terms;
+use crate::hir_analyses::relational::graph::cfg_types::CallSiteRec;
+use crate::hir_analyses::relational::interproc::interface;
 
 /// The caller-local key a call site binds a callee's canonical interface key to,
 /// or `None` when the actual is not something the caller can name.
@@ -84,14 +86,14 @@ pub(super) fn interface_basis(unit: &Unit) -> Vec<(u32, u32)> {
 /// from the meet of its exit states onto the canonical layout. The kernel
 /// `summarize` eliminates every internal key, so what comes back names only
 /// terms a caller can substitute.
-pub(super) fn exit_summary(unit: &Unit, out: &[St]) -> Dbc {
+pub(super) fn exit_summary(unit: &Unit, out: &[NodeFacts]) -> Dbc {
     let basis = interface_basis(unit);
-    let exits: Vec<St> = unit.scan.exits().iter().map(|&e| out[e].clone()).collect();
+    let exits: Vec<NodeFacts> = unit.scan.exits().iter().map(|&e| out[e].clone()).collect();
     let Lifted::Facts(at_exit) = meet_states(&exits) else {
         return Dbc::new();
     };
     let local: Vec<u32> = basis.iter().map(|&(_, l)| l).collect();
-    let projected = summarize(&at_exit, &local, MAX_HOPS);
+    let projected = summarize(&at_exit, &local, limits::REL_MAX_HOPS);
     let to_canonical: HashMap<u32, u32> = basis.iter().map(|&(c, l)| (l, c)).collect();
     let mut summary = Dbc::new();
     for (edge, bound) in projected.iter() {

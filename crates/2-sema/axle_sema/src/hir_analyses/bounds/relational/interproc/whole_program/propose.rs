@@ -27,19 +27,19 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
 
+use axle_common::limits;
+
 use axle_sema_kernel::dataflow::back_edge_targets;
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::relational::query_diff;
 
-use crate::hir_analyses::relational::flow::node_kills;
-use crate::hir_analyses::relational::whole_program::keys::{interface_basis, local_key};
-use crate::hir_analyses::relational::whole_program::{
-    call_sites_of, in_state_of, site_proves, Candidate, Round, Unit,
-};
-use crate::hir_analyses::relational::MAX_HOPS;
+use super::fixpoint::{in_state_of, Candidate, Round, Unit};
+use super::keys::{interface_basis, local_key};
+use super::sites::{call_sites_of, site_proves};
+use crate::hir_analyses::relational::dataflow::flow::node_kills;
 
-/// candidates and a handful — which decides whether the fixpoint fits its budget
-/// at all.
+/// The `(node, index key, bound key)` triples the unit's own accesses and call
+/// sites consult — the only pairs a loop invariant can serve.
 fn consulted_pairs(unit: &Unit) -> Vec<(usize, u32, u32)> {
     let mut out = Vec::new();
     for rec in unit.scan.accesses() {
@@ -96,8 +96,8 @@ fn invalidated_in(kills: &[Vec<u32>], body: &RangeInclusive<usize>, bound: u32) 
 /// Two forms qualify: an upper bound `x ≤ some length` (`lo` is a length or size
 /// term), and a lower bound `0 ≤ x` (`hi` is κ0). Every other ordered pair of
 /// interface terms is a relation no access can be discharged by, and proposing
-/// it costs a full round of the fixpoint for nothing — on `dijkstra_heap` the
-/// unrestricted square is 153 candidates against the 10 that carry the proof.
+/// it costs a full round of the fixpoint for nothing, and the unrestricted
+/// square is far larger than the handful that carry a proof.
 fn is_bounds_shape(unit: &Unit, hi: u32, lo: u32) -> bool {
     hi == 0 || unit.scan.keys.bound_keys().contains(&lo)
 }
@@ -139,13 +139,13 @@ pub(super) fn propose(units: &[Unit], round: &Round) -> Vec<Candidate> {
                 let bases = p
                     .products
                     .iter()
-                    .map(|&(_, base, _, _)| base)
-                    .chain(p.quotients.iter().map(|&(_, base, _)| base));
+                    .map(|prod| prod.base)
+                    .chain(p.quotients.iter().map(|q| q.base));
                 for base in bases {
                     if base != 0
                         && invalidated_in(&kills, &body, base)
                         && seen.insert((0, base))
-                        && query_diff(&at_header, 0, base, MAX_HOPS) > 0
+                        && query_diff(&at_header, 0, base, limits::REL_MAX_HOPS) > 0
                     {
                         out.push(Candidate::Loop {
                             unit: u,
@@ -166,7 +166,7 @@ pub(super) fn propose(units: &[Unit], round: &Round) -> Vec<Candidate> {
                     && bound_keys.contains(&lo)
                     && invalidated_in(&kills, &body, lo)
                     && seen.insert((hi, lo))
-                    && query_diff(&at_header, hi, lo, MAX_HOPS) > 0
+                    && query_diff(&at_header, hi, lo, limits::REL_MAX_HOPS) > 0
                 {
                     out.push(Candidate::Loop {
                         unit: u,
@@ -179,7 +179,7 @@ pub(super) fn propose(units: &[Unit], round: &Round) -> Vec<Candidate> {
         }
     }
     for (u, unit) in units.iter().enumerate() {
-        let sites = call_sites_of(units, unit.fid, unit.param_count);
+        let sites = call_sites_of(units, unit);
         if sites.is_empty() {
             continue;
         }
@@ -212,8 +212,7 @@ pub(super) fn propose(units: &[Unit], round: &Round) -> Vec<Candidate> {
     //
     // Derived from the entry candidates rather than from every expressible
     // interface pair — carrying what is actually assumed, not everything that
-    // could be stated. On `dijkstra_heap`'s `heap_push` that is 11 relations
-    // across 2 headers instead of 30 pairs across 2 headers.
+    // could be stated.
     let entries: Vec<Candidate> = out
         .iter()
         .copied()

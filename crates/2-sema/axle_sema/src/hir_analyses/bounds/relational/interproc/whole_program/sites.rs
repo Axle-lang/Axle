@@ -9,15 +9,15 @@
 
 use std::collections::HashMap;
 
-use axle_hir::FunctionId;
+use axle_common::limits;
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::interval::POS_INF;
-use axle_sema_kernel::relational::{query_diff, DiffKey, MaxBound};
+use axle_sema_kernel::relational::{loosest_guarantee, query_diff, DiffKey, MaxBound};
 
-use crate::hir_analyses::relational::whole_program::keys::{interface_basis, site_key};
-use crate::hir_analyses::relational::whole_program::{in_state_of, Assumed, Round, Unit};
-use crate::hir_analyses::relational::{interface, MAX_HOPS};
+use super::fixpoint::{in_state_of, Assumed, Round, Unit};
+use super::keys::{interface_basis, site_key};
+use crate::hir_analyses::relational::interproc::interface;
 
 /// Every recorded call site of `callee` across the program, with the
 /// canonical→local key mapping each one provides.
@@ -27,15 +27,22 @@ pub(super) struct SiteRef {
     keys: HashMap<u32, u32>,
 }
 
-pub(super) fn call_sites_of(
-    units: &[Unit],
-    callee: FunctionId,
-    callee_params: usize,
-) -> Vec<SiteRef> {
+/// The recorded sites of `callee`, or none when it is not [`Unit::sealed`]: a
+/// list known to miss a caller must not read as "every caller proves it", and an
+/// empty list is the shape every consumer already treats as "no fact".
+pub(super) fn call_sites_of(units: &[Unit], callee: &Unit) -> Vec<SiteRef> {
+    if !callee.sealed {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     for (caller, unit) in units.iter().enumerate() {
-        for cs in unit.scan.call_sites().iter().filter(|c| c.callee == callee) {
-            let keys = (0..interface::canonical_key_bound(callee_params))
+        for cs in unit
+            .scan
+            .call_sites()
+            .iter()
+            .filter(|c| c.callee == callee.fid)
+        {
+            let keys = (0..interface::canonical_key_bound(callee.param_count))
                 .filter_map(|c| site_key(cs, c).map(|l| (c, l)))
                 .collect();
             out.push(SiteRef {
@@ -66,7 +73,7 @@ pub(super) fn site_bound(
     let Lifted::Facts(d) = in_state_of(&units[site.caller], states, entry, site.node) else {
         return None;
     };
-    let c = query_diff(&d, h, l, MAX_HOPS);
+    let c = query_diff(&d, h, l, limits::REL_MAX_HOPS);
     (c < POS_INF).then_some(c)
 }
 
@@ -74,20 +81,35 @@ pub(super) fn site_proves(units: &[Unit], round: &Round, site: &SiteRef, hi: u32
     site_bound(units, round, site, hi, lo).is_some_and(|c| c <= 0)
 }
 
-/// The `(index, bound)` pairs this function's body actually **consults** — every
-/// raw `arr[i]` access, and every call site's `(argument, receiver size)` pair.
+/// The bound `hi − lo ≤ c` that **every** site guarantees, with the loosest `c`
+/// any site leaves — or `None` when some site relates the pair only above zero
+/// or not at all.
 ///
-/// Proposal is demand-driven off this set: an invariant nothing indexes against
-/// buys nothing, and the difference between "every index key against every bound
-/// key" and "the pairs a real access needs" is the difference between dozens of
+/// The exact `c`, not a flattened `0`: a caller under `while (n > 0)` proves
+/// `0 − n ≤ −1`, and an entry fact stored as `≤ 0` would forget that `n` is
+/// positive, which is what a callee reading `h.get(0)` needs of `n ≤ h.size()`.
+fn guaranteed_bound(
+    units: &[Unit],
+    round: &Round,
+    sites: &[SiteRef],
+    hi: u32,
+    lo: u32,
+) -> Option<i128> {
+    loosest_guarantee(
+        sites
+            .iter()
+            .map(|site| site_bound(units, round, site, hi, lo)),
+        0,
+    )
+}
+
 /// The interface relations **every** call site of each unit already proves, in
 /// that unit's own key space. Free facts: no guess, no verification round.
 pub(super) fn granted_entry_facts(units: &[Unit], round: &Round) -> Vec<Vec<(DiffKey, MaxBound)>> {
     units
         .iter()
-        .enumerate()
-        .map(|(u, unit)| {
-            let sites = call_sites_of(units, unit.fid, unit.param_count);
+        .map(|unit| {
+            let sites = call_sites_of(units, unit);
             if sites.is_empty() {
                 return Vec::new();
             }
@@ -95,14 +117,14 @@ pub(super) fn granted_entry_facts(units: &[Unit], round: &Round) -> Vec<Vec<(Dif
             let mut out = Vec::new();
             for &(hi, hi_local) in &basis {
                 for &(lo, lo_local) in &basis {
-                    if hi_local != lo_local
-                        && sites.iter().all(|s| site_proves(units, round, s, hi, lo))
-                    {
-                        out.push((DiffKey::new(hi_local, lo_local), MaxBound(0)));
+                    if hi_local == lo_local {
+                        continue;
+                    }
+                    if let Some(bound) = guaranteed_bound(units, round, &sites, hi, lo) {
+                        out.push((DiffKey::new(hi_local, lo_local), MaxBound(bound)));
                     }
                 }
             }
-            let _ = u;
             out
         })
         .collect()

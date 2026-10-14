@@ -7,17 +7,27 @@
 //!
 //! The positive method guards the probe with `while (probed < self.cap)`, so
 //! `cap >= 1` (hence `mask == cap - 1 >= 0`) is provable and the masked access
-//! elides. The negative method probes under `while (true)` with no capacity
-//! bound, so `mask >= 0` cannot be proven and the identical access keeps its
-//! check — the soundness boundary (`x & mask` is only bounded when `mask >= 0`).
+//! elides. The unbounded method probes under `while (true)` with no local
+//! capacity bound; it elides too, because `main` grows the container with the
+//! literal `r.regrow(32)` — sema spells that argument as the widening cast
+//! `32 as i64`, and the positivity discharge peels it, so every call site passes
+//! `>= 1`, `cap >= 1` is a verified class invariant, and `mask >= 0` follows.
+//! The soundness boundary is the argument's spelling, not the probe's shape:
+//! `WRITE_BAD` reaches its grow helper through an unconstrained parameter, so
+//! the floor never discharges and the identical masked access keeps its check
+//! (`x & mask` is only bounded when `mask >= 0`).
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram};
 
 use super::analyze_code;
 
-/// The number of `Elided` index accesses in the first user function whose name
-/// contains `needle`.
+/// The number of `Elided` index accesses in the user method whose name ends
+/// with `.{needle}`.
+///
+/// Suffixed, not `contains`: `guardedProbe` is a substring of `unguardedProbe`,
+/// so a `contains` match could land on the wrong method — and pick which one by
+/// iteration order.
 fn elided_in(program: &HirProgram, needle: &str) -> usize {
     struct Count(usize);
     impl HirVisit for Count {
@@ -30,10 +40,11 @@ fn elided_in(program: &HirProgram, needle: &str) -> usize {
             walk_hir_expr(self, e);
         }
     }
+    let suffix = format!(".{needle}");
     let f = program
         .iter_user_functions()
-        .find(|f| f.name.contains(needle))
-        .unwrap_or_else(|| panic!("no user function named like `{needle}`"));
+        .find(|f| f.name.ends_with(&suffix))
+        .unwrap_or_else(|| panic!("no user function whose name ends `{suffix}`"));
     let mut c = Count(0);
     for stmt in &f.body.stmts {
         walk_hir_stmt(&mut c, stmt);
@@ -101,13 +112,16 @@ fn test_masked_field_index_elides_under_a_capacity_guard() {
 }
 
 #[test]
-fn test_masked_field_index_keeps_check_without_a_capacity_guard() {
+fn test_masked_field_index_elides_under_a_literal_grow_argument() {
     let program = analyze_code(RING).expect("the Ring container compiles");
     assert_eq!(
         elided_in(&program, "unguardedProbe"),
-        0,
-        "under `while (true)` there is no `probed < cap` guard, so `cap >= 1` — hence \
-         `mask >= 0` — is unprovable and the masked access must keep its bounds check"
+        1,
+        "under `while (true)` the masked access still elides: `main` calls \
+         `r.regrow(32)`, a literal under a widening cast, so the positivity \
+         discharge proves `newCap >= 1` at every call site and `cap >= 1` becomes \
+         a class invariant — `mask == cap - 1` then gives `mask >= 0`, so \
+         `0 <= slot <= mask < buf.length`"
     );
 }
 

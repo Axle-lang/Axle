@@ -7,9 +7,12 @@
 //! neither proves alone because each needs the other. [`accessor_stamp`]
 //! recognises each container-accessor shape once and stamps it on the function, so
 //! its consumers read a field instead of each walking every body.
+//! [`sealed_callees`] is the single gate for concluding an entry fact from recorded
+//! call sites.
 
 pub(crate) mod accessor_stamp;
 pub(crate) mod interface;
+pub(crate) mod sealed_callees;
 pub(crate) mod size_ctx;
 pub(crate) mod size_effect;
 pub(crate) mod whole_program;

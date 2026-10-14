@@ -1,5 +1,5 @@
 //! Recognition layer for the interprocedural `ContainerSize` chain — the bridge
-//! between the HIR and the [`crate::hir_analyses::relational::terms::Term::ContainerSize`] key the
+//! between the HIR and the [`Term::ContainerSize`] key the
 //! difference domain reasons over.
 //!
 //! Two jobs, both keyed on *recognised length accessors* (a method whose body is
@@ -7,7 +7,7 @@
 //!   * [`SizeCtx::guard_seeds`] — a guard `i < recv.size()` seeds
 //!     `i − ContainerSize(recv) ≤ −1`, the local half of the chain.
 //!   * [`SizeCtx::call_effects`] — a call's proven size-effect on a container
-//!     argument (from [`crate::hir_analyses::relational::size_effect`]) becomes a [`CsEffect`] the solver
+//!     argument (from [`super::size_effect`]) becomes a [`CsEffect`] the solver
 //!     applies to that container's `ContainerSize` term (a shift for an append, a
 //!     keep-lower for a non-shrinking read/write). A call the effect analysis
 //!     cannot classify contributes nothing, and the solver's wholesale
@@ -16,25 +16,21 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{
-    CmpOp, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, LogicOp, UnaryOp,
+    CmpOp, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, LogicOp, ParamId, UnaryOp,
 };
 
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
-use crate::hir_analyses::relational::cfg_types::{ArgKeys, CsEffect, FieldKeys};
-/// Peel value-preserving integer casts — the shared
-/// [`crate::hir_analyses::relational::decompose::peel_widening_int_cast`], so a
-/// size read through a cast and an index read through one are recognised by the
-/// same rule.
-use crate::hir_analyses::relational::decompose::{
+use super::interface;
+use super::size_effect::{length_accessor_fids, length_bits_by_class, SizeEffect, SizeEffects};
+use crate::hir_analyses::relational::domain::decompose::{
     is_self, operand_affine, operand_term,
     peel_widening_int_cast as peel_value_preserving_int_cast, place_of,
 };
-use crate::hir_analyses::relational::grow::MethodTable;
-use crate::hir_analyses::relational::interface;
-use crate::hir_analyses::relational::size_effect::{length_accessor_fids, SizeEffect, SizeEffects};
-use crate::hir_analyses::relational::terms::{KeyMap, Place, Term};
-use crate::hir_analyses::relational::ty_facts::{class_of, int_bits};
+use crate::hir_analyses::relational::domain::terms::{KeyMap, Place, Term};
+use crate::hir_analyses::relational::domain::ty_facts::{class_of, int_bits};
+use crate::hir_analyses::relational::graph::cfg_types::{ArgKeys, CsEffect, FieldKeys};
+use crate::hir_analyses::relational::methods::MethodTable;
 
 /// The per-program recognition context: which functions are length accessors,
 /// and the size-effect summaries, borrowed for the pass's lifetime.
@@ -88,16 +84,7 @@ impl<'a> SizeCtx<'a> {
         let accessors = length_accessor_fids(program);
         // The `.size()` accessor's return width per class — the `ContainerSize`
         // width the narrowing-cast gate reads.
-        let mut size_bits = HashMap::new();
-        for f in program.iter_user_functions() {
-            if let Some(class) = f.kind.class() {
-                if accessors.contains(&f.id) {
-                    if let Some(bits) = int_bits(&f.return_type) {
-                        size_bits.entry(class).or_insert(bits);
-                    }
-                }
-            }
-        }
+        let size_bits = length_bits_by_class(program);
         SizeCtx {
             accessors,
             size_bits,
@@ -115,7 +102,7 @@ impl<'a> SizeCtx<'a> {
     /// This is what makes an index bound by a container also bound by a
     /// *constant*, and a constant bound is the only thing that can discharge the
     /// no-overflow side of the product transfer
-    /// ([`crate::hir_analyses::relational::consume::close_products`]).
+    /// ([`crate::hir_analyses::relational::invariant::consume::close_products`]).
     pub(crate) fn size_ceiling(&self, e: &HirExpr) -> Option<i128> {
         let bits = self.size_bits.get(&class_of(&e.ty)?)?;
         // The accessor returns a *signed* `bits`-wide integer, so its greatest
@@ -137,7 +124,7 @@ impl<'a> SizeCtx<'a> {
         let HirExprKind::Call(c) = &e.kind else {
             return None;
         };
-        let fid = call_fid(c, self.table)?;
+        let fid = self.table.callee(c)?;
         if !self.accessors.contains(&fid) {
             return None;
         }
@@ -154,24 +141,25 @@ impl<'a> SizeCtx<'a> {
         truth: bool,
         keys: &mut KeyMap,
         out: &mut Vec<(DiffKey, MaxBound)>,
+        recv: Option<ParamId>,
     ) {
         match &cond.kind {
             HirExprKind::LogicBinary(b) => match (b.op, truth) {
                 (LogicOp::And, true) => {
-                    self.guard_seeds(&b.lhs, true, keys, out);
-                    self.guard_seeds(&b.rhs, true, keys, out);
+                    self.guard_seeds(&b.lhs, true, keys, out, recv);
+                    self.guard_seeds(&b.rhs, true, keys, out, recv);
                 }
                 (LogicOp::Or, false) => {
-                    self.guard_seeds(&b.lhs, false, keys, out);
-                    self.guard_seeds(&b.rhs, false, keys, out);
+                    self.guard_seeds(&b.lhs, false, keys, out, recv);
+                    self.guard_seeds(&b.rhs, false, keys, out, recv);
                 }
                 _ => {}
             },
             HirExprKind::Unary(u) if matches!(u.op, UnaryOp::LogicalNot) => {
-                self.guard_seeds(&u.operand, !truth, keys, out);
+                self.guard_seeds(&u.operand, !truth, keys, out, recv);
             }
             HirExprKind::CmpBinary(b) => {
-                if let Some(edge) = self.cmp_seed(b.op, &b.lhs, &b.rhs, truth, keys) {
+                if let Some(edge) = self.cmp_seed(b.op, &b.lhs, &b.rhs, truth, keys, recv) {
                     out.push(edge);
                 }
             }
@@ -190,6 +178,7 @@ impl<'a> SizeCtx<'a> {
         rhs: &HirExpr,
         truth: bool,
         keys: &mut KeyMap,
+        recv: Option<ParamId>,
     ) -> Option<(DiffKey, MaxBound)> {
         // Normalise to `idx OP size`: the size call is on one side, the index
         // (an affine bare binding) on the other.
@@ -199,7 +188,7 @@ impl<'a> SizeCtx<'a> {
             (_, Some(p)) => (rhs, p, true),
             _ => return None,
         };
-        let (idx_term, off) = operand_affine(idx_e)?;
+        let (idx_term, off) = operand_affine(idx_e, recv)?;
         // The effective op when the size sits on the left (`size > idx` ≡ `idx <
         // size`): mirror it.
         let eff_op = if mirrored { mirror(op) } else { op };
@@ -221,8 +210,9 @@ impl<'a> SizeCtx<'a> {
         &self,
         c: &HirCallExpr,
         keys: &mut KeyMap,
+        recv: Option<ParamId>,
     ) -> Option<(axle_hir::FunctionId, Vec<ArgKeys>, Vec<FieldKeys>)> {
-        let callee = call_fid(c, self.table)?;
+        let callee = self.table.callee(c)?;
         // The width the receiver's logical size fits in — the gate for peeling a
         // narrowing index cast `idx as TP` (sound iff `TP >= size width`, so an
         // index proven `< size` cannot truncate). `None` for a non-method / a
@@ -232,7 +222,7 @@ impl<'a> SizeCtx<'a> {
             .args
             .iter()
             .map(|arg| {
-                let idx = self.index_operand_term(arg, recv_size_bits);
+                let idx = self.index_operand_term(arg, recv_size_bits, recv);
                 ArgKeys {
                     own: idx.and_then(|(t, _)| keys.intern(t)),
                     own_via_narrowing_peel: idx.is_some_and(|(_, peeled)| peeled),
@@ -240,7 +230,7 @@ impl<'a> SizeCtx<'a> {
                 }
             })
             .collect();
-        Some((callee, args, self.receiver_field_keys(c, keys)))
+        Some((callee, args, self.receiver_field_keys(c, keys, recv)))
     }
 
     /// The caller-local keys for the receiver's fields — what lets a callee's
@@ -250,18 +240,23 @@ impl<'a> SizeCtx<'a> {
     /// rather than minting a key per field of every receiver at every call
     /// site, which would grow the key space by the width of every class in the
     /// program for facts most of them never state.
-    fn receiver_field_keys(&self, c: &HirCallExpr, keys: &KeyMap) -> Vec<FieldKeys> {
-        let Some(recv) = c.args.first() else {
+    fn receiver_field_keys(
+        &self,
+        c: &HirCallExpr,
+        keys: &KeyMap,
+        recv: Option<ParamId>,
+    ) -> Vec<FieldKeys> {
+        let Some(receiver) = c.args.first() else {
             return Vec::new();
         };
         // Two spellings of one storage: a caller that is itself a method calls
         // `self.helper(...)` and its own `self.<f>` interns as the self-rooted `Field`,
         // never place-rooted — the shape a container's grow helper is always reached
         // through, so reading only the place-rooted spelling misses it.
-        let spelling = if is_self(recv) {
+        let spelling = if is_self(receiver, recv) {
             FieldSpelling::SelfRooted
         } else {
-            match place_of(recv) {
+            match place_of(receiver) {
                 Some(p) => FieldSpelling::Rooted(p),
                 None => return Vec::new(),
             }
@@ -284,14 +279,19 @@ impl<'a> SizeCtx<'a> {
     ///
     /// The `bool` says whether the term was reached **through** the narrowing
     /// peel. That is not bookkeeping: it is the premise
-    /// `hir_analyses::relational::width_stamp` needs. Peeling under this gate is
+    /// `hir_analyses::relational::dataflow::width_stamp` needs. Peeling under this gate is
     /// the claim `X as TP == X` for any `X` the solver goes on to prove in
     /// range, and a caller that later learns the obligation was discharged has,
     /// at that point, everything needed to say the truncation is
     /// value-preserving. Recomputing the gate there instead would be a second
     /// copy of `tp >= size_bits` — two copies of a width rule that must agree.
-    fn index_operand_term(&self, arg: &HirExpr, gate: Option<u32>) -> Option<(Term, bool)> {
-        if let Some(t) = operand_term(arg) {
+    fn index_operand_term(
+        &self,
+        arg: &HirExpr,
+        gate: Option<u32>,
+        recv: Option<ParamId>,
+    ) -> Option<(Term, bool)> {
+        if let Some(t) = operand_term(arg, recv) {
             return Some((t, false));
         }
         // A narrowing cast the bare matcher rejected: `X as TP`, `TP < source`.
@@ -306,7 +306,7 @@ impl<'a> SizeCtx<'a> {
         if tp >= src || gate.is_none_or(|w| tp < w) {
             return None;
         }
-        operand_term(&cast.expr).map(|t| (t, true))
+        operand_term(&cast.expr, recv).map(|t| (t, true))
     }
 
     /// The `ContainerSize` size-effects a call has: for every bare-place argument
@@ -315,7 +315,7 @@ impl<'a> SizeCtx<'a> {
     /// all `ContainerSize` terms. An `Unknown` effect is omitted — the wholesale
     /// forget then leaves that container's size unproven (fail closed).
     pub(crate) fn call_effects(&self, c: &HirCallExpr, keys: &mut KeyMap) -> Vec<(u32, CsEffect)> {
-        let Some(fid) = call_fid(c, self.table) else {
+        let Some(fid) = self.table.callee(c) else {
             return Vec::new();
         };
         let mut out = Vec::new();
@@ -333,16 +333,6 @@ impl<'a> SizeCtx<'a> {
             }
         }
         out
-    }
-}
-
-/// The direct `FunctionId` a call resolves to — a free function, or a method via
-/// the monomorphised method table.
-fn call_fid(c: &HirCallExpr, table: &MethodTable) -> Option<FunctionId> {
-    match &c.target {
-        HirCallTarget::Function(fid) => Some(*fid),
-        HirCallTarget::Method { class, method } => table.get(&(*class, *method)).copied(),
-        _ => None,
     }
 }
 

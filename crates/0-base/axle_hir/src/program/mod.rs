@@ -864,6 +864,30 @@ impl HirProgram {
         self.link_libs = link_libs;
     }
 
+    /// Publish [`Self::discharged_faults`] — the fact's one write door (CONV-040).
+    /// `hir_analyses::relational` is the single pass that concludes it, from the
+    /// whole-program solve's `¬P` discharges.
+    pub fn set_discharged_faults(&mut self, discharged_faults: HashSet<HirNodeId>) {
+        self.discharged_faults = discharged_faults;
+    }
+
+    /// Publish [`Self::class_invariants`] — the fact's one write door (CONV-040).
+    /// `hir_analyses::relational` is the single pass that concludes it, from the
+    /// assume-guarantee fixpoint it verified.
+    pub fn set_class_invariants(
+        &mut self,
+        class_invariants: HashMap<TypeId, Vec<HirClassInvariant>>,
+    ) {
+        self.class_invariants = class_invariants;
+    }
+
+    /// Publish [`Self::call_interface_facts`] — the fact's one write door
+    /// (CONV-040). `hir_analyses::relational` is the single pass that concludes
+    /// it, from what each caller proves about its actuals.
+    pub fn set_call_interface_facts(&mut self, call_interface_facts: HashMap<HirNodeId, Dbc>) {
+        self.call_interface_facts = call_interface_facts;
+    }
+
     /// Register `close_fid` as the native-`close` teardown of handle class
     /// `id`. Only `axle_sema::hir_builder::stdlib_class::synthesize` should call this,
     /// paired with [`Self::add_stdlib_handle_class`]. Absence means the

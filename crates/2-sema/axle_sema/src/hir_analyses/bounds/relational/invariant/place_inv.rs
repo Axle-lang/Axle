@@ -8,8 +8,8 @@
 //! Pure term rewriting, no state; kept apart so the module entry point stays
 //! within the production-line cap.
 
-use crate::hir_analyses::relational::invariant::InvEdge;
-use crate::hir_analyses::relational::terms::{Place, Term};
+use super::InvEdge;
+use crate::hir_analyses::relational::domain::terms::{Place, Term};
 
 /// Translate a self-rooted class-invariant edge onto a `place` — `Field(x)` →
 /// `PlaceField(place, x)`, `FieldLen(x)` → `PlaceFieldLen(place, x)`, `Zero`

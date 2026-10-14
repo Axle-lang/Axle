@@ -18,15 +18,16 @@
 //! own body, no trusted table.
 //!
 //! The live dataflow consumes these summaries through the `ContainerSize`
-//! transfer (`crate::hir_analyses::relational::cfg`'s call-effect scan → the solver's size-effect
+//! transfer (`crate::hir_analyses::relational::graph::cfg`'s call-effect scan → the solver's size-effect
 //! re-assertion) and the interprocedural entry-fact query.
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FunctionId, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmtKind, TypeId};
+use axle_hir::{FunctionId, HirProgram, TypeId};
 
-use crate::hir_analyses::relational::grow::method_table;
-use crate::hir_analyses::relational::ty_facts::{class_of, int_bits};
+use crate::hir_analyses::relational::domain::ty_facts::{class_of, int_bits};
+use crate::hir_analyses::relational::fault::fault_lower::length_return;
+use crate::hir_analyses::relational::methods::MethodTable;
 
 mod derive;
 use derive::Ctx;
@@ -102,7 +103,7 @@ impl SizeEffects {
 /// container-typed parameters, resolving callee effects through a
 /// cycle-guarded memoised computation (a cycle ⟹ `Unknown`).
 pub(crate) fn size_effects(program: &HirProgram) -> SizeEffects {
-    let table = method_table(program);
+    let table = MethodTable::build(program);
     let size_fields = size_field_by_class(program);
     let mut ctx = Ctx::new(program, &table, &size_fields);
     let mut map = HashMap::new();
@@ -117,25 +118,62 @@ pub(crate) fn size_effects(program: &HirProgram) -> SizeEffects {
     SizeEffects { map }
 }
 
-/// The `FunctionId`s of every recognised **length accessor** — a method whose
-/// body is a single `return self.<F>` where `F` is its class's size field. A
-/// call to one of these on a container `place` reads that container's logical
-/// size (the `Term::ContainerSize(place)` the interprocedural chain rides).
-pub(crate) fn length_accessor_fids(program: &HirProgram) -> HashSet<FunctionId> {
-    let size_fields = size_field_by_class(program);
-    let mut out = HashSet::new();
+/// A recognised length accessor: the class it belongs to, the size field it
+/// returns and the bit width of its return type.
+#[derive(Clone, Copy)]
+pub(crate) struct LengthAccessor {
+    pub(crate) class: TypeId,
+    pub(crate) field: u32,
+    pub(crate) len_bits: u32,
+}
+
+/// Every recognised length accessor, keyed by `FunctionId` — the single
+/// recognition of a container's size getter. It is built from `length_return`,
+/// the one predicate the accessor stamp is built from, so a consumer reads the
+/// same fact the stamp records rather than a second reading of the body. A
+/// `recv.<accessor>()` reads `recv`'s logical size (the `Term::ContainerSize`
+/// the interprocedural chain rides).
+pub(crate) fn length_accessors(program: &HirProgram) -> HashMap<FunctionId, LengthAccessor> {
+    let mut out = HashMap::new();
     for f in program.iter_user_functions() {
+        // A length accessor returns `self.<F>` — it needs a **receiver**, not
+        // merely a class. A `static fn` has one too (`class()` is `Some`), but its
+        // `Param(0)` is an ordinary argument, so a body `return o.<F>` reads that
+        // argument's field, not the class's own size. Recognising it would make a
+        // guard `x.f(y)` read as `x.size()` — a bound over the wrong object.
+        let Some(recv) = f.receiver_param() else {
+            continue;
+        };
         let Some(class) = f.kind.class() else {
             continue;
         };
-        let Some(&field) = size_fields.get(&class) else {
+        let Some(field) = length_return(&f.body, Some(recv)) else {
             continue;
         };
-        if sole_self_field_return(&f.body) == Some(field) {
-            out.insert(f.id);
-        }
+        let Some(len_bits) = int_bits(&f.return_type) else {
+            continue;
+        };
+        out.insert(
+            f.id,
+            LengthAccessor {
+                class,
+                field,
+                len_bits,
+            },
+        );
     }
     out
+}
+
+/// The `FunctionId`s of every recognised length accessor whose class exposes that
+/// field as its size slot.
+pub(crate) fn length_accessor_fids(program: &HirProgram) -> HashSet<FunctionId> {
+    let size_fields = size_field_by_class(program);
+    length_accessors(program)
+        .into_iter()
+        .filter(|(_, a)| size_fields.get(&a.class) == Some(&a.field))
+        .map(|(fid, _)| fid)
+        .collect()
 }
 
 /// A class → the field slot its length accessor returns (`ArrayList` → `len`).
@@ -143,16 +181,8 @@ pub(crate) fn length_accessor_fids(program: &HirProgram) -> HashSet<FunctionId> 
 /// (its containers are untracked — fail closed).
 pub(crate) fn size_field_by_class(program: &HirProgram) -> HashMap<TypeId, u32> {
     let mut candidates: HashMap<TypeId, HashSet<u32>> = HashMap::new();
-    for f in program.iter_user_functions() {
-        let Some(class) = f.kind.class() else {
-            continue;
-        };
-        if int_bits(&f.return_type).is_none() {
-            continue;
-        }
-        if let Some(field) = sole_self_field_return(&f.body) {
-            candidates.entry(class).or_default().insert(field);
-        }
+    for a in length_accessors(program).values() {
+        candidates.entry(a.class).or_default().insert(a.field);
     }
     candidates
         .into_iter()
@@ -166,37 +196,22 @@ pub(crate) fn size_field_by_class(program: &HirProgram) -> HashMap<TypeId, u32> 
         .collect()
 }
 
-/// The field `F` when `body` is a single `return self.<F> [as T]`, else `None`.
-fn sole_self_field_return(body: &HirBlock) -> Option<u32> {
-    let ret = if let Some(r) = &body.result {
-        r
-    } else {
-        body.stmts.iter().find_map(|s| match &s.kind {
-            HirStmtKind::Return(Some(e)) => Some(e),
-            _ => None,
-        })?
-    };
-    self_field(peel_cast(ret))
-}
-
-fn self_field(e: &HirExpr) -> Option<u32> {
-    if let HirExprKind::Field(f) = &e.kind {
-        matches!(
-            &f.receiver.kind,
-            HirExprKind::SelfExpr | HirExprKind::Param(_)
-        )
-        .then_some(f.index)
-    } else {
-        None
+/// Per class, the bit width a container's logical size fits in — the **widest**
+/// of the class's recognised length accessors' return types. The widest is the
+/// fail-closed choice: a narrower width would let the guard's
+/// `index_bits >= len_bits` gate admit a cast the widest accessor's value can
+/// truncate.
+pub(crate) fn length_bits_by_class(program: &HirProgram) -> HashMap<TypeId, u32> {
+    let size_fields = size_field_by_class(program);
+    let mut out: HashMap<TypeId, u32> = HashMap::new();
+    for a in length_accessors(program).values() {
+        if size_fields.get(&a.class) == Some(&a.field) {
+            out.entry(a.class)
+                .and_modify(|w| *w = (*w).max(a.len_bits))
+                .or_insert(a.len_bits);
+        }
     }
-}
-
-fn peel_cast(e: &HirExpr) -> &HirExpr {
-    if let HirExprKind::Cast(c) = &e.kind {
-        peel_cast(&c.expr)
-    } else {
-        e
-    }
+    out
 }
 
 #[cfg(test)]
@@ -230,6 +245,8 @@ class MiniVec {
         while (i < self.len) { self.data[i] = oldData[i]; i = i + 1; }
     }
     pub fn size(self) : i64 { return self.len; }
+    pub fn lenOf(self, other : MiniVec) : i64 { return other.len; }
+    static fn lenOfStatic(o : MiniVec) : i64 { return o.len; }
     pub fn add(mut self, value : i64) : void {
         if (self.len >= self.cap) { self.__growTo(self.cap * 2); }
         self.data[self.len] = value;
@@ -288,6 +305,56 @@ fn readOnly(v : MiniVec) : i64 { return v.size(); }
         // not increments — fail closed to `Unknown`, never a false non-shrink.
         assert_eq!(effect(&prog, &e, "clear"), SizeEffect::Unknown);
         assert_eq!(effect(&prog, &e, "pop"), SizeEffect::Unknown);
+    }
+
+    /// A method returning a **second** parameter's size field is not this class's
+    /// length accessor: its value is that parameter's length, not the receiver's,
+    /// so a guard read off `recv.lenOf(other)` would seed a receiver bound that is
+    /// false whenever `other` is longer. Reddens when any `Field { receiver:
+    /// Param(_) }` is accepted, not just `SelfExpr` / `Param(0)`.
+    #[test]
+    fn test_length_accessor_fids_rejects_a_second_param_size_field_read() {
+        let prog = hir();
+        let fids = length_accessor_fids(&prog);
+        let fid = |suffix: &str| {
+            prog.iter_user_functions()
+                .find(|f| f.name.rsplit(['.', ':']).next() == Some(suffix))
+                .unwrap_or_else(|| panic!("function `{suffix}` not found"))
+                .id
+        };
+        assert!(
+            !fids.contains(&fid("lenOf")),
+            "a method reading its second parameter's size field is not this \
+             class's length accessor"
+        );
+        // Non-vacuity: the genuine accessor is still recognised.
+        assert!(fids.contains(&fid("size")));
+    }
+
+    /// A `static fn` has **no receiver**: its first parameter is an ordinary
+    /// object, so `return o.<F>` reads *that object's* field, not the enclosing
+    /// class's own size. `class()` returns `Some` for a static method, so a
+    /// recognition that filters on it alone accepts the shape and marks
+    /// `lenOfStatic` as `MiniVec`'s length accessor — then a guard `x.f(y)` at
+    /// some call site is read as `x.size()`, a bound over the wrong object. The
+    /// fix requires a real receiver; this reddens on the `class()`-only filter.
+    #[test]
+    fn test_length_accessor_fids_rejects_a_static_method_reading_a_parameter_size_field() {
+        let prog = hir();
+        let fids = length_accessor_fids(&prog);
+        let fid = |suffix: &str| {
+            prog.iter_user_functions()
+                .find(|f| f.name.rsplit(['.', ':']).next() == Some(suffix))
+                .unwrap_or_else(|| panic!("function `{suffix}` not found"))
+                .id
+        };
+        assert!(
+            !fids.contains(&fid("lenOfStatic")),
+            "a static fn reading its parameter's size field is not the class's \
+             length accessor — it has no receiver"
+        );
+        // Non-vacuity: the genuine receiver accessor is still recognised.
+        assert!(fids.contains(&fid("size")));
     }
 
     #[test]

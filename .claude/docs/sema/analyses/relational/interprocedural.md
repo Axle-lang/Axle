@@ -16,13 +16,25 @@ shape onto the fact and the tier can express exactly one relation between exactl
 two container-shaped parameters, so every new kind of relation costs a new
 carrier.
 
-Three fail-closed gates: a **closed world** (a `main`, and no `Indirect` /
-`TraitMethod` call, which would reach a callee through a vtable while escaping
-the call-site scan); **every** site must establish a relation, since a site the
+Three fail-closed gates: the callee is **sealed** (`SealedCallees`) — the program
+is first-order (a `main`, and no `Indirect` / `TraitMethod` call anywhere,
+**including in a lambda body** — lambda bodies live outside `functions`, so the
+function walk alone would read a program first-order while a dynamic call sits in
+a lambda, and such a call reaches a callee through a vtable while escaping the
+call-site scan), and every call that can reach the function is one the scan
+records: the function is not
+reachable as a value, an override, a trait slot or an exported symbol, and no
+unrecorded body (a control-flow shape the builder refuses, an async frame, a
+carried generic body) or lambda calls it, since an unrecorded body contributes no
+call site and "every recorded site proves it" would then be true of a strict
+subset of its callers; **every** site must establish a relation, since a site the
 harvest never reached contributes ⊤ and empties the meet; and a parameter the
 body reassigns or address-takes, or a container it can **shrink**, has its whole
 interface key group `forget_keys`-ed — a projection, so the gate constrains every
-fact the store carries rather than one relation.
+fact the store carries rather than one relation. The gate errs towards **not
+sealing**: a function whose call-site list it cannot conclude complete receives no
+entry fact, which costs the elision that fact would have enabled and never removes
+a guard.
 
 Outside a closed world nothing is proposed, so the fixpoint is the plain
 per-function solve, and a function's states are read by that function's harvest

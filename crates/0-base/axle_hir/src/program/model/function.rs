@@ -817,6 +817,13 @@ impl HirFunction {
         self.may_throw = may_throw;
     }
 
+    /// Stamp [`Self::accessor`] — the fact's one write door (CONV-040).
+    /// `hir_analyses::bounds::relational::interproc::accessor_stamp` is the
+    /// single pass that concludes it; `None` records that the body is not one.
+    pub fn set_accessor(&mut self, accessor: Option<HirAccessor>) {
+        self.accessor = accessor;
+    }
+
     /// Stamp [`Self::returns_fresh_alloc`] — the fact's one write door.
     ///
     /// Three passes conclude it: `hir_passes::drop_insertion` from the return

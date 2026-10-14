@@ -25,21 +25,23 @@ use std::collections::HashMap;
 
 use axle_hir::{FunctionId, HirAccessor, HirFunction, HirProgram};
 
-use crate::hir_analyses::relational::fault_lower::{
+use crate::hir_analyses::relational::fault::fault_lower::{
     length_return, non_fault_return, oob_guard_shape, single_index_store,
 };
-use crate::hir_analyses::relational::fault_summary::{fault_summaries, FaultSummary};
+use crate::hir_analyses::relational::fault::fault_summary::{fault_summaries, FaultSummary};
 
 /// Recognise every accessor shape in `program` and stamp it on its function.
 pub(crate) fn stamp(program: &mut HirProgram) {
     let summaries = fault_summaries(program);
-    let stamps: Vec<(usize, HirAccessor)> = program
+    // Every user function is restamped, a shape-less one with `None`: a body a
+    // later rewrite changed must not keep the shape it had.
+    let stamps: Vec<(usize, Option<HirAccessor>)> = program
         .iter_user_functions()
-        .filter_map(|f| Some((f.id.0 as usize, shape_of(f, &summaries)?)))
+        .map(|f| (f.id.0 as usize, shape_of(f, &summaries)))
         .collect();
     for (index, accessor) in stamps {
         if let Some(f) = program.functions.get_mut(index) {
-            f.accessor = Some(accessor);
+            f.set_accessor(accessor);
         }
     }
     program.analyses_run.accessor_shape = true;
@@ -48,16 +50,24 @@ pub(crate) fn stamp(program: &mut HirProgram) {
 /// The one shape `f` has, if any.
 ///
 /// The three are mutually exclusive by construction: a length accessor's whole
-/// body is `return self.<F>`, while both bounded shapes open with a fault guard
-/// and their tails are an index read or an index store — never a bare field.
+/// body is exactly `return self.<F>` (nothing else, see `length_return`), while
+/// both bounded shapes open with a fault guard and their tails are an index read
+/// or an index store — never a bare field.
 fn shape_of(f: &HirFunction, summaries: &HashMap<FunctionId, FaultSummary>) -> Option<HirAccessor> {
-    // Only a method can name `self.<F>`, which every shape below rests on.
+    // Every shape below reads `self.<F>`, so it needs a receiver — a `static fn`
+    // whose first parameter is an ordinary object must not be mistaken for one.
+    // The `Option` is carried down rather than unwrapped: every recogniser reads
+    // `self` through `is_self`, so a receiver-less body matches no shape.
+    let recv = f.receiver_param();
     f.kind.class()?;
-    if let Some(field) = length_return(&f.body) {
+    if let Some(field) = length_return(&f.body, recv) {
         return Some(HirAccessor::Length { field });
     }
     let summary = summaries.get(&f.id)?;
-    if let Some((index_param, bound_field)) = summary.null_guard.as_ref().and_then(oob_guard_shape)
+    if let Some((index_param, bound_field)) = summary
+        .null_guard
+        .as_ref()
+        .and_then(|g| oob_guard_shape(g, recv))
     {
         if let Some(happy_path) = non_fault_return(&f.body) {
             return Some(HirAccessor::BoundedRead {
@@ -67,9 +77,15 @@ fn shape_of(f: &HirFunction, summaries: &HashMap<FunctionId, FaultSummary>) -> O
             });
         }
     }
-    if let Some((index_param, bound_field)) = summary.throw_guard.as_ref().and_then(oob_guard_shape)
-    {
-        if let Some((store, value_param)) = single_index_store(&f.body) {
+    // A write reports its fault by throwing or stays silent (`return false`). The
+    // silent form is safe to stamp: the consumer retargets only a call whose
+    // result is discarded, so the constant the guard arm returned is never read.
+    let write_guard = summary
+        .throw_guard
+        .as_ref()
+        .or(summary.silent_guard.as_ref());
+    if let Some((index_param, bound_field)) = write_guard.and_then(|g| oob_guard_shape(g, recv)) {
+        if let Some((store, value_param)) = single_index_store(&f.body, recv) {
             // The index and the value must be distinct parameters — the store
             // writes a by-parameter value at a by-parameter index.
             if value_param != index_param {

@@ -21,7 +21,7 @@
 //! in every function. A stored `Dbc` is therefore self-describing: given the
 //! callee's parameter count, any reader can say which relation an edge states.
 
-use crate::hir_analyses::relational::terms::{Place, Term};
+use crate::hir_analyses::relational::domain::terms::{Place, Term};
 
 /// How many interface terms each parameter contributes: itself, its physical
 /// `Len`, its logical `ContainerSize`.

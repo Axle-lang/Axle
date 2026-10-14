@@ -19,8 +19,28 @@
 //! accepted shape whose tail does more than one store would have that extra
 //! effect **dropped** when the store is spliced at the call site.
 
+use axle_hir::HirProgram;
+
 use super::analyze_code;
-use crate::hir_analyses::relational::recognised_bounded_writes;
+use crate::hir_analyses::relational::fault_lower::single_index_store;
+
+/// The names of the functions the recogniser accepts as bounded writes — the
+/// recogniser alone, before any proof discharges anything.
+///
+/// Runs the recogniser itself ([`single_index_store`]) over each body, not the
+/// `HirFunction::accessor` stamp: a recogniser that matches nothing and a proof
+/// that discharges nothing are otherwise indistinguishable, and the stamp is
+/// written by the `accessor_shape` pass, so reading it would state that pass's
+/// conclusion rather than the recogniser's own.
+fn recognised_bounded_writes(program: &HirProgram) -> Vec<String> {
+    let mut names: Vec<String> = program
+        .iter_user_functions()
+        .filter(|f| single_index_store(&f.body, f.receiver_param()).is_some())
+        .map(|f| f.name.clone())
+        .collect();
+    names.sort();
+    names
+}
 
 /// Does the recogniser accept the fixture's `Vec.put` as a bounded write?
 ///
@@ -55,10 +75,14 @@ fn main() : i32 ! IndexOutOfBoundsException {
 }
 "#;
 
-/// The shape a real container has: a bound local, a previous-value read, the
-/// store, and a `return` of the previous value. Every part of that is still one
-/// store — the bindings are pure, and the returned value is dead in the statement
-/// context this channel retargets.
+/// The shape a real container has: a bound local, a guard-proven previous-value
+/// read, the store, and a `return` of the previous value. Every part of that is
+/// still one store — the read and the store are the `getUnchecked` /
+/// `setUnchecked` accesses a guard licenses (`Waived`, side-effect-free), so the
+/// tail binds and returns only pure values, and the returned value is dead in
+/// the statement context this channel retargets. A plain `self.data[slot]` read
+/// is a *checked* access (`Checked`), which the recogniser refuses: dropping it
+/// could drop its bounds trap.
 const BOUND_LOCAL_AND_RETURN: &str = r#"
 class Vec {
     data : i64[64];
@@ -67,9 +91,11 @@ class Vec {
     pub fn put(mut self, i : i32, v : i64) : i64 ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
         let slot : i32 = i;
-        let previous : i64 = self.data[slot];
-        self.data[slot] = v;
-        return previous;
+        unsafe {
+            let previous : i64 = getUnchecked(self.data, slot);
+            setUnchecked(self.data, slot, v);
+            return previous;
+        }
     }
 }
 

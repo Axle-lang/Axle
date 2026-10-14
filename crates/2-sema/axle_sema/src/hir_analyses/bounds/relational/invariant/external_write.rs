@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, TypeId};
+use axle_hir::{ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, TypeId};
 
 /// Every field store in the program, read once and asked once per class.
 ///
@@ -30,9 +30,15 @@ impl FieldWrites {
         let mut by_class: HashMap<TypeId, Vec<(Option<TypeId>, u32)>> = HashMap::new();
         for f in program.iter_user_functions() {
             // Scan every method the verifier skips — a same-class one it models needs
-            // no scan, but an `extern "C"` (no body) or `async` mutator does, and a
-            // same-class *static* one stays modelled (its `Param(0)` reads as `self`).
-            let modelled_by = f.kind.class().filter(|_| f.is_source_body());
+            // no scan, but an `extern "C"` (no body) or `async` mutator does. Only a
+            // function with a **receiver** is modelled as writing its class's `self`:
+            // a `static fn`'s `Param(0)` is an ordinary object, so a store through it
+            // is an *external* write the verifier never follows — leaving it modelled
+            // would let an invariant it breaks survive to elide an access.
+            let modelled_by = f
+                .kind
+                .class()
+                .filter(|_| f.receiver_param().is_some() && f.is_source_body());
             let mut stores = HashSet::new();
             collect_stores(&f.body, &mut stores);
             for (class, index) in stores {
@@ -76,18 +82,12 @@ impl FieldWrites {
 /// is treated as a write. An element store through the field (`self.keys[i] = v`,
 /// a `HirLValue::Index`) is not a rebind and is ignored.
 fn collect_stores(body: &HirBlock, out: &mut HashSet<(TypeId, u32)>) {
-    struct W<'a> {
+    struct StoredFields<'a> {
         out: &'a mut HashSet<(TypeId, u32)>,
     }
-    impl HirVisit for W<'_> {
+    impl HirVisit for StoredFields<'_> {
         fn visit_expr(&mut self, e: &HirExpr) {
-            let target = match &e.kind {
-                HirExprKind::Assign(a) => Some(&a.target),
-                HirExprKind::Compound(c) => Some(&c.target),
-                HirExprKind::IncDec(d) => Some(&d.target),
-                _ => None,
-            };
-            if let Some(HirLValue::Field { origin, index, .. }) = target {
+            if let Some(ExprWrite::Place(HirLValue::Field { origin, index, .. })) = e.kind.write() {
                 self.out.insert((*origin, *index));
             }
             // `&obj.<field>` — an address escape that could store through the
@@ -100,11 +100,11 @@ fn collect_stores(body: &HirBlock, out: &mut HashSet<(TypeId, u32)>) {
             walk_hir_expr(self, e);
         }
     }
-    let mut w = W { out };
+    let mut walk = StoredFields { out };
     for s in &body.stmts {
-        walk_hir_stmt(&mut w, s);
+        walk_hir_stmt(&mut walk, s);
     }
     if let Some(r) = &body.result {
-        w.visit_expr(r);
+        walk.visit_expr(r);
     }
 }

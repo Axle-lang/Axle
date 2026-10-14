@@ -18,9 +18,9 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue};
+use axle_hir::{ExprWrite, HirExpr, HirExprKind, HirFunction, HirLValue, ParamId};
 
-use crate::hir_analyses::relational::extract::{
+use crate::hir_analyses::relational::graph::extract::{
     is_bare_binding, is_self_or_alias, self_alias_locals,
 };
 
@@ -32,39 +32,43 @@ use crate::hir_analyses::relational::extract::{
 /// `AddrOf ⇒ escape` handling on the external-write (`external_write.rs`) and
 /// internal-barrier (`extract.rs`) paths, which this scan was the last to omit.
 pub(crate) fn address_escaped_fields(fns: &[&HirFunction]) -> HashSet<u32> {
-    struct W<'a> {
+    struct AddressTaken<'a> {
         aliases: &'a HashSet<u32>,
-        hit: HashSet<u32>,
+        recv: Option<ParamId>,
+        fields: HashSet<u32>,
     }
-    impl HirVisit for W<'_> {
+    impl HirVisit for AddressTaken<'_> {
         fn visit_expr(&mut self, e: &HirExpr) {
             if let HirExprKind::AddrOf(inner) = &e.kind {
                 if let HirExprKind::Field(fa) = &inner.kind {
-                    if is_self_or_alias(&fa.receiver, self.aliases) || is_bare_binding(&fa.receiver)
+                    if is_self_or_alias(&fa.receiver, self.aliases, self.recv)
+                        || is_bare_binding(&fa.receiver)
                     {
-                        self.hit.insert(fa.index);
+                        self.fields.insert(fa.index);
                     }
                 }
             }
             walk_hir_expr(self, e);
         }
     }
-    let mut hit = HashSet::new();
+    let mut escaped = HashSet::new();
     for f in fns {
-        let aliases = self_alias_locals(&f.body);
-        let mut w = W {
+        let recv = f.receiver_param();
+        let aliases = self_alias_locals(&f.body, recv);
+        let mut walk = AddressTaken {
             aliases: &aliases,
-            hit: HashSet::new(),
+            recv,
+            fields: HashSet::new(),
         };
         for stmt in &f.body.stmts {
-            walk_hir_stmt(&mut w, stmt);
+            walk_hir_stmt(&mut walk, stmt);
         }
         if let Some(result) = &f.body.result {
-            w.visit_expr(result);
+            walk.visit_expr(result);
         }
-        hit.extend(w.hit);
+        escaped.extend(walk.fields);
     }
-    hit
+    escaped
 }
 
 /// The subset of `fields` that `body` **rebinds** (`self.<idx> = …`,
@@ -78,47 +82,47 @@ pub(crate) fn address_escaped_fields(fns: &[&HirFunction]) -> HashSet<u32> {
 /// mutator wrongly *skipped* by `verify` (assumed to preserve the invariant) —
 /// a reproduced silent OOB. Consulting the alias set here mirrors the
 /// call-barrier path (`contains_field_barrier`).
-pub(crate) fn rebound_fields(body: &axle_hir::HirBlock, fields: &HashSet<u32>) -> HashSet<u32> {
-    let aliases = self_alias_locals(body);
-    struct W<'a> {
-        fields: &'a HashSet<u32>,
+pub(crate) fn rebound_fields(
+    body: &axle_hir::HirBlock,
+    fields: &HashSet<u32>,
+    recv: Option<ParamId>,
+) -> HashSet<u32> {
+    let aliases = self_alias_locals(body, recv);
+    struct FieldRebinds<'a> {
+        watched: &'a HashSet<u32>,
         aliases: &'a HashSet<u32>,
-        hit: HashSet<u32>,
+        recv: Option<ParamId>,
+        rebound: HashSet<u32>,
     }
-    impl HirVisit for W<'_> {
+    impl HirVisit for FieldRebinds<'_> {
         fn visit_expr(&mut self, e: &HirExpr) {
-            let target = match &e.kind {
-                HirExprKind::Assign(a) => Some(&a.target),
-                HirExprKind::Compound(c) => Some(&c.target),
-                HirExprKind::IncDec(d) => Some(&d.target),
-                _ => None,
-            };
-            if let Some(HirLValue::Field {
+            if let Some(ExprWrite::Place(HirLValue::Field {
                 receiver, index, ..
-            }) = target
+            })) = e.kind.write()
             {
-                let could_be_self =
-                    is_self_or_alias(receiver, self.aliases) || is_bare_binding(receiver);
-                if could_be_self && self.fields.contains(index) {
-                    self.hit.insert(*index);
+                let could_be_self = is_self_or_alias(receiver, self.aliases, self.recv)
+                    || is_bare_binding(receiver);
+                if could_be_self && self.watched.contains(index) {
+                    self.rebound.insert(*index);
                 }
             }
             walk_hir_expr(self, e);
         }
     }
-    let mut w = W {
-        fields,
+    let mut walk = FieldRebinds {
+        watched: fields,
         aliases: &aliases,
-        hit: HashSet::new(),
+        recv,
+        rebound: HashSet::new(),
     };
     for stmt in &body.stmts {
-        walk_hir_stmt(&mut w, stmt);
+        walk_hir_stmt(&mut walk, stmt);
     }
     // The block's tail expression too — sema parks a method's last statement in
     // `body.result`, not `body.stmts`; missing it would leave a field-rebinding method
     // unverified, so a false candidate could survive. Verification must see every rebind.
     if let Some(result) = &body.result {
-        w.visit_expr(result);
+        walk.visit_expr(result);
     }
-    w.hit
+    walk.rebound
 }
