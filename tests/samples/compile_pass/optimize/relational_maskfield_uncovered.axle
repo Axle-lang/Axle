@@ -1,8 +1,14 @@
-// Control for `relational_maskfield_covered.axle`: identical but for the probe
-// guard — the loop is bounded by a constant (`probed < 1000`) instead of
-// `self.cap`, so `cap >= 1` (hence `mask == cap - 1 >= 0`) is unprovable and the
-// masked field-rooted access `self.buf[pos & self.mask]` keeps its bounds check.
-// The soundness boundary: `x & mask` is only bounded when `mask >= 0`.
+// Companion to `relational_maskfield_covered.axle`, differing in two ways: the
+// loop is bounded by a constant (`probed < 1000`) instead of `self.cap`, and the
+// grow helper is reached through an unconstrained parameter.
+//
+// The masked field-rooted access `self.buf[pos & self.mask]` is in bounds only
+// when `mask >= 0` (`x & mask` lies in `[0, mask]`), which the class invariant
+// `mask == cap - 1` supplies given `cap >= 1`. So the check's survival tracks
+// whether `cap >= 1` is established. `grow(nc)` forwards its unconstrained `nc`
+// to `regrow`, so no call site proves the new capacity `>= 1` — the discharge
+// fails and `cap >= 1` is no invariant. The remaining source would be the
+// probe's own bound, and the constant supplies no floor.
 class Ring {
     buf : i64[];
     cap : i64;
@@ -17,6 +23,9 @@ class Ring {
         self.mask = newCap - 1;
         self.buf = malloc<i64>(newCap);
     }
+    // Forwards a parameter the analysis cannot bound, so the positivity
+    // discharge never certifies `cap >= 1`.
+    pub fn grow(mut self, nc : i64) : void { self.regrow(nc); }
     pub fn probe(self, h : i64) : i64 {
         let mut probed : i64 = 0;
         let mut pos : i64 = h & self.mask;
@@ -31,6 +40,6 @@ class Ring {
 }
 fn main() : i32 {
     let r : Ring = new Ring();
-    r.regrow(32);
+    r.grow(32);
     return r.probe(3) as i32;
 }

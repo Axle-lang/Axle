@@ -104,7 +104,7 @@ because the failure it guards against is invisible at the point it happens: a
 per-caller `_ => None` reads as "writes nothing" and is believed, so a new
 expression kind carrying a place would silently un-guard whatever rested on the
 binding. In the shared form, adding that variant stops the build instead. The
-relational engine's kill sets (`relational::extract::collect_writes`) ride the
+relational engine's kill sets (`relational::graph::extract::collect_writes`) ride the
 same answer.
 
 Apart from that downgrade the stamp only ever moves towards a constant, so an

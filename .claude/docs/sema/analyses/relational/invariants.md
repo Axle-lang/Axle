@@ -19,8 +19,17 @@ only if *every* method re-establishes it at *every* exit, assuming the current
 set at entry and re-injecting it after each `mut self` barrier (a sibling call,
 inductively assumed to preserve it). A method that never **rebinds** a field the
 invariant names is skipped wholesale — which lets a container verify despite a
-`get`/probe loop the CFG cannot model. An unmodellable rebinding method drops
-only the edges naming a field it rebinds. Sound by omission.
+`get`/probe loop the CFG cannot model. An unmodellable rebinding method drops the
+edges naming a field it rebinds — unless every write into that field is an
+integer literal the edge already admits (`literal_writes`): `self.count = 0`
+inside a loop the CFG refuses still keeps a ceiling on `count`, because wherever
+the store sits the field holds either its entry value or that constant. Sound by
+omission.
+
+**Static array lengths** (`static_lengths`) are stated directly rather than
+inferred or verified: `items : i32[8]` fixes `FieldLen(items) == 8` in the type,
+so the two edges are added after the gates that drop an edge naming a written
+field, and no store can change a length the type fixes.
 
 > **Load-bearing detail:** `rebound_fields` must walk `body.result`, not just
 > `body.stmts` — sema parks a block's last statement (`self.len = self.len + 1`)
@@ -88,6 +97,23 @@ sites are enumerated by `positivity_discharge.rs`; `positivity.rs` owns the
 fixpoint and the `>= 1` proof itself. The constructor is the unconditional base
 case. Only `cap >= 1` is produced — `mask >= 0` follows from it plus the verified
 `mask == cap - 1`.
+
+### A literal argument arrives under a cast
+
+Sema spells a method argument literal as a **widening cast**, so `__regrow(64)`
+reaches the discharge as `64 as i64`. Left in place that `Cast` makes the argument
+unprovable, `cap >= 1` is never published (`positivity seeds=[…] kept=[]`), and
+every masked index in the class keeps its check. `expr_ge_one` therefore peels a
+`Cast` with `decompose::peel_widening_int_cast` before matching: a widening cast
+maps each source value to itself, so `x as T >= 1` holds exactly when `x >= 1`
+does, and the peeled operand is proven under the identical condition. The peel
+refuses a same-width `u64 as i64` (not widening — it changes everything above
+`i64::MAX`) and a narrowing cast, which can wrap a non-negative operand negative
+(`300 as i8`); a refused peel only drops the proof, so it costs a check and never
+drops a real one — the safe direction for a lower bound that authorises a masked
+index. Locked by `relational_growcast_ir` against
+`relational_growcast_{literal_covered,unprovable_uncovered}`, whose two samples
+differ only in the argument's spelling.
 
 ### A mask copied into a local counts
 
@@ -198,8 +224,12 @@ not only through a syntactic `self.f = …` but through a self-alias
 is assumed for *every* instance). `cfg.rs` precomputes the self-alias set
 (`extract::self_alias_locals` — locals transitively bound to `self`,
 over-approximated since an over-kill only keeps a check) and applies it
-*symmetrically*: (1) a **call** passing a self / alias is a barrier
-(`contains_field_barrier`); (2) a **field store** through self / a self-alias
+*symmetrically*: (1) a **call** passing a self / alias / reference-typed bare
+binding is a barrier (`contains_field_barrier`), **unless** the callee's stamped
+purity proves it writes nothing and frees none (`memory_effect.writes_nothing()`
+*and* `no_free`) — a proof the callee cannot rebind a field through what it was
+handed, so the barrier falls only where it stood for a missing proof; (2) a
+**field store** through self / a self-alias
 seeds the relation (`lvalue_term`) while a store through *any* bare-local receiver
 also **kills** it (`lvalue_binding`) and marks the method a rebinder
 (`rebound_fields`), so an aliased or other-instance mutator is never wrongly
@@ -213,7 +243,7 @@ capacity-doubling call `self.__growTo(self.cap * k)` drives the transfer only
 when the receiver (`args[0]`) is `self` — a same-class `victim.__growTo(self.cap
 * 2)` grows `victim`, not `self`, so stamping `t < self.cap'` would be false. And
 a grow helper is validated only when its body has no self-receiving call
-(`extract::body_has_field_barrier`): a sub-call could rebind a buffer the
+(`graph::field_barrier::body_has_field_barrier`): a sub-call could rebind a buffer the
 direct-store scan never sees, leaving the transfer's exclusion set unsound. The
 Pattern-B guard-discharge's reassignment gate also drops a guard term whose
 address is taken (`&q`), not only one directly reassigned — `*p = …` through the
@@ -303,6 +333,23 @@ helper `__m` rebinds `F` from that parameter, and the pre-state proves `F >= 1`,
 every `t <= F` becomes `t < F'` (since `F' = F * k >= F + 1`), *excluding* the
 fields `__m` also rebinds (`data.length' == cap'`, not `< cap'`, else the state
 is poisoned).
+
+Every "does this body rebind `F`?" question in the three tiers — the
+grow-helper recognition (`grow.rs`), the positivity fixpoint's
+`field_stays_positive` (`positivity.rs`) and the grow-precondition taint
+(`grow_precondition.rs`) — goes through **one** shared walk,
+`container::field_write`. It counts every store form the language has — `=`,
+`op=`, `++`/`--` (classified once by `write()` in
+`axle_hir/src/expr/writes.rs`) — through `self`, a proven self-alias
+(`let r = self; r.F = …`) or any bare local/param (an unseen alias, or another
+instance whose invariant is assumed), the same receiver test the invariant
+fixpoint's `rebound_fields` applies. A recognition reading only `self.F = …`
+would accept `self.cap = newCap; self.cap -= 1;` as a clean `cap' == newCap`
+helper and assert `t < cap'` on a body that stores `newCap - 1` — a false bound.
+The shared walk refuses it, and an aliased rebind counts as a write too. Locked
+by the `relational_rebind_ir` IR guard, pairing
+`relational_rebind_compound_{covered,uncovered}`, and by the `grow::tests` unit
+cases for a compound and a `--` rebind.
 
 The transfer is one of **five** pieces:
 

@@ -6,7 +6,7 @@
 //! `newCap`. Yet its copy loop `while (i < self.len) self.data[i] = old[i]`, into
 //! the freshly `malloc(newCap)`-d buffer, is only in bounds when `len <= newCap`:
 //! that is the helper's **precondition**. Assuming it at entry lets `__growTo`
-//! prove `len <= newCap == cap` at exit — exactly as [`crate::hir_analyses::relational::positivity`]
+//! prove `len <= newCap == cap` at exit — exactly as [`super::positivity`]
 //! assumes `cap >= 1`.
 //!
 //! The assumption is sound only if **every** call site establishes the
@@ -31,14 +31,17 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     visitor, CmpOp, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr,
-    HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, TypeId,
+    HirExprKind, HirFunction, HirStmt, HirStmtKind, ParamId, TypeId,
 };
 
-use crate::hir_analyses::relational::decompose::is_self;
-use crate::hir_analyses::relational::extract::reassigned_terms;
-use crate::hir_analyses::relational::grow::{scaled_self_field, GrowHelper, MethodTable};
+use super::bare_term::bare_term;
+use super::field_write::SelfFieldWrites;
+use super::grow::{scaled_self_field, GrowHelper};
+use crate::hir_analyses::relational::domain::decompose::is_self;
+use crate::hir_analyses::relational::domain::terms::Term;
+use crate::hir_analyses::relational::graph::extract::{reassigned_terms, self_alias_locals};
 use crate::hir_analyses::relational::invariant::InvEdge;
-use crate::hir_analyses::relational::terms::Term;
+use crate::hir_analyses::relational::methods::MethodTable;
 
 /// The precondition edges to assume at grow-helper `helper_fid`'s entry so it can
 /// re-establish its `X <= helper.field` candidates. For each candidate
@@ -49,10 +52,7 @@ pub(crate) fn precondition_edges(
     helper_fid: FunctionId,
     helper: &GrowHelper,
     candidates: &[InvEdge],
-    positivity_fields: &HashSet<u32>,
-    fns: &[&HirFunction],
-    class: TypeId,
-    table: &MethodTable,
+    scope: GrowScope,
 ) -> Vec<InvEdge> {
     let mut done: HashSet<u32> = HashSet::new();
     let mut out = Vec::new();
@@ -64,53 +64,49 @@ pub(crate) fn precondition_edges(
         if f != helper.field || c > 0 || !done.insert(x) {
             continue;
         }
-        if discharges(
-            helper_fid,
-            x,
-            helper.field,
-            helper.param as usize,
-            positivity_fields,
-            fns,
-            class,
-            table,
-        ) {
+        if discharges(helper_fid, x, helper, scope) {
             out.push((Term::Field(x), Term::Param(helper.param), 0));
         }
     }
     out
 }
 
+/// What a grow-helper precondition is discharged against: the class, its
+/// methods (every call site of the helper lives in one of them), the fields the
+/// positivity tier proved `>= 1`, and the table resolving a same-class call.
+#[derive(Clone, Copy)]
+pub(crate) struct GrowScope<'a> {
+    pub(crate) positivity_fields: &'a HashSet<u32>,
+    pub(crate) fns: &'a [&'a HirFunction],
+    pub(crate) class: TypeId,
+    pub(crate) table: &'a MethodTable,
+}
+
 /// `true` when the precondition `X <= newCap` is established at **every** call
 /// site of `helper_fid` across the class (and there is at least one). The
 /// `seen == ok` equality is the soundness gate: `seen` counts every target call,
 /// `ok` only the ones the structured walk positively discharged.
-#[allow(clippy::too_many_arguments)]
-fn discharges(
-    helper_fid: FunctionId,
-    x: u32,
-    field: u32,
-    param: usize,
-    positivity_fields: &HashSet<u32>,
-    fns: &[&HirFunction],
-    class: TypeId,
-    table: &MethodTable,
-) -> bool {
+fn discharges(helper_fid: FunctionId, x: u32, helper: &GrowHelper, scope: GrowScope) -> bool {
     let mut d = Discharge {
         helper_fid,
         x,
-        field,
-        param,
-        positivity_fields,
-        class,
-        table,
+        field: helper.field,
+        param: helper.param as usize,
+        positivity_fields: scope.positivity_fields,
+        class: scope.class,
+        table: scope.table,
+        receiver: None,
         reassigned: HashSet::new(),
+        aliases: HashSet::new(),
         seen: 0,
         ok: 0,
     };
-    for f in fns {
+    for f in scope.fns {
         // A `q > self.cap` guard is trustworthy only if `q` is unrebound in this
         // method (Axle allows reassigning a non-`mut` param).
+        d.receiver = f.receiver_param();
         d.reassigned = reassigned_terms(&f.body);
+        d.aliases = self_alias_locals(&f.body, d.receiver);
         d.count_seen(&f.body);
         d.block(&f.body, &[], false);
     }
@@ -125,9 +121,15 @@ struct Discharge<'a> {
     positivity_fields: &'a HashSet<u32>,
     class: TypeId,
     table: &'a MethodTable,
+    /// The receiver of the method currently being walked — `self.<field>` reads
+    /// it.
+    receiver: Option<ParamId>,
     /// `Local`/`Param` terms reassigned in the method being walked — a guard
     /// naming one is not carried to a dominated call (Pattern B).
     reassigned: HashSet<Term>,
+    /// The self-alias locals of the method being walked — a field store through
+    /// one rebinds `self`'s field just as `self.F` does, so it taints the path.
+    aliases: HashSet<u32>,
     seen: usize,
     ok: usize,
 }
@@ -137,35 +139,35 @@ impl Discharge<'_> {
     /// structured `block` walk cannot reach still lands in `seen` and fails the
     /// `seen == ok` gate.
     fn count_seen(&mut self, body: &HirBlock) {
-        struct V<'a> {
+        struct HelperCalls<'a> {
             helper_fid: FunctionId,
             class: TypeId,
             table: &'a MethodTable,
-            n: usize,
+            count: usize,
         }
-        impl HirVisit for V<'_> {
+        impl HirVisit for HelperCalls<'_> {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::Call(c) = &e.kind {
                     if is_target(c, self.helper_fid, self.class, self.table) {
-                        self.n += 1;
+                        self.count += 1;
                     }
                 }
                 walk_hir_expr(self, e);
             }
         }
-        let mut v = V {
+        let mut calls = HelperCalls {
             helper_fid: self.helper_fid,
             class: self.class,
             table: self.table,
-            n: 0,
+            count: 0,
         };
         for s in &body.stmts {
-            visitor::walk_hir_stmt(&mut v, s);
+            visitor::walk_hir_stmt(&mut calls, s);
         }
         if let Some(r) = &body.result {
-            v.visit_expr(r);
+            calls.visit_expr(r);
         }
-        self.seen += v.n;
+        self.seen += calls.count;
     }
 
     fn block(&mut self, b: &HirBlock, guards: &[Term], tainted: bool) {
@@ -243,7 +245,7 @@ impl Discharge<'_> {
             return false;
         };
         // Pattern A (scaled): `arg = self.field * k`, `field >= 0`.
-        if scaled_self_field(arg) == Some(self.field)
+        if scaled_self_field(arg, self.receiver) == Some(self.field)
             && self.positivity_fields.contains(&self.field)
         {
             return true;
@@ -269,37 +271,58 @@ impl Discharge<'_> {
     }
 
     fn is_self_field(&self, e: &HirExpr) -> bool {
-        matches!(&e.kind, HirExprKind::Field(fa) if is_self(&fa.receiver) && fa.index == self.field)
+        matches!(
+            &e.kind,
+            HirExprKind::Field(fa)
+                if is_self(&fa.receiver, self.receiver) && fa.index == self.field
+        )
     }
 
     fn rebinds_xf_block(&self, b: &HirBlock) -> bool {
-        rebinds_any(b, self.x, self.field)
+        let (x, field) = (self.x, self.field);
+        let mut hit = false;
+        {
+            let mut walk = SelfFieldWrites::new(&self.aliases, self.receiver, |w| {
+                hit |= w.field == x || w.field == field;
+            });
+            for s in &b.stmts {
+                visitor::walk_hir_stmt(&mut walk, s);
+            }
+            if let Some(r) = &b.result {
+                walk.visit_expr(r);
+            }
+        }
+        hit
     }
 
     fn else_rebinds(&self, arm: &Option<HirElse>) -> bool {
         match arm {
             Some(HirElse::Block(b)) => self.rebinds_xf_block(b),
             Some(HirElse::ElseIf(s)) => {
-                let mut w = RebindWalk {
-                    x: self.x,
-                    field: self.field,
-                    hit: false,
-                };
-                visitor::walk_hir_stmt(&mut w, s);
-                w.hit
+                let (x, field) = (self.x, self.field);
+                let mut hit = false;
+                {
+                    let mut walk = SelfFieldWrites::new(&self.aliases, self.receiver, |w| {
+                        hit |= w.field == x || w.field == field;
+                    });
+                    visitor::walk_hir_stmt(&mut walk, s);
+                }
+                hit
             }
             None => false,
         }
     }
 
     fn rebinds_xf_expr(&self, e: &HirExpr) -> bool {
-        let mut w = RebindWalk {
-            x: self.x,
-            field: self.field,
-            hit: false,
-        };
-        w.visit_expr(e);
-        w.hit
+        let (x, field) = (self.x, self.field);
+        let mut hit = false;
+        {
+            let mut walk = SelfFieldWrites::new(&self.aliases, self.receiver, |w| {
+                hit |= w.field == x || w.field == field;
+            });
+            walk.visit_expr(e);
+        }
+        hit
     }
 
     fn rebinds_xf_stmt_kind(&self, _kind: &HirStmtKind) -> bool {
@@ -316,54 +339,13 @@ fn is_target(c: &HirCallExpr, helper_fid: FunctionId, class: TypeId, table: &Met
     match &c.target {
         HirCallTarget::Function(fid) => *fid == helper_fid,
         HirCallTarget::Method { class: cl, method } => {
-            *cl == class && table.get(&(*cl, *method)) == Some(&helper_fid)
+            *cl == class && table.method(*cl, *method) == Some(helper_fid)
         }
-        _ => false,
-    }
-}
-
-/// A bare `Local` / `Param` read as a difference-domain term.
-fn bare_term(e: &HirExpr) -> Option<Term> {
-    match &e.kind {
-        HirExprKind::Local(id) => Some(Term::Local(id.0)),
-        HirExprKind::Param(id) => Some(Term::Param(id.0)),
-        _ => None,
-    }
-}
-
-/// `true` when `node` contains a rebind `self.x = …` or `self.field = …`.
-fn rebinds_any(b: &HirBlock, x: u32, field: u32) -> bool {
-    let mut w = RebindWalk {
-        x,
-        field,
-        hit: false,
-    };
-    for s in &b.stmts {
-        visitor::walk_hir_stmt(&mut w, s);
-    }
-    if let Some(r) = &b.result {
-        w.visit_expr(r);
-    }
-    w.hit
-}
-
-struct RebindWalk {
-    x: u32,
-    field: u32,
-    hit: bool,
-}
-impl HirVisit for RebindWalk {
-    fn visit_expr(&mut self, e: &HirExpr) {
-        if let HirExprKind::Assign(a) = &e.kind {
-            if let HirLValue::Field {
-                receiver, index, ..
-            } = &a.target
-            {
-                if is_self(receiver) && (*index == self.x || *index == self.field) {
-                    self.hit = true;
-                }
-            }
-        }
-        walk_hir_expr(self, e);
+        HirCallTarget::TraitMethod { .. }
+        | HirCallTarget::Builtin(_)
+        | HirCallTarget::Constructor(_)
+        | HirCallTarget::VectorBuiltin { .. }
+        | HirCallTarget::Indirect(_)
+        | HirCallTarget::Import(_) => false,
     }
 }
