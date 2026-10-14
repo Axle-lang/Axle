@@ -288,7 +288,8 @@ unsafe fn apply_huge_hints(ptr: *mut c_void, size: usize) {
 /// `size` is read by the `--alloc-stats` shim alone, which reports it as the
 /// bytes a release gave back — this entry point is the only deallocator handed
 /// a length the caller already knew. The release itself ignores it: the record
-/// above is what answers which family the block belongs to.
+/// above is what answers which family the block belongs to. A build that does
+/// not redirect onto that shim passes zero, so no caller may rely on the value.
 ///
 /// # Safety
 ///
