@@ -7,7 +7,8 @@
 use axle_common::IntBits;
 
 use super::i64_fn_fixture;
-use crate::annotate::ProvenAlignment;
+use crate::annotate::{ProvenAlignment, MAX_CLAIMABLE_ALIGN};
+use crate::attributes::align_is_representable;
 use crate::ir::Context;
 use crate::widths::SignFill;
 
@@ -203,4 +204,150 @@ fn test_aligned_to_states_each_claimable_power_of_two_for_every_width() {
             assert_valid!(module);
         }
     }
+}
+
+/// Every alignment LLVM can encode is `align_is_representable`, and the first
+/// power of two past the domain is not: `1 << 32` is the ceiling, so `1 << 33`
+/// is out of range even though it is a power of two. The claim mints through
+/// this predicate, so its domain is the domain of every `align` operand the
+/// kernel can print.
+#[test]
+fn test_representable_align_accepts_the_domain_and_refuses_the_power_past_it() {
+    assert!(align_is_representable(1));
+    assert!(align_is_representable(16));
+    assert!(align_is_representable(1 << 32));
+    assert!(!align_is_representable(0));
+    assert!(!align_is_representable(3));
+    assert!(!align_is_representable(12));
+    assert!(
+        !align_is_representable(1 << 33),
+        "a power of two past `1 << 32` is outside LLVM's encodeable domain"
+    );
+}
+
+/// `claim` refuses every operand LLVM has no encoding for, each of which a
+/// "is it non-zero" check would wave through: `5` and `6` a parity check would
+/// accept, and `u32::MAX` is not a power of two at all. Each must come back as
+/// a typed refusal rather than an `align` operand LLVM rejects at `verify()`.
+#[test]
+fn test_claim_refuses_every_operand_llvm_has_no_encoding_for() {
+    for bad in [0u32, 3, 5, 6, 12, u32::MAX] {
+        assert!(
+            ProvenAlignment::claim(bad).is_err(),
+            "{bad} is no `align` operand and must be refused"
+        );
+    }
+}
+
+/// `claim` caps every accepted proof at the allocator ceiling, including the
+/// largest power of two a `u32` holds — so a caller that mis-sums a proof
+/// cannot make the emitted access promise more than the storage delivers.
+#[test]
+fn test_claim_caps_every_accepted_proof_at_the_allocator_ceiling() {
+    assert_eq!(
+        ProvenAlignment::claim(64).expect("representable").bytes(),
+        MAX_CLAIMABLE_ALIGN,
+        "the worked ceiling case: a proof of 64 states 16"
+    );
+    for n in [32u32, 4096, 1 << 31] {
+        assert_eq!(
+            ProvenAlignment::claim(n)
+                .expect("a power of two is representable")
+                .bytes(),
+            MAX_CLAIMABLE_ALIGN,
+            "{n} is past what any allocator on these targets returns"
+        );
+    }
+}
+
+/// `from_exponent` is total: every `u32` is a legal exponent and none panics.
+/// A shift not clamped to the type's width would overflow at `1 << 32`; a
+/// result not capped would state more than any allocator returns.
+#[test]
+fn test_from_exponent_is_total_over_the_whole_u32_domain() {
+    assert_eq!(ProvenAlignment::from_exponent(0).bytes(), 1);
+    assert_eq!(ProvenAlignment::from_exponent(1).bytes(), 2);
+    assert_eq!(ProvenAlignment::from_exponent(4).bytes(), 16);
+    assert_eq!(
+        ProvenAlignment::from_exponent(31).bytes(),
+        MAX_CLAIMABLE_ALIGN,
+        "an exponent at the shift width is capped, not overflowed"
+    );
+    assert_eq!(
+        ProvenAlignment::from_exponent(u32::MAX).bytes(),
+        MAX_CLAIMABLE_ALIGN
+    );
+}
+
+/// The consequence the two factories' privateness buys, asserted over their
+/// whole input domain: whatever reaches `claim` or `from_exponent`, the value
+/// that comes out is a claimable power of two no larger than the ceiling. The
+/// field is private to `attributes::align`, the type derives neither `From` nor
+/// `Default`, and the crate denies `unsafe` — so over both domains there is no
+/// third value to hold.
+#[test]
+fn test_no_input_reaches_an_alignment_outside_the_claimable_domain() {
+    let claimed = [1u32, 2, 4, 8, 16, 32, 64, 1024, 1 << 31]
+        .into_iter()
+        .map(|bytes| {
+            ProvenAlignment::claim(bytes)
+                .expect("a power of two is representable")
+                .bytes()
+        });
+    let exponentiated = (0..40u32).map(|exponent| ProvenAlignment::from_exponent(exponent).bytes());
+    for bytes in exponentiated.chain(claimed) {
+        assert!(
+            bytes.is_power_of_two() && bytes <= MAX_CLAIMABLE_ALIGN,
+            "{bytes} is outside the claimable domain both factories promise"
+        );
+    }
+}
+
+/// A malformed alignment is refused **before** the block is touched: the slot
+/// emitted ahead of the refusal survives and a well-formed call afterwards
+/// still lands. That is what separates refusing at the boundary from refusing
+/// after having built half an instruction.
+#[test]
+fn test_bulk_memory_door_refuses_a_bad_alignment_leaving_the_block_intact() {
+    let ctx = Context::new();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let i8t = ctx.types().int(IntBits::B8);
+    let fb = builder.ir();
+    let dst = fb.alloca_in_entry(i64t, "dst").expect("alloca builds");
+
+    assert!(
+        fb.memset(
+            dst,
+            3,
+            i8t.const_zero(),
+            i64t.const_bits(8, SignFill::Zeroed)
+        )
+        .is_err(),
+        "align 3 is no `align` operand and must be refused"
+    );
+    let after_refusal = module.ir_text();
+    assert!(
+        !after_refusal.contains("llvm.memset"),
+        "a refused memset emits no call:\n{after_refusal}"
+    );
+    assert!(
+        after_refusal.contains("%dst = alloca"),
+        "the slot emitted before the refusal must survive it:\n{after_refusal}"
+    );
+
+    fb.memset(
+        dst,
+        8,
+        i8t.const_zero(),
+        i64t.const_bits(8, SignFill::Zeroed),
+    )
+    .expect("the door is a boundary, not a latch: a valid call after a refusal lands");
+    let ir = module.ir_text();
+    assert!(
+        ir.contains("llvm.memset"),
+        "the well-formed call must be emitted:\n{ir}"
+    );
+    fb.ret(Some(i64t.const_zero().into())).expect("ret builds");
+    assert_valid!(module);
 }

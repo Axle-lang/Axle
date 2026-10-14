@@ -170,25 +170,24 @@ pub const MEMCPY_INLINE_MAX_BYTES: u64 = 64;
 pub const INLINE_HINT_STMT_THRESHOLD: usize = 32;
 
 /// Maximum recursive statement count (statements at every nesting depth, not
-/// just top-level) for sema to stamp `InlineHint::Always`. At `-O0` and `-O1`
-/// the only inliner that runs is `always-inline`, so folding a small body has to
-/// be requested explicitly there — LLVM's cost-model inliner never runs. From
-/// `-O2` codegen emits the same stamp as a hint and the cost model decides.
+/// just top-level) for sema to stamp `InlineHint::Always`. From `-O1` LLVM's
+/// cost-model inliner runs, so codegen emits the stamp as an `inlinehint` and
+/// the model decides; the tier is the offer, not the verdict. At `-O0` no pass
+/// runs, so the stamp is only a record the unoptimised module carries.
 ///
 /// A *moderate* budget: large enough to fold a hot leaf helper with a loop,
 /// small enough to bound code growth and compile time. Both directions cost:
 /// raising it folds a large body into a hot loop, which pays more in I-cache
 /// than the call it replaces, and the **expanded** count cannot drive this
-/// tier at all: every body whose expansion
-/// is pathological is one `-O0` still wants folded, because `-O0` has no cost
-/// model to weigh the growth against the call it removes. Demoting
+/// tier at all: a body whose expansion is pathological is still one the tier
+/// must offer, and the `Always` budget reads the callee's own size. Demoting
 /// `StringBuilder.append` (own 6, expanded 17) is a large regression on an
 /// append-heavy program.
 pub const INLINE_ALWAYS_STMT_THRESHOLD: usize = 16;
 
 /// Largest body that takes `InlineHint::Always` whatever it costs its callers:
 /// a getter, a wrapper, a small append. Cheaper folded than called at every
-/// site, and the `-O0` mandate for exactly these shapes is what
+/// site, and the shapes this covers are what
 /// [`INLINE_ALWAYS_STMT_THRESHOLD`] exists for.
 pub const INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD: usize = 8;
 

@@ -36,8 +36,9 @@ pub(crate) fn claimable_align<N: From<u32> + Ord>(n: N) -> N {
 /// claimed about it.
 ///
 /// The ways to hold one are [`Self::claim`], which refuses an operand LLVM
-/// cannot represent, and [`Self::from_exponent`], total over an exponent — and
-/// both cap with [`claimable_align`]. So an access emitted through
+/// cannot represent; [`Self::from_exponent`], total over an exponent; and
+/// [`Self::from_abi_alignment`], the total projection of a data layout's ABI
+/// alignment — every one caps with [`claimable_align`]. So an access emitted through
 /// [`FnBuilder::load_aligned_to`](crate::ir::FnBuilder::load_aligned_to) cannot
 /// state more than any allocator on these targets returns, however large the
 /// proof it was handed.
@@ -51,13 +52,23 @@ impl ProvenAlignment {
     /// [`IrError::Shape`] when `bytes` is not a non-zero power of two — an
     /// `align` operand LLVM rejects at `verify()`, refused here at the claim.
     pub fn claim(bytes: u32) -> IrResult<Self> {
-        if !align_is_representable(u64::from(bytes)) {
-            return Err(IrError::shape_detail(
-                ERR_ALIGN_DOMAIN,
-                format!("got {bytes}"),
-            ));
-        }
+        require_representable_align(u64::from(bytes))?;
         Ok(Self(claimable_align(bytes)))
+    }
+
+    /// The claim for an alignment a module's data layout reported for a type —
+    /// the ABI alignment that decides a parameter's `align` operand.
+    ///
+    /// Total and conservative. An ABI alignment is a non-zero power of two, so
+    /// a real layout never reaches the refusal: the trivial `0` / `1` LLVM
+    /// already assumes states nothing and yields `None`, and a value outside the
+    /// representable domain — which a layout does not produce — is left
+    /// unstated rather than fabricated, the direction that cannot over-claim.
+    pub fn from_abi_alignment(align: u64) -> Option<Self> {
+        if align <= 1 {
+            return None;
+        }
+        Self::claim(u32::try_from(align).ok()?).ok()
     }
 
     /// The claim for an address proven to be a multiple of `2^exponent`.
@@ -77,10 +88,8 @@ impl ProvenAlignment {
 
 /// `true` when `n` is an `align` operand LLVM can represent.
 ///
-/// The predicate half of [`require_representable_align`], exposed so a
-/// caller holding a whole attribute set as data ([`crate::annotate::FnAttrPlan`]) can
-/// screen every operand *before* attaching the first one, instead of
-/// discovering the bad one mid-application.
+/// The domain [`ProvenAlignment::claim`] mints through: a claim is a non-zero
+/// power of two no larger than `2^32`, and nothing else.
 pub(crate) fn align_is_representable(n: u64) -> bool {
     n != 0 && n.is_power_of_two() && n <= MAX_ALIGN
 }

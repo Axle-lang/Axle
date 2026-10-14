@@ -592,16 +592,17 @@ why the plan is a value.
 `apply_fn_plan` screens the whole plan before attaching anything, so a refused
 plan leaves the function exactly as it was found rather than half-attributed.
 What it can refuse is every operand LLVM would reject and only report at a
-module-wide `verify()`: a parameter slot past the arity, a malformed `align`,
-and an `allocsize` operand naming an argument the function does not have —
-the last being the one a caller derives from a table rather than from the
-signature in front of it, which is where an index and a declaration drift
-apart. It also refuses the one incoherence a plan can carry while every operand
-is well-formed: two parameter entries claiming the same slot — the merge door
-`FnAttrPlan::param` prevents it, but a literal aggregate reaches around it, and
-applying both lands the later entry on top of the earlier. `AllocSizePlan::bytes` /
-`::elements` name the two allocator shapes, because the two argument indices swap
-between them.
+module-wide `verify()`: a parameter slot past the arity, and an `allocsize`
+operand naming an argument the function does not have — the last being the one a
+caller derives from a table rather than from the signature in front of it, which
+is where an index and a declaration drift apart. A parameter's `align` operand is
+not among them: the plan holds a `ProvenAlignment`, whose constructors refuse a
+value LLVM has no encoding for before it can enter the plan. It also refuses the
+one incoherence a plan can carry while every operand is well-formed: two
+parameter entries claiming the same slot — the merge door `FnAttrPlan::param`
+prevents it, but a literal aggregate reaches around it, and applying both lands
+the later entry on top of the earlier. `AllocSizePlan::bytes` / `::elements` name
+the two allocator shapes, because the two argument indices swap between them.
 
 Attachment itself is `attributes/`, one file per question: `kind` the spellings
 and their constructors behind the closed `AttrKind` enum, `effects` the

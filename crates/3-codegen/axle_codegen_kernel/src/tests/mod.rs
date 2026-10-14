@@ -18,7 +18,9 @@
 //! reference), [`link`] (module folding and its buffer contract),
 //! [`fat_ptr`], [`layout`], [`globals`]. [`position`] pins the
 //! insertion-point contract by asserting instruction *order*, the half a
-//! `verify()` cannot see.
+//! `verify()` cannot see. [`emission_text`] reads the printed text itself:
+//! what it states (`align`, `!range`), and that two emissions of one sequence
+//! are one text.
 //!
 //! Two suites attack the ops whose failure mode is *valid* IR that does
 //! the wrong thing, so they assert the emitted opcode or the instruction's
@@ -71,6 +73,7 @@ mod counted_loop;
 mod diamond;
 mod distinct_md;
 mod downcasts;
+mod emission_text;
 mod fast_path;
 mod fat_ptr;
 mod fp_flags;

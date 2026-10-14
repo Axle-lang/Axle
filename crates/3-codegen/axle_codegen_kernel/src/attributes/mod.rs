@@ -24,7 +24,9 @@ mod effects;
 mod kind;
 mod labels;
 
-pub(crate) use align::{align_is_representable, claimable_align, ERR_ALIGN_DOMAIN};
+#[cfg(test)]
+pub(crate) use align::align_is_representable;
+pub(crate) use align::claimable_align;
 pub use align::{ProvenAlignment, MAX_CLAIMABLE_ALIGN};
 pub use alloc_kind::AllocFnKind;
 pub use call_site::{apply_call_param_align, set_call_site_conv};

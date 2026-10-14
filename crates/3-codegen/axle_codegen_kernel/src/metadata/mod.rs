@@ -276,4 +276,16 @@ mod tests {
             "distinct kind names must resolve to distinct ids"
         );
     }
+
+    /// The metadata spellings are a table with no duplicates: two constants
+    /// holding one word would resolve to one kind id, so the layer would attach
+    /// two differently-named nodes under one name and no caller could tell.
+    #[test]
+    fn test_metadata_spellings_are_pairwise_distinct() {
+        assert_ne!(
+            super::labels::LL_IDENT_METADATA,
+            super::labels::LL_BRANCH_WEIGHTS,
+            "distinct metadata spellings must not share a word"
+        );
+    }
 }

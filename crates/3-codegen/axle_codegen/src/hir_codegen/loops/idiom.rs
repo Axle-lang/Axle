@@ -242,8 +242,10 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
         .type_size_i64(storage_ty, labels::LL_ELEM_SIZE)
         .map_err(|_| internal_err(msg::MEMCPY_IDIOM_UNSIZED))?;
     // Same element alignment as `emit_memset_for_range` — both buffers carry
-    // the same element type, so one proof applies to both `dst` and `src`.
-    let align = array::elem_alignment(cg, &ac.elem_ty)?.bytes();
+    // the same element type, so one proof applies to both `dst` and `src`. The
+    // inline emitter carries the proof; the `memcpy_buffer` operand reads its
+    // scalar.
+    let align = array::elem_alignment(cg, &ac.elem_ty)?;
     let dst_buffer = resolve_array_buffer_ptr(cg, &ac.dst)?;
     let src_buffer = resolve_array_buffer_ptr(cg, &ac.src)?;
     if is_same_buffer(dst_buffer, src_buffer) {
@@ -279,7 +281,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
             emit_memcpy_inline(cg, dst_ptr, src_ptr, bytes as u64, align)?;
         }
         ArrayBulkMode::RuntimeIntrinsic => {
-            cg.memcpy_buffer(dst_ptr, align, src_ptr, align, total_bytes)?;
+            cg.memcpy_buffer(dst_ptr, align.bytes(), src_ptr, align.bytes(), total_bytes)?;
         }
     }
     Ok(())

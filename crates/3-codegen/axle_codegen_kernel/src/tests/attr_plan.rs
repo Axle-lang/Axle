@@ -14,7 +14,7 @@ use crate::attr_plan::{
     allocator_plan, apply_allocator_attrs, apply_fn_plan, AllocSizePlan, FnAttrPlan, ParamAttrPlan,
     ReturnAttrPlan, ERR_ALLOCATOR_RETURNS_NON_POINTER, ERR_ALLOCATOR_SIZE_PARAM_NOT_INT,
 };
-use crate::attributes::{Access, AllocFnKind, AttrKind, MemoryEffectSpec};
+use crate::attributes::{Access, AllocFnKind, AttrKind, MemoryEffectSpec, ProvenAlignment};
 use crate::builder::sealed::Wraps;
 use crate::calls::FnParams;
 use crate::ir::{Context, Function, IrError};
@@ -30,6 +30,11 @@ fn attr_count(f: Function<'_>, at: AttributeLoc) -> u32 {
 
 /// LLVM's numeric id for `fastcc`, the one convention the back-end selects.
 const FASTCC: u32 = 8;
+
+/// A plan carries a proof, not a raw operand, so the fixtures mint one here.
+fn claim(bytes: u32) -> ProvenAlignment {
+    ProvenAlignment::claim(bytes).expect("a power of two is a claimable alignment")
+}
 
 /// `fn f(i64, ptr) -> ptr` — two parameters of different shapes, so a plan
 /// naming slot 1 is distinguishable from one naming slot 0, and slot 0 is
@@ -75,7 +80,7 @@ fn test_apply_fn_plan_lands_every_attribute_at_its_declared_position() {
             slot: 1,
             attrs: vec![AttrKind::Nonnull, AttrKind::Noalias],
             dereferenceable: Some(16),
-            align: Some(8),
+            align: Some(claim(8)),
         }],
         ret: ReturnAttrPlan {
             attrs: vec![AttrKind::Noundef],
@@ -255,43 +260,16 @@ fn test_apply_fn_plan_with_an_allocsize_operand_past_arity_is_a_shape_error() {
     }
 }
 
-/// Degenerate operand: an `align` that is not a power of two. LLVM would
-/// reject it at `verify()`, module-wide and far from here; the plan is
-/// refused at the stamping site instead.
-#[test]
-fn test_apply_fn_plan_with_a_malformed_align_is_a_shape_error() {
-    let ctx = Context::new();
-    let (_module, f) = size_and_ptr_params_fn(&ctx);
-
-    for bad in [0, 3] {
-        let plan = FnAttrPlan {
-            params: vec![ParamAttrPlan {
-                slot: 0,
-                align: Some(bad),
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        assert!(
-            matches!(
-                apply_fn_plan(ctx.types(), f, &plan),
-                Err(IrError::Shape { .. })
-            ),
-            "align({bad}) must be refused"
-        );
-    }
-}
-
 /// A refused plan attaches **nothing** — including the attributes that sit
-/// *before* the offending one in application order.
+/// *before* the offending entry in application order.
 ///
-/// The bad operand here is an `align` on a parameter, which is applied last;
-/// the function attribute, the string, the calling convention and the
-/// earlier parameter attributes all precede it. Checking each operand at its
-/// own attachment site leaves every one of those on the function, so a
-/// caller that treats the error as recoverable is looking at a function
-/// carrying part of a rejected attribute set. Validating the plan whole is
-/// what makes the operation atomic.
+/// The bad entry here is a parameter slot past the arity; the function
+/// attribute, the string, the calling convention, the return attributes and
+/// the earlier parameter entries all precede it. Checking each operand at its
+/// own attachment site leaves every one of those on the function, so a caller
+/// that treats the error as recoverable is looking at a function carrying part
+/// of a rejected attribute set. Validating the plan whole is what makes the
+/// operation atomic.
 #[test]
 fn test_apply_fn_plan_refused_plan_attaches_nothing_at_any_position() {
     let ctx = Context::new();
@@ -306,11 +284,12 @@ fn test_apply_fn_plan_refused_plan_attaches_nothing_at_any_position() {
         strings: vec![("target-cpu".to_string(), "x86-64".to_string())],
         call_conv: Some(FASTCC),
         params: vec![ParamAttrPlan {
-            slot: 1,
+            // Past the arity of the two-parameter fixture: the plan is refused
+            // whole, before the first attribute lands.
+            slot: 2,
             attrs: vec![AttrKind::Nonnull],
             dereferenceable: Some(16),
-            // Applied after everything above — and not a power of two.
-            align: Some(3),
+            ..Default::default()
         }],
         ret: ReturnAttrPlan {
             attrs: vec![AttrKind::Noundef],
@@ -322,7 +301,7 @@ fn test_apply_fn_plan_refused_plan_attaches_nothing_at_any_position() {
             apply_fn_plan(ctx.types(), f, &plan),
             Err(IrError::Shape { .. })
         ),
-        "align(3) must be refused"
+        "a slot past the arity must be refused"
     );
 
     for loc in [

@@ -31,7 +31,7 @@
 
 use axle_common::IntBits;
 
-use axle_codegen_kernel::annotate;
+use axle_codegen_kernel::annotate::{self, ProvenAlignment};
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_kernel::ir::{Context, Function, Pointer};
 use axle_codegen_kernel::module::{self, Module};
@@ -76,12 +76,15 @@ fn intr_memcpy_inline<'ctx>(
 ///
 /// Both preconditions — the byte ceiling and non-overlap — are the caller's,
 /// and the module header says who actually holds each and how far.
+///
+/// `alignment` is the proof the array-element layout helper minted for the
+/// element; this door carries it rather than re-minting it.
 pub(in crate::hir_codegen) fn emit_memcpy_inline<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     dst: Pointer<'ctx>,
     src: Pointer<'ctx>,
     len: u64,
-    align: u32,
+    alignment: ProvenAlignment,
 ) -> Result<(), CodegenError> {
     let memcpy_fn = intr_memcpy_inline(cg.context, &cg.mcg.module)?;
     let len_v = cg
@@ -101,9 +104,9 @@ pub(in crate::hir_codegen) fn emit_memcpy_inline<'ctx, 'hir>(
     // can widen the inlined load+store pair to a vector store. The
     // attribute is rejected for `align <= 1`, where the default ABI
     // alignment already applies.
-    if align > 1 {
-        annotate::apply_call_param_align(cg.types(), site, align as u64, 0)?;
-        annotate::apply_call_param_align(cg.types(), site, align as u64, 1)?;
+    if alignment.bytes() > 1 {
+        annotate::apply_call_param_align(cg.types(), site, alignment, 0);
+        annotate::apply_call_param_align(cg.types(), site, alignment, 1);
     }
     // An inlined `memcpy` writes memory like any other, so it invalidates what
     // was cached through it — the same duty `memset_buffer` carries for the
@@ -121,6 +124,12 @@ mod tests {
 
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+
+    /// The element proof the emitter carries in production, minted here from a
+    /// literal for the fixtures below.
+    fn claim(bytes: u32) -> ProvenAlignment {
+        ProvenAlignment::claim(bytes).expect("a power of two is a claimable alignment")
+    }
 
     /// Build a bare `ProgramCodegen` with the builder positioned in a
     /// fresh `void()` function entry block, plus two alloca'd
@@ -157,7 +166,7 @@ mod tests {
         let context = Context::new();
         let hir = HirProgram::default();
         let (mut cg, dst, src) = cg_with_two_ptrs(&context, &hir);
-        emit_memcpy_inline(&mut cg, dst, src, 8, 8).expect("emit must succeed");
+        emit_memcpy_inline(&mut cg, dst, src, 8, claim(8)).expect("emit must succeed");
         cg.ir().ret(None).expect("terminate probe");
         let ir = cg.mcg.module.ir_text();
         let align_hits = ir.matches("align 8").count();
@@ -175,7 +184,7 @@ mod tests {
         let context = Context::new();
         let hir = HirProgram::default();
         let (mut cg, dst, src) = cg_with_two_ptrs(&context, &hir);
-        emit_memcpy_inline(&mut cg, dst, src, 4, 1).expect("emit must succeed");
+        emit_memcpy_inline(&mut cg, dst, src, 4, claim(1)).expect("emit must succeed");
         cg.ir().ret(None).expect("terminate probe");
         let ir = cg.mcg.module.ir_text();
         // The memcpy.inline call must be present but carry no `align`
