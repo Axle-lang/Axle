@@ -27,6 +27,8 @@ use std::collections::HashMap;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::{HirProgram, Reason, TypeId, TypeIndices};
 
+use crate::pretty;
+
 /// Stamp `requires_zero_init` for every class type in `program`.
 pub(crate) fn run(program: &mut HirProgram) {
     // Compute the type→ctor index from the same source codegen used
@@ -56,12 +58,17 @@ fn needs_zero_init(program: &HirProgram, indices: &TypeIndices<'_>, ty: TypeId) 
     // way of earning one leaves the same `true` behind. Which one it was decides
     // what a reader does about it: write a constructor, or finish the one that
     // already exists.
+    //
+    // The fact is per-*type* and carries no node or function, so the type's own
+    // name is the only site this record can offer — without it the line names
+    // the verdict and not the class it was reached for.
+    let named = pretty::type_name(&program.types, ty).unwrap_or("<unnamed class>");
     let ctors = indices.constructors_of(ty);
     let (needed, outcome, detail) = if ctors.is_empty() {
         (
             true,
-            Outcome::Declined(Blocker::BodyNotAnalysable),
-            "the class has no constructor body to inspect",
+            Outcome::Declined(Blocker::ClassHasNoConstructor),
+            format!("{named}: the class declares no constructor"),
         )
     } else if ctors.iter().all(|fid| {
         program
@@ -72,13 +79,13 @@ fn needs_zero_init(program: &HirProgram, indices: &TypeIndices<'_>, ty: TypeId) 
         (
             false,
             Outcome::Applied(Reason::ProvenBoundIsInert),
-            "every constructor writes every field before anything reads one",
+            format!("{named}: every constructor writes every field before anything reads one"),
         )
     } else {
         (
             true,
-            Outcome::Declined(Blocker::ObligationNeverPosed),
-            "at least one constructor leaves a field unwritten",
+            Outcome::Declined(Blocker::ConstructorLeavesAFieldUnwritten),
+            format!("{named}: a constructor returns with a field it never wrote"),
         )
     };
     record(move || Decision {
@@ -87,7 +94,7 @@ fn needs_zero_init(program: &HirProgram, indices: &TypeIndices<'_>, ty: TypeId) 
         node: None,
         subject: Subject::ZeroInit,
         outcome,
-        detail: detail.to_string(),
+        detail,
     });
     needed
 }
@@ -95,7 +102,15 @@ fn needs_zero_init(program: &HirProgram, indices: &TypeIndices<'_>, ty: TypeId) 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir::decision::{recorder, Blocker, Decision, Outcome};
     use axle_hir::{HirFunction, HirFunctionKind, HirProgram, HirTypeDef, ParamId};
+
+    /// Run the pass with a recorder live and hand back what it filed.
+    fn journal(program: &mut HirProgram) -> Vec<Decision> {
+        let r = recorder().expect("a fresh thread is not recording");
+        super::run(program);
+        r.take()
+    }
 
     fn class(name: &str) -> HirTypeDef {
         HirTypeDef::Class {
@@ -152,6 +167,59 @@ mod tests {
         });
         super::run(&mut p);
         assert_eq!(p.requires_zero_init.get(&ty), Some(&true));
+    }
+
+    /// The refusal names the class it was reached for, and the premise that was
+    /// missing rather than a premise belonging to another pass.
+    ///
+    /// A type-keyed fact carries neither a node nor a function, so the name in
+    /// the detail is the whole site: without it the line says a memset survives
+    /// and never which class pays for it. And the blocker has to be this pass's
+    /// own — the two it used to borrow name a native body and a missing
+    /// bounds-domain access, neither of which a class can be told to supply.
+    #[test]
+    fn test_zero_init_refusal_names_the_class_and_its_own_premise() {
+        let mut p = HirProgram::new();
+        p.push_type(class("Bare"));
+        let log = journal(&mut p);
+        assert_eq!(log.len(), 1, "one verdict per class: {log:?}");
+        assert_eq!(
+            log[0].outcome,
+            Outcome::Declined(Blocker::ClassHasNoConstructor)
+        );
+        assert!(
+            log[0].detail.starts_with("Bare:"),
+            "the record must name the class: {}",
+            log[0].detail
+        );
+    }
+
+    /// The other refusal — a constructor that returns with a field unset — is a
+    /// different repair from "there is no constructor at all", so it is a
+    /// different blocker.
+    #[test]
+    fn test_zero_init_unwritten_field_refusal_is_its_own_premise() {
+        let mut p = HirProgram::new();
+        let ty = p.push_type(class("Partial"));
+        p.push_function(HirFunction {
+            name: "Partial::__ctor".into(),
+            kind: HirFunctionKind::Constructor {
+                class: ty,
+                self_param: ParamId::new(0),
+            },
+            ctor_inits_all: false,
+            ..Default::default()
+        });
+        let log = journal(&mut p);
+        assert_eq!(
+            log[0].outcome,
+            Outcome::Declined(Blocker::ConstructorLeavesAFieldUnwritten)
+        );
+        assert!(
+            log[0].detail.starts_with("Partial:"),
+            "the record must name the class: {}",
+            log[0].detail
+        );
     }
 
     /// The map covers the definitions that carry no class facts as well as the

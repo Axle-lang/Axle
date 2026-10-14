@@ -23,7 +23,8 @@ use axle_hir::{
 
 use crate::hir_passes::loops::auto_vectorize::bounds::IndexedBuffer;
 use crate::hir_passes::loops::auto_vectorize::{
-    is_local, legality, single_index_assign, VecBuild, VecCtx, VectorPlan, Vectorizer,
+    exhausted, is_local, legality, shape_refusal, single_index_assign, Refusal, VecBuild, VecCtx,
+    VectorPlan, Vectorizer,
 };
 
 /// Source name given to a synthesised vector-loop local (induction or
@@ -234,34 +235,36 @@ impl Vectorizer<'_> {
     /// can't be rebuilt — `analyze` already proved it can, so this is a
     /// belt-and-braces fallback that never panics rather than an
     /// `expect` on an inter-function contract.
-    pub(super) fn emit(&mut self, plan: VectorPlan) -> Option<HirStmt> {
+    pub(super) fn emit(&mut self, plan: VectorPlan) -> Result<HirStmt, Refusal> {
         let width = plan.shape.lanes as i128;
         let main = self.emit_vector_main(&plan, width)?;
         let Some(tail) = self.emit_scalar_tail(&plan) else {
-            return Some(main);
+            return Ok(main);
         };
-        Some(HirStmt::new(
+        Ok(HirStmt::new(
             HirStmtKind::Block(HirBlock::new(vec![main, tail], plan.span)),
             plan.span,
         ))
     }
 
     /// `for (iv = lo; iv < n_vec; iv += width) { d[iv] = <vec expr> }` as
-    /// a C-style `HirForLoopStmt` with its own fresh induction. `None`
-    /// if the body shape does not match (cannot happen post-`analyze`).
-    fn emit_vector_main(&mut self, plan: &VectorPlan, width: i128) -> Option<HirStmt> {
+    /// a C-style `HirForLoopStmt` with its own fresh induction.
+    fn emit_vector_main(&mut self, plan: &VectorPlan, width: i128) -> Result<HirStmt, Refusal> {
         let span = plan.span;
         let ty = plan.iv_ty.clone();
 
         // Validate the body shape BEFORE mutating `f.locals`, so a
         // (post-`analyze` unreachable) mismatch can't strand an orphaned
         // induction local with no `VariableDecl` to bind its slot.
-        let value = (*single_index_assign(&plan.body)?.value).clone();
+        let value = (*single_index_assign(&plan.body)
+            .ok_or(shape_refusal("the body is not one `d[i] = <expression>`"))?
+            .value)
+            .clone();
 
         // Now register the vector loop's own fresh induction. `build_vec`
         // is the only step left that can fail; if it does, roll the local
-        // back so `f.locals` is unchanged on the `None` path.
-        let iv = self.fresh_local(&ty, span)?;
+        // back so `f.locals` is unchanged on the refused path.
+        let iv = self.fresh_local(&ty, span).ok_or(exhausted())?;
         let ctx = VecCtx {
             induction: plan.induction,
             iv,
@@ -274,7 +277,7 @@ impl Vectorizer<'_> {
             None => {
                 self.locals.pop();
                 self.next_local -= 1;
-                return None;
+                return Err(shape_refusal("the right-hand side is not a same-index rebuild"));
             }
         };
 
@@ -333,7 +336,7 @@ impl Vectorizer<'_> {
             vec![HirStmt::new(HirStmtKind::Expression(store), span)],
             span,
         );
-        Some(HirStmt::new(
+        Ok(HirStmt::new(
             HirStmtKind::ForLoop(HirForLoopStmt {
                 init: Some(Box::new(init)),
                 condition: Some(cond),
@@ -535,6 +538,7 @@ mod tests {
         next_local: u32,
     ) -> Vectorizer<'a> {
         Vectorizer {
+            function: axle_hir::FunctionId::new(0),
             ids,
             locals,
             // The `build_vec` tests build their receivers by hand and assert
@@ -558,6 +562,7 @@ mod tests {
         let mut caps = SimdCapabilities::baseline();
         caps.has_fma = true;
         Vectorizer {
+            function: axle_hir::FunctionId::new(0),
             ids,
             locals,
             counts: HashMap::new(),

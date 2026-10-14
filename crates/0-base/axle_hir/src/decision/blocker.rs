@@ -264,6 +264,32 @@ pub enum Blocker {
     /// The body writes through a strided scatter, which a vector store only
     /// makes slower.
     StridedScatterAccess,
+
+    // ── the vectorisation family ──────────────────────────────────────────
+    /// The loop is not one of the two shapes the rewrite recognises: not a
+    /// `for i of lo..hi`, a destructuring pattern, a bound that is neither a
+    /// literal nor a local nor a parameter, a body that is not a single
+    /// `d[i] = …`, or a right-hand side that is not a rebuild from same-index
+    /// loads, splats and `+ - * /` over them.
+    LoopShapeNotVectorisable,
+    /// A vector body's lane loads carry no per-access guard, so the main loop
+    /// stands on one precheck — and a precheck bounds the span from **above**
+    /// only, which is admissible only when the loop starts at a non-negative
+    /// literal.
+    LoopStartNotANonNegativeLiteral,
+    /// The function has no `LocalId` left to mint, so the vector main loop's
+    /// own induction could not be bound and the loop stays scalar.
+    LocalIdSpaceExhausted,
+
+    // ── the zero-init family ──────────────────────────────────────────────
+    /// The class declares no constructor, so nothing shows a fresh allocation
+    /// is written before anything reads one and every one of them is
+    /// zero-filled first.
+    ClassHasNoConstructor,
+    /// A constructor of the class returns with a field it never wrote, so a
+    /// fresh allocation is zero-filled before the constructor runs. Every
+    /// constructor can run at some site, so one of them suffices.
+    ConstructorLeavesAFieldUnwritten,
 }
 
 impl Blocker {
@@ -437,6 +463,19 @@ impl Blocker {
             }
             Blocker::PairShapeNotRecognised => {
                 "bind the receiver and key to plain locals, and keep the two statements apart by inert code only"
+            }
+            Blocker::LoopShapeNotVectorisable => {
+                "write the loop as `for i of lo..hi { d[i] = <expr over s_k[i]> }`"
+            }
+            Blocker::LoopStartNotANonNegativeLiteral => {
+                "start the loop at a non-negative literal, or accept the per-access guards"
+            }
+            Blocker::LocalIdSpaceExhausted => {
+                "nothing — the function has no local id left to mint; report it"
+            }
+            Blocker::ClassHasNoConstructor => "write a constructor that writes every field",
+            Blocker::ConstructorLeavesAFieldUnwritten => {
+                "write every field in every constructor before it returns"
             }
         }
     }

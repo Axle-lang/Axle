@@ -84,9 +84,9 @@ use axle_diagnostics::Span;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLValue,
-    HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, Reason,
-    VectorElem, VectorShape,
+    FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern,
+    HirLValue, HirLocal, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+    NodeIdAllocator, Reason, VectorElem, VectorShape,
 };
 use axle_hir_facts::place::counts::trusted_buf_counts;
 
@@ -112,6 +112,7 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram, caps: SimdCapabilitie
         let mut v = Vectorizer {
             ids: &mut ids,
             locals: &mut f.locals,
+            function: f.id,
             counts,
             next_local,
             caps,
@@ -124,9 +125,52 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram, caps: SimdCapabilitie
     program.restore_node_id_allocator(ids);
 }
 
+/// Why one attempt on a loop left it scalar, with the term that said so.
+///
+/// The blocker is the premise a reader can supply; the detail is what at *this*
+/// loop was missing it. The two travel together because the journal prints them
+/// on one line and the record site never saw the loop's shape.
+#[derive(Debug, Clone, Copy)]
+struct Refusal {
+    blocker: Blocker,
+    detail: &'static str,
+}
+
+/// A refusal that says only "not the form this rewrite recognises".
+fn shape_refusal(detail: &'static str) -> Refusal {
+    Refusal {
+        blocker: Blocker::LoopShapeNotVectorisable,
+        detail,
+    }
+}
+
+/// No fresh `LocalId` could be minted. Named apart from a shape refusal so the
+/// journal does not send a reader after a loop shape that was never the problem.
+fn exhausted() -> Refusal {
+    Refusal {
+        blocker: Blocker::LocalIdSpaceExhausted,
+        detail: "the function has no local id left to mint",
+    }
+}
+
+/// The node a loop's decision is filed against.
+///
+/// A `HirStmt` carries no id, so the statement cannot be the site. The
+/// iterable of a `for … of` and the test of a C-style `for` are the loop's own
+/// expressions and identify it within its function.
+fn loop_anchor(stmt: &HirStmt) -> Option<HirNodeId> {
+    match &stmt.kind {
+        HirStmtKind::ForOf(f) => Some(f.iterable.id),
+        HirStmtKind::ForLoop(f) => f.condition.as_ref().map(|c| c.id),
+        _ => None,
+    }
+}
+
 struct Vectorizer<'a> {
     ids: &'a mut NodeIdAllocator,
     locals: &'a mut Vec<HirLocal>,
+    /// The function being walked — the site every record this pass files names.
+    function: FunctionId,
     /// The `static_buf_count`s this pass may read as a length — the map
     /// [`trusted_buf_counts`] builds over the bindings the body never re-binds.
     /// Fixed at entry: the analysis that clears a re-bound local's count runs
@@ -164,24 +208,31 @@ impl HirVisitMut for Vectorizer<'_> {
             );
             let attempt = self.try_vectorize(&block.stmts[i]);
             if candidate {
-                let won = attempt.is_some();
+                // The refusal carries both halves the line needs: the premise a
+                // reader could supply, and the term that premise was missing at
+                // *this* loop. Neither is recoverable here — `analyze` is the
+                // only place that saw the loop's own shape.
+                let (outcome, detail) = match &attempt {
+                    Ok(_) => (
+                        Outcome::Applied(Reason::LoopInvariantVerified),
+                        "rewritten into a vector main loop with a scalar residual",
+                    ),
+                    Err(refusal) => (Outcome::Declined(refusal.blocker), refusal.detail),
+                };
+                // A `HirStmt` carries no id, so the loop's own iterable / test
+                // is the node the decision is about.
+                let site = loop_anchor(&block.stmts[i]);
+                let function = self.function;
                 record(move || Decision {
                     pass: "auto_vectorize",
-                    function: None,
-                    node: None,
+                    function: Some(function),
+                    node: site,
                     subject: Subject::Vectorisation,
-                    outcome: if won {
-                        Outcome::Applied(Reason::LoopInvariantVerified)
-                    } else {
-                        // The legality gate refused: the trip count is not a
-                        // profitable multiple, a bound is not duplicable, or an
-                        // access could not be proven in range.
-                        Outcome::Declined(Blocker::TripCountUnknown)
-                    },
-                    detail: "loop vectorisation legality".to_string(),
+                    outcome,
+                    detail: detail.to_string(),
                 });
             }
-            if let Some(mut rewritten) = attempt {
+            if let Ok(mut rewritten) = attempt {
                 // The rewrite clones the loop it replaces and reuses its parts —
                 // the bound in the main range, the tail range and the aligned
                 // trip count, the body in both loops — so every reuse would
@@ -259,18 +310,33 @@ impl Vectorizer<'_> {
     /// are mutually exclusive (store targets `HirLValue::Index`, the
     /// reduction targets `HirLValue::Local`), so the store form is tried
     /// first and the reduction only when it declines.
-    fn try_vectorize(&mut self, stmt: &HirStmt) -> Option<HirStmt> {
-        if let Some(plan) = self.analyze(stmt) {
-            return self.emit(plan);
+    fn try_vectorize(&mut self, stmt: &HirStmt) -> Result<HirStmt, Refusal> {
+        // The store form is tried first because the two shapes are mutually
+        // exclusive — it targets `HirLValue::Index`, the reduction a `Local`.
+        // A shape refusal says only "not this form", so when the reduction is
+        // the attempt that got past the shape and refused the loop for a named
+        // premise, its verdict is the one a reader can act on. Otherwise the
+        // store form's stands, it being the form a `d[i] = …` loop reaches.
+        let refused = match self.analyze(stmt) {
+            Ok(plan) => return self.emit(plan),
+            Err(refusal) => refusal,
+        };
+        let more_specific = refused.blocker == Blocker::LoopShapeNotVectorisable;
+        match self.analyze_reduction(stmt) {
+            Ok(plan) => self.emit_reduction(plan),
+            Err(reduction)
+                if more_specific && reduction.blocker != Blocker::LoopShapeNotVectorisable =>
+            {
+                Err(reduction)
+            }
+            Err(_) => Err(refused),
         }
-        let plan = self.analyze_reduction(stmt)?;
-        self.emit_reduction(plan)
     }
 
     /// Legality + classification. Returns a [`VectorPlan`] only for a
     /// same-index element-wise body whose RHS vectorises and whose
     /// bounds are pure and (if constant) above the trip threshold.
-    fn analyze(&mut self, stmt: &HirStmt) -> Option<VectorPlan> {
+    fn analyze(&mut self, stmt: &HirStmt) -> Result<VectorPlan, Refusal> {
         let HirStmtKind::ForOf(HirForOfStmt {
             pattern,
             iterable,
@@ -278,21 +344,29 @@ impl Vectorizer<'_> {
             ..
         }) = &stmt.kind
         else {
-            return None;
+            return Err(shape_refusal("the loop is not a `for … of` over a range"));
         };
         let induction = match pattern {
             HirForPattern::Identifier(id) => *id,
-            HirForPattern::Destructure(_) => return None,
+            HirForPattern::Destructure(_) => {
+                return Err(Refusal {
+                    blocker: Blocker::LoopNamesNoInduction,
+                    detail: "the pattern destructures the iteration value",
+                })
+            }
         };
         let HirExprKind::RangeBinary(range) = &iterable.kind else {
-            return None;
+            return Err(shape_refusal("the loop iterates something other than a range"));
         };
         if !is_pure_bound(&range.lo) || !is_pure_bound(&range.hi) {
-            return None;
+            return Err(shape_refusal(
+                "a bound is not a literal, a local or a parameter, so it cannot be re-read once per shape",
+            ));
         }
         // Single `d[i] = value` body, `i` the induction, `d` a buffer of
         // a SIMD lane type.
-        let assign = single_index_assign(body)?;
+        let assign = single_index_assign(body)
+            .ok_or(shape_refusal("the body is not one `d[i] = <expression>`"))?;
         let HirLValue::Index {
             receiver,
             idx,
@@ -301,23 +375,37 @@ impl Vectorizer<'_> {
             ..
         } = &assign.target
         else {
-            return None;
+            return Err(shape_refusal("the assignment target is not an indexed buffer"));
         };
         if !is_local(idx, induction) {
-            return None;
+            return Err(shape_refusal(
+                "the destination is not indexed by the loop's own iteration variable",
+            ));
         }
         // A buffer addressed through a pointer: an owned or borrowed pointer, or
         // a dynamic `T[]`, whose value is the pointer past its header. A fixed
         // `T[N]` is the storage itself and stays scalar.
         let dst = receiver.as_ref();
         if !(dst.ty.is_pointer_like() || dst.ty.is_dynamic_array()) {
-            return None;
+            return Err(shape_refusal(
+                "the destination is a fixed-size array, which is the storage itself",
+            ));
         }
-        let elem_ty = dst.ty.peel_indexable()?.clone();
-        let elem = VectorElem::from_hir_type(&elem_ty)?;
+        let elem_ty = dst
+            .ty
+            .peel_indexable()
+            .ok_or(shape_refusal("the destination's element type could not be read"))?
+            .clone();
+        let elem = VectorElem::from_hir_type(&elem_ty)
+            .ok_or(shape_refusal("the element type has no vector lane form"))?;
         // Picks the widest profitable lane count for the target, so it is
         // also the trip-count gate: `None` means "leave this loop scalar".
-        let lanes = select_lanes(self.caps, elem, &range.lo, &range.hi, range.inclusive)?;
+        let lanes = select_lanes(self.caps, elem, &range.lo, &range.hi, range.inclusive).ok_or(
+            Refusal {
+                blocker: Blocker::TripCountBelowVectorFloor,
+                detail: "no lane width this target executes fills the trip count",
+            },
+        )?;
         let shape = VectorShape::new(elem, lanes);
         // The RHS must vectorise into `Vec<elem, lanes>`; the check reuses
         // `build_vec` (the pattern's SSOT). `iv == induction` is a placeholder —
@@ -331,7 +419,9 @@ impl Vectorizer<'_> {
             elem_ty: elem_ty.clone(),
             shape,
         };
-        let build = self.build_vec(&assign.value, &check_ctx)?;
+        let build = self
+            .build_vec(&assign.value, &check_ctx)
+            .ok_or(shape_refusal("the right-hand side is not a same-index rebuild"))?;
         let mut buffers = build.buffers;
         buffers.push(IndexedBuffer {
             receiver: dst,
@@ -346,8 +436,12 @@ impl Vectorizer<'_> {
                 inclusive: range.inclusive,
             },
             &self.counts,
-        )?;
-        Some(VectorPlan {
+        )
+        .ok_or(Refusal {
+            blocker: Blocker::LoopStartNotANonNegativeLiteral,
+            detail: "a precheck bounds the span from above only, so the loop must start at a non-negative literal",
+        })?;
+        Ok(VectorPlan {
             induction,
             iv_ty,
             lo: (*range.lo).clone(),

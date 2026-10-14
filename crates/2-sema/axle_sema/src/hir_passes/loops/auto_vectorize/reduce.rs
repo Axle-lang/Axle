@@ -26,6 +26,7 @@
 //! lane count.
 
 use axle_ast::Mutability;
+use axle_hir::decision::Blocker;
 use axle_hir::{
     ArithOp, CmpOp, FpMode, HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt,
     HirForOfStmt, HirForPattern, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirType,
@@ -36,7 +37,9 @@ use axle_hir::{
 use crate::hir_passes::loops::auto_vectorize::bounds::{owed_prechecks, LaneSpan, OwedPrecheck};
 use crate::hir_passes::loops::auto_vectorize::emit::AUTOVEC_IV_NAME;
 use crate::hir_passes::loops::auto_vectorize::legality::{self, is_pure_bound, select_lanes};
-use crate::hir_passes::loops::auto_vectorize::{is_local, single_index_assign, VecCtx, Vectorizer};
+use crate::hir_passes::loops::auto_vectorize::{
+    exhausted, is_local, shape_refusal, single_index_assign, Refusal, VecCtx, Vectorizer,
+};
 
 /// One vectorisable integer reduction, fully classified: the induction and
 /// its bounds, the scalar accumulator local, the per-iteration addend, the
@@ -66,7 +69,7 @@ impl Vectorizer<'_> {
     /// [`ReducePlan`] only for a body `acc = acc + <vectorisable addend>`
     /// over an integer accumulator, with pure bounds and every source load
     /// provably in bounds.
-    pub(super) fn analyze_reduction(&mut self, stmt: &HirStmt) -> Option<ReducePlan> {
+    pub(super) fn analyze_reduction(&mut self, stmt: &HirStmt) -> Result<ReducePlan, Refusal> {
         let HirStmtKind::ForOf(HirForOfStmt {
             pattern,
             iterable,
@@ -74,60 +77,83 @@ impl Vectorizer<'_> {
             ..
         }) = &stmt.kind
         else {
-            return None;
+            return Err(shape_refusal("the loop is not a `for … of` over a range"));
         };
         let induction = match pattern {
             HirForPattern::Identifier(id) => *id,
-            HirForPattern::Destructure(_) => return None,
+            HirForPattern::Destructure(_) => {
+                return Err(Refusal {
+                    blocker: Blocker::LoopNamesNoInduction,
+                    detail: "the pattern destructures the iteration value",
+                })
+            }
         };
         let HirExprKind::RangeBinary(range) = &iterable.kind else {
-            return None;
+            return Err(shape_refusal("the loop iterates something other than a range"));
         };
         if !is_pure_bound(&range.lo) || !is_pure_bound(&range.hi) {
-            return None;
+            return Err(shape_refusal(
+                "a bound is not a literal, a local or a parameter, so it cannot be re-read once per shape",
+            ));
         }
         // The counter type is the element the range wraps.
         let HirType::Range(iv_ty) = &iterable.ty else {
-            return None;
+            return Err(shape_refusal("the range carries no counter type"));
         };
         let iv_ty = (**iv_ty).clone();
         // Single `acc = acc + addend` body with a scalar accumulator local.
-        let assign = single_index_assign(body)?;
+        let assign = single_index_assign(body).ok_or(shape_refusal(
+            "the body is not one `acc = <expression>` assignment",
+        ))?;
         let HirLValue::Local(acc) = &assign.target else {
-            return None;
+            return Err(shape_refusal("the accumulator is not a local"));
         };
         let acc = *acc;
         // `Add` only — the cross-lane fold reassociates the sum, exact for
         // integers unconditionally, legal for floats only under the
         // enclosing function's own `FpMode::Fast` opt-in.
         let HirExprKind::ArithBinary(add) = &assign.value.kind else {
-            return None;
+            return Err(shape_refusal("the assignment's value is not an arithmetic operation"));
         };
         if !matches!(add.op, ArithOp::Add) {
-            return None;
+            return Err(shape_refusal("the accumulator operator is not `+`"));
         }
         if add.unified_ty.is_float() && self.fp_mode != FpMode::Fast {
-            return None;
+            return Err(shape_refusal(
+                "a float sum reassociates, and the function has not opted into `@fp(fast)`",
+            ));
         }
         // Exactly one operand is a bare read of the accumulator; the other
         // is the per-iteration addend fed into the vector accumulator.
         let addend = match (is_local(&add.lhs, acc), is_local(&add.rhs, acc)) {
             (true, false) => add.rhs.as_ref(),
             (false, true) => add.lhs.as_ref(),
-            _ => return None,
+            _ => {
+                return Err(shape_refusal(
+                    "exactly one operand of `+` must be a bare read of the accumulator",
+                ))
+            }
         };
         // The addend must not itself read `acc`: `build_vec` would splat a
         // bare local as loop-invariant, but the accumulator changes each
         // iteration, so a hidden `acc` read is unsound.
         if expr_reads_local(addend, acc) {
-            return None;
+            return Err(shape_refusal("the addend reads the accumulator"));
         }
         let elem_ty = add.unified_ty.clone();
-        let elem = VectorElem::from_hir_type(&elem_ty)?;
+        let elem = VectorElem::from_hir_type(&elem_ty)
+            .ok_or(shape_refusal("the element type has no vector lane form"))?;
         if elem.is_float() && self.fp_mode != FpMode::Fast {
-            return None;
+            return Err(shape_refusal(
+                "a float sum reassociates, and the function has not opted into `@fp(fast)`",
+            ));
         }
-        let lanes = select_lanes(self.caps, elem, &range.lo, &range.hi, range.inclusive)?;
+        let lanes = select_lanes(self.caps, elem, &range.lo, &range.hi, range.inclusive).ok_or(
+            Refusal {
+                blocker: Blocker::TripCountBelowVectorFloor,
+                detail: "no lane width this target executes fills the trip count",
+            },
+        )?;
         let shape = VectorShape::new(elem, lanes);
         // Verify the addend vectorises into `Vec<elem, lanes>`. `iv ==
         // induction` is a discardable placeholder — only the `Some`/`None`
@@ -139,7 +165,9 @@ impl Vectorizer<'_> {
             elem_ty: elem_ty.clone(),
             shape,
         };
-        let build = self.build_vec(addend, &check_ctx)?;
+        let build = self
+            .build_vec(addend, &check_ctx)
+            .ok_or(shape_refusal("the addend is not a same-index rebuild"))?;
         // The buffers are the ones the rebuild actually read, so no admitted
         // shape can bypass the rule.
         let prechecks = owed_prechecks(
@@ -150,8 +178,12 @@ impl Vectorizer<'_> {
                 inclusive: range.inclusive,
             },
             &self.counts,
-        )?;
-        Some(ReducePlan {
+        )
+        .ok_or(Refusal {
+            blocker: Blocker::LoopStartNotANonNegativeLiteral,
+            detail: "a precheck bounds the span from above only, so the loop must start at a non-negative literal",
+        })?;
+        Ok(ReducePlan {
             induction,
             iv_ty,
             lo: (*range.lo).clone(),
@@ -169,17 +201,17 @@ impl Vectorizer<'_> {
     }
 
     /// Build `Block{ vacc init ; vector main loop ; horizontal fold ;
-    /// scalar tail }` replacing the original reduction `for`. `None` (loop
+    /// scalar tail }` replacing the original reduction `for`. A refusal (loop
     /// left scalar) if the addend can't be rebuilt — `analyze_reduction`
     /// already proved it can, so this is a belt-and-braces fallback that
     /// rolls back any minted local rather than panicking.
-    pub(super) fn emit_reduction(&mut self, plan: ReducePlan) -> Option<HirStmt> {
+    pub(super) fn emit_reduction(&mut self, plan: ReducePlan) -> Result<HirStmt, Refusal> {
         let span = plan.span;
         let width = plan.shape.lanes as i128;
         let vec_ty = plan.shape.vec();
 
         // The vector loop's own scalar induction.
-        let iv = self.fresh_local(&plan.iv_ty, span)?;
+        let iv = self.fresh_local(&plan.iv_ty, span).ok_or(exhausted())?;
         let ctx = VecCtx {
             induction: plan.induction,
             iv,
@@ -192,7 +224,7 @@ impl Vectorizer<'_> {
             None => {
                 self.locals.pop();
                 self.next_local -= 1;
-                return None;
+                return Err(shape_refusal("the addend is not a same-index rebuild"));
             }
         };
         // The vector accumulator, seeded to the additive identity below.
@@ -201,7 +233,7 @@ impl Vectorizer<'_> {
             None => {
                 self.locals.pop();
                 self.next_local -= 1;
-                return None;
+                return Err(exhausted());
             }
         };
 
@@ -212,7 +244,7 @@ impl Vectorizer<'_> {
         if let Some(tail) = self.reduce_tail(&plan, width) {
             stmts.push(tail);
         }
-        Some(HirStmt::new(
+        Ok(HirStmt::new(
             HirStmtKind::Block(HirBlock::new(stmts, span)),
             span,
         ))
@@ -395,6 +427,7 @@ mod tests {
 
     use axle_common::SimdCapabilities;
     use axle_diagnostics::Span;
+    use axle_hir::decision::Outcome;
     use axle_hir::{
         AccessBytes, ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirIndexExpr,
         HirLenSource, HirNodeId, IndexSignedness, NodeIdAllocator,
@@ -419,6 +452,7 @@ mod tests {
         fp_mode: FpMode,
     ) -> Vectorizer<'a> {
         Vectorizer {
+            function: axle_hir::FunctionId::new(0),
             ids,
             locals,
             // Hand-built receivers with no `HirLocal` table behind them, so no
@@ -558,7 +592,7 @@ mod tests {
         let mut v = seeded(&mut ids, &mut locals);
         let stmt = reduction_loop(ArithOp::Add, HirType::I32);
         assert!(
-            v.analyze_reduction(&stmt).is_some(),
+            v.analyze_reduction(&stmt).is_ok(),
             "integer `acc = acc + arr[i]` must classify as a reduction"
         );
     }
@@ -570,7 +604,7 @@ mod tests {
         let mut v = seeded(&mut ids, &mut locals);
         let stmt = reduction_loop(ArithOp::Add, HirType::F32);
         assert!(
-            v.analyze_reduction(&stmt).is_none(),
+            v.analyze_reduction(&stmt).is_err(),
             "float reassociation is illegal under FpMode::Contract → must stay scalar"
         );
     }
@@ -582,7 +616,7 @@ mod tests {
         let mut v = seeded_with_fp_mode(&mut ids, &mut locals, FpMode::Strict);
         let stmt = reduction_loop(ArithOp::Add, HirType::F32);
         assert!(
-            v.analyze_reduction(&stmt).is_none(),
+            v.analyze_reduction(&stmt).is_err(),
             "FpMode::Strict forbids reassociation just like the Contract default"
         );
     }
@@ -594,7 +628,7 @@ mod tests {
         let mut v = seeded_with_fp_mode(&mut ids, &mut locals, FpMode::Fast);
         let stmt = reduction_loop(ArithOp::Add, HirType::F32);
         assert!(
-            v.analyze_reduction(&stmt).is_some(),
+            v.analyze_reduction(&stmt).is_ok(),
             "FpMode::Fast is the explicit reassociation opt-in → float `acc = acc + arr[i]` \
              must classify as a reduction"
         );
@@ -608,7 +642,7 @@ mod tests {
             let mut v = seeded_with_fp_mode(&mut ids, &mut locals, fp_mode);
             let stmt = reduction_loop(ArithOp::Add, HirType::I32);
             assert!(
-                v.analyze_reduction(&stmt).is_some(),
+                v.analyze_reduction(&stmt).is_ok(),
                 "two's-complement `+` reassociation is exact under every FpMode ({fp_mode:?})"
             );
         }
@@ -622,7 +656,7 @@ mod tests {
             let mut v = seeded(&mut ids, &mut locals);
             let stmt = reduction_loop(op, HirType::I32);
             assert!(
-                v.analyze_reduction(&stmt).is_none(),
+                v.analyze_reduction(&stmt).is_err(),
                 "`acc = acc {op:?} arr[i]` is out of scope (Add only)"
             );
         }
@@ -727,5 +761,81 @@ mod tests {
         );
         assert!(expr_reads_local(&e, LocalId::new(5)));
         assert!(!expr_reads_local(&e, LocalId::new(6)));
+    }
+
+    /// Run the pass over a one-function program and hand back its records.
+    fn vectorisation_records(statements: Vec<HirStmt>) -> Vec<axle_hir::decision::Decision> {
+        let mut program = axle_hir::HirProgram::new();
+        program.push_function(axle_hir::HirFunction {
+            id: axle_hir::FunctionId::new(0),
+            name: "main".into(),
+            body: HirBlock::new(statements, span()),
+            span: span(),
+            ..Default::default()
+        });
+        let r = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        super::super::run(&mut program, SimdCapabilities::baseline());
+        r.take()
+            .into_iter()
+            .filter(|d| d.pass == "auto_vectorize")
+            .collect()
+    }
+
+    /// Mark the loop's iterable so an assertion can name the site it expects.
+    fn anchored(mut stmt: HirStmt, id: u32) -> HirStmt {
+        if let HirStmtKind::ForOf(f) = &mut stmt.kind {
+            f.iterable.id = HirNodeId::new(id);
+        }
+        stmt
+    }
+
+    /// A refusal a `for` loop earns points at that loop and names a premise a
+    /// loop can be given. It used to arrive with no function and no node, under
+    /// an unvarying `TripCountUnknown` — a verdict about a trip count on a loop
+    /// whose trip count was never the question.
+    #[test]
+    fn test_vectorisation_refusal_names_the_loop_and_a_loop_premise() {
+        let log = vectorisation_records(vec![anchored(
+            reduction_loop_to(ArithOp::Add, HirType::I32, 3),
+            777,
+        )]);
+        assert_eq!(log.len(), 1, "one verdict per loop: {log:?}");
+        assert_eq!(log[0].function, Some(axle_hir::FunctionId::new(0)));
+        assert_eq!(
+            log[0].node,
+            Some(HirNodeId::new(777)),
+            "the record must name the loop it is about"
+        );
+        assert_eq!(
+            log[0].outcome,
+            Outcome::Declined(Blocker::TripCountBelowVectorFloor),
+            "a loop recognised as a reduction and refused on its span says so"
+        );
+    }
+
+    /// The store form's own refusal stands when the reduction form has nothing
+    /// more specific to say: a loop matching neither shape is told the shape,
+    /// once, in the form a `d[i] = …` loop would have reached.
+    #[test]
+    fn test_vectorisation_shape_refusal_names_the_store_form() {
+        let mut stmt = anchored(reduction_loop_to(ArithOp::Add, HirType::I32, 64), 778);
+        let HirStmtKind::ForOf(f) = &mut stmt.kind else {
+            panic!("the fixture builds a `for … of`");
+        };
+        // A second statement in the body matches neither shape.
+        let extra = f.body.stmts[0].clone();
+        f.body.stmts.push(extra);
+
+        let log = vectorisation_records(vec![stmt]);
+        assert_eq!(log.len(), 1, "one verdict per loop: {log:?}");
+        assert_eq!(
+            log[0].outcome,
+            Outcome::Declined(Blocker::LoopShapeNotVectorisable)
+        );
+        assert!(
+            log[0].detail.contains("d[i]"),
+            "the store form's refusal names the form it wanted: {}",
+            log[0].detail
+        );
     }
 }
