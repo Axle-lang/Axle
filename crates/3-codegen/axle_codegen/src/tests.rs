@@ -258,13 +258,16 @@ fn merge_bitcodes_folds_multiple_blobs() {
 }
 
 /// `Compiler::with_opt_level(O2)` runs the LLVM mid-end pass
-/// pipeline. Smoke test: a function that loads its parameter
-/// through the per-arg alloca that codegen emits at O0 should
-/// have that alloca promoted to a register at O2 (mem2reg /
-/// instcombine).
+/// pipeline. Smoke test: a parameter bound to an entry-block
+/// alloca at O0 (its `slot_class` is `Alloca`) has that alloca
+/// promoted to a register at O2 (mem2reg), so the `-O0` module
+/// keeps the alloca the `-O2` module drops.
 ///
 /// Guards the New Pass Manager invocation path
-/// (`Module::run_passes("default<O2>", …)`).
+/// (`Module::run_passes("default<O2>", …)`). The two levels must
+/// answer differently — a body that skipped the alloca at both
+/// would red here, which is what tells a real promotion from a
+/// pass that never ran.
 #[test]
 fn with_opt_level_o2_strips_redundant_alloca() {
     use axle_common::OwnershipKind;
@@ -282,11 +285,12 @@ fn with_opt_level_o2_strips_redundant_alloca() {
             ty: HirType::I32,
             ownership: OwnershipKind::Borrowed,
             span: sp,
-            // `echo(x)` is read-only — sema's
-            // `slot_class` would set Direct here, and
-            // codegen must honor it. Hand-rolled fixture sets
-            // it explicitly because we bypass sema.
-            slot_class: SlotClass::Direct,
+            // A mutable / address-taken param: sema's
+            // `slot_class` would stamp Alloca here, and codegen must
+            // honor it with an entry-block alloca that `-O2`
+            // mem2reg then promotes. Hand-rolled fixture sets it
+            // explicitly because we bypass sema.
+            slot_class: SlotClass::Alloca,
             abi_attrs: ParamAbiAttrs::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
@@ -320,18 +324,19 @@ fn with_opt_level_o2_strips_redundant_alloca() {
         .compile_hir_to_ir_str(&hir)
         .expect("O2 IR must emit");
 
-    // Read-only params skip the entry-block alloca at every
-    // opt level, decided by the `slot_class` stamp before mem2reg runs.
-    // Both -O0 and -O2 produce the same alloca-free body for
-    // `echo(x)`. The test locks that invariant.
+    // The `slot_class` stamp decides the entry-block alloca before
+    // any pass runs, so `-O0` keeps it; `-O2` runs mem2reg and drops
+    // it. The contrast is the point: an alloca missing at `-O0` means
+    // the fixture never forced one, and one left at `-O2` means the
+    // optimiser never ran.
     assert!(
-        !unopt.contains("alloca"),
-        "O0 IR should skip alloca for read-only params; got:\n{}",
+        unopt.contains("alloca"),
+        "O0 IR must keep the entry-block alloca for an Alloca param; got:\n{}",
         unopt
     );
     assert!(
         !opt.contains("alloca"),
-        "O2 IR must not contain alloca for echo(x); got:\n{}",
+        "O2 IR must promote the alloca away for echo(x); got:\n{}",
         opt
     );
 }
@@ -541,11 +546,15 @@ fn internal_linkage_default_keeps_main_external() {
 /// `define` AND its direct `call` site, symmetrically; a function marked
 /// address-taken (standing in for a `trait_dispatch_rows` member, reached by
 /// trait dispatch with `ccc`) stays `ccc` on both sides. A decl↔call
-/// convention mismatch would fail the `module.verify()` that
-/// `compile_hir_to_ir_str` runs, so a clean emit is itself part of the
-/// assertion.
+/// convention mismatch would fail the `module.verify()` every emit entry point
+/// runs, so a clean emit is itself part of the assertion.
+///
+/// Read on the module as codegen wrote it: the default `-O1` pipeline's
+/// cost-model inliner folds this trivial internal `helper` into its only
+/// caller and drops the now-dead definition, so the convention is a fact of the
+/// emitted module rather than of what survives the optimiser.
 #[test]
-fn fastcc_on_internal_leaf_symmetric_and_vtable_member_stays_ccc() {
+fn fastcc_is_stamped_symmetrically_as_codegen_emits_it() {
     use axle_hir::{
         CallEffect, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
         HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
@@ -597,7 +606,7 @@ fn fastcc_on_internal_leaf_symmetric_and_vtable_member_stays_ccc() {
 
     let ir = Compiler::new("fastcc_sym")
         .with_internal_linkage_default(true)
-        .compile_hir_to_ir_str(&hir)
+        .compile_hir_to_ir_str_raw(&hir)
         .expect("IR must emit and verify");
 
     // Leaf helper: fastcc on both the define and its call site.

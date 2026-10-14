@@ -140,4 +140,22 @@ pub enum Reason {
     /// The body is small and call-free and reads through an index the loop does
     /// not walk in step, so overlapping iterations overlaps the cache misses.
     GatherBodyLatencyBound,
+
+    // ── inlining: why a body is folded at its call sites ──────────────────
+    /// The source demanded `@inline(always)` and no gate refused it, so the
+    /// body is folded into every call site whatever its size.
+    AuthoredInlineAlways,
+    /// The body measures at or under the threshold unconditional folding judges
+    /// by, so every call site takes it.
+    BodyWithinUnconditionalInlineThreshold,
+    /// The source demanded `@inline(always)`, but a gate refused the fold — a
+    /// call cycle, an arena body — so only the hint is left to give.
+    AuthoredInlineAlwaysFoldRefused,
+    /// The body measures within the unconditional threshold, but a gate keeps
+    /// it out of that tier — a call cycle, or a fold the growth budget
+    /// withdrew — so it is hinted only.
+    BodyWithinAlwaysThresholdHeldToHint,
+    /// The expanded body fits the hint threshold, so the backend is told the
+    /// call likely repays being inlined.
+    BodyWithinHintThreshold,
 }

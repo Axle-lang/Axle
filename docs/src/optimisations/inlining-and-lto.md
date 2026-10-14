@@ -25,8 +25,10 @@ surrounding optimiser now reasons about `x` as *the field itself*.
 Every function is classified at compile time into one of four inline
 hints:
 
-- **A small body → always inline.** A body within a small statement
-  budget is folded on the compiler's own judgement, from `-O1` up.
+- **A small body → worth folding.** A body within a small statement
+  budget is marked for folding from `-O1` up; the optimiser's cost model
+  weighs each call site and makes the final call. (`-O0` runs no pass, so
+  the mark is inert there.)
 - **A larger body → hint.** The compiler asks the optimiser to prefer
   inlining.
 - **Anything larger → no hint.** The body is left to LLVM's cost

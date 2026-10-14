@@ -76,7 +76,7 @@ Notes:
   A mismatch in the embedded binary is the "binary is corrupt, reinstall" case.
   Both metadata blobs are `include_bytes!`-baked into `axle_stdlib` / `axle_runtime` by their `build.rs`.
 - `host_simd_capabilities()` is cached inside `axle_codegen` and fed back into sema so the `vectorize` checks reject hints unsupported on the host.
-- The same shared `run_analysis_pipeline` powers every `--emit` kind — `{binary,llvm,llvm-raw,bitcode,asm,object,hir,ast,header}`. Only the final step differs per emit kind.
+- The same shared `run_analysis_pipeline` powers every `--emit` kind — `{binary,llvm,llvm-raw,bitcode,asm,object,hir,ast,header,decisions}`. Only the final step differs per emit kind; `decisions` additionally brackets the analysis with a `axle_hir::decision` recorder, since the journal records only while one is live.
 - LSP runs the same lex → parse → sema sequence per edit — debounced per URI and off the async reactor (`dispatch.rs` / `server.rs`).
   Open and save re-analyse immediately. There is no incremental (Salsa) memoisation.
   Sema runs in `for_lsp()` mode — every transform that rewrites the HIR shape is off so hover / signature-help / goto-def land on the user's source bytes.

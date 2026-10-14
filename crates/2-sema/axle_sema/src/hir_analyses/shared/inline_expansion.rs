@@ -4,19 +4,18 @@
 //! LLVM's cost model sees a body after its `alwaysinline` callees have landed in
 //! it, so that is the size worth suggesting on. A body's own count is not it: a
 //! statement calling an `Always` callee does not stay one statement, and neither
-//! do that callee's own `Always` calls. The two diverge without limit —
-//! `hashStringSeeded` reads as 14 statements and arrives as 124.
+//! do that callee's own `Always` calls. The two diverge without limit.
 //!
 //! The traversal is [`accumulate_transitive`]; what lives here is the domain
 //! half — a function's own statement count, its concrete `call` edges, and the
 //! `Always` test that decides whether a callee's body arrives in its caller.
 //!
 //! The count drives the `Hint` tier. It reaches `Always` only through
-//! [`over_budget`], and only for a body above the unconditional threshold: at
-//! `-O0` nothing but `always-inline` runs, so a small body whose expansion is
-//! pathological is still one `-O0` wants folded — withdrawing
-//! `StringBuilder.append` (own 6, expanded 17) is a large regression on an
-//! append-heavy program.
+//! [`over_budget`], and only for a body above the unconditional threshold: a
+//! small body whose expansion is pathological still takes `Always`, and the
+//! global budget is what stops it being offered at every site — withdrawing
+//! `StringBuilder.append` from an append-heavy program's sites is a large
+//! regression.
 //!
 //! Which way it errs: towards a **larger** count, so towards fewer `Hint`
 //! stamps. A cycle or an unresolved call contributes nothing.

@@ -234,8 +234,10 @@ fn lower_logical_not<'ctx, 'hir>(
             .int_compare(IntCmp::Eq, src, zero, labels::LL_LNOT)?;
         // Drop the now-dead `trunc i8 -> i1` the peephole bypassed. The
         // operand is normally freshly produced by this `!` site, so the erase
-        // usually takes; when the trunc is shared it refuses, and LLVM's own
-        // instcombine folds the redundant pair at `-O1` and above.
+        // usually takes; when the trunc is shared it refuses, and the `icmp`
+        // over a shared `trunc` is left for `instcombine` to fold — a pass of
+        // the `default<O…>` pipeline (`-O ≥ 2`), which the `-O1`
+        // canonicalisation does not carry.
         if let Some(trunc) = int_v.instruction() {
             trunc.erase_if_unused();
         }

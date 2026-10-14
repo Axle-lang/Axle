@@ -91,18 +91,22 @@ gone):
 | Level | IR passes | Codegen scheduler (`to_machine`) |
 |---|---|---|
 | `-O0` | **none** — the module reaches the backend exactly as codegen wrote it, on a generic machine (`pass_target_machine` returns `None`) | `None` — every value spilled to a stack slot and reloaded per use, for debuggability |
-| `-O1` | the canonicalisation spec `always-inline,mem2reg,sroa,early-cse,simplifycfg`, on a generic machine | `Less` |
+| `-O1` | the canonicalisation spec plus the cost-model `inline`: `always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`, on a generic machine | `Less` |
 | `-O2` | `default<O2>` | `Default` |
 | `-O3` | `default<O3>` | `Aggressive` |
 | `-Os` / `-Oz` | `default<Os>` / `default<Oz>` (size signal lives in the IR pipeline string) | `Default` (clang's approach) |
 
-`OptLevel` asks two questions apart, so a call site says which it means:
+`OptLevel` asks its questions apart, so a call site says which it means:
 `runs_ir_pipeline()` is "any IR pass runs" (`-O ≥ 1`), `runs_optimiser()` is "the
-LLVM optimiser runs" (`-O ≥ 2`). `-O1` answers yes to the first and no to the
-second; `-O0` to neither. The canonicalisation spec is what `-O1` carries, and
-`-O0` runs no pass at all: a floor that runs five passes is a floor nobody can
-reason about, and a truly pass-free `-O0` is the anchor a debug-info pass
-attaches to.
+LLVM optimiser runs" (`-O ≥ 2`), `runs_cost_model_inliner()` is "LLVM's inliner
+runs" (`-O ≥ 1`). `-O1` answers yes to the first and the third and no to the
+second; `-O0` to none. The canonicalisation spec plus the cost-model `inline` is
+what `-O1` carries — so a size-derived `Always`
+([`attrs-fn.md`](attrs-fn.md)) is an `inlinehint` there, not a forced
+`alwaysinline`, and the model weighs each call site rather than folding every
+small body into every caller. `-O0` runs no pass at all: a floor that runs a
+handful of passes is a floor nobody can reason about, and a truly pass-free `-O0`
+is the anchor a debug-info pass attaches to.
 
 The `default<O…>` string covers mem2reg / instcombine / inlining /
 LICM / DSE / simplifycfg / GVN / loop-unroll / vectorisation in one

@@ -64,7 +64,7 @@ Every function is classified as one of four inline hints :
 ```
 None    — emit no inline attribute; the LLVM cost model decides
 Hint    — emit `inlinehint`; the optimiser should prefer inlining
-Always  — worth folding: `alwaysinline` where nothing else inlines, `inlinehint` where the cost model runs
+Always  — worth folding: `alwaysinline` at `-O0` (inert, no pass runs) or on a declared demand, `inlinehint` where the cost model runs
 Never   — emit `noinline`; the optimiser must not inline
 ```
 
@@ -72,14 +72,15 @@ The classifier applies a four-tier rule :
 
 - **A small body → `Always`.** A body within a small statement budget
   takes it without being asked. What the verdict becomes depends on the
-  level. At `-O0` no inliner runs and at `-O1` the only one is
-  `always-inline`, so there the verdict is emitted as `alwaysinline`: it
-  *is* the decision, with no cost model behind it to weigh code growth
-  against the call it removes. From `-O2` the cost model runs, and it knows
-  what the statement count cannot — how many sites call the body, how hot
-  they are, how large the caller has grown — so the same verdict is emitted
-  as `inlinehint` and the model decides. Forcing it there folded nine in ten
-  functions of a large program into their callers whatever those had become.
+  level. At `-O0` no pass runs, so the verdict is emitted as `alwaysinline`
+  and nothing consumes it — a record of the offer in the unoptimised module.
+  From `-O1` the cost model runs, and it knows what the statement count
+  cannot — how many sites call the body, how hot they are, how large the
+  caller has grown — so the same verdict is emitted as `inlinehint` and the
+  model decides. Forcing it there folded nine in ten functions of a large
+  program into their callers whatever those had become, and with no InstCombine
+  or GVN in the `-O1` pipeline the guard each inlined copy re-emitted was never
+  folded back.
   `@inline(always)` is the exception: it is a demand, and stays
   `alwaysinline` at every level.
 - **A body within a wider expanded budget → `Hint`.** The count is

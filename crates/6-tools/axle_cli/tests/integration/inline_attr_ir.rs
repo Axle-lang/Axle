@@ -1,9 +1,10 @@
 //! IR-text guard: which inlining attribute a declaration carries at each level.
 //!
 //! Sema stamps a small body `Always` by size. That is a *request to fold* only
-//! where nothing else inlines (`-O0`, `-O1`); from `-O2` the cost model runs and
-//! must keep its verdict, so the same stamp is only a hint there. What the author
-//! wrote is a demand at every level.
+//! where no cost model runs: `-O0` runs no pass at all, so the stamp is a record
+//! nothing acts on, and from `-O1` the cost-model inliner must keep its verdict,
+//! so the same stamp is only a hint there. What the author wrote is a demand at
+//! every level.
 //!
 //! Read on the **raw** module, before LLVM's passes: the attribute is the
 //! compiler's statement, and once the inliner has run the declaration it
@@ -33,19 +34,17 @@ fn attributes_of(ir: &str, function: &str) -> String {
 }
 
 #[test]
-fn a_size_derived_always_is_forced_where_no_cost_model_runs() {
-    for level in [OptLevel::O0, OptLevel::O1] {
-        let ir = raw_ir_at(SAMPLE, level);
-        assert!(
-            attributes_of(&ir, "small").contains("alwaysinline"),
-            "{level:?}: the always-inliner is the only inliner, so `small` must be forced"
-        );
-    }
+fn a_size_derived_always_is_forced_where_no_pass_runs() {
+    let ir = raw_ir_at(SAMPLE, OptLevel::O0);
+    assert!(
+        attributes_of(&ir, "small").contains("alwaysinline"),
+        "O0 runs no pass, so the size-derived stamp stays a forced record"
+    );
 }
 
 #[test]
 fn a_size_derived_always_is_only_a_hint_where_the_cost_model_runs() {
-    for level in [OptLevel::O2, OptLevel::O3] {
+    for level in [OptLevel::O1, OptLevel::O2, OptLevel::O3] {
         let ir = raw_ir_at(SAMPLE, level);
         let small = attributes_of(&ir, "small");
         assert!(

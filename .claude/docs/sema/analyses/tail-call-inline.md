@@ -29,12 +29,12 @@ three-tier rule (`verdict`), each tier reading the count its own question
 needs:
 
 - `Always` — the body's **own** statement count is ≤
-  `INLINE_ALWAYS_STMT_THRESHOLD` (`folds_into_caller`). At `-O0` / `-O1` nothing
-  but `always-inline` runs, so this *is* the decision: no cost model sits behind
-  it to weigh code growth against the call it removes. Codegen turns the verdict
-  into `alwaysinline` only there (and for an authored `@inline(always)`, at every
-  level); from `-O2` it is an `inlinehint` and the optimiser's cost model keeps
-  its say — see `attrs/inline_hint.rs`. The stamp is a statement about the body,
+  `INLINE_ALWAYS_STMT_THRESHOLD` (`folds_into_caller`). The stamp is sema's
+  estimate, not the verdict: codegen turns it into an `alwaysinline` only at
+  `-O0`, where no pass runs and the attribute is inert, and for an authored
+  `@inline(always)`, which is a demand at every level. From `-O1` LLVM's
+  cost-model inliner runs, so the verdict there is an `inlinehint` and the model
+  keeps its say — see `attrs/inline_hint.rs`. The stamp is a statement about the body,
   the attribute a statement about the level. The tier and the bodies it
   charges read one predicate, so they cannot disagree. Excluded: a function on a
   direct-call cycle (`alwaysinline` on one is an LLVM hard error) and a
@@ -111,7 +111,7 @@ monomorphised in the consuming compilation, which runs this pass itself.
 
 ## Why sema decides rather than LLVM alone
 
-LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-based (LoC, callee complexity). Sema computes the hint at HIR level — where the body budget and the expanded count both live, and where `always-inline` at `-O1` is the only inliner that will run — so codegen stamps `alwaysinline` / `inlinehint` without re-deriving anything.
+LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-based (LoC, callee complexity). Sema computes the hint at HIR level — where the body budget and the expanded count both live, and where a body can be weighed against the growth folding it would cause program-wide, a count LLVM's per-call-site cost model does not compute — so codegen stamps `alwaysinline` / `inlinehint` without re-deriving anything.
 
 ## See also
 
@@ -122,9 +122,10 @@ LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-ba
 
 ## Why there is no `Never` tier
 
-At `-O1` the only inliner that runs is `always-inline`, so no cost model can
-weigh code growth against the call it removes: a transitive budget has nothing
-to hold on to. Measured, threshold by threshold:
+The tier is what sema *offers*: `alwaysinline` at `-O0` and for an authored
+demand, `inlinehint` where the cost model runs. The budget below bounds what it
+offers, since even a hint the model accepts pays in code size. Measured on the
+tier thresholds at `-O1`, before the model weighed call sites there:
 
 | change | measured effect at `-O1` |
 |---|---|

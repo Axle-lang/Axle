@@ -4,7 +4,7 @@
 //! turns it into `assume(arg >= lo)` + `assume(arg <= hi)`. Those fold the
 //! callee's guard away after inlining — when it has one. When it has none they
 //! are four instructions per call site with no consumer, and at `-O1`, whose
-//! pipeline is `always-inline,mem2reg,sroa,simplifycfg`, they reach ISel.
+//! pipeline has no `assume`-consumer, they reach ISel.
 //!
 //! `hir_analyses::assume_utility` withholds the inert ones. The direction of
 //! risk runs the wrong way for a green test to catch: an assume withheld in

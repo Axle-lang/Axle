@@ -1,18 +1,18 @@
 //! The LLVM inlining attribute a sema-stamped [`InlineHint`] earns.
 //!
 //! Sema's `Always` tier says a body is small enough to fold. Whether LLVM must
-//! be *forced* to depends on what else is inlining:
+//! be *forced* to depends on whether a cost model is there to decide instead:
 //!
-//! - at `-O0` and `-O1` the cost-model inliner does not run, so `alwaysinline`
-//!   is the only way a one-line helper (`fn add(a, b) : i32 { return a + b; }`)
-//!   stops round-tripping through a call, and micro-benchmarks and step-through
-//!   debuggers stop seeing trampoline frames;
-//! - from `-O2` the cost model runs and sees what sema cannot: how many sites
-//!   call the body, how hot they are, and what the caller has already grown to.
-//!   Forcing there removes its say. Every small function folds into every
-//!   caller whatever the caller has become, so a startup routine ends up as one
-//!   body of tens of thousands of lines. `inlinehint` keeps the nudge toward
-//!   folding and leaves the verdict to the model.
+//! - at `-O0` no pass runs, so the stamp is a record the unoptimised module
+//!   carries and nothing consumes it;
+//! - from `-O1` the cost-model inliner runs and sees what sema cannot: how many
+//!   sites call the body, how hot they are, and what the caller has already
+//!   grown to. Forcing there removes its say. Every small function folds into
+//!   every caller whatever the caller has become, so a startup routine ends up
+//!   as one body of tens of thousands of lines, and — with no InstCombine or
+//!   GVN in the `-O1` pipeline — the guard each inlined copy re-emits is never
+//!   folded back. `inlinehint` keeps the nudge toward folding and leaves the
+//!   verdict to the model.
 //!
 //! A body the author asked to be folded (`@inline(always)`) stays
 //! `alwaysinline` at every level: that is a demand, not an estimate.
@@ -51,7 +51,7 @@ pub(in crate::hir_codegen) fn attr(
 fn earned(hint: InlineHint, request: InlineRequest, level: OptLevel) -> Option<AttrKind> {
     match hint {
         InlineHint::Always if request == InlineRequest::Always => Some(AttrKind::Alwaysinline),
-        InlineHint::Always if level.runs_optimiser() => Some(AttrKind::Inlinehint),
+        InlineHint::Always if level.runs_cost_model_inliner() => Some(AttrKind::Inlinehint),
         InlineHint::Always => Some(AttrKind::Alwaysinline),
         InlineHint::Hint => Some(AttrKind::Inlinehint),
         InlineHint::None => None,
@@ -65,20 +65,27 @@ mod tests {
 
     const UNMARKED: InlineRequest = InlineRequest::Unmarked;
 
+    /// `-O0` runs no pass, so the forced attribute is inert metadata — the
+    /// record the unoptimised module carries, not a decision anything acts on.
+    /// It is the only level that forces a size-derived `Always`.
     #[test]
-    fn test_earned_size_derived_always_is_forced_where_no_cost_model_runs() {
-        for level in [OptLevel::O0, OptLevel::O1] {
-            assert_eq!(
-                earned(InlineHint::Always, UNMARKED, level),
-                Some(AttrKind::Alwaysinline),
-                "{level:?} has no inliner but the always-inliner"
-            );
-        }
+    fn test_earned_size_derived_always_is_forced_only_at_o0() {
+        assert_eq!(
+            earned(InlineHint::Always, UNMARKED, OptLevel::O0),
+            Some(AttrKind::Alwaysinline),
+            "O0 runs no pass, so the stamp stays a record"
+        );
     }
 
     #[test]
     fn test_earned_size_derived_always_is_a_hint_where_the_cost_model_runs() {
-        for level in [OptLevel::O2, OptLevel::O3, OptLevel::Os, OptLevel::Oz] {
+        for level in [
+            OptLevel::O1,
+            OptLevel::O2,
+            OptLevel::O3,
+            OptLevel::Os,
+            OptLevel::Oz,
+        ] {
             assert_eq!(
                 earned(InlineHint::Always, UNMARKED, level),
                 Some(AttrKind::Inlinehint),

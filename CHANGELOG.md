@@ -15,6 +15,13 @@ under **Breaking**.
 
 ### Added
 
+- **`axle build --emit=decisions`.** Writes the decision journal — what each
+  instrumented sema pass concluded and *refused*, site by site, with the
+  premise that was missing on every refusal and what would supply it. It is the
+  read-only answer to "why did this optimisation not apply here" that the MCP
+  tools already had but the CLI had no surface for: `--emit=hir` prints the
+  stamps a pass *did* write, and a default stamp is indistinguishable from a
+  pass that never looked.
 - **`axle bench --target-cpu CPU`.** Builds every Axle variant for the given CPU
   (`native` for the build machine), as `axle build --target-cpu` does. C++ and
   Rust comparisons are always built for the host, so a comparison run with the
@@ -107,8 +114,19 @@ under **Breaking**.
   knows how many callers there are and how large each has grown: nine in ten
   functions of a large program were folded unconditionally, and startup
   routines ended up as single bodies of tens of thousands of lines. The mark is
-  now an `inlinehint` there. `-O0` and `-O1`, which have no other inliner, and
-  `@inline(always)`, which is a demand, behave as before.
+  now an `inlinehint` there. `-O0`, which still forces but with no pass to act
+  on it, and `@inline(always)`, which is a demand, behave as before.
+
+- **A default `-O1` build no longer copies every small function into every
+  caller.** Sema marks a body of a few statements as worth folding, and codegen
+  turned that into a forced `alwaysinline` at `-O1`; with no InstCombine or GVN
+  in the `-O1` pipeline, every inlined copy's bounds guards and address
+  computations stayed, so a large program's guard count grew several-fold past
+  what `-O3` emits and its IR peaked in size at the *lowest* optimised level.
+  `-O1` now runs LLVM's cost-model inliner beside the canonicalisation, and the
+  size-derived mark is an `inlinehint` there, so folding is decided per call
+  site and the code shrinks. `-O0` and an authored `@inline(always)` are
+  unchanged, and `-O2` / `-O3` already worked this way.
 
 - **A thrown exception no longer goes through the runtime to reach its
   `catch`.** A function that can raise now returns its failure to its caller
@@ -161,6 +179,15 @@ under **Breaking**.
 
 - **`-O0` builds carry no stack-slot lifetime markers.** Nothing consumes them
   at that level, so every local no longer costs a pair of dead instructions.
+
+- **A container's masked-index bounds check is elided when its grow helper is
+  called with a literal capacity.** Sema writes a method argument literal as a
+  widening cast — `__regrow(64)` arrives as `64 as i64` — and the positivity
+  discharge read the argument as-is, so it never proved `newCap >= 1`. The field
+  lost its floor, `mask == cap - 1` bounded nothing, and every masked
+  `self.buf[pos & self.mask]` in the class kept its check. The discharge now looks
+  through a value-preserving widening cast, so a container that grows to a
+  constant capacity proves `cap >= 1` and elides.
 
 ### Fixed
 

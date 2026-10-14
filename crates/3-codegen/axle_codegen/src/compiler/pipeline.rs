@@ -208,9 +208,10 @@ impl Compiler {
     /// `Some(machine)` is the configured machine from `pass_target_machine`
     /// (`-O ≥ 2`, `runs_optimiser()`) — the full `default<O…>` pipeline.
     /// `None` is below it: the canonicalisation spec
-    /// (`always-inline,mem2reg,sroa,early-cse,simplifycfg`) runs on a *generic*
-    /// machine, promoting the binding's alloca/store traffic at `-O1`, and at
-    /// `-O0` the spec is empty and nothing runs. Both funnel through
+    /// (`always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`) runs on a
+    /// *generic* machine, promoting the binding's alloca/store traffic and
+    /// folding the call sites the cost model keeps at `-O1`, and at `-O0` the
+    /// spec is empty and nothing runs. Both funnel through
     /// `machine::run_pipeline`, which reads the level's spec.
     pub(crate) fn run_passes(
         &self,

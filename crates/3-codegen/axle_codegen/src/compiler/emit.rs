@@ -46,10 +46,10 @@ impl Compiler {
     ///
     /// [`compile_hir_to_ir_str`](Self::compile_hir_to_ir_str) prints the module
     /// *after* the pass pipeline, which below `-O2` is already
-    /// `always-inline,mem2reg,sroa,early-cse,simplifycfg`
+    /// `always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`
     /// ([`OptLevel::pass_pipeline_spec`](crate::config::OptLevel::pass_pipeline_spec)).
     /// So the only IR that entry point can observe has already had its allocas
-    /// promoted, its trivial callees folded and its control flow simplified —
+    /// promoted, its inlinable callees folded and its control flow simplified —
     /// which is exactly the work that hides how good the emitted module was to
     /// begin with.
     ///

@@ -27,12 +27,13 @@
 //! The call is emitted **once per function, in the entry block** — which
 //! dominates every prefetch site and sits outside every loop by construction —
 //! so the body keeps a compare and a branch and no call at all. That placement
-//! is deliberate and not an optimisation: `-O1` is the default level and runs no
-//! LLVM pipeline, so there is no LICM to lift a per-site call, and one left in a
+//! is deliberate and not an optimisation: `-O1` is the default level, and the
+//! pipeline below `-O2` — the canonicalisation plus the cost-model inliner —
+//! carries no LICM, so a per-site call would not be lifted, and one left in a
 //! gather loop costs a call per iteration to decide something that cannot
 //! change — **slower than issuing no hint at all**, on a table the size test then
 //! declines to hint anyway. `memory(none)` still earns its place above `-O1`,
-//! where it lets the rest of the comparison hoist and fold with it. `axle_cli`'s
+//! where the rest of the comparison can hoist and fold with it. `axle_cli`'s
 //! `gather_prefetch_opt` asserts the placement on the emitted IR, because a
 //! guard left in the body still answers correctly.
 //!

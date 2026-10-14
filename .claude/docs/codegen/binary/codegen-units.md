@@ -72,9 +72,10 @@ declaration and keeps the C convention on both sides
 and the call site read).
 
 **`Always` bodies are replicated, not partitioned.** A callee has to be a
-*definition* in the module that calls it — a `declare` cannot be inlined — and at
-`-O1` the always-inliner is the only inliner that runs, while from `-O2` the
-cost model folds the bodies it can see (the same stamp is an `inlinehint` there).
+*definition* in the module that calls it — a `declare` cannot be inlined — and an
+inliner runs at every level from `-O1` (the `always-inline` pass, then the cost
+model, the same stamp an `inlinehint` from there; the whole `default<O…>`
+pipeline from `-O2`).
 A body stamped `InlineHint::Always` therefore carries `BodyRole::Replicated`:
 every unit emits it, with `internal` linkage so K copies are not K definitions
 of one symbol, and `globaldce` drops the copies a unit never calls before the
