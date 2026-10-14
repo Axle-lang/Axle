@@ -9,11 +9,10 @@
 use inkwell::attributes::AttributeLoc;
 
 use super::align::{claimable_align, require_representable_align};
+use super::alloc_kind::AllocFnKind;
 use super::effects::MemoryEffectSpec;
-use super::kind::{
-    enum_attr, enum_kind_id, valued_attr, AttrKind, SPELL_ALIGN, SPELL_ALLOCSIZE,
-    SPELL_DEREFERENCEABLE, SPELL_MEMORY,
-};
+use super::kind::{enum_attr, enum_kind_id, valued_attr, AttrKind};
+use super::labels::{LL_ALIGN, LL_ALLOCKIND, LL_ALLOCSIZE, LL_DEREFERENCEABLE, LL_MEMORY};
 use crate::builder::sealed::Wraps;
 use crate::builder::{Function, IrResult, Types};
 
@@ -54,7 +53,20 @@ pub(crate) fn apply_fn_allocsize<'ctx>(
     let value = ((elt_size_arg as u64) << 32) | num_elts;
     function.llvm().add_attribute(
         AttributeLoc::Function,
-        valued_attr(types.context(), SPELL_ALLOCSIZE, value),
+        valued_attr(types.context(), LL_ALLOCSIZE, value),
+    );
+}
+
+/// Attach `allockind(...)` to `function`: the role it plays in LLVM's
+/// allocator model. The enum form is the only one LLVM consults.
+pub(crate) fn apply_fn_alloc_kind<'ctx>(
+    types: Types<'ctx>,
+    function: Function<'ctx>,
+    kind: AllocFnKind,
+) {
+    function.llvm().add_attribute(
+        AttributeLoc::Function,
+        valued_attr(types.context(), LL_ALLOCKIND, kind.bits()),
     );
 }
 
@@ -70,7 +82,7 @@ pub(crate) fn apply_fn_memory_effect<'ctx>(
 ) {
     function.llvm().add_attribute(
         AttributeLoc::Function,
-        valued_attr(types.context(), SPELL_MEMORY, effect.pack()),
+        valued_attr(types.context(), LL_MEMORY, effect.pack()),
     );
 }
 
@@ -113,7 +125,7 @@ pub(crate) fn apply_param_dereferenceable<'ctx>(
 ) {
     function.llvm().add_attribute(
         AttributeLoc::Param(param_idx),
-        valued_attr(types.context(), SPELL_DEREFERENCEABLE, n),
+        valued_attr(types.context(), LL_DEREFERENCEABLE, n),
     );
 }
 
@@ -134,7 +146,7 @@ pub(crate) fn apply_param_align<'ctx>(
     require_representable_align(n)?;
     function.llvm().add_attribute(
         AttributeLoc::Param(param_idx),
-        valued_attr(types.context(), SPELL_ALIGN, claimable_align(n)),
+        valued_attr(types.context(), LL_ALIGN, claimable_align(n)),
     );
     Ok(())
 }
@@ -163,7 +175,7 @@ pub(crate) fn apply_return_dereferenceable<'ctx>(
 ) {
     function.llvm().add_attribute(
         AttributeLoc::Return,
-        valued_attr(types.context(), SPELL_DEREFERENCEABLE, n),
+        valued_attr(types.context(), LL_DEREFERENCEABLE, n),
     );
 }
 

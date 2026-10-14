@@ -15,17 +15,6 @@
 use inkwell::attributes::Attribute;
 use inkwell::context::Context;
 
-/// LLVM spelling of the integer-valued `allocsize` function attribute.
-pub(super) const SPELL_ALLOCSIZE: &str = "allocsize";
-/// LLVM spelling of the typed `memory(…)` function attribute.
-pub(super) const SPELL_MEMORY: &str = "memory";
-/// LLVM spelling of the integer-valued `dereferenceable` param attribute.
-pub(super) const SPELL_DEREFERENCEABLE: &str = "dereferenceable";
-/// LLVM spelling of the allocator form: `n` live bytes, or null.
-pub(super) const SPELL_DEREFERENCEABLE_OR_NULL: &str = "dereferenceable_or_null";
-/// LLVM spelling of the integer-valued `align` param attribute.
-pub(super) const SPELL_ALIGN: &str = "align";
-
 /// A closed set of the zero-payload LLVM enum attributes the back-end
 /// attaches, each mapping to a spelling LLVM 21 is guaranteed to expose.
 ///
@@ -33,9 +22,9 @@ pub(super) const SPELL_ALIGN: &str = "align";
 /// function, a parameter, a return slot or a call site — the position is
 /// chosen by *which* apply function receives it, mirroring LLVM's model
 /// where an attribute id is separate from its `AttributeLoc`. The
-/// integer-valued attributes (`allocsize`, `memory`, `dereferenceable`,
-/// `align`) are not members: they carry an operand and have dedicated
-/// apply functions.
+/// integer-valued attributes (`allocsize`, `allockind`, `dereferenceable`,
+/// `align`) and the typed `memory(...)` are not members: they carry an
+/// operand and have dedicated apply functions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttrKind {
     /// `nounwind` — the function never raises an exception.

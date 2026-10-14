@@ -19,8 +19,12 @@
 //! can `?` it.
 //! [`MdNode::distinct_self_referential`] (in `distinct.rs`) builds the one
 //! node shape LLVM will not unique, for the consumers that key on identity.
+//! `Module::overwrite_named_metadata_strings` (in `rewrite.rs`) changes the
+//! text a named metadata carries, the one edit to it LLVM's C API allows.
 
 mod distinct;
+mod labels;
+mod rewrite;
 mod writer;
 
 pub use writer::{MdBuilder, MdOperand};
@@ -28,13 +32,8 @@ pub use writer::{MdBuilder, MdOperand};
 use inkwell::context::Context;
 use inkwell::values::{BasicMetadataValueEnum, InstructionValue, MetadataValue};
 
+use self::labels::LL_BRANCH_WEIGHTS;
 use crate::ir::{IrError, IrResult};
-
-/// LLVM's canonical discriminator string for a `!prof` branch-weight
-/// node. An LLVM-fixed metadata token rather than an Axle concept, so it is
-/// the kernel's own: the shared ABI table names Axle's symbols, and this is
-/// not one.
-const BRANCH_WEIGHTS: &str = "branch_weights";
 
 /// A metadata **node** (`!{ … }`), as distinct from a metadata operand.
 ///
@@ -140,7 +139,9 @@ pub(crate) fn set_metadata<'ctx>(
 /// Build the `!prof` branch-weight node
 /// `!{ !"branch_weights", i32 taken, i32 not_taken }`.
 ///
-/// The operand order matches `build_conditional_branch`'s `(then, else)`
+/// The leading discriminator is [`LL_BRANCH_WEIGHTS`], the word LLVM's profile
+/// reader resolves by name; the operand order matches
+/// `build_conditional_branch`'s `(then, else)`
 /// edges: `taken` weights the true edge, `not_taken` the false one. LLVM
 /// reads the ratio to lay cold blocks out of the hot path. The back-end
 /// decides the weights and which edge is cold; the kernel only lays out
@@ -154,7 +155,7 @@ pub(crate) fn branch_weights_node<'ctx>(
     md_node(
         ctx,
         &[
-            md_string(ctx, BRANCH_WEIGHTS).into(),
+            md_string(ctx, LL_BRANCH_WEIGHTS).into(),
             i32_ty.const_int(taken as u64, false).into(),
             i32_ty.const_int(not_taken as u64, false).into(),
         ],

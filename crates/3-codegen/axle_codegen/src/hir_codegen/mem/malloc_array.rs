@@ -33,19 +33,19 @@
 //! from the node (CONV-001).
 
 use axle_common::abi::symbol;
-use axle_common::limits::ARRAY_HEADER_SIZE;
+use axle_common::limits::{ALLOCATION_ALIGN, ARRAY_HEADER_SIZE};
 use axle_common::IntBits;
 use axle_hir::{
     CopyBounds, HirAllocStrategy, HirExpr, HirReallocSource, HirType, MallocRuntimeCheck,
 };
 
+use axle_codegen_kernel::annotate::ProvenAlignment;
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Int, Pointer, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::aggregates::array::elem_align_bytes;
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
 use crate::hir_codegen::mem::array_size::{
     array_total_bytes, widen_count_to_i64, ArraySize, CountBound,
@@ -217,9 +217,10 @@ fn malloc_array_core_with<'ctx, 'hir>(
             bound,
         },
     )?;
-    // `total` is the exact byte request. The header is laid out by
-    // hand below; alignment tracks the real element type.
-    let align = elem_align_bytes(cg, elem);
+    // `total` is the exact byte request. The base holds the `i64` header, so the
+    // claim is the allocators' guarantee, not the element's own alignment: the
+    // proof is minted here, where the alignment is decided, and carried down.
+    let align = ProvenAlignment::claim(ALLOCATION_ALIGN)?;
     let base = match supersedes {
         Some(old_user) => emit_buffer_realloc(cg, total, align, old_user)?,
         None => emit_buffer_alloc(cg, strategy, &ops, total, align)?,
@@ -230,7 +231,7 @@ fn malloc_array_core_with<'ctx, 'hir>(
     // the walk a no-op. `base` cannot be null (`emit_checked_alloc` aborts first).
     if zero_data {
         let zero = cg.types().int(IntBits::B8).const_zero();
-        cg.memset_buffer(base, 8, zero, total)?;
+        cg.memset_buffer(base, align.bytes(), zero, total)?;
     }
     let elements = write_array_header(cg, base, count)?;
     // A shared array's handle is its header, not its elements: the refcount
@@ -270,7 +271,7 @@ fn malloc_array_core_with<'ctx, 'hir>(
 fn emit_buffer_realloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     total: Int<'ctx>,
-    align: u32,
+    align: ProvenAlignment,
     old_user: Pointer<'ctx>,
 ) -> Result<Pointer<'ctx>, CodegenError> {
     // The same walk-back `Free` / `FreeArray` use, so `realloc` gets the base
@@ -313,7 +314,7 @@ fn emit_buffer_alloc<'ctx, 'hir>(
     strategy: HirAllocStrategy,
     ops: &TierOps,
     total: Int<'ctx>,
-    align: u32,
+    align: ProvenAlignment,
 ) -> Result<Pointer<'ctx>, CodegenError> {
     match strategy {
         HirAllocStrategy::HugeAlloc => {

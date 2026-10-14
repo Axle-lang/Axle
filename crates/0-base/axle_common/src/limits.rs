@@ -3,7 +3,18 @@
 //! Lives in L1 so sema and codegen can pin the same arbitrary bounds
 //! (e.g. inheritance-chain depth) without duplicating literals.
 
+use std::num::NonZeroU32;
+
 use crate::IntKind;
+
+/// `count` as a `NonZeroU32`; a zero fails the build where it is evaluated,
+/// so a constant built through it needs no runtime check at its readers.
+const fn non_zero(count: u32) -> NonZeroU32 {
+    assert!(count != 0, "a limit declared non-zero is zero");
+    // SAFETY: the assertion above settled `count != 0`, and it is evaluated at
+    // compile time for every constant this builds.
+    unsafe { NonZeroU32::new_unchecked(count) }
+}
 
 /// Depth limit for walking a class `base` chain before bailing on a
 /// cyclic or malformed HIR. 64 is arbitrary-but-generous: no real
@@ -42,7 +53,7 @@ pub const REL_MAX_HOPS: u32 = 4;
 
 /// Composition steps allowed the one relational query that must reach a
 /// **constant** rather than another term: the no-overflow gate on a product
-/// (`hir_analyses::relational::consume::close_products`), which asks how large
+/// (`hir_analyses::relational::invariant::consume::close_products`), which asks how large
 /// its base can get by chaining out to κ0.
 ///
 /// That chain is structurally longer than a bounds query's, because it runs the
@@ -75,7 +86,7 @@ pub const REL_WIDEN_DELAY_BASE: u32 = 8;
 pub const REL_MAX_SOLVE_ROUNDS: u32 = 2 * REL_MAX_KEYS as u32 + 8;
 
 /// Hard cap on how many candidates the whole-program relational fixpoint carries
-/// (`hir_analyses::relational::whole_program`).
+/// (`hir_analyses::relational::interproc::whole_program`).
 ///
 /// A round of that fixpoint re-solves the program, so the cost scales with the
 /// candidate count. The facts it exists to prove are *specific* — a loop
@@ -239,14 +250,29 @@ pub const SHARED_HEADER_SIZE: usize = 16;
 /// header guarantees. Paired with [`SHARED_HEADER_SIZE`].
 pub const SHARED_ALLOC_ALIGN: usize = 16;
 
-/// The alignment every tier that stores an Axle value guarantees: `malloc`,
-/// the arena bump, and the payload after a `Shared` or dynamic-array header.
+/// The alignment the `malloc`-family tiers guarantee: `malloc`, the huge tier,
+/// and the payload after a `Shared` or dynamic-array header.
+///
+/// The arena bump is not among them: it rounds its cursor to each object's own
+/// ABI alignment so small leaves pack at their natural stride, so an
+/// arena-allocated address carries no claim beyond that alignment.
 ///
 /// A type may ask for more — a SIMD lane asks for its own width — and no tier
 /// honours that, so emitted code never claims more than this about an address
 /// it did not allocate on the stack. Raising it is a change to every allocator
 /// and every matching free, not to this number.
 pub const ALLOCATION_ALIGN: u32 = 16;
+
+/// Alignment an array element may claim when its LLVM type cannot be named: the
+/// byte alignment every address has, so the claim is true of any buffer.
+pub const UNNAMED_ELEMENT_ALIGN: u32 = 1;
+
+// The header slot and the whole header must sit inside what the base claim
+// covers, or the elements past the header would carry a claim the layout breaks.
+const _: () = assert!(ARRAY_HEADER_KIND.width().bytes() <= ALLOCATION_ALIGN as i64);
+const _: () = assert!(ARRAY_HEADER_SIZE.is_multiple_of(ALLOCATION_ALIGN as u64));
+// An unnamed element claims less than the allocators guarantee, never more.
+const _: () = assert!(UNNAMED_ELEMENT_ALIGN < ALLOCATION_ALIGN);
 
 // The `Shared<T>` refcount header field layout, as **byte offsets from the
 // user-visible payload pointer** (all negative — the header sits *before*
@@ -426,6 +452,10 @@ pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;
 /// statements is that bench.
 pub const RANDOM_ACCESS_UNROLL_FACTOR: u32 = 8;
 
+/// [`RANDOM_ACCESS_UNROLL_FACTOR`] as the `NonZeroU32` an unroll directive
+/// carries.
+pub const RANDOM_ACCESS_UNROLL_FACTOR_NONZERO: NonZeroU32 = non_zero(RANDOM_ACCESS_UNROLL_FACTOR);
+
 /// Largest loop body, counted in HIR statements plus expressions, that still
 /// earns the [`RANDOM_ACCESS_UNROLL_FACTOR`] boost.
 ///
@@ -473,6 +503,10 @@ pub const SIMD_AVX512_LANE_BITS: u32 = 512;
 /// vector iterations in flight hides that latency. Read by
 /// `hir_analyses::loop_unroll`.
 pub const AUTOVEC_INTERLEAVE_FACTOR: u32 = 4;
+
+/// [`AUTOVEC_INTERLEAVE_FACTOR`] as the `NonZeroU32` an unroll directive
+/// carries.
+pub const AUTOVEC_INTERLEAVE_FACTOR_NONZERO: NonZeroU32 = non_zero(AUTOVEC_INTERLEAVE_FACTOR);
 
 /// Inclusive upper bound of the `0..K` window the loop-unroll
 /// suppression detector treats as "small-trip" (its unroll is capped
@@ -616,9 +650,8 @@ const _: () = assert!(STACK_ARRAY_BYTES_THRESHOLD <= STACK_ALLOC_BYTES_MAX);
 const _: () = assert!(STACK_ALLOC_BYTES_MAX < HUGE_PAGE_MIN_BYTES);
 const _: () = assert!(HUGE_PAGE_MIN_BYTES == 2 * 1024 * 1024);
 
-// The random-access unroll factor must be non-zero so the
-// `NonZeroU32::new(...)` build in `loop_unroll` is genuinely
-// infallible — fail the build here rather than at the `.expect`.
+// The unroll factors are non-zero: `non_zero` fails the build for the
+// `*_NONZERO` twins, and these keep the plain constants honest on their own.
 const _: () = assert!(RANDOM_ACCESS_UNROLL_FACTOR > 0);
 // A zero bound would refuse the boost to every loop.
 const _: () = assert!(RANDOM_ACCESS_BOOST_BODY_COST_MAX > 0);

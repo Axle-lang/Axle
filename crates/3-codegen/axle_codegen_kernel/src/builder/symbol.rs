@@ -9,6 +9,7 @@ use inkwell::values::{AnyValue, AsValueRef, BasicValue, FunctionValue, GlobalVal
 
 use super::sealed::Wraps;
 use super::{FnRepr, Pointer, Value};
+use crate::attributes::ProvenAlignment;
 
 /// A function this module declares or defines.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -163,13 +164,15 @@ impl<'ctx> Global<'ctx> {
         self.0.set_initializer(&value.into().llvm());
     }
 
-    /// Require its storage to start at a multiple of `bytes`.
+    /// Require its storage to start at a multiple of `proven` bytes.
     ///
     /// Asked where a header the program reads through a pointer has an
     /// alignment the type alone does not state — a string literal whose
-    /// length word sits in front of the bytes.
-    pub fn set_alignment(self, bytes: u32) {
-        self.0.set_alignment(bytes);
+    /// length word sits in front of the bytes. The [`ProvenAlignment`] carries
+    /// the operand's domain, so a value LLVM has no `align` encoding for never
+    /// reaches the global and cannot surface as a late `verify()` abort.
+    pub fn set_alignment(self, proven: ProvenAlignment) {
+        self.0.set_alignment(proven.bytes());
     }
 }
 

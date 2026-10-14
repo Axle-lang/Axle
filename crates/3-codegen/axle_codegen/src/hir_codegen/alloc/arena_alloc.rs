@@ -35,6 +35,7 @@
 use axle_common::abi::{self, symbol};
 use axle_common::IntBits;
 
+use axle_codegen_kernel::annotate::ProvenAlignment;
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_kernel::downcast;
@@ -267,7 +268,7 @@ fn emit_slow_path<'ctx, 'hir>(
                 .and(globals.chunk_end.ptr())
                 .and(globals.chunks_len.ptr())
                 .and(globals.bigs_len.ptr()),
-            align: ARENA_ALIGN_BYTES,
+            align: ProvenAlignment::claim(ARENA_ALIGN_BYTES)?,
             dereferenceable: size_const.zero_extended(),
         },
         &ARENA_REFUSAL,

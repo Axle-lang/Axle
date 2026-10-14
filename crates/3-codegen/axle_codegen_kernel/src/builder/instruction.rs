@@ -17,6 +17,7 @@ use inkwell::values::{
 use super::downcast::operand_value;
 use super::sealed::Wraps;
 use super::Value;
+use crate::attributes::ProvenAlignment;
 
 /// An instruction that is in the IR.
 ///
@@ -56,15 +57,17 @@ impl<'ctx> Instruction<'ctx> {
             .filter(|n| !n.is_empty())
     }
 
-    /// Require the memory this instruction touches to be `bytes`-aligned.
+    /// Require the memory this instruction touches to be `proven`-aligned.
     ///
     /// Narrowing what LLVM inferred from the *type*, for the one shape where
     /// the type says more than the address does: a lane bundle loaded through
-    /// an element-aligned pointer. `false` when `bytes` is not a power of two,
-    /// which LLVM refuses and which is a mistake one line up rather than a
-    /// state of the module.
-    pub fn set_alignment(self, bytes: u32) -> bool {
-        self.0.set_alignment(bytes).is_ok()
+    /// an element-aligned pointer. The [`ProvenAlignment`] carries the operand's
+    /// domain — a non-zero power of two LLVM can encode — so that half can no
+    /// longer be an `align 0` or `align 3` reaching LLVM. `false` still names
+    /// the remaining refusal: an alignment asked of an instruction that is not
+    /// an alloca, load or store, which LLVM has no memory operand to align.
+    pub fn set_alignment(self, proven: ProvenAlignment) -> bool {
+        self.0.set_alignment(proven.bytes()).is_ok()
     }
 
     /// Does this instruction move bytes it promises nothing about?

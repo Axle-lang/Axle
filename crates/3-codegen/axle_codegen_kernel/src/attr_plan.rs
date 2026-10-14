@@ -27,10 +27,10 @@
 //! decision — this is the vocabulary it writes that decision in.
 
 use crate::attributes::{
-    align_is_representable, apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect,
-    apply_fn_string, apply_param_align, apply_param_attr, apply_param_dereferenceable,
-    apply_return_attr, apply_return_dereferenceable, set_call_conv, AttrKind, MemoryEffectSpec,
-    ERR_ALIGN_DOMAIN,
+    align_is_representable, apply_fn_alloc_kind, apply_fn_allocsize, apply_fn_attr,
+    apply_fn_memory_effect, apply_fn_string, apply_param_align, apply_param_attr,
+    apply_param_dereferenceable, apply_return_attr, apply_return_dereferenceable, set_call_conv,
+    AllocFnKind, AttrKind, MemoryEffectSpec, ERR_ALIGN_DOMAIN,
 };
 use crate::builder::{Function, Types};
 use crate::ir::{IrError, IrResult};
@@ -135,6 +135,10 @@ pub struct FnAttrPlan {
     pub memory: Option<MemoryEffectSpec>,
     /// `allocsize(…)`, for an allocator.
     pub allocsize: Option<AllocSizePlan>,
+    /// `allockind(…)`, the role an allocator-model function plays, named by one
+    /// of [`AllocFnKind`]'s constants. A set LLVM's verifier rejects has no
+    /// constant to be.
+    pub alloc_kind: Option<AllocFnKind>,
     /// String attributes (`"target-cpu"`, `"target-features"`, …).
     pub strings: Vec<(String, String)>,
     /// Numeric calling convention. **The call sites must carry the same
@@ -186,11 +190,12 @@ pub(crate) const ERR_ALLOCATOR_SIZE_PARAM_NOT_INT: &str =
 /// than as a sequence of calls so the role is a *value* — comparable, and
 /// testable by equality instead of by searching printed IR.
 ///
-/// The `alloc-family` / `allockind` **string** attributes are deliberately not
-/// part of it. They exist to pair an allocator with a deallocator so LLVM can
-/// delete a dead pair, and only the caller knows whether its release path is
-/// the one such a pairing would name — claiming the family for an allocator
-/// released by some other symbol asserts a relationship that does not hold.
+/// `allockind` and `alloc-family` are deliberately not part of it. They pair an
+/// allocator with a deallocator so LLVM can delete a dead allocation, and only
+/// the caller knows whether its release path is the one such a pairing would
+/// name — claiming the role for an allocator released by some other symbol
+/// asserts a relationship that does not hold. A caller that does know sets
+/// [`FnAttrPlan::alloc_kind`] and the family string itself.
 pub fn allocator_plan() -> FnAttrPlan {
     FnAttrPlan {
         fn_attrs: vec![AttrKind::Nounwind, AttrKind::Nofree, AttrKind::Willreturn],
@@ -273,6 +278,9 @@ pub fn apply_fn_plan<'ctx>(
     }
     if let Some(alloc) = plan.allocsize {
         apply_fn_allocsize(types, function, alloc.elt_size_arg, alloc.num_elts_arg);
+    }
+    if let Some(kind) = plan.alloc_kind {
+        apply_fn_alloc_kind(types, function, kind);
     }
     for (key, value) in &plan.strings {
         apply_fn_string(types, function, key, value);

@@ -4,6 +4,7 @@
 use axle_common::IntBits;
 
 use super::align::MAX_ALIGN;
+use super::alloc_kind::*;
 use super::call_site::*;
 use super::declare::*;
 use super::effects::*;
@@ -240,6 +241,49 @@ fn test_every_param_position_attr_kind_round_trips_in_ir() {
             "{spelling} must resolve and attach on the param; got:\n{ir}"
         );
     }
+}
+
+/// `allockind` is attached as LLVM's integer-valued enum attribute, printed
+/// `allockind("...")` — never the inert string form `"allockind"="..."`.
+///
+/// The expected spelling is the **literal**, not `kind.spelling()`: deriving
+/// the expectation from the kind compares one set of bits to itself and passes
+/// on a mask that lost a flag.
+#[test]
+fn test_apply_fn_alloc_kind_prints_the_enum_form() {
+    let sets = [
+        (
+            AllocFnKind::FRESH_UNINITIALIZED,
+            "allockind(\"alloc,uninitialized\")",
+        ),
+        (AllocFnKind::FRESH_ZEROED, "allockind(\"alloc,zeroed\")"),
+    ];
+    let context = Context::new();
+    let module = context.open_module("t");
+    let ptr = context.types().pointer();
+    for (i, (kind, want)) in sets.into_iter().enumerate() {
+        let f = module.declare_function(&format!("k{i}"), FnParams::new().fn_type(ptr), None);
+        apply_fn_alloc_kind(context.types(), f, kind);
+        let ir = f.text();
+        assert!(ir.contains(want), "want {want}; got:\n{ir}");
+        assert!(
+            !ir.contains("\"allockind\"="),
+            "the string spelling is inert; got:\n{ir}"
+        );
+    }
+    module.verify().expect("module must verify");
+}
+
+/// The constants and the print table are one fact: each constant's
+/// `spelling()` reads the words its bits select out of `ALLOC_FLAG_WORDS`, so a
+/// mask that lost a flag, or a table row whose bit moved, fails here.
+#[test]
+fn test_alloc_fn_kind_constants_spell_their_declared_words() {
+    assert_eq!(
+        AllocFnKind::FRESH_UNINITIALIZED.spelling(),
+        "alloc,uninitialized"
+    );
+    assert_eq!(AllocFnKind::FRESH_ZEROED.spelling(), "alloc,zeroed");
 }
 
 /// `allocsize(elt)` — the single-argument `malloc` shape: `num_elts` packs

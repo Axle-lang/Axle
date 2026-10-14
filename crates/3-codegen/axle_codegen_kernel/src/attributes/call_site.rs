@@ -13,18 +13,27 @@
 use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
 
-use super::align::{claimable_align, require_representable_align};
-use super::kind::{valued_attr, SPELL_ALIGN, SPELL_DEREFERENCEABLE_OR_NULL};
+use super::align::{claimable_align, require_representable_align, ProvenAlignment};
+use super::kind::valued_attr;
+use super::labels::{LL_ALIGN, LL_DEREFERENCEABLE_OR_NULL};
 use crate::builder::sealed::Wraps;
 use crate::builder::{CallSite, IrResult, Types};
 
 /// Attach `align(n)` to the **return** of a direct call site — an allocator's
 /// result, where the alignment is the caller's element alignment rather than
 /// anything the callee declared.
-pub(crate) fn apply_call_return_align<'ctx>(context: &'ctx Context, site: CallSite<'ctx>, n: u32) {
+///
+/// Takes a [`ProvenAlignment`], which only exists for a representable operand
+/// already capped at the claimable ceiling, so this door cannot print the
+/// `align(0)` / `align(12)` LLVM rejects at `verify()`.
+pub(crate) fn apply_call_return_align<'ctx>(
+    context: &'ctx Context,
+    site: CallSite<'ctx>,
+    alignment: ProvenAlignment,
+) {
     site.llvm().add_attribute(
         AttributeLoc::Return,
-        valued_attr(context, SPELL_ALIGN, u64::from(claimable_align(n))),
+        valued_attr(context, LL_ALIGN, u64::from(alignment.bytes())),
     );
 }
 
@@ -41,7 +50,7 @@ pub(crate) fn apply_call_return_dereferenceable_or_null<'ctx>(
 ) {
     site.llvm().add_attribute(
         AttributeLoc::Return,
-        valued_attr(context, SPELL_DEREFERENCEABLE_OR_NULL, n),
+        valued_attr(context, LL_DEREFERENCEABLE_OR_NULL, n),
     );
 }
 
@@ -68,7 +77,7 @@ pub fn apply_call_param_align<'ctx>(
     require_representable_align(n)?;
     site.llvm().add_attribute(
         AttributeLoc::Param(param_idx),
-        valued_attr(types.context(), SPELL_ALIGN, claimable_align(n)),
+        valued_attr(types.context(), LL_ALIGN, claimable_align(n)),
     );
     Ok(())
 }

@@ -24,6 +24,7 @@ use inkwell::types::BasicTypeEnum;
 use axle_common::{IntBits, IntKind};
 
 use super::sealed::Wraps;
+use super::window::WIDTH_HAS_NO_WINDOW;
 use super::{
     Array, Cond, Float, FloatBits, FnBuilder, FromValue, Int, IntRepr, IntWindow, IrError,
     IrResult, Pointer, Repr, Struct, Value,
@@ -31,14 +32,9 @@ use super::{
 
 /// The value is not one the type's width holds under either reading.
 const VALUE_OUTSIDE_WIDTH: &str = "the type's width holds no such value";
-
-/// The width has no representable window — over 64 bits, which LLVM's
-/// `u64`-taking constant door could not carry regardless.
-const WIDTH_HAS_NO_WINDOW: &str = "no window for a width past 64 bits";
-
 /// A scalable vector's element count is not known until the program runs, so
-/// no undefined value of one can be named here. Its *zero* can: LLVM spells
-/// that `zeroinitializer` whatever the count turns out to be.
+/// no undefined value of one can be named. Its *zero* can: LLVM spells that
+/// `zeroinitializer` whatever the count turns out to be.
 const NO_SCALABLE_VECTOR: &str = "a scalable vector has no statically sized undefined value";
 
 /// What fills the bits above a pattern's own width.

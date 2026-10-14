@@ -17,16 +17,17 @@
 //! divergent local decision would risk a deallocator mismatch (CONV-001).
 
 use axle_common::abi::symbol;
-use axle_common::limits::STACK_ALLOC_BYTES_MAX;
+use axle_common::limits::{ALLOCATION_ALIGN, STACK_ALLOC_BYTES_MAX};
 use axle_common::IntBits;
 use axle_hir::{HirAllocStrategy, HirType};
 
+use axle_codegen_kernel::annotate::ProvenAlignment;
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::ir::{Int, Pointer};
 use axle_codegen_kernel::types;
 use axle_codegen_kernel::types::StructRepr;
 
-use super::layout::{elem_align_bytes, elem_size_bytes, AGGREGATE_ALLOC_ALIGN};
+use super::layout::{elem_alignment, elem_size_bytes};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
 use crate::hir_codegen::mem::emit_checked_total_bytes;
@@ -66,7 +67,7 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     // sharing the alloca placement convention used by every other
     // entry-block alloca in codegen. Promoting later allocas to the
     // entry block keeps LLVM's `mem2reg` / `sroa` pass happy.
-    let align = elem_align_bytes(cg, elem);
+    let align = elem_alignment(cg, elem)?;
     let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
     // The stack bound puts `count_const` far below `u32::MAX`, so this refusal
     // is unreachable while it holds. The door rather than a `debug_assert`: a
@@ -76,10 +77,11 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
 
     // memset the buffer in one shot. A zero fill folds the `0` immediate
     // into the intrinsic; a non-zero byte-replicable value (e.g.
-    // `i32[4](-1)` widened to byte 0xFF) takes the same path.
+    // `i32[4](-1)` widened to byte 0xFF) takes the same path. The alignment is
+    // the proof's scalar for LLVM's `align` operand.
     let i64_ty = cg.types().int(IntBits::B64);
     let len_const = cg.ir().const_exact(i64_ty, i128::from(total))?;
-    cg.memset_buffer(alloca.ptr(), align, fill, len_const)?;
+    cg.memset_buffer(alloca.ptr(), align.bytes(), fill, len_const)?;
     Ok(Some(alloca.ptr()))
 }
 
@@ -110,7 +112,7 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
         Some(s) => s,
         None => return Ok(None),
     };
-    let align = elem_align_bytes(cg, elem);
+    let align = elem_alignment(cg, elem)?;
     let ops = resolve_tier(strategy)?;
     let i64_ty = cg.types().int(IntBits::B64);
     let nmemb = cg.ir().const_exact(i64_ty, i128::from(count_const))?;
@@ -159,7 +161,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
 ) -> Result<Pointer<'ctx>, CodegenError> {
     let ops = resolve_tier(strategy)?;
     let static_elem_size = elem_size_bytes(cg, elem);
-    let align = elem_align_bytes(cg, elem);
+    let align = elem_alignment(cg, elem)?;
 
     if let Some(ptr) = try_const_total_alloc(cg, &ops, count_v, static_elem_size, align)? {
         return Ok(ptr);
@@ -198,7 +200,7 @@ fn try_const_total_alloc<'ctx, 'hir>(
     ops: &TierOps,
     count_v: Int<'ctx>,
     static_elem_size: Option<u64>,
-    align: u32,
+    align: ProvenAlignment,
 ) -> Result<Option<Pointer<'ctx>>, CodegenError> {
     let (Some(count), Some(elem_size)) = (count_v.zero_extended(), static_elem_size) else {
         return Ok(None);
@@ -227,7 +229,7 @@ fn emit_const_sized_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     allocator: &str,
     total: u64,
-    align: u32,
+    align: ProvenAlignment,
 ) -> Result<Pointer<'ctx>, CodegenError> {
     let size = cg
         .ir()
@@ -269,8 +271,8 @@ fn elem_size_operand<'ctx, 'hir>(
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Emit a call to the libc `malloc(i64)` declaration with an `i64`
-    /// byte count, attaching `align` (the element alignment from
-    /// `layout::elem_align_bytes`) to the result — plus
+    /// byte count, attaching `align` (the element alignment proof from
+    /// `layout::elem_alignment`) to the result — plus
     /// `dereferenceable_or_null(N)` when the byte count is a compile-time
     /// constant. The one choke point for the dynamic-size heap path: the
     /// signature comes from `malloc`'s `abi::runtime_fn` row, and the two
@@ -279,7 +281,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn emit_libc_malloc(
         &mut self,
         size_bytes: Int<'ctx>,
-        align: u32,
+        align: ProvenAlignment,
     ) -> Result<Pointer<'ctx>, CodegenError> {
         let malloc = self.declare_runtime(symbol::MALLOC)?;
         // Through the checked allocator: it yields a pointer already branched
@@ -308,9 +310,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         st: StructRepr<'ctx>,
     ) -> Result<Pointer<'ctx>, CodegenError> {
         let size_i64 = self.struct_alloc_size_i64(st)?;
-        // A whole struct, not an array element: no element width applies,
-        // so the allocation claims only the alignment every allocator
-        // guarantees and lets LLVM widen from the provenance.
-        self.emit_libc_malloc(size_i64, AGGREGATE_ALLOC_ALIGN)
+        // A whole struct, not an array element: no element width applies, so
+        // the allocation claims what every allocator guarantees.
+        self.emit_libc_malloc(size_i64, ProvenAlignment::claim(ALLOCATION_ALIGN)?)
     }
 }

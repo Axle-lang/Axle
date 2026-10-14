@@ -14,7 +14,7 @@ use crate::attr_plan::{
     allocator_plan, apply_allocator_attrs, apply_fn_plan, AllocSizePlan, FnAttrPlan, ParamAttrPlan,
     ReturnAttrPlan, ERR_ALLOCATOR_RETURNS_NON_POINTER, ERR_ALLOCATOR_SIZE_PARAM_NOT_INT,
 };
-use crate::attributes::{Access, AttrKind, MemoryEffectSpec};
+use crate::attributes::{Access, AllocFnKind, AttrKind, MemoryEffectSpec};
 use crate::builder::sealed::Wraps;
 use crate::calls::FnParams;
 use crate::ir::{Context, Function, IrError};
@@ -67,6 +67,7 @@ fn test_apply_fn_plan_lands_every_attribute_at_its_declared_position() {
             elt_size_arg: 0,
             num_elts_arg: None,
         }),
+        alloc_kind: Some(AllocFnKind::FRESH_UNINITIALIZED),
         strings: vec![("target-cpu".to_string(), "x86-64".to_string())],
         call_conv: Some(FASTCC),
         // Only slot 1 — slot 0 must come out bare.
@@ -85,8 +86,8 @@ fn test_apply_fn_plan_lands_every_attribute_at_its_declared_position() {
 
     assert_eq!(
         attr_count(f, AttributeLoc::Function),
-        5,
-        "function position: 2 enum + memory + allocsize + 1 string"
+        6,
+        "function position: 2 enum + memory + allocsize + allockind + 1 string"
     );
     assert_eq!(
         attr_count(f, AttributeLoc::Param(0)),
@@ -301,6 +302,7 @@ fn test_apply_fn_plan_refused_plan_attaches_nothing_at_any_position() {
         fn_attrs: vec![AttrKind::Nounwind, AttrKind::Willreturn],
         memory: None,
         allocsize: None,
+        alloc_kind: None,
         strings: vec![("target-cpu".to_string(), "x86-64".to_string())],
         call_conv: Some(FASTCC),
         params: vec![ParamAttrPlan {
@@ -424,7 +426,7 @@ fn test_allocator_plan_states_every_fact_a_malloc_declaration_carries() {
         vec![AttrKind::Nounwind, AttrKind::Nofree, AttrKind::Willreturn]
     );
     assert!(
-        plan.strings.is_empty(),
+        plan.strings.is_empty() && plan.alloc_kind.is_none(),
         "`alloc-family` / `allockind` pair an allocator with a deallocator this plan does not name; claiming them asserts a relationship that does not hold"
     );
 }

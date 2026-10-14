@@ -14,7 +14,7 @@ use super::{
     expect_int, expect_int_type, expect_ptr, expect_ptr_type, typed, Addr, Cond, FnBuilder, Global,
     Instruction, Int, IrError, IrResult, Pointer, Repr, StructRepr, TypedAs, Value,
 };
-use crate::attributes::claimable_align;
+use crate::attributes::{claimable_align, ProvenAlignment};
 use crate::globals;
 
 /// A typed load was asked of an address that does not hold an integer. Named
@@ -339,8 +339,16 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(Addr::assume(addr, field))
     }
 
-    /// `memset(dest, val, size)` with `dest` aligned to `align` bytes, capped
-    /// at [`claimable_align`].
+    /// `memset(dest, val, size)` with `dest` aligned to `align` bytes.
+    ///
+    /// `align` is claimed through [`ProvenAlignment`]: a value that is not a
+    /// non-zero power of two is refused here rather than reaching LLVM's
+    /// `Align`, which has no encoding for it, and the claim is capped at what an
+    /// allocator on these targets returns.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `align` is not a
+    /// non-zero power of two inside LLVM's range.
     pub fn memset(
         &self,
         dest: Pointer<'ctx>,
@@ -348,12 +356,16 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         val: Int<'ctx>,
         size: Int<'ctx>,
     ) -> IrResult<Pointer<'ctx>> {
-        let align = claimable_align(align);
+        let align = ProvenAlignment::claim(align)?.bytes();
         self.emit(|b| b.build_memset(dest.llvm(), align, val.llvm(), size.llvm()))
     }
 
     /// `memcpy(dest, src, size)` with the given source/destination byte
-    /// alignments, each capped at [`claimable_align`].
+    /// alignments, each claimed and validated like [`Self::memset`]'s.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when either alignment is
+    /// not a non-zero power of two inside LLVM's range.
     pub fn memcpy(
         &self,
         dest: Pointer<'ctx>,
@@ -362,14 +374,19 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         src_align: u32,
         size: Int<'ctx>,
     ) -> IrResult<Pointer<'ctx>> {
-        let (dest_align, src_align) = (claimable_align(dest_align), claimable_align(src_align));
+        let dest_align = ProvenAlignment::claim(dest_align)?.bytes();
+        let src_align = ProvenAlignment::claim(src_align)?.bytes();
         self.emit(|b| b.build_memcpy(dest.llvm(), dest_align, src.llvm(), src_align, size.llvm()))
     }
 
     /// `memmove(dest, src, size)` with the given source/destination byte
-    /// alignments, each capped at [`claimable_align`]. Unlike
+    /// alignments, each claimed and validated like [`Self::memset`]'s. Unlike
     /// [`Self::memcpy`], `dest` and `src` may overlap — `@llvm.memmove` has no
     /// no-overlap precondition.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when either alignment is
+    /// not a non-zero power of two inside LLVM's range.
     pub fn memmove(
         &self,
         dest: Pointer<'ctx>,
@@ -378,7 +395,8 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         src_align: u32,
         size: Int<'ctx>,
     ) -> IrResult<Pointer<'ctx>> {
-        let (dest_align, src_align) = (claimable_align(dest_align), claimable_align(src_align));
+        let dest_align = ProvenAlignment::claim(dest_align)?.bytes();
+        let src_align = ProvenAlignment::claim(src_align)?.bytes();
         self.emit(|b| b.build_memmove(dest.llvm(), dest_align, src.llvm(), src_align, size.llvm()))
     }
 

@@ -16,7 +16,9 @@
 //! the caller declared and the abort is a function plus its arguments — the
 //! caller supplies `axle_panic_msg` and its message, the kernel the branch.
 
-use crate::attributes::{apply_call_return_align, apply_call_return_dereferenceable_or_null};
+use crate::attributes::{
+    apply_call_return_align, apply_call_return_dereferenceable_or_null, ProvenAlignment,
+};
 use crate::builder::{
     CallArgs, FnBuilder, Function, GuardAbort, IrError, IrResult, Pointer, SplitLabels,
 };
@@ -28,8 +30,10 @@ pub struct AllocRequest<'ctx, 'a> {
     pub allocator: Function<'ctx>,
     /// Its arguments — a byte count, or a pointer and a byte count.
     pub args: &'a CallArgs<'ctx>,
-    /// `align(n)` for the returned pointer.
-    pub align: u32,
+    /// `align(n)` for the returned pointer, in bytes — the proof one may state
+    /// about an allocator's return, already narrowed to
+    /// [`MAX_CLAIMABLE_ALIGN`](crate::annotate::MAX_CLAIMABLE_ALIGN).
+    pub align: ProvenAlignment,
     /// `dereferenceable_or_null(n)` when the request size is a compile-time
     /// constant. `None` for a dynamic size, which states nothing.
     pub dereferenceable: Option<u64>,
@@ -56,9 +60,9 @@ pub struct AllocLabels<'a> {
 ///
 /// # Errors
 ///
-/// [`IrError::Shape`](crate::ir::IrError::Shape) when the allocator's call site yields no value or yields
-/// something that is not a pointer — a signature the caller declared wrongly,
-/// surfaced here rather than at `module.verify()`.
+/// [`IrError::Shape`](crate::ir::IrError::Shape) when the allocator's call site
+/// yields no value or yields something that is not a pointer — a signature the
+/// caller declared wrongly, surfaced here rather than at `module.verify()`.
 pub fn emit_checked_alloc<'ctx>(
     ir: &FnBuilder<'ctx, '_>,
     req: AllocRequest<'ctx, '_>,

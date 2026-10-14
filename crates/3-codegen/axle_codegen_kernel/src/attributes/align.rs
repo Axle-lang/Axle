@@ -3,6 +3,13 @@
 
 use crate::builder::{IrError, IrResult};
 
+/// The refusal an `align` operand outside LLVM's domain earns — a non-zero
+/// power of two no larger than `2^32`. Worded beside the rule that pronounces
+/// it, so the declaration, the call-site and the allocator doors that share it
+/// cannot drift apart.
+pub(crate) const ERR_ALIGN_DOMAIN: &str =
+    "align(n): n must be a non-zero power of two, at most 2^32";
+
 /// LLVM's ceiling on an `align` operand: alignments are stored as an
 /// exponent, so `1 << 32` is the largest expressible value.
 pub(super) const MAX_ALIGN: u64 = 1 << 32;
@@ -14,11 +21,6 @@ pub(super) const MAX_ALIGN: u64 = 1 << 32;
 /// front end links against, not an edit to a constant.
 pub const MAX_CLAIMABLE_ALIGN: u32 = 16;
 
-/// The refusal an out-of-domain `align` operand earns, worded once for the
-/// declaration and call-site forms.
-pub(crate) const ERR_ALIGN_DOMAIN: &str =
-    "align(n): n must be a non-zero power of two, at most 2^32";
-
 /// The alignment an address may be claimed to have, given the one its type asks
 /// for: `n`, capped at [`MAX_CLAIMABLE_ALIGN`].
 ///
@@ -28,6 +30,49 @@ pub(crate) const ERR_ALIGN_DOMAIN: &str =
 /// nothing else: an aligned and an unaligned move cost the same here.
 pub(crate) fn claimable_align<N: From<u32> + Ord>(n: N) -> N {
     n.min(N::from(MAX_CLAIMABLE_ALIGN))
+}
+
+/// An alignment a front end *proved* for one address, narrowed to what may be
+/// claimed about it.
+///
+/// The ways to hold one are [`Self::claim`], which refuses an operand LLVM
+/// cannot represent, and [`Self::from_exponent`], total over an exponent — and
+/// both cap with [`claimable_align`]. So an access emitted through
+/// [`FnBuilder::load_aligned_to`](crate::ir::FnBuilder::load_aligned_to) cannot
+/// state more than any allocator on these targets returns, however large the
+/// proof it was handed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProvenAlignment(u32);
+
+impl ProvenAlignment {
+    /// The claim for an address proven to be a multiple of `bytes`.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] when `bytes` is not a non-zero power of two — an
+    /// `align` operand LLVM rejects at `verify()`, refused here at the claim.
+    pub fn claim(bytes: u32) -> IrResult<Self> {
+        if !align_is_representable(u64::from(bytes)) {
+            return Err(IrError::shape_detail(
+                ERR_ALIGN_DOMAIN,
+                format!("got {bytes}"),
+            ));
+        }
+        Ok(Self(claimable_align(bytes)))
+    }
+
+    /// The claim for an address proven to be a multiple of `2^exponent`.
+    ///
+    /// Total, for a front end whose proof is already a closed set of powers of
+    /// two: the exponent is clamped so the shift cannot overflow, and the result
+    /// is capped by [`claimable_align`] like every other claim.
+    pub fn from_exponent(exponent: u32) -> Self {
+        Self(claimable_align(1u32 << exponent.min(31)))
+    }
+
+    /// The alignment, in bytes, the access will state.
+    pub fn bytes(self) -> u32 {
+        self.0
+    }
 }
 
 /// `true` when `n` is an `align` operand LLVM can represent.
@@ -91,6 +136,32 @@ mod tests {
     fn test_claimable_align_is_idempotent() {
         for n in [1u32, 8, 16, 32, 1024] {
             assert_eq!(claimable_align(claimable_align(n)), claimable_align(n));
+        }
+    }
+
+    /// A claim is minted only from a representable alignment, and never above
+    /// the ceiling: a proof of 64 states 16, and a non-power-of-two states
+    /// nothing at all.
+    #[test]
+    fn test_proven_alignment_claim_is_capped_and_refuses_non_powers() {
+        for n in [1u32, 2, 4, 8, 16] {
+            assert_eq!(
+                ProvenAlignment::claim(n).map(ProvenAlignment::bytes).ok(),
+                Some(n)
+            );
+        }
+        for n in [32u32, 64, 4096] {
+            assert_eq!(
+                ProvenAlignment::claim(n).map(ProvenAlignment::bytes).ok(),
+                Some(MAX_CLAIMABLE_ALIGN),
+                "{n} is past what any tier hands back"
+            );
+        }
+        for n in [0u32, 3, 6, 12, 24] {
+            assert!(
+                ProvenAlignment::claim(n).is_err(),
+                "{n} is no align operand"
+            );
         }
     }
 

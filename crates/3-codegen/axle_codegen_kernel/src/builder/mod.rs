@@ -78,7 +78,9 @@ pub(crate) enum Insertion {
 mod abi64;
 mod addr;
 mod aggregate;
+mod aligned;
 mod arith;
+mod assume_range;
 mod atomics;
 mod bitwise;
 mod block;
@@ -120,6 +122,7 @@ mod word;
 
 pub use abi64::Abi64Encoding;
 pub use addr::{Addr, ElemGep};
+pub use assume_range::{IntBounds, RangeAssumeLabels};
 pub use atomics::{CmpxchgOutcome, Ordering, RmwOp, SyncScope};
 pub use block::Block;
 pub use bounds::{
