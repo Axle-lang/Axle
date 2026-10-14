@@ -127,6 +127,7 @@ fn default_project_output(name: &str, emit: EmitKind) -> String {
         EmitKind::Hir => format!("{}.hir", name),
         EmitKind::Ast => format!("{}.ast", name),
         EmitKind::Header => format!("{}.h", name),
+        EmitKind::Decisions => format!("{}.decisions", name),
     };
     format!("target/{}", file)
 }

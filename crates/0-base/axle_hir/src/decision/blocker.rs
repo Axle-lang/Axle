@@ -62,8 +62,11 @@ pub enum Blocker {
     // ── the width / narrowing family ──────────────────────────────────────
     /// The operand's interval does not fit the target type's window.
     OperandIntervalTooWide,
-    /// The truncation is not in the index slot of a discharged bounded call,
-    /// so no width premise covers it — a deliberately lossy cast lands here.
+    /// A truncation outside the index slot of a discharged bounded call, which
+    /// no width premise covers. The scheme excludes it *before* any width
+    /// decision — a deliberately lossy cast never reaches one — so no pass
+    /// files this: it names the category the scheme leaves uncovered, not a
+    /// refusal any site makes.
     CastOutsideBoundedIndexSlot,
 
     // ── the whole-program family ──────────────────────────────────────────

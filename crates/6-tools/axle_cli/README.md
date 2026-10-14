@@ -49,11 +49,12 @@ sweeps the whole `0..3` range in a single invocation. `build` keeps
 `--optimize` as a bool shortcut for `-O 2`, filling the level in only when the
 user named none, so an explicit `-O 1` beside it still means 1.
 
-`--emit KIND` stops the build at an intermediate stage and gives nine kinds:
-`ast`, `hir`, `llvm` (textual IR after the LLVM pass pipeline), `llvm-raw` (the
-IR exactly as codegen emitted it, before any LLVM pass), `bitcode`, `asm`,
-`object`, `header` (a C header declaring the program's `extern "C"` exports) and
-`binary` (the default).
+`--emit KIND` stops the build at an intermediate stage and gives ten kinds:
+`ast`, `hir`, `decisions` (the decision journal — what each instrumented pass
+concluded and refused), `llvm` (textual IR after the LLVM pass pipeline),
+`llvm-raw` (the IR exactly as codegen emitted it, before any LLVM pass),
+`bitcode`, `asm`, `object`, `header` (a C header declaring the program's
+`extern "C"` exports) and `binary` (the default).
 
 `build`/`run`/`check`/`ports` accept either a single `.axle` file or a package
 directory containing `axle.toml` (resolved through `axle_project` — `ports`

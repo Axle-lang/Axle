@@ -1,6 +1,6 @@
 ---
 title: "Command-line reference"
-description: "Every axle subcommand and flag: build, run, check, ports, fmt, bench, profile and new — what each takes, what -O levels mean, the nine --emit kinds, and the exit codes."
+description: "Every axle subcommand and flag: build, run, check, ports, fmt, bench, profile and new — what each takes, what -O levels mean, the ten --emit kinds, and the exit codes."
 tags: ["cli", "reference", "build", "tooling"]
 ---
 
@@ -237,6 +237,7 @@ binary.
 |---|---|
 | `ast` | the parsed syntax tree |
 | `hir` | Axle's typed IR, after the sema transforms |
+| `decisions` | the decision journal — what each instrumented pass concluded and refused, with the missing premise on each refusal |
 | `llvm` | textual LLVM IR after the LLVM pass pipeline |
 | `llvm-raw` | the IR exactly as codegen emitted it, before any LLVM pass |
 | `bitcode` | LLVM bitcode |
@@ -246,7 +247,9 @@ binary.
 | `binary` | the default — a linked executable |
 
 `llvm-raw` against `llvm` is the pair to reach for when deciding whether
-an oddity is Axle's or LLVM's.
+an oddity is Axle's or LLVM's. `decisions` is the one that answers *why* an
+optimisation did not apply: a bounds check kept, a divisor left unhoisted, a
+loop left scalar — each with the premise a reader could supply.
 
 ## Exit codes
 

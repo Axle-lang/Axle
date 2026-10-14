@@ -137,3 +137,39 @@ fn emit_hir_writes_debug_dump() {
         body
     );
 }
+
+/// A plain counted loop leaves the backend's own unroll default in place, which
+/// `loop_unroll` files as `TripCountUnknown` — the read-only answer the
+/// journalled artefact exists to carry. The point of the test is the *refusal*:
+/// a dump that printed only what a pass applied would be indistinguishable from
+/// one where the pass never ran.
+#[test]
+fn emit_decisions_carries_a_refusal_not_only_successes() {
+    let source = r#"
+fn main() : i32 {
+    let mut i : i32 = 0;
+    while i < 1000 {
+        i = i + 1;
+    }
+    return 0;
+}
+"#;
+    let dir = env::temp_dir().join("axle_emit_decisions");
+    let _ = fs::create_dir_all(&dir);
+    let out = dir.join("loop.decisions");
+    let out_str = out.to_string_lossy().to_string();
+    compile_emit_with_opts(
+        source,
+        "loop.axle",
+        &out_str,
+        EmitKind::Decisions,
+        PipelineOptions::default(),
+    )
+    .expect("--emit=decisions must succeed for a valid program");
+    let body = fs::read_to_string(&out).expect("emitted .decisions must be readable");
+    assert!(
+        body.contains("declined(TripCountUnknown)"),
+        "the journal must carry the loop's refusal, not only applied decisions:\n{body}"
+    );
+    let _ = fs::remove_file(&out);
+}

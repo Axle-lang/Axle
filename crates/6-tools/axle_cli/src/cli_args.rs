@@ -41,6 +41,9 @@ pub(crate) enum CliEmitKind {
     Ast,
     /// A C header (`.h`) declaring this program's `extern "C"` exports.
     Header,
+    /// The decision journal — what sema concluded and *refused*, at every
+    /// instrumented site, with the premise that was missing on each refusal.
+    Decisions,
 }
 
 impl From<CliEmitKind> for EmitKind {
@@ -55,6 +58,7 @@ impl From<CliEmitKind> for EmitKind {
             CliEmitKind::Hir => EmitKind::Hir,
             CliEmitKind::Header => EmitKind::Header,
             CliEmitKind::Ast => EmitKind::Ast,
+            CliEmitKind::Decisions => EmitKind::Decisions,
         }
     }
 }

@@ -20,12 +20,12 @@ obligation. The journal is that idea, generalised into a queryable record.
 
 ```rust
 pub struct Decision {
-    pub pass: &'static str,     // the schedule label, so one name serves everywhere
-    pub function: Option<u32>,
-    pub node: Option<u32>,      // HirNodeId
-    pub subject: Subject,       // BoundsCheck, DivGuard, AllocationTier, …
+    pub pass: &'static str,       // the schedule label, so one name serves everywhere
+    pub function: Option<FunctionId>,
+    pub node: Option<HirNodeId>,
+    pub subject: Subject,         // BoundsCheck, DivGuard, AllocationTier, …
     pub outcome: Outcome,
-    pub detail: String,         // the obligation as posed, or what was missing
+    pub detail: String,           // the obligation as posed, or what was missing
 }
 
 pub enum Outcome {
@@ -46,17 +46,24 @@ be reached by `axle_why fn:<name>`, which is the query a reader actually types.
 A verdict about a whole function (inlining) names the function instead, and the
 `fn:` query matches on either.
 
+**Two read surfaces, one log.** The MCP tools (`axle_why`, `axle_trace`) query
+it, and `axle build --emit=decisions` writes it whole. Both must open the
+recorder themselves — `record` writes nothing while none is live — which the CLI
+does around the analysis, the only phase that files.
+
 ## Two tiers, and why neither subsumes the other
 
 Instrumenting a pass costs a hook at each decision point, so it will always
-cover the passes someone bothered to instrument. Seventeen carry hooks, picked
-by what a silent refusal costs rather than by where the code was easy:
+cover the passes someone bothered to instrument. Twenty-four sites carry hooks,
+picked by what a silent refusal costs rather than by where the code was easy:
 `escape_promote` (stack or heap — the flagship question of a language with no
 GC), `range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source`,
 `loop_bounds_hoist` (the bounds chain, premise to verdict), `thread_locality`
 (atomic refcounts), `zero_init` (a surviving memset), `loop_unroll`,
 `trip_count`, `auto_vectorize`, `div_guard`, `alloc_routing`, `assume_utility`,
-`inline_decision`, `relational/dataflow/width_stamp`.
+`inline_decision`, `relational/dataflow/width_stamp`, `param_abi_attrs`,
+`field_len`, `factory_inline`, `upsert_idiom`, `gather_prefetch`,
+`self_tail_call`, and the observer's own `pass/watch`.
 
 The other tier costs nothing per pass: `PassObserver` (`axle_sema_kernel::pass`)
 sits on the loops that drive the schedules — the analyses
@@ -83,7 +90,7 @@ claim about the same thing, and the second one is the one that goes stale.
 | | coverage | answers |
 |---|---|---|
 | `PassObserver` | every scheduled pass, by construction | *which pass stopped touching my program* |
-| per-pass hooks | the seventeen listed above | *which premise was missing* |
+| per-pass hooks | the twenty-four listed above | *which premise was missing* |
 
 The first localises and is total; the second repairs and is deep. Reporting only
 the second leaves most of the schedule silent; reporting only the first says a
@@ -159,13 +166,18 @@ the same reason the expression enumeration is exhaustive over `HirExprKind`.
 The alternative is an annotated dump silent about a stamp and an observer blind
 to the pass that writes it.
 
-**One field is excluded, and the exclusion is the point.** `analyses_run` is the
-per-analysis has-run bitmask, flipped from the schedule's `on_ran` hook — inside
-the window the hash brackets. Counting it reports every analysis in the pipeline
-as having changed something whatever it concluded: the same tool broken in the
-other direction, and harder to notice because it flatters every pass. The two
-remaining exclusions are derived state, not decisions: `string_index` mirrors
-`strings`, and `node_ids` is the id allocator's watermark.
+**A few fields are excluded, and the exclusions are the point.** `analyses_run`
+is the per-analysis has-run bitmask, flipped from the schedule's `on_ran` hook —
+inside the window the hash brackets. Counting it reports every analysis in the
+pipeline as having changed something whatever it concluded: the same tool broken
+in the other direction, and harder to notice because it flatters every pass. The
+rest are not decisions: `string_index` mirrors `strings`; `node_ids` is the id
+allocator's watermark; `reserved_types` is empty outside the two passes that
+bracket filling it in; `errors` is derived and held in a map whose iteration
+order is not stable; and `link_libs` is published after the window this hash
+brackets. `HirFunction::escapes` is the same exclusion one level down — derived
+from the body and the classes, and ranked by a numbering that belongs to one
+compilation.
 
 It **under-reports** by design elsewhere: a rewrite that leaves every stamp and
 every shape identical reads as "changed nothing". That is the safe direction for

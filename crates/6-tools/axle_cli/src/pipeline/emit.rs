@@ -6,8 +6,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use axle_hir::decision::Decision;
 use axle_sema::pretty;
 
+use super::decisions;
 use super::front::{self, run_analysis_pipeline};
 use super::{header, make_compiler, make_profiler, render, PipelineOptions};
 use crate::{errors, profile_map};
@@ -66,6 +68,12 @@ pub enum EmitKind {
     /// A C header (`.h`) declaring this program's `extern "C"` exports,
     /// and the `extern "C"` records their signatures name.
     Header,
+    /// The decision journal — what sema concluded and refused, at every
+    /// instrumented site. Produced by the analysis itself (`axle_hir::decision`
+    /// records only while a recorder is live), so this arm is the one whose
+    /// output is built *during* [`compile_emit_unit`], not from the `HirProgram`
+    /// the other arms read.
+    Decisions,
 }
 
 /// Compile directly to a binary without IR string round-trip.
@@ -147,51 +155,92 @@ pub fn compile_emit_unit(
     // and that program brings the entry point. Requiring one here would
     // refuse the artefact for lacking the very thing its consumer supplies.
     let needs_entry = !matches!(emit, EmitKind::Object | EmitKind::Header);
-    let (program, hir, frames) = front::analyse_unit(
+    // The journal is filled by the analysis, and only while a recorder is live,
+    // so the bracket has to span `analyse_unit` rather than the emission that
+    // reads the log. Only this arm opens one — the others read the `HirProgram`
+    // and have no recorder live, so `record` writes nothing for them.
+    let recorder = if emit == EmitKind::Decisions {
+        axle_hir::decision::recorder()
+    } else {
+        None
+    };
+    let analysed = front::analyse_unit(
         files,
         opts.opt_level,
         &opts.target_facts(),
         &prof,
         needs_entry,
-    )?;
+    );
+    let journal = recorder.map(|r| r.take()).unwrap_or_default();
+    let (program, hir, frames) = analysed?;
     let mut opts = opts;
     opts.spend_program_link_libs(&hir);
     let Some(entry) = front::entry_frame(&frames) else {
         return Err(());
     };
     let sources = front::source_index(&frames, entry);
-    let outcome = emit_hir(
-        &hir,
-        &sources,
-        &program,
-        &entry.path,
+    let outcome = emit_hir(EmitRequest {
+        hir: &hir,
+        sources: &sources,
+        program: &program,
+        path: &entry.path,
         output,
         emit,
-        &opts,
-        &prof,
-    );
+        opts: &opts,
+        prof: &prof,
+        decisions: &journal,
+    });
     render(&prof);
     outcome
 }
 
-/// Emit the chosen artefact from an already-analysed [`HirProgram`].
-/// Shared by the single-source [`compile_emit_with_opts`] and the
-/// workspace [`super::compile_workspace_emit_with_opts`] paths — the only
-/// difference between them is how the `hir` is produced. `sources` frames
-/// any codegen diagnostic (rare; internal errors) against the file its
-/// span belongs to; `source` / `path` drive the `--emit=ast` re-parse and
-/// the LLVM module name.
-#[allow(clippy::result_unit_err, clippy::too_many_arguments)]
-pub(super) fn emit_hir(
-    hir: &axle_hir::HirProgram,
-    sources: &errors::SourceIndex,
-    program: &axle_ast::Program,
-    path: &str,
-    output: &str,
-    emit: EmitKind,
-    opts: &PipelineOptions,
-    prof: &axle_common::Profiler,
-) -> Result<(), ()> {
+/// Everything one [`emit_hir`] call reads: the analysed program, where the
+/// chosen artefact goes, and the machinery every arm reaches for.
+///
+/// Named rather than positional so the two `&str` destinations — `path` (the
+/// module name) and `output` (the file) — cannot be swapped at a call site, and
+/// `emit` reads beside the artefact it selects. Both callers, the single-source
+/// and the workspace path, build the same bundle; only how `hir` is produced
+/// differs.
+pub(super) struct EmitRequest<'a> {
+    /// The analysed HIR every arm lowers or dumps.
+    pub hir: &'a axle_hir::HirProgram,
+    /// Frames a codegen diagnostic (rare; internal errors) against its file.
+    pub sources: &'a errors::SourceIndex<'a>,
+    /// The parsed tree `--emit=ast` prints.
+    pub program: &'a axle_ast::Program,
+    /// Names the LLVM module and the compiler's diagnostic frame.
+    pub path: &'a str,
+    /// Where the chosen artefact is written.
+    pub output: &'a str,
+    /// Which artefact to produce.
+    pub emit: EmitKind,
+    /// The pipeline knobs the arms consult: opt level, target, link libs,
+    /// profile.
+    pub opts: &'a PipelineOptions,
+    /// Times each arm's codegen phase.
+    pub prof: &'a axle_common::Profiler,
+    /// The journal the analysis filled, read only by the `Decisions` arm; the
+    /// other arms ignore it.
+    pub decisions: &'a [Decision],
+}
+
+/// Emit the chosen artefact from the [`EmitRequest`]'s already-analysed
+/// program. Shared by the single-source [`compile_emit_with_opts`] and the
+/// workspace [`super::compile_workspace_emit`] paths.
+#[allow(clippy::result_unit_err)]
+pub(super) fn emit_hir(req: EmitRequest<'_>) -> Result<(), ()> {
+    let EmitRequest {
+        hir,
+        sources,
+        program,
+        path,
+        output,
+        emit,
+        opts,
+        prof,
+        decisions,
+    } = req;
     match emit {
         EmitKind::Binary => {
             let output_path = PathBuf::from(output);
@@ -268,6 +317,9 @@ pub(super) fn emit_hir(
             // re-parse could only differ from it.
             write_artifact(output, format!("{program:#?}\n"))
         }
+        // The journal the analysis filled, not the `HirProgram`: a refusal is a
+        // record of what a pass concluded, and only the recorder saw it live.
+        EmitKind::Decisions => write_artifact(output, decisions::render(decisions)),
     }
 }
 

@@ -17,6 +17,7 @@
 //!   here so the public path `axle_cli::pipeline::EmitKind` stays
 //!   unchanged.
 
+mod decisions;
 mod emit;
 pub(crate) mod front;
 mod header;
