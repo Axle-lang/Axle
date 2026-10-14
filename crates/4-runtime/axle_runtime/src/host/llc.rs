@@ -105,13 +105,21 @@ fn probe() -> i64 {
         .unwrap_or(UNKNOWN)
 }
 
+/// The [`runtime_env::LLC_BYTES_ENV`] override as the environment cache holds
+/// it: the positive figure, or `0` for "no usable override".
+static OVERRIDE: os_env::Cached = os_env::Cached::new();
+
 /// The [`runtime_env::LLC_BYTES_ENV`] override, when it is set to a positive
 /// integer. It wins over every probe: it is the answer for a host none of them
 /// can read, and the lever a test uses to put the guard on either side of its
 /// threshold deliberately.
 fn from_env() -> Option<i64> {
-    let mut buf = [0u8; os_env::MAX_VALUE_BYTES];
-    parse_override(os_env::read_ascii(runtime_env::LLC_BYTES_ENV, &mut buf))
+    let held = OVERRIDE.decoded(runtime_env::LLC_BYTES_ENV, |raw| {
+        parse_override(raw)
+            .and_then(|n| u64::try_from(n).ok())
+            .unwrap_or(0)
+    });
+    i64::try_from(held).ok().filter(|n| *n > 0)
 }
 
 /// What the override means, apart from where it is read.
@@ -235,8 +243,6 @@ fn from_cpuid() -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use std::env;
-
     use super::*;
 
     #[test]
@@ -253,32 +259,42 @@ mod tests {
         assert_eq!(__axle_llc_bytes(), __axle_llc_bytes());
     }
 
-    // The override reads a process-wide variable, so the four cases share one
-    // test rather than racing each other across parallel test threads.
+    // The override is cached after its first read, so the cases are driven
+    // through `parse_override`, which takes the raw value and touches no
+    // process-wide state.
     #[test]
     fn test_env_override_accepts_a_positive_integer_and_ignores_the_rest() {
-        // SAFETY (Rust 2024 will require it; stated here for the reader): the
-        // whole variable's lifetime is inside this one test, and no other test
-        // in this module reads it.
-        let var = runtime_env::LLC_BYTES_ENV;
-        env::set_var(var, " 4194304 ");
-        assert_eq!(from_env(), Some(4 * 1024 * 1024), "a padded integer parses");
-
-        env::set_var(var, "not a size");
         assert_eq!(
-            from_env(),
+            parse_override(Some(" 4194304 ")),
+            Some(4 * 1024 * 1024),
+            "a padded integer parses"
+        );
+        assert_eq!(
+            parse_override(Some("not a size")),
             None,
             "an unparsable value is ignored, not fatal"
         );
+        assert_eq!(
+            parse_override(Some("0")),
+            None,
+            "zero is 'no figure', never a cache size"
+        );
+        assert_eq!(
+            parse_override(Some("-8")),
+            None,
+            "a negative size is not a size"
+        );
+        assert_eq!(parse_override(None), None, "unset is the ordinary case");
+    }
 
-        env::set_var(var, "0");
-        assert_eq!(from_env(), None, "zero is 'no figure', never a cache size");
-
-        env::set_var(var, "-8");
-        assert_eq!(from_env(), None, "a negative size is not a size");
-
-        env::remove_var(var);
-        assert_eq!(from_env(), None, "unset is the ordinary case");
+    #[test]
+    fn test_env_override_is_asked_of_the_environment_once() {
+        let first = from_env();
+        assert_eq!(first, from_env(), "the cached override must not change");
+        assert!(
+            OVERRIDE.is_filled(),
+            "the first read must leave a cached answer behind"
+        );
     }
 
     #[test]

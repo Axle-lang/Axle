@@ -111,6 +111,19 @@ for the whole crate rather than a lookup beside each caller, so the platform
 split has one place to be right (`getenv` on unix, `GetEnvironmentVariableW` on
 Windows).
 
+What each `std` entry point costs is not its panic but its **link edge**: the
+object holding the runtime's `extern "C"` entry points names it as an undefined
+symbol, so the linker pulls `std`'s codegen unit into every program, and with it
+the panic hook, the backtrace printer and the symbol demangler. Removing all but
+the last such edge buys nothing — that one still drags the unit — which is why
+each of them is worth a seam of its own. A second copy of this seam would be a
+second place for the platform split to drift.
+
+Entry is an **ASCII** variable name, always a `const` of the reader's own module,
+so the restriction is on names that do not exist rather than on a caller's data.
+Both queries are total; neither allocates, and the value lands in a
+caller-owned buffer.
+
 The **W** entry point and not `getenv` on Windows, and the distinction is
 load-bearing: the C runtime keeps its own copy of the environment, taken at
 startup and updated only through `_putenv`, so a variable set through the Win32
@@ -134,6 +147,29 @@ Two answers, because they are not the same question:
   of a character-set conversion, and it is conservative against *acting on a
   value nobody meant* — it forfeits telling a mis-set variable from an unset
   one, a distinction this runtime offers for neither.
+
+Both queries are private to `os_env`. The only way in is a cache type the
+reader declares as a `static` of its own — `Cached` for an answer that fits a
+word (`is_set`, or `decoded` with the reader's parser), `CachedText<T>` for one
+that is a value (`fill` once, `with_cached` to read it back) — so a reader cannot
+be written that re-queries the environment: the door it would need is not open.
+`axle_internal_lint` `env-read-is-not-primed` holds the two halves of that shape
+(the seam offers no bare read; a cache is built in a `static` and nowhere else —
+not a local, a field, a `const`, nor a `thread_local!`, whose cache is empty
+again on every new thread). It also holds the call sites: a third caller elsewhere
+in the runtime would read the environment at some unpredictable later point, from
+whichever thread got there first, and nothing in the seam could tell.
+
+**When the environment is read, and why only then.** Both queries run before the
+process has a second thread, and never again. `getenv` and the unix `environ` walk
+hand back a pointer *into* the environment table; `setenv` / `putenv` /
+`unsetenv` free the string they replace and may reallocate the table itself.
+`std::env::set_var` takes an internal lock for exactly that reason, and this seam
+joins no lock — nor could it, since the writer is `libc`'s and takes none either.
+A read racing a write is a use-after-free. So the race is removed rather than
+guarded: `os_thread::spawn` forces every reader to its cached answer before it
+creates a thread, so every query in the process happens while there is exactly
+one.
 
 Callers: `host/llc.rs` (`AXLE_LLC_BYTES`), `host/cpu_count.rs` (the carrier
 pool's size override), `exception/verbose.rs` (`AXLE_VERBOSE`) and
@@ -392,7 +428,7 @@ another. Built by the capture, which leaves the throwing slot empty; consumed
 exactly once, by `restash` or `discard`.
 
 `exception/verbose.rs` holds the `AXLE_VERBOSE` gate the throw diagnostics
-read: one `os_env::is_set` lookup, cached in an atomic so the per-throw path is
+read: one `os_env::Cached::is_set` lookup, held in an atomic so the per-throw path is
 a relaxed load. An atomic and not a `OnceLock`, because `std`'s once-cell
 reaches the futex `Once` — another edge of the same kind — and nothing is lost:
 two threads racing both read the same environment and store the same answer.
