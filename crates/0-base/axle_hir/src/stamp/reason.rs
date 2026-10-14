@@ -158,4 +158,14 @@ pub enum Reason {
     /// The expanded body fits the hint threshold, so the backend is told the
     /// call likely repays being inlined.
     BodyWithinHintThreshold,
+
+    /// A `??` over a recognised bounded read was opened into the callee's own
+    /// fault guard — `!<guard> ? <element> : d`. It proves nothing about the
+    /// index: the accessor's guard decides, at the call site, what the nullable
+    /// box would have, so this reason names the opening rather than a bound.
+    ///
+    /// Appended rather than placed beside the other bounds reasons: `Reason`
+    /// reaches the stdlib metadata blob, which bincode writes by variant index,
+    /// so a tag inserted above would renumber every reason after it.
+    AccessorReadOpened,
 }

@@ -1029,3 +1029,23 @@ true. A variant appended to an enum is exactly the case the `size_of` canary can
 see, and `Reason` is neither a measured type nor the widest variant of one — so the
 naming here is the only record that the tag space grew.
 
+
+## 68 — `Reason` gains the coalesce opening, and the canary is re-pinned
+
+**What changed:** `Reason` gains `AccessorReadOpened`, appended after the loop-unroller
+verdicts 67 added. It is the rule the new `accessor_coalesce` journal hook files when
+it opens a `??` into the accessor's own guard — a rewrite that proves nothing about
+the index, which the variant's own doc states.
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append
+leaves every index already written where it was, so a blob a 67 reader produced decodes
+identically. `Reason` rides `Stamped<T>` on nodes a carried stdlib body holds, and the
+append is what keeps that true — an insertion anywhere else would renumber every
+variant after it.
+
+**What the mis-decode would have cost:** nothing, and this entry is what keeps that
+true — the case 67 already named. The bump is owed by the rule rather than by a byte:
+the tag space grew and nothing mechanical can see it.
+
+`PINNED_SCHEMA_VERSION` moves with it. The canary compares that constant to the
+current version, so a bump that leaves it behind is a red test rather than a note.
