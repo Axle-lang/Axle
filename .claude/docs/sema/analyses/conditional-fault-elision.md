@@ -53,9 +53,14 @@ because the callee is an opaque call at the point the relational engine runs.
 For every user function, extract its **fault guard** `P` — the relation under
 which it returns `null` / throws, read off a leading guard clause `if (P) {
 return null / throw }`. `P` is stored as a predicate over `Param(i)` / self
-`Field(f)` terms (the same term model as [`relational/domain/terms.rs`]). A function
-with no such guard has no summary. Nothing container-specific: the summary is a
-property of *any* function's control flow.
+`Field(f)` terms (the same term model as [`relational/domain/terms.rs`]). A third
+channel, the **silent guard** (`if (P) { return <constant> }` or a bare
+`return`), is a fault the caller can only see through the returned value: proving
+`¬P` at a call whose result is discarded drops the guard with nothing observable
+lost, while a call whose result is read keeps it — the consumer's
+statement-context gate, not the extraction's. A function with no such guard has
+no summary. Nothing container-specific: the summary is a property of *any*
+function's control flow.
 
 ### 3b. Call-site discharge (the relational proof)
 At a call `recv.f(a0, a1, …)`, substitute the actuals into `P`
@@ -96,8 +101,30 @@ unchecked one. Every gate defaults to **keeping the call**:
    by `list.clear()` / `list.removeAt(j)` / a `self.len = 0` field store just as
    surely as by rebinding `list`, and — because the container may be reached
    through an alias — *every* length-guard is dropped, not only the ones naming
-   the mutated binding. Only a recognised pure accessor (a length accessor / a
-   bounded read) may sit between the guard and the access without dropping it.
+   the mutated binding. A **hand-off to concurrent code** kills every guard too:
+   `Spawn` / `AsyncBlock`, `Await` / `AwaitTimeout` and `CoroCreate` /
+   `JoinCreate` may run another task that shrinks a container while the guarded
+   access is pending, while `HandleIsDone` / `HandleIsAlive` are non-driving peeks
+   that run and suspend nothing and so keep the guards. A guard also reaches a
+   loop body or a `catch` / `finally` only after the statement *as a whole* has
+   been asked what it may invalidate (`retain_surviving`): both re-enter — a back
+   edge, an arbitrary prefix of the protected block — so the guard the body can
+   kill is dropped at the entry, and the header condition re-establishes the one
+   it re-checks. The **header of an `if` / `synchronized` / `for-of` is itself a
+   kill site** for the sub-block it selects: its condition / lock / iterable runs
+   *before* that sub-block, so the base handed down is the guards the header
+   leaves standing (`retain_surviving_expr` — the bindings it rebinds, and every
+   length-guard when it makes a mutating call or field / pointer store, removed
+   first), never the raw set an earlier dominating statement left. A mutant in an
+   `if` condition (`if (list.removeAt(j) < k)`) would otherwise leave the arm
+   under a guard the mutation already invalidated. Only a recognised pure
+   accessor may sit between the guard and the access without dropping it: a
+   length accessor (a bare `return self.<F>`), or a bounded read whose **happy
+   path is itself a read** — admission rests on that proof, and not on the call's
+   shape (a bounded read whose non-fault tail is a mutating call is refused). It
+   cannot rest on the per-function purity stamp: every bounded read body opens on
+   its fault-guard `if (…) return null`, which the purity walker scores as an
+   effect, so the stamp would refuse the channel wholesale.
 5. **Retarget only when the happy-path expression carries no ownership** (a
    scalar element / a copy): an unchecked read *returned* as a co-owned
    `Shared<T>` / owned-`string` double-frees (`unchecked_index.rs`). The
@@ -175,7 +202,10 @@ below are what the engine cannot reach, not gaps in wiring.
   statement context (an expression-context `let x = recv.set(i, v)` uses the
   previous element and keeps the call), to a scalar element (an unchecked owned
   store would leak the overwritten element), and to a single direct store as the
-  non-fault tail.
+  non-fault tail. The proof is posed on the guards the call's **arguments** leave
+  standing, not the raw incoming set: an argument evaluated before the store that
+  mutates (`set(i, f())` where `f()` shrinks the container) would otherwise leave
+  the proof resting on an `i < recv.len()` the mutation already invalidated.
 
 - **The loop-carried join.** The heap `h.get(i) ?? 0` in `heap_push` /
   `heap_pop` is bounded by `i < size <= h.size()`, where `size <= h.size()` is a
@@ -188,7 +218,7 @@ below are what the engine cannot reach, not gaps in wiring.
   `size <= h.size()` did — the entry precondition itself.
 
 **Where the accessor shape comes from.** The recognised shape is read off
-`HirFunction::accessor`, stamped once by `relational::accessor_stamp`, rather
+`HirFunction::accessor`, stamped once by `relational::interproc::accessor_stamp`, rather
 than re-walked from the body at each consumer.
 
 **Known limits.** A nested index cast is rejected outright, since its inner
@@ -197,8 +227,12 @@ conversion could truncate before the width gate sees it.
 ## 7. Files
 
 - **Sema.** `relational/fault/fault_summary.rs` (extraction, §3a);
-  `relational/fault/fault_lower/` — `mod.rs` (the guard-tracking `HirVisitMut` walk,
-  discharge §3b + retarget §3c), `recognise.rs` (pure shape predicates: bounded
+  `relational/fault/fault_lower/` — `mod.rs` (wiring only: the submodule
+  declarations and the re-exports), `run.rs` (the pass entry: builds the
+  whole-program indexes, then walks every rewritable function), `lower.rs` (the
+  guard-threading `Lower` carrier and the read retarget, §3c), `route.rs`
+  (statement routing, one arm per `HirStmtKind` — the shape decisions of the
+  walk), `recognise.rs` (pure shape predicates: bounded
   read + length accessor + the index/length width gate — and the **strict
   happy-path rule**: the non-fault return must be a *single unconditional*
   trailing `return <expr>` referencing only `self` / parameters. A branchy body
@@ -207,16 +241,22 @@ conversion could truncate before the width gate sees it.
   element), `kill.rs` (the guard-invalidation set: binding reassignment /
   address-of **and** any mutating call / field store — see gate 4), `splice.rs`
   (the stateless graft + binding-recognition helpers), `guard.rs` (the discharge
-  proof, `len_guard` composing a callee-local `i < n` with the entry fact, plus
-  the `discharged_faults` dataflow bridge), and `write.rs` (the write channel:
+  proof §3b, `len_guard` composing a callee-local `i < n` with the entry fact,
+  plus the `discharged_faults` dataflow bridge), `write.rs` (the write channel:
   `bounded_writes` recognition + the statement-context `recv.set(i, v)` → raw
-  unchecked store retarget).
-  `relational/fault/interproc_fault/` — `mod.rs` (`entry_facts`: the closed-world
-  gate, the per-function entry `Dbc` over canonical interface keys, and the
-  `mutated_or_addressed_params` / shrinking-container fail-closed drops) and
+  unchecked store retarget). The probes the tests read the recognisers through
+  live in `crates/2-sema/axle_sema/src/tests/relational_write_shape.rs`.
+  `relational/fault/interproc_fault/` — `mod.rs` (wiring + the module doc),
+  `entry.rs` (the entry-fact driver: the sealed-callee gate, the per-function
+  entry `Dbc` over canonical interface keys, and the
+  `mutated_or_addressed_params` / shrinking-container fail-closed drops),
   `call_site.rs` (what one call site proves about its actuals — the dataflow
-  harvest, the syntactic `v.size()` shape, and the integer-literal pin).
-  `relational/interproc/accessor_stamp.rs` stamps the shape both channels read.
+  harvest, the syntactic `v.size()` shape, and the integer-literal pin), and
+  `receiver.rs` (the length-read metadata `RecvMeta`, kept off the entry-fact
+  carrier so the tier expresses more than one relation).
+  `relational/interproc/accessor_stamp.rs` stamps the shape both channels read,
+  and `relational/interproc/sealed_callees.rs` is the gate for which functions'
+  entry facts may be concluded from the recorded call sites.
   **Wired into** the schedule (`fault_lower`,
   `requires = ["relational", "accessor_shape"]`).
 - **Width gate (soundness).** The index actual may be a single cast `i as TP`

@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 42
+// The write channel must not trust a guard the set's own arguments can
+// invalidate. `i < v.size()` holds as the outer condition is tested, but the
+// value argument `shrink_value(v)` clears `v` before the store runs, so the bound
+// is stale by the time `set` executes. The set must keep its check and throw —
+// the list is now empty — caught here as 42. Were the set retargeted to a raw
+// store the clear would go unnoticed and the out-of-range store would run,
+// returning 99 instead. The exact exit code is the tripwire.
+class Vec {
+    data : i64[];
+    len  : i64;
+    cap  : i64;
+    constructor() {
+        self.cap = 8;
+        self.len = 0;
+        self.data = malloc<i64>(8);
+    }
+    pub fn size(self) : i32 {
+        return self.len as i32;
+    }
+    pub fn add(mut self, v : i64) : void {
+        if (self.len >= self.cap) {
+            return;
+        }
+        self.data[self.len] = v;
+        self.len = self.len + 1;
+    }
+    pub fn clear(mut self) : void {
+        self.len = 0;
+    }
+    pub fn set(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
+        if (i < 0 || (i as i64) >= self.len) {
+            throw IndexOutOfBoundsException("Vec.set: out of bounds");
+        }
+        self.data[i as i64] = v;
+    }
+}
+
+fn shrink_value(v : Vec) : i64 {
+    v.clear();
+    return 7;
+}
+
+fn main() : i32 {
+    let v : Vec = new Vec();
+    v.add(5);
+    let i : i64 = 0;
+    if (i < (v.size() as i64)) {
+        try {
+            v.set(i as i32, shrink_value(v));
+        } catch e : IndexOutOfBoundsException {
+            return 42;
+        }
+        return 99;
+    }
+    return 123;
+}

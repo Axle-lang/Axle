@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 60
+// The control for `relational_accessor_instance_covered.axle`. The call site
+// passes `MiniVec::lenOf(v)` — a `static fn`, which has no receiver, so its first
+// parameter is an ordinary object and its body `return o.len` reads *that
+// argument's* field, not the enclosing class's own size. It is therefore not the
+// class's length accessor, the actual is not recognised as `ContainerSize(v)`, and
+// no entry fact `n <= v.size()` is concluded. `sum_first` keeps the bounded read's
+// nullable box. Reading the static as an accessor would fold the box — the
+// fail-without-fix property.
+class MiniVec {
+    data : i64[];
+    len  : i64;
+    cap  : i64;
+    constructor() {
+        self.cap = 8;
+        self.len = 0;
+        self.data = malloc<i64>(8);
+    }
+    pub fn size(self) : i32 {
+        return self.len as i32;
+    }
+    pub static fn lenOf(o : MiniVec) : i32 {
+        return o.len as i32;
+    }
+    pub fn add(mut self, v : i64) : void {
+        if (self.len >= self.cap) { return; }
+        self.data[self.len] = v;
+        self.len = self.len + 1;
+    }
+    pub fn get(self, i : i32) : i64 | null {
+        if (i < 0 || (i as i64) >= self.len) { return null; }
+        return self.data[i as i64];
+    }
+}
+
+fn sum_first(h : MiniVec, n : i32) : i64 {
+    let mut total : i64 = 0;
+    let mut i : i32 = 0;
+    while (i < n) {
+        total = total + (h.get(i) ?? 0);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let v : MiniVec = new MiniVec();
+    v.add(10);
+    v.add(20);
+    v.add(30);
+    return sum_first(v, MiniVec::lenOf(v)) as i32;
+}

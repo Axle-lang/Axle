@@ -93,7 +93,7 @@ every non-negative integer argument, so `add(list, value)`'s stored
 element gets the same two `assume`s as `get(index)` twenty lines down. For
 a parameter the callee never compares, indexes or divides with, that is
 four instructions per call — two `icmp`s and two `llvm.assume`s — with no
-consumer, and at `-O1` (the canonicalisation `always-inline,mem2reg,sroa,simplifycfg`)
+consumer, and at `-O1` (the canonicalisation, which has no `assume`-consumer)
 they reach ISel.
 
 `hir_analyses::assume_utility` runs after `nonneg_params` (the last writer
@@ -110,7 +110,7 @@ table filtering the first.
 
 **The fact is about the callee's parameter, not the argument's shape.**
 Two existing recognisers look like they answer this and must not be used
-for it: `relational::fault_summary` only summarises a function whose
+for it: `relational::fault::fault_summary` only summarises a function whose
 *leading* statement is `if (P) { return null }` / `if (P) { throw … }`,
 and `HirAccessor::BoundedRead` additionally demands the exact
 `i < 0 || i >= self.<field>` shape. The sample that pins these `assume`s

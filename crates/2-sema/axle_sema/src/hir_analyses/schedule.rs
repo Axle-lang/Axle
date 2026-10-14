@@ -218,11 +218,14 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             requires = &["alloc_routing", "template_body"],
             flips = realloc_idiom
         ),
-        // Difference-bound elision where `range`'s intervals fall short.
+        // Difference-bound elision where `range`'s intervals fall short. Reads
+        // `purity`'s per-function memory-effect / `no_free` stamps to lift a field
+        // barrier a call no longer justifies; the `nofree` half of `no_free` is
+        // optional, and its absence is the conservative (barrier kept) answer.
         optional(analysis!(
             "relational",
             relational::run,
-            requires = &["range"]
+            requires = &["range", "purity"]
         )),
         // Container-accessor shapes; just before its only reader, since the
         // stamp holds cloned subtrees.

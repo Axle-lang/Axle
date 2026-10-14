@@ -1,59 +1,28 @@
 //! The discharge proof — the shared "is this access in bounds?" decision both
-//! the read channel ([`super`]) and the write channel ([`crate::hir_analyses::relational::fault_lower::write`]) consult
+//! the read channel (`lower`) and the write channel (`write`) consult
 //! before retargeting a bounded accessor to its raw unchecked form.
 //!
-//! An access `recv.f(i)` is discharged when `0 <= i < recv.<F>` is proven three
+//! An access `recv.f(i)` is discharged when `0 <= i < recv.<F>` is proven two
 //! ways, in order of strength: the relational dataflow bridged the fact onto the
-//! call node ([`crate::hir_analyses::relational::fault_lower::Lower::dataflow_discharged`]); or a **dominating**
+//! call node (`ProgramIndexes::dataflow_discharged`); or a **dominating**
 //! syntactic length-guard on the same `(idx, recv)` binding supplies the upper
 //! bound and a proven-non-negative local the lower; the guard itself is
 //! recognised from a `bound < recv.len()` comparison, possibly synthesised
 //! through an interprocedural entry-fact (`i < size_param` composed with
 //! `size_param <= recv.size()`).
 
-use axle_hir::{CmpOp, HirExpr, HirExprKind, LocalId};
+use axle_common::limits;
+use axle_hir::{CmpOp, HirExpr, HirExprKind, HirNodeId, ParamId};
 
 use axle_sema_kernel::relational::query_diff;
 
-use crate::hir_analyses::relational::fault_lower::recognise::{peel_cast, BoundedRead};
-use crate::hir_analyses::relational::fault_lower::splice::{binding, call_fid, idx_binding};
-use crate::hir_analyses::relational::fault_lower::write::BoundedWrite;
-use crate::hir_analyses::relational::fault_lower::{Binding, LenGuard, Lower};
-use crate::hir_analyses::relational::terms::{Place, Term};
-use crate::hir_analyses::relational::{interface, MAX_HOPS};
-
-/// The upper-bound target a recognised bounded accessor checks its index
-/// against — the `(class, length-field, index width)` triple both the read
-/// ([`BoundedRead`]) and the write ([`BoundedWrite`]) carry. Grouped so the two
-/// same-typed `u32`s (`field`, `index_bits`) cannot be transposed at a call.
-#[derive(Clone, Copy)]
-pub(super) struct BoundSpec {
-    pub(super) class: axle_hir::TypeId,
-    /// The length field `F` the guard bounds against (`idx < self.<F>`).
-    pub(super) field: u32,
-    /// Bit-width of the index parameter (`TP` of the width gate).
-    pub(super) index_bits: u32,
-}
-
-impl BoundedRead {
-    pub(super) fn bound(&self) -> BoundSpec {
-        BoundSpec {
-            class: self.class,
-            field: self.bound_field,
-            index_bits: self.index_bits,
-        }
-    }
-}
-
-impl BoundedWrite {
-    pub(super) fn bound(&self) -> BoundSpec {
-        BoundSpec {
-            class: self.class,
-            field: self.bound_field,
-            index_bits: self.index_bits,
-        }
-    }
-}
+use super::lower::{Binding, LenGuard, Lower};
+use super::recognise::BoundSpec;
+use super::splice::{binding, idx_binding};
+use crate::hir_analyses::relational::dataflow::read_solved::BRIDGED_INDEX_POSITION;
+use crate::hir_analyses::relational::domain::decompose::peel_widening_int_cast;
+use crate::hir_analyses::relational::domain::terms::{Place, Term};
+use crate::hir_analyses::relational::interproc::interface;
 
 impl Lower<'_> {
     /// `true` when a dominating length-guard plus a proven non-negativity fully
@@ -67,34 +36,42 @@ impl Lower<'_> {
     /// `TP`). The lower bound is a proven-non-negative index local.
     pub(super) fn discharged(
         &self,
-        call_node: axle_hir::HirNodeId,
+        call_node: HirNodeId,
         recv: &HirExpr,
         idx: &HirExpr,
         bound: &BoundSpec,
         guards: &[LenGuard],
     ) -> bool {
-        // The relational dataflow proved `0 <= idx < recv.size()` here (a
-        // loop-carried invariant / caller precondition the syntactic walk cannot
-        // reach). `recv.size()` is the size accessor's field — the same length the
-        // guard path proves against — so this is a complete upper+lower proof.
-        if self.dataflow_discharged.contains(&call_node) {
+        if self.bridged_by_dataflow(call_node, bound) {
             return true;
         }
-        let (Some(idx_b), Some(recv_b)) = (idx_binding(idx), binding(recv)) else {
+        let (Some(index), Some(receiver)) = (idx_binding(idx), binding(recv)) else {
             return false;
         };
         let upper = guards.iter().any(|g| {
-            g.idx == idx_b
-                && g.recv == recv_b
+            g.idx == index
+                && g.recv == receiver
                 && g.class == bound.class
-                && g.field == bound.field
+                && g.field == bound.length_field
                 && bound.index_bits >= g.len_bits
         });
-        let lower = match idx_b {
-            Binding::Local(l) => self.nonneg.contains(&LocalId::new(l)),
+        upper && self.proven_non_negative(index)
+    }
+
+    /// The relational dataflow proved `0 <= idx < recv.size()` at this call (a
+    /// loop-carried invariant / caller precondition the syntactic walk cannot
+    /// reach). `recv.size()` is the size accessor's field — the same length the
+    /// guard path proves against — so this is a complete upper+lower proof.
+    fn bridged_by_dataflow(&self, call_node: HirNodeId, bound: &BoundSpec) -> bool {
+        bound.index_param == BRIDGED_INDEX_POSITION
+            && self.program.dataflow_discharged.contains(&call_node)
+    }
+
+    fn proven_non_negative(&self, index: Binding) -> bool {
+        match index {
+            Binding::Local(local) => self.nonneg.contains(&local),
             Binding::Param(_) => false,
-        };
-        upper && lower
+        }
     }
 
     /// The length-guard a local `idx < Param(size_param)` composes into, when
@@ -108,8 +85,8 @@ impl Lower<'_> {
     /// dataflow proved the bound some other way. The receiver is whichever
     /// parameter the store relates to; the first match wins, and any match is
     /// equally sound (each is a proven bound).
-    fn entry_len_guard(&self, idx: Binding, size_param: u32) -> Option<LenGuard> {
-        let size_key = interface::canonical_key(Term::Param(size_param))?;
+    fn entry_len_guard(&self, idx: Binding, size_param: ParamId) -> Option<LenGuard> {
+        let size_key = interface::canonical_key(Term::Param(size_param.0))?;
         self.recv_meta
             .iter()
             .enumerate()
@@ -117,10 +94,10 @@ impl Lower<'_> {
                 let meta = (*meta)?;
                 let cs_key =
                     interface::canonical_key(Term::ContainerSize(Place::Param(recv_pos as u32)))?;
-                let proven = query_diff(self.entry, size_key, cs_key, MAX_HOPS) <= 0;
+                let proven = query_diff(self.entry, size_key, cs_key, limits::REL_MAX_HOPS) <= 0;
                 proven.then_some(LenGuard {
                     idx,
-                    recv: Binding::Param(recv_pos as u32),
+                    recv: Binding::Param(ParamId::new(recv_pos as u32)),
                     class: meta.class,
                     field: meta.field,
                     len_bits: meta.len_bits,
@@ -134,38 +111,35 @@ impl Lower<'_> {
         let HirExprKind::CmpBinary(b) = &cond.kind else {
             return None;
         };
-        let (idx_e, call_e) = if b.op == CmpOp::Less {
-            (&b.lhs, &b.rhs)
-        } else if b.op == CmpOp::Greater {
-            (&b.rhs, &b.lhs)
-        } else {
-            return None;
+        let (idx_e, call_e) = match b.op {
+            CmpOp::Less => (&b.lhs, &b.rhs),
+            CmpOp::Greater => (&b.rhs, &b.lhs),
+            _ => return None,
         };
         let idx = binding(idx_e)?;
+        let bound_e = peel_widening_int_cast(call_e);
         // Interprocedural: `idx < Param(size_param)` with the entry-fact
         // `size_param <= Param(recv_param).size()` gives the strict
         // `idx < recv.size()` (the local guard supplies strictness, the entry-fact
         // the receiver bound), so synthesise the length-guard on `recv_param`.
-        if let Some(Binding::Param(n)) = binding(peel_cast(call_e)) {
-            if let Some(g) = self.entry_len_guard(idx, n) {
-                return Some(g);
+        if let Some(Binding::Param(size_param)) = binding(bound_e) {
+            if let Some(guard) = self.entry_len_guard(idx, size_param) {
+                return Some(guard);
             }
         }
         // Direct: `recv.<lenAccessor>() [as WT]` — a widening cast on the length
         // call (`list.size() as i64`) is transparent: it changes neither the
-        // receiver binding nor the field, so peel it before matching.
-        let HirExprKind::Call(c) = &peel_cast(call_e).kind else {
+        // receiver binding nor the field, so it was peeled above.
+        let HirExprKind::Call(c) = &bound_e.kind else {
             return None;
         };
-        let fid = call_fid(c, self.table)?;
-        let recv = binding(c.args.first()?)?;
-        let ((class, field), acc) = self.lengths.iter().find(|(_, acc)| acc.fid == fid)?;
+        let accessor = self.program.lengths.get(&self.program.table.callee(c)?)?;
         Some(LenGuard {
             idx,
-            recv,
-            class: *class,
-            field: *field,
-            len_bits: acc.len_bits,
+            recv: binding(c.args.first()?)?,
+            class: accessor.class,
+            field: accessor.field,
+            len_bits: accessor.len_bits,
         })
     }
 }

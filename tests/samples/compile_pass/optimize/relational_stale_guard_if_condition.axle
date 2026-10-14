@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 42
+// A guard an `if` header establishes must not reach its arm when the header
+// itself mutates the container. `i < list.size()` holds as the outer condition is
+// tested, but the inner condition calls `shrink`, which clears `list`; by the
+// time the arm's `get` runs the length is 0, so the snapshot bound is stale. The
+// access must keep its check: `get(0)` on the now-empty list returns null and the
+// `?? 42` supplies 42. Were the arm handed the header guard untouched, the read
+// would retarget to a raw `list.data[0]` and return the pre-clear element (5).
+// The exact exit code is the tripwire: 42 leaves the check, 5 leaks the guard.
+use std::collections::ArrayList;
+
+fn shrink(list : ArrayList<i64>) : bool {
+    list.clear();
+    return true;
+}
+
+fn main() : i32 {
+    let list : ArrayList<i64> = new ArrayList<i64>();
+    list.add(5);
+    let i : i64 = 0;
+    if (i < (list.size() as i64)) {
+        if (shrink(list)) {
+            let v : i64 = list.get(i as i32) ?? 42;
+            return v as i32;
+        }
+    }
+    return 99;
+}

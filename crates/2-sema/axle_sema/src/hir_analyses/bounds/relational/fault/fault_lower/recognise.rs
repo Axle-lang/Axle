@@ -2,52 +2,74 @@
 //! reads it through.
 //!
 //! The predicates (`oob_guard_shape`, `non_fault_return`, `length_return`) are
-//! pure — they answer what a body looks like and mutate nothing. They are
-//! consumed once, by
-//! [`crate::hir_analyses::relational::accessor_stamp`], which records the answer
-//! on the function.
+//! pure — they answer what a body looks like and mutate nothing.
+//! `oob_guard_shape` and `non_fault_return` are consumed by
+//! [`crate::hir_analyses::relational::interproc::accessor_stamp`], which records
+//! the answer on the function; `length_return` is consumed by that stamp *and* by
+//! [`crate::hir_analyses::relational::interproc::size_effect`], so both read one
+//! recognition of a container's size getter.
 //!
-//! What remains here are the two indexes the retarget needs — by function, and
-//! by `(class, field)` — built from the stamped shape plus the type facts
-//! already on the node (the index parameter's width, the element's scalarity).
-//! Those are derived at the point of use rather than stamped: duplicating a fact
-//! the node already carries is what reopens a drift channel.
+//! What remains here is the bounded-accessor index the retarget needs — built
+//! from the stamped shape plus the type facts already on the node (the index
+//! parameter's width, the element's scalarity), derived at the point of use
+//! rather than stamped: duplicating a fact the node already carries is what
+//! reopens a drift channel. The length-accessor index is the shared recognition
+//! in [`crate::hir_analyses::relational::interproc::size_effect`], re-exported
+//! here so the retarget names it `LenAccessor`.
 
 use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    CastKind, CmpOp, FunctionId, HirAccessor, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt,
-    HirStmtKind, LogicOp, TypeId,
+    CmpOp, FunctionId, HirAccessor, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt,
+    HirStmtKind, LogicOp, ParamId, TypeId,
 };
 
-use crate::hir_analyses::relational::ty_facts::int_bits;
+use crate::hir_analyses::relational::domain::decompose::{peel_widening_int_cast, self_field};
+use crate::hir_analyses::relational::domain::ty_facts::int_bits;
 
-/// A recognised *bounded read* accessor — faults `null` on an out-of-range
-/// index, else returns `self.<data>[index]`.
-#[derive(Clone)]
-pub(super) struct BoundedRead {
+/// The upper-bound target a recognised bounded accessor checks its index
+/// against — the `(class, length field, index width, index position)` group the
+/// read ([`BoundedRead`]) and the write ([`super::write::BoundedWrite`]) both
+/// carry. Grouped so the same-typed `u32`s cannot be transposed at a call.
+#[derive(Clone, Copy)]
+pub(super) struct BoundSpec {
     pub(super) class: TypeId,
-    /// Parameter position of the index argument (call `args[param]`).
-    pub(super) param: usize,
     /// The length field `F` the guard bounds against (`index >= self.<F>`).
-    pub(super) bound_field: u32,
-    /// The non-fault return expression (`self.<data>[index as i64]`), spliced in
-    /// at the call site with the actuals substituted.
-    pub(super) happy_path: HirExpr,
-    /// The element type is an ownership-free scalar (the retarget gate).
-    pub(super) elem_scalar: bool,
+    pub(super) length_field: u32,
     /// Bit-width of the accessor's index parameter type (the `TP` in
     /// `index: TP`). The retarget substitutes `i as TP` for the index; the width
     /// gate (`index_bits >= len_bits`) proves that cast lossless, so the spliced
     /// `data[(i as TP) as i64]` reads the very slot the guard bounded.
     pub(super) index_bits: u32,
+    /// Parameter position of the index argument (call `args[index_param]`). The
+    /// dataflow bridge proves its bound about the call's second argument only, so
+    /// it is trusted only when this is that position.
+    pub(super) index_param: usize,
+}
+
+/// A recognised *bounded read* accessor — faults `null` on an out-of-range
+/// index, else returns `self.<data>[index]`.
+#[derive(Clone)]
+pub(super) struct BoundedRead {
+    pub(super) bound: BoundSpec,
+    /// The non-fault return expression (`self.<data>[index as i64]`), spliced in
+    /// at the call site with the actuals substituted.
+    pub(super) happy_path: HirExpr,
+    /// The element type is an ownership-free scalar (the retarget gate).
+    pub(super) elem_scalar: bool,
 }
 
 /// Index the program's stamped bounded-read accessors by function.
 pub(super) fn bounded_reads(program: &HirProgram) -> HashMap<FunctionId, BoundedRead> {
     let mut out = HashMap::new();
     for f in program.iter_user_functions() {
+        // A bounded accessor reads `self.<F>` — a receiver-less function (a free
+        // fn, or a `static fn` whose first parameter is an ordinary argument) has
+        // no `self`, and reading its `Param(0)` as one would bound the wrong value.
+        if f.receiver_param().is_none() {
+            continue;
+        }
         let Some(class) = f.kind.class() else {
             continue;
         };
@@ -59,23 +81,26 @@ pub(super) fn bounded_reads(program: &HirProgram) -> HashMap<FunctionId, Bounded
         else {
             continue;
         };
-        let param = *index_param as usize;
+        let index_param = *index_param as usize;
         // A non-integer index parameter (no width) is never dischargeable —
         // reject rather than risk an unproven truncation.
-        let Some(index_bits) = f.params.get(param).and_then(|p| int_bits(&p.ty)) else {
+        let Some(index_bits) = f.params.get(index_param).and_then(|p| int_bits(&p.ty)) else {
             continue;
         };
-        // The slot's `NullableWrap` is not the value: the payload is.
-        let happy = peel_nullable_wrap(happy_path);
+        // The slot's `NullableWrap` is not the value: the payload is. A numeric
+        // narrowing stays, since the scalarity gate must still see it.
+        let happy = happy_path.peel_nullable_wrap();
         out.insert(
             f.id,
             BoundedRead {
-                class,
-                param,
-                bound_field: *bound_field,
+                bound: BoundSpec {
+                    class,
+                    length_field: *bound_field,
+                    index_bits,
+                    index_param,
+                },
                 elem_scalar: happy.ty.is_value_primitive(),
                 happy_path: happy.clone(),
-                index_bits,
             },
         );
     }
@@ -84,7 +109,7 @@ pub(super) fn bounded_reads(program: &HirProgram) -> HashMap<FunctionId, Bounded
 
 /// `(param, F)` when `guard` is `index < 0 || (index as i64) >= self.<F>` — the
 /// canonical bounded-read fault. `index` is a parameter; `F` a self field.
-pub(crate) fn oob_guard_shape(guard: &HirExpr) -> Option<(usize, u32)> {
+pub(crate) fn oob_guard_shape(guard: &HirExpr, recv: Option<ParamId>) -> Option<(usize, u32)> {
     let HirExprKind::LogicBinary(b) = &guard.kind else {
         return None;
     };
@@ -92,21 +117,21 @@ pub(crate) fn oob_guard_shape(guard: &HirExpr) -> Option<(usize, u32)> {
         return None;
     }
     // `index >= self.<F>` on one side (the upper bound), `index < 0` on the other.
-    let (p1, f) = upper_bound(&b.lhs).or_else(|| upper_bound(&b.rhs))?;
+    let (p1, f) = upper_bound(&b.lhs, recv).or_else(|| upper_bound(&b.rhs, recv))?;
     let p2 = lower_zero(&b.lhs).or_else(|| lower_zero(&b.rhs))?;
     (p1 == p2).then_some((p1, f))
 }
 
 /// `(param, F)` for `(param [as i64]) >= self.<F>`.
-fn upper_bound(e: &HirExpr) -> Option<(usize, u32)> {
+fn upper_bound(e: &HirExpr, recv: Option<ParamId>) -> Option<(usize, u32)> {
     let HirExprKind::CmpBinary(b) = &e.kind else {
         return None;
     };
     if !matches!(b.op, CmpOp::GreaterEq) {
         return None;
     }
-    let p = param_pos(peel_cast(&b.lhs))?;
-    let f = self_field(&b.rhs)?;
+    let p = param_pos(peel_widening_int_cast(&b.lhs))?;
+    let f = self_field(&b.rhs, recv)?;
     Some((p, f))
 }
 
@@ -118,63 +143,43 @@ fn lower_zero(e: &HirExpr) -> Option<usize> {
     if !matches!(b.op, CmpOp::Less) {
         return None;
     }
-    let p = param_pos(peel_cast(&b.lhs))?;
+    let p = param_pos(peel_widening_int_cast(&b.lhs))?;
     matches!(&b.rhs.kind, HirExprKind::IntLiteral(0)).then_some(p)
 }
 
-/// A recognised *length accessor* — `return self.<F>` — with the id needed to
-/// resolve a guard's `recv.len()` call and the bit-width of its return type
-/// (`len_bits`, the `TS` in the truncation-freeness width gate).
-#[derive(Clone, Copy)]
-pub(super) struct LenAccessor {
-    pub(super) fid: FunctionId,
-    pub(super) len_bits: u32,
-}
+// The length-accessor index is the shared recognition in the size-effect module,
+// keyed by `FunctionId`; re-exported here so the retarget names it `LenAccessor`.
+pub(super) use crate::hir_analyses::relational::interproc::size_effect::{
+    length_accessors, LengthAccessor as LenAccessor,
+};
 
-/// A class → the fields some `return self.<F>` length accessor exposes, keyed
-/// `(class, F) -> LenAccessor`.
-pub(super) fn length_accessor_fields(program: &HirProgram) -> HashMap<(TypeId, u32), LenAccessor> {
-    let mut out = HashMap::new();
-    for f in program.iter_user_functions() {
-        let Some(class) = f.kind.class() else {
-            continue;
-        };
-        let Some(HirAccessor::Length { field }) = &f.accessor else {
-            continue;
-        };
-        // A non-integer length return can never bound an index — skip it.
-        let Some(len_bits) = int_bits(&f.return_type) else {
-            continue;
-        };
-        out.insert(
-            (class, *field),
-            LenAccessor {
-                fid: f.id,
-                len_bits,
-            },
-        );
-    }
-    out
-}
-
-/// The field `F` when `body` is a single `return self.<F> [as T]`.
-pub(crate) fn length_return(body: &HirBlock) -> Option<u32> {
+/// The field `F` when `body` is exactly `return self.<F> [as T]` and nothing else.
+///
+/// A body with any other statement is not a pure getter: the extra statement may
+/// shrink the container (`if (dirty) { self.rebuild(); } return self.len;`), and a
+/// length accessor is the one call that does not invalidate a guard.
+///
+/// Every cast around the field is peeled, narrowing ones included. A length is a
+/// non-negative count: narrowing it keeps the value, shrinks it or turns it
+/// negative, and a bound that is smaller or negative never admits an index the
+/// full count would refuse. The consumer's width gate (`index_bits >= len_bits`)
+/// is stated on the accessor's declared return type.
+pub(crate) fn length_return(body: &HirBlock, recv: Option<ParamId>) -> Option<u32> {
     let ret = sole_return(body)?;
-    self_field(peel_cast(ret))
+    self_field(ret.peel_casts(), recv)
 }
 
-/// The single trailing `return` value of `body`.
+/// The value of a body that consists of that one return and nothing more: either
+/// the block result alone, or a lone `return <e>` statement.
 fn sole_return(body: &HirBlock) -> Option<&HirExpr> {
-    if let Some(r) = &body.result {
-        return Some(r);
+    match (body.stmts.as_slice(), body.result.as_deref()) {
+        ([], Some(result)) => Some(result),
+        ([only], None) => match &only.kind {
+            HirStmtKind::Return(Some(e)) => Some(e),
+            _ => None,
+        },
+        _ => None,
     }
-    body.stmts.iter().find_map(|s| {
-        if let HirStmtKind::Return(Some(e)) = &s.kind {
-            Some(e)
-        } else {
-            None
-        }
-    })
 }
 
 /// The non-fault return value of a bounded read — the single, **unconditional**
@@ -183,11 +188,9 @@ fn sole_return(body: &HirBlock) -> Option<&HirExpr> {
 /// returns, or a `return` nested inside an `if` / loop) and any tail that binds a
 /// local the spliced expression reads.
 ///
-/// The strictness is soundness, not taste: the earlier walk returned the *first*
-/// `return` found anywhere in the tail — so a conditional `if (i == 0) { return
-/// self.header; }` before the real trailing `return self.data[i]` was spliced
-/// **unconditionally**, silently returning the wrong element; and a tail-local in
-/// the spliced expression would dangle at the call site (no binding to resolve).
+/// The strictness is soundness: the splice is unconditional, so a conditional
+/// early `return` found first would be returned for every index, and a
+/// tail-local in the spliced expression would dangle at the call site.
 pub(crate) fn non_fault_return(body: &HirBlock) -> Option<HirExpr> {
     // Everything after the guard (`stmts[0]`) is the happy path.
     let tail = body.stmts.get(1..)?;
@@ -215,20 +218,22 @@ fn tail_return(tail: &[HirStmt], result: Option<&HirExpr>) -> Option<HirExpr> {
 /// `true` when `e`'s subtree reads a `Local` — a binding local to the accessor
 /// body, which has no meaning once the expression is spliced at a call site.
 pub(super) fn mentions_local(e: &HirExpr) -> bool {
-    struct W(bool);
-    impl HirVisit for W {
+    struct LocalReader {
+        found: bool,
+    }
+    impl HirVisit for LocalReader {
         fn visit_expr(&mut self, e: &HirExpr) {
             if matches!(&e.kind, HirExprKind::Local(_)) {
-                self.0 = true;
+                self.found = true;
             }
-            if !self.0 {
+            if !self.found {
                 walk_hir_expr(self, e);
             }
         }
     }
-    let mut w = W(false);
-    w.visit_expr(e);
-    w.0
+    let mut reader = LocalReader { found: false };
+    reader.visit_expr(e);
+    reader.found
 }
 
 fn param_pos(e: &HirExpr) -> Option<usize> {
@@ -239,40 +244,12 @@ fn param_pos(e: &HirExpr) -> Option<usize> {
     }
 }
 
-pub(super) fn self_field(e: &HirExpr) -> Option<u32> {
-    if let HirExprKind::Field(fa) = &e.kind {
-        is_self(&fa.receiver).then_some(fa.index)
-    } else {
-        None
-    }
-}
-
-fn is_self(e: &HirExpr) -> bool {
-    matches!(&e.kind, HirExprKind::SelfExpr) || matches!(&e.kind, HirExprKind::Param(p) if p.0 == 0)
-}
-
-/// Strip the `NullableWrap` the accessor's return slot introduced, so the
-/// payload — the thing whose scalarity the gate asks about — is what the caller
-/// gets. A numeric narrowing is **not** stripped: the gate must still see it.
-fn peel_nullable_wrap(e: &HirExpr) -> &HirExpr {
-    match &e.kind {
-        HirExprKind::Cast(c) if c.kind == CastKind::NullableWrap => peel_nullable_wrap(&c.expr),
-        _ => e,
-    }
-}
-
-pub(super) fn peel_cast(e: &HirExpr) -> &HirExpr {
-    if let HirExprKind::Cast(c) = &e.kind {
-        peel_cast(&c.expr)
-    } else {
-        e
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirIfStmt, HirNodeId, HirStmt, HirType, LocalId, ParamId};
+    use axle_hir::{
+        HirBlock, HirFieldExpr, HirIfStmt, HirNodeId, HirStmt, HirType, LocalId, ParamId,
+    };
 
     use super::*;
 
@@ -291,10 +268,9 @@ mod tests {
         )
     }
 
-    /// A branchy tail — `if (cond) { return A } return B` — must be rejected. The
-    /// earlier walk spliced the FIRST return found (`A`, the *conditional* one),
-    /// silently returning the wrong element for every index. Reddens without the
-    /// strict single-unconditional-tail rule.
+    /// A branchy tail — `if (cond) { return A } return B` — must be rejected:
+    /// splicing the conditional `A` unconditionally returns the wrong element for
+    /// every index. Reddens without the strict single-unconditional-tail rule.
     #[test]
     fn test_non_fault_return_rejects_a_conditional_early_return() {
         let inner = HirStmt::new(
@@ -339,6 +315,34 @@ mod tests {
             non_fault_return(&body).is_none(),
             "a happy path reading a tail-local would dangle when spliced"
         );
+    }
+
+    fn self_len() -> HirExpr {
+        node(HirExprKind::Field(HirFieldExpr::new(
+            Box::new(node(HirExprKind::SelfExpr)),
+            2,
+            TypeId::new(1),
+        )))
+    }
+
+    /// `if (dirty) { self.rebuild(); } return self.len;` is not a length getter:
+    /// the extra statement may shrink the container, and a recognised getter is
+    /// the one call that keeps every guard alive. Reddens when the first
+    /// top-level `return` is accepted regardless of what precedes it.
+    #[test]
+    fn test_length_return_rejects_a_body_with_a_statement_before_the_return() {
+        let body = HirBlock::new(vec![guard_placeholder(), ret(self_len())], Span::dummy());
+        assert!(length_return(&body, Some(ParamId::new(0))).is_none());
+    }
+
+    /// The pure getter, as a lone `return` or as the block result, is recognised.
+    #[test]
+    fn test_length_return_accepts_a_lone_return_and_a_block_result() {
+        let lone = HirBlock::new(vec![ret(self_len())], Span::dummy());
+        assert_eq!(length_return(&lone, Some(ParamId::new(0))), Some(2));
+        let mut result_only = HirBlock::new(vec![], Span::dummy());
+        result_only.result = Some(Box::new(self_len()));
+        assert_eq!(length_return(&result_only, Some(ParamId::new(0))), Some(2));
     }
 
     /// The straight-line accessor shape — a single unconditional `return <expr>`
