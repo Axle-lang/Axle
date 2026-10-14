@@ -38,6 +38,41 @@ pub enum Blocker {
     NoRecognisedLengthAccessor,
     /// A call between the guard and the access forgets what the guard proved.
     CallBarrierForgetsTerm,
+    /// A dominating guard exists on the access's own array but over a
+    /// **different index variable**, so its proven bound says nothing about the
+    /// index this access uses.
+    DominatingIndexVariableDiffers,
+    /// A dominating guard on the same array and index variable covers a
+    /// **smaller** index offset, so its bound does not reach this access's.
+    DominatingOffsetTooNarrow,
+    /// The access's own index offset is negative, so its **lower** bound is not
+    /// established and no dominating guard can discharge it.
+    IndexOffsetNegative,
+    /// The only dominating access on the same array and index variable carries
+    /// no guard of its own — it was elided or written unchecked — so there is no
+    /// predicate for this access to stand behind.
+    DominatingGuardWasElided,
+    /// A dominating guard exists but on a **different array**, so the length it
+    /// proved is not the length this access indexes.
+    DominatingGuardOnAnotherArray,
+    /// The body holds a construct the structured dominance walk does not model —
+    /// a `try` / `throw` / `defer`, a C-style loop, a cleanup — so no block
+    /// dominance can be established and no guard may be elided.
+    ControlFlowNotModelled,
+
+    // ── the conditional-fault family ──────────────────────────────────────
+    /// The `??` left operand is not a call, so there is no accessor whose fault
+    /// guard could be opened in its place.
+    CoalesceOperandNotACall,
+    /// The callee is not a recognised bounded-read accessor, so it has no guard
+    /// or happy path to splice into the `??`.
+    CalleeIsNotABoundedRead,
+    /// The accessor call carries no receiver actual, so there is nothing to
+    /// substitute for `self` in the opened guard.
+    AccessorCallHasNoReceiver,
+    /// The accessor's fault guard is not the `index < 0 || index >= length`
+    /// shape the opening splices, so there is no in-range condition to build.
+    AccessorGuardNotTheExpectedShape,
 
     // ── the divisor family ────────────────────────────────────────────────
     /// The divisor is not a literal, so no strength reduction applies.
@@ -75,6 +110,17 @@ pub enum Blocker {
     /// The program is open-world at this point (an unresolved callee), so no
     /// closed-set join is available.
     OpenWorld,
+    /// The callee's call sites cannot all be listed from the program text — a
+    /// function value, an override, a trait slot, or a body the walk cannot
+    /// read — so the recorded sites are a strict subset of the real callers.
+    CalleeEscapesEnumeration,
+    /// The callee is a C-exported symbol, callable by code this compilation does
+    /// not contain, so no walk of the program lists its callers.
+    CalleeIsExported,
+    /// A caller's body is not one the solve records — a control-flow shape the
+    /// builder refuses, an async frame, a carried generic body, or a lambda
+    /// body — so its calls are missing from the list an entry fact rests on.
+    CallerNotRecorded,
 
     // ── the inlining family ───────────────────────────────────────────────
     /// The body, once every unconditionally-inlined callee is folded in,
@@ -244,6 +290,38 @@ impl Blocker {
             Blocker::CallBarrierForgetsTerm => {
                 "move the access above the call, or give the callee a size effect"
             }
+            Blocker::DominatingIndexVariableDiffers => {
+                "index both accesses with the same variable, or guard this one directly"
+            }
+            Blocker::DominatingOffsetTooNarrow => {
+                "place the wider access first, or guard this index directly"
+            }
+            Blocker::IndexOffsetNegative => {
+                "give the index a provably non-negative offset, or guard this access directly"
+            }
+            Blocker::DominatingGuardWasElided => {
+                "guard the dominating access, or guard this one directly"
+            }
+            Blocker::DominatingGuardOnAnotherArray => {
+                "guard this access on the array it indexes"
+            }
+            Blocker::ControlFlowNotModelled => {
+                "keep the access out of a `try` / `throw` / `defer` or an unmodelled loop, \
+                 or accept the per-access guard"
+            }
+            Blocker::CoalesceOperandNotACall => {
+                "apply `??` directly to the accessor call whose fault it handles"
+            }
+            Blocker::CalleeIsNotABoundedRead => {
+                "call a container accessor recognised as a bounded read, whose out-of-range \
+                 path is a single guarded element read"
+            }
+            Blocker::AccessorCallHasNoReceiver => {
+                "call the accessor on a receiver — the opening substitutes it for `self`"
+            }
+            Blocker::AccessorGuardNotTheExpectedShape => {
+                "shape the accessor's fault guard as `index < 0 || index >= length`"
+            }
             Blocker::DivisorNotLiteral => {
                 "make the divisor a literal, or accept the runtime division"
             }
@@ -262,6 +340,15 @@ impl Blocker {
             }
             Blocker::CandidateOverBudget => "reduce the candidate count, or raise the budget",
             Blocker::OpenWorld => "resolve the callee, or accept the conservative join",
+            Blocker::CalleeEscapesEnumeration => {
+                "call the callee only by a direct name the walk can list, from a body it can read"
+            }
+            Blocker::CalleeIsExported => {
+                "drop the C export, or accept that no entry fact may be concluded"
+            }
+            Blocker::CallerNotRecorded => {
+                "make every caller a body the solve records — no lambda, no unmodelled control flow"
+            }
             Blocker::BodyTooLarge => "shrink the body, or mark the function `inline` to ask anyway",
             Blocker::CalleeIsNotAFactory => {
                 "reduce the body to a single `return new T(...)` over pure arguments"
