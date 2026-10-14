@@ -61,6 +61,25 @@ impl AtomicOperation {
     }
 }
 
+/// How strongly one atomic method orders the memory around its access.
+///
+/// Narrower than the back end's vocabulary on purpose: only the orderings a
+/// stdlib method names are representable, and a variant a method's operation
+/// refuses (a release load, an acquire store) is excluded by the symbol table
+/// rather than by a check at the emission site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum AtomicOrdering {
+    /// Acquire and release, plus one total order across every such access —
+    /// what a method that states no ordering of its own carries.
+    SequentiallyConsistent,
+    /// A load that sees everything the matching release store wrote before it.
+    Acquire,
+    /// A store that publishes everything the thread wrote before it.
+    Release,
+    /// A read-modify-write that both observes and publishes.
+    AcquireRelease,
+}
+
 /// A direct-to-hardware-atomic lowering for one stdlib atomic method.
 ///
 /// Stamped by sema on the method's `extern "C"` stub; the criterion is the
@@ -71,6 +90,8 @@ pub struct AtomicLowering {
     pub cell: AtomicCell,
     /// What the method does to it.
     pub operation: AtomicOperation,
+    /// How strongly the access orders the memory around it.
+    pub ordering: AtomicOrdering,
 }
 
 impl AtomicLowering {
@@ -81,27 +102,43 @@ impl AtomicLowering {
         use AtomicOperation::{
             AddDelta, CompareExchange, Decrement, Exchange, Increment, Load, Store,
         };
-        let (cell, operation) = match symbol {
-            atomic_symbol::I32_GET => (I32, Load),
-            atomic_symbol::I32_SET => (I32, Store),
-            atomic_symbol::I32_INCREMENT_AND_GET => (I32, Increment),
-            atomic_symbol::I32_DECREMENT_AND_GET => (I32, Decrement),
-            atomic_symbol::I32_ADD_AND_GET => (I32, AddDelta),
-            atomic_symbol::I32_COMPARE_AND_SET => (I32, CompareExchange),
-            atomic_symbol::I32_SWAP => (I32, Exchange),
-            atomic_symbol::I64_GET => (I64, Load),
-            atomic_symbol::I64_SET => (I64, Store),
-            atomic_symbol::I64_INCREMENT_AND_GET => (I64, Increment),
-            atomic_symbol::I64_DECREMENT_AND_GET => (I64, Decrement),
-            atomic_symbol::I64_ADD_AND_GET => (I64, AddDelta),
-            atomic_symbol::I64_COMPARE_AND_SET => (I64, CompareExchange),
-            atomic_symbol::I64_SWAP => (I64, Exchange),
-            atomic_symbol::BOOLEAN_GET => (Flag, Load),
-            atomic_symbol::BOOLEAN_SET => (Flag, Store),
-            atomic_symbol::BOOLEAN_COMPARE_AND_SET => (Flag, CompareExchange),
+        use AtomicOrdering::{Acquire, AcquireRelease, Release, SequentiallyConsistent as SeqCst};
+        let (cell, operation, ordering) = match symbol {
+            atomic_symbol::I32_GET => (I32, Load, SeqCst),
+            atomic_symbol::I32_SET => (I32, Store, SeqCst),
+            atomic_symbol::I32_INCREMENT_AND_GET => (I32, Increment, SeqCst),
+            atomic_symbol::I32_DECREMENT_AND_GET => (I32, Decrement, SeqCst),
+            atomic_symbol::I32_ADD_AND_GET => (I32, AddDelta, SeqCst),
+            atomic_symbol::I32_COMPARE_AND_SET => (I32, CompareExchange, SeqCst),
+            atomic_symbol::I32_SWAP => (I32, Exchange, SeqCst),
+            atomic_symbol::I32_GET_ACQUIRE => (I32, Load, Acquire),
+            atomic_symbol::I32_SET_RELEASE => (I32, Store, Release),
+            atomic_symbol::I32_COMPARE_AND_SET_ACQ_REL => (I32, CompareExchange, AcquireRelease),
+            atomic_symbol::I64_GET => (I64, Load, SeqCst),
+            atomic_symbol::I64_SET => (I64, Store, SeqCst),
+            atomic_symbol::I64_INCREMENT_AND_GET => (I64, Increment, SeqCst),
+            atomic_symbol::I64_DECREMENT_AND_GET => (I64, Decrement, SeqCst),
+            atomic_symbol::I64_ADD_AND_GET => (I64, AddDelta, SeqCst),
+            atomic_symbol::I64_COMPARE_AND_SET => (I64, CompareExchange, SeqCst),
+            atomic_symbol::I64_SWAP => (I64, Exchange, SeqCst),
+            atomic_symbol::I64_GET_ACQUIRE => (I64, Load, Acquire),
+            atomic_symbol::I64_SET_RELEASE => (I64, Store, Release),
+            atomic_symbol::I64_COMPARE_AND_SET_ACQ_REL => (I64, CompareExchange, AcquireRelease),
+            atomic_symbol::BOOLEAN_GET => (Flag, Load, SeqCst),
+            atomic_symbol::BOOLEAN_SET => (Flag, Store, SeqCst),
+            atomic_symbol::BOOLEAN_COMPARE_AND_SET => (Flag, CompareExchange, SeqCst),
+            atomic_symbol::BOOLEAN_GET_ACQUIRE => (Flag, Load, Acquire),
+            atomic_symbol::BOOLEAN_SET_RELEASE => (Flag, Store, Release),
+            atomic_symbol::BOOLEAN_COMPARE_AND_SET_ACQ_REL => {
+                (Flag, CompareExchange, AcquireRelease)
+            }
             _ => return None,
         };
-        Some(Self { cell, operation })
+        Some(Self {
+            cell,
+            operation,
+            ordering,
+        })
     }
 }
 
@@ -116,6 +153,7 @@ mod tests {
             Some(AtomicLowering {
                 cell: AtomicCell::I64,
                 operation: AtomicOperation::AddDelta,
+                ordering: AtomicOrdering::SequentiallyConsistent,
             })
         );
         assert_eq!(
@@ -123,8 +161,57 @@ mod tests {
             Some(AtomicLowering {
                 cell: AtomicCell::Flag,
                 operation: AtomicOperation::CompareExchange,
+                ordering: AtomicOrdering::SequentiallyConsistent,
             })
         );
+    }
+
+    #[test]
+    fn test_for_symbol_ordering_variants_carry_their_ordering() {
+        let ordering_of =
+            |symbol| AtomicLowering::for_symbol(symbol).map(|l| (l.operation, l.ordering));
+        assert_eq!(
+            ordering_of(atomic_symbol::I32_GET_ACQUIRE),
+            Some((AtomicOperation::Load, AtomicOrdering::Acquire))
+        );
+        assert_eq!(
+            ordering_of(atomic_symbol::I64_SET_RELEASE),
+            Some((AtomicOperation::Store, AtomicOrdering::Release))
+        );
+        assert_eq!(
+            ordering_of(atomic_symbol::BOOLEAN_COMPARE_AND_SET_ACQ_REL),
+            Some((
+                AtomicOperation::CompareExchange,
+                AtomicOrdering::AcquireRelease
+            ))
+        );
+        assert_eq!(
+            ordering_of(atomic_symbol::I32_GET),
+            Some((
+                AtomicOperation::Load,
+                AtomicOrdering::SequentiallyConsistent
+            ))
+        );
+    }
+
+    #[test]
+    fn test_for_symbol_never_pairs_a_load_with_release_or_a_store_with_acquire() {
+        for symbol in [
+            atomic_symbol::I32_GET_ACQUIRE,
+            atomic_symbol::I32_SET_RELEASE,
+            atomic_symbol::I64_GET_ACQUIRE,
+            atomic_symbol::I64_SET_RELEASE,
+            atomic_symbol::BOOLEAN_GET_ACQUIRE,
+            atomic_symbol::BOOLEAN_SET_RELEASE,
+        ] {
+            let lowering = AtomicLowering::for_symbol(symbol).expect("a table symbol");
+            let consistent = matches!(
+                (lowering.operation, lowering.ordering),
+                (AtomicOperation::Load, AtomicOrdering::Acquire)
+                    | (AtomicOperation::Store, AtomicOrdering::Release)
+            );
+            assert!(consistent, "{symbol}");
+        }
     }
 
     #[test]

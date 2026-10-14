@@ -5,7 +5,7 @@
 //! an access reached through one promises nothing — neither the alias class
 //! (`axle_codegen`'s `!tbaa`, whose tree is flat, so two leaves are always
 //! told they are disjoint) nor the natural alignment of an address the program
-//! computed as a byte offset.
+//! computed as a byte offset — unless sema proved it.
 //!
 //! The verdict is an [`AccessBytes`] stamped on every field and index access,
 //! read and write, by `axle_sema::hir_analyses::access_bytes`; codegen reads
@@ -13,12 +13,82 @@
 //! the miscompile this rule exists for, and it takes only one of the two
 //! halves to be wrong.
 //!
+//! The one thing a raw access may still state is an alignment *proven* for its
+//! address ([`ProvenAlign`]): a computed address is aligned when the buffer it
+//! is an offset into is and the offset is a multiple of the alignment, and sema
+//! can see both for an allocation made in the same function. That claim is a
+//! fact about the address, not about the bytes' type, so it rides on
+//! [`AccessBytes::ReinterpretedAligned`] and leaves the alias class and the
+//! value range unstated.
+//!
 //! Which way conservative runs: towards **stating nothing**, which is why that
 //! is the default a node carries until the analysis stamps it. A false
 //! `Reinterpreted` costs an optimisation on one access; a false `Declared` is
-//! a store the optimiser may drop.
+//! a store the optimiser may drop, and an overstated [`ProvenAlign`] is a
+//! misaligned access the optimiser is entitled to assume away.
+
+use axle_common::limits;
 
 use super::HirLValue;
+
+/// An alignment, in bytes, that sema proved for the address of one raw access.
+///
+/// Alignment 1 is not a variant: it is what every address has, and an access
+/// that proves nothing carries [`AccessBytes::Reinterpreted`] instead. The
+/// largest variant is the alignment the `malloc`-family tiers guarantee
+/// (`axle_common::limits::ALLOCATION_ALIGN`), which is as far as any proof can
+/// reach because no source of alignment sema can see is wider. The arena bump
+/// is not one of those tiers: it aligns to each object's own ABI alignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ProvenAlign {
+    /// A multiple of 2 bytes.
+    Two,
+    /// A multiple of 4 bytes.
+    Four,
+    /// A multiple of 8 bytes.
+    Eight,
+    /// A multiple of 16 bytes.
+    Sixteen,
+}
+
+const _: () = assert!(ProvenAlign::Sixteen.bytes() == limits::ALLOCATION_ALIGN);
+
+impl ProvenAlign {
+    /// The alignment in bytes — the table [`Self::exponent`] derives from.
+    pub const fn bytes(self) -> u32 {
+        match self {
+            ProvenAlign::Two => 2,
+            ProvenAlign::Four => 4,
+            ProvenAlign::Eight => 8,
+            ProvenAlign::Sixteen => 16,
+        }
+    }
+
+    /// The alignment as a power of two: the alignment is `2^exponent` bytes.
+    ///
+    /// Derived from [`Self::bytes`] rather than tabled beside it: the value is a
+    /// power of two by construction, so its exponent is the trailing-zero count,
+    /// and a second table would be a second place to change per variant.
+    pub const fn exponent(self) -> u32 {
+        self.bytes().trailing_zeros()
+    }
+
+    /// The claim for an alignment of `bytes`, or `None` when it is 1 (every
+    /// address) or not one this type can state.
+    ///
+    /// The inverse of [`Self::bytes`] and left as its own `match`: deriving it
+    /// would mean enumerating the four variants a second time to search them,
+    /// trading a table that cannot silently lose a value for a list that can.
+    pub const fn from_bytes(bytes: u32) -> Option<ProvenAlign> {
+        match bytes {
+            2 => Some(ProvenAlign::Two),
+            4 => Some(ProvenAlign::Four),
+            8 => Some(ProvenAlign::Eight),
+            16 => Some(ProvenAlign::Sixteen),
+            _ => None,
+        }
+    }
+}
 
 /// What an access may claim about the bytes it touches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -30,6 +100,21 @@ pub enum AccessBytes {
     /// another type: the access states nothing about them.
     #[default]
     Reinterpreted,
+    /// As [`Self::Reinterpreted`], and the address is proven to be a multiple
+    /// of the carried alignment. Nothing else is claimed: no alias tag, no
+    /// value range, no definedness.
+    ReinterpretedAligned(ProvenAlign),
+}
+
+impl AccessBytes {
+    /// Whether the bytes were reached through a raw pointer, whatever is
+    /// proven about the address.
+    pub fn is_reinterpreted(self) -> bool {
+        match self {
+            AccessBytes::Declared => false,
+            AccessBytes::Reinterpreted | AccessBytes::ReinterpretedAligned(_) => true,
+        }
+    }
 }
 
 impl HirLValue {

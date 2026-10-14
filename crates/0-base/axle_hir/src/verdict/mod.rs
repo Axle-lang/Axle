@@ -65,5 +65,5 @@ pub use div::{DivFacts, DivGuard};
 pub use escape::AllocEscape;
 pub use last_drop::LastDrop;
 pub use monitor::MonitorExclusion;
-pub use range::ProvenRange;
+pub use range::{AnnouncedRange, ProvenRange};
 pub use rethrow::Rethrow;

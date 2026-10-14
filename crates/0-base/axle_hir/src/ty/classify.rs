@@ -15,7 +15,7 @@ use std::iter;
 use axle_common::IntKind;
 
 use super::HirType;
-use crate::expr::ScalarSignedness;
+use crate::expr::{ProvenAlign, ScalarSignedness};
 use crate::ids::TypeId;
 use crate::ty::ArraySize;
 
@@ -992,6 +992,66 @@ impl HirType {
             | HirType::Error => false,
         }
     }
+
+    /// The alignment, in bytes, of the address a loaded value of this type
+    /// holds — what `!align` may state on that load — or `None` when the
+    /// type's pointers promise nothing beyond their pointee's own alignment.
+    ///
+    /// The alignment is a [`ProvenAlign`], the same carrier a raw access uses
+    /// for the alignment sema proved for its address: the value is a power of
+    /// two bounded by the allocation alignment, and a bare `u32` would admit
+    /// widths no allocator guarantees.
+    ///
+    /// `!align` is a claim about the address the loaded pointer *holds*, not
+    /// about the slot it was read from. Only a `Shared` handle earns it: the
+    /// payload follows a header in a block the shared allocator aligns to
+    /// `axle_common::limits::ALLOCATION_ALIGN`, so the handle is a multiple of it
+    /// whatever the payload type asks for. Every other pointer kind can address
+    /// storage placed at its own ABI alignment only: an arena object is
+    /// bump-placed at its class alignment, an inlined child sits at an offset
+    /// inside its parent, a stack object is an alloca, and a string handle may
+    /// address a literal or a foreign buffer.
+    ///
+    /// A `T | null` over a pointer inherits the inner decision (null satisfies
+    /// any alignment); over a value it is a tagged aggregate, on which the
+    /// verifier rejects `!align`.
+    pub fn loaded_pointer_alignment(&self) -> Option<ProvenAlign> {
+        match self {
+            HirType::HeapShared(_) => Some(ProvenAlign::Sixteen),
+            HirType::Nullable(inner) if !inner.is_tagged_nullable_inner() => {
+                inner.loaded_pointer_alignment()
+            }
+            HirType::Nullable(_)
+            | HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::HeapOwned(_)
+            | HirType::HeapWeak(_)
+            | HirType::ArenaRef(..)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Tuple(_)
+            | HirType::Array { .. }
+            | HirType::User(_)
+            | HirType::Vec { .. }
+            | HirType::Function(_)
+            | HirType::Range(_)
+            | HirType::Future(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => None,
+        }
+    }
 }
 
 /// Recursive questions about what a type *contains* — the ones a walk
@@ -1253,6 +1313,29 @@ mod tests {
     /// The E0729 gate and codegen's `abi64_encoding_of` both read this
     /// predicate; the corpus exercises the admitted half end to end, so the
     /// refusal half is the one pinned here.
+    #[test]
+    fn test_loaded_pointer_alignment_only_a_shared_handle_states_one() {
+        let shared = HirType::HeapShared(Box::new(HirType::I32));
+        assert_eq!(
+            shared.loaded_pointer_alignment(),
+            Some(ProvenAlign::Sixteen)
+        );
+        assert_eq!(
+            HirType::Nullable(Box::new(shared)).loaded_pointer_alignment(),
+            Some(ProvenAlign::Sixteen),
+            "null satisfies any alignment, so a nullable handle inherits it"
+        );
+        assert_eq!(
+            HirType::HeapOwned(Box::new(HirType::I32)).loaded_pointer_alignment(),
+            None
+        );
+        assert_eq!(
+            HirType::Nullable(Box::new(HirType::I32)).loaded_pointer_alignment(),
+            None,
+            "a nullable value is a tagged aggregate"
+        );
+    }
+
     #[test]
     fn is_handle_portable_admits_the_round_trip_set_and_refuses_the_rest() {
         for ty in [

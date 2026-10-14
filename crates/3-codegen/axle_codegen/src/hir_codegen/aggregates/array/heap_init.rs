@@ -117,5 +117,11 @@ fn fill_from_constant_run<'ctx>(
     let size = cg
         .ir()
         .const_exact(cg.types().int(IntBits::B64), i128::from(byte_len))?;
-    cg.memcpy_buffer(buffer_ptr, align.bytes(), global.address(), align.bytes(), size)
+    cg.memcpy_buffer(
+        buffer_ptr,
+        align.bytes(),
+        global.address(),
+        align.bytes(),
+        size,
+    )
 }

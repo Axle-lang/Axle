@@ -128,4 +128,16 @@ pub enum Reason {
     /// The allocation is typed as the `Shared<T[]>` handle that holds it, so its
     /// block comes from the shared tier, whose count releases it.
     SharedHandleHoldsTheArray,
+
+    // ── loop unrolling: which rule chose the directive ────────────────────
+    /// A source annotation (`@unroll` / `@vectorize`) fixed the directive; no
+    /// heuristic was consulted.
+    SourceAnnotationDecides,
+    /// The loop is the main loop `auto_vectorize` emitted: one vector op per
+    /// iteration, so the iteration chain is latency-bound and interleaving
+    /// several iterations hides it.
+    VectorMainLoopLatencyBound,
+    /// The body is small and call-free and reads through an index the loop does
+    /// not walk in step, so overlapping iterations overlaps the cache misses.
+    GatherBodyLatencyBound,
 }

@@ -343,6 +343,13 @@ impl AliasTag {
         match bytes {
             AccessBytes::Declared => AliasTag::FromType,
             AccessBytes::Reinterpreted => AliasTag::None,
+            // The proven alignment is a fact about the *address*, not about the
+            // bytes: a raw access may still read them under another type, which
+            // is exactly what makes the tag false, and alignment says nothing
+            // about aliasing — two accesses of different types can both be
+            // aligned and still overlap. So this states no alias class either;
+            // the alignment decides the load/store door, never the tag.
+            AccessBytes::ReinterpretedAligned(_) => AliasTag::None,
         }
     }
 

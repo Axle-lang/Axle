@@ -109,7 +109,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         tail_call_sites,
         nonneg_values,
         fn_return_bounds,
-        assume_suppressed,
         discharged_faults,
         class_invariants,
         call_interface_facts,
@@ -179,7 +178,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(tail_call_sites, h);
     unordered(nonneg_values, h);
     unordered(fn_return_bounds, h);
-    unordered(assume_suppressed, h);
     unordered(class_invariants, h);
     unordered(call_interface_facts, h);
 

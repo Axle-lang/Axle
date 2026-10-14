@@ -18,28 +18,40 @@
 //! # Where it may lift, and where it declines
 //!
 //! It hoists only when the call **is** the statement's whole expression (a bare
-//! expression statement, a `let` initialiser, a `return` operand), and only the
-//! arguments that own something. A lifted argument lands ahead of every
-//! predecessor left behind, so one is lifted only while every argument before it is
-//! [`is_inert`] — a storage read or a constant; the first predecessor that can act
-//! closes the door for the rest. Anywhere else it declines and leaks, which is the
-//! safe direction: reordering a conditional or an operand past an unproved side
+//! expression statement, a `let` initialiser, a `return` operand, a block's
+//! value), and only the arguments that own something. A lifted argument lands
+//! ahead of every predecessor left behind, so one is lifted only while every
+//! argument before it is inert ([`is_inert`]): a storage read or a constant. The
+//! first predecessor that can act closes the door for the rest.
+//!
+//! The receiver's handle and an indirect call's callee expression are evaluated
+//! with the call and obey the same rule: a handle read out of an index or a call
+//! pins the order. Anywhere else the pass declines and leaks, which is the safe
+//! direction: reordering a conditional or an operand past an unproved side
 //! effect would be a miscompile, while a leak is a missed optimisation.
+//!
+//! The receiver of a method on a `Shared<T>` is a payload cast over the handle
+//! (`make().getVox(1)` reads `make() as Store`). The cast is a lent view and
+//! names nothing; when the handle under it is an unbound rvalue it is the
+//! handle that is named, so its count is given back at scope exit. A handle
+//! that is already a name keeps its one owner. Only argument 0 of a method call
+//! is looked through; a field read on an unbound call result (`make().n`) is not
+//! an argument position and stays unnamed.
+//!
+//! The temp is given the argument's own type and span, so the release filed
+//! against it has the same shape the analysis files for a `let`-bound value —
+//! the point is naming, not changing what the teardown does.
 //!
 //! Entry: a row of the blocking-checks schedule, before `drop_insertion` (whose
 //! vocabulary it widens) and after `ownership`.
-//!
-//! The temp is given the argument's own type and span, so the release filed against
-//! it has the same shape the analysis files for a `let`-bound value — the point is
-//! naming, not changing what the teardown does.
 
 use std::mem;
 
 use axle_common::lang::Mutability;
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
-    ArraySize, CastKind, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, NodeIdAllocator,
+    naming, ArraySize, CastKind, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirProgram,
+    HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeIdAllocator,
 };
 
 use crate::hir_passes::LocalMinter;
@@ -59,20 +71,49 @@ pub(crate) fn run(program: &mut HirProgram) {
     program.restore_node_id_allocator(ids);
 }
 
+/// What the pass does with one argument of a root call.
+enum Lift {
+    /// The argument owes a release and now has a name: the declaration to place
+    /// ahead of the statement.
+    Named(Box<HirStmt>),
+    /// Nothing to name, and the argument is inert, so a later argument may still
+    /// be lifted past it.
+    Passed,
+    /// Nothing to name, and the argument can act. A lifted argument lands ahead
+    /// of every predecessor left behind, which is unobservable only while those
+    /// predecessors are inert, so the door closes on the arguments after this
+    /// one. Closing it leaks, the trade this pass takes where it declines.
+    Closes,
+}
+
 struct Binder<'a> {
     minter: &'a mut LocalMinter,
     ids: &'a mut NodeIdAllocator,
 }
 
 impl Binder<'_> {
-    /// The arguments of the root expression, with what owns them. A `new T(…)`
-    /// hands its arguments the way a call does, and a strong `Shared` rvalue
-    /// handed to a constructor is owed a release for the same reason one handed
-    /// to a function is: the constructor stores it and raises its count, and
-    /// nothing else names the caller's own end.
+    /// The arguments of the root expression, with what owns them.
+    ///
+    /// A `new T(…)` hands its arguments the way a call does, and a strong
+    /// `Shared` rvalue handed to a constructor is owed a release for the same
+    /// reason one handed to a function is: the constructor stores it and raises
+    /// its count, and nothing else names the caller's own end.
     fn root_args(expr: &mut HirExpr) -> Option<(&mut Vec<HirExpr>, ArgsOwner)> {
         match &mut expr.kind {
-            HirExprKind::Call(c) => Some((&mut c.args, ArgsOwner::Call)),
+            HirExprKind::Call(c) => {
+                let owner = match c.target {
+                    HirCallTarget::Method { .. } | HirCallTarget::TraitMethod { .. } => {
+                        ArgsOwner::Method
+                    }
+                    HirCallTarget::Function(_)
+                    | HirCallTarget::Builtin(_)
+                    | HirCallTarget::Constructor(_)
+                    | HirCallTarget::VectorBuiltin { .. }
+                    | HirCallTarget::Indirect(_)
+                    | HirCallTarget::Import(_) => ArgsOwner::Call,
+                };
+                Some((&mut c.args, owner))
+            }
             HirExprKind::StackAlloc(a)
             | HirExprKind::HeapAlloc(a)
             | HirExprKind::SharedAlloc(a) => Some((&mut a.args, ArgsOwner::Constructor)),
@@ -80,56 +121,8 @@ impl Binder<'_> {
         }
     }
 
-    /// Replace each owned rvalue argument of `call` with a read of a fresh
-    /// local, returning the declarations to place ahead of the statement.
-    fn bind_args(&mut self, call: &mut HirExpr) -> Vec<HirStmt> {
-        let Some((args, owner)) = Self::root_args(call) else {
-            return Vec::new();
-        };
-        let mut decls = Vec::new();
-        for arg in args.iter_mut() {
-            if !needs_a_name(arg, owner) {
-                // Lifting a *subset* of the arguments is not lifting them "in
-                // order": a hoisted one lands ahead of every predecessor left
-                // behind, unobservable only while those predecessors are inert.
-                // The first one that can act closes the door on the rest —
-                // closing it leaks, the trade this pass takes where it declines.
-                if !is_inert(arg) {
-                    break;
-                }
-                continue;
-            }
-            let span = arg.span;
-            let ty = arg.ty.clone();
-            let local = self
-                .minter
-                .fresh(|id| format!("own$arg${}", id.0), ty.clone(), span);
-            let init = mem::replace(
-                arg,
-                HirExpr::new(
-                    self.ids.fresh(),
-                    span,
-                    ty.clone(),
-                    HirExprKind::Local(local),
-                ),
-            );
-            decls.push(HirStmt::new(
-                HirStmtKind::VariableDecl(HirVariableDecl {
-                    local,
-                    name: format!("own$arg${}", local.0),
-                    ty,
-                    init: Some(init),
-                    mutability: Mutability::Mutable,
-                }),
-                span,
-            ));
-        }
-        decls
-    }
-
     /// The argument-bearing expression a statement *is*, when it is one — the
-    /// only position this pass hoists out of. See the module docs for why the
-    /// nested positions decline.
+    /// only position this pass hoists out of.
     fn root_with_args(stmt: &mut HirStmt) -> Option<&mut HirExpr> {
         let e = match &mut stmt.kind {
             HirStmtKind::Expression(e) => e,
@@ -139,49 +132,131 @@ impl Binder<'_> {
         };
         Self::root_args(e).is_some().then_some(e)
     }
+
+    /// Whether `call` is an indirect call whose callee expression can act. It is
+    /// evaluated with the call, after whatever is lifted ahead of it.
+    fn has_acting_callee(call: &HirExpr) -> bool {
+        match &call.kind {
+            HirExprKind::Call(c) => match &c.target {
+                HirCallTarget::Indirect(callee) => !callee.is_binding_place(),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Replace each owned rvalue argument of `call` with a read of a fresh
+    /// local, returning the declarations to place ahead of the statement.
+    fn bind_args(&mut self, call: &mut HirExpr) -> Vec<HirStmt> {
+        if Self::has_acting_callee(call) {
+            return Vec::new();
+        }
+        let Some((args, owner)) = Self::root_args(call) else {
+            return Vec::new();
+        };
+        let mut decls = Vec::new();
+        for (index, arg) in args.iter_mut().enumerate() {
+            match self.lift_argument(arg, owner, index) {
+                Lift::Named(decl) => decls.push(*decl),
+                Lift::Passed => {}
+                Lift::Closes => break,
+            }
+        }
+        decls
+    }
+
+    /// Decide `arg`, argument number `index` of a call owned by `owner`.
+    fn lift_argument(&mut self, arg: &mut HirExpr, owner: ArgsOwner, index: usize) -> Lift {
+        let is_receiver = owner == ArgsOwner::Method && index == 0;
+        if let Some(handle) = Self::payload_handle(arg).filter(|_| is_receiver) {
+            return self.lift_receiver_handle(handle);
+        }
+        if owner.owes_release_for(arg) {
+            Lift::Named(Box::new(self.bind_to_temp(arg, naming::own_argument_temp)))
+        } else if is_inert(arg) {
+            Lift::Passed
+        } else {
+            Lift::Closes
+        }
+    }
+
+    /// The handle under a payload cast, when `arg` is one.
+    fn payload_handle(arg: &mut HirExpr) -> Option<&mut HirExpr> {
+        match &mut arg.kind {
+            HirExprKind::Cast(cast) if is_payload_cast(cast.kind) => Some(&mut cast.expr),
+            _ => None,
+        }
+    }
+
+    /// The receiver of a method on a `Shared<T>` is the handle seen as its
+    /// payload. The payload is the lent view; the handle underneath is the value
+    /// that owns a count, and an unbound call result there has no name to release
+    /// it under. It is the first argument, so naming it overtakes nothing; a
+    /// handle read that can throw (`slots[i].m(make())`) is still evaluated after
+    /// what is lifted, so it closes the door.
+    fn lift_receiver_handle(&mut self, handle: &mut HirExpr) -> Lift {
+        if ArgsOwner::Call.owes_release_for(handle) {
+            Lift::Named(Box::new(
+                self.bind_to_temp(handle, naming::own_argument_temp),
+            ))
+        } else if handle.is_binding_place() {
+            Lift::Passed
+        } else {
+            Lift::Closes
+        }
+    }
+
+    /// Swap `expr` for a read of a fresh local named by `name_of`, and return the
+    /// declaration that initialises the local with the original value.
+    fn bind_to_temp(&mut self, expr: &mut HirExpr, name_of: fn(LocalId) -> String) -> HirStmt {
+        let span = expr.span;
+        let ty = expr.ty.clone();
+        let local = self.minter.fresh(name_of, ty.clone(), span);
+        let read = HirExpr::new(
+            self.ids.fresh(),
+            span,
+            ty.clone(),
+            HirExprKind::Local(local),
+        );
+        let init = mem::replace(expr, read);
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local,
+                name: name_of(local),
+                ty,
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            span,
+        )
+    }
+
+    /// A call in the block's **value position** is a root call too, and the
+    /// statements its arguments need have nowhere to go: the tail is
+    /// materialised into a binding, which gives the declarations a place and
+    /// keeps the block's value the same expression. A `Unit` tail is declined
+    /// (the leak this pass takes where it cannot place a name): it has no value
+    /// to bind, and a `Unit` local is a slot nothing reads.
+    fn materialise_tail(&mut self, block: &mut HirBlock) {
+        let Some(tail) = block.result.as_deref_mut() else {
+            return;
+        };
+        if Self::root_args(tail).is_none() || tail.ty == HirType::Unit {
+            return;
+        }
+        let decls = self.bind_args(tail);
+        if decls.is_empty() {
+            return;
+        }
+        let value = self.bind_to_temp(tail, naming::own_tail_temp);
+        block.stmts.extend(decls);
+        block.stmts.push(value);
+    }
 }
 
 impl HirStmtRewrite for Binder<'_> {
     fn rewrite_block(&mut self, block: &mut HirBlock) {
-        // A call in the block's **value position** is a root call too, and the
-        // statements its arguments need have nowhere to go — so the tail is
-        // materialised into a binding, which both gives the decls a place and
-        // keeps the block's value the same expression. A `Unit` tail is declined
-        // (the leak this pass takes where it cannot place a name): it has no
-        // value to bind, and a `Unit` local is a slot nothing reads.
-        if let Some(boxed) = block.result.as_mut() {
-            let result: &mut HirExpr = boxed.as_mut();
-            if Binder::root_args(result).is_some() && result.ty != HirType::Unit {
-                let decls = self.bind_args(result);
-                if !decls.is_empty() {
-                    let span = result.span;
-                    let ty = result.ty.clone();
-                    let local =
-                        self.minter
-                            .fresh(|id| format!("own$tail${}", id.0), ty.clone(), span);
-                    let value = mem::replace(
-                        result,
-                        HirExpr::new(
-                            self.ids.fresh(),
-                            span,
-                            ty.clone(),
-                            HirExprKind::Local(local),
-                        ),
-                    );
-                    block.stmts.extend(decls);
-                    block.stmts.push(HirStmt::new(
-                        HirStmtKind::VariableDecl(HirVariableDecl {
-                            local,
-                            name: format!("own$tail${}", local.0),
-                            ty,
-                            init: Some(value),
-                            mutability: Mutability::Mutable,
-                        }),
-                        span,
-                    ));
-                }
-            }
-        }
+        self.materialise_tail(block);
         walk_block_rewrite(self, block);
     }
 
@@ -206,17 +281,13 @@ impl HirStmtRewrite for Binder<'_> {
 /// conservative is the leak that was already there.
 ///
 /// A hoisted argument becomes a `Local` read, so hoisting one keeps the prefix
-/// inert and a run of owned arguments lifts whole.
+/// inert and a run of owned arguments lifts whole. A payload projection adds
+/// nothing to its operand: it is as inert as the handle it reads, so a method on
+/// a `Shared` receiver that is a plain name does not close the door on its own
+/// arguments, while one read out of an index or a call does.
 fn is_inert(e: &HirExpr) -> bool {
-    // A payload projection reads the handle and yields the object. It writes,
-    // allocates, calls and throws nothing — which is what the exclusion list
-    // below is made of, and the reason a method on a `Shared` receiver (whose
-    // receiver is such a cast) must not close the door on its own arguments.
     if let HirExprKind::Cast(c) = &e.kind {
-        return matches!(
-            c.kind,
-            CastKind::SharedPayload | CastKind::SharedArrayPayload
-        );
+        return is_payload_cast(c.kind) && c.expr.is_binding_place();
     }
     matches!(
         e.kind,
@@ -233,44 +304,6 @@ fn is_inert(e: &HirExpr) -> bool {
     )
 }
 
-/// `true` for an argument that owns a reference the caller owes a release for,
-/// and has no name to file it under.
-///
-/// Two halves, and both are necessary. The **type** must be one whose count the
-/// caller holds: an owning allocation `drop_insertion` reclaims by naming it,
-/// and a strong `Shared`, whose discipline is exactly-*balanced* — a balance
-/// needs both ends named, and an rvalue handed straight to a **co-owning**
-/// callee is the case that proves it: the container inc's what it stores, so the
-/// caller's count is left with no owner, the count never returns to zero, and
-/// the element is never destructed. Naming the temp balances both — a borrowing
-/// callee leaves the temp's count to its scope exit, a co-owning one has already
-/// raised it.
-///
-/// And the expression must not already have an owner: [`is_already_named`] for
-/// the names and views, and a value **assigned somewhere** is owned by that
-/// destination — `depth(self.a = new shared Node(1))` stores a count into a
-/// field, and naming the store's value again would file a second release for it.
-///
-/// The **receiver** settles the rest. A function may borrow, so an owning rvalue
-/// outlives the call and its temporary owes the release; a constructor stores
-/// what it is handed, so an owning allocation is the object's from that point.
-/// Only the balanced discipline still owes the caller an end there, which is why
-/// the `Constructor` arm is `Shared`-only — [`ArgsOwner`] carries the argument.
-fn needs_a_name(arg: &HirExpr, owner: ArgsOwner) -> bool {
-    let owned = matches!(
-        arg.ty,
-        HirType::Array {
-            size: ArraySize::Dynamic,
-            ..
-        } | HirType::HeapOwned(_)
-            | HirType::HeapShared(_)
-    );
-    if !owned || is_already_named(arg) {
-        return false;
-    }
-    owner == ArgsOwner::Call || matches!(arg.ty, HirType::HeapShared(_))
-}
-
 /// What receives the arguments an expression carries, which decides whether an
 /// owning rvalue handed there still owes its caller a release.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -278,11 +311,61 @@ enum ArgsOwner {
     /// A function or method. It may only borrow what it is handed, so an owning
     /// rvalue outlives the call and its temporary owes the release.
     Call,
+    /// A method. Owns like [`Self::Call`], and additionally its first argument
+    /// is the receiver: a `Shared<T>` handle seen as its payload, whose
+    /// underlying handle is named when it is an unbound rvalue.
+    Method,
     /// A `new T(…)`. A constructor stores what it is handed, so an owning
     /// allocation is the object's from that point and a temporary named for it
     /// would be released a second time — by the temp, then by the field's own
     /// teardown.
     Constructor,
+}
+
+impl ArgsOwner {
+    /// `true` for an argument that owns a reference the caller owes a release
+    /// for, and has no name to file it under.
+    ///
+    /// Two halves, and both are necessary. The **type** must be one whose count
+    /// the caller holds: an owning allocation `drop_insertion` reclaims by naming
+    /// it, and a strong `Shared`, whose discipline is exactly-*balanced* — a
+    /// balance needs both ends named, and an rvalue handed straight to a
+    /// **co-owning** callee is the case that proves it: the container inc's what
+    /// it stores, so the caller's count is left with no owner, the count never
+    /// returns to zero, and the element is never destructed. Naming the temp
+    /// balances both — a borrowing callee leaves the temp's count to its scope
+    /// exit, a co-owning one has already raised it.
+    ///
+    /// And the expression must not already have an owner: [`has_an_owner`] for
+    /// the names and views, and a value **assigned somewhere** is owned by that
+    /// destination — `depth(self.a = new shared Node(1))` stores a count into a
+    /// field, and naming the store's value again would file a second release for
+    /// it.
+    ///
+    /// The **receiver** settles the rest. A function may borrow, so an owning
+    /// rvalue outlives the call and its temporary owes the release; a constructor
+    /// stores what it is handed, so an owning allocation is the object's from that
+    /// point. Only the balanced discipline still owes the caller an end there,
+    /// which is why the `Constructor` arm is `Shared`-only.
+    fn owes_release_for(self, arg: &HirExpr) -> bool {
+        let owned = matches!(
+            arg.ty,
+            HirType::Array {
+                size: ArraySize::Dynamic,
+                ..
+            } | HirType::HeapOwned(_)
+                | HirType::HeapShared(_)
+        );
+        if !owned || has_an_owner(arg) {
+            return false;
+        }
+        self != ArgsOwner::Constructor || matches!(arg.ty, HirType::HeapShared(_))
+    }
+}
+
+/// Whether a cast projects a `Shared<T>` handle to its payload.
+fn is_payload_cast(kind: CastKind) -> bool {
+    matches!(kind, CastKind::SharedPayload | CastKind::SharedArrayPayload)
 }
 
 /// Whether the expression's value already has an owner — a place the program
@@ -294,12 +377,9 @@ enum ArgsOwner {
 /// `Assign`'s value belongs to its lvalue, and that store is what files the
 /// acquisition. Naming any of them again would file a second release for one
 /// value.
-fn is_already_named(e: &HirExpr) -> bool {
+fn has_an_owner(e: &HirExpr) -> bool {
     match &e.kind {
-        HirExprKind::Cast(c) => matches!(
-            c.kind,
-            CastKind::SharedPayload | CastKind::SharedArrayPayload
-        ),
+        HirExprKind::Cast(c) => is_payload_cast(c.kind),
         kind => matches!(
             kind,
             HirExprKind::Local(_)
@@ -349,48 +429,36 @@ mod tests {
 
     /// A call result in argument position owns an allocation and has no name.
     #[test]
-    fn test_needs_a_name_accepts_an_owned_call_result() {
-        assert!(needs_a_name(
-            &a_call(Vec::new(), owned_ty()),
-            ArgsOwner::Call
-        ));
+    fn test_owes_release_accepts_an_owned_call_result() {
+        assert!(ArgsOwner::Call.owes_release_for(&a_call(Vec::new(), owned_ty())));
 
         // A constructor takes possession of an owning allocation, so naming the
         // temporary would file a second release for it. A strong `Shared` is the
         // exception: the count the constructor raised is the caller's to give
         // back, which is what makes a `new T(new shared U())` balanced.
         let shared_ty = HirType::HeapShared(Box::new(HirType::User(TypeId::new(1))));
-        assert!(needs_a_name(
-            &a_call(Vec::new(), shared_ty),
-            ArgsOwner::Constructor
-        ));
-        assert!(!needs_a_name(
-            &a_call(Vec::new(), owned_ty()),
-            ArgsOwner::Constructor
-        ));
+        assert!(ArgsOwner::Constructor.owes_release_for(&a_call(Vec::new(), shared_ty)));
+        assert!(!ArgsOwner::Constructor.owes_release_for(&a_call(Vec::new(), owned_ty())));
     }
 
     /// The half that keeps it from naming everything: a bare local already is
     /// a name, and a second one would give the storage a second releaser.
     #[test]
-    fn test_needs_a_name_refuses_a_value_that_already_has_one() {
+    fn test_owes_release_refuses_a_value_that_already_has_one() {
         for named in [
             HirExprKind::Local(LocalId::new(0)),
             HirExprKind::Param(ParamId::new(0)),
             HirExprKind::SelfExpr,
         ] {
-            assert!(!needs_a_name(&node(named, owned_ty()), ArgsOwner::Call));
+            assert!(!ArgsOwner::Call.owes_release_for(&node(named, owned_ty())));
         }
     }
 
     /// And the other half: an unowned type is not this pass's business, name
     /// or no name.
     #[test]
-    fn test_needs_a_name_refuses_an_unowned_type() {
-        assert!(!needs_a_name(
-            &a_call(Vec::new(), HirType::I64),
-            ArgsOwner::Call
-        ));
+    fn test_owes_release_refuses_an_unowned_type() {
+        assert!(!ArgsOwner::Call.owes_release_for(&a_call(Vec::new(), HirType::I64)));
     }
 
     // ── the order rule ───────────────────────────────────────────────────
@@ -433,7 +501,7 @@ mod tests {
     /// A field read names storage its container owns. Naming it again would
     /// file a release beside the container's teardown.
     #[test]
-    fn test_needs_a_name_refuses_a_field_projection() {
+    fn test_owes_release_refuses_a_field_projection() {
         let field = node(
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(node(HirExprKind::SelfExpr, HirType::I64)),
@@ -442,6 +510,141 @@ mod tests {
             )),
             owned_ty(),
         );
-        assert!(!needs_a_name(&field, ArgsOwner::Call));
+        assert!(!ArgsOwner::Call.owes_release_for(&field));
+    }
+
+    // ── the receiver position ────────────────────────────────────────────
+
+    fn shared_ty() -> HirType {
+        HirType::HeapShared(Box::new(HirType::User(TypeId::new(1))))
+    }
+
+    /// `handle as Store`: the payload view a method on a `Shared<Store>` takes.
+    fn payload_of(handle: HirExpr) -> HirExpr {
+        node(
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                expr: Box::new(handle),
+                to: HirType::User(TypeId::new(1)),
+                kind: CastKind::SharedPayload,
+                narrowing_fit: Default::default(),
+                signedness: Default::default(),
+            }),
+            HirType::User(TypeId::new(1)),
+        )
+    }
+
+    fn a_method_call(target: HirCallTarget, receiver: HirExpr) -> HirExpr {
+        node(
+            HirExprKind::Call(HirCallExpr {
+                target,
+                args: vec![receiver, node(HirExprKind::IntLiteral(1), HirType::I32)],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+            HirType::I32,
+        )
+    }
+
+    fn method_target() -> HirCallTarget {
+        HirCallTarget::Method {
+            class: TypeId::new(1),
+            method: axle_hir::MethodId::new(0),
+        }
+    }
+
+    fn bind(call: &mut HirExpr) -> Vec<HirStmt> {
+        let mut minter = LocalMinter::from_seed(10);
+        let mut ids = NodeIdAllocator::new(100);
+        Binder {
+            minter: &mut minter,
+            ids: &mut ids,
+        }
+        .bind_args(call)
+    }
+
+    /// `make().getVox(1)`: the handle under the receiver's payload cast is an
+    /// unbound call result, so it is named and the cast now projects the name.
+    #[test]
+    fn test_bind_args_names_the_handle_under_a_method_receiver() {
+        let make = a_call(Vec::new(), shared_ty());
+        let mut call = a_method_call(method_target(), payload_of(make));
+        let decls = bind(&mut call);
+        assert_eq!(decls.len(), 1);
+        let HirExprKind::Call(c) = &call.kind else {
+            panic!("the root stays a call");
+        };
+        let HirExprKind::Cast(cast) = &c.args[0].kind else {
+            panic!("the receiver stays a payload cast");
+        };
+        assert!(matches!(cast.expr.kind, HirExprKind::Local(_)));
+    }
+
+    fn indexed_handle() -> HirExpr {
+        node(
+            HirExprKind::Index(axle_hir::HirIndexExpr {
+                receiver: Box::new(node(HirExprKind::Local(LocalId::new(0)), owned_ty())),
+                idx: Box::new(node(HirExprKind::Local(LocalId::new(1)), HirType::I64)),
+                idx_signedness: Default::default(),
+                check: Default::default(),
+                len_source: Default::default(),
+                bytes: AccessBytes::default(),
+            }),
+            shared_ty(),
+        )
+    }
+
+    /// `slots[i].m(make())`: the receiver read can throw, so lifting `make()`
+    /// ahead of it would run the allocation first.
+    #[test]
+    fn test_bind_args_declines_past_a_receiver_that_can_throw() {
+        let mut call = a_method_call(method_target(), payload_of(indexed_handle()));
+        call = match call.kind {
+            HirExprKind::Call(mut c) => {
+                c.args[1] = a_call(Vec::new(), shared_ty());
+                node(HirExprKind::Call(c), HirType::I32)
+            }
+            other => node(other, HirType::I32),
+        };
+        assert!(bind(&mut call).is_empty());
+    }
+
+    /// A payload view is exactly as inert as the handle under it.
+    #[test]
+    fn test_is_inert_follows_the_payload_cast_operand() {
+        let named = payload_of(node(HirExprKind::Local(LocalId::new(0)), shared_ty()));
+        assert!(is_inert(&named));
+        assert!(!is_inert(&payload_of(indexed_handle())));
+        assert!(!is_inert(&payload_of(a_call(Vec::new(), shared_ty()))));
+    }
+
+    /// An indirect call whose callee expression is a call pins the order.
+    #[test]
+    fn test_bind_args_declines_when_the_indirect_callee_can_act() {
+        let callee = a_call(Vec::new(), HirType::I64);
+        let mut call = a_method_call(
+            HirCallTarget::Indirect(Box::new(callee)),
+            a_call(Vec::new(), owned_ty()),
+        );
+        assert!(bind(&mut call).is_empty());
+    }
+
+    /// A receiver whose handle is already a local keeps its one owner.
+    #[test]
+    fn test_bind_args_leaves_a_named_receiver_handle_alone() {
+        let named = node(HirExprKind::Local(LocalId::new(0)), shared_ty());
+        let mut call = a_method_call(method_target(), payload_of(named));
+        assert!(bind(&mut call).is_empty());
+    }
+
+    /// Only a method's first argument is a receiver; the same cast handed to a
+    /// plain function is a lent view whose handle someone else holds.
+    #[test]
+    fn test_bind_args_does_not_look_under_a_function_argument_cast() {
+        let make = a_call(Vec::new(), shared_ty());
+        let mut call = a_method_call(
+            HirCallTarget::Function(FunctionId::new(0)),
+            payload_of(make),
+        );
+        assert!(bind(&mut call).is_empty());
     }
 }

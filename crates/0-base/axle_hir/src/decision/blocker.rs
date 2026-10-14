@@ -204,6 +204,17 @@ pub enum Blocker {
     /// buy nothing. A refusal that is a *choice*, not a gap — and the reason
     /// this variant exists rather than being folded into a missing premise.
     ProvenButNothingWouldUseIt,
+
+    // ── the unroll family ─────────────────────────────────────────────────
+    /// A short constant range wraps an inner loop that is not proven small, so
+    /// copying the outer body copies the inner iterations too and hides nothing.
+    InnerLoopNotProvenSmall,
+    /// The proven trip count is below the floor under which a vector body plus
+    /// its epilogue cannot repay itself.
+    TripCountBelowVectorFloor,
+    /// The body writes through a strided scatter, which a vector store only
+    /// makes slower.
+    StridedScatterAccess,
 }
 
 impl Blocker {
@@ -324,6 +335,15 @@ impl Blocker {
             }
             Blocker::ReceiverDeclaredInsideTheLoop => {
                 "hoist the buffer's declaration out of the loop"
+            }
+            Blocker::InnerLoopNotProvenSmall => {
+                "give the inner loop a literal bound within the small-trip limit, or accept the cap"
+            }
+            Blocker::TripCountBelowVectorFloor => {
+                "nothing — a loop this short cannot repay a vector body"
+            }
+            Blocker::StridedScatterAccess => {
+                "write the elements contiguously, or accept the scalar loop"
             }
             Blocker::PairShapeNotRecognised => {
                 "bind the receiver and key to plain locals, and keep the two statements apart by inert code only"

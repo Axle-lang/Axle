@@ -15,6 +15,8 @@
 
 use axle_common::abi::fn_name;
 
+use crate::LocalId;
+
 mod handles;
 
 // Named one by one: the row type `COMPILER_STATICS` is built from is read
@@ -150,6 +152,24 @@ pub fn trait_box_class(trait_name: &str, prim: &str) -> String {
 /// → `"__box$Doubler$i32$unbox$double"`.
 pub fn trait_box_shim(box_name: &str, method: &str) -> String {
     format!("{}$unbox${}", box_name, method)
+}
+
+/// Name of the local that carries an owned rvalue argument lifted ahead of the
+/// call it was passed to, so a release can be filed against it. The `$` cannot
+/// appear in a user identifier, so it never collides with a real local.
+///
+/// Example: `own_argument_temp(LocalId::new(4))` → `"own$arg$4"`.
+pub fn own_argument_temp(local: LocalId) -> String {
+    format!("own$arg${}", local.0)
+}
+
+/// Name of the local that carries a block's value once its tail call's
+/// arguments needed statements ahead of it. Same `$` reasoning as
+/// [`own_argument_temp`].
+///
+/// Example: `own_tail_temp(LocalId::new(4))` → `"own$tail$4"`.
+pub fn own_tail_temp(local: LocalId) -> String {
+    format!("own$tail${}", local.0)
 }
 
 /// Separator used in LLVM symbol names for class methods (`"Class.method"`).

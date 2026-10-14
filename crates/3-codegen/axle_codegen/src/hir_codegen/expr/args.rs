@@ -6,7 +6,7 @@
 //! `args::lower_args(...)?` call, and the per-argument bounds sema proved are
 //! announced from one place.
 
-use axle_hir::{CallEffect, HirExpr, HirExprKind, Interval, ProvenRange, POS_INF};
+use axle_hir::{CallEffect, HirExpr, HirExprKind, ProvenRange};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
@@ -116,17 +116,19 @@ fn lower_arg<'ctx>(
     Ok(v)
 }
 
-/// Announce this argument's proven bound to the optimiser: `assume(arg >= lo)`
-/// right before the call — and, when the interval also carries a finite upper
-/// bound `hi` (rather than [`POS_INF`]), a second `assume(arg <= hi)`. After
-/// LLVM inlines an accessor like `ArrayList.get`, these facts dominate its
-/// `index < 0` guard and (when `hi` is tight enough) its upper-bounds guard, so
-/// the guard(s) — and the `T | null` they feed — fold away.
+/// Announce this argument's proven bound to the optimiser: `assume(arg >= floor)`
+/// right before the call — and, when the announced range also carries a
+/// `ceiling`, a second `assume(arg <= ceiling)`. After LLVM inlines an accessor
+/// like `ArrayList.get`, these facts dominate its `index < 0` guard and (when
+/// the ceiling is tight enough) its upper-bounds guard, so the guard(s) — and
+/// the `T | null` they feed — fold away.
 ///
 /// A no-op for an unproven argument, a bound sema judged inert, or a
 /// non-integer value. Both questions — what was proved, and whether announcing
-/// it buys anything — are answered by [`ProvenRange`] on the call node, so
-/// codegen re-derives nothing (CONV-001).
+/// it buys anything — are answered by `ProvenRange::to_announce` on the call
+/// node, so codegen re-derives nothing (CONV-001): the negative floor, the
+/// unbounded-above range and ⊥ are all withheld there, and `ceiling: None` is
+/// the type's spelling of "nothing is announced above".
 fn announce_arg_range<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     v: Value<'ctx>,
@@ -136,26 +138,16 @@ fn announce_arg_range<'ctx>(
     // parameter the callee never compares, indexes or divides with cannot be
     // folded against, so the two `icmp`s and two `llvm.assume`s would be four
     // instructions per call with no consumer.
-    let Some(interval) = range.to_announce() else {
-        return Ok(());
-    };
-    // ⊥ (unreachable code) proves nothing concrete about a runtime value —
-    // there is nothing sound to assume, and the site is dead anyway.
-    let Interval::Range { lo, hi } = interval else {
+    let Some(announced) = range.to_announce() else {
         return Ok(());
     };
     let Some(iv) = v.as_int() else {
         return Ok(());
     };
     let int_ty = iv.repr();
-    // A negative `lo` casts to a huge unsigned const → `assume(false)` → silent
-    // deletion of every path from here. A `ProvenRange` states a range, not a
-    // positivity proof, so drop the announcement rather than emit a compare
-    // against the wrong constant.
-    if lo < 0 {
-        return Ok(());
-    }
-    let lo_const = cg.ir().const_bits(int_ty, lo as u64, SignFill::Zeroed);
+    let lo_const = cg
+        .ir()
+        .const_bits(int_ty, announced.floor as u64, SignFill::Zeroed);
     let ge = cg.ir().int_compare(
         IntCmp::signed(OrderRel::Ge),
         iv,
@@ -163,16 +155,18 @@ fn announce_arg_range<'ctx>(
         labels::LL_IDX_NONNEG,
     )?;
     assume::emit_assume(cg, ge)?;
-    if hi != POS_INF {
-        let hi_const = cg.ir().const_bits(int_ty, hi as u64, SignFill::Zeroed);
-        let le = cg.ir().int_compare(
-            IntCmp::signed(OrderRel::Le),
-            iv,
-            hi_const,
-            labels::LL_IDX_UPPER_BOUND,
-        )?;
-        assume::emit_assume(cg, le)?;
-    }
+    // A `None` ceiling announces nothing above — not an infinite bound.
+    let Some(hi) = announced.ceiling else {
+        return Ok(());
+    };
+    let hi_const = cg.ir().const_bits(int_ty, hi as u64, SignFill::Zeroed);
+    let le = cg.ir().int_compare(
+        IntCmp::signed(OrderRel::Le),
+        iv,
+        hi_const,
+        labels::LL_IDX_UPPER_BOUND,
+    )?;
+    assume::emit_assume(cg, le)?;
     Ok(())
 }
 
@@ -235,7 +229,9 @@ mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::StdlibMetadata;
-    use axle_hir::{ArraySize, HirNodeId, HirProgram, HirType, LocalId, ParamId};
+    use axle_hir::{
+        ArraySize, HirNodeId, HirProgram, HirType, Interval, LocalId, ParamId, POS_INF,
+    };
 
     use axle_codegen_kernel::calls::FnParams;
     use axle_codegen_kernel::ir::{Addr, Context};

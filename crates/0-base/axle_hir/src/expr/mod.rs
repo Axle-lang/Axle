@@ -35,6 +35,7 @@ mod call_effect;
 mod call_target;
 mod closure;
 mod effect;
+mod evaluation;
 mod payloads;
 mod predicates;
 mod project;
@@ -45,7 +46,7 @@ mod vector_op;
 mod vector_shape;
 mod writes;
 
-pub use access_bytes::AccessBytes;
+pub use access_bytes::{AccessBytes, ProvenAlign};
 pub use call_effect::{CallEffect, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
 pub use closure::{

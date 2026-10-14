@@ -24,7 +24,7 @@ mod query;
 
 use std::collections::{HashMap, HashSet};
 
-pub use crate::tables::atomics::{AtomicCell, AtomicLowering, AtomicOperation};
+pub use crate::tables::atomics::{AtomicCell, AtomicLowering, AtomicOperation, AtomicOrdering};
 pub use crate::tables::intrinsics::IntrinsicLowering;
 pub use analyses_run::AnalysesRun;
 pub use error_mask::{ErrorMask, ErrorRanks};
@@ -346,38 +346,6 @@ pub struct HirProgram {
     /// Written by `axle_sema::hir_analyses::nonneg_params`, read by
     /// `hir_analyses::range` at a `Call` node. An absent entry reads as ⊤.
     pub fn_return_bounds: HashMap<FunctionId, HirReturnBound>,
-
-    /// Call-argument nodes whose proven interval codegen must **not**
-    /// turn into an `llvm.assume`, because nothing in the callee can
-    /// act on it: the parameter the argument feeds is never compared,
-    /// branched on, or used as an index, anywhere the callee's own
-    /// calls can carry it either.
-    ///
-    /// An assume is a fact handed to LLVM, and one it cannot use is
-    /// four instructions per call — the two `icmp`s and the two
-    /// `llvm.assume`s — that survive to ISel at `-O0`. `ArrayList.add`
-    /// is the shape that motivated it: `add(list, value)`'s stored
-    /// element carries a proven range and the callee only writes it to
-    /// a slot, while twenty lines away the identical stamp on
-    /// `get(index)` is what folds the bounds guard away.
-    ///
-    /// # Which way "conservative" runs
-    ///
-    /// The set is **negative**, and that is the whole design. An assume
-    /// removed in error costs a real bounds elision and makes the
-    /// binary slower — a silent pessimisation, not a crash, so nothing
-    /// downstream would report it. So an empty set (the default, and
-    /// what an un-run pass leaves) reproduces the emit-everything
-    /// behaviour exactly: the pass can only ever *withhold* a fact it
-    /// has positively shown to be inert, and a callee it cannot resolve
-    /// — indirect, trait-dispatched, builtin, or native and bodiless —
-    /// keeps its assume.
-    ///
-    /// Keyed by `HirNodeId` like [`Self::nonneg_values`], whose entries
-    /// it filters; a stale or colliding key can only drop an assume,
-    /// never invent one. `hir_analyses::assume_utility` is the sole
-    /// writer.
-    pub assume_suppressed: HashSet<HirNodeId>,
 
     /// The `HirNodeId` of every call whose **conditional fault** the relational
     /// engine discharged — a callee that faults (throws, returns null, traps)
