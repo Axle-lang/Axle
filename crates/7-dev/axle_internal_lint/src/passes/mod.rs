@@ -17,6 +17,7 @@ use crate::report::{Report, Rule};
 
 pub mod address_space_outside_kernel;
 pub mod alloca_outside_entry;
+pub mod blocker_has_a_producer;
 mod comments;
 pub mod confine;
 pub mod dead_ssot_entry;
@@ -92,6 +93,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(inline_threshold::InlineThreshold),
         Box::new(unsupported_ratchet::UnsupportedRatchet),
         Box::new(subject_has_a_producer::SubjectHasAProducer),
+        Box::new(blocker_has_a_producer::BlockerHasAProducer),
         Box::new(env_read_is_primed::EnvReadIsPrimed),
         Box::new(no_std_in_runtime_leaf::NoStdInRuntimeLeaf),
         Box::new(no_temporal_marker::NoTemporalMarker),

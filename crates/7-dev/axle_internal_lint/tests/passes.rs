@@ -3162,6 +3162,73 @@ fn test_a_missing_subject_definition_is_reported() {
     assert_eq!(f.len(), 1, "the absent axis must be reported: {f:?}");
 }
 
+// ── every refusal a pass can file is filed by some pass ────────────────────
+
+const BLOCKER_DEF: &str = "crates/0-base/axle_hir/src/decision/blocker.rs";
+
+/// A `Blocker` variant nobody produces. A reader told this premise was missing
+/// can never be told it by any pass: the answer is empty forever, which reads
+/// exactly like "nothing was refused here".
+#[test]
+fn test_blocker_with_no_producer_is_rejected() {
+    let t = tree_at(&[
+        (
+            BLOCKER_DEF,
+            "pub enum Blocker {\n    DivNotLiteral,\n    InlineBodyTooBig,\n}\n",
+        ),
+        (
+            A_PASS,
+            "pub fn file() -> Outcome {\n    Outcome::Declined(Blocker::InlineBodyTooBig)\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::BlockerHasNoProducer);
+    assert_eq!(f.len(), 1, "the orphan must be reported: {f:?}");
+    assert_eq!(f[0].1, 2, "and it is the one on the enum's second line");
+}
+
+/// Every variant filed by some pass.
+#[test]
+fn test_every_blocker_with_a_producer_is_accepted() {
+    let t = tree_at(&[
+        (
+            BLOCKER_DEF,
+            "pub enum Blocker {\n    DivNotLiteral,\n    InlineBodyTooBig,\n}\n",
+        ),
+        (
+            A_PASS,
+            "pub fn a() -> Outcome {\n    Outcome::Declined(Blocker::DivNotLiteral)\n}\n\
+             pub fn b() -> Outcome {\n    Outcome::Declined(Blocker::InlineBodyTooBig)\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::BlockerHasNoProducer).is_empty());
+}
+
+/// A variant the rule accounts for — a known debt or a known non-decision —
+/// needs no producer, and the fixture reads the name off the rule's own list so
+/// it cannot drift from what the rule actually silences.
+#[test]
+fn test_an_accounted_for_blocker_needs_no_producer() {
+    let name = axle_internal_lint::passes::blocker_has_a_producer::DECIDED_BUT_UNFILED[0].0;
+    let body = format!("pub enum Blocker {{\n    {name},\n}}\n");
+    let t = tree_at(&[
+        (BLOCKER_DEF, body.as_str()),
+        (A_PASS, "pub fn nothing() {}\n"),
+    ]);
+    assert!(
+        findings(&t, Rule::BlockerHasNoProducer).is_empty(),
+        "`{name}` is accounted for and must not be reported"
+    );
+}
+
+/// A blocker list that parsed to nothing would pass this rule over every
+/// variant at once, so an empty reading is itself the finding.
+#[test]
+fn test_a_missing_blocker_definition_is_reported() {
+    let t = tree_at(&[(A_PASS, "pub fn nothing() {}\n")]);
+    let f = findings(&t, Rule::BlockerHasNoProducer);
+    assert_eq!(f.len(), 1, "the absent list must be reported: {f:?}");
+}
+
 // ── the environment is read once, before any thread ────────────────────────
 
 const OS_THREAD: &str = "crates/4-runtime/axle_runtime/src/concurrency/thread/os_thread.rs";

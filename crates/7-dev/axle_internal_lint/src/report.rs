@@ -64,6 +64,8 @@ pub enum Rule {
     HirReadOutsideReadingSurface,
     /// A decision axis no pass ever files a verdict on.
     SubjectHasNoProducer,
+    /// A refusal (a `Blocker`) no pass ever produces.
+    BlockerHasNoProducer,
     /// An environment read outside the caches `spawn` primes.
     EnvReadIsNotPrimed,
     /// An OS-facing `std` module named in the runtime leaf.
@@ -141,6 +143,7 @@ impl Rule {
             Rule::BulkWriteOutsideFacade => "bulk-write-outside-facade",
             Rule::HirReadOutsideReadingSurface => "hir-read-outside-reading-surface",
             Rule::SubjectHasNoProducer => "subject-has-no-producer",
+            Rule::BlockerHasNoProducer => "blocker-has-no-producer",
             Rule::EnvReadIsNotPrimed => "env-read-is-not-primed",
             Rule::StdInRuntimeLeaf => "std-in-runtime-leaf",
             Rule::TemporalMarker => "temporal-marker",
@@ -196,6 +199,7 @@ impl Rule {
             Rule::BulkWriteOutsideFacade => "a bulk write invalidates",
             Rule::HirReadOutsideReadingSurface => "CONV-001",
             Rule::SubjectHasNoProducer => "every axis is answered",
+            Rule::BlockerHasNoProducer => "every refusal is answered",
             Rule::EnvReadIsNotPrimed => "the environment is read once",
             Rule::StdInRuntimeLeaf => "the runtime leaf carries no panic floor",
             Rule::TemporalMarker => "CONV-031",
@@ -246,6 +250,7 @@ impl Rule {
         Rule::BulkWriteOutsideFacade,
         Rule::HirReadOutsideReadingSurface,
         Rule::SubjectHasNoProducer,
+        Rule::BlockerHasNoProducer,
         Rule::EnvReadIsNotPrimed,
         Rule::StdInRuntimeLeaf,
         Rule::TemporalMarker,
