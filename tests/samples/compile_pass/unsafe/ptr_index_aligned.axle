@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// A `ptr<T>` index states the alignment sema proved for its address.
+//
+// `p[k]` is `*(p + k)` written at a stride, and the address is a multiple of
+// the element's alignment whenever the base is: the step `k·sizeof(T)` is a
+// multiple of `alignof(T)` for every `k`. Here `p` is built from the address of
+// an `i64` binding, so the base is a multiple of 8 and the emitted load and
+// store state `align 8` — the same access through a parameter proves nothing
+// and stays `align 1`. `ptr_index_aligned_ir` reads both halves out of the IR.
+//
+// The write goes through `p[0]` and the read after it checks the value landed
+// in the binding, so the pointer really does address the storage rather than a
+// copy of it — which is what makes the `align 8` on the store a fact about it.
+fn readThrough(p : ptr<i64>) : i64 {
+    unsafe {
+        return p[0];
+    }
+}
+
+fn main() : i32 {
+    let mut slot : i64 = 5;
+    unsafe {
+        let mut p : ptr<i64> = (&slot) as ptr<i64>;
+        if (p[0] != 5) { return 1; }
+        p[0] = 11;
+        if (readThrough(p) != 11) { return 2; }
+    }
+    if (slot != 11) { return 3; }
+    return 0;
+}

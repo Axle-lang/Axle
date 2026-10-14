@@ -14,10 +14,16 @@
 //! halves to be wrong.
 //!
 //! The one thing a raw access may still state is an alignment *proven* for its
-//! address ([`ProvenAlign`]): a computed address is aligned when the buffer it
-//! is an offset into is and the offset is a multiple of the alignment, and sema
-//! can see both for an allocation made in the same function. That claim is a
-//! fact about the address, not about the bytes' type, so it rides on
+//! address ([`ProvenAlign`]). Two sources prove one without the target's record
+//! layout: `HirType::loaded_pointer_alignment` (a `Shared<T>` handle points into
+//! a block the shared allocator aligns) and a scalar binding's own width (its
+//! slot is laid out at that alignment). A pointer reinterpretation carries the
+//! proof through unchanged, `&x` is the address of `x`'s slot, and an index
+//! narrows it by the element's own alignment — `p[i]` is `p + i·sizeof(T)`, and
+//! `sizeof(T)` is a multiple of `alignof(T)`, so the step lands on that boundary
+//! for every `i`. A field's byte offset is the target's layout, which sema does
+//! not own, so a field access through a raw pointer states no alignment. That
+//! claim is a fact about the address, not about the bytes' type, so it rides on
 //! [`AccessBytes::ReinterpretedAligned`] and leaves the alias class and the
 //! value range unstated.
 //!

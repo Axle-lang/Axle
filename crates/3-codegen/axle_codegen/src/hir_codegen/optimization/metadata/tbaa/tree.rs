@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use axle_common::abi::llvm_md;
 use axle_common::IntKind;
-use axle_hir::{AccessBytes, AliasClass, HirLValue, HirType};
+use axle_hir::{AccessBytes, AliasClass, HirLValue, HirType, ProvenAlign};
 
 use axle_codegen_kernel::annotate::{MdBuilder, MdNode, MdOperand};
 use axle_codegen_kernel::ir::{Instruction, Value};
@@ -333,6 +333,10 @@ impl<'ctx> TbaaTree<'ctx> {
 pub(in crate::hir_codegen) enum AliasTag {
     /// The address holds the Axle type the access names.
     FromType,
+    /// The bytes may be read under another type, and the address is proven a
+    /// multiple of the carried alignment: the access states that alignment and
+    /// nothing else.
+    Aligned(ProvenAlign),
     /// The bytes may be read under another type; state nothing.
     None,
 }
@@ -349,7 +353,7 @@ impl AliasTag {
             // about aliasing — two accesses of different types can both be
             // aligned and still overlap. So this states no alias class either;
             // the alignment decides the load/store door, never the tag.
-            AccessBytes::ReinterpretedAligned(_) => AliasTag::None,
+            AccessBytes::ReinterpretedAligned(a) => AliasTag::Aligned(a),
         }
     }
 

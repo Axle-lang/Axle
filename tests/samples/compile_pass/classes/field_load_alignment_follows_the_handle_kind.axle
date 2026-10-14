@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// A field load states the alignment its *handle kind* proves, and that is the
+// kind's, never the field's. A `Shared<Node>` handle points at a payload behind
+// a 16-byte header in a 16-byte-aligned block, so its load may state 16; a
+// `string` handle may address a literal or a foreign buffer, so its load states
+// none. Both reads sit in one program, so a rule that moved the claim to every
+// pointer load — or dropped it from every one — reddens one of the two.
+
+class Node {
+    pub(file) v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Holder {
+    pub(file) shared : Shared<Node>;
+    pub(file) name : string;
+
+    constructor(shared : Shared<Node>, name : string) {
+        self.shared = shared;
+        self.name = name;
+    }
+}
+
+fn main() : i32 {
+    let n : Shared<Node> = new shared Node(7);
+    let h : Holder = new Holder(n, "hello");
+    let a : i32 = h.shared.v;
+    let b : i32 = h.name.length;
+    return a + b - 12;
+}

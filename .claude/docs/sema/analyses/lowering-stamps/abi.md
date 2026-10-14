@@ -159,10 +159,23 @@ carries no stamp of its own: `HirLValue::access_bytes` answers
 `Reinterpreted` for it whatever `p` is, the direction that only costs an
 optimisation.
 
+`ReinterpretedAligned` is the one claim a raw access may still make: the
+address is a multiple of the carried `ProvenAlign`, and nothing else is stated.
+Two sources prove an alignment without the target's record layout —
+`HirType::loaded_pointer_alignment` (a `Shared<T>` handle) and a scalar
+binding's own width (its slot is laid out at that alignment). The proof travels
+the expression (a pointer reinterpretation is the same address, `&x` is `x`'s
+slot), and an index narrows it by the element's alignment: `p[i]` is
+`p + i·sizeof(T)`, and `sizeof(T)` is a multiple of `alignof(T)`, so the step
+lands on that boundary whatever `i` is. A field's byte offset is the target's
+layout, which sema does not own, so a field access through a raw pointer states
+no alignment. A local any write touches is given no alignment at all — the
+demotion `index_signedness` rests on.
+
 Codegen reads the stamp through `AliasTag` — no `!tbaa`, no `!range`, no
-`!nonnull` and byte alignment under `Reinterpreted`. The default is
-`Reinterpreted`, so a node the pass never reached states nothing. The row
-runs after every transform and analysis that builds an access; see
+`!nonnull` under `Reinterpreted`, and byte alignment unless a `ProvenAlign` was
+stamped. The default is `Reinterpreted`, so a node the pass never reached states
+nothing. The row runs after every transform and analysis that builds an access; see
 [`../../../codegen/optimization/metadata.md`](../../../codegen/optimization/metadata.md)
 for the miscompile the rule exists for.
 

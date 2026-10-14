@@ -102,6 +102,14 @@ a `[0, 2)` the optimiser may fold against. They are stated together or not at
 all. The plain `*p` load never carried a tag, so the flat scheme's
 one-sidedness was the whole defect.
 
+The one claim a raw access may still carry is the alignment sema *proved* for
+its address: `AccessBytes::ReinterpretedAligned`, which `AliasTag::Aligned`
+carries to the load/store door. It states the alignment and nothing about the
+bytes — the bytes may still be read under another type, so no alias tag, no
+range, no definedness — and the figure is narrowed a last time at the boundary
+through `ProvenAlignment::claim`, so a stamp cannot reach LLVM as an alignment
+no allocator on these targets returns.
+
 The **stamps a site attaches after the load** — the path-aware refinement
 below, `!nonnull`, `!dereferenceable` — rest on the same premise, that the
 address holds what its declared type says, so they answer the same verdict:
@@ -362,7 +370,7 @@ LLVM can hoist these loads out of loops.
 | `!nonnull` | `nonnull_md.rs` | loads of non-null pointers | sema-stamped field `HirFieldExpr.load_attrs.nonnull` (via `load_abi_attrs`); never recomputed (CONV-001) |
 | `!dereferenceable(N)` | `dereferenceable_md.rs` | field-pointer loads to sized user classes | sema stamps the class id; codegen reads `TargetData::abi_size` so `N` drifts only toward larger and cannot create UB |
 | `!noundef` | `noundef_md.rs` | scalar loads (int / float / ptr) via `typed_load` | Axle enforces init-at-decl; aggregate loads carry undef padding, so `!noundef` on them would be UB — gated by `is_scalar_load` |
-| `!align` | `align_md.rs` | every pointer-valued `typed_load` | describes the loaded pointer's alignment (all Axle pointers 8-byte on 64-bit); LLVM verifier rejects `!align` on non-pointer loads |
+| `!align` | `align_md.rs` | a pointer-valued `typed_load` whose kind proves an alignment | describes the loaded pointer's alignment; only a `Shared` handle earns it (its payload follows a 16-byte header in a 16-aligned block), every other pointer kind states none — the verdict is `HirType::loaded_pointer_alignment`, read and never re-derived (CONV-001); LLVM verifier rejects `!align` on non-pointer loads |
 
 ## `!prof` — branch weights
 
