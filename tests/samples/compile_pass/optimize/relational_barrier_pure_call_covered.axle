@@ -1,0 +1,61 @@
+// The field-barrier classifier, purity side. The loop's call passes a bare
+// **reference**-typed binding (`pr : Probe`), which the argument rule alone would
+// call a barrier — but the callee is a helper the purity analysis proves writes
+// no memory and frees none (`return p.ticks`, an `argmem: read` body), so the
+// call provably cannot rebind a field the guard names. The `probed < self.cap`
+// guard's `cap >= 1` survives to the masked `self.buf[slot]` access, and the
+// access elides. The grow helper is reached through an unconstrained parameter,
+// so `cap >= 1` is not a class invariant supplying the floor behind the
+// classifier's back. Paired with `relational_barrier_pure_call_uncovered.axle`,
+// whose helper writes through the reference and keeps the check.
+class Ring {
+    buf : i64[];
+    cap : i64;
+    mask : i64;
+    constructor() {
+        self.cap = 16;
+        self.mask = 15;
+        self.buf = malloc<i64>(16);
+    }
+    pub fn regrow(mut self, newCap : i64) : void {
+        self.cap = newCap;
+        self.mask = newCap - 1;
+        self.buf = malloc<i64>(newCap);
+    }
+    // Forwards a parameter the analysis cannot bound, so `cap >= 1` never
+    // becomes a class invariant the barrier's kill could be re-injected across.
+    pub fn grow(mut self, nc : i64) : void { self.regrow(nc); }
+    pub fn probe(self, h : i64, other : Probe) : i64 {
+        let mut probed : i64 = 0;
+        let mut pos : i64 = h & self.mask;
+        while (probed < self.cap) {
+            observe(other);
+            let slot : i64 = pos & self.mask;
+            if (self.buf[slot] == h) { return slot; }
+            pos = pos + 1;
+            probed = probed + 1;
+        }
+        return -1;
+    }
+}
+
+class Probe {
+    pub(file) ticks : i64;
+    constructor() {
+        self.ticks = 0;
+    }
+    pub fn bump(mut self) : void {
+        self.ticks = self.ticks + 1;
+    }
+}
+
+fn observe(p : Probe) : i64 {
+    return p.ticks;
+}
+
+fn main() : i32 {
+    let r : Ring = new Ring();
+    let pr : Probe = new Probe();
+    r.grow(32);
+    return r.probe(3, pr) as i32;
+}

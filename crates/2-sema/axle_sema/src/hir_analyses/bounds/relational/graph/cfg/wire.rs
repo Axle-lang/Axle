@@ -18,15 +18,17 @@ use axle_hir::HirExpr;
 
 use axle_sema_kernel::graph::build::{Frontier, LoopOpening, LoopPlan, Shape};
 
-use crate::hir_analyses::relational::cfg::shape::Mode;
-use crate::hir_analyses::relational::cfg::Cfg;
-use crate::hir_analyses::relational::cfg_types::Payload;
-use crate::hir_analyses::relational::decompose::{decompose, to_edge};
-use crate::hir_analyses::relational::terms::Rel;
+use super::shape::Mode;
+use super::Cfg;
+use crate::hir_analyses::relational::domain::decompose::{decompose, to_edge};
+use crate::hir_analyses::relational::domain::terms::Rel;
+use crate::hir_analyses::relational::graph::cfg_types::Payload;
 
 impl Cfg<'_> {
-    /// The payload described so far, cleared for the next node.
+    /// The payload described so far, completed with the relations its guarded
+    /// accesses leave behind, and cleared for the next node.
     pub(super) fn take_payload(&mut self) -> Payload {
+        self.assume_established_bounds();
         mem::take(&mut self.cur)
     }
 
@@ -102,7 +104,7 @@ impl Cfg<'_> {
             return payload;
         }
         let mut rels: Vec<Rel> = Vec::new();
-        decompose(cond, truth, &mut rels);
+        decompose(cond, truth, &mut rels, self.receiver);
         for r in rels {
             if let Some(edge) = to_edge(&mut self.keys, r) {
                 payload.assume.push(edge);
@@ -111,7 +113,7 @@ impl Cfg<'_> {
         // Seed the `ContainerSize` edges a `i < recv.size()` guard proves.
         if let Some(ctx) = self.size_ctx {
             let mut seeds = Vec::new();
-            ctx.guard_seeds(cond, truth, &mut self.keys, &mut seeds);
+            ctx.guard_seeds(cond, truth, &mut self.keys, &mut seeds, self.receiver);
             payload.assume.extend(seeds);
         }
         payload

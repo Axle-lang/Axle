@@ -153,7 +153,7 @@ pub(super) fn narrowing_fit(c: &mut HirCastExpr, operand: Interval, target: Opti
         return;
     }
     let fits = !operand.is_empty() && target.is_some_and(|t| operand.le(t));
-    c.narrowing_fit = if fits {
+    c.set_narrowing_fit(if fits {
         Stamped::new(
             NarrowingFit::SignedValue,
             PassId::Range,
@@ -161,7 +161,7 @@ pub(super) fn narrowing_fit(c: &mut HirCastExpr, operand: Interval, target: Opti
         )
     } else {
         Stamped::default()
-    };
+    });
 }
 
 #[cfg(test)]

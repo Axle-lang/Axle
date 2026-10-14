@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 15
+// The UNCOVERED control for the `relational_loop_forms_ir` C-style-for pair:
+// identical to `relational_forloop_covered.axle` but WITHOUT the dominating
+// `n <= a.length` link, so the header's `i < n` bounds nothing against
+// `a.length` and `a[i]` must keep its bounds check. `n = 6 = a.length`, so the
+// kept check never fires. Returns 0+1+…+5 = 15.
+fn sum(a : i32[], n : i64) : i64 {
+    let mut s : i64 = 0;
+    for (let mut i : i64 = 0; i < n; i = i + 1) {
+        s = s + (a[i] as i64);
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let a : i32[] = [0, 1, 2, 3, 4, 5];
+    return sum(a, 6) as i32;
+}

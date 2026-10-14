@@ -33,12 +33,12 @@
 //!
 //! # A refused construct bails the function
 //!
-//! `defer` and `try`-with-resources abort the whole body ([`descend`] answers
-//! `None`), as does any edge the builder refuses. The statement match carries
-//! **no wildcard**, so a new `HirStmtKind` breaks this file rather than being
-//! wired as straight-line code.
+//! A `defer` — and a `try`-with-resources, which desugars to one — aborts the
+//! whole body ([`descend`] answers `None`), as does any edge the builder
+//! refuses. The statement match carries **no wildcard**, so a new `HirStmtKind`
+//! breaks this file rather than being wired as straight-line code.
 //!
-//! `bounds_redundancy::scan` and `relational::cfg` still drive the builder
+//! `bounds_redundancy::scan` and `relational::graph::cfg` still drive the builder
 //! themselves, over narrower statement sets, and each is held back by a
 //! different thing: the first walks the body twice and pairs the walks by
 //! sequence number, which needs a second phase this descent does not offer; the

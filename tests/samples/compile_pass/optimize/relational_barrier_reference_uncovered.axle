@@ -1,0 +1,52 @@
+// The control for `relational_barrier_scalar_covered.axle`. The loop's call
+// passes a bare **reference**-typed binding (`other : Ring`) to a helper that
+// **writes through it** (`self.mask`), so the call is a field barrier: it kills
+// every field relation at its node, including the `cap >= 1` the
+// `probed < self.cap` guard supplied, and the class invariant's `mask == cap - 1`
+// alone cannot rest on a non-negative mask. The grow helper is reached through
+// an unconstrained parameter too, so `cap >= 1` is not a class invariant the kill
+// could be re-injected across. The masked `self.buf[slot]` access therefore keeps
+// its trap. Without the reference-binding rule the call is not a barrier and the
+// access elides — the fail-without-fix property.
+class Ring {
+    buf : i64[];
+    cap : i64;
+    mask : i64;
+    constructor() {
+        self.cap = 16;
+        self.mask = 15;
+        self.buf = malloc<i64>(16);
+    }
+    pub fn regrow(mut self, newCap : i64) : void {
+        self.cap = newCap;
+        self.mask = newCap - 1;
+        self.buf = malloc<i64>(newCap);
+    }
+    // Forwards a parameter the analysis cannot bound, so `cap >= 1` never
+    // becomes a class invariant the barrier's kill could be re-injected across.
+    pub fn grow(mut self, nc : i64) : void { self.regrow(nc); }
+    // A helper that rebinds a field through its receiver: reachable only via the
+    // reference binding, so the call may rebind a field the guard names.
+    pub fn touch(mut self) : void {
+        self.mask = self.cap - 1;
+    }
+    pub fn probe(self, h : i64, other : Ring) : i64 {
+        let mut probed : i64 = 0;
+        let mut pos : i64 = h & self.mask;
+        while (probed < self.cap) {
+            other.touch();
+            let slot : i64 = pos & self.mask;
+            if (self.buf[slot] == h) { return slot; }
+            pos = pos + 1;
+            probed = probed + 1;
+        }
+        return -1;
+    }
+}
+
+fn main() : i32 {
+    let r : Ring = new Ring();
+    let o : Ring = new Ring();
+    r.grow(32);
+    return r.probe(3, o) as i32;
+}

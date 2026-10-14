@@ -374,8 +374,8 @@ overhead. A read that writes no memory and owns nothing (a struct built
 from field reads) qualifies too.
 
 Two separate mechanisms fold these calls, and they run at different
-times. Codegen stamps `alwaysinline` off the function's inline hint, so
-LLVM's own `AlwaysInliner` opens the call sites from `-O1` up whether
+times. Codegen stamps `inlinehint` off the function's inline hint from
+`-O1` up, so LLVM's inliner weighs the call sites whether
 this pass ran or not. This pass is the sema half — a post-check
 transform, off at the `-O0` floor — and what it buys is not the call
 overhead but the shape the later passes see.

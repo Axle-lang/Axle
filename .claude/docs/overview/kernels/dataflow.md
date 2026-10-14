@@ -21,7 +21,7 @@ Least fixpoint of a monotone whole-set membership predicate. The working set is
 append-only and bounded by the candidates, so it runs at most `candidates.len()`
 productive rounds regardless of the predicate. Termination is *structural*.
 
-Consumers: `returns_owned_string`, and `relational::nonneg`'s local
+Consumers: `returns_owned_string`, and `relational::dataflow::nonneg`'s local
 non-negativity — a local joins once every one of its definitions is proven `≥ 0`
 under the set built so far plus itself, the self-hypothesis that admits a
 counter's own increment.
@@ -33,8 +33,8 @@ Worklist reachability over a sparse edge relation; each node enqueued once,
 `axle_hir_facts::ownership::param::store_away`'s interprocedural saturation, whose nodes are
 `(function, parameter)` pairs and whose edges are argument forwardings,
 `field_inline::gate`'s `reaches`, asking whether an inlined child leads back to
-its host over the `(class, field) -> child` edges, `relational::extract`'s
-self-alias closure over `let s = r` bindings, and `relational::cfg`'s
+its host over the `(class, field) -> child` edges, `relational::graph::extract`'s
+self-alias closure over `let s = r` bindings, and `relational::graph::cfg`'s
 `index_keys`, carrying a counter's bound across binding↔binding equalities
 (each equality being two edges, since it is symmetric).
 
@@ -121,7 +121,7 @@ short of an optimisation, never short of a correct result":
 | Consumer | State | Cap | An exhausted cap means |
 |---|---|---|---|
 | `nonneg_params::run` | `(marks, summaries)` — the two fact-table sizes | 8 tours | Seeding stopped one call hop short. Every seed applied is still proven (growth is monotone, a seed is applied only on proof); the divisions not reached keep their signed lowering and their guards. |
-| `relational::fault_lower`'s `inline_locals` | substitution rounds run | one per binding, plus one | The expression keeps its unsubstituted `Local`s, which the discharge reads exactly as it reads a binding never recorded — a term it cannot resolve, so the retarget declines. |
+| `relational::fault::fault_lower`'s `inline_locals` | substitution rounds run | one per binding, plus one | The expression keeps its unsubstituted `Local`s, which the discharge reads exactly as it reads a binding never recorded — a term it cannot resolve, so the retarget declines. |
 
 ## Forward dataflow family
 

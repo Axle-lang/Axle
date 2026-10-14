@@ -77,6 +77,7 @@ sat before; that re-export list is the one place the layout meets the paths.
 | `relational/interproc/accessor_stamp.rs` | recognises each container-accessor shape once and stamps it on `HirFunction::accessor` (`HirAccessor::{Length, BoundedRead, BoundedWrite}`), so the three consumers read a field instead of each walking every body |
 | `relational/fault/fault_summary.rs` | the general leading-fault-guard extraction |
 | `relational/fault/interproc_fault/` + `fault/fault_lower/` | the interprocedural entry **facts** (one `Dbc` per function, the kernel `intersect` over its call sites) + the `recv.get(i) ?? d` retarget (`fault_lower/guard.rs` = the discharge proof, incl. the `discharged_faults` dataflow bridge) and the `recv.set(i, v)` write channel (`fault_lower/write.rs`) |
+| `relational/methods.rs` | the program-wide `(class, method-slot) → FunctionId` table every phase resolves a `Method` call through |
 | `relational/trace.rs` | the env-gated trace (`AXLE_REL_TRACE`), zero cost when off |
 
 Tests: `axle_sema/src/tests/relational_{invariant,consume,interproc,whole_program,write_shape}.rs`
@@ -84,7 +85,7 @@ Tests: `axle_sema/src/tests/relational_{invariant,consume,interproc,whole_progra
 directly, because the proof half and the recognition half fail invisibly through
 each other), `axle_cli/tests/integration/relational_bound_ir.rs` (IR guards,
 covered < uncovered), and the sample pairs
-`tests/samples/compile_pass/optimize/relational_{transitive,stencil,downneighbour,modulo,maskfield,writepath}_*.axle`.
+`tests/samples/compile_pass/optimize/relational_{transitive,stencil,downneighbour,modulo,maskfield,writepath,forof,forloop,dowhile}_*.axle`.
 Rung privacy: `compile_fail/classes/private_method_external_call.axle` +
 `compile_pass/oop/private_method_internal_call.axle`.
 

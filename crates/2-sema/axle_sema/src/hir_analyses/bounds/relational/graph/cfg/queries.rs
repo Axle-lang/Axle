@@ -10,8 +10,8 @@ use std::collections::HashMap;
 use axle_sema_kernel::dataflow::propagate;
 
 use super::Cfg;
-use crate::hir_analyses::relational::cfg_types::{CallSiteRec, Payload};
-use crate::hir_analyses::relational::record::Rec;
+use crate::hir_analyses::relational::graph::cfg_types::{CallSiteRec, Payload};
+use crate::hir_analyses::relational::graph::record::Rec;
 
 impl Cfg<'_> {
     /// The exit nodes (returns / throws + fallthrough tail).
@@ -59,7 +59,7 @@ impl Cfg<'_> {
     /// The bare-binding keys that face a length / size bound — the index /
     /// counter side of an `idx < len` relation — closed under the counter
     /// arithmetic that carries such a bound. Seeded from every binding that
-    /// appears opposite a [`crate::hir_analyses::relational::terms::KeyMap::bound_keys`]
+    /// appears opposite a [`crate::hir_analyses::relational::domain::terms::KeyMap::bound_keys`]
     /// term in a guard (`idx − len ≤ c`) or is the target / base of a quotient
     /// (`parent = (i-1)/2`) or a self-shift, then propagated across binding↔binding
     /// equalities (a rebind `i = parent`, a `let i = size`). The loop-header merge
@@ -86,19 +86,19 @@ impl Cfg<'_> {
                     out.insert(dk.lo);
                 }
             }
-            for &(target, base, _) in &p.quotients {
-                out.insert(target);
-                out.insert(base);
+            for q in &p.quotients {
+                out.insert(q.target);
+                out.insert(q.base);
             }
             // A product's two ends carry each other's bound exactly as a
             // quotient's do — the sift-child index and its counter.
-            for &(target, base, _, _) in &p.products {
-                out.insert(target);
-                out.insert(base);
+            for prod in &p.products {
+                out.insert(prod.target);
+                out.insert(prod.base);
             }
-            for &(k, _) in &p.shifts {
-                if bindings.contains(&k) {
-                    out.insert(k);
+            for shift in &p.shifts {
+                if bindings.contains(&shift.key) {
+                    out.insert(shift.key);
                 }
             }
         }

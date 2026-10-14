@@ -72,8 +72,10 @@ into difference constraints. `Term = Zero | Local(u32) | Param(u32) | Len(Place)
 | Field(u32) | FieldLen(u32)
 | ContainerSize(Place) | PlaceField(Place,u32) | PlaceFieldLen(Place,u32)` maps
 an HIR shape onto an opaque key via `KeyMap` (capped at
-`axle_common::limits::REL_MAX_KEYS`). `self` is `SelfExpr` **or** `Param(0)`
-(`is_self`) — sema lowers a method body's receiver to `Param(0)`. `Field(i)` /
+`axle_common::limits::REL_MAX_KEYS`). `self` is `SelfExpr`, or the parameter
+`HirFunction::receiver_param` names — `is_self` reads that fact rather than
+presuming `Param(0)`, because a `static fn` (whose `Param(0)` is an ordinary
+argument) and a free function have no receiver at all. `Field(i)` /
 `FieldLen(i)` are **self**-rooted; `PlaceField(place,i)` / `PlaceFieldLen(place,i)`
 are their place-rooted generalisation — the same field / buffer-length relation
 off *any* bare place, so `arr.count` on a parameter and `v.count` on a

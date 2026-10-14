@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 15
+// The UNCOVERED control for the `relational_loop_forms_ir` for-of pair:
+// identical to `relational_forof_covered.axle` but WITHOUT the dominating
+// `n <= a.length` link, so the range's `i < n` cannot close into
+// `i < a.length` and `a[i]` must keep its bounds check. Its `axle_panic_oob`
+// count stays above the covered sample's — the signal that proves the modelled
+// loop, not LLVM, elided the covered guard. `n = 6 = a.length`, so the kept
+// check never fires. Returns 0+1+…+5 = 15.
+fn sum(a : i32[], n : i64) : i64 {
+    let mut s : i64 = 0;
+    for (i of 0..n) {
+        s = s + (a[i] as i64);
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let a : i32[] = [0, 1, 2, 3, 4, 5];
+    return sum(a, 6) as i32;
+}

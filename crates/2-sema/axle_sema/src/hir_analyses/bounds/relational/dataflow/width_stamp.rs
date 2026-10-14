@@ -1,6 +1,6 @@
 //! Project the relational width witness onto the narrowing casts it justifies.
 //!
-//! Entry: the node-id set [`solve`](crate::hir_analyses::bounds::relational::read_solved::solve) harvested — every call whose index
+//! Entry: the node-id set [`solve`](super::read_solved::solve) harvested — every call whose index
 //! argument was reached through `size_ctx`'s width-gated narrowing peel *and*
 //! whose `0 <= i < ContainerSize(recv)` obligation the dataflow discharged.
 //! Exit: the truncation inside that argument carrying
@@ -12,7 +12,7 @@
 //! The chain is `0 <= X` (the κ0 edge), `X < ContainerSize(recv)` (the
 //! difference relation), `ContainerSize(recv) <= 2^(w-1) - 1` (the declared
 //! return width of the container's own `.size()` accessor,
-//! [`SizeCtx::size_ceiling`](crate::hir_analyses::bounds::relational::size_ctx)), and `TP >= w` (the gate the peel
+//! [`SizeCtx::size_ceiling`](crate::hir_analyses::relational::interproc::size_ctx)), and `TP >= w` (the gate the peel
 //! already applied). Together: `0 <= X <= 2^(TP-1) - 1`, so `sext(trunc X to
 //! iTP) == X`.
 //!
@@ -59,6 +59,8 @@ use axle_hir::{
     CastKind, HirExpr, HirExprKind, HirNodeId, HirProgram, NarrowingFit, PassId, Reason, Stamped,
 };
 
+use super::read_solved::BRIDGED_INDEX_POSITION;
+
 /// Stamp [`NarrowingFit::SignedValue`] on the index-argument truncation of
 /// every call in `width_fit`.
 ///
@@ -85,16 +87,16 @@ impl HirVisitMut for WidthStamper<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if self.width_fit.contains(&expr.id) {
             if let HirExprKind::Call(c) = &mut expr.kind {
-                // Argument 1 is the index slot — the same position the
-                // obligation was posed about in `solve`.
-                if let Some(arg) = c.args.get_mut(1) {
+                // The index slot — the same position `solve` posed the bridge
+                // obligation about and read the narrowing peel from.
+                if let Some(arg) = c.args.get_mut(BRIDGED_INDEX_POSITION) {
                     if let HirExprKind::Cast(cast) = &mut arg.kind {
                         if cast.kind == CastKind::IntTruncation {
-                            cast.narrowing_fit = Stamped::new(
+                            cast.set_narrowing_fit(Stamped::new(
                                 NarrowingFit::SignedValue,
                                 PassId::Relational,
                                 Reason::ContainerWidthBound,
-                            );
+                            ));
                             let id = arg.id;
                             record(move || Decision {
                                 pass: "relational",

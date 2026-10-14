@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 15
+// The UNCOVERED control for the `relational_loop_forms_ir` do-while pair:
+// identical to `relational_dowhile_covered.axle` but WITHOUT the dominating
+// `n <= a.length` link, so nothing bounds `n` by `a.length` and `a[i]` must
+// keep its bounds check. `n = 6 = a.length`, so the kept check never fires.
+// Returns 15.
+fn sum(a : i32[], n : i64) : i64 {
+    let mut s : i64 = 0;
+    let mut i : i64 = 0;
+    if (i < n) {
+        do {
+            s = s + (a[i] as i64);
+            i = i + 1;
+        } while (i < n);
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let a : i32[] = [0, 1, 2, 3, 4, 5];
+    return sum(a, 6) as i32;
+}

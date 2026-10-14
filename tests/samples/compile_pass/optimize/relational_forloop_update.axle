@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 4
+// A C-style `for` whose index access sits in the **update** (`a[i] = 0`), not
+// the body. The header guard `i + 1 < n`, joined to the dominating
+// `n <= a.length`, proves `i < a.length` at the update, so the guard it
+// otherwise carries is elided. The elision must land on the real update node:
+// a guard written on a copy of the update is written nowhere the HIR holds.
+fn clear(a : i32[], n : i64) : i64 {
+    let mut count : i64 = 0;
+    if (n <= a.length) {
+        for (let mut i : i64 = 0; i + 1 < n; a[i] = 0) {
+            i = i + 1;
+            count = count + 1;
+        }
+    }
+    return count;
+}
+
+fn main() : i32 {
+    let a : i32[] = [9, 9, 9, 9, 9];
+    return clear(a, 5) as i32;
+}

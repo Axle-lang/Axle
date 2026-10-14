@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 15
+// The COVERED half of the `relational_loop_forms_ir` C-style-for guard. The
+// relational CFG models `for (init; cond; update)` instead of bailing: the
+// header's `i < n` composed with the dominating `n <= a.length` proves
+// `i < a.length`, so `a[i]` drops its bounds check. The latch leaves through
+// the update node, so the header's `i` is the value the update produced and the
+// guard is a proof of every iteration's access. Without the modelled loop the
+// function bails and every guard survives. Returns 0+1+…+5 = 15.
+fn sum(a : i32[], n : i64) : i64 {
+    let mut s : i64 = 0;
+    if (n <= a.length) {
+        for (let mut i : i64 = 0; i < n; i = i + 1) {
+            s = s + (a[i] as i64);
+        }
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let a : i32[] = [0, 1, 2, 3, 4, 5];
+    return sum(a, 6) as i32;
+}

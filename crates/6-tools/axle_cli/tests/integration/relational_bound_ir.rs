@@ -86,6 +86,14 @@ const GROW_PRECOND_COVERED: &str =
     "tests/samples/compile_pass/optimize/relational_grow_precondition_covered.axle";
 const GROW_PRECOND_UNCOVERED: &str =
     "tests/samples/compile_pass/optimize/relational_grow_precondition_uncovered.axle";
+const FOROF_COVERED: &str = "tests/samples/compile_pass/optimize/relational_forof_covered.axle";
+const FOROF_UNCOVERED: &str = "tests/samples/compile_pass/optimize/relational_forof_uncovered.axle";
+const FORLOOP_COVERED: &str = "tests/samples/compile_pass/optimize/relational_forloop_covered.axle";
+const FORLOOP_UNCOVERED: &str =
+    "tests/samples/compile_pass/optimize/relational_forloop_uncovered.axle";
+const DOWHILE_COVERED: &str = "tests/samples/compile_pass/optimize/relational_dowhile_covered.axle";
+const DOWHILE_UNCOVERED: &str =
+    "tests/samples/compile_pass/optimize/relational_dowhile_uncovered.axle";
 
 fn oob_mentions(ir: &str) -> usize {
     ir.matches("@axle_panic_oob").count()
@@ -177,12 +185,15 @@ fn relational_modulo_by_length_elides_only_a_non_negative_dividend() {
 #[test]
 fn relational_class_invariant_elides_masked_field_index_only_under_a_capacity_guard() {
     // Stage-2 consumption: a verified class invariant (`buf.length == cap`,
-    // `mask == cap - 1`) elides `self.buf[pos & self.mask]` when the probe guard
-    // `probed < self.cap` proves `cap >= 1` (hence `mask >= 0`, so the masked
-    // slot lies in `[0, buf.length)`). The control bounds the probe by a
-    // constant, so `cap >= 1` is unprovable and the identical access keeps its
-    // check — strictly fewer traps in the covered sample proves the masked bound
-    // rides a proven-non-negative mask, never eliding a `mask < 0` slot.
+    // `mask == cap - 1`) elides `self.buf[pos & self.mask]` when `cap >= 1` —
+    // hence `mask >= 0`, so the masked slot lies in `[0, buf.length)`. The
+    // covered sample establishes the floor (`self.cap = 16` at construction and
+    // a literal grow argument that discharges through its widening cast). The
+    // control reaches its grow helper through an unconstrained parameter, so the
+    // floor never discharges and the constant-bounded probe supplies none — the
+    // identical access keeps its trap. Strictly fewer traps in the covered
+    // sample proves the masked bound rides a proven-non-negative mask, never
+    // eliding a `mask < 0` slot.
     let covered = workspace_root().join(MASK_COVERED);
     let uncovered = workspace_root().join(MASK_UNCOVERED);
     let c = emit_ir_raw(&covered, OptLevel::O1).expect("O1 emit maskfield covered");
@@ -505,6 +516,92 @@ fn relational_grow_precondition_discharges_only_for_a_private_helper() {
     assert!(
         oob_mentions(&c) < oob_mentions(&u),
         "the private grow helper's discharge must elide the guarded read the public helper keeps:\n\
+         covered mentions = {}, uncovered mentions = {}\ncovered IR:\n{c}\nuncovered IR:\n{u}",
+        oob_mentions(&c),
+        oob_mentions(&u),
+    );
+}
+
+/// The for-of loop is modelled, not bailed. `for i of 0..n` binds `i` to
+/// `[0, n)` on the header's guard-true; the dominating `n <= a.length` composes
+/// with it to `i < a.length`, so `a[i]` elides. The control drops the
+/// `n <= a.length` link, so the range's `i < n` bounds nothing against
+/// `a.length` and the identical access keeps its trap. Without the modelled
+/// loop both bail and keep the trap (equal counts) — the fail-without-fix
+/// property. The control's non-zero count keeps the comparison from passing on
+/// an empty module.
+#[test]
+fn relational_forof_range_loop_elides_under_the_dominating_length_bound() {
+    let covered = workspace_root().join(FOROF_COVERED);
+    let uncovered = workspace_root().join(FOROF_UNCOVERED);
+    let c = emit_ir_raw(&covered, OptLevel::O1).expect("O1 emit for-of covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O1).expect("O1 emit for-of uncovered");
+
+    assert!(
+        oob_mentions(&u) > 0,
+        "the control must carry the trap this measures against, or the \
+         comparison proves nothing:\n{u}"
+    );
+    assert!(
+        oob_mentions(&c) < oob_mentions(&u),
+        "the modelled for-of range must elide `a[i]` under `n <= a.length` the \
+         control keeps:\n\
+         covered mentions = {}, uncovered mentions = {}\ncovered IR:\n{c}\nuncovered IR:\n{u}",
+        oob_mentions(&c),
+        oob_mentions(&u),
+    );
+}
+
+/// The C-style `for` is modelled, not bailed, and its update runs on the latch:
+/// the header's `i < n` composed with the dominating `n <= a.length` proves
+/// `i < a.length`, so `a[i]` elides. The control drops the `n <= a.length`
+/// link, so the header bounds nothing against `a.length` and the identical
+/// access keeps its trap. Without the modelled loop both bail (equal counts).
+#[test]
+fn relational_c_style_for_loop_elides_under_the_dominating_length_bound() {
+    let covered = workspace_root().join(FORLOOP_COVERED);
+    let uncovered = workspace_root().join(FORLOOP_UNCOVERED);
+    let c = emit_ir_raw(&covered, OptLevel::O1).expect("O1 emit for-loop covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O1).expect("O1 emit for-loop uncovered");
+
+    assert!(
+        oob_mentions(&u) > 0,
+        "the control must carry the trap this measures against, or the \
+         comparison proves nothing:\n{u}"
+    );
+    assert!(
+        oob_mentions(&c) < oob_mentions(&u),
+        "the modelled C-style for must elide `a[i]` under `n <= a.length` the \
+         control keeps:\n\
+         covered mentions = {}, uncovered mentions = {}\ncovered IR:\n{c}\nuncovered IR:\n{u}",
+        oob_mentions(&c),
+        oob_mentions(&u),
+    );
+}
+
+/// The `do { body } while (cond)` loop is modelled as a post-test: the body is
+/// entered from a `pre` node on the first iteration and only re-entered through
+/// the header on the latch, so the guard-true is never read on the iteration
+/// that did not test the condition. The dominating `i < n && n <= a.length`
+/// spells the loop's own `i < n`, so the two merge to `i < n <= a.length` and
+/// `a[i]` elides. The control drops the `n <= a.length` link, so the identical
+/// access keeps its trap. Without the modelled loop both bail (equal counts).
+#[test]
+fn relational_do_while_loop_elides_under_the_dominating_length_bound() {
+    let covered = workspace_root().join(DOWHILE_COVERED);
+    let uncovered = workspace_root().join(DOWHILE_UNCOVERED);
+    let c = emit_ir_raw(&covered, OptLevel::O1).expect("O1 emit do-while covered");
+    let u = emit_ir_raw(&uncovered, OptLevel::O1).expect("O1 emit do-while uncovered");
+
+    assert!(
+        oob_mentions(&u) > 0,
+        "the control must carry the trap this measures against, or the \
+         comparison proves nothing:\n{u}"
+    );
+    assert!(
+        oob_mentions(&c) < oob_mentions(&u),
+        "the modelled do-while must elide `a[i]` under `n <= a.length` the \
+         control keeps:\n\
          covered mentions = {}, uncovered mentions = {}\ncovered IR:\n{c}\nuncovered IR:\n{u}",
         oob_mentions(&c),
         oob_mentions(&u),

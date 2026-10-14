@@ -253,3 +253,109 @@ impl Row {
         self.reached.iter().copied()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! `Graph` — the constraint store laid out for a bounded relaxation.
+    //!
+    //! What is pinned here: the layout reads the store once and must not let the
+    //! *insertion order* of the edges change an answer, because the domain's hop
+    //! budget makes the key numbering observable in what gets elided; and
+    //! [`Graph::tighten`] must keep the graph answering for the store as it now
+    //! stands, refusing an endpoint it holds no node for so the caller re-lays it
+    //! out rather than reading a stale graph.
+
+    use super::*;
+    use crate::relational::{query_diff, MaxBound};
+
+    fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
+        dbc.set(DiffKey::new(hi, lo), MaxBound(c));
+    }
+
+    #[test]
+    fn test_graph_relax_does_not_depend_on_the_order_edges_were_inserted() {
+        // Two stores holding the same edges, inserted in opposite orders, must
+        // relax to the same row AND the same stopping reason. A layout that let
+        // the store's iteration order reach the answer would make an elision
+        // flicker with an unrelated change to how terms were interned.
+        let edges = [(0u32, 1u32, -1i128), (1, 2, -1), (2, 0, 3), (0, 3, -2)];
+        let mut forward = Dbc::new();
+        for &(hi, lo, c) in &edges {
+            edge(&mut forward, hi, lo, c);
+        }
+        let mut reverse = Dbc::new();
+        for &(hi, lo, c) in edges.iter().rev() {
+            edge(&mut reverse, hi, lo, c);
+        }
+        for lo in 0..4u32 {
+            assert_eq!(
+                Graph::of(&forward).relax(lo, 4),
+                Graph::of(&reverse).relax(lo, 4),
+                "relax({lo}) read the edge insertion order"
+            );
+        }
+    }
+
+    #[test]
+    fn test_graph_relax_of_a_source_the_store_never_names_reaches_only_itself() {
+        // The degenerate layout: no edge mentions the source, so it is not a
+        // node and the walk finds nothing to relax — it converges with the
+        // source alone at distance zero.
+        let mut d = Dbc::new();
+        edge(&mut d, 1, 2, -1);
+        let (row, budget) = Graph::of(&d).relax(9, 4);
+        assert_eq!(row.get(9), Some(0), "the source is always at distance 0");
+        assert_eq!(row.get(1), None, "nothing else is reachable");
+        assert_eq!(budget, BudgetUse::Converged);
+    }
+
+    #[test]
+    fn test_graph_tighten_mirrors_a_store_tightening() {
+        // `pin_pairs` keeps one graph in step with the edges it pins rather than
+        // re-reading the store per row, so the mirror must yield exactly what a
+        // fresh layout of the tightened store would — both for an edge the layout
+        // held and for one it did not.
+        let mut d = Dbc::new();
+        edge(&mut d, 1, 0, 0); // 1 − 0 ≤ 0
+        edge(&mut d, 2, 1, 0); // 2 − 1 ≤ 0
+        let mut g = Graph::of(&d);
+        assert!(
+            g.tighten(DiffKey::new(1, 0), -5),
+            "an existing edge narrows"
+        );
+        assert!(
+            g.tighten(DiffKey::new(2, 0), -1),
+            "a new one-hop edge is added"
+        );
+        edge(&mut d, 1, 0, -5);
+        edge(&mut d, 2, 0, -1);
+        for lo in 0..3u32 {
+            assert_eq!(
+                g.relax(lo, 4),
+                Graph::of(&d).relax(lo, 4),
+                "the mirrored graph diverged from a fresh layout at {lo}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_graph_tighten_of_an_endpoint_it_has_no_node_for_reports_false() {
+        // `false` is the caller's cue to lay the graph out afresh. A `true` here
+        // would let a pinned bound whose endpoint the layout never saw be silently
+        // dropped before the next row walks — a lost relation, not a slower one.
+        let mut d = Dbc::new();
+        edge(&mut d, 1, 0, -1);
+        let mut g = Graph::of(&d);
+        assert!(
+            !g.tighten(DiffKey::new(9, 1), 0),
+            "9 is no node of the layout"
+        );
+        assert!(
+            !g.tighten(DiffKey::new(1, 9), 0),
+            "9 is no node of the layout"
+        );
+        // The refusal changed nothing the graph already proved.
+        assert_eq!(query_diff(&d, 1, 0, 4), -1);
+        assert_eq!(g.relax(0, 4), Graph::of(&d).relax(0, 4));
+    }
+}

@@ -14,7 +14,7 @@
 //!     scan;
 //!   * a struct literal, which initialises fields without an `HirLValue`.
 //!
-//! This is the channel model `relational::external_write` already relies on for
+//! This is the channel model `relational::invariant::external_write` already relies on for
 //! class invariants.
 //!
 //! Entry: the seeded candidate map. Exit: the fields whose every write agreed

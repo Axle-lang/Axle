@@ -1,8 +1,10 @@
 //! The forward *must*-dataflow engine of the relational pass — the per-function
 //! CFG solve ([`run_dataflow`]), its per-node transfer policy, the intersection
 //! meet ([`meet_states`]) and the loop-header widening, and the entry-seeded
-//! [`solve_unit`] shared by the elision [`crate::hir_analyses::relational::solve`] and the
-//! interprocedural call-site harvest ([`crate::hir_analyses::relational::interproc_fault`]).
+//! [`solve_unit`] shared by the elision
+//! ([`read_solved::solve`](crate::hir_analyses::relational::dataflow::read_solved::solve))
+//! and the interprocedural call-site harvest
+//! ([`crate::hir_analyses::relational::fault::interproc_fault`]).
 //!
 //! This module owns *how* the fixpoint runs; the parent owns *what* is proven
 //! and stamped. Kernel primitives (`close_over` / `forget_keys` / `tighten` /
@@ -19,14 +21,29 @@ use axle_sema_kernel::dataflow::{
     back_edge_targets, forward_dataflow_widened, in_state as kernel_in_state, meet_all,
 };
 use axle_sema_kernel::relational::{
-    close_over, eliminate_key, forget_keys, lower_edges, meet_pinned, shifted_edges, tighten,
-    tighten_all, widen_pinned, Dbc, DiffKey, MaxBound,
+    close_over, eliminate_key, forget_keys, lower_edges, meet_pinned, shifted_edges,
+    shifted_wrapping_edges, tighten, tighten_all, widen_pinned, Dbc, DiffKey, MaxBound,
 };
 
-use crate::hir_analyses::relational::cfg::Cfg;
-use crate::hir_analyses::relational::cfg_types::CsEffect;
-use crate::hir_analyses::relational::whole_program::Assumed;
-use crate::hir_analyses::relational::{consume, grow, invariant, trace, St, MAX_HOPS};
+use crate::hir_analyses::relational::container::grow;
+use crate::hir_analyses::relational::graph::cfg::Cfg;
+use crate::hir_analyses::relational::graph::cfg_types::CsEffect;
+use crate::hir_analyses::relational::interproc::whole_program::Assumed;
+use crate::hir_analyses::relational::invariant;
+use crate::hir_analyses::relational::invariant::consume;
+use crate::hir_analyses::relational::methods::MethodTable;
+use crate::hir_analyses::relational::trace;
+
+/// The must-analysis state at a node: not yet reached on any path (⊥, the
+/// identity for the intersection merge), or the difference edges proven to hold
+/// there.
+///
+/// The kernel's reachability lift over the difference-bound domain — so the
+/// merge, the order and the widening are the lattice's, not this pass's. The
+/// distinction it encodes is load-bearing: an unreached node is *not* a node
+/// reached with contradictory facts, and only the former may be the identity of
+/// the merge.
+pub(crate) type NodeFacts = Lifted<Dbc>;
 
 /// Per-node kill-key sets: the keys a node's writes drop, plus **every** field
 /// term when the node contains a call / closure / concurrency barrier that
@@ -59,7 +76,7 @@ pub(crate) fn node_kills(scan: &Cfg) -> Vec<Vec<u32>> {
 /// The intersection meet of predecessor out-states — the kernel lattice's join
 /// over the reachability lift, folded across the predecessors. `Unreached` is
 /// its identity, so a branch whose other arm is unreachable contributes nothing.
-pub(crate) fn meet_states(outs: &[St]) -> St {
+pub(crate) fn meet_states(outs: &[NodeFacts]) -> NodeFacts {
     meet_all(outs)
 }
 
@@ -75,15 +92,15 @@ pub(crate) fn meet_states(outs: &[St]) -> St {
 /// edges instead and the base case restates itself, proving nothing.
 pub(crate) fn meet_at(
     node: usize,
-    incoming: &[(usize, &St)],
+    incoming: &[(usize, &NodeFacts)],
     assume_back: &[(DiffKey, MaxBound)],
     idx_keys: &[u32],
     bound_keys: &[u32],
-) -> St {
+) -> NodeFacts {
     // `pred >= node` is the back edge in a structurally forward-numbered CFG —
     // the same test the widening points are derived from. Only a back edge
     // carrying an assumption needs a state of its own.
-    let assumed: Vec<Option<St>> = incoming
+    let assumed: Vec<Option<NodeFacts>> = incoming
         .iter()
         .map(|&(pred, st)| match st {
             Lifted::Facts(d) if pred >= node && !assume_back.is_empty() => {
@@ -94,7 +111,7 @@ pub(crate) fn meet_at(
             _ => None,
         })
         .collect();
-    let states: Vec<&St> = incoming
+    let states: Vec<&NodeFacts> = incoming
         .iter()
         .zip(&assumed)
         .map(|(&(_, st), own)| own.as_ref().unwrap_or(st))
@@ -114,40 +131,56 @@ pub(crate) fn meet_at(
 /// to `outs.len() > 1` and to the narrow `idx × bound` product, so a
 /// single-predecessor node and a bound-free function pay nothing (it degrades to
 /// [`meet_states`]).
-pub(crate) fn meet_states_closing(outs: &[&St], idx_keys: &[u32], bound_keys: &[u32]) -> St {
+pub(crate) fn meet_states_closing(
+    outs: &[&NodeFacts],
+    idx_keys: &[u32],
+    bound_keys: &[u32],
+) -> NodeFacts {
     // The pin-then-meet mechanism is the kernel's ([`meet_pinned`]); which rectangle
     // is worth materialising is this pass's. The kernel relaxes once per `bound` key
     // and reads every index off that row, cheaper than a per-pair query loop.
-    meet_pinned(outs, idx_keys, bound_keys, MAX_HOPS)
+    meet_pinned(outs, idx_keys, bound_keys, limits::REL_MAX_HOPS)
+}
+
+/// The edge lists one [`run_dataflow`] injects besides the CFG's own — all
+/// empty by default.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SolveEdges<'a> {
+    /// Re-added at every barrier node after its field kills — the
+    /// assume-guarantee step (a `mut self` call is *assumed* to preserve the
+    /// invariant). Empty for elision, so a barrier there simply drops the fields.
+    pub(crate) reinject: &'a [(DiffKey, MaxBound)],
+    /// The proven-non-negative locals, injected at every node.
+    pub(crate) nonneg: &'a [(DiffKey, MaxBound)],
+    /// Per CFG node, edges **assumed on the back edges into that node**. A loop
+    /// header's assumption is a guess the caller separately verifies the body
+    /// re-establishes; assuming an unverified one is an unproven bound, so only
+    /// [`crate::hir_analyses::relational::interproc::whole_program`] may fill this.
+    /// Applying it to the back edges alone leaves the loop's entry path an
+    /// independent reading, which is what keeps the base case from restating
+    /// itself.
+    pub(crate) assume_at: &'a [Vec<(DiffKey, MaxBound)>],
+    /// Per CFG node, edges a **callee summary** establishes at a call node,
+    /// re-asserted after the call's kills exactly as the size-effects are.
+    pub(crate) summary_at: &'a [Vec<(DiffKey, MaxBound)>],
 }
 
 /// The forward must-dataflow to convergence, entry-seeded with `entry` (empty
-/// for elision; a class's candidate invariant for verification). `reinject` is
-/// re-added at every barrier node after its field kills — the assume-guarantee
-/// step (a `mut self` call is *assumed* to preserve the invariant); empty for
-/// elision, so a barrier there simply drops the fields. Returns the per-node
-/// out-states, or `None` on non-convergence (nothing is trusted).
-/// Two interprocedural / co-inductive channels, per CFG node:
-///
-/// - `assume_at[node]` — edges **assumed on the back edges into that node**. A
-///   loop header's assumption is a guess the caller separately verifies the body
-///   re-establishes; assuming an unverified one is an unproven bound, so only
-///   [`crate::hir_analyses::relational::whole_program`] may fill this. Applying it
-///   to the back edges alone leaves the loop's entry path an independent
-///   reading, which is what keeps the base case from restating itself.
-/// - `summary_at[node]` — edges a **callee summary** establishes at a call node,
-///   re-asserted after the call's kills exactly as the size-effects are.
-#[allow(clippy::too_many_arguments)]
+/// for elision; a class's candidate invariant for verification). Returns the
+/// per-node out-states, or `None` on non-convergence (nothing is trusted).
 pub(crate) fn run_dataflow(
     scan: &Cfg,
     entry: &Dbc,
     kills: &[Vec<u32>],
-    reinject: &[(DiffKey, MaxBound)],
-    nonneg: &[(DiffKey, MaxBound)],
     grow_keys: &[Vec<grow::GrowFact>],
-    assume_at: &[Vec<(DiffKey, MaxBound)>],
-    summary_at: &[Vec<(DiffKey, MaxBound)>],
-) -> Option<Vec<St>> {
+    edges: SolveEdges,
+) -> Option<Vec<NodeFacts>> {
+    let SolveEdges {
+        reinject,
+        nonneg,
+        assume_at,
+        summary_at,
+    } = edges;
     let preds = scan.preds();
     let n = preds.len();
     let payloads = scan.payloads();
@@ -177,6 +210,16 @@ pub(crate) fn run_dataflow(
                 .filter_map(|&csk| Some((DiffKey { hi: csk, lo: 0 }, MaxBound(*caps.get(&csk)?)))),
         )
         .collect();
+    // An array's element count is never negative. Re-injected at every node like
+    // the size floor, it lets a counter that starts at zero and is bounded by an
+    // array's length after each checked access agree with that length on the loop
+    // entry path too, so the relation survives the header merge.
+    let len_floor: Vec<(DiffKey, MaxBound)> = scan
+        .keys
+        .array_length_keys()
+        .into_iter()
+        .map(|k| (DiffKey { hi: 0, lo: k }, MaxBound(0)))
+        .collect();
     // The length / size upper-bound terms an index is proven `< bound` against, and
     // the counter-carried index bindings pinned opposite them at each merge (see
     // [`meet_states_closing`]). Covers every length flavour, not just container sizes,
@@ -191,7 +234,7 @@ pub(crate) fn run_dataflow(
     // [`forward_dataflow_widened`] owns the forward walk, the branch meet
     // ([`meet_states`]), the round iteration, and the convergence flag; a
     // must-analysis trusts the result only when it converged.
-    let transfer = |node: usize, incoming: St| -> St {
+    let transfer = |node: usize, incoming: NodeFacts| -> NodeFacts {
         let Lifted::Facts(mut d) = incoming else {
             return Lifted::Unreached;
         };
@@ -205,7 +248,7 @@ pub(crate) fn run_dataflow(
         let shifted: Vec<(DiffKey, MaxBound)> = payloads[node]
             .shifts
             .iter()
-            .flat_map(|&(x, c)| shifted_edges(&d, x, c))
+            .flat_map(|s| shifted_wrapping_edges(&d, s.key, s.step, s.kind, limits::REL_MAX_HOPS))
             .collect();
         // The refined `ContainerSize` edges a call re-asserts after the wholesale
         // forget: an append shifts the size term by `+k`; a non-shrinking call
@@ -230,11 +273,17 @@ pub(crate) fn run_dataflow(
             tighten_all(&mut d, reinject);
         }
         tighten_all(&mut d, &payloads[node].assume);
+        // A guard contradicting the state describes no execution: carrying it as
+        // facts would let the contradiction's too-tight bounds reach the next merge.
+        if !payloads[node].assume.is_empty() && d.is_unsatisfiable(limits::REL_MAX_HOPS) {
+            return Lifted::Unreached;
+        }
         // The container-size floor `cs ≥ 0`, injected before the close-over so a
         // `size ≤ κ0 ≤ cs` chain is pinned as the explicit `size − cs` edge that
         // survives the next merge.
         tighten_all(&mut d, &cs_floor);
-        close_over(&mut d, &field_keys, MAX_HOPS);
+        tighten_all(&mut d, &len_floor);
+        close_over(&mut d, &field_keys, limits::REL_MAX_HOPS);
         // Proven-nonneg locals hold at every node (robust to a counter's own
         // increment kill); inject them so a capacity guard composes to `cap ≥ 1`.
         tighten_all(&mut d, nonneg);
@@ -279,11 +328,11 @@ pub(crate) fn run_dataflow(
         // if-join both hold `idx < len` / `size < recv.size()` only transitively):
         // the targeted materialisation in [`meet_states_closing`] is cheap enough
         // to run at each.
-        |node: usize, incoming: &[(usize, &St)]| {
+        |node: usize, incoming: &[(usize, &NodeFacts)]| {
             let assume_back = assume_at.get(node).map(Vec::as_slice).unwrap_or(&[]);
             meet_at(node, incoming, assume_back, &idx_keys, &bound_keys)
         },
-        |node: usize, prev: &St, cand: &St| {
+        |node: usize, prev: &NodeFacts, cand: &NodeFacts| {
             widen_states(
                 prev,
                 cand,
@@ -313,13 +362,13 @@ pub(crate) fn run_dataflow(
 /// here; if that discharge fails the candidate is dropped and this never runs for
 /// it. Terminating: the re-asserted bound is the constant the candidate states,
 /// so it cannot drift — every other key still widens normally.
-fn widen_states(prev: &St, cand: &St, assumed: &[(DiffKey, MaxBound)]) -> St {
+fn widen_states(prev: &NodeFacts, cand: &NodeFacts, assumed: &[(DiffKey, MaxBound)]) -> NodeFacts {
     widen_pinned(prev, cand, assumed)
 }
 
 /// The in-state at `node` (facts entering it, before its own transfer): the
 /// meet of predecessor out-states, or the entry seed for a no-predecessor node.
-pub(crate) fn in_state(scan: &Cfg, out: &[St], entry: &Dbc, node: usize) -> St {
+pub(crate) fn in_state(scan: &Cfg, out: &[NodeFacts], entry: &Dbc, node: usize) -> NodeFacts {
     kernel_in_state(scan.preds(), out, &Lifted::Facts(entry.clone()), node)
 }
 
@@ -331,14 +380,14 @@ pub(crate) struct SolveInputs<'a, 'b> {
     pub(crate) nonneg: &'a HashSet<axle_hir::LocalId>,
     pub(crate) inv: &'a [invariant::InvEdge],
     pub(crate) helpers: &'a HashMap<axle_hir::FunctionId, grow::GrowHelper>,
-    pub(crate) table: &'a grow::MethodTable,
+    pub(crate) table: &'a MethodTable,
     pub(crate) assumed: &'a Assumed,
 }
 
 /// Solve one function to convergence under `assumed`, returning its entry seed
 /// and per-node out-states (the `//!` names the two consumers). `None` on
 /// non-convergence — nothing is trusted.
-pub(crate) fn solve_unit(i: SolveInputs) -> Option<(Dbc, Vec<St>)> {
+pub(crate) fn solve_unit(i: SolveInputs) -> Option<(Dbc, Vec<NodeFacts>)> {
     let SolveInputs {
         scan,
         nonneg,
@@ -359,15 +408,12 @@ pub(crate) fn solve_unit(i: SolveInputs) -> Option<(Dbc, Vec<St>)> {
     tighten_all(&mut entry, &nonneg_edges);
     tighten_all(&mut entry, &assumed.entry);
     let kills = node_kills(scan);
-    let out = run_dataflow(
-        scan,
-        &entry,
-        &kills,
-        &inv_edges,
-        &nonneg_edges,
-        &grow_keys,
-        &assumed.headers,
-        &assumed.summaries,
-    )?;
+    let edges = SolveEdges {
+        reinject: &inv_edges,
+        nonneg: &nonneg_edges,
+        assume_at: &assumed.headers,
+        summary_at: &assumed.summaries,
+    };
+    let out = run_dataflow(scan, &entry, &kills, &grow_keys, edges)?;
     Some((entry, out))
 }

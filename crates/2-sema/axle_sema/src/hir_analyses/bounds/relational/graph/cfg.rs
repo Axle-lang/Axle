@@ -26,9 +26,9 @@
 //! relation only downstream of the access).
 //!
 //! # Soundness
-//! The `if` / `while` / nested-block control flow is modelled, plus `break` /
-//! `continue` (the builder edges a `break` at the loop's exit join and a
-//! `continue` at its header); any other statement bails the whole function
+//! The `if` / `while` / `for` / `for-of` / `do-while` control flow is modelled,
+//! plus `break` / `continue` (the builder edges a `break` at the loop's exit join
+//! and a `continue` at its header); any other statement bails the whole function
 //! (every guard stays `Checked`). A write anywhere in a node's statement
 //! invalidates the written binding (over-kill is safe — it only keeps a check).
 //!
@@ -39,6 +39,7 @@
 //! widens at the header, and a bound that breaks on the second iteration is
 //! taken as holding on every one.
 
+mod access_fact;
 pub(crate) mod expr;
 mod queries;
 pub(crate) mod shape;
@@ -50,25 +51,27 @@ mod wire;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind};
+use axle_common::IntKind;
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, ParamId};
 
 use axle_sema_kernel::graph::build::{BuiltCfg, Frontier, Shape, StructuredBuilder};
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
-use crate::hir_analyses::relational::cfg::shape::{
-    alloc_class, place_field, place_of_binding, Mode,
+use super::cfg_types::{
+    CallSiteRec, MaskRec, Payload, ProductRec, QuotientRec, SelectionRec, Shift,
 };
-use crate::hir_analyses::relational::cfg_types::{CallSiteRec, Payload};
-use crate::hir_analyses::relational::decompose::{
+use super::extract::{len_of_target, lvalue_term, self_alias_locals};
+use super::field_barrier::WriteFacts;
+use super::record::Rec;
+use super::seed::{literal_step, seed_assign};
+use crate::hir_analyses::relational::domain::decompose::{
     mask_operands, operand_affine, product_operand, quotient_operand, selection_operands, to_edge,
     Selection,
 };
-use crate::hir_analyses::relational::extract::{len_of_target, lvalue_term, self_alias_locals};
+use crate::hir_analyses::relational::domain::terms::{KeyMap, Rel, Term};
+use crate::hir_analyses::relational::interproc::size_ctx::SizeCtx;
 use crate::hir_analyses::relational::invariant::InvEdge;
-use crate::hir_analyses::relational::record::Rec;
-use crate::hir_analyses::relational::seed::seed_assign;
-use crate::hir_analyses::relational::size_ctx::SizeCtx;
-use crate::hir_analyses::relational::terms::{KeyMap, Rel, Term};
+use shape::{alloc_class, place_field, place_of_binding, Mode};
 
 /// The structured walker carrying the per-function build state.
 pub(crate) struct Cfg<'a> {
@@ -111,14 +114,27 @@ pub(crate) struct Cfg<'a> {
     accesses: Vec<Rec>,
     access_ix: usize,
     bailed: bool,
-    elide: HashSet<usize>,
+    /// The receiver HIR nodes every one of whose recorded visits the solver
+    /// proved in-bounds — the stamp drops such a node's guard. Keyed by node, not
+    /// by sequence number, because one source node (a `for` update) is re-walked
+    /// once per path it appears on and the guard may fall only when all of them
+    /// proved it.
+    elide_nodes: HashSet<HirNodeId>,
     /// Locals that may alias `self` (`let r = self`) — a call receiving one is a
     /// field barrier just as if it received `self`. Computed once per function.
     self_aliases: HashSet<u32>,
+    /// The enclosing function's receiver (`self`), read off
+    /// [`axle_hir::HirFunction::receiver_param`]. A `Param` is `self` only for
+    /// this id — a `static fn`'s first parameter is an ordinary argument.
+    receiver: Option<ParamId>,
+    /// The stamped no-write proofs the field-barrier scan consults, so a call to a
+    /// callee proven to write nothing does not kill the field relations. `None`
+    /// keeps every call a barrier.
+    write_facts: Option<WriteFacts<'a>>,
 }
 
 impl<'a> Cfg<'a> {
-    pub(crate) fn new_build(size_ctx: Option<&'a SizeCtx<'a>>) -> Self {
+    pub(crate) fn new_build(size_ctx: Option<&'a SizeCtx<'a>>, receiver: Option<ParamId>) -> Self {
         Cfg {
             mode: Mode::Build,
             builder: Some(StructuredBuilder::new()),
@@ -132,9 +148,18 @@ impl<'a> Cfg<'a> {
             accesses: Vec::new(),
             access_ix: 0,
             bailed: false,
-            elide: HashSet::new(),
+            elide_nodes: HashSet::new(),
             self_aliases: HashSet::new(),
+            receiver,
+            write_facts: None,
         }
+    }
+
+    /// Thread the stamped no-write proofs so a call to a callee proven to write
+    /// nothing and free nothing is not a field barrier (the elision path only;
+    /// the invariant-verification build keeps every barrier).
+    pub(crate) fn set_write_facts(&mut self, write_facts: WriteFacts<'a>) {
+        self.write_facts = Some(write_facts);
     }
 
     /// Thread the verified class invariants so a construction seeds them onto the
@@ -151,9 +176,9 @@ impl<'a> Cfg<'a> {
         // Barriers are recorded in Build only (Stamp re-walks the identical HIR
         // and touches no payload), so the self-alias set is needed only here.
         if let Mode::Build = self.mode {
-            self.self_aliases = self_alias_locals(body);
+            self.self_aliases = self_alias_locals(body, self.receiver);
         }
-        let tail = self.build_block(body, Frontier::entry());
+        let tail = self.build_block(body, Frontier::entry(), None);
         if let Mode::Build = self.mode {
             if let Some(b) = self.builder.as_mut() {
                 b.record_exits(&tail);
@@ -174,13 +199,7 @@ impl<'a> Cfg<'a> {
                 self.accesses.push(rec.at(node));
             }
             for call in mem::take(&mut p.calls) {
-                self.call_sites.push(CallSiteRec {
-                    node,
-                    hir_node: call.hir_node,
-                    callee: call.callee,
-                    args: call.args,
-                    recv_fields: call.recv_fields,
-                });
+                self.call_sites.push(call.at(node));
             }
         }
         // The consumers read an access by its sequence number, so restoring
@@ -192,16 +211,36 @@ impl<'a> Cfg<'a> {
 
     pub(crate) fn begin_stamp(&mut self, elide: HashSet<usize>) {
         self.mode = Mode::Stamp;
-        self.elide = elide;
+        // One source node can be walked more than once — a `for` update runs on
+        // the latch *and* on every `continue` — so one real check carries several
+        // sequence numbers. Drop its guard only when *every* visit proved it: a
+        // single unproven path means the check must survive, and an elision
+        // written from one visit's proof would flip the guard on the paths that
+        // proved nothing. `self.accesses` holds every visit's record from the
+        // build, so the conjunction is exact.
+        let mut seen: HashSet<HirNodeId> = HashSet::new();
+        let mut unproven: HashSet<HirNodeId> = HashSet::new();
+        for rec in &self.accesses {
+            seen.insert(rec.hir_node);
+            if !elide.contains(&rec.seq) {
+                unproven.insert(rec.hir_node);
+            }
+        }
+        self.elide_nodes = seen.difference(&unproven).copied().collect();
     }
 
-    pub(crate) fn build_block(&mut self, block: &mut HirBlock, entry: Frontier) -> Frontier {
+    pub(crate) fn build_block(
+        &mut self,
+        block: &mut HirBlock,
+        entry: Frontier,
+        mut update: Option<&mut HirExpr>,
+    ) -> Frontier {
         let mut cur = entry;
         for stmt in &mut block.stmts {
             if self.bailed {
                 return cur;
             }
-            cur = self.build_stmt(&mut stmt.kind, cur);
+            cur = self.build_stmt(&mut stmt.kind, cur, update.as_deref_mut());
         }
         if let Some(tail) = block.result.as_mut() {
             self.spine(tail);
@@ -218,21 +257,52 @@ impl<'a> Cfg<'a> {
     /// often the block's tail expression, not a statement).
     pub(crate) fn seed_if_assign(&mut self, e: &HirExpr) {
         if let HirExprKind::Assign(a) = &e.kind {
-            if let Some(target) = lvalue_term(&a.target, &self.self_aliases) {
-                self.seed(target, &a.value);
+            if let Some(target) = lvalue_term(&a.target, &self.self_aliases, self.receiver) {
+                // An assignment expression is typed by its target.
+                self.seed(target, e.ty.int_kind(), &a.value);
+            }
+        }
+        if let Some((target, step)) = literal_step(e, self.receiver) {
+            if let Some(target) = lvalue_term(target, &self.self_aliases, self.receiver) {
+                self.shift(target, e.ty.int_kind(), step);
+            }
+        }
+    }
+
+    /// Record that `target` moved by `step`, so the solver shifts its bounds by
+    /// the step rather than killing them with the write (Build only).
+    ///
+    /// Without an integer kind the sum's wrap is unknown, so nothing is recorded
+    /// and the write kills the target's relations instead.
+    fn shift(&mut self, target: Term, kind: Option<IntKind>, step: i128) {
+        if !matches!(self.mode, Mode::Build) || step == 0 {
+            return;
+        }
+        let Some(kind) = kind else {
+            return;
+        };
+        if matches!(target, Term::Field(_) | Term::Local(_) | Term::Param(_)) {
+            if let Some(key) = self.keys.intern(target) {
+                self.cur.shifts.push(Shift { key, step, kind });
             }
         }
     }
 
     /// Seed the difference facts `target = rhs` proves onto the node's assume set
-    /// (Build only) — delegated to [`crate::hir_analyses::relational::seed`]. A `target = X & self.<field>`
+    /// (Build only) — delegated to [`super::seed`]. A `target = X & self.<field>`
     /// additionally records a mask-fact the solver bounds once it proves the
     /// field non-negative (Stage 2).
-    pub(crate) fn seed(&mut self, target: Term, rhs: &HirExpr) {
+    pub(crate) fn seed(&mut self, target: Term, target_kind: Option<IntKind>, rhs: &HirExpr) {
         if !matches!(self.mode, Mode::Build) {
             return;
         }
-        seed_assign(&mut self.keys, &mut self.cur.assume, target, rhs);
+        seed_assign(
+            &mut self.keys,
+            &mut self.cur.assume,
+            target,
+            rhs,
+            self.receiver,
+        );
         // A construction `v = new C()` seeds `C`'s verified class invariant onto
         // `v`'s place-rooted terms — the fresh instance satisfies it, and (unlike
         // `self`) a following method call on a local is not a self-field barrier,
@@ -254,25 +324,34 @@ impl<'a> Cfg<'a> {
             }
         }
         if matches!(target, Term::Local(_) | Term::Param(_)) {
-            for mask in mask_operands(rhs) {
+            for mask in mask_operands(rhs, self.receiver) {
                 if let (Some(sk), Some(mk)) = (self.keys.intern(target), self.keys.intern(mask)) {
-                    self.cur.masks.push((sk, mk));
+                    self.cur.masks.push(MaskRec { slot: sk, mask: mk });
                 }
             }
             // A quotient `target = (base + off) / k` (positive literal `k`): record
             // the dividend so the solver bounds `0 <= target <= base + off` once it
             // proves `base + off >= 0` there — the sift-parent `parent = (i-1)/2 < i`.
-            if let Some((base, off)) = quotient_operand(rhs) {
+            if let Some((base, off)) = quotient_operand(rhs, self.receiver) {
                 if let (Some(tk), Some(bk)) = (self.keys.intern(target), self.keys.intern(base)) {
-                    self.cur.quotients.push((tk, bk, off));
+                    self.cur.quotients.push(QuotientRec {
+                        target: tk,
+                        base: bk,
+                        offset: off,
+                    });
                 }
             }
             // A product `target = base * k + c` (`k >= 1`, `c >= 0`): record it so
             // the solver bounds `target >= base + c >= 0` once it proves the base
             // non-negative *and* non-overflowing — the sift-child `l = 2*i + 1`.
-            if let Some((base, k, c)) = product_operand(rhs) {
+            if let Some((base, k, c)) = product_operand(rhs, self.receiver) {
                 if let (Some(tk), Some(bk)) = (self.keys.intern(target), self.keys.intern(base)) {
-                    self.cur.products.push((tk, bk, k, c));
+                    self.cur.products.push(ProductRec {
+                        target: tk,
+                        base: bk,
+                        scale: k,
+                        offset: c,
+                    });
                 }
             }
             // A selection `target = a < b ? a : b` (or its maximum mirror).
@@ -283,15 +362,17 @@ impl<'a> Cfg<'a> {
             // Both upper edges of a minimum hold at once — the ordinary join of
             // the arms can only say `target <= max(a, b)`, no difference edge. A
             // maximum is the mirror: `target >= a` is already one of its edges.
-            if let Some((then_arm, else_arm, kind)) = selection_operands(rhs) {
-                let pair = (operand_affine(then_arm), operand_affine(else_arm));
+            if let Some((then_arm, else_arm, kind)) = selection_operands(rhs, self.receiver) {
+                let pair = (
+                    operand_affine(then_arm, self.receiver),
+                    operand_affine(else_arm, self.receiver),
+                );
                 if let (Some((at, ao)), Some((bt, bo))) = pair {
                     if let (Some(tk), Some(ak), Some(bk)) = (
                         self.keys.intern(target),
                         self.keys.intern(at),
                         self.keys.intern(bt),
                     ) {
-                        let (ao, bo) = (ao, bo);
                         match kind {
                             Selection::Min => {
                                 self.cur.assume.push((DiffKey::new(tk, ak), MaxBound(ao)));
@@ -300,7 +381,11 @@ impl<'a> Cfg<'a> {
                                 // offset would make it `>= min(ao, bo)`, a
                                 // different (and unneeded) fact.
                                 if ao == 0 && bo == 0 {
-                                    self.cur.selections.push((tk, ak, bk));
+                                    self.cur.selections.push(SelectionRec {
+                                        target: tk,
+                                        then_arm: ak,
+                                        else_arm: bk,
+                                    });
                                 }
                             }
                             Selection::Max => {
@@ -317,7 +402,7 @@ impl<'a> Cfg<'a> {
             // `target` for *elimination* so a bound held only transitively through its
             // old value is composed into a direct edge before the write's kill drops
             // it, instead of the rebind severing the chain and keeping the check.
-            if let Some((t, _)) = operand_affine(rhs) {
+            if let Some((t, _)) = operand_affine(rhs, self.receiver) {
                 if t != target {
                     if let Some(k) = self.keys.intern(target) {
                         self.cur.projects.push(k);
@@ -328,13 +413,9 @@ impl<'a> Cfg<'a> {
         // A self-referential `x = x + c` records a shift-fact so the solver moves
         // `x`'s bounds by `c` rather than killing them; a bound re-tightened each
         // round survives the kernel's delayed-widening fixpoint.
-        if matches!(target, Term::Field(_) | Term::Local(_) | Term::Param(_)) {
-            if let Some((t, off)) = operand_affine(rhs) {
-                if t == target && off != 0 {
-                    if let Some(k) = self.keys.intern(target) {
-                        self.cur.shifts.push((k, off));
-                    }
-                }
+        if let Some((t, off)) = operand_affine(rhs, self.receiver) {
+            if t == target {
+                self.shift(target, target_kind, off);
             }
         }
         // Rebinding a **field** buffer retires its length term; composing it away
@@ -352,7 +433,8 @@ impl<'a> Cfg<'a> {
             // Not on a self-shift (`self.len = self.len + 1`): `shifts` moves
             // such a bound by the offset instead of killing it, and projecting
             // would compose against a value the shift is about to redefine.
-            let shifts_itself = operand_affine(rhs).is_some_and(|(t, _)| t == target);
+            let shifts_itself =
+                operand_affine(rhs, self.receiver).is_some_and(|(t, _)| t == target);
             if !shifts_itself {
                 if let Some(k) = self.keys.intern(target) {
                     self.cur.projects.push(k);

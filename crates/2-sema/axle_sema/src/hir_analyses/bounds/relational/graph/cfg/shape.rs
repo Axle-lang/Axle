@@ -6,12 +6,12 @@
 //! holds the "what does this HIR shape mean" queries — one responsibility each.
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::{HirExpr, HirExprKind, ParamId};
 
-use crate::hir_analyses::relational::cfg_types::{CsEffect, PendingCall};
-use crate::hir_analyses::relational::decompose;
-use crate::hir_analyses::relational::size_ctx::SizeCtx;
-use crate::hir_analyses::relational::terms::{KeyMap, Place, Term};
+use crate::hir_analyses::relational::domain::decompose;
+use crate::hir_analyses::relational::domain::terms::{KeyMap, Place, Term};
+use crate::hir_analyses::relational::graph::cfg_types::{CsEffect, PendingCall};
+use crate::hir_analyses::relational::interproc::size_ctx::SizeCtx;
 
 /// A walk that records, for every call in an expression, its `ContainerSize`
 /// size-effects and the resolved call record the interprocedural entry-fact
@@ -30,6 +30,9 @@ pub(super) struct CallEffectScan<'a> {
     /// exposes a width-capped `.size()`. A type-level fact about the term, not
     /// about this node, so the builder merges it into the function-wide table.
     pub(super) caps: &'a mut Vec<(u32, i128)>,
+    /// The enclosing function's receiver — a `self.<f>` receiver is the
+    /// self-rooted `Field` spelling only for it.
+    pub(super) recv: Option<ParamId>,
 }
 impl HirVisit for CallEffectScan<'_> {
     fn visit_expr(&mut self, e: &HirExpr) {
@@ -47,7 +50,8 @@ impl HirVisit for CallEffectScan<'_> {
                     self.caps.push((k, cap));
                 }
             }
-            if let Some((callee, args, recv_fields)) = self.ctx.call_record(c, self.keys) {
+            if let Some((callee, args, recv_fields)) = self.ctx.call_record(c, self.keys, self.recv)
+            {
                 self.calls.push(PendingCall {
                     hir_node: e.id,
                     callee,

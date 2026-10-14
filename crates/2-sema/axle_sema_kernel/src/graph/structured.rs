@@ -537,6 +537,23 @@ mod tests {
     }
 
     #[test]
+    fn test_close_loop_wires_every_node_of_the_body_exit_frontier() {
+        // A loop body ending in an `if` / `else` — the structured walker mints no
+        // join node, so the body exits as a *set* of nodes and the latch must
+        // leave from every one of them. Wiring only the last is a dropped back
+        // edge, hence a dropped `meet`, and a **must**-analysis reads fewer merges
+        // as *more* proven — the exact direction the module docs call the sharp
+        // one.
+        let (header, _, _, _, mut cfg) = while_loop();
+        let a = cfg.push("then", &[]).expect("no predecessors");
+        let b = cfg.push("else", &[]).expect("no predecessors");
+        assert_eq!(cfg.close_loop(header, &[a, b]), Ok(()));
+        assert!(cfg.preds()[header].contains(&a), "the then-arm latches");
+        assert!(cfg.preds()[header].contains(&b), "the else-arm latches");
+        assert!(back_edge_targets(cfg.preds())[header]);
+    }
+
+    #[test]
     fn test_payloads_stay_index_aligned_and_are_mutable_after_the_push() {
         // A builder fills a node's descriptor after pushing it (the payload is
         // discovered while walking the statement, not before).

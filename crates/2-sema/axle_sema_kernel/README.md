@@ -357,7 +357,7 @@ the direction its conservativity runs written beside it.
 | Consumer | Rides |
 |---|---|
 | `axle_sema`'s analysis / check / transform tables | `pass::Pipeline` |
-| `returns_owned_string`, `relational::nonneg` | `dataflow::grow_fixpoint` |
+| `returns_owned_string`, `relational::dataflow::nonneg` | `dataflow::grow_fixpoint` |
 | `may_throw` | `dataflow::propagate` — taint along inverse call edges |
 | the ownership flow analysis, `nonneg_params` | `dataflow::iterate_to_fixpoint` |
 | `hir_analyses::range` | `interval` over the `dataflow` solvers |

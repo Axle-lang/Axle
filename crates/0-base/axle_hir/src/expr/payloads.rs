@@ -673,6 +673,22 @@ pub struct HirCastExpr {
     pub signedness: signedness::ScalarSignedness,
 }
 
+impl HirCastExpr {
+    /// Stamp [`Self::narrowing_fit`] — the fact's one write door (CONV-040).
+    ///
+    /// Two passes conclude it from premises that cannot see each other, so
+    /// `git grep set_narrowing_fit` is what states both writers:
+    /// `range::carry::narrowing_fit` proves a *value* premise and rewrites its
+    /// verdict every round, positive and negative; the relational
+    /// `dataflow::width_stamp` proves a *width* premise the interval domain
+    /// cannot see and refines without ever clearing. The who-wins rule that keeps
+    /// the two apart reads the stamp's provenance at each write site, not here —
+    /// this door replaces the write, not the protocol.
+    pub fn set_narrowing_fit(&mut self, narrowing_fit: Stamped<signedness::NarrowingFit>) {
+        self.narrowing_fit = narrowing_fit;
+    }
+}
+
 /// `expr is T` — runtime type check payload.
 ///
 /// Only the positive form is a node: the parser desugars `expr !is T`

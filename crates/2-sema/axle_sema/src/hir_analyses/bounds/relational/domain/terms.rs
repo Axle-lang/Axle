@@ -5,7 +5,7 @@
 //! sees only `DiffKey { hi, lo }` over `u32`. This module owns the whole
 //! mapping — [`Term`] → key via [`KeyMap`]. The *policy* of which comparison
 //! shape means which constraint — turning an HIR condition into seed edges —
-//! lives one layer up in [`crate::hir_analyses::relational::decompose`]; this file only defines the terms
+//! lives one layer up in [`super::decompose`]; this file only defines the terms
 //! those edges are stated over and the interning table that keys them.
 
 use std::iter;
@@ -157,6 +157,12 @@ impl KeyMap {
     pub(crate) fn container_size_keys(&self) -> Vec<u32> {
         self.keys
             .keys_where(|t| matches!(t, Term::ContainerSize(_)))
+    }
+
+    /// The keys of every interned physical array length (`Len`) — the terms an
+    /// element count can never drive below zero, whatever else is known.
+    pub(crate) fn array_length_keys(&self) -> Vec<u32> {
+        self.keys.keys_where(|t| matches!(t, Term::Len(_)))
     }
 
     /// The keys of every interned **upper-bound** term — a physical buffer

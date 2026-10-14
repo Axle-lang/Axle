@@ -2,15 +2,17 @@
 //!
 //! A [`Rec`] is what the solver needs to try to prove one access in-bounds and,
 //! if proven, to identify it for the stamp phase. [`build_rec`] extracts it from
-//! the receiver / index HIR: it succeeds only for a bare-binding array indexed
-//! by an affine `base + off` over a bare binding — the sole shape the difference
-//! domain tracks; anything richer stays `Checked` (sound by omission).
+//! the receiver / index HIR: it succeeds for a bare-binding array indexed by an
+//! affine `base + off` over a bare binding, and — when that refuses — for a
+//! **shifted** index `base + shift` carrying a second tracked term the consumer
+//! cancels against a length that carries it too. Anything else stays `Checked`
+//! (sound by omission).
 
-use axle_hir::{HirExpr, HirNodeId};
+use axle_hir::{HirExpr, HirLenSource, HirNodeId, ParamId};
 
-use crate::hir_analyses::relational::decompose::len_term_of;
-use crate::hir_analyses::relational::extract::{affine_index, shifted_index};
-use crate::hir_analyses::relational::terms::KeyMap;
+use super::extract::{affine_index, shifted_index};
+use crate::hir_analyses::relational::domain::decompose::len_term_of;
+use crate::hir_analyses::relational::domain::terms::KeyMap;
 
 /// A recorded index access — the pieces the solver needs to try to prove it
 /// in-bounds and, if proven, the sequence number that identifies it for the
@@ -31,7 +33,7 @@ pub(crate) struct Rec {
     pub(crate) hir_node: HirNodeId,
     /// Key of the index term (a bare binding).
     pub(crate) idx_key: u32,
-    /// Key of the receiver's length term (`Len(place)`).
+    /// Key of the receiver's length term (`Len` / `FieldLen` / `PlaceFieldLen`).
     pub(crate) len_key: u32,
     /// Constant offset of the affine index `base + off` (`a[i + 2]` → `2`,
     /// `a[i - 1]` → `-1`, bare `a[i]` → `0`). The bounds become
@@ -48,6 +50,16 @@ pub(crate) struct Rec {
     pub(crate) shift_key: Option<u32>,
 }
 
+/// The pair of keys a guard that actually executed compared: the access has
+/// fallen through, so `0 <= index < length` holds right after it.
+#[derive(Clone, Copy)]
+pub(crate) struct GuardedPair {
+    /// Key of the index binding the guard read.
+    pub(crate) index: u32,
+    /// Key of the length term the guard compared it against.
+    pub(crate) length: u32,
+}
+
 /// An access recorded while its node's payload is assembled, before the builder
 /// has minted a node for it. It becomes a [`Rec`] when it does — which is how
 /// the walk avoids ever choosing a node id.
@@ -60,9 +72,20 @@ pub(crate) struct PendingRec {
     len_key: u32,
     off: i128,
     shift_key: Option<u32>,
+    /// What falling through the access's own guard establishes, when that guard
+    /// exists and compares exactly the tracked terms. `None` for an access whose
+    /// receiver carries no length (no guard is emitted, nothing was compared) and
+    /// for an index that is more than the bare binding: `base + off` can wrap in
+    /// the index width, and the sum the guard saw is then not `base`'s value.
+    established: Option<GuardedPair>,
 }
 
 impl PendingRec {
+    /// The relation this access's guard leaves behind it, see [`GuardedPair`].
+    pub(crate) fn established(&self) -> Option<GuardedPair> {
+        self.established
+    }
+
     /// The record, now that the builder has given its node an id.
     pub(crate) fn at(&self, node: usize) -> Rec {
         Rec {
@@ -78,25 +101,31 @@ impl PendingRec {
 }
 
 /// Build an access record: the index must be an affine `base + off` over a bare
-/// binding, the receiver a bare-binding array whose `Len` term is trackable.
+/// binding (or the shifted `base + shift + off` that [`shifted_index`] recovers),
+/// the receiver a bare-binding array whose length term is trackable.
 /// Both terms are interned into `keys`; `None` (untracked) when either is not a
 /// plain shape or the key cap is hit.
+///
+/// `len_source` says whether the access's guard exists at all: an `Unknown`
+/// source emits no trap, so falling through it proves nothing.
 pub(crate) fn build_rec(
     keys: &mut KeyMap,
     receiver: &HirExpr,
     idx: &HirExpr,
+    len_source: HirLenSource,
     seq: usize,
+    recv: Option<ParamId>,
 ) -> Option<PendingRec> {
     // The ordinary affine shape first; a shifted index (`base + shift`) only
     // when that refuses, so nothing already recorded changes.
-    let (idx_term, shift_term, off) = match affine_index(idx) {
+    let (idx_term, shift_term, off) = match affine_index(idx, recv) {
         Some((t, off)) => (t, None, off),
         None => {
-            let (base, shift, off) = shifted_index(idx)?;
+            let (base, shift, off) = shifted_index(idx, recv)?;
             (base, Some(shift), off)
         }
     };
-    let len_term = len_term_of(receiver)?;
+    let len_term = len_term_of(receiver, recv)?;
     let idx_key = keys.intern(idx_term)?;
     let len_key = keys.intern(len_term)?;
     let shift_key = match shift_term {
@@ -106,6 +135,7 @@ pub(crate) fn build_rec(
         Some(t) => Some(keys.intern(t)?),
         None => None,
     };
+    let guarded = off == 0 && shift_key.is_none() && len_source != HirLenSource::Unknown;
     Some(PendingRec {
         seq,
         hir_node: receiver.id,
@@ -113,5 +143,9 @@ pub(crate) fn build_rec(
         len_key,
         off,
         shift_key,
+        established: guarded.then_some(GuardedPair {
+            index: idx_key,
+            length: len_key,
+        }),
     })
 }
