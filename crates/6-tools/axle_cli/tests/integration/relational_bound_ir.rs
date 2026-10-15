@@ -26,6 +26,7 @@
 //! only sema has acted.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
 use super::support::{emit_ir, emit_ir_raw, workspace_root};
 
@@ -96,7 +97,7 @@ const DOWHILE_UNCOVERED: &str =
     "tests/samples/compile_pass/optimize/relational_dowhile_uncovered.axle";
 
 fn oob_mentions(ir: &str) -> usize {
-    ir.matches("@axle_panic_oob").count()
+    ir.matches(&format!("@{}", symbol::PANIC_OOB)).count()
 }
 
 #[test]

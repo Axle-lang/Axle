@@ -146,6 +146,46 @@ pub(crate) fn canonical_term(key: u32) -> Term {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hir_analyses::relational::interproc::size_effect::LengthTable;
+    use crate::tests::analyze_code;
+    /// The receiver field cap is a budget: a class whose recognised length
+    /// accessor returns a field index at or past [`RECEIVER_FIELDS`] carries no
+    /// interface fact for it, and [`canonical_key`] answers `None` with no
+    /// diagnostic — the fact just vanishes. This runs the real stdlib through the
+    /// recognition and asserts no recognised accessor sits past the cap, so a
+    /// stdlib class that grows past the budget breaks the build instead of
+    /// silently losing its size relation.
+    #[test]
+    fn test_every_recognised_length_accessor_field_fits_the_receiver_cap() {
+        // A minimal use of a stdlib container, so its `.size()` accessor is
+        // monomorphised into the program — an empty program leaves the generic
+        // stdlib uninstantiated and the corpus would be empty (vacuous).
+        const SRC: &str = r#"
+use std::collections::arraylist::ArrayList;
+
+fn main() : i32 {
+    let mut a : ArrayList<i64> = new ArrayList<i64>();
+    a.add(1);
+    return a.size();
+}
+"#;
+        let hir = analyze_code(SRC).expect("analyze");
+        let table = LengthTable::build(&hir);
+        assert!(
+            !table.accessors().is_empty(),
+            "the stdlib must expose at least one recognised length accessor (here \
+             `ArrayList<i64>::size`), or this guard tests nothing"
+        );
+        for (fid, a) in table.accessors() {
+            assert!(
+                a.field < RECEIVER_FIELDS,
+                "length accessor `{fid:?}` returns field {}, past the \
+                 {RECEIVER_FIELDS}-field receiver budget — its interface facts \
+                 would be dropped without a diagnostic",
+                a.field
+            );
+        }
+    }
 
     #[test]
     fn test_interface_terms_covers_each_param_size_length_and_zero() {

@@ -102,10 +102,20 @@ impl SizeEffects {
 /// Derive the size-effect of every user function on every one of its
 /// container-typed parameters, resolving callee effects through a
 /// cycle-guarded memoised computation (a cycle ⟹ `Unknown`).
+///
+/// Recognises the length accessors itself — for a caller with no other use for
+/// their views. A caller that already holds a [`LengthTable`] passes it to
+/// [`size_effects_with`] so the program is recognised once.
 pub(crate) fn size_effects(program: &HirProgram) -> SizeEffects {
+    size_effects_with(program, &LengthTable::build(program))
+}
+
+/// [`size_effects`] from an already built [`LengthTable`] — the size-slot view it
+/// reads is one of that table's derivations, so nothing is re-recognised.
+pub(crate) fn size_effects_with(program: &HirProgram, lengths: &LengthTable) -> SizeEffects {
     let table = MethodTable::build(program);
-    let size_fields = size_field_by_class(program);
-    let mut ctx = Ctx::new(program, &table, &size_fields);
+    let size_fields = lengths.size_fields();
+    let mut ctx = Ctx::new(program, &table, size_fields);
     let mut map = HashMap::new();
     for f in program.iter_user_functions() {
         for (idx, p) in f.params.iter().enumerate() {
@@ -118,6 +128,80 @@ pub(crate) fn size_effects(program: &HirProgram) -> SizeEffects {
     SizeEffects { map }
 }
 
+/// Every recognised length accessor and the views derived from it, built once
+/// per pass and queried.
+///
+/// The recognition is one program scan ([`recognise_length_accessors`]); the four
+/// answers a consumer needs — the accessors, the accessor ids, the class → size
+/// slot map, the class → size width map — are all *derived* from that one scan
+/// rather than each re-running it. A consumer that re-recognised per question
+/// would scan the program once per question, and — worse — could read a state in
+/// which two of the answers disagree.
+pub(crate) struct LengthTable {
+    accessors: HashMap<FunctionId, LengthAccessor>,
+    fids: HashSet<FunctionId>,
+    size_fields: HashMap<TypeId, u32>,
+    bits: HashMap<TypeId, u32>,
+}
+
+impl LengthTable {
+    /// Recognise every length accessor once, then derive the four views.
+    pub(crate) fn build(program: &HirProgram) -> Self {
+        let accessors = recognise_length_accessors(program);
+        let size_fields = size_fields_of(&accessors);
+        let fids = accessors
+            .iter()
+            .filter(|(_, a)| size_fields.get(&a.class) == Some(&a.field))
+            .map(|(fid, _)| *fid)
+            .collect();
+        let mut bits: HashMap<TypeId, u32> = HashMap::new();
+        for a in accessors.values() {
+            if size_fields.get(&a.class) == Some(&a.field) {
+                bits.entry(a.class)
+                    .and_modify(|w| *w = (*w).max(a.len_bits))
+                    .or_insert(a.len_bits);
+            }
+        }
+        Self {
+            accessors,
+            fids,
+            size_fields,
+            bits,
+        }
+    }
+
+    /// Every recognised length accessor, keyed by `FunctionId`.
+    pub(crate) fn accessors(&self) -> &HashMap<FunctionId, LengthAccessor> {
+        &self.accessors
+    }
+
+    /// The `FunctionId`s of every recognised length accessor whose class exposes
+    /// that field as its size slot.
+    pub(crate) fn fids(&self) -> &HashSet<FunctionId> {
+        &self.fids
+    }
+
+    /// A class → the field slot its length accessor returns (`ArrayList` → `len`),
+    /// for the classes that expose a single such slot.
+    pub(crate) fn size_fields(&self) -> &HashMap<TypeId, u32> {
+        &self.size_fields
+    }
+
+    /// The size slot of `class`, or `None` when it has no single recognised one.
+    pub(crate) fn size_field(&self, class: TypeId) -> Option<u32> {
+        self.size_fields.get(&class).copied()
+    }
+
+    /// The bit width `class`'s logical size fits in — the **widest** of its
+    /// recognised length accessors' return types, or `None`. The widest is the
+    /// fail-closed choice: a narrower width would let the guard's
+    /// `index_bits >= len_bits` gate admit a cast the widest accessor's value can
+    /// truncate.
+    pub(crate) fn bits(&self, class: TypeId) -> Option<u32> {
+        self.bits.get(&class).copied()
+    }
+}
+
 /// A recognised length accessor: the class it belongs to, the size field it
 /// returns and the bit width of its return type.
 #[derive(Clone, Copy)]
@@ -127,13 +211,13 @@ pub(crate) struct LengthAccessor {
     pub(crate) len_bits: u32,
 }
 
-/// Every recognised length accessor, keyed by `FunctionId` — the single
-/// recognition of a container's size getter. It is built from `length_return`,
-/// the one predicate the accessor stamp is built from, so a consumer reads the
-/// same fact the stamp records rather than a second reading of the body. A
-/// `recv.<accessor>()` reads `recv`'s logical size (the `Term::ContainerSize`
-/// the interprocedural chain rides).
-pub(crate) fn length_accessors(program: &HirProgram) -> HashMap<FunctionId, LengthAccessor> {
+/// Recognise a container's size getter, keyed by `FunctionId` — the single,
+/// one-scan recognition every [`LengthTable`] view is derived from. Built from
+/// [`length_return`], the one predicate the accessor stamp is built from, so a
+/// consumer reads the same fact the stamp records rather than a second reading of
+/// the body. A `recv.<accessor>()` reads `recv`'s logical size (the
+/// `Term::ContainerSize` the interprocedural chain rides).
+fn recognise_length_accessors(program: &HirProgram) -> HashMap<FunctionId, LengthAccessor> {
     let mut out = HashMap::new();
     for f in program.iter_user_functions() {
         // A length accessor returns `self.<F>` — it needs a **receiver**, not
@@ -165,23 +249,12 @@ pub(crate) fn length_accessors(program: &HirProgram) -> HashMap<FunctionId, Leng
     out
 }
 
-/// The `FunctionId`s of every recognised length accessor whose class exposes that
-/// field as its size slot.
-pub(crate) fn length_accessor_fids(program: &HirProgram) -> HashSet<FunctionId> {
-    let size_fields = size_field_by_class(program);
-    length_accessors(program)
-        .into_iter()
-        .filter(|(_, a)| size_fields.get(&a.class) == Some(&a.field))
-        .map(|(fid, _)| fid)
-        .collect()
-}
-
 /// A class → the field slot its length accessor returns (`ArrayList` → `len`).
 /// A class with no single such accessor, or several disagreeing ones, is absent
 /// (its containers are untracked — fail closed).
-pub(crate) fn size_field_by_class(program: &HirProgram) -> HashMap<TypeId, u32> {
+fn size_fields_of(accessors: &HashMap<FunctionId, LengthAccessor>) -> HashMap<TypeId, u32> {
     let mut candidates: HashMap<TypeId, HashSet<u32>> = HashMap::new();
-    for a in length_accessors(program).values() {
+    for a in accessors.values() {
         candidates.entry(a.class).or_default().insert(a.field);
     }
     candidates
@@ -196,33 +269,10 @@ pub(crate) fn size_field_by_class(program: &HirProgram) -> HashMap<TypeId, u32> 
         .collect()
 }
 
-/// Per class, the bit width a container's logical size fits in — the **widest**
-/// of the class's recognised length accessors' return types. The widest is the
-/// fail-closed choice: a narrower width would let the guard's
-/// `index_bits >= len_bits` gate admit a cast the widest accessor's value can
-/// truncate.
-pub(crate) fn length_bits_by_class(program: &HirProgram) -> HashMap<TypeId, u32> {
-    let size_fields = size_field_by_class(program);
-    let mut out: HashMap<TypeId, u32> = HashMap::new();
-    for a in length_accessors(program).values() {
-        if size_fields.get(&a.class) == Some(&a.field) {
-            out.entry(a.class)
-                .and_modify(|w| *w = (*w).max(a.len_bits))
-                .or_insert(a.len_bits);
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
-    use axle_hir::stdlib_metadata::StdlibMetadata;
-
-    use axle_lexer::tokenize;
-    use axle_parser::parse;
-
     use super::*;
-    use crate::{analyze_with_opts, AnalyzeOptions};
+    use crate::tests::analyze_code;
 
     /// A `MiniVec` whose size field is `len` (returned by `size()`), plus the
     /// four canonical mutators (`add` appends 1, `set` is read/write-in-place,
@@ -261,14 +311,7 @@ fn readOnly(v : MiniVec) : i64 { return v.size(); }
 "#;
 
     fn hir() -> HirProgram {
-        let toks = tokenize(SRC).expect("lex");
-        let prog = parse(toks).expect("parse");
-        let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA).expect("stdlib meta");
-        analyze_with_opts(
-            &prog,
-            AnalyzeOptions::with_stdlib(&meta).with_require_main(false),
-        )
-        .expect("analyze")
+        analyze_code(SRC).expect("analyze")
     }
 
     /// The effect on `self` (param 0) of the method / free function whose name
@@ -315,7 +358,7 @@ fn readOnly(v : MiniVec) : i64 { return v.size(); }
     #[test]
     fn test_length_accessor_fids_rejects_a_second_param_size_field_read() {
         let prog = hir();
-        let fids = length_accessor_fids(&prog);
+        let fids = LengthTable::build(&prog).fids().clone();
         let fid = |suffix: &str| {
             prog.iter_user_functions()
                 .find(|f| f.name.rsplit(['.', ':']).next() == Some(suffix))
@@ -341,7 +384,7 @@ fn readOnly(v : MiniVec) : i64 { return v.size(); }
     #[test]
     fn test_length_accessor_fids_rejects_a_static_method_reading_a_parameter_size_field() {
         let prog = hir();
-        let fids = length_accessor_fids(&prog);
+        let fids = LengthTable::build(&prog).fids().clone();
         let fid = |suffix: &str| {
             prog.iter_user_functions()
                 .find(|f| f.name.rsplit(['.', ':']).next() == Some(suffix))

@@ -384,19 +384,25 @@ fn update_check(block: &HirBlock) -> BoundsCheckPolicy {
     *check
 }
 
+/// A `for (; 1; arr[<index>] = 0) { if (1) { continue; } }`: the update is
+/// reached twice, from the `continue`'s own node and from the fall-through
+/// latch, so one source access carries two visits. The body must *also* fall
+/// through — a body that only `continue`s wires no latch, and the update is
+/// then on a single path with a single visit.
+fn for_update_reached_twice(index: HirExpr) -> HirStmt {
+    for_loop_of(
+        Some(store_expr(index)),
+        vec![if_of(vec![stmt(HirStmtKind::Continue)])],
+    )
+}
+
 /// The stamp must flip the guard of an access in a `for` update **on the real
-/// node**. A `continue` runs the update from a node of its own, so the source is
-/// walked more than once; the write must land on the real update, never on a
-/// per-visit copy that would take it nowhere.
+/// node**. The `continue`'s arm and the fall-through latch reach the source
+/// twice, so the walk records it more than once; the write must land on the real
+/// update, never on a per-visit copy that would take it nowhere.
 #[test]
 fn test_cfg_stamp_elides_an_access_in_a_for_update() {
-    let mut block = HirBlock::new(
-        vec![for_loop_of(
-            Some(store_expr(local(2))),
-            vec![stmt(HirStmtKind::Continue)],
-        )],
-        sp(),
-    );
+    let mut block = HirBlock::new(vec![for_update_reached_twice(local(2))], sp());
     let mut cfg = Cfg::new_build(None, None);
     cfg.walk(&mut block);
     assert!(!cfg.bailed());
@@ -419,19 +425,16 @@ fn test_cfg_stamp_elides_an_access_in_a_for_update() {
 /// that proved nothing.
 #[test]
 fn test_cfg_stamp_keeps_a_for_update_access_when_one_visit_is_unproven() {
-    let mut block = HirBlock::new(
-        vec![for_loop_of(
-            Some(store_expr(local(2))),
-            vec![stmt(HirStmtKind::Continue)],
-        )],
-        sp(),
-    );
+    let mut block = HirBlock::new(vec![for_update_reached_twice(local(2))], sp());
     let mut cfg = Cfg::new_build(None, None);
     cfg.walk(&mut block);
     assert!(!cfg.bailed());
 
     let mut elide: Vec<usize> = cfg.accesses().iter().map(|r| r.seq).collect();
-    assert!(elide.len() >= 2);
+    assert!(
+        elide.len() >= 2,
+        "the update carries one visit per path it is reached by"
+    );
     elide.pop();
     cfg.begin_stamp(elide.into_iter().collect());
     cfg.walk(&mut block);
@@ -509,6 +512,27 @@ fn test_cfg_access_through_an_offset_index_assumes_nothing() {
     let store = store_through(
         offset,
         lit(0),
+        BoundsCheckPolicy::Checked,
+        HirLenSource::Header,
+    );
+    assert_eq!(assumed_edge_count(&build(vec![store])), 0);
+}
+
+/// A node holding a field barrier — here an escaping `&x` — may rewrite a key an
+/// edge names *after* the access ran, and the assume set would then re-assert a
+/// relation over the rewrite. The barrier is asked of the node, so the whole set
+/// goes, not the one edge whose key happened to move.
+#[test]
+fn test_cfg_access_in_a_node_with_a_field_barrier_assumes_nothing() {
+    let escaped = HirExpr::new(
+        HirNodeId::new(0),
+        sp(),
+        HirType::I64,
+        HirExprKind::AddrOf(Box::new(local(3))),
+    );
+    let store = store_through(
+        local(2),
+        escaped,
         BoundsCheckPolicy::Checked,
         HirLenSource::Header,
     );

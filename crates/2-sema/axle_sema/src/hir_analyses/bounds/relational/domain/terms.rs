@@ -211,11 +211,13 @@ impl KeyMap {
             ],
             // Rebinding a buffer field changes its length too.
             Term::Field(idx) => vec![Term::FieldLen(idx)],
+            // The place-rooted twin: a store into `place.f` moves that field's
+            // buffer length as well.
+            Term::PlaceField(place, idx) => vec![Term::PlaceFieldLen(place, idx)],
             Term::Zero
             | Term::Len(_)
             | Term::FieldLen(_)
             | Term::ContainerSize(_)
-            | Term::PlaceField(_, _)
             | Term::PlaceFieldLen(_, _) => Vec::new(),
         };
         // A rebind of a bare place also invalidates every field-rooted term of

@@ -43,11 +43,16 @@ mod fault;
 mod graph;
 mod interproc;
 mod invariant;
-mod methods;
+pub(crate) mod methods;
 mod run;
 #[cfg(test)]
 mod test_support;
 mod trace;
+
+/// The name every decision this pass records carries in the decision journal —
+/// the identity a reader groups the `--emit=decisions` output by, and the one the
+/// schedule registers the pass under.
+pub(crate) const PASS_NAME: &str = "relational";
 
 /// Conditional-fault elision — retarget a `recv.f(i) ?? d` whose fault the
 /// relational proof discharges to `f`'s happy-path access. Runs after the
@@ -62,11 +67,27 @@ pub(crate) use interproc::accessor_stamp::stamp as stamp_accessor_shapes;
 /// stamps `Elided` on every access it proves in bounds.
 pub(crate) use run::run;
 
-/// The write-channel recogniser the shape tests exercise directly. `fault` is
-/// private to this module, so the real path is not nameable from `crate::tests`
-/// — the tests reach it through this re-export, and only they name it.
-#[cfg(test)]
+/// The per-local non-negativity witness — a loop counter's `i = i + 1`
+/// self-induction, which no interval domain can state. Re-exported because the
+/// accessor-coalesce folder beside this one discharges a read's lower bound on
+/// the same witness `fault_lower` does, and a consumer reading a weaker set
+/// would keep a guard its sibling drops.
+pub(crate) use dataflow::nonneg::nonneg_locals;
+
+/// The conditional-fault elision reached from the accessor-coalesce folder
+/// beside this one: its `shape`/`rewrite` read the guard a bounded read faults
+/// under and the substitution that opens the read into the callee's own check.
 pub(crate) use fault::fault_lower;
+/// The per-function relational fault guards the accessor-coalesce folder reads
+/// to re-check a stamped accessor against the summary it was recognised from.
+pub(crate) use fault::fault_summary;
+/// The sealed-callee gate, re-exported for the suite that drives it directly;
+/// production reaches the module by its full path under `interproc`.
+#[cfg(test)]
+pub(crate) use interproc::sealed_callees;
+
+/// The fixtures the relational suites drive directly; `test_support` is
+/// private to this module otherwise.
 #[cfg(test)]
 pub(crate) use test_support::{
     call_in_proves_receiver_non_empty, claims_a_field_nonpositive, entry_fact_proves_size_bound,

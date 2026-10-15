@@ -22,13 +22,14 @@ use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram};
 
 use super::analyze_code;
 
-/// The number of `Elided` index accesses in the user method whose name ends
-/// with `.{needle}`.
+/// The number of `Elided` index accesses in the user function the needle
+/// names — `needle` itself for a free function, its last segment for a method
+/// (`probe.guardedProbe`).
 ///
-/// Suffixed, not `contains`: `guardedProbe` is a substring of `unguardedProbe`,
-/// so a `contains` match could land on the wrong method — and pick which one by
-/// iteration order.
-fn elided_in(program: &HirProgram, needle: &str) -> usize {
+/// A whole name or a whole trailing segment, never `contains`: `guardedProbe`
+/// is a substring of `unguardedProbe`, so a `contains` match could land on the
+/// wrong function — and pick which one by iteration order.
+pub(super) fn elided_in(program: &HirProgram, needle: &str) -> usize {
     struct Count(usize);
     impl HirVisit for Count {
         fn visit_expr(&mut self, e: &HirExpr) {
@@ -43,8 +44,8 @@ fn elided_in(program: &HirProgram, needle: &str) -> usize {
     let suffix = format!(".{needle}");
     let f = program
         .iter_user_functions()
-        .find(|f| f.name.ends_with(&suffix))
-        .unwrap_or_else(|| panic!("no user function whose name ends `{suffix}`"));
+        .find(|f| f.name == needle || f.name.ends_with(&suffix))
+        .unwrap_or_else(|| panic!("no user function named `{needle}` or ending `{suffix}`"));
     let mut c = Count(0);
     for stmt in &f.body.stmts {
         walk_hir_stmt(&mut c, stmt);

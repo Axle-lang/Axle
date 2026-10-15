@@ -22,7 +22,7 @@ invariant names is skipped wholesale — which lets a container verify despite a
 `get`/probe loop the CFG cannot model. An unmodellable rebinding method drops the
 edges naming a field it rebinds — unless every write into that field is an
 integer literal the edge already admits (`literal_writes`): `self.count = 0`
-inside a loop the CFG refuses still keeps a ceiling on `count`, because wherever
+inside a method the CFG refuses still keeps a ceiling on `count`, because wherever
 the store sits the field holds either its entry value or that constant. Sound by
 omission.
 
@@ -38,11 +38,56 @@ field, and no store can change a length the type fixes.
 > `len <= 0`. Locked by
 > `test_tail_statement_rebind_is_verified_so_no_false_nonpositive_invariant`.
 
+**A reset the solver cannot follow** (`invariant/literal_writes.rs`). When the
+CFG builder refuses a method — a `try`, a `synchronized`, a `super` call or a
+nested item; `if` / `while` / `do` / `for` / `for-of` are all modelled, and a
+`defer` is taken over by `drop_insertion` and gone before this phase — an edge
+naming a field it rebinds survives only if the body proves it without being
+modelled: every write to that field is a store of an integer *literal* the edge
+admits, and the body holds no field barrier (`body_has_field_barrier` — a call
+receiving `self`, a lambda, an address taken).
+
+Three edge shapes qualify: a ceiling `f - Zero <= c` (literal `<= c`), a floor
+`Zero - f <= c` (literal `>= -c`), and a counter against an array length
+`f - FieldLen(g) <= c` with `c >= 0` (a length is never negative, so a literal `<= c`
+stays under `c + length`) provided the body does not rebind `g`. A relation to
+another counter never qualifies — the literal says nothing about that counter's
+value.
+
+Any other write to the field removes it from the answer: `++`, `op=`, an
+assignment from an expression, or a literal outside the **field's own window**
+(`200` into an `i8`, `-1` into a `u8`, which the field stores wrapped). One such
+write poisons the literals beside it. The window is the assignment's type (the
+target's), checked per store, and a floor's `-c` is a checked negation.
+
+The walk visits `body.result` and applies the receiver test of `rebound_fields`
+(self, self-alias, any bare binding); the later address-escape and
+external-write gates still withdraw edges as before.
+
+Guards: `relational_literal_reset_{covered,uncovered}.axle` read by
+`integration/relational_literal_reset_ir.rs`, and the `literal_writes` unit
+tests, which pair the surviving reset with a store above the ceiling, a `++`, a
+non-literal store and a call barrier that each drop it.
+
 **Consumption** (Stage 2, `consume.rs`) seeds the verified set into each method's
 elision dataflow (interning the terms — a field only read inside a product like
 `self.cap * loadNum` is otherwise never interned, so its edge would not seed) and
 re-injects it after every barrier. The masked-index chain then composes:
 `slot <= mask <= cap - 1 < cap == keys.length`.
+
+**Static-array lengths** (`invariant/static_lengths.rs`) are the one family of
+edges that needs neither inference nor verification. A field declared
+`items : i32[8]` has eight slots in every instance and every method, and no
+store can change that, so `FieldLen(items) == 8` is published as a pair of
+edges *after* the gates that withdraw an edge naming a written field. Without
+it nothing ties the field's length term to a number, and a counter guarded
+against the same number (`push` refusing at `count >= 8`) cannot be related to
+the buffer: the engine's own widening candidate `count <= items.length` needs
+the constructor's `count == 0` and the length to be comparable. A class with a
+base is skipped, its field indices being the flattened layout's. Guards:
+`relational_static_field_length_{covered,uncovered}.axle` read by
+`integration/relational_static_field_length_ir.rs`, seen red with the edges
+withdrawn.
 
 ### The enabling contract — field-write privacy (E0004)
 
@@ -251,10 +296,12 @@ escaped pointer would otherwise change it behind the guard.
 
 **The interprocedural size entry-fact fails closed on a mutable world.** The
 `n <= recv.size()` a callee assumes at entry (see [interprocedural.md](interprocedural.md))
-holds only under a **closed world** — `main` present and no
-`HirCallTarget::Indirect` *or* `TraitMethod` call anywhere (a trait call resolves
+holds only for a **sealed callee** (`relational::sealed_callees`) — `main` present,
+no `HirCallTarget::Indirect` *or* `TraitMethod` call anywhere (a trait call resolves
 via vtable to the same callee yet escapes `collect_call_sites`, so an
-un-enumerated caller could pass a violating `n`) — and only when *every* site
+un-enumerated caller could pass a violating `n`), the function admitted by
+`EnumeratedCalls` (no function value, override, trait slot or exported symbol),
+not a C export, and no unrecorded caller — and only when *every* site
 establishes the bound. It is consumed only for a **non-shrinking** parameter
 (`is_non_shrinking`): the loop header re-checks `i < n` against the *fixed* entry
 `n`, never a live `recv.size()`, so a body that shrinks `recv` (`clear` / `pop`,
@@ -338,7 +385,9 @@ Every "does this body rebind `F`?" question in the three tiers — the
 grow-helper recognition (`grow.rs`), the positivity fixpoint's
 `field_stays_positive` (`positivity.rs`) and the grow-precondition taint
 (`grow_precondition.rs`) — goes through **one** shared walk,
-`container::field_write`. It counts every store form the language has — `=`,
+`container::field_write` — `for_each_self_field_write` over a whole body,
+`SelfFieldWrites` for a consumer that taints per statement or arm. It counts
+every store form the language has — `=`,
 `op=`, `++`/`--` (classified once by `write()` in
 `axle_hir/src/expr/writes.rs`) — through `self`, a proven self-alias
 (`let r = self; r.F = …`) or any bare local/param (an unseen alias, or another
@@ -395,7 +444,7 @@ The transfer is one of **five** pieces:
    (`extract::reassigned_terms`) — else the guard proved `q_old > cap`, not the
    value passed. Locked by `test_grow_precondition_rejects_reassigned_guard_term`.
    **End to end.** Piece 4 *verifies* `len <= cap`; the consumption side
-   *elides*. `bare_term` / `len_term_of` carry the
+   *elides*. `binding_term` / `len_term_of` carry the
    self-rooted `Field(i)` / `FieldLen(i)` terms **and** their place-rooted
    `PlaceField` / `PlaceFieldLen` generalisations, so a guard `i < self.len` (or
    `i < arr.count` on a parameter / local) seeds `i − Field(len) <= −1`, which the

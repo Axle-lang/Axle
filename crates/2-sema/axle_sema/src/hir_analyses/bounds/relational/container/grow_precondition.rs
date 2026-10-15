@@ -34,7 +34,7 @@ use axle_hir::{
     HirExprKind, HirFunction, HirStmt, HirStmtKind, ParamId, TypeId,
 };
 
-use super::bare_term::bare_term;
+use super::bare_term::binding_term;
 use super::field_write::SelfFieldWrites;
 use super::grow::{scaled_self_field, GrowHelper};
 use crate::hir_analyses::relational::domain::decompose::is_self;
@@ -251,7 +251,7 @@ impl Discharge<'_> {
             return true;
         }
         // Pattern B (guarded): `arg = q`, a bare local/param proven `q > self.field`.
-        if let Some(t) = bare_term(arg) {
+        if let Some(t) = binding_term(arg) {
             return guards.contains(&t);
         }
         false
@@ -264,8 +264,8 @@ impl Discharge<'_> {
             return None;
         };
         match b.op {
-            CmpOp::Greater => bare_term(&b.lhs).filter(|_| self.is_self_field(&b.rhs)),
-            CmpOp::Less => bare_term(&b.rhs).filter(|_| self.is_self_field(&b.lhs)),
+            CmpOp::Greater => binding_term(&b.lhs).filter(|_| self.is_self_field(&b.rhs)),
+            CmpOp::Less => binding_term(&b.rhs).filter(|_| self.is_self_field(&b.lhs)),
             _ => None,
         }
     }

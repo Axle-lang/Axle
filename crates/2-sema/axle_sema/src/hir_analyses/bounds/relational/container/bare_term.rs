@@ -11,7 +11,13 @@ use axle_hir::{HirExpr, HirExprKind};
 use crate::hir_analyses::relational::domain::terms::Term;
 
 /// A bare `Local` / `Param` read as a difference-domain term.
-pub(super) fn bare_term(e: &HirExpr) -> Option<Term> {
+///
+/// Named `binding_term`, not `bare_term`: a *different* `bare_term` (the
+/// receiver-aware one in `domain::decompose::operands`) exists in this tree, and
+/// two functions of one name answering different questions is a name that stops
+/// speaking. This one is the container tier's — it maps a bare binding read to
+/// the terminal `Local` / `Param` and nothing else.
+pub(super) fn binding_term(e: &HirExpr) -> Option<Term> {
     match &e.kind {
         HirExprKind::Local(id) => Some(Term::Local(id.0)),
         HirExprKind::Param(id) => Some(Term::Param(id.0)),

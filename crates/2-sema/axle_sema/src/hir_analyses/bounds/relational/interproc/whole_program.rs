@@ -43,4 +43,4 @@ mod keys;
 mod propose;
 mod sites;
 
-pub(crate) use fixpoint::{refine, solve_each_alone, Assumed, Unit, UnitState};
+pub(crate) use fixpoint::{refine, solve_each_alone, Assumed, SealState, Unit, UnitState};

@@ -16,7 +16,6 @@ use axle_hir::{
 
 use axle_sema_kernel::graph::build::{Frontier, Jump, LoopPlan, Shape};
 
-use super::shape::Mode;
 use super::Cfg;
 use crate::hir_analyses::relational::domain::decompose::{operand_affine, to_edge};
 use crate::hir_analyses::relational::domain::terms::{Rel, Term};
@@ -37,7 +36,7 @@ impl Cfg<'_> {
     ) -> Frontier {
         match kind {
             HirStmtKind::VariableDecl(d) => {
-                if let Mode::Build = self.mode {
+                if self.mode.is_build() {
                     // A fresh binding: writing it drops any stale relation
                     // (there is none, but the discipline is uniform).
                     self.cur.writes.push(Term::Local(d.local.0));
@@ -269,7 +268,7 @@ impl Cfg<'_> {
             }
             // A reclaim reads the slot the store beside it writes, so it poses the
             // same obligation and is recorded as any access. No `note_writes`: it
-            // rebinds no field, and `has_call` would cost the neighbouring store.
+            // rebinds no field, and `is_field_barrier` would cost the neighbouring store.
             HirStmtKind::ReclaimSlot { place, .. } => {
                 self.spine(place);
                 let payload = self.take_payload();
@@ -349,7 +348,7 @@ impl Cfg<'_> {
     /// loop never held — the one direction that elides a real out-of-bounds read.
     /// A dropped edge keeps its check.
     fn range_guard(&mut self, fs: &HirForOfStmt) -> Payload {
-        if matches!(self.mode, Mode::Stamp) {
+        if !self.mode.is_build() {
             return Payload::default();
         }
         let HirForPattern::Identifier(v) = &fs.pattern else {

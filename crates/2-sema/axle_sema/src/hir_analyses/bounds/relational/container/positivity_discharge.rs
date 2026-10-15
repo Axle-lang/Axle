@@ -29,7 +29,7 @@ use axle_hir::{
     HirStmtKind, MethodId, ParamId, TypeId,
 };
 
-use super::bare_term::bare_term;
+use super::bare_term::binding_term;
 use super::positivity::{expr_ge_one, ClassScope, PosCtx};
 use crate::hir_analyses::relational::domain::decompose::is_self;
 use crate::hir_analyses::relational::domain::terms::Term;
@@ -195,7 +195,7 @@ impl Discharge<'_> {
             return true;
         }
         // Guarded: `a` is a bare param/local proven `a > self.F`, `F` positive.
-        match bare_term(a) {
+        match binding_term(a) {
             Some(t) => guards
                 .iter()
                 .any(|(g, f)| *g == t && self.positive.contains(f)),
@@ -232,7 +232,7 @@ fn guard_gt_field(cond: &HirExpr, recv: Option<ParamId>) -> Option<(Term, u32)> 
         HirExprKind::Field(fa) if is_self(&fa.receiver, recv) => fa.index,
         _ => return None,
     };
-    bare_term(bare).map(|t| (t, field))
+    binding_term(bare).map(|t| (t, field))
 }
 
 /// Resolve `Method { class, method }` to the callee's `FunctionId`.

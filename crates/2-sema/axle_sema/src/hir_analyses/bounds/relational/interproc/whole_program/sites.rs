@@ -31,7 +31,7 @@ pub(super) struct SiteRef {
 /// list known to miss a caller must not read as "every caller proves it", and an
 /// empty list is the shape every consumer already treats as "no fact".
 pub(super) fn call_sites_of(units: &[Unit], callee: &Unit) -> Vec<SiteRef> {
-    if !callee.sealed {
+    if !callee.sealed.is_sealed() {
         return Vec::new();
     }
     let mut out = Vec::new();

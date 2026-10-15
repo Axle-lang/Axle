@@ -13,16 +13,14 @@
 //!     cannot classify contributes nothing, and the solver's wholesale
 //!     `ContainerSize` forget at every call keeps that fail-closed.
 
-use std::collections::{HashMap, HashSet};
-
 use axle_hir::{
-    CmpOp, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, LogicOp, ParamId, UnaryOp,
+    CmpOp, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, LogicOp, ParamId, UnaryOp,
 };
 
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
 use super::interface;
-use super::size_effect::{length_accessor_fids, length_bits_by_class, SizeEffect, SizeEffects};
+use super::size_effect::{LengthTable, SizeEffect, SizeEffects};
 use crate::hir_analyses::relational::domain::decompose::{
     is_self, operand_affine, operand_term,
     peel_widening_int_cast as peel_value_preserving_int_cast, place_of,
@@ -35,14 +33,10 @@ use crate::hir_analyses::relational::methods::MethodTable;
 /// The per-program recognition context: which functions are length accessors,
 /// and the size-effect summaries, borrowed for the pass's lifetime.
 pub(crate) struct SizeCtx<'a> {
-    accessors: HashSet<FunctionId>,
-    /// Per container class, the bit width of its `.size()` accessor's return type
-    /// — the width the logical `ContainerSize` fits in. A `recv.get(idx as TP)`
-    /// narrowing index cast is value-preserving for an index proven `< size` only
-    /// when `TP >= this width`, so [`Self::call_record`] peels the cast under that
-    /// gate (a `size : i32` accessor makes `idx as i32` lossless: `idx < size <=
-    /// i32::MAX`, but `idx as i16` could truncate).
-    size_bits: HashMap<axle_hir::TypeId, u32>,
+    /// The one length-accessor recognition — its id set answers "is this callee a
+    /// length accessor", its per-class widths answer "does this narrowing index
+    /// cast lose value". Built once rather than re-scanned per question.
+    lengths: LengthTable,
     effects: &'a SizeEffects,
     table: &'a MethodTable,
 }
@@ -81,13 +75,11 @@ impl<'a> SizeCtx<'a> {
         effects: &'a SizeEffects,
         table: &'a MethodTable,
     ) -> Self {
-        let accessors = length_accessor_fids(program);
-        // The `.size()` accessor's return width per class — the `ContainerSize`
-        // width the narrowing-cast gate reads.
-        let size_bits = length_bits_by_class(program);
+        // One length-accessor recognition for the whole context: the accessor id
+        // set and the per-class size widths are two views of the same scan.
+        let lengths = LengthTable::build(program);
         SizeCtx {
-            accessors,
-            size_bits,
+            lengths,
             effects,
             table,
         }
@@ -104,7 +96,7 @@ impl<'a> SizeCtx<'a> {
     /// no-overflow side of the product transfer
     /// ([`crate::hir_analyses::relational::invariant::consume::close_products`]).
     pub(crate) fn size_ceiling(&self, e: &HirExpr) -> Option<i128> {
-        let bits = self.size_bits.get(&class_of(&e.ty)?)?;
+        let bits = self.lengths.bits(class_of(&e.ty)?)?;
         // The accessor returns a *signed* `bits`-wide integer, so its greatest
         // value is `2^(bits-1) − 1`.
         Some((1i128 << (bits - 1)) - 1)
@@ -125,7 +117,7 @@ impl<'a> SizeCtx<'a> {
             return None;
         };
         let fid = self.table.callee(c)?;
-        if !self.accessors.contains(&fid) {
+        if !self.lengths.fids().contains(&fid) {
             return None;
         }
         place_of(c.args.first()?)
@@ -217,7 +209,7 @@ impl<'a> SizeCtx<'a> {
         // narrowing index cast `idx as TP` (sound iff `TP >= size width`, so an
         // index proven `< size` cannot truncate). `None` for a non-method / a
         // class with no recognised `.size()` accessor: no narrowing peel then.
-        let recv_size_bits = callee_class(c).and_then(|cls| self.size_bits.get(&cls).copied());
+        let recv_size_bits = callee_class(c).and_then(|cls| self.lengths.bits(cls));
         let args = c
             .args
             .iter()

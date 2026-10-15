@@ -24,6 +24,7 @@
 //! the counts are equal — the fail-without-fix property.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
 use super::support::{emit_ir_raw, workspace_root};
 
@@ -37,7 +38,7 @@ const UNPROVABLE: &str =
 fn oob_traps(sample: &str) -> usize {
     let path = workspace_root().join(sample);
     let ir = emit_ir_raw(&path, OptLevel::O1).unwrap_or_else(|e| panic!("O1 emit {sample}: {e}"));
-    ir.matches("@axle_panic_oob").count()
+    ir.matches(&format!("@{}", symbol::PANIC_OOB)).count()
 }
 
 /// A literal grow argument keeps the field's `>= 1` floor through its widening

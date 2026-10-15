@@ -182,7 +182,7 @@ pub(crate) struct Payload {
     /// rebind them (the `contains_field_barrier` scan). Every `Field`/`FieldLen`
     /// relation is killed there (the invariant, if any, is re-injected in the
     /// consumer).
-    pub(crate) has_call: bool,
+    pub(crate) is_field_barrier: bool,
     /// `true` when the node contains **any** call — the barrier that forgets
     /// every `ContainerSize` term (a container may be mutated through an
     /// alias), the recorded per-arg [`Self::size_effects`] then re-asserting
@@ -241,6 +241,16 @@ pub(crate) struct Payload {
     /// only this floor needs the state, so it joins [`Self::masks`] /
     /// [`Self::quotients`] as a conditional step.
     pub(crate) selections: Vec<SelectionRec>,
+}
+
+impl Payload {
+    /// Whether the node may have rewritten a key a guarded access's edge names.
+    /// The two barriers are read separately by the transfer, which forgets each
+    /// key family its own way; a caller that only asks whether an edge may still
+    /// be asserted wants the union.
+    pub(crate) fn may_rewrite_tracked_keys(&self) -> bool {
+        self.is_field_barrier || self.cs_barrier
+    }
 }
 
 /// A recognised call's proven effect on a container's `ContainerSize` term.

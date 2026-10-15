@@ -3,9 +3,10 @@
 //!
 //! [`field_write`] is the one "which fields does this body rewrite?" walk — every
 //! store form, through `self`, a self-alias or a bare binding — that the other
-//! passes read. [`bare_term`] is the one mapping from a bare `Local` / `Param` read
-//! to a difference-domain term, shared by the two guard recognisers in
-//! [`grow_precondition`] and [`positivity_discharge`]. [`grow`] recognises a
+//! passes read. [`bare_term::binding_term`] is the one mapping from a bare
+//! `Local` / `Param` read to a difference-domain term, shared by the two guard
+//! recognisers in [`grow_precondition`] and [`positivity_discharge`]. [`grow`]
+//! recognises a
 //! capacity-setting helper and carries its transfer across the domain's blind spot
 //! for a product; [`grow_precondition`] discharges the `len <= newCap` precondition
 //! that transfer leaves behind. [`positivity`] proves a field `>= 1` from what is

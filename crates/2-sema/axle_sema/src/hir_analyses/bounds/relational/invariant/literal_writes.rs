@@ -195,21 +195,25 @@ impl HirVisit for Scan<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{HirAssignExpr, HirNodeId, HirProgram, HirType, LocalId};
 
-    use axle_lexer::tokenize;
-    use axle_parser::parse;
+    use axle_hir::HirTypeDef;
 
     use super::*;
     use crate::hir_analyses::relational::container::grow::grow_helpers;
     use crate::hir_analyses::relational::invariant::class_invariants;
     use crate::hir_analyses::relational::methods::MethodTable;
-    use crate::{analyze_with_opts, AnalyzeOptions};
+    use crate::tests::analyze_code;
 
-    /// `items` is field 0 and `n` field 1. `reset` holds a `defer`, a construct
-    /// the relational CFG refuses on principle, so the verifier cannot follow its
-    /// body; `BODY` is spliced into that method.
+    /// `items` is field 0 and `n` field 1. `reset` holds a `try`, a construct
+    /// the relational CFG refuses on principle, so the solver cannot model the
+    /// method and the literal-store rule in this module decides it; `BODY` is
+    /// spliced into the loop the `try` guards.
+    ///
+    /// The refusal must come from a construct the **analyses** see: a `defer`
+    /// cannot stand in, because `drop_insertion` takes its body over and drops
+    /// the statement before the analyses run, leaving only the modelled
+    /// `do`/`while`.
     const CLASS: &str = r#"
 class Stack {
     items : i32[];
@@ -226,15 +230,16 @@ class Stack {
         }
     }
     pub fn reset(mut self, v : i32) : void {
-        defer noop();
-        let mut k : i32 = 0;
-        do {
-            k++;
-            BODY
-        } while (k < 3);
+        try {
+            let mut k : i32 = 0;
+            do {
+                k++;
+                BODY
+            } while (k < 3);
+        } catch e : RuntimeException {
+        }
     }
 }
-fn noop() : void {}
 fn main() : i32 {
     let mut s : Stack = new Stack();
     s.reset(1);
@@ -243,25 +248,31 @@ fn main() : i32 {
 "#;
 
     fn hir(source: &str) -> HirProgram {
-        let toks = tokenize(source).expect("lex");
-        let prog = parse(toks).expect("parse");
-        let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA).expect("stdlib meta");
-        analyze_with_opts(
-            &prog,
-            AnalyzeOptions::with_stdlib(&meta).with_require_main(false),
-        )
-        .expect("analyze")
+        analyze_code(source).expect("analyze")
     }
 
     /// Whether the verified invariant keeps `n <= items.length` for `CLASS`
     /// with `body` as the work `reset` does in its loop.
+    ///
+    /// Asked of `Stack`, never of every class the program holds: the stdlib's own
+    /// classes carry verified invariants too, so a whole-table query answers `true`
+    /// whatever the fixture does.
     fn keeps_counter_under_length(body: &str) -> bool {
         let program = hir(&CLASS.replace("BODY", body));
         let helpers = grow_helpers(&program);
         let table = MethodTable::build(&program);
+        let stack = program
+            .types
+            .iter()
+            .find_map(|(id, def)| match def {
+                HirTypeDef::Class { name, .. } if name == "Stack" => Some(*id),
+                _ => None,
+            })
+            .expect("the fixture declares `Stack`");
         class_invariants(&program, &helpers, &table)
             .0
-            .values()
+            .get(&stack)
+            .into_iter()
             .flatten()
             .any(|&(hi, lo, c)| hi == Term::Field(1) && lo == Term::FieldLen(0) && c == 0)
     }

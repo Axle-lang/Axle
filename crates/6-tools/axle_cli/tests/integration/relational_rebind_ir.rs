@@ -19,6 +19,7 @@
 //! the fail-without-fix property.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
 use super::support::{emit_ir_raw, workspace_root};
 
@@ -31,7 +32,7 @@ const UNCOVERED: &str =
 fn oob_traps(sample: &str) -> usize {
     let path = workspace_root().join(sample);
     let ir = emit_ir_raw(&path, OptLevel::O1).unwrap_or_else(|e| panic!("O1 emit {sample}: {e}"));
-    ir.matches("@axle_panic_oob").count()
+    ir.matches(&format!("@{}", symbol::PANIC_OOB)).count()
 }
 
 /// A compound rebind of the capacity field is a write the recognition must

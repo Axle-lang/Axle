@@ -8,7 +8,11 @@
 //! cancels against a length that carries it too. Anything else stays `Checked`
 //! (sound by omission).
 
+use std::collections::HashSet;
+
 use axle_hir::{HirExpr, HirLenSource, HirNodeId, ParamId};
+
+use axle_sema_kernel::relational::{checked_access_edges, DiffKey, MaxBound};
 
 use super::extract::{affine_index, shifted_index};
 use crate::hir_analyses::relational::domain::decompose::len_term_of;
@@ -58,6 +62,28 @@ pub(crate) struct GuardedPair {
     pub(crate) index: u32,
     /// Key of the length term the guard compared it against.
     pub(crate) length: u32,
+}
+
+impl GuardedPair {
+    /// Whether a write that killed `rewritten_keys` left both keys of the pair
+    /// alone. The relation holds only while the guard's own two operands still
+    /// hold the values it compared.
+    fn survives(&self, rewritten_keys: &HashSet<u32>) -> bool {
+        !rewritten_keys.contains(&self.index) && !rewritten_keys.contains(&self.length)
+    }
+
+    /// The edges this fall-through proves — `0 <= index` and `index < length` —
+    /// or none, when a write killed one of the two keys they name.
+    pub(crate) fn surviving_edges(
+        &self,
+        rewritten_keys: &HashSet<u32>,
+    ) -> Vec<(DiffKey, MaxBound)> {
+        if self.survives(rewritten_keys) {
+            checked_access_edges(DiffKey::new(self.index, self.length))
+        } else {
+            Vec::new()
+        }
+    }
 }
 
 /// An access recorded while its node's payload is assembled, before the builder

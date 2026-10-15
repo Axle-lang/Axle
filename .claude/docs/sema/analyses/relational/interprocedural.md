@@ -11,10 +11,10 @@ carries into the retargetable `i < recv.size()`.
 
 The store is general on purpose: it carries a relation over canonical interface
 keys and nothing else. The codegen metadata for reading a length is a separate
-type lookup (`RecvMeta`), deliberately kept off the carrier — weld the emission
-shape onto the fact and the tier can express exactly one relation between exactly
-two container-shaped parameters, so every new kind of relation costs a new
-carrier.
+type lookup (the `LengthAccessor` the size-effect recognition produces),
+deliberately kept off the carrier — weld the emission shape onto the fact and the
+tier can express exactly one relation between exactly two container-shaped
+parameters, so every new kind of relation costs a new carrier.
 
 Three fail-closed gates: the callee is **sealed** (`SealedCallees`) — the program
 is first-order (a `main`, and no `Indirect` / `TraitMethod` call anywhere,

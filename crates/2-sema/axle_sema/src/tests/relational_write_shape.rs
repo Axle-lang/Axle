@@ -15,32 +15,16 @@
 //! keeps the channel green while never firing on a real container. These tests
 //! pin the shapes directly, so that failure mode cannot hide.
 //!
+//! The probe is the channel's own gate — the `BoundedWrite` stamp plus the width
+//! and element facts `bounded_writes` reads — so it observes exactly what a call
+//! site consults, the recogniser and the stamping pass together.
+//!
 //! Every rejection below is a soundness test, not a missed-optimisation one: an
 //! accepted shape whose tail does more than one store would have that extra
 //! effect **dropped** when the store is spliced at the call site.
 
-use axle_hir::HirProgram;
-
 use super::analyze_code;
-use crate::hir_analyses::relational::fault_lower::single_index_store;
-
-/// The names of the functions the recogniser accepts as bounded writes — the
-/// recogniser alone, before any proof discharges anything.
-///
-/// Runs the recogniser itself ([`single_index_store`]) over each body, not the
-/// `HirFunction::accessor` stamp: a recogniser that matches nothing and a proof
-/// that discharges nothing are otherwise indistinguishable, and the stamp is
-/// written by the `accessor_shape` pass, so reading it would state that pass's
-/// conclusion rather than the recogniser's own.
-fn recognised_bounded_writes(program: &HirProgram) -> Vec<String> {
-    let mut names: Vec<String> = program
-        .iter_user_functions()
-        .filter(|f| single_index_store(&f.body, f.receiver_param()).is_some())
-        .map(|f| f.name.clone())
-        .collect();
-    names.sort();
-    names
-}
+use crate::hir_analyses::relational::fault_lower::recognised_bounded_writes;
 
 /// Does the recogniser accept the fixture's `Vec.put` as a bounded write?
 ///

@@ -386,14 +386,20 @@ fn lvalue_binding(
     match lv {
         HirLValue::Local(id) => out.push(Term::Local(id.0)),
         HirLValue::Param(id) => out.push(Term::Param(id.0)),
-        // A store to a field through `self`, a self-alias, or any bare local/param
-        // receiver (a possible unseen alias) invalidates that field's term and its
-        // length. Killing conservatively is sound — over-killing only keeps a
-        // check, **under**-killing lets a false invariant survive (a reproduced OOB).
+        // A store to a field through `self` or a proven self-alias invalidates
+        // the self-rooted term; through a bare local/param it invalidates the
+        // **place-rooted** term an invariant instantiated for that place
+        // (`arr.data = …` breaks `arr.cap <= arr.data.length`, and killing only
+        // the self-rooted spelling leaves that relation standing). Both are
+        // pushed for a bare binding, an unproven alias possibly being `self`.
+        // Under-killing lets a false invariant survive — a reproduced OOB.
         HirLValue::Field {
             receiver, index, ..
         } if is_self_or_alias(receiver, aliases, recv) || is_bare_binding(receiver) => {
-            out.push(Term::Field(*index))
+            out.push(Term::Field(*index));
+            if let Some(place) = place_of(receiver) {
+                out.push(Term::PlaceField(place, *index));
+            }
         }
         // A store through a complex (non-bare) field/index/deref receiver rebinds
         // no tracked self term.
@@ -405,7 +411,7 @@ fn lvalue_binding(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirNodeId, HirType, LocalId, ScalarSignedness};
+    use axle_hir::{HirArithBinary, HirNodeId, HirType, LocalId, ScalarSignedness, TypeId};
 
     use super::*;
 
@@ -470,5 +476,40 @@ mod tests {
             affine_index(&arith(ArithOp::Sub, lit(4), local(1)), None),
             None
         );
+    }
+
+    /// A store into a field through a **bare local/param** kills the *place-rooted*
+    /// term an invariant was instantiated with, not only the self-rooted one:
+    /// `b.data = malloc<i64>(1)` must break `b.cap <= b.data.length`, and a kill
+    /// naming only `Field(0)` leaves that relation standing — a reproduced OOB.
+    #[test]
+    fn test_field_store_through_a_bare_binding_kills_the_place_rooted_term() {
+        let store = HirLValue::Field {
+            receiver: Box::new(local(7)),
+            index: 0,
+            origin: TypeId::new(1),
+            bytes: Default::default(),
+        };
+        let mut out = Vec::new();
+        lvalue_binding(&store, &mut out, &HashSet::new(), None);
+        assert!(
+            out.contains(&Term::PlaceField(Place::Local(7), 0)),
+            "a bare-binding receiver kills the place-rooted term: {out:?}"
+        );
+    }
+
+    /// The self-rooted spelling alone: `self` is no bare binding, so its store
+    /// kills the term a class invariant is written in and nothing else.
+    #[test]
+    fn test_field_store_through_self_kills_only_the_self_rooted_term() {
+        let store = HirLValue::Field {
+            receiver: Box::new(node(HirExprKind::SelfExpr)),
+            index: 2,
+            origin: TypeId::new(1),
+            bytes: Default::default(),
+        };
+        let mut out = Vec::new();
+        lvalue_binding(&store, &mut out, &HashSet::new(), Some(ParamId::new(0)));
+        assert_eq!(out, vec![Term::Field(2)]);
     }
 }

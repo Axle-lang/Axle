@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 23
+// Control for `relational_entry_floor_covered`: `headSum` has the same recorded
+// caller, which fills the container before the call and so proves slot zero
+// exists. A second caller, `emptyProbe`, passes an empty container but contains a
+// `do`/`while` the relational CFG does not model, so none of its calls are recorded.
+// Concluding "every caller proves the container non-empty" from the recorded sites
+// alone would drop the null path of `h.get(0)`, which the empty container takes.
+use std::collections::ArrayList;
+
+fn headSum(h : ArrayList<i64>, n : i32) : i64 {
+    let mut total : i64 = 0;
+    let mut i : i32 = 0;
+    while (i < n) {
+        total = total + (h.get(0) ?? 0);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn emptyProbe() : i64 {
+    let e : ArrayList<i64> = new ArrayList<i64>();
+    let mut rounds : i32 = 0;
+    do {
+        rounds = rounds + 1;
+    } while (rounds < 2);
+    return headSum(e, 3) + (rounds as i64);
+}
+
+fn main() : i32 {
+    let v : ArrayList<i64> = new ArrayList<i64>();
+    v.add(7);
+    return (headSum(v, 3) + emptyProbe()) as i32;
+}

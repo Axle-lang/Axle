@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// The control for `relational_access_bounds_following_covered.axle`: `nseen` is
+// stepped under its own condition with no checked access through it, so nothing
+// relates it to the buffer and the read loop keeps its guard. The store goes
+// through a different counter, `stored`, whose trap stays as well.
+//
+// `nseen` reaches 1667 over a 1000-slot buffer, so the guard on `seen[i]` is the
+// only thing between the loop and an out-of-bounds read: it must abort at
+// `i == 1000`.
+fn main() : i32 {
+    let mut seen : i64[1000] = i64[1000];
+    let mut stored : i64 = 0;
+    let mut nseen : i64 = 0;
+    let mut t : i64 = 0;
+    while (t < 5000) {
+        if (t % 3 == 0) {
+            nseen = nseen + 1;
+        }
+        if (t % 5 == 0) {
+            seen[stored] = t;
+            stored = stored + 1;
+        }
+        t = t + 1;
+    }
+    let mut sum : i64 = 0;
+    let mut i : i64 = 0;
+    while (i < nseen) {
+        sum = sum + seen[i];
+        i = i + 1;
+    }
+    return (sum % 100) as i32;
+}

@@ -18,7 +18,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::limits;
-use axle_hir::HirNodeId;
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::{HirNodeId, Reason};
 
 use axle_sema_kernel::bounds::{verdict, Bound, Index, Intervals, Obligation, Stores};
 use axle_sema_kernel::dataflow::lattice::Lifted;
@@ -26,6 +27,7 @@ use axle_sema_kernel::interval;
 use axle_sema_kernel::relational::{row_bound, tighten, Dbc, DiffKey, Graph};
 
 use super::flow::in_state;
+use crate::hir_analyses::relational;
 use crate::hir_analyses::relational::domain::terms;
 use crate::hir_analyses::relational::graph::cfg_types;
 use crate::hir_analyses::relational::interproc::interface;
@@ -71,7 +73,19 @@ pub(crate) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitStat
     let mut elide = HashSet::new();
     for rec in scan.accesses() {
         let Lifted::Facts(d) = in_state(scan, out, entry, rec.node) else {
-            trace::bounds_unlifted(fname, rec.seq, rec.node, rec.hir_node);
+            // The decision journal records the access the solver never reached —
+            // not a refused obligation but one never posed. The distinction sends
+            // a reader to two different places (a dataflow gap vs a missing
+            // relation), so it is named here where the two are told apart.
+            record(|| Decision {
+                pass: relational::PASS_NAME,
+                function: None,
+                node: Some(rec.hir_node),
+                subject: Subject::BoundsCheck,
+                outcome: Outcome::Declined(Blocker::ObligationNeverPosed),
+                detail: format!("#{} no lifted state at this access", rec.seq),
+            });
+            trace::bounds_unlifted(fname, rec.seq, rec.node);
             continue;
         };
         let o = Obligation {
@@ -90,7 +104,28 @@ pub(crate) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitStat
             diffs: &d,
         };
         let v = verdict(&o, stores, limits::REL_MAX_HOPS);
-        trace::bounds_decision(fname, rec.seq, rec.node, rec.hir_node, &o, v);
+        // The journal gets the verdict the trace line reports — two consumers, one
+        // decision. Naming the *missing half* is what the trace line could only
+        // imply: `upper=false lower=true` is a shape to interpret, `NoUpperRelation`
+        // is an answer.
+        record(|| Decision {
+            pass: relational::PASS_NAME,
+            function: None,
+            node: Some(rec.hir_node),
+            subject: Subject::BoundsCheck,
+            outcome: if v.proven() {
+                Outcome::Applied(Reason::RelationalUpperAndLower)
+            } else if !v.upper {
+                Outcome::Declined(Blocker::NoUpperRelation)
+            } else {
+                Outcome::Declined(Blocker::IndexNotProvenNonNegative)
+            },
+            detail: format!(
+                "#{} idx=k{} shift={:?} off={} bound={:?} upper={} lower={}",
+                rec.seq, o.index.base, o.index.shift, o.index.off, o.bound, v.upper, v.lower
+            ),
+        });
+        trace::bounds_decision(fname, rec.seq, rec.node, &o, v);
         if v.proven() {
             elide.insert(rec.seq);
         }
@@ -132,6 +167,23 @@ pub(crate) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitStat
                 diffs: &d,
             };
             let v = verdict(&o, stores, limits::REL_MAX_HOPS);
+            // The journal keeps the fault-discharge decision, by half — a read keeps
+            // its nullable box unless *both* bounds are proven. `upper=false
+            // lower=true` is a shape to interpret; the named blocker is an answer.
+            record(|| Decision {
+                pass: relational::PASS_NAME,
+                function: None,
+                node: Some(cs.hir_node),
+                subject: Subject::FaultDisposition,
+                outcome: if v.proven() {
+                    Outcome::Applied(Reason::RelationalUpperAndLower)
+                } else if !v.upper {
+                    Outcome::Declined(Blocker::NoUpperRelation)
+                } else {
+                    Outcome::Declined(Blocker::IndexNotProvenNonNegative)
+                },
+                detail: format!("upper={} lower={}", v.upper, v.lower),
+            });
             trace::fault_discharge(fname, cs.hir_node, v);
             if v.proven() {
                 discharged.insert(cs.hir_node);

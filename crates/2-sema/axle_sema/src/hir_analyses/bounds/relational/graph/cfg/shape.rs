@@ -103,3 +103,11 @@ pub(super) enum Mode {
     Build,
     Stamp,
 }
+
+impl Mode {
+    /// Whether this pass assembles facts. Stamp re-walks the identical HIR to
+    /// flip the guards and establishes nothing.
+    pub(super) fn is_build(self) -> bool {
+        matches!(self, Mode::Build)
+    }
+}

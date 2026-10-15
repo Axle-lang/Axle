@@ -18,8 +18,9 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{ExprWrite, HirExpr, HirExprKind, HirFunction, HirLValue, ParamId};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, ParamId};
 
+use crate::hir_analyses::relational::container::field_write::for_each_self_field_write;
 use crate::hir_analyses::relational::graph::extract::{
     is_bare_binding, is_self_or_alias, self_alias_locals,
 };
@@ -83,46 +84,15 @@ pub(crate) fn address_escaped_fields(fns: &[&HirFunction]) -> HashSet<u32> {
 /// a reproduced silent OOB. Consulting the alias set here mirrors the
 /// call-barrier path (`contains_field_barrier`).
 pub(crate) fn rebound_fields(
-    body: &axle_hir::HirBlock,
+    body: &HirBlock,
     fields: &HashSet<u32>,
     recv: Option<ParamId>,
 ) -> HashSet<u32> {
-    let aliases = self_alias_locals(body, recv);
-    struct FieldRebinds<'a> {
-        watched: &'a HashSet<u32>,
-        aliases: &'a HashSet<u32>,
-        recv: Option<ParamId>,
-        rebound: HashSet<u32>,
-    }
-    impl HirVisit for FieldRebinds<'_> {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if let Some(ExprWrite::Place(HirLValue::Field {
-                receiver, index, ..
-            })) = e.kind.write()
-            {
-                let could_be_self = is_self_or_alias(receiver, self.aliases, self.recv)
-                    || is_bare_binding(receiver);
-                if could_be_self && self.watched.contains(index) {
-                    self.rebound.insert(*index);
-                }
-            }
-            walk_hir_expr(self, e);
+    let mut rebound = HashSet::new();
+    for_each_self_field_write(body, recv, |w| {
+        if fields.contains(&w.field) {
+            rebound.insert(w.field);
         }
-    }
-    let mut walk = FieldRebinds {
-        watched: fields,
-        aliases: &aliases,
-        recv,
-        rebound: HashSet::new(),
-    };
-    for stmt in &body.stmts {
-        walk_hir_stmt(&mut walk, stmt);
-    }
-    // The block's tail expression too — sema parks a method's last statement in
-    // `body.result`, not `body.stmts`; missing it would leave a field-rebinding method
-    // unverified, so a false candidate could survive. Verification must see every rebind.
-    if let Some(result) = &body.result {
-        walk.visit_expr(result);
-    }
-    walk.rebound
+    });
+    rebound
 }

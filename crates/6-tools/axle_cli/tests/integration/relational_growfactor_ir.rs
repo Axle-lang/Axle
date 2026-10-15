@@ -30,7 +30,7 @@
 
 use axle_codegen::OptLevel;
 
-use super::support::{emit_ir, workspace_root};
+use super::support::bounds_traps_at;
 
 const COVERED: &str =
     "tests/samples/compile_pass/optimize/relational_growfactor_local_covered.axle";
@@ -38,9 +38,7 @@ const ZERO: &str = "tests/samples/compile_pass/optimize/relational_growfactor_lo
 
 /// Out-of-bounds traps left in the emitted module.
 fn traps(sample: &str) -> usize {
-    let path = workspace_root().join(sample);
-    let ir = emit_ir(&path, OptLevel::O1).unwrap_or_else(|e| panic!("emit {sample}: {e}"));
-    ir.matches("call void @axle_panic_oob").count()
+    bounds_traps_at(sample, OptLevel::O1)
 }
 
 #[test]

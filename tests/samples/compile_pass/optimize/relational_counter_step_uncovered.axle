@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 5
+// The control for `relational_counter_step_covered.axle`: the same counter and
+// steps, but `pop` decrements with no `n > 0` guard, so `n` can go below zero and
+// the read after the decrement is not in range. Its bounds guard has to stay. Read
+// against its twin, this is what says the step is tracked as a step and not
+// trusted as a bound.
+class Stack {
+    items : i32[];
+    n : i32;
+
+    constructor() {
+        self.items = malloc<i32>(64);
+        self.n = 0;
+    }
+
+    pub fn push(mut self, v : i32) : void {
+        if (self.n >= 64) {
+            return;
+        }
+        self.items[self.n] = v;
+        self.n++;
+    }
+
+    pub fn pop(mut self) : i32 {
+        self.n--;
+        return self.items[self.n];
+    }
+}
+
+fn main() : i32 {
+    let mut s : Stack = new Stack();
+    for (v of 1..6) {
+        s.push(v);
+    }
+    return s.pop();
+}

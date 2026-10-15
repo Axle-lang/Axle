@@ -24,16 +24,35 @@
 //! first-order (an indirect or trait-dispatched call anywhere, a lambda body included)
 //! seals nothing, so the interprocedural tier stands down as one piece rather than
 //! function by function.
+//!
+//! # What it tells the journal
+//!
+//! Every function the gate considers files one verdict under the relational pass
+//! name — sealed, or the premise that unsealed it (`c_export`, an unenumerable
+//! call site, an unrecorded caller). A program that is not first-order files a
+//! single program-wide refusal instead, since the shared premise is not any one
+//! callee's. The verdicts are filed for the callers a solve records, so the same
+//! function may carry one verdict per consumer: each states the premise in its
+//! own `detail`.
+//!
+//! This gate answers the **entry-fact** question alone. The class-positivity
+//! discharge and the grow-precondition tier carry their own completeness gates —
+//! enumeration plus the double-underscore privacy contract — and do not consult
+//! this module, so their refusals are not filed here and a quiet journal is not
+//! evidence they fired.
 
 use std::collections::HashSet;
 
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    walk_hir_function, walk_hir_lambda, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram,
+    walk_hir_function, walk_hir_lambda, FunctionId, HirCallTarget, HirExpr, HirExprKind,
+    HirFunction, HirProgram, Reason,
 };
 
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::relational::methods::MethodTable;
+use crate::hir_analyses::relational::PASS_NAME;
 
 /// Which caller bodies a consumer's call-site list covers.
 #[derive(Clone, Copy)]
@@ -62,6 +81,19 @@ impl SealedCallees {
     ) -> Self {
         let first_order = is_first_order(program);
         if !first_order {
+            // The tier stands down as one piece, so the premise is program-wide
+            // and filed once: repeating it per function would bury the per-callee
+            // refusals it is not comparable to.
+            record(|| Decision {
+                pass: PASS_NAME,
+                function: None,
+                node: None,
+                subject: Subject::BoundsCheck,
+                outcome: Outcome::Declined(Blocker::OpenWorld),
+                detail: "the program is not first-order — an indirect or trait-dispatched \
+                         call, or no `main` — so no call-site list is complete"
+                    .to_string(),
+            });
             return Self {
                 first_order,
                 sealed: HashSet::new(),
@@ -69,14 +101,27 @@ impl SealedCallees {
         }
         let enumerated = EnumeratedCalls::build(program);
         let unrecorded = callees_of_unrecorded_bodies(program, table, recorded);
-        // A C-exported function is callable by code outside this compilation, which
-        // no walk of the program can list.
-        let sealed = program
-            .functions
-            .iter()
-            .filter(|f| !f.c_export && enumerated.complete(f.id) && !unrecorded.contains(&f.id))
-            .map(|f| f.id)
-            .collect();
+        // The gate answers the same question over two caller sets — every body,
+        // and only the units a solve records — and the two can disagree on a
+        // callee called from a body only one of them sees. The scope keeps the
+        // two verdicts from reading as a contradiction.
+        let scope = match recorded {
+            RecordedCallers::EveryBody => "every body recorded",
+            RecordedCallers::Only(_) => "only the recorded units counted",
+        };
+        let mut sealed = HashSet::new();
+        for f in program.iter_user_functions() {
+            // A program entry or a template body is emitted by no caller, so a
+            // sealing verdict about it answers a question nobody asks.
+            if f.is_program_entry() || f.is_template_body {
+                continue;
+            }
+            let (outcome, detail) = verdict(f, &enumerated, &unrecorded);
+            if outcome.applied() {
+                sealed.insert(f.id);
+            }
+            file(f.id, outcome, detail, scope);
+        }
         Self {
             first_order,
             sealed,
@@ -93,6 +138,54 @@ impl SealedCallees {
     pub(crate) fn is_first_order(&self) -> bool {
         self.first_order
     }
+}
+
+/// One function's sealing verdict, and the reason a reader sees. The three
+/// refusals name the premise that unseals the callee — in the gate's own order,
+/// so the first that fails is the one reported.
+fn verdict(
+    f: &HirFunction,
+    enumerated: &EnumeratedCalls,
+    unrecorded: &HashSet<FunctionId>,
+) -> (Outcome, &'static str) {
+    if f.c_export {
+        (
+            Outcome::Declined(Blocker::CalleeIsExported),
+            "the function is a C-exported symbol, callable from outside this compilation",
+        )
+    } else if !enumerated.complete(f.id) {
+        (
+            Outcome::Declined(Blocker::CalleeEscapesEnumeration),
+            "a call into the function can come from a site the walk cannot list — a \
+             function value, an override, a trait slot, or a body it cannot read",
+        )
+    } else if unrecorded.contains(&f.id) {
+        (
+            Outcome::Declined(Blocker::CallerNotRecorded),
+            "a caller's body is not one the solve records — an unmodelled shape, an async \
+             frame, a carried generic, or a lambda body",
+        )
+    } else {
+        (
+            Outcome::Applied(Reason::CallerEntryFact),
+            "every call into the function is one the solve records, so an entry fact may \
+             be concluded",
+        )
+    }
+}
+
+/// File one function's sealing verdict, naming the caller set it was reached
+/// over. A verdict about a whole function names the function, never a node: no
+/// node here carries the premise.
+fn file(function: FunctionId, outcome: Outcome, detail: &'static str, scope: &'static str) {
+    record(move || Decision {
+        pass: PASS_NAME,
+        function: Some(function),
+        node: None,
+        subject: Subject::BoundsCheck,
+        outcome,
+        detail: format!("{detail} ({scope})"),
+    });
 }
 
 /// A first-order executable: a `main` exists and no call anywhere — in a
@@ -191,8 +284,9 @@ mod tests {
         HirLambda, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, LambdaId, LocalId,
     };
 
-    use super::{RecordedCallers, SealedCallees};
+    use super::{Blocker, Outcome, Reason, RecordedCallers, SealedCallees};
     use crate::hir_analyses::relational::methods::MethodTable;
+    use crate::hir_analyses::relational::PASS_NAME;
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::Unit, kind)
@@ -253,6 +347,69 @@ mod tests {
         assert!(
             !sealed.permits(g),
             "a function an unenumerated lambda call may reach must not be sealed"
+        );
+    }
+
+    /// The gate's verdict is filed under the relational pass name, anchored on
+    /// the function it is about and never on an invented node — so a reader can
+    /// reach it from `axle_why fn:<name>`.
+    #[test]
+    fn test_build_files_a_sealed_verdict_naming_the_function() {
+        let mut program = HirProgram::new();
+        let g = program.push_function(HirFunction {
+            name: "g".into(),
+            body: HirBlock::new(Vec::new(), Span::dummy()),
+            ..Default::default()
+        });
+        program.push_function(HirFunction {
+            name: "main".into(),
+            body: HirBlock::new(Vec::new(), Span::dummy()),
+            ..Default::default()
+        });
+
+        let table = MethodTable::build(&program);
+        let r = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let sealed = SealedCallees::build(&program, &table, RecordedCallers::EveryBody);
+        let log = r.take();
+
+        assert!(sealed.permits(g));
+        assert!(
+            log.iter().any(|d| d.pass == PASS_NAME
+                && d.function == Some(g)
+                && d.node.is_none()
+                && d.outcome == Outcome::Applied(Reason::CallerEntryFact)),
+            "a sealed callee files an entry-fact verdict naming the function"
+        );
+    }
+
+    /// An exported callee cannot be sealed — no walk lists a caller outside this
+    /// compilation — and the refusal says so rather than leaving the reader to
+    /// infer it from an absent verdict.
+    #[test]
+    fn test_build_files_an_exported_callee_as_refused() {
+        let mut program = HirProgram::new();
+        let g = program.push_function(HirFunction {
+            name: "g".into(),
+            body: HirBlock::new(Vec::new(), Span::dummy()),
+            c_export: true,
+            ..Default::default()
+        });
+        program.push_function(HirFunction {
+            name: "main".into(),
+            body: HirBlock::new(Vec::new(), Span::dummy()),
+            ..Default::default()
+        });
+
+        let table = MethodTable::build(&program);
+        let r = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        let sealed = SealedCallees::build(&program, &table, RecordedCallers::EveryBody);
+        let log = r.take();
+
+        assert!(!sealed.permits(g));
+        assert!(
+            log.iter().any(|d| d.function == Some(g)
+                && d.outcome == Outcome::Declined(Blocker::CalleeIsExported)),
+            "an exported callee files its refusal"
         );
     }
 }

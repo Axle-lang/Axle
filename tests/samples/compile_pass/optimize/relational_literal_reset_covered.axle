@@ -1,0 +1,62 @@
+// EXPECTED_EXIT: 15
+// A method the solver cannot follow still leaves the class invariant standing when
+// all it does to the counter is store a literal that the relation admits. `reset`
+// holds a `try` — a construct the control-flow builder refuses — and writes
+// `self.n = 0` in the loop it guards: whatever the loop does, `n` is zero or what
+// it was, so `n <= items.length` and `n >= 0` hold on leaving it exactly as on
+// entering it. `push` keeps `n` under the capacity, and `sumBelow` reads `items[i]`
+// under `i < self.n` — in range through the invariant, with no guard of its own.
+//
+// The refusal must come from a construct the *analyses* see: a `defer` cannot
+// stand in, its body being taken over and the statement dropped before they run.
+//
+// Read against `relational_literal_reset_uncovered.axle`, whose `reset` stores a
+// value it cannot vouch for.
+class Stack {
+    items : i32[];
+    n : i32;
+
+    constructor() {
+        self.items = malloc<i32>(64);
+        self.n = 0;
+    }
+
+    pub fn push(mut self, v : i32) : void {
+        if (self.n >= 64) {
+            return;
+        }
+        self.items[self.n] = v;
+        self.n++;
+    }
+
+    pub fn sumBelow(self) : i32 {
+        let mut sum : i32 = 0;
+        let mut i : i32 = 0;
+        while (i < self.n) {
+            sum += self.items[i];
+            i++;
+        }
+        return sum;
+    }
+
+    pub fn reset(mut self, rounds : i32) : void {
+        try {
+            let mut r : i32 = 0;
+            do {
+                r++;
+                self.n = 0;
+            } while (r < rounds);
+        } catch e : RuntimeException {
+        }
+    }
+}
+
+fn main() : i32 {
+    let mut s : Stack = new Stack();
+    for (v of 1..6) {
+        s.push(v);
+    }
+    let total : i32 = s.sumBelow();
+    s.reset(2);
+    return total + s.sumBelow();
+}

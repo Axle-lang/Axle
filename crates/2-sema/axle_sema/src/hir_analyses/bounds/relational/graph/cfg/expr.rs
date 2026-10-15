@@ -226,7 +226,7 @@ impl Cfg<'_> {
         // `Shared` alias, or later via a captured field) — conservatively kill
         // every field relation at such a node.
         if contains_field_barrier(expr, &self.self_aliases, self.receiver, self.write_facts) {
-            self.cur.has_call = true;
+            self.cur.is_field_barrier = true;
         }
         scan_grow_calls(expr, &mut self.cur.grows, self.receiver);
         // Record each call's `ContainerSize` size-effect and mark the node a

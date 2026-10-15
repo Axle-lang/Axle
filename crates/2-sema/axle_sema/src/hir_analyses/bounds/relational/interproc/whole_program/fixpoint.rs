@@ -25,6 +25,33 @@ use crate::hir_analyses::relational::invariant;
 use crate::hir_analyses::relational::methods::MethodTable;
 use crate::hir_analyses::relational::trace;
 
+/// Whether a unit's callers are all recorded — the gate an entry fact is
+/// concluded behind.
+///
+/// Three states, not a `bool`: the unit is built before [`refine`] has asked
+/// [`SealedCallees`] once for the whole solve, so a bare `false` would be
+/// indistinguishable from a decided "not sealed". Reading is fail-closed — only
+/// [`Self::Sealed`] yields call sites — so an [`Self::Undecided`] unit is treated
+/// exactly as [`Self::Open`] one, never as sealed by omission.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum SealState {
+    /// [`refine`] has not yet consulted [`SealedCallees`] for this unit.
+    #[default]
+    Undecided,
+    /// Every call into this function is recorded by some unit of the solve.
+    Sealed,
+    /// A caller exists that no unit records (a value call, an override, an
+    /// export); no entry fact may be concluded from the recorded sites alone.
+    Open,
+}
+
+impl SealState {
+    /// Whether the recorded call sites may be read as *every* call.
+    pub(crate) fn is_sealed(self) -> bool {
+        matches!(self, SealState::Sealed)
+    }
+}
+
 /// One function's prepared analysis inputs, built once and re-solved each round.
 pub(crate) struct Unit<'a> {
     pub(crate) fid: FunctionId,
@@ -34,9 +61,10 @@ pub(crate) struct Unit<'a> {
     pub(crate) inv: Vec<invariant::InvEdge>,
     pub(crate) param_count: usize,
     /// Every call into this function is one the units record, so an entry fact may
-    /// be concluded from [`super::sites::call_sites_of`]. Open until [`refine`] asks
-    /// [`SealedCallees`] once for the whole solve; an open unit has no sites.
-    pub(crate) sealed: bool,
+    /// be concluded from [`super::sites::call_sites_of`]. [`SealState::Undecided`]
+    /// until [`refine`] asks [`SealedCallees`] once for the whole solve; an
+    /// undecided or open unit has no sites.
+    pub(crate) sealed: SealState,
 }
 
 /// The per-unit assumptions a candidate set produces, in each function's own key
@@ -323,7 +351,11 @@ pub(crate) fn refine(
     sealed: &SealedCallees,
 ) -> (Vec<UnitState>, usize) {
     for unit in units.iter_mut() {
-        unit.sealed = sealed.permits(unit.fid);
+        unit.sealed = if sealed.permits(unit.fid) {
+            SealState::Sealed
+        } else {
+            SealState::Open
+        };
     }
     let none: Vec<Assumed> = assumptions_for(units, &[], &[], &[]);
     let Some(scouting) = scout(units, &none, helpers, table) else {

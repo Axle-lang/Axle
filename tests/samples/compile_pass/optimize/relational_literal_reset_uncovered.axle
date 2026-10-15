@@ -1,0 +1,56 @@
+// EXPECTED_EXIT: 15
+// The control for `relational_literal_reset_covered.axle`: the same class and the
+// same `try` the solver cannot follow, but the loop stores `base`, a value nothing
+// bounds by the buffer, instead of a literal. `n <= items.length` can no longer be
+// promised on leaving it, so the class loses the invariant and the read in
+// `sumBelow` keeps its guard. Read against its twin, this is what says a literal is
+// recognised as a literal and not every store into an unmodellable method is
+// trusted.
+class Stack {
+    items : i32[];
+    n : i32;
+
+    constructor() {
+        self.items = malloc<i32>(64);
+        self.n = 0;
+    }
+
+    pub fn push(mut self, v : i32) : void {
+        if (self.n >= 64) {
+            return;
+        }
+        self.items[self.n] = v;
+        self.n++;
+    }
+
+    pub fn sumBelow(self) : i32 {
+        let mut sum : i32 = 0;
+        let mut i : i32 = 0;
+        while (i < self.n) {
+            sum += self.items[i];
+            i++;
+        }
+        return sum;
+    }
+
+    pub fn reset(mut self, rounds : i32, base : i32) : void {
+        try {
+            let mut r : i32 = 0;
+            do {
+                r++;
+                self.n = base;
+            } while (r < rounds);
+        } catch e : RuntimeException {
+        }
+    }
+}
+
+fn main() : i32 {
+    let mut s : Stack = new Stack();
+    for (v of 1..6) {
+        s.push(v);
+    }
+    let total : i32 = s.sumBelow();
+    s.reset(2, 0);
+    return total + s.sumBelow();
+}

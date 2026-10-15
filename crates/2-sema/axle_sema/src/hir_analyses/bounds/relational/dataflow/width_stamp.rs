@@ -60,6 +60,7 @@ use axle_hir::{
 };
 
 use super::read_solved::BRIDGED_INDEX_POSITION;
+use crate::hir_analyses::relational;
 
 /// Stamp [`NarrowingFit::SignedValue`] on the index-argument truncation of
 /// every call in `width_fit`.
@@ -99,7 +100,7 @@ impl HirVisitMut for WidthStamper<'_> {
                             ));
                             let id = arg.id;
                             record(move || Decision {
-                                pass: "relational",
+                                pass: relational::PASS_NAME,
                                 function: None,
                                 node: Some(id),
                                 subject: Subject::NarrowingWidth,

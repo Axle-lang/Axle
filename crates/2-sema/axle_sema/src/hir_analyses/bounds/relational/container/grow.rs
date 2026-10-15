@@ -313,17 +313,17 @@ fn self_field_scaled_by(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::stdlib_metadata::StdlibMetadata;
-
-    use axle_lexer::tokenize;
-    use axle_parser::parse;
-
     use super::*;
-    use crate::{analyze_with_opts, AnalyzeOptions};
+    use crate::tests::analyze_code;
 
     /// Whether `__grow` — the sole writer of the one-field class `Box` — is
     /// recognised as a capacity grow-helper: `self.cap` rebound exactly once,
     /// from a bare parameter. `body` is spliced into the helper.
+    ///
+    /// Asked of *that* function, never of the whole table: the stdlib's own
+    /// constructors are recognised helpers too (`Exception(msg)` stores one field
+    /// from a parameter), so a whole-table query answers `true` whatever the
+    /// fixture does.
     fn helper_recognised(body: &str) -> bool {
         let source = format!(
             r#"class Box {{
@@ -341,15 +341,13 @@ fn main() : i32 {{
 }}
 "#
         );
-        let toks = tokenize(&source).expect("lex");
-        let prog = parse(toks).expect("parse");
-        let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA).expect("stdlib meta");
-        let hir = analyze_with_opts(
-            &prog,
-            AnalyzeOptions::with_stdlib(&meta).with_require_main(false),
-        )
-        .expect("analyze");
-        grow_helpers(&hir).values().any(|h| h.field == 0)
+        let hir = analyze_code(&source).expect("analyze");
+        let helpers = grow_helpers(&hir);
+        let grow = hir
+            .iter_user_functions()
+            .find(|f| f.name.ends_with(".__grow"))
+            .expect("the fixture declares `Box::__grow`");
+        helpers.contains_key(&grow.id)
     }
 
     #[test]

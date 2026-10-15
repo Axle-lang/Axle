@@ -175,11 +175,11 @@ impl<'a> Cfg<'a> {
         self.access_ix = 0;
         // Barriers are recorded in Build only (Stamp re-walks the identical HIR
         // and touches no payload), so the self-alias set is needed only here.
-        if let Mode::Build = self.mode {
+        if self.mode.is_build() {
             self.self_aliases = self_alias_locals(body, self.receiver);
         }
         let tail = self.build_block(body, Frontier::entry(), None);
-        if let Mode::Build = self.mode {
+        if self.mode.is_build() {
             if let Some(b) = self.builder.as_mut() {
                 b.record_exits(&tail);
             }
@@ -275,7 +275,7 @@ impl<'a> Cfg<'a> {
     /// Without an integer kind the sum's wrap is unknown, so nothing is recorded
     /// and the write kills the target's relations instead.
     fn shift(&mut self, target: Term, kind: Option<IntKind>, step: i128) {
-        if !matches!(self.mode, Mode::Build) || step == 0 {
+        if !self.mode.is_build() || step == 0 {
             return;
         }
         let Some(kind) = kind else {
@@ -293,7 +293,7 @@ impl<'a> Cfg<'a> {
     /// additionally records a mask-fact the solver bounds once it proves the
     /// field non-negative (Stage 2).
     pub(crate) fn seed(&mut self, target: Term, target_kind: Option<IntKind>, rhs: &HirExpr) {
-        if !matches!(self.mode, Mode::Build) {
+        if !self.mode.is_build() {
             return;
         }
         seed_assign(

@@ -12,18 +12,18 @@
 //! transfers of later nodes. Three situations void it before it reaches those
 //! transfers, and are refused here:
 //!
+//! * the node carries a barrier — a field barrier or any call — which may rewrite
+//!   a key an edge names after the access ran, so the assume set would re-assert a
+//!   relation over the rewrite. Asked once of the node, dropping the whole set;
 //! * the node writes either key — the assume set is applied *after* the node's
-//!   kills, so it would describe the new value, not the one the guard compared;
-//! * the node contains a call — a call forgets field terms after the access ran,
-//!   and the assume set would re-assert a relation over them;
-//! * the access has no `GuardedPair` (no trap exists, or the index is not the
-//!   bare binding).
+//!   kills, so it would describe the new value, not the one the guard compared.
+//!   Asked per pair, so an access whose keys outlived the node's writes keeps its
+//!   edges;
+//! * the access has no `GuardedPair` — no trap was emitted, or the index is not the
+//!   bare binding — and leaves no relation to add.
 
 use std::collections::HashSet;
 
-use axle_sema_kernel::relational::{checked_access_edges, DiffKey};
-
-use super::shape::Mode;
 use super::Cfg;
 use crate::hir_analyses::relational::graph::record::PendingRec;
 
@@ -31,23 +31,25 @@ impl Cfg<'_> {
     /// Add the relation each guarded access of the payload being described
     /// leaves behind it (Build only).
     pub(super) fn assume_established_bounds(&mut self) {
-        if !matches!(self.mode, Mode::Build) || self.cur.has_call || self.cur.cs_barrier {
+        if !self.mode.is_build() || self.cur.may_rewrite_tracked_keys() {
             return;
         }
-        let rewritten: HashSet<u32> = self
-            .cur
-            .writes
-            .iter()
-            .flat_map(|&written| self.keys.kill_keys(written))
-            .collect();
-        let edges: Vec<_> = self
+        let rewritten_keys = self.rewritten_keys();
+        let edges = self
             .cur
             .accesses
             .iter()
             .filter_map(PendingRec::established)
-            .filter(|pair| !rewritten.contains(&pair.index) && !rewritten.contains(&pair.length))
-            .flat_map(|pair| checked_access_edges(DiffKey::new(pair.index, pair.length)))
-            .collect();
+            .flat_map(|pair| pair.surviving_edges(&rewritten_keys));
         self.cur.assume.extend(edges);
+    }
+
+    /// The interned keys this node's writes kill.
+    fn rewritten_keys(&self) -> HashSet<u32> {
+        self.cur
+            .writes
+            .iter()
+            .flat_map(|&written| self.keys.kill_keys(written))
+            .collect()
     }
 }

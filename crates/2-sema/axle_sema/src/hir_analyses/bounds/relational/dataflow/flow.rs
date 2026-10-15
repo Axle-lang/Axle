@@ -57,7 +57,7 @@ pub(crate) fn node_kills(scan: &Cfg) -> Vec<Vec<u32>> {
         .iter()
         .map(|p| {
             let mut ks: Vec<u32> = p.writes.iter().flat_map(|&w| keys.kill_keys(w)).collect();
-            if p.has_call {
+            if p.is_field_barrier {
                 ks.extend(field_keys.iter().copied());
             }
             // Any call forgets every `ContainerSize` term (a container may be
@@ -269,7 +269,7 @@ pub(crate) fn run_dataflow(
             eliminate_key(&mut d, pk);
         }
         forget_keys(&mut d, &kills[node]);
-        if payloads[node].has_call {
+        if payloads[node].is_field_barrier {
             tighten_all(&mut d, reinject);
         }
         tighten_all(&mut d, &payloads[node].assume);

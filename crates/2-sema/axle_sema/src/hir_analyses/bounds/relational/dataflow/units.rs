@@ -94,7 +94,7 @@ pub(crate) fn build_units<'a>(
             name: f.name.clone(),
             inv: entry_facts_of(f, invariants, helper_preconditions, reaches_place_fields),
             param_count: f.params.len(),
-            sealed: false,
+            sealed: whole_program::SealState::default(),
             scan,
             nonneg,
         });
@@ -146,7 +146,7 @@ fn instantiated_invariants(
     } else {
         Vec::new()
     };
-    for (i, p) in f.params.iter().enumerate().filter(|_| reaches_param_fields) {
+    for p in f.params.iter().filter(|_| reaches_param_fields) {
         // The receiver's fields are the self-rooted `Field` terms already seeded
         // above; every other parameter (and every parameter of a receiver-less
         // function) is a place-rooted instance.
@@ -156,7 +156,11 @@ fn instantiated_invariants(
         let Some(edges) = ty_facts::class_of(&p.ty).and_then(|c| invariants.get(&c)) else {
             continue;
         };
-        let place = terms::Place::Param(i as u32);
+        // Keyed by `ParamId.0`, the same identity every other producer and
+        // consumer of a param-rooted `Place` speaks — the receiver comparison just
+        // above already speaks in ids, so a positional key here would spell one
+        // identity two ways.
+        let place = terms::Place::Param(p.id.0);
         all.extend(
             edges
                 .iter()

@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 3
+// A static-array field has its length by its type: `items : i32[8]` is eight
+// slots in every method. With that length stated, the class keeps `count <=
+// items.length`, because `push` refuses at 8 before every increment and the
+// constructor starts at 0 — and `get`'s own `i < count` guard is then enough to
+// place `items[i]` in range. Neither access needs a bounds guard of its own.
+//
+// Read against `relational_static_field_length_uncovered.axle`, which keeps the
+// same shape over a guard that does not fit the buffer.
+class Ring {
+    items : i32[8];
+    count : i32;
+
+    constructor() {
+        self.count = 0;
+    }
+
+    pub fn push(mut self, v : i32) : bool {
+        if (self.count >= 8) {
+            return false;
+        }
+        self.items[self.count] = v;
+        self.count = self.count + 1;
+        return true;
+    }
+
+    pub fn get(self, i : i32) : i32 {
+        if (i < 0 || i >= self.count) {
+            return -1;
+        }
+        return self.items[i];
+    }
+}
+
+fn main() : i32 {
+    let mut r : Ring = new Ring();
+    for (v of 1..6) {
+        r.push(v);
+    }
+    return r.get(2);
+}

@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 3
+// The control for `relational_static_field_length_covered.axle`: the same counter
+// over the same 8-slot buffer, but `push` refuses at 100. The class cannot keep
+// `count <= items.length`, so neither `get`'s read nor `push`'s store is placed in
+// range and their bounds guards stay. Read against its twin, this is what says the
+// guard goes on the length relation holding and not on the length being stated.
+class Ring {
+    items : i32[8];
+    count : i32;
+
+    constructor() {
+        self.count = 0;
+    }
+
+    pub fn push(mut self, v : i32) : bool {
+        if (self.count >= 100) {
+            return false;
+        }
+        self.items[self.count] = v;
+        self.count = self.count + 1;
+        return true;
+    }
+
+    pub fn get(self, i : i32) : i32 {
+        if (i < 0 || i >= self.count) {
+            return -1;
+        }
+        return self.items[i];
+    }
+}
+
+fn main() : i32 {
+    let mut r : Ring = new Ring();
+    for (v of 1..6) {
+        r.push(v);
+    }
+    return r.get(2);
+}

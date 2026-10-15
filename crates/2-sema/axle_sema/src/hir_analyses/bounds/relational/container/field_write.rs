@@ -1,9 +1,10 @@
 //! The one "which fields does this body rewrite?" walk.
 //!
-//! Three container analyses each need the field writes through a receiver that
-//! may be `self` — the grow-helper recognition ([`super::grow`]), the positivity
-//! fixpoint ([`super::positivity`]) and the grow-precondition taint
-//! ([`super::grow_precondition`]). Spelling it once keeps a store from slipping
+//! Four consumers need the field writes through a receiver that may be `self` —
+//! the grow-helper recognition ([`super::grow`]), the positivity fixpoint
+//! ([`super::positivity`]), the grow-precondition taint
+//! ([`super::grow_precondition`]) and the invariant fixpoint's `rebound_fields`
+//! (over the fields it watches). Spelling it once keeps a store from slipping
 //! past one consumer that another sees: an `op=` / `++` write or an aliased
 //! receiver missing from one scan is a fact asserted on a value the program does
 //! not hold.
@@ -11,9 +12,7 @@
 //! A write is any of the three store forms [`HirExprKind::write`] reports —
 //! `self.F = v`, `self.F op= v`, `self.F++` / `self.F--` — through `self`, a
 //! proven self-alias (`let r = self; r.F = v`) or any bare local/param (an
-//! unseen alias, or another instance whose class invariant is assumed). The
-//! receiver test mirrors the invariant fixpoint's `rebound_fields`, so both read
-//! the same set.
+//! unseen alias, or another instance whose class invariant is assumed).
 //!
 //! Entry: a body (or an expression subtree) and its receiver. Exit:
 //! [`SelfFieldWrite`] for every such store, in walk order.
@@ -28,23 +27,23 @@ use crate::hir_analyses::relational::graph::extract::{
 };
 
 /// One write to a field of a receiver that could be `self`.
-pub(super) struct SelfFieldWrite<'a> {
+pub(crate) struct SelfFieldWrite<'a> {
     /// The field index written.
-    pub(super) field: u32,
+    pub(crate) field: u32,
     /// The stored value for a plain `self.F = value`; `None` for a compound
     /// (`self.F op= v`) or `self.F++` write — a read-modify-write whose result
     /// the right-hand side alone does not give.
-    pub(super) value: Option<&'a HirExpr>,
+    pub(crate) value: Option<&'a HirExpr>,
     /// `true` when the receiver is `self` or a proven self-alias — a store that
     /// genuinely mutates `self`'s field. `false` for a bare local/param that is
     /// only a *possible* self: a consumer that would **assert** a fact from the
     /// store (the grow transfer) must not trust it, while one that only keeps a
     /// check when it sees a store may.
-    pub(super) on_self: bool,
+    pub(crate) on_self: bool,
 }
 
 /// Invoke `f` for every [`SelfFieldWrite`] in `body`, in walk order.
-pub(super) fn for_each_self_field_write(
+pub(crate) fn for_each_self_field_write(
     body: &HirBlock,
     recv: Option<ParamId>,
     mut f: impl FnMut(SelfFieldWrite<'_>),

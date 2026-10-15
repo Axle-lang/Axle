@@ -45,7 +45,7 @@ where a lowering-time stamp knows a length the type has lost, and 94 exist where
 the stamp is the *stricter* of the two. The type still says `Array` at that
 point in the pipeline.
 
-What blocks dijkstra's CSR relax loop is `has_call` — `heap_push` in the body
+What blocks dijkstra's CSR relax loop is `is_field_barrier` — `heap_push` in the body
 means any array could be reallocated through an alias — and every `Checked`
 access left in that loop is indexed by a *non-induction* variable, which the
 hoist is structurally unable to cover whatever the receiver gate says. Lifting

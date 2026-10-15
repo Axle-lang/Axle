@@ -25,6 +25,12 @@ use crate::hir_analyses::relational::domain::terms::KeyMap;
 use crate::hir_analyses::relational::graph::cfg::Cfg;
 use crate::hir_analyses::relational::methods::MethodTable;
 
+/// The widest strict slack (`hi − lo ≤ c`, `c < 0`) a constructor may prove and
+/// still earn a widened `hi ≤ lo` twin (see [`field_edges`]): a gap at or past
+/// this magnitude is a saturated bound, not a relation a later grow step
+/// consumes, so no twin is materialised for it.
+const WIDENABLE_STRICT_SLACK_MAX: i128 = 1 << 40;
+
 /// Why a body did not re-establish a candidate — the answer, not the fact that
 /// there was none.
 ///
@@ -134,7 +140,7 @@ pub(crate) fn field_edges(keys: &KeyMap, d: &Dbc) -> Vec<InvEdge> {
                 // consumes — `add` leaves only the loose `len <= cap`, which is the
                 // bound the class invariant holds across the grow. The loosest `<=`
                 // survives verification; magnitude-guarded so a saturated bound adds nothing.
-                if (-(1i128 << 40)..0).contains(&c) {
+                if (-WIDENABLE_STRICT_SLACK_MAX..0).contains(&c) {
                     edges.push((hi, lo, 0));
                 }
             }
