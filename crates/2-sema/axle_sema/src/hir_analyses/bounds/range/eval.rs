@@ -77,7 +77,9 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             if stamp {
                 maybe_elide(&i.receiver, idx_iv, i.len_source, &mut i.check);
             }
-            Interval::top()
+            // A cell of a sealed table holds one of the values its writers
+            // produce; kept only when it fits the type this read is typed at.
+            fit_or_top(ctx.element_range(&i.receiver), self_ty_range)
         }
 
         HirExprKind::ArithBinary(b) => {

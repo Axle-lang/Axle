@@ -214,7 +214,10 @@ mod tests {
         if let Some(iv) = ty_range::int_type_range(&ty) {
             ranges.insert(LocalId::new(id), iv);
         }
-        RangeCtx::for_test_with_ranges(ranges)
+        RangeCtx {
+            local_ranges: ranges,
+            ..RangeCtx::for_test(HashSet::new())
+        }
     }
 
     /// The store clamp's rejecting direction: `[1, +inf)` — the shape a
@@ -283,7 +286,7 @@ mod tests {
     /// deliberate decision, not an accident.
     #[test]
     fn test_env_set_local_without_declared_range_is_unclamped() {
-        let ctx = RangeCtx::for_test_with_ranges(HashMap::new());
+        let ctx = RangeCtx::for_test(HashSet::new());
         let mut e = Env::new();
         let iv = Interval::range(1, POS_INF);
         env_set(&mut e, &ctx, LocalId::new(0), iv);

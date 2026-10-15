@@ -15,7 +15,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FunctionId, HirNodeId, HirReturnBound, LocalId, ParamId};
+use axle_hir::{FunctionId, HirExpr, HirExprKind, HirNodeId, HirReturnBound, LocalId, ParamId};
 
 use axle_sema_kernel::interval::Interval;
 
@@ -38,6 +38,10 @@ pub(crate) struct RangeCtx {
     /// past the seed, which soundly over-approximates every value the parameter
     /// can take (all call sites are statically visible when a seed exists).
     pub(super) param_ranges: HashMap<ParamId, Interval>,
+    /// The interval every cell of a sealed array table holds, by the table's
+    /// local — see `sealed_tables`. Written once, when the context is
+    /// built; a table absent from it reads as ⊤.
+    pub(super) element_ranges: HashMap<LocalId, Interval>,
     /// Node-ids proven `>= 0` on the converged stamping pass, each keyed to
     /// its full proven [`Interval`] — drained into
     /// [`HirProgram::nonneg_values`](axle_hir::HirProgram::nonneg_values).
@@ -81,6 +85,18 @@ impl RangeCtx {
     /// only for a parameter proven non-negative at every visible call site.
     pub(super) fn param_range(&self, id: ParamId) -> Interval {
         self.param_ranges
+            .get(&id)
+            .copied()
+            .unwrap_or(Interval::top())
+    }
+
+    /// What reading a cell of `receiver` yields: the sealed table's element
+    /// interval when `receiver` is a bare local that has one, ⊤ otherwise.
+    pub(super) fn element_range(&self, receiver: &HirExpr) -> Interval {
+        let HirExprKind::Local(id) = receiver.kind else {
+            return Interval::top();
+        };
+        self.element_ranges
             .get(&id)
             .copied()
             .unwrap_or(Interval::top())
@@ -134,10 +150,17 @@ impl RangeCtx {
         self.ret_ranges.borrow_mut().insert(id, interval);
     }
 
-    /// Constructor from a raw poison set, with no local-type ranges (stores are
-    /// left unclamped — the interval-domain unit tests exercise the transfer
-    /// functions directly; the store-clamp and threshold paths are covered
-    /// end-to-end through `run` via `func_with_locals`).
+    /// The one `#[cfg(test)]` constructor: an all-empty context over `poisoned`.
+    /// A test that needs one of the other fields sets it directly through the
+    /// struct-update syntax — the fields are `pub(super)`, so a descendant of
+    /// `range` fills them without a constructor per field:
+    /// `RangeCtx { local_ranges: …, ..RangeCtx::for_test(HashSet::new()) }`.
+    ///
+    /// No local-type ranges, thresholds, parameter seeds or sealed-table
+    /// elements are seedable here: the store-clamp and threshold paths are
+    /// covered end-to-end through `run` via `func_with_locals`, and this context
+    /// is for exercising the interval-domain transfer functions on their own
+    /// frontier.
     #[cfg(test)]
     pub(crate) fn for_test(poisoned: HashSet<LocalId>) -> Self {
         Self {
@@ -145,25 +168,7 @@ impl RangeCtx {
             local_ranges: HashMap::new(),
             widen_thresholds: Vec::new(),
             param_ranges: HashMap::new(),
-            nonneg: RefCell::new(HashMap::new()),
-            ret_ranges: RefCell::new(HashMap::new()),
-            fn_returns: HashMap::new(),
-            jump_frames: RefCell::new(Vec::new()),
-        }
-    }
-
-    /// Constructor carrying declared per-local type ranges — the input
-    /// `env_set`'s two's-complement store clamp reads. Lets the clamp be
-    /// exercised on its own frontier (an interval that exactly fits its width
-    /// vs one value past it) rather than only end-to-end through a loop
-    /// fixpoint.
-    #[cfg(test)]
-    pub(crate) fn for_test_with_ranges(local_ranges: HashMap<LocalId, Interval>) -> Self {
-        Self {
-            poisoned: HashSet::new(),
-            local_ranges,
-            widen_thresholds: Vec::new(),
-            param_ranges: HashMap::new(),
+            element_ranges: HashMap::new(),
             nonneg: RefCell::new(HashMap::new()),
             ret_ranges: RefCell::new(HashMap::new()),
             fn_returns: HashMap::new(),

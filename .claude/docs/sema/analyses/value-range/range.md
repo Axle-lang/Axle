@@ -182,6 +182,7 @@ Split across the `range/` submodules:
 | `jumps.rs` | Where `break` and `continue` send the environment: one jump frame per loop body (and per `try` with a `finally`), joined per target |
 | `eval.rs` | The expression evaluator (`eval`) — threads embedded writes, stamps index sites |
 | `eval_pure.rs` | Read-only sub-expression evaluator for range bounds / loop-guard RHS (no embedded write) |
+| `sealed_tables/` | The element interval of every array table nothing but its own name can reach — see [below](#element-intervals-of-sealed-tables); `RangeCtx::element_ranges` holds the result |
 
 `nonneg_params` (`hir_analyses/arithmetic/nonneg_params.rs`) is the interprocedural tier
 built on this interpreter rather than a second one: for a free function whose
@@ -283,7 +284,9 @@ write** — Axle assignments / `++` / compound ops are expressions, so an
   ⊤, never a wrong range).
 - `Index` — descend into receiver + idx, then (in `stamp` mode)
   `maybe_elide`: if the access's stamped `HirLenSource` is `Const(N)` and
-  the index interval `fits_index(N)`, write `Elided`.
+  the index interval `fits_index(N)`, write `Elided`. The value of the read is
+  ⊤, except for a cell of a [sealed table](#element-intervals-of-sealed-tables),
+  whose join over its writers is kept when it fits the type the read is typed at.
 - containers (`Call`, `*Alloc`, `StructInit`, …) descend to reach nested
   index sites but yield ⊤ as their own value.
 
@@ -313,6 +316,69 @@ loop-control range assumption (mirrors the demotion in
 common `for i of 0..arr.len { arr[i] }` elision.
 
 ---
+
+## Element intervals of sealed tables
+
+`count[table[i]]` is in bounds when every cell of `table` is below `count.length`
+— and for a local `table` whose only writer is `table[i] = (x >> 30) & 3` that is
+a fact about the **program**, not about any loop: each cell holds what the
+initializer put there or one of the stored values, so the join of the two bounds
+any read of any cell, whatever order the stores run in. `sealed_tables` computes
+that join once per function, before the interpretation starts, and the `Index`
+read transfer returns it.
+
+**Sealed.** A table qualifies when it is declared exactly once, in this function,
+by an initializer whose cells are known — `T[n](v)` (every cell `v`) or a literal
+naming every cell — over an integer element type; and every occurrence of the
+local anywhere in the body is one of four positions:
+
+| Position | Why it is harmless |
+|---|---|
+| `t[i]` read | reads a cell |
+| `t.length` | reads the count |
+| `t[i] = v` | the one write whose value is known — joined into the table |
+| the compiler's release (`Free`, `FreeArray`, `DropArray`, `DropOwnedObject`) | ends the life, reads no cell |
+
+The check is a **count**, not a catalogue of bad uses: all occurrences of the
+local are tallied, the occurrences in those four positions are tallied again, and
+the table is sealed when the two agree. A use nobody listed — a call argument, a
+`return`, a cast to a raw pointer, a spread, a `for-of` source, a whole-table
+assignment, the destination or source of an `ArrayFill` / `ArrayCopy` /
+`ArrayMove` idiom, a vector builtin's buffer, a `MallocArray` `supersedes` source
+— is an occurrence nobody sanctioned and unseals by construction. Three uses are
+not occurrences of the local and are named: a closure capture, `&t[i]` (the local
+sits in a sanctioned position, but the address opens a write channel), and the
+compound / `++` update of a cell (its result depends on the old cell, so it
+cannot be joined). A lambda that was never hoisted is code this pass cannot read,
+and unseals every table of its function. `malloc<T>(n)` is never a table: its
+cells hold whatever the allocator left.
+
+**The element interval.** `Interval::cell_contents(initial, stores, window)` —
+the kernel's join with the width discipline ([domains](../../../overview/kernels/domains.md#storage-cells)).
+Each store value, and the initializer, is evaluated by the ordinary evaluator
+(`sealed_tables/unbound.rs`, one copy per value) under an **empty environment**, so a value that depends on a local contributes
+the whole window: the answer is wider than any flow-sensitive one and therefore
+sound at whichever point the store runs. A store that reads a table
+(`t[i] = t[j] + 1`) reads it as ⊤ for the same reason, which widens that table to
+its window — one pass is enough because no table's interval feeds another's. An
+entry equal to the element type's window says nothing and is not kept.
+
+**Window.** One writer, `sealed_tables::element_ranges`, called from the one place
+a `RangeCtx` is built (`interpret_function`, so the interprocedural re-run recomputes
+it under its own parameter seeds). The result is part of that context: complete
+before the first expression is evaluated, read-only after. It is not a stamp on
+the HIR — nothing downstream reads it, and the facts it enables reach codegen as
+the existing `Elided` policy and `nonneg_values` entries.
+
+**Which way conservative runs.** A table that fails to seal reads ⊤ — the
+pre-existing answer — so every failure costs an elision and none costs safety.
+Held by the unit tests in
+`crates/2-sema/axle_sema/src/hir_analyses/bounds/range/sealed_tables/tests.rs`
+(one per unsealing use) and by
+`optimize/array_element_range_covered.axle` with its two controls
+`array_element_range_uncovered_escapes.axle` and
+`array_element_range_uncovered_wide_store.axle`, whose runtime halves exit through
+the trap a wrong elision would remove (`array_element_range_ir`).
 
 ## Conditional return summaries
 
@@ -472,11 +538,22 @@ construction*. Five load-bearing guarantees:
    `field_len` folded its count.
 
    A `Header` length is a runtime value this interpreter has no numeral for,
-   and an `Unknown` one is no length at all; both stay `Checked`. The only way
-   a runtime-length `T[]` elides is the lowering-time *symbolic* length bound
-   (see [#sibling stamp source](#sibling-stamp-source-lowering-time-length-bound-elision)),
-   which proves `i < length(arr)` against the array's own runtime header
+   and an `Unknown` one is no length at all; both stay `Checked`. This
+   interpreter never elides a runtime-length `T[]`; the lowering-time
+   *symbolic* length bound (see
+   [#sibling stamp source](#sibling-stamp-source-lowering-time-length-bound-elision))
+   reaches the shape a symbolically-tracked index binding gives, while
+   [`relational`](../relational.md) and `loop_bounds_hoist` each reach their own
+   — every one proves `i < length(arr)` against the array's own runtime header
    rather than a compile-time `N`.
+
+6. **A cell interval is claimed only for a table no one else can write.** The
+   `Index` read returns a join over writers, so it is sound exactly when the
+   writers it joined are all the writers there are. The tally in
+   [sealed tables](#element-intervals-of-sealed-tables) makes that a property of
+   the whole body rather than of the uses someone thought to forbid: a new way to
+   name the local is an unsanctioned occurrence, and a new expression variant
+   must be classified (the match is exhaustive).
 
 ---
 

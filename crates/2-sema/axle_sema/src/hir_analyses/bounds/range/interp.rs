@@ -406,9 +406,6 @@ fn induction_seed(
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
-    use std::collections::HashMap;
-
     use axle_diagnostics::Span;
     use axle_hir::{HirNodeId, HirRangeBinary, HirType, RangeSignedness};
 
@@ -418,21 +415,14 @@ mod tests {
         RangeCtx::for_test(Default::default())
     }
 
-    /// A `RangeCtx` carrying an explicit widening threshold ladder — the
-    /// input `run_loop`'s kernel-fixpoint step reads via
-    /// `ctx.widen_thresholds()`. Neither `RangeCtx::for_test` constructor
-    /// exposes this, and the field is private to the `range` module, which
-    /// `interp` is a descendant of.
+    /// A `RangeCtx` carrying an explicit widening threshold ladder — the input
+    /// `run_loop`'s kernel-fixpoint step reads via `ctx.widen_thresholds()`.
+    /// The field is `pub(super)`, so a descendant of `range` sets it on the one
+    /// test constructor rather than through a constructor of its own.
     fn ctx_with_thresholds(widen_thresholds: Vec<i128>) -> RangeCtx {
         RangeCtx {
-            poisoned: HashSet::new(),
-            local_ranges: HashMap::new(),
             widen_thresholds,
-            param_ranges: HashMap::new(),
-            nonneg: RefCell::new(HashMap::new()),
-            ret_ranges: RefCell::new(HashMap::new()),
-            fn_returns: HashMap::new(),
-            jump_frames: RefCell::new(Vec::new()),
+            ..RangeCtx::for_test(HashSet::new())
         }
     }
 
