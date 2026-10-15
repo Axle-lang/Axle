@@ -39,7 +39,11 @@ the rule above. `hir_analyses::positive_range` (`requires = ["div_guard",
 "range"]`) reads the divisor's **converged interval** out of
 `HirProgram::nonneg_values` — which `range` drains there for every `Div` /
 `Mod` site whose operands it proved non-negative — and stamps the node's plan
-when `Interval::is_positive` holds.
+when `nonneg_facts::interval_proves_positive` holds. That reader is not
+`Interval::is_positive`: the two differ on ⊥, which reads as *vacuously*
+positive and would drop the guard from a divisor the analysis believes cannot
+exist — a divisor that has no value cannot be `>= 1`. An empty or crossed
+interval therefore proves nothing, exactly like an absent entry.
 
 The distinction that makes it sound is where the bound comes from. That
 interval is already confined to the divisor's two's-complement value range by
@@ -99,7 +103,11 @@ float division means "not `±0.0`"; the integer-only `INT_MIN / -1` clause has n
 float counterpart, so no new variant and no schema bump. Guards:
 `float_divisor_proven_nonzero.axle` against `float_divisor_unproven_keeps_guard.axle`
 read by `crates/6-tools/axle_cli/tests/integration/float_div_guard_ir.rs`, plus the pass's own unit tests, each
-paired with a keep-the-guard neighbour.
+paired with a keep-the-guard neighbour. Seven `float_divisor_<shape>_keeps_guard.axle`
+samples (`do`/`while` body, `for` update, `catch` handler, `defer` body, `match` arm,
+ternary arm, narrowing cast) each divide by a value an earlier proof no longer
+covers: the IR test holds that the compare stays, and the sample's `EXPECTED_EXIT: 1`
+holds that the program traps. The pass entry is `run` in `float_divisor/mod.rs`.
 
 ---
 

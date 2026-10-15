@@ -13,9 +13,10 @@ use crate::stamp::Stamped;
 /// operand.
 ///
 /// Grouped rather than spread as three sibling fields (CONV-014) because they
-/// are read together at one emission site and decided by analyses that must
-/// agree — the operand ranges are what a positivity proof rests on, and they are
-/// also what picks the unsigned form.
+/// are read together at one emission site. [`Self::guard`] is the sole carrier
+/// of the positivity fact — the one a lowered division elides its UB guard on —
+/// while the operand ranges answer a different question, the signedness the
+/// operation lowers to.
 ///
 /// # Why a node field and not a program-level set
 ///
@@ -39,6 +40,11 @@ pub struct DivFacts {
     pub lhs_range: Stamped<ProvenRange>,
     /// What the interval analysis proved about the divisor. Not persisted, for
     /// the reason given on [`Self::lhs_range`].
+    ///
+    /// States only that the divisor is non-negative — the sign the signedness
+    /// choice reads. Whether it is bounded below by one, so the UB guard is dead,
+    /// is [`Self::guard`]'s answer alone, so the two cannot say different things
+    /// about one division.
     #[serde(skip)]
     pub rhs_range: Stamped<ProvenRange>,
 }
@@ -166,7 +172,7 @@ mod tests {
             rhs_range: Stamped::new(
                 ProvenRange::Proven(Interval::range(1, 8)),
                 PassId::Range,
-                Reason::ProvenPositiveDivisorRange,
+                Reason::ProvenNonNegativeCount,
             ),
             ..Default::default()
         };

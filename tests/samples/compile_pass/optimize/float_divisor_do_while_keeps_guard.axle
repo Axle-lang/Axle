@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 1
+// A float divisor a guard proved positive before a `do`/`while` is rewritten by
+// the loop body, so the division on the second pass reads `0.0` and must still
+// trap. The compare ahead of the loop proves the divisor only until the body
+// writes it; a loop that kept the fact across its back edge would drop the zero
+// guard and let `1.0 / 0.0` reach `return 7`.
+//
+// The divisor starts at `1.0` through a native primitive (`"@".byteAt(0)` is 64)
+// so nothing folds.
+fn main() : i32 {
+    let a : f64 = "@".byteAt(0) as f64;
+    let mut d : f64 = a - 63.0;
+    let mut r : f64 = 0.0;
+    if (d > 0.0) {
+        do {
+            r = r + 1.0 / d;
+            d = d - 1.0;
+        } while (r < 2.0);
+    }
+    return 7;
+}

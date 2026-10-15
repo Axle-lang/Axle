@@ -35,6 +35,13 @@
 //! means "not `±0.0`"; the integer-only `INT_MIN / -1` clause has no float
 //! counterpart. An un-run pass leaves every float guard in place.
 
+use std::collections::HashSet;
+
+use axle_hir::visitor::HirVisit;
+use axle_hir::HirProgram;
+
+use crate::hir_analyses::div_facts::{self, GuardHalf};
+
 mod condition;
 mod flow;
 mod known;
@@ -44,17 +51,11 @@ mod writes;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
-
-use axle_hir::visitor::HirVisit;
-use axle_hir::HirProgram;
-
-use crate::hir_analyses::div_facts::{self, GuardHalf};
-
 use flow::FlowWalk;
 
-/// Entry point — stamp the non-zero proof on every float `/` and `%` node whose
-/// divisor the flow walk proved not `±0.0`.
+/// Stamp the non-zero proof on every float `/` and `%` node whose divisor the
+/// flow walk proved not `±0.0`: one walk per user function, then the proven
+/// divisions are folded into the division plan.
 pub(crate) fn run(program: &mut HirProgram) {
     let mut proven = HashSet::new();
     for function in program.iter_user_functions() {

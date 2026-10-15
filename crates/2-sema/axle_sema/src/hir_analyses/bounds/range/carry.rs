@@ -19,15 +19,14 @@
 //! of [`axle_hir::HirProgram::nonneg_values`] read an entry as a proof without
 //! re-deciding whether it is one.
 
+use axle_common::IntKind;
 use axle_hir::{
     HirArithBinary, HirCallExpr, HirCastExpr, NarrowingFit, PassId, ProvenRange, Reason, Stamped,
 };
 
 use axle_sema_kernel::interval::Interval;
 
-use crate::hir_analyses::nonneg_facts::{
-    interval_proves_nonneg, interval_proves_positive, SRC_RANGE,
-};
+use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 use crate::hir_analyses::range::env::Env;
 use crate::hir_analyses::range::eval::eval;
 use crate::hir_analyses::range::RangeCtx;
@@ -37,6 +36,14 @@ use crate::hir_analyses::range::RangeCtx;
 /// `proven` is `Some((dividend, divisor))` only when **both** are non-negative:
 /// that is the condition under which codegen may pick the unsigned form, and a
 /// one-sided proof is not it.
+///
+/// Both bounds are stated under the non-negativity rule. The stronger fact —
+/// that the divisor is `>= 1` — has a single owner, the node's `DivGuard`
+/// (written by [`crate::hir_analyses::div_guard`] for a literal divisor and
+/// [`crate::hir_analyses::positive_range`] for a proven interval). Stating a
+/// positivity *reason* here as well would put one conclusion on a second carrier
+/// that codegen never reads for the guard, free to fall out of step with the
+/// `DivGuard` beside it.
 pub(super) fn div_operands(b: &mut HirArithBinary, proven: Option<(Interval, Interval)>) {
     let Some((l, r)) = proven else {
         // Nothing proven this round; only an allocated plan can hold a stale
@@ -48,21 +55,17 @@ pub(super) fn div_operands(b: &mut HirArithBinary, proven: Option<(Interval, Int
         }
         return;
     };
-    // The divisor's reason separates the bound that discharges both
-    // signed-`idiv` faults from one that merely excludes a negative value:
-    // `>= 1` kills the guard, `>= 0` does not.
-    let why = if interval_proves_positive(r, SRC_RANGE) {
-        Reason::ProvenPositiveDivisorRange
-    } else {
-        Reason::ProvenNonNegativeCount
-    };
     let facts = b.div_mut();
     facts.lhs_range = Stamped::new(
         ProvenRange::Proven(l),
         PassId::Range,
         Reason::ProvenNonNegativeCount,
     );
-    facts.rhs_range = Stamped::new(ProvenRange::Proven(r), PassId::Range, why);
+    facts.rhs_range = Stamped::new(
+        ProvenRange::Proven(r),
+        PassId::Range,
+        Reason::ProvenNonNegativeCount,
+    );
 }
 
 /// Evaluate every argument of `c`, recording what each is proven to be — in the
@@ -192,21 +195,38 @@ mod tests {
     }
 
     #[test]
-    fn test_div_operands_records_a_positive_divisor_under_the_guard_discharging_rule() {
+    fn test_div_operands_states_the_divisor_bound_under_the_nonneg_rule() {
         let mut b = division();
         div_operands(&mut b, Some((Interval::range(0, 9), Interval::range(1, 4))));
         let facts = b.div_facts();
         assert_eq!(*facts.lhs_range, ProvenRange::Proven(Interval::range(0, 9)));
-        assert_eq!(facts.rhs_range.why, Reason::ProvenPositiveDivisorRange);
+        assert_eq!(*facts.rhs_range, ProvenRange::Proven(Interval::range(1, 4)));
+        assert_eq!(facts.rhs_range.why, Reason::ProvenNonNegativeCount);
     }
 
     #[test]
-    fn test_div_operands_records_a_zero_reaching_divisor_under_the_weaker_rule() {
-        // `>= 0` leaves a zero divisor possible, so the reason must not be the
-        // one a guard elision is allowed to rest on.
-        let mut b = division();
-        div_operands(&mut b, Some((Interval::range(0, 9), Interval::range(0, 4))));
-        assert_eq!(b.div_facts().rhs_range.why, Reason::ProvenNonNegativeCount);
+    fn test_div_operands_does_not_distinguish_a_positive_divisor_from_a_nonneg_one() {
+        // `>= 1` and `>= 0` get the same reason here: the positivity fact is
+        // owned by the node's `DivGuard`, so this writer must not infer it into
+        // a second carrier free to fall out of step with the guard.
+        let mut positive = division();
+        div_operands(
+            &mut positive,
+            Some((Interval::range(0, 9), Interval::range(1, 4))),
+        );
+        let mut zero_reaching = division();
+        div_operands(
+            &mut zero_reaching,
+            Some((Interval::range(0, 9), Interval::range(0, 4))),
+        );
+        assert_eq!(
+            positive.div_facts().rhs_range.why,
+            zero_reaching.div_facts().rhs_range.why
+        );
+        assert_eq!(
+            positive.div_facts().rhs_range.why,
+            Reason::ProvenNonNegativeCount
+        );
     }
 
     #[test]

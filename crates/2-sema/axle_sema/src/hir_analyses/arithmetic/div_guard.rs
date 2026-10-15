@@ -6,8 +6,8 @@
 //! impossible at once: `divisor == 0` (the divide-by-zero trap) and
 //! `divisor == -1 && dividend == INT_MIN` (the `sdiv` overflow trap).
 //! So when the divisor is proven `>= 1` the whole guard is dead and
-//! codegen (`ops::arith`) drops it — the `idiv`'s panic edge no longer
-//! sits on the loop's critical path, unblocking LLVM loop scheduling.
+//! codegen (`ops::arith`) drops it — the `idiv`'s panic edge does not sit on
+//! the loop's critical path, unblocking LLVM loop scheduling.
 //!
 //! # Proof rule (sound, intentionally narrow)
 //!
@@ -15,15 +15,18 @@
 //! it is a **positive integer literal** (`>= 1`). That is the sole shape
 //! whose value is fixed at compile time and cannot wrap.
 //!
-//! A *variable* divisor proven `>= 1` by arithmetic reasoning is NOT
-//! accepted here: Axle integers wrap in two's complement, so a "monotone"
-//! local (`let d = 1; d += C`) can wrap past `INT_MAX` back to `0` / `-1`,
-//! at which point the elided guard would have been the only thing standing
-//! between the program and a `SIGFPE` / an `INT_MIN / -1` overflow. Proving
-//! a *variable* divisor positive soundly requires the two's-complement-aware
-//! value-range analysis (`hir_analyses::range`), which bounds the divisor's
-//! interval within its type; wiring that into this stamp is the sound way to
-//! recover the variable-divisor case, and it is not wired into this stamp.
+//! A *variable* divisor proven `>= 1` by arithmetic reasoning is NOT accepted
+//! **by this stamp**: it reads the literal shape alone. Axle integers wrap in
+//! two's complement, so a "monotone" local (`let d = 1; d += C`) can wrap past
+//! `INT_MAX` back to `0` / `-1`, at which point the elided guard would have been
+//! the only thing standing between the program and a `SIGFPE` / an `INT_MIN / -1`
+//! overflow. That case is recovered soundly by [`super::positive_range`], which
+//! reads the divisor's two's-complement-aware interval out of `range`'s
+//! [`HirProgram::nonneg_values`] and raises the same `ProvenPositiveDivisor` half
+//! when the interval excludes both `0` and `-1`. [`super::positive_range`] runs
+//! **after** this stamp — the schedule's `requires` names `div_guard` first — and
+//! folds its verdict into what this stamp wrote rather than assigning over it, so
+//! the literal proof and the interval proof coexist on one node.
 //!
 //! Absence of proof keeps the guard: an un-run pass leaves the set empty
 //! and every guard is emitted, which is correct (just unoptimised). Note a
@@ -95,10 +98,10 @@ impl HirVisit for DivGuardStamper<'_> {
                 if safe {
                     self.safe.insert(expr.id);
                 }
-                // Recorded on both paths. Until now a declined division left
-                // nothing behind but the absence of its id from the set, so
-                // "why is this division still guarded" could only be answered
-                // by re-deriving this predicate by hand.
+                // Recorded on both paths: a declined division would otherwise
+                // leave nothing behind but the absence of its id from the set,
+                // and "why is this division still guarded" could only be
+                // answered by re-deriving this predicate by hand.
                 note(expr.id, safe, literal);
             }
         }
@@ -215,8 +218,8 @@ mod tests {
     /// Every `Div` / `Mod` node in the program, paired with the guard plan it
     /// carries — the node-side answer the table must agree with.
     fn div_guards(p: &HirProgram) -> Vec<(HirNodeId, axle_hir::DivGuard)> {
-        struct C(Vec<(HirNodeId, axle_hir::DivGuard)>);
-        impl HirVisit for C {
+        struct DivGuardCollector(Vec<(HirNodeId, axle_hir::DivGuard)>);
+        impl HirVisit for DivGuardCollector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::ArithBinary(a) = &e.kind {
                     if matches!(a.op, ArithOp::Div | ArithOp::Mod) {
@@ -226,11 +229,11 @@ mod tests {
                 walk_hir_expr(self, e);
             }
         }
-        let mut c = C(Vec::new());
+        let mut collector = DivGuardCollector(Vec::new());
         for f in &p.functions {
-            c.visit_block(&f.body);
+            collector.visit_block(&f.body);
         }
-        c.0
+        collector.0
     }
 
     #[test]
@@ -270,7 +273,7 @@ mod tests {
         // let d = 2; d += 3; return n % d;
         // A *variable* divisor is refused even though `d` looks monotone:
         // `d += C` wraps in two's complement, so `d >= 1` is not sound. The
-        // guard survives (this is the fix for the div-guard soundness hole).
+        // guard survives.
         let decl = var_decl(0, Some(int_lit(1, 2)));
         let compound = node(
             20,
@@ -484,10 +487,10 @@ mod tests {
         );
     }
 
-    /// The journal names the *missing premise*, on both paths. Before this, a
-    /// declined division left nothing behind but the absence of its id from
-    /// the safe set — "why is this still guarded" had no answer but the pass's
-    /// own source.
+    /// The journal names the *missing premise*, on both paths: without it a
+    /// declined division leaves nothing behind but the absence of its id from
+    /// the safe set, and "why is this still guarded" has no answer but the
+    /// pass's own source.
     #[test]
     fn test_run_records_why_a_division_was_declined() {
         use axle_hir::decision::{recorder, Blocker, Outcome};

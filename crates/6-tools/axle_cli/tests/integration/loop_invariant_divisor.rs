@@ -11,6 +11,7 @@
 //! hoist the prep and it would be a per-iteration loss).
 
 use axle_codegen::{OptLevel, TargetSpec};
+use axle_common::abi::symbol;
 
 use super::support::{emit_ir, workspace_root};
 
@@ -42,13 +43,14 @@ fn loop_invariant_divisor_uses_magic_at_o2_not_o0() {
     let sample = workspace_root().join(SAMPLE);
     let o1 = emit_ir(&sample, OptLevel::O1).expect("O1 emit");
     let o2 = emit_ir(&sample, OptLevel::O2).expect("O2 emit");
+    let magic = format!("@{}", symbol::SDIV_MAGIC);
 
     if magic_enabled_on_host() {
         // O2: the stamped, non-constant loop-invariant divisors of `hot` reach
         // the magic prep. Without the feature they would stay a hardware
         // `sdiv`/`srem` and this call would never appear.
         assert!(
-            count(&o2, "@axle_sdiv_magic") > 0,
+            count(&o2, &magic) > 0,
             "a stamped loop-invariant divisor must lower to `axle_sdiv_magic` at O2:\n{o2}"
         );
     } else {
@@ -57,7 +59,7 @@ fn loop_invariant_divisor_uses_magic_at_o2_not_o0() {
         // That second half is what keeps this arm from passing vacuously on a
         // build where the sample stopped dividing at all.
         assert_eq!(
-            count(&o2, "@axle_sdiv_magic"),
+            count(&o2, &magic),
             0,
             "the magic leaf is ABI-gated off on this target, so O2 must not call it:\n{o2}"
         );
@@ -71,7 +73,7 @@ fn loop_invariant_divisor_uses_magic_at_o2_not_o0() {
     // must not be emitted (it would be a per-iteration division-bearing call,
     // a net loss).
     assert_eq!(
-        count(&o1, "@axle_sdiv_magic"),
+        count(&o1, &magic),
         0,
         "the magic prep must be gated off at O1:\n{o1}"
     );
@@ -93,7 +95,7 @@ fn loop_variant_divisor_stays_idiv() {
     let sample = workspace_root().join(VARIANT_SAMPLE);
     let o2 = emit_ir(&sample, OptLevel::O2).expect("O2 emit");
     assert_eq!(
-        count(&o2, "@axle_sdiv_magic"),
+        count(&o2, &format!("@{}", symbol::SDIV_MAGIC)),
         0,
         "a loop-variant divisor must keep its hardware idiv (no magic prep):\n{o2}"
     );

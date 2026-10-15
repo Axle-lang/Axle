@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 1
+// A `defer` body runs when the function leaves, after every later write to the
+// divisor, so the guard ahead of it proves nothing about the value it reads. The
+// division reads `0.0` at the exit and must still trap.
+//
+// The divisor starts at `1.0` through a native primitive (`"@".byteAt(0)` is 64)
+// so nothing folds.
+fn main() : i32 {
+    let a : f64 = "@".byteAt(0) as f64;
+    let mut d : f64 = a - 63.0;
+    let mut r : f64 = 0.0;
+    if (d > 0.0) {
+        defer {
+            r = 1.0 / d;
+        }
+        d = d - 1.0;
+    }
+    return 7;
+}

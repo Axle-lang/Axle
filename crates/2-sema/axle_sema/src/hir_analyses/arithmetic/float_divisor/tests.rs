@@ -184,8 +184,8 @@ fn guard_after(stmts: Vec<HirStmt>) -> DivGuard {
 }
 
 fn division_guard(program: &HirProgram) -> DivGuard {
-    struct Find(Option<DivGuard>);
-    impl HirVisit for Find {
+    struct DivGuardFinder(Option<DivGuard>);
+    impl HirVisit for DivGuardFinder {
         fn visit_expr(&mut self, expr: &HirExpr) {
             if let HirExprKind::ArithBinary(arith) = &expr.kind {
                 if expr.id == HirNodeId::new(DIVISION) {
@@ -195,9 +195,9 @@ fn division_guard(program: &HirProgram) -> DivGuard {
             walk_hir_expr(self, expr);
         }
     }
-    let mut find = Find(None);
-    find.visit_block(&program.functions[0].body);
-    find.0.expect("the fixture holds the division under test")
+    let mut finder = DivGuardFinder(None);
+    finder.visit_block(&program.functions[0].body);
+    finder.0.expect("the fixture holds the division under test")
 }
 
 const PROVEN: DivGuard = DivGuard::ProvenPositiveDivisor;
