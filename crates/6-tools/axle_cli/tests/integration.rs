@@ -164,6 +164,9 @@ mod inlined_child_ir;
 #[path = "integration/atomic_inline_ir.rs"]
 mod atomic_inline_ir;
 
+#[path = "integration/atomic_ordering_ir.rs"]
+mod atomic_ordering_ir;
+
 #[path = "integration/indexed_struct_field_ir.rs"]
 mod indexed_struct_field_ir;
 

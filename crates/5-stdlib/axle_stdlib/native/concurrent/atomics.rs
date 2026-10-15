@@ -6,11 +6,10 @@
 //! them carries is what lets `handles::with`, which takes `&T`, call their
 //! methods from any thread.
 //!
-//! Every accessor is `SeqCst`, and that is the whole memory-order policy of
-//! this module: an Axle atomic is the caller's own synchronisation, so the
-//! wrapper has no ordering subtlety of its own to express. A weaker order here
-//! would be a scoped relaxation decided by the *runtime* rather than by the
-//! program, and a program that wants one has no way to say so.
+//! Every accessor is `SeqCst` unless its name states a weaker order
+//! (`getAcquire`, `setRelease`, `compareAndSetAcqRel`): the ordering is the
+//! program's choice, spelled at the call site, never a relaxation the runtime
+//! applies on its own.
 //!
 //! The counters wrap, as Axle integer arithmetic does: the hardware add
 //! already wraps, and the new value handed back is derived from the old one
@@ -90,6 +89,25 @@ impl AtomicI32 {
     pub fn swap(&self, new_value: i32) -> i32 {
         self.0.swap(new_value, AtomicOrdering::SeqCst)
     }
+
+    pub fn get_acquire(&self) -> i32 {
+        self.0.load(AtomicOrdering::Acquire)
+    }
+
+    pub fn set_release(&self, new_value: i32) {
+        self.0.store(new_value, AtomicOrdering::Release);
+    }
+
+    pub fn compare_and_set_acq_rel(&self, expected: i32, update: i32) -> bool {
+        self.0
+            .compare_exchange(
+                expected,
+                update,
+                AtomicOrdering::AcqRel,
+                AtomicOrdering::Acquire,
+            )
+            .is_ok()
+    }
 }
 
 #[axle_native]
@@ -104,7 +122,7 @@ fn __axle_stdlib_concurrent_AtomicI32_get(handle: i64) -> i32 {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_AtomicI32_set(handle: i64, new_value: i32) {
-    let _ = handles::with::<AtomicI32, ()>(handle, |a| a.set(new_value));
+    handles::with_or_default::<AtomicI32, ()>(handle, (), |a| a.set(new_value));
 }
 
 #[axle_native]
@@ -136,6 +154,27 @@ fn __axle_stdlib_concurrent_AtomicI32_compareAndSet(
 #[axle_native]
 fn __axle_stdlib_concurrent_AtomicI32_swap(handle: i64, new_value: i32) -> i32 {
     handles::with_or_default::<AtomicI32, i32>(handle, 0, |a| a.swap(new_value))
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicI32_getAcquire(handle: i64) -> i32 {
+    handles::with_or_default::<AtomicI32, i32>(handle, 0, |a| a.get_acquire())
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicI32_setRelease(handle: i64, new_value: i32) {
+    handles::with_or_default::<AtomicI32, ()>(handle, (), |a| a.set_release(new_value));
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicI32_compareAndSetAcqRel(
+    handle: i64,
+    expected: i32,
+    update: i32,
+) -> bool {
+    handles::with_or_default::<AtomicI32, bool>(handle, false, |a| {
+        a.compare_and_set_acq_rel(expected, update)
+    })
 }
 
 // ============================================================================
@@ -187,6 +226,25 @@ impl AtomicI64 {
     pub fn swap(&self, new_value: i64) -> i64 {
         self.0.swap(new_value, AtomicOrdering::SeqCst)
     }
+
+    pub fn get_acquire(&self) -> i64 {
+        self.0.load(AtomicOrdering::Acquire)
+    }
+
+    pub fn set_release(&self, new_value: i64) {
+        self.0.store(new_value, AtomicOrdering::Release);
+    }
+
+    pub fn compare_and_set_acq_rel(&self, expected: i64, update: i64) -> bool {
+        self.0
+            .compare_exchange(
+                expected,
+                update,
+                AtomicOrdering::AcqRel,
+                AtomicOrdering::Acquire,
+            )
+            .is_ok()
+    }
 }
 
 #[axle_native]
@@ -201,7 +259,7 @@ fn __axle_stdlib_concurrent_AtomicI64_get(handle: i64) -> i64 {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_AtomicI64_set(handle: i64, new_value: i64) {
-    let _ = handles::with::<AtomicI64, ()>(handle, |a| a.set(new_value));
+    handles::with_or_default::<AtomicI64, ()>(handle, (), |a| a.set(new_value));
 }
 
 #[axle_native]
@@ -233,6 +291,27 @@ fn __axle_stdlib_concurrent_AtomicI64_compareAndSet(
 #[axle_native]
 fn __axle_stdlib_concurrent_AtomicI64_swap(handle: i64, new_value: i64) -> i64 {
     handles::with_or_default::<AtomicI64, i64>(handle, 0, |a| a.swap(new_value))
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicI64_getAcquire(handle: i64) -> i64 {
+    handles::with_or_default::<AtomicI64, i64>(handle, 0, |a| a.get_acquire())
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicI64_setRelease(handle: i64, new_value: i64) {
+    handles::with_or_default::<AtomicI64, ()>(handle, (), |a| a.set_release(new_value));
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicI64_compareAndSetAcqRel(
+    handle: i64,
+    expected: i64,
+    update: i64,
+) -> bool {
+    handles::with_or_default::<AtomicI64, bool>(handle, false, |a| {
+        a.compare_and_set_acq_rel(expected, update)
+    })
 }
 
 // ============================================================================
@@ -267,6 +346,25 @@ impl AtomicBoolean {
             )
             .is_ok()
     }
+
+    pub fn get_acquire(&self) -> bool {
+        self.0.load(AtomicOrdering::Acquire)
+    }
+
+    pub fn set_release(&self, new_value: bool) {
+        self.0.store(new_value, AtomicOrdering::Release);
+    }
+
+    pub fn compare_and_set_acq_rel(&self, expected: bool, update: bool) -> bool {
+        self.0
+            .compare_exchange(
+                expected,
+                update,
+                AtomicOrdering::AcqRel,
+                AtomicOrdering::Acquire,
+            )
+            .is_ok()
+    }
 }
 
 #[axle_native]
@@ -281,7 +379,7 @@ fn __axle_stdlib_concurrent_AtomicBoolean_get(handle: i64) -> bool {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_AtomicBoolean_set(handle: i64, new_value: bool) {
-    let _ = handles::with::<AtomicBoolean, ()>(handle, |a| a.set(new_value));
+    handles::with_or_default::<AtomicBoolean, ()>(handle, (), |a| a.set(new_value));
 }
 
 #[axle_native]
@@ -292,6 +390,27 @@ fn __axle_stdlib_concurrent_AtomicBoolean_compareAndSet(
 ) -> bool {
     handles::with_or_default::<AtomicBoolean, bool>(handle, false, |a| {
         a.compare_and_set(expected, update)
+    })
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicBoolean_getAcquire(handle: i64) -> bool {
+    handles::with_or_default::<AtomicBoolean, bool>(handle, false, |a| a.get_acquire())
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicBoolean_setRelease(handle: i64, new_value: bool) {
+    handles::with_or_default::<AtomicBoolean, ()>(handle, (), |a| a.set_release(new_value));
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicBoolean_compareAndSetAcqRel(
+    handle: i64,
+    expected: bool,
+    update: bool,
+) -> bool {
+    handles::with_or_default::<AtomicBoolean, bool>(handle, false, |a| {
+        a.compare_and_set_acq_rel(expected, update)
     })
 }
 
@@ -379,6 +498,27 @@ mod tests {
         assert_eq!(__axle_stdlib_concurrent_AtomicI64_swap(handle, 7), 250);
         assert_eq!(__axle_stdlib_concurrent_AtomicI64_get(handle), 7);
         __axle_stdlib_concurrent_AtomicI64___release(handle);
+    }
+
+    #[test]
+    fn test_atomic_ordering_variants_round_trip_and_report_the_swap() {
+        let handle = __axle_stdlib_concurrent_AtomicI32_new(1);
+        __axle_stdlib_concurrent_AtomicI32_setRelease(handle, 5);
+        assert_eq!(__axle_stdlib_concurrent_AtomicI32_getAcquire(handle), 5);
+        assert!(__axle_stdlib_concurrent_AtomicI32_compareAndSetAcqRel(
+            handle, 5, 6
+        ));
+        assert!(!__axle_stdlib_concurrent_AtomicI32_compareAndSetAcqRel(
+            handle, 5, 7
+        ));
+        assert_eq!(__axle_stdlib_concurrent_AtomicI32_getAcquire(handle), 6);
+        __axle_stdlib_concurrent_AtomicI32___release(handle);
+
+        let flag = __axle_stdlib_concurrent_AtomicBoolean_new(false);
+        __axle_stdlib_concurrent_AtomicBoolean_setRelease(flag, true);
+        assert!(__axle_stdlib_concurrent_AtomicBoolean_getAcquire(flag));
+        __axle_stdlib_concurrent_AtomicBoolean___release(flag);
+        assert!(!__axle_stdlib_concurrent_AtomicBoolean_getAcquire(0));
     }
 
     #[test]

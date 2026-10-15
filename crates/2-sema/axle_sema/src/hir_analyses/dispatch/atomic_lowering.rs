@@ -62,6 +62,26 @@ mod tests {
     }
 
     #[test]
+    fn test_run_ordering_variant_stamps_its_ordering() {
+        let mut p = HirProgram::new();
+        p.push_function(stub(atomic_symbol::I32_GET_ACQUIRE, true));
+        p.push_function(stub(atomic_symbol::I64_COMPARE_AND_SET_ACQ_REL, true));
+        run(&mut p);
+        let orderings: Vec<_> = p
+            .functions
+            .iter()
+            .map(|f| f.atomic_lowering.map(|l| l.ordering))
+            .collect();
+        assert_eq!(
+            orderings,
+            vec![
+                Some(AtomicOrdering::Acquire),
+                Some(AtomicOrdering::AcquireRelease)
+            ]
+        );
+    }
+
+    #[test]
     fn test_run_non_native_function_with_an_atomic_symbol_stays_none() {
         let mut p = HirProgram::new();
         p.push_function(stub(atomic_symbol::I64_GET, false));

@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// The ordered atomic methods answer exactly what their sequentially consistent
+// siblings do: a release store is read back by an acquire load, an acquire-release
+// compare-and-set swaps only on a match and says which, and the plain `get` /
+// `set` beside them keep working on the same cell. The orderings themselves are
+// held by the emitted-IR test; this holds the answers.
+use std::concurrent::AtomicI32;
+use std::concurrent::AtomicI64;
+use std::concurrent::AtomicBoolean;
+
+fn main() : i32 {
+    let narrow : AtomicI32 = new AtomicI32(1);
+    narrow.setRelease(5);
+    if (narrow.getAcquire() != 5) { return 1; }
+    if (narrow.get() != 5) { return 2; }
+    if (!narrow.compareAndSetAcqRel(5, 6)) { return 3; }
+    if (narrow.compareAndSetAcqRel(5, 7)) { return 4; }
+    if (narrow.getAcquire() != 6) { return 5; }
+    narrow.set(8);
+    if (narrow.getAcquire() != 8) { return 6; }
+
+    let wide : AtomicI64 = new AtomicI64(9223372036854775800);
+    wide.setRelease(40);
+    if (wide.getAcquire() != 40) { return 7; }
+    if (!wide.compareAndSetAcqRel(40, 41)) { return 8; }
+    if (wide.compareAndSetAcqRel(40, 42)) { return 9; }
+    if (wide.get() != 41) { return 10; }
+
+    let flag : AtomicBoolean = new AtomicBoolean(false);
+    if (flag.getAcquire()) { return 11; }
+    flag.setRelease(true);
+    if (!flag.getAcquire()) { return 12; }
+    if (flag.compareAndSetAcqRel(false, true)) { return 13; }
+    if (!flag.compareAndSetAcqRel(true, false)) { return 14; }
+    if (flag.get()) { return 15; }
+
+    let plain : AtomicI32 = new AtomicI32(10);
+    if (!plain.compareAndSet(10, 11)) { return 16; }
+    if (plain.swap(12) != 11) { return 17; }
+    if (plain.incrementAndGet() != 13) { return 18; }
+    if (plain.addAndGet(2) != 15) { return 19; }
+    let plainWide : AtomicI64 = new AtomicI64(1);
+    plainWide.set(2);
+    if (!plainWide.compareAndSet(2, 3)) { return 20; }
+    if (plainWide.swap(4) != 3) { return 21; }
+    if (plainWide.addAndGet(1) != 5) { return 22; }
+    let plainFlag : AtomicBoolean = new AtomicBoolean(false);
+    plainFlag.set(true);
+    if (!plainFlag.compareAndSet(true, false)) { return 23; }
+    return 0;
+}
