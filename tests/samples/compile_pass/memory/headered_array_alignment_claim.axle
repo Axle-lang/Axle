@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// A `[capacity | length]`-prefixed buffer is allocated at the alignment every
+// allocator hands back, not at its element's: a byte buffer's own alignment is
+// 1, yet its base holds two `i64` header slots. The byte buffer and the
+// struct-element buffer below both have a constant count and are used end to
+// end, so a claim stronger than the storage keeps would fault here, and the IR
+// guard `alloc_alignment_claim_ir.rs` reads what each allocation and release
+// states. `Table`'s synthesised destructor is the array release whose byte
+// size an ordinary build never computes.
+struct Pair {
+    a : i64;
+    b : i64;
+}
+
+class Table {
+    pub(file) entries : Pair[];
+
+    constructor() {
+        self.entries = malloc<Pair>(16);
+    }
+}
+
+fn main() : i32 {
+    let mut bytes : i8[] = malloc<i8>(32);
+    let mut i : i32 = 0;
+    while (i < 32) {
+        bytes[i] = (i + 1) as i8;
+        i = i + 1;
+    }
+
+    let mut table : Table = new Table();
+    for (j of 0..16) {
+        let p : Pair = Pair { a: j as i64, b: (j * 2) as i64 };
+        table.entries[j] = p;
+    }
+
+    let tail : i32 = bytes[31] as i32;
+    if (tail != 32) { return 1; }
+    if (table.entries[15].b != 30) { return 2; }
+    return 0;
+}

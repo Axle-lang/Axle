@@ -105,13 +105,13 @@ fn test_malloc_size_overflow_guard_goes_with_a_proven_ceiling() {
 /// The teardown's own size arithmetic, which is a **third** fact from the two
 /// above.
 ///
-/// A dynamic `T[]` is released by recomputing `capacity * sizeof(T) + header`
-/// from the buffer's own header — the exact original size the huge tier's
-/// `munmap` needs. That recomputation carried the checked pair on every
-/// emission site, and a function with two returns emits three. It guarded
-/// against a product that cannot exist: the capacity is in the header because
-/// an allocation put it there, and that allocation computed this same total
-/// with this same formula and trapped rather than wrap.
+/// A dynamic `T[]` release that reports its size recomputes
+/// `capacity * sizeof(T) + header` from the buffer's own header. Were that
+/// recomputation to carry the checked pair, a function with two returns would
+/// emit three. It would guard against a product that cannot exist: the capacity
+/// is in the header because an allocation put it there, and that allocation
+/// computed this same total with this same formula and trapped rather than
+/// wrap. An ordinary build recomputes nothing at all.
 ///
 /// Counted on a sample whose allocation folds to a literal, so nothing else in
 /// the module can emit one. The `UNPROVEN` half is what keeps the assertion

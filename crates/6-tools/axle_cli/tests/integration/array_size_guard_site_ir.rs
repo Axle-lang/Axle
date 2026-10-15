@@ -165,9 +165,14 @@ fn test_unbounded_allocation_is_checked_while_its_teardown_is_not() {
          site this test would pass on a compiler that emits none"
     );
     assert!(
-        frees.iter().all(|s| *s == TotalShape::Bare),
-        "a teardown recomputing a total a completed allocation already proved \
-         must emit a bare product, not the checked pair; got {frees:?}"
+        frees.iter().all(|s| *s != TotalShape::Checked),
+        "a teardown must never size itself through the checked pair — the total \
+         a completed allocation proved cannot overflow; got {frees:?}"
+    );
+    assert!(
+        frees.iter().all(|s| *s == TotalShape::Folded),
+        "a build that does not report freed sizes passes the release a constant, \
+         not a header-derived total; got {frees:?}"
     );
 }
 

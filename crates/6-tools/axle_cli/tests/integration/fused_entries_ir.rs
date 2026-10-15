@@ -13,7 +13,7 @@
 
 use axle_codegen::OptLevel;
 
-use super::support::{emit_hir, emit_ir_raw, function_body, workspace_root};
+use super::support::{emit_hir, emit_ir_raw_alloc_stats, function_body, workspace_root};
 
 /// `HashMap<i64, i64>` — both elements scalar, so the pair fuses.
 const SCALAR: &str = "tests/samples/compile_pass/collections/hashmap_int_survives_a_rehash.axle";
@@ -87,11 +87,14 @@ fn release_strides(body: &str) -> Vec<&str> {
 /// The release of the abandoned buffer after a rehash is sized with the entry's
 /// stride. The key half's release survives the fusion and frees the fused
 /// buffer; sized from the scalar key type it would hand `huge_free` half of the
-/// bytes the allocation took, and a mapped buffer would be unmapped short.
+/// bytes the allocation took, and a measured build would report them short.
+///
+/// Read from an `--alloc-stats` build, the one configuration whose releases
+/// compute a size at all.
 #[test]
 fn fused_entries_free_the_old_buffer_at_the_entry_stride() {
-    let ir =
-        emit_ir_raw(&workspace_root().join(SCALAR), OptLevel::O0).expect("IR for the scalar map");
+    let ir = emit_ir_raw_alloc_stats(&workspace_root().join(SCALAR), OptLevel::O0)
+        .expect("IR for the scalar map");
     let strides = release_strides(function_body(&ir, REHASH));
     assert!(
         strides.contains(&ENTRY_STRIDE),

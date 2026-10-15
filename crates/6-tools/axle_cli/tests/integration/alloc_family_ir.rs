@@ -73,15 +73,14 @@ fn test_arena_allocation_is_an_inlined_bump_never_the_bulk_entries() {
 /// entry.
 ///
 /// A `T[]` slot's allocator is known only at runtime — it may hold a libc or an
-/// mmap'd huge buffer depending on the size last stored — so the teardown
-/// recomputes the allocation's byte size from the buffer's own header and hands
-/// it to `__axle_runtime_huge_free`, which `munmap`s a huge buffer and
-/// `libc::free`s a small one. Handing the same pointer to `free` directly
+/// mmap'd huge buffer depending on the size last stored — so the teardown hands
+/// the buffer to `__axle_runtime_huge_free`, which `munmap`s a recorded mapping
+/// and `libc::free`s a small one. Handing the same pointer to `free` directly
 /// answers correctly for every buffer the libc allocated and is undefined for
 /// the ones it did not, so the program passes until a large array is grown and
 /// dropped.
 ///
-/// Reddens if `free_dynamic_array_buffer` stops recomputing the size and emits
+/// Reddens if `free_dynamic_array_buffer` stops using the dispatcher and emits
 /// `emit_buffer_free(cg, base, None)` — the dispatcher call leaves `main` and a
 /// `@free(` appears in its place. `main` is read whole, and the `malloc`/`calloc`
 /// assertion keeps it from being empty of the allocation under test.
@@ -97,8 +96,8 @@ fn test_dynamic_array_buffer_is_released_through_the_tier_dispatcher() {
     );
     assert!(
         main.contains(&call_needle(symbol::HUGE_FREE)),
-        "a dynamic `T[]` is released through `{}`, which routes by the size it \
-         recomputes from the header — a `T[]` may hold an mmap'd buffer `free` \
+        "a dynamic `T[]` is released through `{}`, which routes by its own \
+         mapping record — a `T[]` may hold an mmap'd buffer `free` \
          cannot release:\n{main}",
         symbol::HUGE_FREE
     );

@@ -281,6 +281,18 @@ pub(crate) fn emit_ir_raw(sample: &Path, opt: OptLevel) -> Result<String, String
     emit_ir_kind(sample, opt, EmitKind::LlvmRaw)
 }
 
+/// [`emit_ir_raw`] with allocator statistics on — the build whose releases
+/// recompute the size they free, so a guard can read what a teardown was told
+/// to release rather than a constant.
+pub(crate) fn emit_ir_raw_alloc_stats(sample: &Path, opt: OptLevel) -> Result<String, String> {
+    let opts = PipelineOptions {
+        opt_level: opt,
+        alloc_stats: true,
+        ..Default::default()
+    };
+    emit_kind_with(sample, EmitKind::LlvmRaw, opts)
+}
+
 /// Compile `sample` (repository-relative) and return its raw LLVM IR at `opt` —
 /// the module **as Axle emitted it**, before `run_passes`.
 ///

@@ -135,6 +135,24 @@ pub struct CodegenOptions {
     /// that has never heard of profiling: the hooks are the whole mechanism,
     /// so there is nothing to pay for when they are not emitted.
     pub profile: bool,
+    /// Whether an array release states the byte size it gives back.
+    pub freed_size: FreedSizeReport,
+}
+
+/// Whether the byte size handed to `__axle_runtime_huge_free` is computed.
+///
+/// The runtime release routes by its own mapping record and ignores the size;
+/// only the `--alloc-stats` stand-in reads it, to total the bytes that came
+/// back. A build that does not redirect onto that stand-in would pay a shift,
+/// an add and a header load per release for a number nothing reads, so the
+/// compiler states the size only when a reader exists.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum FreedSizeReport {
+    /// The release passes a constant zero; the signature is unchanged.
+    #[default]
+    Unreported,
+    /// The release recomputes the allocation's byte size from the header.
+    Reported,
 }
 
 /// Compile an HIR program into a fresh LLVM module (empty stdlib metadata).

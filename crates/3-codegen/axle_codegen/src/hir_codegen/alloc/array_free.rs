@@ -11,9 +11,10 @@
 //! the base free computes `arr_ptr` less the header, both UB on a null buffer,
 //! and a null slot is reachable (a zero-init'd never-set array field). The
 //! buffer's allocator tier is known only at runtime — an owned `T[]` may hold a
-//! libc or an mmap'd huge buffer — so the release recomputes the exact byte size
-//! from the capacity header and routes through the tier dispatcher rather than
-//! handing an mmap'd buffer to `libc::free`. The walk's length compare is
+//! libc or an mmap'd huge buffer — so the release routes through the tier
+//! dispatcher rather than handing an mmap'd buffer to `libc::free`; the byte
+//! size it passes along is recomputed from the capacity header only in a build
+//! that reports it. The walk's length compare is
 //! **signed**, because that length comes out of the heap header: a corrupted
 //! header with its top bit set ends the walk at once, where an unsigned compare
 //! reads the same bits as a huge count and walks off the end.
@@ -26,7 +27,7 @@ use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::ir::{ElemGep, Pointer};
+use axle_codegen_kernel::ir::{ElemGep, Int, Pointer};
 use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels, NullGuard, NullGuardLabels};
 
 use super::refcount::{self, PointerNullability};
@@ -39,6 +40,7 @@ use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::mem::{
     array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound, ObjectHeaders,
 };
+use crate::hir_codegen::FreedSizeReport;
 use crate::labels;
 
 /// `FreeArray` lowering from a HIR expression that evaluates to the array
@@ -137,11 +139,12 @@ pub(in crate::hir_codegen) fn null_guard_labels() -> NullGuardLabels<'static> {
 /// Tier-correct release of a dynamic-array backing buffer whose allocator is
 /// only known at runtime (an owned `T[]` field or local may hold either a
 /// libc buffer or an mmap'd huge one, depending on the size of the value
-/// last stored — a fact no static per-field stamp can carry). Reads the
-/// `[capacity|length]` header and recomputes the exact byte size the paired
-/// allocation used (`array_total_bytes`, the same formula), then
-/// `__axle_runtime_huge_free(base, n)` — which `munmap`s a huge buffer
-/// (`n >= HUGE_PAGE_MIN_BYTES`) and `libc::free`s a small one. Falls back to
+/// last stored — a fact no static per-field stamp can carry). Calls
+/// `__axle_runtime_huge_free(base, n)`, which `munmap`s a recorded huge mapping
+/// and `libc::free`s anything else; the runtime tells the two apart by its own
+/// mapping record, so `n` is informational — the exact byte size the paired
+/// allocation used (`array_total_bytes`, the same formula) in a build that
+/// reports it, zero otherwise. Falls back to
 /// a plain libc free when the element type is not a sized array element
 /// (unreachable for a real `FreeArray`, whose subject is always a dynamic
 /// `T[]`).
@@ -165,12 +168,36 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
     if cg.mcg.type_mapper.array_elem_storage_type(elem).is_err() {
         return emit_buffer_free(cg, base, None);
     }
+    let n = freed_byte_size(cg, elem, base)?;
+    let sym = runtime_symbol(fn_name::HUGE_FREE)?;
+    RuntimeCall::new(cg, sym)
+        .arg(base)
+        .arg(n)
+        .build(labels::LL_HUGE_FREE_CALL)?;
+    Ok(())
+}
+
+/// The byte size an array release hands `huge_free`.
+///
+/// Recomputed from the capacity header only when the build reports it
+/// ([`FreedSizeReport::Reported`]); otherwise a constant zero, because the
+/// runtime release ignores the argument and the load, shift and add would be
+/// dead work on every teardown.
+fn freed_byte_size<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem: &HirType,
+    base: Pointer<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
+    if cg.opts.freed_size == FreedSizeReport::Unreported {
+        return Ok(cg.ir().const_exact(i64_ty, 0)?);
+    }
     // The capacity slot *is* the allocation base: `base` is `arr_ptr` less
     // `ARRAY_HEADER_SIZE`, and `limits.rs` pins `ARRAY_HEADER_SIZE ==
     // -ARRAY_CAP_OFFSET` with a `const _` assert, so one address keeps one name.
     let cap_ty = cg.ir().int_type_of(ARRAY_HEADER_KIND);
     let cap = cg.ir().load(cap_ty, base, labels::LL_ARR_FREE_CAP)?;
-    let n = array_total_bytes(
+    array_total_bytes(
         cg,
         ArraySize {
             count: cap,
@@ -181,13 +208,7 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
             // allocation sized it, trapping rather than wrapping.
             bound: CountBound::HeaderRoundTrip,
         },
-    )?;
-    let sym = runtime_symbol(fn_name::HUGE_FREE)?;
-    RuntimeCall::new(cg, sym)
-        .arg(base)
-        .arg(n)
-        .build(labels::LL_HUGE_FREE_CALL)?;
-    Ok(())
+    )
 }
 
 /// Per-slot `axle_string_free` for an owned `string` element. The mirror
