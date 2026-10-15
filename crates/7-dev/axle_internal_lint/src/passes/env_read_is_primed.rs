@@ -8,8 +8,7 @@
 //!
 //! Two halves, and the second is what makes the first mean anything:
 //!
-//! 1. `os_env::is_set` / `os_env::read_ascii` are called from the primed
-//!    readers and nowhere else.
+//! 1. The seam (`os_env`) is reached from the primed readers and nowhere else.
 //! 2. `os_thread::spawn` still primes each of them. A reader that stopped
 //!    being primed is the same defect with the call site left in place.
 //!
@@ -17,6 +16,10 @@
 //! longer reads the environment, is reported. A row is a licence to read, and
 //! one that matches nothing is room for an unprimed read to return under its
 //! path.
+//!
+//! Whether a reader *caches* is a property of flow, so it is held by shape
+//! instead, in [`super::env_cache_shape`]: the seam offers no bare read, and
+//! its cache types are built in a `static` and nowhere else.
 //!
 //! # One table, both halves
 //!
@@ -33,10 +36,10 @@ use crate::report::{Finding, Report, Rule};
 pub struct EnvReadIsPrimed;
 
 /// The crate this rule is about.
-const RUNTIME: &str = "axle_runtime";
+pub(super) const RUNTIME: &str = "axle_runtime";
 
 /// The seam's own module: it *describes* the read, it does not make one.
-const SEAM: &str = "ffi/os_env.rs";
+pub(super) const SEAM: &str = "ffi/os_env.rs";
 
 /// The seam module's own name — the path segment a caller reaches it through,
 /// and the name a `use` may rename.
@@ -44,9 +47,6 @@ const SEAM_MODULE: &str = "os_env";
 
 /// Where the priming happens.
 const SPAWN: &str = "concurrency/thread/os_thread.rs";
-
-/// The two reading functions.
-const READERS: &[&str] = &["is_set", "read_ascii"];
 
 /// A file allowed to read the environment, and the prime that answers for it.
 struct Primed {
@@ -108,7 +108,7 @@ impl Pass for EnvReadIsPrimed {
 }
 
 /// The repository-relative path with `/` separators on every platform.
-fn slash_path(file: &SourceFile) -> String {
+pub(super) fn slash_path(file: &SourceFile) -> String {
     file.path.to_string_lossy().replace('\\', "/")
 }
 
@@ -267,14 +267,18 @@ impl<'ast> syn::visit::Visit<'ast> for SeamCalls {
         syn::visit::visit_impl_item(self, item);
     }
 
+    /// Any path that goes *through* the seam — a segment naming it with
+    /// something after it — is a use of the seam, whatever it names there.
     fn visit_path(&mut self, path: &'ast syn::Path) {
         let segs: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
-        if let [.., owner, name] = segs.as_slice() {
-            let reaches_the_seam = self.seam_names.iter().any(|seam| seam == owner);
-            if reaches_the_seam && READERS.contains(&name.as_str()) {
-                let line = path.segments.last().map_or(0, |s| line_of(s.ident.span()));
-                self.out.push((line, format!("{owner}::{name}")));
-            }
+        let through_the_seam = segs
+            .iter()
+            .rev()
+            .skip(1)
+            .any(|seg| self.seam_names.contains(seg));
+        if through_the_seam {
+            let line = path.segments.last().map_or(0, |s| line_of(s.ident.span()));
+            self.out.push((line, segs.join("::")));
         }
         syn::visit::visit_path(self, path);
     }

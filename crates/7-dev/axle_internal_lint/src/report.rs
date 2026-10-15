@@ -115,6 +115,9 @@ pub enum Rule {
     /// function can spell the same one — so a comparison against it decides
     /// about a spelling, not about a function.
     FunctionNameAsIdentity,
+    /// A `HirType` variant the classifier names and the handle-slot contract
+    /// tests never sweep (or the reverse).
+    HandleSlotListArity,
 }
 
 impl Rule {
@@ -166,6 +169,7 @@ impl Rule {
             Rule::RuntimeAttrClaim => "runtime-attr-claim",
             Rule::RuntimeModuleCycle => "runtime-module-cycle",
             Rule::FunctionNameAsIdentity => "function-name-as-identity",
+            Rule::HandleSlotListArity => "handle-slot-list-arity",
         }
     }
 
@@ -222,6 +226,7 @@ impl Rule {
             Rule::RuntimeAttrClaim => "a row is a claim about a body; the body has the last word",
             Rule::RuntimeModuleCycle => "the runtime's modules import one way",
             Rule::FunctionNameAsIdentity => "a display name is not an identity",
+            Rule::HandleSlotListArity => "every classified variant is swept",
         }
     }
 
@@ -273,6 +278,7 @@ impl Rule {
         Rule::FunctionNameAsIdentity,
         Rule::RuntimeAttrClaim,
         Rule::RuntimeModuleCycle,
+        Rule::HandleSlotListArity,
     ];
 }
 

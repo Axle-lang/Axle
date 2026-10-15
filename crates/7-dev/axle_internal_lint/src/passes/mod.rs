@@ -22,8 +22,10 @@ mod comments;
 pub mod confine;
 pub mod dead_ssot_entry;
 pub mod diag_message_inline;
+pub mod env_cache_shape;
 pub mod env_read_is_primed;
 pub mod file_length;
+pub mod handle_slot_arity;
 pub mod hir_fact_call_in_codegen;
 pub mod hir_fields;
 pub mod hir_visit_in_codegen;
@@ -95,6 +97,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(subject_has_a_producer::SubjectHasAProducer),
         Box::new(blocker_has_a_producer::BlockerHasAProducer),
         Box::new(env_read_is_primed::EnvReadIsPrimed),
+        Box::new(env_cache_shape::EnvCacheShape),
         Box::new(no_std_in_runtime_leaf::NoStdInRuntimeLeaf),
         Box::new(no_temporal_marker::NoTemporalMarker),
         Box::new(no_process_pointer::NoProcessPointer),
@@ -123,6 +126,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(dead_ssot_entry::DeadSsotEntry),
         Box::new(runtime_attr_claim::RuntimeAttrClaim),
         Box::new(runtime_module_cycle::RuntimeModuleCycle::new()),
+        Box::new(handle_slot_arity::HandleSlotArity),
     ];
     passes.extend(
         confine::TABLE

@@ -135,9 +135,11 @@ fn hir_with_user_class() -> (HirProgram, TypeId) {
 /// One named representative of every `HirType` variant.
 ///
 /// `test_abi64_map_classifies_every_hir_type_variant` asserts they are distinct
-/// and number exactly the enum's arity: that literal count is the only tie
-/// between this list and the enum, since the classifying `match` compiles
-/// whether or not a variant is represented here.
+/// and number exactly the enum's arity. The classifying `match` compiles
+/// whether or not a variant is represented here, so the tie to the enum is held
+/// twice: by that literal count, and by `axle_internal_lint`'s
+/// `handle-slot-list-arity`, which compares the variants the classifier names
+/// with the rows below.
 fn every_hir_type_variant(user: TypeId) -> Vec<(&'static str, HirType)> {
     vec![
         ("Unit", HirType::Unit),
@@ -304,7 +306,8 @@ fn test_abi64_map_classifies_every_hir_type_variant() {
             "{name} ({ty:?}): the codegen projection and the handle-portability SSOT must admit the same set"
         );
     }
-    // A literal because `core::mem::variant_count` is unstable.
+    // A literal because `core::mem::variant_count` is unstable, kept beside the
+    // lint rule: the rule reads the source, this reads the list the test ran.
     assert_eq!(
         variants.len(),
         30,
