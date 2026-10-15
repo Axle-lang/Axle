@@ -597,6 +597,16 @@ fn i64Max() : i64 {
     return 9223372036854775807;
 }
 
+/** Largest representable `u32` (`u32::MAX`). The smallest is `0`. */
+fn u32Max() : u32 {
+    return ~(0 as u32);
+}
+
+/** Largest representable `u64` (`u64::MAX`). The smallest is `0`. */
+fn u64Max() : u64 {
+    return ~(0 as u64);
+}
+
 /** Smallest positive normal `f64`. */
 fn f64Min() : f64 {
     return __f64FromBits(0x0010000000000000);

@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// `parseU32` / `parseU64` accept the full unsigned range and a leading `+`, and
+// refuse what does not fit, any `-` (`-0` included), interior whitespace and
+// non-numbers; `u32Max()` / `u64Max()` name the bounds. Acceptance and refusal
+// are asked apart, so no accepted value can be mistaken for a refusal.
+use std::numeric::math;
+use std::text::parseU32;
+use std::text::parseU64;
+
+fn refusedNarrow(s : string) : bool {
+    try {
+        parseU32(s);
+    } catch e : ParseException {
+        return true;
+    }
+    return false;
+}
+
+fn refusedWide(s : string) : bool {
+    try {
+        parseU64(s);
+    } catch e : ParseException {
+        return true;
+    }
+    return false;
+}
+
+fn main() : i32 ! ParseException {
+    // The bounds are anchored to their decimal values, not to each other.
+    if (math::u32Max() as u64 != 4294967295) { return 1; }
+    if (math::u64Max() % 1000000 != 551615) { return 2; }
+
+    // The maxima themselves parse: a guard rejecting them is the same bug.
+    if (parseU32("4294967295") != math::u32Max()) { return 3; }
+    if (parseU64("18446744073709551615") != math::u64Max()) { return 4; }
+    if (parseU32(" 42 ") != 42) { return 5; }
+    if (parseU64("9223372036854775808") != (math::u64Max() / 2) + 1) { return 6; }
+    if (parseU32("+5") != 5) { return 7; }
+    if (parseU64("+5") != 5) { return 8; }
+    if (parseU32("0") != 0) { return 9; }
+    if (parseU32("00000000000000000000") != 0) { return 10; }
+    if (refusedNarrow("0") || refusedWide("0")) { return 11; }
+
+    // One past the maximum, any negative sign, and non-numbers are refused.
+    if (!refusedNarrow("4294967296")) { return 12; }
+    if (!refusedWide("18446744073709551616")) { return 13; }
+    if (!refusedNarrow("-5") || !refusedWide("-5")) { return 14; }
+    if (!refusedNarrow("-0") || !refusedWide("-0")) { return 15; }
+    if (!refusedNarrow("") || !refusedWide("")) { return 16; }
+    if (!refusedNarrow("4 2") || !refusedWide("4 2")) { return 17; }
+    if (!refusedWide("12x")) { return 18; }
+    return 0;
+}

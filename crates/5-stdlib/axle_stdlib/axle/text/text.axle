@@ -260,6 +260,24 @@ extern "C" fn parseI32(s : string) : i32 ! ParseException; // trims Unicode whit
 extern "C" fn parseI64(s : string) : i64 ! ParseException;
 
 /**
+ * Parse a base-10 `u32`, trimming surrounding Unicode whitespace first.
+ * A leading `-` is refused, `-0` included.
+ *
+ * @param s    decimal text to parse
+ * @throws ParseException when the text is empty, negative or not a valid 32-bit unsigned integer.
+ */
+extern "C" fn parseU32(s : string) : u32 ! ParseException;
+
+/**
+ * Parse a base-10 `u64`, trimming surrounding Unicode whitespace first.
+ * A leading `-` is refused, `-0` included.
+ *
+ * @param s    decimal text to parse
+ * @throws ParseException when the text is empty, negative or not a valid 64-bit unsigned integer.
+ */
+extern "C" fn parseU64(s : string) : u64 ! ParseException;
+
+/**
  * Parse an IEEE-754 `f64`, trimming surrounding Unicode whitespace first.
  *
  * @param s    floating-point text to parse
