@@ -1340,6 +1340,16 @@ pub fn ll_text_section(name: &str) -> String {
     format!(".text.{}", name)
 }
 
+// ── Producer identification ──────────────────────────────────────────────────
+//
+// A bitcode blob built by another toolchain (the runtime archive's Rust half)
+// folds its `llvm.ident` into the module; `Module::rename_producer`
+// rewrites the string those entries carry to the one below, so the emitted
+// module names this compiler and no toolchain it did not run.
+
+/// What the producer entries are rewritten to.
+pub const LL_IDENT_PRODUCER: &str = "Axle";
+
 // ── Test-only labels ────────────────────────────────────────────────────────
 // Used by `#[cfg(test)]` modules that build LLVM IR through the kernel to
 // pin invariants on small carrier helpers (`slot`, `ctx`, …). Centralised

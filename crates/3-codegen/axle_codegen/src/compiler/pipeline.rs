@@ -23,7 +23,7 @@ use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
 use crate::post_link::{internalize_post_link, link_visible_symbols, prune_dead_externals};
 use crate::target::{Arch, TargetSpec};
 use crate::units::UnitPlan;
-use crate::{hir_codegen, post_link};
+use crate::{hir_codegen, labels, post_link};
 
 /// Whether a compile may tune for the machine it is running on.
 ///
@@ -124,6 +124,9 @@ impl Compiler {
         // and a body folded in from a blob never went through a
         // declaration-time plan.
         post_link::stamp_unwind_tables(&module);
+        // A folded runtime blob leaves its builder's `llvm.ident` behind, and
+        // the module should name only the compiler that emitted it.
+        module.rename_producer(labels::LL_IDENT_PRODUCER);
         // ELF only: put each defined symbol in its own section so the linker's
         // `--gc-sections` can drop an unreferenced one — the manual equivalent
         // of `-ffunction-sections`. Runs after internalize/globaldce, and never
@@ -219,12 +222,6 @@ impl Compiler {
         module: &Module<'_>,
         machine: Option<&Machine>,
     ) -> Result<(), Vec<CodegenError>> {
-        // `-O0` names no pass at all, and the pass manager refuses an empty
-        // pipeline string rather than accepting it as a no-op — so the level
-        // that runs nothing must not call it.
-        if !self.opt_level.runs_ir_pipeline() {
-            return Ok(());
-        }
         match machine {
             Some(machine) => self.run_pipeline(module, machine),
             None => {
@@ -242,6 +239,12 @@ impl Compiler {
         module: &Module<'_>,
         machine: &Machine,
     ) -> Result<(), Vec<CodegenError>> {
+        // `-O0` names no pass at all, and the pass manager refuses an empty
+        // pipeline string rather than accepting it as a no-op — so the level
+        // that runs nothing must not call it.
+        if !self.opt_level.runs_ir_pipeline() {
+            return Ok(());
+        }
         machine::run_pipeline(module, machine, self.opt_level.pipeline())
             .map_err(|e| vec![CodegenError::from(e)])?;
         // The pipeline is the last stage that can contradict a function's
