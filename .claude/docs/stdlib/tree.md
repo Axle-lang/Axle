@@ -152,8 +152,8 @@ axle/
     collections.axle                         129
     hashmap.axle                             694
     hashset.axle                             392
-  concurrent/                                582  (1 fichiers)
-    concurrent.axle                          582
+  concurrent/                                657  (1 fichiers)
+    concurrent.axle                          657
   core/                                     1049  (5 fichiers)
     ascii.axle                               230
     bits.axle                                224
@@ -185,9 +185,9 @@ axle/
     httpxchg.axle                            231
     net.axle                                 600
     tls.axle                                  58
-  numeric/                                   864  (3 fichiers)
+  numeric/                                   874  (3 fichiers)
     ieee.axle                                134
-    math.axle                                627
+    math.axle                                637
     random.axle                              103
   sys/                                      1203  (6 fichiers)
     cli.axle                                 154
@@ -198,7 +198,7 @@ axle/
     target.axle                               43
   system/                                    111  (1 fichiers)
     log.axle                                 111
-  text/                                     5482  (12 fichiers)
+  text/                                     5500  (12 fichiers)
     boxing.axle                              692
     checksum.axle                             98
     csv.axle                                 248
@@ -207,7 +207,7 @@ axle/
     hashing.axle                             306
     json.axle                                842
     regex.axle                               169
-    text.axle                               1379
+    text.axle                               1397
     url.axle                                 455
     uuid.axle                                 93
     version.axle                             489
@@ -225,9 +225,9 @@ native/
   errors.rs                                   37
   handles.rs                                 257
   mod.rs                                      37
-  concurrent/                               1076  (8 fichiers)
+  concurrent/                               1195  (8 fichiers)
     async_facade.rs                           19
-    atomics.rs                               312
+    atomics.rs                               431
     channels.rs                              314
     latch.rs                                  88
     locks.rs                                 194
@@ -287,11 +287,11 @@ native/
   system/                                    102  (2 fichiers)
     log.rs                                    96
     mod.rs                                     6
-  text/                                      787  (5 fichiers)
+  text/                                      823  (5 fichiers)
     json.rs                                   19
     mod.rs                                     6
     regex.rs                                 336
-    text.rs                                  327
+    text.rs                                  363
     uuid.rs                                   99
 ```
 

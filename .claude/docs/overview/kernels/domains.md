@@ -47,6 +47,23 @@ The monotone transfer functions map an HIR arithmetic node onto the domain:
 | `rem_const(c)` | `[0, \|c\|-1]` for proven-non-negative dividend, signed remainder else |
 | `shl_const(shift)` | = `× 2^shift` |
 
+### Storage cells
+
+A cell that starts as some value and is overwritten from several places holds,
+at any read, one of those values — whatever order the writes run in, however
+often, or whether they run at all. The kernel owns the join and the width
+discipline; the consumer decides which cells have no other writer.
+
+| Op | Meaning |
+|---|---|
+| `join_all(parts)` | ⊔ of a family; the empty family is ⊥ |
+| `stored_in(window)` | what a cell of type `window` holds after the store: `self` when it fits, the whole window when it could wrap (⊥ is answered with the window too — a store that computed nothing is a gap, not unreachable code) |
+| `cell_contents(initial, stores, window)` | the bound on any read: `initial` and every store, each confined to the window |
+
+The window answer for an overflowing store is tighter than ⊤ and still a superset
+of every wrapped result. `axle_sema`'s `range/sealed_tables` is the consumer: see
+[`../../sema/analyses/value-range/range.md`](../../sema/analyses/value-range/range.md).
+
 ### Query predicates
 
 | Query | Meaning |

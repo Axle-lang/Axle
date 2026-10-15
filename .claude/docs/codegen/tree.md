@@ -243,10 +243,10 @@ subdirectories.
 src/
   abi_resolver.rs                             83
   attribution.rs                             148
-  bitcode_link.rs                            115
+  bitcode_link.rs                            117
   config.rs                                  251
-  labels.rs                                 1354
-  lib.rs                                      90
+  labels.rs                                 1364
+  lib.rs                                      92
   post_link.rs                               240
   target.rs                                  104
   tests.rs                                   826  [test]
@@ -265,14 +265,14 @@ src/
       mod.rs                                  19
       plan.rs                                 96
       scratch.rs                             112
-  compiler/                                 1518  (7 fichiers)
+  compiler/                                 1544  (7 fichiers)
     alloc_stats.rs                            57
-    codegen_options.rs                        44
+    codegen_options.rs                        52
     emit.rs                                  368
     fold.rs                                  123
     mod.rs                                   391
     parallel.rs                              149
-    pipeline.rs                              386
+    pipeline.rs                              404
   error/                                    1862  (15 fichiers)
     mod.rs                                   152
     msg/                                    1710  (14 fichiers)
@@ -291,8 +291,8 @@ src/
         memory.rs                            201
         mod.rs                                38
         types.rs                              82
-  hir_codegen/                             37909  (272 fichiers)
-    mod.rs                                   187
+  hir_codegen/                             37970  (272 fichiers)
+    mod.rs                                   205
     aggregates/                             1871  (16 fichiers)
       enum_ctor.rs                           107
       enum_layout.rs                          81
@@ -311,18 +311,18 @@ src/
         layout.rs                             92
         mod.rs                                40
         repeat.rs                            247
-    alloc/                                  3291  (18 fichiers)
+    alloc/                                  3315  (18 fichiers)
       arena_alloc.rs                         303
       arena_finalizer.rs                     101
       arena_inline.rs                        395
       arena_ops.rs                           281
-      array_free.rs                          330
+      array_free.rs                          351
       dtor.rs                                 98
       free.rs                                142
-      heap.rs                                362
+      heap.rs                                366
       mod.rs                                  37
       site.rs                                 97
-      stack.rs                               151
+      stack.rs                               150
       tests.rs                               290  [test]
       tier_resolver.rs                       141
       transitions.rs                         226
@@ -355,10 +355,10 @@ src/
       drop_env.rs                             95
       env_layout.rs                           29
       mod.rs                                  41
-    concurrency/                            2712  (19 fichiers)
+    concurrency/                            2714  (19 fichiers)
       abi64_map.rs                           121
       await_op.rs                            251
-      contract_tests.rs                      889  [test]
+      contract_tests.rs                      892  [test]
       coro_create.rs                         156
       discard.rs                             221
       drop_table.rs                          129
@@ -373,7 +373,7 @@ src/
       spawn_args_layout.rs                    46
       spawn_door.rs                           85
       tests.rs                               392  [test]
-      thunk.rs                               399
+      thunk.rs                               401
       thunk_cache.rs                          90
     ctx/                                    3259  (21 fichiers)
       cleanup_chain.rs                       225
@@ -414,8 +414,8 @@ src/
       failure.rs                             180
       mod.rs                                  17
       termination.rs                          38
-    expr/                                   3440  (25 fichiers)
-      args.rs                                226
+    expr/                                   3435  (25 fichiers)
+      args.rs                                220
       calls.rs                               280
       casts.rs                               339
       control.rs                             220
@@ -430,7 +430,7 @@ src/
       narrow_guard.rs                        138
       numeric.rs                             133
       range_value.rs                         105
-      rtti.rs                                138
+      rtti.rs                                139
       strings.rs                             109
       stubs.rs                                29
       super_call.rs                           43
@@ -465,10 +465,10 @@ src/
         lower.rs                             185
         mod.rs                                31
         plan.rs                               81
-    mem/                                    2770  (18 fichiers)
+    mem/                                    2794  (18 fichiers)
       array_alloc_guards.rs                  171
-      array_size.rs                          288
-      field.rs                               207
+      array_size.rs                          291
+      field.rs                               208
       malloc_array.rs                        378
       mod.rs                                  62
       object_header.rs                       182
@@ -477,17 +477,17 @@ src/
       reclaim_slot.rs                         95
       struct_init.rs                          67
       tests.rs                              1747  [test]
-      index/                                1032  (7 fichiers)
+      index/                                1052  (7 fichiers)
         field_gep.rs                          59
         gep.rs                               384
         length.rs                            177
         mod.rs                                31
         plan.rs                               85
         read.rs                               53
-        receiver.rs                          243
-    ops/                                    2396  (14 fichiers)
+        receiver.rs                          263
+    ops/                                    2403  (14 fichiers)
       arith.rs                               313
-      atomic.rs                              253
+      atomic.rs                              260
       bit_vector.rs                           78
       cmp.rs                                 297
       const_div.rs                           252
@@ -501,14 +501,14 @@ src/
       cmp/                                   313  (2 fichiers)
         nullable.rs                          129
         strings.rs                           184
-    optimization/                           3517  (35 fichiers)
+    optimization/                           3487  (35 fichiers)
       mod.rs                                  31
-      attrs/                                1810  (16 fichiers)
+      attrs/                                1824  (16 fichiers)
         call_conv.rs                         100
         inline_hint.rs                        61
         memory_effect.rs                      66
         mod.rs                                41
-        names.rs                              46
+        names.rs                              38
         pointee.rs                            72
         return_attrs.rs                       65
         param_attrs/                         286  (5 fichiers)
@@ -517,15 +517,15 @@ src/
           mod.rs                             114
           nullness.rs                         49
           ref_attrs.rs                        48
-        runtime_attrs/                      1073  (4 fichiers)
-          catalogue.rs                      1044
-          hoist_tests.rs                     188  [test]
+        runtime_attrs/                      1095  (4 fichiers)
+          catalogue.rs                      1066
+          hoist_tests.rs                     266  [test]
           mod.rs                              29
-          plan.rs                           2211  [test]
-      intrinsics/                            491  (6 fichiers)
-        assume.rs                             74
+          plan.rs                           2255  [test]
+      intrinsics/                            447  (6 fichiers)
+        assume.rs                             48
         fast_math.rs                          50
-        lifetime.rs                          134
+        lifetime.rs                          116
         memcpy_inline.rs                     117
         memset_inline.rs                      96
         mod.rs                                20
@@ -543,14 +543,14 @@ src/
           mod.rs                              39
           plan.rs                            152
           tree.rs                            383
-    read/                                   1230  (14 fichiers)
+    read/                                   1251  (14 fichiers)
       function.rs                            320
       layout.rs                               40
       local.rs                                49
       memory.rs                               30
       mod.rs                                  39
       parameter.rs                            25
-      place.rs                                35
+      place.rs                                56
       program.rs                             160
       class/                                 532  (6 fichiers)
         hierarchy.rs                         143

@@ -198,7 +198,7 @@ src/
   span_width.rs                               34
   strength_reduce.rs                          54
   target.rs                                  408
-  target_features.rs                         140
+  target_features.rs                         253
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
@@ -369,11 +369,12 @@ src/
     node_builder.rs                           67
     splice.rs                                147
     type_id_rewrite.rs                       331
-  decision/                                  886  (4 fichiers)
-    blocker.rs                               356
+  decision/                                 1025  (5 fichiers)
+    blocker.rs                               293
     fields.rs                                294
-    mod.rs                                   131
+    mod.rs                                   132
     subject.rs                               105
+    unblock.rs                               201
   expr/                                     4656  (17 fichiers)
     access_bytes.rs                          143
     arg_mem.rs                               155
@@ -439,10 +440,10 @@ src/
     return_sites.rs                           99
     span_index.rs                            137
     trip_count.rs                             61
-  stamp/                                     337  (3 fichiers)
+  stamp/                                     347  (3 fichiers)
     mod.rs                                   107
     pass.rs                                   69
-    reason.rs                                161
+    reason.rs                                171
   stdlib_metadata/                          1387  (4 fichiers)
     defaults.rs                               92
     mod.rs                                   207
@@ -637,17 +638,17 @@ src/
     labels.rs                                 18
     mod.rs                                    45
     tests.rs                                 629  [test]
-  builder/                                  8327  (45 fichiers)
+  builder/                                  8342  (46 fichiers)
     abi64.rs                                 279
     addr.rs                                  120
     aggregate.rs                              54
-    aligned.rs                                75
+    aligned.rs                                68
     arith.rs                                 295
-    assume_range.rs                          146
-    atomics.rs                               257
+    assume_range.rs                          140
+    atomics.rs                               249
     bitwise.rs                                84
     block.rs                                  99
-    block_ops.rs                             169
+    block_ops.rs                             170
     bounds.rs                                359
     call_args.rs                             327
     callable.rs                              134
@@ -657,14 +658,15 @@ src/
     cond.rs                                   86
     consts.rs                                308
     downcast.rs                              260
-    error.rs                                 142
+    error.rs                                 100
     fat_ptr.rs                                57
     flags.rs                                 243
     fp_flags.rs                              100
     gep.rs                                   423
     instruction.rs                           257
-    memory.rs                                425
-    mod.rs                                   330
+    labels.rs                                 85
+    memory.rs                                416
+    mod.rs                                   331
     ops.rs                                   146
     overflow.rs                               77
     phi_seal.rs                              130
