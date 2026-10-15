@@ -91,6 +91,11 @@ fn normal_form(ctx: &mut LowerCtx, operands: Vec<HirExpr>, span: Span) -> HirExp
         }
     }
     flush_constant_run(ctx, &mut run, &mut merged, span);
+    // No part at all is the empty text; a part-less `StringConcat` would be a
+    // join of nothing for codegen to special-case.
+    if merged.is_empty() {
+        return literals::string_literal(ctx, "", span);
+    }
     if merged.len() == 1 && matches!(merged[0].kind, HirExprKind::StringLiteral(_)) {
         return merged.remove(0);
     }
@@ -362,6 +367,36 @@ mod tests {
         let e = from_interpolation(&mut ctx, &parts, sp());
         assert_eq!(e.ty, HirType::String);
         assert_eq!(literal_text(&ctx, &e), "hello 1");
+    }
+
+    /// `f""` has no part; it is the empty literal, not a join of nothing.
+    #[test]
+    fn test_from_interpolation_empty_template_is_the_empty_literal() {
+        let mut ctx = LowerCtx::new();
+        let e = from_interpolation(&mut ctx, &[], sp());
+        assert_eq!(e.ty, HirType::String);
+        assert_eq!(literal_text(&ctx, &e), "");
+    }
+
+    /// The folded rendering at both ends of each width, and both booleans, is
+    /// the text the stdlib stringifier prints.
+    #[test]
+    fn test_concat_two_folds_extreme_integers_and_booleans_to_decimal_text() {
+        let mut ctx = LowerCtx::new();
+        let int = |ty: HirType, v: i128| (ty, HirExprKind::IntLiteral(v));
+        let cases = [
+            (int(HirType::I32, i32::MAX.into()), "2147483647"),
+            (int(HirType::I32, i32::MIN.into()), "-2147483648"),
+            (int(HirType::I64, i64::MAX.into()), "9223372036854775807"),
+            (int(HirType::I64, i64::MIN.into()), "-9223372036854775808"),
+            ((HirType::Bool, HirExprKind::BoolLiteral(false)), "false"),
+        ];
+        for ((ty, kind), want) in cases {
+            let prefix = literals::string_literal(&mut ctx, "", sp());
+            let operand = ctx.make_expr(sp(), ty, kind);
+            let e = concat_two(&mut ctx, prefix, operand, sp());
+            assert_eq!(literal_text(&ctx, &e), want);
+        }
     }
 
     /// Register a stub `HirFunction` named `fn_name` in `ctx.program` /
