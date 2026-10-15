@@ -8,11 +8,11 @@
 //!    inlined arena bump, or `axle_shared_alloc`.
 //! 2. **Initialise storage** — `memset 0` unless sema's `ctor_inits_all` flag
 //!    (`axle_sema::hir_analyses::ctor_init`) proved every field is ctor-written.
-//! 3. **Invoke the user ctor and stamp the RTTI tag** — call
-//!    `T::__ctor(self, args…)` if registered, then write the most-derived
+//! 3. **Stamp the RTTI tag and invoke the user ctor** — write the most-derived
 //!    class's runtime tag at the `__type_id` slot (leading for a normal class,
-//!    trailing for a throwable one — see `rtti_tag`/`decl_types`). `rtti_tag`
-//!    owns the number; the stamp only says *whose*.
+//!    trailing for a throwable one — see `rtti_tag`/`decl_types`), then call
+//!    `T::__ctor(self, args…)` if registered, so the ctor body sees a real tag.
+//!    `rtti_tag` owns the number; the stamp only says *whose*.
 //!
 //! Stdlib *handle classes* bypass the pipeline: their LLVM value is the `i64`
 //! registry pointer returned by the native `<Class>_new` FFI, not a struct
@@ -148,12 +148,18 @@ pub(in crate::hir_codegen) fn construct_in_place<'ctx, 'hir>(
 }
 
 /// Phases 2 and 3 over storage that exists: zero-init when sema did not prove
-/// the ctor writes every field, the ctor itself, then the RTTI tag.
+/// the ctor writes every field, the RTTI tag, then the ctor itself.
 ///
 /// Two orderings are load-bearing, for different reasons.
 ///
-/// **The tag is stamped last**, so a derived class's tag overwrites whatever a
-/// `super(...)` chain stamped at the same slot.
+/// **The tag is stamped before the constructor runs.** The constructor body
+/// holds `self` and can observe the tag through an `is` check or by handing
+/// `self` to a trait-typed parameter, whose dispatch switches on it; a tag
+/// written afterwards would be read as uninitialised memory (or as zero after
+/// the memset). The stamp names the most-derived class and a `super(...)` chain
+/// is an ordinary constructor call that writes no tag, so one store before the
+/// chain is final: nothing later needs to overwrite it, and a base constructor
+/// sees the object's real class.
 ///
 /// **The constructor's arguments are evaluated before the storage is touched.**
 /// Over a fresh allocation that is unobservable — nobody can read memory the
@@ -189,11 +195,11 @@ fn construct_into<'ctx, 'hir>(
     if read::class::needs_zero_init(cg, ty) {
         cg.emit_memset_zero(ptr, st)?;
     }
-    if let Some((fid, lowered)) = call {
-        call_ctor(cg, fid, &lowered, site.unwind)?;
-    }
     if is_class(cg, ty) {
         stamp_type_id(cg, ty, ptr, st)?;
+    }
+    if let Some((fid, lowered)) = call {
+        call_ctor(cg, fid, &lowered, site.unwind)?;
     }
     Ok(())
 }
@@ -286,10 +292,8 @@ fn call_ctor<'ctx, 'hir>(
 
 /// Stamp the most-derived class's runtime tag at the leading `__type_id`
 /// header slot prepended by `decl_types::declare_all` (index 0, owned
-/// by `rtti_tag`, which also owns what the number is). Called AFTER the
-/// constructor so the derived class's
-/// tag overwrites whatever a `super(...)` chain stamped at the same
-/// slot during base-class construction.
+/// by `rtti_tag`, which also owns what the number is). Called BEFORE the
+/// constructor, see [`construct_into`].
 fn stamp_type_id<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
