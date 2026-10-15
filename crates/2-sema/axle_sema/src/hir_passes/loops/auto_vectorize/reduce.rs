@@ -36,6 +36,13 @@ use axle_hir::{
 
 use crate::hir_passes::loops::auto_vectorize::bounds::{owed_prechecks, LaneSpan, OwedPrecheck};
 use crate::hir_passes::loops::auto_vectorize::emit::AUTOVEC_IV_NAME;
+use crate::hir_passes::loops::auto_vectorize::errors::{
+    ACCUMULATOR_NOT_A_LOCAL, ACCUMULATOR_OPERATOR_NOT_PLUS, ADDEND_NOT_A_SAME_INDEX_REBUILD,
+    ADDEND_READS_ACCUMULATOR, ASSIGNMENT_VALUE_NOT_ARITHMETIC, BODY_NOT_SINGLE_ACCUMULATOR_ASSIGN,
+    BOUND_NOT_PURE, EXACTLY_ONE_OPERAND_READS_ACCUMULATOR, FLOAT_SUM_REASSOCIATES_WITHOUT_FAST,
+    NOT_A_FOR_OF_RANGE, NOT_A_RANGE, NO_COUNTER_TYPE_ON_RANGE, NO_LANE_WIDTH_FILLS_TRIP_COUNT,
+    NO_VECTOR_LANE_FOR_ELEMENT, PATTERN_DESTRUCTURES_ITERATION, PRECHECK_BOUNDS_ABOVE_ONLY,
+};
 use crate::hir_passes::loops::auto_vectorize::legality::{self, is_pure_bound, select_lanes};
 use crate::hir_passes::loops::auto_vectorize::{
     exhausted, is_local, shape_refusal, single_index_assign, Refusal, VecCtx, Vectorizer,
@@ -77,85 +84,70 @@ impl Vectorizer<'_> {
             ..
         }) = &stmt.kind
         else {
-            return Err(shape_refusal("the loop is not a `for … of` over a range"));
+            return Err(shape_refusal(NOT_A_FOR_OF_RANGE));
         };
         let induction = match pattern {
             HirForPattern::Identifier(id) => *id,
             HirForPattern::Destructure(_) => {
                 return Err(Refusal {
                     blocker: Blocker::LoopNamesNoInduction,
-                    detail: "the pattern destructures the iteration value",
+                    detail: PATTERN_DESTRUCTURES_ITERATION,
                 })
             }
         };
         let HirExprKind::RangeBinary(range) = &iterable.kind else {
-            return Err(shape_refusal(
-                "the loop iterates something other than a range",
-            ));
+            return Err(shape_refusal(NOT_A_RANGE));
         };
         if !is_pure_bound(&range.lo) || !is_pure_bound(&range.hi) {
-            return Err(shape_refusal(
-                "a bound is not a literal, a local or a parameter, so it cannot be re-read once per shape",
-            ));
+            return Err(shape_refusal(BOUND_NOT_PURE));
         }
         // The counter type is the element the range wraps.
         let HirType::Range(iv_ty) = &iterable.ty else {
-            return Err(shape_refusal("the range carries no counter type"));
+            return Err(shape_refusal(NO_COUNTER_TYPE_ON_RANGE));
         };
         let iv_ty = (**iv_ty).clone();
         // Single `acc = acc + addend` body with a scalar accumulator local.
-        let assign = single_index_assign(body).ok_or(shape_refusal(
-            "the body is not one `acc = <expression>` assignment",
-        ))?;
+        let assign =
+            single_index_assign(body).ok_or(shape_refusal(BODY_NOT_SINGLE_ACCUMULATOR_ASSIGN))?;
         let HirLValue::Local(acc) = &assign.target else {
-            return Err(shape_refusal("the accumulator is not a local"));
+            return Err(shape_refusal(ACCUMULATOR_NOT_A_LOCAL));
         };
         let acc = *acc;
         // `Add` only — the cross-lane fold reassociates the sum, exact for
         // integers unconditionally, legal for floats only under the
         // enclosing function's own `FpMode::Fast` opt-in.
         let HirExprKind::ArithBinary(add) = &assign.value.kind else {
-            return Err(shape_refusal(
-                "the assignment's value is not an arithmetic operation",
-            ));
+            return Err(shape_refusal(ASSIGNMENT_VALUE_NOT_ARITHMETIC));
         };
         if !matches!(add.op, ArithOp::Add) {
-            return Err(shape_refusal("the accumulator operator is not `+`"));
+            return Err(shape_refusal(ACCUMULATOR_OPERATOR_NOT_PLUS));
         }
         if add.unified_ty.is_float() && self.fp_mode != FpMode::Fast {
-            return Err(shape_refusal(
-                "a float sum reassociates, and the function has not opted into `@fp(fast)`",
-            ));
+            return Err(shape_refusal(FLOAT_SUM_REASSOCIATES_WITHOUT_FAST));
         }
         // Exactly one operand is a bare read of the accumulator; the other
         // is the per-iteration addend fed into the vector accumulator.
         let addend = match (is_local(&add.lhs, acc), is_local(&add.rhs, acc)) {
             (true, false) => add.rhs.as_ref(),
             (false, true) => add.lhs.as_ref(),
-            _ => {
-                return Err(shape_refusal(
-                    "exactly one operand of `+` must be a bare read of the accumulator",
-                ))
-            }
+            _ => return Err(shape_refusal(EXACTLY_ONE_OPERAND_READS_ACCUMULATOR)),
         };
         // The addend must not itself read `acc`: `build_vec` would splat a
         // bare local as loop-invariant, but the accumulator changes each
         // iteration, so a hidden `acc` read is unsound.
         if expr_reads_local(addend, acc) {
-            return Err(shape_refusal("the addend reads the accumulator"));
+            return Err(shape_refusal(ADDEND_READS_ACCUMULATOR));
         }
         let elem_ty = add.unified_ty.clone();
-        let elem = VectorElem::from_hir_type(&elem_ty)
-            .ok_or(shape_refusal("the element type has no vector lane form"))?;
+        let elem =
+            VectorElem::from_hir_type(&elem_ty).ok_or(shape_refusal(NO_VECTOR_LANE_FOR_ELEMENT))?;
         if elem.is_float() && self.fp_mode != FpMode::Fast {
-            return Err(shape_refusal(
-                "a float sum reassociates, and the function has not opted into `@fp(fast)`",
-            ));
+            return Err(shape_refusal(FLOAT_SUM_REASSOCIATES_WITHOUT_FAST));
         }
         let lanes = select_lanes(self.caps, elem, &range.lo, &range.hi, range.inclusive).ok_or(
             Refusal {
                 blocker: Blocker::TripCountBelowVectorFloor,
-                detail: "no lane width this target executes fills the trip count",
+                detail: NO_LANE_WIDTH_FILLS_TRIP_COUNT,
             },
         )?;
         let shape = VectorShape::new(elem, lanes);
@@ -171,7 +163,7 @@ impl Vectorizer<'_> {
         };
         let build = self
             .build_vec(addend, &check_ctx)
-            .ok_or(shape_refusal("the addend is not a same-index rebuild"))?;
+            .ok_or(shape_refusal(ADDEND_NOT_A_SAME_INDEX_REBUILD))?;
         // The buffers are the ones the rebuild actually read, so no admitted
         // shape can bypass the rule.
         let prechecks = owed_prechecks(
@@ -185,7 +177,7 @@ impl Vectorizer<'_> {
         )
         .ok_or(Refusal {
             blocker: Blocker::LoopStartNotANonNegativeLiteral,
-            detail: "a precheck bounds the span from above only, so the loop must start at a non-negative literal",
+            detail: PRECHECK_BOUNDS_ABOVE_ONLY,
         })?;
         Ok(ReducePlan {
             induction,
@@ -228,7 +220,7 @@ impl Vectorizer<'_> {
             None => {
                 self.locals.pop();
                 self.next_local -= 1;
-                return Err(shape_refusal("the addend is not a same-index rebuild"));
+                return Err(shape_refusal(ADDEND_NOT_A_SAME_INDEX_REBUILD));
             }
         };
         // The vector accumulator, seeded to the additive identity below.

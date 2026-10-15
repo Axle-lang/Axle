@@ -73,6 +73,7 @@
 
 mod bounds;
 mod emit;
+mod errors;
 mod legality;
 mod node;
 mod reduce;
@@ -92,6 +93,13 @@ use axle_hir_facts::place::counts::trusted_buf_counts;
 
 use crate::hir_passes;
 use bounds::{owed_prechecks, IndexedBuffer, LaneSpan, OwedPrecheck};
+use errors::{
+    BODY_NOT_SINGLE_INDEX_STORE, BOUND_NOT_PURE, DESTINATION_ELEMENT_UNREADABLE,
+    DESTINATION_IS_FIXED_ARRAY, DESTINATION_NOT_INDEXED, DESTINATION_NOT_INDEXED_BY_INDUCTION,
+    LOCAL_ID_SPACE_EXHAUSTED, NOT_A_FOR_OF_RANGE, NOT_A_RANGE, NO_LANE_WIDTH_FILLS_TRIP_COUNT,
+    NO_VECTOR_LANE_FOR_ELEMENT, PATTERN_DESTRUCTURES_ITERATION, PRECHECK_BOUNDS_ABOVE_ONLY,
+    RHS_NOT_A_SAME_INDEX_REBUILD,
+};
 use legality::{is_pure_bound, select_lanes};
 
 /// Rewrite every vectorisable element-wise loop in the program, choosing
@@ -149,7 +157,7 @@ fn shape_refusal(detail: &'static str) -> Refusal {
 fn exhausted() -> Refusal {
     Refusal {
         blocker: Blocker::LocalIdSpaceExhausted,
-        detail: "the function has no local id left to mint",
+        detail: LOCAL_ID_SPACE_EXHAUSTED,
     }
 }
 
@@ -344,31 +352,26 @@ impl Vectorizer<'_> {
             ..
         }) = &stmt.kind
         else {
-            return Err(shape_refusal("the loop is not a `for … of` over a range"));
+            return Err(shape_refusal(NOT_A_FOR_OF_RANGE));
         };
         let induction = match pattern {
             HirForPattern::Identifier(id) => *id,
             HirForPattern::Destructure(_) => {
                 return Err(Refusal {
                     blocker: Blocker::LoopNamesNoInduction,
-                    detail: "the pattern destructures the iteration value",
+                    detail: PATTERN_DESTRUCTURES_ITERATION,
                 })
             }
         };
         let HirExprKind::RangeBinary(range) = &iterable.kind else {
-            return Err(shape_refusal(
-                "the loop iterates something other than a range",
-            ));
+            return Err(shape_refusal(NOT_A_RANGE));
         };
         if !is_pure_bound(&range.lo) || !is_pure_bound(&range.hi) {
-            return Err(shape_refusal(
-                "a bound is not a literal, a local or a parameter, so it cannot be re-read once per shape",
-            ));
+            return Err(shape_refusal(BOUND_NOT_PURE));
         }
         // Single `d[i] = value` body, `i` the induction, `d` a buffer of
         // a SIMD lane type.
-        let assign = single_index_assign(body)
-            .ok_or(shape_refusal("the body is not one `d[i] = <expression>`"))?;
+        let assign = single_index_assign(body).ok_or(shape_refusal(BODY_NOT_SINGLE_INDEX_STORE))?;
         let HirLValue::Index {
             receiver,
             idx,
@@ -377,39 +380,31 @@ impl Vectorizer<'_> {
             ..
         } = &assign.target
         else {
-            return Err(shape_refusal(
-                "the assignment target is not an indexed buffer",
-            ));
+            return Err(shape_refusal(DESTINATION_NOT_INDEXED));
         };
         if !is_local(idx, induction) {
-            return Err(shape_refusal(
-                "the destination is not indexed by the loop's own iteration variable",
-            ));
+            return Err(shape_refusal(DESTINATION_NOT_INDEXED_BY_INDUCTION));
         }
         // A buffer addressed through a pointer: an owned or borrowed pointer, or
         // a dynamic `T[]`, whose value is the pointer past its header. A fixed
         // `T[N]` is the storage itself and stays scalar.
         let dst = receiver.as_ref();
         if !(dst.ty.is_pointer_like() || dst.ty.is_dynamic_array()) {
-            return Err(shape_refusal(
-                "the destination is a fixed-size array, which is the storage itself",
-            ));
+            return Err(shape_refusal(DESTINATION_IS_FIXED_ARRAY));
         }
         let elem_ty = dst
             .ty
             .peel_indexable()
-            .ok_or(shape_refusal(
-                "the destination's element type could not be read",
-            ))?
+            .ok_or(shape_refusal(DESTINATION_ELEMENT_UNREADABLE))?
             .clone();
-        let elem = VectorElem::from_hir_type(&elem_ty)
-            .ok_or(shape_refusal("the element type has no vector lane form"))?;
+        let elem =
+            VectorElem::from_hir_type(&elem_ty).ok_or(shape_refusal(NO_VECTOR_LANE_FOR_ELEMENT))?;
         // Picks the widest profitable lane count for the target, so it is
         // also the trip-count gate: `None` means "leave this loop scalar".
         let lanes = select_lanes(self.caps, elem, &range.lo, &range.hi, range.inclusive).ok_or(
             Refusal {
                 blocker: Blocker::TripCountBelowVectorFloor,
-                detail: "no lane width this target executes fills the trip count",
+                detail: NO_LANE_WIDTH_FILLS_TRIP_COUNT,
             },
         )?;
         let shape = VectorShape::new(elem, lanes);
@@ -427,9 +422,7 @@ impl Vectorizer<'_> {
         };
         let build = self
             .build_vec(&assign.value, &check_ctx)
-            .ok_or(shape_refusal(
-                "the right-hand side is not a same-index rebuild",
-            ))?;
+            .ok_or(shape_refusal(RHS_NOT_A_SAME_INDEX_REBUILD))?;
         let mut buffers = build.buffers;
         buffers.push(IndexedBuffer {
             receiver: dst,
@@ -447,7 +440,7 @@ impl Vectorizer<'_> {
         )
         .ok_or(Refusal {
             blocker: Blocker::LoopStartNotANonNegativeLiteral,
-            detail: "a precheck bounds the span from above only, so the loop must start at a non-negative literal",
+            detail: PRECHECK_BOUNDS_ABOVE_ONLY,
         })?;
         Ok(VectorPlan {
             induction,

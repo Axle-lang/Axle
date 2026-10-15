@@ -22,6 +22,9 @@ use axle_hir::{
 };
 
 use crate::hir_passes::loops::auto_vectorize::bounds::IndexedBuffer;
+use crate::hir_passes::loops::auto_vectorize::errors::{
+    BODY_NOT_SINGLE_INDEX_STORE, RHS_NOT_A_SAME_INDEX_REBUILD,
+};
 use crate::hir_passes::loops::auto_vectorize::{
     exhausted, is_local, legality, shape_refusal, single_index_assign, Refusal, VecBuild, VecCtx,
     VectorPlan, Vectorizer,
@@ -257,7 +260,7 @@ impl Vectorizer<'_> {
         // (post-`analyze` unreachable) mismatch can't strand an orphaned
         // induction local with no `VariableDecl` to bind its slot.
         let value = (*single_index_assign(&plan.body)
-            .ok_or(shape_refusal("the body is not one `d[i] = <expression>`"))?
+            .ok_or(shape_refusal(BODY_NOT_SINGLE_INDEX_STORE))?
             .value)
             .clone();
 
@@ -277,9 +280,7 @@ impl Vectorizer<'_> {
             None => {
                 self.locals.pop();
                 self.next_local -= 1;
-                return Err(shape_refusal(
-                    "the right-hand side is not a same-index rebuild",
-                ));
+                return Err(shape_refusal(RHS_NOT_A_SAME_INDEX_REBUILD));
             }
         };
 
