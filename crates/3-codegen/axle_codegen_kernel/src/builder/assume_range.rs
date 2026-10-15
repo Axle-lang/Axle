@@ -18,19 +18,13 @@
 //! of at most 64 bits. Exit: zero, one or two assumes, or a refusal with the
 //! block untouched.
 
+use super::labels::{BOUND_OUTSIDE_WINDOW, EMPTY_RANGE, NOT_AN_INTEGER};
 use super::window::WIDTH_HAS_NO_WINDOW;
 use super::{
     CallArgs, FnBuilder, Function, IntCmp, IntWindow, IrError, IrResult, OrderRel, Signedness,
     Value,
 };
 
-/// The value is not an integer, so it has no range to assume.
-const NOT_AN_INTEGER: &str = "assume_int_in_range: the value is not an integer";
-/// A bound is not a value of the integer's width in the stated reading.
-const BOUND_OUTSIDE_WINDOW: &str =
-    "assume_int_in_range: a bound is not a value of the integer's width and reading";
-/// The lower bound exceeds the upper one: the range is empty.
-const EMPTY_RANGE: &str = "assume_int_in_range: the lower bound exceeds the upper bound";
 /// The value is a constant the assumed bound excludes: the compare folds to
 /// `false`, and `llvm.assume(false)` licenses deleting every path through it —
 /// the UB this door exists to prevent.

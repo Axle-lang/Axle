@@ -3,12 +3,13 @@
 `axle_codegen_kernel` — the HIR-agnostic mechanism `axle_codegen` builds its lowerers on.
 
 The crate is `#![deny(unsafe_code)]` — `deny` rather than `forbid` so exactly
-five audited modules can carry an `#[allow(unsafe_code)]`, each for an operation
-no safe path reaches:
+the audited modules below can carry an `#[allow(unsafe_code)]`, each for an
+operation no safe path reaches:
 
 - `builder/gep.rs` — inkwell marks `build_gep` / `build_in_bounds_gep` `unsafe`
 - `builder/flags.rs` — no constructor builds an `add` or `sub` carrying exactly the `nsw` / `nuw` a caller proved; `int_arith_flags` patches the bits on the instruction it just built, after checking its opcode
 - `metadata/distinct.rs` — a self-referential node needs an operand rewritten in place
+- `metadata/rewrite.rs` — a named metadata can be neither erased nor trimmed through LLVM's C API, so the strings a foreign toolchain left in `llvm.ident` are rewritten in place (`Module::overwrite_named_metadata_strings`, with `Module::rename_producer` as the producer-name door codegen calls after the fold)
 - `ir_module.rs` — deleting a function is `unsafe` because a remaining operand would dangle
 - `lld.rs` — LLD's entry point is C++, so the call goes through a shim and reaching it is `unsafe`
 
@@ -285,6 +286,17 @@ and an ok block execution resumes in.
   `IntWindow::holds_all_of` is the reading a caller uses to decline a guard
   that could never fire, before emitting anything.
 
+- `FnBuilder::assume_int_in_range(assume, value, bounds, reading, labels)` states
+  a proven interval to the optimiser in the value's own width and reading.
+  `bounds` is an `IntBounds` (`IntBounds::new(lo, hi)` refuses an empty range up
+  front). The bounds are checked against `IntWindow::signed` / `unsigned` of the
+  value's width **before** anything is emitted: a bound the width cannot hold
+  (`200` at a signed `i8`, `-1` at an unsigned one, anything at a width past 64
+  bits) or a non-integer value is an `IrError::Shape`. The predicate is
+  `IntCmp::ordered(rel, reading)`, so a `u8` `255` is never compared as `-1`; a
+  bound equal to the window's own edge emits nothing. The `llvm.assume`
+  declaration stays with the caller, as for `prefetch`.
+
 What the kernel deliberately does not decide: which symbol aborts and what it
 is told (`GuardAbort` carries both as data, so no caller's error type reaches
 here), and how cold the abort path is — the branches are handed back for the
@@ -558,7 +570,9 @@ assume away a NaN and change what the program computes.
 A fence's scope is a two-variant type, not the `bool` LLVM's C API takes: the
 two differ by whether other threads observe the ordering at all, which is the
 whole question a fence is emitted to settle. The same door takes no `name`,
-because a fence is void-typed and naming a void instruction is invalid IR.
+because a fence is void-typed and naming a void instruction is invalid IR. It
+also refuses `Relaxed`, the one ordering of the five that orders nothing, which
+LLVM rejects only at `verify()`.
 
 ## `builder::atomics` — ordered access to a cell
 
@@ -575,6 +589,22 @@ ordering and derives the failure half from it, since a failure may not release.
 An atomic access keeps its type's natural alignment and is never narrowed to
 what allocated storage guarantees: an access less aligned than its width is not
 atomic, so the alignment is the caller's contract.
+
+### Three alignment doors for a plain load and store
+
+A plain `load` / `store` claims the type's natural alignment, capped by
+`claimable_align`. `load_unaligned` / `store_unaligned` claim none (`align 1`),
+for an address the caller computed as a byte offset. Between them,
+`load_aligned_to` / `store_aligned_to` state the alignment a front end *proved*
+for the address. They take a `ProvenAlignment` rather than a number: the only
+way to hold one is `ProvenAlignment::claim(bytes)`, which refuses anything that
+is not a non-zero power of two and caps the rest with `claimable_align`. A
+caller that mis-sums a proof therefore cannot make the kernel promise more than
+any allocator on these targets returns — the over-claim that faults an aligned
+move on a 16-aligned allocation. None of the three attaches alias or range
+metadata; those are claims about the bytes, made elsewhere or not at all. The
+guard is `tests::proven_alignment` in the kernel's suite, which reads the printed
+instruction beside the claim-free door to catch a door that ignores its argument.
 
 ## `attr_plan` — attribute set as data
 

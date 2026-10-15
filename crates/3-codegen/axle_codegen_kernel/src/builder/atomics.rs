@@ -7,22 +7,14 @@
 
 use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
+use super::labels::{
+    ACCESS_NOT_AN_INSTRUCTION, FENCE_ORDERING_REFUSED, ORDERING_REFUSED_FOR_ACCESS,
+};
 use super::sealed::Wraps;
 use super::typed;
 use super::{
     Cond, FnBuilder, Instruction, Int, IntRepr, IrError, IrResult, Pointer, Repr, Struct, Value,
 };
-
-/// `set_atomic_ordering` refused the ordering for the kind of access: a release
-/// or acquire-release load, or an acquire or acquire-release store.
-const ORDERING_REFUSED_FOR_ACCESS: &str =
-    "an atomic load cannot release and an atomic store cannot acquire";
-/// A fence was asked to order nothing.
-const FENCE_ORDERING_REFUSED: &str =
-    "a fence must acquire, release, acquire-release or be sequentially consistent";
-/// The value a load door just emitted is not an instruction the ordering can be
-/// set on.
-const ACCESS_NOT_AN_INSTRUCTION: &str = "an atomic access is emitted as an instruction";
 
 /// How strongly an atomic operation orders the memory around it.
 ///

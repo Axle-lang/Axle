@@ -100,6 +100,7 @@ mod flags;
 mod fp_flags;
 mod gep;
 mod instruction;
+mod labels;
 mod memory;
 mod ops;
 mod overflow;
@@ -140,15 +141,15 @@ pub use downcast::{
 };
 pub(crate) use downcast::{expect_aggregate_struct, operand_value};
 pub use error::{IrError, IrResult};
-pub(crate) use error::{
-    PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH, TERMINATED_GEP, TERMINATED_INSTRUCTION,
-    TERMINATED_RET, TERMINATED_SWITCH,
-};
 pub use fat_ptr::fat_pointer_type;
 pub use flags::{FlaggedOp, IntWrapFlags};
 pub use fp_flags::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
 pub use gep::global_byte_offset;
 pub use instruction::{CallSite, Instruction};
+pub(crate) use labels::{
+    PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH, TERMINATED_GEP, TERMINATED_INSTRUCTION,
+    TERMINATED_RET, TERMINATED_SWITCH,
+};
 pub use phi_seal::PhiSeal;
 pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
 pub(crate) use repr::int_type_of;

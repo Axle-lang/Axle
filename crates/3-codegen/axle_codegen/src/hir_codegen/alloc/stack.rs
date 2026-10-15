@@ -75,8 +75,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // the bargain. The matching `.end` fires on every clean function-exit
         // off the remembered slot.
         self.ir().with_position_after(alloca_inst, |fb| {
-            lifetime::emit_start(self.context, &self.mcg.module, fb, slot);
-            Ok(())
+            lifetime::emit_start(self.context, &self.mcg.module, fb, slot)
         })?;
         self.state.scopes.lifetime_slots.push(slot);
         Ok(Addr::assume(alloca, ty))

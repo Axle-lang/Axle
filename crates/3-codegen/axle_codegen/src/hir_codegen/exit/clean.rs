@@ -95,7 +95,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // leftover slot would surface as a leak panic in the next `EmitFnCtx::new`.
         let slots = mem::take(&mut self.state.scopes.lifetime_slots);
         for slot in slots {
-            lifetime::emit_end(self.context, &self.mcg.module, self.ir(), slot);
+            lifetime::emit_end(self.context, &self.mcg.module, self.ir(), slot)?;
         }
 
         // Source-side widening (`return EXPR` against an `i64` slot) is handled

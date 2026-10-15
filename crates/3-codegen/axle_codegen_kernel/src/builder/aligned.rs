@@ -13,20 +13,13 @@
 //! metadata — those are separate claims about the bytes, made elsewhere or not
 //! at all.
 
+use super::labels::{
+    ALIGNED_LOAD_ALIGNMENT_REFUSED, ALIGNED_LOAD_NOT_AN_INSTRUCTION,
+    ALIGNED_STORE_ALIGNMENT_REFUSED,
+};
 use super::sealed::Wraps;
 use super::{typed, FnBuilder, Instruction, IrError, IrResult, Pointer, TypedAs, Value};
 use crate::attributes::ProvenAlignment;
-
-/// The emitted load folded to a value, so there is no instruction to state the
-/// alignment on.
-const LOAD_NOT_AN_INSTRUCTION: &str =
-    "load_aligned_to: the load folded to a value, not an instruction";
-/// The instruction refused the alignment it was given.
-const LOAD_ALIGNMENT_REFUSED: &str =
-    "load_aligned_to: the emitted instruction refused an alignment";
-/// [`LOAD_ALIGNMENT_REFUSED`]'s mirror for a store.
-const STORE_ALIGNMENT_REFUSED: &str =
-    "store_aligned_to: the emitted instruction refused an alignment";
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Load a `pointee_ty` value from `ptr`, stating the alignment `proven`
@@ -48,10 +41,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             self.emit(|b| b.build_load(pointee_ty.into().llvm(), ptr.llvm(), name))?;
         let inst = loaded
             .instruction()
-            .ok_or_else(|| IrError::shape(LOAD_NOT_AN_INSTRUCTION))?;
+            .ok_or_else(|| IrError::shape(ALIGNED_LOAD_NOT_AN_INSTRUCTION))?;
         inst.llvm()
             .set_alignment(proven.bytes())
-            .map_err(|_| IrError::shape(LOAD_ALIGNMENT_REFUSED))?;
+            .map_err(|_| IrError::shape(ALIGNED_LOAD_ALIGNMENT_REFUSED))?;
         typed::at::<T>(loaded)
     }
 
@@ -69,7 +62,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             self.emit(|b| b.build_store(ptr.llvm(), value.into().llvm()))?;
         inst.llvm()
             .set_alignment(proven.bytes())
-            .map_err(|_| IrError::shape(STORE_ALIGNMENT_REFUSED))?;
+            .map_err(|_| IrError::shape(ALIGNED_STORE_ALIGNMENT_REFUSED))?;
         Ok(inst)
     }
 }
