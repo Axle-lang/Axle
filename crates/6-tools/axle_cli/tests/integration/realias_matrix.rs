@@ -24,7 +24,9 @@
 //! word; that is why this file counts rather than asserting exit codes, which
 //! the samples already do.
 
-use super::alloc_stats::tally;
+use axle_codegen::OptLevel;
+
+use super::alloc_stats::{tally, tally_at};
 
 /// Assert a case releases every buffer it allocates, exactly once.
 ///
@@ -49,8 +51,22 @@ fn exactly_once(source: &str, tag: &str, floor: u64) {
 /// The cases that reach here abandon a buffer no surviving name reaches, which
 /// no mechanism can attribute — stated as a bound rather than an equality so
 /// the day one is recovered this reads as an improvement and not a failure.
+///
+/// Counted at `O2`, the level a user builds at; [`never_twice_at`] names the
+/// level for a case whose subject is the release plan itself.
 fn never_twice(source: &str, tag: &str, floor: u64) {
-    let (allocs, frees) = tally(source, tag);
+    never_twice_at(source, tag, floor, OptLevel::O2)
+}
+
+/// [`never_twice`] at an explicit optimisation level.
+///
+/// A case that reads the release *plan* — what the compiler emitted, not what
+/// the optimiser left of it — counts at `O0`. At `O2` LLVM reuses the block a
+/// `free` returns for the next `malloc` of the same size, so a buffer the
+/// compiler emitted is absent from the tally and the floor would be measuring
+/// the optimiser.
+fn never_twice_at(source: &str, tag: &str, floor: u64, opt_level: OptLevel) {
+    let (allocs, frees) = tally_at(source, tag, opt_level);
     assert!(
         allocs >= floor,
         "{tag}: expected at least {floor} allocations, got {allocs}"
@@ -316,9 +332,13 @@ fn main() : i32 {
 /// surviving name to attribute it to. Getting this one wrong the other way is
 /// a double free of the second buffer, which the `frees <= allocs` bound is
 /// exactly what catches.
+///
+/// Counted at `O0`: the case is about the release plan, and at `O2` the
+/// optimiser reuses the block `free(a)` returns for the next `malloc` of the
+/// same size, so the abandoned buffer would not appear in the tally at all.
 #[test]
 fn test_realias_with_a_hand_free_of_the_moved_name_never_releases_twice() {
-    never_twice(
+    never_twice_at(
         r#"
 fn main() : i32 {
     let mut a = malloc<i64>(4);
@@ -333,15 +353,21 @@ fn main() : i32 {
 "#,
         "realias_hand_free_moved",
         2,
+        OptLevel::O0,
     );
 }
 
 /// The `free` written *before* the store. The set of names released by hand is
 /// read off the whole body, so the two orders cannot be told apart — and the
 /// direction that is erred in is the leak.
+///
+/// Counted at `O0`: the case is about the release plan, and at `O2` the
+/// optimiser reuses the block `free(a)` returns for the next `malloc` of the
+/// same size, so the second buffer would not appear in the tally and the floor
+/// would be measuring the optimiser.
 #[test]
 fn test_realias_after_a_hand_free_never_releases_twice() {
-    never_twice(
+    never_twice_at(
         r#"
 fn main() : i32 {
     let mut a = malloc<i64>(4);
@@ -356,6 +382,7 @@ fn main() : i32 {
 "#,
         "realias_hand_free_first",
         2,
+        OptLevel::O0,
     );
 }
 
