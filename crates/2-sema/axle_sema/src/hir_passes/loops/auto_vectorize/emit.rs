@@ -9,8 +9,10 @@
 //! `bounds_prechecks`, so an unreachable residual is a live guard and a
 //! live panic block that nothing downstream removes.
 //!
-//! Every method mints fresh `HirNodeId`s off the shared allocator and is
-//! `pub(super)` so the classifier in [`super`] can drive it.
+//! Every method mints fresh `HirNodeId`s off the shared allocator. `build_vec`
+//! and `emit` are `pub(super)`, reached by the classifier in [`super`];
+//! `build_n_vec` and `fresh_local` are `pub(super)` for the sibling `reduce`
+//! module; `try_build_fma` and the two loop emitters stay private to this file.
 
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
@@ -46,20 +48,6 @@ fn divisor_cannot_trap(rhs: &HirExpr) -> bool {
         HirExprKind::FloatLiteral(f) => *f != 0.0,
         _ => false,
     }
-}
-
-/// A lane-wise arithmetic node over `vec_ty`: no scalar facts apply to it, so
-/// every stamp stays at its default.
-fn vector_arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr, vec_ty: HirType) -> HirExprKind {
-    HirExprKind::ArithBinary(HirArithBinary {
-        div: Default::default(),
-        signedness: ScalarSignedness::default(),
-        op,
-        lhs: Box::new(lhs),
-        rhs: Box::new(rhs),
-        unified_ty: vec_ty,
-        exactness: Default::default(),
-    })
 }
 
 impl Vectorizer<'_> {
@@ -144,11 +132,7 @@ impl Vectorizer<'_> {
                     self.build_expr(expr.span, ctx.elem_ty.clone(), HirExprKind::IntLiteral(0));
                 let zero_vec = self.splat(&zero, ctx.shape);
                 let vec_ty = ctx.shape.vec();
-                let negated = self.build_expr(
-                    expr.span,
-                    vec_ty.clone(),
-                    vector_arith(ArithOp::Sub, zero_vec, operand, vec_ty),
-                );
+                let negated = self.arith(ArithOp::Sub, zero_vec, operand, &vec_ty, expr.span);
                 Some(VecBuild {
                     expr: negated,
                     buffers,
@@ -158,8 +142,8 @@ impl Vectorizer<'_> {
             // cannot trap. `arith_vector` emits a per-lane divide guard, so a
             // runtime divisor would still abort — but on a whole chunk rather
             // than the offending element, changing which stores happened first.
-            // A constant safe divisor sidesteps the question.
-            // the question entirely; anything else keeps the loop scalar.
+            // A constant safe divisor sidesteps the question entirely; anything
+            // else keeps the loop scalar.
             HirExprKind::ArithBinary(ab)
                 if matches!(ab.op, ArithOp::Add | ArithOp::Sub | ArithOp::Mul)
                     || (matches!(ab.op, ArithOp::Div) && divisor_cannot_trap(&ab.rhs)) =>
@@ -177,11 +161,7 @@ impl Vectorizer<'_> {
                 } = self.build_vec(&ab.rhs, ctx)?;
                 receivers.extend(rhs_receivers);
                 let vec_ty = ctx.shape.vec();
-                let node = self.build_expr(
-                    expr.span,
-                    vec_ty.clone(),
-                    vector_arith(ab.op, lhs, rhs, vec_ty),
-                );
+                let node = self.arith(ab.op, lhs, rhs, &vec_ty, expr.span);
                 Some(VecBuild {
                     expr: node,
                     buffers: receivers,
