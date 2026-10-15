@@ -49,7 +49,7 @@ ce que son dossier contient, et ce qu'il faut savoir avant de le croire.
 | `perf/{codegen,linker,runtime}/` | émission IR, édition de liens, `libaxle_runtime` — chaque fiche est un sujet ouvert qu'aucune entrée de `optimisations.md` ne porte | **oui** (2026-08-31) — les `fichier:ligne` ont dérivé, ce sont des indications de lieu |
 | [`design/`](design/README.md) | plans **non construits**, rangés par sujet : `language/` (la surface écrite), `annotations/` (le moteur `axle_attr`), `tooling/` (ce qui entoure le compilateur), plus sept plans de chantier à la racine | le statut est en tête de chaque plan |
 | [`decisions/`](decisions/README.md) | le **registre** : ce qui est tranché et ne se rouvre pas, et où vit l'argument de chacun | **oui** (2026-09-14) |
-| [`reviews/`](reviews/README.md) | **aucune fiche** : l'index dit ce qu'une review pouvait porter et pourquoi aucune n'a survécu | — |
+| [`reviews/`](reviews/README.md) | la revue du langage vue depuis un projet qui s'en sert, relue une seconde fois et réconciliée — neuf fichiers `LANGUAGE_REVIEW_*_2026-10-14.md` ; l'index dit ce qui a survécu et pourquoi | **oui** (2026-10-14) |
 | `AXLE_PERF_DEBUG_GUIDE.md` | documentation vivante (inspection LLVM, profilage, debug), pas un audit — reste à la racine, référencée par `@debugger`, `@perf` et la roadmap | — |
 
 ## Sévérités
