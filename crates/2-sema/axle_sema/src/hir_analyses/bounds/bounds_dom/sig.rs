@@ -32,7 +32,7 @@
 //! struct-of-arrays shape (one index, a row of same-capacity buffers) cost one
 //! guard instead of one per array.
 //!
-//! A `Header` guard is `icmp uge idx, load(base - 8)`, so the base *is* part of
+//! A `Header` guard is `icmp uge idx, load(base + ARRAY_LEN_OFFSET)`, so the base *is* part of
 //! the predicate and the signature carries it. The two sites read the same word
 //! because the base place is identical and no path between them may rewrite it
 //! (a binding, field or deref write, an `&`, or any call clears the set), and
@@ -41,7 +41,12 @@
 //! `!invariant.load`.
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::Reason;
+use axle_hir::{
+    ArithOp, BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirLenSource, HirNodeId, LocalId,
+    Reason, ScalarSignedness, UnaryOp,
+};
+
+use axle_sema_kernel::scope::ScopeStack;
 
 /// File this pass's verdict for one access.
 ///
@@ -58,13 +63,6 @@ fn note(node: HirNodeId, outcome: Outcome, detail: &'static str) {
         detail: detail.to_string(),
     });
 }
-
-use axle_hir::{
-    ArithOp, BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirLenSource, HirNodeId, LocalId,
-    ScalarSignedness, UnaryOp,
-};
-
-use axle_sema_kernel::scope::ScopeStack;
 
 /// The dominator set live on the evaluation path currently walked — a set
 /// of `(base, index)` signatures each already guarded by an earlier
@@ -196,7 +194,7 @@ pub(crate) fn target_invalidates(lv: &HirLValue) -> bool {
 pub(crate) enum Sig {
     /// `icmp uge index, n` — no base, because the predicate names none.
     ConstLen { n: u64, index: Idx },
-    /// `icmp uge index, load(base - 8)`.
+    /// `icmp uge index, load(base + ARRAY_LEN_OFFSET)`.
     HeaderLen { base: Base, index: Idx },
 }
 
