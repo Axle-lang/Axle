@@ -35,7 +35,7 @@
 use axle_common::abi::{host_symbol as host_sym, stdlib_text, symbol as sym};
 use axle_hir::analysis::MemoryEffect;
 
-use axle_codegen_kernel::annotate::AllocSizePlan;
+use axle_codegen_kernel::annotate::{AllocFnKind, AllocSizePlan};
 
 use crate::hir_codegen::optimization::attrs::names;
 
@@ -91,12 +91,13 @@ pub(super) struct RuntimeAttrSet {
     /// argument 0, `calloc` from argument 1 — so a positional pair reads
     /// the same either way round (CONV-014).
     pub(super) allocsize: Option<AllocSizePlan>,
-    /// `allockind` value (`"alloc,uninitialized"` for malloc /
-    /// arena / shared / huge_alloc ; `"alloc,zeroed"` for calloc /
-    /// huge_calloc). Tells LLVM the function is a fresh allocation
-    /// returning either uninitialized or zero-initialised memory.
-    /// Pairs with `alloc_family` to partition the allocator graph.
-    pub(super) allockind: Option<&'static str>,
+    /// The role flags LLVM reads as the integer attribute `allockind`:
+    /// `FRESH_UNINITIALIZED` for malloc / arena / huge_alloc / frame,
+    /// `FRESH_ZEROED` for calloc / huge_calloc. They let the optimiser
+    /// delete a call whose block nothing reads, and treat the block as
+    /// holding unspecified bytes until written. `alloc_family` partitions
+    /// the allocator graph beside it.
+    pub(super) allockind: Option<AllocFnKind>,
     /// `alloc-family` value — `"malloc"`, `"axle_huge"`, `"axle_arena"` or
     /// `"axle_frame"`. LLVM uses the family
     /// tag to know that two allocators from different families never share a
@@ -419,7 +420,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `malloc(size)` — single size argument at index 0.
             allocsize: Some(AllocSizePlan::bytes(0)),
-            allockind: Some(names::ALLOCKIND_UNINITIALIZED),
+            allockind: Some(AllocFnKind::FRESH_UNINITIALIZED),
             alloc_family: Some(names::ALLOC_FAMILY_MALLOC),
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
@@ -435,7 +436,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             // `calloc(nmemb, size)` — total = nmemb * size, so
             // ElemSize = arg 1 (size), NumElts = arg 0 (nmemb).
             allocsize: Some(AllocSizePlan::elements(1, 0)),
-            allockind: Some(names::ALLOCKIND_ZEROED),
+            allockind: Some(AllocFnKind::FRESH_ZEROED),
             alloc_family: Some(names::ALLOC_FAMILY_MALLOC),
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
@@ -478,7 +479,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `__axle_runtime_huge_alloc(size)` — single size arg.
             allocsize: Some(AllocSizePlan::bytes(0)),
-            allockind: Some(names::ALLOCKIND_UNINITIALIZED),
+            allockind: Some(AllocFnKind::FRESH_UNINITIALIZED),
             alloc_family: Some(names::ALLOC_FAMILY_AXLE_HUGE),
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
@@ -493,7 +494,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `__axle_runtime_huge_calloc(nmemb, size)` — calloc shape.
             allocsize: Some(AllocSizePlan::elements(1, 0)),
-            allockind: Some(names::ALLOCKIND_ZEROED),
+            allockind: Some(AllocFnKind::FRESH_ZEROED),
             alloc_family: Some(names::ALLOC_FAMILY_AXLE_HUGE),
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
@@ -552,7 +553,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             willreturn: true,
             allocsize: Some(AllocSizePlan::bytes(0)),
-            allockind: Some(names::ALLOCKIND_UNINITIALIZED),
+            allockind: Some(AllocFnKind::FRESH_UNINITIALIZED),
             alloc_family: Some(names::ALLOC_FAMILY_AXLE_ARENA),
             // `argmem` because the out-parameters are real: the signature writes the
             // cursor / base / end / counts back through pointers the caller owns. A
@@ -767,7 +768,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             willreturn: true,
             allocsize: Some(AllocSizePlan::bytes(0)),
-            allockind: Some(names::ALLOCKIND_UNINITIALIZED),
+            allockind: Some(AllocFnKind::FRESH_UNINITIALIZED),
             alloc_family: Some(names::ALLOC_FAMILY_AXLE_FRAME),
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
@@ -986,6 +987,27 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             returns_noalias: true,
             nofree: true,
+            willreturn: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
+            ..STUB
+        },
+    ),
+    // `axle_string_pool_free(base, total)` — the release behind every owned-string
+    // drop, reached through the folded `axle_string_free` leaf. It pushes the
+    // block onto the thread's free list (a write to the block's first word, so
+    // `argmem`, plus the list itself, runtime-private) or hands it back to the
+    // allocator, hence not `nofree`. It reaches no caller global: the process-wide
+    // hash key and every module global stay live across it, which is the point of
+    // the row — an unsummarised release is a clobber of all of them. Straight-line
+    // and non-blocking, so `willreturn`.
+    //
+    // The matching allocation, `axle_string_pool_alloc`, has no row: its call site
+    // stamps the allocator attributes itself, and a row would have to repeat the
+    // allocator model that site already owns.
+    (
+        sym::STRING_POOL_FREE,
+        RuntimeAttrSet {
+            nounwind: true,
             willreturn: true,
             memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB

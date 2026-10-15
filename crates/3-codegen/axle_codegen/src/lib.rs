@@ -56,7 +56,7 @@ pub use bitcode_link::bitcode_bytes_for_file;
 pub use compiler::Compiler;
 pub use config::OptLevel;
 pub use error::CodegenError;
-pub use hir_codegen::optimization::attrs::names::{FN_ALLOCKIND, FN_ALLOC_FAMILY};
+pub use hir_codegen::optimization::attrs::names::FN_ALLOC_FAMILY;
 pub use hir_codegen::optimization::attrs::runtime_attrs::planned_runtime_attributes;
 pub use target::{Arch, Platform, TargetSpec};
 pub use units::{BodyRole, BodySelection, UnitPlan};
@@ -67,8 +67,10 @@ use axle_common::SimdCapabilities;
 
 use axle_codegen_kernel::machine;
 
-/// Snapshot the host CPU's SIMD capability flags so `axle_sema` can validate
-/// `@vectorize(width: N)` against the machine the compiler runs on.
+/// Snapshot the host CPU's SIMD capability flags: what the machine the
+/// compiler runs on executes. A build's sema takes
+/// [`Compiler::simd_capabilities`] instead, which follows the target actually
+/// emitted; this is the answer for a host-tuned target only.
 ///
 /// The scrape lives in this crate rather than in `axle_common` because the
 /// answer comes from the back end's target machinery, and a consumer that does

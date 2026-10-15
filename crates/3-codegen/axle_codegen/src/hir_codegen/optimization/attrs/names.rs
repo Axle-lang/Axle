@@ -6,29 +6,21 @@
 //! `align`) by its dedicated apply functions — none of those spellings
 //! live here anymore.
 //!
-//! What remains are the *string* key/value attributes LLVM exposes as a
-//! free-form slot: the allocator-aware `allockind` + `alloc-family`
-//! tags. Their keys are LLVM-mandated spellings; their family *values*
-//! (`axle_shared`, `axle_huge`, `axle_arena`) are Axle-specific
-//! allocator partitions the layer-agnostic kernel cannot name, so they
-//! are the back-end's SSOT — centralised here so a rename propagates
-//! mechanically to every `apply_fn_string` call site.
+//! What remains is the one *string* key/value attribute LLVM exposes as a
+//! free-form slot: the allocator `alloc-family` tag. Its key is an
+//! LLVM-mandated spelling; its family *values* (`axle_huge`,
+//! `axle_arena`, …) are Axle-specific allocator partitions the
+//! layer-agnostic kernel cannot name, so they are the back-end's SSOT —
+//! centralised here so a rename propagates mechanically to every
+//! `apply_fn_string` call site. The sibling `allockind` is an integer
+//! attribute and lives in the kernel as `AllocFnKind`.
 
 // ── Function-position STRING attributes ──────────────────────────────────────
 //
-// Allocator-aware functions (malloc, calloc, axle_*_alloc, …) use
-// `allockind` + `alloc-family` to drive LLVM's `MemoryBuiltins` +
-// `LoadStoreVectorizer` passes — the keys are LLVM-mandated spellings,
-// the values are described in the LLVM Language Reference under
-// "allockind".
-pub const FN_ALLOCKIND: &str = "allockind";
+// Allocator-aware functions (malloc, calloc, axle_*_alloc, …) pair
+// `allockind` with `alloc-family`; LLVM consults the family only once the
+// integer `allockind` marks the function as an allocator.
 pub const FN_ALLOC_FAMILY: &str = "alloc-family";
-
-/// `allockind` values — `alloc,uninitialized` for malloc-shape
-/// allocators that return uninitialised memory; `alloc,zeroed` for
-/// calloc-shape allocators that return memory pre-filled with 0.
-pub const ALLOCKIND_UNINITIALIZED: &str = "alloc,uninitialized";
-pub const ALLOCKIND_ZEROED: &str = "alloc,zeroed";
 
 /// `alloc-family` tags — groups allocators that participate in the
 /// same alloc/free pairing so LLVM never folds an `axle_arena`

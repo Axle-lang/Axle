@@ -466,6 +466,9 @@ mod arena_bounds_family_ir;
 #[path = "integration/runtime_attrs_ir.rs"]
 mod runtime_attrs_ir;
 
+#[path = "integration/runtime_leaf_memory_attrs_ir.rs"]
+mod runtime_leaf_memory_attrs_ir;
+
 #[path = "integration/array_element_range_ir.rs"]
 mod array_element_range_ir;
 

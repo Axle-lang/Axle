@@ -159,6 +159,84 @@ fn called_inside_a_loop(ir: &str, function: &str, callee: &str) -> bool {
     })
 }
 
+/// `fn dead(n : i64) { allocator(n); }` with `allocator` declared and
+/// attributed through [`apply`], run through `default<O2>`. Returns the
+/// optimised module's IR.
+fn optimised_dead_allocation(allocator: &str) -> String {
+    let ctx = Context::new();
+    let module = ctx.open_module("dead");
+    let i64_ty = ctx.types().int(IntBits::B64);
+    let allocator_fn = module.declare_function(
+        allocator,
+        FnParams::new().and(i64_ty).fn_type(ctx.types().pointer()),
+        None,
+    );
+    apply(ctx.types(), allocator, allocator_fn)
+        .expect("the row must apply to the signature it is declared with");
+    let dead = module.declare_function(
+        "dead",
+        FnParams::new().and(i64_ty).fn_type_void(ctx.types()),
+        None,
+    );
+    let builder = ctx.open_builder();
+    let ir = builder.ir();
+    ir.position(ir.append_in(dead, "entry"));
+    let size = dead
+        .param(0)
+        .and_then(|v| v.as_int())
+        .expect("dead takes an i64 size");
+    ir.call(allocator_fn, &CallArgs::new().and(size), "block")
+        .expect("the allocation call");
+    ir.ret(None).expect("a void return");
+    module
+        .verify()
+        .expect("the dead-allocation fixture verifies");
+
+    let host = machine::build_machine(
+        machine::host_triple(),
+        "generic",
+        "",
+        machine::OptLevel::None,
+        machine::DEFAULT_RELOC,
+    )
+    .expect("the host triple must yield a machine");
+    machine::run_pipeline(&module, &host, machine::PassPipeline::plain("default<O2>"))
+        .expect("the O2 pipeline runs");
+    module.ir_text()
+}
+
+/// An allocation whose block nothing reads is deleted at `-O2`, which is the
+/// consequence of marking the row with LLVM's integer `allockind`. Under the
+/// inert string spelling the call stayed: LLVM never consulted it. The huge
+/// tier is the probe because LLVM's library-function table knows `malloc` by
+/// name and would delete that call whatever the row said.
+#[test]
+fn test_an_unused_huge_allocation_is_deleted_at_o2() {
+    let ir = optimised_dead_allocation(sym::HUGE_ALLOC);
+    let body: String = ir
+        .lines()
+        .skip_while(|line| !(line.starts_with("define") && line.contains("@dead(")))
+        .take_while(|line| !line.starts_with('}'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !body.contains(&format!("@{}(", sym::HUGE_ALLOC)),
+        "an unused allocation must be deleted; got:\n{ir}"
+    );
+}
+
+/// The contrast: a freeing-capable helper with no allocator model keeps its
+/// call even when the result is unused, so the deletion above comes from the
+/// `allockind` marking and not from the probe.
+#[test]
+fn test_an_unused_call_without_the_allocator_model_is_kept_at_o2() {
+    let ir = optimised_dead_allocation(sym::SHARED_ALLOC);
+    assert!(
+        ir.contains(&format!("@{}(", sym::SHARED_ALLOC)),
+        "a call with no allocator model must survive; got:\n{ir}"
+    );
+}
+
 /// **The spin-loop miscompile.** `while (t.isAlive()) {}` must ask the runtime
 /// on every turn: the answer is state another thread writes, so the peek's
 /// summary must not let LICM lift it out of a loop that writes nothing. With a

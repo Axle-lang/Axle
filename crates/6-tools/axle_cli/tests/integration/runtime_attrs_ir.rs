@@ -32,9 +32,7 @@
 
 use std::collections::BTreeSet;
 
-use axle_codegen::{
-    planned_runtime_attributes, AttrKind, FnAttrPlan, FN_ALLOCKIND, FN_ALLOC_FAMILY,
-};
+use axle_codegen::{planned_runtime_attributes, AttrKind, FnAttrPlan, FN_ALLOC_FAMILY};
 use axle_common::abi::symbol;
 
 use super::support::{attribute_group, raw_ir};
@@ -248,7 +246,7 @@ fn test_every_catalogued_declaration_carries_its_row_attributes() {
             ));
         }
 
-        // The allocator string attributes, by key and by exact value.
+        // The allocator string attribute, by key and by exact value.
         for (key, value) in &plan.strings {
             let token = format!("\"{key}\"=\"{value}\"");
             if !d.text.contains(&token) {
@@ -259,20 +257,39 @@ fn test_every_catalogued_declaration_carries_its_row_attributes() {
                 ));
             }
         }
-        for key in [FN_ALLOCKIND, FN_ALLOC_FAMILY] {
-            let want = plan.strings.iter().any(|(k, _)| k.as_str() == key);
-            let got = d.text.contains(&format!("\"{key}\""));
-            if want != got {
-                disagreements.push(format!(
-                    "{}: the `{key}` string attribute is {} the declaration but the row \
-                     {} it ({}):\n{}",
-                    d.symbol,
-                    if got { "on" } else { "missing from" },
-                    if want { "plans" } else { "does not plan" },
-                    d.sample,
-                    d.text
-                ));
-            }
+        let want_family = plan
+            .strings
+            .iter()
+            .any(|(k, _)| k.as_str() == FN_ALLOC_FAMILY);
+        if d.text.contains(&format!("\"{FN_ALLOC_FAMILY}\"")) != want_family {
+            disagreements.push(format!(
+                "{}: the `{FN_ALLOC_FAMILY}` string attribute disagrees with the row \
+                 ({}):\n{}",
+                d.symbol, d.sample, d.text
+            ));
+        }
+
+        // `allockind` is LLVM's integer attribute and prints as
+        // `allockind("...")`; the inert string form must never appear.
+        let printed_kind = plan
+            .alloc_kind
+            .map(|kind| format!("allockind(\"{}\")", kind.spelling()));
+        if d.text.contains("\"allockind\"=") {
+            disagreements.push(format!(
+                "{}: `allockind` is attached as an inert string attribute ({}):\n{}",
+                d.symbol, d.sample, d.text
+            ));
+        }
+        match printed_kind {
+            Some(token) if !d.text.contains(&token) => disagreements.push(format!(
+                "{}: the row plans {token}, absent from the declaration ({}):\n{}",
+                d.symbol, d.sample, d.text
+            )),
+            None if d.text.contains("allockind(") => disagreements.push(format!(
+                "{}: the declaration carries `allockind` the row does not plan ({}):\n{}",
+                d.symbol, d.sample, d.text
+            )),
+            _ => {}
         }
 
         // The `memory(…)` summary: bounded iff the row bounded it, and
@@ -324,7 +341,7 @@ fn test_the_corpus_reaches_every_catalogue_family() {
         .collect();
     assert!(
         missing.is_empty(),
-        "the corpus no longer declares {missing:?}; it reached {reached:?}"
+        "the corpus declares none of {missing:?}; it reached {reached:?}"
     );
     assert!(
         reached.len() >= REACHED_FLOOR,

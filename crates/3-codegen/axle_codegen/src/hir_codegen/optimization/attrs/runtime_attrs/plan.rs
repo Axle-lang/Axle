@@ -189,6 +189,7 @@ impl RuntimeAttrSet {
             // `None`, so no redundant `memory(...)` is planned.
             memory: memory_effect::memory_effect_spec(self.memory),
             allocsize: self.allocsize,
+            alloc_kind: self.allockind,
             strings: self.strings(),
             ret: self.return_plan(),
             ..Default::default()
@@ -211,15 +212,14 @@ impl RuntimeAttrSet {
         .collect()
     }
 
-    /// The two allocator-shaping string attributes, when the row carries them.
+    /// The `alloc-family` string attribute, when the row carries one. The
+    /// sibling `allockind` is an integer attribute and travels as
+    /// [`FnAttrPlan::alloc_kind`].
     fn strings(self) -> Vec<(String, String)> {
-        [
-            (names::FN_ALLOCKIND, self.allockind),
-            (names::FN_ALLOC_FAMILY, self.alloc_family),
-        ]
-        .into_iter()
-        .filter_map(|(key, value)| value.map(|v| (key.to_string(), v.to_string())))
-        .collect()
+        self.alloc_family
+            .map(|family| (names::FN_ALLOC_FAMILY.to_string(), family.to_string()))
+            .into_iter()
+            .collect()
     }
 
     /// The return position: `noalias` or nothing. A runtime helper promises
@@ -242,7 +242,7 @@ mod tests {
     use axle_common::abi::{host_symbol as host_sym, stdlib_text, symbol as sym};
     use axle_common::IntBits;
 
-    use axle_codegen_kernel::annotate::AllocSizePlan;
+    use axle_codegen_kernel::annotate::{AllocFnKind, AllocSizePlan};
     use axle_codegen_kernel::calls::FnParams;
     use axle_codegen_kernel::ir::Context;
 
@@ -723,8 +723,8 @@ mod tests {
     /// here (and thus consciously attributed) before it can land.
     #[test]
     fn catalog_matches_golden_attribute_matrix_exactly() {
-        let uninit = names::ALLOCKIND_UNINITIALIZED;
-        let zeroed = names::ALLOCKIND_ZEROED;
+        let uninit = AllocFnKind::FRESH_UNINITIALIZED;
+        let zeroed = AllocFnKind::FRESH_ZEROED;
         let fam_malloc = names::ALLOC_FAMILY_MALLOC;
         let fam_huge = names::ALLOC_FAMILY_AXLE_HUGE;
         let fam_arena = names::ALLOC_FAMILY_AXLE_ARENA;
@@ -1364,6 +1364,17 @@ mod tests {
                     ..STUB
                 },
             ),
+            // The owned-string release: its own block plus the recycler's
+            // state, no caller global, and it may hand the block to the allocator.
+            (
+                sym::STRING_POOL_FREE,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    willreturn: true,
+                    memory: argpriv,
+                    ..STUB
+                },
+            ),
             (
                 stdlib_text::STRING_REPEAT_MANGLED,
                 RuntimeAttrSet {
@@ -1473,14 +1484,14 @@ mod tests {
             );
             assert_eq!(
                 e.allockind,
-                Some(names::ALLOCKIND_UNINITIALIZED),
+                Some(AllocFnKind::FRESH_UNINITIALIZED),
                 "{s}: uninitialised"
             );
         }
         // The frame allocator is malloc-shaped too.
         let frame = entry(sym::SPAWN_ARGS_ALLOC);
         assert_eq!(frame.allocsize, Some(AllocSizePlan::bytes(0)));
-        assert_eq!(frame.allockind, Some(names::ALLOCKIND_UNINITIALIZED));
+        assert_eq!(frame.allockind, Some(AllocFnKind::FRESH_UNINITIALIZED));
     }
 
     /// The calloc-shape base allocators return zeroed memory sized by
@@ -1495,7 +1506,7 @@ mod tests {
                 Some(AllocSizePlan::elements(1, 0)),
                 "{s}: (elt=1, num=0)"
             );
-            assert_eq!(e.allockind, Some(names::ALLOCKIND_ZEROED), "{s}: zeroed");
+            assert_eq!(e.allockind, Some(AllocFnKind::FRESH_ZEROED), "{s}: zeroed");
             let alloc = e.allocsize.expect("calloc-shape has allocsize");
             assert_ne!(
                 Some(alloc.elt_size_arg),
@@ -1570,13 +1581,16 @@ mod tests {
         );
     }
 
-    /// The named `allockind` / `alloc-family` constants hold their exact LLVM
+    /// The `allockind` kinds and `alloc-family` constants hold their exact LLVM
     /// spellings — a rename that silently diverged from the runtime's
     /// free-pairing tags would corrupt LLVM's alloc/free reasoning.
     #[test]
     fn allockind_and_family_constants_have_exact_spellings() {
-        assert_eq!(names::ALLOCKIND_UNINITIALIZED, "alloc,uninitialized");
-        assert_eq!(names::ALLOCKIND_ZEROED, "alloc,zeroed");
+        assert_eq!(
+            AllocFnKind::FRESH_UNINITIALIZED.spelling(),
+            "alloc,uninitialized"
+        );
+        assert_eq!(AllocFnKind::FRESH_ZEROED.spelling(), "alloc,zeroed");
         assert_eq!(names::ALLOC_FAMILY_MALLOC, "malloc");
         assert_eq!(names::ALLOC_FAMILY_AXLE_HUGE, "axle_huge");
         // `ALLOC_FAMILY_AXLE_SHARED` is intentionally NOT asserted: no
@@ -1588,8 +1602,8 @@ mod tests {
         for (name, set) in CATALOG {
             if let Some(k) = set.allockind {
                 assert!(
-                    k == names::ALLOCKIND_UNINITIALIZED || k == names::ALLOCKIND_ZEROED,
-                    "{name}: unknown allockind spelling {k:?}"
+                    k == AllocFnKind::FRESH_UNINITIALIZED || k == AllocFnKind::FRESH_ZEROED,
+                    "{name}: unknown allockind {k:?}"
                 );
             }
         }
@@ -1848,6 +1862,7 @@ mod tests {
             sym::CORO_CREATE,
             sym::STRING_CONCAT_N,
             sym::STRING_CLONE,
+            sym::STRING_POOL_FREE,
             stdlib_text::STRING_CONCAT_MANGLED,
             stdlib_text::STRING_REPEAT_MANGLED,
             stdlib_text::TXT_FORMAT_DECIMAL_MANGLED,
@@ -1961,16 +1976,11 @@ mod tests {
                 fn_attrs: vec![AttrKind::Nounwind, AttrKind::Nofree, AttrKind::Willreturn],
                 memory: memory_effect::memory_effect_spec(MemoryEffect::InaccessibleMem),
                 allocsize: Some(AllocSizePlan::bytes(0)),
-                strings: vec![
-                    (
-                        names::FN_ALLOCKIND.to_string(),
-                        names::ALLOCKIND_UNINITIALIZED.to_string()
-                    ),
-                    (
-                        names::FN_ALLOC_FAMILY.to_string(),
-                        names::ALLOC_FAMILY_MALLOC.to_string()
-                    ),
-                ],
+                alloc_kind: Some(AllocFnKind::FRESH_UNINITIALIZED),
+                strings: vec![(
+                    names::FN_ALLOC_FAMILY.to_string(),
+                    names::ALLOC_FAMILY_MALLOC.to_string()
+                )],
                 ret: ReturnAttrPlan {
                     attrs: vec![AttrKind::Noalias],
                     dereferenceable: None,
@@ -2106,6 +2116,36 @@ mod tests {
         );
     }
 
+    /// The release the folded `axle_string_free` leaf calls arrives as rustc's
+    /// bare declaration; after the restamp it is bounded to its argument and the
+    /// recycler's state, and still may free. Without the row it carries no
+    /// `memory(…)` at all, which LLVM reads as a clobber of every global.
+    #[test]
+    fn test_restamp_folded_bounds_the_string_pool_release() {
+        let ctx = Context::new();
+        let module = ctx.open_module("t");
+        let ptr = ctx.types().pointer();
+        let i64_ty = ctx.types().int(IntBits::B64);
+        module.declare_function(
+            sym::STRING_POOL_FREE,
+            FnParams::new()
+                .and(ptr)
+                .and(i64_ty)
+                .fn_type_void(ctx.types()),
+            None,
+        );
+        restamp_folded(ctx.types(), &module).expect("a catalogued declaration restamps");
+        let ir = module.ir_text();
+        assert!(
+            ir.contains("memory(argmem: readwrite, inaccessiblemem: readwrite)"),
+            "the release must be bounded to its argument and the recycler; got:\n{ir}"
+        );
+        assert!(
+            !ir.contains("nofree"),
+            "the release hands blocks back to the allocator; got:\n{ir}"
+        );
+    }
+
     /// Stamping `MALLOC` through `apply` emits the full allocator model — the
     /// contrast that proves the `SHARED_ALLOC` absence above is a deliberate
     /// difference, not a broken stamping path.
@@ -2123,8 +2163,12 @@ mod tests {
         assert!(ir.contains("noalias"), "malloc is noalias; got:\n{ir}");
         assert!(ir.contains("allocsize(0)"), "malloc size arg 0; got:\n{ir}");
         assert!(
-            ir.contains("\"allockind\"=\"alloc,uninitialized\""),
+            ir.contains("allockind(\"alloc,uninitialized\")"),
             "malloc allockind; got:\n{ir}"
+        );
+        assert!(
+            !ir.contains("\"allockind\"="),
+            "allockind is LLVM's integer attribute, not a string one; got:\n{ir}"
         );
         assert!(
             ir.contains("\"alloc-family\"=\"malloc\""),
