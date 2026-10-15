@@ -374,10 +374,10 @@ src/
     fields.rs                                294
     mod.rs                                   131
     subject.rs                               105
-  expr/                                     4653  (17 fichiers)
+  expr/                                     4656  (17 fichiers)
     access_bytes.rs                          143
     arg_mem.rs                               155
-    call_effect.rs                           177
+    call_effect.rs                           180
     call_target.rs                           178
     closure.rs                               148
     effect.rs                                143
@@ -394,12 +394,12 @@ src/
     writes.rs                                155
   naming/                                    133  (1 fichiers)
     handles.rs                               133
-  program/                                  5678  (28 fichiers)
+  program/                                  5725  (28 fichiers)
     analyses_run.rs                          141
     error_mask.rs                            205
     fingerprint.rs                           398
     invariants.rs                            172
-    mod.rs                                   967
+    mod.rs                                  1014
     facts/                                   169  (3 fichiers)
       class_facts.rs                         106
       class_invariant.rs                      54
@@ -481,12 +481,12 @@ src/
     render.rs                                 62
     tier.rs                                  230
     tuple.rs                                 181
-  verdict/                                  1089  (11 fichiers)
+  verdict/                                  1095  (11 fichiers)
     abi.rs                                   344
     arith.rs                                  33
     class.rs                                 228
     ctor.rs                                   46
-    div.rs                                   117
+    div.rs                                   123
     escape.rs                                 60
     last_drop.rs                              31
     mod.rs                                    69
