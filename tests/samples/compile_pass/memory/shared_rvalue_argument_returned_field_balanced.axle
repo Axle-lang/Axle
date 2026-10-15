@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 7
+// ALLOC_BALANCED
+// A `Shared<T>` rvalue handed to a function whose result is a read of its
+// argument is named, and its count is given back after the value is read.
+//
+// The result is returned straight out of the statement that names the
+// temporary, so the release must be filed behind the read; the balanced marker
+// reads a release filed too early or never.
+class Crate {
+    pub(file) id : i32;
+
+    constructor() {
+        self.id = 7;
+    }
+}
+
+fn makeCrate() : Shared<Crate> {
+    return new shared Crate();
+}
+
+fn getId(b : Shared<Crate>) : i32 {
+    return b.id;
+}
+
+fn main() : i32 {
+    return getId(makeCrate());
+}

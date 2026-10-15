@@ -44,9 +44,10 @@ use promote::ArenaPromoter;
 /// scopes, …).
 pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &OwnershipFacts) {
     let teardown = collect_teardown(program);
+    // Lambdas are skipped: their bodies run in a captured-environment frame, so
+    // promoting inside one waits on the capture analysis.
     let HirProgram {
         functions,
-        lambdas,
         stdlib_handle_classes,
         ..
     } = program;
@@ -58,11 +59,6 @@ pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &Owners
         let frame = collect_frame_escape(&f.body, facts);
         ArenaPromoter::new(frame, &teardown, stdlib_handle_classes).visit_block(&mut f.body);
     }
-    // Lambdas are intentionally skipped: they execute in a captured-
-    // environment frame, and arena promotion inside their bodies is
-    // gated on the closure / capture analysis. Touching `lambdas` here
-    // would be a no-op — the loop is omitted entirely.
-    let _ = lambdas;
 }
 
 #[cfg(test)]

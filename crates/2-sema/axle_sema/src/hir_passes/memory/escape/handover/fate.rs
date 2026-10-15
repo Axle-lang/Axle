@@ -22,7 +22,6 @@ use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::alias::peel_transparent;
 
-use super::last_use::peel_casts;
 use crate::hir_analyses::memory::launch_result::{
     self, result_may_borrow_arguments, AwaitedValues, ReleaseShapes, ResultProofs,
 };
@@ -213,7 +212,7 @@ impl FateTables<'_> {
 /// through nothing but casts.
 fn names_a_binding(arg: &HirExpr) -> bool {
     matches!(
-        peel_casts(arg).kind,
+        arg.peel_casts().kind,
         HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr
     )
 }

@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 5
+// ALLOC_BALANCED
+// A `Shared<T>` returned by a call and used only as a method receiver is
+// released.
+//
+// `make()` hands the caller a count, and the receiver of `getVox` is that
+// handle seen as its payload: nothing binds the handle, so no scope exit gave
+// the count back, `Store`'s destructor never ran and the buffer its constructor
+// allocated was never freed. Naming the handle under the receiver's cast files
+// the release against it.
+//
+// The balanced marker is how the defect is read: the exit code is 5 either way,
+// and only a leak of `vox` separates the two.
+
+class Store {
+    vox : i32[];
+
+    constructor() {
+        self.vox = malloc<i32>(8);
+        self.vox[1] = 5;
+    }
+
+    pub fn getVox(self, i : i32) : i32 {
+        return self.vox[i];
+    }
+}
+
+fn make() : Shared<Store> {
+    return new shared Store();
+}
+
+fn main() : i32 {
+    return make().getVox(1);
+}

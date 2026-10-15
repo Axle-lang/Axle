@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// Every object a reassigned local ever held has its destructor run once.
+//
+// `prev` is declared with one `Tracker` and overwritten by three more from a
+// loop it outlives, so the stores cannot sit on the stack. The declaration value
+// shares the slot and so shares the tier: all four live in the arena, register
+// their own finalizer, and run it in `run`'s rewind. A declaration value left on
+// the stack beside arena stores is released by nobody and the counter reads
+// three per call.
+//
+// The counter, not the printed order, is the witness: two calls of four
+// constructions each owe eight destructors.
+
+class Counter {
+    pub(file) hits : i64;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Tracker {
+    pub(file) id : i64;
+    pub(file) c : Shared<Counter>;
+
+    constructor(v : i64, ctr : Shared<Counter>) {
+        self.id = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn run(n : i64, ctr : Shared<Counter>) : i64 {
+    let mut prev : Tracker = new Tracker(10, ctr);
+    let mut acc : i64 = 0;
+    let mut i : i64 = 1;
+    while (i <= n) {
+        acc = acc + prev.id;
+        prev = new Tracker(10 + i, ctr);
+        i = i + 1;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = new shared Counter();
+    let first : i64 = run(3, ctr);
+    let second : i64 = run(3, ctr);
+    if (first != 33) { return 1; }
+    if (second != 33) { return 3; }
+    if (ctr.hits != 8) { return 2; }
+    return 0;
+}
