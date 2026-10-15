@@ -33,7 +33,7 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_hir::{HirBlock, HirElse, HirStmtKind, LocalId, ParamId};
+use axle_hir::{HirBlock, HirElse, HirNodeId, HirStmtKind, LocalId, ParamId};
 
 use axle_sema_kernel::graph::build::{
     BuiltCfg, Frontier, Jump, LoopOpening, LoopPlan, Shape, StructuredBuilder,
@@ -56,6 +56,9 @@ pub(super) struct Pending {
     pub(super) off: i128,
     /// Whether the access still carries a runtime guard.
     pub(super) checked: bool,
+    /// The receiver's HIR node id, carried so the recorded access can anchor a
+    /// journal verdict at a node a query reaches.
+    pub(super) node_id: HirNodeId,
 }
 
 impl Pending {
@@ -67,6 +70,7 @@ impl Pending {
             off: self.off,
             checked: self.checked,
             node,
+            node_id: self.node_id,
         }
     }
 }
@@ -161,6 +165,13 @@ impl<'a> Scan<'a> {
     /// builder refused a shape — either way no elision may be attempted.
     pub(super) fn bailed(&self) -> bool {
         self.bailed
+    }
+
+    /// `true` when the Build walk reached at least one index access before it
+    /// stopped. A bailed body with none had no guard this pass could ever have
+    /// elided, so reporting its refusal would name a premise nobody lacked.
+    pub(super) fn saw_access(&self) -> bool {
+        self.access_ix > 0
     }
 
     /// The CFG predecessor lists assembled in Build mode. Every id in them is
