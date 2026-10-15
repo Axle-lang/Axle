@@ -148,8 +148,11 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         }
 
         HirExprKind::Assign(a) => {
-            let v = eval(ctx, env, &mut a.value, stamp);
+            // The place first: codegen resolves a store's target, and runs its
+            // guard, before evaluating the value — so an index the value writes
+            // is sized from the value it holds at the guard, not after it.
             stamp_lvalue(ctx, env, &mut a.target, stamp);
+            let v = eval(ctx, env, &mut a.value, stamp);
             if let HirLValue::Local(id) = &a.target {
                 env_set(env, ctx, *id, v);
             }
@@ -157,8 +160,9 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         }
 
         HirExprKind::Compound(c) => {
-            let rv = eval(ctx, env, &mut c.value, stamp);
+            // Place before value, as for `Assign` above.
             stamp_lvalue(ctx, env, &mut c.target, stamp);
+            let rv = eval(ctx, env, &mut c.value, stamp);
             if let HirLValue::Local(id) = &c.target {
                 let cur = env_get(env, ctx, *id);
                 let next = match c.op {
