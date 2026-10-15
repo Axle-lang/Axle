@@ -16,8 +16,28 @@ use axle_codegen_kernel::ir::{Pointer, Value};
 use super::{cached_struct_field_gep, compute_index_gep, GepPlan};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
-use crate::hir_codegen::{slot, HeapPtrSlot, ProgramCodegen};
+use crate::hir_codegen::{read, slot, HeapPtrSlot, ProgramCodegen};
 use crate::labels;
+
+/// The base pointer a field **read** takes off `receiver`.
+///
+/// A struct stored inline in an array (`arr[i].f`, `arr[i].inner.f`) is addressed
+/// in the array's own storage through [`place_base_ptr`]: lowering it as a value
+/// would load the whole element and spill it just to read one member out of the
+/// copy. Every other receiver takes the read fallback — lower it, then
+/// pointer-or-spill — because only an array or pointer receiver can be addressed
+/// as an index place, and a class element is a pointer the value path loads.
+pub(in crate::hir_codegen) fn field_read_base_ptr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    tmp_label: &str,
+) -> Result<Pointer<'ctx>, CodegenError> {
+    if read::place::is_inline_struct_element(cg, receiver) {
+        return place_base_ptr(cg, receiver, tmp_label);
+    }
+    let value = cg.lower_expr(receiver)?;
+    cg.as_ptr_or_spill(value, tmp_label)
+}
 
 /// Obtain the LLVM pointer that addresses `receiver`'s backing
 /// storage. For `HirExprKind::Local` / `Param` we read the alloca

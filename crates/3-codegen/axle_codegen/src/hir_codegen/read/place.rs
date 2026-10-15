@@ -12,7 +12,7 @@
 //! dispatcher stays a routing table and the lowerer that acts on the answer is
 //! the one that asks the question.
 
-use axle_hir::{HirExpr, HirExprKind, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirType, TypeId};
 
 use super::class;
 use crate::hir_codegen::ProgramCodegen;
@@ -32,4 +32,25 @@ pub(in crate::hir_codegen) fn inlined_field(
         HirExprKind::Field(f) => class::inlined_child(cg, f.origin, f.index),
         _ => None,
     }
+}
+
+/// Whether `expr` names a struct **stored inline in an array element**:
+/// `arr[i]` itself, or a struct-typed field chain rooted at one.
+///
+/// A field read takes the place path only for such a receiver — addressing the
+/// element in the array's own storage rather than loading it whole and
+/// spilling a copy to read one member. Every level above the index must answer
+/// `struct` from the type table: a class there is a pointer, and the value path
+/// is the one that loads a pointer before addressing through it.
+pub(in crate::hir_codegen) fn is_inline_struct_element(
+    cg: &ProgramCodegen<'_, '_>,
+    expr: &HirExpr,
+) -> bool {
+    let is_struct = matches!(&expr.ty, HirType::User(id) if cg.hir.is_struct_type(*id));
+    is_struct
+        && match &expr.kind {
+            HirExprKind::Index(_) => true,
+            HirExprKind::Field(f) => is_inline_struct_element(cg, &f.receiver),
+            _ => false,
+        }
 }
