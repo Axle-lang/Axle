@@ -468,7 +468,13 @@ mod tests {
         let fid = p.push_function(axle_hir::HirFunction {
             id: FunctionId::new(0),
             name: "main".into(),
-            body: HirBlock::new(vec![HirStmt::new(HirStmtKind::Expression(dec_expr(7, node)), sp())], sp()),
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Expression(dec_expr(7, node)),
+                    sp(),
+                )],
+                sp(),
+            ),
             span: sp(),
             ..Default::default()
         });

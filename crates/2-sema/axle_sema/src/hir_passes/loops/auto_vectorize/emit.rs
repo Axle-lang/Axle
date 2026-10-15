@@ -277,7 +277,9 @@ impl Vectorizer<'_> {
             None => {
                 self.locals.pop();
                 self.next_local -= 1;
-                return Err(shape_refusal("the right-hand side is not a same-index rebuild"));
+                return Err(shape_refusal(
+                    "the right-hand side is not a same-index rebuild",
+                ));
             }
         };
 

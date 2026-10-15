@@ -356,7 +356,9 @@ impl Vectorizer<'_> {
             }
         };
         let HirExprKind::RangeBinary(range) = &iterable.kind else {
-            return Err(shape_refusal("the loop iterates something other than a range"));
+            return Err(shape_refusal(
+                "the loop iterates something other than a range",
+            ));
         };
         if !is_pure_bound(&range.lo) || !is_pure_bound(&range.hi) {
             return Err(shape_refusal(
@@ -375,7 +377,9 @@ impl Vectorizer<'_> {
             ..
         } = &assign.target
         else {
-            return Err(shape_refusal("the assignment target is not an indexed buffer"));
+            return Err(shape_refusal(
+                "the assignment target is not an indexed buffer",
+            ));
         };
         if !is_local(idx, induction) {
             return Err(shape_refusal(
@@ -394,7 +398,9 @@ impl Vectorizer<'_> {
         let elem_ty = dst
             .ty
             .peel_indexable()
-            .ok_or(shape_refusal("the destination's element type could not be read"))?
+            .ok_or(shape_refusal(
+                "the destination's element type could not be read",
+            ))?
             .clone();
         let elem = VectorElem::from_hir_type(&elem_ty)
             .ok_or(shape_refusal("the element type has no vector lane form"))?;
@@ -421,7 +427,9 @@ impl Vectorizer<'_> {
         };
         let build = self
             .build_vec(&assign.value, &check_ctx)
-            .ok_or(shape_refusal("the right-hand side is not a same-index rebuild"))?;
+            .ok_or(shape_refusal(
+                "the right-hand side is not a same-index rebuild",
+            ))?;
         let mut buffers = build.buffers;
         buffers.push(IndexedBuffer {
             receiver: dst,

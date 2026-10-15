@@ -43,7 +43,8 @@ fn test_unproven_copy_is_a_memcpy_behind_its_range_check() {
         body.join("\n")
     );
     assert!(
-        body.iter().any(|l| l.contains(&format!("@{}", symbol::PANIC_OOB))),
+        body.iter()
+            .any(|l| l.contains(&format!("@{}", symbol::PANIC_OOB))),
         "the check stops the program the way the loop's guard did"
     );
 }

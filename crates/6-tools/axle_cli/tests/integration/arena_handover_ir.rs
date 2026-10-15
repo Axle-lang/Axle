@@ -81,9 +81,8 @@ fn test_the_handover_moves_every_word_of_the_live_context() {
     let load = function_body(&ir, program_symbol::ARENA_OPS_LOAD);
     for (global, ty) in WORDS {
         assert!(
-            save.lines()
-                .any(|l| l.contains("arena.ops.save")
-                    && l.contains(&format!("load {ty}, ptr @{global}"))),
+            save.lines().any(|l| l.contains("arena.ops.save")
+                && l.contains(&format!("load {ty}, ptr @{global}"))),
             "the save must read `{global}` as `{ty}`:\n{save}"
         );
         assert!(

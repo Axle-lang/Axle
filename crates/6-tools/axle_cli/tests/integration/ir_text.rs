@@ -10,8 +10,8 @@
 use axle_codegen::{labels, OptLevel};
 use axle_common::abi::symbol;
 
-use crate::ir_counts::{self, IrCounts};
 use super::support::{ir_at, raw_ir};
+use crate::ir_counts::{self, IrCounts};
 
 /// Whether one IR line **is** a post-call failure check: the probe of the
 /// runtime slot, or the test of the tag a callee that carries its failure

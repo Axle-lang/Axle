@@ -89,7 +89,9 @@ impl Vectorizer<'_> {
             }
         };
         let HirExprKind::RangeBinary(range) = &iterable.kind else {
-            return Err(shape_refusal("the loop iterates something other than a range"));
+            return Err(shape_refusal(
+                "the loop iterates something other than a range",
+            ));
         };
         if !is_pure_bound(&range.lo) || !is_pure_bound(&range.hi) {
             return Err(shape_refusal(
@@ -113,7 +115,9 @@ impl Vectorizer<'_> {
         // integers unconditionally, legal for floats only under the
         // enclosing function's own `FpMode::Fast` opt-in.
         let HirExprKind::ArithBinary(add) = &assign.value.kind else {
-            return Err(shape_refusal("the assignment's value is not an arithmetic operation"));
+            return Err(shape_refusal(
+                "the assignment's value is not an arithmetic operation",
+            ));
         };
         if !matches!(add.op, ArithOp::Add) {
             return Err(shape_refusal("the accumulator operator is not `+`"));

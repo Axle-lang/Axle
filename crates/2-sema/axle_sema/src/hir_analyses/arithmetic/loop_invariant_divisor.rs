@@ -321,7 +321,8 @@ mod tests {
         for f in &p.functions {
             probe.visit_block(&f.body);
         }
-        probe.found
+        probe
+            .found
             .expect("the fixture division is reachable from the body")
     }
 

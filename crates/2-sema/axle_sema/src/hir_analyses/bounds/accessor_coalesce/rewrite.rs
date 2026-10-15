@@ -173,7 +173,8 @@ impl Rewrite<'_> {
                 "the call carries no actual at the accessor's index position",
             );
         };
-        let Some(opened) = read.open(&call.args, self.lower_bound(index), expr.span, self.ids) else {
+        let Some(opened) = read.open(&call.args, self.lower_bound(index), expr.span, self.ids)
+        else {
             return refuse(
                 node,
                 Blocker::AccessorGuardNotTheExpectedShape,
