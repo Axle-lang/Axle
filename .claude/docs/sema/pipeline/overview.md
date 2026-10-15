@@ -160,7 +160,9 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    → ptr_offset → slot_class                                │
 ├────────────────────────────────────────────────────────────┤
 │ 5. Analyses (hir_analyses::run_all over the                │
-│    hir_analyses/schedule.rs table), in this order          │
+│    hir_analyses/schedule.rs table; row type in             │
+│    schedule_row.rs), in this order                         │
+│    error_numbering                                         │
 │    may_throw · tail_call · call_effects · purity           │
 │    termination · cold_fn · arena_usage · nofree · ctor_init│
 │    zero_init · loop_shape · alloc_routing · loop_arena_scope│
@@ -169,6 +171,9 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    scalar_signedness · div_guard · range · bounds_dom      │
 │    bounds_redundancy · template_body · realloc_idiom       │
 │    relational · accessor_shape · fault_lower               │
+│    accessor_coalesce                                       │
+│    may_throw_post_fault                                     │
+│    call_effects_post_fault                                 │
 │    positive_range · float_divisor · loop_invariant_divisor │
 │    main_signature · tail_expr · param_abi_attrs            │
 │    param_ref_attrs · load_abi_attrs                        │
@@ -179,6 +184,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    intrinsic_lowering · atomic_lowering · join_release     │
 │    thread_result_release · address_taken · nonneg_params   │
 │    malloc_check_downgrade · assume_utility · access_bytes  │
+│    monitor_exclusion                                       │
 │    hash_key_usage                                          │
 ├────────────────────────────────────────────────────────────┤
 │ 6. Debug invariants (assert_invariants, debug builds only) │
@@ -293,7 +299,7 @@ here with `exception_check`, the one check whose position depends on one of
 them:
 
 - `param_rc_convention` `requires: ["ownership"]`: runs **after** `ownership::check` has settled the moves it reads (own vs borrow, escape shapes) and **before** `refcount_balance`, stamping each `Shared<T>` parameter's refcount calling convention (`Consumes` default / proven `Borrows`) so the balancer can skip the co-ownership inc of a `Borrows` slot.
-- `own_arg_temps` `requires: ["ownership"]`: binds an owned rvalue argument to a local, so the release machinery — which recognises every provenance of sole ownership in *initialiser* position, against a local — can reach a value that would otherwise never become one. Decides nothing about ownership itself: after `ownership`, whose move discipline the hoisted binding is then read under, and before `drop_insertion`, whose vocabulary it widens.
+- `own_arg_temps` `requires: ["ownership"]`: binds an owned rvalue argument to a local, so the release machinery — which recognises every provenance of sole ownership in *initialiser* position, against a local — can reach a value that would otherwise never become one — including the `Shared<T>` handle under a method receiver's payload cast (`make().getVox(1)`), which is named so its count is given back. Decides nothing about ownership itself: after `ownership`, whose move discipline the hoisted binding is then read under, and before `drop_insertion`, whose vocabulary it widens.
 - `local_nullability` `requires: ["ownership"]`: stamps `HirLocal::nullability`, so a local bound from a zeroed `Shared<T>` slot stays `MaybeNull`. **Before** `refcount_balance` and `drop_insertion`, whose inc and dec of one binding must carry the same null guard.
 - `refcount_balance` `requires: ["param_rc_convention", "local_nullability"]`: runs **after** the convention and nullability stamps and **before** `drop_insertion` (so it sees the balanced `RefcountInc` / `RefcountDec` pairs).
 - `drop_insertion` `requires: ["refcount_balance"]`: emits the per-scope cleanup at every exit edge, and releases the value an owned single-owner field store displaces on the same per-function ledger — refcounted slots left to `refcount_balance`, each displaced value and each final value released once. It is the one transform that also pushes errors.

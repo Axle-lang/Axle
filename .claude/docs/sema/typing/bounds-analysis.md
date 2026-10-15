@@ -45,9 +45,9 @@ runs towards *emitting* a check, never towards dropping one.
 | Tier | Pass | Proves | Reasons over |
 |---|---|---|---|
 | 0 | `bounds::infer` / `propagate` (lowering) | `0 ≤ idx < N` against the live `BoundsScope` | constants and the enclosing scope |
-| 1 | `hir_analyses::range` | an interval containing the index | forward interval analysis with loop widening |
-| 2 | `hir_analyses::bounds_dom` | an identical guard already dominates | the kernel dominator tree |
-| 3 | `hir_analyses::bounds_redundancy` | an earlier dominating access on the same base already covers a narrower offset | the kernel dominator tree |
+| 1 | `hir_analyses::range` | an interval containing the index | forward interval analysis with loop widening; a cell read from a sealed table (one only its own name can write) carries the join of its writers, so `count[table[i]]` elides when every stored value fits `count` |
+| 2 | `hir_analyses::bounds_dom` | an identical guard already ran on every path to the access | a region walk threading a `(base, index)` signature set as a `ScopeStack` branch bracket — no CFG is built |
+| 3 | `hir_analyses::bounds_redundancy` | an earlier dominating access on the same base already covers a narrower offset | a real dominator tree over the CFG (`DomTree::from_preds`) |
 | 4 | `hir_analyses::relational` | a difference-relation chain between variables | the kernel difference-bound domain |
 | 5 | `hir_analyses::loop_bounds_hoist` | one preheader precheck per access group replaces the per-iteration guards — any index affine in the nest's counters, cursors and derived locals | the loop structure |
 
@@ -93,13 +93,17 @@ names a binding (`Local` / `Param`) and nothing else. That is deliberate, and
 sound on today's facts rather than on principle: what those two hand out is one
 element's or one field's real address, and no fact reachable here is stated about
 either. The scope keys lengths on bindings; `range::eval` answers
-`Interval::top()` for every `Index` read, so it holds no interval an element store
-could falsify; and `bounds_dom`'s signature has no element leaf (`Base` and `Idx`
+`Interval::top()` for every `Index` read except one from a **sealed table**, whose
+cells hold the join of their writers (`sealed_tables`, see
+[`../analyses/value-range/range.md`](../analyses/value-range/range.md#element-intervals-of-sealed-tables)).
+That fact is not a scope fact: it is a property of the whole function body, and
+`&arr[i]` is one of the occurrences that unseals the table, so the pointer cannot
+move a cell under it. `bounds_dom`'s signature has no element leaf (`Base` and `Idx`
 bottom out at `Local` / `Param` / literal), which is also why its
 `target_invalidates` lets an element store through. A fact keyed on an element or
-a field *value* — an interval for `arr[i]`, a length read out of a field — makes
-this a hole the moment it lands, and closing it means giving `place_key_of` a key
-for that shape, never adding a case at the store.
+a field *value* **in the scope** — an interval for `arr[i]`, a length read out of a
+field — makes this a hole the moment it lands, and closing it means giving
+`place_key_of` a key for that shape, never adding a case at the store.
 
 Both readers are the same range: bounds-check elision, and the narrowing-cast
 refusal in `hir_builder::expr::coerce::type_ops` — which is why widening the
@@ -319,7 +323,10 @@ pins the inner level of a body that can be left early.
 **Relational (`relational`).** A forward *must*-dataflow over the kernel
 difference-bound domain composes cross-variable guards that a per-value interval
 cannot: `i < n` and `n ≤ a.length` compose to `i < a.length` on a
-runtime-length `a`.
+runtime-length `a`. A guarded access that falls through its trap is itself a
+source of that premise: after `a[n] = v`, `n < a.length` holds for the rest of
+the path (see "Access-established bounds" in
+[`../analyses/relational/dataflow.md`](../analyses/relational/dataflow.md)).
 
 It also runs a two-stage class-invariant engine for the SwissTable hot loop
 (`self.keys[h & self.mask]`). *Inference* reads the field-to-field relations a

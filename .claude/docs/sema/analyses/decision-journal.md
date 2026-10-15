@@ -54,7 +54,7 @@ does around the analysis, the only phase that files.
 ## Two tiers, and why neither subsumes the other
 
 Instrumenting a pass costs a hook at each decision point, so it will always
-cover the passes someone bothered to instrument. Twenty-four sites carry hooks,
+cover the passes someone bothered to instrument. Twenty-five sites carry hooks,
 picked by what a silent refusal costs rather than by where the code was easy:
 `escape_promote` (stack or heap — the flagship question of a language with no
 GC), `range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source`,
@@ -63,7 +63,8 @@ GC), `range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source`,
 `trip_count`, `auto_vectorize`, `div_guard`, `alloc_routing`, `assume_utility`,
 `inline_decision`, `relational/dataflow/width_stamp`, `param_abi_attrs`,
 `field_len`, `factory_inline`, `upsert_idiom`, `gather_prefetch`,
-`self_tail_call`, and the observer's own `pass/watch`.
+`self_tail_call`, `accessor_coalesce` (the `??` it opens and the premise that
+refused each other one), and the observer's own `pass/watch`.
 
 The other tier costs nothing per pass: `PassObserver` (`axle_sema_kernel::pass`)
 sits on the loops that drive the schedules — the analyses
@@ -90,7 +91,7 @@ claim about the same thing, and the second one is the one that goes stale.
 | | coverage | answers |
 |---|---|---|
 | `PassObserver` | every scheduled pass, by construction | *which pass stopped touching my program* |
-| per-pass hooks | the twenty-four listed above | *which premise was missing* |
+| per-pass hooks | the twenty-five listed above | *which premise was missing* |
 
 The first localises and is total; the second repairs and is deep. Reporting only
 the second leaves most of the schedule silent; reporting only the first says a

@@ -20,6 +20,7 @@ anything; codegen reads a field and either emits the guard or does not.
 | [`value-range/interval-domain.md`](value-range/interval-domain.md) | the kernel lattice, transfer functions, index fitness, divisor predicates |
 | [`value-range/div-guard.md`](value-range/div-guard.md) | signed `div`/`mod` UB guard elision (literal divisors + interval-backed variable divisors via `positive_range`) |
 | [`value-range/bounds-dom.md`](value-range/bounds-dom.md) | dominance-based identical-guard elision; proves the guard already ran, not what the value is |
+| [`value-range/bounds-redundancy.md`](value-range/bounds-redundancy.md) | dominance + affine-coverage elision: an earlier, wider-offset guard on the same array base covers a narrower one (the stencil / sweep shape) |
 
 ---
 
@@ -61,8 +62,10 @@ variable divisors `div_guard` refused.
   Where `range` proves an index in bounds at compile time, this pass proves
   it *loop-invariant*: a runtime bound `n` unrelated to `arr.length` cannot
   be folded away, but `n <= length` checked once covers every `i < n`. It
-  is the one path that elides a **runtime-length `T[]`** under a runtime
-  bound. Sound only when: `i >= 0` (literal-`>= 0` init/range start) and `i`
+  reaches a **runtime-length `T[]`** whose index is affine in a counted loop's
+  counters, by hoisting one preheader precheck — a shape neither the
+  lowering-time symbolic length bound, `bounds_redundancy` nor `relational`
+  reaches. Sound only when: `i >= 0` (literal-`>= 0` init/range start) and `i`
   moves up by a positive-literal step exactly once as the loop's last act;
   the bound is loop-invariant (a body that reassigns it re-guards); the body
   is call-free (pure builtins exempt); and the array is never reassigned /

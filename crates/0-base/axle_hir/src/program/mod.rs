@@ -313,11 +313,20 @@ pub struct HirProgram {
     /// and a `Div` / `Mod` operand
     /// (codegen picks `urem` / `udiv` when *both* operands are listed — the
     /// signedness choice only needs the entry to exist, not its bounds).
-    /// Sema's `hir_analyses::range` is the sole writer; an empty map (the
-    /// default, and what an un-run pass leaves) keeps every guard and the
-    /// signed form — correct, just unoptimised. The lattice only ever
-    /// tightens what is recorded, never widens a stored bound past what was
-    /// proven.
+    ///
+    /// Two passes write it, each through its own door (CONV-040):
+    /// `hir_analyses::range` **replaces** it ([`Self::set_nonneg_values`]) with
+    /// the marks its intraprocedural interpretation proves, and
+    /// `hir_analyses::nonneg_params` **extends** it
+    /// ([`Self::extend_nonneg_values`]) with the interprocedural marks only that
+    /// pass can prove — a parameter bounded by its call sites, which the
+    /// intraprocedural pass reads as ⊤. The replace is the complete
+    /// intraprocedural answer on its own, so the extend must follow it: the
+    /// schedule keeps `range` before `nonneg_params`, and swapping the two would
+    /// let the replace wipe every interprocedural mark. An empty map (the
+    /// default, and what an un-run pass leaves) keeps every guard and the signed
+    /// form — correct, just unoptimised. The lattice only ever tightens what is
+    /// recorded, never widens a stored bound past what was proven.
     pub nonneg_values: HashMap<HirNodeId, Interval>,
 
     /// Per function, what its return value is proven to be **given** an interval
@@ -370,15 +379,28 @@ pub struct HirProgram {
     pub discharged_faults: HashSet<HirNodeId>,
 
     /// Per class, the field relations its own methods provably maintain — see
-    /// [`HirClassInvariant`]. What a container's internal `self.data[slot]` rests
-    /// on, and the most expensive thing the relational engine derives.
+    /// [`HirClassInvariant`]. The field-only projection of the relational
+    /// engine's verified invariants; deriving one is the most expensive thing it
+    /// does.
     ///
     /// `hir_analyses::relational::invariant` is the sole writer, and it publishes
-    /// only what its assume-guarantee fixpoint **verified**: an absent class
-    /// (the default, and what an un-run pass leaves) claims nothing, so a missing
-    /// entry costs an optimisation and never a bound. Unlike
-    /// [`HirFunction::accessor`] this survives monomorphisation — an edge names
-    /// field indices, and a generic class's instances share its field layout.
+    /// only what its assume-guarantee fixpoint **verified**: an absent class (the
+    /// default, and what an un-run pass leaves) claims nothing, so a missing
+    /// entry costs an optimisation and never a bound.
+    ///
+    /// Its one production reader is the pass-effect fingerprint
+    /// ([`hash_program`]) that `axle_sema::pass::watch` hashes per pass to back
+    /// the `--emit=decisions` journal's "did this pass change anything". The tier
+    /// that *consumes* the invariants to elide an access reads them in the
+    /// analysis's own term vocabulary, not this map, so the published projection
+    /// is not a second derivation for a consumer — it is what makes the
+    /// derivation's result observable to the journal, and dropping it would
+    /// report `relational` as inert on every program whose only change is a
+    /// published invariant.
+    ///
+    /// Unlike [`HirFunction::accessor`] it survives monomorphisation — an edge
+    /// names field indices, and a generic class's instances share its field
+    /// layout.
     pub class_invariants: HashMap<TypeId, Vec<HirClassInvariant>>,
 
     /// Per call site (`HirNodeId`), what the caller proves about the **actuals**,
@@ -869,6 +891,31 @@ impl HirProgram {
     /// whole-program solve's `¬P` discharges.
     pub fn set_discharged_faults(&mut self, discharged_faults: HashSet<HirNodeId>) {
         self.discharged_faults = discharged_faults;
+    }
+
+    /// Replace [`Self::nonneg_values`] with `range`'s intraprocedural marks — one
+    /// of the fact's two write doors (CONV-040), called by
+    /// `hir_analyses::range` alone.
+    ///
+    /// A replace, not a merge: `range` re-interprets every body from scratch, so
+    /// its map is the whole intraprocedural answer and must clear any earlier
+    /// round's. `hir_analyses::nonneg_params` then extends the result, and the
+    /// schedule keeps `range` before it so the extend lands on a complete base.
+    pub fn set_nonneg_values(&mut self, nonneg_values: HashMap<HirNodeId, Interval>) {
+        self.nonneg_values = nonneg_values;
+    }
+
+    /// Add `hir_analyses::nonneg_params`'s interprocedural marks to
+    /// [`Self::nonneg_values`] — the fact's other write door (CONV-040), called
+    /// by that pass alone.
+    ///
+    /// An extend, not a replace: the pass runs after `range` and proves marks
+    /// `range` could not (a parameter its visible call sites bound), so a replace
+    /// here would wipe every intraprocedural mark. Growth is monotone — a mark is
+    /// added only on proof — so a later tour unions into what an earlier one left
+    /// and never weakens it.
+    pub fn extend_nonneg_values(&mut self, marks: HashMap<HirNodeId, Interval>) {
+        self.nonneg_values.extend(marks);
     }
 
     /// Publish [`Self::class_invariants`] — the fact's one write door (CONV-040).

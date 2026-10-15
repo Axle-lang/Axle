@@ -27,7 +27,7 @@ itself dispatches the guard on, and the two sources it recognises make
 | Stamp | Guard codegen emits | Signature | So a proof covers |
 |---|---|---|---|
 | `Const(n)` | `icmp uge idx, n` | `(n, index)` | any receiver of the same constant length |
-| `Header` | `icmp uge idx, load(base - 8)` | `(base, index)` | the same base place only |
+| `Header` | `icmp uge idx, load(base + ARRAY_LEN_OFFSET)` | `(base, index)` | the same base place only |
 | `Unknown` | none | — | nothing; the access never participates |
 
 The `Const` row is the one that pays on real code, and it is not a new proof:

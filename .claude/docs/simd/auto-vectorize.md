@@ -144,7 +144,11 @@ stamps a `LoopUnrollDirective` on the loop ; codegen reads the variant
 at the latch and translates it to `!llvm.loop.*` metadata.
 
 - **Affine** + small body → vectorize.enable + unroll
-- **Nested** → outer unroll.disable + inner vectorize
+- **Nested** → a for-of over a small const range (`0..K`, `K` within
+  `SMALL_TRIP_MAX`) whose body holds an inner loop is stamped `unroll.disable`
+  on the **outer** loop; the inner loop is decided on its own shape by the same
+  pass (see
+  [`loops-and-calls.md`](../sema/analyses/lowering-stamps/loops-and-calls.md))
 - **Random access** (scattered indexed read) in a small, call-free body →
   `unroll.count` = `RANDOM_ACCESS_UNROLL_FACTOR`; a large body or one holding a
   call keeps the back end's default (see
