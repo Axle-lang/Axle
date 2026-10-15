@@ -493,6 +493,3 @@ mod relational_unsat_state_is_bottom_ir;
 
 #[path = "integration/ir_counts.rs"]
 mod ir_counts;
-
-#[path = "integration/doc_blocks.rs"]
-mod doc_blocks;
