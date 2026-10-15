@@ -1,0 +1,84 @@
+// EXPECTED_EXIT: 0
+// A pointer read back from a slot is not claimed to be 8-aligned unless the
+// allocator that produced it is known to place it so.
+//
+// `!align` on a load is a statement about the address the loaded pointer
+// *holds*. Three producers place an object at nothing more than its own ABI
+// alignment, and a class whose fields are all `i32` has an ABI alignment of 4:
+//
+//   - the arena bumps successive objects at their natural stride, so the second
+//     `Cell` below sits 4 bytes after the first;
+//   - an owned child folded into its parent is an interior address, reached
+//     here by passing `p.a` to a function that borrows it;
+//   - a promoted local lives in an alloca at the class alignment.
+//
+// The IR test beside this sample (`loaded_pointer_align_ir`) asserts none of
+// the loads here carries `!align`; the run half asserts the values read back
+// are the ones written, which a pointer read at the wrong width would not give.
+
+class Cell {
+    pub(file) count : i32;
+
+    constructor(c : i32) {
+        self.count = c;
+    }
+}
+
+class Wrap {
+    pub(file) value : i64;
+
+    constructor(v : i64) {
+        self.value = v;
+    }
+}
+
+class Pair {
+    pub(file) a : Wrap;
+    pub(file) b : Wrap;
+
+    constructor(v1 : i64, v2 : i64) {
+        self.a = new Wrap(v1);
+        self.b = new Wrap(v2);
+    }
+}
+
+// `prev` is republished each iteration and read back by the next, which keeps
+// every `Cell` out of the stack tier and in the arena.
+fn arena_sum(n : i32) : i32 {
+    let mut prev : Cell = new Cell(1);
+    let mut acc : i32 = 0;
+    let mut i : i32 = 1;
+    while (i <= n) {
+        acc = acc + prev.count;
+        prev = new Cell(1 + i);
+        i = i + 1;
+    }
+    return acc;
+}
+
+fn stack_read() : i32 {
+    let c : Cell = new Cell(7);
+    return c.count;
+}
+
+fn read_wrap(w : Wrap) : i64 {
+    return w.value;
+}
+
+fn main() : i32 {
+    // 1 + 2 + 3: the value each iteration read back through `prev`.
+    if (arena_sum(3) != 6) {
+        return 1;
+    }
+    if (stack_read() != 7) {
+        return 2;
+    }
+    let p : Pair = new Pair(10, 11);
+    if (read_wrap(p.a) != 10) {
+        return 3;
+    }
+    if (read_wrap(p.b) != 11) {
+        return 4;
+    }
+    return 0;
+}
