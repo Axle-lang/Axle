@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0001
+// A top-level unsigned constant one past its width's maximum is rejected at
+// sema (pass-1 pre-registration), like the signed `const g : i8 = 1000;`.
+const X : u8 = 256;
+
+fn main() : i32 {
+    return 0;
+}

@@ -22,6 +22,10 @@ fn ty_name(ty: &axle_hir::HirType) -> &'static str {
         HirType::I16 => "i16",
         HirType::I32 => "i32",
         HirType::I64 => "i64",
+        HirType::U8 => "u8",
+        HirType::U16 => "u16",
+        HirType::U32 => "u32",
+        HirType::U64 => "u64",
         HirType::F32 => "f32",
         HirType::F64 => "f64",
         HirType::Bool => "bool",
@@ -129,13 +133,16 @@ fn eval_const_expr(
             // `-<int literal>` folds to the negated value *before* the width check: the
             // AST shape of `-128` is `Neg(IntLiteral(128))`, so checking the operand `128`
             // would spuriously reject `i8 g = -128;` — 128 does not fit i8, the final -128
-            // does. Range-check the signed result; `i` is non-negative, so `-i` never overflows i64.
+            // does. Range-check the signed result; a literal is non-negative, so `-i` never
+            // overflows the i128 it is held in.
             if let ExpressionKind::IntLiteral(i) = &operand.kind {
                 return eval_int_literal(ctx, name, declared, -*i, span);
             }
             let (ty, val) = eval_const_expr(ctx, name, declared, operand, span);
             match val {
-                CV::Int(i) => (ty, CV::Int(-i)),
+                // A nested negation folds to a value, not an operand literal: `-(-128)` is
+                // 128, outside `i8`, and meets the same width check the folded literal does.
+                CV::Int(i) => negate_checked(ctx, ty, i, span),
                 CV::Float(f) => (ty, CV::Float(-f)),
                 other => {
                     ctx.err(SemanticError::global_requires_const_initializer(name, span));
@@ -152,10 +159,28 @@ fn eval_const_expr(
     }
 }
 
+/// Negate a folded integer constant of type `ty`, range-checking the result.
+/// The one value negation cannot represent (`i128::MIN`) is an overflow like any
+/// other, reported against the operand.
+fn negate_checked(
+    ctx: &mut LowerCtx,
+    ty: axle_hir::HirType,
+    value: i128,
+    span: Span,
+) -> (axle_hir::HirType, axle_hir::HirConstValue) {
+    match value.checked_neg() {
+        Some(negated) => checked_int(ctx, &ty, negated, span),
+        None => {
+            ctx.err(SemanticError::const_int_overflow(value, ty_name(&ty), span));
+            (ty, HirConstValue::Int(value))
+        }
+    }
+}
+
 /// Resolve a (sign-folded) integer literal against the declared type,
 /// range-checking sized-integer targets. A global whose value overflows
-/// its declared width (`i8 g = 1000;`) now fails at compile time with the
-/// same E0001 the local `let x : i8 = 1000;` path already raises, instead
+/// its declared width (`i8 g = 1000;`) fails at compile time with the
+/// same E0001 the local `let x : i8 = 1000;` path raises, instead
 /// of truncating silently in codegen.
 fn eval_int_literal(
     ctx: &mut LowerCtx,
@@ -167,7 +192,9 @@ fn eval_int_literal(
     use axle_hir::{HirConstValue as CV, HirType as T};
     match declared {
         None | Some(T::I32) => checked_int(ctx, &T::I32, value, span),
-        Some(t @ (T::I8 | T::I16 | T::I64)) => checked_int(ctx, t, value, span),
+        Some(t @ (T::I8 | T::I16 | T::I64 | T::U8 | T::U16 | T::U32 | T::U64)) => {
+            checked_int(ctx, t, value, span)
+        }
         Some(t @ (T::F32 | T::F64)) => (t.clone(), CV::Float(value as f64)),
         Some(t) => mismatch(ctx, name, t, "integer", span, CV::Int(value)),
     }
@@ -304,6 +331,75 @@ mod tests {
             "i8 g = -128 is in range and must not error; got {:#?}",
             ctx.errors
         );
+    }
+
+    fn negate(operand: Expression) -> Expression {
+        Expression::new(
+            ExpressionKind::Unary {
+                op: UnaryOp::Negate,
+                operand: Box::new(operand),
+            },
+            sp(),
+            NodeId::new(0),
+        )
+    }
+
+    /// `i8 g = -(-128);` is 128: the double negation meets the width check the
+    /// single one does.
+    #[test]
+    fn test_eval_const_expr_double_negation_of_i8_min_overflows() {
+        let mut ctx = LowerCtx::new();
+        let double = negate(negate(int_lit(128)));
+        let _ = eval_const_expr(&mut ctx, "g", Some(&T::I8), &double, sp());
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0001),
+            "i8 g = -(-128) must overflow; got {:#?}",
+            ctx.errors
+        );
+    }
+
+    /// The negation of an in-range nested value stays in range for every
+    /// sized integer's maximum, and one past it overflows.
+    #[test]
+    fn test_eval_const_expr_double_negation_boundaries_per_width() {
+        for (declared, max) in [
+            (T::I8, 127_i128),
+            (T::I16, 32_767),
+            (T::I32, 2_147_483_647),
+            (T::I64, 9_223_372_036_854_775_807),
+        ] {
+            let mut ctx = LowerCtx::new();
+            let _ = eval_const_expr(
+                &mut ctx,
+                "g",
+                Some(&declared),
+                &negate(negate(int_lit(max))),
+                sp(),
+            );
+            assert!(ctx.errors.is_empty(), "{declared:?}: -(-max) is max");
+            let mut ctx = LowerCtx::new();
+            let _ = eval_const_expr(
+                &mut ctx,
+                "g",
+                Some(&declared),
+                &negate(negate(int_lit(max + 1))),
+                sp(),
+            );
+            assert!(
+                ctx.errors.iter().any(|e| e.code == ErrorCode::E0001),
+                "{declared:?}: -(-(max+1)) is max+1 and must overflow"
+            );
+        }
+    }
+
+    /// A triple negation of an unsigned literal is a negative value and
+    /// overflows every unsigned width.
+    #[test]
+    fn test_eval_const_expr_negated_unsigned_nested_overflows() {
+        let mut ctx = LowerCtx::new();
+        let triple = negate(negate(negate(int_lit(1))));
+        let _ = eval_const_expr(&mut ctx, "g", Some(&T::U8), &triple, sp());
+        assert!(ctx.errors.iter().any(|e| e.code == ErrorCode::E0001));
     }
 
     /// An in-range integer global emits no diagnostic.
@@ -474,6 +570,57 @@ mod tests {
         );
         assert_eq!(ty, T::I64);
         assert!(ctx.errors.is_empty(), "i64::MAX must fit an i64 global");
+    }
+
+    /// Every unsigned width accepts its own maximum as a global, and the
+    /// placeholder keeps the declared type.
+    #[test]
+    fn test_eval_const_expr_unsigned_maximum_is_accepted() {
+        let cases = [
+            (T::U8, 255_i128),
+            (T::U16, 65_535),
+            (T::U32, 4_294_967_295),
+            (T::U64, 18_446_744_073_709_551_615),
+        ];
+        for (declared, max) in cases {
+            let mut ctx = LowerCtx::new();
+            let (ty, val) = eval_const_expr(&mut ctx, "g", Some(&declared), &int_lit(max), sp());
+            assert_eq!(ty, declared);
+            assert!(matches!(val, CV::Int(v) if v == max));
+            assert!(
+                ctx.errors.is_empty(),
+                "{declared:?} maximum must fit; got {:#?}",
+                ctx.errors
+            );
+        }
+    }
+
+    /// One past an unsigned maximum, and a negated literal, overflow with
+    /// E0001, not a type mismatch: the declared type is an integer.
+    #[test]
+    fn test_eval_const_expr_unsigned_overflow_and_negative_error() {
+        let mut ctx = LowerCtx::new();
+        let _ = eval_const_expr(&mut ctx, "g", Some(&T::U8), &int_lit(256), sp());
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0001),
+            "u8 g = 256 must overflow; got {:#?}",
+            ctx.errors
+        );
+        let mut ctx = LowerCtx::new();
+        let neg = Expression::new(
+            ExpressionKind::Unary {
+                op: UnaryOp::Negate,
+                operand: Box::new(int_lit(1)),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let _ = eval_const_expr(&mut ctx, "g", Some(&T::U32), &neg, sp());
+        assert!(
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0001),
+            "u32 g = -1 must overflow; got {:#?}",
+            ctx.errors
+        );
     }
 
     /// An integer literal against a declared `bool` is a mismatch caught
