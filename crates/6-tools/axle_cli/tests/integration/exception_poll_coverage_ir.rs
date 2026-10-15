@@ -125,7 +125,7 @@ fn a_try_around_a_tagged_callee_never_touches_the_runtime_slot() {
     assert_eq!(
         runtime_slot_calls_in(&ir, "swallows"),
         0,
-        "the callee reports through its tag and its record: no class-id probe, no take,          and no re-arming, since every class that can arrive is caught here"
+        "the callee reports through its tag and its record: no class-id probe, no take, and no re-arming, since every class that can arrive is caught here"
     );
 }
 
@@ -143,6 +143,6 @@ fn a_try_that_covers_part_of_the_callee_set_keeps_its_rethrow_tail() {
     let ir = raw(PARTLY_CAUGHT);
     assert!(
         ir.contains("try.rethrow"),
-        "an uncovered class must still reach the tail — without this half the guard above          also passes on a compiler that never emits one"
+        "an uncovered class must still reach the tail — without this half the guard above also passes on a compiler that never emits one"
     );
 }

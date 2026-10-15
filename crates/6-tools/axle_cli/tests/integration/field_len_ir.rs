@@ -197,7 +197,7 @@ fn test_field_len_declines_a_class_a_native_free_function_can_reach() {
 
     assert!(
         header_loads(&declined) > 0,
-        "a class named in the signature of a function whose body is not in the          HIR must keep reading each buffer's own header — the shim is free to          have replaced it:
+        "a class named in the signature of a function whose body is not in the HIR must keep reading each buffer's own header — the shim is free to have replaced it:
 {declined}"
     );
 }

@@ -423,8 +423,9 @@ mod tests {
         );
         assert!(
             ir.contains(&total),
-            "the allocated total must be the payload plus the shared string              overhead, the same value `axle_string_free` recomputes to key the              release - expected `{total}` - IR:
-{ir}"
+            "the allocated total must be the payload plus the shared string \
+             overhead, the same value `axle_string_free` recomputes to key the \
+             release - expected `{total}` - IR:\n{ir}"
         );
         assert!(
             ir.contains("llvm.memcpy"),

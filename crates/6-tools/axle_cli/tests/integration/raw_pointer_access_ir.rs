@@ -97,7 +97,7 @@ fn raw_pointer_access_states_neither_its_type_nor_its_alignment() {
 
         assert!(
             accesses.len() >= 2,
-            "{sample} writes through a raw pointer, so its accesses must trace              to an `inttoptr` — found {}, which means this test is reading              nothing:
+            "{sample} writes through a raw pointer, so its accesses must trace to an `inttoptr` — found {}, which means this test is reading nothing:
 {ir}",
             accesses.len()
         );
@@ -105,13 +105,13 @@ fn raw_pointer_access_states_neither_its_type_nor_its_alignment() {
             assert_eq!(
                 access.alignment,
                 Some(1),
-                "an access through a raw pointer is a byte offset into a buffer,                  so the natural alignment is a promise nothing makes                  ({sample}):
+                "an access through a raw pointer is a byte offset into a buffer, so the natural alignment is a promise nothing makes ({sample}):
   {}",
                 access.line
             );
             assert!(
                 access.claims.is_empty(),
-                "an access through a raw pointer states nothing about the bytes                  it touches — it found {:?} on this one ({sample}):
+                "an access through a raw pointer states nothing about the bytes it touches — it found {:?} on this one ({sample}):
   {}",
                 access.claims,
                 access.line
@@ -127,7 +127,7 @@ fn raw_pointer_access_states_neither_its_type_nor_its_alignment() {
             .count();
         assert!(
             tagged_bytes > 0,
-            "the `i8[]` element reads in {sample} must still carry `!tbaa` —              dropping it everywhere would pass the assertions above and cost              every program that never touches a raw pointer:
+            "the `i8[]` element reads in {sample} must still carry `!tbaa` — dropping it everywhere would pass the assertions above and cost every program that never touches a raw pointer:
 {ir}"
         );
     }
