@@ -63,16 +63,6 @@ pub const DECIDED_BUT_UNFILED: &[(&str, &str)] = &[
         "the upsert fuser leaves a lookup-then-update pair alone when the container \
          is fusable but the pair is not the shape it rewrites, filing nothing",
     ),
-    (
-        "TripCountBelowVectorFloor",
-        "loop_unroll marks a loop NoVectorize when its proven trip count is too \
-         short to repay a vector body, and files that as OperandIntervalTooWide",
-    ),
-    (
-        "StridedScatterAccess",
-        "loop_unroll marks a strided-scatter body NoVectorize, and files that as \
-         OperandIntervalTooWide rather than naming the shape",
-    ),
 ];
 
 /// Refusals no pass concludes, and why the design leaves them so.
