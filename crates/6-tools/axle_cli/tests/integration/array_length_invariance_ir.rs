@@ -14,8 +14,9 @@
 //! indexed past its old length.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
-use super::support::{emit_ir_raw, workspace_root};
+use super::support::{call_needle, emit_ir_raw, workspace_root};
 
 /// No allocation in this program supersedes another, so every length header is
 /// written once at allocation and never again.
@@ -69,7 +70,7 @@ fn test_a_program_that_grows_a_buffer_withdraws_the_invariance_claim() {
     // assertion below would hold over a program that simply never grows, which
     // is the other test.
     assert!(
-        ir.contains("@__axle_runtime_buffer_realloc("),
+        ir.contains(&call_needle(symbol::BUFFER_REALLOC)),
         "{GROWS} must emit the buffer grow, or the withdrawal below is \
          vacuous — IR:\n{ir}"
     );

@@ -46,6 +46,7 @@
 //! too.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
 use super::support::{emit_ir_raw, workspace_root};
 
@@ -60,7 +61,7 @@ const NATIVE_REACHABLE: &str =
 /// Mentions of the out-of-bounds trap — one per surviving guard, plus the
 /// single shared `declare`, which cancels out between the two samples.
 fn oob_mentions(ir: &str) -> usize {
-    ir.matches("@axle_panic_oob").count()
+    ir.matches(&format!("@{}", symbol::PANIC_OOB)).count()
 }
 
 /// Header-length loads — the `[capacity | length]` word a `Header` guard reads

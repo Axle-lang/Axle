@@ -13,6 +13,7 @@
 use std::path::Path;
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
 use super::support::{emit_ir_raw, workspace_root};
 
@@ -53,7 +54,7 @@ fn assert_main_prologue_calls(sample: &str, call: &str, why: &str) {
 fn test_a_program_using_simd_primes_the_dispatch_in_its_prologue() {
     assert_main_prologue_calls(
         SIMD_SAMPLE,
-        "call void @__axle_simd_init()",
+        &format!("call void @{}()", symbol::SIMD_INIT),
         "a program that spells a vector type must prime the SIMD dispatch in `main`",
     );
 }
@@ -67,7 +68,7 @@ fn test_a_program_using_simd_primes_the_dispatch_in_its_prologue() {
 fn test_a_program_that_catches_registers_its_classes_in_its_prologue() {
     assert_main_prologue_calls(
         CATCH_SAMPLE,
-        "call void @axle_register_exception_classes(",
+        &format!("call void @{}(", symbol::REGISTER_EXCEPTION_CLASSES),
         "a program with a `catch` must register its exception classes in `main`",
     );
 }
@@ -85,7 +86,7 @@ fn test_the_registered_classes_are_one_array_global_in_main() {
         "the prologue must lay its exception classes out as one array global — IR:\n{ir}"
     );
     assert!(
-        !ir.contains("@axle_register_exception_class("),
+        !ir.contains(&format!("@{}(", symbol::REGISTER_EXCEPTION_CLASS)),
         "a per-class registration call survived beside the table form — IR:\n{ir}"
     );
 }

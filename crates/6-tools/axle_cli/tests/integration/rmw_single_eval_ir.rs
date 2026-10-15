@@ -37,7 +37,10 @@ fn rmw_index_place_is_guarded_once() {
 
     // The sample holds exactly one indexed read-modify-write whose index
     // (`seq[i]`, a loaded value) is not statically in range for `count`.
-    // Lowering the place once leaves one guard; lowering it twice leaves two.
+    // Lowering the place once leaves one guard; lowering it twice leaves two. The
+    // sample stores a local-dependent value into `seq` so the range analysis cannot
+    // bound its cells and elide the guard: with none left the count would read 0
+    // for a folded and an unfolded place alike.
     assert_eq!(
         guards, 1,
         "`count[seq[i]] = count[seq[i]] + 1` must lower its place once — \

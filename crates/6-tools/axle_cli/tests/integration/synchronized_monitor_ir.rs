@@ -14,6 +14,7 @@
 use std::path::Path;
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
 use super::support::{emit_ir_raw, workspace_root};
 
@@ -59,7 +60,10 @@ fn test_a_confined_monitor_emits_no_lock() {
     let calls: Vec<&str> = body
         .lines()
         .map(str::trim)
-        .filter(|l| l.contains("@axle_mutex_lock") || l.contains("@axle_mutex_unlock"))
+        .filter(|l| {
+            l.contains(&format!("@{}", symbol::MUTEX_LOCK))
+                || l.contains(&format!("@{}", symbol::MUTEX_UNLOCK))
+        })
         .collect();
     assert!(
         calls.is_empty(),
@@ -91,7 +95,7 @@ fn test_a_monitor_on_an_object_launched_through_a_parameter_keeps_its_lock() {
     let body = raw_main_of(LAUNCHED);
     assert!(
         body.lines()
-            .any(|l| l.contains(" call ") && l.contains("@axle_mutex_lock")),
+            .any(|l| l.contains(" call ") && l.contains(&format!("@{}", symbol::MUTEX_LOCK))),
         "the monitor on an object a task also locks was elided:\n{body}"
     );
 }
@@ -106,7 +110,7 @@ fn test_a_shared_monitor_keeps_its_lock() {
     // A `declare` names the symbol without anything calling it.
     assert!(
         ir.lines()
-            .any(|l| l.contains(" call ") && l.contains("@axle_mutex_lock")),
+            .any(|l| l.contains(" call ") && l.contains(&format!("@{}", symbol::MUTEX_LOCK))),
         "a `Shared<T>` monitor lost its lock — the elision went too far"
     );
 }

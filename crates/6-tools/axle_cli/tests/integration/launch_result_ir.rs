@@ -11,7 +11,9 @@
 //! Read raw (`emit_ir_raw`): the optimiser folds the boxing and the release
 //! blocks into the callers before `emit_ir` sees them.
 
-use super::support::{call_sites, function_body, raw_ir, spawn_thunk_body};
+use axle_common::abi::symbol;
+
+use super::support::{call_needle, call_sites, function_body, raw_ir, spawn_thunk_body};
 
 /// A task whose result is a struct — it must cross the handle slot.
 const TASK_COMPOSITE: &str = "tests/samples/compile_pass/concurrency/spawn_struct_return.axle";
@@ -68,7 +70,7 @@ fn test_a_task_composite_result_is_unboxed_and_freed_by_its_awaiter() {
         "the awaiter must load the boxed composite:\n{main}"
     );
     assert_eq!(
-        call_sites(main, "@axle_spawn_args_free(").len(),
+        call_sites(main, &call_needle(symbol::SPAWN_ARGS_FREE)).len(),
         1,
         "the awaiter must free the box it loaded:\n{main}"
     );
@@ -81,7 +83,8 @@ fn test_a_task_scalar_result_is_narrowed_without_a_box() {
     let ir = raw_ir(TASK_SCALAR);
     let main = function_body(&ir, "main");
     assert!(
-        !main.contains("await_box_load") && call_sites(main, "@axle_spawn_args_free(").is_empty(),
+        !main.contains("await_box_load")
+            && call_sites(main, &call_needle(symbol::SPAWN_ARGS_FREE)).is_empty(),
         "a scalar needs no box:\n{main}"
     );
 }
@@ -116,7 +119,7 @@ fn test_a_thread_array_result_is_freed_by_its_worker() {
         "the discarded array needs a release edge:\n{thunk}"
     );
     assert!(
-        thunk.contains("__axle_runtime_huge_free"),
+        thunk.contains(symbol::HUGE_FREE),
         "the release must free the buffer, not just name the edge:\n{thunk}"
     );
     assert!(
@@ -193,7 +196,7 @@ fn test_a_raising_target_releases_nothing() {
 fn test_a_task_with_an_owned_result_hands_the_door_its_release() {
     let ir = raw_ir(TASK_ABANDONED);
     let main = function_body(&ir, "main");
-    let launch = call_sites(main, "@axle_task_spawn_releasing(")
+    let launch = call_sites(main, &call_needle(symbol::TASK_SPAWN_RELEASING))
         .into_iter()
         .next()
         .expect("the sample launches a task");
@@ -213,7 +216,7 @@ fn test_a_task_with_an_owned_result_hands_the_door_its_release() {
 fn test_a_task_with_a_scalar_result_hands_the_door_no_release() {
     let ir = raw_ir(TASK_SCALAR);
     let main = function_body(&ir, "main");
-    let launch = call_sites(main, "@axle_task_spawn_releasing(")
+    let launch = call_sites(main, &call_needle(symbol::TASK_SPAWN_RELEASING))
         .into_iter()
         .next()
         .expect("the sample launches a task");

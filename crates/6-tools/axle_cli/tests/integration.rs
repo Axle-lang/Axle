@@ -6,6 +6,9 @@
 //! - [`support`] — shared path / header helpers, the single-sample
 //!   compile-to-exe, analysis-outcome matching, and the `live_log`
 //!   console stream.
+//! - [`ir_text`] — readers over the emitted IR as text: a basic block, a
+//!   function body, a symbol's call sites, the post-call failure checks.
+//!   Re-exported through [`support`] so a guard reaches them at one door.
 //! - [`scratch`] — the RAII owner that removes a compiled test exe on
 //!   every exit path, panics included.
 //! - [`parallel`] — the core-count-derived worker pool, the
@@ -82,6 +85,9 @@
 
 #[path = "integration/support.rs"]
 mod support;
+
+#[path = "integration/ir_text.rs"]
+mod ir_text;
 
 #[path = "integration/scratch.rs"]
 mod scratch;
@@ -448,3 +454,45 @@ mod arena_bounds_family_ir;
 
 #[path = "integration/runtime_attrs_ir.rs"]
 mod runtime_attrs_ir;
+
+#[path = "integration/array_element_range_ir.rs"]
+mod array_element_range_ir;
+
+#[path = "integration/coalesce_accessor_ir.rs"]
+mod coalesce_accessor_ir;
+
+#[path = "integration/coalesce_nonneg_index_ir.rs"]
+mod coalesce_nonneg_index_ir;
+
+#[path = "integration/fault_carried_guard_ir.rs"]
+mod fault_carried_guard_ir;
+
+#[path = "integration/arraylist_set_fault_elision_ir.rs"]
+mod arraylist_set_fault_elision_ir;
+
+#[path = "integration/relational_counter_step_ir.rs"]
+mod relational_counter_step_ir;
+
+#[path = "integration/relational_literal_reset_ir.rs"]
+mod relational_literal_reset_ir;
+
+#[path = "integration/relational_static_field_length_ir.rs"]
+mod relational_static_field_length_ir;
+
+#[path = "integration/relational_entry_floor_ir.rs"]
+mod relational_entry_floor_ir;
+
+#[path = "integration/relational_access_bounds_following_ir.rs"]
+mod relational_access_bounds_following_ir;
+
+#[path = "integration/relational_entry_sealed_ir.rs"]
+mod relational_entry_sealed_ir;
+
+#[path = "integration/relational_unsat_state_is_bottom_ir.rs"]
+mod relational_unsat_state_is_bottom_ir;
+
+#[path = "integration/ir_counts.rs"]
+mod ir_counts;
+
+#[path = "integration/doc_blocks.rs"]
+mod doc_blocks;

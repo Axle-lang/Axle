@@ -11,28 +11,11 @@ use std::sync::{Mutex, OnceLock};
 use std::{env, process};
 
 use axle_cli::pipeline::{compile_emit_with_opts, AnalysisOutcome, EmitKind, PipelineOptions};
-use axle_codegen::{labels, OptLevel};
+use axle_codegen::OptLevel;
 
+pub(crate) use crate::ir_text::*;
 use crate::parallel::PermitGuard;
 use crate::scratch::ScratchExe;
-
-/// Whether one IR line **is** a post-call failure check: the probe of the
-/// runtime slot, or the test of the tag a callee that carries its failure
-/// returns.
-///
-/// The question both transports answer, so a guard on "does this site ask?"
-/// counts both. Each needle is the line that *defines* the check and not the
-/// name it defines, so the branch testing it is not counted beside it — the
-/// two lines a tag site emits are one check.
-pub(crate) fn is_failure_check(line: &str) -> bool {
-    line.contains("call i1 @axle_has_exception")
-        || (line.contains(" = icmp") && line.contains(labels::LL_FAIL_GUARD))
-}
-
-/// The failure checks a whole module carries — see [`is_failure_check`].
-pub(crate) fn failure_checks(ir: &str) -> usize {
-    ir.lines().filter(|line| is_failure_check(line)).count()
-}
 
 pub(crate) fn workspace_root() -> PathBuf {
     // Walk up from this crate's manifest to the ancestor whose Cargo.toml
@@ -315,59 +298,13 @@ pub(crate) fn raw_ir(sample: &str) -> String {
     raw_ir_at(sample, OptLevel::O1)
 }
 
-/// The lines of `body` that call `symbol`, so an assertion reads one line and a
-/// `declare` elsewhere in the module cannot be mistaken for a site.
-pub(crate) fn call_sites(body: &str, symbol: &str) -> Vec<String> {
-    body.lines()
-        .filter(|line| line.contains("call ") && line.contains(symbol))
-        .map(str::to_owned)
-        .collect()
-}
-
-/// The basic block of `ir` holding `needle`.
-///
-/// Blocks are blank-line separated in the textual module, which is what makes
-/// this a block and not a window: a needle that appears in the *branch* to a
-/// block would otherwise be read as that block's body.
-pub(crate) fn block_with<'a>(ir: &'a str, needle: &str) -> &'a str {
-    ir.split("\n\n")
-        .find(|b| b.contains(needle))
-        .unwrap_or_else(|| panic!("no block contains `{needle}`:\n{ir}"))
-}
-
-/// The block whose label is `label` — `block_with` anchored on the `label:`
-/// form, so a branch naming it is not the block itself.
-pub(crate) fn block_named<'a>(ir: &'a str, label: &str) -> &'a str {
-    block_with(ir, &format!("{label}:"))
-}
-
-/// The body of the thunk a launch runs — `spawn_thunk_name`'s first site, the
-/// one every single-launch module reaches.
-pub(crate) fn spawn_thunk_body(ir: &str) -> &str {
-    function_body(ir, "__axle_spawn_thunk_1")
-}
-
-/// The needle that finds a call to `name` in the textual IR, so a search cannot
-/// match a symbol that merely starts with it.
-pub(crate) fn call_needle(name: &str) -> String {
-    format!("@{name}(")
-}
-
-/// Every function `define`d in `ir`, one body each — the frame a fact sits in
-/// found by what it holds, so a test does not have to know which function a
-/// transform left the code in.
-pub(crate) fn function_bodies(ir: &str) -> Vec<String> {
-    let mut bodies = Vec::new();
-    let mut lines = ir.lines();
-    while let Some(line) = lines.next() {
-        if !line.starts_with("define") {
-            continue;
-        }
-        let mut body = vec![line];
-        body.extend(lines.by_ref().take_while(|line| *line != "}"));
-        bodies.push(body.join("\n"));
-    }
-    bodies
+/// Compile `sample` (repository-relative) and return its LLVM IR at `opt`, after
+/// the optimisation pipeline — what the linker would see, as [`raw_ir_at`] is
+/// what codegen produced.
+pub(crate) fn ir_at(sample: &str, opt: OptLevel) -> String {
+    let path = workspace_root().join(sample);
+    emit_ir(&path, opt)
+        .unwrap_or_else(|e| panic!("{} must compile: {e:?}", Path::new(sample).display()))
 }
 
 /// The lowered **HIR** text (`--emit=hir`) — the level at which a sema
@@ -486,57 +423,6 @@ pub(crate) fn live_log(line: &str) {
         }
     }
     eprintln!("{}", line);
-}
-
-/// The body of the function whose `define` line declares `name`, up to its
-/// closing brace.
-///
-/// Anchored on `define ` and not on the first occurrence of the name: a call
-/// site mentions it too, and a probe that sliced from there would measure a
-/// different function and pass. The name must also begin a symbol, not end a
-/// longer one: a bare `main(` is a substring of `@remain(`, so a match without
-/// that boundary would slice the wrong function and still pass. Shared by the
-/// IR-text guards, which each assert a per-function count.
-pub fn function_body<'a>(ir: &'a str, name: &str) -> &'a str {
-    let needle = format!("{name}(");
-    let start = ir
-        .match_indices("define ")
-        .map(|(at, _)| at)
-        .find(|&at| {
-            let line = ir[at..].lines().next().unwrap_or_default();
-            line.match_indices(&needle)
-                .any(|(hit, _)| at_symbol_boundary(&line[..hit]))
-        })
-        .unwrap_or_else(|| panic!("`{name}` is defined in the module:\n{ir}"));
-    let rest = &ir[start..];
-    let end = rest.find("\n}\n").map(|i| i + 2).unwrap_or(rest.len());
-    &rest[..end]
-}
-
-/// Whether the text preceding a name occurrence ends at a symbol boundary —
-/// `@` for a bare symbol, `"` inside the quotes of a mangled one, `.` before a
-/// method — rather than mid-identifier, which is what makes `main` a false hit
-/// inside `remain`.
-fn at_symbol_boundary(before: &str) -> bool {
-    before
-        .chars()
-        .next_back()
-        .is_some_and(|c| !(c.is_alphanumeric() || c == '_'))
-}
-
-/// The attribute group a `declare` line names (`#N` → the text of
-/// `attributes #N = { … }`), empty when the line names none.
-pub(crate) fn attribute_group(ir: &str, declare: &str) -> String {
-    declare
-        .split_whitespace()
-        .find(|token| token.starts_with('#'))
-        .and_then(|id| {
-            let header = format!("attributes {id} = ");
-            ir.lines()
-                .find_map(|l| l.trim().strip_prefix(header.as_str()))
-        })
-        .unwrap_or_default()
-        .to_owned()
 }
 
 #[cfg(test)]

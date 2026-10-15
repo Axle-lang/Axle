@@ -15,6 +15,7 @@
 //! would erase or duplicate it before the count meant anything.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
 use super::support::{emit_ir_raw, is_failure_check, workspace_root};
 
@@ -77,9 +78,9 @@ fn a_partly_caught_call_keeps_the_callers_check() {
 
 /// The runtime symbols that read or write the per-thread exception slot.
 const SLOT_SYMBOLS: [&str; 3] = [
-    "axle_current_exception_class_id",
-    "axle_take_exception",
-    "__axle_throw",
+    symbol::CURRENT_EXCEPTION_CLASS_ID,
+    symbol::TAKE_EXCEPTION,
+    symbol::THROW,
 ];
 
 /// Calls in one function of the raw module that touch the runtime's per-thread
@@ -92,7 +93,7 @@ fn runtime_slot_calls_in(ir: &str, function: &str) -> usize {
             inside = line.contains(&format!("@{function}("));
         } else if inside
             && line.contains("call ")
-            && SLOT_SYMBOLS.iter().any(|symbol| line.contains(symbol))
+            && SLOT_SYMBOLS.iter().any(|slot| line.contains(slot))
         {
             calls += 1;
         }

@@ -16,6 +16,7 @@
 //! `realloc_growth.axle` is its permanent form.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
 use super::support::{emit_ir, workspace_root};
 
@@ -30,7 +31,7 @@ fn realloc_idiom_folds_a_hand_written_grow_into_one_call() {
     let ir = emit_ir(&workspace_root().join(GROWTH), OptLevel::O1).expect("O1 emit realloc growth");
 
     assert!(
-        ir.contains("@__axle_runtime_buffer_realloc"),
+        ir.contains(&format!("@{}", symbol::BUFFER_REALLOC)),
         "the stamped allocation must grow the block through the runtime grow call:\n{ir}"
     );
     assert!(
@@ -55,7 +56,7 @@ fn realloc_idiom_folds_the_publish_a_temp_spelling() {
         emit_ir(&workspace_root().join(PUBLISHED), OptLevel::O1).expect("O1 emit published grow");
 
     assert!(
-        ir.contains("@__axle_runtime_buffer_realloc"),
+        ir.contains(&format!("@{}", symbol::BUFFER_REALLOC)),
         "the publish-a-temp grow must reach the allocator as one grow call:\n{ir}"
     );
     assert!(
@@ -75,7 +76,7 @@ fn realloc_idiom_folds_a_carried_generic_container_body() {
         emit_ir(&workspace_root().join(ARRAYLIST), OptLevel::O1).expect("O1 emit arraylist fill");
 
     assert!(
-        ir.contains("@__axle_runtime_buffer_realloc"),
+        ir.contains(&format!("@{}", symbol::BUFFER_REALLOC)),
         "`ArrayList<i64>.__growTo` arrives as a carried generic body and must be \
          folded in this compile; no grow call means the idiom was either consumed \
          at stdlib-build time or never recognised:\n{ir}"

@@ -11,6 +11,7 @@
 //! is what codegen emitted from the ownership stamp, not what survives.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
 use super::support::{emit_ir_raw, workspace_root};
 
@@ -47,7 +48,7 @@ fn string_frees_in_main(sample: &str) -> usize {
     let end = body.find("\n}").map(|i| i + 2).unwrap_or(body.len());
     body[..end]
         .lines()
-        .filter(|l| l.contains("call") && l.contains("@axle_string_free"))
+        .filter(|l| l.contains("call") && l.contains(&format!("@{}", symbol::STRING_FREE)))
         .count()
 }
 

@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 1
+// The control for `array_element_range_covered.axle`: the same table and the
+// same counting loop, but the table is handed to `poke`, which may write any
+// value into any cell. Once a callee can write the table, the join over the
+// writers visible here describes nothing, so the index `table[i]` keeps its
+// trap into the four bins.
+//
+// The callee does write a 7, and that is what the program observes: cell 5
+// indexes `counts` out of bounds, the trap fires, and the process exits 1.
+// A build that kept treating the table as `[0, 3]` would run the store past the
+// array instead of stopping.
+fn lcg(state : i32) : i32 {
+    return state * 1664525 + 1013904223;
+}
+
+fn poke(t : i32[], at : i32, v : i32) : void {
+    t[at] = v;
+}
+
+fn main() : i32 {
+    let mut state : i32 = 12345;
+    let mut table : i32[] = i32[64];
+    for (i of 0..64) {
+        state = lcg(state);
+        table[i] = (state >> 30) & 3;
+    }
+    poke(table, 5, 7);
+
+    let mut counts : i32[4] = i32[4];
+    for (i of 0..64) {
+        counts[table[i]] = counts[table[i]] + 1;
+    }
+    return 0;
+}
