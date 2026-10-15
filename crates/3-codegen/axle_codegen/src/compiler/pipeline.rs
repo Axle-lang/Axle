@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
+use axle_common::SimdCapabilities;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
 use axle_codegen_kernel::ir::Context;
@@ -301,6 +302,20 @@ impl Compiler {
             self.target_features.clone(),
         )
     }
+
+    /// The SIMD capabilities of the code this compiler will emit: derived from
+    /// the very CPU/feature pair [`Self::effective_cpu_attrs`] stamps on every
+    /// function, so the lane widths and the FMA licence sema plans against are
+    /// the ones the target executes — never the build machine's, unless the
+    /// build asked to be tuned for it.
+    pub fn simd_capabilities(&self) -> SimdCapabilities {
+        let (cpu, features) = self.effective_cpu_attrs();
+        SimdCapabilities::from_target(
+            self.effective_target().arch,
+            cpu.as_deref(),
+            features.as_deref(),
+        )
+    }
 }
 
 /// Map a kernel [`ModuleLinkError`](axle_codegen_kernel::module::ModuleLinkError)
@@ -392,7 +407,45 @@ mod tests {
     use axle_codegen_kernel::ir::Context;
 
     use super::{verify_module, Compiler};
-    use crate::target::TargetSpec;
+    use crate::target::{Arch, Platform, TargetSpec};
+
+    fn x86_compiler() -> Compiler {
+        Compiler::new("simd_caps_test").with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+    }
+
+    /// The default build targets the portable baseline whatever machine
+    /// compiles it: 128-bit lanes, no AVX, no FMA.
+    #[test]
+    fn test_simd_capabilities_default_build_is_the_portable_baseline() {
+        let caps = x86_compiler().simd_capabilities();
+        assert_eq!(caps.max_lane_bits(), 128);
+        assert!(!caps.has_avx2 && !caps.has_fma);
+    }
+
+    #[test]
+    fn test_simd_capabilities_explicit_cpu_and_features_follow_the_target() {
+        let v3 = x86_compiler().with_target_cpu_attrs(Some("x86-64-v3".to_string()), None);
+        assert!(v3.simd_capabilities().has_fma);
+        assert_eq!(v3.simd_capabilities().max_lane_bits(), 256);
+        let widened = x86_compiler().with_target_cpu_attrs(None, Some("+avx2".to_string()));
+        assert_eq!(widened.simd_capabilities().max_lane_bits(), 256);
+    }
+
+    /// A cross-compile never inherits the host's features, even when the build
+    /// asked to be tuned for the host.
+    #[test]
+    fn test_simd_capabilities_native_tuning_on_a_foreign_target_stays_baseline() {
+        let foreign = if TargetSpec::host().arch == Arch::X86_64 {
+            Arch::Aarch64
+        } else {
+            Arch::X86_64
+        };
+        let compiler = Compiler::new("simd_caps_foreign")
+            .with_target(TargetSpec::new(Platform::Linux, foreign))
+            .with_native_tuning(true);
+        let caps = compiler.simd_capabilities();
+        assert_eq!(caps.max_lane_bits(), 128);
+    }
 
     /// A second call with the same `(triple, opt, reloc)` key must hit
     /// the thread-local cache — the very allocation the first call

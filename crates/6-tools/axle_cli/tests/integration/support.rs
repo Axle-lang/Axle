@@ -293,6 +293,22 @@ pub(crate) fn emit_ir_raw_alloc_stats(sample: &Path, opt: OptLevel) -> Result<St
     emit_kind_with(sample, EmitKind::LlvmRaw, opts)
 }
 
+/// The module as Axle emits it ([`emit_ir_raw`]) for the named CPU, or for the
+/// default build when `cpu` is `None`. Naming the CPU keeps the lane widths sema
+/// planned the same on every build machine.
+pub(crate) fn emit_ir_raw_for_cpu(
+    sample: &Path,
+    opt: OptLevel,
+    cpu: Option<&str>,
+) -> Result<String, String> {
+    let opts = PipelineOptions {
+        opt_level: opt,
+        target_cpu: cpu.map(str::to_string),
+        ..Default::default()
+    };
+    emit_kind_with(sample, EmitKind::LlvmRaw, opts)
+}
+
 /// Compile `sample` (repository-relative) and return its raw LLVM IR at `opt` —
 /// the module **as Axle emitted it**, before `run_passes`.
 ///

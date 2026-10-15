@@ -472,6 +472,9 @@ mod runtime_attrs_ir;
 #[path = "integration/runtime_leaf_memory_attrs_ir.rs"]
 mod runtime_leaf_memory_attrs_ir;
 
+#[path = "integration/bench_ir_floor.rs"]
+mod bench_ir_floor;
+
 #[path = "integration/array_element_range_ir.rs"]
 mod array_element_range_ir;
 
@@ -502,6 +505,9 @@ mod relational_static_field_length_ir;
 #[path = "integration/relational_entry_floor_ir.rs"]
 mod relational_entry_floor_ir;
 
+#[path = "integration/simd_capabilities_from_target_ir.rs"]
+mod simd_capabilities_from_target_ir;
+
 #[path = "integration/relational_access_bounds_following_ir.rs"]
 mod relational_access_bounds_following_ir;
 
@@ -516,3 +522,6 @@ mod unsigned_arg_range_assume_ir;
 
 #[path = "integration/ir_counts.rs"]
 mod ir_counts;
+
+#[path = "integration/ir_floor_table.rs"]
+mod ir_floor_table;

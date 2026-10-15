@@ -21,7 +21,7 @@ The crate's public surface is intentionally small:
 | [`Compiler::compile_hir_to_bitcode`] | Stops after bitcode (`--emit=bitcode`)            |
 | [`Compiler::merge_bitcodes`]         | Folds N pre-emitted bitcode blobs into one        |
 | [`Compiler::link_with_stdlib`]       | Same fold, gated on stdlib metadata being present |
-| [`host_simd_capabilities`]           | Cached LLVM CPU feature snapshot for sema         |
+| [`host_simd_capabilities`]           | Cached LLVM CPU feature snapshot of the host (sema takes `Compiler::simd_capabilities`, the emitted target's) |
 
 Everything else (`hir_codegen::*`, `binary::*`, `optimization::*`) is
 crate-internal.

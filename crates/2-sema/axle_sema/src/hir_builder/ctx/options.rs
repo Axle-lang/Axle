@@ -62,12 +62,12 @@ pub(crate) struct LoweringOptions {
     /// diagnostics.
     pub require_main: bool,
 
-    /// SIMD capability snapshot of the machine the compiler runs on — not of
-    /// [`Self::target_facts`], which names the machine the output runs on. Sema's
+    /// SIMD capabilities of the code being emitted — the target's, resolved by
+    /// the driver from the same CPU and feature pair the functions are stamped
+    /// with, never the machine running the compiler. Sema's
     /// `@vectorize(width: N)` validation reads this to reject requests that
-    /// machine can't satisfy (E0292). `None` means no snapshot was supplied —
-    /// fall back to the SSE2 / NEON baseline through
-    /// [`SimdCapabilities::baseline`].
+    /// target can't satisfy (E0292). `None` means a build with no target flag —
+    /// the SSE2 / NEON baseline, [`SimdCapabilities::baseline`].
     pub simd_capabilities: Option<SimdCapabilities>,
 
     /// What this build is compiling for.

@@ -103,8 +103,14 @@ pub fn compile_to_binary_with_opts(
     opts: PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);
-    let (_, hir) =
-        run_analysis_pipeline(source, path, opts.opt_level, &opts.target_facts(), &prof)?;
+    let (_, hir) = run_analysis_pipeline(
+        source,
+        path,
+        opts.opt_level,
+        &opts.target_facts(),
+        opts.simd_capabilities(),
+        &prof,
+    )?;
     let mut opts = opts;
     opts.spend_program_link_libs(&hir);
 
@@ -168,6 +174,7 @@ pub fn compile_emit_unit(
         files,
         opts.opt_level,
         &opts.target_facts(),
+        opts.simd_capabilities(),
         &prof,
         needs_entry,
     );

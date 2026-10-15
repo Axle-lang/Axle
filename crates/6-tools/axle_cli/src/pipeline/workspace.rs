@@ -188,7 +188,7 @@ fn analyze(
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_profiler(prof)
         .with_optional_passes(opts.opt_level.enables_hir_transforms());
-    analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
+    analyze_opts.simd_capabilities = Some(opts.simd_capabilities());
     // Every crate's `@target` declarations are selected by the build's
     // target, the same one that selected each crate's port.
     analyze_opts.target = Some(opts.target_facts());

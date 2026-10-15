@@ -69,8 +69,7 @@ fn merged_metadata() -> &'static StdlibMetadata {
 fn analyse(source: &str) -> Option<HirProgram> {
     let tokens = axle_lexer::tokenize(source).ok()?;
     let program = Parser::new(tokens).parse_program().ok()?;
-    let mut opts = AnalyzeOptions::with_stdlib(merged_metadata());
-    opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
+    let opts = AnalyzeOptions::with_stdlib(merged_metadata());
     axle_sema::analyze_with_opts(&program, opts).ok()
 }
 

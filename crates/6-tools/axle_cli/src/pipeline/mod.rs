@@ -37,7 +37,7 @@ pub use emit::{
 pub(crate) use profiling::{make_profiler, render};
 
 use axle_common::target::TargetFacts;
-use axle_common::Profiler;
+use axle_common::{Profiler, SimdCapabilities};
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
@@ -146,6 +146,15 @@ impl PipelineOptions {
         }
     }
 
+    /// The SIMD capabilities of the code this build emits, resolved from the
+    /// same `--target`, `--target-cpu` and `--target-features` that
+    /// [`make_compiler`] hands codegen — so sema's lane widths and FMA licence
+    /// match the instruction set the functions are stamped with, not the
+    /// machine running the compiler (unless `--target-cpu native` says so).
+    pub fn simd_capabilities(&self) -> SimdCapabilities {
+        target_compiler("simd_capabilities", self).simd_capabilities()
+    }
+
     /// Spend the program's own answer to the link line: the libraries its
     /// `extern "C" from "…"` blocks named, published by sema on
     /// [`HirProgram::link_libs`] for this target, join whatever the manifest
@@ -169,10 +178,8 @@ impl PipelineOptions {
 /// (produced by `axle_runtime/build.rs`); both are linked in via
 /// `include_bytes!`.
 ///
-/// The runtime side is empty until a follow-up populates
-/// `runtime/lang` modules with real codegen output. The merge is
-/// unconditional so the moment runtime starts emitting non-empty
-/// metadata, user sema picks it up without further pipeline edits.
+/// The runtime side may be empty. The merge is unconditional, so a runtime
+/// that emits non-empty metadata reaches user sema without a pipeline edit.
 ///
 /// Panics on a stdlib deserialisation failure (the canonical
 /// "binary is corrupt" case). An empty or unreadable
@@ -221,27 +228,39 @@ fn resolve_cpu_attrs(opts: &PipelineOptions) -> (Option<String>, Option<String>,
     }
 }
 
+/// A `Compiler` carrying the target axes of `opts` and nothing else: the
+/// triple, the CPU, the feature string and the host-tuning request.
+///
+/// The one place those four are decided, so the compiler that emits the build
+/// ([`make_compiler`]) and the one that answers which SIMD capabilities sema
+/// plans against ([`PipelineOptions::simd_capabilities`]) cannot name
+/// different targets.
+fn target_compiler(name: &str, opts: &PipelineOptions) -> Compiler {
+    let (cpu, features, native_tuning) = resolve_cpu_attrs(opts);
+    let compiler = Compiler::new(name)
+        .with_native_tuning(native_tuning)
+        .with_target_cpu_attrs(cpu, features);
+    match opts.target.clone() {
+        Some(target) => compiler.with_target(target),
+        None => compiler,
+    }
+}
+
 /// Build a `Compiler` configured with the per-invocation pipeline
 /// options (opt level + optional cross-compilation target).
 /// Centralised so every emit path applies the same configuration —
 /// adding a new knob only requires editing this one helper.
 pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen::Compiler {
-    let (cpu, features, native_tuning) = resolve_cpu_attrs(opts);
-    let mut compiler = Compiler::new(path)
+    let mut compiler = target_compiler(path, opts)
         .with_opt_level(opts.opt_level)
         .with_internal_linkage_default(true)
         .with_extra_bitcode(axle_stdlib::STDLIB_BITCODE)
         .with_extra_bitcode(axle_runtime::RUNTIME_BITCODE)
         .with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)
         .with_linkonce_ir_leaves(axle_runtime::RUNTIME_LINKONCE_IR)
-        .with_native_tuning(native_tuning)
-        .with_target_cpu_attrs(cpu, features)
         .with_alloc_stats(opts.alloc_stats)
         .with_profile(opts.profile)
         .with_codegen_units(opts.codegen_units);
-    if let Some(target) = opts.target.clone() {
-        compiler = compiler.with_target(target);
-    }
     // `--pie` pins PIC explicitly; the override wins over the final-exe
     // intent set at the binary emit site, so the ELF link stays PIE.
     if opts.pie {
@@ -295,8 +314,14 @@ pub fn run_pipeline_unit(
     opts: PipelineOptions,
 ) -> Result<String, ()> {
     let prof = Profiler::disabled();
-    let (_program, hir, frames) =
-        front::analyse_unit(files, opts.opt_level, &opts.target_facts(), &prof, true)?;
+    let (_program, hir, frames) = front::analyse_unit(
+        files,
+        opts.opt_level,
+        &opts.target_facts(),
+        opts.simd_capabilities(),
+        &prof,
+        true,
+    )?;
 
     let Some(entry) = front::entry_frame(&frames) else {
         return Err(());
@@ -335,8 +360,14 @@ pub fn run_check_pipeline_with_opts(
     // `axle check --verbose` reports the front-end pass timings (lex /
     // parse / sema sub-passes); there's no codegen on this path.
     let prof = make_profiler(&opts);
-    let result =
-        front::run_analysis_pipeline(source, path, opts.opt_level, &opts.target_facts(), &prof);
+    let result = front::run_analysis_pipeline(
+        source,
+        path,
+        opts.opt_level,
+        &opts.target_facts(),
+        opts.simd_capabilities(),
+        &prof,
+    );
     render(&prof);
     result.map(|_| ())
 }
@@ -350,8 +381,14 @@ pub fn run_check_pipeline_unit(
     opts: PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);
-    let result =
-        front::run_analysis_pipeline_unit(files, opts.opt_level, &opts.target_facts(), &prof, true);
+    let result = front::run_analysis_pipeline_unit(
+        files,
+        opts.opt_level,
+        &opts.target_facts(),
+        opts.simd_capabilities(),
+        &prof,
+        true,
+    );
     render(&prof);
     result.map(|_| ())
 }
@@ -380,12 +417,9 @@ pub fn analyze_capturing(source: &str, path: &str) -> AnalysisOutcome {
         Ok(p) => p,
         Err(es) => return AnalysisOutcome::Parser(es),
     };
-    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
-    // The cap `@vectorize(width: N)` is validated against is the
-    // compiling machine's feature set (E0292), not the `--target`
-    // triple's: the snapshot is scraped from the host CPU, and a
-    // cross-compile therefore measures the wrong machine.
-    analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
+    // No target flag: sema plans against the SIMD baseline, what a flag-less
+    // build resolves to (`PipelineOptions::simd_capabilities`).
+    let analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
     match axle_sema::analyze_with_opts(&program, analyze_opts) {
         Ok(_) => AnalysisOutcome::Passed,
         Err(es) => AnalysisOutcome::Sema(es),
@@ -486,6 +520,61 @@ mod tests {
         assert_eq!(cpu.as_deref(), Some("znver3"));
         assert_eq!(features.as_deref(), Some("+avx2"));
         assert!(!native, "an explicit CPU is not a host-tuning request");
+    }
+
+    /// Sema plans lanes against `simd_capabilities`, and the functions are
+    /// stamped by the compiler `make_compiler` builds: the two must answer one
+    /// target for every combination of the flags.
+    #[test]
+    fn test_simd_capabilities_agree_with_the_compiler_the_build_emits_with() {
+        let foreign = TargetSpec::new(
+            axle_codegen::Platform::Linux,
+            if TargetSpec::host().arch == axle_codegen::Arch::X86_64 {
+                axle_codegen::Arch::Aarch64
+            } else {
+                axle_codegen::Arch::X86_64
+            },
+        );
+        let spellings = [
+            PipelineOptions::default(),
+            PipelineOptions {
+                target_cpu: Some("native".to_string()),
+                ..PipelineOptions::default()
+            },
+            PipelineOptions {
+                target_cpu: Some("znver3".to_string()),
+                target_features: Some("+avx2".to_string()),
+                ..PipelineOptions::default()
+            },
+            PipelineOptions {
+                target_features: Some("+avx2,+fma".to_string()),
+                ..PipelineOptions::default()
+            },
+            PipelineOptions {
+                target: Some(foreign),
+                target_cpu: Some("native".to_string()),
+                ..PipelineOptions::default()
+            },
+        ];
+        for opts in spellings {
+            assert_eq!(
+                opts.simd_capabilities(),
+                make_compiler("agreement", &opts).simd_capabilities(),
+                "target_cpu={:?} target_features={:?} target={}",
+                opts.target_cpu,
+                opts.target_features,
+                opts.target.is_some()
+            );
+        }
+    }
+
+    #[test]
+    fn test_no_flag_build_resolves_to_the_baseline_sema_assumes_when_unset() {
+        assert_eq!(
+            PipelineOptions::default().simd_capabilities(),
+            SimdCapabilities::baseline(),
+            "an unset AnalyzeOptions::simd_capabilities must mean exactly the default build"
+        );
     }
 
     /// With no flags, nothing is invented here: the compiler's own default

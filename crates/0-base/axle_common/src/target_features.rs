@@ -1,20 +1,70 @@
-//! Host SIMD capability detection — pure data, no inkwell.
+//! SIMD capability snapshot — pure data, no inkwell.
 //!
-//! `SimdCapabilities` carries the lane-width caps the CPU the compiler
-//! itself runs on can execute, derived from the LLVM feature string
-//! returned by `TargetMachine::get_host_cpu_features()`. The feature
-//! string is a comma-separated list of `+feature` / `-feature` flags
-//! (e.g. `"+avx2,+sse4.2,+fma,-avx512f"`); we parse it here
-//! syntactically so the codegen crate is the only consumer that
-//! needs to depend on inkwell.
+//! `SimdCapabilities` carries the lane-width caps and the FMA licence of the
+//! machine the **emitted code** runs on. It is derived from the CPU name and
+//! the LLVM feature string codegen stamps on every function
+//! ([`SimdCapabilities::from_target`]), so sema never plans a lane width or a
+//! fused multiply-add the instruction set it is emitted against cannot
+//! execute. A feature string is a comma-separated list of `+feature` /
+//! `-feature` flags (e.g. `"+avx2,+sse4.2,+fma,-avx512f"`), parsed here
+//! syntactically so only the codegen crate depends on inkwell.
 //!
 //! Sema reads `SimdCapabilities` through `AnalyzeOptions` to reject
-//! `@vectorize(width: N)` requests this machine can't satisfy (`E0292`
-//! in `axle_sema::error::msg::simd`). `--target` names the machine the
-//! output runs on and does not enter this decision: a cross-compile
-//! therefore measures the building machine.
+//! `@vectorize(width: N)` requests the target can't satisfy (`E0292` in
+//! `axle_sema::error::msg::simd`) and to size `auto_vectorize` lanes.
 
 use crate::limits;
+use crate::target::Arch;
+
+/// x86-64 CPU names the mapping treats as holding AVX2 and FMA but not AVX-512.
+///
+/// One of the two tables `from_target` reads: a CPU name is answered from here,
+/// not from LLVM, and a name neither table holds degrades to the baseline.
+const X86_AVX2_FMA_CPUS: &[&str] = &[
+    "x86-64-v3",
+    "haswell",
+    "core-avx2",
+    "broadwell",
+    "skylake",
+    "alderlake",
+    "raptorlake",
+    "meteorlake",
+    "arrowlake",
+    "arrowlake-s",
+    "lunarlake",
+    "gracemont",
+    "sierraforest",
+    "grandridge",
+    "clearwaterforest",
+    "bdver4",
+    "znver1",
+    "znver2",
+    "znver3",
+];
+
+/// x86-64 CPU names the mapping treats as holding AVX-512F (and so AVX2 and
+/// FMA). The second of the two tables `from_target` reads.
+const X86_AVX512_CPUS: &[&str] = &[
+    "x86-64-v4",
+    "skylake-avx512",
+    "skx",
+    "cascadelake",
+    "cooperlake",
+    "cannonlake",
+    "icelake-client",
+    "icelake-server",
+    "tigerlake",
+    "rocketlake",
+    "sapphirerapids",
+    "emeraldrapids",
+    "graniterapids",
+    "graniterapids-d",
+    "diamondrapids",
+    "znver4",
+    "znver5",
+    "knl",
+    "knm",
+];
 
 /// Coarse-grained SIMD capability snapshot. The flags answer the
 /// "can this CPU execute *some* lane of width N for type T?" question;
@@ -64,6 +114,63 @@ impl SimdCapabilities {
     /// includes the sign in modern LLVM).
     pub fn from_feature_string(s: &str) -> Self {
         let mut caps = Self::default();
+        caps.apply_feature_tokens(s);
+        // SSE2 / NEON is part of every shipping target's baseline — if
+        // the feature string didn't mention either, infer it on rather
+        // than refusing 128-bit lanes against the LLVM default.
+        if !caps.has_sse2_or_neon && !s.contains("-sse") && !s.contains("-neon") {
+            caps.has_sse2_or_neon = true;
+        }
+        caps
+    }
+
+    /// Capabilities of the code emitted for `arch` with the CPU name `cpu` and
+    /// feature string `features` — the pair codegen stamps on every function.
+    ///
+    /// The CPU name fixes the starting set against the two tables above: this
+    /// function reads them rather than asking LLVM, so the tables are the whole
+    /// answer here. `features` is then applied on top in order, later tokens
+    /// winning as in LLVM. An unknown CPU name answers the architecture's
+    /// baseline by design, the conservative direction: it under-vectorises and
+    /// never licenses an instruction the target may lack. AArch64 always has
+    /// NEON and FMA.
+    pub fn from_target(arch: Arch, cpu: Option<&str>, features: Option<&str>) -> Self {
+        let mut caps = match arch {
+            Arch::Aarch64 => Self {
+                has_sse2_or_neon: true,
+                has_fma: true,
+                ..Self::default()
+            },
+            Arch::X86_64 => Self::of_x86_cpu(cpu),
+        };
+        if let Some(features) = features {
+            caps.apply_feature_tokens(features);
+        }
+        caps
+    }
+
+    fn of_x86_cpu(cpu: Option<&str>) -> Self {
+        let name = cpu.unwrap_or_default().trim().to_ascii_lowercase();
+        let baseline = Self::baseline();
+        if X86_AVX512_CPUS.contains(&name.as_str()) {
+            Self {
+                has_avx2: true,
+                has_avx512f: true,
+                has_fma: true,
+                ..baseline
+            }
+        } else if X86_AVX2_FMA_CPUS.contains(&name.as_str()) {
+            Self {
+                has_avx2: true,
+                has_fma: true,
+                ..baseline
+            }
+        } else {
+            baseline
+        }
+    }
+
+    fn apply_feature_tokens(&mut self, s: &str) {
         for raw in s.split(',') {
             let token = raw.trim();
             if token.is_empty() {
@@ -77,20 +184,26 @@ impl SimdCapabilities {
                 (true, token)
             };
             match name {
-                "sse" | "sse2" | "neon" => caps.has_sse2_or_neon = enabled,
-                "avx2" => caps.has_avx2 = enabled,
-                "avx512f" => caps.has_avx512f = enabled,
-                "fma" => caps.has_fma = enabled,
+                "sse" | "sse2" | "neon" => self.has_sse2_or_neon = enabled,
+                // LLVM's implication chain: AVX-512F requires AVX2, so
+                // enabling the first enables the second and disabling the
+                // second disables the first.
+                "avx2" => {
+                    self.has_avx2 = enabled;
+                    if !enabled {
+                        self.has_avx512f = false;
+                    }
+                }
+                "avx512f" => {
+                    self.has_avx512f = enabled;
+                    if enabled {
+                        self.has_avx2 = true;
+                    }
+                }
+                "fma" => self.has_fma = enabled,
                 _ => {}
             }
         }
-        // SSE2 / NEON is part of every shipping target's baseline — if
-        // the feature string didn't mention either, infer it on rather
-        // than refusing 128-bit lanes against the LLVM default.
-        if !caps.has_sse2_or_neon && !s.contains("-sse") && !s.contains("-neon") {
-            caps.has_sse2_or_neon = true;
-        }
-        caps
     }
 
     /// Maximum f32 lane count this machine can execute. Used by
@@ -203,6 +316,68 @@ mod tests {
         let sse = SimdCapabilities::from_feature_string("");
         assert!(sse.supports_lane_width(4));
         assert!(!sse.supports_lane_width(8));
+    }
+
+    #[test]
+    fn test_from_target_default_x86_baseline_is_128_bit_without_fma() {
+        let c = SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v2"), None);
+        assert!(c.has_sse2_or_neon);
+        assert!(!c.has_avx2 && !c.has_avx512f && !c.has_fma);
+        assert_eq!(c.max_lane_bits(), 128);
+    }
+
+    #[test]
+    fn test_from_target_x86_64_v3_has_avx2_and_fma() {
+        let c = SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v3"), None);
+        assert!(c.has_avx2 && c.has_fma && !c.has_avx512f);
+        assert_eq!(c.max_lane_bits(), 256);
+    }
+
+    #[test]
+    fn test_from_target_x86_64_v4_has_avx512() {
+        let c = SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v4"), None);
+        assert_eq!(c.max_lane_bits(), 512);
+    }
+
+    /// A host-tuned build passes the CPU name and the full feature string; the
+    /// string decides.
+    #[test]
+    fn test_from_target_native_pair_follows_the_feature_string() {
+        let c = SimdCapabilities::from_target(
+            Arch::X86_64,
+            Some("znver3"),
+            Some("+avx2,+fma,+sse4.2,-avx512f"),
+        );
+        assert!(c.has_avx2 && c.has_fma && !c.has_avx512f);
+    }
+
+    #[test]
+    fn test_from_target_explicit_features_override_the_cpu_name() {
+        let widened = SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v2"), Some("+avx2"));
+        assert!(widened.has_avx2 && !widened.has_fma);
+        let narrowed =
+            SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v3"), Some("-avx2,-fma"));
+        assert!(!narrowed.has_avx2 && !narrowed.has_fma);
+        assert_eq!(narrowed.max_lane_bits(), 128);
+    }
+
+    #[test]
+    fn test_from_target_dropping_avx2_drops_avx512() {
+        let c = SimdCapabilities::from_target(Arch::X86_64, Some("x86-64-v4"), Some("-avx2"));
+        assert!(!c.has_avx512f);
+    }
+
+    #[test]
+    fn test_from_target_unknown_x86_cpu_is_the_baseline() {
+        let c = SimdCapabilities::from_target(Arch::X86_64, Some("no-such-cpu"), None);
+        assert_eq!(c, SimdCapabilities::baseline());
+    }
+
+    #[test]
+    fn test_from_target_aarch64_has_neon_and_fma_but_no_wide_lanes() {
+        let c = SimdCapabilities::from_target(Arch::Aarch64, Some("generic"), None);
+        assert!(c.has_sse2_or_neon && c.has_fma && !c.has_avx2);
+        assert_eq!(c.max_lane_bits(), 128);
     }
 
     #[test]
