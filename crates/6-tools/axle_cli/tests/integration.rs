@@ -164,6 +164,9 @@ mod inlined_child_ir;
 #[path = "integration/atomic_inline_ir.rs"]
 mod atomic_inline_ir;
 
+#[path = "integration/indexed_struct_field_ir.rs"]
+mod indexed_struct_field_ir;
+
 #[path = "integration/synchronized_monitor_ir.rs"]
 mod synchronized_monitor_ir;
 
@@ -333,8 +336,14 @@ mod vector_access_align_ir;
 #[path = "integration/overaligned_storage_align_ir.rs"]
 mod overaligned_storage_align_ir;
 
+#[path = "integration/raw_access_proven_align_ir.rs"]
+mod raw_access_proven_align_ir;
+
 #[path = "integration/raw_pointer_access_ir.rs"]
 mod raw_pointer_access_ir;
+
+#[path = "integration/rtti_slot_user_instance_ir.rs"]
+mod rtti_slot_user_instance_ir;
 
 #[path = "integration/field_load_alignment_ir.rs"]
 mod field_load_alignment_ir;
@@ -467,6 +476,9 @@ mod coalesce_nonneg_index_ir;
 #[path = "integration/fault_carried_guard_ir.rs"]
 mod fault_carried_guard_ir;
 
+#[path = "integration/loaded_pointer_align_ir.rs"]
+mod loaded_pointer_align_ir;
+
 #[path = "integration/arraylist_set_fault_elision_ir.rs"]
 mod arraylist_set_fault_elision_ir;
 
@@ -490,6 +502,9 @@ mod relational_entry_sealed_ir;
 
 #[path = "integration/relational_unsat_state_is_bottom_ir.rs"]
 mod relational_unsat_state_is_bottom_ir;
+
+#[path = "integration/unsigned_arg_range_assume_ir.rs"]
+mod unsigned_arg_range_assume_ir;
 
 #[path = "integration/ir_counts.rs"]
 mod ir_counts;
