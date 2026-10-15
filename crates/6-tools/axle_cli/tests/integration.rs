@@ -179,6 +179,8 @@ mod float_div_guard_ir;
 mod gather_unroll_boost_ir;
 #[path = "integration/lifetime_marker_floor_ir.rs"]
 mod lifetime_marker_floor_ir;
+#[path = "integration/loop_hint_audit_ir.rs"]
+mod loop_hint_audit_ir;
 #[path = "integration/string_concat_fold_ir.rs"]
 mod string_concat_fold_ir;
 

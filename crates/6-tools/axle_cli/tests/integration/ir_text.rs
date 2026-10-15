@@ -154,3 +154,45 @@ pub(crate) fn bounds_traps_at(sample: &str, opt: OptLevel) -> usize {
 pub(crate) fn unproven_reads_in(sample: &str, function: &str) -> usize {
     ir_counts::unproven_reads(function_body(&raw_ir(sample), function))
 }
+
+/// The property nodes (`!{!"llvm.loop.unroll.count", i32 8}`, as text) that the
+/// `!llvm.loop` metadata on the branches of `function` carries.
+///
+/// A key's presence anywhere in the module says nothing about which loop holds
+/// it: the stdlib bodies linked into a module carry loop metadata of their own.
+/// Following the branch to its loop node scopes the question to one function.
+pub(crate) fn loop_properties_in(ir: &str, function: &str) -> Vec<String> {
+    function_body(ir, function)
+        .lines()
+        .filter_map(|line| metadata_ref(line.split_once("!llvm.loop ")?.1))
+        .filter_map(|loop_id| {
+            let node = metadata_definition(ir, loop_id)?;
+            let properties: Vec<String> = node
+                .match_indices('!')
+                .filter_map(|(at, _)| metadata_ref(&node[at..]))
+                .filter(|reference| *reference != loop_id)
+                .filter_map(|reference| metadata_definition(ir, reference))
+                .map(str::to_owned)
+                .collect();
+            Some(properties)
+        })
+        .flatten()
+        .collect()
+}
+
+/// A metadata reference (`!12`) opening `text`, if one does. A metadata string
+/// (`!"…"`) is not one.
+fn metadata_ref(text: &str) -> Option<&str> {
+    let digits = text
+        .strip_prefix('!')?
+        .bytes()
+        .take_while(u8::is_ascii_digit)
+        .count();
+    (digits > 0).then(|| &text[..=digits])
+}
+
+/// What the module defines `id` as — the text after `!N = `.
+fn metadata_definition<'a>(ir: &'a str, id: &str) -> Option<&'a str> {
+    let head = format!("{id} = ");
+    ir.lines().find_map(|line| line.strip_prefix(head.as_str()))
+}
