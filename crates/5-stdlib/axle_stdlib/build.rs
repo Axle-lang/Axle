@@ -128,6 +128,8 @@ mod fingerprint;
 mod generic_body_refs;
 #[path = "build_modules/metadata.rs"]
 mod metadata;
+#[path = "build_modules/method_links.rs"]
+mod method_links;
 #[path = "build_modules/native_scan.rs"]
 mod native_scan;
 #[path = "build_modules/wait_export.rs"]
@@ -359,7 +361,8 @@ fn emit_stdlib_artifacts(
     // Metadata — minimal but typed. Each module gets its function
     // names, flagged `is_native` where the FFI symbol is known, plus
     // the `/** … */` docs recovered from source for LSP hover.
-    let metadata = metadata::build_stdlib_metadata(compiled, own_by_module, docs_by_module);
+    let metadata = metadata::build_stdlib_metadata(compiled, own_by_module, docs_by_module)
+        .map_err(|e| BuildError(e.to_string()))?;
     let meta_bytes = metadata
         .encode()
         .map_err(|e| BuildError(format!("serialize stdlib metadata: {}", e)))?;

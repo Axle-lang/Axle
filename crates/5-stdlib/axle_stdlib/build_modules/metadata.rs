@@ -19,6 +19,7 @@ use axle_hir::stdlib_metadata::{
 use axle_hir::{naming, visitor, ArraySize, HirFunctionKind, HirLValue, HirTypeDef, HirVisit};
 
 use super::generic_body_refs::collect_generic_body_refs;
+use super::method_links::LinkedMethod;
 use super::wait_export::{agreed_wait, frames_by_module, CompiledModule};
 use super::{doc_index, exported_rung, ModuleOwnNames, ModuleThrows};
 
@@ -40,7 +41,7 @@ pub(crate) fn build_stdlib_metadata(
     compiled: &[CompiledModule],
     own_by_module: &HashMap<String, ModuleOwnNames>,
     docs_by_module: &HashMap<String, doc_index::ModuleDocs>,
-) -> StdlibMetadata {
+) -> Result<StdlibMetadata, LinkedMethod> {
     use axle_hir::stdlib_metadata::{
         HirClassExport, HirFunctionExport, HirModuleExport, HirTraitExport, HirTraitMethodExport,
         HirTypeExport, HirTypeExportKind, PreludeSpec, QualifiedName, StdlibMetadata, StdlibModule,
@@ -55,7 +56,7 @@ pub(crate) fn build_stdlib_metadata(
     // sema into this module's HIR".
     let empty_own = ModuleOwnNames::default();
     // Which functions park their caller — see `wait_export`.
-    let all_frames = frames_by_module(compiled, own_by_module);
+    let all_frames = frames_by_module(compiled, own_by_module)?;
     for ((path, hir, throws_by_fn, rungs_by_fn), frames) in compiled.iter().zip(&all_frames) {
         let own = own_by_module.get(path).unwrap_or(&empty_own);
         // `/** … */` docs recovered from this module's `.axle` source,
@@ -320,7 +321,7 @@ pub(crate) fn build_stdlib_metadata(
     m.modules = modules;
     m.prelude = prelude;
     m.internal_functions = internal_functions;
-    m
+    Ok(m)
 }
 
 /// Metadata export for one own stdlib class.
