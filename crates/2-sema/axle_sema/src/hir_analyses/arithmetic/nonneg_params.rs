@@ -9,9 +9,11 @@
 //! the enumerated call sites of a fully-visible free function, the proven intervals
 //! of the integer arguments feeding each parameter, and applies a seed only on proof.
 //!
-//! It writes `HirNodeId → Interval` into [`HirProgram::nonneg_values`] — the table
-//! `range` writes and codegen's `ops::arith` reads — so a division stamped here is
-//! read exactly like an intraprocedural one.
+//! It **extends** [`HirProgram::nonneg_values`] — through that field's own write
+//! door, [`HirProgram::extend_nonneg_values`] — with the `HirNodeId → Interval`
+//! marks `range` alone cannot prove. Codegen's `ops::arith` reads the one table
+//! either way, so a division reached here is read exactly like an
+//! intraprocedural one.
 //!
 //! Repetition is monotone-safe: a parameter is provable only once its caller's is,
 //! so one tour reaches one call **hop**; a later tour adds seeds but never
@@ -115,7 +117,7 @@ fn seed_one_tour(program: &mut HirProgram, enumerated: &EnumeratedCalls) {
             new_marks.extend(range::interpret_with_param_seeds(f, param_seeds, &returns).nonneg);
         }
     }
-    program.nonneg_values.extend(new_marks);
+    program.extend_nonneg_values(new_marks);
     return_summary::publish(program);
 }
 
@@ -148,11 +150,11 @@ fn calls_a_summarised_fn(
     body: &axle_hir::HirBlock,
     returns: &HashMap<FunctionId, HirReturnBound>,
 ) -> bool {
-    struct W<'a> {
+    struct SummarisedCallFinder<'a> {
         returns: &'a HashMap<FunctionId, HirReturnBound>,
         found: bool,
     }
-    impl HirVisit for W<'_> {
+    impl HirVisit for SummarisedCallFinder<'_> {
         fn visit_expr(&mut self, expr: &HirExpr) {
             if let HirExprKind::Call(c) = &expr.kind {
                 if let HirCallTarget::Function(fid) = &c.target {
@@ -162,12 +164,12 @@ fn calls_a_summarised_fn(
             walk_hir_expr(self, expr);
         }
     }
-    let mut w = W {
+    let mut finder = SummarisedCallFinder {
         returns,
         found: false,
     };
-    walk_hir_block(&mut w, body);
-    w.found
+    walk_hir_block(&mut finder, body);
+    finder.found
 }
 
 /// `true` when this compilation produces a final binary — it carries a
@@ -563,8 +565,8 @@ fn main() : void {
     /// The `HirNodeId` of the first `Mod` dividend in `body`, or `None`.
     #[cfg(test)]
     fn find_mod(body: &axle_hir::HirBlock) -> Option<HirNodeId> {
-        struct W(Option<HirNodeId>);
-        impl HirVisit for W {
+        struct ModDividendFinder(Option<HirNodeId>);
+        impl HirVisit for ModDividendFinder {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if self.0.is_none() {
                     if let HirExprKind::ArithBinary(b) = &e.kind {
@@ -576,9 +578,9 @@ fn main() : void {
                 walk_hir_expr(self, e);
             }
         }
-        let mut w = W(None);
-        walk_hir_block(&mut w, body);
-        w.0
+        let mut finder = ModDividendFinder(None);
+        walk_hir_block(&mut finder, body);
+        finder.0
     }
 
     /// A library compilation (no `main`) seeds nothing — external callers are

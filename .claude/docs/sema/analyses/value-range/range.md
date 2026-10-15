@@ -61,7 +61,7 @@ exactly the two positions codegen reads:
 
 | Recorded at | When | Codegen reads it in | Effect |
 |---|---|---|---|
-| a `Call` **argument** | its interval is `>= 0` and its type is integer | `expr/args.rs` | emits `assume(arg >= lo)`, plus `assume(arg <= hi)` when `hi` is finite (not `POS_INF`) |
+| a `Call` **argument** | its interval is `>= 0` and its type is integer; the interval is stamped clamped to the argument type's window (`ProvenRange::clamped_to`), so `[0, 300]` for a `u8` is `[0, 255]` and the kernel never meets a bound its width cannot hold | `expr/args.rs` | emits `assume(arg >= lo)`, plus `assume(arg <= hi)` when `hi` is finite (not `POS_INF`), compared in the argument type's own signedness and width through `FnBuilder::assume_int_in_range` — a `u8` proven `[0, 255]` states nothing, since that is the type |
 | a `Div`/`Mod` **operand** | *both* operands' intervals are `>= 0` | `ops/arith.rs` | picks `udiv`/`urem` over `sdiv`/`srem`. The recorded **bounds** are read too, one pass later: `positive_range` consults the divisor entry's interval and drops the signed div/mod UB guard when it proves `>= 1` |
 
 The `assume` is the load-bearing one for a dynamic accessor. Once LLVM
@@ -97,16 +97,37 @@ consumer, and at `-O1` (the canonicalisation, which has no `assume`-consumer)
 they reach ISel.
 
 `hir_analyses::assume_utility` runs after `nonneg_params` (the last writer
-of `nonneg_values`) and stamps `HirProgram::assume_suppressed`, the
-argument nodes whose fact is inert. Codegen's `assume_nonneg_if_stamped`
-skips those and reads nothing else.
+of `nonneg_values`) and narrows each inert argument's own range: its
+`CallSiteFacts::arg_ranges` entry goes `Proven` → `ProvenButInert`.
+Codegen's `assume_nonneg_if_stamped` announces only `Proven` and reads nothing
+else. A reader holding only the node tells "nothing was proved here" from "a
+bound was proved and deliberately not announced" — the reason the inert state is
+a variant of `axle_hir::ProvenRange` rather than a second table filtering the
+first (there is none: the verdict has one representation, positional on the call,
+so no `HirNodeId` key can collide).
 
-The same verdict is stamped on the argument's own range: each
-`CallSiteFacts::arg_ranges` entry the set names goes `Proven` →
-`ProvenButInert`. So a reader holding only the node tells "nothing was proved
-here" from "a bound was proved and deliberately not announced" — the reason
-the inert state is a variant of `axle_hir::ProvenRange` rather than a second
-table filtering the first.
+The pass is split by question: `verdict` settles what one body does with its own
+parameters (copies into locals are followed by `ParamAliases`), `tested` records
+which caller parameter reaches which callee position and saturates those edges
+with the kernel's `propagate`, and `filter` reads the resulting `ParamUses` table
+at each call and narrows the inert ranges. `mod.rs` holds the pass entry.
+
+**A local is a copy of a parameter only while nothing writes it.** `let m = n;
+if (m < 5)` consumes `n`; `let mut n = start; while (n > 1) { n = n / 2; }` does
+not consume `start`, because `n` is reassigned and holds other values by the time
+it is compared or divided. A local that is assigned, updated in place or has its
+address taken anywhere in the body is no alias at all (the relation is
+flow-insensitive), which errs towards withholding for a copy that is read before
+its first write.
+
+**The verdict is three-valued** (`verdict::ParamUse`): `Consumes` (compared
+against a constant, indexed or divided with, sizing a loop or an allocation —
+directly or through a callee), `Inert` (only stored, returned or computed over
+with wrapping arithmetic, and every call it reaches is resolved and inert), and
+`Unknown` (a callee with no statically known body, a forwarding edge that could
+not be recorded, a body with nothing to read). An assume is withheld for `Inert`
+alone; `Unknown` keeps it. `Consumes` outranks `Unknown`, which outranks `Inert`,
+so a parameter forwarded to a consumer and to an unreadable callee is consumed.
 
 **The fact is about the callee's parameter, not the argument's shape.**
 Two existing recognisers look like they answer this and must not be used
@@ -127,25 +148,33 @@ forwarding half runs as a least fixpoint over `(function, parameter)` nodes —
 kernel's `dataflow::propagate` — so each node settles once rather than the
 whole program being re-walked per round.
 
-**Which way conservative runs.** The stamp is a *negative* set, and that
-is deliberate. A withheld fact costs a real bounds elision and shows up as
-a slower binary, never as a failure — nothing downstream reports it. So an
-empty set reproduces the emit-everything behaviour exactly, and every
-unresolved callee keeps its `assume`: indirect, trait-dispatched, builtin,
-constructor, or native with no body to read. The **constructor** is the one
-the shared `axle_hir_facts::call` does resolve and this pass still declines:
-`directly_tested` indexes a ctor's parameters against its own body, while an
-allocation node's arguments are shifted by the implicit receiver, so reading a
-ctor row would compare argument `i` against parameter `i` and withhold a bound
-on the strength of a misaligned row.
+**Which way conservative runs.** The stamp is *negative*: only a proven-inert
+argument loses its announcement, and that is deliberate. A withheld fact costs a
+real bounds elision and shows up as a slower binary, never as a failure —
+nothing downstream reports it. So an un-run pass reproduces the
+emit-everything behaviour exactly, and every unresolved callee keeps its
+`assume`: indirect, trait-dispatched, builtin, constructor, or native with no
+body to read. The **constructor** is a target `HirProgram::resolve_call_fid` declines, and
+rightly here: `direct_uses` indexes a ctor's parameters against its own body,
+while an allocation node's arguments are shifted by the implicit receiver, so
+reading a ctor row would compare argument `i` against parameter `i` and withhold
+a bound on the strength of a misaligned row.
 
-Measured over the 41 `tests/bench` programs: **97 → 67** `llvm.assume`
-calls in the raw module, with the `-O3` `axle_panic_oob` count unchanged
-at **137** overall and per file — the check that no real elision was lost.
-Guarded by `optimize/assume_only_where_a_guard_reads_it.axle` plus
-`crates/6-tools/axle_cli/tests/integration/assume_utility_ir.rs`, which
-pins both directions on two calls that differ only in what the callee does
-with the parameter.
+**A native callee keeps its assume for a reason beyond "no body".** The assume
+sits before the call and dominates the *caller's* code after it, where loop-trip
+reasoning and later guards on the same SSA value read it. "The callee never reads
+the parameter" shows nothing about those readers, so no list of natives (and no
+`is_native` shortcut) belongs here.
+
+Guarded by `optimize/assume_only_where_a_guard_reads_it.axle`,
+`optimize/assume_kept_through_a_forwarding_wrapper.axle` and
+`optimize/assume_withheld_for_a_copy_that_is_reassigned.axle` plus
+`crates/6-tools/axle_cli/tests/integration/assume_utility_ir.rs`, which pin both
+directions — two calls differing only in what the callee does with the parameter,
+the real `StringBuilder.appendI32` wrapper that forwards to a comparing callee,
+and a callee whose parameter only seeds a reassigned local — and by the unit tests in
+`crates/2-sema/axle_sema/src/hir_analyses/arithmetic/assume_utility/tests.rs` for
+each `Unknown` path.
 
 ### Sibling stamp source: lowering-time length-bound elision
 
@@ -157,9 +186,13 @@ proof for static arrays, that pass carries a **symbolic length bound**
 `length(place)` — propagated from `for (i of 0..arr.length)` or an
 `if/while (i < arr.length)` guard. A **dynamic** `arr[i]` elides when the
 scope proves both `0 <= i` (a numeric lower bound) *and* `i <
-length(arr)` against the **same** array place (`PlaceKey`). This is the one
-path that elides a dynamic `T[]` — the `range` interpreter below never
-does (guarantee 5). Its soundness rests on the same reassignment
+length(arr)` against the **same** array place (`PlaceKey`). This reaches a
+dynamic `T[]` through a *symbolically-tracked index binding* — the shape no
+interval or dominance proof reaches; `bounds_redundancy` (a different offset on
+the same base), `relational` (a chain of variable relations) and
+`loop_bounds_hoist` (a counted loop over a runtime bound, hoisted once) each
+reach a different one, and the `range` interpreter below never reaches any
+(guarantee 5). Its soundness rests on the same reassignment
 invalidation the numeric range uses, plus two length-specific kills:
 reassigning the array binding drops every bound against its length, and
 any call / constructor / `await` in scope drops **all** length bounds
@@ -495,7 +528,7 @@ unoptimised.
 
 A wrongly-elided bounds check is a memory-safety hole (an OOB read/write
 with the trap removed), so the analysis is conservative *by
-construction*. Five load-bearing guarantees:
+construction*. Six load-bearing guarantees:
 
 1. **⊤ is the default everywhere.** An unmodelled expression, an
    untracked / poisoned local, or a loop that fails to converge yields ⊤,

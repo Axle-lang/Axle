@@ -98,16 +98,16 @@ pub(super) fn call_args(
     let mut int_args = Vec::new();
     for a in &mut c.args {
         let iv = eval(ctx, env, a, stamp);
-        let is_int = a.ty.is_integer();
-        if is_int {
+        let kind = a.ty.int_kind();
+        if kind.is_some() {
             int_args.push(iv);
         }
-        let proven = stamp && is_int && interval_proves_nonneg(iv, SRC_RANGE);
+        let proven = stamp && kind.is_some() && interval_proves_nonneg(iv, SRC_RANGE);
         if proven {
             ctx.mark_nonneg(a.id, iv);
             any = true;
         }
-        slots.push(arg_slot(iv, proven));
+        slots.push(arg_slot(iv, proven.then_some(kind).flatten()));
     }
     if stamp {
         if any {
@@ -119,13 +119,17 @@ pub(super) fn call_args(
     int_args
 }
 
-/// The slot for one call argument: the proven interval, or the default that
-/// claims nothing.
-fn arg_slot(iv: Interval, proven: bool) -> ProvenRange {
-    if proven {
-        ProvenRange::Proven(iv)
-    } else {
-        ProvenRange::Unknown
+/// The slot for one call argument: the interval proven for an argument of
+/// integer type `proven_kind`, clamped to that type's window, or the default
+/// that claims nothing when `proven_kind` is `None`.
+///
+/// The clamp is why a consumer stating the bound at the argument's width never
+/// meets one the width cannot hold: the analysis models the mathematical
+/// integer, and `[0, 300]` proven for a `u8` is `[0, 255]` for the value.
+fn arg_slot(iv: Interval, proven_kind: Option<IntKind>) -> ProvenRange {
+    match proven_kind {
+        Some(kind) => ProvenRange::Proven(iv).clamped_to(kind),
+        None => ProvenRange::Unknown,
     }
 }
 
@@ -245,10 +249,18 @@ mod tests {
         // bound onto an earlier one. An unproven slot keeps its place and says
         // `Unknown` rather than being dropped, so the indices after it do not
         // move.
-        let unproven = arg_slot(Interval::range(0, 4), false);
+        let unproven = arg_slot(Interval::range(0, 4), None);
         assert_eq!(unproven, ProvenRange::Unknown);
 
-        let proven = arg_slot(Interval::range(0, 4), true);
+        let proven = arg_slot(Interval::range(0, 4), Some(IntKind::U8));
         assert_eq!(proven, ProvenRange::Proven(Interval::range(0, 4)));
+    }
+
+    #[test]
+    fn test_arg_slot_wider_than_the_argument_type_is_clamped_to_its_window() {
+        // `[0, 300]` over a `u8` argument: the value cannot exceed 255, and a
+        // consumer stating the bound at eight bits must never be handed 300.
+        let slot = arg_slot(Interval::range(0, 300), Some(IntKind::U8));
+        assert_eq!(slot, ProvenRange::Proven(Interval::range(0, 255)));
     }
 }

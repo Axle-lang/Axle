@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// `setup` is proven `[0, 63]` at the call, and `appendI32` does nothing with its
+// parameter but widen it and forward it to `_writeI64`, which compares it against
+// a constant. The wrapper itself never looks at the value, so a filter that judged
+// each body alone would call the argument inert and drop the assume the comparing
+// callee folds against. Verdicts compose across the forwarding edge: the assume
+// stays.
+//
+// Guarded in IR by
+// `crates/6-tools/axle_cli/tests/integration/assume_utility_ir.rs`.
+use std::text::StringBuilder;
+
+fn main() : i32 {
+    let mut setup : i32 = 0;
+    while (setup < 64) {
+        let sb : StringBuilder = new StringBuilder();
+        sb.append("key_").appendI32(setup);
+        setup = setup + 1;
+    }
+    return 0;
+}

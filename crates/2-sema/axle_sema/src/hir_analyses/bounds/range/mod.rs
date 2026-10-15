@@ -65,7 +65,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         // supplies the interprocedural seeds in a later re-interpretation.
         nonneg_all.extend(interpret_function(f, HashMap::new(), HashMap::new()).nonneg);
     }
-    program.nonneg_values = nonneg_all;
+    program.set_nonneg_values(nonneg_all);
 }
 
 /// Re-interpret a single stamped function with `param_seeds` initialising its
@@ -309,8 +309,8 @@ mod tests {
     }
 
     fn collect_checks(body: &HirBlock) -> Vec<BoundsCheckPolicy> {
-        struct C(Vec<BoundsCheckPolicy>);
-        impl HirVisit for C {
+        struct CheckCollector(Vec<BoundsCheckPolicy>);
+        impl HirVisit for CheckCollector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::Index(i) = &e.kind {
                     self.0.push(i.check);
@@ -318,9 +318,9 @@ mod tests {
                 walk_hir_expr(self, e);
             }
         }
-        let mut c = C(Vec::new());
-        c.visit_block(body);
-        c.0
+        let mut collector = CheckCollector(Vec::new());
+        collector.visit_block(body);
+        collector.0
     }
 
     #[test]
@@ -491,8 +491,8 @@ mod tests {
         HirNodeId,
         HirNodeId,
     ) {
-        struct C(Option<(axle_hir::DivFacts, HirNodeId, HirNodeId)>);
-        impl HirVisit for C {
+        struct DivFactCollector(Option<(axle_hir::DivFacts, HirNodeId, HirNodeId)>);
+        impl HirVisit for DivFactCollector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if self.0.is_none() {
                     if let HirExprKind::ArithBinary(a) = &e.kind {
@@ -504,9 +504,9 @@ mod tests {
                 walk_hir_expr(self, e);
             }
         }
-        let mut c = C(None);
-        c.visit_block(&p.functions[0].body);
-        let (facts, l, r) = c.0.expect("the fixture body holds a division");
+        let mut collector = DivFactCollector(None);
+        collector.visit_block(&p.functions[0].body);
+        let (facts, l, r) = collector.0.expect("the fixture body holds a division");
         (facts.lhs_range, facts.rhs_range, l, r)
     }
 

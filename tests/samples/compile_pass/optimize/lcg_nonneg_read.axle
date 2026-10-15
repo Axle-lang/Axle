@@ -2,10 +2,9 @@
 // LCG-driven ArrayList reads. `idx = (seed % size64) as i32` is provably
 // non-negative — `seed` stays in `[0, 2147483647)` and a non-negative
 // dividend's remainder is non-negative — so `hir_analyses::range` records the
-// `get(idx)` argument in `nonneg_values`. Codegen then emits
-// `assume(idx >= 0)` at the call, so the inlined `ArrayList.get`'s
-// `index < 0` guard and the `T | null` it produces fold away, and the LCG's
-// `% M` / the read's `% size64` lower unsigned. The optimised build must stay
+// `get(idx)` argument in `nonneg_values`, and the LCG's `% M` / the read's
+// `% size64` lower unsigned. The `get(idx) ?? -1` read is opened into the
+// accessor's own guard. The optimised build must stay
 // byte-identical to the naive one: a `get` that returned `null` would mean the
 // index went out of bounds (return 1), which cannot happen here.
 use std::collections::ArrayList;
