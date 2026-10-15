@@ -16,8 +16,8 @@
 //! **"Read-only" is about the *program's meaning*, not about `&mut`.** Almost every
 //! pass writes — a stamp is a write — and the guarantee is narrower: a stamp only
 //! ever *adds* an answer, so skipping it leaves the conservative default and cannot
-//! change what the program does. Three rows are not that shape: `realloc_idiom`,
-//! `fault_lower` and `trait_box_synth` are built from
+//! change what the program does. Four rows are not that shape: `realloc_idiom`,
+//! `fault_lower`, `accessor_coalesce` and `trait_box_synth` are built from
 //! [`axle_sema_kernel::pass::RewritePass`], which declares what its rewrite
 //! invalidates. A new pass that rewrites the HIR must be one of those, or belongs in
 //! [`crate::hir_passes`] with the structural transforms.
@@ -28,8 +28,10 @@
 //! call does), `bounds/`, `length/`, `arithmetic/`, `memory/`, `layout/`,
 //! `dispatch/`, `abi/`, `loops/` and `shared/` (the mechanisms no row runs). Every
 //! module is re-exported below, so `crate::hir_analyses::may_throw` answers
-//! `may_throw.rs` wherever the folder put it. `mod.rs` and [`schedule`] are the two
-//! things no folder can hold: the wiring, and the ordered table.
+//! `may_throw.rs` wherever the folder put it. `mod.rs`, [`schedule`] and its
+//! row vocabulary `schedule_row` are what no folder can hold: the wiring, the
+//! ordered table, and the types that qualify its rows. [`schedule_bounds`] is a
+//! slice of that table, split off so the table file stays readable.
 //!
 //! # Run order
 //!
@@ -59,7 +61,7 @@ pub(crate) use arithmetic::{
     assume_utility, div_guard, float_divisor, index_signedness, loop_invariant_divisor,
     nonneg_params, positive_range, scalar_signedness,
 };
-pub(crate) use bounds::{bounds_dom, bounds_redundancy, range, relational};
+pub(crate) use bounds::{accessor_coalesce, bounds_dom, bounds_redundancy, range, relational};
 pub(crate) use dispatch::{
     atomic_lowering, inline_decision, intrinsic_lowering, subclass_closure, template_body,
     trait_box_synth, trait_dispatch_rows, trait_impl_closure,
@@ -86,6 +88,8 @@ pub(in crate::hir_analyses) use memory::malloc_check_downgrade;
 pub(in crate::hir_analyses) use shared::{call_graph, div_facts, purity_compose, return_summary};
 
 pub(crate) mod schedule;
+mod schedule_bounds;
+mod schedule_row;
 
 use axle_common::Profiler;
 use axle_hir::HirProgram;
@@ -93,6 +97,8 @@ use axle_hir::HirProgram;
 use crate::pass::report::report_schedule_error;
 use crate::pass::watch;
 use crate::SemanticError;
+
+use schedule_row::AnalysesCtx;
 
 /// Run every read-only analysis on `program` and flip the matching
 /// `analyses_run` bit. The order, the per-analysis timing, and the bit-flip are
@@ -104,15 +110,15 @@ use crate::SemanticError;
 /// `errors` instead of running out of order.
 ///
 /// `run_optional` is the level: `false` (the `-O0` floor) skips every row marked
-/// [`schedule::optional`], each of which documents the conservative default its
-/// absent stamp leaves behind.
+/// [`schedule_row::optional`], each of which documents the conservative default
+/// its absent stamp leaves behind.
 pub(crate) fn run_all(
     program: &mut HirProgram,
     run_optional: bool,
     prof: Option<&Profiler>,
     errors: &mut Vec<SemanticError>,
 ) {
-    let ctx = schedule::AnalysesCtx { run_optional };
+    let ctx = AnalysesCtx { run_optional };
     match schedule::analyses_table() {
         Ok(mut table) => {
             table.run_observed(program, &mut (), &ctx, prof, watch::observer());

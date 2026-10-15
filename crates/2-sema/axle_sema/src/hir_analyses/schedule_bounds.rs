@@ -1,0 +1,98 @@
+//! The bounds-family rows of the analyses table, split out of [`super::schedule`].
+//!
+//! [`super::schedule`] holds the ordered table; this module holds the slice of it
+//! the bounds family owns, so the table file stays under the line cap. The slice
+//! is two runs, not one — `template_body` and `realloc_idiom` sit between them in
+//! the table and their position is load-bearing — so each is returned to be
+//! spliced at its own point. The rows are verbatim: a reorder is a miscompile, and
+//! [`super::schedule`]'s order test is the guard that catches it.
+
+use axle_hir::HirProgram;
+
+use axle_sema_kernel::pass::{always, no_hook, PassTier, PipelineEntry, RewritePass, StampPass};
+
+use super::schedule_row::{analysis, optional, rewrite, Row};
+use super::*;
+use crate::pass::facts::FactSet;
+
+/// The interval and dominance proofs: `range` folds per-value intervals,
+/// `bounds_dom` reuses a dominating identical guard, `bounds_redundancy` a
+/// dominating affine offset.
+pub(super) fn bounds_rows() -> Vec<Row> {
+    vec![
+        // Interval bounds-check elision; an unproven index keeps `Checked`.
+        // Reads the `HirLenSource` `len_source` stamped on each access.
+        optional(analysis!("range", range::run, requires = &["len_source"])),
+        // Elides a guard a dominating identical one covers; reads `range`'s
+        // `check` stamps and the access's stamped `HirLenSource`.
+        optional(analysis!(
+            "bounds_dom",
+            bounds_dom::run,
+            requires = &["range", "len_source"]
+        )),
+        // Elides `arr[v + kA]` under a dominating `arr[v + kD]`, `kD >= kA`.
+        // Reads `range`'s `check` stamps and `index_signedness`'s
+        // `nonneg_locals`.
+        optional(analysis!(
+            "bounds_redundancy",
+            bounds_redundancy::run,
+            requires = &["range", "index_signedness"]
+        )),
+    ]
+}
+
+/// The relational proof and the accessor-fault elisions that read it: the
+/// accessor-shape stamp, the two rewrites that open a `??` read and drop its
+/// box, and the effect recomputation after those rewrites removed calls.
+pub(super) fn fault_rows() -> Vec<Row> {
+    vec![
+        // Difference-bound elision where `range`'s intervals fall short. Reads
+        // `purity`'s per-function memory-effect / `no_free` stamps to lift a field
+        // barrier a call no longer justifies; the `nofree` half of `no_free` is
+        // optional, and its absence is the conservative (barrier kept) answer.
+        optional(analysis!(
+            "relational",
+            relational::run,
+            requires = &["range", "purity", "index_signedness"]
+        )),
+        // Container-accessor shapes; just before its readers (`fault_lower` and
+        // `accessor_coalesce`), since the stamp holds cloned subtrees.
+        optional(analysis!(
+            "accessor_shape",
+            relational::stamp_accessor_shapes,
+            requires = &["relational"]
+        )),
+        // `recv.f(i) ?? d` proven in bounds → the unchecked access. Destroys
+        // nothing: it touches no allocation.
+        optional(rewrite!(
+            "fault_lower",
+            relational::elide_conditional_faults,
+            destroys = FactSet::NONE,
+            requires = &["relational", "accessor_shape", "index_signedness"]
+        )),
+        // The `recv.f(i) ?? d` reads `fault_lower` could not prove become
+        // `!guard ? element : d`, so no `T | null` box is built and unpicked.
+        // Destroys nothing: it moves no storage and adds no allocation. Skipped
+        // at the floor, where the call and its box are the conservative answer.
+        optional(rewrite!(
+            "accessor_coalesce",
+            accessor_coalesce::run,
+            destroys = FactSet::NONE,
+            requires = &["fault_lower", "accessor_shape"]
+        )),
+        // `fault_lower` and `accessor_coalesce` remove calls: recompute what may
+        // raise, then re-project it onto each call.
+        optional(analysis!(
+            "may_throw_post_fault",
+            may_throw::compute,
+            requires = &["fault_lower", "accessor_coalesce", "error_numbering"],
+            flips = may_throw
+        )),
+        optional(analysis!(
+            "call_effects_post_fault",
+            call_effects::run,
+            requires = &["may_throw_post_fault"],
+            flips = call_effects
+        )),
+    ]
+}
