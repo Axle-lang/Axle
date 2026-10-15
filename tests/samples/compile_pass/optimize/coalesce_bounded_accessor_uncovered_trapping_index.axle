@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 64
+// Control for `coalesce_bounded_accessor_covered.axle`: the same `get(i) ?? 7`
+// with an index that divides. The rewrite would evaluate the actual twice (once
+// in the guard, once in the read), and a division can trap, so this read keeps
+// the generic nullable lowering.
+use std::collections::ArrayList;
+
+@inline(never)
+fn probe64(h : ArrayList<i64>, k : i32, d : i32) : i64 {
+    return h.get(k / d) ?? 7;
+}
+
+fn main() : i32 {
+    let a : ArrayList<i64> = new ArrayList<i64>();
+    a.add(10);
+    a.add(20);
+    a.add(30);
+
+    let mut total : i64 = 0;
+    total = total + probe64(a, 4, 2);
+    total = total + probe64(a, 9, 2);
+    total = total + probe64(a, 0 - 3, 2);
+    total = total + probe64(a, 1, 1);
+    return total as i32;
+}

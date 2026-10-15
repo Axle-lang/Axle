@@ -17,7 +17,7 @@ use crate::hir_analyses::relational::domain::terms::{Place, Term};
 use crate::hir_analyses::relational::interproc::interface;
 use crate::hir_analyses::relational::interproc::sealed_callees::{RecordedCallers, SealedCallees};
 use crate::hir_analyses::relational::interproc::size_effect::{
-    length_accessor_fids, size_effects, SizeEffects,
+    size_effects_with, LengthTable, SizeEffects,
 };
 use crate::hir_analyses::relational::methods::MethodTable;
 use crate::hir_analyses::relational::trace::{self, rel_trace};
@@ -42,8 +42,12 @@ pub(crate) fn entry_facts(program: &HirProgram) -> HashMap<FunctionId, Dbc> {
     // reader would silently prove less, with no test to notice. The returned
     // map is owned, so the borrow ends here and a caller keeps its `&mut`.
     let harvested = &program.call_interface_facts;
-    let accessors = length_accessor_fids(program);
-    let effects = size_effects(program);
+    // One length-accessor recognition for this pass — the accessor id set the
+    // site reading needs and the size-slot view `size_effects_with` reads are two
+    // views of the same scan.
+    let lengths = LengthTable::build(program);
+    let accessors = lengths.fids().clone();
+    let effects = size_effects_with(program, &lengths);
 
     // Every direct call site's argument list, keyed by resolved callee.
     let mut sites: HashMap<FunctionId, Vec<CallArgs>> = HashMap::new();

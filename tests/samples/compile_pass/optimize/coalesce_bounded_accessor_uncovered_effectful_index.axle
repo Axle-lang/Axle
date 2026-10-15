@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 65
+// Control for `coalesce_bounded_accessor_covered.axle`: the index is a call with
+// an effect (`c.next()` hands out 0, 1, 2, ...). Evaluating it in the guard and
+// again in the read would consume two ticks per lookup, shifting every later
+// index and the final count, so the read keeps the generic lowering and
+// evaluates the index once.
+use std::collections::ArrayList;
+
+class Cursor {
+    n : i32;
+    constructor() {
+        self.n = 0;
+    }
+    pub fn next(mut self) : i32 {
+        let at : i32 = self.n;
+        self.n = self.n + 1;
+        return at;
+    }
+    pub fn taken(self) : i32 {
+        return self.n;
+    }
+}
+
+@inline(never)
+fn probe(h : ArrayList<i64>, c : Cursor) : i64 {
+    return h.get(c.next()) ?? 0;
+}
+
+fn main() : i32 {
+    let a : ArrayList<i64> = new ArrayList<i64>();
+    let c : Cursor = new Cursor();
+    a.add(10);
+    a.add(20);
+    a.add(30);
+
+    let mut total : i64 = 0;
+    total = total + probe(a, c);
+    total = total + probe(a, c);
+    total = total + probe(a, c);
+    total = total + probe(a, c);
+    total = total + probe(a, c);
+    total = total + (c.taken() as i64);
+    return total as i32;
+}

@@ -40,4 +40,4 @@ mod entry;
 mod receiver;
 
 pub(crate) use entry::entry_facts;
-pub(crate) use receiver::{receiver_meta, RecvMeta};
+pub(crate) use receiver::receiver_meta;

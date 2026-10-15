@@ -13,16 +13,19 @@
 //! from the stamped shape plus the type facts already on the node (the index
 //! parameter's width, the element's scalarity), derived at the point of use
 //! rather than stamped: duplicating a fact the node already carries is what
-//! reopens a drift channel. The length-accessor index is the shared recognition
-//! in [`crate::hir_analyses::relational::interproc::size_effect`], re-exported
-//! here so the retarget names it `LenAccessor`.
+//! reopens a drift channel. [`bounded_read_stamp`] is the **single gate** that
+//! decides whether a function qualifies, so the retarget here and the coalesce
+//! pass that opens a `??` through the same accessor agree by construction. The
+//! length-accessor index is the shared recognition in
+//! [`crate::hir_analyses::relational::interproc::size_effect`], re-exported here
+//! so the retarget names it `LenAccessor`.
 
 use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    CmpOp, FunctionId, HirAccessor, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt,
-    HirStmtKind, LogicOp, ParamId, TypeId,
+    CmpOp, FunctionId, HirAccessor, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram,
+    HirStmt, HirStmtKind, LogicOp, ParamId, TypeId,
 };
 
 use crate::hir_analyses::relational::domain::decompose::{peel_widening_int_cast, self_field};
@@ -32,20 +35,23 @@ use crate::hir_analyses::relational::domain::ty_facts::int_bits;
 /// against — the `(class, length field, index width, index position)` group the
 /// read ([`BoundedRead`]) and the write ([`super::write::BoundedWrite`]) both
 /// carry. Grouped so the same-typed `u32`s cannot be transposed at a call.
+///
+/// `pub(crate)` so the coalesce pass can name the shared gate's answer
+/// ([`bounded_read_stamp`]) rather than re-deriving the same fields itself.
 #[derive(Clone, Copy)]
-pub(super) struct BoundSpec {
-    pub(super) class: TypeId,
+pub(crate) struct BoundSpec {
+    pub(crate) class: TypeId,
     /// The length field `F` the guard bounds against (`index >= self.<F>`).
-    pub(super) length_field: u32,
+    pub(crate) length_field: u32,
     /// Bit-width of the accessor's index parameter type (the `TP` in
     /// `index: TP`). The retarget substitutes `i as TP` for the index; the width
     /// gate (`index_bits >= len_bits`) proves that cast lossless, so the spliced
     /// `data[(i as TP) as i64]` reads the very slot the guard bounded.
-    pub(super) index_bits: u32,
+    pub(crate) index_bits: u32,
     /// Parameter position of the index argument (call `args[index_param]`). The
     /// dataflow bridge proves its bound about the call's second argument only, so
     /// it is trusted only when this is that position.
-    pub(super) index_param: usize,
+    pub(crate) index_param: usize,
 }
 
 /// A recognised *bounded read* accessor — faults `null` on an out-of-range
@@ -60,31 +66,53 @@ pub(super) struct BoundedRead {
     pub(super) elem_scalar: bool,
 }
 
-/// Index the program's stamped bounded-read accessors by function.
+/// The single gate deciding whether `f` is a bounded-read accessor the fault tier
+/// may act on, returning the `(spec, happy path)` the retarget needs — or `None`.
+///
+/// One gate, not two. A bounded read is *acted on* twice: `fault_lower` retargets
+/// it, `accessor_coalesce` opens a `??` through it. They qualify when the accessor
+/// stamp says so AND the function has a real receiver and class AND its index
+/// parameter has an integer width. A gate that checks fewer of these admits a
+/// shape the other refuses, so the two consumers would disagree about the same
+/// function — the retarget bounding an index whose width it cannot prove. The
+/// scalarity of the element is left to the caller (it reads it off the returned
+/// happy path), and so is whether the callee's summary guard agrees with the
+/// stamp, which only the consumer that needs the guard expression can check.
+pub(crate) fn bounded_read_stamp(f: &HirFunction) -> Option<(BoundSpec, &HirExpr)> {
+    // A bounded accessor reads `self.<F>` — a receiver-less function (a free fn,
+    // or a `static fn` whose first parameter is an ordinary argument) has no
+    // `self`, and reading its `Param(0)` as one would bound the wrong value.
+    f.receiver_param()?;
+    let class = f.kind.class()?;
+    let HirAccessor::BoundedRead {
+        index_param,
+        bound_field,
+        happy_path,
+    } = f.accessor.as_ref()?
+    else {
+        return None;
+    };
+    let index_param = *index_param as usize;
+    // A non-integer index parameter (no width) is never dischargeable — reject
+    // rather than risk an unproven truncation.
+    let index_bits = f.params.get(index_param).and_then(|p| int_bits(&p.ty))?;
+    Some((
+        BoundSpec {
+            class,
+            length_field: *bound_field,
+            index_bits,
+            index_param,
+        },
+        happy_path,
+    ))
+}
+
+/// Index the program's stamped bounded-read accessors by function — the one place
+/// the [`bounded_read_stamp`] gate is applied over the whole program.
 pub(super) fn bounded_reads(program: &HirProgram) -> HashMap<FunctionId, BoundedRead> {
     let mut out = HashMap::new();
     for f in program.iter_user_functions() {
-        // A bounded accessor reads `self.<F>` — a receiver-less function (a free
-        // fn, or a `static fn` whose first parameter is an ordinary argument) has
-        // no `self`, and reading its `Param(0)` as one would bound the wrong value.
-        if f.receiver_param().is_none() {
-            continue;
-        }
-        let Some(class) = f.kind.class() else {
-            continue;
-        };
-        let Some(HirAccessor::BoundedRead {
-            index_param,
-            bound_field,
-            happy_path,
-        }) = &f.accessor
-        else {
-            continue;
-        };
-        let index_param = *index_param as usize;
-        // A non-integer index parameter (no width) is never dischargeable —
-        // reject rather than risk an unproven truncation.
-        let Some(index_bits) = f.params.get(index_param).and_then(|p| int_bits(&p.ty)) else {
+        let Some((bound, happy_path)) = bounded_read_stamp(f) else {
             continue;
         };
         // The slot's `NullableWrap` is not the value: the payload is. A numeric
@@ -93,12 +121,7 @@ pub(super) fn bounded_reads(program: &HirProgram) -> HashMap<FunctionId, Bounded
         out.insert(
             f.id,
             BoundedRead {
-                bound: BoundSpec {
-                    class,
-                    length_field: *bound_field,
-                    index_bits,
-                    index_param,
-                },
+                bound,
                 elem_scalar: happy.ty.is_value_primitive(),
                 happy_path: happy.clone(),
             },
@@ -149,9 +172,7 @@ fn lower_zero(e: &HirExpr) -> Option<usize> {
 
 // The length-accessor index is the shared recognition in the size-effect module,
 // keyed by `FunctionId`; re-exported here so the retarget names it `LenAccessor`.
-pub(super) use crate::hir_analyses::relational::interproc::size_effect::{
-    length_accessors, LengthAccessor as LenAccessor,
-};
+pub(super) use crate::hir_analyses::relational::interproc::size_effect::LengthAccessor as LenAccessor;
 
 /// The field `F` when `body` is exactly `return self.<F> [as T]` and nothing else.
 ///

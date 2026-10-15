@@ -18,10 +18,10 @@ use axle_hir::{
 
 use axle_sema_kernel::relational::Dbc;
 
-use super::recognise::{bounded_reads, length_accessors, BoundedRead, LenAccessor};
+use super::recognise::{bounded_reads, BoundedRead, LenAccessor};
 use super::splice::substitute;
 use super::write::{bounded_writes, BoundedWrite};
-use crate::hir_analyses::relational::fault::interproc_fault::RecvMeta;
+use crate::hir_analyses::relational::interproc::size_effect::LengthTable;
 use crate::hir_analyses::relational::methods::MethodTable;
 
 /// What the whole program says about its accessors, built once and read by every
@@ -59,7 +59,7 @@ impl ProgramIndexes {
         if reads.is_empty() && writes.is_empty() {
             return None;
         }
-        let lengths = length_accessors(program);
+        let lengths = LengthTable::build(program).accessors().clone();
         // A length accessor's body is exactly `return self.<F>` (`length_return`),
         // a bare field read, so it is pure by construction. A bounded read's is
         // not: `non_fault_return` accepts any single unconditional tail, a
@@ -96,7 +96,7 @@ pub(super) struct Lower<'a> {
     pub(super) entry: &'a Dbc,
     /// Per parameter position, the container metadata a synthesised length-guard
     /// needs — `None` for a parameter that is not a length-exposing container.
-    pub(super) recv_meta: &'a [Option<RecvMeta>],
+    pub(super) recv_meta: &'a [Option<LenAccessor>],
     pub(super) ids: &'a mut NodeIdAllocator,
 }
 

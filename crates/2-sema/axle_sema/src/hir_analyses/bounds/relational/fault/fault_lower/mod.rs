@@ -45,8 +45,13 @@ mod recognise;
 mod route;
 mod run;
 mod splice;
+#[cfg(test)]
+mod test_support;
 mod write;
 
-pub(crate) use recognise::{length_return, non_fault_return, oob_guard_shape};
+pub(crate) use recognise::{bounded_read_stamp, length_return, non_fault_return, oob_guard_shape};
 pub(crate) use run::run;
+pub(crate) use splice::substitute;
+#[cfg(test)]
+pub(crate) use test_support::recognised_bounded_writes;
 pub(crate) use write::single_index_store;
