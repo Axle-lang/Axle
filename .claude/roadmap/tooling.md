@@ -1120,3 +1120,39 @@ allocation dans les builds ordinaires.
 
 **Garde** : le balayage vert, et un échantillon « string » marqué qui reste
 équilibré — sans quoi la voie 2 se vérifie sur du vide.
+
+---
+
+#### 305. `cargo test --workspace` pend sur un test d'`axle_stdlib`, et la porte de fin n'a plus de verdict
+
+Le binaire de test `axle_stdlib` se bloque sous les threads de test parallèles.
+Le test qui ne se termine **jamais** est toujours le même :
+
+```
+native::concurrent::locks::tests::test_a_waiting_task_holds_the_lock_across_the_owner_release
+```
+
+Il passe **seul** (0.00 s) et le binaire entier passe en mono-thread (152/152 en
+6.29 s). En parallèle, tous les threads de test finissent en `futex_do_wait` à
+0.2 % de CPU : un interblocage de process, pas de l'attente d'I/O. Trois runs sur
+six.
+
+**Pourquoi c'est plus qu'un test capricieux** : la definition of done du dépôt
+finit par `cargo test --workspace`, et ce run **s'arrête au premier binaire
+rouge** — ici il ne rougit pas, il **pend**, et l'espace entier reste inatteint.
+Le verdict de fin est donc indisponible, ce qui est le contraire du service qu'on
+attend d'une porte : on ne peut plus distinguer « tout est vert » de « on n'est
+jamais arrivé ».
+
+**Repro** : `cargo test -p axle_stdlib` (relancer jusqu'à voir le blocage, ≈1
+fois sur 2) ; `cargo test -p axle_stdlib -- --test-threads=1` passe.
+
+**Pour le fermer** : établir si le verrou en cause est repris par un chemin
+d'annulation (un `Drop` sous le verrou qui réveille un porteur, ou un
+`Condvar::wait` sans prédicat lisible par le réveil). Le test nomme précisément
+la propriété — un porteur qui attend tient le verrou à travers la libération de
+son propriétaire — donc le désaccord est dans la primitive, pas dans le test.
+
+**Garde** : `cargo test -p axle_stdlib` lancé en boucle jusqu'à N passes sans
+blocage (N ≥ 20, la panne étant d'ordre 1/2), ou le binaire passé en
+mono-thread partout — au choix, mais l'un des deux doit être tenu par la CI.

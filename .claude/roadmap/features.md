@@ -1717,3 +1717,252 @@ O3, mesurés :
 **Garde** : par étape, un échantillon qui **compile et s'exécute** — un désaccord
 de convention ne se voit pas dans l'IR, il se voit en crash.
 
+---
+
+#### 292. Aucune constante associée à un type
+
+Le langage n'a **aucune constante associée à un type**. Les bornes d'un primitif ne
+s'écrivent ni où elles appartiennent (`i32::MIN`), ni comme méthode d'une valeur, donc
+`axle/numeric/math.axle` livre `i32Min()` / `i32Max()` / `f64PositiveInfinity()` /
+`f64NotANumber()`, et les maxima non signés n'ont **aucun** nom — ils s'écrivent
+`4294967295` ou `~(0 as u32)` (même cause racine que la moitié « constantes nommées »
+de §20).
+
+`::` atteint **déjà** un membre statique (`Color::Red`, `Account::MAX_OVERDRAFT`,
+`Async::sleep`). Ce qui manque est la résolution d'un nom sur un **type primitif** — un
+chantier de résolution de noms, pas de grammaire.
+
+**Repro** : `let m : i32 = i32::MIN;` échoue ; `math::i32Min()` existe
+(`crates/5-stdlib/axle_stdlib/axle/numeric/math.axle`, `fn i32Min() : i32`).
+
+**Ce que ça ferme** : une dizaine de fonctions libres du stdlib, et l'écriture des bornes
+non signées de §20.
+
+**Garde** : un `compile_pass` sur `i32::MIN` / `u32::MAX` / `f64::NAN`, et les fonctions
+libres correspondantes retirées dans le même lot.
+
+---
+
+#### 293. `mut` sur un paramètre porte deux sens
+
+`mut` gouverne deux canaux distincts : la mutabilité du **binding** (`let mut n = 0;`)
+et la réassignabilité d'un **paramètre** (`fn f(mut x : Point)` / `fn m(mut self)`). Le
+cas piégeux est documenté comme tel : `lower_param` stampe `Mutable` sur **tous** les
+paramètres, donc `fn f(x : i32) { x = 7; }` compile alors que `let x = 0; x = 7;` est
+**E0004** — deux `x` identiques à l'écriture, deux sémantiques opposées, à une ligne
+d'écart.
+
+Deux issues, à trancher : renommer le préfixe de propriété (le mot `mut` redevient la
+seule mutabilité du binding), ou rendre un paramètre non réassignable comme un `let`
+(ce qui a un coût : `args[i] = …` sur un paramètre devient illégal).
+
+**Repro** : `fn f(x : i32) { x = 7; }` compile ; `let x = 0; x = 7;` est E0004.
+
+**Garde** : la décision fixée par un `compile_pass` et un `compile_fail` qui l'encodent.
+
+---
+
+#### 294. Le défaut de visibilité d'un membre de `class` est la classe, pas le fichier
+
+L'échelle `(rien) → pub(derived) → pub(file) → pub(crate) → pub` est bien conçue, mais
+le défaut d'un membre de `class` est **la classe**, là où celui d'un `struct` est **le
+fichier**. Dans une bibliothèque découpée en modules, l'unité de travail est le fichier,
+donc presque chaque membre porte un marqueur explicite : smalt écrit **586 restrictions
+explicites** (491 `pub(crate)` + 95 `pub(file)`) sur 1 544 marqueurs de visibilité.
+
+Le raisonnement du `struct` (« un struct *est* son état, le cacher du fichier qui l'a
+écrit rendrait le littéral inécrivable ») vaut aussi pour une méthode de classe. La
+proposition est un **revirement** : défaut au fichier pour les deux formes, `pub(derived)`
+reste la règle fine, et « privé à la classe » devient un mot explicite. C'est une
+rupture — à mettre dans un lot, pas à faire seule.
+
+**Repro** : compter les `pub(crate)` d'un crate à plusieurs modules ; `class C { fn f(self)
+{} }` est privé à `C` alors que `struct S { f : i32 }` est visible dans tout le fichier.
+
+**Garde** : un `compile_pass` qui atteint `C.f` depuis un autre fichier du même crate
+sans marqueur.
+
+---
+
+#### 295. Un littéral de tableau ne décaye pas en position d'argument
+
+`takes([1, 2, 3])` est **E0001** alors que `let t : i32[] = [1, 2, 3]; takes(t);`
+compile. Le littéral a un type `T[N]` et le paramètre veut un `T[]` : c'est une
+coercition de **décrayage** que le compilateur fait déjà partout ailleurs (au `let`, au
+`return`). smalt a dû republier ses tables de glyphes comme **fonctions** pour contourner
+le trou (LIMITATIONS §2.15).
+
+**Repro** : `fn takes(a : i32[]) : void {} fn main() : i32 { takes([1, 2, 3]); return 0; }`
+→ E0001.
+
+**Garde** : un `compile_pass` qui passe un littéral là où un `T[]` est attendu, et un
+`compile_fail` qui garde le refus d'un littéral vers un `T[N]` de taille différente.
+
+---
+
+#### 296. L'initialiseur d'un `static` refuse une constante nommée
+
+L'initialiseur d'un champ `static` doit être un littéral (« un littéral, éventuellement
+négatif ») : une constante nommée y est **E0720**, alors que l'expression est évaluée à
+la compilation et que c'est exactement le cas d'usage d'un `static` de classe. smalt s'y
+est cassé les dents deux fois (LIMITATIONS §2.16).
+
+**Repro** :
+
+```axle
+const FIGURE_BYTES : i32 = 32;
+class Scratch {
+    pub(file) static HEADROOM : i32 = FIGURE_BYTES;   // E0720
+}
+```
+
+**Pour le fermer** : étendre la liste des initialiseurs acceptés à toute expression
+const-évaluable — la même question de périmètre que §73 (`static_assert`) pose à
+`int_eval`, et les deux se répondent ensemble.
+
+**Garde** : un `compile_pass` sur l'initialiseur ci-dessus, un `compile_fail` sur un
+initialiseur non constant.
+
+---
+
+#### 297. `drop()` nomme le destructeur par le mot de Rust pour « libérer »
+
+`drop()` est un **destructeur utilisateur** : le compilateur synthétise déjà le nettoyage
+par champ, et le corps de `drop()` tourne **avant**. Un développeur venu de Rust lit
+`drop()` comme « je libère » — ce qui est faux, et dangereux s'il libère à la main ce que
+le compilateur libérera aussi.
+
+`constructor` / `destructor` se répondraient et aligneraient le vocabulaire. C'est une
+**rupture** de surface (tout le corpus, `tests/samples` compris), donc à faire dans un
+lot avec les autres renommages, précédée d'un choix : `destructor`, `destroy()` ou
+`finalize()`.
+
+**Repro** : `drop` est dans la liste plate de
+`crates/1-frontend/axle_lexer/src/keywords.rs` ; une classe déclare `drop()` pour son
+destructeur.
+
+**Garde** : un `compile_pass` sur la nouvelle orthographe et un `compile_fail` sur
+l'ancienne, une fois la rupture faite.
+
+---
+
+#### 298. `@upsert` : cinq rôles publics pour une sonde d'idiome
+
+Une optimisation d'idiome (fusionner `getOrDefault` + `put` en une seule sonde de table)
+a exigé que le conteneur **déclare cinq rôles** dans sa surface
+(`crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle` : `insert`, `lookup`,
+`probe`, `slot_read`, `slot_write`), et le contrat public porte **trois affirmations « sur
+parole de l'auteur »** — « `probe` nomme la case que `lookup` aurait lue », « `lookup` /
+`probe` ne mutent rien d'observable », « `slot_write` écrit une case occupée » — que rien
+ne vérifie. Le gain est une performance, pas une ergonomie : `m.getOrDefault(k, 0)` +
+`m.put(k, c + 1)` s'écrit **exactement pareil** avec ou sans.
+
+Trois issues, par ordre de préférence : reconnaître l'idiome **par forme** (comme
+`realloc_idiom` replie `alloc; copy; free; publish` sans annotation) ; réserver
+l'annotation au stdlib comme `@wait` (refusé dans un programme par E0011) ; ou la garder
+en retirant du contrat public les trois affirmations non vérifiées.
+
+**Repro** :
+`tests/samples/compile_pass/collections/upsert_fusion_answers_the_same.axle` — une classe
+**utilisateur** y déclare les cinq rôles.
+
+**Garde** : si la reconnaissance par forme est retenue, un échantillon qui fusionne la
+sonde **sans** les annotations et rend le même résultat.
+
+---
+
+#### 299. La nomenclature des modules du stdlib : bégaiement et fourre-tout
+
+Deux défauts de surface de même famille, mais de mécanismes différents.
+
+**Le bégaiement.** Le module est déjà dans le chemin, et chaque nom le répète :
+`json::jsonValidate`, `csv::csvField`, `uuid::uuidV4`, `version::versionCompare`,
+`url::urlScheme`, `hashString` / `hashI64`. Le `module::` dit déjà d'où vient le nom ;
+le répéter **dans** le nom n'ajoute rien et allonge chaque appel.
+
+**Le fourre-tout.** `std::text` porte `regex`, `csv`, `json`, `encoding`, `escape`,
+`uuid`, `url`, `version`, `hashing`, `checksum`, `boxing`, `text` — neuf sujets sans
+rapport sous un mot qui veut dire « chaîne de caractères ».
+
+Les deux gestes n'ont pas le même coût : renommer le **stem** change les symboles, donc
+c'est une **rupture** à faire dans un lot avec des alias ; **déplacer** un module entre
+groupes ne casse **aucun** symbole (le mangling est clé sur le stem, pas sur le groupe)
+et peut se faire par petits morceaux.
+
+**Repro** : `git grep -n "fn jsonValidate\|fn csvField\|fn uuidV4"` sous
+`crates/5-stdlib/axle_stdlib/axle/`.
+
+**Garde** : pour le déplacement, un échantillon inchangé qui compile après le
+déménagement d'un module ; pour le renommage, le stem ancien et son alias coexistant dans
+le même build.
+
+---
+
+#### 300. `Thread` absent du prélude
+
+Le prélude rend `Future` visible partout (un type du compilateur, minté par `spawn` et par
+un `async fn`) mais pas `Thread` : les deux moitiés du même modèle de concurrence suivent
+donc deux règles, et chaque fichier qui joint un thread écrit
+`use std::concurrent::Thread;`.
+
+**Repro** : `crates/5-stdlib/axle_stdlib/axle/prelude.toml` — `Thread` doit être importé ;
+`tests/programs/smalt` le nomme fichier par fichier.
+
+**Le contre-argument est déjà tranché ailleurs** : `sqrt` / `round` / `pow` / `seed` /
+`sin` restent hors du prélude **parce qu'un programme est en droit de les définir** — il
+ne vaut pas pour `Thread`, dont le nom n'entre en collision avec aucun nom courant. Le
+prix d'un nom de prélude masqué par une crate est connu et suivi (§284) : c'est un coût,
+pas un blocage.
+
+**Garde** : un `compile_pass` qui écrit `Thread` sans `use`, et la ligne ajoutée à
+`prelude.toml`.
+
+---
+
+#### 301. Les familles d'erreurs « proches du bug » exigent une déclaration
+
+La non-silence est **totale** : `xs.removeAt(i)`, `s.substring(0, 1)`, `argAt`
+déclarent `IndexOutOfBoundsException`, donc chaque site d'appel paie un
+`! IndexOutOfBoundsException` ou un `try` pour une erreur qui **ne peut pas arriver dans
+un programme correct**. C'est la taxe la plus fréquente du langage, et elle porte sur un
+bug du programmeur, pas sur une condition.
+
+La proposition est de distinguer **le type d'erreur**, non la classe d'origine :
+`IndexOutOfBoundsException`, `ArithmeticException`, `NullPointerException`,
+`ClassCastException` ne demandent pas de déclaration ; `IOException` / `ParseException` /
+`TimeoutException` / les exceptions utilisateur la gardent. C'est la distinction Java
+*checked / unchecked*, posée sur le type — plus simple et plus prévisible.
+
+**Ce qui le bloque** : rien de mécanique — c'est une **décision** qui change la sémantique
+de tout programme. Le premier pas, gratuit, est le P2 de §257 : documenter les deux
+soupapes (`! RuntimeException` couvre la famille, `! Exception` à une frontière).
+
+**Repro** : `fn f(xs : ArrayList<i32>) : i32 { return xs.removeAt(0); }` → E0005.
+
+**Garde** : un `compile_pass` sur un `removeAt` sans `!`, et un `compile_fail` qui garde
+la déclaration obligatoire pour `IOException`.
+
+---
+
+#### 302. Ergonomie de surface : les propositions de la seconde revue
+
+Une seconde revue, indépendante, a relevé sept propositions presque gratuites par rapport
+à leur effet, que la première reprend en bloc. Aucune n'est un chantier : ce sont des
+décisions de grammaire et de résolution, chacune avec son repro.
+
+| # | Proposition | Effet | Repro |
+|---|---|---|---|
+| 1 | **Membre implicite `.Variant`** quand le type attendu est connu (`match e.kind { .Quit => … }`) | retire le bruit `Enum::` d'un fichier entier | `match e.kind { .Quit => … }` est une erreur de parse |
+| 2 | **`fn main() ! E`** (affiche l'erreur, sort avec 1) | supprime le wrapper `main → try { return run(); } catch …` répété dans chaque exemple | `fn main() ! E` est refusé |
+| 3 | **Inférence depuis la cible** (`let l : ArrayList<i32> = new ArrayList();`) | la ligne la plus répétée de la doc | `new ArrayList()` sans argument de type est E0001 |
+| 4 | **Littéraux de collection** (`[a, b, c]` → `ArrayList<T>` / `HashMap<K,V>`) | le motif `new` + trois `add` disparaît | `let l : ArrayList<i32> = [1, 2, 3];` échoue |
+| 5 | **`using`** (TS 5.2) : `using f = open(p);` | retire des paires `let` / `defer` ; E0511 l'accepte comme preuve | `using` ne parse pas |
+| 6 | **`! A \| B`** au lieu de `! A, B` | aligne le séparateur sur `T \| null` et `catch e : A \| B` | `fn f() : i32 ! A \| B` ne parse pas |
+| 7 | **Dédup des déclarations `extern "C"`** | supprime les symboles suffixés (`malloc.1`) | deux `extern "C"` du même nom dans un crate |
+
+Deux propositions de la même liste sont **déjà au ledger** et ne sont pas dupliquées :
+les paramètres par défaut (§253) et la découverte automatique des modules (§254).
+
+**Garde** : un `compile_pass` par proposition retenue, un `compile_fail` pour la forme
+refusée.
+

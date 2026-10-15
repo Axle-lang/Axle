@@ -80,6 +80,3 @@ marqueur qui exempte un fragment, soit envelopper chaque bloc dans un `main`
 synthétique — et l'une des deux conventions doit être choisie avant d'écrire le
 scanner. `web/apps/docs/src/content/prose/` n'est pas concerné : c'est un
 artefact que `web/tools/gen-docs.mjs` régénère depuis `docs/src` au `prebuild`.
-
----
-

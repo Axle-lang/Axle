@@ -261,6 +261,19 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§289` | L'unicité d'un symbole C (E0778) se vérifie par crate, la doc dit « par programme » | [`refactor.md`](refactor.md) |
 | `§290` | Un `x /= d` flottant garde son test de zéro, même quand `d` est prouvé non nul | [`perf.md`](perf.md) |
 | `§291` | `range` n'enregistre pas l'intervalle de l'opérande d'un cast | [`perf.md`](perf.md) |
+| `§292` | Aucune constante associée à un type | [`features.md`](features.md) |
+| `§293` | `mut` sur un paramètre porte deux sens | [`features.md`](features.md) |
+| `§294` | Le défaut de visibilité d'un membre de `class` est la classe, pas le fichier | [`features.md`](features.md) |
+| `§295` | Un littéral de tableau ne décaye pas en position d'argument | [`features.md`](features.md) |
+| `§296` | L'initialiseur d'un `static` refuse une constante nommée | [`features.md`](features.md) |
+| `§297` | `drop()` nomme le destructeur par le mot de Rust pour « libérer » | [`features.md`](features.md) |
+| `§298` | `@upsert` : cinq rôles publics pour une sonde d'idiome | [`features.md`](features.md) |
+| `§299` | La nomenclature des modules du stdlib : bégaiement et fourre-tout | [`features.md`](features.md) |
+| `§300` | `Thread` absent du prélude | [`features.md`](features.md) |
+| `§301` | Les familles d'erreurs « proches du bug » exigent une déclaration | [`features.md`](features.md) |
+| `§302` | Ergonomie de surface : les propositions de la seconde revue | [`features.md`](features.md) |
+| `§304` | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | [`perf.md`](perf.md) |
+| `§305` | `cargo test --workspace` pend sur un test d'`axle_stdlib` | [`tooling.md`](tooling.md) |
 
 ## Comment ajouter une entrée
 

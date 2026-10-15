@@ -1445,3 +1445,52 @@ reconnu non nul.
 **Garde** : un échantillon `a / ((k & 255) + 1) as f64` dont l'IR n'a plus de garde ;
 rouge aujourd'hui. Ce qui bloque : que `bounds/range` consigne l'intervalle de chaque
 opérande de cast qu'elle évalue.
+
+---
+
+#### 304. À `-O1`, l'inliner duplique les bornes vives et rien ne les replie 🟡
+
+Les `llvm.assume` que sema émet pour une garde élidée ne sont consommés par
+personne au niveau par défaut : la spec de `-O1`
+(`always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`) ne porte ni
+InstCombine, ni CVP, ni GVN. L'inliner à modèle de coût qu'elle vient
+d'acquérir duplique alors chaque garde restante dans ses appelants, là où
+`default<O2>` retire celles que ses passes savent replier.
+
+Mesuré sur voxel (`axle build -O<N> --emit=llvm`), motifs **ancrés en début de
+ligne** — un registre SSA peut s'appeler `%icmp` ou `%idx.bounds`, un motif non
+ancré sur-compte :
+
+| niveau | lignes | `idx.bounds` | appels `axle_panic_oob` | `llvm.assume` | `define` |
+|---|---:|---:|---:|---:|---:|
+| `-O0` | 162 634 | 915 | 915 | 0 | 1 952 |
+| `-O1` | 98 620 | 731 | **719** | 75 | 263 |
+| `-O2` | 101 234 | 811 | **130** | 2 | 212 |
+| `-O3` | 119 144 | 1 122 | 137 | 3 | 213 |
+
+En IR **brut** (avant pipeline), `-O1` laisse 584 trappes : le pipeline du
+niveau en **ajoute** 135 par duplication, quand celui de `-O2` en retire 454.
+Le niveau par défaut paie donc 5,5× plus de bornes vives que le suivant, sur un
+module pourtant **plus petit** — l'`assume` est la preuve que sema a identifié
+la garde sans pouvoir la retirer. Ce n'est pas un défaut de justesse, c'est le
+fait manquant de §6.8 vu depuis le niveau par défaut : ces bornes, sema aurait
+dû les prouver.
+
+**Repro** : dans `voxel-axle`, `for O in 0 1 2 3; do axle build -O $O
+--emit=llvm -o /tmp/v.ll; grep -cE '^ *call void @axle_panic_oob' /tmp/v.ll;
+done`.
+
+**Deux observations secondaires, non conclues** :
+
+- `VkLayout_verify` (smalt) pèse 3 248 lignes en IR brut, 2,4× la suivante
+  (`VkPipelines_makePipeline`, 1 337). Forme du source ou gonflement
+  d'émission — non tranché.
+- En IR **brut**, `-O1` et `-O2` ne diffèrent pas seulement par
+  l'optimisation : dès `-O2` le gate `runs_optimiser()` embarque les corps de
+  quatre feuilles stdlib en `available_externally`, ce qui renumérote toutes
+  les métadonnées `!tbaa`/`!prof` du module. Un `diff` brut entre `-O1` et un
+  niveau ≥ 2 est donc à 99 % du bruit de renumérotation. Le savoir évite d'y
+  chercher une régression.
+
+**Garde** : un relevé de trappes par niveau sur un programme réel, comme le
+tableau ci-dessus ; rouge si l'écart `-O1`/`-O2` se creuse.
