@@ -75,8 +75,8 @@ pub(crate) enum Commands {
         #[arg(long)]
         lib: bool,
 
-        /// Scaffold a multi-crate workspace: a root `[workspace]`
-        /// manifest plus an `app` binary depending on a `core` library.
+        /// Scaffold a multi-crate workspace: the root is a binary crate
+        /// carrying the `[workspace]`, beside a `core` library it depends on.
         /// Mutually exclusive with `--lib`.
         #[arg(long, conflicts_with = "lib")]
         workspace: bool,

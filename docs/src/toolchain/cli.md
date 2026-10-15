@@ -30,13 +30,17 @@ project is.
 ```bash
 axle new hello               # hello/axle.toml + hello/src/main.axle
 axle new mathx --lib         # hello/src/lib.axle instead — a library crate
-axle new studio --workspace  # a root manifest, app/ (bin) and core/ (lib)
+axle new studio --workspace  # studio/ (bin, the root) and studio/core (lib)
 ```
 
+`NAME` is the package name and the directory: letters, digits, `_` and `-`,
+starting with a letter or `_`. Anything else is refused before a file is
+written, and a scaffold that fails midway removes the tree it started.
+
 `--lib` and `--workspace` are mutually exclusive. `--workspace` writes a
-root `axle.toml` listing the members, an `app` binary and a `core`
-library that `app` depends on — a working cross-crate build out of the
-box. Build it from `app/`, which is where the binary crate lives.
+binary crate at the root, whose `axle.toml` also carries the `[workspace]`
+table, and a `core` library that it depends on — a working cross-crate
+build out of the box. Build it from the root: `axle build studio`.
 
 ## `build`
 
@@ -274,7 +278,10 @@ error: …` rather than a stack trace.
   way back: it tunes for the machine compiling, which is what you want for a
   throwaway build and not for one you ship. A feature you name applies to the
   code the `--target` triple describes, whether or not the machine that runs it
-  has it.
+  has it. The vector widths the compiler picks for loops and `@vectorize`
+  follow the same target: 128-bit by default, 256-bit with AVX2, 512-bit with
+  AVX-512 — never the width of the machine doing the compiling unless you asked
+  for `native`.
 
 ## See also
 

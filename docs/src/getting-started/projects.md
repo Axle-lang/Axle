@@ -32,8 +32,9 @@ directory; you can also pass a project directory: `axle build hello`.
 A binary is written to `target/`. Passing a `.axle` file instead of a
 directory keeps the single-file behaviour.
 
-`--lib` scaffolds a library crate instead, and `--workspace` a root
-manifest with an `app` binary and a `core` library it depends on. The
+`--lib` scaffolds a library crate instead, and `--workspace` a root binary
+crate (its manifest lists the workspace members) with a `core` library it
+depends on. The
 [command-line reference](../toolchain/cli.md) has every subcommand and
 flag.
 

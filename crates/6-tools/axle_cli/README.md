@@ -35,8 +35,8 @@ build compiles is the port a check analyses and the listing marks:
 | `--optimize` | `build` | legacy bool shortcut for `-O 2` |
 
 `new` scaffolds with `--lib` (a `src/lib.axle` library crate) or `--workspace`
-(a root `[workspace]` manifest plus an `app` binary depending on a `core`
-library) — the two are mutually exclusive.
+(a root binary crate whose manifest carries the `[workspace]` table, plus a
+`core` library it depends on) — the two are mutually exclusive.
 
 `-O LEVEL` is `0`..`3`: `0` runs **no** optimisation at all — neither the HIR
 transforms nor the LLVM pipeline — and is the level to compile at when the
