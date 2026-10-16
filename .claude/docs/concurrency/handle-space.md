@@ -1,5 +1,14 @@
 # Handle space — `TaskTable` and `TaskEntry`
 
+**What.** The registry that maps each `i64` handle to the state of its task.
+
+**Why.** A handle is a plain integer, so it crosses the ABI and can be stored in a
+field. The state it names has to live somewhere the runtime can find it from the
+integer alone.
+
+**How.** One process-wide sequence mints the handles, and each thread keeps one
+table of rows keyed by them.
+
 Both execution backings share **one process-global monotonic `i64` handle
 sequence** (`NEXT_SEQUENCE`, an `AtomicI64` in `task/handle_bind.rs`, minted
 only through `handle_bind::mint_handle`) and **one task
@@ -173,7 +182,7 @@ tasks:
 
 | Index | Answers | Maintenance rule |
 |---|---|---|
-| `runnable: VecDeque<i64>` | which coroutines to resume this round | push on every `insert_coro`, `mark_runnable`, passive `park`, every `wake_handle` of a row that is not a task, and `queue_unrouted`; over-complete (stale / already-`running` ids skipped by `take_runnable_tasks`) |
+| `runnable: VecDeque<i64>` | which coroutines to resume this round | push on every `insert_coro`, `mark_runnable`, passive `park`, and every `wake_handle` of a row that is not a task; over-complete (stale / already-`running` ids skipped by `take_runnable_tasks`) |
 | `runnable_stackful: VecDeque<i64>` | which stackful tasks to resume this round | push on `insert_stackful`, on a `park_stackful` whose dependency already has an answer, and on every `wake_handle` of a `Stackful` row; over-complete, drained by the carrier's own loop (`take_stackful`) |
 | `timers: BTreeMap<Monotonic, Vec<i64>>` | nearest timer deadline | push on every `insert_timer`; consumed handles pruned lazily by `nearest_timer` |
 | `waiters: HashMap<i64, Vec<i64>>` | entries parked on a dependency | pushed by `park` / `park_stackful`; drained by `wake_waiters` when the dep resolves or is removed |

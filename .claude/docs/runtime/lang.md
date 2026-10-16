@@ -1,14 +1,41 @@
 # `runtime/lang` — root types
 
+**What.** The root types of the language: `Object`, the root of every reference
+type; `Exception`, the root of every throwable; `Closeable`, the marker for
+releasable resources; and the failure-branch roots and derivable contract traits
+built on them.
+
+**Why.** Errors, resources and equality need one agreed root each, so the compiler
+can check a `catch`, a `try` resource or a `@derive` without special cases per
+class.
+
+**How.** The declarations live in `axle_stdlib/axle/lang/lang.axle`. The compiler
+reads them by name, so a rename has to move the reserved constants too.
+
 **File**: `axle_runtime/axle/lang.axle`.
 **Auto-imported**: yes, via `prelude.toml::[types]` and lazy synthesis at first reference — user code references these roots in `!` effect annotations / `catch` and declares its own `exception MyError { … }` without a `use`.
+
+## Two circuits
+
+A throwable and a class are two different kinds of type. Each circuit has its
+own root, and no `base` edge crosses between them.
+
+```text
+throwable circuit                     class circuit
+-----------------                     -------------
+Exception                             Object
+├── RuntimeException                  └── (user classes)
+│   └── IllegalStateException
+└── IOException
+    └── FileNotFoundException         Closeable   (trait, outside both)
+```
 
 ## Inheritance status
 
 - **Field inheritance**: **wired** — a subclass inherits its base's fields and prepends them to its own (re-declared names dedupe, own shadows inherited). So every exception inherits `message` from `Exception`, and a subclass that also declares a `line` field ends up with `[message, line]`. `self.message` / `e.message` resolve on any subclass.
-- **Circuit separation**: **enforced** — a `base` edge never crosses between `HirTypeDef::Class` and `HirTypeDef::Exception`, in either direction (`hir_checks::type_circuit`, E0001). The two lay their `__type_id` tag in different slots, so a crossed edge would have the same object's fields addressed one slot apart by its own methods and its base's. The check reads the stamped variant, so it sees a base synthesised from `stdlib_meta.bin` exactly as it sees a local one.
+- **Circuit separation**: **enforced** — a `base` edge never crosses between `HirTypeDef::Class` and `HirTypeDef::Exception`, in either direction (`hir_checks::exceptions::type_circuit`, E0001). The two lay their `__type_id` tag in different slots, so a crossed edge would have the same object's fields addressed one slot apart by its own methods and its base's. The check reads the stamped variant, so it sees a base synthesised from `stdlib_meta.bin` exactly as it sees a local one.
 - **Constructor inheritance**: **not wired** — a subclass needing a ctor declares one; it forwards the message to the base with `super(message)` as the first statement, then sets its own fields. A ctor never assigns `self.message` directly.
-- **Subclass `catch` dispatch**: **wired** — `catch e : Expected` matches `Expected` plus every exception whose base chain reaches it. Sema's `hir_analyses::subclass_closure` pass stamps `HirProgram::subclass_closure` (exception-only); codegen reads it via the `HirProgram::catch_closure(expected) -> Vec<TypeId>` query (`exceptions/dispatch.rs`) so `catch e : Exception` covers every subclass. This is a precomputed subclass-id closure, not LLVM-native EH (`invoke` / `landingpad`), which remains unused.
+- **Subclass `catch` dispatch**: **wired** — `catch e : Expected` matches `Expected` plus every exception whose base chain reaches it. Sema's `hir_analyses::subclass_closure` pass stamps `HirProgram::subclass_closure` (exception-only); codegen reads it through the `HirProgram::catch_closure(expected) -> Vec<TypeId>` query (called from `hir_codegen/read/class/hierarchy.rs`), and the chain of `i32` compares is built in `hir_codegen/exceptions/dispatch.rs`, so `catch e : Exception` covers every subclass. This is a precomputed subclass-id closure, not LLVM-native EH (`invoke` / `landingpad`), which remains unused.
 
 ## Definitions
 
@@ -38,7 +65,7 @@ Method: `close() : void ! IOException` (the `!` effect annotation marks `close()
 
 Implementers: `File`, `BufferedReader`, `BufferedWriter`, `PrintWriter`, `Scanner`, `FileInputStream`, `FileOutputStream`, `ByteArrayInputStream`, `ByteArrayOutputStream`, `UnboundedChannel`, `BoundedChannel`, `Socket`, `ServerSocket`, `Process`, `Pattern`. `trait Channel : Closeable` lifts the contract to every channel kind.
 
-Both names are **reserved by the language**, the way `AutoCloseable` is in Java: `closeable_check` (E0511) holds them as `axle_hir::naming::{CLOSEABLE_TRAIT_NAME, CLOSEABLE_RELEASE_METHOD}` and resolves the trait by name rather than being told which trait plays the part. A rename here that kept every `.axle` source consistent would leave that check finding nothing, in silence, so the unit test `the_reserved_closeable_contract_is_declared_as_written` pins this declaration against the two constants. See [`../sema/checks/closeable.md`](../sema/checks/closeable.md).
+Both names are **reserved by the language**, the way `AutoCloseable` is in Java: `closeable_check` (E0511) holds them as `axle_hir::naming::{CLOSEABLE_TRAIT_NAME, CLOSEABLE_RELEASE_METHOD}` and resolves the trait by name rather than being told which trait plays the part. A rename here that kept every `.axle` source consistent would leave that check finding nothing, in silence, so the test `the_reserved_closeable_contract_is_declared_as_written` (`crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs`) pins this declaration against the two constants. See [`../sema/checks/closeable.md`](../sema/checks/closeable.md).
 
 ### The failure-branch roots
 
@@ -69,11 +96,18 @@ The derivable set is the registry in
 extending it is one row plus its synthesiser file. A hand-written method
 of the same name is a derive/manual collision (parse error). `@derive` on
 a generic class is rejected. The formatter re-emits an `@derive` class
-verbatim from source (see [`../fmt/README.md`](../fmt/README.md)
-§"Verbatim re-emission") so it never prints the synthesised methods.
+verbatim from source (see the verbatim re-emission section of
+[`../fmt/README.md`](../fmt/README.md)) so it never prints the synthesised methods.
 
 ## See also
 
 - [`console.md`](console.md) — `Console` typed stdio
 - [`../stdlib/lang.md`](../stdlib/lang.md) — the exception cascade extending these roots
 - [`../sema/checks/exception-and-return.md`](../sema/checks/exception-and-return.md) — checked-exception enforcement
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Constructor inheritance | Not wired. A subclass declares its own constructor and forwards the message with `super(message)`. | A synthesised constructor that forwards the base's parameters, in the sema constructor lowering. |
+| LLVM-native exception handling (`invoke` / `landingpad`) | Not used. Catch matching is the precomputed id closure and a chain of compares, not the unwinder. | The failure transport in [`../errors/failure-transport.md`](../errors/failure-transport.md) describes the planned carriers. |

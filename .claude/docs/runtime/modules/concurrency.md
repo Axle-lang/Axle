@@ -27,7 +27,7 @@ async fn   ──▶ axle_coro_create ───────────▶ state
 | `concurrency/carrier/` | the loop (`step.rs`), the spawn entry (`spawn.rs`), every consuming wait on a handle (`drive.rs`), the inbox drains a step runs (`drain.rs`) | `run_step`, `axle_task_spawn_releasing` (the task door every `spawn` lowers to) / `axle_task_spawn`, `axle_await`, `axle_coro_await`, `axle_coro_wait_for`, `settle_round`, `wake_round` |
 | `concurrency/carrier/id.rs` | which carrier — the leaf id every other carrier module names one by | `CarrierId` |
 | `concurrency/carrier/registry.rs` | which carriers exist, which is the asking thread, and each one's inbox | `boot`, `lend_target`, `PeerBody`, `inbox_of` |
-| `concurrency/carrier/load.rs` | each carrier's load and phase, and the placement decisions read from them (child of the registry) | `wake_a_taker`, `defers_to_peer`, `a_peer_may_take`, `waiting_for_work`, `retire` |
+| `concurrency/carrier/load.rs` | each carrier's load and phase, and the placement decisions read from them (child of the registry) | `wake_a_taker`, `defers`, `a_peer_may_take`, `waiting_for_work`, `retire` |
 | `concurrency/carrier/serve.rs` | the loop a peer carrier runs (`carrier::serve`), handed to the registry by the first spawn | `serve` |
 | `concurrency/carrier/deference.rs` | which carrier a published task is for, and when one steps aside (pure, unit-tested) | `least_loaded_taker`, `defers`, `PeerLoad`, `CarrierPhase`, `AtomicPhase::claim` |
 | `concurrency/task/handle_bind.rs` | handle minting with the owner encoded in the handle's bits | `mint_handle`, `owner_of` |
@@ -57,7 +57,7 @@ async fn   ──▶ axle_coro_create ───────────▶ state
 | `concurrency/thread/os_thread.rs` (+ `os_sys_windows.rs`, `os_sys_unix.rs`) | the one seam to the platform's thread API — a leaf of the crate | `os_thread::spawn`, `spawn_then`, `JoinHandle` |
 | `concurrency/thread/finish.rs` (`thread_finish`) | an OS thread as the task table files it: the join handle plus what its end owes a waiting frame and the thread that filed it | `ThreadHandle` |
 | `concurrency/thread/wake.rs` | where a wake goes when this thread's table could not apply it | `wake_task_homed` |
-| `concurrency/thread/spawn_args.rs` | the block that crosses the boundary | `axle_spawn_args_alloc` / `_free`, `teardown_coro_frame` |
+| `concurrency/thread/spawn_args.rs` | the block that crosses the boundary | `axle_spawn_args_alloc` / `_free` |
 | `concurrency/synchronized.rs` | the `synchronized` registry: one task-owned `TaskLock` per object | `axle_mutex_lock` / `_unlock` / `_destroy` |
 | `concurrency/sync/` | the platform locks the runtime's own state is guarded by, the one-shot, and the first-use gate | `Mutex`, `RwLock`, `Condvar`, `oneshot`, `PublishOnce` |
 | `exception/context.rs` | the exception state a switch parks with the leaving context | `ContextExceptions`, `swap` |
@@ -1018,7 +1018,7 @@ a task that registered itself.
 took back from the injector, or filed in its own table, parks in that thread's
 table, and its waiter names that thread's inbox, so a release from a carrier
 posts there. Nothing is looked up by handle: no owner tag could name that thread,
-which is why the older route lost the wake.
+which is why a route keyed on the handle's owner tag cannot deliver the wake.
 
 **A borrowed task is covered by the same route.** A task of carrier 0's running
 on carrier 1 that sends on a channel whose receiver is parked in carrier 0's
@@ -1159,18 +1159,20 @@ therefore not a failed wake but a wake owed elsewhere.
 ## `concurrency/thread/spawn_args.rs` — the block that crosses the boundary
 
 `axle_spawn_args_alloc` / `axle_spawn_args_free` box the argument struct a spawn
-passes and the frame an `async fn` runs on — both delegate to `frame_pool`
-(thread-local recycling while the process is single-threaded, the global
-allocator otherwise), so a single-threaded `async` loop avoids repeated
-`malloc`/`free`.
+passes and the frame an `async fn` runs on. Both delegate to `frame_pool`, a
+thread-local recycler that serves a same-size block from the freeing thread's
+list whether or not the process has spawned, so a loop of `async` calls avoids
+repeated `malloc`/`free`.
 
 - `alloc` **aborts** rather than answering null on a positive size: codegen
   writes through the block immediately, so a null would be an unconditional
   segfault.
-- `teardown_coro_frame` is the SSOT that releases a coroutine frame's drop slots
-  — each entry's byte offset bounds-checked against the frame, each released by
-  the `SlotDrop` classification its `kind` names — and returns the block on
-  every exit path (completion, exception, cancel).
+- Releasing a coroutine frame's drop slots is described as one function,
+  `teardown_coro_frame`, which bounds-checks each entry's byte offset against the
+  frame and releases it by the `SlotDrop` classification its `kind` names.
+
+> **Unverified:** no Rust function named `teardown_coro_frame` was found under
+> `crates/`; the description above is the design's, not a located symbol.
 
 Its file sits in the `thread/` folder, but it is a crate module of its own
 (`crate::spawn_args`), apart from `crate::thread`, because a coroutine frame
@@ -1461,7 +1463,7 @@ Who touches a table:
 `settle_round` (`carrier/drain.rs`) drains the inbox and, per kicked handle, reads the published
 outcome and files it through `insert_settled` — the same single-acquisition
 settle the IO round uses, and the same call that runs `wake_waiters`, so the
-parked task is made runnable by the settle itself. A handle that is no longer a
+parked task is made runnable by the settle itself. A handle that is not a
 `Handoff` row (consumed or cancelled while the job ran) is dropped from the queue
 and counted as settled all the same.
 
@@ -1612,8 +1614,8 @@ entering `synchronized` is refused alike in an `async fn` (E0767).
 
 A timed wait registers on the primitive from either frame, and the predicate and
 the deadline are read in one critical section, so "ran out of time" is never
-answered to a wait a release had already satisfied. A frame parks no longer
-than its deadline. A task is owed a wake at the deadline as well
+answered to a wait a release had already satisfied. A frame parks for at most
+its deadline. A task is owed a wake at the deadline as well
 (`TaskTable::wake_at`, registered before the switch like the list entry), so
 whichever comes first — the release or the deadline — makes it runnable.
 
@@ -1792,7 +1794,7 @@ question is whether each one needs a first-call gate at all.
 
 | Static | Gate? | Why |
 |---|---|---|
-| `mutex::KEYS` | **no** | a `HashMap` built with `HashMap::with_hasher` is a `const fn` and an empty map allocates nothing, so it is a plain `static` built at compile time: the shard array of empty maps. There is no first-call branch left to take. |
+| the `KEYS` static of `synchronized` | **no** | a `HashMap` built with `HashMap::with_hasher` is a `const fn` and an empty map allocates nothing, so it is a plain `static` built at compile time: the shard array of empty maps. There is no first-call branch left to take. |
 | `exception::registry::EXCEPTION_REGISTRY` | **no** | same argument — the class table behind a const-constructed `sync::RwLock`. |
 | `coro::offload::gate::POOL` | **yes** | starting it spawns `OFFLOAD_POOL_SIZE` OS threads, which a program that never offloads must not pay for. |
 | `carrier_registry::REGISTRY` | **yes** | booting the pool creates OS threads, which a program that never spawns a task must not pay for — and it latches `spawn_latch::mark_threads_spawned` for the same reason the offload pool does. |
@@ -1899,8 +1901,8 @@ enum is what makes the failure a caller's problem rather than a diagnostic.
   mechanism, so a nested `spawn` runs on a peer and its `await` resolves across
   the pool.
 - **The pool is sized from the machine** (`host/cpu_count.rs`). By default it
-  is `cpus - 1` — `cpus` being what the process's affinity mask allows where the
-  platform reports one — clamped to between two and sixty-four.
+  is `cpus - 1`, where `cpus` is what the process's affinity mask allows where
+  the platform reports one, clamped to between two and sixty-four.
   `AXLE_CARRIERS` overrides the default: any positive count is honoured, one
   included (the floor of two belongs to the default alone), and a count past
   sixty-four is clamped to it. The pool is built once, on the first spawn from
@@ -1963,3 +1965,14 @@ enum is what makes the failure a caller's problem rather than a diagnostic.
 - [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md) — the arena the context carries on `ctx_extra`
 - [`ffi-and-exceptions.md`](ffi-and-exceptions.md) — how a throwing machine's exception is stashed and re-raised
 - [`../../concurrency/`](../../concurrency/) — the two-worlds model these implement
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Windows activation-context stack on a task switch | Not swapped. The switch rewrites the three stack-extent words of the thread environment block and nothing else. Foreign code that activates a context and suspends the task before deactivating it can let another task on the same thread pop the wrong frame. No runtime path suspends inside an activation. | Per-task swapping of the activation-context words in the Windows switch arms (`concurrency/stack/switch/x86_64_win64.rs`, `aarch64_win64.rs`). |
+| A thread the runtime did not create that boots the pool | It becomes carrier 0. Its teardown retires its row and drops the results posted to it; borrowed tasks parked in its table go with the table, because a block that has run cannot migrate. | `carrier/registry.rs` (`boot`), with a re-homing step for parked borrowed tasks. |
+| Blocking regular-file IO | No async verb exists for a file, which has no readiness to report. A blocking read or write holds its carrier and every task on it until the call returns. | A file door on `blocker::hand_off_blocking`, the route the socket natives already take. |
+| Awaited recursion as an accept loop | Each open level keeps its coroutine frame live until its callee resolves, so an unbounded accept holds one frame per served connection. Coverage stops at `n = 50`. | An accept shape the coroutine machine expresses without recursion, admitted past E0721. |
+| Coroutine frame `T[]` field released on cancellation | **Unverified:** the cancel path's release of an array-typed frame field was not traced; `AsyncDropKind` names `String`, `Shared` and `Owned` only. | To be settled by a sample that cancels a coroutine holding an array field. |
+| `teardown_coro_frame` as a located symbol | **Unverified:** the name appears in ABI docs and in this page, but no Rust function of that name was found under `crates/`. | The frame teardown reached through `SlotDrop`, once its entry point is located. |

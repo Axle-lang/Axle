@@ -1,6 +1,15 @@
 # `__axle_runtime_huge_alloc` — Linux Transparent Huge Pages
 
-For heap allocations whose static size is ≥ 2 MiB, codegen swaps `malloc` for `__axle_runtime_huge_alloc` (defined in `axle_runtime/src/mem/heap/memory.rs`).
+**What.** A large-array allocator that maps memory with `mmap` and asks the kernel
+for huge pages on it. Codegen uses it in place of `malloc` for array buffers whose
+constant size is at least 2 MiB. It is defined in `axle_runtime/src/mem/heap/memory.rs`.
+
+**Why.** A huge page cuts the number of TLB misses across a large buffer. The
+kernel only promotes a region that starts on a 2 MiB boundary, and `malloc` does
+not give one, so the allocator has to be custom.
+
+**How.** Size and tier are stamped by sema. Codegen emits one call per allocation,
+and the release asks a registry which allocator served the block.
 
 ## Why a custom allocator
 
@@ -18,6 +27,10 @@ For heap allocations whose static size is ≥ 2 MiB, codegen swaps `malloc` for 
 ```
 
 Not the lazy `khugepaged` path — this is eager THP, so pages are 2 MiB-allocated from the first access.
+
+When the kernel returns a base that is not 2 MiB aligned, the runtime reissues
+the mapping with 2 MiB of slack and trims the front and back. The trim costs
+transient address space only.
 
 ### Linux < 2 MiB or non-Linux
 Falls through to `libc::malloc` / `calloc`. Below 2 MiB an `mmap` allocation rounds up to a 4 KiB page — pure waste.
@@ -46,9 +59,12 @@ stay on `malloc` / `calloc`.
 
 The deallocator is chosen statically: *sema decides, codegen transcribes*.
 
-**Sema phase (phase 5)**: `hir_analyses::alloc_routing` stamps each scope-exit `HirStmtKind::DropArray`:
-- `free_size: Some(byte_size)` for `HugeAlloc` / `HugeCalloc` strategies
+The scope-exit `HirStmtKind::DropArray` carries a `free_size` that the free side reads:
+- `free_size: Some(byte_size)` for a huge-tier buffer (the `is_huge_tier_alloc` test in `axle_hir_facts::ownership::reclaim`)
 - `free_size: None` for libc tier
+
+> **Unverified:** which sema pass writes `free_size` on `DropArray`. The
+> reclaim predicate was read; the writer was not traced.
 
 **Codegen** (`alloc::free::lower_drop_array`):
 - `Some(n)` → emit `__axle_runtime_huge_free(base, n)` (self-routes `munmap` vs `free`)
@@ -92,14 +108,22 @@ base is a first growth and allocates.
 
 | Symbol | Runtime impl | `axle_common::abi::symbol` const |
 |---|---|---|
-| `__axle_runtime_huge_alloc` | `axle_runtime::memory` | `HUGE_ALLOC` |
-| `__axle_runtime_huge_calloc` | `axle_runtime::memory` | `HUGE_CALLOC` |
-| `__axle_runtime_huge_free` | `axle_runtime::memory` | `HUGE_FREE` |
-| `__axle_runtime_buffer_realloc` | `axle_runtime::memory` | `BUFFER_REALLOC` |
+| `__axle_runtime_huge_alloc` | `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` | `HUGE_ALLOC` |
+| `__axle_runtime_huge_calloc` | `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` | `HUGE_CALLOC` |
+| `__axle_runtime_huge_free` | `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` | `HUGE_FREE` |
+| `__axle_runtime_buffer_realloc` | `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` | `BUFFER_REALLOC` |
 
-All three symbols are declared in `axle_common::abi::symbol::*` (the role name `fn_name::HUGE_FREE` resolves to the symbol via `abi_resolver`). See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
+All four symbols are declared in `axle_common::abi::symbol::*` (the role name `fn_name::HUGE_FREE` resolves to the symbol via `abi_resolver`). See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
 
 ## See also
 
 - [`heap.md`](heap.md) — general heap path
 - [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — `lower_alloc` / `AllocKind` dispatch
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Huge tier below 2 MiB | Not used. A sub-threshold buffer is served by libc, since a mapping rounds up to a page. | `HUGE_PAGE_MIN_BYTES` in `axle_common::limits`. |
+| Huge tier on Windows and macOS | Not used. Those targets fall through to libc. | A platform branch in the runtime allocator, once the large-page privilege is available. |
+| Huge tier for non-constant counts | Not used. A dynamic count routes to libc, so the release side must find the block in the mapping registry. | A runtime size check at allocation, with the registry already in place. |

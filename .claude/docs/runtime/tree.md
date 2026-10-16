@@ -1,5 +1,10 @@
 # The runtime crates — module inventory
 
+**What.** The file inventory of the three runtime crates that ship beside a
+compiled program. **Why.** A file that grows in the runtime is a file in every
+binary, so the sizes are kept visible. **How.** The full tree is generated and
+gated by `axle_doccheck`, and the sections around it name each crate's role.
+
 Every file of the three crates that ship beside a compiled program — the
 runtime, the TLS stack, and the reactor — with its line count, so the size of
 each is read rather than guessed. For `axle_runtime` that is its `src/` tree,
@@ -119,8 +124,8 @@ second lock implementation in the archive set is a second crate reaching `std`).
   pool's blocks and task stacks stay uncounted, and a program made only of them
   reports a zero tally.
 - **The huge tier is Linux-only.** Every other platform, and every
-  under-pressure fallback, returns a libc pointer — which is why the huge free
-  discriminates on the pointer's alignment rather than on the size it was handed.
+  under-pressure fallback, returns a libc pointer. That is why the huge free
+  consults the mapping registry rather than trusting the size it was handed.
 - **The recycler's class agreement is unenforced across the boundary.** A block
   allocated with one total and freed into a rounding class hands the next caller
   fewer bytes than the class promises; both ends go through the cache, or
@@ -145,9 +150,10 @@ src/
   halt.rs                                     51
   hash.rs                                     89
   lazy_slot.rs                               109
-  lib.rs                                     439
+  lib.rs                                     442
   stackfmt.rs                                115
   strength_reduce.rs                         129
+  test_support.rs                             18
   thread_teardown.rs                         101
   concurrency/                             17067  (107 fichiers)
     frame_pool.rs                            187

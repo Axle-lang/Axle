@@ -1,6 +1,18 @@
 # Shared — atomic refcount
 
-For objects stored in long-lived collections, passed through `spawn`, or returned by constructors. Atomic strong refcount, 16-byte header.
+**What.** The `Shared<T>` tier: a heap block with an atomic strong count and an
+atomic weak count, in front of the payload. Several owners can hold the same
+block, and the last strong release frees the payload.
+
+**Why.** Some objects outlive the frame that made them and have several owners:
+a node in a long-lived graph, a value passed through `spawn`, or a value returned
+by a constructor. A refcount is the cheapest way to share them safely across
+threads. The atomic counts keep the block from being freed under a reader, but
+the payload itself is not synchronised (see the cross-thread table below).
+
+**How.** `new shared T(...)` allocates the block and sets both counts to one. Each
+alias adds a strong count, and each scope exit drops one. The last strong drop
+runs the destructor, and the block is freed when the weak count reaches zero.
 
 ## Surface syntax
 
@@ -58,9 +70,9 @@ axle_weak_upgrade(ptr)          → CAS-bump strong iff non-zero; returns ptr (S
 
 `axle_shared_free` takes the pointer only — the original allocation size is recovered from the header, so codegen can't pass a stale size and trigger a `Layout` mismatch.
 
-**One layout, three owners kept in lock-step.** The header field offsets are the single sensitive datum shared across the FFI boundary, so they live once in `axle_common::limits` as `SHARED_STRONG_OFFSET` (`-16`, header offset 0), `SHARED_WEAK_OFFSET` (`-12`, offset 4), `SHARED_SIZE_OFFSET` (`-8`, offset 8) — all user-pointer-relative. The runtime `shared_obj::Header` struct is tied to them field-by-field with `offset_of!` asserts (`refcount.rs`), and codegen addresses every header field through `hir_codegen::mem::object_header`, whose accessors ride the kernel's bounds-checked `FnBuilder::header_slot` — never a hand-written `-16` / `-12` / `-8`. A divergence on any side fails the build (the `offset_of!` asserts) rather than silently addressing the wrong counter.
+**One layout, three owners kept in lock-step.** The header field offsets are the single sensitive datum shared across the FFI boundary, so they live once in `axle_common::limits` as `SHARED_STRONG_OFFSET` (`-16`, header offset 0), `SHARED_WEAK_OFFSET` (`-12`, offset 4), `SHARED_SIZE_OFFSET` (`-8`, offset 8) — all user-pointer-relative. The runtime `Header` struct (`shared_obj.rs`) is tied to them field-by-field with `offset_of!` asserts (in `refcount.rs`), and codegen addresses every header field through `hir_codegen::mem::object_header`, whose accessors ride the kernel's bounds-checked `FnBuilder::header_slot` — never a hand-written `-16` / `-12` / `-8`. A divergence on any side fails the build (the `offset_of!` asserts) rather than silently addressing the wrong counter.
 
-Source: `axle_runtime/src/mem/shared/refcount.rs`, `axle_common/src/limits.rs`.
+Source: `crates/4-runtime/axle_runtime/src/mem/shared/refcount.rs`, `crates/0-base/axle_common/src/limits.rs`.
 
 Inc uses `Relaxed`: the caller already holds a live strong reference, so
 the block can't be freed under it, and the increment publishes nothing
@@ -120,7 +132,7 @@ Every strong-refcounted `Shared<T>` parameter carries a `rc_convention` stamp (`
 
 The capture walk's "a `spawn` retains the parameter" is a fact about the *reference count*; it is not the retention `retains_arg` reads, which comes from `ownership::param::store_away`. That table marks a parameter handed to a launch `Retained` in its own right (a `Shared<T>` one excepted, since its launch raises a count) — see [`../ownership/escape-analysis.md`](../ownership/escape-analysis.md#a-launch-keeps-its-arguments-too).
 
-Under both proofs the pair is elided on **both** sides: `refcount_balance` skips the co-ownership inc it would emit for a `Borrows`-parameter store source, and codegen's `alloc::refcount::{refcount_inc, refcount_dec}` skip the count bump / drop diamond of a bare `Borrows`-parameter operand (read off `ProgramCodegen::current_param`). A wrong `Borrows` is a use-after-free — the skipped dec frees a still-referenced block — so the two proofs gate the stamp and the default stays `Consumes`; the non-retention proof guarantees a `Borrows` parameter never reaches a store, so the two skips only ever *confirm* the elision and can never underflow a live count.
+Under both proofs the pair is elided on **both** sides: `refcount_balance` skips the co-ownership inc it would emit for a `Borrows`-parameter store source, and codegen's `alloc::refcount::{refcount_inc, refcount_dec}` skip the count bump / drop diamond of a bare `Borrows`-parameter operand (through `ProgramCodegen::param_is_borrows`). A wrong `Borrows` is a use-after-free — the skipped dec frees a still-referenced block — so the two proofs gate the stamp and the default stays `Consumes`; the non-retention proof guarantees a `Borrows` parameter never reaches a store, so the two skips only ever *confirm* the elision and can never underflow a live count.
 
 Codegen's `alloc::refcount::refcount_dec` captures the runtime's `i32` return, compares against `1`, and emits the 4-block pattern shown above. The destructor lookup uses `TypeIndices::destructors` ; the inner class is resolved through `HirType::peel_class_id`, which covers `HeapShared` / `HeapOwned` / `Borrow` / `ArenaRef` and `Nullable<…>` wrappers.
 
@@ -151,7 +163,7 @@ diamond the `[capacity|length]` header layout; the guard stays the contract.
 
 ### Thread-local promotion
 
-The atomic strong-count traffic (`atomicrmw` inc/dec + the last-drop `fence(Acquire)`) is a tax every `Shared<T>` allocation pays regardless of whether it ever actually crosses a thread — most `Shared<T>` usage in practice never does (a node in a long-lived graph, a value handed through a collection, all read and mutated from one thread). `axle_sema::hir_analyses::thread_locality` proves, per **class**, whether any instance's handle can ever reach a second thread, and promotes the ones it can rule out.
+The atomic strong-count traffic (`atomicrmw` inc/dec + the last-drop `fence(Acquire)`) is a tax every `Shared<T>` allocation pays regardless of whether it ever actually crosses a thread — most `Shared<T>` usage in practice never does (a node in a long-lived graph, a value handed through a collection, all read and mutated from one thread). `axle_sema::hir_analyses::memory::thread_locality` proves, per **class**, whether any instance's handle can ever reach a second thread, and promotes the ones it can rule out.
 
 **Algorithm** (`crates/2-sema/axle_sema/src/hir_analyses/memory/thread_locality/`): seed an `escaping` set from (1) every launch site — a `spawn`, a `Thread::run` or a `Thread::create`, all one `HirExprKind::Spawn` node — the spawned argument's own class plus every param/return/receiver class of the spawn's resolved target(s) (direct call, every concrete override of a trait dispatch, or a `new Class(args)` allocation's constructor) — and (2) every `native`-bodied function's signature (the FFI boundary is a thread channel the analysis can't see through). Close `escaping` over the class-field graph (a field that is, or contains, a `Shared<D>`/`Weak<D>` marks `D` escaping too, transitively through inherited fields and enum payloads). Bound the result to the `universe` of classes actually named by a refcount site anywhere in the program. `thread_local = universe \ escaping`.
 
@@ -170,3 +182,12 @@ Strong refcounting doesn't break cycles. Two `Shared<T>` values that point at ea
 - [`../ownership/keywords.md`](../ownership/keywords.md) — why `Shared<T>` is a type and `mut`/`own` are prefix qualifiers
 - [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — RuntimeCall builder
 - [`../runtime/destructors.md`](../runtime/destructors.md) — destructors invoked at refcount=0
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Strong-count cycles | Leak. The compiler does not detect cycles, and choosing the weak edge is the user's job. | A cycle analysis in sema that proposes weak edges. |
+| Race-freedom of the payload | Not provided. The atomic counts protect the block, not the fields. | Out of the tier. Use `synchronized` around the fields. |
+| Automatic promotion of collection elements to `Shared<T>` | Not implemented. The user opts in. | A sema analysis over collection lifetimes. |
+| Moving an existing array into the shared tier (own to `Shared<T[]>` for a flat buffer) | Refused. `Shared::wrap` accepts only an allocation written inside the call (`shared_call::share_array_allocation`), and `Shared::try_unwrap` on a `Shared<T[]>` is E0766. | Teaching `alloc/transitions.rs` the `[capacity \| length]` header, so the transitions can copy a flat buffer. |

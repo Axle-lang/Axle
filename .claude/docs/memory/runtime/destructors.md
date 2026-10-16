@@ -1,6 +1,18 @@
 # Destructors, `defer`, RAII
 
-Deterministic cleanup without GC: auto-invoked destructors, LIFO `defer`, RAII for resources.
+**What.** Three mechanisms that run cleanup code at a known point, with no GC:
+destructors (`drop()`), which run when an object's last owner lets go; `defer`,
+a statement that runs at the exit of its block; and RAII, which ties a resource's
+release to its owner's scope.
+
+**Why.** A GC would pause at unpredictable points, and a program that holds a
+file, a socket or a lock needs the release at a known point. The compiler
+therefore inserts every release at each exit edge of a scope.
+
+**How.** Sema decides which bindings owe a release and what kind of release each
+one owes. It stamps the decision on the HIR. `hir_passes::drop_insertion` places
+the release statements, and codegen transcribes them. The sections below cover
+destructors first, then `defer`, then the exit chain and the exception paths.
 
 ## Destructors
 
@@ -55,7 +67,7 @@ typed `Shared<T>`, which is non-nullable, holds a null at teardown. The type
 cannot say this, which is why the verdict is stamped on the `RefcountInc` /
 `RefcountDec` node by sema rather than derived from `HirType` at the emit site.
 The load feeding such a release must also drop its `!nonnull`
-(`hir_analyses::load_abi_attrs`): a `!nonnull` load that a redundancy pass then
+(`hir_analyses::abi::load_abi_attrs`): a `!nonnull` load that a redundancy pass then
 feeds the zero-init store makes the whole path undefined, and LLVM answers by
 deleting the function.
 
@@ -69,8 +81,7 @@ says so.
 
 A new `FieldCleanup` variant therefore carries its null-skip, or it is not one.
 
-The
-synthesised body's `self` receiver is typed `HirType::heap_owned_class`
+The synthesised body's `self` receiver is typed `HirType::heap_owned_class`
 (a pointer, like every method), so the `StackDtor` / refcount-drop call
 sites pass the object pointer. The pass runs **after** `freeze()` (fresh
 `FunctionId`s, no index shift) and **before** any check, because escape /
@@ -222,9 +233,10 @@ use-after-move-into-collection with E0501. For a `string` the caller is what
 makes that sound — `hir_passes::container_acquire` wraps the argument in a
 `__string_clone` at the call site whenever its source survives, so the payload
 the container takes has no other owner. Owned-class
-(`HeapOwned`) elements are the pending follow-on for the *teardown* half: the
-`classify` / disposition path is already general (`DtorThenFree`), but their
-fields are not yet stamped.
+(`HeapOwned`) elements are refused at instantiation with E0604
+(`hir_builder::stdlib_class::instantiate::bounds`). The `DtorThenFree`
+disposition of `ArrayElementCleanup::classify` exists, but no collection
+reaches it, because the element's store-side acquisition is not stamped.
 
 ### Arena objects
 
@@ -333,6 +345,7 @@ A single chain fires at every function-exit terminator (`Return` / `Throw` / unw
 ```
 emit_pending_cleanups        (synchronized unlocks, MutexDestroy, …)
   → emit_owned_ffi_string_frees
+  → caught-object frees        (objects of the catch handlers being left, floor 0)
   → emit_arena_rewind_if_used (the frame's mark, through emit_arena_scope_exit → axle_arena_reset_to_mark; per-loop scopes call emit_arena_scope_exit with their own mark)
   → terminator               (ret / resume)
 ```
@@ -379,8 +392,10 @@ leak / leave the refcount imbalanced.
      coroutine's throw exactly like a throwing call;
    - each `Spawn` — the task door and the `Thread::run` door raise
      `IllegalStateException` when the platform refuses a stack, a fault
-     handler or a thread (`Thread::create` asks the platform for nothing, so
-     its edge is never taken).
+     handler or a thread, or when a `run()` names no created thread still
+     waiting to start. `Thread::create` only prepares the thread
+     (`axle_thread_create` asks the platform for nothing), so its edge is
+     never taken.
 
    It stamps them on **the raising node's own unwind edge**
    (`axle_hir_facts::cfg::unwind`: `CallEffect::site` for a call, the node's
@@ -409,8 +424,8 @@ frame, and the catch still reads every binding declared before the `try`. So
 what an exception releases is bounded, not the whole frame: the walker records
 `scopes.len()` at the entry of each `try` body (`Walker::try_frames`), and both
 the snapshot a throwing site is stamped with and the releases a `throw`
-statement emits (`emit_throw_exit_decs`) start at the innermost floor
-(`unwind_floor`). The catches and the `finally` are not inside the `try` they
+statement emits (`emit_throw_exit_decs`) start at the innermost floor.
+The floor is computed by `floor_for` in `drop_insertion::unwind_reach`. The catches and the `finally` are not inside the `try` they
 belong to, and see the enclosing floor.
 
 Codegen replays the stamped list on whichever edge it takes. With no enclosing
@@ -475,8 +490,9 @@ out**, the call-site edge included:
 - The list a call site replays rides the edge that *enters* the dispatch
   chain, and the `finally` of the `try` being left runs in the rethrow block
   that chain ends in, after it.
-- Freeing there would release under a `finally` that may reread the storage;
-  measured on an mmap-tier buffer, it faults instead of reading freed pages.
+- Freeing there would release under a `finally` that may reread the storage.
+  On an mmap-tier buffer, the freed pages fault on that reread instead of
+  returning stale data.
 - The price is a leak on the path where the exception leaves the frame. The
   release is owed *after* the last `finally`, which the shared rethrow block
   cannot carry; see
@@ -498,6 +514,14 @@ against a stale `LocalId` (a UAF) once the machine resumes.
 
 ## See also
 
-- [`allocator-routing.md`](allocator-routing.md) — `lower_alloc` + invoke_ctor
+- [`allocator-routing.md`](allocator-routing.md) — `lower_alloc`, and the constructor call inside it
 - [`../tiers/arena.md`](../tiers/arena.md) — the finalizer list and the rewind
 - [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md) — dtor invoked at strong=0
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Owned-class (`HeapOwned`) elements of a generic collection | Refused with E0604 at instantiation (`hir_builder::stdlib_class::instantiate::bounds`). The `DtorThenFree` disposition exists but is unreachable from a collection. | Lifting the gate needs the element's store-side acquisition stamped and the element fields stamped in `hir_builder::synth_dtor` for monomorphised instances, read by `field_cleanup::owned_field_cleanup`. |
+| Release of owned locals when an exception leaves a `try` that has a `finally` | Withheld. The releases below the `try` are not freed on that exit, so the path leaks. The release is owed after the last `finally`, which the shared rethrow block cannot carry. | The exit shape in [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md). |
+| Thread entries that return an owned value | Released on the worker by the launch thunk. A shape with no stamped release (a tuple with owned fields, a handle class) is left alone, which leaks. | `hir_codegen/concurrency/discard.rs` and the stamped `SpawnResult::Discarded`. |

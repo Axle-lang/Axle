@@ -1,102 +1,322 @@
 # Memory model
 
-The Axle memory model on one page.
+Axle has no garbage collector and no user-facing borrow checker. This page is
+the map of how memory is managed: what the programmer writes, what the
+compiler decides, and what the runtime guarantees.
 
-Axle rejects **both** GC and user-facing borrow checker. Instead:
+## The idea in three lines
 
-- **Ownership** is expressed with 2 prefix keywords on parameters (`mut`, `own`) plus the `Shared<T>` type wrapper for refcounted handles. Default (no prefix) = borrowed read-only. See [`ownership/keywords.md`](ownership/keywords.md).
-- The **storage tier** (stack / arena / heap / shared) is picked by the compiler via escape analysis.
-- **Cleanup** is deterministic: RAII + `defer` + destructors, never a GC pause.
+- **Ownership** is written with two prefix keywords on parameters (`mut`,
+  `own`) plus the `Shared<T>` wrapper for refcounted handles. A parameter with
+  no prefix is borrowed and read-only. See
+  [`ownership/keywords.md`](ownership/keywords.md).
+- **The storage tier** (stack, arena, heap or shared) is picked by the
+  compiler through escape analysis. The programmer does not choose it.
+- **Cleanup** is deterministic: RAII, `defer` and destructors run at a known
+  point. There is no GC pause.
+
+Why there is no GC and no borrow checker is argued in
+[`philosophy.md`](philosophy.md).
 
 ## The four tiers
 
 | Tier | When | Allocator | Cleanup | Header |
 |---|---|---|---|---|
-| **Stack** | Object proven local (doesn't escape) | LLVM `alloca` | Frame pop | none |
-| **Arena** | Request-scoped, ≥1 lifetime crossing | inlined bump pointer (`axle_arena_alloc_slow` on chunk exhaustion) | `axle_arena_reset_to_mark` (O(chunks-since-mark); codegen never emits the whole-pool `axle_arena_reset`) | none |
-| **Heap (owned)** | `new T(...)` that's neither stack nor arena | `malloc` (single objects; large `T[]` buffers use the huge tier — see [`tiers/huge-alloc.md`](tiers/huge-alloc.md)) | `free` / dtor | none |
-| **Shared** | Long-lived collections, threaded `spawn`, ctor return | `axle_shared_alloc` | refcount → `axle_shared_free(ptr)` | 16 B (strong + weak `AtomicU32` + payload `size`) |
+| **Stack** | Object proven local (does not escape) | LLVM `alloca` | Frame pop | none |
+| **Arena** | Request-scoped, crosses at least one lifetime | inlined bump pointer (`axle_arena_alloc_slow` on chunk exhaustion) | `axle_arena_reset_to_mark` (cost is the chunks since the mark; codegen never emits the whole-pool `axle_arena_reset`) | none |
+| **Heap (owned)** | `new T(...)` that is neither stack nor arena | `malloc` for single objects; large `T[]` buffers use the huge tier, see [`tiers/huge-alloc.md`](tiers/huge-alloc.md) | `free` / destructor | none |
+| **Shared** | Long-lived collections, threaded `spawn`, constructor return | `axle_shared_alloc` | refcount, then `axle_shared_free(ptr)` | 16 B (strong and weak `AtomicU32` and payload `size`) |
 
-The HIR has one variant per tier (`HirExprKind::{StackAlloc, ArenaAlloc, HeapAlloc, SharedAlloc}`). Codegen routes each through `alloc/heap.rs::lower_alloc`, which dispatches on an internal `AllocKind`.
+The HIR has one variant per tier: `HirExprKind::{StackAlloc, ArenaAlloc,
+HeapAlloc, SharedAlloc}`. Codegen routes each one through
+`alloc/heap.rs::lower_alloc`, which dispatches on an internal `AllocKind`.
+
+Lifecycle of one allocation:
+
+```
+                    sema: escape analysis picks the tier
+                                   │
+      ┌──────────────┬─────────────┼──────────────┬──────────────────┐
+      ▼              ▼             ▼              ▼                  │
+  StackAlloc     ArenaAlloc    HeapAlloc     SharedAlloc            │
+  alloca         bump pointer  malloc        axle_shared_alloc      │
+      │              │             │         (16 B header)          │
+      ▼              ▼             ▼              ▼                  │
+  frame pop      reset_to_mark  free / dtor  refcount 0 ─► free     │
+                                                                    │
+  codegen transcribes the tier; it never re-decides it  ◄───────────┘
+```
 
 ## Navigation
 
-- [`philosophy.md`](philosophy.md) — why no GC / no borrow checker
-- [`tiers/`](tiers/) — one file per tier (stack, heap, huge-alloc, arena, shared-refcount) + overview
-- [`ownership/`](ownership/) — keywords, escape analysis, flow lattice E0501-E0508, `own ↔ Shared<T>` transitions
-- [`runtime/`](runtime/) — allocator routing, the block recycler, destructors + defer, ABI parameter attributes
-- **Not allocating twice** — the tier a site got says which allocator it
-  reaches, not how often it reaches it. A churn loop's `alloc` / `free` pairs
-  are intercepted by a thread-local size-classed recycler shared by the
+- [`philosophy.md`](philosophy.md) explains why there is no GC and no borrow
+  checker.
+- [`tiers/`](tiers/) has one page per tier (stack, heap, huge-alloc, arena,
+  shared-refcount) and an overview.
+- [`ownership/`](ownership/) covers the keywords, escape analysis, the flow
+  lattice (E0501 to E0508) and the `own` to `Shared<T>` transitions.
+- [`runtime/`](runtime/) covers allocator routing, the block recycler,
+  destructors and `defer`, and the ABI parameter attributes.
+- **Not allocating twice.** The tier a site got says which allocator it
+  reaches, not how often it reaches it. A churn loop's alloc and free pairs
+  are intercepted by a thread-local size-classed recycler, shared by the
   `Shared<T>` tier and by string buffers:
   [`runtime/block-cache.md`](runtime/block-cache.md).
-- **Not allocating at all** — an owned child that lives and dies with its
-  parent needs no allocation of its own. Which ones qualify, and how the
-  remaining fields are then packed:
+- **Not allocating at all.** An owned child that lives and dies with its
+  parent needs no allocation of its own. Which children qualify, and how the
+  remaining fields are then packed, is in
   [`../sema/analyses/object-layout.md`](../sema/analyses/object-layout.md).
-- **Measuring it** — the tier a site got is static and readable from the HIR;
-  how many times that site *ran* is not. `axle build --alloc-stats` counts the
+- **Measuring it.** The tier a site got is static and readable from the HIR.
+  How many times the site ran is not. `axle build --alloc-stats` counts the
   produced program's allocations (stdlib and runtime included) and prints the
   tally at exit: [`../overview/introspection.md`](../overview/introspection.md).
 
 ## Pipeline guarantees
 
-Each statement below is an invariant the memory subsystem upholds end-to-end :
+Each point below is an invariant the memory subsystem keeps end to end.
 
-- **Four storage tiers**, one HIR variant each (`StackAlloc` / `ArenaAlloc` / `HeapAlloc` / `SharedAlloc`). The tier is chosen by sema ; codegen transcribes.
-- **Escape analysis** runs as a two-pass collector + promoter (`hir_passes::escape`). A shared `OriginMap` peels `Cast` / `Local` / `Field` / `SafeField` / `Index` / `Deref` / `AddrOf` / `Block`-tail chains, so both stack and arena promotion see the same alias graph. The arena frame-escape walker treats only the **function-body** block's tail as an implicit-return escape (`is_fn_body_tail`); a nested value-position block's tail is promotable when the binding it feeds does not itself escape — every value-out path that reaches a block is peeled to its tail by the `Block` arm of the alloc collector, so the refinement stays sound (no arena pointer leaves the frame).
-- **Cleanup** for every owning binding is inserted by `hir_passes::drop_insertion` at each exit edge of its scope : fall-through, `Return`, `Throw`, `Break`, `Continue`. A source `defer` joins that same per-block list at the point it was written, so its body and the releases interleave in one reverse-registration order (see [`runtime/destructors.md`](runtime/destructors.md#defer)). Classification is driven by the binding's `HirType` and emits one of `HirExprKind::RefcountDec` (for `HeapShared`), `HirStmtKind::Free` (libc `free` on a dynamic `T[]` / heap object), `HirStmtKind::FreeArray { element_cleanup }` (a dynamic array whose elements carry an `ArrayElementCleanup` of `RefcountDec` / `DtorThenFree(class)` / `FreeString` / `None`), `HirStmtKind::StringFree`, `HirStmtKind::MutexDestroy`, `HirStmtKind::StackDtor` (a stack-promoted class with a `drop()`), `HirStmtKind::DropOwnedObject` (dtor-then-free on an owned heap object), `HirStmtKind::DropArray` (tier-aware heap-array teardown: libc `free` vs `__axle_runtime_huge_free`), or `HirExprKind::WeakDec` (a `Weak<T>` binding's weak-half release).
-- **Refcount balance** : `hir_passes::refcount_balance` inserts `RefcountInc` at every alias site of a `HeapShared` binding — a `let q = p` decl whose init is a bare local or a *pure projection* of one (`let q = obj.shared` (`Field`), `let q = arr[i]` (`Index`), `let q = *p` (`Deref`)), a `q = p` reassignment (inc of the new referent + dec of the old one at the site), a **co-ownership store** into a `Field` / `Index` lvalue (`obj.f = p`, `arr[i] = p`), whose matching dec is the owner's field / element teardown, a struct literal field (`Holder { s: p }`, released by the struct's destructor), and a **`return`** of a parameter or a projection — the caller binds a call result as a sole owner and releases it, so the value handed back carries a count of its own; a returned local needs none, its scope-exit dec being skipped at that exit. `Walker::balance_assign` covers both a statement assignment and a store in a block's tail-**result** position (a single-expression constructor / method body), so the co-own inc never depends on statement shape. The projection forms each create a fresh strong reference that `drop_insertion` will `RefcountDec` at scope exit, so each needs a matching inc or the dec frees the object out from under the field / element it still lives in (premature free). A projection chain carrying a side effect (a `Call`) is left un-inc'd — it cannot be re-evaluated for the inc without re-running the effect, and a fresh-allocation init already starts the count at 1. The `ownership::flow` tracker counts per-binding retains/releases (`retain_counts` / `release_counts`, outside the `BindingState` lattice) and emits **E0508** when they don't balance.
-- **Origin collapse** : `hir_passes::drop_insertion` resolves each new binding's init through the shared `OriginMap` ; bindings that alias an already-tracked origin do not receive an independent cleanup, eliminating the double-free on `let a : T[] = b`.
-- **Per-loop arena scope** : loops whose body's `ArenaAlloc`s are provably iteration-local pack the arena mark inline at body entry and emit `axle_arena_reset_to_mark` at every exit edge of the body. Outer-function whole-pool release remains the catch-all.
-- **`own ↔ Shared<T>` transitions** : `Shared::wrap(own x)` and `Shared::try_unwrap(s)` are dedicated HIR variants (`ShareOwned` / `TryUnwrapShared`). The flow lattice models **both** as consuming their operand (a later read surfaces E0501), and `drop_insertion` excludes a transition-consumed local from scope-exit cleanup (the lowering reclaims its storage), so the binding is released exactly once. Codegen emits both in `alloc/transitions.rs`.
-- **`StackAlloc` destructors** : a user class with a `drop()` promoted to the stack runs its destructor at frame pop via the `StackDtor` cleanup kind. Codegen emits a direct `<class>::__dtor(ptr)` without `free`.
-- **Enum payload inline union** : a payload-bearing `enum` is a value type — an inline tagged union `{ tag, storage }` sized to the largest variant, never heap-allocated. An owning (`string`) payload field is freed by a tag-keyed `HirStmtKind::DropEnumPayload` at scope exit (switch on the tag, free the active variant's owned fields). Drop-insertion registers the local as a single value-owner (the same origin-collapse that protects `T[]`), so a `let b = a` alias frees the inline string exactly once. An owning payload field — `string`, `HeapOwned<User>`, `Shared<U>`, `Weak<U>`, or a **dynamic** `T[]` — is routed to its own teardown by that tag switch; the owning set is the single predicate `HirType::enum_payload_owns_resource`.
-- **Mutex registry hygiene** : the runtime mutex registry is self-evicting — each entry carries a `refs` liveness count and the final `axle_mutex_unlock` drops it to zero and evicts the entry, so the registry never grows past the set of locks held **concurrently**. `axle_mutex_destroy` is a defensive, idempotent removal, not synthesised at scope exit.
-- **String FFI ownership** : strings returned from a `#[axle_native]` shim flagged `owns_ffi_string` (stamped by `hir_analyses::ffi_string_ownership`) are released by `axle_string_free` at scope exit and per loop iteration. The flag is conservatively dropped when the buffer moves out — an argument to an `own` parameter, to an unresolvable callee, or to **any method call** (a method may park the argument in a field it owns, with no ownership annotation to say so) ; a dropped flag leaks (memory-safe), never dangles. A reassigned local is refused the flag, and the one reassigned shape whose values are all provably its own — a **string accumulator** (`s = s + x`) — is `drop_insertion`'s instead (`string_reclaim`): each store releases the value it superseded once the new one is computed, and the final value is released at scope exit (`StringFree`) unless a `return` hands it out.
-- **Refcounted / dtor-bearing / owned-string array elements** : `T[]` whose element is `Shared<U>` or a user class with a `drop()` walks the elements before `libc::free(arr)` ; refcount headers and destructors fire per slot. A collection's stamped owned `string[]` backing field (`HirProgram::owned_string_array_fields`) walks the same way with an `axle_string_free` per non-null slot (`ArrayElementCleanup::FreeString`); a displaced element (overwrite of a live slot in a mutator) is dropped by a `HirStmtKind::ReclaimSlot` carrying the same disposition.
-- **Launch arguments** : a task owns or co-owns every argument for its whole run. A `Shared<T>` is co-owned (raised at the launch, dropped by the worker); an owned value the launching frame never names again is handed over (the worker releases it, the frame's release is withheld); a stdlib handle is left open; anything else stays with the frame. One stamp, `HirSpawn::handover`, written by `hir_passes::escape` and read by `drop_insertion` and codegen — see [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md#the-task-owns-its-arguments-for-its-whole-run).
-- **Unwind-edge cleanup stamps** : every throwing call site — plus every ctor-invoking allocation expression, every `Await` / `AwaitTimeout` (an await polls for a task's or a coroutine's throw exactly like a throwing call) and every launch (a task or `Thread::run` launch the platform refuses raises) — carries its active owned-local cleanups on **its own unwind edge** (stamped by `walker_ops::stamp_throwing_calls` onto the `CallEffect` of a call and the node's `UnwindEdge` for the rest) ; codegen re-emits them on the no-enclosing-`try` unwind edge so a propagated exception releases what the abandoned scope owned. See [`runtime/destructors.md`](runtime/destructors.md#owned-local-cleanup-on-a-propagated-exception).
+### Tier choice
+
+- Sema picks the tier through the two-pass escape collector and promoter in
+  `hir_passes::escape`. Codegen transcribes it.
+- A shared `OriginMap` peels `Cast`, `Local`, `Field`, `SafeField`, `Index`,
+  `Deref`, `AddrOf` and `Block`-tail chains. Stack and arena promotion
+  therefore see the same alias graph.
+- The arena frame-escape walker treats only the function-body block's tail as
+  an implicit return (`is_fn_body_tail`). A nested value-position block's tail
+  is promotable when the binding it feeds does not itself escape. Every
+  value-out path that reaches a block is peeled to its tail by the `Block` arm
+  of the alloc collector, so no arena pointer leaves the frame.
+- **Per-loop arena scope.** A loop whose body's `ArenaAlloc`s are provably
+  iteration-local packs the arena mark at body entry and emits
+  `axle_arena_reset_to_mark` at every exit edge of the body. The outer
+  function's whole-pool release remains the catch-all.
+
+### Cleanup and refcount balance
+
+- **Cleanup is inserted per binding.** `hir_passes::drop_insertion` inserts
+  the release for each owning binding at every exit edge of its scope:
+  fall-through, `Return`, `Throw`, `Break` and `Continue`. A source `defer`
+  joins the same per-block list where it was written, so its body and the
+  releases interleave in one reverse-registration order (see
+  [`runtime/destructors.md`](runtime/destructors.md#defer)).
+- **The release kind is read from the binding's `HirType`.** It emits one of:
+
+  | Emitted statement or expression | Applies to |
+  |---|---|
+  | `HirExprKind::RefcountDec` | `HeapShared` |
+  | `HirStmtKind::Free` | a dynamic `T[]` or heap object, by libc `free` |
+  | `HirStmtKind::FreeArray { element_cleanup }` | a dynamic array, its elements freed per `ArrayElementCleanup` (`RefcountDec`, `DtorThenFree(class)`, `FreeString`, `WeakDec`, `None`) |
+  | `HirStmtKind::StringFree` | an owned string |
+  | `HirStmtKind::MutexDestroy` | a mutex |
+  | `HirStmtKind::StackDtor` | a stack-promoted class with a `drop()` |
+  | `HirStmtKind::DropOwnedObject` | dtor, then free, on an owned heap object |
+  | `HirStmtKind::DropArray` | heap-array teardown, libc `free` or `__axle_runtime_huge_free` by tier |
+  | `HirExprKind::WeakDec` | a `Weak<T>` binding's weak-half release |
+
+- **Refcount balance.** `hir_passes::refcount_balance` inserts `RefcountInc`
+  at every alias site of a `HeapShared` binding:
+  - a `let q = p` whose init is a bare local or a pure projection of one
+    (`obj.shared`, `arr[i]`, `*p`);
+  - a reassignment `q = p`, which increments the new referent and decrements
+    the old one at the site;
+  - a co-ownership store into a `Field` or `Index` lvalue (`obj.f = p`,
+    `arr[i] = p`), whose matching decrement is the owner's field or element
+    teardown;
+  - a struct literal field (`Holder { s: p }`), released by the struct's
+    destructor;
+  - a `return` of a parameter or a projection. The caller binds a call result
+    as a sole owner and releases it, so the value handed back carries a count
+    of its own. A returned local needs none, because its scope-exit decrement
+    is skipped at that exit.
+
+  `Walker::balance_assign` covers both a statement assignment and a store in a
+  block's tail-result position (a single-expression constructor or method
+  body). The co-own increment therefore does not depend on statement shape.
+- **Why each projection needs an increment.** Each projection form creates a
+  fresh strong reference that `drop_insertion` will release at scope exit. Without
+  a matching increment, that release frees the object while the field or element
+  still holds it. A projection chain that carries a side effect (a `Call`) is
+  not incremented: it cannot be re-evaluated for the increment without
+  re-running the effect. A fresh-allocation init already starts the count at 1.
+- **Balance is checked, in principle.** The `ownership::flow` tracker counts
+  retains and releases per binding (`retain_counts` and `release_counts`,
+  outside the `BindingState` lattice) and emits **E0508** when they do not
+  balance. In the current pipeline the tracker runs before `refcount_balance`
+  and `drop_insertion` insert the nodes it counts, so the diagnostic cannot
+  fire yet. See the [Limits table](#limits--uncabled).
+- **Origin collapse.** `hir_passes::drop_insertion` resolves each new binding's
+  init through the shared `OriginMap`. A binding that aliases an already
+  tracked origin gets no independent cleanup. This prevents the double free on
+  `let a : T[] = b`.
+
+### Ownership transitions and enums
+
+- **`own` to `Shared<T>` and back.** `Shared::wrap(own x)` and
+  `Shared::try_unwrap(s)` are the dedicated HIR variants `ShareOwned` and
+  `TryUnwrapShared`. The flow lattice treats both as consuming their operand,
+  so a later read surfaces E0501. `drop_insertion` leaves a transition-consumed
+  local out of scope-exit cleanup, because the lowering reclaims its storage.
+  The binding is therefore released exactly once. Codegen emits both in
+  `alloc/transitions.rs`.
+- **Enum payloads are value types.** A payload-bearing `enum` is an inline
+  tagged union `{ tag, storage }` sized to its largest variant. It is never
+  heap-allocated. An owning payload field is released by the tag-keyed
+  `HirStmtKind::DropEnumPayload` at scope exit. The owning set is the one
+  predicate `HirType::enum_payload_owns_resource`. Owning fields are `string`,
+  `HeapOwned<User>`, `Shared<U>`, `Weak<U>` and a dynamic `T[]`.
+  Drop insertion registers the local as a single value owner, so a `let b = a`
+  alias frees the inline string exactly once.
+- **`StackAlloc` destructors.** A user class with a `drop()` that is promoted
+  to the stack runs its destructor at frame pop, through the `StackDtor`
+  cleanup kind. Codegen emits a direct `<class>::__dtor(ptr)` with no `free`.
+- **Arena destructors run at rewind.** A rewind is a bulk free, so an arena
+  object whose teardown is not trivial is registered with
+  `axle_arena_push_finalizer` once its constructor has run. The rewind drains
+  that list LIFO before it recycles the chunks. Plain data registers nothing.
+  See [`tiers/arena.md`](tiers/arena.md#destructors-on-rewind--a-registration-not-a-walk).
+
+### Strings, arrays and launches
+
+- **String FFI ownership.** A string returned from a `#[axle_native]` shim
+  with the `owns_ffi_string` flag (stamped by `hir_analyses::ffi_string_ownership`)
+  is released by `axle_string_free` at scope exit and per loop iteration.
+  - The flag is dropped when the buffer moves out: into an `own` parameter, an
+    unresolvable callee, or any method call. A method may park the argument in
+    a field it owns, and nothing in its signature says so.
+  - A dropped flag leaks, which is memory-safe. It never dangles.
+  - A reassigned local loses the flag. The one reassigned shape whose values
+    are all provably its own is a **string accumulator** (`s = s + x`). That
+    shape belongs to `drop_insertion` instead (`string_reclaim`): each store
+    releases the value it superseded, and the final value is released at scope
+    exit (`StringFree`), unless a `return` hands it out.
+- **Refcounted and owned-string array elements.** A `T[]` whose element is
+  `Shared<U>` or a user class with a `drop()` walks the elements before
+  `libc::free(arr)`, so refcount headers and destructors fire per slot. A
+  collection's stamped owned `string[]` backing field
+  (`HirProgram::owned_string_array_fields`) walks the same way, with
+  `axle_string_free` per non-null slot (`ArrayElementCleanup::FreeString`). A
+  displaced element, overwritten in a mutator, is released by
+  `HirStmtKind::ReclaimSlot` with the same disposition.
+- **Launch arguments.** A task owns or co-owns every argument for its whole
+  run:
+  - a `Shared<T>` is co-owned, with the count raised at launch and dropped by
+    the worker;
+  - an owned value the launching frame never names again is handed over. The
+    worker releases it and the frame's release is withheld;
+  - a stdlib handle is left open;
+  - anything else stays with the frame.
+
+  One stamp, `HirSpawn::handover`, is written by `hir_passes::escape` and read
+  by `drop_insertion` and codegen. See
+  [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md#the-task-owns-its-arguments-for-its-whole-run).
+- **Unwind-edge cleanup.** Every throwing call site carries its active owned
+  local cleanups on its own unwind edge. The same holds for every
+  constructor-invoking allocation, every `Await` and `AwaitTimeout`, and every
+  launch that the platform refuses. `walker_ops::stamp_throwing_calls` writes
+  these onto the `CallEffect` of a call and onto the node's `UnwindEdge` for
+  the rest. Codegen re-emits them on the unwind edge taken when no `try`
+  encloses the site, so a propagated exception releases what the abandoned
+  scope owned. See
+  [`runtime/destructors.md`](runtime/destructors.md#owned-local-cleanup-on-a-propagated-exception).
+- **Mutex registry.** The runtime mutex registry evicts its own entries. Each
+  entry carries a `refs` liveness count, and the final `axle_mutex_unlock`
+  brings it to zero and removes the entry. The registry therefore holds only
+  the locks held concurrently. `axle_mutex_destroy` is an idempotent removal,
+  not something synthesised at scope exit.
+- **try-resources.** `try (a : T = init; ...) { ... }` is desugared in lowering
+  to `{ let a = init; defer a.close(); ... body }`. Its closes are then ordinary
+  `defer` bodies, spliced by `drop_insertion` at every exit of the block, in
+  reverse declaration order and on the throw path too. The HIR has no statement
+  kind for it.
 
 ## Allocation / liberation pipeline
 
 ```
-sema.escape → HIR alloc-kind → codegen.lower_alloc → runtime allocator
-                   │                                          │
-                   ├── StackAlloc  → alloca                  ─→ frame pop
-                   ├── ArenaAlloc  → inlined bump            ─→ axle_arena_reset_to_mark (per-fn + per-loop rewind) / axle_arena_free_all (process exit, unhandled throw)
-                   ├── HeapAlloc   → malloc                  ─→ free / dtor
-                   └── SharedAlloc → axle_shared_alloc (16 B refcount header)        ─→ refcount_dec → axle_shared_free
+sema.escape ──► HIR alloc kind ──► codegen.lower_alloc ──► runtime allocator
+                    │                                          │
+                    ├── StackAlloc  → alloca                  ─→ frame pop
+                    ├── ArenaAlloc  → inlined bump            ─→ axle_arena_reset_to_mark
+                    │                                            (per function and per loop),
+                    │                                            axle_arena_free_all
+                    │                                            (process exit, unhandled throw)
+                    ├── HeapAlloc   → malloc                  ─→ free / dtor
+                    └── SharedAlloc → axle_shared_alloc       ─→ refcount_dec ─► axle_shared_free
+                                      (16 B refcount header)
 ```
 
-Escape analysis runs as a two-pass collector + promoter in `crates/2-sema/axle_sema/src/hir_passes/memory/escape/`. The shared `OriginMap` peels `Cast` / `Local` / `Field` / `SafeField` / `Index` / `Deref` / `AddrOf` / `Block`-tail chains, so `let x = obj.field.subfield` (and `let x = { …; new T() }`) does not by itself prevent promotion of the inner alloc.
+Escape analysis runs as a two-pass collector and promoter in
+`crates/2-sema/axle_sema/src/hir_passes/memory/escape/`. The shared `OriginMap`
+peels the same chains listed above, so `let x = obj.field.subfield` and
+`let x = { ...; new T() }` do not by themselves stop promotion of the inner
+allocation.
 
 ## Known incomplete paths
 
-Items intentionally outside the current memory subsystem :
-
-- **Automatic cycle detection** — strong refcounting alone does not break cycles, and the compiler does not detect them. A cycle whose every edge is `Shared<T>` (strong) leaks its backing storage. The tool to break a cycle by hand exists — `Weak<T>` (see below) — but choosing the weak edge is the user's responsibility; there is no automatic cycle collector.
-- **`Weak<T>` references** — implemented (`HirType::HeapWeak`, `crates/4-runtime/axle_runtime/src/mem/shared/refcount.rs`). The 16-byte header is `[strong: AtomicU32 | weak: AtomicU32 | size: u64]` — both counts fit in `u32`, so the weak slot was added at **zero ABI cost**. `shared.downgrade()` mints a non-owning `Weak<T>` (`axle_shared_downgrade`); `weak.upgrade()` returns `Nullable<Shared<T>>` (`axle_weak_upgrade`, null once the payload dropped); the block is reclaimed when both counts reach 0. See [`tiers/shared-refcount.md`](tiers/shared-refcount.md).
-- **Auto-promotion of long-lived collection elements to `Shared<T>`** — collections that outlive their container's frame would benefit from automatic refcount conversion of their elements. The current contract requires the user to opt in via the `Shared<T>` annotation or `new shared T(...)` constructor.
-- **Per-scope arena pinning** — `arena { … }` nested blocks (sub-arena with its own reset boundary) are not implemented. The granularity is per-function and per-loop only.
-- **Destructors on arena objects** — `axle_arena_reset` is a bulk free by design ; per-object dtors do not run on reset. Classes owning OS resources must use `Shared<T>` or explicit `defer …close()`.
-- **`try-resources`** — `try (a : T = init; …) { … }` is lowered by a desugar, `{ let a = init; defer a.close(); … body }`, so its closes are ordinary `defer` bodies that `drop_insertion` splices at every exit of the block (reverse declaration order, the throw path included). The desugar happens in lowering, so the HIR holds no statement kind for it — nothing to lower, walk or reject — and one cleanup engine serves both a resource's close and a hand-written `defer`.
+Some things a reader may expect are not in the memory subsystem. They are
+listed with where they would plug in in
+[`## Limits / Uncabled`](#limits--uncabled) at the end of this page.
 
 ## Runtime safety guarantees
 
-- **Refcount increment** saturates or aborts on overflow — never silent wrap.
-- **Last refcount drop** emits an `Acquire` fence before the destructor / free, blocking racy reads of soon-to-be-freed memory.
-- **`NEXT_SEQUENCE`** (the global handle sequence) is overflow-checked.
-- **`axle_shared_alloc`** uses `checked_add(HEADER_SIZE, user_size)`; the header offset cannot wrap. OOM **aborts** the process (`handle_alloc_error`) — the policy `Box::new` / `Rc::new` use — so it never returns a null the caller must test. A `new shared` OOM is unrecoverable by construction, and the abort is what lets the allocation fold in as an inlinable native-IR leaf with no post-alloc exception poll.
-- **Arena OOM aborts too.** `axle_arena_alloc_slow` answers a refused chunk with null (raising `IllegalStateException` first, which the abort leaves unobserved), and codegen routes the slow-path call through the same checked-allocation door as `malloc`: a null aborts with `arena allocation: out of memory` before the constructor stores through it. Recovering would need a poll after the slow call, which would make every arena-allocating function one that may throw.
-- **`axle_shared_free(ptr)`** recovers the original allocation size from the header. The codegen call site carries no `size` argument, so it cannot drift from the alloc-time value.
-- **`axle_native_throw`** keeps the class name when the registry cannot place it, so the terminal report still names the exception, rather than entering UB. A miss against an *empty* registry is a program with no handler of its own — codegen emitted no prologue for it — and says nothing on stderr; a miss against a populated one is the gap, and says so.
-- **`axle_unhandled_exception`** calls `axle_arena_free_all` before `exit(1)` — no thread-local arena chunks leak at abnormal termination.
-- **Refcount header** is 16 B: a strong `AtomicU32`, a weak `AtomicU32`, and the user-payload `size` (`u64`, used to rebuild the dealloc `Layout`). The strong refs collectively hold one implicit weak (the `Arc` / `Weak` model): the payload is dropped at strong 0, the block freed at weak 0. See [`tiers/shared-refcount.md`](tiers/shared-refcount.md).
-- **`axle_string_free(ptr)`** releases buffers produced by `AxleString::from_rust`. The owned vs. borrowed direction is split at the FFI signature, not at runtime — codegen emits the call site for owned returns.
-- **`axle_arena_reset`** recycles the tracked chunks (held in a `Vec` / freelist on the Rust side, not an in-band linked list) and resets the bump cursor; it is safe to call on an empty arena.
-- **`huge_calloc`** honours `zeroed: true` on its `malloc` fallback path.
-- **Ownership walker** descends into the bodies of `Throw`, `TryCatch`, `Synchronized`, `SuperCall` and `Defer`.
-- **`axle_arena_allocate(0)`** returns `null`; no header is consumed.
-- **Test-only state.** `last_raised::set` is gated behind `#[cfg(test)]`; no test-helper symbol ships in production artefacts.
+- **Refcount increment** aborts on overflow. It never wraps silently. Strong
+  and weak underflow also abort, in every build.
+- **Last refcount drop** emits an `Acquire` fence before the destructor or
+  `free`. That blocks racy reads of memory about to be freed.
+- **The handle sequence** (`NEXT_SEQUENCE`, minted only by
+  `handle_bind::mint_handle`) aborts with a diagnostic once it runs out of
+  bits. It never wraps into an id a program already holds.
+- **`axle_shared_alloc`** computes its size with checked arithmetic, so a
+  request whose header offset would wrap aborts. An allocation failure aborts
+  the process as well, following the `Box::new` and `Rc::new` policy. It never
+  returns null for the caller to test. A `new shared` out-of-memory is
+  unrecoverable by construction, and that abort is what lets the allocation
+  fold in as an inlinable native-IR leaf with no post-allocation exception
+  poll.
+- **Arena out-of-memory aborts too.** `axle_arena_alloc_slow` returns null for a
+  refused chunk, after raising `IllegalStateException`. The abort leaves that
+  exception unobserved. Codegen routes the slow-path call through the same
+  checked-allocation door as `malloc`. A null aborts with
+  `arena allocation: out of memory` before the constructor stores through it.
+  Recovering would need a poll after the slow call, which would make every
+  arena-allocating function one that may throw.
+- **`axle_shared_free(ptr)`** recovers the allocation size from the header. The
+  codegen call site passes no `size` argument, so it cannot drift from the
+  allocation-time value.
+- **`axle_native_throw`** keeps the class name when the registry cannot place
+  the class, so the terminal report still names the exception. The stderr
+  mirror of a native throw is gated on the verbose flag. The unhandled-exception
+  report is not: it always prints the class and the message.
+- **`axle_unhandled_exception`** calls `axle_arena_free_all` before `exit(1)`,
+  so no thread-local arena chunks leak at abnormal termination.
+- **Refcount header** is 16 B: a strong `AtomicU32`, a weak `AtomicU32`, and the
+  payload `size` (`u64`, which rebuilds the deallocation `Layout`). The strong
+  references collectively hold one implicit weak reference, as in the `Arc` and
+  `Weak` model. The payload is dropped at strong 0 and the block is freed at
+  weak 0. See [`tiers/shared-refcount.md`](tiers/shared-refcount.md).
+- **`axle_string_free(ptr)`** releases buffers produced by
+  `AxleString::from_rust`. The owned and borrowed directions are split at the
+  FFI signature, not at runtime. Codegen emits the call for owned returns only.
+- **`axle_arena_reset`** recycles the tracked chunks, held in a `Vec` or
+  freelist on the Rust side and not as an in-band linked list. It resets the
+  bump cursor and is safe on an empty arena.
+- **`__axle_runtime_huge_calloc(nmemb, size)`** returns zero-filled memory on
+  its mmap path and on its libc `calloc` fallback. The multiplication is checked.
+- **Ownership walker** descends into the bodies of `Throw`, `TryCatch`,
+  `Synchronized`, `SuperCall` and `Defer`.
+- **`axle_arena_allocate(0)`** returns `null`, and no header is consumed.
+- **Test-only state.** The `last_raised` readback mirror is compiled only under
+  `cfg(any(test, debug_assertions))`. Release archives never carry it, so no
+  test helper symbol ships in production artefacts.
 
+## Limits / Uncabled
+
+Items below are either not implemented or implemented only in part. Each row
+says where the missing piece would plug in.
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Automatic cycle detection | Not implemented. Strong refcounting alone does not break cycles, and a cycle made only of `Shared<T>` edges leaks its backing storage. | A cycle collector would be a new sema analysis stamping weak edges. Today the user breaks a cycle with `Weak<T>`. |
+| Automatic promotion of long-lived collection elements to `Shared<T>` | Not implemented. The user opts in with the `Shared<T>` annotation or `new shared T(...)`. | A sema analysis over collection lifetimes, feeding the existing `SharedAlloc` tier. |
+| Per-scope arena pinning (`arena { ... }` nested blocks with their own reset boundary) | Not implemented. Granularity is per function and per loop only. | A new block form in the parser, then a per-block mark in `hir_passes::escape` and `loop_arena_scope`. |
+| Reference-count imbalance (E0508) at run time | Unreachable in the current pipeline. `ownership::check` (the tracker's only caller) is scheduled before `refcount_balance` and `drop_insertion`, which insert the `RefcountInc` / `RefcountDec` nodes it counts, so its two counters are always empty. The open decision is recorded in the ledger. | Either move the check after `drop_insertion` (then measure what it starts refusing) or retire the code. A fixture for E0508 only makes sense after that decision. |

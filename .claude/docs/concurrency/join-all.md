@@ -1,5 +1,14 @@
 # `await all` / `Async::all` — join a set of futures into one storable handle
 
+**What.** `await all` and `Async::all`, which wait for a set of futures and return
+their results as one array.
+
+**Why.** A program often launches many tasks and needs every result, and a plain
+array of handles could not be awaited as one value.
+
+**How.** The join is a coroutine that suspends until every child settles. It reuses
+the coroutine machinery, so there is no second state machine to maintain.
+
 > Built on array spread / concat
 > ([`../sema/transforms/array-spread-concat.md`](../sema/transforms/array-spread-concat.md)).
 > **Founding contract**: sema decides, codegen transcribes. The joined
@@ -115,8 +124,12 @@ discriminant is spelled outside that one enum.
 
 It is what releases the join on the one path the resume body never runs: a
 `.timeout(ms)` cancelling the join while it is parked on a child. On that path
-the scheduler's `teardown_coro_frame` walks the descriptor and drops the
-collector, whose `Drop`:
+the runtime's frame teardown walks the descriptor and drops the collector,
+whose `Drop`:
+
+> **Unverified:** the name `teardown_coro_frame` is cited by `axle_common`'s ABI
+> docs, but no Rust function of that name was found under `crates/`; the
+> teardown entry was not traced further.
 
 - cancels every child it has not collected;
 - releases every value it has;
@@ -198,6 +211,25 @@ event loop. Each resume collects every child that is ready and re-parks on
 the next pending one, so a join over `N` children costs at most `N`
 resumes.
 
+A join over three children that settle at different times runs like this:
+
+```text
+ resume  join step                       child[0]  child[1]  child[2]
+ ------  ------------------------------  --------  --------  --------
+   1     child[0] pending -> PARK_DEP    running   running   running
+         (join suspends)
+   2     child[0] Value, child[1] pend   settled   running   running
+         -> PARK_DEP = child[1]
+   3     child[1] Value, child[2] pend   settled   settled   running
+         -> PARK_DEP = child[2]
+   4     child[2] Value -> DONE          settled   settled   settled
+         axle_join_results -> narrow -> T[]; state = DONE
+```
+
+Each child progresses on its own, because the top-level loop resumes every
+runnable coroutine. The join only decides the order in which results are
+collected.
+
 ### 2.3 Wait-for-all, raise-first
 
 `axle_join_step` (`axle_runtime::coro::join`) collects children strictly in
@@ -240,7 +272,7 @@ axle_join_finish(collector: *mut u8) -> void                       // reclaim (+
 ```
 
 - **`axle_join_step`** does one **non-driving** pass (never re-enters the
-  scheduler): it `try_consume`s children from the collector's cursor, pushing
+  scheduler): it `try_consume_raw`s children from the collector's cursor, pushing
   each ready result. On the first pending child it sets that child as the
   join's `PARK_DEP` and returns `JOIN_STEP_PENDING`, so the join suspends. When
   the cursor reaches `count` it returns `JOIN_STEP_DONE`, or `JOIN_STEP_THREW`
@@ -412,7 +444,7 @@ its own distinct E0739.
   field and redirects every read of it to that slot; because the
   caught-exception store is synthesised by codegen *outside* the HIR body,
   the rewrite stamps the field index on `HirCatchClause.frame_field` and
-  codegen's `emit_catch_handlers` stores the unwound pointer into that frame
+  codegen stores the unwound pointer into that frame
   slot (not a per-resume entry alloca a suspension would drop). The binding
   therefore survives an `await` inside the handler. Covered by
   `compile_pass/concurrency/async_catch_reads_exception_field.axle`.
@@ -433,3 +465,9 @@ its own distinct E0739.
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) —
   `CoroCreate` / `await_op`, the machinery `join_create` reuses.
 - [`../errors/catalogue.md`](../errors/catalogue.md) — E0738.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Release of aliased child results on cancel | When `HirJoinCreate::collected` is `Borrowed` (a child may return an alias), `elem_drop` stays `None`, so a cancelled join leaks its collected values rather than releasing them. | A launch-result proof wider than `hir_analyses::memory::launch_result`, consumed by `drop_insertion::join_ownership`. |

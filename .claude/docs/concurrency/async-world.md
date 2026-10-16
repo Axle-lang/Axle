@@ -1,5 +1,15 @@
 # Async world — `async fn` / the coroutine backing
 
+**What.** The coroutine backing of `async fn`: a state machine that suspends at
+each `await` and resumes on the thread's event loop, with no stack of its own.
+
+**Why.** A server handles many requests that each wait on IO. Each request as a
+coroutine costs a heap frame and no stack, so thousands can wait at once.
+
+**How.** Sema turns the `async fn` body into a state machine. Codegen allocates
+its frame through `axle_coro_create`. The runtime's event loop resumes each
+machine until it next suspends or ends.
+
 Calling an `async fn` runs nothing. It registers a coroutine state machine
 in **this thread's** task table and returns a `Future<T>` handle. `await t`
 enters the cooperative **event loop** of the awaiting thread: every machine
@@ -448,3 +458,10 @@ deliberately never spells it.
 - [`io-reactor.md`](io-reactor.md) — non-blocking IO integration
 - [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md) — state-machine transform
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — codegen half
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Release of a `T[]` field in a coroutine frame when the coroutine is cancelled | Not released. The release kind is read off the release statement, and a `T[]` buffer carries a `[capacity\|length]` header that none of the three frame-teardown primitives accounts for, so the buffer leaks on cancel. Completion and exception paths release it. | A teardown primitive for the array header, selected by the descriptor entry that `axle_coro_create` receives. |
+| Frame fields handed on by a return on one path and dropped on another | Kept off the teardown descriptor, so they leak on cancel. The compiler never frees a value the caller now holds. | A handover that moves the field out before the frame is torn down, in `release_nulling`. |

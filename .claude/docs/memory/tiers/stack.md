@@ -1,6 +1,15 @@
 # Stack
 
-The fastest allocation: LLVM `alloca` in the entry block, freed on frame pop. Zero overhead, zero fragmentation, zero syscall.
+**What.** The stack tier stores an object in an LLVM `alloca` in the function's
+entry block. The slot is reclaimed when the frame pops.
+
+**Why.** This is the cheapest tier: no allocator call, no free, no fragmentation
+and no syscall. Escape analysis sends here every object that provably does not
+outlive its frame.
+
+**How.** Sema rewrites a `HeapAlloc` to `StackAlloc` when no escape position
+reaches it. Sema also stamps a stack-or-heap decision on fixed-size arrays. Codegen
+emits the `alloca`.
 
 ## When an object lands on the stack
 
@@ -61,15 +70,24 @@ never routes *above* the stack tier.
 ```
 HirExprKind::StackAlloc(...) → AllocKind::Stack → alloca in entry-block
                                                 + emit_memset_zero (unless ctor_inits_all)
-                                                + invoke_ctor
+                                                + construct_into (constructor call and RTTI tag)
 ```
 
-All allocas live in the function's **entry block** (not in intermediate blocks) — LLVM convention so mem2reg can promote them to registers. `llvm.lifetime.start` is emitted in the entry block right after the alloca, `llvm.lifetime.end` immediately before each function-exit terminator (return / unreachable). Granularity is **function-scope**, not lexical-scope — LLVM stack-coloring of disjoint bindings is queued (lexical-scope lifetime emission requires per-`BlockCaches` rotation that the lifetime path doesn't do yet).
+All allocas live in the function's **entry block**, not in intermediate blocks,
+following the LLVM convention that lets `mem2reg` promote them to registers.
+`llvm.lifetime.start` is emitted in the entry block right after the alloca, and
+`llvm.lifetime.end` on each clean function exit (a return or a tail). A throw
+and an `unreachable` path skip it: LLVM already treats both as an escape.
+
+The lifetime markers span the whole function, not the lexical scope of the
+binding. Stack coloring of disjoint bindings is not performed, because lexical
+lifetime emission would need per-block rotation of the cache that the lifetime
+path does not have.
 
 ## Limits
 
-- Dynamic-size arrays (`malloc<T>(count)` with non-const `count`) don't stack-allocate — that's `HeapAlloc::MallocArray`.
-- Recursive types (struct that indirectly contains itself) can't stack-allocate.
+- Dynamic-size arrays (`malloc<T>(count)` with non-const `count`) don't stack-allocate. They are a separate node, `HirExprKind::MallocArray`, and the stack pass rewrites only `HeapAlloc`.
+- Recursive types (struct that indirectly contains itself) can't stack-allocate. **Unverified:** the refusal was not traced to a sema check.
 - Classes with non-trivial destructors are less natural for the stack, but can stack-allocate if escape analysis validates.
 
 ## See also
@@ -77,3 +95,11 @@ All allocas live in the function's **entry block** (not in intermediate blocks) 
 - [`../ownership/escape-analysis.md`](../ownership/escape-analysis.md) — the deciding algorithm
 - [`heap.md`](heap.md) — the fallback path
 - [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — `lower_alloc` / `AllocKind` dispatch
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Stack coloring of disjoint bindings | Not performed. Every lifetime marker spans the whole function. | Lexical `lifetime.start` / `end` placement in `alloc/stack.rs`, with a per-block cache rotation. |
+| Recursive types on the stack | Refused for the reason the page does not trace (**unverified**). | The refusal site, once it is traced. |
+| Byte-replicable fill above 32 KiB | Goes to the heap (`LibcCalloc` / `HugeCalloc` / `LibcMalloc`), not the stack. | `STACK_ALLOC_BYTES_MAX` in `axle_common::limits`, read by `alloc_routing`. |

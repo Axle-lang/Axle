@@ -1,5 +1,17 @@
 # The four tiers — overview
 
+**What.** A storage tier is the place an object lives: the stack frame, the
+function's arena, the owned heap, or a refcounted shared block. Every allocation
+belongs to exactly one tier.
+
+**Why.** The tiers trade cost against lifetime. A frame slot is free to create and
+to drop, but it lives only as long as the call. A shared block costs an atomic
+count and lives as long as any owner. The compiler picks the cheapest tier that
+still covers the object's real lifetime.
+
+**How.** The rest of this page gives the four tiers in one table, then the
+decision path that picks one, then the alignment rule every tier meets.
+
 | Tier | When | Allocator | Cleanup | Header |
 |---|---|---|---|---|
 | **Stack** | Object proven local by escape analysis | LLVM `alloca` | Frame pop | none |
@@ -58,10 +70,13 @@ each arrow: [`../ownership/escape-analysis.md`](../ownership/escape-analysis.md)
 
 ## Alignment
 
-Every tier hands back storage aligned to 16 bytes, and none to more:
-`malloc`, the arena bump (`ARENA_ALIGN`), and the payload after the `Shared` and
-dynamic-array headers. `limits::ALLOCATION_ALIGN` names that guarantee, tied to
-the other three by const assertions in `crates/0-base/axle_common/src/limits.rs`.
+The `malloc`-family tiers hand back storage aligned to 16 bytes, and none to
+more: `malloc`, the huge tier, and the payload after a `Shared` or
+dynamic-array header. `limits::ALLOCATION_ALIGN` names that guarantee.
+`SHARED_ALLOC_ALIGN` is asserted equal to it in
+`crates/0-base/axle_common/src/limits.rs`. The arena bump is a separate case:
+its chunks are 16-aligned (`ARENA_ALIGN`), and it rounds each object to its own
+ABI alignment, so an arena address claims nothing beyond that.
 
 A type may ask for more — a SIMD lane asks for its width, 32 bytes for an
 `f64x4` — and is placed in that storage all the same. So emitted code never
@@ -105,3 +120,11 @@ which reads the claim itself.
 - [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — `lower_alloc` / `AllocKind` dispatch on the codegen side
 - [`../ownership/escape-analysis.md`](../ownership/escape-analysis.md) — how stack is selected
 - [`../ownership/keywords.md`](../ownership/keywords.md) — `own`/`shared`/`mut`/`borrow` parametrise auto-promotion
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Automatic promotion of long-lived container elements to `Shared<T>` | Not implemented. The user opts in with `Shared<T>` or `new shared T(...)`. | A sema analysis over collection lifetimes, feeding `SharedAlloc`. |
+| A type's own alignment above 16 bytes | Not honoured by any tier. Emitted code claims at most 16 about an address it did not place on the stack. | A change to every allocator and every matching free, not to the claim cap. |
+| `malloc<T>(n)` on the stack or in the arena | Not a stack or arena candidate. Dynamic arrays are always heap-tier. | The promoter's kind filter in `hir_passes/memory/escape/`. |

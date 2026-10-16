@@ -1,34 +1,68 @@
 # Ownership keywords
 
-Function parameters take **2 optional prefix keywords** that express the calling-convention contract. Default (no keyword) = borrow read-only.
+**What.** A function parameter may carry one of two prefix keywords, `mut` or
+`own`. With no keyword, the parameter is a read-only borrow. The keyword
+records the contract the caller and callee agree on. It does not change the
+runtime representation.
+
+**Why.** Three contracts cover read, mutate and consume, and they all compile
+to one pointer. Only the checks differ. So the contract is spelled as a
+prefix, not as a type. `Shared<T>` is different, because its layout is
+distinct, so it is a type (see the last section).
+
+**How.**
 
 ```
 [mut|own] name : T
 ```
 
-The keyword sits *before* the parameter name. It records the contract on the binding; it does **not** change the runtime representation. `Shared<T>` is **not** an ownership keyword — it's a type wrapper (see §"Shared is a type, not a qualifier" below).
-
 ## Table
 
 | Form | Semantics | Compile-time enforcement |
 |---|---|---|
-| `x : T` (no keyword) | Borrow read-only. Caller keeps ownership. | Writes to a non-`mut` borrow are rejected by the lvalue lowerer. Zero-cost, just a pointer copy. |
-| `mut x : T` | Borrow with mutation. Caller keeps ownership. | E0281 — `mut` parameter never mutated in the body (`hir_checks/ownership/mutate.rs`). |
-| `own x : T` | Move / consume. Callee takes ownership. | E0501-E0508 — branch-aware use-after-move / double-move via the ownership-flow walker (`hir_checks/ownership/flow/`). |
+| `x : T` (no keyword) | Borrow, read-only. The caller keeps ownership. | A write to it is refused at compile time (see the note below the table). Zero cost, a pointer copy. |
+| `mut x : T` | Borrow with mutation. The caller keeps ownership. | **E0281**: a `mut` parameter never mutated in the body (`hir_checks/ownership/mutate.rs`). |
+| `own x : T` | Move or consume. The callee takes ownership. | **E0501** to **E0508**: branch-aware use-after-move and double move, from the ownership-flow walker (`hir_checks/ownership/flow/`). |
 
-The three forms share **the same runtime representation** (one pointer). Only the contract differs. That's why they're spelled as prefix qualifiers, not as types.
+The three forms share one runtime representation, a single pointer. The
+contract is the only difference.
+
+> **Unverified:** the table's claim that a write to a plain (non-`mut`)
+> parameter is refused by the lvalue lowerer. The receiver case is verified
+> (E0283, below); the parameter case was not traced to its diagnostic.
+
+The compiler's enum for these contracts is `axle_common::OwnershipKind`, with
+three variants: `Borrowed`, `Mutable` and `Owned`.
+
+## Examples
+
+```axle
+fn read_only(x : MyClass)             { x.field }              // borrow by default
+fn mutate(mut x : MyClass)            { x.field = 42 }         // mutate via borrow
+fn consume(own x : MyClass)           { /* x moved here */ }   // E0501 if reused after
+fn share(x : Shared<MyClass>)         { /* x is a refcounted handle */ }
+```
 
 ## The method receiver — `self` / `mut self` / `own self`
 
-An instance method on a `class` / `struct` / `enum` / `trait` names its receiver as an **explicit first parameter**, carrying the same three contracts applied to the receiver:
+An instance method on a `class`, `struct`, `enum` or `trait` takes its
+receiver as an explicit first parameter. The same three contracts apply to it:
 
 | Receiver | Semantics |
 |---|---|
-| `self` | Read-only borrow of the receiver. Fields may be read; a write to a field is rejected by the lvalue lowerer, exactly like a non-`mut` parameter. |
-| `mut self` | Mutable borrow. Field writes are permitted and — for a class or a by-pointer struct receiver — visible on the caller's binding. |
-| `own self` | Consumes the receiver; the callee takes ownership. |
+| `self` | Read-only borrow. Fields may be read. A write through the receiver, or a call to a `mut self` / `own self` method on it, is **E0283**. |
+| `mut self` | Mutable borrow. Field writes are allowed, and for a class or a by-pointer struct they are visible to the caller. |
+| `own self` | Consumes the receiver. The callee takes ownership. |
 
-The body refers to the receiver through `self`. A method with **no** `self` receiver is a static / associated function called on the type. Constructors and destructors (`drop()`) do not spell a receiver: they carry an **implicit mutable receiver**, so their bodies use `self` and may write fields (a `readonly` field is writable only there). `this` is not a keyword.
+A method with no `self` receiver is a static, or associated, function, called
+on the type.
+
+Constructors and destructors (`drop()`) spell no receiver. They carry an
+**implicit mutable receiver**, so their bodies use `self` and may write
+fields. A `readonly` field is writable only in the owning class's constructor;
+any other write is **E0004**.
+
+> **Unverified:** that `this` is not a keyword.
 
 ```axle
 class Counter {
@@ -41,32 +75,36 @@ class Counter {
 
 ## Subtleties
 
-- Passing a `mut` borrow across `spawn` is rejected (`E0509`) — cross-thread mutable aliasing would race.
-- Returning a value that closes over an `own` parameter escapes the callee frame — escape analysis sees the flow.
-- The flow walker (E0501-E0508) replaces the earlier counter-based E0280 check. E0280 remains as a legacy alias on E0501 so older docs / diagnostics still resolve.
+- Passing a borrow of a caller's local into `spawn` (`spawn f(&local)`) is
+  rejected with **E0509**. The task can outlive the caller's frame.
+- Returning a value that closes over an `own` parameter escapes the callee
+  frame. Escape analysis follows that flow.
+
+  > **Unverified:** the closure-over-`own` example. Only the E0509 rule and
+  > the borrow-escape rules were traced.
+- **E0280** was the counter-based check that predates the flow walker. It is
+  retired and its slot is not reused. **E0501** covers the same family with
+  branch awareness.
 
 ## Where it lives in the code
 
-- `hir_checks/ownership/mutate.rs` — `mut` un-used check (E0281)
-- `hir_checks/ownership/flow/` — fixpoint walker on `BindingKey` states (E0501-E0508)
-- `axle_common::OwnershipKind` — the 3-variant enum (`Borrowed` / `Mutable` / `Owned`)
-
-## Examples
-
-```axle
-fn read_only(x : MyClass)             { x.field }              // borrow by default
-fn mutate(mut x : MyClass)            { x.field = 42 }         // mutate via borrow
-fn consume(own x : MyClass)           { /* x moved here */ }   // E0501 if reused after
-fn share(x : Shared<MyClass>)         { /* x is a refcounted handle */ }
-```
+- `hir_checks/ownership/mutate.rs`: the unused `mut` check, E0281.
+- `hir_checks/ownership/flow/`: the fixpoint walker over `BindingKey` states,
+  E0501 to E0508.
+- `axle_common::OwnershipKind`: the three-variant enum.
 
 ## Shared is a type, not a qualifier
 
-`Shared<T>` has a **distinct runtime representation** (a 16-byte `[strong: AtomicU32 | weak: AtomicU32 | size: u64]` header in front of the payload), while `mut` / `own` / borrow all compile to the same pointer with different contracts. So `Shared<T>` is a real type-constructor (capital S, generic-like brackets) — not a prefix keyword. It composes naturally with containers:
+`Shared<T>` has a distinct runtime representation. It is a 16-byte header,
+`[strong: AtomicU32 | weak: AtomicU32 | size: u64]`, in front of the payload.
+`mut`, `own` and borrow all compile to the same pointer with different
+contracts. So `Shared<T>` is a real type constructor, written with a capital S
+and angle brackets, and it is not a prefix keyword. It composes with
+containers:
 
 ```axle
 class Pool {
-    entries : List<Shared<Entry>>
+    entries : ArrayList<Shared<Entry>>
 }
 
 fn process(cache : Shared<Cache>, mut counter : i32) {
@@ -75,23 +113,39 @@ fn process(cache : Shared<Cache>, mut counter : i32) {
 }
 ```
 
-The constructor sugar `new shared T(...)` is the way to *produce* a `Shared<T>` value:
+The constructor sugar `new shared T(...)` produces a `Shared<T>` value:
 
 ```axle
 let p : Shared<Cell> = new shared Cell(42)
 let q = new shared Cell(7)              // type inferred as Shared<Cell>
 ```
 
-See [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md) for the runtime header layout, the dtor+free drop pipeline, and the current aliasing limitations.
+See [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md) for the
+runtime header layout, the destructor-then-free drop path and the aliasing
+limits.
 
 ## Why 2 keywords and not more
 
-Axle aims at Kotlin-shaped ergonomics. Two prefix qualifiers (plus the default borrow) cover read/mutate/consume; `Shared<T>` covers the cross-thread / aliased case as a real type. No Rust-style lifetime annotations.
+Two prefix keywords plus the default borrow cover read, mutate and consume.
+`Shared<T>` covers the cross-thread and aliased case as a real type. There are
+no lifetime annotations.
 
-Raw-pointer work is confined to `unsafe { … }`, which is a real enforced gate: dereferencing a `ptr<T>` and `i64 ↔ ptr<T>` casts are rejected outside it with **E0707** (see [`../philosophy.md`](../philosophy.md) §"Raw pointers are confined"). Other rare patterns (temporary mutable aliasing) are not surfaced at the language level (see [`../../../roadmap/README.md`](../../../roadmap/README.md)).
+Raw-pointer work is confined to `unsafe { ... }`. Dereferencing a `ptr<T>`, and
+casting between `i64` and `ptr<T>`, outside it is rejected with **E0707**. See
+[`../philosophy.md`](../philosophy.md), section "Raw pointers are confined,
+not blessed".
 
 ## See also
 
-- [`escape-analysis.md`](escape-analysis.md) — how these keywords influence the chosen tier
-- [`flow-lattice.md`](flow-lattice.md) — E0501-E0508 dataflow checks
-- [`../tiers/overview.md`](../tiers/overview.md) — the 4 storage tiers
+- [`escape-analysis.md`](escape-analysis.md): how these keywords influence the
+  chosen tier.
+- [`flow-lattice.md`](flow-lattice.md): the E0501 to E0508 dataflow checks.
+- [`../tiers/overview.md`](../tiers/overview.md): the four storage tiers.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Write to a plain (non-`mut`) parameter | Refused by the receiver check (E0283) for `self`. The refusal for an ordinary parameter is not traced. | The lvalue lowering in `hir_builder/expr/access_grp/lvalue.rs`. |
+| Closure over an `own` parameter returned from the callee | The escape path is not traced here. | Escape analysis in `hir_passes/memory/escape/`. |
+| `Borrowed` as a read-only proof | Not one. The keyword says who keeps ownership, and the LLVM `readonly` bit is decided from the body by `param_ref_attrs`, not from the keyword. | The `param_ref_attrs` walk in `hir_analyses/abi/`. |

@@ -35,7 +35,8 @@ placement.**
 
 ## `mem/arena/` — bump allocator, one per execution context
 
-64 KiB chunks with a chunk free-list, and a ≥ 2 MiB big-alloc fallback.
+64 KiB chunks with a chunk free-list. A request larger than a chunk bypasses the
+pool and is served as a big allocation, recorded in the context's list.
 
 **One arena per execution context** — a thread's own frame, or a stackful task
 running on it:
@@ -46,24 +47,28 @@ running on it:
   `arena::switch_arena`) — the five globals through a blob the program
   registers four operations over, the chunk bookkeeping through the slot.
 
-See the `memory/` arena page.
+See [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md).
 
 | Symbol | Role |
 |---|---|
 | `axle_arena_alloc_slow` | the emitted bump; on exhaustion swaps a chunk and writes the five `@axle_arena_*` globals back |
 | `axle_arena_reset_to_mark` | the emitted rewind; the mark/compare/store half is inlined, only the chunk-popping cold edge is a call |
-| `axle_arena_push_finalizer` / `axle_arena_finalizers_len` | the rewind-time destructor list |
+| `axle_arena_push_finalizer` / `axle_arena_finalizers_len` / `axle_arena_run_finalizers_to` | the rewind-time destructor list; the rewind runs only the finalizers registered after its mark |
 | `axle_arena_ops_register(blob_new, save, load, release)` | the program's four arena operations, registered from the entry prologue; the switch calls through them |
 | `@axle_arena_cursor` / `@axle_arena_chunk_base` / `@axle_arena_chunk_end` / `@axle_arena_chunks_len` / `@axle_arena_bigs_len` | the codegen-emitted globals the inlined fast path reads and writes — thread-local storage, carrying the live context's words |
 | `axle_arena_free_all` | settles the context that is live; also called by `axle_unhandled_exception` before exit |
-| `axle_arena_allocate` / `axle_arena_mark` / `axle_arena_reset` | legacy / whole-pool — **codegen never emits them**; see the `memory/` arena page |
+| `axle_arena_allocate` / `axle_arena_mark` / `axle_arena_reset` | legacy / whole-pool — **codegen never emits them**; see [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md) |
 
 ### OOM aborts
 
-The slow path raises `IllegalStateException` and returns null, but **that null
-goes through the same checked-allocation door as the heap tiers**, so the raise
-is never observed — the process aborts with `arena allocation: out of memory`
-before the constructor stores through the pointer. See the Limits section below.
+When no chunk or big block can be obtained, the runtime raises
+`IllegalStateException` through `marshal::raise` and returns null. The two
+messages are `arena: out of memory allocating chunk` (`bump.rs`) and
+`arena: out of memory (big alloc)`.
+
+**Unverified:** that the null is caught by the heap tiers' checked-allocation door
+before the constructor stores through it. Neither the abort nor its message was
+located in the source.
 
 ## `mem/shared/refcount.rs` + `mem/shared/shared_obj.rs` — the `Shared<T>` header
 
@@ -89,7 +94,7 @@ A 16-byte header, Arc/Weak model:
 
 ### Single-threaded classes skip the atomics
 
-Sema's `hir_analyses::thread_locality` proves, per class, that a `Shared<T>`
+Sema's `hir_analyses::memory::thread_locality` proves, per class, that a `Shared<T>`
 handle never crosses a `spawn` boundary. Codegen then emits a plain
 load/add/sub/store instead of the `atomicrmw` (and skips the last-drop fence) for
 that class's strong-count traffic — see
@@ -100,11 +105,13 @@ that class's strong-count traffic — see
 `__axle_runtime_huge_alloc` (Linux THP path) and `__axle_runtime_huge_calloc`
 (zero-fill honoured), paired with `__axle_runtime_huge_free`.
 
-**The release side discriminates on the pointer's alignment, not on the size it
-was handed.** Only an `mmap` base is 2 MiB-aligned, and the platform axis plus
-the under-pressure fallback both leave a libc pointer under a huge size. Whether
-*this* pointer came from `mmap` is the one fact sema cannot have, because it is
-decided after sema stamped the tier.
+**The release side asks a registry, not the size it was handed.**
+`axle_runtime::mmap_registry` records each live `mmap` block with its mapped
+length. `__axle_runtime_huge_free` unmaps a recorded base and calls `libc::free`
+on anything else. The reason is that a huge-sized pointer can come from libc in
+two ordinary cases: a dynamic-count buffer whose tier no stamp carries, and an
+`mmap` that failed under pressure and fell back to libc. Sema cannot know which
+allocator served a given block, because that is decided at run time.
 
 ## `mem/recycle/block_cache.rs` — the recycler mechanism
 
@@ -115,7 +122,7 @@ allocation pops it.
 | Property | Value / rule |
 |---|---|
 | Depth cap | `DEPTH_CAP` = 64 per class per thread — bounds a *live* thread's resident set |
-| Thread exit | `drain`, called from each tier's `teardown` — a `thread_teardown::run` participant, and the last two — bounds a *dead* thread's |
+| Thread exit | `drain`, called from each tier's `teardown`, which `thread_teardown::run` calls on every runtime-spawned thread. Bounds a *dead* thread's retention. |
 | OOM policy | `alloc` aborts; `try_alloc` returns null |
 | `ALIGN` / `STEP` | per-instance (a property of what is stored), checked at monomorphisation by `_PARAMS_ARE_SOUND` |
 
@@ -160,8 +167,9 @@ exact slab size** rather than by rounded class.
 | `frame_pool::alloc(size)` | pop a matching slab, else `malloc` |
 | `frame_pool::free(ptr, size)` | push it on the freeing thread's list; a full bucket returns it to the global allocator |
 
-Used by `axle_spawn_args_alloc` / `_free` (thread world) and `axle_coro_create` /
-`Done`-cleanup (async world). Thread-local, so there is no contention. The
+Used by `axle_spawn_args_alloc` / `_free` (thread world, `concurrency/thread/spawn_args.rs`).
+**Unverified:** that `axle_coro_create` and the `Done`-cleanup of an `async fn` frame
+use the pool; no caller outside `spawn_args.rs` was located. Thread-local, so there is no contention. The
 free-list is the *freeing* thread's, and a block freed on another thread than
 the one that minted it parks there too: every block comes from the one global
 allocator with the same `(size, FRAME_ALIGN)` layout, so any thread may hand it
@@ -189,8 +197,8 @@ See [`../../overview/introspection.md`](../../overview/introspection.md).
   the frame pool's argument blocks and frames, and task stacks are out of its
   reach; a program made only of them reports `allocs=0`.
 - **The huge tier is Linux-only.** Every other platform, and every
-  under-pressure fallback, returns a libc pointer — which is why release
-  discriminates on alignment.
+  under-pressure fallback, returns a libc pointer, which is why release
+  consults the mapping registry.
 - **The recycler's invariant is unenforced across the boundary.** A block
   allocated with an exact total and freed into a rounding class hands the next
   caller fewer bytes than the class promises. Both ends go through the cache, or
@@ -207,3 +215,12 @@ See [`../../overview/introspection.md`](../../overview/introspection.md).
 - [`ffi-and-exceptions.md`](ffi-and-exceptions.md) — marshalling and exception dispatch
 - [`native-ir-leaves.md`](native-ir-leaves.md) — which of these leaves are inlined into user code
 - [`../../memory/`](../../memory/) — the model these allocators implement
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Arena out-of-memory abort path | Unverified: the raise is `IllegalStateException`, but the abort that would pre-empt it was not located. | `mem/arena/bump.rs` and the caller's checked-allocation door. |
+| Frame pool for coroutine frames | Unverified: only the spawn-args path calls `frame_pool::alloc` / `free`. | `concurrency/frame_pool.rs`, when a coroutine frame allocation is routed through it. |
+| Huge tier off Linux | Not provided. Every other target falls back to libc. | A Windows large-page path (needs a privilege token) or a macOS hint. |
+

@@ -1,5 +1,14 @@
 # FFI, marshalling, and exception dispatch
 
+**What.** The C-ABI boundary of the runtime: how a `string` and an exception cross
+it, and which shims serve the filesystem, the environment and the diagnostics.
+
+**Why.** Foreign code knows nothing of Axle's layout, so every value that crosses
+the boundary is converted there, and an exception must not unwind into C.
+
+**How.** Each shim converts its arguments at the boundary. An exception is stashed
+and re-raised by the dispatcher on the Axle side.
+
 The C-ABI surface: how a `string` and an exception cross the boundary, the
 filesystem shims, class-table exception dispatch, and the diagnostic primitives
 every `extern "C"` entry point relies on.
@@ -397,7 +406,20 @@ disagree about where the answer lives: the `procfs` link, then Darwin's
 
 ## `exception/` — class-table dispatch
 
-Class-table dispatch infrastructure:
+Class-table dispatch infrastructure. An exception never unwinds through C. The
+runtime arms it in the calling thread's slot, returns a sentinel, and the
+compiled caller polls the slot right after the call:
+
+```text
+ runtime entry (extern "C")         compiled Axle caller
+ --------------------------         --------------------
+ failure found
+   raise(class, message) ──► slot armed
+   return sentinel      ──────────► call returns
+                                    poll: axle_has_exception()?
+                                      yes ─► catch clause, or leave the frame
+                                      no  ─► continue with the value
+```
 
 | Symbol | Role |
 |---|---|
@@ -509,3 +531,11 @@ worker's thread name).
 - [`concurrency.md`](concurrency.md) — threads, tasks, the event loop
 - [`../lang.md`](../lang.md) — the `Object` / `Exception` / `Closeable` root types
 - [`../../codegen/types/type-mapping.md`](../../codegen/types/type-mapping.md) — the string representation
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `Object.classId` | `__axle_runtime_Object_classId` answers `0` for every instance. Real RTTI lookup waits on the codegen dispatch table. | `native/lang.rs`, reading the type tag that `axle_common::abi::rtti` defines. |
+| Non-ASCII or over-long environment values through `os_env` | Read back as unset, deliberately. | A UTF-16 read on Windows once Axle has the marshalling for it (`ffi/process_env/` already reads W). |
+| Writes to the environment after a thread exists | Refused with `WriteRefused::ThreadsExist`. A `setenv` issued by foreign C code on another thread is not guarded. | A process-wide lock shared with the foreign code, which the runtime cannot impose. |

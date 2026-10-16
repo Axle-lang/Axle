@@ -1,6 +1,19 @@
 # Flow lattice — E0501 to E0508
 
-Dataflow analysis catching use-after-move, double-move, refcount imbalance, and ownership-flow patterns. Branch-aware fixpoint walker over a typed binding lattice.
+**What.** A dataflow analysis that tracks each owned or borrowed binding through
+the function, and reports use-after-move, double move, use after free and
+refcount imbalance. It is a branch-aware fixpoint walker over a small typed
+lattice of binding states.
+
+**Why.** A flat counter cannot see a move taken on one path and not on
+another, and loops make the question harder again. A lattice with a join
+(`meet`) at each branch answers both, and a single pass over a function
+decides every binding.
+
+**How.** Each binding carries one state, and the walker updates it at each
+node. Consumption moves a binding to `Consumed`. A join where one path consumed
+and the other did not gives `MaybeConsumed`. Any later read of a consumed
+binding is an error.
 
 ## Where it lives
 
@@ -30,7 +43,7 @@ Each binding holds one of these `BindingState` values (`flow/state.rs`) at every
               └──────────────┘
 ```
 
-There is no separate `LiveShared` lattice state. Refcount balance is tracked **outside** the state lattice, by two per-binding counters (`retain_counts` / `release_counts` in `flow/tracker.rs`) fed by the `RefcountInc` statements `hir_passes::refcount_balance` inserts at alias and co-ownership store sites and the `RefcountDec` statements `hir_passes::drop_insertion` inserts at scope exit. At function exit the walker emits **E0508** for any binding whose retains ≠ releases.
+There is no separate `LiveShared` lattice state. Refcount balance is tracked **outside** the state lattice, by two per-binding counters (`retain_counts` / `release_counts` in `flow/tracker.rs`). The `RefcountInc` statements come from `hir_passes::refcount_balance` and the `RefcountDec` statements from `hir_passes::drop_insertion`. At function exit the walker would emit **E0508** for any binding whose retains ≠ releases. That exit check is unreachable in the current pipeline, because the walker runs before those two passes insert the nodes it counts (see [Limits / Uncabled](#limits--uncabled)).
 
 A binding is **branch-aware** : it can be `Consumed` on one path and readable on the other. At the join point, the lattice `meet` (`flow/state.rs`) resolves each key by these rules, tried in this order :
 
@@ -40,9 +53,12 @@ A binding is **branch-aware** : it can be `Consumed` on one path and readable on
 | `MaybeConsumed` | anything | `MaybeConsumed` | sticks once reached |
 | `Consumed` | `LiveOwned` / `LiveBorrow` | `MaybeConsumed` | E0505 on any subsequent read |
 | `Consumed` | `Consumed` | `Consumed`, keeping the **earliest** span | so a double-move diagnostic points at the first move |
-| any state | missing (branch declared the local locally) | take the other side | the join carries no dead-binding entry |
+| `LiveOwned` | `LiveBorrow` | `LiveBorrow` | the weaker claim, so the next consume is what reports |
+| any state | missing (the binding exists on one path only) | kept as it is | a consume on one branch is not dropped by the join |
 
-The catch-all is a `debug_assert`-guarded `LiveBorrow` : the only construction-reachable readable-but-distinct pair is `(LiveOwned, LiveBorrow)`, so in release a stray corruption surfaces as E0504 on the next consume rather than an internal panic.
+The `Dropped` and `MaybeConsumed` rows read left to right, and the join is
+total and associative over the span it keeps (the earliest one); the unit
+tests in `flow/state.rs` pin both properties.
 
 ## Codes the walker emits
 
@@ -55,7 +71,7 @@ The catch-all is a `debug_assert`-guarded `LiveBorrow` : the only construction-r
 | E0506 | Use after free — read after `free(x)` |
 | E0508 | Refcount imbalance — `__retain` calls outnumber `__release` (or vice versa) |
 
-**Reserved in the same range, never minted**: E0503, E0507. The slots are kept open for lattice expansions gated on the loop-fixpoint refinement and on reachability. The authoritative source is `axle_sema::error::code::ErrorCode` (mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
+**Reserved in the same range, never minted**: E0503 and E0507. E0507 is held for an unreachable `free`, a rule that needs a reachability analysis this walk does not perform. E0503 carries no rule. The authoritative source is `axle_sema::error::code::ErrorCode` (mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
 
 ## `defer` semantics
 
@@ -76,11 +92,18 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 - Partial-move patterns on struct fields.
 - Closure-capture moves that conflict with later caller-side reads.
 
-`E0280` is retired ; the code remains as a legacy alias on E0501 so older snapshots resolve.
+`E0280` is retired and its slot is not reused. The walker's module comment calls it an alias of E0501, but no code path mints it. Use E0501 for the family.
 
 ## Current limits
 
 - **Branch-aware**, not value-aware : conditions are not evaluated symbolically.
+- **E0508 is not reached.** The walker is the only caller of the refcount
+  tracker, and `ownership::check` is scheduled before `refcount_balance` and
+  `drop_insertion`. The counters are empty when the exit check runs, so the
+  code cannot fire. The open decision (reorder, or retire the code) is in the
+  ledger.
+- **Loops** converge within 8 rounds (`MAX_LOOP_ITERS`). A cap hit widens to the
+  last state, which may miss a diagnostic but never invents one.
 - No region inference (Rust-style lifetimes) ; reference lifetimes are not tracked beyond the borrow's owning scope. The *direct* escape positions are nonetheless closed structurally — a `borrowed`/`mut` reference returned or stored into a field is rejected (**E0513**, [`../../sema/checks/borrow-escape.md`](../../sema/checks/borrow-escape.md)) — so a borrow cannot trivially outlive its owner even without a region analysis.
 
 ## See also
@@ -88,3 +111,12 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 - [`keywords.md`](keywords.md) — `own` / `mut` prefixes and the `Shared<T>` type that trigger these analyses
 - [`../../sema/checks/ownership.md`](../../sema/checks/ownership.md) — the walker's place in the sema pipeline
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0501-E0508 detail
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| E0508 refcount-imbalance check | Declared and unit-tested, but unreachable: the tracker runs before `refcount_balance` and `drop_insertion` insert the counted nodes. | `ownership::check` moved after `drop_insertion` (then measure what it starts refusing), or the code retired. Ledger entry records the decision. |
+| E0507 unreachable `free` | Reserved, never minted. | A reachability analysis feeding the walker. |
+| Value-blind branches | Conditions are not evaluated symbolically, so both arms of every `if` are walked. | A value-aware domain in `flow/`. |
+| Loop fixpoint cap | A loop body that does not converge within 8 rounds widens to the last state. A diagnostic may be missed; none is invented. | Raise `MAX_LOOP_ITERS` once a body needs it, with a sample that proves the need. |

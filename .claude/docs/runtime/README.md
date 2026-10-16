@@ -1,7 +1,18 @@
 # runtime — the pre-loaded `.axle` modules and `libaxle_runtime.a`
 
-Two things share this name: the `.axle` modules loaded before any `std/*`, and
-the Rust crate that becomes `libaxle_runtime.a`.
+**What.** Two things share this name. One is the set of `.axle` modules loaded
+before any `std/*` page, which give the language its root types. The other is
+the Rust crate that becomes `libaxle_runtime.a`, the native code every compiled
+program links against.
+
+**Why.** A compiled program needs its allocators, refcounts, carrier pool, exception
+dispatch and FFI marshalling at run time, and it must not drag in the whole
+`std` of the build host. The runtime is therefore a small staticlib with its own
+seams.
+
+**How.** Codegen emits calls to `__axle_*` symbols, and the linker resolves them
+against `libaxle_runtime.a`. The sections below cover the `.axle` side, the Rust
+side, the host probes and the linkage shape.
 
 ## The `.axle` side
 
@@ -27,6 +38,19 @@ the files under `mem/`, `concurrency/` and `ffi/` mapped to flat module names by
 `#[path]` attributes in `lib.rs` — plus a handful of top-level files: `lib.rs`,
 `diag.rs`, `halt.rs`, `hash.rs`, `lazy_slot.rs`, `stackfmt.rs`,
 `strength_reduce.rs` and `thread_teardown.rs`.
+
+```text
+crates/4-runtime/axle_runtime/src/
+├── lib.rs           wiring; #[path] maps mem/, concurrency/ and ffi/ to flat names
+├── mem/             arena, refcount + shared_obj, heap (huge tier), recycle, stats
+├── concurrency/     carrier, stack, task, thread, coro, sync, wait, channel, ...
+├── ffi/             printf, marshal, the os_* seams, process_*, fs_shims
+├── exception/       payload, registry, native_throw, panic
+├── host/            cpu_count, llc, cache_query
+├── profile/         the call-tree dump
+├── simd_dispatch/   CPU multi-version kernels
+└── diag, halt, hash, lazy_slot, stackfmt, strength_reduce, thread_teardown
+```
 
 | Page | Modules |
 |---|---|
@@ -64,8 +88,8 @@ has would otherwise oversubscribe them.
 
 From that answer:
 
-- **The pool takes one fewer.** That subtraction and nothing else is what keeps
-  a core for the kernel and the offload pool.
+- **The pool takes one fewer.** `default_count` (`host/cpu_count.rs`) takes the
+  count of the process's cores less one, so one core is left outside the pool.
 - **It is held to two at the bottom and sixty-four at the top** — a bound on
   what a program pays for rather than a core anything reserves.
 - **`AXLE_CARRIERS` replaces the count outright**, which is what a benchmark
@@ -176,3 +200,10 @@ presence, single-writer, …).
 - [`../memory/runtime/block-cache.md`](../memory/runtime/block-cache.md) — the recycler behind two of its allocators
 - [`../concurrency/`](../concurrency/) — the two-worlds model `concurrency/` implements
 - [`../stdlib/`](../stdlib/) — the rest of the standard library
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Natives in `axle_stdlib` that still name a `std` entry point | Present. The floor this crate keeps is therefore not yet the floor a program gets. | Extend the `ffi/` seams that replace each `std` call. The edge counter in `tools/perf/std_edges.sh` tracks what remains. |
+| Huge tier on non-Linux targets | Not provided. Falls back to libc. | A Windows `VirtualAlloc(MEM_LARGE_PAGES)` path, which needs a privilege token, or a macOS hint. |

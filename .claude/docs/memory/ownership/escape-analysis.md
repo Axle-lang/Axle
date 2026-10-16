@@ -1,6 +1,28 @@
 # Escape analysis & stack promotion
 
-The compiler decides automatically which `new T(...)` can live on the stack instead of the heap.
+**What.** The compiler decides, for every `new T(...)` and closure, whether the
+object can live in the stack frame, in the function's arena, or must go to the
+heap. The programmer writes none of this.
+
+**Why.** A heap allocation costs a `malloc` and a `free`, and a stack slot costs
+nothing. Most objects never leave the function that makes them, so they can take
+the cheap tier. The tier must be safe, though: a pointer that escapes into a
+longer-lived place needs a longer-lived allocation. So the analysis is
+conservative, and when in doubt it keeps the heap.
+
+**How.** Three sub-passes run over the HIR. An **escape collector** finds every
+position where an allocation's pointer may escape. A **stack promoter** moves the
+allocations nobody let escape onto the stack. An **arena sub-pass** moves the
+allocations that escape the block but not the frame onto the function's arena.
+
+## Quick reference: which tier an allocation gets
+
+| Allocation situation | Tier chosen |
+|---|---|
+| Pointer never leaves the frame | `StackAlloc` (frame pop) |
+| Pointer escapes the block but not the frame, and the class is not a stdlib handle | `ArenaAlloc` (rewind at the function or loop boundary; a class with a non-trivial teardown is registered with a finalizer) |
+| Pointer returned, thrown, stored into a field, or handed to `spawn` | `HeapAlloc` (owned) |
+| Operand of `Shared::wrap`, or a stdlib handle class | `HeapAlloc` (the lowering frees it, or the value is a registry handle) |
 
 ## Where it runs
 
@@ -112,7 +134,7 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   use-after-reset. The collector records each local-target reassignment
   (target slot + the alloc / alias it may hold) and reconciles it
   against the set of escaping local slots after the walk (`seal` in
-  `escape/seal.rs`, called from `collector/mod.rs`; `record_local_reassign` in
+  `escape/seal.rs`; `record_local_reassign` in both `collector/mod.rs` and
   `arena/escape.rs`), to a fixpoint
   that also follows alias chains (`q = p; r = q; return r`). The
   reassignment classifier peels a projection the same way the origin map
@@ -204,10 +226,10 @@ frame-escaping allocation, or a stdlib handle class stays on the heap.
 Constructor arguments follow the constructor's own ownership. A
 `new Foo(new Bar())` whose `Foo` constructor takes its parameter by
 `borrow` / `mut` does not make the `Bar` escape: `place_ctor_arg`
-(`arena/escape.rs`) consults the `ctor_ownership` table of
-`axle_hir_facts::ownership::retention` and ties the argument to its container
-instead of marking it frame-escaping. An `own` parameter — the constructor
-stores the argument in a field — keeps the refusal.
+(`arena/escape.rs`) asks `OwnershipFacts::ctor_retains_arg`
+(`axle_hir_facts::ownership::retention`). A retained argument, an `own`
+parameter the constructor stores in a field, is marked frame-escaping. Any
+other argument is tied to its container instead.
 
 `FrameWalker` (`arena/escape.rs`) decides which allocations must stay
 heap-resident (`collect_frame_escape`). A field/index store
@@ -256,8 +278,9 @@ convention, or the two spellings of one program would get opposite verdicts.
 A `spawn` hands its arguments to a task that reads them for its whole run —
 longer than the frame that borrowed them. So a parameter this body passes to a
 launch is **retained** in the same table, whatever the launched body does with
-it (`crates/2-sema/axle_hir_facts/src/ownership/param/store_away/launch.rs`): left at "keeps nothing", the caller of this function
-would release, or stack-promote and pop, an object the task still reads, and
+it. The rule lives in `crates/2-sema/axle_hir_facts/src/ownership/param/store_away/launch.rs`.
+
+Left at "keeps nothing", the caller of this function would release, or stack-promote and pop, an object the task still reads, and
 `monitor_exclusion` would read its allocation as confined and drop the lock the
 task also takes. The rung is `Retained`, never `Sole` — the task does not take
 possession of what this body only borrowed — and three kinds of argument are not
@@ -410,7 +433,7 @@ storage:
 Neither verdict the callee carries answers the question, and reading either as
 an answer released storage the caller had just been handed:
 
-- **Freshness** (`returns_fresh`) says what the result *is* — a freshly minted
+- **Freshness** (`returns_fresh_alloc`) says what the result *is* — a freshly minted
   object is not that operand — and nothing about what it was *built from*:
   `fn inner(h : Holder) : Wrapper { return new Wrapper(h.buf); }` proves it mints
   its result and puts `h`'s buffer inside it. E0513 refuses returning a borrowed
@@ -488,7 +511,7 @@ does.
 ## Limits
 
 - Promotion is decided per function. What crosses a call is read off the callee's retention facts (above), and a value passed to a callee the compiler cannot name is considered retained.
-- Doesn't handle dynamic arrays (`MallocArray`) — always heap.
+- Doesn't handle dynamic arrays (`MallocArray`) — always heap. Only `HeapAlloc` is rewritten, and `malloc<T>(n)` is its own node kind.
 - Classes with a `drop()` destructor stay stack-promotable; this pass does not itself emit the cleanup — `hir_passes::drop_insertion` pairs the binding with a `HirStmtKind::StackDtor` so the destructor runs at frame pop (a direct `<class>::__dtor(ptr)`, no `free`). The arena sub-pass promotes a dtor-bearing class too, with a registered finalizer (`Finalization::FieldRelease` / `UserEffecting` → `axle_arena_push_finalizer(ptr, dtor)`, drained LIFO at the rewind); a non-trivial verdict that names no destructor function is the one case that stays on the heap.
 
 ## See also
@@ -496,3 +519,12 @@ does.
 - [`keywords.md`](keywords.md) — why `borrowed` / `mut` don't cause escape
 - [`../tiers/stack.md`](../tiers/stack.md) — what the stack enables
 - [`flow-lattice.md`](flow-lattice.md) — E0501-E0508 use-after-move post-escape
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Independence of a fresh result from its receiver | Open. A fresh result built from a receiver's field keeps the receiver alive, so the receiver's teardown is withheld and the owner leaks. | A dependence fact over `axle_hir_facts::ownership`, reaching fresh results but not projections. |
+| Releasing the object that held a returned field | Not performed. The object leaks, and the field stays owned by it. | A handover that moves the field out of the object before its teardown. |
+| Calls to an unnameable callee (vtable, function value, cross-module import, unresolved method) | Arguments are marked retained. This is conservative and costs a leak. | Resolution of the callee in `axle_hir_facts::call`. |
+| Dynamic arrays (`MallocArray`) | Stay heap. `StackPromoter` and the arena pass rewrite only `HeapAlloc`, and a dynamic array is its own node kind. | The promoter's kind filter in `hir_passes/memory/escape/`, if a dynamic array ever needs a stack or arena tier. |

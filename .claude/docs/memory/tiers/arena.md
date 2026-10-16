@@ -1,8 +1,16 @@
 # Arena — bump allocator, one per execution context
 
-Bump allocator with a freelist, 64 KiB chunks by default, **one per execution
-context**. Designed for request-scoped workloads: an HTTP handler serves N
-requests by bumping in the same chunk, never hitting `malloc` after warm-up.
+**What.** A bump allocator with a chunk freelist. Chunks are 64 KiB by default,
+and each execution context owns one arena.
+
+**Why.** Request-scoped work allocates many small objects and releases them all
+at once. A bump pointer makes each allocation a pointer add, and a rewind frees
+the whole batch without visiting each object. An HTTP handler serves N requests
+by bumping in the same chunk, and it never hits `malloc` after warm-up.
+
+**How.** Sema marks a function or loop body whose allocations are frame-scoped.
+Codegen emits an inlined mark on entry and an inlined rewind on every exit. The
+runtime owns the chunk table and the slow paths.
 
 An execution context is a thread's own frame or a stackful task running on it.
 A switch is between two contexts of **one** thread, so an arena is only ever
@@ -24,7 +32,8 @@ inlined in generated code
 
 FFI, emitted
   axle_arena_alloc_slow(size, cursor, base, end)   → full chunk / oversized request
-  axle_arena_reset_to_mark(mark, cursor, base, end) → cold edge: pops + frees, writes the globals back
+  axle_arena_reset_to_mark(mark, cursor, base, end, chunks_len, bigs_len)
+                                                   → cold edge: pops + frees, writes the globals back
   axle_arena_push_finalizer(ptr, dtor)             → one call per non-Trivial promoted class
 
 FFI, never emitted by codegen
@@ -91,8 +100,7 @@ So both halves of an arena move on every switch, and either alone is corrupt:
 ### The pair rides `ctx_extra`
 
 The context carries the pair on one word the switch leaves untouched,
-`ctx_extra` (see `TaskContext`, defined beside the switch in
-`concurrency/stack/switch/context.rs`). It holds an `ArenaSlot`: the blob — the
+`ctx_extra` (see `TaskContext` in `crates/4-runtime/axle_runtime/src/concurrency/task/tcb.rs`). It holds an `ArenaSlot`: the blob — the
 five globals as the program spells them — and the `ArenaState`.
 
 The blob is opaque to the runtime, which is why the program offers four
@@ -232,7 +240,7 @@ not an arena one.
 The children are allocated inside the constructor, where the write target
 is `self` — a receiver parameter — so the per-function escape walker would
 treat them as escaping and keep them on the heap. The
-`axle_sema::hir_passes::ctor_inline` pre-check pass lifts that. At a
+`axle_sema::hir_passes::dispatch::ctor_inline` pre-check pass lifts that. At a
 `let p = new C(pure args)` site whose class `C` is a base-less
 **synth-only-dtor** container with a straight-line constructor (one
 `self.field = new LeafChild(...)` or pure-leaf per field), it splices the
@@ -267,7 +275,7 @@ is `tests/bench/memory/arena_micro/arena_micro.axle`.
 
 ## When codegen emits the mark and the rewind
 
-For any function whose body reaches an `HirExprKind::ArenaAlloc`, codegen emits the **inlined mark** in the **entry block** — where it dominates every exit — and the **inlined reset** at every exit point. Neither is an FFI call on the hot path: the mark packs the count/cursor globals, and the reset restores the cursor with a bare `store` whenever the counts are unchanged, dropping to `axle_arena_reset_to_mark` only when chunks/bigs must be freed. The decision is made in sema : the `hir_analyses::arena_usage` pass runs a `HirVisit` walker and stamps `HirFunction.uses_arena`. Codegen reads that flag off the enclosing `HirFunction` (`current_fn().uses_arena`) and never re-walks the HIR — arena-free functions pay nothing.
+For any function whose body reaches an `HirExprKind::ArenaAlloc`, codegen emits the **inlined mark** in the **entry block** — where it dominates every exit — and the **inlined reset** at every exit point. Neither is an FFI call on the hot path: the mark packs the count/cursor globals, and the reset restores the cursor with a bare `store` whenever the counts are unchanged, dropping to `axle_arena_reset_to_mark` only when chunks/bigs must be freed. The decision is made in sema: the `hir_analyses::effects::arena_usage` pass walks each body once and stamps `HirFunction.uses_arena`. Codegen reads that flag off the enclosing `HirFunction` (`current_fn().uses_arena`) and never re-walks the HIR — arena-free functions pay nothing.
 
 Emit order at return:
 1. Flush pending `defer`s (LIFO)
@@ -378,8 +386,8 @@ choice, not the only way to get cleanup out of an arena.
   argument, a returned or thrown value — off the arena, so no arena pointer
   is handed across one.
 
-Nested `arena { … }` user-block syntax is not exposed; per-loop
-scoping covers the dominant per-iteration allocation pattern.
+Nested `arena { … }` user-block syntax is not exposed. Per-loop scoping covers
+the dominant per-iteration allocation pattern.
 
 ## Chunk layout
 
@@ -389,10 +397,17 @@ The fast path does not *read* those three globals per allocation. All three live
 
 Chunks are kept in a per-context freelist; a rewind returns them to it — capped at `MAX_FREELIST_CHUNKS` (8, ≈ 512 KiB resident per context) rather than to libc, beyond which the chunk's backing alloc is dropped.
 
-**Oversized** requests (> 64 KiB) bypass the pool and fall through to direct `malloc` — not pooled, so they don't disrupt the bump cursor.
+**Oversized** requests (above `CHUNK_SIZE`, 64 KiB) bypass the pool. The runtime serves them from the global allocator and records each block in the context's big-allocation list, which the rewind releases. The bump cursor is left alone, so a later small request keeps bumping in the previous chunk.
 
 ## See also
 
 - [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — `lower_alloc` / `AllocKind` dispatch on ArenaAlloc
 - [`shared-refcount.md`](shared-refcount.md) — for crossing thread boundaries
 - [`../runtime/destructors.md`](../runtime/destructors.md) — LIFO defer flush before the arena rewind
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Nested `arena { ... }` blocks with their own reset boundary | Not exposed in the surface syntax. Scope is per function and per loop. | A block form in the parser, then a per-block mark in sema. |
+| Arena allocation inside an `async fn` body | Refused by sema with **E0725**: "arena allocation is not supported in an `async fn` body". | The async lowering would have to carry the frame's mark across suspension points. |

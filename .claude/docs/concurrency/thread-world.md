@@ -1,5 +1,29 @@
 # The stackful backing — `spawn` / `Future<T>`
 
+**What.** `spawn`, the stackful backing of `Future<T>`: the call runs as a task on
+a stack the runtime owns.
+
+**Why.** A body that calls blocking code, or recurses deeply, needs a real stack that
+it can keep across a suspension.
+
+**How.** The runtime reserves the stack. The task's row lives in the table of the
+carrier that minted it, and a peer carrier may run the body.
+
+Three launch forms share the one `HirExprKind::Spawn` node. The stamp on that
+node picks the runtime door, and the table shows what each door creates:
+
+| Source form | Stamp (`SpawnRuntime`) | Door | Creates | Handle consumed by |
+|---|---|---|---|---|
+| `spawn f(args)` | `Task` | `axle_task_spawn_releasing` | a stackful task on a carrier stack | `await t` |
+| `Thread::run(f, args…)` | `OsThread` | `axle_thread_spawn` | an OS thread, started at once | `t.join()` |
+| `Thread::create(f, args…)` | `OsThreadCreated` | `axle_thread_create` | an OS thread prepared, started by `t.run()` | `t.join()` |
+
+A stackful task runs on a stack the runtime owns, and a task migrates between
+carriers at most once, before its first run. So `await t` can suspend the
+awaiting task while the body still holds its stack. An OS thread
+belongs to the platform: the runtime only records its handle and waits for its
+end.
+
 `spawn fn(args)` mints a **stackful task** and returns a `Future<T>`
 handle. The task runs the call on a stack the runtime owns, and its row lives
 in the task table of the carrier that minted it — a carrier a peer may run the
@@ -240,7 +264,7 @@ registry lookup.
 ### Sharded registry
 
 The `HashMap<usize, Entry>` registry is split into `MUTEX_SHARD_COUNT`
-(16) independent `Mutex<HashMap<_, _>>` shards, indexed by a
+(16) independent `Mutex<Shard>` shards, each holding a map of its keys, indexed by a
 multiplicative (Fibonacci) hash of the key so two threads
 registering/evicting *distinct* lock objects never serialise behind one
 global registry lock. Each key lives in exactly one shard for its entire
@@ -256,3 +280,13 @@ are those of a single map.
 - [`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md) — E0510
 - [`../codegen/runtime-interface/synchronized.md`](../codegen/runtime-interface/synchronized.md) — `synchronized` block lowering
 - `crates/4-runtime/axle_runtime/src/concurrency/synchronized.rs` — `axle_mutex_lock`/`_unlock`, the sharded registry
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `spawn new Class()` whose constructor throws | The receiver `self_ptr` is malloc'd by `emit_ctor_alloc_call` and widened into the handle with no exception poll on that path, so it leaks. | A `free` of `self_ptr` gated on `axle_has_exception()` right after the constructor call in `hir_codegen/concurrency/thunk.rs`. |
+| Dropping an unstarted `Thread::create` handle | `UnstartedThread` holds the argument block as a bare address and has no release, so the block leaks. Only the unrun thunk knows its size. | A release reachable from the table's drop of unstarted rows, paired with the size the thunk records. |
+| `axle_mutex_destroy` emitted from a sema pass | `HirStmtKind::MutexDestroy` exists in HIR, but no pass that synthesises it was traced; the registry instead self-evicts on the final unlock. | A sema stamp that asks for destruction at scope exit, lowered by `hir_codegen/runtime/synchronized.rs`. |
+
+> **Unverified:** the four refusals `axle_task_spawn` raises (fault handler, stack, stack too small, table destroyed) were cited from the design, not checked one by one against `carrier/spawn.rs`.

@@ -1,8 +1,23 @@
 # Allocator routing — tier picked by HIR variant
 
-Every allocation, regardless of tier, goes through one of the four
-`HirExprKind::*Alloc` variants. Sema decides the tier; codegen
-transcribes.
+**What.** Every allocation, whatever its tier, is one of four
+`HirExprKind::*Alloc` variants. The variant names the tier, and the tier names
+the allocator that serves it.
+
+**Why.** The tier is a sema decision (see
+[`../ownership/escape-analysis.md`](../ownership/escape-analysis.md)). Codegen
+only transcribes it. Routing by variant keeps one owner for the decision and one
+lowering per tier.
+
+**How.** Sema rewrites the variant. Codegen dispatches on it to a lowering site,
+and each lowering emits a runtime symbol.
+
+```
+HirExprKind::StackAlloc  ─► alloca in the entry block         (frame pop)
+HirExprKind::ArenaAlloc  ─► inlined bump, axle_arena_alloc_slow (function reset)
+HirExprKind::HeapAlloc   ─► malloc, huge_alloc for big arrays  (free / dtor)
+HirExprKind::SharedAlloc ─► axle_shared_alloc, 16 B header     (refcount to 0)
+```
 
 ## The four HIR variants
 
@@ -14,7 +29,7 @@ HirExprKind::SharedAlloc(_)  // axle_shared_alloc (refcount header)
 HirExprKind::HeapAlloc(_)    // malloc / huge_alloc
 ```
 
-The variant alone tells codegen the tier — there is no separate
+The variant alone tells codegen the tier. There is no separate
 `SlotClass` enum carrying the tier (see
 [`../../sema/transforms/slot-class.md`](../../sema/transforms/slot-class.md):
 `SlotClass` describes binding storage SSA-vs-alloca, **not** the
@@ -62,7 +77,7 @@ described below.
 | `StackAlloc` | `alloc/stack.rs` | `alloca` in entry block + `@llvm.lifetime.{start,end}` |
 | `ArenaAlloc` | `alloc/arena_alloc.rs` (the globals plus mark / reset live in the sibling `alloc/arena_inline.rs`) | inlined fast-path against `@axle_arena_cursor` / `@axle_arena_chunk_*`, slow-path `axle_arena_alloc_slow(size, &cursor, &base, &end, &chunks_len, &bigs_len)` — the last two are written back with the live counts so the inlined mark / reset read them without a call |
 | `SharedAlloc` | `alloc/heap.rs` (`lower_alloc(AllocKind::Shared)` → `emit_shared_alloc`) | `axle_shared_alloc` (returns payload ptr; 16 B header is runtime-internal) |
-| `HeapAlloc` | `alloc/heap.rs` | `malloc` (single-object class); large array allocations route to `__axle_runtime_huge_alloc` via the stamped `HirAllocStrategy` — see §"Array allocation strategy" |
+| `HeapAlloc` | `alloc/heap.rs` | `malloc` (single-object class); large array allocations route to `__axle_runtime_huge_alloc` via the stamped `HirAllocStrategy`, see "Array allocation strategy" above |
 
 All four share a common tail (`alloc/heap.rs::lower_alloc`):
 
@@ -75,8 +90,9 @@ All four share a common tail (`alloc/heap.rs::lower_alloc`):
    use a separate `uninit_ok` flag flipped by
    [`hir_passes::uninit_alloc`](../../sema/transforms/overview.md) when a
    following loop overwrites every element.
-3. `invoke_ctor` (user-defined constructor or default) + RTTI `TypeId`
-   stamp. `invoke_ctor` is **skipped** when the node carries
+3. `construct_into` runs the constructor and stamps the RTTI `TypeId`. It
+   calls `call_ctor` (user-defined constructor or default). The call is
+   **skipped** when the node carries
    [`CtorDisposition::InlinedAtSite`](../../../../crates/0-base/axle_hir/src/verdict/ctor.rs)
    — sema's `ctor_inline` pass already spliced the constructor body in as
    explicit statements at the site (the owned-graph arena promotion), so
@@ -89,12 +105,13 @@ All four share a common tail (`alloc/heap.rs::lower_alloc`):
 
 ```
 alloca [T x 1] in entry-block
-  → emit_lifetime_start at declaration site
-  → emit_lifetime_end at scope exit
+  → @llvm.lifetime.start right after the alloca
+  → @llvm.lifetime.end on each clean function exit
 ```
 
-Allocas always live in the entry block (not intermediate blocks) so
-`mem2reg` can promote them to registers.
+Allocas always live in the entry block, not in intermediate blocks, so that
+LLVM's `mem2reg` can promote them to registers. The lifetime markers are emitted
+in `alloc/stack.rs`. Their scope is the whole function, not the binding's block.
 
 ### Arena
 
@@ -107,14 +124,15 @@ inline fast-path:
    else:
        p = call axle_arena_alloc_slow(size, &cursor, &base, &end,
                                       &chunks_len, &bigs_len)   ; slow path
-       if p == null: axle_panic_msg("arena allocation: out of memory")
+       if p == null: (abort: "arena allocation: out of memory")
 ```
 
 The slow call goes through the same checked-allocation door as `malloc`, so a
 refused chunk aborts instead of handing the constructor a null to store
 through.
 
-Reset is implicit at the enclosing function's return — see
+The rewind happens at the enclosing function's exit, and at each iteration of a
+loop whose body proves its arena values stay inside the iteration. See
 [`../tiers/arena.md`](../tiers/arena.md).
 
 ### Shared
@@ -137,7 +155,7 @@ emit_struct_malloc(T)         ; the shared choke point: malloc's abi::runtime_fn
 
 A single-object `new T(...)` is never routed to the huge-page
 allocator — that path is taken only by large **array** allocations
-(see §"Array allocation strategy" and [`../tiers/huge-alloc.md`](../tiers/huge-alloc.md)).
+(see the "Array allocation strategy" section above and [`../tiers/huge-alloc.md`](../tiers/huge-alloc.md)).
 
 ## Sema → codegen contract
 
@@ -164,9 +182,8 @@ from. See [`block-cache.md`](block-cache.md).
 
 ## Centralisation
 
-- All runtime calls go through `runtime/call_builder.rs::RuntimeCall`
-  with idempotent declaration via
-  `ProgramCodegen::declare_runtime`.
+- All runtime calls go through `hir_codegen/runtime/call_builder.rs::RuntimeCall`.
+  The runtime function is declared once through `ProgramCodegen::declare_runtime`.
 - ABI names come from `axle_common::abi::symbol::*` — never
   hand-typed string literals on the codegen side.
 
@@ -176,3 +193,11 @@ from. See [`block-cache.md`](block-cache.md).
 - [`../../codegen/lowering/memory.md`](../../codegen/lowering/memory.md) — codegen detail
 - [`destructors.md`](destructors.md) — defer / drop elaboration at cleanup
 - [`abi-attributes.md`](abi-attributes.md) — sister pattern: sema decides `nonnull` / `noundef` / `noalias`, codegen stamps
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Storage-only strategies on a heap-buffer site | Refused by `resolve_tier` with a typed internal error, not routed to libc. | Sema stamping the right tier at the site. |
+| Dynamic `T[]` tier | Not stamped. The release decides by the mapping registry at run time. | See the heap page's Limits. |
+| Arena rewind per iteration | Only for a loop body that proves its arena values stay inside the iteration. | `loop_arena_scope`'s qualification rule in `hir_analyses`. |
