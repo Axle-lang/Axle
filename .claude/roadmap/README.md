@@ -22,6 +22,8 @@ est ici n'est que l'index — les entrées vivent dans les sept fichiers ci-dess
 que le compilateur pourrait établir et n'établit pas, avec le prérequis qui
 bloque chacun) et [`lsp-roadmap.md`](lsp-roadmap.md) (le périmètre LSP).
 
+Chaque fichier thématique s'ouvre sur un tableau d'index (id, titre, sévérité ou coût, zone) et regroupe ses entrées par catégorie ; chaque entrée porte les lignes **Où** (chemins vérifiés), **Docs** (la page de `.claude/docs` à lire d'abord), **Ce qui bloque**, **Garde** et, selon le fichier, **Repro**, **Taille**, **Sévérité** ou **Coût**, et **Dépendances**. Une ligne `> **À reconfirmer :**` marque ce qu'aucune lecture du code n'a encore confirmé.
+
 Un chantier en cours a son fichier à lui : [`cleanup.md`](cleanup.md) — la
 simplification des cinq crates du cœur (`axle_hir`, `axle_sema`,
 `axle_sema_kernel`, `axle_codegen`, `axle_codegen_kernel`), avec les trouvailles,
@@ -57,7 +59,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§0.06` | Hypothèses latentes, saines aujourd'hui | [`reference.md`](reference.md) |
 | `§0.07` | Narrowing casts — what the proof does not reach yet | [`features.md`](features.md) |
 | `§1` | Context & ground rules | [`reference.md`](reference.md) |
-| `§3` | Native → Axle migration (strategic) | [`features.md`](features.md) |
 | `§3.1` | Why it matters | [`features.md`](features.md) |
 | `§3.2` | What blocks pure-Axle collections (LANGUAGE features) | [`features.md`](features.md) |
 | `§3.3` | Migration state — what is pure Axle, what stays native | [`features.md`](features.md) |
@@ -65,7 +66,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§3.5` | Long-term enabler: lambdas | [`features.md`](features.md) |
 | `§3.7` | Pure-Axle (regular/heap) stdlib classes | [`features.md`](features.md) |
 | `§4.1` | Des handles dans une classe utilisateur : tag ou génération d'abord | [`features.md`](features.md) |
-| `§5` | Sema work | [`features.md`](features.md) |
 | `§5.6` | Match exhaustiveness beyond `bool` | [`features.md`](features.md) |
 | `§5.7` | Loose-numeric `Return` / `CallArgument` (design discussion) | [`features.md`](features.md) |
 | `§5.13` | Les flux socket sont des handles, et n'ont pas besoin de l'être | [`features.md`](features.md) |
@@ -85,7 +85,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§6.10` | La densité d'une hiérarchie de classes est laissée sur la table | [`perf.md`](perf.md) |
 | `§6.11` | Le LTO inter-langage : inliner le cache d'allocation | [`perf.md`](perf.md) |
 | `§6.12` | LLVM-EH stricte (re-open when inkwell exposes funclets) | [`features.md`](features.md) |
-| `§6.13` | Trois distinctions portées par un nom ou un commentaire, pas par un type | [`refactor.md`](refactor.md) |
 | `§6.6` | Other open codegen items | [`refactor.md`](refactor.md) |
 | `§6.7` | Deferred-with-rationale (each has a doc-comment at source) | [`refactor.md`](refactor.md) |
 | `§6.1b` | Tier arène — dette résiduelle | [`perf.md`](perf.md) |
@@ -107,7 +106,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§12` | Resumption checklist | [`reference.md`](reference.md) |
 | `§13` | Invariants to preserve | [`reference.md`](reference.md) |
 | `§14` | Tripwires | [`reference.md`](reference.md) |
-| `§15` | Audit-driven strategic chantiers | [`features.md`](features.md) |
 | `§15.1` | Exception capture `!` postfix + `Result<T, E>` / `Option<T>` | [`features.md`](features.md) |
 | `§15.2` | Incremental build / function-level cache | [`tooling.md`](tooling.md) |
 | `§15.3` | Fuzzing infrastructure (libFuzzer + sanitizers matrix) | [`tooling.md`](tooling.md) |
@@ -117,14 +115,11 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§15.7` | LSP handler taxonomy (optional) | [`refactor.md`](refactor.md) |
 | `§15.8` | Sema↔codegen contract P0 violations | [`refactor.md`](refactor.md) |
 | `§15.9` | Perf opportunities catalogue (sprint-02 PERF_AUDIT) | [`perf.md`](perf.md) |
-| `§16` | Testing infrastructure | [`tooling.md`](tooling.md) |
 | `§16.2` | Property-based tests (proptest) | [`tooling.md`](tooling.md) |
 | `§16.3` | Snapshot tests (insta) for LSP / diag / IR | [`tooling.md`](tooling.md) |
-| `§16.4` | Fuzz harness integration | [`tooling.md`](tooling.md) |
 | `§16.5` | Watchdog fixture coverage | [`tooling.md`](tooling.md) |
 | `§16.6` | Residue of the responsibility campaign | [`tooling.md`](tooling.md) |
 | `§17` | Documentation debt | [`docs.md`](docs.md) |
-| `§18` | Multi-language benchmark infrastructure | [`tooling.md`](tooling.md) |
 | `§18.2` | La suite comparable nommée | [`tooling.md`](tooling.md) |
 | `§18.4` | Résidus du tableau de bord | [`tooling.md`](tooling.md) |
 | `§18.5` | Longue traîne | [`tooling.md`](tooling.md) |
@@ -172,7 +167,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§107` | Un `finally` retient ce que le `try` a reçu, même pour une classe qu'aucune clause n'accepte | [`bugs.md`](bugs.md) |
 | `§108` | Un handle dont l'index sort en `i64` garde sa place de registre | [`bugs.md`](bugs.md) |
 | `§112` | Un motif de `match` ne couvre ni un tuple ni un littéral flottant | [`features.md`](features.md) |
-| `§114` | `axle new --workspace` écrit un `axle.toml` racine qu'aucune commande ne peut lire | [`tooling.md`](tooling.md) |
 | `§116` | Un trait générique ne lie pas ses arguments de type, donc `Iterator<T>` n'est pas implémentable | [`features.md`](features.md) |
 | `§117` | Une lecture ou une écriture de fichier bloquante tient le porteur | [`features.md`](features.md) |
 | `§119` | Un `Shared<T>` qui ne franchit aucun fil paie quand même le chemin partagé | [`perf.md`](perf.md) |
@@ -182,7 +176,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§127` | L'entrée du programme : la conception est arrêtée, rien n'est construit | [`features.md`](features.md) |
 | `§129` | Un chemin cité hors des racines du gate échappe à `axle_doccheck` | [`tooling.md`](tooling.md) |
 | `§130` | Un `Thread` qu'on ne joint pas garde sa place de registre pour toujours | [`features.md`](features.md) |
-| `§138` | Le garde du contrat de slot ABI ne voit pas une variante classifiée mais absente de sa liste | [`tooling.md`](tooling.md) |
 | `§139` | Le pool d'offload plafonne : au-delà, les orthographes bloquantes s'y mettent en file | [`features.md`](features.md) |
 | `§141` | Un `Shared<T>` produit par un appel et jamais lié n'est jamais décrémenté | [`bugs.md`](bugs.md) |
 | `§145` | L'injecteur est un `Mutex<VecDeque>` unique, pris par chaque `spawn` de trame | [`perf.md`](perf.md) |
@@ -228,7 +221,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§228` | La discipline de traversée HIR : trou de walk, audit de `matches!`, parité de descente | [`refactor.md`](refactor.md) |
 | `§229` | `for_lsp()` est une liste d'exclusion, et un commentaire a survécu à sa fonction | [`refactor.md`](refactor.md) |
 | `§230` | La boucle `for … of` n'exprime pas ce que `while` couvre encore | [`features.md`](features.md) |
-| `§231` | Aucune coercition élargissante implicite | [`features.md`](features.md) |
 | `§232` | Moteur d'annotations unifié (`axle_attr`) — conception non construite, jamais prise | [`features.md`](features.md) |
 | `§234` | Une famille d'analyses exposée aux agents : sous-commande `axle` ou outil MCP ? | [`tooling.md`](tooling.md) |
 | `§237` | `E0508` est mort dans le pipeline (ordonnancement) | [`bugs.md`](bugs.md) |
