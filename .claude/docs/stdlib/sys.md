@@ -1,9 +1,24 @@
 # `std/sys` + sub-modules
 
+**What it is.** The process, environment, clock and logging surface. **Why it matters.** Each function here reads or changes state outside the program. **How to use it.** Call the free function for a single fact, or the class for a process you start and wait on.
+
 The logger is the one member of this group that keeps a `std/system` path:
 `std/system/log`.
 
 ## `std/sys`
+
+```axle
+use std::sys::process;
+use std::sys::env;
+
+fn report() : i32 ! IOException {
+    let started : i64 = nanoTime();          // monotonic: take differences only
+    let home : string = env::homeDir();      // "" when no convention applies
+    let pid : i64 = process::pid();
+    let took : i64 = nanoTime() - started;
+    return 0;
+}
+```
 
 ### Free functions
 
@@ -274,7 +289,7 @@ host's own spelling — which is what a caller hands straight back to the OS.
 
 ## `std/system/log`
 
-Leveled stderr logger. Process-wide minimum level (AtomicI32 gate so below-threshold calls short-circuit before formatting). A line is composed whole — timestamp, level, message and terminator — and written in one `fwrite` through `axle_runtime::diag::eprint_bytes`, so two threads logging at the same moment cannot interleave inside a line and nothing is truncated. The stamp is milliseconds since the epoch, not a calendar rendering: the raw figure still sorts lexicographically, which is what a log reader wants of it. Level is the `enum LogLevel : i32 { TRACE=0, DEBUG=10, INFO=20, WARN=30, ERROR=40 }`; the public fns take/return it (pure-Axle facades over the i32 `extern "C" fn __…Raw` shims, unwrapping the discriminant with `level as i32`).
+Leveled stderr logger. Process-wide minimum level (AtomicI32 gate so below-threshold calls short-circuit before formatting). A line is composed whole — timestamp, level, message and terminator — and written in one `fwrite` through `axle_runtime::diag::eprint_bytes`, so two threads logging at the same moment cannot interleave inside a line and nothing is truncated. The stamp is milliseconds since the epoch, not a calendar rendering: the raw figure still sorts lexicographically, which is what a log reader wants of it. Level is the `enum LogLevel : i32 { TRACE=0, DEBUG=10, INFO=20, WARN=30, ERROR=40 }`; `setLevel`, `getLevel` and `isEnabled` are pure-Axle facades over the `i32` `extern "C" fn __…Raw` shims, unwrapping the discriminant with `level as i32`. `trace` through `error` bind their native directly and take the message as a `string`.
 
 | fn | sig |
 |---|---|
@@ -315,6 +330,17 @@ program. Code that polls one of these in a loop holds the answer itself.
 
 > `totalMemory` / `availableMemory` raise `UnsupportedOperationException` rather than silently returning 0 (no platform-agnostic syscall path without a sysinfo crate dep).
 
+## `std/sys/target`
+
+The build's own target, as enums, for a `match` that must be exhaustive over every target a program can name.
+
+| Enum | Variants |
+|---|---|
+| `TargetOs : i32` | `WINDOWS = 0`, `MACOS = 1`, `LINUX = 2` |
+| `TargetArch : i32` | `X86_64 = 0`, `AARCH64 = 1` |
+
+The compiler substitutes the build's own values while lowering `target::os` and `target::arch`, so a `match` over them keeps one arm. The `osName`, `osArch` and separator functions above are written that way.
+
 ## See also
 
 - [`README.md`](README.md) — the stdlib surface index this module belongs to
@@ -323,3 +349,11 @@ program. Code that polls one of these in a loop holds the answer itself.
   `ffi/` seam
 - [`../runtime/README.md`](../runtime/README.md) — the `axle_rt_*` shims behind
   the filesystem and metadata calls
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `totalMemory()` / `availableMemory()` | Raise `UnsupportedOperationException` on every platform. There is no platform-agnostic syscall path without a sysinfo dependency. | A native pair per platform in `native/sys/`, declared under `@target(os = …)` in `axle/sys/sysinfo.axle`. |
+| `hostname()` on Windows | Reads `%COMPUTERNAME%`, not the kernel name. The wide name API returns UTF-16, which Axle cannot marshal yet. | A UTF-16 to string seam in the runtime, then `GetComputerNameExW` in `axle/sys/sysinfo.axle`. |
+| `cpuCount()` in a container or under affinity | Reports the online logical processors, not the affinity mask or cgroup quota, so it over-reports in a container. A pool sized from it holds more workers than cores. | An affinity- and quota-aware count in the runtime's `host/cpu_count.rs`. |

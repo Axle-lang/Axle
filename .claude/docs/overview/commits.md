@@ -1,5 +1,7 @@
 # Commits
 
+**What it is.** The discipline for turning a branch into commits. **Why it matters.** A history that mixes subjects cannot be bisected or reverted. **How to use it.** Write the plan first, then check each commit on its own.
+
 > How a branch becomes a history somebody can read, bisect and revert. The rules
 > here are not stylistic: each one is the answer to a branch that had to be
 > rebuilt because a commit mixed two subjects, or because the commit that broke
@@ -14,6 +16,14 @@ decisions taken while the tree is still editable.
 A plan produced after the fact is a description, not a plan: the only two ways
 left are a commit that mixes everything, or a rebuild. The plan is cheap (one
 list), and its absence is what forces the rebuild.
+
+A plan for a three-part branch reads like this:
+
+```text
+1. sema: stamp the field           -> crates/2-sema/...  -> "fix(sema): stamp X"
+2. sample: lock the behaviour      -> tests/samples/...  -> "test(samples): X"
+3. docs: move the area page        -> .claude/docs/...   -> "docs(sema): X"
+```
 
 ## One subject per commit
 
@@ -77,8 +87,13 @@ body
 MSG
 ```
 
-Every commit ends with `Co-Authored-By: Claude Code <noreply@anthropic.com>`.
-After committing, `git log -1 --format='%(trailers)'` proves it was kept.
+Every commit ends with the `Co-Authored-By:` trailer that names the author of the
+change. After committing, `git log -1 --format='%(trailers)'` shows whether it
+was kept.
+
+> **Unverified:** no page of `CONTRIBUTING.md` states this trailer rule, and no
+> `commit-msg` hook enforces it. It is the working convention of the repository;
+> see the Limits table below.
 
 ## What a commit never does
 
@@ -91,7 +106,7 @@ After committing, `git log -1 --format='%(trailers)'` proves it was kept.
   reads `$?` on its own line:
 
   ```bash
-  cargo test --workspace > /tmp/t.log 2>&1; echo "exit=$?"
+  cargo test --workspace > "$LOG" 2>&1; echo "exit=$?"
   ```
 
 - **Carry a ledger entry as a correction.** Deleting an entry is what fixing it
@@ -116,3 +131,12 @@ repair, not a failure: it is cheaper than reading a history nobody can revert.
 - [`../../../CONTRIBUTING.md`](../../../CONTRIBUTING.md) — prerequisites and the definition of done
 - [`../../rules/CONVENTIONS.md`](../../rules/CONVENTIONS.md) — `CONV-035`, the doc duty of a change
 - [`watchdogs.md`](watchdogs.md) — the gates a commit must leave green
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| One subject per commit, plan before commit | Reviewer judgement only | `counter-review` agent on the staged series |
+| Each commit compiles alone | Not run by any gate; a manual `git rebase --exec` | A CI job running `cargo check` per commit of a PR |
+| `Co-Authored-By` trailer | Repository convention, not enforced | A `commit-msg` hook under `tools/hooks/` |
+| Imperative, area-scoped subject | Reviewer judgement only | A `commit-msg` hook checking the subject pattern |

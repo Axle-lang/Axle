@@ -1,111 +1,120 @@
 # Doc comments — source-recovery pipeline
 
-Both documentation syntaxes are **recovered from source**, not carried on
-the HIR. `/** … */` blocks are dropped by the lexer (treated as ordinary
-block comments); `///` runs survive only as
-`axle_lexer::Token::DocComment` tokens the parser doesn't attach to
-declarations. So any consumer that wants to surface documentation — the
-LSP on hover / completion, the API-reference generator — must **re-read
-the raw source** and recover both forms. Two shared primitives do the
-recovery; two consumers bind the recovered blocks to declarations on each
-side of the compile boundary (user code vs shipped stdlib).
+**What it is.** How `/** … */` and `///` comments reach hover and completion, for user code and for the shipped stdlib. **Why it matters.** The stdlib docs are read at build time, so the editor shows them without parsing the stdlib at run time. **How to use it.** Read the shared primitive first, then the consumer that matches your case.
+
+The lexer does not carry documentation to the HIR:
+
+- A `/** … */` block is skipped as an ordinary block comment, so it never reaches the token stream.
+- A `///` run survives as a `Token::DocComment` token, and the parser does not carry it onto declarations for the LSP.
+
+So any consumer that wants to show documentation must **re-read the raw source** and recover the comment itself. The LSP does this for both forms. The API-reference generator reads `///` from the token stream and `/** … */` from the source.
+
+## Request flow
+
+```text
+user code (open buffer)                       shipped stdlib (build time)
+        │                                              │
+        ▼                                              ▼
+Document::doc_comments()                     build_modules/doc_index.rs
+  DocComments::scan(source)                    scan_doc_blocks + tokenize
+  (both forms, sorted by start)                bind each block to its decl
+        │                                              │
+        ▼                                              ▼
+markdown_for(source, decl.start)           ModuleDocs → HirFunctionExport.doc,
+  closest block whose gap attaches           HirClassExport.method_docs, …
+        │                                              │
+        ▼                                              ▼  (stored in stdlib_meta.bin)
+hover: appended after a `---` rule       completion::resolve / doc_markup
+                       └──── render_markdown / render_doc_text ────┘
+                              the same renderer for both sources
+```
 
 ## The shared primitives — `axle_lexer::doc_scan`
 
-Two light scanners track string / char / line-comment state (so a `/*`
-inside a `"…"`, or a `///` inside a string, is not mistaken for doc) and
-return blocks in source order:
+Two light scanners return blocks in source order. Both track string, char and comment state, so a `/*` inside a `"…"`, or a `///` inside a string, is not taken for a doc comment:
 
-- `scan_doc_blocks(source) -> Vec<DocBlock>` — every `/** … */` block.
-- `scan_line_doc_blocks(source) -> Vec<DocBlock>` — every maximal run of
-  consecutive `///` lines, collapsed into one block (`///` and one
-  following space stripped per line).
+- `scan_doc_blocks(source) -> Vec<DocBlock>` returns every `/** … */` block.
+- `scan_line_doc_blocks(source) -> Vec<DocBlock>` returns every maximal run of consecutive `///` lines, collapsed into one block. The leading `///` and one following space are stripped from each line.
 
 ```rust
 pub struct DocBlock {
-    pub start: usize,   // byte offset of the opening `/`
-    pub end: usize,     // byte offset just past the block's last text
+    pub start: usize,        // byte offset of the opening `/`
+    pub end: usize,          // byte offset just past the block's last text
     pub lines: Vec<String>,  // framing-stripped lines
 }
 ```
 
-Plain `/* */`, the empty `/**/`, normal `//` comments, and prose-less
-blocks are dropped. The `lines` are ready to feed a
-`@param` / `@return` / `@throws` tag parser.
-**Binding rule** (shared by both consumers): a block attaches to the
-declaration that immediately follows it when the gap between them holds
-only whitespace, annotations (`@link(…)`), and modifier keywords —
-a `{`, `}`, `;`, or another `*/` means the block belongs to something
-else.
+Dropped: plain `/* */`, the empty `/**/`, normal `//` comments, and any block with no prose. The `lines` feed a `@param` / `@return` / `@throws` tag parser.
+
+### The binding rule
+
+A block binds to the declaration that follows it when the text between them (the **gap**) passes a test. The test is negative: the gap must **not** contain `{`, `}`, `;` or another `*/`. A gap holding one of these means the block documents something else.
+
+Three consumers apply the rule, and they differ:
+
+| Consumer | Gap test |
+|---|---|
+| LSP user docs, `gap_attaches` | The negative test above. |
+| Stdlib build, `doc_before` | The same negative test. |
+| API generator, `seed_block_doc` | Whitespace only: the gap must be blank. Annotations are handled separately by its walker. |
+
+See [Limits](#limits--uncabled) for what this means for a gap that holds a keyword.
 
 ## Consumer 1 — the open document (user code), live
 
-`axle_lsp::doc_comments::DocComments` scans the open document source and,
-per request, binds a block to the hovered / completed declaration by byte
-adjacency:
+`axle_lsp::doc_comments::DocComments` scans the open document source and binds a block to the hovered declaration by byte adjacency:
 
-- `DocComments::scan(source)` → all blocks of both kinds (`/** … */`
-  and `///` runs), merged and sorted by start offset.
-- `markdown_for(source, decl_start)` → Markdown for the declaration
-  starting at byte `decl_start` (a `HirFunction` / field / type span),
-  or `None`. `lines_for` picks the closest preceding block whose gap
-  `gap_attaches`.
+- `DocComments::scan(source)` collects the blocks of both kinds, merged and sorted by start offset.
+- `markdown_for(source, decl_start)` returns the Markdown for the declaration starting at byte `decl_start` (a `HirFunction`, field or type span), or `None`. It uses `lines_for`, which picks the closest preceding block whose gap passes the binding rule.
 
-`hover.rs` calls `markdown_for(source, span.start())` and appends the
-result after a `---` separator below the type signature. The scan is
-cached on the `Document` (`doc.doc_comments()` — recomputed per edit,
-not per request). User-doc binding is **hover-only**; completion items
-carry stdlib docs from the metadata (`completion::doc_markup`), not a
-user-source re-scan. No sema involvement — it is a pure source scan
-keyed by the HIR span sema already produced.
+`hover.rs` appends the result after a `---` separator, below the type signature. `Document::doc_comments()` caches the scan per edit, not per request.
+
+User docs appear **on hover only**. Completion items carry stdlib docs from the metadata (`completion::doc_markup`), and user symbols in completion carry no documentation. The scan uses no sema data: it is a pure source scan, keyed by the span sema already produced.
 
 ## Consumer 2 — the shipped stdlib, build-time
 
-The stdlib is compiled to a metadata blob; doc comments would be lost
-the same way. `axle_stdlib`'s `build_modules/doc_index.rs` recovers them
-at **build time**: it re-reads each module's `.axle` source, runs
-`scan_doc_blocks` + `tokenize` to track class bodies, and binds each
-block to its declaration — keying a method's doc by `(class, method)`.
-The first block in a file is the module header and is not bound. The raw
-doc text (description + `@tag` lines, `\n`-joined) is stored on the
-metadata exports:
+The stdlib is compiled to a metadata blob, and the doc comments would be lost in that compilation. `axle_stdlib`'s `build_modules/doc_index.rs` recovers them **at build time**:
+
+1. It re-reads each module's `.axle` source and runs `scan_doc_blocks` plus `tokenize`. The tokens let it track class bodies.
+2. It binds each block to the declaration that follows it, by the binding rule above. A method's doc is keyed by `(class, method)`. A constructor's doc binds under the reserved `CTOR_KEY`, which backs the `new ClassName(` signature popup.
+3. The first block in a file is the module header, and it is never bound.
+
+The raw doc text (description plus `@tag` lines, joined with `\n`) is stored on the metadata exports:
 
 | `StdlibMetadata` export | Doc field(s) |
 |---|---|
 | `HirFunctionExport` | `doc: Option<String>` |
 | `HirTypeExport` | `doc: Option<String>` |
-| `HirClassExport` | `doc: Option<String>` + `method_docs: Vec<Option<String>>` (index-aligned with `methods`) |
+| `HirClassExport` | `doc: Option<String>`, `method_docs: Vec<Option<String>>` (index-aligned with `methods`), and `ctor_doc` |
 
-`method_docs` is keyed by position, so a method's doc lives at the same
-index as its name in `methods`. The `doc` fields carry `#[serde(default)]`,
-so a blob that predates them (or any additive field) still decodes with
-`None`. The blob's `schema_version` is the hard gate: every metadata
-shape change bumps `CURRENT_SCHEMA_VERSION`
-(`axle_hir::stdlib_metadata::types`) in lock-step, and
-`StdlibMetadata::decode_checked` rejects any blob whose version does not
-match the running compiler's — surfaced as a "reinstall / rebuild the
-stdlib" error rather than a bincode panic.
+`method_docs` is keyed by position, so a method's doc sits at the same index as its name in `methods`. The doc fields carry `#[serde(default)]`, so a blob that predates them still decodes, with `None`.
 
-At LSP request time, `doc_comments::render_doc_text(raw)` turns the
-stored raw text back into hover / completion Markdown — the same renderer
-`DocComments` uses for live source, so stdlib and user docs render
-identically.
+### The version gate
+
+The blob's `schema_version` is the hard gate. Every change to a metadata shape bumps `CURRENT_SCHEMA_VERSION` (defined in `axle_hir::stdlib_metadata::types`), and `StdlibMetadata::decode_checked` rejects any blob whose version differs from the running compiler's. The rejection is a typed `SchemaMismatch`, which a loader reports as a corrupt-binary, reinstall error. It is not a bincode panic.
+
+At request time, `doc_comments::render_doc_text(raw)` turns the stored text back into Markdown. It is the same renderer `DocComments` uses for live source, so stdlib and user docs render alike.
 
 ## Gotcha — method export naming
 
-A function export name is bare (`println`) for a free function but
-mangled `Class.method` for a method; `ModuleDocs::for_function` splits on
-the first `.` to route the lookup to `by_method` vs `by_name`. A consumer
-that forgets the mangling will silently find no doc for methods.
+A function export name is bare (`println`) for a free function, but mangled `Class.method` for a method. `ModuleDocs::for_function` splits the name on the first `.` to route the lookup to `by_method` or `by_name`. A consumer that forgets the mangling finds no doc for methods, and nothing reports the miss.
 
 ## See also
 
-- [`capabilities.md`](capabilities.md) — `textDocument/hover` surfaces
-  the doc comment after a `---` separator
-- [`completion.md`](completion.md) — completion items carry the rendered
-  doc as `documentation`
-- `crates/1-frontend/axle_lexer/src/doc_scan.rs` — the shared recovery primitive
-- `crates/5-stdlib/axle_stdlib/build_modules/doc_index.rs` — build-time stdlib
-  binding
-- `crates/7-dev/axle_doc/README.md` — the standalone API-reference generator,
-  the other `scan_doc_blocks` consumer (renders HTML apidoc)
+- [`capabilities.md`](capabilities.md): `textDocument/hover` surfaces the doc comment after a `---` separator.
+- [`completion.md`](completion.md): completion items carry the rendered doc as `documentation`.
+- [`hover.md`](hover.md): the hover payload the user doc is appended to.
+- `crates/1-frontend/axle_lexer/src/doc_scan.rs`: the shared recovery primitive.
+- `crates/5-stdlib/axle_stdlib/build_modules/doc_index.rs`: build-time stdlib binding.
+- `crates/7-dev/axle_doc/README.md`: the standalone API-reference generator, the other consumer of `scan_doc_blocks`.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Gap test is negative only | The code accepts any gap that holds no `{`, `}`, `;` or `*/`. The "whitespace, annotations and modifiers" wording in the code comment is not enforced: a gap holding a keyword such as `let` is accepted. The API generator uses a stricter whitespace-only test. | `gap_attaches` in `crates/6-tools/axle_lsp/src/doc_comments.rs`, `doc_before` in `build_modules/doc_index.rs`. |
+| User symbols in completion carry no doc | `append_user_symbols` sets no `documentation`. Only stdlib items get docs. | `completion/scope.rs`, through `Document::doc_comments`. |
+| Parser attachment of `///` | Not verified: the claim that the parser leaves `///` unattached was not traced through the parser. | `axle_parser`. |
+
+> **Unverified:** the parser's handling of `Token::DocComment` (last row) is taken from the lexer's own comments and was not traced in the parser source.
+

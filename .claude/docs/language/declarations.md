@@ -1,6 +1,6 @@
 # Declarations — order, modifiers, variables, functions
 
-The shape of a declaration: what order a file's items may appear in, the visibility ladder, when a `;` is required, and how `let` / `const` / `fn` are written.
+**What it is.** The surface form of a declaration: the modifiers that may sit in front of a name, the visibility ladder, the `;` rule, and how `let`, `const` and `fn` are written. **Why it matters.** Each modifier answers one question about a name (who may see it, who may write it, who owns an argument), and the three channels below keep those questions apart. **How to use it.** Read the modifier table, then the section for the form you are writing.
 
 ## Canonical declaration order
 
@@ -86,7 +86,7 @@ shapes are legal in an ordinary function:
 | E0726 | a body with no suspension point |
 | E0767 | anything that parks the task driving the machine: a `synchronized` block, or a call reaching a function that waits |
 
-E0724 (`spawn` of an `async fn`) is reserved and never emitted: `spawn` of an
+E0724 (`spawn` of an `async fn`) is retired and never emitted: `spawn` of an
 `async fn` drives the coroutine on the spawned task, and an `async fn` may
 `spawn` a `Future<T>` and `await` it across a suspension.
 
@@ -107,8 +107,7 @@ an in-body `try`/`catch`.
 - HTTP is not among them: `HttpClient::getAsync` / `postAsync` are written in
   Axle and `spawn` the exchange, answering a `Future<string>` whose `await` is
   itself a suspension point.
-- File IO has no async verbs: `readFileAsync` / `writeFileAsync` are not
-  implemented.
+- File IO has no async verbs. See the limits table at the end of this page.
 
 ## Statement termination
 
@@ -155,12 +154,11 @@ let mut (a, b) = pair();   // both names writable
   refusal is on the *binding*, so a writable binding reaches a container
   it holds: `let mut a = …; a[0] = 1;` is legal and `let a = …; a[0] = 1;`
   is not.
-- **Range tracking.** Because the value cannot change after init, sema
-  carries the inferred `[lo, hi]` range of the initialiser across the
-  whole scope and uses it for bounds analysis on later reads. A `let mut`
-  binding would need invalidation on every write, so the analysis is
-  limited to the immutable ones — which is now the default rather than an
-  opt-in.
+- **Range tracking.** For an immutable binding the value cannot change
+  after its initialiser, so sema carries the inferred `[lo, hi]` range
+  across the whole scope and uses it for bounds analysis on later reads.
+  A `let mut` binding is tracked too, but every write invalidates what was
+  proven about it (see [`../sema/analyses/value-range/range.md`](../sema/analyses/value-range/range.md)).
 - **Compile-time `const`.** When the initialiser is a constant
   integer expression, the value participates in `T[N]` array sizes
   and other compile-time slots — see
@@ -193,10 +191,11 @@ const TITLE          = "axle";   // type inferred → string
 ```
 
 The two spellings are synonyms *there* and nowhere else: neither carries
-runtime storage, so both are the same immutable global. `let` at file
-scope is the older spelling; `const` is the one that says what the item
-is. Inside a body, `const` is refused — a local binding is a `let`, and
-being immutable is what a `let` already is.
+runtime storage, so both are the same immutable global. `let` is also accepted
+at file scope; `const` is the spelling that says what the item is.
+
+Inside a body, `const` is refused (`ERR_CONST_LOCAL_IS_LET`): a local
+binding is a `let`, and being immutable is what a `let` already is.
 
 The initialiser must be a compile-time constant — a literal, optionally
 negated (`-7`, `-9.81`). A missing or non-constant initialiser is **E0720
@@ -265,3 +264,13 @@ one, which is the failure the feature exists to prevent.
 - [`classes-and-structs.md`](classes-and-structs.md) — Classes and structs
 - [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`
 - [`enums-and-matching.md`](enums-and-matching.md) — Enums and pattern matching
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `readFileAsync` / `writeFileAsync` | Not implemented: the file IO surface has no async verbs. There is no fd the reactor can watch for a regular file. | The file module of `axle_stdlib`, beside the reactor-backed socket verbs. |
+| Default values on parameters (`p : T = v`) | Not implemented: `Parameter` carries a name, a type, an ownership kind and a `noalias` flag, and the parser reads no `=`. The stdlib uses name families (`appendI32`, `appendI64`) instead. | `Parameter` in `crates/0-base/axle_ast/src/declaration/function.rs`, with the constant-only rule of E0760 reused for the default. |
+| Reordering arguments by label (`f(b: 1, a: 2)`) | Refused with E0745: a label names a position and does not move the value. The open question is evaluation order. | `hir_builder/expr/dispatch/calls/args/named_args.rs`, by binding each argument to a temporary in source order before the call. |
+| Assignment to a class `static` field | A static field is read through `::` as a class-scoped constant. Whether a write has any form is **Unverified**: no search reached the write path. | The lvalue path in `hir_builder/expr/access_grp/lvalue.rs`, beside `enforce_field_writable`. |
+

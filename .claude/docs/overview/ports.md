@@ -176,7 +176,7 @@ The target reaches it from the build:
 |---|---|---|
 | `axle build` / `run` | `PipelineOptions::target_facts()` — `--target`'s, else the host | The unit compiled must be the unit the object is for |
 | `axle check` | the same, and `--target` is worth passing on its own: no code is generated, so a cross check needs the other target's *sources* and nothing else | Whether the other port still compiles is a question sema answers |
-| `axle_lsp` | `TargetFacts::host()` | An editor analyses the build this machine makes |
+| `axle_lsp` | `TargetFacts::host()`, read through the project model that `axle_project::compilation_unit` consumes | An editor analyses the build this machine makes |
 | `axle_mcp` | `TargetFacts::host()` | Same |
 
 Features are **per crate**, folded in beside the target's axes: a
@@ -225,6 +225,25 @@ be a drift channel with no diagnostic — both halves internally
 consistent, disagreeing only in the produced binary. It is also why a
 diagnostic never carries a target *label* passed alongside the facts:
 `TargetFacts::triple()` renders it, so no caller can name the wrong one.
+
+The gate, end to end, for one `use` path:
+
+```
+axle.toml [port.*]
+   │  R1  every value real, every feature declared            ports::table
+   ▼
+target facts (--target, else host) + the crate's own features
+   │  R2  some port applies     R3  never two without a narrower  ports::select
+   ▼
+ActivePorts: exactly one port, or refused
+   │
+use crate::platform::sys_clock       ports::resolve::module_file
+   ├─ a portable file AND the port's file ────────▶ R4 refused
+   ├─ two directories of the port answer ─────────▶ R5 refused
+   ├─ the port lacks it, another port has it ─────▶ R6 refused, names the fix
+   ├─ exactly one file answers ───────────────────▶ that file
+   └─ nothing answers anywhere ───────────────────▶ None (non-local path)
+```
 
 ## What a promise buys
 
@@ -320,10 +339,10 @@ What is refused is as deliberate as what is offered. No `not`, no `any` /
 `all`, no nesting: every predicate stays a rectangle, so coverage stays
 decidable. No open key space: an axis the compiler does not know is
 **E0757**, not a declaration that silently applies nowhere — the failure
-Rust lived with until `check-cfg`. And `feature` is refused for now
-(E0757), because a feature is declared in `axle.toml` and sema cannot yet
-check that the name exists; gate a whole file through a `[port]` whose
-`when` names it instead.
+Rust lived with until `check-cfg`. And `feature` is refused
+(E0757), because a feature is declared in `axle.toml` and sema cannot check
+that the name exists; a feature-gated file goes through a `[port]` whose `when`
+names it instead.
 
 ## The same facts, as a value
 
@@ -405,3 +424,11 @@ on every build.
   feature / dependency edges the workspace rules read
 - [`../../../crates/6-tools/axle_project/README.md`](../../../crates/6-tools/axle_project/README.md)
   — the crate's own module map
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `feature = …` as a predicate on `@target` | Refused with E0757. Sema has no view of the manifest's declared features. | Sema's `target_filter`, once the manifest feature set is passed to it. |
+| Negation, `any` / `all` and nesting in `when` and `@target` | Not supported by design: every predicate must stay a rectangle so that coverage is decidable. | Would need a new coverage algorithm before any extension. |
+| An error when a portable file names a port-private module | Not enforced by the compiler. A library that wants this rule enforces it on itself. | A `check_*` gate in the library, not in `axle_project`. |

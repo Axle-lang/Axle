@@ -1,5 +1,11 @@
 # Crate layout
 
+**What it is.** The map of the Cargo workspace: which crate owns which part
+of the compiler, and which crates may depend on which. **Why it matters.** The
+layering is what keeps codegen from re-deriving sema's decisions and keeps the
+runtime free of compiler code. **How to use it.** Find the crate that owns your
+question in the table, then check the layer rule before adding a dependency.
+
 26 workspace crates organised in 5 layers (L0–L4). Two further crates,
 `axle_fuzz` and `axle_fuzz_kernel`, are kept outside the workspace
 (`exclude` in the root `Cargo.toml`) because they are nightly-only

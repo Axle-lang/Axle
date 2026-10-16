@@ -2,6 +2,8 @@
 
 What a `use` line names, how a path is checked against the library it points
 into, and how a crate hands a name on to its own dependents.
+**What it is.** The rules for `use`, the statement that binds a name in a file. **Why it matters.** A wrong path is caught at the `use` line with a diagnostic that names the fix, not several lines later at a call site. **How to use it.** Import a symbol for a short call site, a module for a busy import block, and use `pub use` only for names a dependent should reach through your crate.
+
 
 ## The shape of a `use`
 
@@ -221,15 +223,28 @@ Everything else is library and needs an import: collections, I/O streams, net,
 regex, time, the concurrency primitives. The prelude is the language's
 vocabulary, not the library's index.
 
-**A file's own function wins over the prelude word.** A top-level
-`fn println(x : i32)` is what a bare `println(21)` calls; the prelude is the
-fallback, not the first answer. An import says which one it means, so
-`use std::io::println as p;` still names the library's. The reserved
-`__`-prefixed spellings are neither — user code naming one is rejected.
+**A prelude name cannot be redeclared at the top level.** A top-level
+`fn println(x : i32)` is refused with **E0003** (`prelude_name_reserved`),
+because a bare call to that word would never reach the declaration. A method
+of a class may carry the same name, since a call written `x.println()` names
+its receiver. The reserved `__`-prefixed spellings are refused as well: user
+code naming one gets a diagnostic that calls it reserved.
 
 Methods on primitive values (`x.sqrt()`, `n.abs()`, `s.toI32()`) need no import
 either — they are part of the type's surface. See
 [`types.md`](types.md#methods-on-primitive-values).
+
+## Diagnostics at a glance
+
+| Form | Meaning | Diagnostic |
+|---|---|---|
+| `use std::io::libc_malloc;` | the symbol is under no such path | E0756 (`import_not_under_path`) |
+| `use std::nowhere;` | no module or symbol exists under that name | E0756 (`import_names_nothing`) |
+| `use std::collections::add;` then `add(x)` | a class method imported as a free function | E0002 (`imported_name_is_method`) |
+| `fn println(x : i32)` at top level | a prelude name cannot be redeclared | E0003 (`prelude_name_reserved`) |
+| `use std::{io::{a::b}}` | a brace group nested more than one level | parse error |
+| `use std.io::println;` | segments are separated by `::`, not `.` | parse error |
+| `use facade::name;` with no `pub use` in `facade` | the dependency does not export it | E0036 / E0028 |
 
 ## See also
 
@@ -239,3 +254,12 @@ either — they are part of the type's surface. See
 - [`types.md`](types.md) — Types
 - [`../errors/codes/types-and-members.md`](../errors/codes/types-and-members.md) — E0756, E0028, E0036
 - [`../sema/pipeline/pre-passes.md`](../sema/pipeline/pre-passes.md) — where a `use` is classified and checked
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Glob import (`use std::*;`) | Not in the grammar: a `use` names what it brings in, and `*` is a parse error. | `parse_use_item` in `crates/1-frontend/axle_parser/src/declarations/use_decl.rs`. |
+| Brace groups nested deeper than one level | Refused by the parser, which asks for the outer segments to be hoisted. | `parse_use_item` in the same file. |
+| Unused import of a name that exists nowhere | Silent: only a use reaches a check. | The `crate::`-rooted check that `register_refusals::stdlib_path_holds` does not yet make. |
+| Re-exporting a module namespace (`pub use crate::math;`) | Re-exports no member: the export table is keyed by bare name. | A namespace key in `CrateExports`, filled by `record_reexports` in `hir_builder/pipeline/front.rs`. |

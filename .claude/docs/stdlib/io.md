@@ -1,11 +1,37 @@
 # `std/io` + `std/io/path`
 
+**What it is.** Byte streams, files and paths. **Why it matters.** The streams are written in Axle over C file calls, so buffering and error paths are visible in one place. **How to use it.** Open a stream, read or write through its methods, and close it.
+
 Class-based byte-stream + file API, all in `std/io`. Streaming only: there
 is **no** whole-file `readAll` / `writeAll` — content is read and written
 through the streams (optionally wrapped by the buffered/text classes), so a
 large file never has to live in memory at once. Every stream satisfies
 `Closeable`; polymorphism is at the trait boundary (`fn f(s : InputStream)`
 accepts any concrete stream).
+
+## Shape of the module
+
+Every stream and file class is `Closeable`, so one `defer` line closes any of them. The two stream traits are the seam: a function that takes `InputStream` or `OutputStream` accepts any concrete stream.
+
+```text
+  trait Closeable
+   ├── trait InputStream   ── FileInputStream · ByteArrayInputStream
+   ├── trait OutputStream  ── FileOutputStream · ByteArrayOutputStream
+   └── class File · BufferedReader · BufferedWriter · PrintWriter · Scanner
+```
+
+```axle
+use std::io::File;
+use std::io::BufferedReader;
+
+fn firstLine(path : string) : string ! IOException, FileNotFoundException {
+    let file : File = new File(path);
+    if (!file.exists()) { return ""; }
+    let reader : BufferedReader = BufferedReader.open(path);
+    defer reader.close();
+    return reader.readLine();
+}
+```
 
 ## What a path is worth
 
@@ -101,8 +127,7 @@ a directory being no file. Whether the thing at the path can be *read* is
 
 `READ = 0`, `WRITE = 1`, `APPEND = 2`. The write-open mode for
 `FileOutputStream` (`File.openWrite` passes `WRITE`, `File.openAppend`
-passes `APPEND`). The first stdlib enum exposed across the module
-boundary — `use std::io::FileOpenMode` resolves it in user code.
+passes `APPEND`). `use std::io::FileOpenMode` resolves it in user code.
 
 ## `class ByteArrayInputStream : InputStream`
 
@@ -177,6 +202,7 @@ without consuming the byte the next read returns. `nextI32` / `nextI64` /
 
 | Method | Signature | Throws |
 |---|---|---|
+| `constructor()` | `()`, binds the stdin handle; takes no argument | — |
 | `nextLine` | `() : string` | `IOException` |
 | `nextI32` / `nextI64` / `nextF64` | `() : i32` / `() : i64` / `() : f64` | `IOException`, `ParseException` |
 | `hasNextLine` | `() : bool` | — |
@@ -189,10 +215,10 @@ These await front-end / runtime work and are intentionally absent:
 - **Async on streams** (`FileInputStream.readAsync` / `FileOutputStream.writeAsync`,
   `Future<…>` via the `Offload` worker). The architecture is settled — async
   lives on the concrete file streams, never on `File` — and no implementation
-  exists: neither the `.axle` methods nor their native shims were ever written.
+  exists: neither the `.axle` methods nor their native shims are written.
   The one open question is marshalling an `i8[]` buffer to an instance
   `extern "C" fn` on a handle class, a shape the network async path (scalars and
-  strings only) has not exercised. Ledger `§89`.
+  strings only) has not exercised.
 - **Polymorphic buffering** (`BufferedInputStream` / `BufferedOutputStream`
   wrapping any `InputStream` / `OutputStream`). Blocked on codegen support for
   `own` / `shared` trait-typed fields, which parse but have no codegen
@@ -220,3 +246,12 @@ desugar via the zero-arg ctor.
 | `writeText(content)` / `appendText(content)` | `(string) : void` | `IOException` |
 | `mkdir` / `mkdirs` / `delete` | `() : void` | `IOException` |
 | `rename(to)` / `copy(to)` | `(string) : void` | `IOException` |
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `readAsync` / `writeAsync` on the concrete file streams | Not implemented. The design puts async on the file streams, not on `File`. | The file stream classes in `axle/io/io.axle` and a native pair for the offload worker. |
+| Marshalling an `i8[]` buffer to an instance `extern "C" fn` on a handle class | Not exercised by any binding; the network async path only carries scalars and strings. | The FFI marshalling layer in `axle_runtime`. |
+| `BufferedInputStream` / `BufferedOutputStream` over any stream | Not implemented. Needs codegen for `own` and `shared` trait-typed fields. | The codegen lowering of trait-typed fields. |
+

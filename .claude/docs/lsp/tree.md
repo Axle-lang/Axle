@@ -1,5 +1,7 @@
 # The language-server crates — module inventory
 
+**What it is.** The module inventory of the language-server crates. **Why it matters.** It shows what the server rebuilds itself and what it borrows from sema. **How to use it.** Read the frontier section first, then the full tree.
+
 Every file of the editor surface — the server itself and the project model it
 resolves against — with its production lines, so the size of each is read
 rather than guessed.
@@ -198,3 +200,12 @@ src/
     mod.rs                                    61
     model.rs                                  96
 ```
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Stdout discipline | Held by review. No rule in `axle_internal_lint` forbids a stdout write from `axle_lsp`. | A rule in `crates/7-dev/axle_internal_lint`, or a watchdog under `tools/watchdogs/`. |
+| Identifier-span choice per handler | A convention of each handler: a handler that reads `expr.span` compiles and paints the whole expression. | An `axle_internal_lint` rule over the span fields the handlers read. |
+| Capability set and matrix agreement | Not tied mechanically: `capabilities.rs` and `capabilities.md` are maintained separately. | A `axle_doccheck` entry that compares the two. |
+| Persistent `workspace/symbol` index | Not built. Only open project units are searched. | `crates/6-tools/axle_lsp/src/workspace_symbols.rs`, with a file index in `axle_project`. |

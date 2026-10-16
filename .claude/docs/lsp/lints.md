@@ -1,52 +1,83 @@
 # Editor lints — `lints.rs`
 
-LSP-side diagnostics the compiler itself does not emit (sema returns
-only hard errors; the `Warning` / `Note` severities are unused there).
-Both lints are computed **only when sema succeeded** — the usage walk
-runs on a well-formed HIR — and findings are filtered to the file being
-published (a multi-file unit only lints the active document).
+**What it is.** Two warnings the editor shows that the compiler itself does not emit: an unused binding and an unnecessary `mut`. **Why it matters.** They are cheap to see while typing and each has a quick fix. **How to use it.** Read the algorithm to see which fact each lint trusts.
+
+The compiler returns only hard errors: every sema diagnostic is an `error`, and the `warning` and `note` severities are not used. The LSP therefore computes these two lints itself, from the HIR, in `crates/6-tools/axle_lsp/src/lints.rs`. They are appended to the published diagnostics for the active file only. In a multi-file unit, sibling files are not linted.
+
+## Request flow
+
+```text
+publishDiagnostics for one file
+        │
+        ▼
+diagnostics::collect_for_source(report, source)
+        │
+        ├─ lex / parse / sema errors        (the compiler's own, all severity ERROR)
+        │
+        └─ if report.analysis is present    (a recovered HIR counts, even with sema errors)
+                 │
+                 ▼
+           lints::collect(hir, source)
+                 │
+                 ├─ skip synthetic functions
+                 ├─ Usage visitor per function body (lambdas included)
+                 └─ one Lint per binding that fails the rule
+```
 
 ## The two lints
 
-| Code | Severity | Trigger |
-|---|---|---|
-| `axle.unused` | `WARNING`, tagged `Unnecessary` (editors grey it out) | A local or parameter never read nor written |
-| `axle.unused-mut` | `HINT` | A `let mut` binding sema proved is never written and never address-taken (`slot_class == Direct`) |
+| Code | Severity | Tag | Trigger |
+|---|---|---|---|
+| `axle.unused` | `WARNING` | `Unnecessary` (editors grey it out) | A local or a parameter that is never read and never written. |
+| `axle.unused-mut` | `HINT` | none | A `let mut` local that sema stamped `SlotClass::Direct`: it is never written and fits in an SSA value. |
 
-The unused-`mut` decision reads sema's stamp — `SlotClass::Direct`
-means the binding needs no addressable slot and is never written, so
-dropping the `mut` is always safe. No fact is re-derived in the LSP.
+The unused-`mut` rule reads one stamp. `SlotClass::Direct` is the sema decision that the binding needs no addressable slot, which holds exactly when the binding is never written and its type fits an SSA value. No fact is re-derived in the LSP.
+
+An immutable `let` is never a candidate for `axle.unused-mut`, because there is no `mut` marker to drop.
 
 ## Algorithm
 
-`collect(hir, source)` walks every user `HirFunction` whose body lives
-in `source`, skipping synthetic functions
-(`naming::is_synthetic_function`). Per function, a `Usage` visitor
-(`HirVisit`) gathers:
+`lints::collect(hir, source)` walks each user `HirFunction` whose span lies in `source`, and skips synthetic constructors and destructors (`naming::is_synthetic_function`). For each function, a `Usage` visitor (an `HirVisit` implementation) gathers:
 
-- `locals` / `params` — ids referenced anywhere in the body,
-  **including the bodies of the lambdas it spawns** (lambdas live on
-  `HirProgram.lambdas`, not inline, so the walk descends into them
-  explicitly);
-- `mut_locals` — ids introduced by a `let mut` declaration (the
-  unused-`mut` candidate set). An immutable `let` is not a candidate:
-  there is no marker to drop.
+- **`locals` and `params`**: the ids read or written anywhere in the body. Assignment targets count as uses, so a binding that is only written is not flagged. The visitor also descends into the bodies of lambdas the function spawns. Lambdas live on `HirProgram.lambdas`, not inline in the expression tree, so the walk must enter them explicitly.
+- **`mut_locals`**: the ids introduced by a `let mut` declaration.
 
-Bindings named `_` / `_foo` and the implicit `self` receiver are
-intentionally allowed to be unused (`skip_name`). The unused message
-suggests the `_` prefix as the silencing idiom.
+Then the lints apply:
+
+```text
+for each param  p:  not in usage.params            → axle.unused
+for each local  l:  not in usage.locals            → axle.unused
+                    else mut_locals ∋ l
+                         and slot_class == Direct  → axle.unused-mut
+```
+
+Two names are exempt from the unused check, through `skip_name`: a binding whose name starts with `_`, and the implicit `self` receiver. The unused message suggests the `_` prefix as the silencing idiom.
 
 ## Wire-up
 
-`diagnostics.rs` appends the lints to the sema diagnostics published
-on every (re)analysis. `code_actions.rs` recognises the stable `code`
-strings and offers quick fixes: delete / prefix-with-`_` for
-`axle.unused`, and a drop-the-`mut` text edit for
-`axle.unused-mut` (the `let` keyword is rewritten over `let mut `).
+`diagnostics.rs` appends the lints to the sema diagnostics on every (re)analysis. `code_actions` recognises the two stable `code` strings (`lints::UNUSED` and `lints::UNUSED_MUT`) and builds these quick fixes:
 
-Tests: `crates/6-tools/axle_lsp/tests/lints.rs`.
+| Diagnostic | Fix | Where |
+|---|---|---|
+| `axle.unused` (local) | **Prefix with `_`**, a zero-width insert at the name. **Remove unused `<name>`**, which deletes the whole `let … ;` statement. | `code_actions/unused.rs` |
+| `axle.unused` (parameter) | **Prefix with `_`** only. | `code_actions/unused.rs` |
+| `axle.unused-mut` | **Drop the `mut`**: the text from `let` up to the name is replaced by `let `. | `code_actions.rs`, `drop_mut_action` |
+
+Removing a parameter would change the function's signature, so no removal is offered for one.
+
+Tests: `crates/6-tools/axle_lsp/tests/lints.rs`, plus `diagnostics_exact.rs` for the wire shape, and `w3_inlay_quickfix.rs` for the quick fixes.
 
 ## See also
 
-- [`capabilities.md`](capabilities.md) — diagnostics + codeAction rows
-- [`../errors/README.md`](../errors/README.md) — why these are not sema warnings
+- [`capabilities.md`](capabilities.md): the diagnostics and codeAction rows.
+- [`../errors/README.md`](../errors/README.md): why these two are not sema warnings.
+- [`identifier-spans.md`](identifier-spans.md): the spans the lints report.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Unused module-level constants and globals | Not linted. `collect` visits only function bodies, so a global's initialiser is out of reach. | A pass over `HirProgram` globals in `lints::collect`. |
+| Removal fix for an unused parameter | Not offered, because it would change the signature. This is a deliberate refusal, not a gap. | Not planned. |
+| Lints when no analysis exists | Not computed, since there is no HIR to walk. Lex and parse failures with no recovered HIR show no lint. | `diagnostics::collect_for_source`, which gates on `report.analysis`. |
+

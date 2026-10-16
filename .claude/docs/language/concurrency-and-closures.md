@@ -2,9 +2,25 @@
 
 The two concurrency backings (`spawn` → a stackful task, `async` → a coroutine state machine) behind one handle type, `Future<T>`; the `Thread` class for a unit of work that owns a platform thread; and the lambda surface, whose capture rules are what tie them together.
 
+**What it is.** The surface for running work concurrently and for anonymous functions. **Why it matters.** Both backings return the same handle type, so one verb (`await`) consumes either, and the capture rules are what keep a closure from outliving the frame it reads. **How to use it.** Use `spawn` or `async fn` for work that can overlap, `Thread` for a unit of work that needs its own OS thread, and a lambda for a short function value.
+
 ## Concurrency
 
-One handle type, two backings; the backing is read at run time, never in the verb:
+One handle type, two backings. The backing is a property of the handle, read at run time, and never a choice in the verb:
+
+```text
+                 Future<T>        one handle type, one consuming verb
+                     │
+        ┌────────────┴─────────────┐
+   spawn f(x)                  async fn f(x)
+   stackful task               coroutine state machine
+   a stack from the carrier    a heap frame, driven by
+   pool, switched into         the awaiting thread's loop
+        │                          │
+        └────────────┬─────────────┘
+                 await t        consumes the handle (one-shot)
+              t.isAlive()       peeks, consumes nothing
+```
 
 ```axle
 // Stackful backing — spawn = a task on a stack out of the carrier's pool
@@ -20,66 +36,73 @@ async fn fetch(x : i32) : i32 {
     return r + 1;
 }
 let f : Future<i32> = fetch(1);       // lazy — registers the machine
-let v : i32 = await f;              // pumps it on this thread
+let v : i32 = await f;                // pumps it on this thread
 ```
+
+Calling an `async fn` allocates the frame and returns at once; the body runs only when something awaits it. A `spawn`ed task is handed to a carrier immediately, whether or not anything awaits it.
 
 | Handle | Consumed by | Peeked by |
 |---|---|---|
 | `Future<T>`, whichever backing minted it | `await t`, `t.timeout(ms)` | `.isAlive()` |
 | `Thread` | `.join()` | `.isAlive()` |
 
-- **Wrong verb.** A `Future<T>` has **no** `.join()`. Pointing either verb at
-  the other handle is **E0719**, and the runtime raises `IllegalStateException`
-  behind it.
-- **One-shot.** E0510 covers a second consumption of a `Future<T>`, by
-  `await f` or `f.timeout(ms)`, both of which drain it; `.isAlive()` does not
-  consume.
-- **Timeout.** `f.timeout(ms)` waits on either backing; on expiry it raises
-  `TimeoutException`, and a spawned task, which nothing can stop from outside,
-  runs on to its end with its outcome released rather than handed to anyone.
-- **What an `async fn` body refuses.** `await` in a loop (E0721) or under
-  `defer` / `synchronized` / a `try` with `finally` or resources (E0722);
-  `async fn main` (E0723); an arena allocation (E0725); no suspension point at
-  all (E0726); and anything that would park the task driving the machine — a
-  `synchronized` block, or a call reaching a function that waits (E0767). The
-  same shapes are legal in an ordinary function, which is what `spawn` runs.
+- **Wrong verb.** A `Future<T>` has **no** `.join()`, and a `Thread` is not awaited. Pointing either verb at the other handle is **E0719**. The runtime raises `IllegalStateException` behind it.
+- **One-shot.** E0510 covers a second consumption of a `Future<T>`, by `await f` or `f.timeout(ms)`. Both drain the handle. `.isAlive()` does not consume.
+- **Timeout.** `f.timeout(ms)` waits on either backing. On expiry it raises `TimeoutException`. A coroutine is cancelled. A spawned task cannot be stopped from outside, so it runs on to its end and its outcome is released rather than handed to anyone.
+- **What an `async fn` body refuses.** The same shapes are legal in an ordinary function, which is what `spawn` runs:
+
+| Code | Refuses, inside an `async fn` body |
+|---|---|
+| E0721 | `await` in a loop. |
+| E0722 | `await` under `defer`, `synchronized`, or a `try` with a `finally` or resources. |
+| E0723 | `async fn main`. |
+| E0725 | An arena allocation. |
+| E0726 | A body with no suspension point. |
+| E0767 | Anything that would park the task driving the machine: entering `synchronized`, or a call that reaches a function that waits. |
 
 ### `Thread`
 
-A `Thread` is launched by `Thread::run(f, args…)` (started at once) or
-`Thread::create(f, args…)` (started by the handle's `run()`).
+A `Thread` is launched by `Thread::run(f, args…)`, which starts it at once, or by `Thread::create(f, args…)`, which the handle's `run()` starts later. The entry is a named function or a static method, never a closure.
 
 `join()` yields nothing, so what the entry returns is never transported:
 
 - released on the worker when the entry hands over a value it made;
 - left to its owner when the entry may return one it was handed.
 
-So a synchronous entry's result type is unrestricted (E0729 does not apply).
-An `async fn` entry's result crosses its coroutine's own handle on the worker,
-so E0729 gates it as for `spawn`.
+So a synchronous entry's result type is unrestricted: E0729 does not apply. An `async fn` entry's result crosses its coroutine's own handle on the worker, so E0729 gates it as it does for `spawn`.
 
-`Thread` here is the stdlib's class, recognised by its identity — a program's
-own class named `Thread` is an ordinary class. See
-[`codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
+`Thread` here is the stdlib's class, recognised by its identity. A program's own class named `Thread` is an ordinary class. See [`codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
 
 ## Closures
 
-`(params) => expr` (or `(params) => { stmts }`) is a first-class function
-value:
+`(params) => expr`, or `(params) => { stmts }`, is a first-class function value:
 
 ```axle
 let add = (x : i32, y : i32) => x + y;   // non-capturing
 let r : i32 = add(2, 3);                 // 5
 ```
 
-A **non-capturing** lambda (reads nothing from its enclosing scope) hoists
-to a plain top-level function — `add` above is exactly a named `fn` in
-disguise, with no closure environment at all.
+Sema classifies each lambda by what it reads from its enclosing scope:
 
-A lambda's parameter list follows the same naming rule as a function's
-(**E0003** on a real duplicate — [§Declarations](declarations.md#function-declarations)):
-`_` may repeat freely, since neither occurrence binds a name the body could
-read, but any other name reused in the same list is a collision.
+```text
+  (params) => body
+        │
+        ├─ reads nothing from the enclosing scope ───► FnValue: a hoisted top-level fn
+        │                                              no environment at all
+        │
+        ├─ reads by-value scalars or Shared<T> ─────► Closure: the hoisted fn plus { code, env }
+        │       ├─ a non-scalar, owning value ──────► E0731
+        │       ├─ writes a captured binding ───────► E0733
+        │       └─ flows into spawn, or lives ──────► E0734
+        │          across an await
+        │
+        └─ captures self, or nests a capturing ─────► E0700
+           closure
+```
+
+A **non-capturing** lambda hoists to a plain top-level function. `add` above is a named `fn` in disguise, with no closure environment.
+
+A lambda's parameter list follows the naming rule of a function's (**E0003** on a real duplicate, see [Declarations](declarations.md#function-declarations)). The discard name `_` may repeat freely, since neither occurrence binds a name the body could read. Any other name reused in the same list is a collision.
 
 A lambda that reads an outer binding **captures** it, by value:
 
@@ -89,18 +112,17 @@ fn make_adder(n : i32) : (i32) => i32 {
 }
 ```
 
-Captures are restricted to **by-value scalars** and `Shared<T>` handles
-(co-owned into the closure's environment, their refcount balanced like any
-other alias). Each restriction below has its own
-diagnostic:
+Captures are restricted to **by-value scalars** and `Shared<T>` handles. A `Shared<T>` is co-owned into the closure's environment, and its refcount is balanced like any other alias. Each restriction has its own diagnostic:
 
 | Rejected shape | Error |
 |---|---|
-| Capturing an owning / non-scalar value by value | E0731 |
-| Writing to a captured binding (captures are by value; the write would not be visible outside the lambda) | E0733 |
-| A capturing closure flowing into `spawn`, or held live across `await` (its environment could outlive the creating frame) | E0734 |
-| An untyped parameter with no inferable type (no expected function-type context) | E0730 |
-| `async (params) => body`, a lambda referencing `self`, or a nested capturing closure | E0700 |
+| Capturing an owning or non-scalar value by value | E0731 |
+| Writing to a captured binding. Captures are by value, so the write would not be visible outside the lambda. | E0733 |
+| A capturing closure flowing into `spawn`, or held live across `await`, where its environment could outlive the creating frame | E0734 |
+| An untyped parameter with no inferable type, because no expected function type supplies one | E0730 |
+| A lambda that references `self`, or a nested capturing closure | E0700 |
+
+> **Unverified:** the language tour and the north-star page also list `async (params) => body` under E0700. The parser sets `is_async: false` on every lambda it builds, so that form is not produced and the row is not checked here. See [Limits](#limits--uncabled).
 
 ## See also
 
@@ -109,3 +131,10 @@ diagnostic:
 - [`types.md`](types.md) — Types
 - [`classes-and-structs.md`](classes-and-structs.md) — Classes and structs
 - [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `async (params) => body` lambda | Not produced by the parser. `expressions/lambda.rs` sets `is_async: false` on every lambda, so the form is unreachable and the E0700 row for it has no producer. | `crates/1-frontend/axle_parser/src/expressions/lambda.rs`, and the `lambda_not_implemented` diagnostic (E0700) in `crates/2-sema/axle_sema/src/error/msg/unsupported.rs`. |
+| Captures by reference or by move | Not built. Only by-value scalars and `Shared<T>` are captured. | Would need an escape analysis for the environment; see the captures note in `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda.rs`. |

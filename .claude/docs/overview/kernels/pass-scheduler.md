@@ -34,14 +34,14 @@ scheduler:
 | `requires` | labels that must be available before this row runs |
 | `provides` | labels this row makes available beyond its own |
 | `forbids` | labels that must **not** have run yet — a negative precondition |
-| `gate` | whether this row runs in this configuration |
+| `gate` | whether this row runs: a predicate over the context and the sink so far |
 | `pass` | the body, built from one of four adapters |
 | `on_ran` | publishes what the pass produced, so the fact is set by the row rather than by a statement someone can forget |
 
 ## The three tiers
 
-`PassTier` is the axis the two ordering rules are stated over. A table that names
-no tier reads as entirely mandatory, which is what an unclassified table is.
+`PassTier` is the axis the two ordering rules are stated over. The field has no
+default, so every row states a tier.
 
 | Tier | Permitted | Meaning |
 |---|---|---|
@@ -68,7 +68,7 @@ The tier is structural because the adapter constrains the body's signature.
 | `VerifyPass` | `&U`, `&S` | no | a check — cannot rewrite, by type |
 | `StampPass` | `&mut U` | no (empty by construction) | a pass that derives facts and writes them onto the unit; reports `Changed::No`, which invalidates exactly as much as `Yes` would |
 | `RewritePass` | `&mut U` | **yes** | a pass that rewrites and must say what that destroys |
-| `FnPass` | `&mut U`, `&S`, `Inv` | yes | both derives and rewrites, or has something to report |
+| `FnPass` | `&mut U`, `&mut S` | yes | both derives and rewrites, or has something to report |
 
 `StampPass` reporting `Changed::No` is not a white lie: `Changed::Yes` means
 "apply my declared invalidation", not "did I touch anything". A stamping pass
@@ -77,8 +77,9 @@ rather than a claim.
 
 ## Refusal, not panic
 
-`Pipeline::try_new` is the sole constructor and returns `Result<_, OrderError>`,
-rejected in **every** build profile rather than behind a `debug_assert!`. The
+`Pipeline::try_new` is the sole constructor and returns `Result<_, KernelError>`,
+which carries the table's `OrderError` through its `From` impl. The refusal holds
+in **every** build profile rather than behind a `debug_assert!`. The
 five refusals:
 
 | `OrderError` | Rejected because |
@@ -95,7 +96,7 @@ the internal diagnostic `SemanticError::pass_schedule_invalid` through
 
 ## Observation
 
-`PassObserver<U>` sits on the run loop and reports, per row, whether it ran, was
+The `PassObserver<U>` trait sits on the run loop and reports, per row, whether it ran, was
 gated out, or ran and left every decision field as it found it. The kernel stays
 language-agnostic because it never inspects `U` — the caller supplies the
 fingerprint. See
@@ -117,6 +118,13 @@ fingerprint. See
   longer has.** The driver invalidates on `Yes` and only on `Yes`, so an
   unconditional `Yes` costs every fact on every run, and a `No` on a rewrite is a
   miscompile.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Cross-phase `requires` across the four sema tables (`alloc_routing` after `uninit_alloc`, `trip_count` after `auto_vectorize`, `realloc_idiom` after `drop_insertion`) | Stated in row comments only. `whole_order` checks the concatenated specs, but these three edges are not `requires` entries. | One table in which the barriers between the four become rows, so the rows can name each other. |
+| Ten driver statements outside every table | Not ordered by `check_order`. `tools/watchdogs/check_pass_is_scheduled.sh` stops an eleventh from joining them. | Rows in one of the four schedule tables. |
 
 ## See also
 

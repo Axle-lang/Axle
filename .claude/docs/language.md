@@ -67,3 +67,14 @@ This page is the index. Each area below is its own page under
 - [`errors/catalogue.md`](errors/catalogue.md) — the `E0xxx` catalogue
 - [`simd/`](simd/) + [`gpu/`](gpu/) — low-level features
 - [`runtime/lang.md`](runtime/lang.md) — the pre-loaded root types (`Object`, `Exception`, `Closeable`)
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `where` clause and the `where T: … { … }` method group | Parser rejects it (`ERR_WHERE_CLAUSES_UNIMPLEMENTED`). The `when` block is the shipped form. | Sema bounds beside the `<T: A + B>` check (E0601). |
+| `extension`, `open`, `wraps`, `extends`, `implements`, `interface`, `this` | Not keywords: they lex as plain identifiers. | Lexer keyword table, then the parser. |
+| Postfix `!` capture into a `Result`-like value | Rejected by the parser with a signposted message. No `Result<T, E>` or `Option<T>` type is synthesised. | Parser postfix expressions, then a carrier type in sema. |
+| `async (params) => body` lambda | Rejected with E0700. | Async lowering, which needs the closure capture of an `async` block. |
+
+`north-star.md` lists the same items with their status and the reason each is blocked.

@@ -1,22 +1,21 @@
 # Parsed but not implemented
 
-Surface the parser accepts and sema rejects with a specific code (E0700-E0709). Each entry is a reserved shape, not a bug — the diagnostic names the shape and the gap.
+**What it is.** The surface the parser accepts and sema rejects with a specific code (E0700, E0701 and E0705 on this page). **Why it matters.** A program that uses one of these shapes fails at sema with a span, so the reader can match the diagnostic to its cause. **How to read it.** Each entry is a reserved shape, not a bug: the diagnostic names the shape and the gap.
 
 ## Parsed but not implemented
 
 Several constructs parse and type-check, then sema rejects them with a
-spanned error because codegen has no lowering for them yet:
+spanned error because codegen has no lowering for them:
 
 | Construct | Example | Error |
 |---|---|---|
-| `async (params) => body` lambda, `self`-referencing or nested-capturing lambda | — | E0700 |
+| Lambda referencing `self`, or a lambda nested in a capturing lambda | `(x : i32) => self.n + x` | E0700 |
 | `async { … }` expression block | `let f = async { compute() };` | E0701 |
-| Nested type declaration (`class` / `struct` in a fn body) | — | E0705 |
+| Nested type declaration (`class`, `struct`, `enum`, `trait`, `exception` or a type alias in a fn body) | — | E0705 |
 
-Non-async lambdas ship (see §Closures); an `async { … }` expression
-*block* (unlike `async fn`, which is shipped) needs the same closure
-capture as an `async` lambda, so both stay E0700/E0701-gated. See
-[`../../roadmap/README.md`](../../roadmap/README.md).
+Non-async lambdas ship (see [`concurrency-and-closures.md`](concurrency-and-closures.md)).
+An `async { … }` expression block, unlike `async fn`, needs the same closure
+capture as an `async` lambda, so both stay gated by E0700 and E0701.
 
 ## See also
 
@@ -26,3 +25,12 @@ capture as an `async` lambda, so both stay E0700/E0701-gated. See
 - [`types.md`](types.md) — Types
 - [`classes-and-structs.md`](classes-and-structs.md) — Classes and structs
 - [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `async (params) => body` lambda | Not produced by the parser: every lambda it builds is non-async, so the form has no producer. Sema still has an async-lambda path. | `crates/1-frontend/axle_parser/src/expressions/lambda.rs`, and the async path of `hir_builder/expr/ctrl/lambda.rs`. |
+| `async { … }` expression block | Rejected with E0701. | The same capture as the async lambda above. |
+| Nested `class` / `struct` / `enum` / `trait` in a function body | Rejected with E0705. Only a nested `fn` is lifted. | Sema's nested-item lifting, in `hir_builder/stmt/mod.rs`. |
+| `spawn` of a native function, of a stdlib handle-class method, of `new` on a handle class, or of a non-call target | Rejected with E0710, E0711, E0712 and E0713. | The spawn thunk in codegen's concurrency lowerers, which builds one shape of call. |

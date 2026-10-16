@@ -1,22 +1,53 @@
 # LSP — completion
 
-`completion/` dispatches `textDocument/completion` based on the
-**syntactic context** at the cursor. `context::detect_context`
-classifies the cursor from a lightweight rope scan, then each context
-is served by a focused submodule. Each context returns only the items
-that fit it — member access never proposes statement keywords, a
-type position never proposes `let`, and so on.
+**What it is.** The list of suggestions the editor shows while the user types. **Why it matters.** The suggestion set depends on the syntax at the cursor, so member access never offers statement keywords and a type position never offers `let`. **How to use it.** Find the cursor's case in the [context table](#contexts); the row names the producer that answers it.
+
+The handler lives in `crates/6-tools/axle_lsp/src/completion/`. It classifies the cursor first, then delegates to one focused submodule per context. Each submodule returns only the items that fit its position.
+
+## Request flow
+
+```text
+textDocument/completion (uri, line, character)
+        │
+        ▼
+completion::items(doc, pos, snippets)
+        │
+        ├─ context::detect_context(rope, pos)   rope scan, no re-lex, no re-parse
+        │        │
+        │        ▼
+        │   CompletionContext
+        │        │
+        ▼        ▼
+   match ───────────────────────────────────────────────┐
+        │                                               │
+        ├─ AfterDot    → members::member_items          │ current_analysis
+        ├─ AfterScope  → members::scoped_items          │ (offset-sensitive)
+        ├─ InImport    → import::import_items           │
+        ├─ AfterColon  → scope::type_position_items     │ names_analysis
+        ├─ AfterNew    → scope::new_position_items      │ (current or last-good)
+        ├─ AfterAt     → doc_tags::at_items             │
+        ├─ BareIdent   → scope::bare_items              │
+        └─ InString / InComment → []                    │
+```
 
 ## Module decomposition
 
 | Module | Serves |
 |---|---|
-| `mod.rs` | The dispatch (`items`), ranking (`rank::{LOCAL, USER, SNIPPET, KEYWORD, STDLIB}` — a leading digit on `sort_text` groups items), label dedup, doc markup, and the two **analysis selectors**: `names_analysis` (current **or last-good** — names stay valid across a broken edit) and `current_analysis` (current only — required for offset-sensitive queries). |
-| `context.rs` | `detect_context` — the rope scan that classifies the cursor. |
-| `members.rs` | `member_items` (`receiver.\|`) + `scoped_items` (`Namespace::\|`). |
-| `import.rs` | `import_items` — `use a::b::\|` stdlib paths **and local project modules** (via `axle_project`); stdlib leaf exports drill down `SYMBOL_PREFIX_DEPTH = 2` segments. |
-| `scope.rs` | `bare_items` / `type_position_items` / `new_position_items` — keywords, snippets, in-scope locals/params (via the enclosing function at the cursor), user symbols, the stdlib surface (with auto-import `additionalTextEdits` for stdlib types not yet `use`d). |
+| `mod.rs` | The dispatch (`items`), the ordering enum `CompletionRank`, label dedup, doc markup, and the two **analysis selectors**: `names_analysis` (current **or** last-good, so names stay valid across a broken edit) and `current_analysis` (current only, required for offset-sensitive queries). |
+| `context.rs` | `detect_context`, the rope scan that classifies the cursor. |
+| `members.rs` | `member_items` (`receiver.\|`) and `scoped_items` (`Namespace::\|`). |
+| `import.rs` | `import_items`: `use a::b::\|` stdlib paths and local project modules (through `axle_project`). |
+| `scope.rs` | `bare_items`, `type_position_items`, `new_position_items`: keywords, snippets, in-scope locals and parameters, user symbols, and the stdlib surface with auto-import edits. |
+| `snippets.rs` | The snippet table served by `bare_items` only. |
 | `type_ref.rs` | Rendering of the pre-sema stdlib `HirTypeRef` surface. |
+
+### The analysis selectors
+
+The two selectors encode the policy that the table above depends on:
+
+- **Name-level** producers (scope, import, type and `new` positions) read `names_analysis`. A name still resolves after a broken edit because the last good analysis answers.
+- **Offset-sensitive** producers (member access, in-scope locals) read `current_analysis` only. A byte offset taken from a stale analysis would resolve the wrong receiver, so these return `[]` while the file does not compile.
 
 ## Trigger characters
 
@@ -26,123 +57,114 @@ Declared in `capabilities.rs`:
 trigger_characters: Some(vec![".".into(), ":".into()])
 ```
 
-`.` fires member completion. `:` fires twice during `::` typing —
-once on each colon — and the context detector recognises the
-combined `::` from the rope, dispatching to scoped-path or import
-completion as appropriate.
+- `.` fires member completion.
+- `:` fires once per colon of `::`. The context detector recognises the combined `::` from the rope and dispatches to scoped-path or import completion.
 
 ## Contexts
 
 | Variant | Trigger | Producer |
 |---|---|---|
-| `AfterDot { receiver_end }` | `<expr>.` | `member_items` — walks the receiver type for fields + methods (with inheritance through `base` + `traits`); primitive `string` and numeric receivers get the `axle_hir::primitive_methods` tables |
-| `AfterScope { namespace_text }` | `<Ident>::` | `scoped_items` — enum variants (user enum), or stdlib-class method names |
-| `InImport { segments }` | line starts with `use ` | `import_items` — child modules at the typed prefix, then exports at the leaf level |
-| `AfterColon` | preceded by `:` (not `::`) | `type_position_items` — primitives + user types + stdlib types only; no statement keywords |
-| `AfterNew` | preceded by the word `new` | `new_position_items` — user + stdlib classes only |
-| `BareIdent { prefix }` | none of the above | `bare_items` — keywords + snippet templates + user symbols + stdlib prelude |
-| `InString` | inside a `"…"` literal on the line | `[]` (no completion) |
-| `InComment` | line contains `//` before the cursor | `[]` (no completion) |
+| `AfterDot { receiver_end }` | `<expr>.` | `member_items`: fields and methods of the receiver type, with inheritance through `base` and `traits`. A `string` or numeric receiver also gets its primitive-method rows. |
+| `AfterScope { namespace_text }` | `<Ident>::` | `scoped_items`: enum variants of a user enum, or the method names of a stdlib class. |
+| `InImport { segments }` | line starts with `use ` | `import_items`: child modules at the typed prefix, then exports at the leaf level. |
+| `AfterColon` | `:` not preceded by `:` | `type_position_items`: primitives, user types, stdlib types and classes. |
+| `AfterNew` | the word `new` before the cursor | `new_position_items`: user classes and exceptions, and stdlib classes. |
+| `AfterAt` | `@` before the cursor | `doc_tags::at_items`: doc-comment tags and annotation names. Fires inside `///` comments as well as in code. |
+| `BareIdent { prefix }` | none of the above | `bare_items`: keywords, snippet templates, user symbols, the stdlib prelude. |
+| `InString` | inside an open `"…"` on the line | `[]` (no completion). |
+| `InComment` | a `//` line comment before the cursor | `[]` (no completion). |
+
+`detect_context` checks in this order: string, then `@`, then line comment, then `use`, then `::`, then `.`, then `new`, then `:`. The order matters: a string suppresses an `@` inside it, and an `@` tag still completes inside a `///` doc comment.
 
 ## Receiver type resolution (AfterDot)
 
-`member_items` requires the type of the receiver expression. The
-handler walks the cached HIR with `ExprByEndFinder { target_end:
-receiver_end, source: …}`, picking the deepest `HirExpr` whose
-`span.end() == receiver_end`. The expression's `ty` field then
-drives the producer:
+`member_items` needs the type of the receiver expression. It walks the cached HIR with `ExprByEndFinder` and keeps the deepest `HirExpr` whose span ends at `receiver_end`. The expression's `ty` then drives the producer:
 
-- `User(TypeId)` → resolve `hir.types[id]`, dispatch on the variant
-  (`Class` returns fields + methods + inherited members up the
-  `base` chain and through each `trait`, capped at depth 8 to
-  avoid cyclic graphs; `Struct` returns fields; `Trait` returns
-  methods + inherited trait methods; `Enum` returns empty —
-  variants are reached through `Enum::Variant`, not `e.Variant`).
-- `String` → the `axle_hir::primitive_methods::STRING_METHODS` table —
-  the same SSOT sema dispatches against in
-  `expr/dispatch/calls/intrinsics/primitives.rs`, so what completes and what
-  type-checks cannot drift.
-- `HeapOwned`, `HeapShared`, `Borrow`, `Nullable` → unwrap and
-  recurse on the inner type.
-- Numeric scalars and `bool` (`i32` / `i64` / `f64` / `bool`) →
-  `NUMERIC_METHODS` filtered to that exact receiver type — the whole
-  numeric method surface (`sqrt` / `abs` / `min` / `isNaN` / `toHex` /
-  `toString` / …), not just `toString()`. The filter is exact-equality
-  on the receiver, matching sema's own keying, so `i32` never offers
-  an `f64` row.
+| Receiver type | Producer |
+|---|---|
+| `User(TypeId)` | Dispatch on `hir.types[id]`. `Class` and `Exception` return fields and methods, plus inherited members through `base` and each `trait`, walking at most `limits::MAX_INHERITANCE_DEPTH` (64) steps. `Struct` returns its fields. `Trait` returns its methods and inherited trait methods. `Enum` returns nothing: variants are reached as `Enum::Variant`, not `e.Variant`. |
+| `String` | `axle_hir::primitive_methods::STRING_METHODS`, the same table sema dispatches against. |
+| `HeapOwned`, `HeapShared`, `Borrow`, `Nullable` | Unwrap and recurse on the inner type. |
+| `i32`, `i64`, `f64`, `bool` | `NUMERIC_METHODS` filtered by **exact** receiver equality, so `i32` never offers an `f64` row. |
 
-If the receiver expression isn't found (typical when the file is
-mid-edit and sema is failing), the handler returns `[]` rather than
-guess. The known-limitation here is documented under "Status".
+Built-in properties such as `arr.length` and `string.length` come from `axle_hir::builtin_properties`, the table sema resolves member access against.
+
+If the receiver is not found (typically while the file is mid-edit and sema fails), the handler returns `[]` rather than guessing.
 
 ## Import completion (InImport)
 
-The stdlib metadata stores module paths with `/` separators
-(`"std/io"`, `"std/core/bits"`); the source-language `use` syntax
-uses `::` separators (`use std::io::File;`). The handler
-translates between them in `import_items`.
+Stdlib metadata keys modules with `/` separators (`"std/io"`, `"std/core/bits"`). The source `use` syntax uses `::` (`use std::io::File;`). `import_items` translates between them.
 
-Given typed `segments = ["std", "core"]` (after `use std::core::|`):
+For a typed `segments = ["std", "core"]` (after `use std::core::|`):
 
-1. Walk every `module` in `stdlib().modules`.
-2. If `module.path == "std/core"` exactly → list each export
-   (`module.hir.functions`, `module.hir.types`, `module.hir.classes`)
-   as a terminal completion item.
-3. If `module.path` starts with `"std/core/"` → take the next path
-   segment after the prefix and propose it as a `MODULE` item
-   (deduplicated across modules under the same parent).
+1. Walk every module in `stdlib().modules`.
+2. A module whose path is exactly `std/core` lists its exports (functions, types, classes) as terminal items.
+3. A module whose path starts with `std/core/` contributes its next path segment as a `MODULE` item, deduplicated across siblings.
 
-Exports are proposed once at least `SYMBOL_PREFIX_DEPTH = 2` segments
-are typed, so `use std::|` lists modules only and `use std::core::|`
-starts mixing in the leaf symbols. `use crate::…::|` lists **local
-project modules**, resolved through the document's `axle_project`
-model.
+Leaf exports appear only once at least `SYMBOL_PREFIX_DEPTH = 2` segments are typed. So `use std::|` lists modules only, and `use std::core::|` starts mixing in symbols. `use crate::…::|` lists the local project modules of the document's `axle_project` model.
 
 ## Snippets
 
-`bare_items` ships snippet templates with placeholders for the
-common shapes (`fn`, `class`, `struct`, `for`, `if`, `match`,
-`let`), plus the annotated shapes (`main`, `slit`, `try`,
-`defer`, `spawn`, `extern`, …). The VS Code extension contributes
-no snippets of its own: it renders the server's set and filters it
-client-side on the `axle.completion.snippets` setting.
+`bare_items` serves a table of snippet templates, each with tab-stop placeholders (`${1:name}`) and a description. The table covers the common shapes (`main`, `mainv`, `fn`, `class`, `trait`, `let`, `if`, `while`, `for`, `match`, `try`, `throw`, `defer`, `spawn`, `awaitall`, `synchronized`, `extern`, `struct`, `slit`, and more).
+
+Snippets appear only in `BareIdent` context, so they never pollute member, scoped, import or type positions.
+
+The VS Code extension contributes no snippets of its own. It renders the server's set and filters it client-side on the `axle.completion.snippets` setting. See [`vscode-extension.md`](vscode-extension.md).
 
 ## Keyword filtering by context
 
-`bare_items` returns the full keyword list. The other producers
-return zero keywords — member access, scoped paths, imports, type
-positions, and `new` positions never want statement / declaration
-keywords mixed in. `AfterColon` returns primitives only (`i32`,
-`string`, …) under `CompletionItemKind::KEYWORD` so the editor
-treats them visually as keywords without inviting `let` / `if`.
+Each producer returns only what its position can take:
+
+| Context | Keywords returned |
+|---|---|
+| `BareIdent` | The full keyword list, plus snippets. |
+| `AfterDot`, `AfterScope`, `InImport`, `AfterNew` | None. |
+| `AfterColon` | Primitives and `void`, under `CompletionItemKind::KEYWORD`, so the editor draws them as keywords. No statement keywords. |
+
+## Ordering
+
+Each item's `sort_text` begins with the digit of its `CompletionRank`. The client sorts lexically, so the lower digit comes first:
+
+| Rank | Digit | Items |
+|---|---|---|
+| `Local` | 1 | In-scope locals and parameters. |
+| `User` | 2 | User functions, types, and stdlib import entries. |
+| `Snippet` | 4 | Snippet templates. |
+| `Keyword` | 5 | Keywords. |
+| `Stdlib` | 7 | The stdlib prelude. |
+
+The discriminants are the single source of this order. A unit test asserts they strictly increase.
 
 ## Synthetic symbol filtering
 
-Compiler-synthesised functions (`Class::__ctor`, `Class::__dtor`)
-must never appear in completion lists. The handler filters via
-`axle_hir::naming::is_synthetic_function(&f.name)`. Stdlib class
-methods exposed as mangled `Class.method` free functions are
-filtered out of `BareIdent` so they only show up through `.`
-completion on a typed receiver.
+Compiler-synthesised functions (`Class::__ctor`, `Class::__dtor`) never appear in completion lists. The handler filters them with `axle_hir::naming::is_synthetic_function`, which tests the terminal suffix.
+
+Mangled class methods (names containing the LLVM separator) are hidden from bare identifier completion. They surface only through `.` completion on a typed receiver. Internal `__`-prefixed FFI symbols are hidden from member completion for the same reason.
+
+## Auto-import on accept
+
+A stdlib type or free function that is neither prelude-visible nor already imported carries an `additionalTextEdits` entry. Accepting it inserts a `use` line at the top of the file. The detail line says `(auto-import)`. The same helper serves bare, type and `new` positions, so every context imports a symbol the same way.
+
+## Lazy documentation
+
+The initial list ships a compact `data` descriptor per stdlib item, not its Markdown. `completionItem/resolve` (`completion::resolve`) re-derives the documentation for the one item the user highlights. A missing or unknown descriptor returns the item unchanged, and a panic in the lookup falls back to the item as received.
 
 ## Status
 
-Implemented for the contexts above. The **name-level** producers
-(scope / import) fall back to `last_good_analysis` via
-`names_analysis`, so identifier completion survives a broken edit;
-the **offset-sensitive** producers (member access, in-scope locals)
-require `current_analysis` and return `[]` while the file doesn't
-compile — byte offsets from a stale analysis would resolve the wrong
-receiver. Stdlib items carry Markdown `documentation` from the
-embedded metadata (`doc_markup`); the initial list ships a compact
-`data` descriptor per item and the stdlib doc text is fetched lazily
-in `completionItem/resolve` (`completion::resolve`), so a large
-prelude doesn't pay the doc-render cost up front. Pending:
+Every context in the table is implemented. Two points constrain them:
 
-- **Built-in array methods** aren't in the member-items producer.
+- Name-level producers survive a broken edit through `names_analysis`.
+- Offset-sensitive producers return `[]` while the file does not compile, as described in [the selectors](#the-analysis-selectors).
 
 ## See also
 
-- `crates/6-tools/axle_lsp/src/completion/` — implementation
-- [`semantic-tokens.md`](semantic-tokens.md) — sibling handler with
-  the same span-resolution philosophy
+- `crates/6-tools/axle_lsp/src/completion/`: implementation.
+- [`semantic-tokens.md`](semantic-tokens.md): sibling handler with the same span-resolution philosophy.
+- [`vscode-extension.md`](vscode-extension.md): the client-side snippet filter.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Built-in array methods | Not in the member-items producer. Only the built-in properties (`arr.length`) are offered. | `members::items_for_type`, next to the `builtin_properties` call. |
+

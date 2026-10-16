@@ -2,6 +2,8 @@
 
 Every type the user surface offers, how each is spelled, and which are value types versus reference types.
 
+**What it is.** The catalogue of types a program can write. **Why it matters.** Each type is either a *value* (copied on assignment, stored inline) or a *reference* (shared by address, released once), and the rules for conversion, nullability and arrays follow from that split. **How to read it.** Find the spelling in the sections below, then the rule that governs it.
+
 ## Types
 
 ### Primitives
@@ -13,7 +15,9 @@ Every type the user surface offers, how each is spelled, and which are value typ
 The unsigned four are the same widths read without a sign bit, and the whole of
 their difference is which instruction an operation on them selects: `udiv` over
 `sdiv`, `lshr` over `ashr`, an unsigned comparison over a signed one, `zext`
-over `sext`. Array lengths and indices remain `i64`; there is no `usize`.
+over `sext`. Array lengths and indices remain `i64`; there is no `usize`, and a
+name no table resolves (such as `usize`) is refused as an undefined type
+(**E0014**).
 
 **Signed and unsigned do not mix implicitly.** `a + b`, `a < b`, `a & b` with
 one of each is [E0037](../errors/codes/types-and-members.md), and a cast on one
@@ -241,7 +245,7 @@ confined".
     by position — the names it uses are the author's, not the type's. A list
     that does not cover the tuple is `E0755`; a non-tuple initialiser is
     `E0754`.
-- `a..b` / `a..=b` — ranges (gated as first-class type)
+- `a..b` / `a..=b` — ranges, used as the iterable of `for … of` (see [expressions](expressions-and-control-flow.md))
 - `Future<T>` — a claim on a value in the shared handle space: `spawn` mints a
   stackful one, calling an `async fn` mints a coroutine-backed one. Consumed
   with `await`, probed with `.isAlive()`.
@@ -267,7 +271,7 @@ confined".
   site (E0601).
 
 ### SIMD (PARTIAL)
-- `f32x4`, `f32x8`, `i32x4`, etc. — see [`simd/`](../simd/)
+- Vector types are written `<elem>x<lanes>`, for example `f32x4`, `f32x8` or `i32x4`. The total width, lane bits times lanes, must be 64, 128, 256 or 512 bits, so `f32x3` is not a type. The type family, its builtins and the auto-vectorise rewrite are in [`simd/`](../simd/).
 
 ### Type aliases
 - `type Name = Target;` declares a named alias. Shipped end-to-end:
@@ -275,9 +279,30 @@ confined".
   `HirTypeDef::Alias { target }` with `Target` resolved at sema time, so
   the alias name is usable in type annotations.
 - It is **not a transparent typedef**: the alias gets its own `TypeId`
-  and codegen materialises it as a single-field struct wrapping the
-  target's layout (rather than substituting the target outright). Treat
+  and is a distinct type rather than a substitution for its target. Treat
   it as a documented convenience name, not a zero-cost synonym.
+  **Unverified:** that codegen materialises the alias as a single-field
+  struct wrapping the target's layout. The sema side (`HirTypeDef::Alias`)
+  is confirmed; the codegen half was not reached by any search.
+
+## Diagnostics at a glance
+
+| Form | Meaning | Diagnostic |
+|---|---|---|
+| `let x : u8 = 300;` | a literal outside the slot's range | E0001 |
+| `let x : i8 = 100 + 100;` | a constant expression past its slot | E0001 |
+| `a + b` with `i32` and `u32` | signed and unsigned in one operation | E0037 |
+| `-x` on an unsigned value | unary minus on an unsigned type | E0038 |
+| `300 as i8` | a narrowing no value of the width can hold | E0001 |
+| `let n : i32 = 3.14;` | an implicit float to int conversion | E0001 |
+| `x / 0` with a literal zero | division by a literal zero | E0019 |
+| `narrowChecked<i8>(x)` where `x` is provably 300 | a trap that always fires | E0001 |
+| dereferencing a `ptr<T>` outside `unsafe` | a raw-pointer operation | E0707 |
+| `s.depth` on a tuple typed `(w: i32, h: i32)` | a name the type does not carry | E0016 |
+| `let (a, b) = t;` where `t` has three elements | the name list does not cover the tuple | E0755 |
+| `let (a, b) = 5;` | a non-tuple initialiser | E0754 |
+| `struct S { s : string }` as the `T` of `T \| null` | a value type that owns a resource | E0001 |
+| `let u : usize = 1;` | a name no table resolves | E0014 |
 
 ## See also
 
@@ -287,3 +312,13 @@ confined".
 - [`classes-and-structs.md`](classes-and-structs.md) — Classes and structs
 - [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`
 - [`enums-and-matching.md`](enums-and-matching.md) — Enums and pattern matching
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Methods on `i8` and `i16` receivers | Not offered: a receiver admits methods only when a row in the primitive table names it, and neither width has a row. | The rows of `NUMERIC_METHODS` in `crates/0-base/axle_hir/src/tables/primitive_methods.rs`. |
+| `abs` on an unsigned width | Not offered by design: an unsigned value has no magnitude, so the call is `method not found` (E0015). | None: the absence is the answer. |
+| Codegen layout of a type alias as a single-field struct | **Unverified**: the sema side (`HirTypeDef::Alias`) is confirmed, the codegen layout was not reached. | The alias lowering in codegen, if the statement proves false. |
+| Lane counts the parser accepts for each vector element type | **Unverified**: the width gate (64, 128, 256 or 512 bits) is confirmed, the full set of accepted counts is on the [`simd/`](../simd/) pages. | `parse_simd_vec_name` in `crates/2-sema/axle_sema/src/hir_builder/types/names.rs`. |
+

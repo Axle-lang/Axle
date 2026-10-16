@@ -1,5 +1,7 @@
 # The stdlib crates — module inventory
 
+**What it is.** The module inventory of the stdlib crates. **Why it matters.** It shows which files hold Axle source, which hold the native shims, and how they pair. **How to use it.** Read the frontier section first, then the full tree.
+
 Every file of the stdlib — its Rust half and the proc-macro crate that carries
 the FFI attribute it shares with the runtime — with its line count, production
 lines in Rust and raw lines in the `.axle` surface, so the size of the surface
@@ -53,8 +55,8 @@ otherwise be a pair of `#[cfg]` blocks. Everything above a syscall that is compu
 bytes — parsing, formatting, buffering, framing, argument assembly, error
 mapping — is `.axle`. `crates/5-stdlib/axle_stdlib/axle/io/io.axle` is the
 worked example: the stream classes, buffering and error paths over
-`@link(symbol = …)` bindings to `fopen` / `fread` / `fwrite`, with no native
-pair.
+the `fileOpen` seam (`axle_rt_file_open`) and the libc `fread` / `fwrite` bindings
+in `ffi/libc/fs.axle`, with no native pair.
 
 **And the choice is a link-time consequence, not taste.** A native compiles into
 `axle_stdlib`'s **object**; an `.axle` module compiles into its **bitcode**. A
@@ -86,6 +88,8 @@ The build also refuses a **handle class** that declares a fallible constructor
 (`constructor(...) ! E`): a handle class's constructor is its native `_new`
 shim, and the call graph trusts that edge to raise nothing, so the exception
 would cross every `new C(...)` without a poll.
+
+> **Unverified:** that the build refuses this shape. The sema test on record covers the taint a throwing shim puts on its allocating caller, not the refusal.
 
 ## The staleness guard
 
@@ -124,6 +128,8 @@ matching `.axle` declaration is not rejected — the reverse direction is noisie
 wired. An orphan shim therefore compiles, is scanned, and is never noticed.
 `crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs` counts the exports against a
 floor, which catches a collapse but not an extra.
+
+> **Unverified:** the floor that `ffi_symbols.rs` applies to the export count. The test on record checks the mangled names in `stdlib.bc`.
 
 ## Full tree
 
@@ -302,3 +308,9 @@ src/
   error.rs                                    24
   lib.rs                                      75
 ```
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Reverse coherence: a `#[axle_native]` Rust function with no `.axle` declaration | Not rejected. The reverse direction is noisy because compiler-internal functions such as `__string_concat` share the namespace. | The cross-check in `build_modules/native_scan.rs`, filtered by the internal-name list. |

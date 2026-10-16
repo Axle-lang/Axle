@@ -1,7 +1,15 @@
 # Control-flow graphs and the dominance oracle
 
-`axle_sema_kernel::graph` — the directed-graph mechanism a flow-sensitive
-analysis runs over. Pure graph algorithm over caller-minted node ids: no Axle
+**What it is.** The directed-graph mechanism a flow-sensitive analysis runs
+over, in `axle_sema_kernel::graph`.
+
+**Why it matters.** A reachability or dominance answer is only as sound as the
+edges behind it, so the edges are built once, in one place, and never written
+by hand.
+
+**How to use it.** Describe a construct's shape to `StructuredBuilder` and read
+the finished `BuiltCfg`; the oracles (`DomTree`, `PostDomTree`, `LoopForest`)
+are asked of that graph. Pure graph algorithm over caller-minted node ids: no Axle
 type appears, so it stays L0 (R-09, `check_l0_purity.sh`).
 
 | Module | Answers |
@@ -66,8 +74,8 @@ rather than a missing wire:
   settles speculation by non-trappability (`load_hoist::contains_trapping_load`)
   rather than by body membership; `loop_invariant_divisor` is a *performance*
   gate, where a wrong verdict cannot make the program wrong; `bounds_redundancy`
-  pins its index variable as never written anywhere in the function, which makes
-  iteration moot; and `loop_bounds_hoist` now asks `PostDomTree`.
+  rejects an affine index variable the loop body writes; and `loop_bounds_hoist`
+  asks `PostDomTree`.
 
 Wiring them would be decoration, and a decoration inside a safety engine is
 worse than a gap: it offers a guarantee nobody exercises. Both stay in place,
@@ -77,3 +85,10 @@ tested, until a reader arrives with their question.
 
 - [`dataflow.md`](dataflow.md) — the fixpoint engines that consume a `BuiltCfg`
 - [`../../sema/analyses/value-range/bounds-dom.md`](../../sema/analyses/value-range/bounds-dom.md) — the region-grained dominance `DomFrontier` would coarsen
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `DomFrontier` (φ placement, fact-stops-holding frontier) | Built and tested in `crates/2-sema/axle_sema_kernel/src/graph/dominance/frontier.rs`; no reader in `axle_sema` or `axle_codegen`. | A consumer whose question is block-grained; the region-grained reading stays in `bounds_dom`. |
+| `LoopForest` (loop bodies, `irreducible_edges`) | Built and tested in `crates/2-sema/axle_sema_kernel/src/graph/dominance/loops.rs`; no reader in `axle_sema` or `axle_codegen`. | An analysis that needs a loop body as a block set rather than as the HIR sub-tree. |

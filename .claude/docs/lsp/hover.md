@@ -1,65 +1,94 @@
 # Hover — `hover.rs` + `render.rs` + `memory.rs`
 
-`textDocument/hover` resolves the cursor in two steps and assembles a
-markdown payload from up to three blocks: the type/signature render,
-an optional documentation block, and an optional memory-behaviour
-block.
+**What it is.** The tooltip shown when the cursor rests on a name or an operator. **Why it matters.** The type shown is the one sema decided, rendered by one function, so hover cannot disagree with a diagnostic. **How to use it.** Read the resolution order, then the three blocks that make up the payload.
+
+`textDocument/hover` is handled by `hover::hover_at` in `crates/6-tools/axle_lsp/src/hover.rs`. It resolves the cursor in order and assembles one Markdown payload from up to three blocks:
+
+1. the **signature** block: the type or signature, rendered once by `render.rs`;
+2. the **documentation** block: the user or stdlib doc comment of what the cursor names, when one exists;
+3. the **memory** block: how the compiler treats a local or parameter, when the cursor is on one.
+
+## Request flow
+
+```text
+textDocument/hover (uri, position)
+        │
+        ▼
+doc.current_analysis()            current report only, never last-good
+        │
+        ▼
+position → byte offset
+        │
+        ├─ 0. operator under cursor?  (??, as, .., >>>, …) ──► construct doc, done
+        │
+        ├─ 1. span_index.smallest_enclosing(offset) → HirNodeId
+        │        └─ goto::find_expr_with_fn → HirExpr + enclosing HirFunction
+        │             signature block + doc block + memory block (locals/params)
+        │
+        └─ 2. no expression → hover_declaration(offset)
+                 ├─ parameter or local declaration span
+                 ├─ type declaration head (class / struct / enum / …)
+                 └─ field or enum-variant name
+        │
+        ▼
+Hover { contents: Markup(markdown), range: None }
+```
 
 ## Resolution — expression first, declaration second
 
-1. **Expression under the cursor** — the cursor offset maps to a
-   `HirNodeId` via `SpanIndex::smallest_enclosing`, then
-   `goto::find_expr_with_fn` locates the matching `HirExpr` and its
-   enclosing `HirFunction`. Only expressions carry node ids
-   (statements don't — see [`identifier-spans.md`](identifier-spans.md));
-   for a well-formed file the enclosing expression always reaches the
-   cursor.
-2. **Declaration identifier** — a binding / type *name* carries no
-   expression node, so when step 1 misses, `hover_declaration`
-   resolves by declaration span (the `name_span` / `type_def_span`
-   contract). This is what makes hover work on `let x|` and on the
-   class name in `class Foo`.
+1. **Operator under the cursor.** `hover_keyword::resolve` checks whether the cursor sits on an operator token. If so, the operator's construct documentation is the whole answer: punctuation has no useful value hover, and the operands already show their types.
+2. **Expression under the cursor.** The offset maps to a `HirNodeId` through `SpanIndex::smallest_enclosing`. `goto::find_expr_with_fn` then returns the matching `HirExpr` and its enclosing `HirFunction`. Only expressions carry node ids; statements do not (see [`identifier-spans.md`](identifier-spans.md)). For a well-formed file the enclosing expression always reaches the cursor.
+3. **Declaration.** A binding, a type name or a member name has no expression node, so when step 2 finds nothing, `hover_declaration` matches the offset against the declaration spans sema stamps:
+   - a parameter or a local, scoped to its function (this is what makes `let x|` hover work);
+   - a type declaration head, which covers the name token even though the stamped span starts at the keyword (so `class Foo` works on `Foo`);
+   - a field or enum-variant name, through `hover_member`.
 
-Hover reads only the **current** report (never `last_good_analysis`):
-a positional answer against stale bytes would point at the wrong code.
+Hover reads only the **current** report, through `Document::current_analysis`. A positional answer computed against last-good bytes would point at the wrong code, so while no current analysis exists the handler returns no result.
 
 ## Type rendering — one SSOT
 
-Every user-facing type spelling (hover, signature help, inlay hints,
-document outline, completion details) routes through `render.rs`,
-which is a thin entry point onto `axle_sema::pretty::pretty_type` —
-the same renderer sema uses for its error messages, so the LSP and
-compiler diagnostics can never spell a type differently (`Point*`,
-`Array<T>`, `null` are spelled once). `render::param_labels` skips the
-synthetic `self` receiver stamped at `params[0]` of methods/ctors so
-signature labels line up with what the user types.
+Every user-facing type spelling (hover, signature help, inlay hints, document outline, completion details) goes through `render.rs`. That module is a thin entry point onto `axle_sema::pretty` (`pretty_type_named` when generic parameter names are known), the same renderer sema uses for its error messages. The LSP and the compiler's diagnostics therefore spell `Point*`, `Array<T>` and `null` identically.
+
+`render::param_labels` skips the synthetic `self` receiver that sema stamps at `params[0]` of methods and constructors. The signature labels then match the arguments the user types.
 
 ## Documentation block
 
-The declaration the expression refers to is doc-resolved in order:
-**user doc-comment** in this document (the cached per-edit
-`DocComments` scan — see [`doc-comments.md`](doc-comments.md)), then
-**stdlib doc** from the embedded metadata (including the mangled-name
-match for stdlib methods).
+The declaration the cursor refers to is documented from the first source that has text:
+
+| Order | Source | Function |
+|---|---|---|
+| 1 | Doc comment in the open document, from the cached per-edit scan | `user_doc` (see [`doc-comments.md`](doc-comments.md)) |
+| 2 | Stdlib metadata, including the mangled-name match for stdlib methods | `stdlib_doc` |
+| 3 | The type the value evaluates to, when it is a user type | `user_type_doc` |
+| 4 | The type the value evaluates to, from imported metadata | `type_doc` |
+
+A call to a runtime builtin such as `Console::println` has no stdlib `FunctionId`. Its doc is recovered by the builtin's bare name, so the hover shows `println` with the Console doc.
 
 ## Memory-behaviour block — `memory.rs`
 
-For a local or parameter, `memory::describe` renders how the compiler
-treats the binding — every fact read off sema's stamps, nothing
-re-derived:
+For a **local** or a **parameter**, `memory::describe` renders a block headed **Memory behaviour**. Every fact is read off sema's stamps. Nothing is re-derived:
 
-- **storage tier** (`HirType::type_tier`): stack / arena / owned heap
-  / shared-refcounted / borrow;
-- **parameter ownership contract** (`&` borrow / `mut` / `own`);
-- **reassignment** — a precise write-target walk over the enclosing
-  function (including spawned lambda bodies);
-- **slot** (`slot_class`): kept in a register (`Direct`) or
-  materialised as an addressable slot.
+| Line | Source | Values |
+|---|---|---|
+| Ownership | the parameter's `OwnershipKind` (parameters only) | borrowed (`&`), mutable borrow (`mut`), owned (`own`) |
+| Storage | the type's storage tier | stack, arena, owned heap, shared-refcounted, borrow |
+| Mutation | a write-target walk over the enclosing function, including spawned lambda bodies | reassigned, or never reassigned |
+| Slot | the `slot_class` stamp | kept in a register (`Direct`), or addressable (`Alloca`) |
+
+The storage line reads the type. The memory block describes the binding; it does not decide anything for codegen.
 
 Tests: `crates/6-tools/axle_lsp/tests/hover_memory.rs`.
 
 ## See also
 
-- [`doc-comments.md`](doc-comments.md) — where the doc text comes from
-- [`../memory/README.md`](../memory/README.md) — the model the block summarises
-- [`capabilities.md`](capabilities.md) — handler matrix
+- [`doc-comments.md`](doc-comments.md): where the user doc text comes from.
+- [`identifier-spans.md`](identifier-spans.md): the span contract that the expression step relies on.
+- [`../memory/README.md`](../memory/README.md): the model the memory block summarises.
+- [`capabilities.md`](capabilities.md): handler matrix.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Memory block for fields, temporaries and other expressions | Not rendered. `memory::describe` returns nothing for any kind other than `Local` and `Param`. | The match in `memory::describe` in `crates/6-tools/axle_lsp/src/memory.rs`. |
+

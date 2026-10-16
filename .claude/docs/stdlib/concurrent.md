@@ -1,12 +1,39 @@
 # `std/concurrent`
 
+**What it is.** The class-based threading toolbox: locks, channels, atomic counters, latches, semaphores and the waiting verbs. **Why it matters.** A waiting verb parks the calling **task** rather than blocking the thread, so other work on the same carrier keeps running. **How to use it.** Pick the class for the shape of your sharing, then read the `@wait(parks)` note on each verb you call.
+
+```axle
+use std::concurrent::AtomicI32;
+
+fn tally() : void {
+    let hits : AtomicI32 = new AtomicI32(0);
+    hits.incrementAndGet();
+    let seen : i32 = hits.get();
+}
+```
+
 > This module is the **class-based** threading toolbox (locks, channels,
-> atomics, latches). The two **language-level** concurrency worlds — the
+> atomics, latches). The two **language-level** concurrency worlds (the
 > `spawn` stackful-task world and the `async fn` coroutine world, both
-> minting the one handle type `Future<T>` — are built-ins, not stdlib classes;
-> they are documented below
-> and in [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)
-> + [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
+> minting the one handle type `Future<T>`) are built-ins, not stdlib classes.
+> They are documented below and in [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)
+> and [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
+
+## How a class reaches the runtime
+
+Every class here is **handle-backed**. It carries one field, `handle : i64`, which is the address of a boxed Rust value widened to `i64`, with `0` for none. `Thread` is the exception: its handle is a key in the task table of the thread that started it. A method call passes the handle as `self` to the native binding named `__axle_stdlib_concurrent_<Class>_<method>`.
+
+```text
+  axle:    lock.lock()
+              │  handle : i64  (address of the boxed Rust value)
+              ▼
+  native:  __axle_stdlib_concurrent_ReentrantLock_lock(handle)
+              │  parks the calling task while the lock is held elsewhere
+              ▼
+  runtime: axle_runtime::wait::TaskLock
+```
+
+The atomic classes are the exception to the native hop: they are lowered in place (see the atomic section below).
 
 ## The two built-in concurrency worlds
 
@@ -17,59 +44,35 @@
 | `Thread::run(f, args…)` | `Thread` | `t.join()`, `t.isAlive()` | OS thread (`axle_thread_*`) |
 | `Thread::create(f, args…)` | `Thread`, unstarted | `t.run()` starts it, then `t.join()`, `t.isAlive()` | OS thread (`axle_thread_create`, started by `start_created_thread`) |
 
-- `async fn f(…) : T` bodies are lowered to coroutine state machines;
-  calling one runs nothing until awaited. An `async fn` must contain at
-  least one suspension point (`await`, `.timeout`) — else **E0726**.
-- `Async::sleep(ms) : Future<void>` — the loop's base awaitable (a timer).
-  The only declared member of `class Async` in `concurrent.axle`;
-  `Async::all` is a compiler intrinsic with no declared signature (see
-  [`../concurrency/join-all.md`](../concurrency/join-all.md), "`Async::all`
-  is a compiler intrinsic, not a native").
-  `Async` is a class under the surface convention
-  ([`surface-convention.md`](surface-convention.md)) because it carries a
-  stream: the per-thread event loop whose registered futures every call
-  advances. A call demonstrably reaching that one loop is what the class
-  buys.
-- `await f1; await f2; …` advances **all** in-flight futures registered on
-  this thread (Promise.all semantics fall out for free — a thousand sleepers
-  of the same duration finish in the time of one, on a single thread).
-- `Async::all(futures)` / `await all futures` joins a `Future<T>[]` into
-  one storable `Future<T[]>`; wait-for-all, and the first exception **by
-  array index** wins.
-- **One error channel — exceptions.** A `throw` in an `async fn`
-  re-raises at the awaiting site, and a bare `try`/`catch` (no `finally`)
-  around an `await` catches it *inside* the async body — the NodeJS
-  model (see `../sema/transforms/async-exceptions.md`).
-- `t.timeout(ms)` — resolved → its value; expired → cancel the future
-  and `throw TimeoutException`, caught by the same `try`/`catch` as any
-  other async throw (the single error channel, no value-on-expiry form).
-  It waits on either backing. On expiry:
+- `async fn f(…) : T` bodies are lowered to coroutine state machines.
+  Calling one runs nothing until it is awaited. An `async fn` must contain at
+  least one suspension point (`await`, `.timeout`), or the compiler reports **E0726**.
+- `Async::sleep(ms) : Future<void>` is the event loop's base awaitable, a timer. `Async::all` is a compiler intrinsic with no declared signature (see [`../concurrency/join-all.md`](../concurrency/join-all.md), "`Async::all` is a compiler intrinsic, not a native"). `Async` is a class under the [surface convention](surface-convention.md), because it carries a stream: the per-thread event loop whose registered futures every call advances.
+- `await f1; await f2; …` advances **all** in-flight futures registered on this thread. Promise.all semantics fall out of that. A thousand sleepers of the same duration finish in the time of one, on a single thread.
+- `Async::all(futures)` or `await all futures` joins a `Future<T>[]` into one storable `Future<T[]>`. It waits for all of them, and the first exception **by array index** wins.
+- **One error channel: exceptions.** A `throw` in an `async fn` re-raises at the awaiting site. A bare `try` / `catch` (no `finally`) around an `await` catches it *inside* the async body, the NodeJS model (see `../sema/transforms/async-exceptions.md`).
+- `t.timeout(ms)` resolves to the value when the future finishes in time. On expiry it cancels the future and throws `TimeoutException`, which the same `try` / `catch` catches as any other async throw. It waits on either backing. On expiry:
   - a coroutine is cancelled;
-  - a `spawn`-minted task, which owns a stack and may hold a lock, cannot be
-    stopped from outside, so the handle is given up instead — the task runs on
-    to its end and its outcome is released rather than handed to anyone.
-- Structural gates, all scoped to an `async fn` **body**: **E0721**
-  await-in-loop, **E0722** await-in-`defer` / `synchronized` /
-  `try`-with-`finally` (a bare `try`/`catch` is
-  **allowed**; a `try (r : T = …)` resource's close is a `defer`),
-  **E0723** async `main`, **E0725** arena-in-async, and
-  **E0767** for anything that would park the task driving the machine with
-  the machine's frame on its stack — a `synchronized` block, or a call that
-  reaches a `@wait(parks)` native or a body that waits. The same shapes are
-  legal in an ordinary function.
-- The two worlds compose: `spawn` may target an `async fn` (the worker
-  drives it on its own loop), and an `async fn` may `spawn` a `Future<T>` and
-  `await` it across a suspension. E0724 is retired.
-- IO is awaitable: `Socket.connectAsync/readAsync/writeAsync`,
-  `ServerSocket.acceptAsync`, `dnsResolveAsync` (see net.md). HTTP is not
-  among them: `HttpClient::getAsync/postAsync` are written in Axle and
-  `spawn` the exchange, so they answer a `Future<string>` you `await`.
-  File IO has no async verbs — `readFileAsync`/`writeFileAsync` are not
-  implemented.
+  - a `spawn`ed task owns a stack and may hold a lock, so it cannot be stopped from outside. The handle is given up instead: the task runs on to its end, and its outcome is released rather than handed to anyone.
+- **Structural gates**, all scoped to an `async fn` **body**:
+
+  | Code | Refuses |
+  |---|---|
+  | **E0721** | `await` inside a loop |
+  | **E0722** | `await` inside a `defer`, a `synchronized` block, or a `try` with a `finally`. A bare `try` / `catch` is allowed, and a `try (r : T = …)` resource's close is a `defer` |
+  | **E0723** | an `async main` |
+  | **E0725** | an arena inside an `async fn` |
+  | **E0767** | anything that would park the task driving the machine while the machine's frame is on the stack: a `synchronized` block, or a call that reaches a `@wait(parks)` native or a body that waits |
+
+  The same shapes are legal in an ordinary function.
+- The two worlds compose. `spawn` may target an `async fn` (the worker drives it on its own loop), and an `async fn` may `spawn` a `Future<T>` and `await` it across a suspension.
+- IO is awaitable: `Socket.connectAsync` / `readAsync` / `writeAsync`, `ServerSocket.acceptAsync` and `dnsResolveAsync` (see [`net.md`](net.md)). `HttpClient::getAsync` and `postAsync` are written in Axle and `spawn` the exchange, so they answer a `Future<string>` that you `await`. File IO has no async verbs (see the Limits table).
 
 ## Traits
 
 ### `trait Condition`
+
+A wait-and-notify contract: a task parks in `waitFor` until another task signals.
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -77,7 +80,11 @@
 | `waitForMillis(millis)` | `(i64) : void` | `InterruptedException` |
 | `signal` / `signalAll` | `() : void` | — |
 
+No class in the stdlib opts into `Condition` yet (see Limits).
+
 ### `trait Channel : Closeable`
+
+A message queue carrying `i32` values. `send` and `receive` wait. `trySend` and `tryReceive` never do.
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -87,132 +94,111 @@
 | `tryReceive` | `() : i32` | — |
 | `close` | `() : void` | `IOException` |
 
-A `send` or `receive` on a closed channel raises `InterruptedException`, the
-class both verbs declare: the wait was ended by the channel rather than
-satisfied.
+A `send` or `receive` on a closed channel raises `InterruptedException`, the class both verbs declare. The wait ended because the channel closed, not because it was satisfied.
 
-**"Blocking" means the task, not the thread.** Both classes are carried by the
-kernel channel ([`../runtime/modules/concurrency.md`](../runtime/modules/concurrency.md)):
+**"Blocking" means the task, not the thread.** Both channel classes are carried by the kernel channel (see [`../runtime/modules/concurrency.md`](../runtime/modules/concurrency.md)):
 
-- a `send` that finds a bounded channel full and a `receive` that finds an
-  empty one suspend the **task** that made them and hand its carrier back to
-  the loop, so the other tasks that carrier runs keep running while one waits;
-- a frame with no task on it — the top of `main`, or a thread a native
-  created — drives that loop instead, which is what `await` does from the same
-  frame.
+- a `send` that finds a bounded channel full, and a `receive` that finds an empty one, suspend the **task** that made them and hand its carrier back to the loop. The other tasks that carrier runs keep running while one waits;
+- a frame with no task on it (the top of `main`, or a thread a native created) drives that loop instead, which is what `await` does from the same frame.
 
-**`close()` ends both waits.** It is the end of stream a parked `receive` waits
-for, and it is also what releases a `send` parked on space no receive will ever
-make. The class closes its kernel when the last handle to it drops.
+**`close()` ends both waits.** It is the end of stream that a parked `receive` waits for. It also releases a `send` parked on space that no receive will ever make. The class closes its kernel when the last handle to it drops.
 
-**Which verbs are `@wait(parks)`.** An unbounded channel's `send` never waits,
-so it is the one verb here not declared `@wait(parks)`. Every other waiting
-verb is, which is what makes an `async fn` calling one E0767.
+**Which verbs are `@wait(parks)`.** An unbounded channel's `send` never waits, so it is the one verb here not declared `@wait(parks)`. Every other waiting verb is declared so, which is what makes an `async fn` that calls one fail with E0767.
 
-**The `try` verbs flatten the answer.** `trySend` answers `false` for a full
-channel and for a closed one alike, and `tryReceive` answers `0` for both
-"nothing yet" and "nothing ever". A caller that needs the distinction asks
-`receive`, which raises on the closed one.
+**The `try` verbs flatten the answer.** `trySend` answers `false` for a full channel and for a closed one alike. `tryReceive` answers `0` for both "nothing yet" and "nothing ever". A caller that needs the distinction calls `receive`, which raises on the closed one.
 
 ## Classes
 
+### `class Async`
+
+The static facade of the async world. It holds no handle.
+
+| Member | Signature | Notes |
+|---|---|---|
+| `sleep(ms)` | `(i64) : Future<void>` | a timer on the event loop; `await` parks the coroutine, not the thread |
+
+`Async::all` is not declared here; it is the intrinsic described above.
+
 ### `class Thread`
 
-`Thread::run(f, args…)` and `Thread::create(f, args…)` are compiler intrinsics
-with no declared signature; the class declares the three instance verbs. The
-entry is a named function or static method, not a closure.
+`Thread::run(f, args…)` and `Thread::create(f, args…)` are compiler intrinsics with no declared signature. The class declares the three instance verbs. The entry is a named function or static method, not a closure.
 
 | Method | Signature | Throws |
 |---|---|---|
-| `run` | `() : void` — starts a thread `Thread::create` prepared | `IllegalStateException` (a second `run()`, or a handle that names no created thread) |
-| `join` | `() : void` — `@wait(parks)`; re-raises whatever the body threw, as if thrown at the `join` | `IllegalStateException` (a second `join`, a `join` before `run()`, a handle that names no thread); the body's own class is not declared |
-| `isAlive` | `() : bool` — never blocks | — |
+| `run` | `() : void`, starts a thread that `Thread::create` prepared | `IllegalStateException`: a second `run()`, or a handle that names no created thread |
+| `join` | `() : void`, `@wait(parks)`; re-raises whatever the body threw, as if thrown at the `join` | `IllegalStateException`: a second `join`, a `join` before `run()`, or a handle that names no thread. The body's own exception class is not declared |
+| `isAlive` | `() : bool`, never blocks | — |
 
-A `Thread` is one-shot and never cancelled: dropping the handle detaches the
-thread, whose work still happens.
+A `Thread` is one-shot and never cancelled. Dropping the handle detaches the thread, whose work still happens. Only the ability to wait for it is lost.
 
 ### `class ReentrantLock`
 
 One `axle_runtime::wait::TaskLock` per handle.
 
-- **Explicit pairs, no RAII.** The Axle ABI exposes `lock()` / `unlock()` as
-  independent operations with no guard held across the FFI boundary, which is
-  why the lock is a raw one over nothing rather than a guard over a value — a
-  guard cannot survive the return from the call that took it.
-- **The owner is the task** that locked it (a plain frame's thread outside any
-  task), so a sibling task on the same carrier waits like any contender, and a
-  contended `lock()` parks the task rather than the carrier.
-- **Reentrant.** The owner may `lock()` repeatedly and must `unlock()` a
-  matching number of times.
-- **A stray `unlock()` is refused, not obeyed.** Obeying would release a lock
-  the caller never took and hand a contender a hold the real owner still
-  believes it has. The refusal raises `IllegalStateException`, which `unlock`
-  declares, so a caller cannot mistake it for a release.
+- **Explicit pairs, no RAII.** The Axle ABI exposes `lock()` and `unlock()` as independent operations. No guard is held across the FFI boundary, because a guard cannot survive the return from the call that took it.
+- **The owner is the task** that locked it (a plain frame's thread, outside any task). A sibling task on the same carrier waits like any contender, and a contended `lock()` parks the task rather than the carrier.
+- **Reentrant.** The owner may `lock()` repeatedly, and must `unlock()` a matching number of times.
+- **A stray `unlock()` is refused, not obeyed.** Obeying it would release a lock the caller never took, and hand a contender a hold the real owner still believes it has. The refusal raises `IllegalStateException`, which `unlock` declares.
 - `isLocked()` reads the live lock state.
-- `lock()` is declared `@wait(parks)`, so an `async fn` calling it is E0767.
 
 | Method | Signature | Throws |
 |---|---|---|
-| `lock` | `() : void` | — |
+| `lock` | `() : void`, `@wait(parks)` | — |
 | `unlock` | `() : void` | `IllegalStateException` |
 | `tryLock` / `isLocked` | `() : bool` | — |
 
-**A parked waiter outlives its owner's release.** The lock, latch, read/write
-lock and semaphore classes register an `Arc` of their kernel primitive. A
-waiting verb first tries on a borrow of it — a free lock, an open latch, a
-permit left — and only a call that has to wait takes a share and parks on it
-(`take_or_wait` in `crates/5-stdlib/axle_stdlib/native/concurrent/waiting.rs`), never on a reference into the handle
-table: the program may release the handle while a task waits, and the share
-keeps the primitive alive until that wait ends. The channels do the same with
-their kernel. A handle released *before* the waiting call reaches it is not
-covered: the handle is the registration's address, and nothing tells a freed
-one from a live one.
+```axle
+use std::concurrent::ReentrantLock;
 
-**A release closes the primitive.** `__release` closes the kernel primitive
-before it drops the registration's share, as the channels do: with the owner
-gone, nothing would ever satisfy a wait still parked on it. The wait ends
-`Closed` — unless its condition already held — and the verbs declaring
-`InterruptedException` (`waitFor`, `waitForWithTimeout`, `acquire`) raise it;
-`lock`, `readLock` and `writeLock` declare nothing and return without the hold.
+fn guarded(lock : ReentrantLock) : void {
+    lock.lock();
+    // critical section
+    lock.unlock();
+}
+```
 
-**A null handle raises only what the verb declares.** `CountDownLatch.waitFor`
-/ `waitForWithTimeout`, `Semaphore.acquire` and the channels' `send` /
-`receive` raise `InterruptedException`, their declared class. `lock`,
-`readLock`, `writeLock` and `countDown` declare nothing and raise nothing; the
-paired `unlock` / `readUnlock` / `writeUnlock` reports the handle as
-`IllegalStateException`. A raise of an undeclared class has no poll after the
-call to reach and would surface at an unrelated one.
+**A parked waiter outlives its owner's release.** The lock, latch, read/write lock and semaphore classes register an `Arc` of their kernel primitive. A waiting verb first tries on a borrow of it: a free lock, an open latch, a permit left. Only a call that has to wait takes a share and parks on it (`take_or_wait` in `crates/5-stdlib/axle_stdlib/native/concurrent/waiting.rs`). It never parks on a reference into the handle table. The program may release the handle while a task waits, and the share keeps the primitive alive until that wait ends. The channels do the same with their kernel. A handle released *before* the waiting call reaches it is not covered: the handle is the registration's address, and nothing tells a freed one from a live one.
+
+**A release closes the primitive.** `__release` closes the kernel primitive before it drops the registration's share, as the channels do. With the owner gone, nothing would ever satisfy a wait still parked on it. The wait ends `Closed`, unless its condition already held. The verbs that declare `InterruptedException` (`waitFor`, `waitForWithTimeout`, `acquire`) raise it. `lock`, `readLock` and `writeLock` declare nothing, and return without the hold.
+
+**A null handle raises only what the verb declares.** `CountDownLatch.waitFor` and `waitForWithTimeout`, `Semaphore.acquire`, and the channels' `send` and `receive` raise `InterruptedException`, their declared class. `lock`, `readLock`, `writeLock` and `countDown` declare nothing and raise nothing. The paired `unlock`, `readUnlock` and `writeUnlock` report the handle as `IllegalStateException`. A raise of an undeclared class has no poll after the call to reach, so it would surface at an unrelated call.
 
 ### `class UnboundedChannel : Channel`
+
+A queue with no capacity bound. `send` never waits, because it never meets a full queue.
 
 | Method | Signature | Throws |
 |---|---|---|
 | `send(value)` | `(i32) : void` | `InterruptedException` |
-| `receive` | `() : i32` | `InterruptedException` |
+| `receive` | `() : i32`, `@wait(parks)` | `InterruptedException` |
 | `trySend(value)` | `(i32) : bool` | — |
 | `tryReceive` | `() : i32` | — |
 | `close` | `() : void` | `IOException` |
 
 ### `class BoundedChannel : Channel`
 
+A queue holding at most `capacity` values. A `send` into a full queue parks the producer, which is the back-pressure. A capacity below one is read as one, because a channel that buffers nothing would need a sender and a receiver to meet inside one call.
+
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor(capacity)` | `(i32)` | — |
-| `send(value)` | `(i32) : void` | `InterruptedException` |
-| `receive` | `() : i32` | `InterruptedException` |
+| `send(value)` | `(i32) : void`, `@wait(parks)` | `InterruptedException` |
+| `receive` | `() : i32`, `@wait(parks)` | `InterruptedException` |
 | `trySend(value)` | `(i32) : bool` | — |
 | `tryReceive` | `() : i32` | — |
 | `close` | `() : void` | `IOException` |
 
-The three atomic classes are lowered in place: a method call is the hardware
-instruction on the cell behind the handle, not a call into the native shim (sema
-stamps `atomic_lowering`, codegen reads it). The native functions stay — the
-constructor and the release still use them — and their wrappers are
-`repr(transparent)` over the std atomic so the cell is exactly its integer. A
-default-constructed object (handle `0`) answers `0` / `false`, and a store does
-nothing, on both paths.
+### Atomic cells
+
+`AtomicI32`, `AtomicI64` and `AtomicBoolean` each hold their value in a boxed cell. Their common methods are **lowered in place**: `get`, `set`, the counter steps, `compareAndSet` and `swap` become one hardware atomic on the cell's address. Sema stamps `atomic_lowering` on the native stub of each of those methods, and codegen reads the stamp. The ordered `getAcquire`, `setRelease` and `compareAndSetAcqRel` variants are not in that stamp's list, so they go through the native call.
+
+The native constructor and release still use the native functions, and their wrappers are `repr(transparent)` over the standard atomic, so the cell is exactly its integer.
+
+> **Unverified:** a default-constructed object (handle `0`) answers `0` or `false`, and a store does nothing, on both paths. The `axle/concurrent/concurrent.axle` surface documents no such behaviour.
 
 ### `class AtomicI32`
+
+A 32-bit counter. A reader and a writer on different threads observe one indivisible transition.
 
 | Method | Signature |
 |---|---|
@@ -222,9 +208,14 @@ nothing, on both paths.
 | `incrementAndGet` / `decrementAndGet` | `() : i32` |
 | `addAndGet(delta)` | `(i32) : i32` |
 | `compareAndSet(expected, update)` | `(i32, i32) : bool` |
-| `swap(newValue)` | `(i32) : i32` |
+| `swap(newValue)` | `(i32) : i32`, returns the value it replaced |
+| `getAcquire` | `() : i32`, acquire ordering |
+| `setRelease(newValue)` | `(i32) : void`, release ordering |
+| `compareAndSetAcqRel(expected, update)` | `(i32, i32) : bool`, acquire-release ordering |
 
 ### `class AtomicI64`
+
+The 64-bit counter, with the same methods as `AtomicI32`, over `i64`.
 
 | Method | Signature |
 |---|---|
@@ -234,9 +225,14 @@ nothing, on both paths.
 | `incrementAndGet` / `decrementAndGet` | `() : i64` |
 | `addAndGet(delta)` | `(i64) : i64` |
 | `compareAndSet(expected, update)` | `(i64, i64) : bool` |
-| `swap(newValue)` | `(i64) : i64` |
+| `swap(newValue)` | `(i64) : i64`, returns the value it replaced |
+| `getAcquire` | `() : i64`, acquire ordering |
+| `setRelease(newValue)` | `(i64) : void`, release ordering |
+| `compareAndSetAcqRel(expected, update)` | `(i64, i64) : bool`, acquire-release ordering |
 
 ### `class AtomicBoolean`
+
+A flag with atomic load, store and compare-and-swap.
 
 | Method | Signature |
 |---|---|
@@ -244,48 +240,52 @@ nothing, on both paths.
 | `get` | `() : bool` |
 | `set(newValue)` | `(bool) : void` |
 | `compareAndSet(expected, update)` | `(bool, bool) : bool` |
+| `getAcquire` | `() : bool`, acquire ordering |
+| `setRelease(newValue)` | `(bool) : void`, release ordering |
+| `compareAndSetAcqRel(expected, update)` | `(bool, bool) : bool`, acquire-release ordering |
 
 ### `class CountDownLatch`
+
+A single-shot barrier. It starts at a count, `countDown()` lowers it, and waiters are released when it reaches zero.
 
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor(count)` | `(i32)` | — |
 | `countDown` | `() : void` | — |
-| `waitFor` | `() : void` | `InterruptedException` |
-| `waitForWithTimeout(millis)` | `(i64) : bool` | `InterruptedException` |
+| `waitFor` | `() : void`, `@wait(parks)` | `InterruptedException` |
+| `waitForWithTimeout(millis)` | `(i64) : bool`, `@wait(parks)`; `false` on timeout | `InterruptedException` |
 | `getCount` | `() : i32` | — |
 
 ### `class ReadWriteLock`
 
+Readers share the lock, and the writer holds it exclusively. A reader that arrives while a writer waits queues behind it. A contended acquire parks the task. Each hold is recorded against the task that took it, so `readUnlock` releases one of the caller's own read holds and is refused when it has none. It never spends another reader's hold.
+
 | Method | Signature | Throws |
 |---|---|---|
-| `readLock` / `writeLock` | `() : void` | — |
-| `readUnlock` / `writeUnlock` | `() : void` | `IllegalStateException` — raised on a release the caller does not hold |
+| `readLock` / `writeLock` | `() : void`, `@wait(parks)` | — |
+| `readUnlock` / `writeUnlock` | `() : void` | `IllegalStateException`, when the caller does not hold the lock |
 | `tryReadLock` / `tryWriteLock` | `() : bool` | — |
 
-One `axle_runtime::wait::TaskRwLock` per handle. Every hold is recorded against
-the task that took it (a plain frame's thread outside any task), so
-`readUnlock` releases one of the caller's own read holds and is refused when it
-has none — it never spends another reader's hold. Writer-preferring: a reader
-arriving while a writer waits queues behind it, except a caller that already
-holds a read lock, which the writer is waiting on.
+A caller that already holds a read lock takes another at once.
 
 ### `class Semaphore`
+
+A counting permit pool. `acquire` waits while no permit is free.
 
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor(permits)` | `(i32)` | — |
-| `acquire` | `() : void` | `InterruptedException` |
+| `acquire` | `() : void`, `@wait(parks)` | `InterruptedException` |
 | `tryAcquire` | `() : bool` | — |
 | `release` | `() : void` | — |
-| `availablePermits` | `() : i32` | — |
+| `availablePermits` | `() : i32`, a snapshot | — |
 
-**Every wait above parks the task.** `CountDownLatch.waitFor`, a
-`ReadWriteLock` lock that has to wait, and `Semaphore.acquire` with no permit
-are the kernel's `TaskLatch`, `TaskRwLock` and `TaskSemaphore`
-(`axle_runtime::wait`): a task registers on the primitive's queue and hands its
-carrier back, a frame with no task drives its loop. `waitForWithTimeout`
-registers the same way and is owed a wake at its deadline too, whichever comes
-first. Each waiting verb is declared `@wait(parks)`.
+**Every wait above parks the task.** `CountDownLatch.waitFor`, a `ReadWriteLock` lock that has to wait, and `Semaphore.acquire` with no permit are the kernel's `TaskLatch`, `TaskRwLock` and `TaskSemaphore` (`axle_runtime::wait`). A task registers on the primitive's queue and hands its carrier back. A frame with no task drives its loop instead. `waitForWithTimeout` registers the same way, and is owed a wake at its deadline too, whichever comes first.
 
-> ❌ Missing: `AtomicReference<T>` (generics).
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `AtomicReference<T>` | Not provided: it needs generic classes over a handle type. | `axle/concurrent/concurrent.axle`, once a generic atomic cell has a native pair. |
+| `trait Condition` | Declared with `waitFor`, `waitForMillis`, `signal`, `signalAll`. No class opts into it, so there is no `Condition` value to obtain. | A class that implements it, declared in `axle/concurrent/concurrent.axle`, with a native pair in `native/concurrent/`. |
+| `readFileAsync` / `writeFileAsync` | Not implemented: the file IO surface has no async verbs. | The file module of `axle_stdlib`, beside the reactor-backed socket verbs. |

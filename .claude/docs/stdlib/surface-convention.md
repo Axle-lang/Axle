@@ -1,5 +1,7 @@
 # The surface convention — who is the subject?
 
+**What it is.** The rule that decides whether a standard-library name is a method or a free function. **Why it matters.** One rule keeps every module's names predictable. **How to use it.** Ask the questions in the order the page gives them.
+
 Every name the standard library exposes is placed by one rule, asked as three
 questions in order. The rule is not a style preference: it decides whether a
 caller writes `x.abs().sqrt()` or the shape this page rejects — a fieldless
@@ -18,6 +20,16 @@ asked about the library, where the carriers are the user's own values.
 | 1. Does the operation act on **one value**? | yes | a method on that value | `x.sqrt()`, `n.abs()`, `a.min(b)`, `s.toI32()`, `v.toHex()` |
 | 2. Is there **state or a resource** living between two calls? | yes | a class with a constructor | `File`, `Socket`, `ArrayList<T>`, `Process`, `StringBuilder` |
 | 3. Neither | — | a free function of a module | `libc::malloc(n)`, `math::pi()`, `math::atan2(y, x)`, `text::parseI32("42")` |
+
+```text
+  an operation about a name in the library
+        │
+        ├─ acts on one value?              ── yes ──► method on the value
+        │
+        ├─ carries state between calls?    ── yes ──► class with a constructor
+        │
+        └─ neither                          ──────► free function of the module
+```
 
 The questions are ordered because the first two can both look true. A
 `StringBuilder` *is* acted on by `append`, but what makes it a class is the
@@ -153,9 +165,9 @@ spellings — `c.isDigit()` and `Char::isDigit(c)` — cannot answer differently
 
 **`ProcessBuilder` and `Process` are classes.** A pid and live stdio handles
 are exactly what question 2 asks about. What they do not carry is a stateless
-static delegating to a module free function: a `Process::exit` beside a free
-`exit` would be one operation with two spellings, and the spelling that is not
-about a `Process` object is not the one that survives.
+static delegating to a module free function. A static `Process.exit` beside the
+free `exit` would be one operation with two spellings, and the spelling that is
+not about a `Process` object is not the one that survives.
 
 ## The gap this convention names
 
@@ -181,3 +193,9 @@ function at least cannot be confused with the method.
 - [`../runtime/console.md`](../runtime/console.md) — the bare print vocabulary
 - [`../lsp/completion.md`](../lsp/completion.md) — the same tables, read for completion
 - [`../../rules/CONVENTIONS.md`](../../rules/CONVENTIONS.md) §3 — the same question asked about the compiler's own code
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Type-associated constants (`i32::MIN`) | Not in the language, so the bounds are free functions (`math::i32Min()`). | The language, see the gap section above. |

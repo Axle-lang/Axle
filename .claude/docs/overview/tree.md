@@ -191,7 +191,7 @@ src/
   lang.rs                                    123
   layout.rs                                  204
   lib.rs                                      62
-  limits.rs                                  674
+  limits.rs                                  672
   node_id.rs                                  42
   profiling.rs                               149
   redact.rs                                   60
@@ -375,7 +375,7 @@ src/
     mod.rs                                   132
     repair.rs                                201
     subject.rs                               105
-  expr/                                     4656  (17 fichiers)
+  expr/                                     4657  (17 fichiers)
     access_bytes.rs                          143
     arg_mem.rs                               155
     call_effect.rs                           180
@@ -383,7 +383,7 @@ src/
     closure.rs                               148
     effect.rs                                143
     evaluation.rs                             82
-    mod.rs                                   537
+    mod.rs                                   538
     payloads.rs                             1150
     predicates.rs                            425
     project.rs                               304
@@ -428,12 +428,12 @@ src/
       hierarchy.rs                            99
       mod.rs                                  13
       queries.rs                             409
-  query/                                    1550  (11 fichiers)
+  query/                                    1562  (11 fichiers)
     array_fill.rs                             98
     borrowed_return.rs                        64
     control_flow.rs                          428
     exception_coverage.rs                    128
-    indices.rs                               148
+    indices.rs                               160
     local_collect.rs                         302
     mod.rs                                    23
     probes.rs                                 62

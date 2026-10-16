@@ -2,6 +2,8 @@
 
 `class` is a reference type with inheritance and methods; `struct` is a value type. What each may declare, and how construction and dispatch differ.
 
+**Why two kinds.** A class has identity and lives on the heap or in an arena, so it can be shared and can inherit. A struct is a plain bundle of fields that is copied on assignment and laid out inline, which is the right shape for small data. **How to choose.** Use a `struct` for a value you pass around; use a `class` when you need a constructor, identity or inheritance.
+
 ## Classes
 
 ```axle
@@ -27,10 +29,12 @@ class MyClass : Parent, Iface1, Iface2 {
 - Constructors are declared with the `constructor` keyword (`new` is
   only the instantiation expression). A class may declare **several**;
   `new C(args)` selects one by **arity first, then argument type** — the
-  candidate whose every parameter accepts the corresponding argument. A
-  class with no explicit constructor gets a synthesised zero-argument
-  default: `new Box()` works out of the box, with every field
-  zero-initialised.
+  candidate whose every parameter accepts the corresponding argument.
+  A class with no explicit constructor is still instantiable: `new Box()`
+  works, and the object is zero-filled, so every field reads `0` or
+  `null`. The compiler synthesises a zero-argument constructor only when a
+  field carries an initialiser, so that initialiser has something to run
+  in.
 - **Constructor resolution is by assignability, not exactness.** An
   argument the compiler would widen reaches every candidate that accepts
   the wider type, so `new C(n)` with `n : i32` against `(i32)` and `(i64)`
@@ -42,9 +46,11 @@ class MyClass : Parent, Iface1, Iface2 {
   same rule, walking the base chain to the nearest base that declares a
   constructor.
 - Destructors are declared with the reserved `drop()` member (no
-  parameters). The compiler still synthesises per-field cleanup; the
-  `drop()` body runs first. A class with no `drop()` relies entirely on
-  the synthesised destructor.
+  parameters). An explicit `drop()` owns the release of its own class's
+  heap fields: the compiler appends only the call to the base class's
+  destructor, so a heap field the body forgets is leaked. A class with no
+  `drop()` gets a synthesised destructor that releases each owned field
+  in reverse declaration order.
 - **Instance methods name their receiver as the first parameter** —
   `self` (a read-only borrow of the instance), `mut self` (writes to
   fields are visible on the caller's binding), or `own self` (consumes
@@ -53,14 +59,14 @@ class MyClass : Parent, Iface1, Iface2 {
   `drop()` keep an implicit mutable receiver (their bodies use `self`
   and may write fields). A method with **no** `self` receiver is a
   **static** (class-level) member, called on the type with `::`.
-- Static members with one-time init guard. **Static access uses `::`**, not
+- **Static access uses `::`**, not
   `.`: `Random::nextI32()`, `Async::sleep(ms)`, `MyClass::staticMethod(…)`.
   A static member reached with `.` is **E0027** (the `.` operator is for
   instance members). SIMD vector builtins (`f32x8.splat(…)`) keep the dot
   form — they are type-constructor builtins, not class statics.
-- In a class/struct body, **fields** are comma-separated; **methods**,
-  **constructors** and **destructors** are juxtaposed (no separator). The
-  comma is a field-list separator, not a member separator.
+- In a class or struct body, a **field** may end with `,` or `;`, and
+  **methods**, **constructors** and **destructors** are juxtaposed with no
+  separator.
 
 ### Method overriding & static dispatch
 
@@ -99,8 +105,8 @@ else-branch of `if (x !is T)` narrows symmetrically.
 A **downcast** `x as Sub` (base → subclass) is allowed **only** where an
 `is` has already proven the type; the `is` is the runtime check, so the
 `as` is then a zero-cost reinterpret. A downcast without a covering `is`
-is rejected — there is no unchecked downcast. An **upcast** (subclass →
-ancestor) is always a safe reinterpret and needs no `is`.
+is rejected with **E0001** — there is no unchecked downcast. An **upcast**
+(subclass → ancestor) is always a safe reinterpret and needs no `is`.
 
 ## Structs
 
@@ -214,9 +220,9 @@ p.shift(10);                            // `mut self` — the write is visible o
   binding of the same name — it is `Vec3 { x: x, y: y, z: z }`, expanded in the
   parser into the same field-init the long form builds, and mixable with it
   (`Mix { a, b: 20 }`). An all-shorthand literal carries no colon, so the
-  parser's struct-literal lookahead accepts a brace whose every token is an
-  identifier or a comma; a `;`, a `=>`, or a parenthesis inside means it is a
-  block, and the head stays a bare identifier.
+  braces cannot be told apart by their content, so the parser decides by
+  **position**: a `{` after an identifier is a literal everywhere except at
+  the head of `if`, `while`, `match` or `for … of`, where it opens the body.
 - A struct is laid out inline (no heap allocation, no refcount); it is the
   right shape for small POD bundles. Reach for a `class` when you need a
   constructor, identity, or inheritance.
@@ -242,6 +248,22 @@ independence, nested field writes, whole-field replacement) plus
 `struct_method_value.axle`, `struct_method_mut.axle`, and
 `struct_assoc_fn.axle` for the method forms.
 
+## Diagnostics at a glance
+
+| Form | Meaning | Diagnostic |
+|---|---|---|
+| `new C(n)` where two constructors accept `n` | several candidates fit | E0774 |
+| `new C(…)` with no candidate of that arity | wrong argument count | E0006 |
+| `Temp.boiling()` for a `static fn` | static member reached with `.` | E0027 |
+| `S { a: 1 }` omitting a field | brace literal is the whole value | E0743 |
+| `S { a: 1, a: 2 }` | one slot written twice | E0744 |
+| `..base` of another struct type | spread reads by slot | E0747 |
+| `a : i32 = g;` as a struct default | default is not a constant | E0760 |
+| `x as Sub` with no covering `is` | unproven downcast | E0001 |
+| `obj.method()` the struct does not declare | method not found | E0015 |
+| write through a read-only `self` | receiver is read-only | E0283 |
+| write to a `readonly` field outside the constructor | readonly write | E0004 |
+
 ## See also
 
 - [`../language.md`](../language.md) — the language spec index
@@ -249,3 +271,9 @@ independence, nested field writes, whole-field replacement) plus
 - [`types.md`](types.md) — Types
 - [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`
 - [`enums-and-matching.md`](enums-and-matching.md) — Enums and pattern matching
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `is` narrowing on a field read (`obj.f is T`) | not tracked: only `Local` and `Param` bindings are narrowed | a `TypeKey` for the field place, in `hir_builder/narrowing/type_scope.rs`, after a purity proof on the read |

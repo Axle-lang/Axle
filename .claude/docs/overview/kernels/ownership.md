@@ -4,6 +4,12 @@
 about and *how many* releases it may get. Language-agnostic (L0, R-09): the
 name, the release plan and the withholding reason are all caller generics.
 
+**What it is.** A ledger that records, for each storage a function body holds,
+at most one release and the reason that release is owed. **Why it matters.** A
+double free happens when two producers each decide a storage owes a release.
+**How to read it.** The ledger answers rather than obeys: a producer that files a
+release and drops the answer may still emit it.
+
 | Module | Owns |
 |---|---|
 | `ownership::backing` | **identity** — which names reach the same storage (`Backings`, a union–find over `BackingId`, with the names of each backing in interning order) |
@@ -26,21 +32,22 @@ also get a `DropOwnedObject`". Each pair is a separate rule, written in prose
 beside each producer, and a new producer is one consultation short of correct.
 Nothing goes red; the program double-frees.
 
-`drop_insertion` carried six such registries plus three withholding sets plus a
-`deregister_cleanup` that erased a local from all six at once. Two shapes it
-never paired were real defects, both found by the migration and both now
-samples: two locals reading one container field before it is reassigned
-(`field_aliases_free_the_abandoned_buffer_once.axle`), and a reassignment
-between two owned-object locals (`owned_object_realias_frees_once.axle`).
+The shape that the ledger replaces is one registry per producer pair. In
+`drop_insertion` that would mean six registries, three withholding sets and a
+`deregister_cleanup` erasing a local from all six at once. Two shapes of such a
+design are held by samples: two locals reading one container field before it is
+reassigned (`tests/samples/compile_pass/memory/field_aliases_free_the_abandoned_buffer_once.axle`),
+and a reassignment between two owned-object locals
+(`tests/samples/compile_pass/memory/owned_object_realias_frees_once.axle`).
 
-A third followed from the same identity: a user's `free` of a container field
-double-freed, because the container's destructor releases that field too. The
+A third follows from the same identity: a user's `free` of a container field
+would double-free, because the container's destructor releases that field too. The
 compile-time half of the answer is here — the ledger says which *place* the
 storage is reached through, whether the free named it (`free(bx.data)`) or
 reached it through a local (`let a = bx.data; free(a);`). The other half cannot
 be: a destructor is written once per class and the fact is per-instance, so the
 free clears the place and the teardown finds null
-(`free_of_a_container_field_clears_it.axle`). Both halves are the same rule —
+(`tests/samples/compile_pass/memory/free_of_a_container_field_clears_it.axle`). Both halves are the same rule —
 the release is synchronised with the storage — one at compile time and one in
 the slot that holds it.
 
@@ -80,6 +87,18 @@ and does not read it. The move is unobservable — the slot held no value before
 that store — and from there the binding is an ordinary `let a = v`. A first
 mention that is anything else (a store inside a branch, a read, an address)
 leaves the declaration as written, and its value stays unproven.
+
+The ledger keeps two maps that meet at the backing. Names are unioned onto
+backings; a backing carries at most one filing, an origin and a plan:
+
+```
+names                 backings (union–find)          per backing
+a ──┐
+b ──┴──────────────── #0  ── origin: Acquired   ── filed by `a`, plan P
+c ─────────────────── #1  ── origin: none       ── nothing filed: Unproven
+d ──┐
+e ──┴──────────────── #2  ── origin: Held       ── filed by `d`, plan Container
+```
 
 ## The five operations
 
@@ -187,14 +206,14 @@ deallocator. Dropping the plan with the filing is what forced the consumer to
 keep a second table beside the ledger — two tables written at one site, which is
 the drift this structure exists to remove.
 
-**A verdict nobody reads is the mechanism switched off.** `Claim`, `Displaced`
-and `Repointed` are all `#[must_use]`. The whole design is that the ledger *answers* rather than
-silently obeying, so a producer that files a release and drops the answer emits
-it whatever the ledger decided. That is not hypothetical: `join_backing` dropped
-a `Displaced`, left a revoked releaser on the emission stack, and freed twice a
-buffer a hand-written `free` had already returned to the allocator. The attribute
-turns that class of fault into a compile error, and it found four more ignored
-verdicts the moment it was added.
+**A verdict nobody reads is the mechanism switched off.** `Displaced` and
+`Repointed` are `#[must_use]`. `Claim` carries no such attribute, so the
+compiler does not stop a producer that drops a claim answer. The ledger *answers* rather than silently
+obeying, so a producer that files a release and drops the answer would emit it
+whatever the ledger decided. Dropping a `Displaced` leaves a revoked releaser on
+the emission stack, and that frees a buffer twice when a hand-written `free` has
+already returned it to the allocator. The attribute turns that class of fault
+into a compile error.
 
 A backing is **never both filed and withheld**, and **never filed without an
 origin**: `withhold` drops any filing, `claim` refuses on a withheld backing and
@@ -203,8 +222,8 @@ origin to the merged backing (the canonical owner's own answer standing when it
 has one). So the operations cannot produce a state in which two answers to "who
 releases this" are both live, or one answer stands on storage nobody obtained.
 
-The guarantees are exercised over **every ordering** of six-operation soups (720
-permutations each), because the failure this structure exists to prevent is a
+The guarantees are exercised over **every ordering** of six-operation sequences
+(720 permutations each), because the failure this structure exists to prevent is a
 pair of producers meeting in an order nobody drew:
 
 - `prop_one_backing_never_carries_two_releases_under_any_operation_order` — a
@@ -245,13 +264,11 @@ consumer should find empty; `unproven()` is storage nobody vouched for, where
 every claim was refused — the safe direction, and the list of facts a producer
 could still supply.
 
-**What "should find empty" does not mean today.** The set is not an assertion's
-answer yet: a shape whose release happens *elsewhere* but was never filed is in
-it too — storage a `rebind` abandons, the value a call hands back, an `own`
-parameter a body returns — so it holds the decisions a producer still owes
-rather than only defects. Each of those shapes has to file its own answer
-(`withhold`, or the claim the container's teardown stands behind) before what
-remains is a leak, which is the migration the reader of the set runs.
+**What "should find empty" does not mean today.** The set is not yet an
+assertion's answer: a shape whose release happens *elsewhere* but was never
+filed is in it too — storage a `rebind` abandons, the value a call hands back,
+an `own` parameter a body returns — so it holds the decisions a producer still
+owes rather than only defects. See the limits table at the end of this page.
 
 **Who asks.** `ReleaseLedger::close` turns the floor's two readings into a
 `Closed`, each backing named, and `drop_insertion` closes every body it walks
@@ -301,3 +318,12 @@ ceiling runs between them: both cannot be granted.
 - [`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md) — the alias collapse as a user sees it
 - [`../../memory/tiers/shared-refcount.md`](../../memory/tiers/shared-refcount.md) — the exactly-balanced discipline that stays off the ledger
 - [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md) — the container-side release a projection defers to
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Storage released elsewhere but never filed (a `rebind` abandoning a value, a call's returned value, an `own` parameter a body returns) | Still listed by `unaccounted()`. Each shape must file its own `withhold` or claim. | The producer for each shape in `hir_passes::memory::drop_insertion`. |
+| Dropping a `Claim` answer | Not stopped by the compiler: `Claim` is not `#[must_use]`, unlike `Displaced` and `Repointed`. | The attribute on `Claim` in `crates/2-sema/axle_sema_kernel/src/ownership/ledger/report.rs`, once every caller reads the verdict. |
+| `unaccounted()` as an assertion | Not enforced. A non-empty answer is a trace, not a diagnostic. | A check in `drop_insertion::driver::run`, once the set above is empty. |
+

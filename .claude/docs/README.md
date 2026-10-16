@@ -3,6 +3,37 @@
 Internal compiler specs. Not an index of the whole project — per-crate
 "what is this crate" docs live in each crate's `README.md`.
 
+**What this tree is.** The design source of truth for Axle, a statically typed
+language compiled to native code through LLVM. Each page says what was decided
+and why; the Rust source says what happens. When the two disagree, one of them
+is a bug, and the page is fixed in the same change as the code.
+
+**How it is organised.** Three questions get three kinds of page:
+
+| Question | Where it is answered |
+|---|---|
+| What is the language a user writes? | [`language.md`](language.md) and [`language/`](language/) |
+| How does the compiler turn it into a binary? | [`overview/pipeline.md`](overview/pipeline.md), then the area folders |
+| What is decided but not yet built? | [`north-star.md`](north-star.md) and each page's `Limits / Uncabled` section |
+
+The compile pipeline, in one picture:
+
+```text
+source.axle
+   │  axle_lexer, axle_parser        (1-frontend)
+   ▼
+AST  ── axle_ast
+   │  axle_sema: lowering, checks, passes that stamp facts on the HIR
+   ▼
+HIR  ── axle_hir                       (0-base, read by sema and codegen)
+   │  axle_codegen: reads the stamps, never re-derives them
+   ▼
+LLVM IR ── inkwell / LLVM 21
+   │  object emit, in-process lld
+   ▼
+binary, linked with the four runtime staticlibs
+```
+
 ## Recommended reading order
 
 1. **`overview/philosophy.md`** — language philosophy (no-GC, no-borrow-checker, Kotlin-like readability)

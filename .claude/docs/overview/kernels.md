@@ -18,6 +18,20 @@ choosing widening thresholds, mapping HIR onto the domain). This is rule **R-09*
 | [`kernels/annotations.md`](kernels/annotations.md) | The annotation engine: `Registry` of `Spec`s (name, sites, value shape), `resolve` — one walk yielding the values a site states and the typed `Refusal`s |
 | [`kernels/ir-builder.md`](kernels/ir-builder.md) | The codegen kernel: `FnBuilder` with guarded IR construction, the `regions` that open and close a control-flow shape, `bounds` / `IndexProof`, `AbiLayout`, `attr_plan`, `abi64`, `scoped_cache` |
 
+The split of responsibility, as a picture:
+
+```text
+  consumer (L2 / L3: axle_sema, axle_codegen)      soundness
+  ├─ says what a transfer function means over HIR
+  ├─ keeps every transfer monotone, picks widening thresholds
+  └─ calls into the kernel
+        │
+        ▼
+  L0 kernel (axle_sema_kernel, axle_codegen_kernel)  termination + algebra
+  ├─ fixpoint loop, dominance, interval and zone algebra
+  └─ guarded IR construction, no Axle type in sight
+```
+
 ## Why L0 kernels
 
 The loop, the timing, the convergence, the φ-seal guard are mechanical and
@@ -38,9 +52,9 @@ byte order), `span_width` (the width a span is formed in) and `edit_distance`
 (with the typo ceiling it ranks names under), which name no language. Its
 policy half stays above them — `limits` states where a field of an Axle object
 lives, `abi` names Axle's runtime symbols, `word_access` names the word
-intrinsics a program calls, and a kernel reading any of them is one another
-language's back end cannot reuse. The mechanism modules import none of the
-policy ones either, since a kernel inherits whatever they read.
+intrinsics a program calls. A kernel that reads any of them is one that a back
+end for another language could not reuse. The mechanism modules import none of
+the policy ones either, since a kernel inherits whatever they read.
 `tools/watchdogs/check_l0_purity.sh` greps the kernels' sources and manifests
 and the mechanism modules' imports; `tools/watchdogs/check_layers.sh` pins the
 forbidden edges.
@@ -52,3 +66,11 @@ forbidden edges.
 - [`../sema/analyses/value-range.md`](../sema/analyses/value-range.md) — the range analysis riding the `interval` domain
 - [`../memory/ownership/flow-lattice.md`](../memory/ownership/flow-lattice.md) — the ownership flow analysis riding `iterate_to_fixpoint`
 - `crates/2-sema/axle_sema_kernel/README.md`, `crates/3-codegen/axle_codegen_kernel/README.md` — per-crate READMEs
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `axle_sema_kernel` publishes its modules directly | Its surface is only as narrow as its own `pub` items; no gate measures that. `axle_codegen_kernel` has the single-door form. | Apply the `lib.rs` namespace door of `axle_codegen_kernel` to `axle_sema_kernel`. |
+| Purity of the kernels | A text scan (`check_l0_purity.sh`), so a kernel importing a policy module by an unusual spelling would slip past it. | An `axle_internal_lint` rule over the parsed imports. |
+| Forward solve in the legacy `forward_dataflow` family | Kept for existing consumers; a new consumer is told to use `solve_forward`. | Migrate the remaining callers, then retire the family. |

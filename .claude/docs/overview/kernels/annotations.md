@@ -1,11 +1,29 @@
 # The annotation engine — `axle_sema_kernel::annotation`
 
+**What it is.** The generic reader that decides whether an `@name(...)` on a declaration is valid there and what values it states. **Why it matters.** One resolution walk feeds both the checker that reports refusals and the readers that use the values, so no reader can honour an annotation the checker refused.
+
 Whether an `@<name>(…)` written on a declaration means something there, and what.
 The engine knows shapes, never an annotation: Axle's table of annotations, its
 site type and the wording of every diagnostic live in sema
 (`hir_builder::annotation`).
 
 ## The model
+
+One annotation travels one way: lowered into the engine's form, resolved once
+against the registry for its site, and split into what the site states and what
+was refused.
+
+```
+@name(args) on a declaration
+      │  lowered by Axle's side (hir_builder::annotation::resolve)
+      ▼
+Written<'a, P>[] ──resolve(&Registry<S>, written, site)──┐
+                                                         ▼
+                                  Resolution { resolved, refusals }
+                                     │                        │
+                          Resolved (readers)          Refusal[] (checker)
+                          word · field · has          E0011 · E0012 · E0001
+```
 
 | Type | Role |
 |---|---|
@@ -38,6 +56,17 @@ program the refusals let through. A free
 annotation's reader cannot tell two values apart, so a repeat is refused unless
 the annotation declares its values add up (`@derive(Eq)` then `@derive(Hash)`):
 a second `@target` would otherwise be a predicate no reader sees.
+
+### Refusals and their codes
+
+Axle maps each `Refusal` variant to one diagnostic family. The engine never
+chooses a code; `hir_builder::annotation::report` does.
+
+| Refusal | Diagnostic |
+|---|---|
+| `Unknown`, `MissingWord`, `UnknownWord`, `UnknownField` | E0011 |
+| `Misplaced` | E0012 |
+| `ConflictingWords`, `Repeated`, `RepeatedField`, `UnexpectedArguments`, `NoFields`, `PositionalField`, `BadFieldValue` | E0001 |
 
 ## Axle's side
 
@@ -109,4 +138,12 @@ door and one validation.
   drives when an annotation's value depends on what the program computes.
 - [`pass-scheduler.md`](pass-scheduler.md) — when the walk runs relative to
   the analyses that consume its verdicts.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| A `Resolved` carried on the HIR node instead of re-read at each lowering | Not built. Lowerings re-run `resolve` over the written annotation. | HIR annotation field in `axle_hir`, filled by the lowering that reads it. |
+| A `Free` annotation with a checked argument shape | Not built. Its own reader decodes the arguments and the engine judges only name, site and repetition. | A typed `ValueShape` beside `Free`. |
+| `Registry::register` opened to annotations declared by a program | Not built. Only the compiler's table and the stdlib-only annotations are registered. | `Vocabulary::program()` in `hir_builder::annotation::vocabulary`. |
 

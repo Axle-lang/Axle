@@ -2,6 +2,8 @@
 
 `axle_sema_kernel::{interval, relational, bounds}` — the value and relation domains.
 
+**What it is.** The abstract values a range or relation analysis computes with. **Why it matters.** An abstract value that is too wide proves nothing, and one that is too narrow is unsound, so each domain states exactly which of its operations are sound. **How to use it.** Pick the domain that can express your fact: `interval` for one value's range, `relational` for the difference between two values, `bounds` to ask whether an access is in range.
+
 ## `interval` — the integer interval lattice
 
 The lattice a **range analysis** rides. An `Interval` is either `Empty` (⊥ — an
@@ -22,6 +24,7 @@ side", which is sound (a superset of the concrete set).
 | `join` (⊔) / `meet` (⊓) | smallest covering range / intersection |
 | `widen` (▽) | termination: outward-moving endpoint jumps to ∓∞ |
 | `widen_thresholds(new, ladder)` | precise widening: snap to tightest ladder threshold |
+| `fit_in(kind)` | `self` when it wholly fits the window of `kind`, ⊤ otherwise (never a wrapped, tighter bound) |
 
 ### Precise widening
 
@@ -96,9 +99,9 @@ composed bound is computed lazily by a hop-capped Bellman–Ford:
 
 | Query | Use | Complexity |
 |---|---|---|
-| `query_diff(src, dst)` | one pair | `O(V)` hops |
-| `relax_from(row)` | whole row | `O(V²)` for all pairs from one key |
-| `Graph::relax(row)` | whole row, store laid out once | per round, only the edges leaving what the last round improved |
+| `query_diff(hi, lo, max_hops)` | one pair | `O(max_hops · E)` over the seeded edges |
+| `relax_from(dbc, lo, max_hops)` | whole row from one subtrahend | one relaxation, `O(max_hops · E)` in the worst case |
+| `Graph::relax(lo, max_hops)` | whole row, store laid out once | per round, only the edges leaving what the last round improved |
 
 The distinction is compile time, not precision — a `K × K` closure pair-by-pair
 costs a factor `K` more. Each round reads the *previous* round's distances, so
@@ -118,8 +121,10 @@ Zone transfers that move a state along a program:
 | `shifted_edges` / `lower_edges` | reindex variable pairs |
 | `pin_pairs` / `scale_bound` | anchor or rescale relations |
 
-Interprocedural trio: `summarize` / `rename` / `instantiate` — compose multiple
-zones across call boundaries.
+Interprocedural: `summarize` and `rename` give a callee's relations over its
+formals and move them to a call site's actuals. `instantiate_into` is the one
+call a caller makes per call site, applying the renamed summary to the caller's
+zone through `tighten_into`. Together they compose zones across call boundaries.
 
 `KeyIntern` — the term → key table with a reserved sentinel, a hard cap and
 deterministic iteration.
@@ -176,14 +181,14 @@ value while answering as though it denoted one.
 `Why` and `Proven<T>`: the reason an answer is what it is, reported beside it
 instead of chosen by hand at the consumer.
 
-| Proof | Meaning |
-|---|---|
-| `Interval(SourceTag)` | interval domain decided (with which source) |
-| `Relational(hop_budget)` | relational domain decided (with walk depth) |
-| `Composed` | both domains contributed |
-| `Unbounded` | no fact, no budget helps |
-| `HopBudgetExhausted` | walk stopped on budget; larger one may reach |
-| `RefusedVacuous` | the store contradicts itself |
+| Proof | Payload | Meaning |
+|---|---|---|
+| `Why::Interval` | `key`, `source: Option<SourceTag>` | interval domain decided, with the deposit that last tightened the key |
+| `Why::Relational` | `hops` | relational domain decided, at this walk depth |
+| `Why::Composed` | none | both domains contributed |
+| `Why::Unbounded` | `hi`, `lo` | no fact, no budget helps |
+| `Why::HopBudgetExhausted` | `hi`, `lo`, `budget` | walk stopped on budget; a larger one may reach |
+| `Why::RefusedVacuous` | `key` | the store contradicts itself |
 
 Those three collapse into one `false`, and into one `POS_INF`, in the numeric
 API; they call for three different reactions.
@@ -200,3 +205,9 @@ paths stay the hot ones and pay nothing for the extra answer.
 - `crates/2-sema/axle_sema_kernel/src/relational/mod.rs` — relational implementation
 - `crates/2-sema/axle_sema_kernel/src/bounds.rs` — access obligation
 - `crates/2-sema/axle_sema_kernel/src/provenance.rs` — proof justification
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Negative cycles not routed through the query's source | Not detected. `query_diff_bound` reports `Infeasible` only from the two witnesses a single row can see, so a store that is unsatisfiable elsewhere can still yield a finite bound. | A whole-store feasibility check at the discharge site, `O(V · E)` per query; not built. |
