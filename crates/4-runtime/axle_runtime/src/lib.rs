@@ -433,6 +433,9 @@ include!(concat!(env!("OUT_DIR"), "/native_ir_registry.rs"));
 
 pub mod profile;
 
+/// The standing a test thread takes so it never becomes carrier 0.
+pub mod test_support;
+
 /// The ignored concurrency fixtures, compiled into the test binary only.
 #[cfg(test)]
 #[path = "stress/tests.rs"]

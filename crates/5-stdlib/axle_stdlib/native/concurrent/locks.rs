@@ -359,6 +359,9 @@ mod tests {
     /// cannot leave before the liveness is read.
     #[test]
     fn test_a_waiting_task_holds_the_lock_across_the_owner_release() {
+        // This thread spawns, so it must not become carrier 0: a libtest worker ends
+        // with its test and would strand the task another test parked on it.
+        axle_runtime::test_support::stay_outside_the_pool();
         let handle = __axle_stdlib_concurrent_ReentrantLock_new();
         CONTENDED.store(handle, Ordering::SeqCst);
         let lock = Arc::downgrade(
