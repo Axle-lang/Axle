@@ -1123,93 +1123,36 @@ allocation dans les builds ordinaires.
 
 ---
 
-#### 305. `cargo test --workspace` pend sur un test d'`axle_stdlib`, et la porte de fin n'a plus de verdict
-
-Le binaire de test `axle_stdlib` se bloque sous les threads de test parallèles.
-Le test qui ne se termine **jamais** est toujours le même :
-
-```
-native::concurrent::locks::tests::test_a_waiting_task_holds_the_lock_across_the_owner_release
-```
-
-Il passe **seul** (0.00 s) et le binaire entier passe en mono-thread (152/152 en
-6.29 s). En parallèle, tous les threads de test finissent en `futex_do_wait` à
-0.2 % de CPU : un interblocage de process, pas de l'attente d'I/O. Trois runs sur
-six.
-
-**Pourquoi c'est plus qu'un test capricieux** : la definition of done du dépôt
-finit par `cargo test --workspace`, et ce run **s'arrête au premier binaire
-rouge** — ici il ne rougit pas, il **pend**, et l'espace entier reste inatteint.
-Le verdict de fin est donc indisponible, ce qui est le contraire du service qu'on
-attend d'une porte : on ne peut plus distinguer « tout est vert » de « on n'est
-jamais arrivé ».
-
-**Repro fiable** : `AXLE_CARRIERS=2 cargo test -p axle_stdlib -- native::concurrent::`
-(8 essais sur 8) ; avec le pool par défaut, le même filtre pend 4 fois sur 6 ;
-`AXLE_CARRIERS=1` — aucun pair, donc aucune tâche prêtée — ne pend jamais. En
-`--test-threads=1` le second test tourne sur un fil neuf, et rien ne bloque.
-
-**La cause, et elle n'est pas dans le verrou.** `AXLE_CARRIERS=1` exerce le même
-verrou, le même `close()`, le même chemin de réveil, mais en local — et ne pend
-jamais : la primitive est saine. Ce qui est en cause, c'est **qui devient le
-carrier 0**.
+#### 305. Un thread hôte que le runtime n'a pas créé devient carrier 0 s'il lance la première tâche, et meurt avec ce que d'autres y ont parqué
 
 Le premier thread qui lance une tâche construit le pool et se lie à la ligne 0
 (`carrier/registry.rs`, `booting_row` → `bind_current_thread(CarrierId::new(0))`).
-Dans un binaire de test, ce thread est un **worker libtest** : le runtime ne l'a
-pas créé, donc il n'atteint jamais `thread_teardown::run` et **ne retire jamais sa
-ligne**. Or la ligne 0 est une ligne comme une autre : elle prend la tâche d'un
-**autre** test. Celle-ci se parque en notant pour domicile l'inbox du booteur, le
-test du booteur se termine, son thread meurt — et quand l'autre test relâche son
-verrou, le réveil est posté dans **l'inbox d'un thread mort**. La tâche n'est
-jamais reprise, et l'attente tourne à vide à 0,2 % de CPU.
+Un thread que le runtime n'a pas créé n'atteint jamais `thread_teardown::run` et
+**ne retire jamais sa ligne**. Or la ligne 0 prend aussi la tâche d'un **autre**
+appelant : elle se parque en notant pour domicile l'inbox du booteur, ce thread se
+termine, et le réveil est posté dans **l'inbox d'un thread mort**. La tâche n'est
+jamais reprise.
 
-`51d2a468a` a traité le cas du worker de `Thread::run` via `reserved_row`, mais pas
-les autres threads hôtes : un worker libtest ne se marque pas (`WORKER` est un
-thread-local que seul le runtime pose), donc il prend la voie `booting_row`.
+C'est ce qui faisait pendre `cargo test -p axle_stdlib` (le binaire de test lance ses
+tests sur des workers libtest). Les deux tests qui lancent une tâche se marquent
+maintenant `axle_runtime::test_support::stay_outside_the_pool()` : le harnais est
+couvert, le runtime de production ne change pas.
 
-**Préexistant** : les quatre commits concernés sont sur `main` comme sur cette
-branche, et le test est arrivé le 2026-10-08 avec la fonctionnalité qu'il exerce.
-
-**Pour le fermer** : décider **qui a le droit d'être carrier 0**. C'est un
-arbitrage de conception, pas une correction, et il y a trois voies :
+**Ce qui reste ouvert** : un programme embarqué dont le premier `spawn` vient d'un
+thread créé par un tiers (une bibliothèque C, un hôte) reproduit le défaut. Le thread
+`main` d'un programme Axle l'évite, puisqu'il vit autant que le processus. Décider
+**qui a le droit d'être carrier 0** est un arbitrage de conception, pas une
+correction, et il y a trois voies :
 - ne lier la ligne 0 qu'à un thread que le runtime possède — il faut alors un moyen
   de le reconnaître, que le drapeau `WORKER` ne donne que pour les threads créés
   par le runtime lui-même ;
 - réserver la ligne 0 **toujours** : le thread qui boote ne sert plus de tâche, et
   le pool se réduit à ses pairs ;
 - donner une glue de destruction à la liaison de la ligne 0, pour qu'une sortie de
-  thread — même un worker libtest — la retire et redistribue ce qui y était parqué.
+  thread la retire et redistribue ce qui y était parqué.
 
-**Garde** : `cargo test -p axle_stdlib` en boucle jusqu'à N passes sans blocage
-(N ≥ 20), ou le repro `AXLE_CARRIERS=2 … -- native::concurrent::`, tenu par la CI.
-
-#### 308. `--emit=decisions` n'est pas stable d'une exécution à l'autre : `zero_init` journalise dans l'ordre d'une `HashMap` 🟢
-
-Deux compilations du même source au même niveau rendent des journaux de décisions
-qui ne diffèrent que par l'ordre des lignes `zero_init` (même multiensemble : le
-tri des deux fichiers donne la même empreinte). L'IR, lui, est identique octet pour
-octet. `hir_analyses::memory::zero_init::run` itère `indices.class_defs.keys()` — une
-`HashMap<TypeId, _>` à `RandomState` — et journalise un enregistrement par classe à
-chaque tour ; l'ordre de journalisation est donc l'ordre de hachage.
-
-Le coût n'est pas la justesse du compilateur mais celle de l'outil : un `diff` de
-deux journaux (`-O2` contre `-O3`, avant contre après une passe) montre des centaines
-de lignes déplacées qui ne sont pas des changements de décision, et noie le signal
-que le journal existe pour porter. Le même écueil guette §X2 (empreinte
-déterministe) si elle hache le journal tel quel.
-
-**Repro** : dans `voxel-axle`, deux fois `axle build . -O 2 --emit decisions -o a.json`
-puis `-o b.json` ; `cmp a.json b.json` diffère (premier écart ligne 1210),
-`sort a.json | md5sum` et `sort b.json | md5sum` coïncident.
-
-**Pour le fermer** : itérer les classes dans l'ordre d'id (`TypeId`) avant de journaliser —
-un tri de `class_defs.keys()` suffit, la carte résultat n'étant lue que par recherche.
-Vérifier au passage que les autres passes qui itèrent une table de hachage pour
-journaliser n'ont pas le même défaut.
-
-**Garde** : un test qui lance l'analyse deux fois sur un programme à plusieurs classes
-et assert que les deux journaux sont égaux ligne à ligne ; rouge aujourd'hui.
+**Garde** : un test du registre qui boote le pool depuis un thread non marqué, le laisse
+mourir, et assert qu'une tâche parquée par un autre thread est reprise.
 
 ---
 
