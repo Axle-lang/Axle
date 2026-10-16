@@ -104,7 +104,7 @@ pub(crate) fn try_unchecked_access(
     // The checker runs for its diagnostics alone: a constant index it can
     // prove out of range or negative is a program error whether or not the
     // runtime guard is wanted. Its verdict on the guard is dropped — the
-    // caller asked for `Elided`, and gets it below unconditionally.
+    // caller asked for `Waived`, and gets it below unconditionally.
     let _ = check_index_access(
         &receiver,
         &idx,
@@ -122,7 +122,7 @@ pub(crate) fn try_unchecked_access(
     }
 }
 
-/// `getUnchecked(arr, i)` → a bounds-`Elided` [`HirExprKind::Index`] read,
+/// `getUnchecked(arr, i)` → a bounds-`Waived` [`HirExprKind::Index`] read,
 /// identical to `arr[i]` but for the skipped bounds trap.
 fn lower_unchecked_get(
     ctx: &mut LowerCtx,
@@ -149,7 +149,7 @@ fn lower_unchecked_get(
 }
 
 /// `setUnchecked(arr, i, v)` → an [`HirExprKind::Assign`] through a
-/// bounds-`Elided` index lvalue. The value is width-checked against the
+/// bounds-`Waived` index lvalue. The value is width-checked against the
 /// element type (mirror of a checked `arr[i] = v`).
 fn lower_unchecked_set(
     ctx: &mut LowerCtx,

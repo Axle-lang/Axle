@@ -8,9 +8,11 @@
 //!
 //! The rails are the miscompile boundary: a value the frame still reaches at exit
 //! must not join the arena, or the reset frees it under a live reference. So
-//! classes with a destructor (their teardown runs on the drop path, not in bulk),
 //! stdlib handle classes (the runtime mints and owns them), values leaving a
-//! conditional branch and values visible in a lambda all stay on the heap.
+//! conditional branch and values visible in a lambda all stay on the heap. A class
+//! whose teardown does something is promoted with a finalizer registered at the
+//! allocation site (`axle_arena_push_finalizer`) that the rewinding scope drains;
+//! one whose destructor cannot be named stays on the heap.
 //!
 //! Entry `promote_arena_allocations`. The destructor-class lookup is the shared
 //! [`super::owned_util::collect_destructor_classes`] and the origin map the shared

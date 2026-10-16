@@ -106,9 +106,9 @@ pub(crate) fn drop_proofs_reading(seen: &mut Domset, local: LocalId) {
 
 /// Record an `arr[i]` access in the dominator set, or elide its guard when
 /// an identical access already dominates it. Only participates when the
-/// receiver has a compile-time length (so the guard length is the same at
-/// both sites) and both the base place and the index reduce to a stable
-/// signature. A first `Checked` occurrence is inserted and left as-is; a
+/// receiver's length source is stamped (a compile-time length or the array
+/// header, so the guard length is the same at both sites) and both the base
+/// place and the index reduce to a stable signature. A first `Checked` occurrence is inserted and left as-is; a
 /// later `Checked` duplicate is flipped to `Elided`.
 ///
 /// An `Elided` first occurrence dominates nothing: it emits no predicate,

@@ -85,8 +85,9 @@ use crate::units::UnitPlan;
 #[derive(Debug, Default, Clone)]
 pub struct CodegenOptions {
     pub internal_linkage_default: bool,
-    /// `"target-cpu"` string attribute stamped on every fn. `None`
-    /// at `-O0` to keep unoptimised builds host-independent.
+    /// `"target-cpu"` string attribute stamped on every fn. The driver always
+    /// resolves one, the portable baseline when host tuning is refused, at every
+    /// optimisation level; `None` only for a hand-built options value.
     pub target_cpu: Option<String>,
     /// `"target-features"` string attribute. Paired with `target_cpu`.
     pub target_features: Option<String>,

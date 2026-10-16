@@ -476,11 +476,9 @@ pub const RANDOM_ACCESS_BOOST_BODY_COST_MAX: u32 = 160;
 /// hint is issued, and what it has to cover is memory latency measured in
 /// cycles — which does not vary between machines the way a cache size does.
 ///
-/// Swept over four distances spanning two orders of magnitude, at every working
-/// set large enough to gain. The curve has an interior optimum with a broad
-/// flat middle, and this sits in it: too short and the line has not arrived
-/// when the load wants it, too long and it is evicted before the load reaches
-/// it. Both ends were measurably worse than the middle.
+/// The gain has an interior optimum with a broad flat middle, and this sits in
+/// it: too short and the line has not arrived when the load wants it, too long
+/// and it is evicted before the load reaches it.
 ///
 /// **The threshold that decides *whether* to hint is deliberately not here.**
 /// It is the last-level cache size, a property of the machine the program runs
