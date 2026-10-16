@@ -1,5 +1,11 @@
 # Addressing — field and index GEP emission
 
+**What.** How a field access, an index access and an address-of expression become a `getelementptr`, and the bounds guard that wraps an index.
+
+**Why.** An address that claims more than the object holds is undefined behaviour, and LLVM may act on that claim. Each GEP must carry exactly the proof that justifies its `inbounds`, or none.
+
+**How.** Sema stamps each access with its bounds policy, length source and signedness. Codegen reads those stamps and emits the matching GEP and guard.
+
 `hir_codegen/mem/{field,index}/` — safe access to objects and arrays.
 
 ## Field GEP — `mem/field.rs`
@@ -11,14 +17,17 @@ For `obj.field`:
 ```
 
 `field_idx` comes from the offset in `HirTypeDef::Class.fields`. `align`
-computed via LLVM datalayout.
+computed via LLVM datalayout. The GEP itself is built by
+`mem/index/field_gep.rs::cached_struct_field_gep`, which reuses the
+per-block GEP for a repeated access (a read and a write of the same field
+share one `getelementptr`).
 
 ### Safe field access — `obj?.field`
 
 Uses an **entry-block alloca slot** (pre-set to the answer for null), not a
 phi — the guarded branch writes the slot and the join reloads it as the
 `Nullable` result. The blocks and the branch are
-[`NullGuard`](../../../../../crates/3-codegen/axle_codegen_kernel/src/diamond.rs),
+[`NullGuard`](../../../../../crates/3-codegen/axle_codegen_kernel/src/cond_branch/guard.rs),
 so the null path is the branch itself: it reaches the join with the slot
 untouched, and no block is emitted to hold it.
 
@@ -223,7 +232,7 @@ Codegen reads the stamp and the count sema proved stable; it decides neither.
 ### Dynamic-array bounds
 
 For dynamic arrays (`T[]`), a header carries size + len. The static element count
-for `T[N]` / `T[N](v)` / `malloc<T>(N)` locals is read from
+for `T[N]`, a `T[N]` filled with a value `v`, and `malloc<T>(N)` locals is read from
 `HirLocal::static_buf_count` (sema stamps it at lowering) so codegen can emit
 the typed `[N x T] [0, i]` GEP rather than the flat `T [i]` shape — keeps SCEV /
 IndVarSimplify on the i64 induction path. The layout helpers live under
@@ -266,11 +275,13 @@ and codegen transcribes the kind:
 
 | `CastKind` | Inserted at | Emitted |
 |---|---|---|
-| `SharedPayload` | a method receiver on a handle (`calls::shared_receiver`) | nothing — the handle already is the object's address |
-| `SharedArrayPayload` | `s[i]`, `s[i] = v`, `s.length` on a `Shared<T[]>` (`mem::shared_array`) | the handle advanced past the `[capacity \| length]` header: a `Shared<T[]>` handle addresses the header, so the refcount header stays where every refcount primitive reads it |
+| `SharedPayload` | a method receiver on a handle (sema's method-call lowering) | nothing — the handle already is the object's address |
+| `SharedArrayPayload` | `s[i]`, `s[i] = v`, `s.length` on a `Shared<T[]>` (`crates/2-sema/axle_sema/src/hir_builder/expr/mem/shared_array.rs`) | the handle advanced past the `[capacity \| length]` header: a `Shared<T[]>` handle addresses the header, so the refcount header stays where every refcount primitive reads it |
 
-The array handle is laid out by `mem/malloc_array.rs`: in the shared tier the
-allocation hands back the header's own address, not the elements'.
+Codegen answers both kinds in `expr/casts.rs` (`shared_array_payload` for the
+array form). The array handle is laid out by `mem/malloc_array.rs`: in the
+shared tier the allocation hands back the header's own address, not the
+elements'.
 
 ## Address-of a place — `assignment::addr_of`
 
@@ -326,3 +337,9 @@ can mean, exactly as for `&42`.
 - [`../../../sema/analyses/lowering-stamps.md`](../../../sema/analyses/lowering-stamps.md) — what sema stamps for codegen to read
 - [`../../../sema/analyses/lowering-stamps/bounds-and-length.md`](../../../sema/analyses/lowering-stamps/bounds-and-length.md) — `HirLenSource`, the classification the length-source section above reads
 - [`../../../sema/analyses/lowering-stamps/signedness.md`](../../../sema/analyses/lowering-stamps/signedness.md) — `HirIndexExpr.idx_signedness`, read by `mem::index`
+
+## Limits / Uncabled
+
+Nothing this page describes is unwired: each stamped field it names is read by
+the lowerer named beside it. The `ptr<T>` index carries no length, so its GEP
+is the unchecked `Unbounded` form by design rather than a gap.

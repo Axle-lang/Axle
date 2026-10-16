@@ -1,5 +1,9 @@
 # Dispatch routing tables — `HirStmtKind` and `HirExprKind`
 
+**What.** The complete map from each HIR statement and expression variant to the
+lowerer that emits it, plus the builtin, libm, atomic and trait-dispatch paths
+that sit behind a call. Read it when you need to know where a variant ends up.
+
 The two dispatchers are pure `match` routers. Each emits **no IR** itself, only
 routes each HIR variant to a focused lowerer in a sibling module.
 
@@ -31,21 +35,21 @@ The module is re-exported to the rest of `hir_codegen` as `dispatch_stmt`.
 | `ForLoop(fl)` | `loops` | `lower_for_loop` |
 | `ForOf(fo)` | `loops` | `lower_for_of` (matches `HirType` exhaustively; `Range` is the only iterable with a lowering) |
 | `Throw(t)` | `exceptions` | `lower_throw` |
-| `Free(e)` | `alloc` | `lower_free` |
-| `FreeArray { … }` | `alloc` | `lower_free_array` |
+| `Free(e)` | `free_stmt` (`alloc/free.rs`) | `lower_free` |
+| `FreeArray { … }` | `array_free` (`alloc/array_free.rs`) | `lower_free_array` |
 | `StringFree(e)` | `cleanup` | `lower_string_free` |
 | `MutexDestroy(e)` | `cleanup` | `lower_mutex_destroy` |
 | `CloseStdlibHandle { handle, teardown }` | `cleanup` | `lower_close_stdlib_handle` |
 | `CancelFutureHandle { handle }` | `cleanup` | `lower_cancel_future_handle` |
 | `StackDtor { class, ptr }` | `cleanup` | `lower_stack_dtor` |
-| `DropOwnedObject { … }` | `alloc` | `lower_drop_owned_object` |
-| `DropArray { … }` | `alloc` | `lower_drop_array` |
+| `DropOwnedObject { … }` | `free_stmt` (`alloc/free.rs`) | `lower_drop_owned_object` |
+| `DropArray { … }` | `free_stmt` (`alloc/free.rs`) | `lower_drop_array` |
 | `DropEnumPayload { … }` | `drop_enum` | `lower_drop_enum_payload` |
 | `ReclaimSlot { place, cleanup }` | `mem` | `reclaim_slot::lower` |
 | `DropClosureEnv { … }` | `closures` | `lower_drop_closure_env` |
 | `TryCatch(…)` | `exceptions` | `lower_try_catch` |
 | `Synchronized(…)` | `synchronized` | `lower_synchronized` |
-| `Defer(inner)` | — | refused: `drop_insertion` owns the schedule |
+| `Defer(inner)` | — | `internal_err` (`DEFER_LEAKED_PAST_SEMA`): sema's `drop_insertion` takes the deferred body over before codegen |
 | `SuperCall(sc)` | `super_call` | `lower_super_call` |
 | `ArrayFill(af)` | `loops` | `lower_array_fill` (memset idiom) |
 | `ArrayCopy(ac)` | `loops` | `lower_array_copy` (memcpy idiom) |
@@ -100,18 +104,18 @@ Routing by family:
 | Field | `Field` `SafeField` | `mem::{field,safe_field}` |
 | Index | `Index(i)` | `mem::index` |
 | Struct init | `StructInit(s)` | `mem::struct_init` |
-| Allocation | `HeapAlloc` `StackAlloc` `ArenaAlloc` `SharedAlloc` | `alloc::{heap,stack,arena,shared}_alloc` |
+| Allocation | `HeapAlloc` `StackAlloc` `ArenaAlloc` `SharedAlloc` | `allocation::{heap_alloc,stack_alloc,arena_alloc,shared_alloc}` (the `alloc/` folder, re-exported as `allocation`) |
 | Array alloc | `MallocArray(m)` | `mem::malloc_array` |
-| Refcount | `RefcountInc` `RefcountDec` | `refcount::{refcount_inc,refcount_dec}` |
+| Refcount | `RefcountInc` `RefcountDec` | `refcount::{refcount_inc,refcount_dec}` (`alloc/refcount/`) |
 | Ownership transitions | `ShareOwned` `TryUnwrapShared` `Downgrade` `UpgradeWeak` `WeakDec` | `transitions::emit_*` |
 | Range value | `RangeBinary(r)` | `range_value::range_binary` |
 | String concat | `StringConcat` | `strings::string_concat` |
 | Concurrency | `Spawn` `Await` `AwaitTimeout` `CoroCreate` `JoinCreate` `HandleIsDone` `HandleIsAlive` | `concurrency::*` |
 | Async block | `AsyncBlock` | `stubs::async_block` (`internal_err`, E0701) |
-| RTTI | `TypeCheck(t)` | `rtti::type_check`; the tag address comes from `rtti_tag::tag_slot_ptr` |
+| RTTI | `TypeCheck(t)` | `rtti::type_check`; the tag address comes from `rtti_tag::tag_slot_ptr` for a class receiver and `rtti_tag::header_tag_ptr` for a trait receiver |
 | Match | `Match(m)` | `match_expr::match_expr` |
 | Match-type | `MatchType(_)` | `internal_err` (sema-resolved, residual unreachable) |
-| Lambda | `Lambda(_)` | `stubs::lambda` (`internal_err`, E0700) |
+| Lambda | `Lambda(_)` | `internal_err` in the dispatcher (E0700 is refused by sema first) |
 | Layout query | `LayoutQuery(q)` | `layout_query::lower` |
 | Prefetch | `Prefetch(place)` | `mem::prefetch::lower` |
 | Error | `Error` | `internal_err` |
@@ -128,9 +132,10 @@ Sibling files under `expr/`:
 Arithmetic / bitwise / comparison / unary ops live one level up under
 `hir_codegen/ops/{arith,cmp,mod}.rs` because they're called from multiple expr families.
 
-`ops::bit` distinguishes the two right shifts: `BitOp::Shr` (`>>`) emits `ashr`
-(arithmetic, sign-replicating) while `BitOp::Ushr` (`>>>`) emits `lshr` (logical,
-zero-fill) — the field sema stamped, read off the variant, never re-derived.
+`ops::bit` distinguishes the two right shifts by what they mean: `BitOp::Shr`
+(`>>`) takes its instruction from the sema-stamped signedness of the operands
+(`ashr` on a signed value, `lshr` on an unsigned one), while `BitOp::Ushr`
+(`>>>`) is always `lshr`. The choice is read, never re-derived from the type.
 
 Allocation arms route into `alloc/` and ownership transitions into
 `alloc/transitions.rs`.
@@ -144,11 +149,13 @@ one entry per builtin from the `axle_hir::builtins::BUILTINS` SSOT table —
 each entry pairing the table's `Arity` with a per-area lowering fn, resolved
 by name so a `BUILTINS` reorder never silently misroutes.
 
-The kernel validates the argument count against the registered arity before
-handing off to the lowering; a mismatch or an unregistered id surfaces as a
-typed `internal_err`.
+Before the registry is consulted, a word access (`builtins::word_intrinsic`) is
+lowered by one function over the access its row names. Every other builtin
+goes through the registry: `lower_builtin_call` checks the argument count
+against the registered arity (`check_arity`), and an unregistered id surfaces
+as a typed `internal_err`.
 
-`codegen_builtins` carries **23 rows**, one per wired builtin, and its `; N`
+`codegen_builtins` carries **24 rows**, one per wired builtin, and its `; N`
 length is compiler-checked — a new row that forgets to bump it reddens here.
 A row whose reserved name, or whose id's arity, is absent from the `BUILTINS`
 table is name/spec drift: dispatcher construction refuses it with a typed
@@ -160,10 +167,11 @@ sema reads for name / arity / return type.
 #### The print family
 
 Four rows are the bare prelude vocabulary — `print`, `println`, `eprint`,
-`eprintln`. All four funnel into one lowering (`print::lower_print`)
-parameterised by an `append` flag and a `PrintStream`; the four dispatcher
-entries are thin free fns that fix those two, so the dispatcher's
-`fn(&mut C, &[A])` shape is satisfied without a runtime branch on the stream.
+`eprintln`. All four funnel into one variadic lowering, `print::lower_print`
+in `builtins/print.rs`, which takes a `LineEnding` and a `PrintStream`. The four
+dispatcher entries in `builtins/mod.rs` are thin free fns that fix those two
+values, so the dispatcher's `fn(&mut C, &[A])` shape is satisfied without a
+runtime branch on the stream.
 
 `PrintStream::Stdout` selects the `axle_printf_*` family and
 `PrintStream::Stderr` the `axle_eprintf_*` one — two parallel spec tables in
@@ -171,10 +179,11 @@ entries are thin free fns that fix those two, so the dispatcher's
 known at the call site, so the second family costs a dispatch row rather than a
 branch on every print.
 
-Each argument is normalised to the wrapper's ABI shape before the call: sub-`i32`
-integers `sext` to `i32`, `bool` (an `i1`) **zext**s to the `i32` the `%b`
-directive reads, `f32` `fpext`s to `f64`, and pointer kinds go through
-`ptrtoint i64`.
+Each argument is normalised to the wrapper's ABI shape before the call
+(`coerce_print_arg`): signed sub-`i32` integers `sext` to `i32`, the unsigned
+narrow widths `zext` to `i64` (so `u32(4000000000)` prints positive), `bool`
+(an `i1`) `zext`s to the `i32` the `%b` directive reads, and `f32` `fpext`s to
+`f64`.
 
 The directive, not only the wrapper, decides how a slot renders: `%c` and `%b`
 share `axle_printf_d` with `%d` — a `char` is an `i32` code point and a `bool` an
@@ -193,12 +202,12 @@ wrappers call through:
 |---|---|---|---|
 | `cttz_iN` / `ctlz_iN` / `popcnt_iN` | `@llvm.cttz` / `.ctlz` / `.ctpop` | `tzcnt` / `lzcnt` / `popcnt` | `trailingZeros*` / `leadingZeros*` / `popcount*` |
 | `bitreverse_i64` | `@llvm.bitreverse.i64` | `rbit` (ARM) / lowered tree | `bitReverse64` |
-| `bswap_i64` | `@llvm.bswap.i64` | `bswap` | `byteSwap64` |
+| `bswap_i64` / `bswap_i32` | `@llvm.bswap.i64` / `@llvm.bswap.i32` | `bswap` | `byteSwap64` / `byteSwap32` |
 | `rotl_i64` / `rotr_i64` | `@llvm.fshl.i64` / `@llvm.fshr.i64` | `rol` / `ror` / `rorx` | `rotateLeft64` / `rotateRight64` |
 
-**One lowering, parameterised by the row.** The ten builtins above do not each
-own a function: the dispatcher rows read
-`bits::lower_bit_intrinsic::<FAMILY, BITS>`, and `BitIntrinsicRow::of` resolves
+**One lowering, parameterised by the row.** The eleven builtins above do not each
+own a function: the dispatcher rows name `bit::<FAMILY, BITS>`, which is
+`bits::lower_bit_intrinsic::<FAMILY, BITS>` at that pair, and `BitIntrinsicRow::of` resolves
 that pair into the LLVM symbol, the integer type the signature is built at, and
 the operand shape — *one* decision, so the symbol cannot name one width while
 the signature is built at another.
@@ -236,9 +245,9 @@ where LLVM auto-vectorises it into an AVX-512 `or`-reduction tree).
 ### Faithful-libm intrinsic redirect
 
 Before the normal `HirCallTarget::Function(id)` path, `calls::lower_call` reads
-the callee's `intrinsic` field via the fallible `cg.hir.try_function(id)` lookup
-(never raw `id.0` indexing, which would panic on an out-of-range id — a drift
-surfaces as `None` and falls through to the normal path).
+the callee's `intrinsic` field through `read::function::intrinsic`, a
+bounds-checked lookup: an id the program does not hold answers `None` and falls
+through to the normal call path.
 
 The `intrinsic` field is stamped by sema's `intrinsic_lowering`. When
 `Some(kind)`, it routes to `ops::float_intrinsic`, which emits `@llvm.<op>.f64`
@@ -258,10 +267,11 @@ alone would never fire for a stdlib class.
 
 `ops::atomic` emits the instruction in place of the call, behind a null guard
 because the shim answers `0` / `false` (and a store does nothing) for a
-default-constructed object. Every access is sequentially consistent, a counter
-step answers the new value derived from the old with a plain wrapping add or
-sub, and a flag cell is one byte, widened on the way in and narrowed on the way
-out because LLVM has no atomic `i1`. The stamp is a sibling of `intrinsic`, not a
+default-constructed object. Each access carries the ordering sema stamped on
+the callee: sequentially consistent unless the method's name states a weaker
+one. A counter step answers the new value derived from the old with a plain
+wrapping add or sub, and a flag cell is one byte, widened on the way in and
+narrowed on the way out because LLVM has no atomic `i1`. The stamp is a sibling of `intrinsic`, not a
 variant of it: the pure-call whitelist is derived from the intrinsic table, which
 an operation on shared memory must not join.
 
@@ -313,7 +323,8 @@ for the slot and the value it holds. Each case calls the concrete `FunctionId` r
 the cases store into and the merge reads back.
 
 After the merge, `exceptions::emit_post_call_unwind_check` polls once for an
-exception any case body may have stashed.
+exception a case body may have stashed. The poll is emitted only when some case
+callee carries a `may_throw` stamp.
 
 ```
 receiver.m(args)
@@ -338,7 +349,7 @@ FNV-1a name tag as `rtti_tag::rtti_tag_const` mints it — the constant form of
 the number `rtti_tag_value` resolves — so the allocation site and this
 `switch` carry the same number — never the `TypeId` itself, since the
 implementer may have been compiled into a different bitcode blob than the
-call site. `hir_checks::trait_conformance` makes the implementor set
+call site. `hir_checks::traits::trait_conformance` makes the implementor set
 exhaustive, so the `default` arm is reachable only on a
 `trait_dispatch_rows` ↔ live-class-set drift, not on ordinary input.
 
@@ -360,7 +371,7 @@ conservatively leaked, the same escaping-box residual the docs record.
 
 #### Drift safeguard
 
-Conformance (`hir_checks::trait_conformance`) makes the implementor set exhaustive,
+Conformance (`hir_checks::traits::trait_conformance`) makes the implementor set exhaustive,
 so no live tag reaches the `switch` default arm. Should `trait_dispatch_rows` ever
 drift from the live class set, the default arm aborts through
 `call_builder::emit_panic_msg` (message `msg::TRAIT_DISPATCH_NO_MATCH_PANIC`,
@@ -374,3 +385,12 @@ and a receiver that did not lower to a pointer.
 - [`../overview.md`](../overview.md) — the 3 codegen passes
 - [`../../types/labels.md`](../../types/labels.md) — LLVM labels the lowerers use
 - [`../../../sema/analyses/lowering-stamps.md`](../../../sema/analyses/lowering-stamps.md) — the stamps every row above reads, and the sema pass that wrote each
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `HirCallTarget::Import` | Refused with `Unsupported` at the call site: an import is resolved at link time and has no body here | `expr/calls.rs` (`lower_call`, the `Import` arm) |
+| `HirExprKind::Lambda` and `AsyncBlock` | Internal-error stubs; sema refuses both with E0700 and E0701 | the sema check `hir_checks/unsupported_features.rs`, which would have to lower them |
+| `CastKind::Downcast` | Refused with `Unsupported` (no RTTI tag check) | `expr/casts.rs` and `expr/rtti.rs` |
+| `HirStmtKind::Defer` and `NestedItem::Type` | Internal-error stubs; sema's `drop_insertion` and the E0705 check own them | `stmt/dispatcher.rs` arms |

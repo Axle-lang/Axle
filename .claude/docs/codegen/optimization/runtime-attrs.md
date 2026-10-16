@@ -1,16 +1,21 @@
 # Runtime attrs — catalogue for runtime fns
 
+**What.** One table row per runtime symbol, giving the LLVM attributes and memory effect that symbol carries.
+
+**Why.** A runtime function has a fixed, known contract, so its attributes can be written down once. Sema has no analysis of a body it never compiles.
+
+**How.** Each row is projected onto the kernel plan and stamped when the symbol is declared, whichever door declared it.
+
 `hir_codegen/optimization/attrs/runtime_attrs/` — a keyed table of pre-defined LLVM attributes for each runtime fn declaration, in three files: `catalogue.rs` holds the column struct and the rows, `plan.rs` the projection onto the kernel plan and the three entry points that apply it, `mod.rs` the wiring. The table is the one file under `hir_codegen/` the length gate exempts — it has no cohesion boundary to cut at — and keeping the code out of it is what stops that exemption covering anything but rows.
 
 **Three entry points:**
 
 - `apply(types, symbol, fn_val)` — invoked at declaration time by `declare_named`, the half `declare_runtime` and `declare_shaped_fn` share, so a symbol is attributed once per module whichever door declared it; stamps the full catalogue set.
 
-- `apply_if_readonly_query(ctx, symbol, fn_val)` — stamps onto a native `@link(symbol = …)` FFI declaration **only** when its row has `memory: Some(MemoryEffect::ReadOnly)`. A catalogued native whose row is allocator-shaped (`malloc` / `calloc` / `free`, …) is not reached here at all: `functions::declare` (see [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md) §"A native `@link(symbol = …)` import is the same door") declares it through `declare_runtime` before this gate runs, which stamps the row whole — `allocsize` / `alloc_family` / return-`noalias` included, because the symbol is the one external function whichever caller declares it first. This gate then only adds what the full-row declaration does not: the read-purity summary for a query the allocator path never reaches. `functions::declare` itself withholds a different set from that same shared declaration — the per-binding parameter-position plan (`with_params`) built from this one binding's own parameter types, which no other caller of the symbol agreed to.
-- `apply_if_native_producer(ctx, symbol, fn_val)` — the allocating-side counterpart; stamps return-`noalias` / `nofree` / `willreturn` on native `native_producer` rows (e.g. `__stringRepeat` / `__txtFormatDecimal`).
+- `apply_if_readonly_query(types, symbol, fn_val)` — stamps onto a native `@link(symbol = …)` FFI declaration **only** when its row has `memory: Some(MemoryEffect::ReadOnly)`. A catalogued native whose row is allocator-shaped (`malloc` / `calloc` / `free`, …) is not reached here at all: `functions::declare` (see [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md) §"A native `@link(symbol = …)` import is the same door") declares it through `declare_runtime` before this gate runs, which stamps the row whole — `allocsize` / `alloc_family` / return-`noalias` included, because the symbol is the one external function whichever caller declares it first. This gate then only adds what the full-row declaration does not: the read-purity summary for a query the allocator path never reaches. `functions::declare` itself withholds a different set from that same shared declaration — the per-binding parameter-position plan (`with_params`) built from this one binding's own parameter types, which no other caller of the symbol agreed to.
+- `apply_if_native_producer(types, symbol, fn_val)` — the allocating-side counterpart; stamps return-`noalias` / `nofree` / `willreturn` on native `native_producer` rows (e.g. `__stringRepeat` / `__txtFormatDecimal`).
 
-All three look the row up through `plan::row(symbol)`, the one place the table
-is searched. Each projects the row onto the kernel's `FnAttrPlan` through
+All three look the row up in `plan.rs`, through the one lookup over `CATALOG`. Each projects the row onto the kernel's `FnAttrPlan` through
 `RuntimeAttrSet::plan(symbol)` and hands it to `apply_fn_plan`, the single
 site that reaches LLVM's attribute API. Two things follow. A row is testable as a
 **value** — `set.plan(sym) == FnAttrPlan { … }` needs no LLVM context and no
@@ -44,7 +49,7 @@ struct RuntimeAttrSet {
                                     // `AllocSizePlan::bytes(i)`        = `allocsize(i)`
                                     // `AllocSizePlan::elements(i, j)`  = `allocsize(i, j)`
                                     // named, because the two indices swap between the shapes
-    allockind: Option<&'static str>,// "alloc,uninitialized" / "alloc,zeroed"
+    allockind: Option<AllocFnKind>, // FRESH_UNINITIALIZED / FRESH_ZEROED
     alloc_family: Option<&'static str>,
                                     // "malloc" / "axle_huge" / "axle_arena" / "axle_frame"
     memory: MemoryEffect,           // typed memory(...) summary — a REQUIRED verdict
@@ -193,6 +198,10 @@ The two OS-thread launch doors — `axle_thread_spawn`, `axle_thread_create` —
 have no row: they are declared without a summary or `nounwind`, which reads as
 the full clobber they are. The stackful launch has one, for `nounwind` alone.
 
+> **Unverified:** a search located no catalogue row for `axle_thread_spawn` or
+> `axle_thread_create`, which is the absence this paragraph relies on. No test
+> pins it.
+
 The row set here is a reading aid, not the authority: that is
 `catalog_matches_golden_attribute_matrix_exactly`, which mirrors every row
 once and fails when the two disagree.
@@ -206,7 +215,7 @@ once and fails when the two disagree.
 - **`__axle_llc_bytes` is `memory(inaccessiblemem: rw)`**, not `memory(none)`: its body reads a module-private atomic on every call and writes it on the first. The location axis is what keeps the row useful — the memory is not the caller's, so a caller's own loads stay live across the call — while the access axis says the call touches something. Nothing rests on it for placement either: codegen emits the call in the entry block, above every loop whose size test it feeds (`mem/prefetch.rs`), and `-O1` runs only the canonicalisation pipeline, which has no LICM to lift a per-site call. It is also **not `speculatable`** for the same reason the helper is not `memory(none)` — the first call stores.
 - **`axle_arena_allocate`** mirrors `axle_arena_alloc_slow` on nounwind/nofree/willreturn but omits allocsize/allockind/alloc_family: it is not the allocator the inlined fast path models.
 - **`axle_arena_mark` is `memory(inaccessiblemem: read)`** — receives no caller pointer, only reads thread-local allocator state. Cannot touch the `@axle_arena_cursor` global (internal, only inlined fast path names it). Plain `read` would permit caller-visible memory reads, forcing cursor reloads; inaccessiblemem bounds it correctly. The mutating helpers (`reset`, `reset_to_mark`, `alloc_slow`) write through passed pointers, so they cannot inherit this narrower summary.
-- **`axle_coro_create` is `memory(argmem: readwrite, inaccessiblemem: readwrite)`** — reads the passed frame, writes the private task table, runs no user code (test-locked: `coro_create_bounds_memory_await_does_not`). **`axle_coro_await` carries no summary** — drives the event loop with access to any caller memory, so bounding it would let LLVM forward a stale load across a suspension (miscompile).
+- **`axle_coro_create` is `memory(argmem: readwrite, inaccessiblemem: readwrite)`** — reads the passed frame, writes the private task table, runs no user code (test-locked: `coro_create_bounds_memory_await_does_not`). **`axle_coro_await` carries the `Unknown` verdict** — drives the event loop with access to any caller memory, so bounding it would let LLVM forward a stale load across a suspension (miscompile).
 - **Native string producers** (`__stringRepeat` / `__txtFormatDecimal`) are bodyless `extern "C"` fns, so only `nounwind` is stamped upstream. Their catalogue rows carry `native_producer: true`; `apply_if_native_producer` stamps noalias/nofree/willreturn for DSE of dead temporaries. This gate itself fires only on producer rows — an allocator row reaches a foreign binding through `functions::declare`'s `declare_runtime` routing instead, not through either of these two narrower gates.
 
 The refcount **increment** runtime body uses a `Relaxed` atomic; the
@@ -231,6 +240,13 @@ To add a new runtime fn:
 1. Add a row to `CATALOG` keyed by the `axle_common::abi::symbol::*` constant.
 2. Attributes are applied at declaration time by `declare_named`, the half `declare_runtime` and `declare_shaped_fn` share — whichever door declares the symbol, including a native `@link(symbol = …)` FFI binding whose linked name the row also describes (see [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md)).
 3. Lock the invariant with a regression test in `runtime_attrs::plan::tests` (one test per family: allocator allocsize, alloc-family, exception-path cold, exception-poller readonly, arena-mark `inaccessiblemem: read` vs mutators, `free` is NOT `nofree`). A row polled in a loop whose answer another thread moves also gets a case in `runtime_attrs::hoist_tests`.
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| OS-thread launch doors (`axle_thread_spawn`, `axle_thread_create`) | no catalogue row; both get the full clobber | a `CATALOG` row in `catalogue.rs` whose verdict is justified above it, added to the list in `every_row_states_a_memory_verdict_and_every_refusal_is_named` |
+| Arena finalizer rows beyond the three in the golden matrix | catalogued, but the table above lists only the core and concurrency rows | the "What lands per symbol" table, once the rows are settled |
 
 ## See also
 

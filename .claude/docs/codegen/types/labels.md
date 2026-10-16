@@ -1,6 +1,12 @@
 # LLVM labels — `labels.rs`
 
-`crates/3-codegen/axle_codegen/src/labels.rs` carries **all** LLVM label strings used by codegen. No labelled string literal outside this file.
+**What.** The one table of every name codegen gives an LLVM basic block, global, or intrinsic.
+
+**Why.** LLVM reads a label only as a string, so a typo produces a valid but misleading IR. Holding codegen's labels in one module keeps the naming scheme consistent and makes a rename a one-line change.
+
+**How.** Lowerers import `LL_*` constants or call an `ll_*` factory. A literal in argument position is a lint finding.
+
+`crates/3-codegen/axle_codegen/src/labels.rs` carries the LLVM label strings codegen uses. The kernel (`axle_codegen_kernel`) cannot reach this file, so it names its own labels with file-local `const`s; the `inline-symbol-literal` rule accepts that form and rejects a literal spelled inline at the call.
 
 ## Constants
 
@@ -37,9 +43,11 @@ them:
   case base `LL_TRAIT_CASE` — the kernel's `TagSwitch` appends each arm's
   index, so the blocks read `trait.case.0`, `trait.case.1`, … — and
   `LL_TRAIT_DISPATCH_ABORT` for the vtable-drift trap on the default arm).
-- **Counted loops** — each `CountedLoop` a lowering opens names its five
-  blocks, the latch included: `LL_ARR_FILL_LATCH`, `LL_ARR_FREE_LATCH`,
-  `LL_CONCAT_LATCH`, `LL_JOIN_RESUME_LATCH`.
+- **Counted loops** — a `CountedLoop` takes its names as a `CountedLoopLabels`
+  set (header, body, latch and exit, plus the induction-variable, compare and
+  next names). The latch names `LL_ARR_FILL_LATCH`, `LL_ARR_FREE_LATCH`,
+  `LL_CONCAT_LATCH` and `LL_JOIN_RESUME_LATCH` belong to the array fill, array
+  free, concatenation and join-resume walks.
 - **Concurrency results** — `LL_SPAWN_RET_ABI64` / `LL_AWAIT_ABI64` name the
   value crossing into and back out of the runtime's uniform `i64` slot. One
   name per direction rather than one per encoding: the kernel's
@@ -74,8 +82,9 @@ guard (`LL_VDIV_GUARD_*`: `rzero` / `rneg1` / `lmin` / `ovf` / `bad` /
 `any` / `panic` / `ok` / `abort` — the per-lane bad-divisor mask
 steps), the array-size overflow guard (`LL_ARR_SIZE_*`), and the index
 bounds guard (`LL_IDX_BOUNDS_*`). The hash-seed key globals
-(`LL_HASH_SEED_LO` / `LL_HASH_SEED_HI`) and the `HeapOwned<T>` payload
-load (`LL_HEAP_PTR_LOAD`) live here too.
+(`LL_HASH_SEED_LO` / `LL_HASH_SEED_HI`) are module globals rather than block
+names, written from `main`'s prologue by `builtins::hash::emit_hash_seed_init`;
+the `HeapOwned<T>` payload load (`LL_HEAP_PTR_LOAD`) lives here too.
 
 ## Parametric factories
 
@@ -89,7 +98,17 @@ pub fn ll_match_arm(i: usize) -> String;       // match arm BB
 pub fn ll_try_handler(i: usize) -> String;     // catch handler BB
 ```
 
-LLVM intrinsic *names* come in three forms, and none is assembled ad hoc at a
+`ll_tbaa_struct_node(name)` is keyed on the type's declared name and takes a
+`&str`, never a `TypeId`: the stdlib compiles each module separately and LLVM
+unifies TBAA type nodes by name when the blobs are merged, so an id-keyed label
+would name one class in one module and another in a different module.
+
+Other factories follow the same pattern (`ll_closure_env_gep`,
+`ll_try_dispatch_next`, `ll_match_guard`, `ll_load_local`, `ll_spawn_arg_ptr`,
+`ll_text_section`, …). The index type is not uniform: `ll_field_gep` and
+`ll_string_global` take a `u32`, `ll_match_arm` and `ll_try_handler` a `usize`.
+
+LLVM intrinsic *names* come in four forms, and none is assembled ad hoc at a
 lowering site:
 
 - **Fixed names** — `LL_INTR_*` constants: `LL_INTR_ASSUME` (`llvm.assume`),
@@ -114,10 +133,12 @@ lowering site:
   `.v<lanes><lane>` mangling lives once, in
   `axle_codegen_kernel::intrinsics::vector_intrinsic_symbol(stem, lanes, lane)`,
   which each factory delegates to — the vector twin of the integer rule above.
-- **Dual-type-overloaded factories** — `ll_float_unary_intrinsic(op)` and the
-  saturating float→int pair (`ll_fptosi_sat_intrinsic` /
-  `ll_fptoui_sat_intrinsic`) mangle two types into one name, a shape no other
-  intrinsic shares, so each keeps its own body.
+- **Fixed-type and dual-type factories** — `ll_float_unary_intrinsic(op)` names
+  a unary `f64` math intrinsic, `llvm.<op>.f64`, with `op` one of `sqrt`,
+  `fabs`, `floor`, `ceil` or `trunc`. The saturating float→int pair
+  (`ll_fptosi_sat_intrinsic` / `ll_fptoui_sat_intrinsic`) mangles two types into
+  one name (`llvm.fptosi.sat.i32.f64`), a shape no other intrinsic shares, so
+  each keeps its own body.
 
 So one file answers "what LLVM intrinsics does codegen declare".
 
@@ -140,9 +161,9 @@ homes rather than inline, on the same anti-drift principle:
     lane-wise (`vector_div_guard.rs`) guards phrase the identical
     failure through the one module.
   - The array-alloc guard messages (`ARRAY_ALLOC_SIZE_OVERFLOW_MSG`,
-    `ARRAY_ALLOC_COUNT_NEGATIVE_MSG`) live in `axle_common::abi`,
-    the single source for the `size overflow` / `count must not be
-    negative` abort strings.
+    `ARRAY_ALLOC_COUNT_NEGATIVE_MSG`, `ARRAY_ALLOC_OUT_OF_MEMORY_MSG`) live in
+    `axle_common::abi`, the single source for the `size overflow` /
+    `count must not be negative` / `out of memory` abort strings.
 
 ## Why centralise
 
@@ -156,3 +177,11 @@ homes rather than inline, on the same anti-drift principle:
 
 - [`naming.md`](naming.md) — function / class naming
 - [`../pipeline/dispatch.md`](../pipeline/dispatch.md) — where labels are used
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Labels named by file-local `const`s inside `axle_codegen_kernel` sit outside `labels.rs` | Accepted by the lint, not centralised | A kernel-side label table that `labels.rs` re-exports, in `axle_codegen_kernel/src/` |
+| The index type of the `ll_*` factories is `u32` for some and `usize` for others | Not unified | One index newtype shared by `ll_field_gep`, `ll_match_arm` and `ll_try_handler` in `labels.rs` |
+| Runtime-abort strings have two homes: the division messages in `hir_codegen::ops::guard_msg`, the array messages in `axle_common::abi` | Two SSOTs for one kind of string | A move of `guard_msg`'s strings into `axle_common::abi`, next to the array messages |

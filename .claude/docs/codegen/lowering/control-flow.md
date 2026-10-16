@@ -1,7 +1,10 @@
 # Control flow lowering
 
-`stmt/` + `expr/control.rs` + `expr/match_expr.rs` + `expr/match_pattern.rs`
-— lowering of if/while/do-while/for/match/break/continue/return.
+**What.** How `if`, `while`, `do`-`while`, `for`, `match`, `break`, `continue` and `return` become basic blocks and branches.
+
+**Why.** Control flow is where a lowering most easily emits an unreachable or unterminated block. The shapes below use the kernel's typed regions so a missing edge is a compile error, not an invalid module.
+
+**How.** `stmt/` owns the statement forms, `expr/control.rs` the value forms, and `expr/match_*` the pattern tests.
 
 ## `if` / `else`
 
@@ -30,12 +33,14 @@ if.merge:
 - an `if` with an arm (`HirElseRef::Block` or `HirElseRef::ElseIf`) is a
   two-way `CondBranch`, the arm lowered after `otherwise`.
 
-What stays in codegen is what the kernel has no view on: the branch-weight
-profile when sema stamped an arm cold (`ColdArm` → `branch_weights::attach` /
-`attach_flipped` on the region's branch), and `seal_merge`, which terminates
-the merge with `unreachable` when every arm returned. The merge is the site's
-own block, never shared with a sibling `if`, so that `unreachable` cannot cut
-a live edge.
+What stays in codegen is what the kernel has no view on:
+
+- the branch-weight profile when sema stamped an arm cold (`ColdArm` →
+  `attach_cold_arm`, which uses `branch_weights::attach_flipped` for an
+  else-cold arm);
+- `seal_merge`, which terminates the merge with `unreachable` when every arm
+  returned. The merge is the site's own block, never shared with a sibling
+  `if`, so that `unreachable` cannot cut a live edge.
 
 Labels via `LL_IF_THEN` / `LL_IF_ELSE` / `LL_IF_MERGE` (see [`../types/labels.md`](../types/labels.md)).
 
@@ -77,7 +82,7 @@ diagnostic.
 
 **Branchless `??`.** `null_coalesce` (`expr/control.rs`) dispatches on
 the sema-stamped `HirNullCoalesce.branchless` bit (set by
-`hir_passes::peephole` when both arms are side-effect-free): when true it
+`hir_passes::numeric::peephole` when both arms are side-effect-free): when true it
 lowers to a single `select` on `is_null(lhs)` — **no basic blocks, no
 phi at all** (`null_coalesce_select`) — and only falls back to the
 diamond above when the peephole could not prove the arms safe to
@@ -111,10 +116,21 @@ Supported patterns:
 
 Enum `match` is checked for exhaustiveness in sema, so a fully-covered
 `match` needs no `_` arm. Tuple patterns and float literal patterns do not
-parse into a `Pattern` form at all, so neither reaches this lowering; what
-each one is blocked on — the equality a float match would have to mean, and
-the coverage rule a labelled product would need — is ledger
-[`§112`](../../../roadmap/features.md).
+parse into a `Pattern` form at all, so neither reaches this lowering. See the
+Limits / Uncabled section below.
+
+**The arm chain.** Each arm is one test. A failed test falls to the next arm's
+block, and the last failure reaches the no-match tail:
+
+```
+arm 0 test ──match──► arm 0 body ─────────┐  (stores the result slot)
+   │ no                                   │
+   ▼                                      ▼
+arm 1 test ──match──► arm 1 body ───────► merge
+   │ no
+   ▼
+no-match tail ──► axle_panic_msg (prints, aborts)
+```
 
 **The tail no arm matched** routes to `axle_panic_msg`, which prints and
 aborts. The two alternatives both lose the program: falling through to the
@@ -226,3 +242,10 @@ sites through the dispatcher would only add a no-op branch.
 - [`loops.md`](loops.md) — loop lowering detail
 - [`../../sema/analyses/lowering-stamps/loops-and-calls.md`](../../sema/analyses/lowering-stamps/loops-and-calls.md) — `loop_unroll` heuristics + `LoopUnrollDirective` stamp
 - [`../pipeline/dispatch.md`](../pipeline/dispatch.md) — stmt dispatcher
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| Tuple patterns in `match` | not parsed into a `Pattern` form, so they never reach this lowering | the parser's `Pattern` grammar, plus a coverage rule for a labelled product so sema can prove exhaustiveness |
+| Float literal patterns in `match` | not parsed into a `Pattern` form | a defined equality for a float match (the comparison a float literal means), decided in the parser and sema before `match_pattern.rs` can test it |

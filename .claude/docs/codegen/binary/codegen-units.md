@@ -1,5 +1,11 @@
 # Codegen units — one program, several object files
 
+**What.** How a binary build splits one program into several LLVM modules that are lowered and optimised in parallel, and then linked together.
+
+**Why.** LLVM work is the bulk of a build, and a single module cannot use more than one thread. A split trades a fixed cost per unit (the stdlib merge) for parallel work.
+
+**How.** A reachability probe picks the live bodies, a partition assigns each body to a unit, and shared module state is given one owner. The partition is deterministic, so the same program at the same unit count yields the same binary.
+
 `crates/3-codegen/axle_codegen/src/units.rs` (the plan),
 `crates/3-codegen/axle_codegen/src/compiler/parallel.rs` (the workers),
 `crates/3-codegen/axle_codegen/src/compiler/emit.rs` (the entry point that
@@ -43,8 +49,9 @@ Round-robin is unusable: a real program concentrates its cost in a few
 functions, and an assignment that ignores size can put the two heaviest in one
 unit and leave the wall clock where it was.
 
-Each function is charged its stamped
-[`HirFunction::expanded_size`](../../sema/analyses/tail-call-inline.md) — the
+Each function is charged its expanded size (`inline_decision::expanded_size`,
+read from the `inline_expansion` table; see
+[`tail-call-inline.md`](../../sema/analyses/tail-call-inline.md)) — the
 statement count its body reaches once every `alwaysinline` callee has been
 folded into it, which is the size the backend works on. A body's own count is
 not that number and is not a usable proxy: a function that reads as a few dozen
@@ -84,6 +91,9 @@ where a whole-program build inlines, which no exit-code guard would notice. An
 `extern "C"` export and the entry point are excluded: the binary owes the outside
 world exactly one of each.
 
+> **Unverified:** the longest-processing-time sort key and its lowest-index
+> tie-break, described under point 1, were not located by search in `units.rs`.
+
 ### 2. Only live bodies are partitioned
 
 A whole-program build internalises every ordinary function and lets `globaldce`
@@ -95,7 +105,7 @@ A split build cannot internalise a body another unit may call, so it cannot rely
 on that deletion happening afterwards. The reachability question is therefore
 answered **before** the partition: the binary path builds the whole-program
 module first, and reads the names it was left with
-(`emit::defined_symbols` → `units::EmittedSet::from_defined_symbols`). Bodies
+(`emit::defined_symbols`, read into `units::EmittedSet`). Bodies
 nothing reaches are then lowered by no unit at all, rather than by one of them
 and deleted.
 
@@ -237,3 +247,10 @@ axle build --codegen-units N <project>
 against, and the shape the IR-text tests go through. Omitting the flag lets the
 count follow the program's weight and the machine's parallelism. A larger `N`
 is bounded by `CODEGEN_UNITS_MAX` and by the body count, as above.
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| Stdlib merge paid once per unit | each unit re-merges the blobs; a shared merged object is not built, so K units pay K merges | a stdlib object linked once and shared across units, instead of a bitcode fold per unit |
+| A function split across units | not possible: the wall clock of a split build is bounded by its largest function | none in the partition; a body-level split would need a lowering that emits one function over several modules |

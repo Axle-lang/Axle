@@ -1,5 +1,11 @@
 # Linker — LLD in process, `ld.lld` through `cc`
 
+**What.** The step that turns the object files into an executable: the Windows image is linked in this process, the Unix one by a C compiler driver that runs `ld.lld`.
+
+**Why.** The two platforms have different entry points, system libraries and startup code, and the linker must match the runtime's expectations on each. A Windows user should not need a separate `lld-link.exe` installed.
+
+**How.** `linker/argv.rs` builds the complete argument list for both platforms, and each platform's path runs that list.
+
 `crates/3-codegen/axle_codegen/src/binary/linker.rs` — turns the object files
 into an executable. The linker is selected by **target** (not host), so
 cross-compiling to Windows links a PE image even from a Linux runner.
@@ -7,7 +13,7 @@ cross-compiling to Windows links a PE image even from a Linux runner.
 The two platforms reach LLD differently, and the asymmetry is the point.
 
 A **Windows** image is linked **in this process**, through
-`axle_codegen_kernel::machine`'s `lld_link`: LLD is a library as well as an executable, and the
+`axle_codegen_kernel::lld::link` (`axle_codegen_kernel/src/lld.rs`): LLD is a library as well as an executable, and the
 argv this stage builds is already the complete `lld-link` command line, so a
 subprocess would add nothing. Linking it in is what lets a user compile with no
 `lld-link.exe` on their `PATH` — the linker ships inside the compiler and cannot
@@ -25,7 +31,7 @@ invariants be asserted by a test that reads a vector rather than a process.
 
 | | Windows | Unix |
 |---|---|---|
-| Linker reached | `axle_codegen_kernel::machine::lld_link` (`lld-link` argv), in-process | `cc`/`gcc`/`clang` driver, `-fuse-ld=lld` (`ld.lld`), subprocess |
+| Linker reached | `axle_codegen_kernel::lld::link` (`lld-link` argv), in-process | `cc`/`gcc`/`clang` driver, `-fuse-ld=lld` (`ld.lld`), subprocess |
 | Entry point | CRT's `mainCRTStartup` (no `/ENTRY`) | `_start` from `crt1.o` (`-e main` would skip CRT init) |
 | Dead-code drop | `/OPT:REF,ICF` | `-Wl,--gc-sections` (+ `-Wl,--icf=safe -Wl,-O2` on ELF; `-Wl,-dead_strip` on macOS) |
 | Debug info | `/DEBUG` (sidecar `.pdb`), gated on `AXLE_DEBUG_INFO` | `-Wl,--strip-debug` instead of `-Wl,--strip-all`, same gate |
@@ -35,7 +41,7 @@ invariants be asserted by a test that reads a vector rather than a process.
 | Subprocess timeout | none — an in-process call cannot be interrupted from its own thread | none — `cmd.output()` blocks until the driver exits |
 
 Both share `LinkInputs { objects, output, axle_stdlib, axle_runtime,
-axle_reactor, axle_tls }` and the same archive tail order (§"Inputs" below).
+axle_reactor, axle_tls }` and the same archive tail order (see the Inputs section below).
 
 ## Inputs
 
@@ -161,7 +167,7 @@ the ELF branch when it is `Reloc::Static`. The decision chain:
   which wins over the final-exe intent, so a hardened-distro user gets a
   PIE binary back (ASLR re-enabled) and no `-no-pie`.
 
-`axle_codegen_kernel::machine::pin_reloc_flags` (called from
+`axle_codegen_kernel::target::pin_reloc_flags` (called from
 `prepare_user_module`) stamps the `PIC Level` / `PIE Level` module flags
 **only** under `Reloc::Pic`, so a static build carries neither —
 coherent with the absolute relocations and the `-no-pie` link.
@@ -189,8 +195,7 @@ missing DLL is fine — static and system libs have none.
 
 The Unix path spawns, and has no subprocess timeout (`cmd.output()` blocks until
 the driver exits). lld hangs are vanishingly rare; adding a watchdog needs a
-`wait-timeout` dep or a thread+pipe pattern. Tracked as §6.6 in
-[`roadmap/refactor.md`](../../../roadmap/refactor.md).
+`wait-timeout` dep or a thread+pipe pattern. See Limits / Uncabled.
 
 The Windows path has no timeout to give: an in-process call cannot be
 interrupted from the thread that made it.
@@ -210,3 +215,10 @@ linked from corrupt state is not, and nothing about it looks wrong.
 - [`object-emit.md`](object-emit.md) — produces the object file we link
 - [`lib-lookup.md`](lib-lookup.md) — Axle lib resolution
 - [`target-spec.md`](target-spec.md) — TargetSpec dictates which linker
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| A timeout on the Unix link subprocess | not built; `cmd.output()` blocks until the driver exits | a `wait-timeout` dependency or a thread-and-pipe wait in `binary/linker/` around the driver spawn |
+| A timeout on the in-process Windows link | not possible: an in-process call cannot be interrupted from its own thread | none without moving the link out of process |

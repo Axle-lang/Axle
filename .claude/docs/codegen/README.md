@@ -6,10 +6,11 @@ Codegen consumes `HirProgram` (produced by sema) and emits LLVM IR, which become
 
 `Compiler` is the only entry point, split across `compiler/`:
 `mod.rs` (the builder struct + `with_*` configuration surface),
-`pipeline.rs` (module preparation + the LLVM pass pipeline), and
-`emit.rs` (the terminal `compile_hir_to_*` emitters). Build with
-`Compiler::new(module_name)` then chain the builders, finally one of
-the terminal methods.
+`pipeline.rs` (module preparation + the LLVM pass pipeline),
+`fold.rs` (folding the foreign bitcode and the native leaves into the
+user module), and `emit.rs` (the terminal `compile_hir_to_*` emitters).
+Build with `Compiler::new(module_name)` then chain the builders, finally
+one of the terminal methods.
 
 ```rust
 // Builders (compiler/mod.rs)
@@ -20,6 +21,7 @@ Compiler::new(module_name: impl Into<String>) -> Self
     .with_internal_linkage_default(on)     -> Self   // stamp `Linkage::Internal` on user fns
     .with_extra_bitcode(bc: &'static [u8]) -> Self   // fold Axle-defined stdlib/runtime bitcode verbatim
     .with_native_ir_leaves(leaves: &[(&str, &[u8])]) -> Self  // fold native hot leaves as `available_externally` (inlinable)
+    .with_linkonce_ir_leaves(leaves)       -> Self   // fold native leaves as `linkonce_odr` (call kept, body never inlined into a loop)
     .with_link_lib(lib)                    -> Self   // external lib (`-l` / `/DEFAULTLIB:`)
     .with_lib_path(dir)                    -> Self   // search dir (`-L` / `/LIBPATH:`)
     .with_reloc_mode(reloc: Reloc)      -> Self   // pin the reloc model, wins over with_final_exe
@@ -35,7 +37,7 @@ Compiler::new(module_name: impl Into<String>) -> Self
 .compile_hir_to_bitcode_file(&hir, &path)  -> Result<(),       Vec<CodegenError>>  // bitcode → file
 .compile_hir_to_asm(&hir, &path)           -> Result<(),       Vec<CodegenError>>  // .s file
 .compile_hir_to_object(&hir, &path)        -> Result<(),       Vec<CodegenError>>  // .o file
-.compile_hir_to_binary(&hir, &path)        -> Result<(),       Vec<CodegenError>>  // native executable
+.compile_hir_to_binary(&hir, &path, prof)  -> Result<(),       Vec<CodegenError>>  // native executable; `prof: Option<&Profiler>`
 ```
 
 `CodegenError` has five variants: `LlvmError`, `EmitError`,
@@ -49,8 +51,9 @@ folds `STDLIB_BITCODE` + `RUNTIME_BITCODE` in, and
 reaches of every blob into it, by need and in blob order
 ([`pipeline/bitcode-fold.md`](pipeline/bitcode-fold.md)), then prunes
 dead externals, before the pass pipeline runs.
-`bitcode_link.rs` exposes the public `link_with_stdlib` /
-`merge_bitcodes` helpers for the single-blob (test) path. Separately,
+`bitcode_link.rs` holds `link_with_stdlib` (a test-only single-blob
+path) and `merge_bitcodes` (the stdlib build's merge of its per-module
+blobs). Separately,
 `with_native_ir_leaves` (fed `axle_runtime::RUNTIME_NATIVE_IR`) registers
 native (Rust) hot leaves that are *also* defined in the linked staticlib —
 `prepare_user_module` folds them as `available_externally` (gated to
@@ -122,20 +125,21 @@ a bounds-checked table lookup decides nothing.
 6. **All runtime declarations through `declare_runtime` / `declare_shaped_fn`** — which refuse each other's symbols — usually by way of `RuntimeCall`; `llvm.*` intrinsics through the kernel's `module::get_or_declare_fn`.
 7. **All allocations dispatch on the sema-stamped `HirAllocStrategy`** — codegen emits the matching sequence, never re-derives the tier from size/threshold.
 8. **Per-loop metadata attached at the latch branch**, never elsewhere.
-9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_kernel::ir::FnBuilder`; the raw `cg.mcg.builder` is forbidden except the one `unsafe` general GEP (`axle_internal_lint`'s `raw-builder-in-codegen`).
+9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_kernel::ir::FnBuilder`. The raw `cg.mcg.builder` is reached only through that accessor (`ctx/llvm_helpers.rs`); a lowerer that names it directly is a finding of `axle_internal_lint`'s `raw-builder-in-codegen`.
 10. **All value & type downcasts through `downcast::expect_*` / `expect_*_type`** — LLVM's panicking `into_*_value()` / `into_*_type()` are banned in production (`axle_internal_lint`'s `panicking-downcast`).
 11. **The HIR is read only through `hir_codegen/read/`** — a lowerer that cannot reach `cg.hir` cannot re-derive a fact from it. The rule holds the node's own fields to the same rule: a field read off a `&HirLocal` / `&HirParameter` / `&HirFunction` is a finding wherever it sits, `id` excepted (`axle_internal_lint`'s `hir-read-outside-reading-surface`).
 12. **All allocas in the entry block** — via `ProgramCodegen::entry_slot` over the kernel's `slot_in_entry` (`axle_internal_lint`, rule `alloca-outside-entry`).
-13. **LLVM's backend is invoked through one door, which verifies first** — `axle_codegen_kernel::machine::verify_and_write`, reached from `binary::write_module` (`axle_internal_lint`'s `object-emit-outside-door`). A module written without verification produces an object the linker accepts.
+13. **LLVM's backend is invoked through one door, which verifies first** — `axle_codegen_kernel::machine::verify_and_write`, reached from `binary/object/machine.rs::write_module` (`axle_internal_lint`'s `object-emit-outside-door`). A module written without verification produces an object the linker accepts.
 
 ## IR-shape policies
 
-- **Zero-offset GEPs are elided.** A struct-field access at offset 0 emits no `getelementptr` instruction.
-- **Zero-sized `memset` is elided.** Initialisation of empty structs / zero-length arrays produces no call.
-- **Ternary phi is skipped when both arms produce the same SSA value.** The phi degenerates to the shared value.
-- **Function-signature lowering** — `effective_return_type` returns `Cow<HirType>` (no clone on the cached path); `function_type` takes `&[&HirType]` (no per-call `Vec`).
-- **`BlockCaches`** HashMaps are pre-sized at the entry of each function.
-- **`RuntimeCall::build_basic`** returns `Result<Value>` directly, with no intermediate `match` on call kind.
+- **Zero-offset GEPs are elided.** A struct-field access at field 0 reuses the receiver's pointer and emits no `getelementptr` (`hir_codegen/mem/index/field_gep.rs`, `cached_struct_field_gep`; pinned by `field_access_zero_index_skips_gep` in `mem/tests.rs`).
+- **Zero-field structs skip their zero-initialising store.** `ProgramCodegen::emit_memset_zero` (`alloc/stack.rs`) returns before emitting anything when the struct has no fields.
+  > **Unverified:** whether a zero-length array fill emits a memset call or nothing. The fill path (`aggregates/array/fill.rs`) was not traced to a test pinning either outcome.
+- **Diamond with identical arms skips the phi.** `Diamond::seal` (`axle_codegen_kernel/src/diamond.rs`) returns the shared SSA value when both live arms yield the same one and emits no φ (`diamond_both_live_identical_value_skips_the_phi`).
+- **Function-signature lowering** — `read::function::effective_return_type` (in `read/function.rs`) returns a borrowed `&HirType` read off the stamped field, so no clone is paid for the lookup; `HirTypeMapper::function_type` (`hir_codegen/types/table.rs`) takes the parameters as a slice, `&[&HirType]`.
+- **`BlockCaches`** maps are created with 64 buckets each (`CACHE_PRESIZE_BUCKETS`, `Default for BlockCaches`, `ctx/cache/block_cache_state.rs`), so the codegen hot path does not rehash while it fills.
+- **`RuntimeCall::build_basic`** delegates to `build` and turns a `None` (a void callee) into a typed `Internal` error that names the symbol (`hir_codegen/runtime/call_builder.rs`).
 
 ## See also
 
@@ -143,3 +147,10 @@ a bounds-checked table lookup decides nothing.
 - [`../sema/`](../sema/) — the HIR producer
 - [`../memory/runtime/allocator-routing.md`](../memory/runtime/allocator-routing.md) — how codegen routes allocs
 - `crates/3-codegen/axle_codegen_kernel/README.md` — the L0 IR-assembly kernel (`FnBuilder`, `regions`, `downcast::expect_*`)
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Zero-length array fill emits a memset call or nothing | Unverified | `hir_codegen/aggregates/array/fill.rs` (`emit_memset_fill`) and a sample or IR test pinning the outcome |
+| `compile_hir_to_binary` linking on Unix | Spawns a `cc` driver that runs `ld.lld`; only the Windows link is in-process | `binary/linker.rs` and `axle_codegen_kernel::machine::lld_link` |

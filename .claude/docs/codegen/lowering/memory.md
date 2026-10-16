@@ -1,10 +1,14 @@
 # Memory lowering — `HirAllocStrategy` dispatch + GEPs + lifecycle
 
-`hir_codegen/{alloc,mem}/` — all memory management goes through here.
+**What.** Every allocation, field and index access, and teardown the program performs, lowered from sema's stamped decisions.
+
+**Why.** Memory bugs (leaks, double frees, out-of-bounds reads) are the costliest to find after the fact. Codegen emits the tier and the guard that sema chose, never a second decision.
+
+**How.** `alloc/` handles allocation and release. `mem/` handles addresses, field and index access, and bounds guards. The table below routes each sub-topic to its page.
 
 | Page | Covers |
 |---|---|
-| [`memory/allocation.md`](memory/allocation.md) | allocation dispatch, strategy table, zero-init decision, invoke_ctor, construct-in-place |
+| [`memory/allocation.md`](memory/allocation.md) | allocation dispatch, strategy table, zero-init decision, the constructor call, construct-in-place |
 | [`memory/addressing.md`](memory/addressing.md) | field GEP, safe field access, index GEP, receiver classification, bounds guard, length source, address-of |
 | [`memory/lifecycle.md`](memory/lifecycle.md) | array free, element cleanup, tier resolver, element byte size SSOT, slot reclaim, ownership transitions, weak refs, lifetime intrinsics, null discipline |
 
@@ -40,9 +44,8 @@ the table's length arrives as a `HirLenSource` stamp on that child.
 What is left is not a compile-time decision at all. Whether a hint pays is
 settled by a number no compiler can hold: the last-level cache of the machine
 **running** the program. Below it the line was already on its way and the
-instruction is pure cost; above it the stall is the loop. Measured both ways the
-magnitudes are comparable, so this is not a refinement that may be skipped — it
-is the *sign* of the feature. So the emission is guarded at run time:
+instruction is pure cost; above it the stall is the loop. Both directions cost enough that
+the test cannot be skipped: it decides whether the feature helps at all. So the emission is guarded at run time:
 
 ```
   %bytes = <stamped length> * sizeof(elem)
@@ -58,8 +61,8 @@ Three things about that shape are load-bearing:
   placement is not an optimisation and must not be left to one: `-O1` is the
   default level and runs only the canonicalisation pipeline, which carries no
   LICM, so nothing there lifts a
-  per-site call — and leaving one in a gather loop is measured **slower than no
-  hint at all** — on a table the size test then declines to hint. The symbol
+  per-site call — and a call left in a gather loop costs more than emitting no hint at
+  all, on a table the size test then declines to hint. The symbol
   is still declared `memory(none)`, which is what lets the rest of the
   comparison fold with it above `-O1`. A guard left in the body still answers
   correctly, so `axle_cli`'s `gather_prefetch_opt` asserts the placement on the
@@ -87,3 +90,11 @@ host, not a static profile.
 - [`../../memory/runtime/allocator-routing.md`](../../memory/runtime/allocator-routing.md) — runtime allocator design
 - [`../../memory/tiers/heap.md`](../../memory/tiers/heap.md) — tier semantics
 - [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md) — what sema stamps
+
+## Limits / Uncabled
+
+Nothing this page describes is unwired: every stamped field it names is read by
+the lowerer named beside it. The unbuilt memory items sit on their own pages:
+the landing-pad release in [`exceptions.md`](exceptions.md) and the remaining
+gaps listed at the end of [`memory/allocation.md`](memory/allocation.md) and
+[`memory/lifecycle.md`](memory/lifecycle.md).

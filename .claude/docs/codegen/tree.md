@@ -1,5 +1,9 @@
 # `axle_codegen` — module inventory and the lowering pipeline as executed
 
+**What.** The module map of the back end: where each lowering lives, how large each family is, and which pass runs when.
+
+**How to read it.** The figures below are copies of the generated tree in [Full tree](#full-tree). The generated block is authoritative.
+
 A factual inventory of the back end: every module, its production lines, and
 the pass and folder it belongs to. It exists so a question about *where* a
 lowering lives, or *how large* a family is, is answered by lookup rather than
@@ -52,6 +56,8 @@ boundary is what keeps the crate readable.
 **production lines**, except `tests.rs`, a `[test]` file listed with its raw
 lines. The tables are that block's summary, written by hand, so nothing gates
 them — a change that moves the block's figures moves these with it.
+
+> **Unverified:** the figures in the two tables below were copied, not recounted, in this audit. Regenerate the full tree with `axle_doccheck --write` before quoting them.
 
 | Entry | Lines | Files | Role |
 |---|---:|---:|---|
@@ -291,8 +297,8 @@ src/
         memory.rs                            201
         mod.rs                                38
         types.rs                              82
-  hir_codegen/                             37940  (272 fichiers)
-    mod.rs                                   206
+  hir_codegen/                             37941  (272 fichiers)
+    mod.rs                                   207
     aggregates/                             1871  (16 fichiers)
       enum_ctor.rs                           107
       enum_layout.rs                          81

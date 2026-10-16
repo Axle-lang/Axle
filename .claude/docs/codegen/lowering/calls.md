@@ -1,5 +1,11 @@
 # Call lowering
 
+**What.** How a call passes its arguments and receives its result: the LLVM shape of each parameter and return, and what the call site reads from sema's stamps.
+
+**Why.** A declaration and every call to it must agree on the shape of each argument. Deciding that once, in one function, keeps them from drifting apart.
+
+**How.** `param_abi_type` decides each parameter's shape. The call site lowers the arguments through `args::lower_args` and reads the call's effects from the stamps.
+
 `expr/calls.rs` + `expr/args.rs` + `types/table.rs` (`param_abi_type`, `function_type`)
 + `types/callable.rs` + `optimization/attrs/call_conv.rs` — how a value crosses a
 call boundary: which LLVM shape each parameter and each return takes, and what
@@ -20,7 +26,7 @@ declaration and its call sites agree by construction rather than by review.
 | scalar, `bool`, `char`, handle | by value | the value *is* the representation |
 | struct (`User(id)`, not a class) | by value, aggregate | no identity, no aliasing to preserve |
 | class or trait (`User(id)`) | pointer to the object's storage | a class instance is reference-typed: it lives in an alloca and travels by the address of that storage, which is also what makes a receiver and an argument the same shape |
-| stdlib handle class | by value | a handle is a value, not a reference to one — `param_abi_is_pointer` excludes it by name |
+| stdlib handle class | by value | a handle is a value, not a reference to one — `is_pointer_abi_param` excludes the stdlib handle set, even though the definition answers `param_abi_is_pointer` true |
 | `T[N]` static array | opaque pointer to the backing storage | by value forces a full `[N x T]` SSA load and a matching store in the callee, expanded element-by-element by ISel; for a large `N` compilation never completes. The pointer matches the `T[]` shape, so a static array and a slice cross the boundary identically |
 
 The class-or-trait / record split is not re-derived here: `types/table.rs` seeds its
@@ -60,7 +66,7 @@ slot 0 is the current instance.
 |---|---|
 | `CallEffect::preserves_caller_locals` | when false, the local load cache is cleared before the call |
 | `CallEffect::arg_range(i)` | the interval proved for argument `i`, announced as an `llvm.assume` bound |
-| `CallEffect::tail_position` | `TailPosition::Tail` marks the site `tail` |
+| `CallEffect::tail_position` | `TailPosition::Tail` marks the direct site `tail`, unless the callee is tagged (its failure record points into this frame) |
 | `CallEffect::unwind_cleanups()` | what the post-call unwind check runs |
 | callee `may_throw` | when sema proved the callee cannot throw, the post-call poll is skipped |
 | callee `atomic_lowering` | a stdlib atomic-cell method emits the hardware atomic on the cell its handle names instead of a call into the shim — read in both the `Function` and the `Method` arm |
@@ -85,9 +91,14 @@ signature is derived from the same variant (`Callee::shape()`), so a call and
 the `fn_ty` it is made against cannot disagree about the environment. Reading
 the shape off the value would be a runtime decision about a compile-time fact.
 
-The post-call unwind check is always emitted here — the conservative arm,
-mirroring `hir_analyses::may_throw`'s `Indirect` arm, which cannot prove a
-callee it cannot name.
+The post-call poll depends on the shape, not on a proof:
+
+- a **thin** callee is a bare C code address with no frame and no
+  thread-local, so no check is emitted;
+- a **fat** callee may hold a closure that throws, so the runtime-slot poll
+  (`exceptions::emit_polled_unwind_check`) is always emitted. This is the
+  conservative arm that mirrors `hir_analyses::may_throw`'s `Indirect` arm,
+  which cannot prove a callee it cannot name.
 
 ## Calling convention
 
@@ -99,6 +110,24 @@ side has its own rule. An ineligible or unresolved callee stays `ccc`.
 
 ## Around the call
 
+The direct path (`lower_llvm_call`) brackets the call and then decides the
+unwind check:
+
+```
+lower_args ──► sync_arena_cursor ──► call @callee ──► refill_chunk_slots
+                                                          │
+                                        callee_may_throw? ── no ──► done
+                                                          │
+                                                         yes
+                                                          │
+                              tagged callee? ── yes ──► tag != 0 test
+                                    │                   (FailureSource::Record)
+                                    no
+                                    │
+                        poll runtime slot ──► post-call check
+                        (FailureSource::RuntimeSlot)
+```
+
 - **arena**: `arena_inline::sync_arena_cursor` before the call and
   `refill_chunk_slots` after. The callee marks the cursor at its own entry, so
   this frame's pending slot must be flushed first or the callee allocates over
@@ -106,6 +135,9 @@ side has its own rule. An ineligible or unresolved callee stays `ccc`.
   pair is stale on return. Both are no-ops outside an arena scope.
 - **exceptions**: `exceptions::emit_post_call_unwind_check` runs the cleanups
   the stamp names — see [`exceptions.md`](exceptions.md).
+
+The runtime-call door (`runtime/call_builder.rs`) uses the same bracket except
+for a row that writes nothing, such as the exception poll.
 
 ## `Foo(args)` as an expression
 
@@ -122,3 +154,11 @@ promoted is not a call at all, it is a `HirExprKind::StackAlloc`.
 - [`../../sema/analyses/lowering-stamps/abi.md`](../../sema/analyses/lowering-stamps/abi.md)
 - [`../../sema/analyses/lowering-stamps/loops-and-calls.md`](../../sema/analyses/lowering-stamps/loops-and-calls.md)
 - [`memory.md`](memory.md) — allocation, addressing and lifecycle
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| indirect call sites never carry the `tail` qualifier | not wired: `lower_indirect_call` does not read `tail_position` | `expr/calls.rs`, beside the direct `mark_tail_call` |
+| `tail` is a permission, not `musttail` | only sibling calls with identical signatures are reliably eliminated | a verified ABI-match pass before the `musttail` marker |
+| `HirCallTarget::Import` | reaches codegen as an `unsupported` error | link-time symbol resolution, not yet built |

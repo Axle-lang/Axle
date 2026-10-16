@@ -1,19 +1,26 @@
 # Exceptions lowering — the failure transport, throw/catch + class registration
 
+**What.** How a thrown exception travels out of a callee, reaches a `catch` in an enclosing frame, runs `finally` bodies on the way, and frees the objects it carried.
+
+**Why.** Axle's failure transport is a polling design: a raise sets a slot or a return tag, and each call site checks it. It needs no unwind tables and works on every target, Windows included.
+
+**How.** A raise either writes a failure record and returns a tag, or stashes into a thread-local slot. Every call site that can fail polls for it and branches to a dispatch chain.
+
 `hir_codegen/exceptions/` — Axle's try/catch implementation is a
-**polling MVP**, not strict LLVM-EH.
+**polling design** (the failure transport in its polling form), not strict LLVM-EH.
 
-Two transports carry a failure out of a callee, and a function carries one or
-the other, never both:
+Two transports carry a failure out of a callee. A function carries one or the
+other, never both:
 
-- **in the value** — a function the failure transport tagged takes a trailing
-  `ptr` (the failure record its caller owns) and returns `{ i64 tag, T }`, the
-  tag alone when it answers nothing. It writes `(payload, class id)` into the
-  record just before it returns the non-zero tag, and its sites branch on that
-  tag and read the record. The runtime slot is not touched on that path.
-- **in the runtime slot** — everything else: a foreign declaration, an exported
-  body, the entry point, a coroutine machine, a constructor, a function
-  reached through a value. Their sites probe `axle_has_exception`.
+| Transport | What the callee does | What the call site does |
+|---|---|---|
+| **in the value** | takes a trailing `ptr` (the failure record its caller owns) and returns `{ i64 tag, T }`, or the tag alone when it answers nothing. On a failure it writes `(payload, class id)` into the record before returning the non-zero tag | branches on the tag, then reads the record. The runtime slot is not touched |
+| **in the runtime slot** | throws with `__axle_throw`, which stashes into the thread-local slot and returns normally | probes `axle_has_exception` after the call |
+
+The **in the value** transport covers a function the failure transport tagged.
+The **in the runtime slot** transport covers everything else: a foreign
+declaration, an exported body, the entry point, a coroutine machine, a
+constructor, a function reached through a value.
 
 A failure crosses from one transport to the other at exactly two places, both
 in `exceptions/unwind.rs` and `post_call_check.rs`: a frame that is **not**
@@ -21,16 +28,14 @@ tagged re-arms the slot (`__axle_throw`) with what it read from a record, and a
 **tagged** frame that meets a failure raised through the slot (a constructor, an
 `await`, a native throw) takes it out of the slot into its own record.
 `FailureSource` says which of the two a site's arm reads.
-[`failure-transport.md`](../../errors/failure-transport.md) is the model and its
-remaining steps.
+[`failure-transport.md`](../../errors/failure-transport.md) is the model of the transport.
 
 ## Why polling
 
 Strict LLVM-EH requires `invoke` / `landingpad` / `resume` + MSVC SEH
 funclets. The kernel opens no door onto a catch pad, a catch switch or a
-cleanup pad. The polling MVP is
-simpler and **Windows MSVC-compatible out-of-the-box** (no SEH). The move to
-strict LLVM-EH is open work.
+cleanup pad. The polling design is
+simpler and **Windows MSVC-compatible out-of-the-box** (no SEH). Strict LLVM-EH is not built; see Limits / Uncabled.
 
 ## Runtime ABI symbols
 
@@ -163,7 +168,8 @@ stashes the exception and the function returns; an unhandled exception
 that reaches `main` aborts via `axle_unhandled_exception`.
 
 **Cross-module stdlib-exception throws.** A throw whose class is a
-**stdlib** exception (`stdlib_exception_classes`) does *not* use the
+**stdlib** exception (the thrown type is in `HirProgram::stdlib_exception_classes`,
+read by `throw::stdlib_exception_name`) does *not* use the
 raw-`class_id` path: `lower_throw` routes it through
 `axle_native_throw(class_name, message)` instead
 (`emit_native_throw_and_unwind`). A stdlib exception's `TypeId` differs
@@ -178,7 +184,7 @@ This is the one throw lowering that hands **no pointer** on: the runtime gets
 the message and the `catch` downstream binds the per-thread placeholder, so the
 thrown instance has no later owner. `emit_native_throw_and_unwind` releases it
 there, gated on `HirThrowStmt::value_owned` — `drop_insertion`'s verdict on
-whether the throwing frame was that object's sole owner, read off its ledger.
+whether the throwing frame was that object's sole owner, read off the drop-insertion verdict.
 
 `value_owned` is `true` for:
 
@@ -242,7 +248,7 @@ poll for it. A fat (Axle) value may hold a closure that throws, and keeps it.
   dispatching function `unresolvable` — the taint that would make one virtual
   call mark a whole caller chain as throwing.
 - The lowerer gates its merge-block poll on the same set.
-- The table is not yet filled at `may_throw`'s position in the schedule, so
+- The table is filled after `may_throw`'s position in the schedule, so
   `may_throw` derives its own copy from `trait_dispatch_rows::build_table` — the
   same pure builder, so the two cannot disagree about which bodies are
   reachable.
@@ -341,9 +347,10 @@ and spuriously unwind. They then diverge:
 Two more sites take the same path:
 
 - **A throwing constructor.** `call_ctor` (`alloc/heap.rs`) calls
-  `emit_post_call_unwind_check` with the allocation node's own unwind edge when
-  `callee_may_throw`, so the locals live at `new C(…)` are released when the
-  ctor throws.
+  `emit_polled_unwind_check` with the allocation node's own unwind edge when
+  `callee_may_throw`. A constructor cannot carry the failure in its return, so
+  the runtime-slot probe is the question; the locals live at `new C(…)` are
+  released when the ctor throws.
 - **A `spawn`.** The lowerer (`concurrency/spawn.rs`) hands the node's own
   unwind edge into the same check, and the unwind pass counts a spawn alongside
   a throwing call: the task door and the `Thread::run` door raise
@@ -461,7 +468,7 @@ per-thread native placeholder, so a cross-call stdlib exception (whose
 **The un-caught / abandoned cases are freed on the runtime side**, under the
 same single-owner rule:
 
-- `Async::all` discards every non-first child exception (`coro/join.rs`);
+- `Async::all` discards every non-first child exception (`crates/4-runtime/axle_runtime/src/concurrency/coro/join.rs`);
 - a cancelled resolved-with-exception future (`axle_coro_cancel`);
 - the unhandled handoff (`axle_unhandled_exception`, before `exit(1)`).
 
@@ -526,8 +533,8 @@ catch frame, so an uncaught checked throw there is **E0005**.
 
 **Why the release cannot ride the entry edge.**
 
-- Releasing on the entry edge, the shape the floor was chosen against, is
-  wrong (measured).
+- Releasing on the entry edge, the shape the floor was chosen against, frees
+  the buffer before the `finally` that reads it has run.
 - The release rides the edge *into* the dispatch chain, and the `finally` of
   the `try` being left runs at the rethrow block that chain ends in, so the
   buffer is freed under the `finally` that goes on to read it.
@@ -569,7 +576,7 @@ catch frame, so an uncaught checked throw there is **E0005**.
 - **The existing routing.** None affords it: the release has to follow the
   `finally`, and nothing after the `finally` knows the site.
 
-**The landing pad is specced, not built.** Both of its inputs are sema's and
+**The landing pad is not built** (see Limits / Uncabled). Both of its inputs are sema's and
 live in `hir_passes::memory::drop_insertion`:
 
 1. the **withheld list** — the owned locals in scopes `[0..floor]`, which only
@@ -590,7 +597,7 @@ live in `hir_passes::memory::drop_insertion`:
   that path has run.
 - Until the two facts are stamped and read there, a `try` with a `finally`
   keeps the floor and leaks what it was entered with when the exception
-  leaves.
+  leaves. This is the current behaviour.
 
 ## Class registration
 
@@ -668,4 +675,13 @@ so the normal-path decs are never reached* — is a claim about the terminator,
 not about which site took it, so a block entered from several sites states it
 just as well. One thing the sharing does not preserve is per-site span: a
 debug build would attribute the arm to the site that built it. The compiler
-emits no debug info today.
+emits no debug info.
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| Strict LLVM-EH (`invoke` / `landingpad` / `resume`, with MSVC SEH funclets) | not built; the kernel opens no catch pad, catch switch or cleanup pad | a kernel door for the EH pads, then the call sites in `expr/calls.rs` and `exceptions/post_call_check.rs` emitting `invoke` where a poll is emitted today |
+| Landing pad for the release a `finally` withholds (a per-frame selector slot, one store per raising site, a `switch` at the rethrow that runs each site's withheld release after the `finally`) | specced, not built; the current behaviour leaks the withheld locals when the exception leaves the frame | the two sema stamps in `hir_passes::memory::drop_insertion`: the withheld list (`walker_ops::stamp_throwing_calls`) and the floor the walk does not yet carry out (`unwind_reach::floor_for`, `UnwindEdge::cleanups`), read by `exceptions/dispatch.rs::emit_rethrow_tail` through the kernel `TagSwitch` |
+| A caught object whose binding may escape the handler (`binding_owned = false`) is leaked by design, since no owner takes it | deliberate leak, not a release path; a handler that hands the object on needs an owner transfer | the escape verdict `axle_hir::value_escapes_block` would have to name the new owner before `axle_exception_free` could run on that edge |
+| An indirect call through a fat function value keeps the runtime-slot poll, because no callee id classifies it | conservative: a closure that cannot throw still pays the probe | a points-to or effect summary over function values, read by `expr/calls.rs` in place of the unconditional poll |

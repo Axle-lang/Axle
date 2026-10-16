@@ -1,7 +1,15 @@
 # State carriers — `ProgramCodegen` / `ModuleCg` / `EmitState`
 
-Two nested carriers so per-function work doesn't fight the borrow
-checker against module-level data.
+**What.** The three structs that hold everything a lowering can touch: the
+whole-compile state, the LLVM module resources, and the per-function state.
+
+**Why.** Splitting them into nested carriers lets per-function work mutate its
+own state without fighting the borrow checker over module-level data, and it
+makes the lifetime of each kind of state explicit: the first lives for one
+compile, the second for one module, the third for one function body.
+
+**How.** `ProgramCodegen` owns a `ModuleCg` and an `EmitState`. Lowerers receive
+`&mut ProgramCodegen` and reach LLVM only through `cg.ir()`.
 
 ## `ProgramCodegen<'ctx, 'hir>`
 
@@ -14,7 +22,9 @@ The outermost carrier. Lives for the whole `compile`. Holds:
 | `hir: &'hir HirProgram` | borrowed input HIR |
 | `indices: axle_hir::TypeIndices<'hir>` | pre-computed type/ctor/base-chain indices, populated by `compile` after pass 2 |
 | `stdlib_meta: StdlibMetadata` | metadata used by `AbiResolver` to resolve internal roles to LLVM symbol names |
-| `state: EmitState<'ctx>` | per-function ephemeral state (see below); reset at the start of every `emit_body` via `reset_per_function_state` |
+| `opts: CodegenOptions` | the per-compile codegen options the carrier was built with |
+| `state: EmitState<'ctx>` | per-function ephemeral state (see below); reset by `reset_per_function_state` when each body's `EmitFnCtx` is dropped |
+| `builtins: BuiltinRouter<'ctx, 'hir>` | the builtin dispatcher (id → arity and lowering fn), built once per compile by `builtins::build_builtin_dispatcher` |
 
 `AbiResolver::new(&cg.stdlib_meta)` resolves an overridable `InternalRole`
 to its LLVM symbol. The `is_stdlib_handle`, `callee_may_throw`, and
@@ -28,14 +38,16 @@ LLVM resources mutated during emission. Reached as `cg.mcg.<field>`.
 | Field | Role |
 |---|---|
 | `module` | the LLVM `Module<'ctx>` |
-| `builder` | the LLVM IR builder. Lowerers never drive it raw: block / branch / φ / slot plumbing goes through `cg.ir()`, a guarded `axle_codegen_kernel::ir::FnBuilder` over this builder (every instruction written at the end of a block is open-block-checked, the guard riding the three emission doors `emit` / `emit_named` / `emit_at` — the terminators and the `gep`s name themselves in the refusal, the rest answer for a family; `PhiSeal` type-state for φ incomings; `slot_in_entry` as the sole alloca path). An excursion elsewhere in the function (`slot_in_entry`, `with_position_before` / `with_position_after`) runs on a detached builder and leaves this one's insertion point untouched. Gated by `axle_internal_lint`'s `raw-builder-in-codegen`. |
+| `builder` | the LLVM IR builder. Lowerers never drive it raw: block / branch / φ / slot plumbing goes through `cg.ir()`, a guarded `axle_codegen_kernel::ir::FnBuilder` over this builder (every instruction written at the end of a block is open-block-checked, the guard riding the three emission doors `emit` / `emit_named` / `emit_at` — the terminators and the `gep`s name themselves in the refusal, the rest answer for a family; `PhiSeal` type-state for φ incomings; `slot_in_entry` as the entry-block alloca door). An excursion elsewhere in the function (`slot_in_entry`, `with_position_before` / `with_position_after`) leaves this builder's insertion point untouched. Gated by `axle_internal_lint`'s `raw-builder-in-codegen`. |
 | `type_mapper: HirTypeMapper<'ctx>` | HirType → LLVM type cache |
 | `functions: Vec<Function<'ctx>>` (private) | LLVM user-function table indexed by `FunctionId.0`. Write-once by mechanism, not convention: the field is private to `program_codegen`, `declare_function` is its only writer, `function(id)` its only reader, and `freeze()` locks it at the pass 2/3 boundary. Runtime externs and spawn thunks deliberately bypass this Vec — they're addressed by symbol name, not by `FunctionId`. |
 | `frozen: bool` (private) | mirrors `IdTable::frozen` on the sema side; flipped by `freeze()`, asserted by `declare_function` |
 | `string_globals: Vec<Option<Global<'ctx>>>` | lazily-allocated string-literal globals, indexed by `StringId.0` |
 | `arena_globals: Option<ArenaGlobals<'ctx>>` | lazily-allocated thread-local globals backing the inlined arena fast-path. Each of the five is an `Addr` — the address *and* the type it holds — so a read at the wrong width, which opaque pointers make silent, stops compiling instead |
 | `thunk_counter: u32` | monotonic counter for `__axle_spawn_thunk_<n>` |
-| `cstring_cache: HashMap<String, Pointer<'ctx>>` | module-scoped C-string interning |
+| `spawn_thunks: SpawnThunks<'ctx>` | the spawn thunks built so far; two launches of one shape share one body |
+| `const_array_counter: u32` | monotonic counter for the read-only globals backing all-constant array literals |
+| `cstring_cache: HashMap<String, CStringPtr<'ctx>>` | module-scoped C-string interning |
 | `tbaa: TbaaTree<'ctx>` | TBAA metadata cache (root / leaf / access-tag node identities) |
 
 The freeze invariant only protects the **index stability** of
@@ -89,6 +101,12 @@ the `HirFunction` it names through `ProgramCodegen::current_fn()` /
   edge (`emit_arena_rewind_if_used`). Distinct from `LoopContext::arena_mark`,
   which is the per-loop-iteration mark and leaves through the same
   `emit_arena_scope_exit`.
+- `current_fn_arena_finalizer_mark: Option<Int<'ctx>>` — the finalizer-registration
+  count this frame inherited, run and rewound beside the bump position.
+- `arena_cursor_slot: Option<Addr<'ctx>>` and `arena_chunk_slots` — entry-block
+  allocas that hold the arena cursor and the active chunk's base and end, so
+  `mem2reg` can promote them across a loop. Both are `None` until the first
+  arena mark creates them.
 - `entry_block: Option<Block<'ctx>>` — dominance reference for
   the function-wide heap-pointer cache.
 
@@ -118,7 +136,7 @@ fact is read straight off the sema-stamped HIR:
 
 - index non-negativity → the per-node `idx_signedness` on
   `HirIndexExpr` / `HirLValue::Index` (stamped by
-  `hir_analyses::index_signedness`); read off the index node, never
+  `hir_analyses::arithmetic::index_signedness`); read off the index node, never
   mirrored onto the local or into `EmitState`.
 - static buffer count → `HirLocal::static_buf_count`
   (stamped at lowering by sema's `stmt::var_decl`). Read for the *GEP shape*
@@ -133,7 +151,7 @@ fact is read straight off the sema-stamped HIR:
 - storage class → `HirLocal::slot_class`
   (stamped by sema's `hir_passes::slot_class`).
 - FFI-string ownership → `HirLocal::owns_ffi_string`
-  (stamped by `hir_analyses::ffi_string_ownership`).
+  (stamped by `hir_analyses::memory::ffi_string_ownership`).
 
 Codegen accesses each through `cg.current_local(id)` so the
 `current_fn_id` lookup is the only indirection. The
@@ -173,13 +191,15 @@ as a fault.
   `arena_per_iteration`. Both edges run that sequence through the single
   `stmt/break_continue.rs` `unwind_to_loop_edge(cg, LoopEdge)` helper —
   the order is observable (finallies → owned-string frees →
-  `synchronized` unlock → arena rewind, then the branch), so it is
-  stated once rather than written out per edge. A source `defer` sits
+  `synchronized` unlock → caught-exception frees → arena rewind, then the
+  branch), so it is stated once rather than written out per edge. A source `defer` sits
   ahead of all of it, already in the HIR:
   `tests/samples/compile_pass/l1d_loop_break_synchronized_defer.axle`
   pins the whole order from a running program — a deferred body that
   fired after the unlock, or not at all, changes the exit code, and a
   leaked unlock deadlocks on the post-loop `synchronized`.
+  `LoopContext` also snapshots `caught_exception_depth`, so a `break` out of a
+  catch handler releases the handler's object.
 - `try_catch_stack: Vec<TryScope<'ctx>>` — active try-scopes
   (value slot + class slot + dispatch BB + cleanup depth snapshot).
 - `cleanup_stack: Vec<Vec<Cleanup<'ctx>>>` — LLVM-side cleanups run
@@ -189,6 +209,7 @@ as a fault.
   break/continue past the try). `LoopContext` and `TryScope` snapshot
   its depth so each exit runs exactly the finallies above its own
   frame.
+- `caught_exception_owners: Vec<CaughtExceptionOwner<'ctx>>` — the exception object each active `catch` handler holds. The clean exits (`return`, tail expression) and the `break` / `continue` edges sweep the entries above their floor, and a throw that leaves the handler does too; `exceptions::dispatch::emit_catch_handlers` pushes and pops them.
 - `owned_ffi_strings: Vec<Addr<'ctx>>` — entry-block slots of locals sema
   flagged `owns_ffi_string`; every function-exit path loads each with
   `load_ptr_at`, emits `axle_string_free` against it and nulls the slot. Kept outside `cleanup_stack` so the
@@ -236,15 +257,16 @@ the seeding in the tests fills exactly what the registration carries.
   `seed_gep_value_from_load` inserts beside whatever is already there.
 - `field_load_cache: BlockScoped<HashMap<SsaId, Value<'ctx>>>` —
   `obj.field` read-forwarding (`cg.cached_field_load` / `seed_field_load`
-  in `mem/field.rs`). Distinct from `gep_value_cache`: it stores the
-  HIR-typed loaded value, not the storage-typed one.
+  in `ctx/cache/cache_api_addresses.rs`, called from `mem/field.rs`). Distinct
+  from `gep_value_cache`: it stores the HIR-typed loaded value, not the
+  storage-typed one.
 - `arith_cache: BlockScoped<HashMap<ArithCacheKey, Value<'ctx>>>` —
   arithmetic CSE, keyed on the operator's discriminant and the two operand
   SSA identities.
 - `cast_cache: BlockScoped<HashMap<CastCacheKey, Value<'ctx>>>` — CSE for
   single-operand casts, keyed `{ op: CastOp, src: SsaId, dst_width }`.
-  `CastOp` names the cast (`SignExtend` / `ZeroExtend` / `Truncate`) rather
-  than a tag a call site could spell two ways.
+  `CastOp` names the widening (`SignExtend` / `ZeroExtend`) rather than a tag
+  a call site could spell two ways; truncations are not cached.
 - `pending_local_stores: BlockScoped<HashMap<u32, Instruction<'ctx>>>` —
   recent store-to-local instruction, eraseable when no real load /
   alias-leaking call / block transition intervened.
@@ -316,3 +338,9 @@ exactly one place on `HirFunction` and codegen only reads it.
 
 - [`overview.md`](overview.md) — when each carrier is used
 - [`dispatch.md`](dispatch.md) — dispatchers mutating EmitState
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Cast CSE for truncations | Not cached: `CastOp` names only the widenings | `ctx/cache/cache_keys.rs` (`CastOp`) and the cast lowering in `expr/casts.rs` |

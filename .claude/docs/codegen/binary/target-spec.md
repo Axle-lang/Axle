@@ -1,6 +1,14 @@
 # `TargetSpec` — arch / OS / ABI
 
-`crates/3-codegen/axle_codegen/src/target.rs::TargetSpec` — compilation target spec.
+**What.** The compilation target: which operating system and which CPU architecture the emitted code is for.
+
+**Why.** The target decides the LLVM triple, the data layout, the calling conventions, the library file suffixes and the linker. Each of these must come from one value, or a cross-compile would mix them.
+
+**How.** A `TargetSpec` is a platform and an architecture. Everything downstream derives its choices from it.
+
+`crates/3-codegen/axle_codegen/src/target.rs::TargetSpec` — compilation target spec (the struct is at `target.rs:17`). The two enums it holds are defined in `crates/0-base/axle_common/src/target.rs`.
+
+> **Unverified:** the two enum definitions were not located by search in `crates/0-base/axle_common/src/target.rs`; the triple constants (`TARGET_TRIPLE_*`) are there.
 
 ## Shape
 
@@ -33,8 +41,7 @@ from `is_windows()` at the lookup sites.
 | `Aarch64 + Windows` | `aarch64-pc-windows-msvc` |
 | `Aarch64 + MacOs` | `aarch64-apple-darwin` |
 
-The macOS triples carry no minimum-version suffix — the toolchain picks
-the SDK default (override via `--target` for older deployment targets).
+The macOS triples carry no minimum-version suffix (`TARGET_TRIPLE_MACOS_*` in `axle_common::target`), so the toolchain picks the SDK default; an older deployment target is not set by this table.
 
 ## Cross-compilation
 
@@ -53,3 +60,10 @@ to `TargetSpec::host()` (compile-time `cfg!` detection).
 - [`object-emit.md`](object-emit.md) — the machine, and the door that emits through it
 - [`linker.md`](linker.md) — lld subprocess per-platform
 - [`lib-lookup.md`](lib-lookup.md) — stdlib + system lib resolution
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| musl and other non-glibc ABIs | not in `triple()`; a musl user needs a wrapper around the linker | a new ABI axis on `TargetSpec` in `target.rs`, a `triple()` row per combination, and the linker's system-library list in `binary/linker` |
+| Target OS versions (macOS deployment target) | no minimum-version suffix; the toolchain's SDK default applies | a version field on `TargetSpec` threaded into the triple |

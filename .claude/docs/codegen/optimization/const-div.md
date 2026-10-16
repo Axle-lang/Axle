@@ -1,5 +1,11 @@
 # Divisor strength reduction + division-guard elision
 
+**What.** How codegen lowers an integer `/` or `%` whose divisor is a constant or a loop-invariant value, and when it can drop the guard that makes a signed division defined.
+
+**Why.** A hardware `idiv` is slow, and below `-O2` no LLVM pass replaces it. The guard costs a branch on every division, and sema often proves it dead.
+
+**How.** Three paths: a constant divisor becomes a multiply and shift, a loop-invariant divisor gets its magic constant hoisted, and the guard is elided when sema or a constant fold proves the division defined.
+
 Three related lowerings that keep integer `/` `%` fast and UB-free:
 
 - **Constant strength reduction** (`hir_codegen/ops/const_div.rs`) — a
@@ -10,9 +16,20 @@ Three related lowerings that keep integer `/` `%` fast and UB-free:
   a magic-multiply whose `(M, shift)` prep LLVM's LICM hoists out of the
   loop. Fills the gap LLVM never closes on its own (it strength-reduces
   only *constant* divisors).
-- **Guard elision** (`hir_codegen/ops/arith.rs`) — the signed
-  `divisor == 0` / `INT_MIN / −1` UB guard is dropped when sema (or a
-  constant fold) proves it dead.
+- **Guard elision** (`hir_codegen/ops/div_guard.rs`, read by
+  `hir_codegen/ops/arith.rs`) — the signed `divisor == 0` /
+  `INT_MIN / −1` UB guard is dropped when sema (or a constant fold) proves
+  it dead.
+
+```text
+                       arith_int / arith  (ops/arith.rs)
+                                  |
+     +----------------------------+-----------------------------+
+     |                            |                             |
+  const_div                  magic_div                    div_guard
+  (constant r)           (loop-invariant r,            (guard plan from the
+                          -O2/-O3 only)                 node's DivGuard)
+```
 
 Both are called from `ops::arith::arith_int`, the shared integer-op
 lowerer (standalone `x / y` and compound `x /= y` both route through
@@ -22,41 +39,40 @@ it). The array-bounds guard is the parallel case on the memory side —
 ## Why strength-reduce in codegen
 
 A hardware signed `idiv` is a long-latency, poorly pipelined instruction, so
-it dominates any div-heavy loop. At `-O ≥ 2` LLVM's
-own strength reduction replaces a constant-divisor `idiv` with a
-multiply/shift, but below `-O2` the pipeline is the canonicalisation spec plus
-the cost-model `inline`
-(`always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`), none of which
-strength-reduces a division — and it runs at `-O1`
-alone, `-O0` running no pass at all — so the `idiv` survives into the object
-file and dominates any div-heavy loop. `const_div.rs`
-performs the substitution during lowering, so the profile holds even in
-an unoptimised build — the one place codegen emits a *shape* the backend
-would otherwise reach on its own, done here because that pass is not in the
-pipeline below `-O2`. At `-O ≥ 2` the emitted sequence is what LLVM would have
-produced anyway, so there is no pessimisation.
+it dominates any div-heavy loop. At `-O ≥ 2` LLVM's own strength reduction
+replaces a constant-divisor `idiv` with a multiply/shift, but below `-O2` the
+pipeline is the canonicalisation spec plus the cost-model `inline`
+(`always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`). None of those
+strength-reduces a division. `-O1` runs that spec, and `-O0` runs no pass at
+all, so the `idiv` survives into the object file at both levels.
+
+`const_div.rs` performs the substitution during lowering, so the profile holds
+even in an unoptimised build. This is the one place codegen emits a *shape* the
+backend would otherwise reach on its own, done here because that pass is not in
+the pipeline below `-O2`. At `-O ≥ 2` the emitted sequence is what LLVM would
+have produced anyway, so there is no pessimisation.
 
 The number theory — the Hacker's-Delight magic constant `(M, s)` for a
-divisor `d` — lives in L0 as `axle_common::strength_reduce::signed_magic_64`:
-it manipulates plain machine integers, references no IR value and no Axle
+divisor `d` — lives in L0 as `axle_common::strength_reduce::signed_magic_64`.
+It manipulates plain machine integers, references no IR value and no Axle
 type, so L0 owns the arithmetic while `axle_codegen` owns the *decision* to
-reduce and the LLVM *emission* (R-09). `axle_common::strength_reduce::signed_magic_64`
-re-exports it so the kernel API is unchanged; the runtime
-(`axle_runtime::strength_reduce`, below) keeps a self-contained copy pinned to
-it by a test, since its native-IR-leaf compile may reference no other crate.
+reduce and the LLVM *emission* (R-09). The runtime
+(`axle_runtime::strength_reduce`, below) keeps a self-contained copy, pinned
+to the canonical one by a test, because its native-IR-leaf compile may
+reference no other crate.
 
 The one shared *IR* primitive — `mulhiₛ(l, M)`, the high 64 bits of the
-signed 128-bit product — is `FnBuilder::mulhi_signed` in the kernel, driven by
-both the constant path (`const_div.rs`) and the runtime path (`magic_div.rs`),
-so the shape LLVM recognises as a single `imul`-and-take-high lives in exactly
-one place.
+signed 128-bit product — is `FnBuilder::mulhi_signed` in the kernel. Both
+the constant path (`const_div.rs`) and the runtime path (`magic_div.rs`)
+drive it, so the shape LLVM recognises as a single `imul`-and-take-high
+lives in exactly one place.
 
 ## `const_int_div_strength_reduce` — the emitted shapes
 
 `const_int_div_strength_reduce(cg, op, l, r, signed)` returns
 `Some(value)` when it handled `r`, or `None` to fall through to the
 guarded `sdiv` / `srem`. The divisor `r` must be an LLVM constant
-(`get_sign_extended_constant`); a non-constant divisor is never reduced.
+(`sign_extended()`); a non-constant divisor is never reduced.
 
 | Divisor shape | `/` lowering | `%` lowering |
 |---|---|---|
@@ -73,11 +89,10 @@ guarded `sdiv` / `srem`. The divisor `r` must be an LLVM constant
 - **Any other constant** — the magic-multiply
   `q = (mulhiₛ(l, M) [± l]) >>ₛ s` then `+ signbit`, with `(M, s)` the
   `signed_magic_64` constants. `mulhiₛ` is the high 64 bits of the signed
-  128-bit product (emitted as an `i128` `mul` + `ashr 64` + `trunc`). The
-  optional `± l` correction fires when the numerator's sign disagrees
-  with `M` (`c > 0 && M < 0` → `+ l`; `c < 0 && M > 0` → `− l`); the final
-  `+ signbit` (a logical shift of the top bit) rounds toward zero. `%` is
-  `l − q·d`.
+  128-bit product (`FnBuilder::mulhi_signed`: sign-extend to `i128`, `mul`,
+  arithmetic shift by 64, `trunc`). The optional `± l` correction fires when
+  the numerator's sign disagrees with `M`. The final `+ signbit` (a logical
+  shift of the top bit) rounds toward zero. `%` is `l − q·d`.
 
 **Narrow widths.** The magic table is 64-bit. An `iN` operand
 (`N < 64`) is `sext`ed to i64, lowered by the same magic, and the i64
@@ -95,21 +110,36 @@ hardware `idiv` even at `-O3`. When that divisor is **loop-invariant**, the
 magic prep can be computed once and hoisted, turning a per-iteration `idiv` into
 a multiply. `magic_div.rs` does exactly this.
 
-**Sema decides** (`hir_analyses::loop_invariant_divisor`): it stamps the
-magic-multiply half of the node's `DivGuard` on each signed `i64` `/` `%` inside
-a loop whose divisor reads a parameter (immutable) or a local that is neither
-address-taken nor assigned in any enclosing loop. A division whose result is
-truncated to a narrower int (the `arr.get((v % len) as i32)` index idiom) is
-*not* stamped — that case belongs to the `range` non-negativity path, whose
-`assume(idx ≥ 0)` guard-elision the magic branch would break. This is purely a
-profitability gate: the magic is a pure function of the divisor, so an
+**Sema decides** (`hir_analyses::arithmetic::loop_invariant_divisor`): it stamps
+the magic-multiply half of the node's `DivGuard` on each signed `i64` `/` `%`
+inside a loop whose divisor reads a parameter (immutable) or a local that is
+neither address-taken nor assigned in any enclosing loop. A division whose
+result is truncated to a narrower int (the `arr.get((v % len) as i32)` index
+idiom) is *not* stamped — that case belongs to the `range` non-negativity path,
+whose `assume(idx ≥ 0)` guard-elision the magic branch would break. This is
+purely a profitability gate: the magic is a pure function of the divisor, so an
 un-stamped node keeps the `idiv` and a mis-stamped one only loses hoisting,
 never miscompiles.
 
-**Codegen transcribes** (`magic_div::try_lower`, read by `ops::arith::arith`):
-for a stamped, non-constant, negative-capable-dividend, signed `i64` node at
-`OptLevel::wants_runtime_div_magic()` (`-O2` / `-O3`), it emits a divisor-value
-unswitch —
+**Codegen transcribes** (`magic_div::try_lower`, called from `ops::arith::arith`).
+A node takes the magic path only when **all** of these hold:
+
+| Condition | Read from |
+|---|---|
+| signed `i64` `/` or `%` | `HirArithBinary` op, signedness, result type |
+| node stamped with a magic-multiply `DivGuard` | `DivGuard::uses_magic_multiply` |
+| dividend not proven `≥ 0` | `HirArithBinary` range facts (`index` idiom keeps `udiv`/`urem`) |
+| divisor not a compile-time constant | LLVM constant test (constants go through `const_div`) |
+| opt level `-O2` or `-O3` | `OptLevel::wants_runtime_div_magic` |
+| host target, not Win64 | `CodegenOptions::runtime_div_magic_ok` |
+
+The last row is a target gate: the magic is a call to a native-IR leaf that
+returns `{ i64, i64 }` in two registers. A cross-target build would pull the
+monolithic `libaxle_runtime.a`, and the x86-64 Windows C ABI returns that pair
+through a hidden `sret` pointer that codegen has no path for. Off those targets
+the hardware `idiv` stays.
+
+Once the node qualifies, it emits a divisor-value unswitch:
 
 ```text
 if |d| ≥ 2  → q = magic sequence over axle_sdiv_magic(d)   (UB-guard-free)
@@ -117,30 +147,29 @@ else        → the ordinary guarded hardware idiv           (handles 0 / ±1)
 ```
 
 `axle_sdiv_magic(d)` (the pure `axle_runtime::strength_reduce` helper) returns
-`{ magic, aux }` — `aux` packs the shift in byte 0 and `add + 1 ∈ {0,1,2}` in
+`{ magic, aux }`. `aux` packs the shift in byte 0 and `add + 1 ∈ {0,1,2}` in
 byte 1. Codegen unpacks `(M, shift, add)` and runs the shared
-`const_div::{mulhi via `mulhi_signed`, shift_and_signbit, magic_remainder}`
-sequence with `add · l` for the numerator correction (the const path uses a
-compile-time `± l` instead, to stay lean at `-O0`).
+`mulhi_signed` + `shift_and_signbit` (+ `magic_remainder` for `%`) sequence,
+with `add · l` for the numerator correction. The constant path uses a
+compile-time `± l` instead, to stay lean.
 
-`axle_sdiv_magic` is `memory(none) speculatable willreturn noinline`: pure and
-total, so LICM lifts the whole call past the eligibility branch into the
-preheader; `noinline` keeps it out-of-line (its body carries its own bounded
-loop — inlining it into the caller's loop would sink that loop inside,
-unhoistable). It reaches the user module as an inlinable-but-out-of-line
-`linkonce_odr` native-IR leaf (`RUNTIME_LINKONCE_IR`, folded by
-`import_native_ir` at `-O ≥ 2` on host): a real in-module symbol so the
-monolithic `libaxle_runtime.a` object is never pulled (which would clash with
-the folded `runtime.bc`), dropped by `globaldce` when unused. `build.rs`
-rewrites `rustc`'s conservative `memory(inaccessiblemem: write)` on the leaf to
-the truth (`memory(none) speculatable willreturn`).
+`axle_sdiv_magic` carries `nounwind nofree nosync willreturn memory(none) speculatable noinline`. It is pure and total, so LICM lifts the whole call past the eligibility branch into the preheader. `noinline` keeps it out-of-line: its body carries its own bounded loop, and inlining it into the caller's loop would sink that loop inside, where LICM cannot hoist it.
 
-Gated off at `-O0`: the pipeline runs no LICM there, so the prep would be a
+Its definition reaches the user module as a `linkonce_odr` native-IR leaf
+(`RUNTIME_LINKONCE_IR`). `Compiler::import_native_ir` folds it at `-O ≥ 2` on
+a host target, the same gate as the inline leaves. The leaf is a real in-module
+symbol, so the monolithic `libaxle_runtime.a` object is never pulled, and
+`globaldce` drops it when unused. The runtime's `build.rs` rewrites the leaf's
+`memory(inaccessiblemem: …)` summary, whatever its access kind, to the pure
+truth `memory(none) speculatable willreturn`.
+
+Gated off below `-O2`: the pipeline runs no LICM there, so the prep would be a
 per-iteration division-bearing call — a net loss. `axle_runtime`'s
 `test_axle_sdiv_magic_reproduces_hardware_div_rem` pins the packed
-`(magic, shift, add)` to hardware `/`/`%` bit-for-bit, and the `lcg_nonneg` /
-`loop_invariant_divisor` integration IR guards lock the interaction and the
-`-O2`-fires-`-O0`-doesn't gate.
+`(magic, shift, add)` to hardware `/`/`%` bit-for-bit. The
+`loop_invariant_divisor` integration guard asserts that `O2` reaches the magic
+prep and `O1` does not, and `loop_variant_divisor_stays_idiv` keeps a
+loop-varying divisor on `idiv`.
 
 ## Division-guard elision
 
@@ -156,27 +185,26 @@ dead, along one of three paths, in this order:
    `const_int_div_strength_reduce` returns `Some`, the divisor was a
    constant `≠ 0, ±1`: neither UB shape can fire, and the multiply/shift
    sequence has no `sdiv` to guard. The guard is never reached.
-2. **Sema `div_guard` stamp** — `arith` reads the node's stamped
-   `DivGuard` and passes `SignedDivGuard::Elide` when it proves the divisor
-   `≥ 1` (so both `== 0` and `INT_MIN / −1` are impossible). This is the
-   CONV-001 read: codegen consults the field the node carries, never
-   re-deriving the range.
-   The compound `x /= y` path carries no per-node stamp and always passes
-   `SignedDivGuard::Emit`.
+2. **Sema `DivGuard` stamp** — `div_guard::plan` reads the node's stamped
+   `DivGuard`, and `guard_of` answers `SignedDivGuard::Elide` when the
+   stamp proves the divisor `≥ 1` (so both `== 0` and `INT_MIN / −1` are
+   impossible). This is the CONV-001 read: codegen consults the field the
+   node carries, never re-deriving the range. The compound `x /= y` path
+   carries no per-node stamp and always passes `SignedDivGuard::Emit`.
 3. **Constant-fold fallback** — `is_const_signed_div_safe(l, r)` catches
    a constant non-zero, non-`−1` divisor (both UB shapes dead regardless
    of the dividend), or a constant `−1` divisor with a constant dividend
-   that isn't `INT_MIN`. Same conclusion clang / rustc reach on constant
-   operands. A non-constant divisor returns `false` and keeps the guard.
+   that is not `INT_MIN`. A non-constant divisor returns `false` and keeps
+   the guard.
 
-```
+```text
                           l / r   or   l % r    (signed)
                                 │
    const_int_div_strength_reduce(r)?  ── Some ──▶ multiply/shift sequence,
                                 │                  no sdiv/srem — no guard
                                 │ None (r not a usable constant)
                                 ▼
-   the node's `DivGuard` proves r ≥ 1?  ── yes ──▶ SignedDivGuard::Elide
+   the node's DivGuard proves r ≥ 1?  ── yes ──▶ SignedDivGuard::Elide
                                 │                 (sema proved r ≥ 1)
                                 │ no (or the node-less `/=` path)
                                 ▼
@@ -188,30 +216,37 @@ dead, along one of three paths, in this order:
                     (l==INT_MIN && r==-1), labels::LL_SDIV_GUARD_*
 ```
 
-`arith_int` emits the guard only when *all* of: the op is `Div`/`Mod`,
-the operands are signed, `guard == Emit`, and `is_const_signed_div_safe`
-is `false`. Every current scalar integer is signed, so the signed path
-is the one taken; `udiv`/`urem` carry no `INT_MIN / −1` shape and need no
-overflow guard (the vector-lane guard is `ops/vector_div_guard.rs`, and
-the float `f / 0.0` guard is `emit_float_div_guard`, both in
-`ops/arith.rs`).
+`arith_int` runs `emit_div_guard` only when the op is `Div`/`Mod` and the
+guard is `Emit`. For a signed operation the guard is `emit_signed_div_guard`
+(zero and `INT_MIN / −1` clauses), skipped when `is_const_signed_div_safe`
+holds. For an unsigned operation the guard is the zero clause alone
+(`emit_unsigned_div_guard`), skipped when `is_const_unsigned_div_safe` holds,
+because `udiv` has no `INT_MIN / −1` shape.
+
+The float guard is a different shape: `emit_float_div_guard` in
+`ops/div_guard.rs` compares the divisor `oeq` to zero. It is skipped by the
+float plan (`float_guard`) when sema stamped the divisor not `±0.0`, and it
+is only emitted when the operand is not a constant non-zero. The lane-wise
+vector guard lives in `ops/vector_div_guard.rs` and folds its per-lane mask to
+one `i1`.
 
 ## Facts read off the HIR (CONV-001)
 
 | Fact | Source field | Producer |
 |---|---|---|
-| Divisor proven `≥ 1` → drop signed guard | `HirArithBinary::div` (`DivFacts.guard`) | `hir_analyses::div_guard` |
-| Signed vs unsigned `div`/`rem` | `ScalarSignedness` on the arith node | `hir_analyses::scalar_signedness` |
-| Divisor loop-invariant → magic-multiply | `HirArithBinary::div` (`DivFacts.guard`) | `hir_analyses::loop_invariant_divisor` |
+| Divisor proven `≥ 1` → drop signed guard | `HirArithBinary::div` (`DivFacts.guard`) | `hir_analyses::arithmetic::div_guard` (literal) and `hir_analyses::arithmetic::positive_range` (interval) |
+| Signed vs unsigned `div`/`rem` | `ScalarSignedness` on the arith node | `hir_analyses::arithmetic::scalar_signedness` |
+| Divisor loop-invariant → magic-multiply | `HirArithBinary::div` (`DivFacts.guard`) | `hir_analyses::arithmetic::loop_invariant_divisor` |
 | Dividend / operands proven `≥ 0` → `udiv`/`urem` | `HirProgram::nonneg_values` | `hir_analyses::range` |
-| Float divisor proven not `±0.0` → drop the zero compare | `HirArithBinary::div` (`DivFacts.guard`), read by `ops::div_guard::float_guard` | `hir_analyses::float_divisor` |
+| Float divisor proven not `±0.0` → drop the zero compare | `HirArithBinary::div` (`DivFacts.guard`), read by `ops::div_guard::float_guard` | `hir_analyses::arithmetic::float_divisor` |
 
 Codegen never inspects the operand range or re-classifies signedness at
 the emission site; it reads the stamped fact and emits the matching
-shape. See
+shape. The `DivGuard` is written only through `hir_analyses::shared::div_facts`,
+which fuses the three producers above into one plan on the node. See
 [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md)
-for the producer side and
-[`../../sema/typing/bounds-analysis.md`](../../sema/typing/bounds-analysis.md)
+for the producer side, and
+[`../../sema/analyses/value-range/div-guard.md`](../../sema/analyses/value-range/div-guard.md)
 for the value-range interval that backs `div_guard`.
 
 ## See also
@@ -220,3 +255,11 @@ for the value-range interval that backs `div_guard`.
 - [`../lowering/memory/addressing.md`](../lowering/memory/addressing.md) — the parallel array-bounds guard + `BoundsCheckPolicy` elision
 - [`../pipeline/dispatch.md`](../pipeline/dispatch.md) — the `ArithBinary` routing into `ops::arith`
 - `crates/3-codegen/axle_codegen_kernel/README.md` — `signed_magic_64` (the number theory, R-09)
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| Runtime magic on Win64 and on cross targets | Gated off by `runtime_div_magic_ok`: the leaf returns a pair that Win64 passes through `sret`, and cross builds would pull the monolithic archive | a register-pair return path or an `sret` lowering in `ops::magic_div`, read against `CodegenOptions::runtime_div_magic_ok` |
+| Compound `x /= y` and `x %= y` guard elision | No arithmetic node carries a `DivGuard`, so the compound path always emits the guard | the compound assignment lowering in `assignment/assign.rs` would need a node that carries `DivFacts` |
+| Compound `x /= y` float divisor proof | Same as above: the float plan reads a node, and the compound path has none | as above |

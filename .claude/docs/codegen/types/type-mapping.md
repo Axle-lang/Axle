@@ -1,19 +1,25 @@
 # Type mapping — `HirType` → `Repr`
 
+**What.** The table that turns each Axle type (`HirType`) into the LLVM representation the kernel emits (`Repr`).
+
+**Why.** Every lowerer needs the same answer for a type. Sizes, layouts and ABI shapes are decided in one mapper, so two lowerers cannot disagree about a width.
+
+**How.** `HirTypeMapper::map` matches each variant once. The sections below cover the representations that need more than one line: strings, enums, tags, field order and inline children.
+
 `hir_codegen/types/table.rs::HirTypeMapper` — the only place that turns `HirType` into the kernel's `types::Repr<'ctx>`. The mapper is built over `ctx.types()`, the type family of the context the program is emitted into, so a width it names is the width every lowerer names.
 
 ## Mapping
 
 | HirType | `Repr` |
 |---|---|
-| `I8` / `I16` / `I32` / `I64` | `IntRepr` (8/16/32/64) |
+| `I8` / `U8`, `I16` / `U16`, `I32` / `U32`, `I64` / `U64` | `IntRepr` (8/16/32/64) |
 | `F32` / `F64` | `FloatRepr` |
 | `Bool` | `IntRepr(i1)` |
 | `Char` | `IntRepr(i32)` (codepoint) |
 | `String` | opaque `PointerRepr` (ptr to a length-prefixed UTF-8 payload — see [String representation](#string-representation)) |
 | `Unit` | `i8` in a value position (local / field / element); LLVM `void` only in the **return** slot (`function_type` special-case) |
 | `HeapOwned<T>` / `HeapShared<T>` / `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerRepr` — **but** `i64` when `T` is a stdlib **handle** class (the `i64`-handle exception, `HirTypeMapper::wraps_handle_class`) |
-| `Nullable<T>` | shares `T`'s pointer representation when `T` is pointer-shaped; a **tagged `{ i1 present, T value }` struct** when `T` is not — every value primitive, and every value type (`struct` / `enum`). The rule is `axle_hir::nullable::is_tagged`, answered against the id set `HirProgram::tagged_nullable_user_ids` builds — the mapper carries the set because `map` runs with no program in reach, and sema's `param_abi_attrs` asks the same rule so an ABI attribute can never describe a slot the emitter did not emit. A resource-owning value type is refused by sema (`hir_checks::nullable_repr`) — the tagged form has no teardown |
+| `Nullable<T>` | a **tagged `{ i1 present, T value }` struct** when `axle_hir::nullable::is_tagged` holds for `T` — every value primitive, and every value type (`struct` / `enum`) other than a stdlib handle class; otherwise an opaque `PointerRepr` in which `null` is the sentinel. The rule is answered against the id set `HirProgram::tagged_nullable_user_ids` builds — the mapper carries the set because `map` runs with no program in reach, and sema's `param_abi_attrs` asks the same rule so an ABI attribute can never describe a slot the emitter did not emit. A resource-owning value type is refused by sema (`hir_checks::nullable_repr`) — the tagged form has no teardown |
 | `Ptr(_)` (raw `ptr` / `ptr<T>` — libc/libm) | opaque `PointerRepr` |
 | `Array { elem, size: Static(N) }` | `[N x T]` |
 | `Array { elem, size: Dynamic }` | opaque `PointerRepr` (ptr to header + data) |
@@ -21,7 +27,7 @@
 | `User(TypeId)` | registered `StructRepr` (Pass 1) — class / struct / enum (see [Enum representation](#enum-representation)); a bare stdlib **handle** class maps to `i64`; a trait maps to an opaque pointer everywhere, and a class or exception to one in parameter position |
 | `Range<T>` | anonymous `{ T start, T end, i1 inclusive }` `StructRepr` |
 | `Future<T>` | `IntRepr(i64)` — the shared handle ID; `axle_await` consumes it whichever backing the entry holds |
-| `Function(sig)` | **fat pointer** `{ ptr code, ptr env }` (`axle_codegen_kernel::types::fat_pointer_type` via `closure_fat_type`) — a closure carrier, not a bare fn pointer |
+| `Function(sig)` | a bare `ptr` when the signature's ABI is thin (`sig.abi.is_thin()`); otherwise a **fat pointer** `{ ptr code, ptr env }` (`axle_codegen_kernel::types::fat_pointer_type` via `closure_fat_type`) — a closure carrier |
 | `Error` | raises `CodegenError::Internal` — sema must replace `Error` placeholders before codegen runs |
 | `Vec { elem, lanes }` | `<lanes x elem>` (SIMD) |
 | `TypeParam(_)` | placeholder `i8` (template body) |
@@ -86,17 +92,21 @@ Windows x64 by-value-aggregate ABI is never triggered (that ABI is why a
 fat-pointer string is not viable). Two production sites:
 
 - **Literals** — codegen emits an 8-byte-aligned `{ i64 len, [N+1 x i8] }`
-  global and hands out a constant pointer to the byte field
-  (`hir_codegen::expr::leaves::string_literal`). The header-less
-  `intern_cstring` path (printf format strings, panic messages) is a distinct
-  Rust type, `CStringPtr`: it does not widen into a `Value`, so it can be
-  handed only to a C call (through `CStringPtr::as_c_arg`) and never reaches a
+  global, with the static tag set in the length word, and hands out a constant
+  pointer to the byte field (`hir_codegen::expr::leaves::string_literal`). The
+  header-less `intern_cstring` path (printf format strings, panic messages) is a
+  distinct Rust type, `CStringPtr`: it does not widen into a `Value`, so it can
+  be handed only to a C call (through `CStringPtr::as_c_arg`) and never reaches a
   slot that expects a `string`, whose `value - 8` would then read garbage.
 - **Runtime-produced** strings (concatenation, `int`/`float`/`bool`/`char`
   → string conversions, native returns, exception messages) are heap
-  allocated through the single `axle_runtime::marshal::alloc_string`
-  (header + bytes + NUL); `axle_string_free` releases the libc base at
-  `ptr - STRING_HEADER_SIZE`. See [`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md)
+  allocated by `alloc_string_uninit` in `axle_runtime`'s `ffi/marshal/mod.rs`,
+  the one owner of the `[ i64 len | bytes | NUL ]` layout. The block comes from
+  the thread-local string-buffer recycler (`string_cache::axle_string_pool_alloc`),
+  and its size class is `STRING_ALLOC_OVERHEAD_BYTES` beyond the payload.
+  `axle_string_free` returns the buffer to that recycler at
+  `ptr - STRING_HEADER_SIZE`; it is not a `libc::free`. See
+  [`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md)
   for how this interacts with `string[]` storage.
 
 ## Enum representation
@@ -119,7 +129,8 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
 Both shapes are the kernel's **tag-first aggregate**: field 0 is the
 discriminant, and whatever follows is the payload the discriminant chooses
 between. `axle_codegen_kernel::builder::tagged::tag_first_constant` owns that layout for the
-constant case and refuses a tag that does not fit field 0, so a producer cannot
+constant case. It refuses a struct with no field 0, a field 0 that is not an
+integer, and a tag whose width differs from field 0's, so a producer cannot
 assemble a shape the readers do not expect.
 
 ### An enum value has one shape, at every point it exists
@@ -127,7 +138,9 @@ assemble a shape the readers do not expect.
 Every expression that produces an enum produces it in the enum's own layout.
 A variant reference (`aggregates::scoped_path`) returns a **constant** of the
 named struct — the discriminant in field 0, any payload zeroed — and a
-constructor (`aggregates::enum_ctor`) writes the whole aggregate. There is no
+constructor (`aggregates::enum_ctor`) writes the whole aggregate. A nullary
+variant of a payload-bearing enum is lowered as an `EnumCtor` rather than a
+`ScopedPath`, so that its union is zeroed before the tag is written. There is no
 second, "bare tag" representation for a consumer to reconcile.
 
 That is a property of the **producers**, and it is what makes the readers
@@ -150,8 +163,8 @@ from being asked.
 User struct/class types are declared in **topological order** at Pass 1 (`decl_types::declare_all`). `struct A { b: B }` resolves `B` before `A`'s body emits.
 
 `declare_all` then refuses a program in which two tagged classes derive to one
-runtime tag (see the next section) — a build-time diagnostic rather than an `is`
-that answers true for the wrong class.
+runtime tag (see the next section). It returns an internal error naming both
+classes, so the build stops instead of an `is` answering true for the wrong class.
 
 ## The `__type_id` tag is keyed by name, not by `TypeId`
 
@@ -192,8 +205,8 @@ are built from, for the same reason, and the reason
 `check_no_local_id_in_metadata_label.sh` exists.
 
 The algorithm is written out in `axle_common` rather than taken from a library
-because it is **ABI**: a blob built yesterday must dispatch against a program
-built today, so changing it invalidates every previously built `stdlib.bc`.
+because it is **ABI**: a blob built by one compiler must dispatch against a program
+built by another, so changing it invalidates every `stdlib.bc` already built.
 
 A derivation is not an injection, so `decl_types::declare_all` checks the
 program's tagged classes for two names landing on one tag and refuses to build.
@@ -217,7 +230,7 @@ were stamped and makes every case miss; that is the gate's subject.
 ## Field order is a stamped decision, not the declaration
 
 A type's fields are emitted in the order **sema assigned**, not the order they
-were written. `hir_analyses::field_layout` packs each type by descending
+were written. `hir_analyses::layout::field_layout` packs each type by descending
 alignment and records the permutation in `HirProgram::field_slots`; codegen
 reads it and emits the body in slot order.
 
@@ -244,7 +257,9 @@ Three properties hold this together:
   `stdlib.bc` — the same exclusion `rtti_layout` makes, for the same reason),
   throwable classes (the runtime's `ExceptionPayload { message@0, type_id@8 }`
   ABI), `async fn` frames (an ABI shared with the coroutine runtime, which
-  resumes a frame it did not lay out), and anything declared `extern "C" struct` /
+  resumes a frame it did not lay out), classes in an inheritance chain (a base's
+  fields are flattened into the child, so one permutation would have to hold for
+  both), and anything declared `extern "C" struct` /
   `extern "C" class` — the one exclusion the compiler cannot infer, because a type
   whose offsets C computes looks exactly like any other. See
   [`../../sema/analyses/object-layout.md`](../../sema/analyses/object-layout.md).
@@ -252,7 +267,7 @@ Three properties hold this together:
 ## An owned child can live inside its parent
 
 A class-typed field is a pointer to a separate allocation — unless
-`hir_analyses::field_inline` proved the child is created by the parent and
+`hir_analyses::layout::field_inline` proved the child is created by the parent and
 never observed apart from it, in which case the parent holds it **by value**:
 
 ```text
@@ -273,7 +288,8 @@ Two consequences for this file specifically:
 - **Bodies are emitted in topological order.** A Phase-1 opaque struct is a
   perfectly good *pointee*, which is what makes mutual recursion work; it is not
   a member LLVM can size. `decl_types::body_order` walks the inline edges —
-  which `field_inline` already proved acyclic — so a child's body exists before
+  which `field_inline` already proved acyclic — and the payload types of enum
+  variants, whose storage is measured from them, so a child's body exists before
   its parent references it.
 - **The set is per-program and user-only.** Stdlib types, throwables, async
   frames, `extern "C"` types and anything in a class hierarchy are excluded; an
@@ -283,9 +299,19 @@ Two consequences for this file specifically:
 
 Only the declared user types are cached — `user_types`, keyed by the `TypeId`,
 holding the `StructRepr` Pass 1 registered. Every other `HirType` is mapped
-structurally on each request.
+structurally on each request. Two answers bypass the cache by design: a stdlib
+handle class is `i64` and a trait is a pointer, whatever is registered for them.
 
 ## See also
 
 - [`naming.md`](naming.md) — qualify / ctor_of / dtor_of
 - [`labels.md`](labels.md) — LLVM labels
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| A `T \| null` over a resource-owning value type is refused by E0001, because the drop path has no release gated on the present flag | Refused, not represented | A present-flag-gated release form in `hir_passes/memory/drop_insertion`, then the refusal in `hir_checks/types/nullable_repr.rs` lifted |
+| The `rtti_tag_width` gate does not read the width of the slot in the emitted class body, only the stamps, loads, switches and compares | Out of scope by the gate's own design | A struct-body check in `crates/3-codegen/axle_codegen/tests/rtti_tag_width.rs` once LLVM's named class bodies are read back |
+| The collision refusal in `decl_types::declare_all` is exercised on a synthetic pair; no real program reaches it | Covered by a unit test on `first_tag_collision` only | A corpus sample whose two class names derive one FNV-1a tag, if a pair is found |
+| The `STRING_HEADER_SIZE` doc in `axle_common/src/limits.rs` still describes the header's block as a libc allocation | Stale comment outside this page | The doc of `STRING_HEADER_SIZE` in `crates/0-base/axle_common/src/limits.rs` |

@@ -1,5 +1,16 @@
 # Codegen pipeline — 3 passes
 
+**What.** The sequence codegen runs over one `HirProgram`: three passes that
+declare types, declare functions and emit bodies, then a post-link stage that
+folds in the runtime bitcode, prunes and attributes the module, and verifies it.
+
+**Why.** Declarations come before bodies so every body can refer to any type or
+function by a stable id; the freeze between them makes that id table immutable
+while bodies are emitted.
+
+**How.** Read the diagram below top to bottom; each pass is a Rust function, and
+the sections that follow describe each one.
+
 `ProgramCodegen::compile(hir)` (`hir_codegen/ctx/program_codegen.rs`)
 runs three passes on the immutable HIR. Errors **accumulate** across
 passes — a single bad type declaration does not hide later
@@ -47,10 +58,10 @@ ProgramCodegen::compile(hir)
         │
         ▼
   Pass 1 — decl_types::declare_all           errors accumulate,
-        │   (topo order on struct → struct)   no bail yet
+        │   (topo order on struct → struct)   no bail
         ▼
   Pass 2 — functions::declare                 errors accumulate,
-        │   (signature + linkage + LLVM attrs)  no bail yet
+        │   (signature + linkage + LLVM attrs)  no bail
         ▼
   ── both declaration passes clean? ──┬─ no ──▶ return accumulated errors
         │ yes                        │
@@ -75,38 +86,62 @@ clean pair of declaration passes reaches pass 3, since body emission indexes
 
 ## Pass 1 — declare types
 
-`decl_types::declare_all` registers every user struct/class in the LLVM context in **topological order**, so field references resolve when bodies emit.
+`decl_types::declare_all` works in two phases:
+
+1. every user type gets an **opaque** named LLVM struct, so any `User(TypeId)`
+   resolves even before its layout is known (mutually recursive types work);
+2. each struct body is then set, in `body_order`: a type that stores a child
+   **by value** comes after that child, because LLVM cannot size a struct that
+   holds an opaque one.
 
 ```
-struct A { b: B }    // A depends on B
-struct B { x: i32 }  // B must be declared before A
+struct A { b: B }    // A stores B inline: B's body is set first
+struct B { x: i32 }
 ```
 
-Topo order is computed via DFS on the struct → struct dependency graph.
+Pointer fields need no ordering. `body_order` is a depth-first walk over the
+inline (by-value) edges only. After the bodies, `declare_all` refuses a program
+whose tagged classes derive the same runtime tag.
 
 ## Pass 2 — declare functions
 
 `functions::declare` turns each `HirFunction` into an LLVM `Function` with:
 - The right signature (params + return)
-- The right linkage (`internal` for user fns, `external` for exports)
+- The linkage: `internal` for a user function when the internal-linkage default
+  is on, except native declarations, `extern "C"` exports and the program entry
+  (`main`), which stay external so the linker can see them
 - LLVM attributes derived from sema analyses (purity, may_throw, termination → `memory()`, `nounwind`, `mustprogress`, …)
-
-Class tables (`constructors`, `class_bases`, `class_by_name`) are populated here for `new`, `super(...)`, and `self` lowering.
 
 After this pass, `TypeIndices::compute(hir)` populates the derived
 type/ctor/base-chain indices, then `mcg.freeze()` locks `mcg.functions`:
-no new user fn can be declared. `assert!(!self.frozen)` guards every
-subsequent `declare_function` call.
+no new user fn can be declared after the freeze.
+
+> **Unverified:** that pass 2 populates the class tables (`constructors`,
+> `class_bases`, `class_by_name`) for `new`, `super(...)` and `self` lowering;
+> the declaration code was read, the table writes were not located.
 
 ## Pass 3 — emit bodies
 
-`functions::emit_body` for each fn (skipping `extern "C" fn` extern decls
-and unsubstituted generic-class template methods):
-1. Allocates a fresh `EmitState`
-2. Creates the entry block
-3. Binds parameters via `alloca` + `store`
-4. Dispatches the body through the exhaustive `stmt::dispatcher` / `expr::dispatcher`
-5. Runs the `emit_function_exit` chain (`exit/clean.rs`) on every exit edge — in order: active `finally` bodies, then the cleanup chain (`synchronized` unlocks), then owned-FFI-string frees, then the per-function arena rewind, then alloca-lifetime close, then the default terminator (`ret void` / `ret value` / `unreachable`). A source `defer` is not a step: `hir_passes::drop_insertion` already placed its body in the HIR ahead of the exit, interleaved with the scope's releases
+`functions::emit_body` runs for each function that carries a body. Pass 3 skips
+native declarations (`extern "C"` symbols implemented in Rust) and generic
+template bodies, which sema stamps with `is_template_body`
+(`should_skip_body_emission` → `units::emits_a_body`).
+
+1. Create the entry block and bind parameters (`bind_params`)
+2. Dispatch the body through the exhaustive `stmt::dispatcher` / `expr::dispatcher`
+3. Run the `emit_function_exit` chain (`exit/clean.rs`) on every clean exit edge:
+   the active `finally` bodies; then `cleanup::steps::emit`, which runs the
+   pending cleanups (`synchronized` unlocks), the owned-FFI-string frees, the
+   frees of caught exception objects, and the arena rewind; then the profiler
+   exit hook; then the alloca-lifetime closes; then the terminator (`ret` /
+   `unreachable`, or `__axle_exit` for `main`).
+
+A source `defer` is not a step of the chain: `hir_passes::drop_insertion` has
+already written its body into the HIR ahead of the exit, interleaved with the
+scope's releases.
+
+> **Unverified:** the `EmitState` allocation at the start of each body (step 1 of
+> the older text); the function was not traced to the `EmitState` constructor.
 
 ## The L0 IR kernel — `cg.ir()`
 
@@ -117,7 +152,7 @@ via `ProgramCodegen::ir()` (`hir_codegen/ctx/llvm_helpers.rs`). The
 kernel never reads the HIR — deciding *what* to emit stays in
 `axle_codegen`; the kernel refuses the invalid-IR shapes that only
 `module.verify()` would reject downstream, as typed
-`IrError::Shape(&'static str)` errors in every build profile:
+`IrError::Shape { invariant, detail }` errors in every build profile:
 
 - **Anything written at the end of a block** passes `require_open_block`,
   because the hazard is writing *after* a terminator and not only writing
@@ -138,8 +173,8 @@ kernel never reads the HIR — deciding *what* to emit stays in
   `add_incoming(…)` (chainable) → `seal()`, which enforces non-empty +
   type-consistent at the seal point. That two-phase shape is the *only*
   reason to reach for `phi_seal`: the loop-header φ in
-  `loops/range/mod.rs` is codegen's single `phi_seal` site, because its
-  back-edge incoming does not exist yet when the φ is created. A 2-way
+  `loops/range/lower.rs` is codegen's single `phi_seal` site, because its
+  back-edge incoming does not exist when the φ is created. A 2-way
   merge whose blocks codegen would otherwise append itself is a **region**.
 - **Regions** (`axle_codegen_kernel::regions`): a shape a back end would
   otherwise assemble out of `append` and `cond_br` — open it, fill the arms,
@@ -155,6 +190,12 @@ kernel never reads the HIR — deciding *what* to emit stays in
   | `TagSwitch` | the n-way branch on a tag | `expr/trait_dispatch.rs` (the vtable dispatch), `stmt/drop_enum.rs` (the per-variant teardown) |
   | `FastPath` | a hot arm with one named fallback every guard routes to | `builtins/string_clone.rs` — three preconditions, one shared slow call |
   | `SynthFn` | a function the compiler invents, with a region to open inside it | `concurrency/thunk.rs` (the spawn thunk), `concurrency/join_resume.rs` (the join state machine), `expr/fn_value.rs` (a closure's code pointer), `alloc/arena_ops.rs` (the arena-handoff operations); each opens under `emit_under_fresh_state` |
+
+  > **Unverified:** the "Who takes it" column was traced for `CondBranch`
+  > (`expr/control.rs`, `stmt/if_stmt.rs`), `NullGuard` (`alloc/array_free.rs`,
+  > `alloc/free.rs`, `mem/reclaim_slot.rs`) and `TagSwitch`
+  > (`expr/trait_dispatch.rs`, `stmt/drop_enum.rs`). The other callers listed
+  > for `CondGuard`, `CountedLoop`, `FastPath` and `SynthFn` were not located.
 
   Every one of them ends at the kernel's internal 2-way φ seal, which decides
   on **which arms reached the merge** and covers all four live/dead shapes
@@ -175,7 +216,7 @@ kernel never reads the HIR — deciding *what* to emit stays in
   | live | dead (terminated) | 1-incoming `phi` (the live value) |
   | dead | live | 1-incoming `phi` (the live value) |
   | dead | dead | `unreachable` + a zero of `ty` |
-- **Element addresses**: `element_addr(shape, ptr, idx, proof, label)` answers
+- **Element addresses** (`builder/gep.rs`): `element_addr(shape, ptr, idx, proof, label)` answers
   an `Addr` — the address *and* the element type it was computed through, so a
   load or a store at it cannot ask for a width the addressing did not use.
   `ElemGep::{Inline,Flat}` binds the index count to the pointee type, making
@@ -186,11 +227,13 @@ kernel never reads the HIR — deciding *what* to emit stays in
   `IndexProof::Unbounded { because }` routes to `element_gep_unchecked`, the
   GEP that makes no claim and says why. A site with no bound is a site whose
   bounds fact is missing, not one that spells its GEP differently.
-  `byte_gep(ptr, offset, label)` is the byte-granular step, and the header
-  accessors (`header_slot`, and `mem::ObjectHeaders` above it) ride it.
-- **Slots**: `slot_in_entry` is the kernel's only alloca op, and codegen
-  reaches it through the one canonical wrapper `ProgramCodegen::entry_slot`
-  (`alloc/stack.rs`) — every stack slot lands in the entry block, where
+  The header accessor `header_slot` (`builder/gep.rs`) is the byte-granular
+  step over an object's header. `mem::ObjectHeaders` sits above it.
+  > **Unverified:** that `header_slot` rides a `byte_gep` primitive; no such
+  > function was located under that name.
+- **Slots**: `slot_in_entry` (over `alloca_in_entry`) is the kernel's entry-block
+  door for an alloca, and codegen reaches it through the one canonical wrapper
+  `ProgramCodegen::entry_slot` (`alloc/stack.rs`) — every stack slot lands in the entry block, where
   `mem2reg` can promote it, and each answers an `Addr` carrying the type it
   was allocated at, so a later read cannot pick its own width. The wrapper
   also registers the `llvm.lifetime.start` beside the alloca and the slot for
@@ -263,9 +306,9 @@ at its dispatcher arm; one sema lowers away contributes no arm at all —
 statement kind for it. Genuinely-unsupported
 shapes that slip through (e.g.
 `CastKind::Downcast` without RTTI, `HirCallTarget::Import`) return
-`CodegenError::Unsupported { feature }` at their site; the
-`axle_internal_lint` `unsupported-ratchet` watchdog caps those sites. Every path
-is explicit, never silent.
+`CodegenError::Unsupported { feature }` at their site; the `axle_internal_lint`
+rule `unsupported-ratchet` holds the count of those sites to a baseline. Every
+path is explicit, never silent.
 
 ## See also
 
@@ -273,3 +316,11 @@ is explicit, never silent.
 - [`dispatch.md`](dispatch.md) — how dispatchers are organised
 - [`../types/type-mapping.md`](../types/type-mapping.md) — Pass 1 detail
 - `crates/3-codegen/axle_codegen_kernel/README.md` — the L0 kernel's own contract (R-09, `tools/watchdogs/check_l0_purity.sh`)
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `CastKind::Downcast` lowering | Refused with `Unsupported`: no RTTI tag check is emitted | `expr/casts.rs` and `expr/rtti.rs` |
+| `HirCallTarget::Import` lowering | Refused with `Unsupported`: the target is resolved at link time and has no body here | `expr/calls.rs` (the `Import` arm) |
+| `HirExprKind::Lambda` and `AsyncBlock` lowering | Internal-error stubs; sema refuses both first (E0700, E0701) | `hir_checks/unsupported_features.rs` |

@@ -1,5 +1,16 @@
 # Dispatch — HIR routing and lowering contract
 
+**What.** A dispatcher is the `match` that turns one HIR node into the lowerer
+that emits its IR. Codegen has two: one for statements (`HirStmtKind`) and one
+for expressions (`HirExprKind`).
+
+**Why.** Keeping the dispatchers as pure routing tables means every decision
+about *what* to emit lives in a focused lowerer, and every fact that lowerer
+needs was stamped by sema beforehand (CONV-001).
+
+**How.** The dispatcher names every variant with no wildcard arm, so a new HIR
+variant breaks the build until it has a lowerer.
+
 The two dispatchers are codegen's lowering backbone. Each is a pure `match`
 router: it emits **no IR** itself, only routes each HIR variant to a focused
 lowerer in a sibling module. Each is **exhaustive** by construction — no wildcard
@@ -38,8 +49,13 @@ HirProgram (immutable, sema-stamped)
         │                          ▼
         │                     LLVM IR
         ▼
-  lld-link output
+  binary/linker.rs  (object file → executable)
 ```
+
+The statement dispatcher is reached as `dispatch_stmt` from the rest of
+`hir_codegen`, and the expression dispatcher as `cg.lower_expr`. Both
+`lower_block` functions finish by lowering the block's trailing `result` for
+its side effects, so the value is dropped on the statement path.
 
 All facts the lowerers need are stamped on the HIR nodes by sema; no re-derivation
 happens at the lowering sites (CONV-001).
@@ -51,3 +67,9 @@ happens at the lowering sites (CONV-001).
 - [`../lowering/memory.md`](../lowering/memory.md) — memory lowering (allocation, addressing, lifecycle)
 - [`../types/labels.md`](../types/labels.md) — LLVM labels the lowerers use
 - [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md) — the sema side of CONV-001
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Lowering attribution of statement lowerers | Not recorded: only the expression dispatcher calls `attribution::note` | `hir_codegen/stmt/dispatcher.rs::lower` |

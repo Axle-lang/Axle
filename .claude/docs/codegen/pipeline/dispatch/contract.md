@@ -8,22 +8,25 @@ variant breaks compilation of **every** consumer until handled.
 Variants reaching codegen without a runtime lowering are handled as data, never
 `_ => panic!()`:
 
-- **Variants sema rejects upstream** (`AsyncBlock` → E0701, `Lambda` → E0700;
-  `NestedItem::Type` → E0705) return an `internal_err` — unreachable in a
-  sema-clean compile. `try (r : T = …) { … }` contributes no arm at all: it is
-  desugared while lowering, so the HIR holds no statement kind for it and there
-  is nothing for the dispatcher to reject.
+- **Variants sema rejects upstream** return an `internal_err` — unreachable in
+  a sema-clean compile. `AsyncBlock` → E0701 (`expr/stubs.rs::async_block`),
+  `Lambda` → E0700, `NestedItem::Type` → E0705. `try (r : T = …) { … }`
+  contributes no arm at all: it is desugared while lowering to a `let` plus
+  `defer` block, so the HIR holds no statement kind for it and there is nothing
+  for the dispatcher to reject.
 - **Genuinely-unsupported shapes** that slip through return
   `CodegenError::Unsupported { feature }` at their site (e.g.
-  `CastKind::Downcast` without RTTI, unsupported match patterns).
-  `axle_internal_lint` `unsupported-ratchet` caps these sites — each is a feature
-  sema should reject upstream with an E0xxx.
+  `CastKind::Downcast`, see [Limits](#limits--uncabled)). The
+  `axle_internal_lint` rule `unsupported-ratchet` holds the count of these
+  sites to a baseline in both directions — each is a feature sema should reject
+  upstream with an E0xxx.
 
 ## CONV-002 whitelist — `match &x.kind` unpackers
 
 Matching on `HirExprKind` / `HirStmtKind` outside a declared dispatcher is a
-shape decision that belongs in sema. The `kind-match-outside-dispatcher`
-watchdog permits the match only in these **9 files**:
+shape decision that belongs in sema. The `kind-match-outside-dispatcher` rule of
+`axle_internal_lint` (`passes/kind_match_outside_dispatcher.rs`, its `WHITELIST`)
+permits the match only in these **9 files**:
 
 | File | Purpose | Pattern |
 |---|---|---|
@@ -37,12 +40,12 @@ watchdog permits the match only in these **9 files**:
 | `expr/args.rs` | addressing unpacker | resolve static-array argument backing storage |
 | `read/place.rs` | addressing unpacker | recover `(class, field)` pair from stamped layout |
 
-The **static-array-by-pointer decision** the addressing unpackers make rides the
-single `HirType::is_static_array()` predicate rather than an open-coded `match`
-on the type shape — one source of truth for "this argument is a fixed `T[N]`
-passed by its backing pointer".
+The fixed-size test an addressing path needs is the predicate
+`HirType::is_static_array()` (`crates/0-base/axle_hir/src/ty/classify.rs`), so a
+caller asks the type rather than re-matching its shape. The Limits table below
+records which unpacker reaches it.
 
-**Any other `match &x.kind` fails the watchdog**: move the decision into a sema
+**Any other `match &x.kind` fails the lint**: move the decision into a sema
 analysis (stamp a HIR field) and read the field here, or extend the whitelist
 with a one-line justification.
 
@@ -54,16 +57,16 @@ stamps it and codegen reads the field:
 | Fact | Stamped by | Read by | Why codegen does not re-derive |
 |---|---|---|---|
 | **Tail position** | sema's call-effect analysis → `HirCallExpr.effect` | `calls::lower_call` | applies LLVM `tail` qualifier per call site |
-| **Catch closure** | sema's `subclass_closure` analysis → `HirProgram::catch_closure(expected)` | `exceptions/dispatch.rs` | exception subclass closure for catch-arm id set |
-| **Trait implementer set** | sema's `trait_impl_closure` analysis → `HirProgram::trait_impl_closure(trait)` | `expr::rtti::type_check` | accept set of `(tag == c1) \|\| …` membership chain |
-| **Non-null loads** | sema's `load_abi_attrs` analysis → `HirLocal::load_nonnull` and `HirFieldExpr.load_attrs.nonnull` | `leaves/locals.rs` and field loads | `!nonnull` metadata attachment |
-| **Index signedness** | sema's `index_signedness` analysis → `HirIndexExpr.idx_signedness` | `mem::index` | i32→i64 widening direction (zext vs sext) |
+| **Catch closure** | sema's `hir_analyses::dispatch::subclass_closure` → `HirProgram::catch_closure(expected)` | catch dispatch, through `read/class/hierarchy.rs::catch_accepts` | exception subclass closure for catch-arm id set |
+| **Trait implementer set** | sema's `hir_analyses::dispatch::trait_impl_closure` → `HirProgram::trait_impl_closure(trait)` | `expr::rtti::type_check`, through `read/class/hierarchy.rs::trait_implementers` | accept set of `(tag == c1) \|\| …` membership chain |
+| **Non-null loads** | sema's `hir_analyses::abi::load_abi_attrs` → `HirLocal::load_nonnull` and `HirFieldExpr.load_attrs.nonnull` | `expr/leaves/locals.rs` (through `read::local::load_is_nonnull`) and field loads | `!nonnull` metadata attachment |
+| **Index signedness** | sema's `hir_analyses::arithmetic::index_signedness` → `HirIndexExpr.idx_signedness` | `mem::index` (`widen_index` in `mem/index/gep.rs`) | i32→i64 widening direction (zext vs sext) |
 | **Allocation tier** | sema's `alloc_routing` analysis → `HirAllocStrategy` variant | alloc arms | emits matching IR sequence without re-thresholding |
-| **Unwind cleanups** | sema's drop-insertion → the raising node's own unwind edge (`CallEffect` for a call, `HirAllocation` / `HirArenaAllocation` / `HirAwait` / `HirAwaitTimeout` for the rest) | `exceptions::emit_post_call_unwind_check` | re-lower stamped statements on no-enclosing-try edge |
-| **Bounds-check policy** | sema's `bounds::check_index_access` → `HirIndexExpr.check: BoundsCheckPolicy` | `mem::index` | elision proof or runtime guard |
-| **Length source** | sema's lowering + `len_source` → `HirLenSource` | bounds guard + element count | where bounds guard reads buffer length |
-| **Array fill byte** | sema's synthesis → `HirArrayFillStmt.fill_byte: FillByte` | `loops::lower_array_fill` | memset byte (const or runtime) |
-| **Array copy mode** | sema's synthesis → `HirArrayCopyStmt.lower_mode: ArrayBulkMode` | `loops::lower_array_copy` | inline vs runtime memcpy |
+| **Unwind cleanups** | sema's drop-insertion → `CallEffect`'s site `unwind_cleanups` | `exceptions::emit_post_call_unwind_check` | re-lower stamped statements on no-enclosing-try edge |
+| **Bounds-check policy** | `hir_builder::bounds::check_index_access`, at lowering → `HirIndexExpr.check: BoundsCheckPolicy` | `mem::index` | elision proof or runtime guard |
+| **Length source** | `check_index_access` and `len_source` → `HirLenSource` | bounds guard + element count | where bounds guard reads buffer length |
+| **Array fill byte** | sema's `hir_passes::idioms::array_idioms` → `HirArrayFillStmt.fill_byte: FillByte` | `loops::idiom::lower_array_fill` | memset byte (const or runtime) |
+| **Array copy mode** | sema's `hir_passes::idioms::array_idioms` → `HirArrayCopyStmt.lower_mode: ArrayBulkMode` | `loops::idiom::lower_array_copy` | inline vs runtime memcpy |
 
 See [`../../../sema/analyses/lowering-stamps.md`](../../../sema/analyses/lowering-stamps.md)
 for the producer side of every stamp.
@@ -86,36 +89,7 @@ When adding a new `HirExprKind::Foo`:
 
 ## Diagram — the dispatch flow
 
-```
-HirProgram (immutable, sema-stamped)
-        │
-        ├─ functions::emit_body (pass 3)
-        │       │
-        │       ├─ stmt::dispatcher::lower_block
-        │       │       │  walks block.stmts in source order
-        │       │       ▼
-        │   ┌──────────── stmt::dispatcher::lower ────────────┐
-        │   │ match &stmt.kind { HirStmtKind::… => lower }     │
-        │   └──────────────────────┬──────────────────────────┘
-        │                          │ routing to focused lowerer
-        │                          ▼
-        │           stmt-specific lowering (if_stmt, loops, …)
-        │                          │
-        │           expression statements / trailing result
-        │                          ▼
-        │   ┌──────────── expr::dispatcher::lower ────────────┐
-        │   │ match &expr.kind { HirExprKind::… => lower }     │
-        │   └──────────────────────┬──────────────────────────┘
-        │                          ▼
-        │       expr-specific lowering (ops / mem / aggregates / …)
-        │                          ▼
-        │                     LLVM value
-        ▼
-  lld-link output
-```
-
-All facts the lowerers need are stamped on the HIR nodes; no re-derivation
-happens at the lowering sites.
+The flow is drawn once, in [`../dispatch.md`](../dispatch.md#dispatch-flow): `functions::emit_body` calls `stmt::dispatcher::lower_block`, which routes each statement, and the expression dispatcher routes each expression to its focused lowerer.
 
 ## See also
 
@@ -123,3 +97,12 @@ happens at the lowering sites.
 - [`../overview.md`](../overview.md) — the 3 codegen passes
 - [`../../../sema/analyses/lowering-stamps.md`](../../../sema/analyses/lowering-stamps.md) — sema-side CONV-001 producer
 - `.claude/rules/CONVENTIONS.md` — CONV-001, CONV-002, CONV-003 full text
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `CastKind::Downcast` lowering | Refused with `Unsupported`: the RTTI tag check is not implemented (`DOWNCAST_NEEDS_RTTI`) | `expr/casts.rs` (the `Downcast` arm) and the RTTI tag machinery in `expr/rtti.rs` |
+| `Unsupported` sites in codegen | Counted against the ratchet baseline; each one is debt | `axle_internal_lint` `unsupported_ratchet.rs` (`BASELINE`) |
+| Static-array fixed-size test in `expr/args.rs` | Not confirmed to call `HirType::is_static_array()` | `expr/args.rs` (the addressing unpacker) |
+| Unwind cleanups on `HirAllocation`, `HirArenaAllocation`, `HirAwait`, `HirAwaitTimeout` | Unverified: the stamped cleanup was traced only on `CallEffect` | `exceptions/post_call_check.rs` and the drop-insertion pass |

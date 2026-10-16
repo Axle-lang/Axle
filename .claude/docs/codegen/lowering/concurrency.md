@@ -1,5 +1,11 @@
 # Concurrency lowering — spawn thunk, coroutine create, verb dispatch
 
+**What.** How `spawn`, `async fn` calls and `Thread` launches become runtime calls, and how each consumption verb (`await`, `timeout`, `isAlive`) reaches the task table.
+
+**Why.** A task outlives the frame that launched it, so the lowering must decide who owns each argument and each result, and must never let two owners release the same object. Each decision is stamped by sema and read here.
+
+**How.** A launch builds an argument block and a thunk, then calls one runtime door. A consumption verb calls one runtime entry. Both sides agree on the value encoding through one projection.
+
 `hir_codegen/concurrency/` — lowering of the two concurrency backings:
 `spawn fn(args)` → `Future<T>` (stackful task) and `CoroCreate` →
 a coroutine state machine, both under the one handle type `Future<T>`, plus
@@ -81,7 +87,7 @@ value from then on, so the block would only stay pinned for the task's life.
 A task outlives the statement that launched it, and may outlive the frame. An
 argument the frame releases at its scope exit would be released under the
 task, so every argument carries an `ArgHandover`, stamped on the `Spawn` node
-by the escape pass (`hir_passes::escape::handover`) and read by two
+by the escape pass (`crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/fate.rs`) and read by two
 consumers: `drop_insertion`, which withholds the frame's release of what the
 task takes (`moved_out`), and codegen (`concurrency/handover.rs`), which
 raises and releases. One stamp, so the frame and the worker cannot disagree
@@ -99,7 +105,7 @@ about who releases.
 
 Which way each refusal runs:
 
-- **`Lent` keeps today's behaviour** for an owned value the frame reads after
+- **`Lent` leaves the release to the frame** for an owned value the frame reads after
   the launch: the frame releases it at its scope exit, which is correct only
   when the task is awaited before then. Handing it over would need the use
   after the launch rejected, which the ownership check does not do.
@@ -144,7 +150,8 @@ that function's values from inside this one.
 - The task keeps running, and the value it settles with later has no consumer.
 - The task door is handed the release beside the thunk:
   `HirSpawn::unclaimed_release`, the `AsyncDropKind::of_value` of the task's
-  result type, stamped by `hir_analyses::thread_result_release`.
+  result type, stamped by
+  `crates/2-sema/axle_sema/src/hir_analyses/memory/thread_result_release.rs`.
 - It is kept only when the target is proven to hand its caller ownership of
   the value; a target returning a field of its argument leaves the value to
   its holder.
@@ -240,7 +247,7 @@ discarded-coroutine-result release reaches:
   than a per-site text.
 
 **Whether there is a release at all comes from sema**
-(`hir_analyses::thread_result_release`): the kind `AsyncDropKind::of_value`
+(`crates/2-sema/axle_sema/src/hir_analyses/memory/thread_result_release.rs`): the kind `AsyncDropKind::of_value`
 reads off the entry's result type, kept only when the entry is proven to hand
 its caller ownership of that value. Stamped `None` instead:
 
@@ -285,10 +292,10 @@ therefore exhaustive, and the symbol and the call-site label leave `spawn_door`
 together so an IR dump can say which backing a handle came from.
 
 Every door goes through `RuntimeCall` and is followed by the post-call unwind
-poll: the task and `Thread::run` doors raise `IllegalStateException` on a
-platform refusal. `Thread::create` asks the platform for nothing — it files the
-prepared entry and its argument block — so it never raises; its poll is never
-taken and stays so the three lower alike.
+poll (`spawn.rs`, one emission for all three). The task and `Thread::run`
+doors can raise `IllegalStateException` on a platform refusal.
+`Thread::create` asks the platform for nothing — it files the prepared entry
+and its argument block — so it never raises, and its poll is never taken.
 
 The node is typed `User(Thread)`, never `Future<T>`. `Thread` is a stdlib **handle
 class** — a native instance surface plus a `handle : i64` field — so a reference
@@ -514,7 +521,7 @@ through `widen_value_to_i64` (`build_ptr_to_int`) with **no** exception
 poll after the ctor call in `thunk.rs::emit_ctor_alloc_call`, so a
 throwing ctor never frees the allocation. A correct fix gates a
 `symbol::FREE` on `axle_has_exception()` immediately after the ctor call
-(a CFG-diamond change carrying a double-free risk). The leak is open.
+(a CFG-diamond change carrying a double-free risk). The leak is recorded under Limits / Uncabled.
 
 ## See also
 
@@ -526,3 +533,9 @@ throwing ctor never frees the allocation. A correct fix gates a
   dispatches it.
 - [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md)
 - [`../../sema/checks/range-and-double-await.md`](../../sema/checks/range-and-double-await.md) — E0510
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| `spawn new Class()` whose constructor throws: the libc-allocated `self_ptr` leaks, because no exception poll follows the constructor call | not fixed; `widen_value_to_i64` returns the pointer with no poll | `thunk.rs::emit_ctor_alloc_call`: a `FREE` gated on `axle_has_exception()` straight after the constructor call. The change is a CFG diamond and carries a double-free risk, so it needs the constructor's ownership proven first |
