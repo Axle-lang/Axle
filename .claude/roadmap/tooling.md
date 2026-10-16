@@ -1184,6 +1184,33 @@ arbitrage de conception, pas une correction, et il y a trois voies :
 **Garde** : `cargo test -p axle_stdlib` en boucle jusqu'à N passes sans blocage
 (N ≥ 20), ou le repro `AXLE_CARRIERS=2 … -- native::concurrent::`, tenu par la CI.
 
+#### 308. `--emit=decisions` n'est pas stable d'une exécution à l'autre : `zero_init` journalise dans l'ordre d'une `HashMap` 🟢
+
+Deux compilations du même source au même niveau rendent des journaux de décisions
+qui ne diffèrent que par l'ordre des lignes `zero_init` (même multiensemble : le
+tri des deux fichiers donne la même empreinte). L'IR, lui, est identique octet pour
+octet. `hir_analyses::memory::zero_init::run` itère `indices.class_defs.keys()` — une
+`HashMap<TypeId, _>` à `RandomState` — et journalise un enregistrement par classe à
+chaque tour ; l'ordre de journalisation est donc l'ordre de hachage.
+
+Le coût n'est pas la justesse du compilateur mais celle de l'outil : un `diff` de
+deux journaux (`-O2` contre `-O3`, avant contre après une passe) montre des centaines
+de lignes déplacées qui ne sont pas des changements de décision, et noie le signal
+que le journal existe pour porter. Le même écueil guette §X2 (empreinte
+déterministe) si elle hache le journal tel quel.
+
+**Repro** : dans `voxel-axle`, deux fois `axle build . -O 2 --emit decisions -o a.json`
+puis `-o b.json` ; `cmp a.json b.json` diffère (premier écart ligne 1210),
+`sort a.json | md5sum` et `sort b.json | md5sum` coïncident.
+
+**Pour le fermer** : itérer les classes dans l'ordre d'id (`TypeId`) avant de journaliser —
+un tri de `class_defs.keys()` suffit, la carte résultat n'étant lue que par recherche.
+Vérifier au passage que les autres passes qui itèrent une table de hachage pour
+journaliser n'ont pas le même défaut.
+
+**Garde** : un test qui lance l'analyse deux fois sur un programme à plusieurs classes
+et assert que les deux journaux sont égaux ligne à ligne ; rouge aujourd'hui.
+
 ---
 
 ## Ajouts — cadrage écosystème et expérience agents (session du 2026-10-15)

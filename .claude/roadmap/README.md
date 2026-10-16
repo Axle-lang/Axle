@@ -274,6 +274,9 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§302` | Ergonomie de surface : les propositions de la seconde revue | [`features.md`](features.md) |
 | `§304` | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | [`perf.md`](perf.md) |
 | `§305` | `cargo test --workspace` pend sur un test d'`axle_stdlib` | [`tooling.md`](tooling.md) |
+| `§306` | `floorDiv` et `wrap` n'ont pas de forme que le compilateur sache borner : un `sdiv` corrigé et deux gardes d'indice par accès | [`perf.md`](perf.md) |
+| `§307` | Un `malloc<T>(k)` de compte constant qui ne s'échappe pas garde son `malloc`, ses stores morts et son `huge_free` | [`perf.md`](perf.md) |
+| `§308` | `--emit=decisions` n'est pas stable d'une exécution à l'autre : `zero_init` journalise dans l'ordre d'une `HashMap` | [`tooling.md`](tooling.md) |
 
 ## Comment ajouter une entrée
 

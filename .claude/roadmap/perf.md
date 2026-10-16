@@ -685,7 +685,7 @@ la boucle devient : allocation depuis le cache de classes de taille, deux
 `store atomic … monotonic`, un store de longueur, un store de la charge utile,
 la libération vers le cache — l'objet naît et meurt dans le même bloc de base
 sans que son adresse s'échappe. C'est exactement la forme que LLVM **élide
-entièrement** sur le chemin possédé (`new T()` / `malloc<T>(n)`), et qu'il ne
+entièrement** sur le chemin possédé d'un `new T()` (pas d'un `malloc<T>(n)`, voir §307), et qu'il ne
 peut pas élider ici : l'allocateur partagé est un `declare` opaque dans le
 module final, choisi opaque pour être appelable depuis plusieurs fils. **Le prix
 n'est donc pas la sûreté du compteur, c'est l'élision d'allocation** — plus deux
@@ -1308,7 +1308,7 @@ Le compilateur émet **un seul module LLVM** où 133 des 134 fonctions sont `int
 
 Le palier d'invariants de classe (`bounds/relational/invariant/`) dérive et vérifie des relations **entre deux champs** (`len ≤ cap`, `cap == data.length`). Il n'a aucune forme pour un champ borné par une **constante** : `Scene` n'a pas de champ `cap` valant `MAX_POINT_LIGHTS = 8`, `LightFlood` n'a pas de champ valant `QUEUE_CAP = 65536`. Tout ce qui incrémente ces champs les garde (`addLight` fait `if (self.lampCount >= MAX) return false;` avant d'écrire) — le fait manquant est exactement `lampCount ≤ 8`, et il est écrit à chaque site d'écriture.
 
-**Repro** (lecture, build Voxel `-O2`) : 38 sites `axle_panic_oob(…, i64 65536)` dans `@LightFlood.floodAdd`/`floodRemove` (l'indice est `lqn - 1`, borné par la constante) et 50 sites à littéral `8|16|32` dans `smalt` (`Scene.lightAt` bouclant sous `lightCount()`, `addLight` gardant l'écriture).
+**Repro** (lecture, build Voxel `-O2`, relevé du 2026-10-16) : 2 sites `axle_panic_oob(…, i64 65536)` — la pop `lq[lqn - 1]` de `floodAdd` et celle de `floodRemove` ; les écritures de `lpush`/`rpush` sont déjà couvertes par leur garde `lqn >= QUEUE_CAP`, que `bounds_dom` consomme. Et 11 sites à littéral `8|16|32` dans `smalt` (`Scene.lightAt` bouclant sous `lightCount()`, `addLight` gardant l'écriture).
 
 **Ce qui le fermerait** : une moitié « un seul champ ≤ constante » dans `field_edges`, dont la source est le garde présent à **chaque** site d'écriture du champ — la forme exacte que `addLight` et `lpush`/`rpush` donnent déjà. Le plafond est un littéral ou une constante de classe, pas un autre champ.
 
@@ -1454,31 +1454,42 @@ Les `llvm.assume` que sema émet pour une garde élidée ne sont consommés par
 personne au niveau par défaut : la spec de `-O1`
 (`always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`) ne porte ni
 InstCombine, ni CVP, ni GVN. L'inliner à modèle de coût qu'elle vient
-d'acquérir duplique alors chaque garde restante dans ses appelants, là où
-`default<O2>` retire celles que ses passes savent replier.
+d'acquérir duplique alors chaque garde restante dans ses appelants ; `default<O2>`
+en duplique moins (voir le relevé ci-dessous).
 
-Mesuré sur voxel (`axle build -O<N> --emit=llvm`), motifs **ancrés en début de
-ligne** — un registre SSA peut s'appeler `%icmp` ou `%idx.bounds`, un motif non
-ancré sur-compte :
+Mesuré sur voxel (`axle build -O<N> --emit=llvm`, relevé du 2026-10-16). Le
+motif `^ *call void @axle_panic_oob` **ne voit pas les `tail call void
+@axle_panic_oob`** que le pipeline de `-O2` / `-O3` pose sur chaque trappe : il
+compte tout à `-O1` et presque rien au-delà. Les deux motifs, côte à côte :
 
-| niveau | lignes | `idx.bounds` | appels `axle_panic_oob` | `llvm.assume` | `define` |
-|---|---:|---:|---:|---:|---:|
-| `-O0` | 162 634 | 915 | 915 | 0 | 1 952 |
-| `-O1` | 98 620 | 731 | **719** | 75 | 263 |
-| `-O2` | 101 234 | 811 | **130** | 2 | 212 |
-| `-O3` | 119 144 | 1 122 | 137 | 3 | 213 |
+| niveau | lignes | `call void` ancré | `tail call void` | **trappes `axle_panic_oob`** | `llvm.assume` | `define` |
+|---|---:|---:|---:|---:|---:|---:|
+| IR brut (`llvm-raw`, tout niveau ≥ 1) | 141 449 | 582 | 0 | **582** | — | — |
+| `-O0` | 161 147 | 914 | 0 | **914** | 0 | 1 963 |
+| `-O1` | 98 062 | 718 | 0 | **718** | 78 | 262 |
+| `-O2` | 99 279 | 137 | 497 | **634** | 10 | 210 |
+| `-O3` | 117 982 | 137 | 646 | **783** | 152 | 212 |
 
-En IR **brut** (avant pipeline), `-O1` laisse 584 trappes : le pipeline du
-niveau en **ajoute** 135 par duplication, quand celui de `-O2` en retire 454.
-Le niveau par défaut paie donc 5,5× plus de bornes vives que le suivant, sur un
-module pourtant **plus petit** — l'`assume` est la preuve que sema a identifié
-la garde sans pouvoir la retirer. Ce n'est pas un défaut de justesse, c'est le
-fait manquant de §6.8 vu depuis le niveau par défaut : ces bornes, sema aurait
-dû les prouver.
+Le pipeline **ajoute** donc des trappes à chaque niveau (+136 à `-O1`, +52 à
+`-O2`, +201 à `-O3`) par duplication d'inlining, et `-O2` n'en retire pas 454 :
+il n'en garde que 84 de moins que `-O1` (634 contre 718, −12 %). Le niveau
+par défaut ne paie pas « 5,5× » plus de bornes que le suivant ; l'écart réel est
+d'un huitième, et `-O3` en paie **plus** que `-O1`. Ce qui reste vrai : sema émet
+des `llvm.assume` pour des gardes qu'il a identifiées sans pouvoir les retirer, et
+aucune passe du niveau par défaut ne les consomme (78 à `-O1`) ; à `-O3`, 152
+subsistent contre 10 à `-O2`, ce qui est lui-même à expliquer. Le fait manquant
+reste celui de §6.8 : ces bornes, sema aurait dû les prouver — elles ne partent
+à aucun niveau.
+
+L'exécution suit : sur les sept contrôles sans fenêtre de voxel (sorties
+identiques de `-O0` à `-O3`, aucun écart de comportement), `-O0` → `-O1` vaut
+×6 à ×8, et `-O1` → `-O3` seulement 10 à 20 % (`--physics-check` 0,60 s / 0,58 s
+/ 0,50 s, `--frame-check` 0,76 / 0,73 / 0,67, `--light-check` 1,21 / 1,18 /
+1,08 à `-O1` / `-O2` / `-O3`).
 
 **Repro** : dans `voxel-axle`, `for O in 0 1 2 3; do axle build -O $O
---emit=llvm -o /tmp/v.ll; grep -cE '^ *call void @axle_panic_oob' /tmp/v.ll;
-done`.
+--emit=llvm -o /tmp/v.ll; grep -cE 'call void @axle_panic_oob' /tmp/v.ll;
+done` — sans ancre `^`, pour que le `tail call` soit compté.
 
 **Deux observations secondaires, non conclues** :
 
@@ -1493,4 +1504,97 @@ done`.
   chercher une régression.
 
 **Garde** : un relevé de trappes par niveau sur un programme réel, comme le
-tableau ci-dessus ; rouge si l'écart `-O1`/`-O2` se creuse.
+tableau ci-dessus, **tail calls compris** ; rouge si le total à `-O1` ou à `-O3`
+se creuse devant celui de `-O2`.
+
+#### 306. `floorDiv` et `wrap` n'ont pas de forme que le compilateur sache borner : un `sdiv` corrigé et deux gardes d'indice par accès 🟡
+
+Le motif de division entière par le bas, tel qu'on l'écrit sans primitive —
+`q = a / b; if (a - q * b < 0) { q--; }`, puis `lx = a - q * b` pour le reste — et
+son pendant `wrap` (`m = v - (v / s) * s; if (m < 0) { m += s; }`) donnent trois
+choses que le compilateur n'établit pas :
+
+1. **Un `sdiv` par une puissance de deux, suivi de sa correction de signe**
+   (`sdiv 16`, `shl 4`, `sub`, `ashr 31`, `add`), là où un décalage arithmétique
+   `ashr 4` rend le même quotient par le bas. LLVM ne reconnaît pas l'idiome
+   « tronqué puis corrigé » comme un `ashr`. Dans voxel, 86 sites `sdiv i32 …, 16`
+   à `-O3` (26 à `-O1`, 10 à `-O2`), un par coordonnée et par parcours de l'anneau.
+2. **Le reste n'est pas borné.** `lx = x - cx * 16` vaut `[0, 15]` par construction,
+   mais le domaine d'intervalles ne le dérive pas de la correction conditionnelle :
+   l'index `voxIdx(slot, lx, y, lz)` garde donc sa trappe (`axle_panic_oob(…, 9469952)`,
+   86 sites à `-O3`, 40 à `-O2`).
+3. **L'index d'anneau n'est pas borné.** `wrap(cz) * 17 + wrap(cx)` vaut `[0, 288]`
+   par construction (`wrap` rend `[0, 16]`), et la trappe `axle_panic_oob(…, 289)`
+   reste devant chaque `owns` / `offsetOf` / `worldGet` (86 sites à `-O3`, 26 à `-O2`).
+
+Ensemble, c'est environ 170 trappes sur les 783 du module à `-O3`, toutes sur le
+chemin le plus chaud du programme (`RingView.worldGet`/`offsetOf`, `LightFlood.setLevel`,
+`trySpread`, le mailleur). Le reste de la chaîne est sain : à `-O3` LLVM replie les
+trois parcours de `trySpread` en un, mais à `-O2` il laisse six appels non inlinés
+dans `floodAdd` (le seuil d'inlining de `-O2` n'atteint pas `trySpread`).
+
+**Repro** (autonome) : `fn slot(t : i32[], x : i32, z : i32) : i32` qui lit
+`t[wrap(z) * 17 + wrap(floorDiv(x, 16))]` sur un `malloc<i32>(289)`, appelée dans une
+boucle ; `axle build -O2 --emit=llvm` garde `sdiv i32 %sub, 16` et
+`axle_panic_oob(i64 %sext.i, i64 289)`. Dans voxel :
+`grep -cE 'axle_panic_oob\(i64 %[^,]+, i64 (289|9469952)\)'` sur le `-O3`.
+
+**Ce qui le fermerait** : une primitive de surface plutôt qu'une idiome à reconnaître —
+`a.floorDiv(b)` et `a.floorMod(b)` sur les entiers (même convention que `floorToInt`,
+`reference.md` §7 ligne 7), que sema estampille : `floorMod` par une constante positive
+`c` rend `[0, c-1]` (le fait que `range` consomme), `floorDiv` par `2^k` s'abaisse en
+`ashr`. La voie sans surface — faire suivre à `range` la correction conditionnelle
+(`r ∈ (-c, c)`, puis `r + c ∈ [0, c)` sur la branche négative) — demande un domaine
+relationnel entre `a`, `q` et `r` ; elle est plus générale et beaucoup plus chère.
+
+**Garde** : un échantillon `compile_pass` du `slot` ci-dessus dont l'IR final n'a plus
+ni `sdiv` ni trappe `289`, lu par un test d'IR (comme `float_div_guard_ir.rs`) ; rouge
+aujourd'hui.
+
+#### 307. Un `malloc<T>(k)` de compte constant qui ne s'échappe pas garde son `malloc`, ses stores morts et son `huge_free` 🟡
+
+```
+fn viaMalloc(k : i32) : i32 {
+    let mut a : i32[] = malloc<i32>(4);
+    a[0] = k;  a[1] = k + 1;
+    return a[0] + a[1];
+}
+```
+
+À `-O1`, `-O2` et `-O3` le corps garde `call @malloc(80)`, son test de nullité avec
+sa trappe `axle_panic_msg`, les stores d'en-tête et de contenu, puis
+`call @__axle_runtime_huge_free(ptr, i64 0)` — alors que les loads ont été
+transmis et que la fonction vaut `2*k + 1`. Un `new P(k)` équivalent disparaît
+entièrement. La cause se lit dans le module émis : `@malloc` porte
+`allockind("alloc,uninitialized") "alloc-family"="malloc"`, mais
+`__axle_runtime_huge_free` ne porte ni `allockind("free")` ni famille
+(`memory(argmem: readwrite, inaccessiblemem: readwrite)` seulement). Pour LLVM
+l'allocation est donc *utilisée* par un appel opaque, et rien n'autorise à la
+supprimer. C'est la cause que §119 donne pour `Shared<T>`, vue ici sur le chemin des
+tableaux : `HUGE_FREE` est un **routeur** (il retrouve le tier à l'alignement du pointeur, `refactor.md`), donc
+il ne peut pas déclarer une famille sans mentir pour les blocs `huge_alloc`.
+
+Dans voxel, `CloudSky.march` (`malloc<Future<void>>(SKY_CREW - 1)`, 40 octets,
+libéré en fin de fonction) et `LightEngine.stepBake` (72 octets) paient la paire à
+chaque appel, et `EntityMesh.addBox` trois. La doc des tiers dit que
+`malloc<T>(n)` « n'entre jamais dans le diagramme » et reste tas : c'est la décision
+à rouvrir pour le cas où `n` est un littéral, la taille tient sous
+`STACK_ALLOC_BYTES_MAX` et l'échappement est prouvé.
+
+**Repro** : le bloc ci-dessus ; `axle build -O2 --emit=llvm`, puis
+`grep -c 'malloc\|huge_free'` sur la fonction (2 appels, contre 0 pour la variante `new`).
+
+**Ce qui le fermerait** : l'une de deux voies, indépendantes. (a) Quand le compte est
+constant et que `size ≤ HUGE_THRESHOLD`, le tableau **sait** qu'il vient de
+`malloc` : émettre `free` (famille `malloc`, `allockind("free")`) à la place de
+`huge_free`, et LLVM retire la paire de lui-même — la taille recalculée n'est pas en
+jeu, elle est ignorée (§285). (b) Router l'allocation en `StackAlloc` par
+`escape_promote` quand le compte est constant, local et sans échappement (le journal de
+décisions de voxel porte 192 `alloc_routing` `SizeNotStatic` et 192 `escape_promote`
+`EscapesFrame` à départager : la part des premiers qui est un littéral déguisé en
+constante nommée relève du trou que §6.8 consigne : « une constante nommée défait
+tout le chemin des comptes constants »).
+
+**Garde** : un test d'IR sur le bloc ci-dessus (aucun `malloc` ni `huge_free` dans
+`viaMalloc` à `-O2`), rouge aujourd'hui ; et un échantillon dont le tableau s'échappe
+(retourné) qui garde les deux.
