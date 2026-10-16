@@ -148,9 +148,8 @@ fn main() {
     }
 
     if let Err(e) = run_pipeline() {
-        // Any divergence kills the build. `panic!` from a build
-        // script is the idiomatic way to surface a fatal message
-        // with cargo's `error:` prefix.
+        // A build script's `panic!` is the idiomatic way to surface a
+        // fatal message with cargo's `error:` prefix.
         panic!("axle_stdlib build pipeline failed:\n{}", e);
     }
 }
@@ -358,9 +357,6 @@ fn emit_stdlib_artifacts(
         .map_err(|e| BuildError(format!("write {}: {}", bc_path.display(), e)))?;
     println!("cargo:rustc-env=AXLE_STDLIB_BC_PATH={}", bc_path.display());
 
-    // Metadata — minimal but typed. Each module gets its function
-    // names, flagged `is_native` where the FFI symbol is known, plus
-    // the `/** … */` docs recovered from source for LSP hover.
     let metadata = metadata::build_stdlib_metadata(compiled, own_by_module, docs_by_module)
         .map_err(|e| BuildError(e.to_string()))?;
     let meta_bytes = metadata
@@ -454,8 +450,6 @@ fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
 fn parse_generic_instance_name(name: &str) -> Option<(&str, Vec<String>, &str)> {
     let bytes = name.as_bytes();
     let lt = bytes.iter().position(|&b| b == b'<')?;
-    // Walk from `lt` keeping a depth counter so nested generics
-    // resolve to the matching outer `>`, not the first inner one.
     let mut depth: u32 = 0;
     let mut gt: Option<usize> = None;
     for (i, &b) in bytes.iter().enumerate().skip(lt) {
@@ -544,9 +538,6 @@ fn walk_axle_dir(
             .flat_map(|p| p.components())
             .filter_map(|c| c.as_os_str().to_str().map(str::to_string))
             .collect();
-        // Native pair lives at `native/<group>/<stem>.rs` where
-        // `<group>` is the immediate parent dir; files directly under
-        // `axle/` use the flat `native/<stem>.rs` form.
         let stem_pair = match dirs.last() {
             Some(group) => native_dir.join(group).join(format!("{}.rs", stem)),
             None => native_dir.join(format!("{}.rs", stem)),
@@ -595,8 +586,6 @@ fn parse_axle_file(
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let tokens = axle_lexer::tokenize(&text).map_err(|errs| format!("lex errors: {:?}", errs))?;
     let program = axle_parser::parse(tokens).map_err(|errs| format!("parse errors: {:?}", errs))?;
-    // Capture `throws` class names from the AST before sema — see
-    // `ModuleThrows`.
     let throws = collect_throws_names(&program);
     let rungs = collect_member_rungs(&program);
     // Name the module so every type declared here carries its declaration
@@ -1143,8 +1132,6 @@ fn function_export(
         // the lowered HIR in `build_modules::metadata`.
         generic_body: None,
         generic_body_refs: None,
-        // Prediscovery is AST-shallow and every body is superseded by the
-        // lowered-HIR export in `build_modules::metadata`, which stamps this.
         // `false` here is the pre-existing signature inference, so a shallow
         // entry that never reaches a consumer changes nothing.
         returns_borrowed_field: false,

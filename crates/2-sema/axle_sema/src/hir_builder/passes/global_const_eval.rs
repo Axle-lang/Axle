@@ -152,8 +152,6 @@ fn eval_const_expr(
         }
         _ => {
             ctx.err(SemanticError::global_requires_const_initializer(name, span));
-            // Already errored: `Error` (not `I32`) so downstream uses
-            // short-circuit instead of cascading an "expected i32" diagnostic.
             (declared.cloned().unwrap_or(T::Error), HirConstValue::Int(0))
         }
     }

@@ -270,7 +270,6 @@ fn widen_call_result<'ctx, 'hir>(
         },
     )?;
 
-    // Throw path: hand back `0` without allocating a box.
     let zero = i64_ty.const_zero();
     let region = region.otherwise(&cg.ir(), Some(zero.into()))?;
 
