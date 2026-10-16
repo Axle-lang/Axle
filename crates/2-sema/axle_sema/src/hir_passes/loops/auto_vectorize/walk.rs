@@ -38,9 +38,6 @@ impl NodeBuilder for Vectorizer<'_> {
 
 impl HirVisitMut for Vectorizer<'_> {
     fn visit_block(&mut self, block: &mut HirBlock) {
-        // Bottom-up: vectorise inner loops before the enclosing block
-        // inspects them. Descent is delegated to the central walker so
-        // a new statement kind can't hide a loop from this pass.
         walk_hir_block_mut(self, block);
         for i in 0..block.stmts.len() {
             // Only a loop is a candidate; anything else is not a refusal.
@@ -50,10 +47,9 @@ impl HirVisitMut for Vectorizer<'_> {
             );
             let attempt = self.try_vectorize(&block.stmts[i]);
             if candidate {
-                // The refusal carries both halves the line needs: the premise a
-                // reader could supply, and the term that premise was missing at
-                // *this* loop. Neither is recoverable here — `analyze` is the
-                // only place that saw the loop's own shape.
+                // Both halves the line needs are built here: the premise a reader
+                // could supply, and the term it was missing at *this* loop —
+                // `analyze` is the only place that saw the loop's own shape.
                 let (outcome, detail) = match &attempt {
                     Ok(_) => (
                         Outcome::Applied(Reason::LoopInvariantVerified),
@@ -61,8 +57,6 @@ impl HirVisitMut for Vectorizer<'_> {
                     ),
                     Err(refusal) => (Outcome::Declined(refusal.blocker), refusal.detail),
                 };
-                // A `HirStmt` carries no id, so the loop's own iterable / test
-                // is the node the decision is about.
                 let site = loop_anchor(&block.stmts[i]);
                 let function = self.function;
                 record(move || Decision {
@@ -75,11 +69,6 @@ impl HirVisitMut for Vectorizer<'_> {
                 });
             }
             if let Ok(mut rewritten) = attempt {
-                // The rewrite clones the loop it replaces and reuses its parts —
-                // the bound in the main range, the tail range and the aligned
-                // trip count, the body in both loops — so every reuse would
-                // carry one id on several nodes. One installation point, any
-                // number of clone sites: the re-stamp belongs to the point.
                 axle_hir::refresh_stmt_ids(&mut rewritten, self.ids);
                 block.stmts[i] = rewritten;
             }

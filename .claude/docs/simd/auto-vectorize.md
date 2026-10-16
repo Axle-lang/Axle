@@ -174,7 +174,7 @@ conservatism runs towards *not vectorising*, never towards dropping a guard.
 
 | Refusal | Gate | Why |
 |---|---|---|
-| Body is not a single same-index element-wise store | `single_index_assign` | The soundness argument is "lane `i` touches only column `i`". A multi-statement body has no such argument, and this pass carries no alias or dependence analysis. |
+| Body is not a single same-index element-wise store | `HirBlock::single_assign` | The soundness argument is "lane `i` touches only column `i`". A multi-statement body has no such argument, and this pass carries no alias or dependence analysis. |
 | Any access is shifted or uses another index (`s[i-1]`, `s[j]`) | index-shape check | A shifted access is a loop-carried dependence; lanes stop being independent. |
 | A load whose buffer is not one place (`c.next()[i]`, `t[k][i]`) | `emit::build_vec` via `HirExpr::names_one_buffer` | The vector loop evaluates the receiver once per `lanes` elements where the scalar loop evaluated it per element: a call would run fewer times, and an indexed buffer could change under the loop. Only a binding, `self` or a global reached through fields, tuple elements and casts is read once. |
 | The induction `i` appears as a *value*, not only as an index | index-shape check | A lane's value of `i` differs from the scalar loop's, so any use as data changes the result. |
@@ -192,9 +192,9 @@ Two further boundaries are worth naming because they are not refusals:
   revisits it. `tail_is_statically_empty` exists to skip emitting a residual
   that provably runs zero times — three such loops in the `nucleotides`
   benchmark, none of which can execute.
-- **`is_pure_bound` rests on `single_index_assign`.** A `Local` bound is safe to
+- **`is_pure_bound` rests on `HirBlock::single_assign`.** A `Local` bound is safe to
   duplicate only because the body reassigns no local. Widening
-  `single_index_assign` to admit multi-statement bodies invalidates that
+  `single_assign` to admit multi-statement bodies invalidates that
   assumption and must revisit this gate.
 - **The clone is re-stamped.** The rewrite duplicates the bound and the body
   into the main loop and the tail, so the finished statement is re-numbered once

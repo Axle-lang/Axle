@@ -39,7 +39,7 @@ pub use trip_count::HirTripCount;
 
 use axle_diagnostics::Span;
 
-use crate::expr::{EnvTier, HirExpr, OwnedEnvField};
+use crate::expr::{EnvTier, HirAssignExpr, HirExpr, HirExprKind, OwnedEnvField};
 use crate::ids::{FunctionId, LocalId, TypeId};
 use crate::ty::HirType;
 use crate::visitor::{self, HirVisit};
@@ -83,6 +83,26 @@ impl HirBlock {
         let mut c = Counter { count: 0 };
         visitor::walk_hir_block(&mut c, self);
         c.count
+    }
+
+    /// The assignment a block holds when it is exactly one expression
+    /// statement and no tail expression, or `None` for any other shape.
+    ///
+    /// The shape of the *body*, not of the target: the caller still decides
+    /// whether the assignment it gets is the one it wants. A property of the
+    /// block, not of an analysis, which is why it lives here — two passes
+    /// asking "is this body one assignment?" must get one answer.
+    pub fn single_assign(&self) -> Option<&HirAssignExpr> {
+        if self.stmts.len() != 1 || self.result.is_some() {
+            return None;
+        }
+        let HirStmtKind::Expression(e) = &self.stmts[0].kind else {
+            return None;
+        };
+        let HirExprKind::Assign(a) = &e.kind else {
+            return None;
+        };
+        Some(a)
     }
 
     /// An empty statement-position block (no statements, no tail
@@ -426,7 +446,8 @@ pub enum HirStmtKind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::LocalId;
+    use crate::ids::{HirNodeId, LocalId};
+    use crate::HirLValue;
 
     #[test]
     fn empty_block_construction() {
@@ -446,5 +467,53 @@ mod tests {
     fn for_pattern_variants() {
         let _ = HirForPattern::Identifier(LocalId::new(0));
         let _ = HirForPattern::Destructure(vec![LocalId::new(1), LocalId::new(2)]);
+    }
+
+    /// `single_assign` answers the body's shape only — one expression
+    /// statement, no tail. A second statement, a tail expression or a
+    /// non-assignment statement each leave it `None`.
+    #[test]
+    fn test_single_assign_matches_only_a_lone_assignment_statement() {
+        fn int(n: i128) -> HirExpr {
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::IntLiteral(n),
+            )
+        }
+        fn assign_stmt() -> HirStmt {
+            HirStmt::new(
+                HirStmtKind::Expression(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::I32,
+                    HirExprKind::Assign(HirAssignExpr {
+                        target: HirLValue::Local(LocalId::new(0)),
+                        value: Box::new(int(1)),
+                    }),
+                )),
+                Span::dummy(),
+            )
+        }
+        assert!(HirBlock::new(vec![assign_stmt()], Span::dummy())
+            .single_assign()
+            .is_some());
+        assert!(
+            HirBlock::new(vec![assign_stmt(), assign_stmt()], Span::dummy())
+                .single_assign()
+                .is_none()
+        );
+        assert!(
+            HirBlock::with_result(vec![assign_stmt()], int(0), Span::dummy())
+                .single_assign()
+                .is_none()
+        );
+        assert!(HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(int(1)), Span::dummy())],
+            Span::dummy()
+        )
+        .single_assign()
+        .is_none());
     }
 }

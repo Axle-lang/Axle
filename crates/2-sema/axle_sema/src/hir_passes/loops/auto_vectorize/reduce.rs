@@ -36,16 +36,16 @@ use axle_hir::{
 
 use crate::hir_passes::loops::auto_vectorize::bounds::{owed_prechecks, LaneSpan, OwedPrecheck};
 use crate::hir_passes::loops::auto_vectorize::emit::AUTOVEC_IV_NAME;
-use crate::hir_passes::loops::auto_vectorize::errors::{
+use crate::hir_passes::loops::auto_vectorize::legality::{self, is_pure_bound, select_lanes};
+use crate::hir_passes::loops::auto_vectorize::refusal::{
     ACCUMULATOR_NOT_A_LOCAL, ACCUMULATOR_OPERATOR_NOT_PLUS, ADDEND_NOT_A_SAME_INDEX_REBUILD,
     ADDEND_READS_ACCUMULATOR, ASSIGNMENT_VALUE_NOT_ARITHMETIC, BODY_NOT_SINGLE_ACCUMULATOR_ASSIGN,
     BOUND_NOT_PURE, EXACTLY_ONE_OPERAND_READS_ACCUMULATOR, FLOAT_SUM_REASSOCIATES_WITHOUT_FAST,
     NOT_A_FOR_OF_RANGE, NOT_A_RANGE, NO_COUNTER_TYPE_ON_RANGE, NO_LANE_WIDTH_FILLS_TRIP_COUNT,
     NO_VECTOR_LANE_FOR_ELEMENT, PATTERN_DESTRUCTURES_ITERATION, PRECHECK_BOUNDS_ABOVE_ONLY,
 };
-use crate::hir_passes::loops::auto_vectorize::legality::{self, is_pure_bound, select_lanes};
 use crate::hir_passes::loops::auto_vectorize::{
-    exhausted, is_local, shape_refusal, single_index_assign, Refusal, VecCtx, Vectorizer,
+    exhausted, is_local, shape_refusal, Refusal, VecCtx, Vectorizer,
 };
 
 /// One vectorisable integer reduction, fully classified: the induction and
@@ -107,8 +107,9 @@ impl Vectorizer<'_> {
         };
         let iv_ty = (**iv_ty).clone();
         // Single `acc = acc + addend` body with a scalar accumulator local.
-        let assign =
-            single_index_assign(body).ok_or(shape_refusal(BODY_NOT_SINGLE_ACCUMULATOR_ASSIGN))?;
+        let assign = body
+            .single_assign()
+            .ok_or(shape_refusal(BODY_NOT_SINGLE_ACCUMULATOR_ASSIGN))?;
         let HirLValue::Local(acc) = &assign.target else {
             return Err(shape_refusal(ACCUMULATOR_NOT_A_LOCAL));
         };

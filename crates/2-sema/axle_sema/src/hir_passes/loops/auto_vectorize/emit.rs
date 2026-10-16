@@ -24,12 +24,11 @@ use axle_hir::{
 };
 
 use crate::hir_passes::loops::auto_vectorize::bounds::IndexedBuffer;
-use crate::hir_passes::loops::auto_vectorize::errors::{
+use crate::hir_passes::loops::auto_vectorize::refusal::{
     BODY_NOT_SINGLE_INDEX_STORE, RHS_NOT_A_SAME_INDEX_REBUILD,
 };
 use crate::hir_passes::loops::auto_vectorize::{
-    exhausted, is_local, legality, shape_refusal, single_index_assign, Refusal, VecBuild, VecCtx,
-    VectorPlan, Vectorizer,
+    exhausted, is_local, legality, shape_refusal, Refusal, VecBuild, VecCtx, VectorPlan, Vectorizer,
 };
 
 /// Source name given to a synthesised vector-loop local (induction or
@@ -239,7 +238,9 @@ impl Vectorizer<'_> {
         // Validate the body shape BEFORE mutating `f.locals`, so a
         // (post-`analyze` unreachable) mismatch can't strand an orphaned
         // induction local with no `VariableDecl` to bind its slot.
-        let value = (*single_index_assign(&plan.body)
+        let value = (*plan
+            .body
+            .single_assign()
             .ok_or(shape_refusal(BODY_NOT_SINGLE_INDEX_STORE))?
             .value)
             .clone();

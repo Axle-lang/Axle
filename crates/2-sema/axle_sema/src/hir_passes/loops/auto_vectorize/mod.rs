@@ -73,10 +73,10 @@
 
 mod bounds;
 mod emit;
-mod errors;
 mod legality;
 mod node;
 mod reduce;
+mod refusal;
 mod walk;
 
 use std::collections::HashMap;
@@ -86,22 +86,21 @@ use axle_diagnostics::Span;
 use axle_hir::decision::Blocker;
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{
-    FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern,
-    HirLValue, HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator,
-    VectorElem, VectorShape,
+    FunctionId, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLValue, HirLocal,
+    HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, VectorElem, VectorShape,
 };
 use axle_hir_facts::place::counts::trusted_buf_counts;
 
 use crate::hir_passes;
 use bounds::{owed_prechecks, IndexedBuffer, LaneSpan, OwedPrecheck};
-use errors::{
+use legality::{is_pure_bound, select_lanes};
+use refusal::{
     BODY_NOT_SINGLE_INDEX_STORE, BOUND_NOT_PURE, DESTINATION_ELEMENT_UNREADABLE,
     DESTINATION_IS_FIXED_ARRAY, DESTINATION_NOT_INDEXED, DESTINATION_NOT_INDEXED_BY_INDUCTION,
     LOCAL_ID_SPACE_EXHAUSTED, NOT_A_FOR_OF_RANGE, NOT_A_RANGE, NO_LANE_WIDTH_FILLS_TRIP_COUNT,
     NO_VECTOR_LANE_FOR_ELEMENT, PATTERN_DESTRUCTURES_ITERATION, PRECHECK_BOUNDS_ABOVE_ONLY,
     RHS_NOT_A_SAME_INDEX_REBUILD,
 };
-use legality::{is_pure_bound, select_lanes};
 
 /// Rewrite every vectorisable element-wise loop in the program, choosing
 /// the lane count from what `caps` says the target executes natively.
@@ -250,8 +249,6 @@ impl Vectorizer<'_> {
     /// reduction targets `HirLValue::Local`), so the store form is tried
     /// first and the reduction only when it declines.
     fn try_vectorize(&mut self, stmt: &HirStmt) -> Result<HirStmt, Refusal> {
-        // The store form is tried first because the two shapes are mutually
-        // exclusive — it targets `HirLValue::Index`, the reduction a `Local`.
         // A shape refusal says only "not this form", so when the reduction is
         // the attempt that got past the shape and refused the loop for a named
         // premise, its verdict is the one a reader can act on. Otherwise the
@@ -302,7 +299,9 @@ impl Vectorizer<'_> {
         }
         // Single `d[i] = value` body, `i` the induction, `d` a buffer of
         // a SIMD lane type.
-        let assign = single_index_assign(body).ok_or(shape_refusal(BODY_NOT_SINGLE_INDEX_STORE))?;
+        let assign = body
+            .single_assign()
+            .ok_or(shape_refusal(BODY_NOT_SINGLE_INDEX_STORE))?;
         let HirLValue::Index {
             receiver,
             idx,
@@ -393,23 +392,9 @@ fn is_local(expr: &HirExpr, id: LocalId) -> bool {
     matches!(&expr.kind, HirExprKind::Local(l) if *l == id)
 }
 
-/// The single `d[i] = value` assignment of a one-statement loop body, or
-/// `None` for any other body shape. Mirrors `array_idioms`.
-fn single_index_assign(body: &HirBlock) -> Option<&HirAssignExpr> {
-    if body.stmts.len() != 1 || body.result.is_some() {
-        return None;
-    }
-    match &body.stmts[0].kind {
-        HirStmtKind::Expression(e) => match &e.kind {
-            HirExprKind::Assign(a) => Some(a),
-            _ => None,
-        },
-        _ => None,
-    }
-}
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirAssignExpr, HirLValue, HirNodeId};
+    use axle_hir::HirNodeId;
 
     use super::*;
 
@@ -431,47 +416,10 @@ mod tests {
         )
     }
 
-    fn assign_stmt() -> HirStmt {
-        let e = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Local(LocalId::new(0)),
-                value: Box::new(lit(1)),
-            }),
-        );
-        HirStmt::new(HirStmtKind::Expression(e), Span::dummy())
-    }
-
     #[test]
     fn test_is_local_matches_only_same_id() {
         assert!(is_local(&local_expr(2), LocalId::new(2)));
         assert!(!is_local(&local_expr(2), LocalId::new(3)));
         assert!(!is_local(&lit(2), LocalId::new(2)));
-    }
-
-    // ── single_index_assign ─────────────────────────────────────────
-
-    #[test]
-    fn test_single_index_assign_some_for_one_assign_stmt() {
-        let body = HirBlock::new(vec![assign_stmt()], Span::dummy());
-        assert!(single_index_assign(&body).is_some());
-    }
-
-    #[test]
-    fn test_single_index_assign_none_for_multi_stmt_or_result_or_non_assign() {
-        // two statements
-        let two = HirBlock::new(vec![assign_stmt(), assign_stmt()], Span::dummy());
-        assert!(single_index_assign(&two).is_none());
-        // a trailing result expression
-        let with_result = HirBlock::with_result(vec![assign_stmt()], lit(0), Span::dummy());
-        assert!(single_index_assign(&with_result).is_none());
-        // a single non-assign expression statement
-        let non_assign = HirBlock::new(
-            vec![HirStmt::new(HirStmtKind::Expression(lit(1)), Span::dummy())],
-            Span::dummy(),
-        );
-        assert!(single_index_assign(&non_assign).is_none());
     }
 }
