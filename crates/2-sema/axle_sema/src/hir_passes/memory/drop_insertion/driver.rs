@@ -32,7 +32,7 @@ use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 use super::borrow_alias;
 use super::closure_env::{compute_returns_owned_closure, ClosureEnvDrop};
-use super::collectors::collect_owning_enums;
+use super::collectors::{collect_named_beyond_indexing, collect_owning_enums};
 use super::field_plan::FieldPlan;
 use super::field_store::FieldStoreRule;
 use super::moved_out::{collect_moved_out, TeardownFacts};
@@ -283,6 +283,7 @@ pub(super) fn rewrite_function(
     // (an `own` argument, a store into an outliving place, a `spawn` operand)
     // must not have its superseded value reclaimed while its holder still reads it.
     let (rebound_locals, _) = collect_binding_writes(&f.body);
+    let named_beyond_indexing = collect_named_beyond_indexing(&f.body);
     let moved_out = collect_moved_out(
         &f.body,
         tables.facts,
@@ -371,6 +372,7 @@ pub(super) fn rewrite_function(
         // registered against a *local*, and codegen runs it over whatever that
         // local holds at scope exit — see `stack_alloc_class_with_dtor`.
         rebound_locals,
+        named_beyond_indexing,
         owning_enums: tables.owning_enums,
         struct_values: tables.struct_values,
         sole_use_temps: sole_use_temps::SoleUseTemps::of(f, tables.facts, tables.strings),

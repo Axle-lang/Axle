@@ -106,6 +106,7 @@ impl Fixture {
             handle_teardowns: &self.handle_teardowns,
             destructors: &self.destructors,
             rebound_locals: HashSet::new(),
+            named_beyond_indexing: HashSet::new(),
             dtor_elided_containers: HashSet::new(),
             owning_enums: &self.owning_enums,
             struct_values: &self.struct_values,

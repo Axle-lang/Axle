@@ -17,17 +17,30 @@
 use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
 
-use super::support::{call_needle, function_body, raw_ir_at};
+use super::support::{call_needle, function_body, ir_at, raw_ir_at};
 
 /// A call-free arena allocation loop: escape analysis cannot sink the object to
 /// the frame, so the arena bump is emitted rather than reused.
 const ARENA_LOOP: &str = "tests/samples/compile_pass/memory/arena_loop_reads_no_thread_local.axle";
 
-/// A dynamic `i64[]` allocated from a literal count and abandoned at scope exit
-/// — the plain dynamic-array teardown, with no per-element cleanup to confuse
-/// the trailing release.
+/// A dynamic `i64[]` bound twice from literal counts and abandoned at scope
+/// exit — the plain dynamic-array teardown, with no per-element cleanup to
+/// confuse the trailing release and no single initialiser to name its tier.
 const DYNAMIC_ARRAY: &str =
+    "tests/samples/compile_pass/optimize/dynamic_array_rebound_released_through_dispatcher.axle";
+
+/// A dynamic `i64[]` allocated once from a literal count: its tier is its
+/// initialiser's.
+const CONSTANT_COUNT_ARRAY: &str =
     "tests/samples/compile_pass/optimize/dynamic_array_free_needs_no_overflow_guard.axle";
+
+/// A constant-count buffer handed to a callee, so it is named beyond indexing.
+const BUFFER_HANDED_ON: &str =
+    "tests/samples/compile_pass/optimize/constant_count_buffer_handed_to_a_callee_keeps_dispatcher.axle";
+
+/// A constant-count buffer written and read back inside one inlined helper.
+const UNOBSERVED_BUFFER: &str =
+    "tests/samples/compile_pass/optimize/constant_count_buffer_leaves_no_allocation.axle";
 
 /// The arena's allocation and scope rewind are inlined bump / bit-twiddling
 /// instructions, never the bulk runtime entries.
@@ -69,11 +82,11 @@ fn test_arena_allocation_is_an_inlined_bump_never_the_bulk_entries() {
     );
 }
 
-/// A dynamic `T[]` is released through the tier dispatcher, never the raw libc
-/// entry.
+/// A dynamic `T[]` whose allocator is not its initialiser's is released through
+/// the tier dispatcher, never the raw libc entry.
 ///
-/// A `T[]` slot's allocator is known only at runtime — it may hold a libc or an
-/// mmap'd huge buffer depending on the size last stored — so the teardown hands
+/// Such a `T[]` slot's allocator is known only at runtime — it may hold a libc or
+/// an mmap'd huge buffer depending on the size last stored — so the teardown hands
 /// the buffer to `__axle_runtime_huge_free`, which `munmap`s a recorded mapping
 /// and `libc::free`s a small one. Handing the same pointer to `free` directly
 /// answers correctly for every buffer the libc allocated and is undefined for
@@ -108,6 +121,96 @@ fn test_dynamic_array_buffer_is_released_through_the_tier_dispatcher() {
         "the buffer must not reach the raw `{}` — the tier is a runtime fact, \
          so only the dispatcher that reads the header can pick the right \
          deallocator:\n{main}",
+        symbol::FREE
+    );
+}
+
+/// A constant-count `malloc<T>(k)` local is released by the libc `free` its
+/// `malloc` pairs with, never the dispatcher.
+///
+/// The count is a literal below the huge threshold, so the buffer can only have
+/// come from libc: the dispatcher's runtime lookup would answer what the type of
+/// the initialiser already says, and its opaque body is what keeps LLVM from
+/// pairing the call with the `malloc`.
+///
+/// Reddens if the release of the sample's local goes back through
+/// `__axle_runtime_huge_free`. The `malloc` assertion keeps the body from being
+/// empty of the allocation under test, and the rebound sample above is the half
+/// that keeps the dispatcher assertion from passing on a compiler that never
+/// emits it.
+#[test]
+fn test_constant_count_buffer_is_released_by_the_libc_free_its_malloc_pairs_with() {
+    let ir = raw_ir_at(CONSTANT_COUNT_ARRAY, OptLevel::O1);
+    let main = function_body(&ir, "main");
+
+    assert!(
+        main.contains(&call_needle(symbol::MALLOC)),
+        "the sample must allocate the buffer in `main`, or the release below          measures nothing:
+{main}"
+    );
+    assert!(
+        main.lines()
+            .any(|l| l.contains("call ") && l.contains(&call_needle(symbol::FREE))),
+        "a constant-count buffer is freed by `{}`, the deallocator of the          `malloc` that made it:
+{main}",
+        symbol::FREE
+    );
+    assert!(
+        !main.contains(&call_needle(symbol::HUGE_FREE)),
+        "the dispatcher `{}` is opaque to LLVM, so a buffer released through it          keeps its `malloc`:
+{main}",
+        symbol::HUGE_FREE
+    );
+}
+
+/// A constant-count buffer nothing observes leaves no allocation in the
+/// optimised module.
+///
+/// The end the release shape serves: with `free` paired to `malloc`, LLVM removes
+/// both, the header stores and the element stores. Through the dispatcher the
+/// same function kept all of them and returned a constant.
+///
+/// Reddens if the buffer's release stops being the pairing `free`.
+#[test]
+fn test_unobserved_constant_count_buffer_is_removed_at_o2() {
+    let ir = ir_at(UNOBSERVED_BUFFER, OptLevel::O2);
+    let main = function_body(&ir, "main");
+
+    for callee in [symbol::MALLOC, symbol::FREE, symbol::HUGE_FREE] {
+        assert!(
+            !main.contains(&call_needle(callee)),
+            "an unobserved buffer must not survive as a call to `{callee}`:
+{main}"
+        );
+    }
+}
+
+/// A constant-count buffer named beyond indexing keeps the dispatcher.
+///
+/// Handed to a callee, the buffer may be reached by a name that outlives the
+/// scope owning it; a libc `free` that LLVM can see would make a read through
+/// that name undefined behaviour, where the opaque dispatcher leaves it a plain
+/// read of released memory the owner's release already settled.
+///
+/// Reddens if the confinement test is dropped and the buffer is released by the
+/// pairing `free` whatever else names it.
+#[test]
+fn test_constant_count_buffer_named_beyond_indexing_keeps_the_dispatcher() {
+    let ir = raw_ir_at(BUFFER_HANDED_ON, OptLevel::O1);
+    let main = function_body(&ir, "main");
+
+    assert!(
+        main.contains(&call_needle(symbol::HUGE_FREE)),
+        "a buffer handed to a callee is released through `{}`:
+{main}",
+        symbol::HUGE_FREE
+    );
+    assert!(
+        !main
+            .lines()
+            .any(|l| l.contains("call ") && l.contains(&call_needle(symbol::FREE))),
+        "only a purely indexed buffer may reach the raw `{}`:
+{main}",
         symbol::FREE
     );
 }

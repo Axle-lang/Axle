@@ -685,7 +685,7 @@ la boucle devient : allocation depuis le cache de classes de taille, deux
 `store atomic … monotonic`, un store de longueur, un store de la charge utile,
 la libération vers le cache — l'objet naît et meurt dans le même bloc de base
 sans que son adresse s'échappe. C'est exactement la forme que LLVM **élide
-entièrement** sur le chemin possédé d'un `new T()` (pas d'un `malloc<T>(n)`, voir §307), et qu'il ne
+entièrement** sur le chemin possédé d'un `new T()` (et d'un `malloc<T>(n)` seulement quand son compte est constant et que le tableau n'est qu'indexé), et qu'il ne
 peut pas élider ici : l'allocateur partagé est un `declare` opaque dans le
 module final, choisi opaque pour être appelable depuis plusieurs fils. **Le prix
 n'est donc pas la sûreté du compteur, c'est l'élision d'allocation** — plus deux
@@ -1550,51 +1550,3 @@ relationnel entre `a`, `q` et `r` ; elle est plus générale et beaucoup plus ch
 **Garde** : un échantillon `compile_pass` du `slot` ci-dessus dont l'IR final n'a plus
 ni `sdiv` ni trappe `289`, lu par un test d'IR (comme `float_div_guard_ir.rs`) ; rouge
 aujourd'hui.
-
-#### 307. Un `malloc<T>(k)` de compte constant qui ne s'échappe pas garde son `malloc`, ses stores morts et son `huge_free` 🟡
-
-```
-fn viaMalloc(k : i32) : i32 {
-    let mut a : i32[] = malloc<i32>(4);
-    a[0] = k;  a[1] = k + 1;
-    return a[0] + a[1];
-}
-```
-
-À `-O1`, `-O2` et `-O3` le corps garde `call @malloc(80)`, son test de nullité avec
-sa trappe `axle_panic_msg`, les stores d'en-tête et de contenu, puis
-`call @__axle_runtime_huge_free(ptr, i64 0)` — alors que les loads ont été
-transmis et que la fonction vaut `2*k + 1`. Un `new P(k)` équivalent disparaît
-entièrement. La cause se lit dans le module émis : `@malloc` porte
-`allockind("alloc,uninitialized") "alloc-family"="malloc"`, mais
-`__axle_runtime_huge_free` ne porte ni `allockind("free")` ni famille
-(`memory(argmem: readwrite, inaccessiblemem: readwrite)` seulement). Pour LLVM
-l'allocation est donc *utilisée* par un appel opaque, et rien n'autorise à la
-supprimer. C'est la cause que §119 donne pour `Shared<T>`, vue ici sur le chemin des
-tableaux : `HUGE_FREE` est un **routeur** (il retrouve le tier à l'alignement du pointeur, `refactor.md`), donc
-il ne peut pas déclarer une famille sans mentir pour les blocs `huge_alloc`.
-
-Dans voxel, `CloudSky.march` (`malloc<Future<void>>(SKY_CREW - 1)`, 40 octets,
-libéré en fin de fonction) et `LightEngine.stepBake` (72 octets) paient la paire à
-chaque appel, et `EntityMesh.addBox` trois. La doc des tiers dit que
-`malloc<T>(n)` « n'entre jamais dans le diagramme » et reste tas : c'est la décision
-à rouvrir pour le cas où `n` est un littéral, la taille tient sous
-`STACK_ALLOC_BYTES_MAX` et l'échappement est prouvé.
-
-**Repro** : le bloc ci-dessus ; `axle build -O2 --emit=llvm`, puis
-`grep -c 'malloc\|huge_free'` sur la fonction (2 appels, contre 0 pour la variante `new`).
-
-**Ce qui le fermerait** : l'une de deux voies, indépendantes. (a) Quand le compte est
-constant et que `size ≤ HUGE_THRESHOLD`, le tableau **sait** qu'il vient de
-`malloc` : émettre `free` (famille `malloc`, `allockind("free")`) à la place de
-`huge_free`, et LLVM retire la paire de lui-même — la taille recalculée n'est pas en
-jeu, elle est ignorée (§285). (b) Router l'allocation en `StackAlloc` par
-`escape_promote` quand le compte est constant, local et sans échappement (le journal de
-décisions de voxel porte 192 `alloc_routing` `SizeNotStatic` et 192 `escape_promote`
-`EscapesFrame` à départager : la part des premiers qui est un littéral déguisé en
-constante nommée relève du trou que §6.8 consigne : « une constante nommée défait
-tout le chemin des comptes constants »).
-
-**Garde** : un test d'IR sur le bloc ci-dessus (aucun `malloc` ni `huge_free` dans
-`viaMalloc` à `-O2`), rouge aujourd'hui ; et un échantillon dont le tableau s'échappe
-(retourné) qui garde les deux.

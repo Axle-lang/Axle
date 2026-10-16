@@ -275,7 +275,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§304` | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | [`perf.md`](perf.md) |
 | `§305` | Un thread hôte que le runtime n'a pas créé devient carrier 0 s'il lance la première tâche, et meurt avec ce que d'autres y ont parqué | [`tooling.md`](tooling.md) |
 | `§306` | `floorDiv` et `wrap` n'ont pas de forme que le compilateur sache borner : un `sdiv` corrigé et deux gardes d'indice par accès | [`perf.md`](perf.md) |
-| `§307` | Un `malloc<T>(k)` de compte constant qui ne s'échappe pas garde son `malloc`, ses stores morts et son `huge_free` | [`perf.md`](perf.md) |
 
 ## Comment ajouter une entrée
 

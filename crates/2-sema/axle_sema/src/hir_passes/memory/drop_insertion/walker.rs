@@ -196,6 +196,9 @@ pub(super) struct Walker<'a> {
     /// not, and the destructor runs over storage this declaration never
     /// allocated — possibly of another tier entirely.
     pub(super) rebound_locals: HashSet<LocalId>,
+    /// Every local the body names anywhere but as the receiver of an index or of
+    /// `.length` — see [`super::collectors::collect_named_beyond_indexing`].
+    pub(super) named_beyond_indexing: HashSet<LocalId>,
     /// Container locals whose scope-exit destructor is **elided** (the escape
     /// passes promoted their whole owned graph off the heap). `handle_decl`
     /// files no `StackDtor` release for these.

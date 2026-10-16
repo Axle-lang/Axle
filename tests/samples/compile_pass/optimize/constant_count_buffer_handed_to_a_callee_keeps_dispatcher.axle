@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A constant-count `malloc<T>(k)` local that is named beyond indexing — here an
+// argument — may be reached by a name with another lifetime, so its release stays
+// the dispatcher that reads the header (`__axle_runtime_huge_free`) rather than
+// the libc `free` a purely indexed buffer pairs with its `malloc`.
+
+fn first(xs : i64[]) : i64 {
+    return xs[0];
+}
+
+fn main() : i32 {
+    let mut a : i64[] = malloc<i64>(4);
+    a[0] = 5;
+    if (first(a) != 5) { return 1; }
+    return 0;
+}

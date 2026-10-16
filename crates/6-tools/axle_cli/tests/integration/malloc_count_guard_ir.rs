@@ -29,10 +29,11 @@ use super::support::{emit_ir, workspace_root};
 
 const COVERED: &str = "tests/samples/compile_pass/optimize/malloc_count_bounded_covered.axle";
 const UNPROVEN: &str = "tests/samples/compile_pass/optimize/malloc_count_bounded_unproven.axle";
-/// A literal-count buffer, so the allocation's own size arithmetic folds to a
-/// constant: every checked multiply left in the module is a *free*'s.
+/// A buffer bound twice from literal counts, so the allocations' own size
+/// arithmetic folds to constants and the release goes through the dispatcher that
+/// recomputes the total: every checked multiply left in the module is a *free*'s.
 const FREED: &str =
-    "tests/samples/compile_pass/optimize/dynamic_array_free_needs_no_overflow_guard.axle";
+    "tests/samples/compile_pass/optimize/dynamic_array_rebound_released_through_dispatcher.axle";
 
 /// The emitted module at O1.
 fn module(sample: &str) -> String {
