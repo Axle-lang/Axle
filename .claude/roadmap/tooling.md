@@ -1144,15 +1144,870 @@ Le verdict de fin est donc indisponible, ce qui est le contraire du service qu'o
 attend d'une porte : on ne peut plus distinguer « tout est vert » de « on n'est
 jamais arrivé ».
 
-**Repro** : `cargo test -p axle_stdlib` (relancer jusqu'à voir le blocage, ≈1
-fois sur 2) ; `cargo test -p axle_stdlib -- --test-threads=1` passe.
+**Repro fiable** : `AXLE_CARRIERS=2 cargo test -p axle_stdlib -- native::concurrent::`
+(8 essais sur 8) ; avec le pool par défaut, le même filtre pend 4 fois sur 6 ;
+`AXLE_CARRIERS=1` — aucun pair, donc aucune tâche prêtée — ne pend jamais. En
+`--test-threads=1` le second test tourne sur un fil neuf, et rien ne bloque.
 
-**Pour le fermer** : établir si le verrou en cause est repris par un chemin
-d'annulation (un `Drop` sous le verrou qui réveille un porteur, ou un
-`Condvar::wait` sans prédicat lisible par le réveil). Le test nomme précisément
-la propriété — un porteur qui attend tient le verrou à travers la libération de
-son propriétaire — donc le désaccord est dans la primitive, pas dans le test.
+**La cause, et elle n'est pas dans le verrou.** `AXLE_CARRIERS=1` exerce le même
+verrou, le même `close()`, le même chemin de réveil, mais en local — et ne pend
+jamais : la primitive est saine. Ce qui est en cause, c'est **qui devient le
+carrier 0**.
 
-**Garde** : `cargo test -p axle_stdlib` lancé en boucle jusqu'à N passes sans
-blocage (N ≥ 20, la panne étant d'ordre 1/2), ou le binaire passé en
-mono-thread partout — au choix, mais l'un des deux doit être tenu par la CI.
+Le premier thread qui lance une tâche construit le pool et se lie à la ligne 0
+(`carrier/registry.rs`, `booting_row` → `bind_current_thread(CarrierId::new(0))`).
+Dans un binaire de test, ce thread est un **worker libtest** : le runtime ne l'a
+pas créé, donc il n'atteint jamais `thread_teardown::run` et **ne retire jamais sa
+ligne**. Or la ligne 0 est une ligne comme une autre : elle prend la tâche d'un
+**autre** test. Celle-ci se parque en notant pour domicile l'inbox du booteur, le
+test du booteur se termine, son thread meurt — et quand l'autre test relâche son
+verrou, le réveil est posté dans **l'inbox d'un thread mort**. La tâche n'est
+jamais reprise, et l'attente tourne à vide à 0,2 % de CPU.
+
+`51d2a468a` a traité le cas du worker de `Thread::run` via `reserved_row`, mais pas
+les autres threads hôtes : un worker libtest ne se marque pas (`WORKER` est un
+thread-local que seul le runtime pose), donc il prend la voie `booting_row`.
+
+**Préexistant** : les quatre commits concernés sont sur `main` comme sur cette
+branche, et le test est arrivé le 2026-10-08 avec la fonctionnalité qu'il exerce.
+
+**Pour le fermer** : décider **qui a le droit d'être carrier 0**. C'est un
+arbitrage de conception, pas une correction, et il y a trois voies :
+- ne lier la ligne 0 qu'à un thread que le runtime possède — il faut alors un moyen
+  de le reconnaître, que le drapeau `WORKER` ne donne que pour les threads créés
+  par le runtime lui-même ;
+- réserver la ligne 0 **toujours** : le thread qui boote ne sert plus de tâche, et
+  le pool se réduit à ses pairs ;
+- donner une glue de destruction à la liaison de la ligne 0, pour qu'une sortie de
+  thread — même un worker libtest — la retire et redistribue ce qui y était parqué.
+
+**Garde** : `cargo test -p axle_stdlib` en boucle jusqu'à N passes sans blocage
+(N ≥ 20), ou le repro `AXLE_CARRIERS=2 … -- native::concurrent::`, tenu par la CI.
+
+---
+
+## Ajouts — cadrage écosystème et expérience agents (session du 2026-10-15)
+
+> **Ids provisoires** `§X1` … `§X19` : à renuméroter dans la séquence du ledger et à
+> reporter dans la table de [`README.md`](README.md). Les ids réels des autres
+> fichiers du ledger ne sont pas connus d'ici, d'où le préfixe.
+>
+> **Provenance** : documentation publique v0.17.0 (`/toolchain/cli`,
+> `/getting-started/{install,projects,editor}`) et lecture de ce fichier.
+> **Rien n'est vérifié dans le code**, sauf quand une entrée existante le dit déjà.
+> Chaque entrée renvoie aux entrées qu'elle prolonge plutôt que de les redire.
+
+---
+
+## §X1 — Une seule déclaration d'outil, deux façades : trancher §234 sans doubler le code 🟠
+
+§234 oppose sous-commande CLI et outil MCP, au motif que « construire les deux
+garantit de les faire diverger ». C'est vrai si chaque famille est **codée** deux
+fois ; c'est faux si les deux surfaces sont des **projections** d'un registre
+unique.
+
+Proposition : chaque analyse est une fonction `Query -> Report` déclarée une fois,
+avec un schéma d'entrée et de sortie (serde + JSON Schema). Le serveur MCP expose
+le registre en outils typés. La CLI expose **le même registre** par une seule
+sous-commande générique (`axle query <outil> --json '…'`), pas par dix-sept
+sous-commandes écrites à la main. Le rendu texte pour un humain est une fonction
+du `Report`, jamais un second calcul.
+
+Effet de bord utile : §93 (aucune sortie machine sur la CLI) se ferme par le même
+mouvement pour toutes les analyses, puisque le `Report` est déjà du JSON.
+
+**Ce qui le bloque** : la décision de §234, reformulée en « surface unique **ou**
+registre unique à deux façades ». `axle_mcp` lie déjà le compilateur en processus
+(§93), donc la logique existe et se déplace plutôt qu'elle ne se réécrit.
+
+**Garde** : pour chaque outil du registre, un test appelle les deux façades sur le
+même fixture et compare le champ `data` octet pour octet. Une façade qui recalcule
+au lieu de projeter est rouge.
+
+## §X2 — Les sorties d'outils ne disent pas leur âge : généraliser §92, §210, §255 🟠
+
+Trois entrées, un même mode d'échec, nommé par §255 : « un artefact qui ne dit pas
+son âge ». §210 en donne le coût réel — un serveur MCP en retard typait `spawn` en
+`Task<i32>` et faisait « échouer » tout `compile_pass/concurrency/` avec des
+verdicts d'apparence normale.
+
+Proposition : **toute** sortie machine — diagnostics JSON, rapports MCP,
+`bench --format json`, futur graphe résolu, futur lockfile — porte un en-tête
+`{format_version, compiler: {version, commit, fingerprint}, stdlib_fingerprint}`.
+La brique existe (`axle_stdlib_drift::fingerprint`). Un consommateur (agent, CI,
+cache) qui attend un autre état refuse : c'est `expect_fingerprint` de §92, étendu
+de l'enveloppe MCP à tout format sorti par la toolchain.
+
+**Ce qui le bloque** : §92 (câblage de l'empreinte dans l'enveloppe MCP) en premier,
+puisque c'est le seul consommateur qui existe déjà.
+
+**Garde** : le binaire factice périmé de la garde de §210, étendu à chaque façade :
+chacune refuse au lieu de répondre.
+
+## §X3 — Deux couches Salsa prévues, une de trop ? (§7 et §15.2) 🟡
+
+§15.2 dit : « Distinct from LSP Phase 5 (LSP has its own Salsa layer) ». Deux
+moteurs de requêtes sur le même front-end, ce sont deux définitions de « ce qui a
+changé », deux familles de bugs d'invalidation, et un MCP / une future API AST
+publique qui devront choisir sur lequel s'appuyer.
+
+**Pour unifier** : la seule différence structurelle visible est que le LSP a besoin
+d'une surcouche de buffers non sauvegardés (limitation documentée : un changement
+dans un autre fichier n'est vu qu'à la sauvegarde). C'est une **entrée** de plus,
+pas un moteur de plus.
+**Contre** : le batch voudra persister ses mémos sur disque, pas le LSP ; profils
+mémoire différents ; l'écart de calendrier (§7 : 1-2 semaines, §15.2 : multi-semaines).
+
+**Ce qui le bloque** : lire la spec LSP §6-10 et le design de §15.2 côte à côte,
+décision `@arch`. La Phase 0 de §15.2 n'existe que sur papier : c'est le moment le
+moins cher pour trancher.
+
+**Garde** (si unifié) : une même requête interrogée par un test LSP et un test batch
+voit la même invalidation sur une édition de corps seul.
+
+## §X4 — Taxonomie des codes de sortie (complète §93) 🟡
+
+Aujourd'hui : `0` succès, `1` pour toute erreur utilisateur. Un agent ou une CI ne
+peut pas distinguer « ton code ne compile pas » de « ta toolchain est
+incohérente ». Le cas existe déjà : le CLI refuse avec la sortie `1` quand sa stdlib
+est périmée (§210) — un agent qui lit `1` corrige son code au lieu de reconstruire.
+
+Proposition :
+
+| Code | Sens |
+|------|------|
+| 0 | succès |
+| 1 | diagnostics sur le code utilisateur |
+| 2 | usage CLI (option invalide, fichier introuvable) |
+| 3 | dépendances / résolution / lockfile (§X5) |
+| 4 | tests en échec (§X8) |
+| 5 | toolchain incohérente (stdlib périmée, empreinte refusée §X2) |
+| 101 | erreur interne du compilateur |
+
+`axle run` : le code du programme doit rester distinguable d'un échec de build —
+mécanisme à décider (code réservé, ou statut dans la sortie machine).
+
+**Ce qui le bloque** : changement cassant pour qui teste `!= 0` avec un sens précis ;
+à annoncer.
+
+**Garde** : la table en SSOT (un `enum`), et un test par code qui provoque la
+situation et lit la sortie.
+
+## §X5 — Gestionnaire de paquets : sources git, lockfile, graphe résolu 🟠
+
+Dépendances par chemin seulement, ni source distante ni lockfile.
+
+Principes :
+
+- **Le compilateur ne fait jamais de réseau.** Le gestionnaire résout, récupère,
+  vérifie, écrit `axle.lock` et un **graphe résolu** (chemin, features activées,
+  arêtes par crate). Compilateur, LSP et MCP ne lisent que ce graphe.
+- **Le contrat avant l'implémentation** : formats de `axle.toml` (sources git),
+  `axle.lock` et du graphe résolu, versionnés (§X2). Le langage d'implémentation
+  devient réversible.
+- **Source git générique** (`git = "…"`, `tag` / `rev` / `branch`), pas GitHub en
+  dur : le dépôt est sur GitLab, et les entreprises ont des serveurs internes. Première
+  version : appeler le binaire `git` (pas de protocole git ni de TLS à écrire).
+- **Lockfile** : commit exact + **SHA-256** du contenu + features résolues. En texte
+  (TOML), jamais dans un format binaire interne — §22.2 montre ce que coûte une
+  dépendance de sérialisation qui meurt, et un lockfile est relu par des versions
+  différentes de l'outil.
+- La clé de `build_cache::workspace_key` (§15.2) doit **plier le lockfile** : une
+  dépendance qui change de commit doit reconstruire.
+- `--locked` (refus si le lockfile devrait changer, obligatoire en CI) et `--offline`.
+
+**Décisions** :
+1. `axle build` récupère-t-il ce qui manque (modèle Cargo) ou exige-t-il `axle fetch` ?
+2. Deux crates demandent deux versions d'une lib : unification semver ou duplication ?
+   Coûteux à changer une fois des paquets publiés.
+3. Rust ou Axle ? Axle = dogfooding réel (réseau, async, FS, process, parsing), mais
+   amorçage (stdlib + code vendorisé seulement), binaire distribué compilé par la
+   **dernière stable** et jamais par la version en cours de livraison, et manques à
+   vérifier : parser TOML (aucun module `toml` dans la stdlib), SHA-256 dans
+   `std/text/{hashing,checksum}`, TLS dans `std/net`.
+
+**Ce qui le bloque** : **§114**. Un lockfile vit à la racine du workspace, et la
+racine scaffoldée ne se lit pas. La résolution 1 de §114 (racine virtuelle) bute sur
+l'absence de `-p <membre>` ; un gestionnaire de paquets en a besoin de toute façon
+(`axle add -p core foo`). Ça penche vers 1 + `-p`, mais la décision reste celle de §114.
+
+**Garde** : `--locked` sur un lockfile désaccordé → sortie 3 ; deux résolutions d'un
+même lockfile → mêmes commits ; contenu altéré → checksum refusé, nommé.
+
+## §X6 — Une dépendance peut apporter du code natif sans que rien ne le dise 🟡
+
+Un paquet git peut déclarer `[link] libs`, des blocs `extern "C"` et des
+`@link(symbol = …)`. §94 montre ce que coûte un symbole étranger lié deux fois avec
+des signatures divergentes : une miscompilation sans diagnostic d'aucun côté. Dans un
+écosystème, deux paquets qui lient `strlen` l'un en `string`, l'autre en `ptr`, c'est
+§94 hors du dépôt, là où `single-libc-binding` ne regarde pas.
+
+Proposition :
+- `axle deps --native` : par paquet, les bibliothèques liées et les symboles étrangers
+  déclarés (lecture d'audit en entreprise : « qu'est-ce que ce paquet lie ? »).
+- La règle de §94 portée au **graphe résolu** : deux liaisons du même symbole avec des
+  signatures différentes entre paquets sont refusées, ou au minimum signalées — selon
+  ce que §94 décide de la commodité `string` / `ptr`.
+
+**Ce qui le bloque** : §X5 (pas de graphe à lire) et la décision de §94.
+
+**Garde** : fixture de deux paquets liant `strlen` avec `string` et `ptr` → rouge ;
+mêmes signatures → vert.
+
+## §X7 — Vérifier le semver d'une bibliothèque avec la machinerie de R9 🟢
+
+`ports::surface` compare déjà la surface publique de deux ports d'un même seam. La
+même question se pose **entre deux versions** d'une bibliothèque : une fonction `pub`
+retirée ou dont la signature change exige une version majeure. Proposition :
+`axle api-diff <rev>` (ou outil du registre §X1) qui extrait la surface publique —
+`pub` **et** atteignable depuis la clôture de `lib.axle` — à deux révisions et
+classe l'écart (patch / mineure / majeure).
+
+**Ce qui le bloque** : extraire la comparaison de surface de son contexte « seam » ;
+§26 montre déjà sa limite sur les valeurs liées par `use`, qui vaut ici aussi.
+
+**Garde** : fixture qui retire une fonction `pub` avec un bump mineur → rouge.
+
+## §X8 — `axle test` : trancher §74, et décider d'abord où tournent les tests 🟠
+
+§74 propose (a) attribut + runner intégré, (b) convention `tests/*.axle` +
+assertions en stdlib, (c) rien. Proposition : **(b) maintenant, (a) ensuite**, avec
+le même format de rapport. (b) fixe le runner, le rapport JSON et le code de sortie
+(§X4) sans toucher au front-end ; (a) n'ajoute que la découverte (`@test`, cohérent
+avec `@target` / `@vectorize`).
+
+La décision qui conditionne les deux est **le modèle d'exécution**, et deux entrées
+de ce fichier la tranchent presque :
+
+- **§305** : un thread que le runtime n'a pas créé peut devenir carrier 0, prendre la
+  tâche d'un autre test, mourir, et laisser un réveil posté dans l'inbox d'un mort. Un
+  runner qui ferait tourner des tests Axle utilisateurs sur des threads qu'il crée
+  lui-même reproduirait §305 chez l'utilisateur.
+- **§150** : le runtime **cache** l'environnement à la première création de fil. Un
+  runner qui changerait l'env entre deux tests d'un même processus ne serait pas vu.
+
+Les deux plaident pour **un processus par test (ou par profil, §X9)**, exécuté par
+`run_under_watchdog` (§121) : échéance, drainage des tuyaux, kill + reap, et un
+`TimedOut` qui **nomme** le test. Coût : un lancement de processus par test — à
+mesurer avant de l'optimiser.
+
+**Garde** : un test utilisateur qui pend est rapporté par son nom et la suite rend
+la main ; un test qui modifie l'env n'influence pas le suivant.
+
+## §X9 — Profils de test : environnement, redirection réseau, serveurs à démarrer 🟡
+
+Prolonge §X8. Définir en TOML des contextes de test : variables d'environnement,
+comportement réseau, serveurs (mock ou réels) à lancer.
+
+```toml
+[test.profile.unit]
+env = { APP_ENV = "test" }
+network = "deny"                     # tout trafic sortant refusé
+
+[test.profile.integration]
+env = { APP_ENV = "test" }
+network = "redirect"
+[test.profile.integration.net]
+default = "127.0.0.1:18080"
+hosts   = { "api.payment.example" = "127.0.0.1:18081" }
+allow   = ["127.0.0.1", "localhost"]
+tls     = { ca = "tests/certs/test-ca.pem" }
+[test.profile.integration.server.mock_api]
+command = "axle run tests/mock_api"
+ready   = { tcp = "127.0.0.1:18080", timeout = "10s" }
+```
+
+**Mécanisme** : un seam dans `std/net`, au niveau de la résolution DNS et du
+`connect`. Portable, sans privilège. Configuration lue **au démarrage du processus**
+— compatible avec le cache d'env de §150, et une raison de plus pour le processus par
+profil de §X8.
+
+**Invariant de sécurité** : le hook n'existe **que dans une image de test**. Un binaire
+livré ne doit avoir aucun moyen de rediriger son trafic, sinon une variable
+d'environnement suffit à le détourner.
+
+**Limites à écrire** :
+- le code passant par FFI (une lib C qui ouvre ses sockets) contourne le seam, en
+  `redirect` comme en `deny` ;
+- HTTPS vers un mock demande une CA de test et la conservation du nom d'hôte pour le SNI ;
+- UDP, connexions sur IP brute, conservation ou non du port d'origine : à décider ;
+- `port = 0` avec injection de l'adresse réelle dans l'env, pour les exécutions
+  parallèles ;
+- le serveur lancé passe lui aussi par `run_under_watchdog` : un serveur orphelin qui
+  garde son port est l'exact analogue de l'orphelin de §121 qui garde le verrou de
+  `target/`.
+
+**Ce qui le bloque** : §X8 ; la distinction image de test / image de release
+(équivalent `cfg(test)`) à vérifier dans le code.
+
+**Garde** : comme la garde de §274 (`grep rustc` sur le module émis), `nm` / `grep` du
+symbole du hook sur un binaire release → rien. Et en profil `deny`, un test qui appelle
+un hôte externe échoue avec un diagnostic qui nomme l'hôte.
+
+## §X10 — `build` depuis un AST (génération par templates, SaaS) 🟢
+
+Cas d'usage : une interface SaaS construit un programme à partir de templates et
+demande un binaire sans passer par du texte source. Surface : `axle build --from-ast
+<fichier.json | ->`.
+
+- **Format public distinct du format interne.** `stdlib_meta.bin` et les round-trips
+  HIR (§22.2) peuvent changer à chaque build ; un format d'entrée public, non. JSON
+  versionné, tolérant aux champs inconnus.
+- **Sema complète** : l'AST reçu n'est pas une source de confiance. Un AST mal formé
+  donne un diagnostic, jamais un ICE.
+- **Traçabilité** : champ optionnel `origin` (`{template, slot}`) reporté dans les
+  diagnostics, sinon une erreur ne pointe nulle part.
+- **Aller-retour AST → source** par le printer du formatter, pour relire et rejouer tout
+  build généré.
+- **SaaS multi-tenant** : `[link]`, `extern "C"` et `@link` désactivés ou en liste
+  blanche ; limites de ressources du compilateur.
+- **Alternative à comparer** : générer du source texte et appeler `axle build`. Plus
+  simple et débogable. Le build depuis AST se justifie pour la validité structurelle par
+  construction ou le coût du parsing à grande échelle.
+
+**Ce qui le bloque** : le format actuel de `--emit ast` (dump de débogage ou format
+stable ?) ; un arbre qui garde les commentaires pour le printer.
+
+**Garde** : la propriété de §16.2 (« AST↔HIR roundtrip stable ») étendue au point fixe
+source → AST JSON → source → AST JSON ; un harness `fuzz_ast_json` à côté des dix
+existants (§15.3).
+
+## §X11 — MCP : les familles d'ancrage avant les familles d'analyse 🟠
+
+§234 note que `search.*`, `api.*` et `docs.*` restent non construites côté MCP. Elles
+devraient passer **en premier**. Les modèles ont vu très peu d'Axle à l'entraînement :
+leur échec dominant est l'API inventée et la syntaxe d'un autre langage, pas la
+logique. §210 en montre déjà la forme — un serveur en retard qui croit à `Task<i32>` ;
+un modèle entraîné sur une doc ancienne fera pareil sans serveur du tout.
+
+Outils : `api.search`, `api.signature`, `docs.concept`, `error.explain(E…)` (le
+catalogue de codes existe), et `idiom.from(rust | cpp | ts, motif)`.
+
+**Idée** : la table d'idiomes existe presque. Chaque triple de benchmark de §18
+(`.axle` + `.rs` + `.cpp`, même algorithme, **sorties vérifiées identiques**) est un
+corpus aligné d'idiomes déjà validé. L'outil `idiom` peut l'indexer plutôt que de
+s'appuyer sur des exemples écrits à la main.
+
+**Garde** : chaque exemple servi par `idiom` / `docs.concept` passe `check` en CI. Un
+exemple qui ne compile plus est rouge, pour ne pas rejouer §209 (une table tenue à la
+main qui dérive).
+
+## §X12 — Coût et complexité exposés aux agents : faits statiques, mesures, et §42 d'abord 🟡
+
+Ne jamais promettre un Big-O : c'est indécidable en général, et une réponse fausse
+donnée avec assurance est pire que pas de réponse pour un agent. Deux sources,
+étiquetées `"kind": "static_fact" | "empirical_estimate"` :
+
+- **faits statiques** que le compilateur connaît déjà : tier de stockage, échappements,
+  opérations de refcount, allocations dans une boucle, vectorisation appliquée ou non,
+  bounds checks éliminés ou non (déjà résumés dans le hover LSP) ;
+- **mesures** : balayage de tailles d'entrée par la machinerie de `bench` (déjà en
+  JSON, déjà médiane ± MAD) et ajustement d'une courbe.
+
+**Ce qui le bloque** : **§42 / §276**. Le compteur d'allocations n'est juste qu'en
+**différentiel**. Un outil qui exposerait `alloc_stats` en absolu rendrait à un agent
+des déséquilibres qui ne veulent rien dire, avec l'air d'un fait.
+
+**Garde** : l'outil refuse le mode absolu tant que le balayage `ALLOC_BALANCED` n'est
+pas vert ; seul le différentiel (variante contre contrôle, même programme) est servi.
+
+## §X13 — Suite d'évaluation agents, avec cliquet 🟡
+
+Sans mesure, « optimiser l'expérience agent » reste une intuition. Une cinquantaine de
+tâches réalistes (« ajouter un endpoint HTTP », « réparer le port Linux d'un seam »,
+« écrire le test d'intégration avec mock »), chacune avec un critère de réussite
+**automatique**. Exécution avec et sans chaque outil MCP (ablation) ; métriques :
+réussite, itérations, tokens, nombre de symboles inventés (comptés par `check`).
+
+Même doctrine que §18.2 : une tâche n'entre que si une **solution de référence** est
+commitée et passe son critère — une tâche cassée est pire qu'absente, elle se lit
+comme un échec de l'agent. Et même cliquet que §18.5 : la CI échoue si le taux de
+réussite baisse de plus de N points par rapport à la référence.
+
+**Garde** : chaque tâche a sa solution de référence verte en CI.
+
+## §X14 — `llms.txt` et doc condensée, tenus par `axle_doccheck` 🟢
+
+Un `llms.txt` et une version condensée de la doc, pensée pour être chargée dans un
+contexte d'agent. **Générés**, jamais tenus à la main (§209), avec des exemples
+compilés comme en §X11, et vérifiés par la même mécanique de blocs générés
+qu'`axle_doccheck -- --write`.
+
+**Garde** : un ajout de page de doc sans régénération rougit, comme l'inventaire.
+
+## §X15 — Builds reproductibles 🟢
+
+Le lockfile (§X5), le cache (§15.2) et les agents supposent tous « même entrée, même
+binaire ». §274 montre déjà une fuite de métadonnées (cinq `llvm.ident` rustc) ; le
+`-g` de §9 apportera des chemins absolus dans le DWARF ; les horodatages et l'ordre
+d'itération sont les suspects habituels.
+
+**Garde** : construire deux fois, dans deux répertoires différents, et comparer les
+empreintes des binaires. Prérequis d'un cache partagé entre machines et de la
+confiance dans le lockfile.
+
+## §X16 — MD5 dans la stdlib 🟢
+
+Une implémentation MD5 locale, annoncée plus rapide que les implémentations C++ et
+Rust. À faire entrer selon la doctrine de §18.2 : un triple `md5.axle` / `.rs` /
+`.cpp` aux sorties identiques (les condensats), un `manifest.json`, et des références
+**optimisées** — OpenSSL (assembleur dédié), crate `md-5` (RustCrypto) — à flags et
+`--target-cpu` équivalents, sur plusieurs tailles (64 o, 4 Ko, 1 Mo, 100 Mo).
+
+Identifier d'où vient le gain : MD5 est séquentiel par bloc (Merkle–Damgård), un seul
+flux se vectorise mal ; un gain fort vient en général de l'overhead sur petits messages
+ou du **multi-buffer** (plusieurs messages en parallèle en SIMD). Ça dit dans quels cas
+il tient.
+
+Doc : MD5 est **cassé cryptographiquement**. Usages légitimes : ETag, déduplication,
+clés de cache non adversariales, compatibilité. **Jamais** pour le lockfile (§X5), une
+signature ou un mot de passe.
+
+**Ce qui le bloque** : vérifier ce que portent déjà `std/text/hashing` et
+`std/text/checksum`.
+
+**Garde** : vecteurs du RFC 1321 ; triple aux sorties identiques ; une lecture de perf
+publiée seulement depuis un run CI, jamais depuis une machine de dev.
+
+## §X17 — LSP : positions en unités UTF-16 🟡
+
+Limitation documentée : les semantic tokens se décalent sur une ligne contenant des
+caractères multi-octets. Cause probable : par défaut, les positions LSP sont en
+**unités de code UTF-16**, pas en octets. Négocier `positionEncoding: "utf-8"`
+(LSP 3.17) avec les clients qui le supportent, convertir en UTF-16 pour les autres.
+
+**Ce qui le bloque** : vérifier que ce n'est pas déjà suivi dans `lsp-roadmap.md` ; si
+oui, fusionner cette entrée là-bas.
+
+**Garde** : snapshots (§16.3) de semantic tokens sur des lignes avec `é`, un emoji
+(hors BMP : deux unités UTF-16) et du CJK.
+
+## §X18 — Toolchain épinglée par projet 🟢
+
+En équipe, chacun doit compiler avec le même `axle`. Un fichier d'épinglage à la racine
+(équivalent `rust-toolchain.toml`) et un installeur qui le respecte. Le CLI sait déjà
+refuser une stdlib périmée ; il saurait de même refuser une version différente de celle
+épinglée, avec le code de sortie 5 de §X4.
+
+**Ce qui le bloque** : la distribution multi-plateforme (§88 ; macOS n'est pas une
+cible, cf. §57 ; MSI Windows non signé).
+
+**Garde** : un projet épinglé sur une autre version refuse avec un message qui nomme
+les deux versions.
+
+## §X19 — Templates de projet depuis une source git 🟢
+
+`axle new --template <source git>` réutilise la récupération de §X5, et sert aussi de
+socle aux templates du SaaS (§X10).
+
+**Garde** : la leçon de §114 — brancher le texte émis par le scaffold sur le chargeur
+(`Manifest::load` sur le résultat dans un répertoire temporaire), pour chaque template
+du dépôt officiel.
+
+---
+
+### Dépendances entre les ajouts et l'existant
+
+| Ajout | Bloqué par | Débloque |
+|---|---|---|
+| §X1 registre unique | décision §234 | §93, §X11, §X12 |
+| §X2 empreintes | §92 | §X5 (lockfile), §X13 |
+| §X3 Salsa unique | décision @arch avant §15.2 Phase 1 | LSP (§7), §X1 |
+| §X4 codes de sortie | — | §X5, §X8, §X18 |
+| §X5 paquets | §114, §X4 | §X6, §X7, §X19 |
+| §X8 `axle test` | §74 (forme), §121 (exécuteur), §305 (modèle) | §X9, §X13 |
+| §X9 profils de test | §X8 | — |
+| §X10 build depuis AST | format de `--emit ast`, formatter | SaaS |
+| §X11 ancrage MCP | §X1 | §X13 |
+| §X12 coût | §42 / §276 | — |
+| §X16 MD5 | — | — |
+
+---
+
+## Ajouts (suite) — mémoire de projet, architecture, revue de conception et de performance
+
+> Même convention que `§X1`–`§X19` : ids provisoires à renuméroter, provenance =
+> discussion de conception, **rien de vérifié dans le code**. Ces entrées forment un
+> sous-système : `§X25` (résumés de flux) est la brique dont dépendent `§X26`–`§X29`.
+
+---
+
+## §X20 — Doc et mémoire de projet : ce qui se calcule ne s'écrit pas 🟠
+
+Une mémoire de projet en `.md` écrite à la main finit par mentir, et ce fichier en
+donne la preuve à répétition : §209 (une table qui dérive sans rougir), §129 (des
+citations d'un fichier qui n'a jamais existé), §255 (un instantané qui ne dit pas son
+âge). Une IA fait confiance à ce qu'elle lit.
+
+Règle : séparer deux natures de connaissance.
+
+- **Ce qui se calcule ne s'écrit jamais** : graphe d'appels, arborescence, dépendances,
+  signatures, effets, métriques. Le compilateur le rend à la demande, exact.
+- **Ce qui ne se calcule pas s'écrit, et s'ancre** : intention, invariants, décisions,
+  alternatives rejetées.
+
+Mécanismes proposés :
+
+1. **`AXLE.md` par projet, à deux moitiés.** Les blocs générés (modules, points
+   d'entrée, ports et seams, dépendances, hotspots) sont régénérés par la mécanique de
+   `axle_doccheck -- --write`. Le reste est écrit à la main.
+2. **Notes ancrées aux symboles.** Une note porte l'identifiant du symbole, l'empreinte
+   de son contenu à l'écriture et sa provenance (`human` ou `model:<nom>, <date>`).
+   Un outil `notes_stale` liste les notes dont le symbole a changé depuis. C'est §129
+   étendu des chemins aux symboles.
+3. **Doc générée par IA : brouillon, puis promotion.** `docs_draft(symbol)` écrit dans
+   la zone des notes, avec la provenance, et sans inventer de « pourquoi » (la doc
+   générée décrit le *quoi*). `docs_promote(symbol)` insère le doc-comment dans le
+   source après relecture humaine.
+4. **Faits calculés affichés comme doc** (« peut lever `IoError`, alloue au tas, 14
+   appelants ») : automatiques, exacts, jamais périmés.
+5. **Lints** : `missing_docs` limité aux éléments `pub` des bibliothèques, en
+   avertissement ; et un lint « doc qui paraphrase » (tous les mots du doc-comment
+   figurent déjà dans le nom et les paramètres).
+
+**Le risque que tout ça tient fermé** : la boucle d'amplification. Une IA documente en
+devinant une intention fausse ; l'IA suivante fait plus confiance à la doc qu'au code
+et construit dessus. La provenance et la promotion par un humain cassent cette boucle.
+
+**Ce qui le bloque** : des identifiants de symboles stables (§X1) ; §75 pour la
+mécanique d'émission des warnings.
+
+**Garde** : une note dont le symbole change d'empreinte apparaît dans `notes_stale` ;
+un fixture `/// Gets the user name` sur `getUserName` déclenche le lint de paraphrase,
+et un doc-comment qui dit *pourquoi* ne le déclenche pas.
+
+## §X21 — Les effets dans les signatures publiques, pendant le chantier exceptions 🟠
+
+Une IA qui lit un appel doit savoir ce qu'il peut faire **sans ouvrir le corps**. Les
+exceptions possibles et le fait « peut se parquer » (déjà calculé et propagé, cf. §195
+`@wait(parks)`) sont les deux effets qui comptent.
+
+Proposition (syntaxe illustrative) :
+
+```
+pub fn loadConfig(path : string) : Config throws IoError, ParseError
+```
+
+Obligatoire et **vérifié** sur les fonctions `pub`, inféré pour les fonctions privées.
+Le LSP propose « insérer les effets inférés », l'humain n'a rien à taper.
+
+« Verbeux à la lecture, pas à l'écriture » : le source reste concis à l'intérieur des
+corps ; c'est la frontière publique qui porte les contrats.
+
+**Ce qui le bloque** : rien, et c'est ce qui rend l'entrée urgente : le mécanisme
+d'exceptions est en cours de refonte, c'est le moment où l'ajout ne coûte presque rien.
+Après la refonte, c'est une rupture de surface.
+
+**Garde** : un fixture où une fonction `pub` déclare moins d'exceptions qu'elle n'en
+propage → erreur ; un ajout d'exception dans un appelé profond rougit la signature
+publique qui ne la déclare pas.
+
+## §X22 — `view_expanded` et `context_pack` : la verbosité à la demande 🟠
+
+Deux outils du registre (§X1) :
+
+- **`view_expanded(symbol)`** : la fonction avec tout l'implicite rendu explicite —
+  types inférés, effets, tier mémoire et échappements, nombre d'appelants. Une partie
+  existe dans le hover du LSP.
+- **`context_pack(symbol, budget_tokens)`** : tout ce qu'il faut pour travailler sur un
+  symbole, dans un budget : vue dépliée, appelants et appelés les plus importants,
+  tests qui l'exercent, notes ancrées (§X20). L'agent n'explore plus.
+
+C'est la mise en œuvre de « l'heuristique avant l'IA » : le compilateur (gratuit,
+exact) fait le travail de sélection, le LLM ne fait que ce qu'il est seul à savoir faire.
+
+**Ce qui le bloque** : §X1 (identifiants et registre).
+
+**Garde** : `context_pack` respecte son budget à ±5 % ; deux appels sur le même état
+rendent le même paquet octet pour octet (déterminisme, §X2).
+
+## §X23 — findery × compilateur : découpage par le parser, expansion par le graphe 🟡
+
+findery (`ChocolatMilka/findery`) fait de la recherche hybride (vecteurs + BM25) et
+découpe aujourd'hui le Rust et le Markdown.
+
+1. **Découpage Axle par le vrai parser** : un morceau par fonction, classe ou méthode,
+   clé = identifiant de symbole du compilateur ; les faits calculés (exceptions,
+   parcage, allocations) en métadonnées filtrables.
+2. **Recherche puis expansion** : `search_code` rend des identifiants de symboles,
+   l'outil `expand` du MCP Axle ajoute appelants et appelés exacts. Deux serveurs
+   séparés ; leur contrat est le format de l'identifiant.
+3. **`findery drift`** : pour chaque passage de `.md` qui cite un symbole dont
+   l'empreinte a changé depuis la dernière modification du passage (git), lister ce
+   passage et les passages sémantiquement proches. Un LLM ne vérifie la contradiction
+   que sur cette liste courte.
+
+**Ce qui le bloque** : une sortie machine des symboles (`axle query symbols`, §X1).
+
+**Garde** : un renommage de fonction ne change pas la clé du morceau (identifiant suivi
+par le rename du LSP), donc ne déclenche aucun ré-embedding — cohérent avec la promesse
+de findery « re-sync gratuit ».
+
+## §X24 — Concevoir l'architecture en Axle : esquisses, couches, scénarios, conformance 🟡
+
+L'architecture s'écrit **dans le langage**, comme un `.d.ts` en TypeScript, pas dans un
+format séparé (DSL, PlantUML) qui devrait être traduit puis dériverait.
+
+1. **`todo()` de type « jamais »**, accepté partout, pour compiler un corps incomplet.
+2. **Corps squelettes** : le corps d'une fonction esquissée ne contient que ses appels.
+   Le graphe d'appels se calcule comme sur du code réel, et le corps squelette d'un
+   point d'entrée est un diagramme de séquence. Les effets (§X21) se propagent déjà :
+   on voit dès l'esquisse où un `DbError` doit être traduit.
+3. **Couches déclarées dans `axle.toml`** (`[architecture] layers`, `limits`), vérifiées
+   par `axle check` : une couche ne dépend que de celles déclarées avant elle.
+   ⚠️ Vocabulaire : « port » est déjà pris (backends par OS) ; un patron hexagonal devra
+   employer un autre mot.
+4. **Scénarios** : un cas d'usage déclaré est-il réalisable par un chemin du graphe,
+   d'un point d'entrée jusqu'aux effets nécessaires ?
+5. **Métriques** : fan-in, fan-out, instabilité, abstraction, distance à la séquence
+   principale (R. C. Martin), cycles, cohésion (LCOM), largeur d'interface ; plus les
+   métriques propres à Axle : `Shared<T>` qui traverse des frontières, exceptions non
+   traduites aux frontières de couche, parcage dans les couches basses.
+6. **`axle arch freeze`** puis contrôle de **conformance** en CI : une nouvelle
+   dépendance absente de la référence, une couche remontée, une limite dépassée doivent
+   être acceptées explicitement.
+
+Outils : `arch_check`, `arch_score`, `arch_scenario`, `arch_diff`, `arch_render`
+(Mermaid, classes et séquences), `arch_conformance`.
+
+**Ce qui le bloque** : `todo()` dans le langage ; §X1.
+
+**Garde** : un fixture d'esquisse avec un import qui remonte une couche → rouge ; le
+même graphe sans l'import → vert ; un scénario sans chemin → rapporté avec le maillon
+manquant.
+
+## §X25 — Résumés de flux de valeurs : la brique des revues de conception et de performance 🟠
+
+Les détecteurs de §X26 et §X28 posent tous la même question : **d'où vient cette
+valeur, et qu'en fait-on vraiment ?** Le graphe d'appels ne suffit pas.
+
+Pour chaque fonction, un résumé par paramètre : lu (quels champs), écrit, receveur
+d'appel, **transmis** (vers quel appelé, quelle position), stocké dans un champ, rendu.
+Pour chaque argument de chaque site d'appel, sa **provenance** : paramètre reçu, champ
+d'un paramètre reçu, valeur calculée, constante.
+
+Calcul du bas vers le haut du graphe d'appels, point fixe sur les composantes fortement
+connexes. Même famille d'algorithme que l'analyse d'échappement, déjà monotone et à
+point fixe (§16.2 en fait une propriété testée).
+
+**Ce qui le bloque** : décider où vivent ces résumés (sema ou passe d'analyse dédiée)
+et §X3 (dans quel moteur de requêtes ils sont mémoïsés).
+
+**Garde** : les propriétés de §16.2 étendues — résumés déterministes sous permutation
+de l'ordre d'entrée, monotones, stables par un renommage.
+
+## §X26 — Catalogue de détecteurs de conception 🟡
+
+Chaque détecteur est une fonction pure sur les faits (§X25, graphe, échappements, git).
+
+| Détecteur | Signal | Proposition | Nom usuel |
+|---|---|---|---|
+| Donnée vagabonde | transmise sur N niveaux, jamais lue | la fournir là où elle est utilisée | *tramp data* |
+| Argument dérivable | à tous les sites, `b` vaut `a.x` alors que `a` est passé | retirer `b` | *redundant parameter* |
+| Éventail vers les enfants | un gestionnaire passe la même valeur à beaucoup de ses composants | la stocker dans le gestionnaire ou l'injecter à la construction | — |
+| Paramètre qui devrait être un champ | même valeur à presque toutes les méthodes d'une instance | injection par le constructeur | *constructor injection* |
+| Groupe de données | valeurs toujours ensemble dans les signatures (support, ordre, provenance) | un `struct` | *data clump* |
+| Obsession des primitives | même validation refaite sur un primitif à plusieurs entrées | un type dédié | *primitive obsession* |
+| Envie de fonctionnalité | une méthode lit plus de champs d'une autre classe que de la sienne | déplacer la méthode | *feature envy* |
+| Chaîne de messages | `a.b().c().d()` répété | une méthode qui cache le chemin | Déméter |
+| Intermédiaire inutile | une classe qui ne fait que déléguer | la supprimer | *middle man* |
+| Argument drapeau | un booléen qui choisit entre deux comportements | deux fonctions | *flag argument* |
+| Paramètre mort ou constant | jamais lu, ou même valeur partout | le retirer | — |
+| Promotion due à la structure | une valeur promue au tas seulement parce qu'elle traverse une chaîne de transmissions | corriger la chaîne ; gain mesuré par l'échappement | — |
+| `Shared<T>` diffus | un compteur de références qui traverse beaucoup de frontières | un propriétaire unique et des emprunts | — |
+| Couplage de modification | deux entités modifiées ensemble dans la plupart des commits sans dépendance visible | rapprocher ou expliciter | *shotgun surgery* |
+
+**Les détecteurs se contredisent, par nature.** L'argument dérivable propose de passer
+`order` ; la loi de Déméter propose de passer `customer`. Et la façon la plus
+« efficace » de satisfaire à la fois la donnée vagabonde et le groupe de données est un
+objet `Context` passé partout : un objet-dieu. Aucun détecteur ne décide seul (§X27).
+
+Chaque trouvaille est un objet structuré : détecteur, confiance (fait structurel
+certain ou suggestion), preuve (sites d'appel consultables), portée (fonctions, sites,
+crates), risque (rupture d'API `pub`), gain chiffré, proposition (avec un nom de type
+proposé par le LLM — c'est là qu'il est meilleur que le compilateur).
+
+**Ce qui le bloque** : §X25.
+
+**Garde** : la doctrine de §16.5 — chaque détecteur a une paire de fixtures, un cas
+qu'il doit signaler et un cas **voisin** qu'il doit taire (ex. : passer `customer`
+séparément pour respecter Déméter ne déclenche pas « argument dérivable » quand `Order`
+vient d'une autre couche). Et le taux de refus en revue est mesuré par détecteur : au-delà
+d'un seuil, recalibrer ou désactiver. Un détecteur qui crie au loup est un détecteur
+qu'on fait taire (§129).
+
+## §X27 — La boucle d'amélioration : conditions de convergence 🟡
+
+« Plusieurs boucles, et ça tend à s'améliorer » n'est vrai qu'avec quatre gardes.
+
+1. **Critère de Pareto** : une proposition est **simulée** (application dans l'overlay
+   du moteur de requêtes, tous les détecteurs relancés) et retenue seulement si
+   l'objectif global baisse **et** qu'aucune métrique ne se dégrade au-delà d'une
+   tolérance. C'est ce qui refuse l'objet `Context`.
+2. **Mémoire des refus** : une proposition refusée est enregistrée avec sa raison,
+   ancrée à l'empreinte des symboles. Elle ne revient que si ce code change. Sans ça,
+   deux détecteurs font et défont la même transformation indéfiniment.
+3. **Préservation du comportement** : `axle test` + l'oracle différentiel `-O 0` contre
+   `-O 3` (`opt_floor_equivalence.rs`, déjà en CI). Les transformations mécaniques
+   (paramètre mort, extraction de struct) peuvent être prouvées sûres par construction.
+4. **Arrêt** : gain par itération sous un seuil, nombre maximal d'itérations, ou budget
+   de tokens.
+
+Avec ces gardes, l'objectif décroît strictement à chaque itération acceptée et ne peut
+pas osciller.
+
+**Trois modes, un moteur** :
+- **conception** : sur les esquisses (§X24), avant l'implémentation ;
+- **revue de PR** : seulement le **delta** (trouvailles introduites ou aggravées) ;
+- **évolutif** : dette suivie dans le temps avec un **cliquet** (comme §18.5).
+
+**Application** : automatique pour les transformations prouvées sûres, validation
+humaine pour le reste. À trancher.
+
+Outils : `design_findings(scope, since?)`, `design_simulate`, `design_apply`,
+`design_reject(finding, raison)`, `design_trend`.
+
+**Ce qui le bloque** : §X26 ; l'overlay du moteur de requêtes (§X3).
+
+**Garde** : un fixture où deux détecteurs se contredisent ne produit aucune oscillation
+sur 20 itérations ; une proposition refusée ne revient pas tant que le symbole garde son
+empreinte.
+
+## §X28 — Détecteurs de performance : cache, vectorisation, sans compromis sur la qualité 🟠
+
+Étendre la boucle de §X27 à la performance, avec une contrainte dure : **la qualité du
+code ne se dégrade pas**. Elle s'exprime naturellement dans le critère de Pareto : la
+performance devient un objectif de plus, et aucune métrique de conception (§X26) n'a le
+droit de régresser pour la servir.
+
+### Hiérarchie des solutions — du meilleur au pire
+
+1. **Le compilateur le fait seul, le source ne bouge pas.** Réordonner les champs d'un
+   `struct` non exposé à C pour supprimer le padding, séparer champs chauds et froids
+   d'un type privé qui ne sort pas du crate, choisir une disposition SoA pour une
+   collection privée. La trouvaille devient alors une **opportunité d'optimisation pour
+   le compilateur**, pas une demande faite au développeur (§X29).
+2. **Refactor qui améliore la qualité *et* la performance** : les deux objectifs vont
+   dans le même sens. Exemples :
+   - groupe de données → `struct` : valeurs contiguës, une seule ligne de cache ;
+   - donnée vagabonde supprimée → la promotion au tas disparaît (§X26) ;
+   - `Shared<T>` diffus → propriétaire unique : plus d'opérations atomiques de compteur,
+     plus de rebond de ligne de cache entre cœurs ;
+   - obsession des primitives → type dédié à coût nul.
+3. **Décision de performance exprimée par une annotation**, la forme du code restant
+   lisible : `@layout(soa)` sur une collection, `@hot` / `@cold` sur des champs,
+   `@align(cache_line)` contre le faux partage. Le source garde la forme « un objet = un
+   élément » et le compilateur produit la disposition rapide. C'est la clé du « sans
+   compromis » : la décision de performance vit dans un fait déclaratif, vérifiable,
+   pas dans la forme du code. Prolonge les annotations de vectorisation existantes.
+   🔍 Vérifier ce que porte déjà `/vectorisation/annotations`.
+4. **Transformation qui coûte en lisibilité** (déroulage manuel, découpage en tuiles à la
+   main) : rapportée avec le gain mesuré, **jamais appliquée automatiquement**.
+
+### Détecteurs
+
+**Cache (L1/L2)** — faits exacts du compilateur, pondérés par le profil :
+- **Taille et padding** d'un `struct` itéré dans une boucle chaude ; un élément qui
+  chevauche deux lignes de 64 octets.
+- **Champs chauds et froids** : quels champs sont lus dans les boucles chaudes. Un type
+  de 120 octets dont la boucle ne lit que 12 gaspille l'essentiel de chaque ligne chargée.
+- **Accès à pas non unitaire** : parcours d'un tableau 2D dans le mauvais ordre, accès à
+  un seul champ d'un tableau de structures (candidat SoA).
+- **Poursuite de pointeurs** : collection d'objets de classe (références vers le tas)
+  parcourue dans une boucle chaude, là où des valeurs contiguës suffiraient.
+- **Faux partage** : deux tâches (`spawn`) qui écrivent des champs différents d'une même
+  ligne de cache. Le compilateur connaît les captures des tâches.
+- **Ensemble de travail** d'un nid de boucles comparé à la taille du L2 de la machine
+  cible (`std/sys/sysinfo`) : candidat au découpage en tuiles. Les tailles étant souvent
+  dynamiques, ce détecteur est **empirique** (voir mesure ci-dessous).
+
+**Vectorisation** — le compilateur sait *pourquoi* une boucle n'a pas été vectorisée
+(remarques LLVM `loop-vectorize`, transformations HIR propres) ; il faut le rendre
+lisible et relier chaque raison à un remède :
+- **aliasing possible** entre deux paramètres → l'ownership le prouve souvent absent :
+  transmettre le fait à LLVM ;
+- **sortie anticipée** ou flux de contrôle dépendant des données → forme sans branche ;
+- **appel non inlinable** dans le corps ;
+- **disposition AoS** → SoA (annotation, point 3) ;
+- **bounds checks non éliminés** → itération par plage de longueur connue (cf.
+  `/optimisations/bounds-checks`) ;
+- **réduction flottante** bloquée par l'associativité → annotation explicite d'accord
+  pour réassocier ;
+- **types mélangés** dans la boucle → conversions sorties de la boucle.
+
+**Allocations et compteurs dans les boucles chaudes** : allocations (faits
+d'échappement), clones de `Shared<T>` par itération, atomiques.
+
+### Mesure : la condition de convergence propre à la performance
+
+Une métrique de conception est exacte ; une mesure de performance est **bruitée**. Une
+boucle qui accepte une amélioration de 2 % dans le bruit fait une marche aléatoire.
+
+- Toute proposition de performance est **pondérée par le profil** (`axle profile` donne
+  déjà les fonctions chaudes avec fichier et ligne). Sans profil, pas de proposition qui
+  touche au source : optimiser du code froid dégrade la qualité pour rien.
+- Acceptation **seulement si le gain est significatif** : `axle bench --baseline` rend
+  déjà un intervalle à 95 % et « not significant ». C'est le seuil d'acceptation de la
+  boucle.
+- Compteurs matériels (défauts de cache L1/L2, mauvaises prédictions de branche) pour
+  expliquer *pourquoi* un gain arrive : c'est le wrapper de `perf stat` que §9
+  « Compiler observability » décrit comme non construit. Disponible sous Linux
+  seulement ; à dire.
+- **Métadonnées matérielles** jointes à chaque mesure (§18.4) : la taille du L2 varie
+  d'une machine à l'autre, une décision prise sur la machine de dev ne vaut pas pour la
+  cible.
+- Allocations : **différentiel uniquement** tant que §42 / §276 ne sont pas fermées.
+
+**Ce qui le bloque** : §X25 et §X27 ; le wrapper de compteurs matériels (§9) pour la
+partie explicative ; les annotations de layout (point 3) sont une décision de langage.
+
+**Garde** : chaque détecteur a sa paire de fixtures (ex. : un `struct` de 120 octets lu
+sur 12 dans une boucle chaude → signalé ; le même lu en entier → tu) ; une proposition
+dont le gain mesuré n'est pas significatif est refusée et enregistrée comme telle ; une
+proposition de performance qui dégrade une métrique de §X26 est refusée par le critère
+de Pareto, quel que soit son gain.
+
+## §X29 — Les trouvailles agrégées priorisent le travail du compilateur 🟢
+
+Les trouvailles de niveau 1 de §X28 (« le compilateur pourrait le faire seul ») ne sont
+pas des demandes faites aux utilisateurs : ce sont des **optimisations manquantes**.
+Agrégées sur le corpus (`tests/samples`, `tests/bench`, smalt), elles disent laquelle
+implémenter en premier : « réordonnancement automatique des champs : 41 types concernés,
+dont 9 dans des boucles chaudes ».
+
+Même principe pour les raisons de non-vectorisation les plus fréquentes : elles
+désignent la transformation HIR qui rapporterait le plus.
+
+**Garde** : le rapport agrégé est régénéré, jamais tenu à la main (§209).
+
+## §X30 — Découper le travail multi-agents par partition du graphe 🟢
+
+Plusieurs agents en parallèle (le flux actuel en lance jusqu'à huit) qui reçoivent des
+fichiers se marchent dessus et concluent chacun de leur côté. Proposition : le
+compilateur partitionne le graphe d'appels en communautés (fortement liées entre elles,
+faiblement liées aux autres) ; chaque agent reçoit une communauté et son `context_pack`
+(§X22) ; une étape finale confronte les conclusions et fait remonter **les désaccords**.
+
+Tous interrogent le même MCP, donc §210 (serveur périmé) est un prérequis : huit agents
+sur un binaire en retard, ce sont huit verdicts faux qui se confirment entre eux.
+
+**Ce qui le bloque** : §210, §X2, §X22.
+
+**Garde** : deux exécutions sur le même état produisent la même partition.
+
+---
+
+### Dépendances (suite)
+
+| Ajout | Bloqué par | Débloque |
+|---|---|---|
+| §X20 doc et mémoire | §X1, §75 | §X22, §X23 |
+| §X21 effets en signature | refonte des exceptions (fenêtre en cours) | §X22, §X24 |
+| §X22 vue dépliée, context_pack | §X1 | §X30, §X13 |
+| §X23 findery × compilateur | §X1 | §X20 (drift) |
+| §X24 esquisses d'architecture | `todo()`, §X1 | §X26 en mode conception |
+| §X25 résumés de flux | §X3 | §X26, §X28 |
+| §X26 détecteurs de conception | §X25 | §X27 |
+| §X27 boucle | §X26, overlay (§X3) | §X28 |
+| §X28 détecteurs de performance | §X25, §X27, §9 (compteurs), §42 | §X29 |
+| §X30 multi-agents | §210, §X2, §X22 | — |
