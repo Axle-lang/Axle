@@ -16,7 +16,7 @@ use inkwell::values::{BasicValue, BasicValueEnum};
 
 use super::block::Block;
 use super::error::{IrError, IrResult};
-use super::labels::{
+use super::refusal::{
     NO_ENTRY_BLOCK, PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH, TERMINATED_BR,
     TERMINATED_COND_BR, TERMINATED_UNREACHABLE,
 };

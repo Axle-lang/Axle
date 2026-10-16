@@ -13,7 +13,7 @@
 //! metadata — those are separate claims about the bytes, made elsewhere or not
 //! at all.
 
-use super::labels::{
+use super::refusal::{
     ALIGNED_LOAD_ALIGNMENT_REFUSED, ALIGNED_LOAD_NOT_AN_INSTRUCTION,
     ALIGNED_STORE_ALIGNMENT_REFUSED,
 };

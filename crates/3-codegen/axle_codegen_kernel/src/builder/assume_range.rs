@@ -18,7 +18,7 @@
 //! of at most 64 bits. Exit: zero, one or two assumes, or a refusal with the
 //! block untouched.
 
-use super::labels::{BOUND_OUTSIDE_WINDOW, EMPTY_RANGE, NOT_AN_INTEGER};
+use super::refusal::{BOUND_OUTSIDE_WINDOW, EMPTY_RANGE, NOT_AN_INTEGER};
 use super::window::WIDTH_HAS_NO_WINDOW;
 use super::{
     CallArgs, FnBuilder, Function, IntCmp, IntWindow, IrError, IrResult, OrderRel, Signedness,

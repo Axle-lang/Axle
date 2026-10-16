@@ -9,7 +9,7 @@
 //! Entry: a positioned builder. Exit: the instruction, or the typed refusal
 //! naming the invariant it would have broken.
 
-use super::labels::{
+use super::refusal::{
     UNALIGNED_LOAD_ALIGNMENT_REFUSED, UNALIGNED_LOAD_NOT_AN_INSTRUCTION,
     UNALIGNED_STORE_ALIGNMENT_REFUSED,
 };

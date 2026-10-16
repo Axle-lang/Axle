@@ -7,7 +7,7 @@
 
 use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
-use super::labels::{
+use super::refusal::{
     ACCESS_NOT_AN_INSTRUCTION, FENCE_ORDERING_REFUSED, ORDERING_REFUSED_FOR_ACCESS,
 };
 use super::sealed::Wraps;

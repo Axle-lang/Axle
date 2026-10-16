@@ -100,13 +100,13 @@ mod flags;
 mod fp_flags;
 mod gep;
 mod instruction;
-mod labels;
 mod memory;
 mod ops;
 mod overflow;
 mod phi_seal;
 mod position;
 mod prefetch;
+mod refusal;
 mod repr;
 mod repr_kinds;
 pub(crate) mod sealed;
@@ -146,12 +146,12 @@ pub use flags::{FlaggedOp, IntWrapFlags};
 pub use fp_flags::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
 pub use gep::global_byte_offset;
 pub use instruction::{CallSite, Instruction};
-pub(crate) use labels::{
+pub use phi_seal::PhiSeal;
+pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
+pub(crate) use refusal::{
     PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH, TERMINATED_GEP, TERMINATED_INSTRUCTION,
     TERMINATED_RET, TERMINATED_SWITCH,
 };
-pub use phi_seal::PhiSeal;
-pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
 pub(crate) use repr::int_type_of;
 pub use repr::{
     ArrayRepr, FloatBits, FloatRepr, FnRepr, IntRepr, Packing, PointerRepr, Repr, StructRepr,

@@ -6,7 +6,7 @@
 //! catch later — an empty φ, a second terminator, a header slot outside its
 //! header. Both arrive as one type so a back end maps them once.
 //!
-//! The refusal strings these doors raise live in [`super::labels`], so the
+//! The refusal strings these doors raise live in [`super::refusal`], so the
 //! wording a door raises and the wording a test matches against stay one
 //! string. A `Shape` carries a `&'static str`, so the op cannot compose its
 //! message at the site.
