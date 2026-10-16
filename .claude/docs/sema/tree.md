@@ -675,7 +675,7 @@ src/
         walk.rs                              442
         walk/                                158  (1 fichiers)
           control.rs                         158
-  hir_builder/                             41978  (252 fichiers)
+  hir_builder/                             41976  (252 fichiers)
     api.rs                                   416
     declaration_visitor.rs                   117
     mod.rs                                    59
@@ -848,12 +848,12 @@ src/
       null_scope.rs                          118
       type_propagate.rs                       88
       type_scope.rs                           95
-    passes/                                 2924  (17 fichiers)
+    passes/                                 2922  (17 fichiers)
       annotation_check.rs                     73
       class_statics.rs                        57
       declared_bindings.rs                    86
       field_layouts.rs                       130
-      global_const_eval.rs                   237
+      global_const_eval.rs                   235
       inheritance_check.rs                   175
       link_libs.rs                            27
       lower_decls.rs                         426
@@ -1046,7 +1046,7 @@ src/
       mod.rs                                  12
       nullable_repr.rs                       138
       print_args.rs                           63
-  hir_passes/                              31364  (167 fichiers)
+  hir_passes/                              31328  (167 fichiers)
     mod.rs                                    52
     pipeline.rs                              381
     temp_local.rs                            114
@@ -1080,16 +1080,16 @@ src/
       inline_trivial/                        407  (2 fichiers)
         mod.rs                               354
         substitute.rs                         53
-    idioms/                                 3697  (19 fichiers)
+    idioms/                                 3682  (19 fichiers)
       mod.rs                                   7
-      array_idioms/                         1537  (7 fichiers)
+      array_idioms/                         1522  (7 fichiers)
         alias.rs                             248
         array_move.rs                        169
         calloc_elision.rs                    193
         fission.rs                           150
         for_loop.rs                          122
         mod.rs                               267
-        recognise.rs                         388
+        recognise.rs                         373
       realloc_idiom/                         780  (4 fichiers)
         mod.rs                               214
         places.rs                            281
@@ -1103,24 +1103,24 @@ src/
         shape.rs                             163
         slot_preserving.rs                   324
         tests.rs                            1021  [test]
-    loops/                                  4591  (24 fichiers)
+    loops/                                  4570  (24 fichiers)
       mod.rs                                   9
-      auto_vectorize/                       1799  (8 fichiers)
+      auto_vectorize/                       1775  (8 fichiers)
         bounds.rs                            176
-        emit.rs                              436
-        errors.rs                             70
+        emit.rs                              437
         legality.rs                           97
-        mod.rs                               409
+        mod.rs                               394
         node.rs                              104
-        reduce.rs                            419
-        walk.rs                               88
+        reduce.rs                            420
+        refusal.rs                            70
+        walk.rs                               77
       gather_prefetch/                       733  (4 fichiers)
         declared.rs                           64
         mod.rs                               330
         recognise.rs                         339
         tests.rs                            1021  [test]
-      licm/                                  833  (3 fichiers)
-        invariance.rs                        447
+      licm/                                  836  (3 fichiers)
+        invariance.rs                        450
         load_hoist.rs                         48
         mod.rs                               338
       monotonic_break/                       456  (3 fichiers)

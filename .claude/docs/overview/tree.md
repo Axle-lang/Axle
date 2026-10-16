@@ -373,8 +373,8 @@ src/
     blocker.rs                               293
     fields.rs                                294
     mod.rs                                   132
+    repair.rs                                201
     subject.rs                               105
-    unblock.rs                               201
   expr/                                     4656  (17 fichiers)
     access_bytes.rs                          143
     arg_mem.rs                               155
@@ -449,12 +449,12 @@ src/
     mod.rs                                   207
     queries.rs                               351
     types.rs                                 737
-  stmt/                                     1532  (7 fichiers)
+  stmt/                                     1552  (7 fichiers)
     bounds_precheck.rs                       127
     element_cleanup.rs                       237
     loop_unroll.rs                            48
     loops.rs                                 121
-    mod.rs                                   425
+    mod.rs                                   445
     payloads.rs                              535
     trip_count.rs                             39
   tables/                                   1236  (8 fichiers)
@@ -664,7 +664,6 @@ src/
     fp_flags.rs                              100
     gep.rs                                   423
     instruction.rs                           257
-    labels.rs                                 85
     memory.rs                                416
     mod.rs                                   331
     ops.rs                                   146
@@ -672,6 +671,7 @@ src/
     phi_seal.rs                              130
     position.rs                              143
     prefetch.rs                              210
+    refusal.rs                                85
     repr.rs                                  301
     repr_kinds.rs                            249
     sealed.rs                                 35
