@@ -153,10 +153,7 @@ fn scaffold_crate(root: &Path, spec: &CrateSpec<'_>) -> Result<(), String> {
 
 /// Run `build` to create the tree at `root`, a path that did not exist, and
 /// leave nothing behind when it fails: half a project is worse than none.
-fn creating_fresh_tree(
-    root: &Path,
-    build: impl FnOnce() -> Result<(), String>,
-) -> Result<(), String> {
+fn with_fresh_tree(root: &Path, build: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     let Err(failure) = build() else {
         return Ok(());
     };
@@ -190,7 +187,7 @@ pub(crate) fn new_command(name: &str, lib: bool) -> Result<(), String> {
         workspace_members: &[],
         main_source: MAIN_TEMPLATE,
     };
-    creating_fresh_tree(root, || scaffold_crate(root, &spec))?;
+    with_fresh_tree(root, || scaffold_crate(root, &spec))?;
 
     use colored::*;
     let noun = if lib { "library" } else { "project" };
@@ -234,7 +231,7 @@ pub(crate) fn new_workspace_command(name: &str) -> Result<(), String> {
     if root.exists() {
         return Err(format!("`{}` already exists", name));
     }
-    creating_fresh_tree(root, || write_workspace(root, name))?;
+    with_fresh_tree(root, || write_workspace(root, name))?;
 
     use colored::*;
     println!("{}", format!("Created workspace `{}`", name).green());
@@ -361,7 +358,7 @@ mod tests {
     #[test]
     fn test_failed_scaffold_leaves_no_partial_tree() {
         let dir = scratch("partial");
-        let outcome = creating_fresh_tree(&dir, || {
+        let outcome = with_fresh_tree(&dir, || {
             fs::create_dir_all(dir.join("src")).expect("start the tree");
             Err("second write failed".to_string())
         });

@@ -136,10 +136,11 @@ pub struct CodegenOptions {
     /// so there is nothing to pay for when they are not emitted.
     pub profile: bool,
     /// Whether an array release states the byte size it gives back.
-    pub freed_size: FreedSizeReport,
+    pub freed_size: ReleaseSize,
 }
 
-/// Whether the byte size handed to `__axle_runtime_huge_free` is computed.
+/// Whether an array release computes and passes the byte size it gives back —
+/// a mode of the release, not a report it produces.
 ///
 /// The runtime release routes by its own mapping record and ignores the size;
 /// only the `--alloc-stats` stand-in reads it, to total the bytes that came
@@ -147,7 +148,7 @@ pub struct CodegenOptions {
 /// an add and a header load per release for a number nothing reads, so the
 /// compiler states the size only when a reader exists.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum FreedSizeReport {
+pub enum ReleaseSize {
     /// The release passes a constant zero; the signature is unchanged.
     #[default]
     Unreported,

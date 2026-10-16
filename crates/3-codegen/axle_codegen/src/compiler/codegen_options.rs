@@ -11,7 +11,7 @@
 //! field they justify, instead of thirty lines inside a call.
 
 use super::Compiler;
-use crate::hir_codegen::{CodegenOptions, FreedSizeReport};
+use crate::hir_codegen::{CodegenOptions, ReleaseSize};
 use crate::units::UnitPlan;
 use crate::TargetSpec;
 
@@ -43,9 +43,9 @@ impl Compiler {
             // of a release's size, so the size is computed exactly when the
             // redirect runs.
             freed_size: if self.alloc_stats() {
-                FreedSizeReport::Reported
+                ReleaseSize::Reported
             } else {
-                FreedSizeReport::Unreported
+                ReleaseSize::Unreported
             },
         }
     }

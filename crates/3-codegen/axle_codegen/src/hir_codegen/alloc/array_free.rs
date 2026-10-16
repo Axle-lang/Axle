@@ -40,7 +40,7 @@ use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::mem::{
     array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound, ObjectHeaders,
 };
-use crate::hir_codegen::FreedSizeReport;
+use crate::hir_codegen::ReleaseSize;
 use crate::labels;
 
 /// `FreeArray` lowering from a HIR expression that evaluates to the array
@@ -180,7 +180,7 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
 /// The byte size an array release hands `huge_free`.
 ///
 /// Recomputed from the capacity header only when the build reports it
-/// ([`FreedSizeReport::Reported`]); otherwise a constant zero, because the
+/// ([`ReleaseSize::Reported`]); otherwise a constant zero, because the
 /// runtime release ignores the argument and the load, shift and add would be
 /// dead work on every teardown.
 fn freed_byte_size<'ctx, 'hir>(
@@ -189,7 +189,7 @@ fn freed_byte_size<'ctx, 'hir>(
     base: Pointer<'ctx>,
 ) -> Result<Int<'ctx>, CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
-    if cg.opts.freed_size == FreedSizeReport::Unreported {
+    if cg.opts.freed_size == ReleaseSize::Unreported {
         return Ok(cg.ir().const_exact(i64_ty, 0)?);
     }
     // The capacity slot *is* the allocation base: `base` is `arr_ptr` less
