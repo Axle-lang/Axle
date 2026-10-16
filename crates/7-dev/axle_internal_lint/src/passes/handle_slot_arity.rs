@@ -80,7 +80,7 @@ impl Pass for HandleSlotArity {
             Subject {
                 file: CLASSIFIER_FILE,
                 function: CLASSIFIER_FN,
-                missing: "the classifying `match` over the enum was not found",
+                missing_message: "the classifying `match` over the enum was not found",
             },
         ) else {
             return;
@@ -91,7 +91,8 @@ impl Pass for HandleSlotArity {
             Subject {
                 file: LIST_FILE,
                 function: LIST_FN,
-                missing: "the list of representatives was not found as a `vec![…]` of tuples",
+                missing_message:
+                    "the list of representatives was not found as a `vec![…]` of tuples",
             },
         ) else {
             return;
@@ -125,15 +126,15 @@ impl Pass for HandleSlotArity {
 struct Subject {
     file: &'static str,
     function: &'static str,
-    /// What to report when nothing is found.
-    missing: &'static str,
+    /// The phrase to report when the side is not found.
+    missing_message: &'static str,
 }
 
 /// The value of a lookup, or `None` after reporting why a side cannot be read.
 fn found_or_refuse<T>(lookup: Lookup<T>, report: &mut Report, subject: Subject) -> Option<T> {
     let found = match lookup {
         Lookup::Found(value) => return Some(value),
-        Lookup::Missing => subject.missing.to_string(),
+        Lookup::Missing => subject.missing_message.to_string(),
         Lookup::Ambiguous => format!(
             "`{}` is declared more than once in its crate, so which one is read is undecidable",
             subject.function

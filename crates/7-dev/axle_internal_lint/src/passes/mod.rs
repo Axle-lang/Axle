@@ -205,6 +205,40 @@ pub fn line_of(span: proc_macro2::Span) -> usize {
     span.start().line
 }
 
+/// The variants of the `enum` named `enum_name`, declared in the file whose
+/// path contains `definition`, with the line each is declared at.
+///
+/// `None` when the file or the enum is not found, and when the enum parses to
+/// no variant. A producer rule reads its subject list from here, so an empty
+/// reading is itself a finding: it would pass that rule over every variant at
+/// once.
+pub fn enum_variants(
+    corpus: &Corpus,
+    definition: &str,
+    enum_name: &str,
+) -> Option<(std::path::PathBuf, Vec<(String, usize)>)> {
+    let file = corpus.production().find(|f| {
+        f.path
+            .to_string_lossy()
+            .replace('\\', "/")
+            .contains(definition)
+    })?;
+    let variants: Vec<(String, usize)> = file
+        .ast
+        .items
+        .iter()
+        .filter(|i| !item_is_test_gated(i))
+        .find_map(|i| match i {
+            Item::Enum(e) if e.ident == enum_name => Some(e),
+            _ => None,
+        })?
+        .variants
+        .iter()
+        .map(|v| (v.ident.to_string(), line_of(v.ident.span())))
+        .collect();
+    (!variants.is_empty()).then_some((file.path.clone(), variants))
+}
+
 pub fn item_is_test_gated(item: &syn::Item) -> bool {
     match item {
         Item::Mod(m) => is_test_gated(&m.attrs),
