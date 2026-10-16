@@ -1,56 +1,122 @@
 # Types, members, and declarations
 
-Type and shape mismatches, trait conformance, cross-crate visibility, import paths, class construction and member access, the inheritance graph, enum factories, and top-level constants.
+Type and shape mismatches, trait conformance, cross-crate visibility, import
+paths, class construction and member access, the inheritance graph, enum
+factories, and top-level constants.
+
+Every code on this page refuses a program whose meaning the compiler would
+otherwise have to guess: a value read at the wrong offset, a method dispatched to
+nothing, an import that names the wrong module, a field that starts out as a
+null pointer. Sema refuses the source and names the mistake, so the fix is an
+edit to the source and never a change the emitted code has to absorb.
+
+The codes group by the mistake a user makes:
+
+- **Mixing types** — E0001, E0019, E0037, E0038: an operand, a conversion or a
+  division whose type does not carry the operation.
+- **Naming something that is not there** — E0002, E0014 to E0018, E0028, E0036,
+  E0756: a name, type, member or import that resolves to nothing.
+- **Constructing or reading a class or struct wrongly** — E0027, E0740, E0741,
+  E0743 to E0747, E0760, E0761, E0774, E0776: the value is built or matched in a
+  form that leaves a slot unset, reads a field the wrong way, or compares
+  aggregates.
+- **Breaking a trait or inheritance contract** — E0026, E0029 to E0033, E0040,
+  E0041, E0771, E0777.
+- **Sharing an object wrongly** — E0031, E0034, E0039: a refcount header is
+  missing or sits on a value that has no class under it.
+- **Declaring what the compiler does not read** — E0003, E0004, E0011, E0012,
+  E0720, E0775, E0778: a name, an annotation, a visibility marker or a
+  constant that would otherwise compile as if absent.
 
 ## Type & shape (E0001-E0021)
 
-| Code | Trigger |
-|---|---|
-| E0001 | Generic type / shape mismatch — used by 25+ named factories (`type_mismatch`, `var_decl_type_mismatch`, `argument_type_mismatch`, `invalid_cast`, non-bool condition, the enum diagnostics below, …) |
-| E0002 | Undefined variable |
-| E0003 | Duplicate declaration — the first declaration stays bound in the name table; the duplicate is reported and never written |
-| E0004 | Cannot assign to immutable / `readonly` field write outside the constructor / a field read or written from outside the rung its marker admits (see [`sema/checks/visibility.md`](../../sema/checks/visibility.md)) |
-| E0005 | Unhandled / undeclared exception |
-| E0006 | Wrong number of arguments |
-| E0008 | `break` outside a loop |
-| E0009 | Missing return value (bare `return;` in a non-void function) |
-| E0010 | Read of a local uninitialised on every path reaching the read (definite assignment) |
-| E0011 | An `@<name>` on a declaration, a method, or a field is outside the closed vocabulary `hir_builder::annotation` maintains, or an axis annotation carries no value or one outside its closed set, or a field annotation names a field it does not have. The hint names the closest recognised name — or, for a value written as a name (`@fast`), the annotation that takes it. A name only the stdlib's vocabulary holds (`@wait`) is unknown by this same rule when a program writes it, and absent from its hint list. |
-| E0012 | A known annotation on a site it does not concern — each spec in the table names its sites (`@layout` on a class or a struct, `@link` on a function, `@wait` on a stdlib native and never on a body, whose waits are read off the calls it makes, …). An `extern … from` block is a site of its own and admits `@target` alone: a binding annotation such as `@link` or `@wait` names one declaration, so on a block it is E0012 rather than a fact copied onto every member. Nothing reads it elsewhere, so it would compile as if absent. |
-| E0013 | `continue` outside a loop |
-| E0014 | Undefined type |
-| E0015 | Method not found on type |
-| E0016 | Field not found on type |
-| E0017 | Undefined namespace |
-| E0018 | Callee expression is not callable |
-| E0019 | Division / modulo by a **literal-zero** divisor — integer `0` **and** float `0.0`, both caught at compile time. A float `_ / 0.0` is a compile error, not an IEEE ±Inf/NaN producer: codegen's float-div guard traps a runtime float-zero divisor, so the literal case is rejected for consistency with that trap. A non-literal zero divisor is not analysed statically; it traps at runtime through the same codegen guard (integer and float alike). `division_by_zero` in `error::msg::arith`. |
-| E0021 | Unreachable code after a terminator |
+The generic code **E0001** is carried by more than a hundred named factories,
+each with its own message. The other codes in this range name one mistake
+each. A minimal trigger for the common cases:
 
-**Retired in this range** : E0007 (a constructor helper no pass calls) and E0020 (an unminted gap, kept for symmetry with the E0021 unreachable diagnostic). E0010 is active — the definite-assignment rule (read of a possibly-uninitialised local) — and so are E0011 and E0012, the closed declaration-annotation vocabulary and the sites each annotation concerns.
+```axle
+fn main() : i32 {
+    let total : i32 = 5;
+    return total + missing;     // E0002: Undefined variable: missing
+}
+```
 
-Two more gates in this family carry the generic **E0001** code rather than a dedicated slot:
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0001 | A type, shape or annotation does not fit its site; the generic code of the factories listed below | factory-specific, e.g. `Type mismatch: declared {declared}, initializer is {initializer}` | `error::msg::{types, arith, flow, access, exception, annotation}` | `arrays/dynamic_buffer_into_a_static_field.axle` |
+| E0002 | A value-position name resolves to no binding, or a class member is imported as a free function | `Undefined variable: {name}` | `error::msg::name` (`undefined_variable`, `imported_name_is_method`) | unit test `test_call_undefined_function_reports_e0002` in `hir_builder/expr/dispatch/calls/path/free_function.rs` |
+| E0003 | A top-level name is declared twice, or a global collides with a function | `Duplicate declaration: {name}` | `error::msg::name` (`duplicate_declaration`), raised by `is_name_taken` | `duplicate_declaration.axle` |
+| E0004 | An assignment or call that the declared mutability or visibility refuses | `Cannot assign to immutable variable '{name}'`; `Cannot assign to readonly field '{field}' of '{class}' outside its constructor`; `Cannot access field ...`; `Cannot call ...` | `error::msg::name`, `error::msg::access`, `hir_builder/expr/access_grp/lvalue.rs` | `classes/readonly_write_outside_ctor.axle`, `classes/method_not_visible_from_main.axle` |
+| E0005 | A call, throw or handle consumption raises an exception that is neither caught nor declared in the `!` set | `call to `{callee}` may raise `{exception}`, which is neither caught nor declared in this function's `!` error set` | `error::msg::exception` | `exceptions/finally_throws_unhandled.axle` |
+| E0006 | Call site with the wrong number of arguments | `Wrong number of arguments: expected {expected}, found {found}` | `error::msg::access` (`wrong_argument_count`) | `constructor_wrong_arity.axle` |
+| E0008 | `break` with no enclosing loop | `break outside loop` | `hir_checks/flow/break_continue.rs` | `break_outside_loop.axle` |
+| E0009 | Bare `return;` in a function with a non-unit return type | `Missing return value` | `hir_checks/flow/bare_return.rs` | `functions/bare_return_in_typed_fn.axle` |
+| E0010 | A local declared without an initialiser is read on a path where it was never assigned | `` `{name}` is read before it is assigned a value on every path `` | `hir_checks/flow/definite_assignment/` | `s08_use_before_init.axle` |
+| E0011 | An `@name` outside the closed annotation vocabulary, or an axis annotation with a missing or unknown word | `` `@{name}` is not a recognised annotation `` (hint names the closest known one) | `hir_builder/passes/annotation_check.rs`, `error::msg::annotation` | `annotations/inline_unknown_word.axle` |
+| E0012 | A recognised annotation on a site it does not concern | `` `@{annotation}` does not apply to {site} `` | `error::msg::annotation` (`misplaced_annotation`) | `annotations/inline_on_a_struct.axle` |
+| E0013 | `continue` with no enclosing loop | `continue outside loop` | `hir_checks/flow/break_continue.rs` | `continue_outside_loop.axle` |
+| E0014 | A type name that is not registered | `Undefined type: {type_name}` | `hir_builder/ctx/diagnostics.rs` (`lookup_type_or_err`) | `classes/new_unknown_class.axle` |
+| E0015 | A method call on a type that declares no such method | `Method `{method}` not found on type `{type_name}`` | `error::msg::access` (`method_not_found`) | `classes/edge_call_undefined_method.axle` |
+| E0016 | A field read or write on a type that declares no such field | `Field `{field}` not found on type `{type_name}`` | `hir_builder/expr/access_grp/access.rs` (`resolve_field_or_error`) | `classes/edge_read_undefined_field.axle` |
+| E0017 | A `Namespace::name` path whose namespace resolves to nothing | ``Undefined namespace or type: `{ns}` `` | `hir_builder/expr/leaves/scoped_path.rs` | `undefined_namespace.axle` |
+| E0018 | A call whose callee is an expression that is not a function, method or builtin | `expression is not callable — only functions, methods, and builtins can be called` | `error::msg::access` (`callee_not_callable`) | `functions/call_non_callable.axle` |
+| E0019 | Division or modulo by a literal zero, integer `0` or float `0.0` | `Division or modulo by zero` | `hir_builder/expr/binary/arith.rs`, `error::msg::arith` | `division_by_zero.axle` |
+| E0021 | A statement after an unconditional `return`, `throw`, `break` or `continue` on the same path | `Unreachable code: this statement comes after a `return`, …` | `hir_builder/stmt/block.rs` (during lowering, not in `hir_checks/flow/`) | `functions/unreachable_after_return.axle` |
 
-- **Division / modulo overflow** — a literal `INT_MIN / -1` (or `% -1`) for the promoted target type: the mathematical quotient (`INT_MAX + 1`) does not fit and LLVM `sdiv` / `srem` produce a poison value, so `division_overflow` (`error::msg::arith`) rejects it at sema.
-- **Void-operand arithmetic** — a `void`-typed operand (typically a call to a no-return-type function) used in an arithmetic expression is reported non-numeric through `arithmetic_non_numeric`, mirroring the cast path's void-operand rejection (`cast_void_operand` / `cast_void_call_operand`).
+### Factories that carry E0001
+
+Three families share the generic code. A reader meeting E0001 looks at the
+message, which names the factory's mistake.
+
+- **Operators and conversions** — `arithmetic_non_numeric`, `bitwise_non_integer`,
+  `shift_count_too_wide`, `logic_non_bool`, `cast_void_operand` (`error::msg::arith`,
+  `error::msg::types`). A `void` operand, typically a call to a function with no
+  return type, reports as non-numeric.
+- **Division overflow** — a literal `INT_MIN / -1` (or `% -1`) for the promoted
+  type. The quotient does not fit and LLVM `sdiv` / `srem` yield poison, so
+  `division_overflow` rejects it at sema.
+- **Annotation arguments** — `annotation_takes_no_arguments`: a marker annotation
+  written with arguments.
+
+Enum declaration, construction and pattern diagnostics are listed in the
+[Enums](#enums-e0001-factories) section below.
 
 ## Abstract classes & methods (E0022-E0025) — **retired**
 
-The `abstract` keyword was removed: with no virtual dispatch it only ever
-expressed a compile-time obligation, which a `trait` (RTTI-backed
-dispatch) covers strictly better. E0022-E0025 are retired and their slots
-remain reserved. Required-method contracts go through traits
-(E0026/E0029/E0030); a base class with a default body that subclasses
-override is a plain `class`.
+The `abstract` keyword is not part of the language: with no virtual dispatch it only ever
+expressed a compile-time obligation, which a `trait` (RTTI-backed dispatch)
+covers strictly better. Required-method contracts go through traits
+(E0026, E0029, E0030); a base class with a default body that subclasses
+override is a plain `class`. The four codes have no emission site and are listed
+under [Limits / Uncabled](#limits--uncabled).
 
 ## Trait conformance (E0026, E0029-E0030)
 
-Enforced by `hir_checks::trait_conformance` (the trait contract lowers to the shared `HirTypeDef::Trait` representation) — a class that names a trait in its `:` clause must satisfy the whole contract, and a trait-typed receiver only sees the contract.
+A class that names a trait in its `:` clause must satisfy the whole contract,
+and a trait-typed receiver sees only the contract. The checks run in
+`hir_checks/traits/trait_conformance.rs`, which reads the trait contract from the
+shared `HirTypeDef::Trait` representation.
 
-| Code | Trigger |
-|---|---|
-| E0026 | A class declares `: T` but is missing one of `T`'s methods |
-| E0029 | A class method's signature does not match the trait contract (parameter / return types differ) |
-| E0030 | A method called through a trait-typed receiver is not in the trait's contract |
+```axle
+trait Reader {
+    fn read(self) : i32;
+}
+
+class Mem : Reader {       // E0026: Mem does not provide `read`
+    v : i32,
+    constructor(v : i32) { self.v = v; }
+}
+```
+
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0026 | A class declares `: T` but lacks one of `T`'s methods | `class `{class}` claims to implement trait `{trait_name}` but does not provide the method `{method}` that the trait requires` | `hir_checks/traits/trait_conformance.rs` | `oop/trait_missing_method.axle` |
+| E0029 | A class method's signature differs from the contract, in a parameter or return type, or it throws an exception the contract does not declare | `method `{method}` on class `{class}` does not match the signature declared by trait `{trait_name}`` (signature); `... throws a checked exception not declared by trait `{trait_name}`'s contract for `{method}`` (throws) | `hir_checks/traits/trait_conformance.rs` | signature: unit test `test_class_with_wrong_param_type_emits_e0029`; throws: `exceptions/impl_throws_beyond_trait_contract.axle` |
+| E0030 | A method called through a trait-typed receiver is not in the trait's contract | `trait `{trait_name}` declares no method `{method}` — a value typed as `{trait_name}` can only call methods in the trait contract` | `error::msg::oop` (`method_not_in_trait_contract`) | `oop/trait_method_not_in_contract.axle` |
+
+E0029 has two factories: the signature half is the mismatch a reader expects,
+and the throws half is the same contract applied to `!` sets, so a method that
+throws beyond what the trait declares fails the same way.
 
 ### E0771 — an `impl Self` table on a trait with other than one method
 
@@ -63,13 +129,23 @@ bound-satisfaction table, and the offer to box a value into the trait disappears
 errors that follow (`E0601` at a bound site, `E0015` at a direct call) point at the
 use, never at the declaration the reader wrote.
 
-E0771 is raised in `on_trait`, once per trait, at the **first branch**, naming the trait
-and its method count. The fix is to split the trait so the method the table answers is
-alone in its own trait, or to implement the methods on a class declaring `: Trait`. Giving
-a branch a method name would be a grammar change, not a diagnostic. Guards: the
-`tests/samples/compile_fail/oop/impl_self_on_multi_method_trait_is_e0771.axle` sample and the
-`crates/2-sema/axle_sema/src/tests/core/declarations.rs` unit tests (the one-method trait keeps its table). `E0768` stays
-reserved; `E0771` took the next free slot after `E0770`.
+```axle
+trait Two {
+    fn a(self) : i32;
+    fn b(self) : i32;
+    impl Self {             // E0771: the table serves one method, this trait has two
+        i32 => 1,
+    }
+}
+```
+
+- **Message:** `the `impl Self` table of trait `{trait_name}` is ignored: the trait declares {methods} methods, and the table serves only a trait with exactly one`.
+- **Emitted by:** `hir_builder/passes/lower_decls.rs` (`on_trait`), once per trait, at the first branch.
+- **Held by:** `oop/impl_self_on_multi_method_trait_is_e0771.axle`; the one-method trait keeps its table in the `crates/2-sema/axle_sema/src/tests/core/declarations.rs` unit tests.
+
+**Fix:** split the trait so the method the table answers is alone in its own
+trait, or implement the methods on a class declaring `: Trait`. Giving a branch a
+method name would be a grammar change, not a diagnostic.
 
 ### E0774 — an ambiguous constructor call
 
@@ -82,27 +158,44 @@ against `(i32)` and `(i64)` reaches both — the call names no single constructo
 and is refused rather than resolved by declaration order, which would run one the
 source never selected.
 
-The resolution lives in one place (`hir_builder::expr::mem::ctor_check`, read by
-both the `new` site and `super`), and the chosen constructor is stamped on the
-allocation node (`HirAllocation::ctor_fid`) so codegen calls it rather than
-re-selecting by class. E0774 is raised there and names every candidate. Passing a
-value that selects one candidate, or giving the constructors different arities,
-resolves it. The wrong-argument-count case (no candidate takes that many
-arguments) stays **E0006**. Guards: the
-`tests/samples/compile_fail/classes/ambiguous_constructor_call.axle` sample and
-the
-`tests/samples/compile_pass/classes/multiple_constructors_resolve_by_arity.axle`
-sample. `E0773` (a fixed-size field's non-constant `T[N](…)` fill) precedes it
-and `E0774` is the next free slot after it.
+```axle
+class C {
+    pub v : i64;
+    constructor(a : i32) { self.v = a; }
+    constructor(a : i64) { self.v = a; }
+}
+
+fn main() : i32 {
+    let n : i32 = 1;
+    let c : C = new C(n);     // E0774: both constructors accept an i32
+    return c.v as i32;
+}
+```
+
+The resolution lives in one place, `hir_builder/expr/mem/ctor_check.rs`, read by
+both the `new` site and `super`. The chosen constructor is stamped on the
+allocation node (`HirAllocation::ctor_fid`), so codegen calls it rather than
+re-selecting by class. E0774 names every candidate in its message.
+
+**Fix:** pass a value whose type selects exactly one candidate, or give the
+constructors different arities. A call where no candidate takes that many
+arguments stays **E0006**.
+
+Held by `classes/ambiguous_constructor_call.axle`; the resolving form is held by
+`tests/samples/compile_pass/classes/multiple_constructors_resolve_by_arity.axle`.
+`E0773` (a fixed-size field's non-constant `T[N](…)` fill) is the code before it,
+and `E0774` is followed by `E0775`.
 
 ## Cross-crate resolution (E0028, E0036)
 
 Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reaches into a declared dependency.
 
-| Code | Trigger |
-|---|---|
-| E0036 | The named item does not exist in the referenced dependency |
-| E0028 | The item exists in the dependency but is not `pub` |
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0036 | The named item does not exist in the referenced dependency | `crate `{dep}` has no item named `{item}`` | `error::msg::name` (`crate_item_not_found`) | unit test `test_workspace_missing_cross_crate_item_is_rejected` in `crates/2-sema/axle_sema/src/tests/workspace.rs` |
+| E0028 | The item exists in the dependency but is not `pub` | `` `{item}` is private to crate `{dep}` `` | `error::msg::name` (`crate_item_not_public`) | unit test in `crates/2-sema/axle_sema/src/tests/workspace.rs` (the `secret` case) |
+
+No compile-fail sample holds either code; the workspace tests do.
 
 ## Stdlib import paths (E0756)
 
@@ -120,11 +213,10 @@ error.
 
 Two messages, because the two mistakes take different advice:
 
-- **`import_not_under_path`** — the symbol exists elsewhere, so the hint names
-  its real home. Re-checking the spelling would be wrong advice: the name was
-  already right.
-- **`import_names_nothing`** — nothing exports the name, so nothing can be
-  suggested; the hint says it is a misspelling rather than a misplaced path.
+| Factory | Message | Hint |
+|---|---|---|
+| `import_not_under_path` | `` `{written}` exports no `{name}` `` | names the real home of the symbol; re-checking the spelling would be wrong advice, the name was already right |
+| `import_names_nothing` | `no module exports `{name}`` | none can be suggested; the hint says it is a misspelling rather than a misplaced path |
 
 Three things are deliberately **not** rejected here:
 
@@ -140,32 +232,42 @@ Three things are deliberately **not** rejected here:
   owning class and shows the `list.add(x)` form.
 
 The rule itself is `StdlibMetadata::resolve_import`, asked by
-`register_refusals::stdlib_path_holds`; see
+`hir_builder/passes/register_refusals.rs` (`stdlib_path_holds`); see
 [`../../sema/pipeline/pre-passes.md`](../../sema/pipeline/pre-passes.md).
 Samples: `tests/samples/compile_fail/import_errors/`.
 
 ## Signed / unsigned mixing (E0037)
 
-| Code | Trigger |
-|---|---|
-| E0037 | An arithmetic (`+ - * / %`), comparison (`== != < <= > >=`) or bitwise (`& \| ^`) operator whose two operands are integers of different signedness; also an implicit conversion across signedness at a `let`, an argument, or a return |
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0037 | An arithmetic (`+ - * / %`), comparison (`== != < <= > >=`) or bitwise (`& \| ^`) operator whose two integer operands differ in signedness; also an implicit conversion across signedness at a `let`, an argument, or a return | `cannot mix `{signed_ty}` and `{unsigned_ty}` in one operation: one is signed, the other is not` | `assignability::join_numeric` (verdict `NumericJoin`), reported by `hir_builder/expr/binary/mod.rs` (`report_signedness_mix`) | `types/signed_unsigned_mix.axle` |
+
+```axle
+fn main() : i32 {
+    let neg : i32 = -1;
+    let one : u32 = 1;
+    if (neg < one) { return 1; }   // E0037: i32 and u32 in one comparison
+    return 0;
+}
+```
 
 Both operands are well-typed and the *join* is what has no answer. `i32` and
 `u32` have the same width, so nothing about the pair prefers either reading,
 and whichever one a promotion picked would decide the result: read signed,
 `-1 < 1` holds; read unsigned, `-1` is `4294967295` and it does not. C promotes
-to unsigned and answers *false*. Axle asks instead, and the cast the user
-writes is the answer.
+to unsigned and answers *false*. Axle refuses the join instead, and the cast the
+user writes is the answer.
 
 The rule is one sentence — **implicit numeric widening never crosses
 signedness** — and it holds in every context, including the value-preserving
-ones like `u32 → i64`. A larger sound set was available and not taken: this can
-be relaxed later without breaking a program, where tightening it later would.
+ones like `u32 → i64`.
 
 Two exemptions, both because no join happens:
 
-- **Shift counts.** `x << n` types as `x`, so `u32 << i32` is legal exactly as
-  `i32 << i64` is.
+- **Shift counts.** A scalar `x << n` types as `x`, and the shift's witness is the
+  left operand, so `u32 << i64` is legal as `i32 << i64` is. (A SIMD lane shift
+  is different: its count must already be the lane type, and a mismatch is
+  reported as E0001.)
 - **Integer with float.** `u32 + f64` is `f64`, as `i32 + f64` is. The rule is
   about two integers.
 
@@ -173,16 +275,23 @@ A bare integer literal is not a mix: written against an unsigned operand it
 takes that operand's type when the value fits, so `n != 4000000000` compares
 two `u32`s. Only an operand with a type of its own can conflict.
 
-Produced by `assignability::join_numeric`, whose `NumericJoin` verdict
-separates "not numeric" from "signedness mismatch"; reported through
-`binary::report_signedness_mix`, which names the signed side first whichever
-order the operands were written in.
+**Fix:** convert one side explicitly, `… as u32`, so the program says which
+reading it means.
 
 ## Negating an unsigned integer (E0038)
 
-| Code | Trigger |
-|---|---|
-| E0038 | Unary `-` whose operand is `u8` / `u16` / `u32` / `u64` |
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0038 | Unary `-` whose operand is `u8` / `u16` / `u32` / `u64` | `` `-` has no meaning on `{ty}`: an unsigned integer has no negative values `` | `hir_builder/expr/coerce/unary.rs` (`check_operand_ty`) | `types/negate_unsigned.axle` |
+
+```axle
+fn main() : i32 {
+    let a : u32 = 5;
+    let b : u32 = -a;     // E0038: would be 4294967291
+    println(b);
+    return 0;
+}
+```
 
 Refused despite being well-defined. Axle's integer operations wrap, so `-a` on
 a `u32` holding 5 is 4294967291 — an answer, arrived at from an expression that
@@ -195,49 +304,191 @@ loud that it is one.
 
 ## Shared allocation & construction (E0031, E0034, E0039)
 
-| Code | Trigger |
-|---|---|
-| E0031 | `new shared T(…)` where `T` is a stdlib handle class (an `i64` registry handle, not a heap struct) — a refcounted `Shared<…>` header can't carry the handle, so methods read back a stale copy and abort cross-thread. Rejected in the `new` lowering (`expr::mem::allocation`); `Shared<UserClass>` stays valid. |
-| E0039 | `Shared::wrap(x)` / `Shared::try_unwrap(s)` where the payload that crosses the boundary — `x`'s type, or the `T` of the `Shared<T>` handed to the recovery — has no class beneath its pointer wrappers. Both transitions move an object's **fields** behind a refcount header, copying `sizeof(T_static)` from the source block, so a primitive has neither fields to copy nor a size the allocator was told about. `Shared::wrap(malloc<T>(n))` is not this case: an array operand is the allocation itself, typed as the handle (`expr::dispatch::calls::shared_call::share_array_allocation`). Raised in `expr::dispatch::calls::shared_call::shared_transition_call`, alongside the handle-class refusal E0031. Hint: share a class instance (`Shared::wrap(new Foo(…))`, `Shared::try_unwrap` recovers one); a primitive is copied by assignment and needs no refcount. |
-| E0034 | A plain `new T(…)` (an owned allocation with no `{strong, weak}` refcount header, typed `HeapOwned<T>`) is **assigned or returned into a `Shared<T>` slot**. The pointer-peeling assignability rules would otherwise wave the promotion through — a function's signature return type keeps a redundant owning layer (`Shared<T*>` = `HeapShared<HeapOwned<..>>`), so `return new T(…)` matches the `T → Shared<T>` widening arm — and at runtime the shared inc/dec/free would read the counts off unrelated memory and corrupt the heap (a segfault, not a diagnostic). Detected by `assignability::plain_new_into_shared` (a `HirExprKind::HeapAlloc` value into a `HeapShared` target) and rejected at the two construction sites: the return check (`hir_checks::return_type`) and the `let`-binding check (`hir_builder::stmt::var_decl`). Hint: construct it shared (`new shared T(…)`) or share an existing value (`Shared::wrap(…)`). The valid forms — `new shared T(…)` (`SharedAlloc`), `Shared::wrap(x)` (a `Call`), and aliasing / returning an existing `Shared<T>` (a `HeapShared` value) — are never `HeapAlloc`, so none is caught. |
+A `Shared<T>` is a refcounted block with a `{strong, weak}` header in front of
+the object's fields. Three constructions put a value where that header is
+missing or wrong, and each one is refused.
+
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0031 | `new shared T(…)` where `T` is a stdlib handle class: its value is an `i64` registry handle, not a heap struct | `` `new shared {name}(...)` is not supported — `{name}` is a stdlib handle class (an `i64` registry handle) `` | `hir_builder/expr/mem/allocation.rs` | `concurrency/shared_handle_class.axle` |
+| E0034 | A plain `new T(…)` (an owned allocation with no refcount header, typed `HeapOwned<T>`) is assigned or returned into a `Shared<T>` slot | `` `new {name}(...)` allocates a plain owned object, but it is assigned to a `Shared<{name}>` slot `` | `assignability::plain_new_into_shared`, rejected at `hir_checks/flow/return_type.rs` and `hir_builder/stmt/var_decl.rs` | `memory/plain_new_into_shared.axle` |
+| E0039 | `Shared::wrap(x)` / `Shared::try_unwrap(s)` where the payload has no class beneath its pointer wrappers | `` `Shared::{op}` moves an object across the `own` ↔ `Shared` boundary, but the payload is `{found}` `` | `hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`shared_transition_call`) | `concurrency/shared_wrap_non_class.axle` |
+
+```axle
+class Report {
+    data : i64,
+    constructor(d : i64) { self.data = d; }
+}
+
+fn make() : Shared<Report> {
+    return new Report(42);     // E0034: a plain new has no refcount header
+}
+```
+
+E0034 is the unsound promotion the assignability rules would otherwise allow.
+A function's return type keeps a redundant owning layer (`Shared<T*>` is
+`HeapShared<HeapOwned<..>>`), so `return new T(…)` matches the `T → Shared<T>`
+widening arm. At runtime the shared inc/dec/free would read the counts off
+unrelated memory and corrupt the heap, a segfault rather than a diagnostic.
+
+E0039 rests on the same fact. Both transitions move an object's **fields** behind
+a refcount header, copying the size of the source type, so a primitive has neither
+fields to copy nor a size the allocator was told about. `Shared::wrap(malloc<T>(n))`
+is not this case: an array operand is the allocation itself, typed as the handle
+(`share_array_allocation` in the same module).
+
+**Fix:** construct the value shared (`new shared T(…)`), share an existing value
+(`Shared::wrap(new Foo(…))`, which `Shared::try_unwrap` recovers), or copy a
+primitive by assignment, which needs no refcount.
 
 ## Member access & class construction (E0027, E0740, E0741, E0743–E0747, E0760, E0761)
 
 Raised in `error::msg::oop` / `error::msg::access` / `error::msg::flow` when a class member is reached the wrong way or a class is constructed like a struct.
 
-| Code | Trigger |
-|---|---|
-| E0027 | A static (class / utility) member is reached with `.` instead of `::` (`Foo.staticMethod()`) — `.` is the instance-member operator, statics use the `::` path. Hint rewrites it to `<Type>::<method>(...)`. |
-| E0740 | A constructor may leave a non-nullable heap field unassigned on a path that completes construction — the field is zero-initialised to null and its teardown dereferences that null. Checked by `hir_checks/ctor_field_init/`, which asks `hir_checks::zero_init_owner` the question that actually matters: does leaving *this* field at zero hand the rest of the compiler a live pointer that is not there? An `i32` starting at 0 is harmless and a `Nullable<T>` starting null is what the language says; the diagnostic fires only where the zero word is read back as a pointer — the synthesised destructor frees it, an access dereferences it. Hint: assign the field on every branch, or declare it `T \| null`. The rule is per constructor, so it carries its own degenerate case: a class that declares **no** constructor assigns no field, and every such field of it is reported at its declaration — the line the author must change is the field, not a constructor that does not exist. A `struct` is exempt (built by a brace literal that names every field — that half is E0743), and so is a class synthesised from stdlib metadata, whose constructor lives in the stdlib build. |
-| E0741 | `ClassName { field: … }` brace-initialisation applied to a `class` / `exception` — a class carries a runtime type tag and (for a subclass) an inherited layout that brace-init cannot populate. Hint: build it with `new ClassName(...)`; brace-init is only for plain `struct` value types. |
-| E0743 | `Name { … }` omits one or more of the struct's fields. A brace literal is the whole value: codegen stores the slots the literal names and no others, so an omitted field keeps its zero-initialised bytes — `0` for a number, **null** for a `string`, an array, or an object reference, which is a non-nullable type holding null. The struct-literal half of the hazard E0740 names for a constructor. Raised by `hir_builder::expr::mem::struct_literal`, which tracks which SLOT each written name resolved to rather than counting names — a repeated name would otherwise make a literal look complete. Hint: supply every field, or declare the optional ones `T \| null`. |
-| E0744 | `Name { f: a, f: b }` names the same field twice: both writes reach one slot, so one value is discarded and which one survives is decided by emission order, not by the source. Falls out of the same per-slot tracking as E0743, and the two are reported independently. Hint: keep the intended value and delete the other. |
-| E0745 | An argument label that does not match the parameter it is written in front of: a different parameter of the same callee (a label annotates a position, it does not move the value — see `hir_builder::expr::dispatch::calls::named_args` for why reordering is refused rather than implemented), a name the callee has no parameter for, or a label at a call whose declared parameters are not reachable (a variadic builtin). That last shape is the general expression lowering refusing a `NamedArg` wrapper no call path consumed — a label is never silently dropped, since dropping one leaves a wrong label reading as correct. Hint: reorder the arguments, fix the name, or pass positionally. |
-| E0760 | A `struct` field default the expression alone does not settle. The default is not evaluated at the declaration: it stands in for what the author would otherwise have typed inside the literal, so it is lowered at **each literal's site**, in that scope. A default reading a name therefore reads whatever that name means *there* — a module binding `g` in one function and a local `g` in another, with the declaration saying neither and nothing red. A default that calls runs once per construction and resolves its callee in the site's scope. Accepted: literals, operators over them, a `::` path (no local can shadow one), a literal of another struct built from those, and an array literal in either shape — `[e, …]` and `T[N](v)`. An array is settled by its spelling like any other literal, and a default is evaluated once per literal, so two values never share one buffer; the struct's synthesised destructor releases what each value holds. A **class** field is exempt: its default is lowered in the constructor, which is one place and one scope, so `px : i32[] = malloc<i32>(8)` stays legal there. Raised by `hir_builder::type_def::field_default`. |
-| E0761 | `a == b` / `a != b` where an operand is an **aggregate**: a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector, or a `T \| null` over one compared against anything but the bare `null` literal. Equality lowers to a comparison of two *words* — a numeric compare on a scalar, a pointer identity on a class / exception / trait object, `__stringEquals` on a `string`, an enum's tag on an `enum` — and an aggregate is none of those. Nothing could derive one either: which fields make up a value's identity is a decision its author takes, not a property of the layout. Lowering accepts the pair, and correctly, because the two types *are* compatible; whether a lowering exists reads the operand's type **definition**, and during lowering a type declared further down the file is still a placeholder that answers "struct" for every kind — so asking there would refuse `b == Button::Right` for an `enum` declared below its use. The question is therefore asked once the type table is complete, by `hir_checks::aggregate_equality`. Fix: compare the parts that make up the identity, or declare the type a `class` and `@derive(Eq)` for an `equals` method. `x == null` on a nullable aggregate stays legal — it is a present-flag test and never looks at the payload. |
-| E0746 | retired — was: a class field declaring a default. A class field's `= expr` is prepended to every constructor body, so it has a construction site to run at |
-| E0747 | `Name { … , ..base }` where `base` is not a `Name`. The spread reads each unsupplied field out of the base **by slot**, so a base of another type reads whatever sits at that offset — or past the end of a smaller one, an out-of-bounds field read with nothing to notice it by. Refused rather than coerced: two structs' slots have no correspondence. The fields the base would have supplied then report as omitted (E0743), which is true of the program as written. Hint: spread a value of the same struct. |
-| E0775 | A `print` / `println` / `eprint` / `eprintln` argument whose type has no rendering. See [E0775](#e0775--print-of-a-type-with-no-rendering). |
-| E0776 | A struct pattern with fields in front of a value-type `struct` scrutinee. See [E0776](#e0776--struct-pattern-on-a-value). |
+The constructor and the brace literal leave a field in the same state: zero. A
+zero word is harmless for an `i32` and a valid value for a `T | null`, but for a
+non-nullable heap field it is a null pointer that the synthesised destructor or a
+later access dereferences. The codes below catch that state before it reaches
+codegen.
+
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0027 | A static member reached with `.` instead of `::` | `static member `{method}` on `{receiver}` must be reached with `::`, not `.`` | `error::msg::oop` (`static_access_via_dot`) | `static_access_via_dot.axle` |
+| E0740 | A constructor may complete with a non-nullable heap field unassigned on some path | `constructor may leave `{class}.{field} : {ty}` unassigned on a path that completes construction`; for a class with no constructor: `` `{class}` declares no constructor, so `{class}.{field} : {ty}` is never assigned `` | `hir_checks/ctor_field_init/` (`zero_init_owner`) | `classes/ctor_shared_field_conditionally_unassigned.axle` |
+| E0741 | `ClassName { field: … }` brace initialisation on a `class` or `exception` | `` `{name} { ... }` brace-initialisation is not allowed — `{name}` is a class, not a struct `` | `error::msg::oop` (`brace_init_on_class`) | `oop/brace_init_on_class.axle` |
+| E0743 | `Name { … }` omits one or more fields of a struct | `` `{name} { ... }` does not supply {missing} — a brace literal is the whole value `` | `hir_builder/expr/mem/struct_literal.rs` | `structs/partial_literal.axle` |
+| E0744 | `Name { f: a, f: b }` names the same field twice | `` `{name} { ... }` sets `{field}` twice — both writes reach the same slot `` | `hir_builder/expr/mem/struct_literal.rs` | `structs/duplicate_literal_field.axle` (raises E0744 and E0743 together) |
+| E0745 | An argument label that does not match the parameter in front of which it is written | `argument {position} is named `{written}`, but parameter {position} is `{declared}``; or `` `{callee}` has no parameter named `{written}` `` | `hir_builder/expr/dispatch/calls/args/named_args.rs` | `functions/named_argument_wrong_name.axle` |
+| E0746 | retired (see Limits / Uncabled) | — | — | — |
+| E0747 | `Name { …, ..base }` where `base` is not a `Name` | `` `..base` in a `{expected} { ... }` literal must supply a `{expected}`, but the base has type `{found}` `` | `hir_builder/expr/mem/struct_literal.rs` (`fill_from_spread`) | `structs/struct_spread_wrong_type.axle` |
+| E0760 | A `struct` field default that the expression alone does not settle | `the default for `{name}.{field}` is not a constant — a struct default is evaluated at every literal that omits the field` | `hir_builder/type_def/field_default.rs` | `structs/field_default_reads_a_name.axle` |
+| E0761 | `a == b` / `a != b` where an operand is an aggregate | `` `{ty}` has no equality: it is compared as a whole value, and only scalars, addresses, strings and enum tags are `` | `hir_checks/types/aggregate_equality.rs` | `operators/struct_equality_has_no_lowering.axle` |
+
+**E0740 and E0777 explained.** Both codes name the same zero-initialised state.
+E0740 is the constructor that finishes without writing a non-nullable heap field,
+and the message is per field. A class that declares **no** constructor gets the
+second E0740 message at the field's declaration, because the line the author must
+change is the field, not a constructor that does not exist. A `struct` is exempt
+(its brace literal is checked by E0743), and so is a class synthesised from stdlib
+metadata, whose constructor lives in the stdlib build.
+
+**E0743 and E0744.** A brace literal stores the slots it names and no others, so an
+omitted field keeps its zero bytes: `0` for a number, null for a `string`, an array
+or an object reference. The check tracks which **slot** each written name resolved
+to, not a count of names, so a repeated name cannot make a literal look complete.
+A literal that repeats one field and omits another raises both codes, as two
+separate mistakes.
+
+```axle
+struct Q {
+    a : i32;
+    b : i32;
+}
+
+fn main() : i32 {
+    let q = Q { a: 1, a: 2 };   // E0744 (a set twice) and E0743 (b omitted)
+    return q.a;
+}
+```
+
+**Fix:** supply every field, or declare the optional ones `T | null`.
+
+**E0741.** A class carries a runtime type tag and, for a subclass, an inherited
+layout that brace-init cannot populate. Build it with `new ClassName(...)`; brace
+initialisation is for plain `struct` value types.
+
+**E0745.** A label annotates a position; it does not move the value. A label that
+names a different parameter of the same callee, a name the callee does not have,
+or a label at a call whose declared parameters are not reachable (a variadic
+builtin) is refused. A label is never silently dropped, because a dropped label
+reads as correct while the call does something else. Reordering is refused rather
+than implemented; see `hir_builder/expr/dispatch/calls/args/named_args.rs`.
+
+**E0747.** The spread reads each unsupplied field out of the base **by slot**, so a
+base of another type reads whatever sits at that offset. Refused rather than
+coerced, because two structs' slots have no correspondence. The fields the base
+would have supplied then report as omitted (E0743).
+
+**E0760.** A default is not evaluated at the declaration. It stands in for what
+the author would otherwise have typed inside the literal, so it is lowered at
+**each literal's site**, in that scope. A default that reads `g` reads whatever
+`g` means at each literal:
+
+```axle
+let g : i32 = 4;
+
+struct S {
+    a    : i32 = g;     // E0760: `g` is resolved at every literal that omits `a`
+    need : i32;
+}
+
+fn far() : i32 {
+    let g : i32 = 99;
+    let s = S { need: 1 };   // here `a` would be 99
+    return s.a;
+}
+```
+
+Accepted defaults are literals, operators over them, a `::` path, a literal of
+another struct built from those, and an array literal in either shape
+(`[e, …]` or `T[N](v)`). A **class** field is exempt: its default is lowered in
+the constructor, one place and one scope, so `px : i32[] = malloc<i32>(8)` stays
+legal there.
+
+**E0761.** Equality lowers to a comparison of two words: a numeric compare on a
+scalar, a pointer identity on a class, `__stringEquals` on a `string`, an enum's
+tag on an `enum`. An aggregate is none of those, and no derivation could supply
+one, since which fields make up a value's identity is the author's decision.
+Fix by comparing the parts that make up the identity, or by declaring the type a
+`class` and deriving `Eq` for an `equals` method. `x == null` on a nullable
+aggregate stays legal: it is a present-flag test and never looks at the payload.
+
+**Fix (E0027):** write `<Type>::<method>(...)`. The `.` operator is for instance
+members.
 
 ## Inheritance graph (E0001 subclasses-Exception, E0032 cycle, E0033 multiple bases, E0040–E0041 `super`)
 
-Enforced by `hir_builder::passes::check_inheritance`, which runs once every
-class id is registered (after `preregister_field_layouts`) so it sees the
-**complete** base chain regardless of source declaration order. The two
-`super(...)` rows below are raised later, at the `super(...)` statement itself
-(`hir_builder::stmt::super_call::super_call`), where the chain is walked for the
-constructor the call reaches.
+Enforced by `hir_builder/passes/inheritance_check.rs`, which runs once every
+class id is registered, so it sees the **complete** base chain regardless of source
+declaration order. The `super(...)` rows are raised later, at the `super(...)`
+statement itself (`hir_builder/stmt/super_call.rs`), where the chain is walked for
+the constructor the call reaches.
 
-| Code | Trigger |
-|---|---|
-| E0001 | A user `class` subclasses `Exception` (or transitively reaches it) — declare an exception type with `exception X { … }` instead. Order-independent: `class A : B` / `class B : Exception` is rejected whichever is declared first. The `exception` declaration and stdlib modules are exempt. |
-| E0032 | An inheritance cycle — a class's base chain reaches itself (`class A : B` / `class B : A`, or `class A : A`). Each class that is genuinely part of the cycle is reported; a class merely descending into a cycle is not, so the error count is the cycle size, not multiplied by its tails. |
-| E0033 | More than one **base class** in a `:` supertype list — `class C : A, B` where both `A` and `B` are classes. Axle is single-inheritance; the `:` list may name at most one base class (plus any number of traits). Sema classifies each supertype via the `name → DeclarationKind` registry and rejects a second class. |
-| E0040 | `super(...)` in a class that declares no base class — the call names the class above this one, and there is none. Reported at the `super(...)` span. |
-| E0041 | `super(...)` where no class from the base up the chain declares a constructor. Only a constructor **written** on a class is reachable: the compiler synthesises none, and a class with no constructor is built by `new` without a call. Reported at the `super(...)` span, which a codegen-side report could name with neither the base nor the call. |
-| E0777 | A derived constructor may complete without reaching any `super(...)`, and the constructor set `super(…)` resolves against — the nearest ancestor that declares constructors — has no zero-argument entry. The object is allocated zeroed and the inherited fields are written by the base's constructor, so a completing path that never runs one leaves that half at zero and every inherited field reads as `0` / `null` — silently, which is the defect. Raised by `hir_checks::ctor_field_init`, over the same forward dataflow as E0740: the inherited fields count as written when the constructor stores each one itself (the shape a synthesised stdlib constructor takes), and the required set is empty when some constructor on the chain takes no argument. Report is per constructor, not per field. Hint: call `super(…)` on every path that completes. |
-| E0778 | A second top-level `extern "C" fn` binding one uncatalogued C symbol. See [E0778](#e0778--one-c-symbol-one-binding). |
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0001 | A user `class` subclasses `Exception`, directly or transitively | `` `class {name}` cannot extend `Exception` (or one of its subclasses) — declare it with `exception {name} { … }` instead `` | `error::msg::exception` (`class_extends_exception_forbidden`) | `classes/class_extends_exception_forbidden.axle` |
+| E0032 | An inheritance cycle: a class's base chain reaches itself | `class `{name}` is part of an inheritance cycle — following its base chain reaches `{name}` again` | `inheritance_check.rs` | `classes/inheritance_cycle_with_new_terminates.axle` |
+| E0033 | More than one base class in a `:` supertype list | `class `{name}` lists more than one base class in its `:` supertype list` | `inheritance_check.rs` (via the `name → DeclarationKind` registry) | `oop/multiple_base_classes.axle` |
+| E0040 | `super(...)` in a class that declares no base class | `` `super(...)` in `{class}`, which declares no base class `` | `hir_builder/stmt/super_call.rs` | `classes/super_in_class_without_base.axle` |
+| E0041 | `super(...)` where no class from the base up the chain declares a constructor | `` `super(...)` calls a constructor of `{base}`, and no class from there up the base chain declares one `` | `hir_builder/stmt/super_call.rs` | `classes/super_base_declares_no_constructor.axle` |
+| E0777 | A derived constructor may complete without reaching any `super(...)`, and the nearest ancestor with constructors has no zero-argument entry | `` `{class}` may complete construction without ever calling a `{base}` constructor `` | `hir_checks/ctor_field_init/` (the E0740 dataflow) | `classes/derived_constructor_without_a_super_call.axle` |
+| E0778 | A second top-level `extern "C" fn` binding one uncatalogued C symbol. See [E0778](#e0778--one-c-symbol-one-binding). | see the detail section | `hir_builder/passes/native_symbol_collision.rs` | `ffi/duplicate_native_symbol.axle` |
+
+E0001 is refused in `error::msg::exception` and is order-independent: `class A : B`
+with `class B : Exception` is rejected whichever is declared first. The
+`exception` declaration and stdlib modules are exempt.
+
+E0032 reports each class that is genuinely part of the cycle, not the tails
+that merely descend into it, so the error count is the cycle size.
+
+```axle
+class A : B { }
+class B : A { }     // E0032: A -> B -> A
+```
+
+E0040 and E0041 describe a single supertype and a missing constructor:
+`super(...)` names the class above, so a class without a base has nothing to call
+(E0040), and a base chain with no constructor written on it has nothing to reach
+(E0041). The compiler synthesises no constructor, so only a constructor written on a
+class is reachable.
+
+E0777 is the derived-constructor half of E0740: an inherited field that no
+constructor on the path writes reads back as `0` or `null`, silently. The hint is to
+call `super(…)` on every path that completes.
+
+**Fix:** break the loop (E0032) and keep the hierarchy a tree; declare the base
+(E0033 allows one base and any number of traits); call the base's constructor on
+every path (E0777).
 
 ## Detail — E0775, E0776, E0778
 
@@ -251,13 +502,25 @@ constructor the call reaches.
 - **Why:** every argument reaches the typed `axle_printf_*` family, which knows
   the scalar and pointer shapes only. Without the rule codegen stops with an
   internal error naming a `HirType`.
-- **Single source:** `HirType::renders_in_print` carries the set and mirrors the
-  codegen lowering (`hir_codegen/builtins/print.rs`).
-- **Raised by:** `hir_checks::types::print_args` — a late check, because refusing
+- **Single source:** `HirType::renders_in_print` (in `axle_hir`) carries the set and
+  mirrors the codegen lowering in `hir_codegen/builtins/print.rs`.
+- **Raised by:** `hir_checks/types/print_args.rs`, a late check, because refusing
   during lowering would abort before the checks that report the real fault (a
   `for … of` over an integer, whose untyped binding was what reached the print).
-- **Hint:** print the fields, or print the result of a `toString()` method you
-  define.
+- **Message:** `` `print` cannot render a value of type `{ty}` ``.
+- **Held by:** `builtins/print_of_a_struct_value.axle`.
+
+```axle
+struct P { x : i32, }
+
+fn main() : i32 {
+    let p = P { x: 1 };
+    println(p);          // E0775: a value-type struct has no text form
+    return 0;
+}
+```
+
+**Fix:** print the fields, or print the result of a `toString()` method you define.
 
 ### E0776 — struct pattern on a value
 
@@ -266,39 +529,53 @@ constructor the call reaches.
   `T | null` (which is the pointer itself); an empty field list (`Vec2 {}`),
   which reads nothing.
 - **Why:** each listed field is read through the scrutinee's address, and a
-  `struct` value is the aggregate itself.
-- **Hint:** read the fields directly.
+  `struct` value is the aggregate itself, with no address to read through.
+- **Message:** `a struct pattern cannot destructure `{actual_ty}` — a value-type `struct` scrutinee has no pointer for the pattern to read through`.
+- **Held by:** `structs/struct_pattern_on_a_struct_value.axle`.
+
+**Fix:** read the fields directly, from the value.
 
 ### E0778 — one C symbol, one binding
 
 - **Trigger:** a second top-level `extern "C" fn` binding the same
   **uncatalogued** C symbol, through `@link(symbol = …)` or its own name.
   Raised on the second declaration, which carries a label on the first.
-- **Not triggered:** a symbol with a row in `abi::runtime_fn` (declared once
-  from its row; `E0764` judges a divergence); the stdlib build, whose overloads
-  share a mangled stem by construction; two declarations of the same name
-  (`E0003`).
+
+```axle
+@link(symbol = "strlen")
+extern "C" fn len64(s : string) : i64;
+
+@link(symbol = "strlen")
+extern "C" fn len32(s : string) : i32;   // E0778: strlen is already bound
+```
+
+- **Not triggered:** a symbol with a row in `axle_common::abi::runtime_fn` (declared
+  once from its row; a divergence is judged by E0764); the stdlib build, whose
+  overloads share a mangled stem by construction; two declarations of the same name
+  (E0003).
 - **Why:** codegen shares one declaration between bindings that marshal alike
   and leaves a differing twin under a suffixed name (`@strlen.1`) that no object
   provides. Pass 1 cannot tell which pairs marshal alike, so the rule refuses
   every second binding.
 - **Scope:** one crate's declarations per run.
-- **Raised by:** `hir_builder::passes::native_symbol_collision`.
+- **Message:** `` `{func}` binds the C symbol `{symbol}`, which `{first}` already binds ``.
+- **Raised by:** `hir_builder/passes/native_symbol_collision.rs`.
+- **Held by:** `ffi/duplicate_native_symbol.axle`.
 
 ## Enums (E0001 factories)
 
 Enum declaration, construction and pattern diagnostics share the generic
-`E0001` code (named `SemanticError` factories in `error::msg::flow`). They
-fire in `hir_builder::type_def::enum_` (declaration), the variant-ctor
-lowering (`expr::dispatch::calls::path::free_function`), and pattern lowering /
-exhaustiveness (`expr::ctrl::match_expr`).
+`E0001` code (named `SemanticError` factories in `error/msg/flow.rs`). They
+fire in `hir_builder/type_def/enum_.rs` (declaration), the variant-ctor
+lowering (`hir_builder/expr/dispatch/calls/path/free_function.rs`), and pattern
+lowering and exhaustiveness (`hir_builder/expr/ctrl/match_expr/`).
 
 | Factory | Trigger |
 |---|---|
 | `enum_backing_not_integer` | `enum E : T` where `T` is not a signed integer |
 | `enum_discriminant_not_const` | a `= …` discriminant that isn't a constant integer fold |
 | `enum_discriminant_out_of_range` | a discriminant that doesn't fit the backing type |
-| `duplicate_enum_discriminant` | two variants resolve to the same tag |
+| `duplicate_enum_discriminant` | two variants resolve to the same tag (`` `{enum_name}::{variant}` reuses discriminant `{value}` ``) |
 | `enum_payload_unsupported` | a payload field other than a scalar or `string` (owning objects / arrays) |
 | `enum_ctor_arity` / `enum_ctor_arg_type` | wrong payload arg count / type at `E::V(…)` |
 | `variant_pattern_on_non_enum` | an `E::V` pattern against a non-enum scrutinee |
@@ -308,9 +585,11 @@ exhaustiveness (`expr::ctrl::match_expr`).
 
 ## Top-level constants (E0720)
 
-| Code | Trigger |
-|---|---|
-| E0720 | A top-level global (`const` / `let`) has no initialiser, or its initialiser is not a constant expression (a literal, optionally negated). A type clash between the annotation and the constant is **E0001**. |
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0720 | A top-level global (`const` / `let`) has no initialiser, or its initialiser is not a constant expression (a literal, optionally negated) | `Top-level global `{name}` must be initialised by a constant expression` | `hir_builder/passes/global_const_eval.rs`, `error/msg/globals.rs` | `globals/non_const_initializer.axle` |
+
+A type clash between the annotation and the constant is **E0001**.
 
 ## See also
 
@@ -321,3 +600,21 @@ exhaustiveness (`expr::ctrl::match_expr`).
 - [`concurrency.md`](concurrency.md) — Concurrency — dispatch, verbs, and async gates
 - [`simd.md`](simd.md) — SIMD — vector method dispatch and loop hints
 - [`internal-and-codegen.md`](internal-and-codegen.md) — Internal invariants and codegen errors
+
+## Limits / Uncabled
+
+Codes that are declared but cannot fire, or that are reserved.
+
+| Code | State | Why it cannot fire / where it would plug in |
+|---|---|---|
+| E0007 | reserved slot, no variant | the number is held so it is not reused; no pass emits it |
+| E0020 | never minted | a gap in the numbering, kept for symmetry with E0021; no emission site |
+| E0022 | retired variant | named "instantiate abstract class"; the `abstract` keyword is not in the language, so nothing emits it |
+| E0023 | retired variant | named "abstract method in a non-abstract class"; nothing emits it |
+| E0024 | retired variant | named "non-abstract class leaves an inherited abstract method unimplemented"; nothing emits it |
+| E0025 | retired variant | named "call statically resolves to an abstract method"; nothing emits it |
+| E0746 | retired variant | named "a class field declaring a default"; a class field's default is lowered in the constructor, so no error is raised |
+| E0768 | reserved | no variant carries it; the slot is held so it is not reused |
+
+The retired variants are still listed in the enum and the wire table so that a
+stable spelling exists for each number; no site in `crates/` raises them.

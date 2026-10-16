@@ -1,32 +1,66 @@
 # SIMD — vector method dispatch and loop hints
 
-The vector builtin dispatch errors and the `@vectorize` width gate.
+The vector builtin dispatch errors and the `@vectorize` width gate. Every code on
+this page is a sema-time rejection with a span at the surface call site. Codegen
+never sees a program that breaks one of these rules.
 
 ## Vectorize loop hint (E0292)
 
-| Code | Trigger |
-|---|---|
-| E0292 | `@vectorize(width: N)` requests a lane width the machine compiling the program cannot execute — `N` exceeds the host CPU's maximum lane count (the cap comes from the compiling machine, so `--target` does not move it). Raised by `vectorize_width_unsupported` in `error::msg::simd`; the hint suggests dropping the width or lowering it. |
+`@vectorize(width: N)` pins the lane width of a loop. A width the compiling machine
+cannot execute is refused, because the cap is the host's own lane count and not
+the `--target` flag's.
+
+| Code | Meaning | Factory | Emitted by | Sample |
+|---|---|---|---|---|
+| E0292 | `N` exceeds the host CPU's maximum lane count for the element width. The hint suggests dropping the width or lowering it. | `vectorize_width_unsupported(width, max)` | `error/msg/simd.rs`, raised by the loop-hint check; the cap comes from `SimdCapabilities` (`axle_common::target_features`) | none located |
+
+```text
+@vectorize(width: 64)        host CPU executes at most 8 f32 lanes
+     │
+     └──▶ E0292: `@vectorize(width: 64)` exceeds the lane count this machine can execute (max 8)
+```
 
 ## SIMD vector method dispatch (E0714-E0718)
 
-Sema-time rejections at the surface call site for vector builtins. See [`../../simd/builtins.md`](../../simd/builtins.md) §"Error codes" for the per-shape detail.
+Sema-time rejections at the surface call site for vector builtins. The per-shape
+detail is in [`../../simd/builtins.md`](../../simd/builtins.md).
 
-| Code | Trigger |
+| Code | Meaning | Factory | Example | Test |
+|---|---|---|---|---|
+| E0714 | Unknown method on a vector type, or the type-name spelling of an instance op | `vector_method_unknown(vec_type, method)` | `f32x8.frobnicate()`; `f64x4.sum(v)` (call it on the value: `v.sum()`) | `tests/core/simd.rs` (`simd_unknown_method_is_e0714`, `simd_static_instance_op_form_is_e0714`) |
+| E0715 | Wrong number of arguments for a vector builtin | not located | `a.fma(b)`, where `fma` takes two operands | `tests/core/simd.rs` (`simd_fma_arity_is_e0715`) |
+| E0716 | Argument shape or index out of contract: an operand of the wrong shape, a lane index outside `[0, lanes)` or not const, or a shuffle index outside `[0, 2·lanes)` | `validate_lane_index`, the shuffle check | `a.fma(b, 7)`; `v.lane(k)` with `k` out of range; `v.shuffle([…, 4, …])` on an `i32x4` | `tests/core/simd.rs` (`simd_shuffle_index_in_undef_half_is_e0716`) |
+| E0717 | Literal-list constructor with the wrong lane count | `vector_literal_lane_mismatch(vec_type, expected, got)` | `f64x4(1.0, 2.0)` | `tests/core/simd.rs` (`simd_literal_lane_mismatch_is_e0717`) |
+| E0718 | Lane-kind op on the wrong lane family: a float-only op (`fma`) on integer lanes, an integer-only op (`movemask`, `laneMin`, `mulHigh`, …) on float lanes, or `abs` on unsigned lanes | `vector_lane_op_requires_integer(vec_type, op)`, `vector_op_requires_integer` | `i32x4.fma(a, b, c)`; `f32x8.laneMin(a)` | none located |
+
+Retired:
+
+| Code | Meaning |
 |---|---|
-| E0714 | Unknown method on a vector type (`f32x8.frobnicate()`), or the type-name spelling of an instance op (`f32x8.sum(v)` — call it on the value, `v.sum()`) |
-| E0715 | Wrong number of arguments for a SIMD vector builtin (`a.fma(b)` — `fma` takes two operands) |
-| E0716 | Argument type doesn't match the SIMD builtin's expected signature (`a.fma(b, 7)`), or a lane index (`v[k]` / `v.lane(k)` / `v.withLane(k, x)`) is outside `[0, lanes)` or non-const, or a shuffle index array entry (`v.shuffle([...])`) is outside `[0, 2·lanes)` |
-| E0717 | Literal-list constructor lane count mismatch (`f32x8(1.0, 2.0)`) |
-| E0718 | Lane-kind op on the wrong lane family — a float-only op (`fma`) on integer lanes; an integer-only op (`movemask`, `convert`, `laneMin`, `mulHigh`, …) on float lanes; `abs` on unsigned lanes; `dotPairs` on lanes with no signed pair sum; promotes the codegen-side lane-type invariant to a sema-time diagnostic |
-| E0727 | Retired — `v.movemask()` above 32 lanes answers an `i64` |
+| E0727 | Retired. `v.movemask()` above 32 lanes answers an `i64` mask word (`VectorShape::mask_word_bits`), so there is no refusal to emit. |
+
+### Where a leak would be caught
+
+Codegen repeats the two rules that matter for memory and for lane kinds, so a
+synthesised HIR site that bypasses sema still gets a typed internal error rather
+than wrong IR:
+
+| Codegen check | Trips when |
+|---|---|
+| `VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA` (`lower_fma`) | an `fma` reaches codegen with an argument count other than three |
+| `SIMD_FMA_INTEGER_VECTOR` (`vector_builtins/fma.rs`) | an `fma` reaches codegen on an integer shape |
 
 ## See also
 
 - [`../catalogue.md`](../catalogue.md) — the master index of every code
-- [`types-and-members.md`](types-and-members.md) — Types, members, and declarations
-- [`ownership-and-bounds.md`](ownership-and-bounds.md) — Ownership, bounds, and iteration
-- [`unimplemented.md`](unimplemented.md) — Unimplemented language features and the unsafe gate
-- [`closures-and-arrays.md`](closures-and-arrays.md) — Closures, array spread, and join
-- [`concurrency.md`](concurrency.md) — Concurrency — dispatch, verbs, and async gates
 - [`internal-and-codegen.md`](internal-and-codegen.md) — Internal invariants and codegen errors
+- [`unimplemented.md`](unimplemented.md) — Unimplemented language features and the unsafe gate
+- [`../../simd/builtins.md`](../../simd/builtins.md) — the builtin table each code checks against
+- [`../../simd/target-features.md`](../../simd/target-features.md) — `SimdCapabilities`, the source of the E0292 cap
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| E0292 on a `--target` other than the host | Not checked against the target. The cap is the compiling machine's, by design. | A per-target lane cap read from the port, if a cross-target build must refuse widths the target lacks. |
+| E0716 lane-index refusal for a non-const index | Refused, but no `compile_fail` sample was located for it. | A sample under `tests/samples/compile_fail/` for `v.lane(k)` with `k` a variable. |

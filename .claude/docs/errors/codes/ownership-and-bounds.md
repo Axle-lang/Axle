@@ -2,81 +2,227 @@
 
 The ownership declaration prefixes, index bounds, the flow lattice that tracks consumption, the `own` / `Shared<T>` transitions, iteration protocol, and aliasing.
 
+Axle has no lifetime annotations. The compiler infers memory management from
+ownership declarations (`own`, `mut`, `borrowed`, `Shared<T>`) and from a flow
+analysis over every path through a function. The codes on this page refuse the
+programs that break that inference: a value consumed on one path and read on
+another, a field handed to a second owner while the first still releases it, a
+borrowed reference that outlives its call, an index the compiler can prove wrong,
+and a `for … of` over something it cannot iterate.
+
+The codes group by the mistake a user makes:
+
+- **Declaring ownership that does not match use** — E0281, E0283.
+- **Indexing past or below an array** — E0293, E0294.
+- **Consuming, freeing or borrowing a value twice or outside its owner** — E0501
+  to E0514, E0765.
+- **Sharing a task's handle or a receiver's field unsafely** — E0509, E0510.
+- **Iterating something that is not a range or an array** — E0517, E0518.
+
 ## Ownership declaration (E0281-E0283)
 
-| Code | Trigger |
-|---|---|
-| E0281 | `mut<T>` parameter declared but never mutated |
-| E0282 | *(reserved, never minted)* refcount op on non-`Shared<T>` operand — the variant exists in `error/code.rs` but no factory raises it |
-| E0283 | mutation through a read-only `self` receiver — a field write, or a call to a `mut self` / `own self` method, in a method declared `self` (not `mut self`). Declare the method `mut self` to write the receiver. Raised by `hir_checks::ownership::receiver_mut`; constructors / destructors carry an implicitly mutable receiver and are exempt |
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0281 | A `mut` parameter is never mutated | `` `mut` parameter '{name}' is never mutated; drop the `mut` qualifier `` | `hir_checks/ownership/mutate.rs`, `error/msg/ownership.rs` (`mut_param_never_mutated`) | `compile_fail/ownership/mut_param_never_mutated.axle` |
+| E0283 | A method declared with a read-only `self` writes through it, or calls a `mut self` / `own self` method on it | `Cannot mutate through a read-only `self` receiver in `{in_method}`` (write) and a call-form factory (`receiver_readonly_call`) | `hir_checks/ownership/receiver_mut.rs`, `error/msg/ownership.rs` | `compile_fail/oop/self_readonly_write.axle` |
 
-**Retired** : E0280 (`own<T>` consumed twice, counter-based) — superseded by the branch-aware flow walker E0501, which is the live spelling. The E0280 slot is not reused.
+**E0283 fix:** declare the method `mut self` to write the receiver. Constructors
+and destructors carry an implicitly mutable receiver and are exempt.
+
+```axle
+class Counter {
+    n : i32,
+    constructor() { self.n = 0; }
+
+    pub fn bump(self) : void {
+        self.n = self.n + 1;     // E0283: write through a read-only `self`
+    }
+}
+```
+
+**E0281 fix:** drop the `mut`. A parameter that is only read is a borrow.
+
+**Reserved:** E0282 (a refcount operation on a non-`Shared<T>` operand) has a
+variant in `error/code.rs` but no factory raises it; see
+[Limits / Uncabled](#limits--uncabled).
+
+**Retired:** E0280 (an `own<T>` consumed twice, counted without regard to
+paths). The branch-blind counter gave false positives, and the flow walker
+[E0501](#ownership-flow-lattice-e0501-e0514) replaced it. The slot is not reused.
 
 ## Bounds (E0293-E0294)
 
-| Code | Trigger |
-|---|---|
-| E0293 | Index proven out of bounds (literal index or static range overflow) |
-| E0294 | Index proven negative |
+Both codes are proven at compile time. The bounds pass
+(`hir_builder/bounds/mod.rs`, `check_index_access`) reads the index and the array
+length, and it refuses only when the index is provably wrong. An unprovable index
+is left to the run-time guard.
 
-**Not a slot** : E0295 — sema's `range_check` accepts silently when the bound cannot be proven, so no "unprovable index" diagnostic exists and `ErrorCode` has no variant for it. The number is left free for an opt-in strict-mode bounds check.
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0293 | The index is proven out of bounds: a literal index, or a static range that overflows the array length | `Index out of bounds: range [{lo}..{hi}[ exceeds array length {len}` | `error/msg/bounds.rs` (`index_out_of_bounds`) | `compile_fail/bounds/edge_index_past_end.axle`, `compile_fail/bounds/for_of_overflow_arith.axle` |
+| E0294 | The index is proven negative | `Array index is negative` | `error/msg/bounds.rs` | `compile_fail/bounds/index_negative.axle` |
+
+```axle
+fn main() : void {
+    let arr : i32[3] = [1, 2, 3];
+    let _ : i32 = arr[-1];     // E0294: a negative literal index
+}
+```
+
+**Not a slot:** E0295. When the bound cannot be proven, the range check accepts
+silently, so no "unprovable index" diagnostic exists. The number is left free for
+an opt-in strict-mode bounds check.
 
 ## Ownership flow lattice (E0501-E0514)
 
-| Code | Trigger |
-|---|---|
-| E0501 | `own<T>` consumed on more than one control-flow path (refines retired E0280 with branch-awareness). Also fires on a use after a **move into an owning collection**: a call argument bound to a parameter stamped `ContainerMove::Consumes` (a move-in owned `string` element of `HashMap.put` / `HashSet.add` / `ArrayList.add`, stamped by `instantiate::element_reclaim::insert_reclaim_and_mark_moves`) marks the binding `Consumed`, so a later read reports through the same `use_after_consume` factory. A co-owned `Shared<U>` element is never consumed — the caller keeps its reference. |
-| E0502 | A field's value handed to a new owner — a constructor argument it consumes (`new Wrapper(h.buf)`), a call argument, a store (`w.w = h.buf`) — while the object it was read out of still releases that field at teardown: two owners, one allocation, released twice. Unobservable from the read side — nothing re-reads the field, so no E0501 fires — the verdict is raised once per still-charged field where its object's binding is torn down — the end of the block that declared it, the end of a loop turn, a `return`, the end of the body — at the span of the transfer. The lattice keys the transfer on the **field chain** (`h.buf`; `p.l.buf` and `p.r.buf` are two places), not on the object under it, so `h` stays readable, its other fields stay usable, and a field refilled (`h.buf = malloc<i8>(8)`) is cleared. Guards: `tests/samples/compile_fail/ownership/field_handed_on_while_its_object_still_releases_it.axle` (rejected) `field_handed_on_inside_a_scoped_block.axle`, `field_handed_on_inside_a_loop_body.axle`, `field_handed_on_in_an_arm_that_returns.axle`, `field_handed_on_then_its_sibling_refilled.axle` (rejected, same folder), and `tests/samples/compile_pass/ownership/field_handed_on_then_refilled.axle`, `sibling_fields_handed_on_then_refilled.axle` (accepted, and run). An element step (`arr[i].buf`) or a chain deeper than four fields is not charged. |
-| E0504 | `own<T>` argument transferred from a binding the caller only borrowed (a `Consumes`-stamped container parameter triggers the same borrow guard), or an `own self` method called through a `Shared<T>` handle (`hir_builder::expr::dispatch::calls::shared_receiver`) |
-| E0505 | Conditional consume — one branch consumed, another reached past it, a later read merges them into `MaybeConsumed` |
-| E0506 | Use after free — read through a binding after `free(x)` dropped it |
-| E0508 | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` (or vice versa) on a binding |
-| E0511 | Local of a `Closeable`-implementing class went out of scope without a visible `close()` |
-| E0513 | A reference-typed `borrowed`/`mut` binding escapes its owner — *returned* from the function, *stored into a field*, *stored into an array element*, or *stored through a pointer* — or an owning field read out of one (`m.store`) is stored in one of those places, giving it a second owner. Second-class references: only `own`/`Shared<T>` may outlive the call. The receiver `self` is exempt (returning `self` for chaining is sound). See [`../../sema/checks/borrow-escape.md`](../../sema/checks/borrow-escape.md). |
-| E0514 | `free(p)` where `p` is a **parameter the callee only borrowed**. Raised by the flow walker's `Free` arm (`hir_checks/ownership/flow/walk/stmt.rs`), which reads the current function's parameter table for the one fact that makes a release legitimate: the binding was transferred. The failure it closes is asymmetric and worth stating — a borrowed buffer is still owned by the caller, whose teardown releases it too, so the callee's `free` does not leak, it **double-frees**, and the crash lands in the caller on a line that did nothing wrong. `own p : T[]` both grants the right and suppresses the caller's teardown, so the fix is one keyword. Guards: `tests/samples/compile_fail/memory/free_of_a_borrowed_parameter.axle` (rejected) and `tests/samples/compile_pass/memory/free_of_an_owned_parameter.axle` (accepted, and run — a double free would surface as a non-zero exit rather than a failed assertion). |
-| E0765 | A field of `self` handed to a new owner — an argument a callee or constructor consumes (`new Holder(self.store)` into `own s`), a store into another place (`other.f = self.store`), directly or through a local bound to the field (`let s = self.store;`) — while `self` keeps it: both release it. The flow lattice has no slot for `self`, so the transfer is refused by `hir_checks/ownership/receiver_move.rs` instead. Guards: `tests/samples/compile_fail/ownership/receiver_field_handed_to_own.axle`, `tests/samples/compile_fail/ownership/receiver_field_moved_through_a_local.axle`. |
+The flow walker (`hir_checks/ownership/flow/`) follows each binding through every
+control-flow path, with branches and loops, and records whether it is owned,
+borrowed, consumed or merged. Each code below is a state the walker reaches and
+refuses. The walker replaced a counter that could not see paths, so E0501 is
+the live spelling of the old "consumed twice" rule.
 
-**Reserved** : E0503, E0507 — lattice expansions gated on the loop-fixpoint refinement and on reachability; reserved slots with no `ErrorCode` variant and no factory that mints them. E0512 — the variant exists in `error::code::ErrorCode` but no factory mints it: `malloc<T>(n)` over a refcount- or destructor-bearing element type compiles safely. A refcount element gets its per-slot walk unconditionally; a destructor-bearing one gets it against the ownership evidence `ArrayElementCleanup::classify` requires, and abandons its elements without it. Both outcomes are safe, so no diagnostic is needed.
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0501 | An `own` value is consumed on more than one path, or read after an `own` argument consumed it earlier on this path. Also fires after a move into an owning collection | `Use of '{name}' after it was consumed by an `own` argument earlier on this path` | `error/msg/ownership.rs` (`use_after_consume`) | `compile_fail/ownership/double_consume_linear.axle`, `compile_fail/ownership/both_branches_consume.axle` |
+| E0502 | A field's value is handed to a new owner while the object it was read out of still releases that field at teardown | `` `{place}` is handed to a new owner here, and the object it was read out of still releases it at teardown `` | `error/msg/ownership.rs` (`field_transferred_while_owned`) | `compile_fail/ownership/field_handed_on_inside_a_loop_body.axle`, `compile_fail/ownership/field_handed_on_inside_a_scoped_block.axle`, `compile_fail/ownership/field_handed_on_in_an_arm_that_returns.axle`, `compile_fail/ownership/field_handed_on_then_its_sibling_refilled.axle`, `compile_fail/ownership/field_handed_on_while_its_object_still_releases_it.axle` |
+| E0504 | An `own` argument is transferred from a binding the caller only borrowed, or an `own self` method is called through a `Shared<T>` handle | `Cannot transfer ownership of '{name}' to an `own` parameter — the caller only borrowed it` | `error/msg/ownership.rs` (`own_from_borrow`), `hir_builder/expr/dispatch/calls/method/shared_receiver.rs` | `compile_fail/ownership/own_from_borrow.axle` |
+| E0505 | A conditional consume: one branch consumed the binding, another reached past it, and a later read merges them | `Use of '{name}' after a conditional consume — one branch consumed it, another did not` | `error/msg/ownership.rs` (`conditional_consume`) | `compile_fail/ownership/conditional_consume.axle` |
+| E0506 | A use after free: a read through a binding after `free(x)` dropped it | `Use of '{name}' after free — the binding was dropped earlier on this path` | `error/msg/ownership.rs` (`use_after_free`) | `compile_fail/use_after_free.axle` |
+| E0508 | A refcount imbalance: `__retain(x)` calls and `__release(x)` calls on one binding do not match | `Refcount imbalance on '{name}': {retains} `__retain` vs {releases} `__release`` | `error/msg/ownership.rs` (`refcount_imbalance`) | no compile-fail sample; the flow unit tests in `hir_checks/ownership/flow/mod.rs` |
+| E0511 | A local of a `Closeable`-implementing class goes out of scope with no visible `close()` | `Resource '{name}' implements `Closeable` but no `close()` call is visible on this path` | `hir_checks/ownership/closeable_check.rs` (`closeable_not_closed`) | `compile_fail/ownership/resource_local_not_released.axle` |
+| E0513 | A reference-typed `borrowed` or `mut` binding escapes its owner: returned, stored into a field, an array element or through a pointer. An owning field read out of a borrowed object and stored in one of those places is refused the same way | `Borrowed reference '{name}' may not escape its owner: it is {via} here, …`; `'{field}' is owned by a borrowed object, and it is {via} here` | `hir_checks/ownership/borrow_escape.rs` (`borrow_escapes_owner`, `owned_field_of_borrow_escapes`) | `compile_fail/ownership/borrow_escape_compound.axle`, `compile_fail/ownership/let_alias_of_borrow_returned.axle`, `compile_fail/oop/trait_typed_field.axle` |
+| E0514 | `free(p)` where `p` is a parameter the callee only borrowed | `Cannot free '{name}' — the parameter is borrowed, so the caller still owns the buffer and releases it too` | `hir_checks/ownership/flow/walk/stmt.rs` (`free_of_borrowed_param`) | `compile_fail/memory/free_of_a_borrowed_parameter.axle` (passing twin: `compile_pass/memory/free_of_an_owned_parameter.axle`) |
+| E0765 | A field of `self` is handed to a new owner while `self` keeps it | `` `{field}` is handed to a new owner here, and `self` still owns it `` | `hir_checks/ownership/receiver_move.rs` (`move_out_of_receiver`) | `compile_fail/ownership/receiver_field_handed_to_own.axle`, `compile_fail/ownership/receiver_field_moved_through_a_local.axle` |
+
+### Reading the common cases
+
+**E0501 and E0505.** A value that one `own` parameter consumes cannot be read
+again on that path. When one branch consumes it and another does not, a later
+read is refused (E0505), because the path that did not consume still owns it.
+Fix: move the read above the consuming call, or clone before passing it.
+
+**E0502.** Reading `h.buf` and handing it to a new owner (`new Wrapper(h.buf)`,
+`w.w = h.buf`) gives the buffer to two owners: the new one, and `h`, which still
+releases the field when it is torn down. The verdict is raised once per field, at
+the transfer, and only while the field is still charged to its object. A field
+refilled after the hand-off (`h.buf = malloc<i8>(8)`) is clear again.
+
+```axle
+class Holder {
+    pub(file) buf : i8[];
+    constructor(n : i64) { self.buf = malloc<i8>(n); }
+}
+
+class Wrapper {
+    pub(file) w : i8[];
+    constructor(b : i8[]) { self.w = b; }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder(8);
+    let w : Wrapper = new Wrapper(h.buf);   // E0502: h still releases buf
+    return 0;
+}
+```
+
+Fix: give the new owner a copy, or move the object rather than one of its fields.
+
+**E0504.** An `own` parameter takes the buffer over from the caller. A caller that
+only borrowed the buffer cannot give it away. Fix: pass the owner, or change the
+parameter to `borrowed`.
+
+**E0506 and E0508.** A binding read after `free` has no storage; a `__retain` with
+no matching `__release` leaks a count and a `__release` with no matching retain
+frees a live object. Both are refcount rules: match every retain with one release.
+
+**E0511.** A `Closeable` local that goes out of scope unclosed leaks its handle.
+Call `close()` before the binding leaves scope, or pass it to a function that
+closes it. A method named `close` on an unrelated class does not count.
+
+**E0513.** A `borrowed` or `mut` reference is valid only for the call that lent
+it. Storing it anywhere that outlives the call is the escape the check refuses.
+Only `own` values and `Shared<T>` may outlive the call. The receiver `self` is
+exempt, so returning `self` for chaining is accepted.
+
+**E0514.** A borrowed buffer is still owned by the caller, which releases it too.
+The callee's `free` would not leak it; it would double-free it, and the crash
+would land in the caller on a line that did nothing wrong. Fix: declare the
+parameter `own p : T[]`, which both grants the right and suppresses the caller's
+teardown.
+
+**E0765.** The flow walker has no slot for `self`, so a field of `self` handed to a
+new owner is refused by a separate check. `self` releases the field when it is
+destroyed, and so would the new owner. Fix: hand over a copy.
 
 ## `own ↔ Shared<T>` transitions (E0520-E0522, reserved)
 
 **Reserved — not minted.** No factory in `axle_sema::error::msg` allocates E0520, E0521, or E0522, and the `ErrorCode` enum has no such variants.
 
 `Shared::wrap(x)` and `Shared::try_unwrap(s)` are compiler-intrinsic dispatches (`hir_builder/expr/dispatch/calls/method.rs`):
-- An arity error on either reports through **E0006**
-- The borrow / consume state of the argument flows through the existing ownership-flow lattice (E0501 / E0504 / E0505) rather than a dedicated transition code
-
-The E0520-E0522 range stays reserved for dedicated transition diagnostics if those flow cases ever need their own codes.
+- An arity error on either reports through **E0006**.
+- The borrow or consume state of the argument flows through the existing ownership-flow lattice (E0501, E0504, E0505) rather than a dedicated transition code.
 
 | Reserved slot | Intended trigger (not implemented) |
 |---|---|
 | E0520 | `Shared::try_unwrap(s)` on a `Shared<T>` whose uniqueness cannot be proven at the call site |
-| E0521 | `Shared::wrap(x)` where `x` is borrowed — promoting a borrow into a refcounted owner |
-| E0522 | `Shared::wrap(x)` where `x` was consumed earlier on this path — double-consume |
+| E0521 | `Shared::wrap(x)` where `x` is borrowed: promoting a borrow into a refcounted owner |
+| E0522 | `Shared::wrap(x)` where `x` was consumed earlier on this path: a double consume |
+
+The transition shapes that are refused today, E0031, E0034 and E0039, are on the
+[types and members page](types-and-members.md#shared-allocation--construction-e0031-e0034-e0039).
 
 ## Concurrency (E0509-E0510)
 
-| Code | Trigger |
-|---|---|
-| E0509 | `spawn fn(&local, …)` — argument captures a caller-local address; the spawned task runs on its own stack and can outlive the caller's frame |
-| E0510 | Double consumption of the same `Future<T>` handle — a second `await f` or `f.timeout(ms)`; each handle is a one-shot consumable |
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0509 | A `spawn` argument captures the address of a caller-local. The spawned task runs on its own stack and can outlive the caller's frame | `` `spawn` argument borrows caller-local '{name}' — the spawned task runs on its own stack and can outlive this frame `` | `error/msg/concurrency.rs` (`spawn_borrows_caller_local`), `hir_builder/expr/dispatch/concurrency.rs` (`check_spawn_borrow_capture`) | `compile_fail/concurrency/spawn_of_a_struct_method_borrows_the_receiver_is_e0509.axle` |
+| E0510 | A `Future<T>` handle is consumed a second time. A handle is one-shot: a second `await f` or `f.timeout(ms)` | `'{name}' is consumed a second time — a `Future<T>` handle is one-shot` | `hir_checks/concurrency/double_await.rs` (`await_consumed_future`) | `compile_fail/concurrency/await_consumed_future.axle`, `compile_fail/concurrency/await_all_twice.axle`, `compile_fail/concurrency/double_await_after_a_draining_call.axle` |
+
+**E0509 fix:** pass the value, not its address, or join the task before the local
+goes out of scope. A method receiver is a caller-local too.
+
+**E0510 fix:** bind the result once, `let v = await f;`, and reuse `v`. The
+linear-use walker that enforces this also tracks a stored `Future<T[]>` joined
+by `Async::all`.
 
 ## Iteration (E0517-E0518)
 
-| Code | Trigger |
-|---|---|
-| E0517 | `for … of <expr>` iterable is neither a `Range<T>` nor an array. An array (`T[N]` / `T[]`) is desugared to the counted loop by `hir_builder::stmt::loops::for_of_array` and never reaches this check; a collection, a string, or a buffer held through a plain pointer does, because the iterator-protocol lowering for arbitrary iterables is not implemented |
-| E0518 | `for … of` over a `Range<T>` whose element type `T` is not an integer (e.g. a floating-point range `0.0..2.0`); the induction steps by 1 in an integer register, so a non-integer range element has no valid lowering |
+| Code | Meaning | Message | Emitted by | Held by sample |
+|---|---|---|---|---|
+| E0517 | A `for … of` iterable is neither a `Range<T>` nor an array | `` `for … of <expr>` iterates a range or an array, and `{found}` is neither `` | `hir_checks/flow/range_check.rs` (`for_of_non_range_iterable`) | `compile_fail/loops/for_of_collection.axle`, `compile_fail/loops/for_of_non_iterable.axle`, `compile_fail/loops/for_of_int_iterable.axle` |
+| E0518 | A `for … of` over a `Range<T>` whose element type is not an integer, such as `0.0..2.0` | `` `for … of` over a range requires an integer element type, got `{found}` `` | `hir_checks/flow/range_check.rs` (`for_of_range_must_be_integer`) | `compile_fail/loops/s08_for_of_float_range.axle` |
+
+An array (`T[N]` or `T[]`) is desugared to a counted loop by
+`hir_builder/stmt/loops.rs` (`for_of_array`) and never reaches this check. A
+collection, a string, or a buffer held through a plain pointer does, because
+the iterator-protocol lowering for arbitrary iterables is not implemented.
+
+**E0518 detail:** the loop induction steps by 1 in an integer register, so a
+non-integer range element has no valid lowering. Fix: iterate an integer range,
+and compute the floating-point values from the induction variable.
 
 ## Aliasing (E0526, reserved)
 
-**Reserved — not minted.** The `ErrorCode` enum has no E0526 variant and no factory allocates it. The dynamic-array alias case is handled conservatively by the cleanup pass rather than by rejecting the program, and the conservatism has two halves.
+**Reserved — not minted.** The `ErrorCode` enum has no E0526 variant and no factory allocates it. The dynamic-array alias case is handled conservatively by the cleanup pass rather than by rejecting the program.
 
-For the **buffer**, `hir_passes::drop_insertion` deduplicates aliases through the kernel release ledger and emits a single cleanup per underlying backing.
+For the **buffer**, `hir_passes/memory/drop_insertion/` deduplicates aliases through the kernel release record and emits a single cleanup per underlying backing.
 
-For the **elements**, no claim can be filed at all — a slot's pointer is a runtime value — so `drop_insertion::elem_ownership` proves the buffer is the objects' only route before the per-slot release walk is emitted, and withholds the walk otherwise. `dst[0] = src[0]` therefore leaks both objects instead of freeing each twice. The gate lives in `ArrayElementCleanup::classify`, which cannot name a `DtorThenFree` or a `FreeString` without the evidence, so the unsafe emission is unreachable rather than merely unlikely.
+For the **elements**, no claim can be filed at all, because a slot's pointer is a runtime value. `drop_insertion` proves the buffer is the objects' only route before the per-slot release walk is emitted, and withholds the walk otherwise. `dst[0] = src[0]` therefore leaks both objects instead of freeing each twice. The gate is `ArrayElementCleanup::classify` (`axle_hir/src/stmt/element_cleanup.rs`), which cannot name a `DtorThenFree` or a `FreeString` without the evidence, so the unsafe emission is unreachable rather than merely unlikely.
 
 The slot stays reserved for a dedicated diagnostic if an unresolvable alias origin ever needs to be surfaced as an error rather than absorbed.
+
+## Limits / Uncabled
+
+| Code | State | Why it cannot fire / where it would plug in |
+|---|---|---|
+| E0280 | retired; the slot is not reused | the counter-based check gave false positives on branches; E0501 is the flow-sensitive replacement |
+| E0282 | reserved; variant in `error/code.rs`, no factory | a refcount operation on a non-`Shared<T>` operand is not reached by any lowering; a factory in `error/msg/ownership.rs` would plug in if one were |
+| E0295 | not a slot | a bound that cannot be proven is accepted silently; a strict-mode bounds check would be the plug-in point |
+| E0503 | reserved, no rule | the code carries no rule; the live set is E0501, E0502, E0504, E0505, E0506, E0508 |
+| E0507 | reserved, no rule | an unreachable-`free` rule that needs a reachability analysis the flow walk does not perform |
+| E0512 | variant in `error/code.rs`, no factory | a `malloc<T>(n)` over a refcount- or destructor-bearing element compiles safely: the cleanup pass emits the per-element walk through `HirStmtKind::FreeArray`, so no diagnostic is needed |
+| E0520, E0521, E0522 | reserved, no variant | intended for dedicated `Shared::try_unwrap` and `Shared::wrap` transition diagnostics; the flow lattice refuses the same shapes under E0501, E0504 and E0505 |
+| E0526 | reserved, no variant | an unresolvable alias origin is absorbed by the cleanup pass; a dedicated diagnostic would plug in at `drop_insertion::elem_ownership` |
 
 ## See also
 
