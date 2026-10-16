@@ -243,8 +243,9 @@ mod tests {
     use axle_common::IntBits;
 
     use axle_codegen_kernel::annotate::{AllocFnKind, AllocSizePlan};
-    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::calls::{CallArgs, FnParams};
     use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::machine;
 
     use super::*;
     use crate::hir_codegen::optimization::attrs::runtime_attrs::catalogue::STUB;
@@ -526,9 +527,8 @@ mod tests {
         assert!(!entry(sym::REFCOUNT_DECREMENT).nofree);
         assert!(!entry(sym::ARENA_RESET).nofree);
         assert!(!entry(sym::ARENA_RESET_TO_MARK).nofree);
-        // The mark only reads the allocator's counters.
+        // The mark only reads the allocator's counters, so it keeps `nofree`.
         assert!(entry(sym::ARENA_MARK).nofree);
-        // …while the non-freeing ones keep it.
         assert!(entry(sym::REFCOUNT_INCREMENT).nofree);
         assert!(entry(sym::MUTEX_UNLOCK).nofree);
     }
@@ -662,7 +662,6 @@ mod tests {
     fn lock_not_willreturn_exit_noreturn() {
         assert!(!entry(sym::MUTEX_LOCK).willreturn, "lock can block forever");
         assert!(never_returns(sym::EXIT));
-        // None of these synchronising / blocking helpers claim nosync.
         assert!(!entry(sym::MUTEX_LOCK).nosync);
         assert!(!entry(sym::REFCOUNT_INCREMENT).nosync);
     }
@@ -732,17 +731,11 @@ mod tests {
         let ro = MemoryEffect::ReadOnly;
         let inacc = MemoryEffect::InaccessibleMemRead;
         let readnone = MemoryEffect::None;
-        // The two summaries the allocator / release families carry. `alloc`
-        // is LLVM's own shape for a malloc-like callee: the storage it hands
-        // out is memory no caller could name before the call. `argpriv` adds
-        // the pointer arguments a release or an out-parameter writer touches.
         let alloc = MemoryEffect::InaccessibleMem;
         let argpriv = MemoryEffect::ArgAndInaccessibleMem;
-        // The same LLVM summary read as a claim about state rather than about
-        // storage: runtime-private memory, written as well as read, and no
-        // block handed out. `__axle_now` carries it so two clock reads cannot
-        // fold into one, the task-table peeks so a loop polling one cannot
-        // lift it out.
+        // The same summary read as a claim about state: runtime-private memory,
+        // written as well as read, with no block handed out (`__axle_now`, the
+        // task peeks).
         let inacc_rw = MemoryEffect::InaccessibleMem;
         let unbounded = MemoryEffect::Unknown;
 
@@ -1593,9 +1586,6 @@ mod tests {
         assert_eq!(AllocFnKind::FRESH_ZEROED.spelling(), "alloc,zeroed");
         assert_eq!(names::ALLOC_FAMILY_MALLOC, "malloc");
         assert_eq!(names::ALLOC_FAMILY_AXLE_HUGE, "axle_huge");
-        // `ALLOC_FAMILY_AXLE_SHARED` is intentionally NOT asserted: no
-        // allocator carries the `axle_shared` family anymore (the offset-return
-        // fix), so the constant is dead and slated for removal.
         assert_eq!(names::ALLOC_FAMILY_AXLE_ARENA, "axle_arena");
         assert_eq!(names::ALLOC_FAMILY_AXLE_FRAME, "axle_frame");
         // Every catalogued allockind is one of the two known spellings.
@@ -1757,18 +1747,15 @@ mod tests {
     fn every_row_states_a_memory_verdict_and_every_refusal_is_named() {
         // Deliberately unbounded, grouped by the argument that makes it so.
         let unbounded = [
-            // Synchronisation edges: bounding the locations would let a plain
-            // store sink past a release the program relies on publishing.
+            // Synchronisation edges.
             sym::REFCOUNT_INCREMENT,
             sym::REFCOUNT_DECREMENT,
             sym::MUTEX_LOCK,
             sym::MUTEX_UNLOCK,
-            // Hands a task to a peer carrier that may run it before the call
-            // returns — the same publication edge, crossed by a launch.
+            // The same publication edge, crossed by a launch.
             sym::TASK_SPAWN,
             sym::TASK_SPAWN_RELEASING,
-            // Drives user code — a resumed coroutine, a joined thread, a
-            // registered destructor — so it reaches whatever that code reaches.
+            // Drives user code.
             sym::CORO_AWAIT,
             sym::AWAIT,
             sym::CORO_WAIT_FOR,
@@ -1779,8 +1766,7 @@ mod tests {
             sym::JOIN_RESULTS,
             sym::JOIN_FINISH,
             sym::ARENA_RUN_FINALIZERS_TO,
-            // Cold: ends the program or leaves the frame, with no hot code
-            // around it for a summary to buy anything.
+            // Cold.
             sym::THROW,
             sym::NATIVE_THROW,
             sym::PANIC_MSG,
@@ -1809,7 +1795,6 @@ mod tests {
     /// the shape of each family.
     #[test]
     fn bounded_summaries_partition_exactly() {
-        // Pure reads of memory the caller can name.
         let read_only = [
             sym::HAS_EXCEPTION,
             sym::CURRENT_EXCEPTION_CLASS_ID,
@@ -1817,10 +1802,7 @@ mod tests {
             sym::STRING_BYTE_AT,
             sym::STRING_CHAR_COUNT_PREFIX,
         ];
-        // Takes no pointer, reports on allocator- or runtime-private state.
         let inaccessible_read = [sym::ARENA_MARK, sym::ARENA_FINALIZERS_LEN];
-        // Hands out (or takes back) storage the caller could not name before
-        // the call — LLVM's own summary for a malloc-shaped callee.
         let allocator = [
             sym::MALLOC,
             sym::CALLOC,
@@ -1833,21 +1815,12 @@ mod tests {
             sym::ARENA_PUSH_FINALIZER,
             sym::TAKE_EXCEPTION,
         ];
-        // Same summary, different claim: runtime-private state read AND
-        // written, with no storage handed out. The write is what stops two
-        // reads of the monotonic clock folding into one, a loop polling a
-        // task-table peek from lifting it out — that state moves under another
-        // thread's hand — and a lazily-probed cache from being read as a
-        // constant with no memory behind it at all.
         let inaccessible_readwrite = [
             sym::NOW,
             sym::CORO_IS_DONE,
             sym::TASK_IS_ALIVE,
             host_sym::LLC_BYTES,
         ];
-        // Reaches its pointer arguments and private bookkeeping, and no
-        // caller global: releases, the arena's out-parameter writers, the
-        // registrar, and the string producers.
         let arg_and_private = [
             sym::FREE,
             sym::HUGE_FREE,
@@ -1867,7 +1840,6 @@ mod tests {
             stdlib_text::STRING_REPEAT_MANGLED,
             stdlib_text::TXT_FORMAT_DECIMAL_MANGLED,
         ];
-        // Reads and writes nothing at all.
         let none = [sym::SDIV_MAGIC];
 
         for (name, set) in CATALOG {
@@ -1920,14 +1892,13 @@ mod tests {
                 .find(|d| d.llvm_symbol == symbol)
                 .unwrap_or_else(|| panic!("{symbol} missing from RUNTIME_FUNCTIONS"))
         };
-        // Both catalogued allocators return a pointer from a single i64 size.
         for s in &[sym::MALLOC, sym::SHARED_ALLOC] {
             let d = def(s);
             assert_eq!(d.ret, ReturnTy::Ptr, "{s} returns a pointer");
             assert_eq!(d.params.len(), 1, "{s} takes one size argument");
         }
         // `SHARED_ALLOC` keeps its `(i64) -> ptr` runtime signature even though
-        // it now carries no `allocsize` (the payload-offset return is why).
+        // it carries no `allocsize` (the payload-offset return is why).
         assert!(
             entry(sym::SHARED_ALLOC).allocsize.is_none(),
             "shared alloc carries no allocsize despite its (i64)->ptr shape"
@@ -2227,7 +2198,6 @@ mod tests {
         let ctx = Context::new();
         let module = ctx.open_module("t");
         let ptr = ctx.types().pointer();
-        // Native producer → columns stamped.
         let rep = module.declare_function(
             stdlib_text::STRING_REPEAT_MANGLED,
             FnParams::new().and(ptr).fn_type(ptr),
@@ -2239,7 +2209,6 @@ mod tests {
             rep.text().contains("noalias"),
             "native producer earns its noalias return"
         );
-        // Codegen-emitted producer → gate is a no-op (applied via `apply`).
         let cat = module.declare_function(
             stdlib_text::STRING_CONCAT_MANGLED,
             FnParams::new().and(ptr).fn_type(ptr),
@@ -2250,6 +2219,86 @@ mod tests {
         assert!(
             !cat.text().contains("noalias"),
             "concat is codegen-emitted — the native gate must skip it"
+        );
+    }
+
+    // ──────────────── what `-O2` makes of the allocator model ────────────────
+
+    /// `fn dead(n : i64) { allocator(n); }` with `allocator` declared and
+    /// attributed through [`apply`], run through LLVM's `default<O2>`. Returns
+    /// the optimised module's IR.
+    fn optimised_dead_allocation(allocator: &str) -> String {
+        let ctx = Context::new();
+        let module = ctx.open_module("dead");
+        let i64_ty = ctx.types().int(IntBits::B64);
+        let allocator_fn = module.declare_function(
+            allocator,
+            FnParams::new().and(i64_ty).fn_type(ctx.types().pointer()),
+            None,
+        );
+        apply(ctx.types(), allocator, allocator_fn)
+            .expect("the row must apply to the signature it is declared with");
+        let dead = module.declare_function(
+            "dead",
+            FnParams::new().and(i64_ty).fn_type_void(ctx.types()),
+            None,
+        );
+        let builder = ctx.open_builder();
+        let ir = builder.ir();
+        ir.position(ir.append_in(dead, "entry"));
+        let size = dead
+            .param(0)
+            .and_then(|v| v.as_int())
+            .expect("dead takes an i64 size");
+        ir.call(allocator_fn, &CallArgs::new().and(size), "block")
+            .expect("the allocation call");
+        ir.ret(None).expect("a void return");
+        module
+            .verify()
+            .expect("the dead-allocation fixture verifies");
+
+        let host = machine::build_machine(
+            machine::host_triple(),
+            "generic",
+            "",
+            machine::OptLevel::None,
+            machine::DEFAULT_RELOC,
+        )
+        .expect("the host triple must yield a machine");
+        machine::run_pipeline(&module, &host, machine::PassPipeline::plain("default<O2>"))
+            .expect("the O2 pipeline runs");
+        module.ir_text()
+    }
+
+    /// An allocation whose block nothing reads is deleted at `-O2`, which is the
+    /// consequence of marking the row with LLVM's integer `allockind`. Under the
+    /// inert string spelling the call stayed: LLVM never consulted it. The huge
+    /// tier is the probe because LLVM's library-function table knows `malloc` by
+    /// name and would delete that call whatever the row said.
+    #[test]
+    fn test_an_unused_huge_allocation_is_deleted_at_o2() {
+        let ir = optimised_dead_allocation(sym::HUGE_ALLOC);
+        let body: String = ir
+            .lines()
+            .skip_while(|line| !(line.starts_with("define") && line.contains("@dead(")))
+            .take_while(|line| !line.starts_with('}'))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            !body.contains(&format!("@{}(", sym::HUGE_ALLOC)),
+            "an unused allocation must be deleted; got:\n{ir}"
+        );
+    }
+
+    /// The contrast: a freeing-capable helper with no allocator model keeps its
+    /// call even when the result is unused, so the deletion above comes from the
+    /// `allockind` marking and not from the probe.
+    #[test]
+    fn test_an_unused_call_without_the_allocator_model_is_kept_at_o2() {
+        let ir = optimised_dead_allocation(sym::SHARED_ALLOC);
+        assert!(
+            ir.contains(&format!("@{}(", sym::SHARED_ALLOC)),
+            "a call with no allocator model must survive; got:\n{ir}"
         );
     }
 }

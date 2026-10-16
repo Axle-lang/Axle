@@ -17,9 +17,8 @@
 
 // ── Function-position STRING attributes ──────────────────────────────────────
 //
-// Allocator-aware functions (malloc, calloc, axle_*_alloc, …) pair
-// `allockind` with `alloc-family`; LLVM consults the family only once the
-// integer `allockind` marks the function as an allocator.
+// LLVM consults the family only once the integer `allockind` marks the
+// function as an allocator.
 pub const FN_ALLOC_FAMILY: &str = "alloc-family";
 
 /// `alloc-family` tags — groups allocators that participate in the
