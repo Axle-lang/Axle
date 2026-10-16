@@ -46,16 +46,66 @@ transcription en codegen — est CONV-001, pas une règle de ce fichier.
 **Protocole de mesure**, quand une entrée en réclame une : `axle bench
 --min-seconds 15 --warmup 15`, à `-O1` et `-O3`, en alternant l'ordre des deux
 variantes à chaque passe et en validant le harnais sur une paire **identique**
-d'abord — il doit répondre « bruit ». Écart observé entre passes : ±20 %.
+d'abord — il doit répondre « bruit ». L'écart entre passes peut être large : le harnais doit être validé avant toute conclusion.
+
+---
+
+## Index
+
+Une ligne par entrée. `statut` : *ouvert* = le fait n'est pas établi ;
+*partiel* = une part est établie (la garde nomme la preuve), le reste est listé
+dans l'entrée ; *bloqué* = le prérequis est dans une autre entrée ou une autre
+couche. Les numéros sont stables (`README.md`).
+
+| n | fait manquant | coût | statut |
+|---|---|---|---|
+| 1.1 | Miroir `ctrl` et store indexé par la sonde masquée | 🔴 | partiel (lecture établie) |
+| 1.2 | Intervalle des éléments d'un tableau modifiable | 🟡 | partiel (tables scellées) |
+| 1.3 | Émettre la non-négativité déjà prouvée | 🔴 | ouvert |
+| 1.4 | Garde de boucle et inductions `while` | 🟡 | partiel (`for-of` établi) |
+| 1.5 | Accumulateur saturant | 🔴 | ouvert |
+| 1.6 | Plafond d'un paramètre de méthode de classe | 🟡 | ouvert |
+| 1.7 | Croissance calculée dans le helper | 🟡 | ouvert |
+| 1.8 | Terme d'interface pour un champ du receveur | 🟡 | bloqué (§1.12) |
+| 1.9 | numéro retiré | — | — |
+| 1.10 | Queue courte : `trip_count` sans intervalle de borne | 🟢 | ouvert |
+| 1.11 | Preuve de largeur sur les tailles de conteneur | 🟢 | partiel (`narrowing_fit` émis) |
+| 1.12 | Trois pièces interprocédurales | 🟡 | ouvert, non attaqué |
+| 1.13 | Postcondition d'un prédicat de fenêtre | 🟡 | bloqué (§1.12) |
+| 2.1 | Réduction masquée non vectorisée | 🔴 | bloqué (§1.5) |
+| 2.2 | numéro retiré (cache-miss : `decide.rs` et `RANDOM_ACCESS_UNROLL_FACTOR` établis) | — | — |
+| 2.3 | Plafond d'unroll externe | 🟢 | ouvert |
+| 2.4 | Fusion de boucles : absence de dépendance | 🟡 | ouvert |
+| 2.5 | Quantiseur : transposition en registres | 🟡 | bloqué (forme des données) |
+| 2.6 | numéro retiré | — | — |
+| 2.7 | Le vectoriseur choisit la mauvaise boucle du nid | 🔴 | ouvert |
+| 3.1 | numéro retiré | — | — |
+| 3.2 | numéro retiré | — | — |
+| 3.3 | numéro retiré | — | — |
+| 3.4 | Chemin froid d'un `catch` et enregistrement des classes | 🟢 | partiel |
+| 4 | Longueur d'une chaîne comme fait porté par sema | 🟡 | ouvert |
+| 5.1 | TBAA / `noalias` pour tableaux parallèles | 🟡 | partiel (arbre struct-path établi) |
+| 5.2 | Alignement promis par l'allocateur | 🟡 | ouvert |
+| 5.3 | `noalias` au site d'une allocation non échappée | 🟡 | partiel (retour `noalias` établi) |
+| 5.4 | Les deux gardes de `malloc` | 🟡 | bloqué (§1.6) |
+| 5.5 | Garde de nullité au teardown | 🟢 | ouvert |
+| 5.6 | Ce qui ne concerne que le build debug | 🟢 | hors fait manquant |
+| 5.7 | Fast-math en opt-in | 🟡 | ouvert |
+| 5.8 | Tableau statique temporaire copié à chaque site d'appel | 🟢 | ouvert |
+| 6 | Backend et éditeur de liens | 🟢 | ouvert, table |
+| 7 | Bloqué sur un prérequis absent | — | bloqué, table |
+| 8 | Explicitement refusés | — | refusé, table |
+| 9 | Ce que les benchs ne doivent pas faire | — | garde-fou |
 
 ---
 
 ## 1. Le domaine de valeurs et de relations — la clé maîtresse
 
-Douze entrées, un seul manque : l'analyse d'intervalles et le domaine
-relationnel ne portent pas jusqu'aux endroits qui en auraient besoin. C'est de
-loin le plus gros bloc du catalogue, et la plupart des autres sections en
-dépendent.
+Le fait commun : l'analyse d'intervalles (`range`) et le domaine relationnel ne
+portent pas jusqu'aux sites qui en auraient besoin, ou ne le font que pour une
+partie des cas. Les entrées 1.2 et 1.11 sont partiellement établies ; 1.1 l'est
+pour la lecture. C'est le plus gros bloc du catalogue, et la plupart des autres
+sections en dépendent.
 
 ### 1.1 — Le probing masqué : le miroir `ctrl` et la moitié « put »
 
@@ -88,13 +138,21 @@ pour les **loads**, ce qui élide les checks dérivés et permet un `!range` sur
 load.
 
 **Benchs** : `nucleotides` — `seq` n'est écrit que masqué `& 3`, donc
-`seq[i] ∈ [0,3]`, donc `k = Σ seq[i]·cᵢ < 4^L = count.len` (5 checks) ;
+`seq[i] ∈ [0,3]`, donc `k = Σ seq[i]·cᵢ < 4^L = count.len` (les checks dérivés) ;
 `simd_sort` — `counts[key]` où `key = trunc(buf[i]) ∈ [0,2^20)` via FMA borné.
 
-**Fait manquant** : l'intervalle d'élément, sous deux conditions de soundness
-(aucun alias qui s'échappe, aucune écriture partielle).
-**Où** : `hir_analyses/bounds/range` étendu aux éléments, plus `!range` sur les loads
-(l'annotation est valide sur un `load`, contrairement à un `srem`).
+**Établi pour les tables scellées** : `Interval::cell_contents` joint les valeurs
+stockées et l'initialiseur, et `hir_analyses/bounds/range/sealed_tables/` porte
+le résultat (test `test_element_ranges_element_literal_is_the_join_of_its_elements`).
+
+**Fait manquant (résidu)** : l'intervalle d'élément d'un tableau *modifiable*,
+sous deux conditions de soundness (aucun alias qui s'échappe, aucune écriture
+partielle), et son émission en `!range` sur les loads : aujourd'hui le seul
+`!range` d'élément est celui des `bool` et `char`
+(`optimization/metadata/range_md.rs`, `attach_for_hir_load`).
+**Où** : `hir_analyses/bounds/range/sealed_tables/` étendu aux tableaux non scellés.
+> **À reconfirmer :** la portée exacte de `sealed_tables` (quels tableaux il couvre
+> aujourd'hui) avant d'écrire la passe.
 
 ### 1.3 — Émettre la non-négativité déjà prouvée
 
@@ -102,9 +160,9 @@ load.
 (`sar 63; shr 63; add`) parce que le magic est **signé** : LLVM ne prouve pas
 `seed ≥ 0`.
 
-**Benchs** : `hashset` (`%2147483647`, `%800000`, ~3 instructions × 2 mods × 3
-boucles × 2 M), `hashmap`, `arraylist` (plus une branche negative-index morte et
-un `?? 0` cmov redondant), `strmap`.
+**Benchs** : `hashset` (`%2147483647`, `%800000`, le modulo sur un flux LCG),
+`hashmap`, `arraylist` (plus une branche negative-index morte et un `?? 0` cmov
+redondant), `strmap`.
 
 **Fait manquant** : rien à prouver — `range` prouve **déjà** `seed ≥ 0` (le
 clamp 0-seuil du fixpoint). Seule l'**émission** manque : stamper `!range` sur
@@ -112,13 +170,15 @@ les valeurs prouvées non-négatives, et InstCombine choisit le magic non signé
 C'est l'entrée la plus tractable de la section : la preuve existe, il manque le
 canal.
 
-Le canal est plus étroit que « les valeurs » : sur un programme entier de compression d'image, le
-`!range` **est** stampé et il ne survit nulle part — zéro occurrence dans l'IR
-final. Quatre sites de lecture d'un `bool` / `char` le méritent et **un seul
-l'obtient** (`p36_bool_array`) ; l'unique producteur est `mem/index/read.rs`, donc
-tout autre chemin de lecture d'une valeur dont le domaine est `[0,1]` ou
-`[0,255]` ne l'atteint pas. La longueur d'en-tête porte son `!range [0, i64::MAX)`
-(`array_length_range_ir`) ; ce sont les valeurs, pas la longueur, qui restent.
+Le canal est plus étroit que « les valeurs ». Sur un programme de compression
+d'image, le `!range` est stampé et ne survit pas jusqu'à l'IR final ; les lectures
+d'un `bool` / `char` ne l'obtiennent que sur une partie des chemins. La longueur
+d'en-tête porte déjà son `!range` (`array_length_range_ir`) ; ce sont les valeurs
+qui restent.
+> **À reconfirmer :** l'entrée supposait un unique producteur (`mem/index/read.rs`).
+> `optimization/metadata/range_md.rs::attach_for_hir_load` est désormais le point
+> de dispatch unique pour `Bool` et `Char` ; vérifier quels chemins de lecture
+> l'appellent avant de conclure où le canal se perd.
 
 ### 1.4 — Guard-narrowing et inductions `while`
 
@@ -126,12 +186,28 @@ Une garde de boucle `i < N` borne `i` par le haut ; une induction
 `j = i*i; j += i` (init non constante, réassignée dans un `while`) est
 prouvablement dans `[i*i, N)`.
 
-**Benchs** : `euler10` `sieve[j]` — la boucle la plus chaude, et le check y est
+**Fait manquant** : (a) la condition d'un `while` borne l'induction, (b) les
+inductions à init non constante ou réassignées dans un `while`. Le premier
+volet est établi pour `for-of` : le graphe relationnel pose `lo <= v < hi` sur
+la garde vraie de l'en-tête (`hir_analyses/bounds/relational/graph/cfg/stmt.rs`,
+`range_guard`, test `test_cfg_forof_range_seeds_the_induction_bounds`).
+
+**Où** : `hir_analyses/bounds/relational/graph/cfg/stmt.rs` (écriture de la
+garde) et `hir_analyses/bounds/range` (intervalle de l'induction).
+> **À reconfirmer :** que la garde d'un `while` ne soit pas déjà consommée par
+> le même chemin `assume` ; le test ci-dessus ne couvre que `for-of`.
+
+**Ce qui bloque** : l'induction à init non constante n'a pas d'intervalle
+d'entrée, et le `while` n'a pas de forme d'en-tête reconnue par `range_guard`.
+
+**Bench / repro** : `euler10` `sieve[j]` — la boucle la plus chaude, et le check y est
 **redondant avec la garde `j < N` elle-même** ; `arraylist` (LCG) ; `simd_sort`
 (`while (i < N)`).
-**Fait manquant** : (a) la condition de boucle borne l'induction, (b) les
-inductions à init non constante ou réassignées dans un `while`.
-**Où** : `hir_analyses/bounds/range`.
+**Garde** : à écrire — un sample `compile_pass` où le check de `sieve[j]`
+disparaît sous `-O1`, et un contre-exemple où l'induction n'est pas bornée et le
+check reste.
+**Coût** : 🟡.
+**Dépendances** : aucune.
 
 ### 1.5 — L'accumulateur saturant
 
@@ -145,16 +221,34 @@ cost model de LLVM refuse alors de vectoriser.
 
 **Fait manquant** : prouver `acc + max_x < 2e9`, tenir l'accumulateur en `i64`
 dans la boucle et clamper une seule fois en sortie.
-**Débloque** : §2.1 (la réduction vectorielle), qui est le plus gros gain isolé
+**Où** : la preuve de borne vient de `hir_analyses/bounds/range` ; le
+réemballage est un transform sema, `hir_passes/loops/auto_vectorize/reduce.rs`
+(`analyze_reduction`) qui ne reconnaît aujourd'hui que l'accumulateur nu.
+**Ce qui bloque** : aucun intervalle n'est établi sur la somme portée par la
+boucle, et la forme avec clamp conditionnel est refusée comme corps non
+réduction.
+**Bench / repro** : la forme du corps ci-dessus (`acc += x` suivi d'un clamp).
+**Garde** : à écrire — un test de `reduce.rs` qui voit la réduction vectorisée
+sous la forme clampée, et qui échoue sans la preuve.
+**Coût** : 🔴.
+**Dépendances** : débloque §2.1 (la réduction vectorielle), le plus gros gain isolé
 du catalogue.
 
 ### 1.6 — Le plafond d'un paramètre de méthode de classe
 
 `arr.size.ovf` a tout son mécanisme — `nonneg_values` porte l'intervalle,
-`read::program::proven_count_ceiling` le lit, `mem/array_size.rs` émet le
-produit nu — et il lui manque un plafond sur les comptes réels. Le `newCap` de
-`__rehashInto` / `__growTo` est un **paramètre**, et `nonneg_params` ne sème pas
-les méthodes de classe.
+`read::program::proven_count_ceiling` le lit (`hir_codegen/read/program.rs`),
+`mem/array_size.rs` émet le produit nu — et il lui manque un plafond sur les
+comptes réels. Le `newCap` de `__rehashInto` / `__growTo` est un **paramètre**,
+et `nonneg_params` ne sème pas les méthodes de classe.
+
+**Fait manquant** : un plafond fini, prouvé, sur le paramètre `newCap` d'une
+méthode de classe, pour que le produit `newCap × sizeof(elem) + header` tienne.
+
+**Où** : l'écriture est `hir_analyses/bounds/range` (sème `nonneg_params`) ; la
+lecture est `read/program.rs::proven_count_ceiling`, déjà en place.
+> **À reconfirmer :** le point exact où `nonneg_params` est semé, et qu'il
+> n'exclut que les méthodes de classe.
 
 Le skip `carried_body` de `range` a été soupçonné puis **mesuré inerte** : levé,
 il ne change pas d'un caractère l'IR `-O0` de `hashmap_mixed`,
@@ -165,27 +259,43 @@ convertible en `u64`, `hi × sizeof(elem) + header` en arithmétique vérifiée 
 **le même** `elem_size` que la requête, et plancher et plafond issus du **même**
 intervalle convergé. Un plafond sans plancher retire les deux filets d'un coup.
 
+**Ce qui bloque** : les méthodes de classe ne reçoivent pas de semis de
+paramètre non négatif, donc le plafond n'a rien à lire.
+**Bench / repro** : `hashmap_mixed`, `hashset_intensive`, `strmap_intensive`
+(les gardes de `malloc` de `arr.size.*`, voir §5.4).
+**Garde** : à écrire — un sample où le produit de `__growTo` passe en `mul`
+nue, et un contre-exemple sans plancher où la garde reste.
+**Coût** : 🟡.
+**Dépendances** : débloque §5.4.
+
 ### 1.7 — La croissance calculée *dans* le helper
 
 Le transfert de croissance prouve `cap' ≥ cap` en lisant le produit
 `self.cap * k` **au site d'appel** (`grow.rs` : `GrowHelper` exige que la valeur
 vienne d'un paramètre). Un conteneur qui calcule sa nouvelle capacité dans le
-helper est invisible à ce transfert. Les deux formes sont dans la stdlib,
-mesuré au caractère près sur le même invariant à 16 candidats :
+helper est invisible à ce transfert. Deux formes coexistent dans la stdlib. `ArrayList.__growTo(self.cap * 2)` rend
+la croissance lisible au site d'appel, et `len ≤ data.length` se prouve ;
+`StringBuilder._reserve`, qui double en boucle, ne le permet pas.
 
-| forme | vérifié | `len ≤ cap` |
-|---|---|---|
-| `ArrayList.__growTo(self.cap * 2)` | 16 → **7** | oui, plus `len ≤ data.length` |
-| `StringBuilder._reserve` (doublement en boucle) | 16 → 6 | **non** |
-
-`len ≤ data.length` est ce qui borne `self.data[self.len]` — d'où les 5
+`len ≤ data.length` est ce qui borne `self.data[self.len]` — la source des
 `panic_oob` de `strmap_intensive`. **Aligner la stdlib n'est pas la sortie** :
 `_reserve` doit couvrir `need` d'un seul coup, et une boucle d'appels
 `__growTo` ferait un malloc + copie par doublement.
 **Fait manquant** : l'invariant de boucle monotone `newcap ≥ self.cap` à travers
 `while (newcap < need) { newcap = newcap * 2; }` — base et pas, la forme que le
-tier whole-program propose déjà (`wp_loop_check`) et que le solve d'invariant de
-classe n'a pas.
+tier whole-program propose déjà et que le solve d'invariant de classe n'a pas.
+
+**Où** : `hir_analyses/bounds/relational/trace.rs::wp_loop_check` (forme base /
+pas, établie au tier whole-program) ; `grow.rs` (transfert de croissance, côté
+site d'appel).
+**Ce qui bloque** : le solve d'invariant de classe ne reconnaît pas la boucle de
+doublement comme un pas monotone.
+**Bench / repro** : `strmap_intensive` (`panic_oob` sur `self.data[self.len]`).
+**Garde** : à écrire — un sample `compile_pass` où `_reserve` ne laisse plus de
+garde sur `data[len]`, et un contre-exemple où `need` n'est pas borné.
+**Coût** : 🟡.
+**Dépendances** : aucune. Une correction par alignement de la stdlib est refusée
+(voir le texte ci-dessus).
 
 ### 1.8 — Un terme d'interface pour un champ du receveur
 
@@ -196,6 +306,19 @@ relations sur les champs du receveur**. `whole_program/keys.rs` n'énumère que
 `Term::Param(i)` et `Term::ContainerSize(Place::Param(i))`, et
 `TERMS_PER_PARAM = 3` : le fait ne peut être énoncé dans aucun des deux sens,
 alors que `terms::PlaceField` / `PlaceFieldLen` existent déjà.
+
+**Fait manquant** : énoncer, dans le domaine relationnel, une relation sur un
+champ du receveur (`PlaceField` / `PlaceFieldLen`) au lieu du seul paramètre.
+**Où** : `whole_program/keys.rs` (énumération des termes), `TERMS_PER_PARAM`.
+> **À reconfirmer :** le chemin exact de `whole_program/keys.rs` sous `hir_analyses/bounds/`.
+**Ce qui bloque** : `keys.rs` n'énumère que `Term::Param(i)` et
+`Term::ContainerSize(Place::Param(i))` ; le fait ne s'énonce dans aucun sens.
+**Bench / repro** : `strmap_intensive` (5 `panic_oob` dans
+`StringBuilder._writeI64` et `._reverseRange`, `text/text.axle`).
+**Garde** : à écrire — un sample où la postcondition de `_reserve` couvre
+`_reverseRange`.
+**Coût** : 🟡.
+**Dépendances** : bloqué sur §1.12.
 
 ### 1.10 — La queue courte de la stdlib porte encore sa décision dans la source
 
@@ -213,25 +336,39 @@ d'intervalle connu ⟹ `AtMost(hi(rem))` ». `range` calcule cet intervalle
 arguments d'appel et opérandes de division. Il faut une troisième position
 stampée, ou que `trip_count` demande l'intervalle au moment où il en a besoin.
 
+**Où** : `hir_analyses/loops/trip_count.rs` (`record_trip`) et
+`hir_analyses/shared/mul_induction.rs::while_trip_count` (seul le `while` qui
+double y est prouvé) ; le verdict `HirTripCount` vit dans
+`crates/0-base/axle_hir/src/stmt/trip_count.rs`.
+**Ce qui bloque** : `range` ne stocke l'intervalle de `rem` qu'à deux positions.
+**Bench / repro** : les queues de `text/hashing.axle` et `text/text.axle` (`while
+(j < rem)` à pas `+1`, `@vectorize(disable)` écrit dans la source).
+**Garde** : à écrire — un sample où la queue n'a plus de `@vectorize(disable)` et
+un test `trip_count` qui rend `AtMost`.
+**Coût** : 🟢.
+**Dépendances** : aucune.
+
 ### 1.11 — Une preuve de **largeur**, pas de valeur
 
-`HirCastExpr::narrowing_fit` fait émettre `trunc nsw` là où `range` prouve que
-l'opérande tient dans la cible, et LLVM replie alors `sext (trunc nsw x)` en
-`x` ; 91 troncatures du corpus le portent. **Les sites que les revues d'IR
-citent n'en font pas partie** : `dijkstra_heap` (`ArrayList.get(i as i32)` dans
+Établi : `HirCastExpr::narrowing_fit` (stampé par `hir_analyses/bounds/range/carry.rs`,
+lu par `expr/casts.rs::narrow`) fait émettre `trunc nsw` là où `range` prouve que
+l'opérande tient dans la cible, et LLVM replie alors `sext (trunc nsw x)` en `x`.
+**Les sites que les revues d'IR citent n'en font pas partie** : `dijkstra_heap` (`ArrayList.get(i as i32)` dans
 les deux boucles de sift) et `graph_bfs_hashset` (`queue.size() as i64` par
 tour) gardent leurs comptes inchangés, parce que leurs valeurs viennent de la
 mémoire ou d'une taille de conteneur et qu'aucun intervalle ne les borne.
 
-**Fait manquant** : une taille rendue en `i32` ne peut pas dépasser `i32::MAX`
-— ce que `relational/interproc/size_ctx.rs:88 size_ceiling` calcule déjà pour les
-invariants de classe. Le rendre disponible au témoin de troncature couvrirait
-ces sites sans demander un intervalle à la valeur.
+**Fait manquant (résidu)** : une taille de conteneur rendue en `i32` ne dépasse
+pas `i32::MAX`. Le calcul de plafond existe pour les invariants de classe
+(`relational/interproc/size_ctx.rs`, `size_ceiling`) ; le rendre disponible au
+témoin de troncature couvrirait ces sites sans demander un intervalle à la valeur.
+> **À reconfirmer :** la ligne `size_ctx.rs:88` citée auparavant, et que
+> `size_ceiling` soit appelable depuis `narrowing_fit`.
 
 ### 1.12 — Les trois pièces interprocédurales
 
 Documentées, non attaquées. Les deux premières ferment le gap de
-`dijkstra_heap` (1,34× contre C++) :
+`dijkstra_heap` :
 
 - **Le join-recovery** intra `if (size < h.size()) set else add` (meet-drop ;
   exige le sous-graphe `size` dans `close_over`).
@@ -239,6 +376,20 @@ Documentées, non attaquées. Les deux premières ferment le gap de
   `recv.set(i)` — `fault_lower` est un walk de garde syntaxique et ne lit pas
   la dataflow.
 - **Le résumé interprocédural général** (`interface.rs`) : substrat testé, mort.
+
+**Fait manquant** : les trois faits ci-dessus, chacun une projection de l'état
+relationnel ou dataflow vers le site qui l'utilise.
+**Où** : `hir_analyses/bounds/relational/` (join-recovery, `close_over`) ;
+`fault_lower` (walk syntaxique de garde, sans lecture de la dataflow).
+> **À reconfirmer :** les chemins exacts de `fault_lower` et de `interface.rs`.
+**Ce qui bloque** : deux de ces pièces ne sont pas câblées ; la troisième n'a
+aucun appelant.
+**Bench / repro** : `dijkstra_heap` (`recv.get(i)` / `recv.set(i)` dans la boucle
+de sift).
+**Garde** : à écrire — un sample `dijkstra_heap`-like où le contrôle de borne
+disparaît sous `-O1`.
+**Coût** : 🟡.
+**Dépendances** : bloque §1.8 et §1.13.
 
 ### 1.13 — La postcondition d'un prédicat de fenêtre n'atteint pas les bornes
 
@@ -273,8 +424,20 @@ qui la suivent sont non vérifiées sous `unsafe`, justifiées par sa postcondit
 d'un prédicat pur dont le corps est une conjonction de comparaisons ; et, dans
 `range`, l'intervalle `[0, b)` de `a - (a / b) * b` quand `a ≥ 0` et `b > 0` est
 constant ; et, pour le cas `reserve`, la postcondition d'une méthode projetée
-sur les champs de son receveur au site d'appel. **Bloqué sur** le premier point
-de §1.12 pour les deux projections ; la règle de `range` ne dépend de rien.
+sur les champs de son receveur au site d'appel.
+
+**Où** : la lecture de référence est `.claude/docs/sema/typing/bounds-analysis.md`
+(table « Tier 0 ») ; l'écriture serait dans `hir_analyses/bounds/range` pour la
+règle `a - (a / b) * b`, et dans `hir_analyses/bounds/relational` pour les deux
+projections.
+**Ce qui bloque** : les deux projections attendent §1.12 ; la règle de `range`
+ne dépend de rien et peut partir seule.
+**Bench / repro** : le programme `tests/programs/md5` (`tail[len - (len / 64) * 64]`,
+`self.block[self.blockLen] = 0x80`, `putWord` après `reserve(4)`).
+**Garde** : à écrire — une règle de `range` sur `a - (a / b) * b` et un sample
+qui ne garde plus `tail[…]`.
+**Coût** : 🟡.
+**Dépendances** : §1.12 pour les deux projections ; la règle de `range` est libre.
 
 ---
 
@@ -282,11 +445,12 @@ de §1.12 pour les deux projections ; la règle de `range` ne dépend de rien.
 
 ### 2.1 — La réduction **masquée** n'est pas vectorisée
 
-`euler1` : `sum += i` gardé par `i%3==0 || i%5==0`, 250 M itérations, scalaire.
-LLVM dé-sélectionne même la forme branchless en branche. **Le plus gros gain
-isolé du catalogue** (~190 ms, 3,75×).
+`euler1` : `sum += i` gardé par `i%3==0 || i%5==0`, scalaire. LLVM
+dé-sélectionne même la forme branchless en branche. **Le plus gros gain isolé du
+catalogue** (chiffre dans le bench, non recopié ici).
 
-`auto_vectorize` **a** un chemin réduction (`auto_vectorize/reduce.rs`) ; ce
+`auto_vectorize` **a** un chemin réduction (`hir_passes/loops/auto_vectorize/reduce.rs`,
+`ReducePlan`) ; ce
 qu'il ne fait pas est la réduction *masquée*, et son corps de boucle est un
 `Assign` sur un accumulateur vectoriel, pas un `VectorOp::Store` — d'où le fait
 que `loop_unroll::vector_main` l'ait longtemps ignoré.
@@ -294,28 +458,51 @@ que `loop_unroll::vector_main` l'ait longtemps ignoré.
 **Fait manquant** : reconnaître la réduction masquée, et prouver que l'accu i64
 ne déborde pas sur un pas vectoriel — **gaté sur §1.5**.
 
-### 2.2 — Unroll conscient des cache-miss
-
-`arr[pos]` avec `pos = pos + 7919 mod N` : chaque accès est un cache miss à
-~150 cycles, donc le parallélisme mémoire optimal est 8-16. Codegen déroule 2×,
-soit deux chargements en vol.
-**Fait manquant** : reconnaître `arr[index-non-affine]` (un `add stride` plus un
-`select` de wrap) et stamper le compte d'unroll.
+**Où** : `hir_passes/loops/auto_vectorize/reduce.rs` (`analyze_reduction`, qui
+refuse un corps qui n'est pas une seule affectation d'accumulateur).
+**Ce qui bloque** : le corps masqué n'est pas une affectation d'accumulateur nue,
+et la borne de débordement du pas vectoriel n'est pas prouvée (§1.5).
+**Bench / repro** : `euler1` (`sum += i` gardé par `i%3==0 || i%5==0`).
+**Garde** : à écrire — un test de `reduce.rs` où la réduction masquée est
+vectorisée, rouge sans la reconnaissance.
+**Coût** : 🔴.
+**Dépendances** : §1.5.
 
 ### 2.3 — Plafond d'unroll externe
 
 `for pass of 0..5 { … }` autour d'une boucle chaude est entièrement déroulé :
-5 copies d'un corps déjà déroulé 4×, pour 0 % de gain. Un `unroll(disable)` sur
-une boucle externe de petit compte (≤ 8) contenant une boucle interne
-non triviale. Gain : pas de temps, ~190 lignes d'IR et ~0,5 KB de binaire.
+copies d'un corps déjà déroulé, sans gain.
+
+**Fait manquant** : un verdict « pas de déroulement » pour une boucle externe de
+petit compte (≤ 8) qui contient une boucle interne non triviale.
+**Où** : `hir_analyses/loops/loop_unroll/mod.rs` (stampe `LoopUnrollDirective` sur
+chaque boucle) ; le verdict est `crates/0-base/axle_hir/src/stmt/loop_unroll.rs`.
+> **À reconfirmer :** que l'heuristique de `loop_unroll` ne traite pas déjà ce
+> cas, avant d'écrire la règle.
+**Ce qui bloque** : aucun verdict n'existe pour « boucle externe de petit compte ».
+**Bench / repro** : la forme `for pass of 0..5` décrite ci-dessus, dans un bench
+à boucle interne chaude.
+**Garde** : à écrire — un test de `loop_unroll` qui voit `Disable` sur la boucle
+externe.
+**Coût** : 🟢 (gain en taille d'IR et de binaire, pas en temps d'exécution).
+**Dépendances** : aucune.
 
 ### 2.4 — Fusion de boucles
 
-`nucleotides` relit 136 Mo de `seq` dans chacune de ses 5 boucles : une passe à
+`nucleotides` relit `seq` dans chacune de ses boucles : une passe à
 fenêtre glissante diviserait le trafic par 5 (`seq` est immuable, les tables de
 comptage sont disjointes). Même forme, plus petite, sur `fill` puis `consume`
 du même tableau.
 **Fait manquant** : la preuve d'absence de dépendance entre les deux corps.
+**Où** : aucun fait de ce type n'est stampé aujourd'hui ; l'écriture serait une
+passe `hir_analyses/loops`, le verdict étant lu par `loop_unroll`.
+**Ce qui bloque** : il n'existe pas d'analyse de dépendance inter-boucles, et
+`seq` n'est pas identifié comme immuable à travers les deux boucles.
+**Bench / repro** : `nucleotides` (`seq` relu dans chaque boucle).
+**Garde** : à écrire — un sample où les deux boucles sont fusionnées, et un
+contre-exemple où un `seq` écrit entre elles interdit la fusion.
+**Coût** : 🟡.
+**Dépendances** : aucune.
 
 ### 2.5 — Le quantiseur n'a aucune forme vectorisable : c'est une transposition
 
@@ -340,13 +527,36 @@ froide d'un lecteur d'image (le parseur d'en-tête) et casse l'argument « même
 dépendance du module : il faudrait `offset ≥ 0` ou deux tampons prouvés
 distincts.
 
+**Où** : `hir_passes/loops/auto_vectorize` (refus énumérés, dans l'ordre du
+test) ; la transposition en registres serait une écriture de surface (`shuffle`
+sur des `Vec`, `crates/0-base/axle_hir/src/expr/vector_op.rs`).
+**Ce qui bloque** : aucun `VectorOp` ne transpose, et la forme SoA → bloc n'est
+pas reconnue.
+**Bench / repro** : `quantizeBatchScalar`.
+**Garde** : à écrire — un sample `simd` qui transpose 16 lanes et compare au
+scalaire.
+**Coût** : 🟡.
+**Dépendances** : bloqué sur la forme des données, pas sur une passe ; §1.3 pour
+`pmullw` (preuve d'intervalle 16 bits, §1).
+
 ### 2.7 — Le vectoriseur choisit la mauvaise boucle du nid
 
 `BlockBatch.fill` remplit un tableau par blocs (`samples[p · 16 + b]`). À l'IR
 brut, la fonction ne contient **aucun** `masked.scatter` ; l'IR final en porte
-**252** `vpscatterqd`. C'est LLVM qui les a créés : devant un nid de trois
+des `vpscatterqd`. C'est LLVM qui les a créés : devant un nid de trois
 boucles, il a vectorisé la boucle intérieure `x` (pas 16 en mémoire) au lieu de
 la boucle `lane` (pas 1), et une vectorisation à pas 16 est un scatter.
+
+**Où** : `hir_analyses/loops/loop_unroll/strided.rs` (détecteur de scatter à pas
+non constant, qui stampe un directive) et `loop_unroll/mod.rs` (un
+`LoopUnrollDirective` par boucle, sans verdict sur l'ordre du nid).
+**Ce qui bloque** : aucun fait ne dit « cette boucle est la mauvaise » ; le
+détecteur ne regarde qu'une boucle à la fois.
+**Bench / repro** : `BlockBatch.fill` (remplissage par blocs de 16).
+**Garde** : à écrire — un test d'IR où la boucle `lane` porte le hint et la
+boucle `x` ne vectorise plus en scatter.
+**Coût** : 🔴.
+**Dépendances** : aucune.
 `vpscatterqd` est la pire instruction vectorielle de Zen — centré sur un
 `vpscatterqd` matériel, puis sur une boucle scalaire déroulée, pour un
 remplissage de huit octets.
@@ -363,17 +573,20 @@ la mauvaise ».
 
 ### 3.4 — Le chemin froid d'un `catch` n'est pas marqué froid
 
-Toute fonction est `nounwind` et `axle_register_exception_class` porte sa ligne
-de catalogue ; restent deux points. Les points d'entrée du `try`/`catch` ne
-portent pas d'attributs, et le lowerer n'émet aucun `branch_weights` là où tout
-le reste du code en a — la branche d'un `catch` n'est pas marquée froide. Et la
-table des classes d'exception est enregistrée une fois par processus dans tout
-programme qui contient un `try` — une vingtaine d'appels dans `main` qui
-survivent à `-O3`.
+Partiellement établi : `branch_weights.rs` porte un `BranchProfile::ExceptionUnwind`
+(`!prof`) sur la branche de levée après le poll `axle_has_exception`
+(`optimization/metadata.md`, section `!prof`). Restent deux points. Les points
+d'entrée du `try`/`catch` ne portent pas d'attributs. La table des classes
+d'exception est enregistrée une fois par processus dans tout programme qui
+contient un `try`, et ces appels survivent à `-O3`.
 
-**Fait manquant** : pour l'enregistrement, la même question que §7 — *ce
-programme peut-il lever cette classe* — posée au moment de l'émission ; pour le
-`catch`, un `BranchProfile` sur le test du poll.
+**Fait manquant (résidu)** : pour l'enregistrement, décider à l'émission si ce
+programme peut lever cette classe (la question que pose la section 7 pour
+l'appel de levée). Pour le `catch` lui-même, un `BranchProfile` sur le test du poll,
+à distinguer de `ExceptionUnwind`.
+> **À reconfirmer :** que la branche `catch` (et non seulement le chemin de
+> levée) reste non pondérée, et que l'enregistrement de la table soit émis
+> inconditionnellement.
 
 ---
 
@@ -392,6 +605,18 @@ que sema porte.
 
 **Benchs** : `hashmap_string`, `strmap`.
 
+**Fait manquant** : une longueur de chaîne matérialisée une fois par sema et lue
+par le hash et par `equals`.
+**Où** : aucun stamp de longueur n'est trouvé ; le lowering des chaînes est
+`hir_codegen/` (à reconfirmer avant d'écrire la passe).
+> **À reconfirmer :** le chemin exact qui calcule aujourd'hui la longueur au
+> hash et à `equals`.
+**Ce qui bloque** : la longueur n'est pas un fait de `HirProgram` ; le hash
+rescanne le NUL.
+**Garde** : à écrire — un test d'IR sur le hash : un seul scan.
+**Coût** : 🟡.
+**Dépendances** : aucune.
+
 ---
 
 ## 5. La mémoire, et ce qu'on en dit à LLVM
@@ -400,6 +625,23 @@ que sema porte.
 
 `keys`/`vals`, `ctrl`/`data`, `states`/`values` : may-alias parasite entre des
 tableaux dont sema sait qu'ils sont disjoints.
+
+**Fait manquant** : la disjonction de deux tableaux d'un même objet, stampée par
+sema, pour que codegen la transcrive en `noalias` ou en tag distinct.
+**Établi** : l'arbre TBAA struct-path existe (`tbaa/tree.rs::field_tag`, un tag
+`{struct, feuille, offset}` par champ) : deux **champs** d'un même type sont
+donc déjà distincts. Le résidu est le cas des tableaux parallèles, qui sont des
+pointeurs `T[]` de même élément, donc de même feuille.
+**Où** : l'écriture serait une passe `hir_analyses` (la disjonction), la lecture
+`hir_codegen/optimization/metadata/tbaa/`.
+> **À reconfirmer :** que la disjonction de `keys`/`vals` ne soit pas déjà
+> portée par l'`AliasMap`.
+**Ce qui bloque** : aucun fait de disjonction entre deux `T[]` d'un même objet.
+**Bench / repro** : les paires `keys`/`vals`, `ctrl`/`data`, `states`/`values`.
+**Garde** : à écrire — un test d'IR où deux loads de tableaux parallèles portent
+des tags distincts.
+**Coût** : 🟡.
+**Dépendances** : aucune.
 
 ### 5.2 — L'alignement réel des grandes allocations
 
@@ -415,7 +657,7 @@ justifie (la borne basse est *sûre*, la borne haute serait fausse pour un `i`
 libre), donc le manque n'est pas dans la formule mais dans le **fait qui
 l'alimente** : `align(base)` vaut aujourd'hui « ce que l'allocation a revendiqué »
 et devrait valoir « ce que l'allocateur a promis à ce palier ». Un
-`load <16 x i32>` sur un `i32[]` sort à `align 4` ; le binaire en contient 1 584.
+`load <16 x i32>` sur un `i32[]` sort à `align 4`.
 
 Et la formule elle-même est conservatrice sur un point que le DCT paie : elle
 calcule `gcd(align(base), sizeof(elem))`, correct pour un `i` **libre**, mais
@@ -428,21 +670,43 @@ palier), lu par `lane_align` à la place de l'alignement revendiqué ; et le
 `ctz` de l'index quand il en a un. Même sujet que §6.0 (l'`align(n)` en position
 retour, bloqué côté kernel).
 
+**Établi** : le transport d'un alignement prouvé existe (`ProvenAlignment` dans
+`axle_codegen_kernel/src/attributes/align.rs`, et `lane_align` dans
+`vector_builtins/memory.rs`, qui lit l'alignement de l'élément).
+**Où** : l'écriture serait un stamp `AllocGuarantee` côté `hir_analyses`, lu par
+`lane_align`.
+**Ce qui bloque** : aucun stamp ne porte ce que l'allocateur promet par palier.
+**Bench / repro** : un `load <16 x i32>` sur un `i32[]`, qui sort à `align 4`.
+**Garde** : à écrire — `tests/integration/vector_access_align_ir.rs` étendu au
+cas d'un palier, rouge sans le stamp.
+**Coût** : 🟡.
+**Dépendances** : §6.0 de `perf.md` (l'`align(n)` en retour, côté kernel).
+
 ### 5.3 — `noalias` au **site d'appel** d'une allocation qui ne s'échappe pas
 
 La déclaration de `malloc` porte `noalias` en retour (catalogue d'attributs) ;
 ce qui manque est l'attribut au site, quand sema sait que le résultat ne
 s'échappe pas.
 
+**Établi** : le `noalias` de retour n'est posé que sur une allocation prouvée
+fraîche (`.claude/docs/codegen/optimization/attrs-param.md`, « noalias on the
+return » ; `axle_codegen_kernel/src/attr_plan.rs::allocator_plan`).
+**Fait manquant (résidu)** : le même attribut au site d'appel, quand l'objet ne
+s'échappe pas, décidé par sema et non au lowering.
+**Où** : l'écriture serait dans `hir_analyses/escape` ; la lecture au site
+d'appel dans `hir_codegen/mem/`.
+> **À reconfirmer :** le point exact du site d'appel où l'attribut serait posé.
+**Ce qui bloque** : l'escape analysis ne stampe pas un fait « non échappé » lisible
+au site.
+**Garde** : à écrire — un test d'IR sur un `malloc` non échappé qui porte
+`noalias` au site.
+**Coût** : 🟡.
+**Dépendances** : aucune.
+
 ### 5.4 — Les deux gardes de `malloc`, et ce qui les bloque
 
-Comptées sur l'`--emit=llvm` des benchs `collections/` :
-
-| motif | hashmap_int | hashmap_string | hashmap_mixed | strmap |
-|---|---|---|---|---|
-| `arr.size.cmp` (`count < 0`) | 2 | 3 | 2 | 4 |
-| `umul.with.overflow` (taille) | 7 | 10 | 9 | 18 |
-
+Deux motifs subsistent dans l'IR des benchs `collections/` : la garde de signe du
+compte (`arr.size.cmp`) et le produit de taille vérifié (`umul.with.overflow`).
 Les deux mécanismes sont en place et tirent dès qu'une borne existe :
 `malloc_check_downgrade` dégrade la garde de signe sur un compte que `range` a
 borné, et `proven_count_ceiling` + `array_total_bytes` émettent le produit nu
@@ -459,9 +723,20 @@ déjà. La seconde est plus petite et à moitié construite.
 
 ### 5.5 — La garde de nullité au teardown
 
-`arr.free.guard.null`, 8 à 12 par programme. Le fait « ce champ reçoit une
+`arr.free.guard.null` subsiste à chaque libération de champ tableau. Le fait « ce champ reçoit une
 allocation fraîche au constructeur et n'est jamais remis à null » n'est stampé
 nulle part, et ça touche `synth_dtor`.
+
+**Où** : `hir_builder/synth_dtor/mod.rs` (le destructeur synthétisé, testé par
+`synthesises_dtor_for_owned_array_field`) ; la garde est émise par
+`hir_codegen/mem/`.
+**Ce qui bloque** : aucun fait « champ alloué au constructeur, jamais remis à
+null » n'est stampé ; le destructeur ne peut pas l'omettre.
+**Bench / repro** : `arr.free.guard.null` dans l'IR des benchs `collections/`.
+**Garde** : à écrire — un test d'IR où le destructeur d'un champ tableau
+n'émet plus la garde.
+**Coût** : 🟢.
+**Dépendances** : aucune.
 
 ### 5.6 — Ce qui ne concerne que le build debug
 
@@ -486,11 +761,48 @@ fixups NaN de `fmax` → `nnan` ; `fptosi.sat` → `fptosi` quand l'opérande es
 borné et non-NaN (divise la chaîne de gardes par lane). Côté `math` :
 const-fold de `cbrt`/`hypot`, FFI `readnone` / sans errno, `round` →
 `@llvm.round`. Et `Math::sinCos` est **deux appels** (`sin` puis `cos`, pas de
-fusion `sincos`) — environ un tiers du temps trigonométrique.
+fusion `sincos`).
 
 Les réductions **flottantes** ne sont pas ici : la réassociation est illégale
 sous `FpMode::Contract`, et c'est `@float(fast)` qui l'ouvre, à la seule source
 qui l'écrit.
+
+**Établi** : `FpMode` (`crates/0-base/axle_hir/src/program/model/function.rs`) et
+le refus des sommes flottantes sans `FpMode::Fast` (`auto_vectorize/reduce.rs`).
+**Fait manquant** : les transformations ci-dessus, chacune sous un fait stampé
+par sema, pour qu'un `@float(fast)` ouvre la voie sans que codegen la redécide.
+**Où** : `hir_passes/` (le stamp) et `optimization/intrinsics/fast_math.rs`
+(la lecture, pilotée par `HirFunction.fp_mode`).
+**Ce qui bloque** : `arcp`, `nnan` et `fptosi.sat` ne sont pas stampés par sema.
+**Bench / repro** : `simd_sort` (`fdiv /1000`, fixups NaN de `fmax`) ; `math`
+(`cbrt`, `hypot`, `round`).
+**Garde** : à écrire — un test d'IR où `fdiv` par constante porte `arcp` sous
+`@float(fast)` seulement.
+**Coût** : 🟡.
+**Dépendances** : aucune.
+
+---
+
+### 5.8 — Un tableau statique passé par une expression temporaire est copié à chaque site
+
+`array_arg_pointer` (`crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`)
+n'a d'adresse à passer que pour un `Local` ou un `Param`. Pour tout autre tableau
+statique — un littéral en argument, le résultat d'un appel — il lowere la valeur
+et la spille dans une alloca d'entrée, puis `record_array_arg_spill` met la spill
+en cache par `HirNodeId`. Sémantiquement sain ; le reste est une copie du tableau
+par site d'appel.
+
+**Fait manquant** : que sema stampe, pour l'argument, qu'il est un tableau
+temporaire dont l'adresse peut être passée sans copie (ou qu'il est un `Local`
+après matérialisation). Aujourd'hui la décision se prend au lowering.
+**Où** : `expr/args.rs::array_arg_pointer` (lecture) ; l'écriture du stamp
+serait dans `hir_passes` / `hir_analyses`, selon CONV-001.
+**Bench / repro** : aucun site chaud connu ; à reprendre le jour où un site chaud
+passe des tableaux temporaires.
+**Garde** : `test_array_arg_pointer_computed_temp_spills_once_and_reuses_cache`
+(`expr/args.rs`) tient le cache aujourd'hui.
+**Coût** : 🟢.
+**Dépendances** : aucune.
 
 ---
 
@@ -521,7 +833,7 @@ ce qui bloque, pas seulement ce qui manque.
 | `slot_class` : locals de lambda | `HirLambda` n'a **structurellement aucun** `locals: Vec` — les locals d'un corps de lambda n'ont aucune entrée `HirLocal` à annoter. |
 | memcpy param → param | Deux `T[]` params peuvent aliaser à l'appel : le memcpy serait UB. Exige un fait `own` / `noalias` stampé dans l'`AliasMap`. |
 | 2D fill/copy coalescé | Exige de détecter une paire de `ForOf` parfaitement imbriqués, de prouver l'indexation intérieure affine `row * stride + col` avec `stride` égal à la borne intérieure (contiguïté **prouvée**, pas supposée — Axle n'a pas de tableau 2D natif), et de généraliser `recognise_fill_or_copy` à deux niveaux. Passe dédiée, une fois qu'un sample isolant la forme existe. |
-| Gather vectoriel | Nouveau `VectorOp` : pas de `Gather` dans l'enum. |
+| Gather vectoriel | Nouveau `VectorOp` : pas de `Gather` dans l'enum (`crates/0-base/axle_hir/src/expr/vector_op.rs`). |
 | Récursion mutuelle tail | Analyse de cycle d'appels tail et fusion multi-corps. |
 
 ---
@@ -539,7 +851,8 @@ Gardé pour que la raison ne soit pas redécouverte à chaque audit.
 | `uninit_alloc` sur compte dynamique | **Finding fantôme.** Sema rejette `T[n]` à compte non littéral (E0001), donc un `ArrayRepeat` symbolique n'existe pas dans un programme valide. Le tableau dynamique est `malloc<T>(n)` → `MallocArray`, routé `LibcMalloc` / `HugeAlloc` — jamais `calloc`. Il n'y a aucun memset à supprimer. |
 | `uninit_alloc` : cover multi-store | La preuve de couverture d'index ne vaut pas son coût. |
 | `monotonic_break` : ne tuer que le flag libre dans un corps de lambda | Précision résiduelle ; faible fréquence. |
-| Acquérir par *store* et non par *appel* | **Chiffré, refusé.** L'acquisition au site d'appel copie à chaque appel ; le callee ne stockait qu'une fois par insertion. Sur `hashmap_string` (500 000 puts, pool de 200 000) : 500 000 copies dont **300 000** libérées aussitôt par le reclaim d'écrasement. Prix mesuré : un écrasement à clé `string` coûte 34 ns contre 4 ns à clé `i64` (3 M d'itérations, un seul slot) — donc ~20 ns pour la copie seule, soit **~6 ms sur 145 ms (~4 %)**. Le récupérer demanderait que le callee sache si l'appelant garde la source : un second contrat de `put` (drapeau par appel, ou `putIfAbsent`), donc un chemin conditionnel — refusé par construction. Et ces copies ne sont pas un handicap *relatif* : le `HashMap<String, i64>` de Rust clone aussi à chaque insert (vérifié dans l'asm), et la charge est à 1,46× **devant** lui malgré elles. Le vrai levier n'est pas un second contrat mais un `string` refcompté — un compteur dans l'en-tête, à l'offset où `Shared<T>` porte déjà le sien — qui remplace chaque copie par un inc. |
+| Acquérir par *store* et non par *appel* | **Refusé.** L'acquisition au site d'appel copie à chaque appel ; le callee ne stockait qu'une fois par insertion. Sur `hashmap_string`, une part des copies est libérée aussitôt par le reclaim
+d'écrasement. Le coût est réel et sa mesure est dans le bench, non recopiée ici. Le récupérer demanderait que le callee sache si l'appelant garde la source : un second contrat de `put` (drapeau par appel, ou `putIfAbsent`), donc un chemin conditionnel — refusé par construction. Et ces copies ne sont pas un handicap *relatif* : le `HashMap<String, i64>` de Rust clone aussi à chaque insert (vérifié dans l'asm), et la charge reste **devant** lui malgré elles. Le vrai levier n'est pas un second contrat mais un `string` refcompté — un compteur dans l'en-tête, à l'offset où `Shared<T>` porte déjà le sien — qui remplace chaque copie par un inc. |
 
 ---
 
@@ -547,26 +860,15 @@ Gardé pour que la raison ne soit pas redécouverte à chaque audit.
 
 Deux gestes qui rendraient des benchs plus rapides sont écartés.
 
-- **Masquer l'index k-mer** (`count8[k & 65535]`) tue les 33 bounds checks du
+- **Masquer l'index k-mer** (`count8[k & 65535]`) supprime les bounds checks du
   dump `-O3`, et le masque est un no-op sémantique. Mais en C et C++ il n'y a
   aucun check à retirer : le masque y **ajoute** un `and`. Le geste transfère un
   coût des langages checkés vers les autres. Et il effacerait le seul signal
   end-to-end de §1.2, qui possède ce check comme chantier.
 - **La forme roulante du k-mer** (`k = ((k << 2) | seq[idx]) & mask`) est exacte
-  et ~40 % plus rapide dans les quatre langages, mais elle supprime un axe que
+  et plus rapide dans les quatre langages, mais elle supprime un axe que
   l'en-tête du bench nomme — et elle ne le rend pas « plus bande passante » :
-  680 Mo en ~0,3 s font 2,3 Go/s, un dixième d'un débit stream mono-cœur. Le
+  le débit de lecture reste loin d'un débit stream mono-cœur. Le
   bench passerait de borné-ALU à borné-latence-de-récurrence. Si la forme est
   voulue, c'est un bench **à côté**, pas une réécriture de celui-ci.
-
-## Un tableau statique passé par une expression temporaire est copié à chaque site
-
-`array_arg_pointer` (`crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`)
-n'a d'adresse à passer que pour un `Local` ou un `Param` ; pour tout autre
-tableau statique — un littéral en argument, le résultat d'un appel — il lowere la
-valeur et la spille dans une alloca d'entrée. Sémantiquement sain, et un cache
-par `HirNodeId` évite le second spill du même nœud dans la fonction ; ce qui
-reste est une copie du tableau par site d'appel. À regarder le jour où un site
-chaud passe des tableaux temporaires. (Constat repris de la fiche
-`codegen-bugs/CODEGEN_VARARGS_ABI`, retirée : c'était son seul résidu.)
 
