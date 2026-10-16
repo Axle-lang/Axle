@@ -28,4 +28,4 @@ pub(in crate::hir_codegen) use length::{
 };
 pub(in crate::hir_codegen) use plan::GepPlan;
 pub(in crate::hir_codegen) use read::index;
-pub(in crate::hir_codegen) use receiver::{field_read_base_ptr, place_base_ptr, receiver_base_ptr};
+pub(in crate::hir_codegen) use receiver::{place_base_ptr, receiver_base_ptr};

@@ -16,28 +16,8 @@ use axle_codegen_kernel::ir::{Pointer, Value};
 use super::{cached_struct_field_gep, compute_index_gep, GepPlan};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
-use crate::hir_codegen::{read, slot, HeapPtrSlot, ProgramCodegen};
+use crate::hir_codegen::{slot, HeapPtrSlot, ProgramCodegen};
 use crate::labels;
-
-/// The base pointer a field **read** takes off `receiver`.
-///
-/// A struct stored inline in an array (`arr[i].f`, `arr[i].inner.f`) is addressed
-/// in the array's own storage through [`place_base_ptr`]: lowering it as a value
-/// would load the whole element and spill it just to read one member out of the
-/// copy. Every other receiver takes the read fallback — lower it, then
-/// pointer-or-spill — because only an array or pointer receiver can be addressed
-/// as an index place, and a class element is a pointer the value path loads.
-pub(in crate::hir_codegen) fn field_read_base_ptr<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    receiver: &HirExpr,
-    tmp_label: &str,
-) -> Result<Pointer<'ctx>, CodegenError> {
-    if read::place::is_inline_struct_element(cg, receiver) {
-        return place_base_ptr(cg, receiver, tmp_label);
-    }
-    let value = cg.lower_expr(receiver)?;
-    cg.as_ptr_or_spill(value, tmp_label)
-}
 
 /// Obtain the LLVM pointer that addresses `receiver`'s backing
 /// storage. For `HirExprKind::Local` / `Param` we read the alloca
@@ -123,10 +103,16 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
 /// correct for the genuine pointer receivers (`self`, a heap-returning call, a
 /// global) that reach here; sema rejects by-value temporaries upstream
 /// (`cannot_mutate_temporary_field`), so no observable write is lost.
+///
+/// `tmp_label` names the spill this may take; `index_gep_label` names the
+/// `getelementptr` it emits when the receiver is itself an index
+/// (`arr[i].x`), so a **read** that routes here for the addressing can name its
+/// address for a read rather than inheriting the write's `lv.idx` (CONV-006).
 pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     tmp_label: &str,
+    index_gep_label: &str,
 ) -> Result<Pointer<'ctx>, CodegenError> {
     // A `Local` / `Param` keeps its own resolution even when its type is
     // pointer-like: `receiver_base_ptr` loads the pointer *and* caches the load
@@ -151,7 +137,7 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
         // sits, inside its parent, so the write mutates the parent.
         HirExprKind::Field(f) => {
             let st = cg.resolve_struct_type(f.origin)?;
-            let base = place_base_ptr(cg, &f.receiver, tmp_label)?;
+            let base = place_base_ptr(cg, &f.receiver, tmp_label, index_gep_label)?;
             let idx = cg.phys_field_index(f.origin, f.index);
             Ok(cached_struct_field_gep(cg, st, base, idx, &labels::ll_field_gep(idx))?.ptr())
         }
@@ -166,7 +152,7 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
                 check: i.check,
                 len_source: i.len_source,
             },
-            GepPlan::place(tmp_label, labels::LL_LV_IDX),
+            GepPlan::place(tmp_label, index_gep_label),
         ),
         HirExprKind::Deref(inner) => Ok(cg.lower_ptr(inner)?),
         _ => {
