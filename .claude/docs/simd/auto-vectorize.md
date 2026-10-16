@@ -1,22 +1,28 @@
 # Auto-vectorize — sema rewrite + `@vectorize` + loop hints
 
+**What.** How a scalar loop becomes a vector loop: a rewrite in sema for two affine loop shapes, and loop hints that hand the rest to LLVM.
+
+**Why.** LLVM's cost model does not always vectorise a loop the program can prove safe. The rewrite makes the vector form certain for the shapes it covers, and the hints let the programmer force the decision elsewhere.
+
+**How.** Sema recognises the loop shape and rebuilds it as a vector main loop plus a scalar tail. Any other loop gets a `!llvm.loop` hint, and LLVM decides.
+
 > **STATUS** : PARTIAL — the `@vectorize` / `@unroll` hint path (path 2) ships
 > and is the LLVM-delegated route. The sema-side scalar-loop rewrite (path 1,
-> `hir_passes::auto_vectorize`) recognises only the two loop shapes named
+> `hir_passes::loops::auto_vectorize`) recognises only the two loop shapes named
 > below; every other loop is left for LLVM. See the status table in
 > [`README.md`](README.md) and [`## Limits`](#limits).
 
 Axle vectorises along two complementary paths:
 
-1. **Sema rewrite (`hir_passes::auto_vectorize`).** Two loop shapes are
+1. **Sema rewrite (`hir_passes::loops::auto_vectorize`).** Two loop shapes are
    rewritten **in sema** into a vectorised main loop plus a scalar tail
    for the `count % width` remainder — or the main loop alone when there
    provably is no remainder (`legality::tail_is_statically_empty`: both
    bounds literal and the trip count an exact multiple of the width). The
    residual is built with `bounds_prechecks: Vec::new()`, so an
-   unreachable one is a live bounds guard plus a live `axle_panic_oob`
-   block that no later pass revisits — three of them in the `nucleotides`
-   benchmark before the test existed. Both forms share the one test:
+   unreachable one would keep a live bounds guard and a live `axle_panic_oob`
+   block that no later pass revisits. `tail_is_statically_empty` keeps such a
+   residual out of the output. Both forms share the one test:
    - the **element-wise store** form
      `for i of lo..hi { d[i] = <expr over s_k[i]> }` whose RHS is built
      from same-index loads, loop-invariant scalar splats, `+ - *`, integer
@@ -45,16 +51,27 @@ Axle vectorises along two complementary paths:
    trip count cannot fill the widest shape. A float `a*s1[i] + s2[i]`
    contracts into a single `VectorOp::Fma` when the target has an FMA unit
    — Axle's default `FpMode::Contract` licenses exactly that fusion.
-   `hir_analyses::loop_unroll` then stamps `Boost(AUTOVEC_INTERLEAVE_FACTOR)`
+   `hir_analyses::loops::loop_unroll` then stamps `Boost(AUTOVEC_INTERLEAVE_FACTOR)`
    on the emitted loop so several vector iterations run in flight.
 
    What the rewrite refuses is tabulated under [`## Limits`](#limits) below.
 
 2. **LLVM-delegated hints.** Every other loop keeps the previous
    behaviour: sema stamps a `LoopUnrollDirective`
-   (`hir_analyses::loop_unroll`) that codegen translates into
+   (`hir_analyses::loops::loop_unroll`) that codegen translates into
    `!llvm.loop.*` metadata, and **LLVM's** loop pipeline decides. This
    is the fallback for everything the rewrite leaves scalar.
+
+```text
+scalar                                 vector rewrite (W = lanes of the chosen register)
+for i of lo..hi {                      let n_vec = lo + ((hi - lo) / W) * W;
+    d[i] = a[i] * s + b[i];            for i of lo..n_vec {          // vector main loop
+}                                          d.store(i, a.load(i) * splat(s) + b.load(i));
+                                       }
+                                       for i of n_vec..hi {          // scalar tail, guards kept
+                                           d[i] = a[i] * s + b[i];
+                                       }
+```
 
 Explicit SIMD remains available through the typed builtins
 ([`builtins.md`](builtins.md)).
@@ -138,38 +155,49 @@ Forces LLVM to unroll the loop by 4. Emits `!llvm.loop.unroll.count = 4`.
 
 ## Auto-hint heuristics
 
-If the user doesn't write an annotation, sema's `hir_analyses::loop_unroll`
+Without a source annotation, sema's `hir_analyses::loops::loop_unroll`
 ([`../sema/analyses/lowering-stamps.md`](../sema/analyses/lowering-stamps.md))
-stamps a `LoopUnrollDirective` on the loop ; codegen reads the variant
-at the latch and translates it to `!llvm.loop.*` metadata.
+stamps one `LoopUnrollDirective` on each loop. Each loop shape runs a short
+ladder of questions and stops at the first yes; codegen reads the stamped
+directive at the latch and turns it into `!llvm.loop.*` metadata.
 
-- **Affine** + small body → vectorize.enable + unroll
-- **Nested** → a for-of over a small const range (`0..K`, `K` within
-  `SMALL_TRIP_MAX`) whose body holds an inner loop is stamped `unroll.disable`
-  on the **outer** loop; the inner loop is decided on its own shape by the same
-  pass (see
-  [`loops-and-calls.md`](../sema/analyses/lowering-stamps/loops-and-calls.md))
-- **Random access** (scattered indexed read) in a small, call-free body →
-  `unroll.count` = `RANDOM_ACCESS_UNROLL_FACTOR`; a large body or one holding a
-  call keeps the back end's default (see
-  [`loops-and-calls.md`](../sema/analyses/lowering-stamps/loops-and-calls.md))
-- **Strided** → vectorize with adapted width
-- **Small const-N** → full unroll
+`for-of` loops (`decide_for_with_induction`):
+
+1. a source `@vectorize` / `@unroll` hint;
+2. a small constant outer range (`0..K`, `K` within `SMALL_TRIP_MAX`) around a
+   heavy inner loop: `unroll.disable` on the **outer** loop. The inner loop is
+   decided on its own shape by the same pass (see
+   [`loops-and-calls.md`](../sema/analyses/lowering-stamps/loops-and-calls.md));
+3. a trip count too short to vectorise: `NoVectorize`;
+4. a scattered indexed read in a cheap, call-free body: `unroll.count` =
+   `RANDOM_ACCESS_UNROLL_FACTOR`;
+5. default.
+
+`while`, `do-while` and `for` loops, which have no induction local
+(`decide_no_induction`):
+
+1. a source hint;
+2. a trip count too short to vectorise: `NoVectorize`;
+3. the vector main loop `auto_vectorize` emitted: the interleave boost
+   `AUTOVEC_INTERLEAVE_FACTOR`, so several vector iterations run in flight;
+4. a strided scatter (`arr[i] = c; i = i + s;` with a non-constant stride,
+   `hir_analyses/loops/loop_unroll/strided.rs`): an unroll stamp, because LLVM's cost model
+   misjudges that shape on x86-64;
+5. default.
 
 ## SimdCapabilities
 
-`axle_common::SimdCapabilities` carries the host capabilities (`has_sse2_or_neon` / `has_avx2` / `has_avx512f` / `has_fma`), parsed from the LLVM feature string the kernel's `machine::host_cpu()` answers with.
+`axle_common::SimdCapabilities` carries the lane-relevant capabilities (`has_sse2_or_neon` / `has_avx2` / `has_avx512f` / `has_fma`) of the code being emitted. It is parsed from the LLVM feature string of the CPU and feature pair the build stamps on its functions.
 
-Sema consumes the snapshot via `AnalyzeOptions::simd_capabilities` (`Option<SimdCapabilities>`); the CLI populates it from `axle_codegen::host_simd_capabilities()`, LSP / tests leave it `None` and fall back to the permissive baseline. Sema rejects `@vectorize(width: N)` requests the host can't satisfy through `vectorize_width_unsupported` (**E0292** — `error::msg::simd`).
+Sema consumes the snapshot via `AnalyzeOptions::simd_capabilities` (`Option<SimdCapabilities>`). The CLI takes it from the compiler it emits with, so `--target`, `--target-cpu` and `--target-features` decide the lane widths. LSP and tests leave it `None` and fall back to the permissive baseline. Sema rejects `@vectorize(width: N)` requests the emitted target cannot satisfy through `vectorize_width_unsupported` (**E0292**, `error::msg::simd`).
 
-The snapshot also reaches `hir_passes::auto_vectorize`, through `PipelineConfig::simd_capabilities` and the transform schedule's `XformInputs` sink: `max_lane_bits()` picks the lane width, and `has_fma` licenses the FMA contraction.
-
+The snapshot also reaches `hir_passes::loops::auto_vectorize`, through `PipelineConfig::simd_capabilities` and the transform schedule's `XformInputs` sink: `max_lane_bits()` picks the lane width, and `has_fma` licenses the FMA contraction.
 See [`target-features.md`](target-features.md).
 
 ## Limits
 
 What the **sema rewrite** refuses. Each is a gate in
-`hir_passes::auto_vectorize`, and every refusal leaves the loop scalar — the
+`hir_passes::loops::auto_vectorize`, and every refusal leaves the loop scalar — the
 conservatism runs towards *not vectorising*, never towards dropping a guard.
 
 | Refusal | Gate | Why |
@@ -190,8 +218,7 @@ Two further boundaries are worth naming because they are not refusals:
   `bounds_prechecks: Vec::new()`, so every access in the cloned body keeps its
   own runtime guard and its own `axle_panic_oob` block, and no later pass
   revisits it. `tail_is_statically_empty` exists to skip emitting a residual
-  that provably runs zero times — three such loops in the `nucleotides`
-  benchmark, none of which can execute.
+  that provably runs zero times.
 - **`is_pure_bound` rests on `HirBlock::single_assign`.** A `Local` bound is safe to
   duplicate only because the body reassigns no local. Widening
   `single_assign` to admit multi-statement bodies invalidates that
@@ -204,7 +231,7 @@ Two further boundaries are worth naming because they are not refusals:
 
 Outside the rewrite, path 2 (`@vectorize` / `@unroll`) stamps `!llvm.loop.*`
 metadata and delegates: whether LLVM's loop vectoriser then fires is outside
-Axle's record. A `@vectorize(width: N)` the host cannot satisfy is rejected at
+Axle's record. A `@vectorize(width: N)` the emitted target cannot satisfy is rejected at
 sema with **E0292** rather than silently downgraded.
 
 ## See also
@@ -214,3 +241,12 @@ sema with **E0292** rather than silently downgraded.
 - [`cpu-dispatch.md`](cpu-dispatch.md) — how the host's widest register is discovered at startup
 - [`target-features.md`](target-features.md) — the `SimdCapabilities` snapshot this pass reads
 - [`../sema/analyses/lowering-stamps.md`](../sema/analyses/lowering-stamps.md) — `loop_unroll` directive stamp
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| Vectorising a `min` or `max` reduction, or any reduction whose operator is not `+` | not built; the reduction gate refuses it | the reduction matcher in `hir_passes/loops/auto_vectorize/reduce.rs`, with an identity seed and a horizontal-reduce lowering for each operator |
+| Shifted-index stencils (`s[i-1]`) | not built; a shifted access is a loop-carried dependence | a dependence analysis over the index shape, before the same-index gate in `walk.rs` |
+| Widening maps (a lane type changing inside the loop) | not built | the element-wise matcher in `legality.rs`, with a convert stage in `emit.rs` |
+| Float negation inside a vectorised addend | not built; the HIR carries no vector unary op | a vector unary negation in the HIR, then the `emit::build_vec` arm |

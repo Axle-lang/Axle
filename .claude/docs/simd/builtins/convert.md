@@ -1,5 +1,11 @@
 # Lane conversions
 
+**What.** The three operations that change the lane type of a vector: `Convert` (widen or narrow), `Saturate` (narrow with clamping) and `Reinterpret` (same bits, another type).
+
+**Why.** Integer kernels move between lane widths constantly, and each move must state its sign and its overflow behaviour exactly.
+
+**How.** Each operation rests on one width relation. Sema refuses the others, and codegen emits `sext`, `zext`, `trunc`, a clamp or a `bitcast`.
+
 This page covers the three operations that change a vector's lane type:
 `Convert`, `Saturate`, `Reinterpret`. They are the widen / narrow / pack steps
 every integer kernel is built from — bytes widened to 16-bit lanes before a
@@ -81,3 +87,9 @@ result holds the low bits of lane 0 of the source.
 - [`lanewise.md`](lanewise.md) — the arithmetic these conversions feed
 - [`compare-and-mask.md`](compare-and-mask.md) — `shuffle`, which splits and
   joins vectors when a conversion needs another lane count
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| A conversion that changes the lane count and the lane type in one op (`i32x8.convert(i16x16)`) | not built, by design: `convert` keeps the lane count, so the width change is one `shuffle` plus one `convert` | `vector_builtins/convert.rs::admissible` would admit a second lane-count rule only with its own `Conversion` variant |

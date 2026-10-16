@@ -1,6 +1,6 @@
 # Kernel restrictions
 
-> **STATUS** : SPEC ONLY.
+> **SPEC ONLY — NOT IMPLEMENTED.** No code in `crates/` provides this. Read it for intent; never cite it as shipped behaviour.
 
 A `@gpu` fn must satisfy strict rules. Each restriction emits a dedicated diagnostic — codes **not allocated until implementation starts**, and drawn from the catalogue's next free block (the `E06xx` range is already occupied by generics / traits).
 
@@ -32,7 +32,7 @@ A `@gpu` fn must satisfy strict rules. Each restriction emits a dedicated diagno
 | No exceptions | No device-side stack unwinding |
 | No FFI | No device-accessible host libs |
 | No defer | Implies cleanup chain → transient alloc |
-| No host globals | Would require device copy + sync, MVP-out |
+| No host globals | Would require device copy + sync, out of the first phase |
 | No recursion | GPU stack is tiny (~16 KB) |
 
 ## Sema implementation
@@ -43,4 +43,11 @@ Each restriction is a `HirVisit` check walking the `@gpu` fn body, emitting `Sem
 
 - [`annotation.md`](annotation.md)
 - [`phases.md`](phases.md)
-- [`../errors/catalogue.md`](../errors/catalogue.md) — the E0xxx allocation ledger (no GPU codes allocated)
+- [`../errors/catalogue.md`](../errors/catalogue.md) — the E0xxx code table (no GPU codes allocated)
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| Every restriction listed above | not built; no sema rule enforces any of them | a `HirVisit` check per restriction in sema, each with its own `SemanticError` |
+| Diagnostic codes for the restrictions | not allocated; the catalogue's free block is not yet reserved | the catalogue entry, minted when the implementation starts |

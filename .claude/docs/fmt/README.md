@@ -1,5 +1,11 @@
 # Formatter (`axle_fmt`)
 
+**What.** The Axle source formatter: it rewrites a source file into one canonical layout, keeping every token and every comment.
+
+**Why.** A formatter must never change what a program means. So it stops at the parser, and it prints every modifier the AST carries.
+
+**How.** Source is parsed, its comments are re-scanned, and the tree is lowered to a width-aware document. A layout pass then renders the document to text.
+
 `axle_fmt` is the Axle source formatter: a configurable, Prettier-style
 pretty-printer. It is an **L3 driver-shared tool** — both `axle_cli`
 (`axle fmt`) and `axle_lsp` (`textDocument/formatting`) call into it. It
@@ -54,18 +60,42 @@ document that is part of a *token* rather than part of the layout: inside the
 expression out, it edits the literal, and the lexer — which ends a string at
 the closing quote and not at a line end — accepts the result in silence.
 
+A `Group` is the only decision the renderer takes. The same document lays out
+one way or the other depending on the width left on its line:
+
+```text
+Group( "foo(", Indent( SoftLine, "a,", Line, "b" ), SoftLine, ")" )
+
+fits (max_line_width leaves room):   foo(a, b)
+
+does not fit:                        foo(
+                                         a,
+                                         b
+                                     )
+```
+
 ## Lowering (`lower/`), split by language taxonomy
 
 | Module | Owns |
 |---|---|
-| `lower/mod.rs` | `LowerCtx`, the program / block sequencer (`lower_seq`, `SeqLevel`), blank-line preservation, the `punctuated` list helpers |
-| | `LowerCtx.indent_cols` — how deep the node being lowered will sit, opened one level at a time by `LowerCtx::indented`. The `Doc` algebra is free of columns on purpose; this is the one question asked *before* the renderer runs, and the answer decides where a trailing comment goes. |
-| | `LowerCtx.in_interpolation` — the node sits inside a `${…}` hole, where neither the author's line breaks nor the renderer's mean anything (see `doc::flat`). |
+| `lower/mod.rs` | `LowerCtx` and its two context fields, below; the `SeqLevel` enum |
+| `lower/sequence.rs` | the program / block sequencer (`lower_seq`) and blank-line preservation |
+| `lower/punct.rs` | the `punctuated` list helpers |
 | `lower/decls.rs` | functions, variables, type aliases, `use`, annotations, the `pub` marker; the parent of the declaration slice below |
 | `lower/decls/` | aggregate types — `aggregates.rs` (`class` / `struct` / `trait` / `enum` and their bodies), `members.rs` (one member reads as), `member_span.rs` (where a member begins), `extern_block.rs` (the `extern … { … }` block printed back) |
 | `lower/stmts.rs` | `let`/`if`/`while`/`for`/`match`/`try`/`return`/`defer`/blocks/… |
 | `lower/exprs/` | expressions (`mod.rs` dispatcher) + operator precedence / literal escaping (`atoms.rs`); `exprs/matching.rs` reconstructs a `match type T { Pattern => body, … }` arm-by-arm; `exprs/patterns.rs` lowers the value-`match` pattern grammar (variants, literals, ranges, or-patterns, struct shapes) |
 | `lower/types.rs` | type syntax (surface spelling, generics, SIMD, nullable, …) |
+
+The two context fields of `LowerCtx` carry the questions the `Doc` algebra
+cannot answer:
+
+- `indent_cols` is how deep the node will sit. It is opened one level at a
+  time by `LowerCtx::indented`. The `Doc` algebra is free of columns on
+  purpose, so this is the one column question asked before the renderer runs,
+  and its answer decides where a trailing comment goes.
+- `in_interpolation` marks a node inside a `${…}` hole, where neither the
+  author's line breaks nor the renderer's mean anything. See `doc::flat`.
 
 Because parentheses are **not** stored on the AST, the expression lowerer
 reconstructs them from a precedence table (`exprs/atoms.rs`) mirroring the
@@ -140,8 +170,7 @@ Beyond width-driven wrapping, the lowerer applies a few shape rules:
 print is a construct deleted from the user's source. Nothing goes red when that
 happens: the output still parses, and it still means *something* — a `static`
 field that became a per-instance slot, a `dyn` parameter that became a class of
-that name, an `extern "C"` class whose layout the compiler is now free to
-rearrange, an enum whose methods are simply gone.
+that name, an `extern "C"` class whose layout the compiler is free to rearrange, an enum whose methods are simply gone.
 
 So the lowering must name every modifier the AST carries, and two tests hold it
 (`crates/6-tools/axle_fmt/tests/preserves_the_program.rs`):
@@ -191,7 +220,7 @@ rather than reconstructed from the AST (`is_verbatim_decl` →
 `verbatim_decl`, using `brace_balanced_end` to recover the full extent
 when the AST span covers only the leading keyword):
 
-- a **`trait`** — its `impl Self` table is not rebuilt from the AST yet, so
+- a **`trait`** — its `impl Self` table is not rebuilt from the AST, so
   slicing preserves it exactly instead of dropping it.
 - a **`@derive` class** — the parser expands the derives into in-place
   methods, so reconstructing the AST would print those synthesised methods,
@@ -214,7 +243,7 @@ by start offset. The sequencer drains this cursor in source order,
 re-emitting each comment ahead of the nearest following item or
 statement.
 
-**Granularity (current state):** leading and standalone comments are
+**Granularity:** leading and standalone comments are
 preserved at item / statement granularity, and same-line **trailing**
 comments (`x = 1; // note`) are kept on their node's own line
 (`Trivia::take_trailing`), with a run of consecutive trailing comments
@@ -261,14 +290,7 @@ in `crates/6-tools/axle_fmt/tests/format_decls.rs`:
   the forward walk begins inside the prose and reads the rest of it as code,
   answering a keyword the banner happens to spell.
 
-**Known limitations (tracked, not yet implemented):**
-
-- `@vectorize` / `@unroll` **loop decorators** are parsed into a
-  `vectorize_hint` (not a comment or annotation node) and are not yet
-  re-emitted.
-- A zero-init `T[N]` array constructor is rendered verbatim from the
-  source slice, because the element type survives on the AST only as a
-  synthesised default value.
+The known gap in constructor preservation is listed under Limits / Uncabled.
 
 ## Drivers
 
@@ -289,3 +311,9 @@ in `crates/6-tools/axle_fmt/tests/format_decls.rs`:
   formatter's re-emission has to preserve
 - [`../../../crates/6-tools/axle_fmt/README.md`](../../../crates/6-tools/axle_fmt/README.md)
   — the crate's own module map
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| A zero-init `T[N]` array constructor | rendered verbatim from the source slice; the element type is on the AST only as a synthesised default value | the array-constructor arm of `lower/exprs/`, once the element type is kept on the node |

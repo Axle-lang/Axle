@@ -1,5 +1,11 @@
 # Construct and memory operations
 
+**What.** The operations that build a vector from scalars or move it to and from memory: `Splat`, `LiteralConstruct`, `Load`, `Store`, `StoreCompressed`.
+
+**Why.** A load or store on a lane group must state its alignment and its alias class exactly, or the optimiser reorders accesses that touch the same bytes.
+
+**How.** Each operation computes one element address, then emits one vector load, store or broadcast with its alignment and metadata set.
+
 This page covers the five operations that construct vectors or move them to/from memory: `Splat`, `LiteralConstruct`, `Load`, `Store`, `StoreCompressed`.
 
 ## `Splat` — `Tx<L>.splat(v)`
@@ -34,8 +40,7 @@ Typed `<L x elem>` load at `&buf[i]`, aligned to the **element**.
 - **Codegen**: `vector_builtins/memory.rs::lower_load`:
   1. `compute_index_gep` (the same helper scalar `buf[i]` uses) — handles static and dynamic arrays uniformly;
   2. `load <L x elem>, ptr %gep`;
-  3. `inst.set_alignment(elem_align_bytes(elem))` — sema pins `buf` to `elem[]` / `elem[N]` for the lane's own element type, and `i` is a free element index, so the address is `base + i·sizeof(elem)` and its guaranteed alignment is `gcd(align(base), sizeof(elem))` = the element alignment (every backing tier aligns the base to at least the element). Claiming the *vector*'s alignment would be unsound for an arbitrary `i`; claiming `1` is sound but false — it asserts the address may be odd, which a strict-align target has to legalise against. The number is `array::layout::elem_align_bytes` — the element's **ABI
-alignment**, read off its LLVM type — the same one the array allocator stamped
+  3. `inst.set_alignment(elem_alignment(elem))` — sema pins `buf` to `elem[]` / `elem[N]` for the lane's own element type, and `i` is a free element index, so the address is `base + i·sizeof(elem)` and its guaranteed alignment is `gcd(align(base), sizeof(elem))` = the element alignment (every backing tier aligns the base to at least the element). Claiming the *vector*'s alignment would be unsound for an arbitrary `i`; claiming `1` is sound but false — it asserts the address may be odd, which a strict-align target has to legalise against. The number is `aggregates::array::layout::elem_alignment` — the element's **ABI alignment**, read off its LLVM type — the same one the array allocator stamped
 on the allocation, so the access can never claim more than the buffer promised.
 An `i8x16` load over the SwissTable's `i8[]` control bytes therefore still reads
 `align 1`, by the formula rather than a carve-out.
@@ -51,7 +56,7 @@ Typed `<L x elem>` store at `&buf[i]`, aligned to the **element**. Result is `Un
 - **Codegen**: `vector_builtins/memory.rs::lower_store`:
   1. `compute_index_gep`;
   2. `store <L x elem> %v, ptr %gep`;
-  3. `inst.set_alignment(elem_align_bytes(elem))` — see `Load`;
+  3. `inst.set_alignment(elem_alignment(elem))` — see `Load`;
   4. the element's `!tbaa` — see `Load`;
   5. Returns `i8 0` (the canonical `Unit` value) so value-flow stays uniform with scalar statements.
 
@@ -88,3 +93,10 @@ The type-name spelling of an instance op is rejected with **E0714** (`vector_op_
 
 - [`../vec-types.md`](../vec-types.md) — supported `(elem, lanes)` shapes
 - [`../cpu-dispatch.md`](../cpu-dispatch.md) — runtime trampoline for `Load`/`Store` on unsupported shapes
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| A hand-written vector `load` / `store` carries no bounds guard | by design: the builtin is `BoundsCheckPolicy::Elided`, and the caller owns the index | none planned; the auto-vectorizer's precheck (`hir_passes/loops/auto_vectorize/bounds.rs`) is the one place that restates the guard |
+| `storeCompressed` on targets without an AVX-512 compress store | lowered by LLVM as a scalarised expansion, not a dedicated instruction | a target-specific lowering in `hir_codegen/vector_builtins/memory.rs` if a measured case needs it |

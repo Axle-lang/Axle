@@ -1,5 +1,11 @@
 # Lane-by-lane integer operations
 
+**What.** The nine operations that compute each lane from the matching lanes of their operands: `LaneMin`, `LaneMax`, `Abs`, `AddSaturating`, `SubSaturating`, `MulHigh`, `DotPairs`, `LeadingZeros` and `PopCount`.
+
+**Why.** Fixed-point and integer kernels are built from these, and each one must match the lane's signedness exactly.
+
+**How.** Each is an LLVM intrinsic or a target-free pattern that the x86 instruction selector recognises.
+
 This page covers nine operations that compute each lane from the matching
 lanes of their operands: `LaneMin`, `LaneMax`, `Abs`, `AddSaturating`,
 `SubSaturating`, `MulHigh`, `DotPairs`, `LeadingZeros`, `PopCount`. They are the
@@ -44,7 +50,7 @@ every other target. The cost is that the pattern is only as durable as what the
 optimiser does to it before selection: InstCombine rewrites `trunc (lshr x, W)`
 into a shuffle of a `bitcast` when only some lanes of the result are read,
 after which no multiply-high is recognised. A real kernel reads every lane, and
-so keeps the pattern; `integer_kernel_isel.axle` is written the same way — every
+so keeps the pattern; `tests/samples/compile_pass/simd/integer_kernel_isel.axle` is written the same way — every
 output read back whole, through loops whose trip count is only known at run
 time — so the guard measures the shape a kernel has, not a folded remnant.
 
@@ -67,3 +73,12 @@ nothing.
 - [`convert.md`](convert.md) — the widen / narrow / pack steps around these
 - [`arithmetic-and-reduction.md`](arithmetic-and-reduction.md) — `max()` /
   `min()` / `sum()`, the **horizontal** reductions `laneMax` / `laneMin` are not
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| `dotPairs` on unsigned lanes, and `abs` on unsigned lanes | not built, by design: each is refused with **E0718**, since an unsigned pair sum has no wider signed double and an unsigned lane is its own absolute value | `VectorShape::pair_sums` and the sema check in `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/lanewise.rs` |
+| A dedicated intrinsic for `mulHigh` or `dotPairs` | not built: LLVM has no target-free intrinsic for either, so the widening pattern is the lowering | a new `LaneIntrinsic`-style lowering in `hir_codegen/vector_builtins/lanewise.rs` if LLVM gains one |
+
+> **Unverified:** the InstCombine rewrite described in "Why `mulHigh` and `dotPairs` are patterns" is LLVM behaviour, not checked against the LLVM version this tree builds with.

@@ -1,6 +1,6 @@
 # `@gpu` annotation
 
-> **STATUS** : SPEC ONLY.
+> **SPEC ONLY — NOT IMPLEMENTED.** No code in `crates/` provides this. Read it for intent; never cite it as shipped behaviour.
 
 ## Surface syntax (proposed)
 
@@ -41,3 +41,11 @@ Recognise `@gpu` as a function-level annotation. A generic annotation system alr
 - [`kernel-restrictions.md`](kernel-restrictions.md)
 - [`runtime-abi.md`](runtime-abi.md)
 - [`phases.md`](phases.md)
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| `@gpu` as a recognised function annotation | not built; `@gpu` is refused by sema with E0011 | the closed vocabulary in `hir_builder::annotation` |
+| `gpu_enqueue(fn, args…)` returning `Future<T>` | not built | a builtin on the `Future<T>` handle space |
+| Synchronous direct call of a `@gpu` fn | not built | a codegen launch through the device runtime |

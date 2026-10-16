@@ -1,8 +1,24 @@
 # Target features — `SimdCapabilities` + `host_simd_capabilities`
 
-`axle_common::SimdCapabilities` — coarse-grained snapshot of which SIMD lane widths the CPU the **compiler itself runs on** can actually execute, derived from the LLVM feature string the kernel's `machine::host_cpu()` returns. It describes the build machine, never the `--target` triple (see [§"Cross-compile"](#cross-compile)).
+**What.** The SIMD lane widths the code a build emits can execute, as a small struct that sema reads when it plans a vector loop or checks a vector width.
 
-The feature string is a comma-separated list of `+feature` / `-feature` flags (e.g. `"+avx2,+sse4.2,+fma,-avx512f"`); `axle_common` parses it syntactically, so no consumer of the snapshot needs to reach LLVM for it — the kernel's `machine::host_cpu()` produces the string and everything downstream reads a `SimdCapabilities`.
+**Why.** A `@vectorize(width: N)` request, and every lane count `auto_vectorize` picks, is valid only when the emitted functions run on a CPU that has that register width. The answer must follow the target being emitted, not the machine doing the compiling.
+
+**How.** The CPU name and feature string codegen stamps on each function are reduced to a `SimdCapabilities` value. Sema takes that value from the CLI.
+
+```text
+--target / --target-cpu / --target-features
+          │
+          ▼
+ codegen: CPU name + feature string stamped on every function
+          │
+          ├─ named CPU:  SimdCapabilities::from_target(arch, cpu, features)
+          │              (two CPU-name tables, no LLVM query)
+          └─ raw string: SimdCapabilities::from_feature_string("+avx2,+fma")
+          │
+          ▼
+ sema: AnalyzeOptions::simd_capabilities -> E0292 check, auto_vectorize lanes, FMA licence
+```
 
 ## Shape
 
@@ -23,44 +39,93 @@ pub struct SimdCapabilities {
 }
 ```
 
-`SimdCapabilities::baseline()` returns the permissive `has_sse2_or_neon: true` default; `SimdCapabilities::from_feature_string("+avx2,+fma,…")` parses an LLVM feature string.
+`SimdCapabilities::baseline()` is the permissive default: `has_sse2_or_neon`
+set, nothing wider. `from_feature_string` parses an LLVM feature string such
+as `"+avx2,+fma"`. `max_lane_bits()` is the widest register and
+`max_f32_lanes()` the widest `f32` lane count; `supports_lane_width(n)` is the
+test sema applies to `@vectorize(width: N)`.
 
 ## Host detection
 
-`axle_codegen::host_simd_capabilities()` asks the kernel's `machine::host_cpu()` for the host CPU name and feature string and parses the second half, cached in a `OnceLock` so repeated invocations (test suite, LSP keystrokes, multi-file `axle build`) pay the LLVM scrape once per process.
+`axle_codegen::host_simd_capabilities()` answers for the machine the compiler
+runs on. It asks the kernel's `machine::host_cpu()` for the host CPU name and
+feature string, parses the feature string, and caches the result in a
+`OnceLock`, so repeated calls (the test suite, LSP keystrokes, multi-file
+builds) pay the LLVM query once per process.
+
+The host answer is the right one only for a host-tuned build. A build tunes for
+the host only when asked with `--target-cpu native`. Otherwise every function
+gets the portable CPU of the effective target, and sema must plan against that.
 
 ## Sema usage
 
-`AnalyzeOptions::simd_capabilities` (an `Option<SimdCapabilities>`) is set by the CLI from `host_simd_capabilities()`; LSP / test paths leave it as `None` and the analyses fall back to the permissive baseline. The value gates the `vectorize_width_unsupported` rejection (`axle_sema::error::msg::simd`, **E0292**) so the host's actual lane width drives the `@vectorize(width: N)` verdict.
+`AnalyzeOptions::simd_capabilities` is an `Option<SimdCapabilities>`. The CLI
+fills it from `PipelineOptions::simd_capabilities`, which resolves the same
+`--target`, `--target-cpu` and `--target-features` that codegen stamps on the
+functions. The value gates the `vectorize_width_unsupported` rejection
+(`axle_sema::error::msg::simd`, **E0292**) and feeds `auto_vectorize`.
+
+`None` falls back to `SimdCapabilities::baseline()`. The LSP and the tests use
+that fallback.
+
+> **Unverified:** that the LSP analysis options leave `simd_capabilities` as
+> `None`. `axle_lsp::analysis::options_for` was not read for this page.
 
 ## Cross-compile
 
-The CLI always populates `simd_capabilities` from `host_simd_capabilities()` (`axle_cli::pipeline`), so the `@vectorize(width: N)` verdict is gated against the **build machine**, not the `--target` triple. A cross-compile therefore validates lane widths against the host's feature set; the `--target` triple does not feed the SIMD-capability gate.
+The lane widths follow the **emitted target**, not the build machine. A
+cross-compile to a narrower target therefore refuses an
+`@vectorize(width: N)` the target cannot run, even on a wide build host.
+
+`tests/samples/compile_pass/simd/auto_vectorize_lanes_follow_target.axle`
+and the IR guard `crates/6-tools/axle_cli/tests/integration/simd_capabilities_from_target_ir.rs`
+hold this: the lane width sema plans is the one the target executes, not the
+one of the machine compiling.
+
+## CPU names and their tiers
+
+`from_target` answers a named CPU from two tables in `axle_common`, without
+asking LLVM. A feature string is read only when a raw `--target-features` is
+given.
+
+| CPU name | Table | Tier |
+|---|---|---|
+| names in `X86_AVX512_CPUS` (for example `x86-64-v4`, `skylake-avx512`) | `X86_AVX512_CPUS` | AVX2, FMA and AVX-512F |
+| names in `X86_AVX2_FMA_CPUS` | `X86_AVX2_FMA_CPUS` | AVX2 and FMA |
+| any other name | none | `baseline()` |
+
+A default build names no CPU, so it plans lanes for the portable baseline CPU
+of its target.
 
 ## Compile-time vs runtime
 
-`SimdCapabilities` is the **compile-time** view (what the build
-machine supports, used by sema to gate annotations). The
-**runtime** view — what the host CPU actually executes — lives in
-`axle_runtime::simd_dispatch::cpu_features::CpuLevel` and is
-discovered at process startup from `cpuid` **and** the `XCR0` state
-the OS saves (a feature bit alone is not enough: an AVX instruction on
-a host whose OS has that state off faults with `#UD` — see
-[`cpu-dispatch.md`](cpu-dispatch.md#cpu-level-cpu_featuresrs)). The two views are
-deliberately decoupled: a Baseline-compiled binary running on a V3
-host still picks the V3 kernels through the runtime dispatch table
+`SimdCapabilities` is the **compile-time** view: what the emitted code is
+allowed to use, used by sema to plan lanes and gate annotations. The
+**runtime** view, what the host CPU executes, is
+`axle_runtime::simd_dispatch::cpu_features::CpuLevel`. It is discovered at
+process startup from `cpuid` **and** the `XCR0` state the OS saves. A feature
+bit alone is not enough: an AVX instruction on a host whose OS has that state
+off faults with `#UD` (see
+[`cpu-dispatch.md`](cpu-dispatch.md#cpu-level-cpu_featuresrs)).
+
+The two views are decoupled on purpose. A binary compiled for the baseline and
+run on a V3 host still picks the V3 kernels through the runtime dispatch table,
 without recompilation.
 
-One asymmetry is worth keeping in mind. The compile-time view is
-**LLVM's answer, read back**: `SimdCapabilities` is parsed from the
-feature string `machine::host_cpu()` returns, which is
-`getHostCPUFeatures` — and that function performs its own OS-state
-check before advertising AVX. The runtime probe is the **only** place
-Axle reads the registers itself, and so the only one that had to learn
-about `XCR0` on its own.
+> **Unverified:** that LLVM's host feature query performs its own OS-state
+> check before advertising AVX. This page does not depend on it: the runtime
+> probe does its own `XCR0` check.
 
 ## See also
 
 - [`cpu-dispatch.md`](cpu-dispatch.md) — the runtime side (`CpuLevel`, `__axle_simd_init`, trampoline ABI)
-- [`auto-vectorize.md`](auto-vectorize.md) — how `SimdCapabilities` feeds the `@vectorize` decision
+- [`auto-vectorize.md`](auto-vectorize.md) — how `SimdCapabilities` feeds lane choice and the `@vectorize` decision
 - [`vec-types.md`](vec-types.md) — which lane shapes each capability tier unlocks
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| A CPU name in neither table degrades to the baseline, so a wider CPU is planned narrow | not built; the tables list the names by hand | a new entry in `X86_AVX2_FMA_CPUS` or `X86_AVX512_CPUS` in `axle_common::target_features` |
+| AArch64 tiers beyond `has_sse2_or_neon` (SVE, wider NEON shapes) | not built; the struct has no AArch64 field past the 128-bit baseline | a new field on `SimdCapabilities`, set by `from_target` for the AArch64 arm |
+| Granular ISA queries (individual extensions beyond the four flags) | not built, by design: the struct is coarse | a direct `inkwell` `TargetMachine` query at the caller that needs it |

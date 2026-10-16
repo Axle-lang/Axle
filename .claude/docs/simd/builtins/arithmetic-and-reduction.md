@@ -1,5 +1,11 @@
 # Arithmetic and reduction operations
 
+**What.** The fused multiply-add `Fma` and the horizontal reductions `Sum`, `Max` and `Min`.
+
+**Why.** Float kernels rely on the fused form, and reductions collapse a vector to one lane. Each has a runtime-kernel path for the four wired shapes and an LLVM intrinsic path for the rest.
+
+**How.** Sema checks the operand shape. Codegen picks the runtime kernel when the shape has one, and the intrinsic otherwise.
+
 This page covers four operations that combine or reduce vectors: `Fma`, `Sum`, `Max`, `Min`.
 
 ## `Fma` — `a.fma(b, c) = a * b + c`
@@ -52,3 +58,11 @@ All four operations follow the **instance receiver** path: `a.fma(b, c)`, `v.sum
 ## See also
 
 - [`../cpu-dispatch.md`](../cpu-dispatch.md) — runtime kernel symbols and CPU dispatch mechanism
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| `fma` on integer lanes | not built, by design: sema refuses it with **E0718**, and the lowering reports an internal error if one reaches it | `vector_builtins/instance.rs::build_fma` (sema) |
+| Runtime kernels for integer `sum` / `max` / `min`, and for shapes beyond the four wired float shapes | not built; those shapes use the inline LLVM intrinsic | a new entry in `axle_common::limits::SIMD_DISPATCH_SHAPES` and a `define_reduce_shape!` invocation in `axle_runtime::simd_dispatch::reduce` |
+| A V3 kernel for `max` and `min` | not built, by design: an AVX chain collapses to the scalar loop's throughput on the wired shapes | `axle_runtime::simd_dispatch::reduce::install` |

@@ -1,5 +1,11 @@
 # CPU multi-version dispatch — `axle_runtime::simd_dispatch`
 
+**What.** The runtime that selects, once at startup, the kernel implementation of each wired SIMD operation for the CPU the program runs on.
+
+**Why.** One binary must run well on machines with different vector units. Choosing the kernel at run time avoids shipping a separate binary per CPU level, and avoids a branch on every call.
+
+**How.** `__axle_simd_init` probes the CPU, then writes one function pointer per shape into an atomic slot. Each call loads that pointer and jumps through it.
+
 Cross-platform runtime that gives one Axle binary the best SIMD
 implementation of `FMA` and the horizontal reductions (`sum` /
 `max` / `min`) on every x86-64 host without per-call branching in
@@ -47,7 +53,7 @@ Implements the Red Hat / glibc `x86-64-v{1..4}` levels:
   instruction on a host whose OS has that state off faults with `#UD`. V3 needs
   the SSE and YMM bits, V4 also the opmask and ZMM bits.
 
-The probe is ~40 cycles. SSE2 is mandated by x86-64 itself, so
+The probe runs once, at startup. SSE2 is mandated by x86-64 itself, so
 `Baseline` is reached without probing. The V2 path requires
 `SSSE3 + SSE4.1 + SSE4.2 + POPCNT`; V3 additionally requires
 `AVX + FMA + AVX2 + BMI1 + BMI2` with the OS saving YMM state; V4
@@ -84,6 +90,21 @@ pub extern "C" fn __axle_simd_init() {
 
 The CPU tier itself comes from `cpu_features::detect()`, which the runtime
 calls once and caches in the dispatch slots.
+
+Selection happens once, at startup. Each call afterwards is one load and one
+indirect jump:
+
+```text
+ startup: __axle_simd_init()                 every call: generated IR
+ ───────────────────────────                 ────────────────────────
+ detect() -> CpuLevel                        call __axle_simd_fma_f32x8(a, b, c, out)
+   ├─ fma::install(level)                         │
+   │     FMA_F32X8 <- V3/V4 ? _v3 : baseline     ▼
+   └─ reduce::install(level)                 trampoline
+         SUM_F32X4 <- V3 ? sum_v3 : baseline     ├─ FMA_F32X8.load(Acquire)
+         MAX_*, MIN_*  <- always baseline        ├─ null?  -> baseline
+                                                 └─ indirect call
+```
 
 ## FMA dispatch (`fma.rs`)
 
@@ -130,9 +151,7 @@ Two variants per shape via the `define_fma_shape!` macro:
   baseline so the dispatch table is the same shape on every host.
 
 `install(level)` writes `_v3` when `level ∈ {V3, V4}`, otherwise
-writes the baseline. Future V4 (AVX-512) variants would slot in
-under a third `#[target_feature(enable = "avx512f")]` arm + an
-extra `pick` arm.
+writes the baseline. AVX-512 kernels are not built; see Limits / Uncabled.
 
 ### Trampoline shape
 
@@ -214,10 +233,8 @@ The V3 variants use horizontal-add sequences that internally pair
 adjacent lanes (`(xs[0]+xs[1]) + (xs[2]+xs[3])` for `f32x4`); the
 final scalar may differ in the last few ULPs of floating-point
 output relative to the baseline. This is the standard
-associativity trade-off for vector reductions and matches LLVM's
-own `llvm.vector.reduce.fadd` behaviour with a non-zero
-accumulator (which we already supply as `0.0` on the inline-intrinsic
-path).
+associativity trade-off for vector reductions. The inline path has the
+same freedom: `llvm.vector.reduce.fadd` is seeded with `0.0` there.
 
 ## Symbol naming — `axle_common::abi::symbol`
 
@@ -244,7 +261,7 @@ pub fn simd_reduce_symbol(op_tag: &str, elem_tag: &str, lanes: u32) -> String {
 
 ## Codegen call shape
 
-Per [`builtins/arithmetic-and-reduction.md`](builtins/arithmetic-and-reduction.md) §"Fma" and §"Reduction operations":
+Per the `Fma` and `Sum` / `Max` / `Min` sections of [`builtins/arithmetic-and-reduction.md`](builtins/arithmetic-and-reduction.md):
 
 ```llvm
 ; FMA — codegen emits this sequence when `has_runtime_kernel(shape)`.
@@ -265,8 +282,10 @@ slot.
 ## Shapes NOT routed through the runtime
 
 `has_runtime_kernel(shape)` is the gate
-(`axle_codegen::hir_codegen::vector_builtins::has_runtime_kernel`).
-It returns `true` for exactly the four float shapes
+(`axle_codegen::hir_codegen::vector_builtins::has_runtime_kernel`). It
+reads `axle_common::limits::SIMD_DISPATCH_SHAPES`, the one list that
+the runtime's `define_fma_shape!` / `define_reduce_shape!` registrations
+must match. It returns `true` for exactly the four float shapes
 `(F32, 4)`, `(F32, 8)`, `(F64, 2)`, `(F64, 4)`.
 
 Every other shape, and every non-FMA / non-reduction op:
@@ -281,11 +300,11 @@ Every other shape, and every non-FMA / non-reduction op:
   `shufflevector` / `select` is target-feature-aware at compile
   time without runtime input).
 
-Adding a new dispatched shape = one entry in `has_runtime_kernel` +
+Adding a new dispatched shape = one entry in `SIMD_DISPATCH_SHAPES` +
 a `define_*_shape!` macro invocation in the runtime + (if the host
 ISA differs from the implied lane width) one `#[target_feature]`
-variant. No codegen-side changes beyond the `has_runtime_kernel`
-update.
+variant. No codegen-side change is needed: `has_runtime_kernel` reads
+the list.
 
 ## Why a separate runtime rather than `ifunc`
 
@@ -314,11 +333,18 @@ same job, but:
 - Verify the `CpuLevel` ordering matches the published hierarchy
   (`Baseline < V2 < V3 < V4`).
 
-The host running CI is at least V3 on the GitHub Actions
-`ubuntu-latest` image, so the V3 path is exercised end-to-end.
+> **Unverified:** the CPU level of the CI runner is not stated here, so this page does not say which kernel path CI exercises.
 
 ## See also
 
 - [`builtins/arithmetic-and-reduction.md`](builtins/arithmetic-and-reduction.md) — codegen call shape for FMA and reductions
 - [`target-features.md`](target-features.md) — `SimdCapabilities` (compile-time view) vs `CpuLevel` (runtime view)
 - `docs/src/vectorisation/simd-cpu-dispatch.md` — user-facing book version of this page (shorter, no internal symbol names)
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| AVX-512 (`V4`) kernels | not built; `install` writes the `_v3` kernel for `V4` too | a third `#[target_feature(enable = "avx512f")]` variant in `fma.rs` and `reduce.rs`, with an extra arm in `install` |
+| NEON and SVE kernels for non-x86_64 hosts | not built; every non-x86_64 host resolves to the baseline | the `#[cfg]` arms of `cpu_features::detect` and a per-arch variant in `fma.rs` and `reduce.rs` |
+| A `V3` variant for `max` and `min` | not built, by design: an AVX chain collapses to the scalar loop's throughput on the four wired shapes | `reduce.rs`, if a measured case reverses the decision |
