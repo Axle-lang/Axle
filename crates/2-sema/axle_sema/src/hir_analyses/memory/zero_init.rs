@@ -37,9 +37,8 @@ pub(crate) fn run(program: &mut HirProgram) {
     let map: HashMap<TypeId, bool> = {
         let indices = TypeIndices::compute(program);
         indices
-            .class_defs
-            .keys()
-            .map(|&ty| (ty, needs_zero_init(program, &indices, ty)))
+            .type_ids()
+            .map(|ty| (ty, needs_zero_init(program, &indices, ty)))
             .collect()
     };
     program.requires_zero_init = map;
@@ -167,6 +166,24 @@ mod tests {
         });
         super::run(&mut p);
         assert_eq!(p.requires_zero_init.get(&ty), Some(&true));
+    }
+
+    /// The journal lists classes in id order however the index hashes them, so
+    /// two compilations of one program file identical lines.
+    #[test]
+    fn test_zero_init_journal_follows_type_id_order() {
+        let mut p = HirProgram::new();
+        let names: Vec<String> = (0..32).map(|i| format!("Bare{i}")).collect();
+        for name in &names {
+            p.push_type(class(name));
+        }
+        let log = journal(&mut p);
+        let filed: Vec<&str> = log
+            .iter()
+            .map(|d| d.detail.split(':').next().unwrap_or_default())
+            .collect();
+        let expected: Vec<&str> = names.iter().map(String::as_str).collect();
+        assert_eq!(filed, expected);
     }
 
     /// The refusal names the class it was reached for, and the premise that was

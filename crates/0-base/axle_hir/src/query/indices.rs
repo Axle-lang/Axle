@@ -7,7 +7,7 @@
 //!
 //! [`ProgramCodegen`]: ../../../axle_codegen/src/hir_codegen/mod.rs
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::naming::{ctor_of, dtor_of};
 use crate::program::{HirProgram, HirTypeDef};
@@ -43,9 +43,13 @@ pub struct TypeIndices<'hir> {
     pub class_by_name: HashMap<&'hir str, TypeId>,
 
     /// Class `TypeId` → its [`HirTypeDef`]. Lets callers replace
-    /// `hir.types.iter().find(|(id, _)| *id == tid)` (O(T)) with an
-    /// O(1) lookup.
-    pub class_defs: HashMap<TypeId, &'hir HirTypeDef>,
+    /// `hir.types.iter().find(|(id, _)| *id == tid)` (O(T)) with a
+    /// logarithmic lookup.
+    ///
+    /// Ordered, unlike its siblings: the one pass that walks every type files a
+    /// decision per type as it goes, and the journal must list them in id order
+    /// on every run rather than in the hasher's.
+    pub class_defs: BTreeMap<TypeId, &'hir HirTypeDef>,
 }
 
 impl<'hir> TypeIndices<'hir> {
@@ -143,6 +147,14 @@ impl<'hir> TypeIndices<'hir> {
             .get(&class)
             .and_then(|ctors| ctors.first())
             .copied()
+    }
+
+    /// Every indexed type, in id order.
+    ///
+    /// The order is part of the contract: a pass that files a decision per type
+    /// as it walks them lists them the same way on every run.
+    pub fn type_ids(&self) -> impl Iterator<Item = TypeId> + '_ {
+        self.class_defs.keys().copied()
     }
 }
 
