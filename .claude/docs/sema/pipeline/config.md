@@ -1,6 +1,21 @@
 # `TransformsToggle` + `PipelineConfig`
 
-Pipeline configuration depending on the caller (LSP vs CLI vs opt-level).
+**What this page is.** The sema pipeline runs the same passes for every caller,
+but a caller can ask for a different set: the editor needs source-shaped HIR,
+the command line wants full optimisation, and `-O0` wants only what correctness
+depends on. This page names the two structs that carry that choice and the
+presets that build them.
+
+```text
+  caller                       preset                          effect on the table
+  ─────────────────────────    ─────────────────────────────   ────────────────────────
+  build at -O1 and above    →  PipelineConfig::for_optional(true)   every transform
+  build at -O0             →  PipelineConfig::for_optional(false)  Lower-tier only
+  LSP (inline_trivial off)  →  PipelineConfig::for_lsp()            full set minus 14,
+                                                                    ConstOnly lets,
+                                                                    ErrorsOnly
+```
+
 `PipelineConfig` is `pub(crate)` — the **internal** wiring between
 `analyze_with_opts` and the transforms pipeline. `TransformsToggle` is `pub`,
 but its only public door is `try_disable`, which refuses a mandatory
@@ -189,7 +204,7 @@ user expressions break the `HirNodeId` → source-span mapping, so
 
 Beside the fourteen, `for_lsp()` also sets `lets = LetPropagation::ConstOnly`, so
 a `let` bound to a literal keeps its identifier in the HIR rather than being
-replaced by the value — the same reason as the thirteen above, applied to a fold
+replaced by the value — the same reason as the fourteen above, applied to a fold
 that does not have its own toggle row.
 
 `diagnostics = ErrorsOnly` suppresses warning-class diagnostics that

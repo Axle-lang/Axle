@@ -2,7 +2,7 @@
 
 `hir_analyses/arithmetic/div_guard.rs` stamps `DivGuard::ProvenPositiveDivisor` on each
 `ArithBinary` `Div` / `Mod` node whose divisor is provably `>= 1`. Codegen
-(`ops::arith`) drops the whole signed UB guard for a node carrying that plan.
+(`ops/div_guard.rs`, reached from `ops/arith.rs`) drops the whole signed UB guard for a node carrying that plan.
 
 ## Why `>= 1` kills the whole guard
 
@@ -12,6 +12,12 @@ A signed `div`/`mod` traps in two shapes, and a positive divisor makes
 - `divisor == 0` — the divide-by-zero trap;
 - `divisor == -1 && dividend == INT_MIN` — the `sdiv` overflow trap
   (`INT_MIN / -1` is not representable).
+
+| Divisor | `divisor == 0` trap | `divisor == -1` trap |
+|---|---|---|
+| `0` | yes | no |
+| `-1` | no | yes, when the dividend is `INT_MIN` |
+| `1`, `2`, … | no | no |
 
 So when the divisor is proven `>= 1` the guard is dead, and dropping it
 lifts the `idiv`'s panic edge off the loop's critical path — unblocking
@@ -39,7 +45,7 @@ the rule above. `hir_analyses::positive_range` (`requires = ["div_guard",
 "range"]`) reads the divisor's **converged interval** out of
 `HirProgram::nonneg_values` — which `range` drains there for every `Div` /
 `Mod` site whose operands it proved non-negative — and stamps the node's plan
-when `nonneg_facts::interval_proves_positive` holds. That reader is not
+when `interval_proves_positive` (`hir_analyses/shared/nonneg_facts.rs`) holds. That reader is not
 `Interval::is_positive`: the two differ on ⊥, which reads as *vacuously*
 positive and would drop the guard from a divisor the analysis believes cannot
 exist — a divisor that has no value cannot be `>= 1`. An empty or crossed
@@ -105,8 +111,8 @@ float counterpart, so no new variant and no schema bump. Guards:
 read by `crates/6-tools/axle_cli/tests/integration/float_div_guard_ir.rs`, plus the pass's own unit tests, each
 paired with a keep-the-guard neighbour. Seven `float_divisor_<shape>_keeps_guard.axle`
 samples (`do`/`while` body, `for` update, `catch` handler, `defer` body, `match` arm,
-ternary arm, narrowing cast) each divide by a value an earlier proof no longer
-covers: the IR test holds that the compare stays, and the sample's `EXPECTED_EXIT: 1`
+ternary arm, narrowing cast) each divide by a value that an earlier proof does
+not cover: the IR test holds that the compare stays, and the sample's `EXPECTED_EXIT: 1`
 holds that the program traps. The pass entry is `run` in `float_divisor/mod.rs`.
 
 ---

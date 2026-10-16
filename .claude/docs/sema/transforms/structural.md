@@ -1,69 +1,130 @@
 # Structural transforms — dce + inline_trivial + uninit_alloc
 
-Three post-check passes eliminating code and substituting bodies.
+Three post-check passes that remove code or substitute a callee's body. Each one
+reshapes the HIR so that later sema passes and codegen see a simpler program.
+Each runs after the blocking safety checks, so none of them can change what a
+diagnostic reports.
 
 ## `dce` — dead code elimination
 
-`hir_passes/redundancy/dce.rs` — removes:
-- `let x = expr;` where `x` is never used (and `expr` is pure)
-- Statements after a `return` / `throw`
-- Dead branches detected by const folding (`if (false) { ... }`)
+`hir_passes/redundancy/dce.rs`. `dce` removes two narrow shapes, and it repeats
+the removal until a round removes nothing:
 
-No sophisticated intra-BB DCE (e.g. dead store in `x = a; x = b;`) — left to LLVM.
+- **An unused local with a pure initializer.** A `let x = pure_expr;` whose
+  binding is never read is dropped. A local that is written but never read is
+  kept: its assignment survives, because it is not a pure leaf, and that
+  assignment needs the declaration to write into.
+- **A pure expression statement.** A bare expression statement with no side
+  effect is dropped. `f();` is kept, because the call is the side effect.
+
+"Pure" means the `is_pure_arith_leaf` predicate used by the inliner. It admits
+literals, locals, parameters, `self`, and arithmetic, bit and comparison trees
+over those. Anything reachable through a call, a field, an index or an
+allocation is kept, because the initializer may have allocated, written or
+thrown.
+
+```axle
+let a = 5;      // read only by b, which is dead: a is dropped on round 2
+let b = a;      // nothing reads b: dropped on round 1
+```
+
+The fixpoint is bounded by the rewrite round budget. A capped run leaves dead
+code standing. It never removes a live binding, so the cap costs an optimisation
+and nothing else.
+
+`dce` does not remove a dead store such as `x = a; x = b;`. An assignment is not
+a pure leaf, so it stays.
 
 ## `inline_trivial` — function substitution
 
-`hir_passes/dispatch/inline_trivial/` replaces a call with its callee's return
-expression, the parameters substituted by the arguments and every node
-re-numbered from the program's allocator, when:
+`hir_passes/dispatch/inline_trivial/`. `inline_trivial` replaces a call with its
+callee's return expression. The parameters are substituted by the arguments, and
+every node is renumbered from the program's allocator. The rewrite applies when
+all of the following hold:
 
-- the callee's whole body is one `return <e>`, and `e` is either
-  - a **pure arithmetic leaf** (`HirExpr::is_pure_arith_leaf`) — no memory
+- The callee's whole body is one `return <e>`, and `e` is one of:
+  - a **pure arithmetic leaf** (`HirExpr::is_pure_arith_leaf`), with no memory
     access at all; or
   - a **struct of reads**: a struct literal whose every field is a field or
-    element read, or arithmetic over them (`is_read_only_expr`), of a struct
-    that owns nothing (`is_inert_value_ty`). Opened at the call site the reads
-    run where the call did, after the same arguments, so a bounds guard traps
-    at the same point; and a value with no teardown needs none of the releases
-    a call result is given. A **scalar** read keeps its call: the relational
-    and conditional-fault analyses model an accessor such as `size()` or
-    `get(i)` at the call (entry facts, the get/set bridge), and a field read
-    in its place is a value they do not know. An accessor returning a
-    `string`, an object or a `Shared<T>` keeps its call too;
-- every argument is a pure arithmetic leaf, so duplicating it changes nothing;
-- the target is a `Function`, or a `Method` whose body the class's method
-  table names (`HirProgram::resolve_call_fid`) — method calls are direct, so
-  the body that runs is the one opened. `self` reads the receiver argument.
+    element read, or arithmetic over those reads (`is_read_only_expr`), of a
+    struct that owns nothing (`is_inert_value_ty`). At the call site the reads run
+    where the call did, after the same arguments, so a bounds guard traps at the
+    same point. A value with no teardown needs none of the releases a call result
+    would get.
+- Every argument is a pure arithmetic leaf, so duplicating it changes nothing.
+- The target is a `Function`, or a `Method` whose body the class's method table
+  names (`HirProgram::resolve_call_fid`). `self` reads the receiver argument.
 
-What it buys is what LLVM's inliner cannot: the later sema passes see the
-substituted body. `const_fold_cleanup` folds what substitution exposes, and
-`loop_bounds_hoist` sees an accessor's reads (`table.at(position)`) as the
-loop's own, so one precheck covers them instead of a guard per call
-(`functions/inline_method_struct_read.axle`).
+Some accessors keep their call. A **scalar** read such as `size()` or `get(i)`
+keeps its call, because the relational and conditional-fault analyses model the
+accessor at the call. A field read in its place would hand them a value they do
+not know. An accessor returning a `string`, an object or a `Shared<T>` keeps its
+call too.
 
-**Skipped by LSP** ([`../pipeline/config.md`](../pipeline/config.md)) — inlining breaks the `HirNodeId → span` mapping the LSP uses for hover/goto.
+```text
+  before                                    after
+  fn at(self, p) : Pair {                   (the call is replaced by the body
+      return Pair { a: xs[p], b: xs[p] };   of at, with p := 1)
+  }
+  let q = t.at(1);                          let q = Pair { a: xs[1], b: xs[1] };
+```
+
+**What it buys.** LLVM's own inliner cannot give the later sema passes the
+substituted body. `const_fold_cleanup` and `peephole_cleanup` fold the identities
+that substitution exposes. `loop_bounds_hoist` sees an accessor's reads, such as
+`table.at(position)`, as the loop's own. One precheck then covers them, instead of
+one guard per call. See `tests/samples/compile_pass/functions/inline_method_struct_read.axle`.
+
+**Skipped by LSP** ([`../pipeline/config.md`](../pipeline/config.md)). Inlining
+breaks the `HirNodeId` to span mapping that the LSP uses for hover and go-to.
 
 ## `uninit_alloc` — skip zero-fill
 
-`hir_passes/memory/uninit_alloc/` — when a `let arr = T[N];` is **provably overwritten** by a following fill loop, flips `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen drops the zero memset and emits plain `malloc`. The fill loop need not be the very next statement: a guarded forward scan (`fill_loop_follows`) walks the rest of the block and accepts the loop only if nothing between reads or diverts the buffer.
+`hir_passes/memory/uninit_alloc/`. When a `let arr = T[N];` is **provably
+overwritten** by a following fill loop, `uninit_alloc` sets `uninit_ok` on the
+`HirExprKind::ArrayRepeat`. Codegen then skips the zero-fill and allocates plain
+memory. A buffer on a stack tier keeps its fill, because the free that makes
+the skip safe is only registered on a heap tier.
 
 ```axle
-let arr = i32[1_000_000];        // without uninit_ok: malloc + memset 4 MB
+let arr = i32[1_000_000];        // zero-filled unless the loop below proves it unnecessary
 for (i of 0..1_000_000) {
-    arr[i] = compute(i);          // overwrites all
+    arr[i] = compute(i);          // writes every element exactly once
 }
 ```
 
-The matching is **narrow**:
-- Top-level `local[idx] = expr`
-- In the canonical `for (idx of 0..N)` head, or the equivalent inclusive `for (idx of 0..=N-1)` (not a while or rewritten for)
-- No aliasing of `local`
-- No nested conditional store
+The fill loop does not have to be the very next statement. A guarded forward scan
+(`fill_loop_follows`) walks the rest of the block. It accepts a fill only if
+nothing in between reads or refers to the buffer, and nothing in between can
+leave the block early.
 
-One false positive would expose uninitialised memory → check correctness before perf.
+The match is **narrow**. Each clause is a way the proof could fail:
+
+| Clause | Accepted form | Refused form |
+|---|---|---|
+| Store | Top-level `local[idx] = rhs`, with `rhs` read-only and not reading `local` | A store nested under a condition, or any other statement touching `local` |
+| Loop head | `for (idx of 0..N)`, or `for (idx of 0..=N-1)` | A range that covers a different count |
+| Counted `while` | `while (i < N)` where `i` starts at `0` and steps by `1` | A counter that starts elsewhere, is rewritten before the loop, or has another bound |
+| Induction | Written only by its own step | Mutated in the body, or its address taken |
+| Aliasing | The buffer is not aliased | Its address is taken |
+| Divert | Nothing in the body can `break`, `continue`, `return` or `throw` | Any of those before the store |
+
+One false positive would expose uninitialised memory. The matcher therefore
+declines whenever it cannot prove the form, and a declined fill keeps its zero.
+
+**Interaction with `array_idioms`.** The pre-check pass `array_idioms` rewrites a
+fill loop into an `ArrayFill` before this pass runs. It then settles the
+buffer's allocation itself: a non-zero fill over the whole buffer sets `uninit_ok`,
+and a zero fill over a `calloc` is dropped as dead. This pass sees only the
+loops that stayed as loops.
+
+**Codegen effect.** `uninit_ok` on an `ArrayRepeat` routes the allocation to a
+plain `malloc`, or to the huge allocator above the huge threshold. The shape is
+read from `decide_array_repeat`, and the `uninit_ok` decision is checked against
+the free that drop insertion registers (`array_repeat_freed_when_uninit`).
 
 ## See also
 
 - [`overview.md`](overview.md)
-- [`arithmetic-folds.md`](arithmetic-folds.md) — peephole + const_fold (pre-check)
-- [`../../memory/tiers/heap.md`](../../memory/tiers/heap.md) — how codegen consumes `uninit_ok`
+- [`arithmetic-folds.md`](arithmetic-folds.md): peephole and const_fold (pre-check)
+- [`../../memory/tiers/heap.md`](../../memory/tiers/heap.md): how codegen consumes `uninit_ok`

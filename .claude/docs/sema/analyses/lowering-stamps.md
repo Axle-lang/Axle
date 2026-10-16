@@ -5,6 +5,13 @@ HIR node so codegen can read it at lowering time without
 re-inspecting the HIR shape. The **decision** lives in sema; codegen
 is a strict transcriber (`match variant → emit IR`).
 
+**What.** A *stamp* is a field (or a side-table entry) that one sema pass writes
+and one or more codegen readers consume. **Why.** If codegen re-derived the same fact
+from the HIR shape, two derivations could diverge silently (CONV-001). **How.** The
+master table below names, for every stamp, its writer, its readers, and the value a
+reader assumes when the pass did not run. Read the last column first when a stamp is
+missing: it tells you whether the omission costs a missed optimisation, a leak, or a miscompile.
+
 The stamp pipeline:
 
 ```
@@ -118,7 +125,7 @@ dereference for an answer it discards.
 | `HirSynchronizedStmt::exclusion` | [concurrency lowering](../../codegen/runtime-interface/synchronized.md) | `hir_analyses::monitor_exclusion` | codegen `runtime::synchronized` | `Observable` (take the monitor) |
 | `HirLocal::refcount_pair_is_net_zero` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::refcount_balance` (via `axle_hir_facts::ownership::rc::covered_aliases`) | `hir_passes::refcount_balance` (skips the inc), `drop_insertion::handle_decl` (skips the dec) | `false` (both halves emitted) |
 | `RefcountDec::last_drop` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::drop_insertion` (from the exit batch's release order) | codegen `alloc::refcount::dec` (emits the decrement alone) | `Possible` (the last-drop test and its diamond) |
-| `upsert_role` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_builder::function::upsert_role` (from `@upsert` annotation) | sema `hir_passes::upsert_idiom` | `None` (no idiom fusion) |
+| `upsert_role` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_builder::function::upsert_role` (from `@upsert` annotation) | sema `hir_passes::idioms::upsert_idiom` | `None` (no idiom fusion) |
 | `ffi_string_ownership` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::ffi_string_ownership` | codegen `functions::emit_body::lower_body` | `false` (no scope-exit free) |
 | `async_frame_drops` / `async_result_drop` | [coroutines](../transforms/async-exceptions.md) | `hir_passes::async_lowering` — see [below](#coroutine-frame-and-result-drops) | codegen `concurrency::coro_create` | empty / `None` (a leak on cancel, never a double free) |
 | `HirJoinCreate::elem_drop` | [join-all](../../concurrency/join-all.md) | `hir_analyses::join_release` — see [below](#join-element-release) | codegen `concurrency::join_create` → runtime collector | `None` (a leak on a discarded value, never a double free) |

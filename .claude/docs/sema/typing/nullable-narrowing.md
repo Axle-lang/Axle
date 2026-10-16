@@ -1,6 +1,9 @@
 # Nullable narrowing — flow-sensitive
 
-`null_propagate.rs` + `null_scope.rs` — narrows `T | null` to `T` when the flow proves it.
+A `T | null` binding is read as `T` only where the flow has proven it is not
+null. The narrowing lives in `hir_builder/narrowing/`: `null_propagate.rs`
+reads the condition and `null_scope.rs` holds the frame stack. It is the
+null-side twin of [`type-narrowing.md`](type-narrowing.md).
 
 ## The need
 
@@ -55,7 +58,7 @@ then-branch never leaks into siblings or the enclosing scope.
 | `!(a \|\| b)` (De Morgan → `!a && !b`) | — | both `a` and `b`, negated, recursively |
 | `!(a && b)` | — | — (a disjunction the flat set cannot represent; skipped) |
 
-The narrowing is consumed by the two member-access paths — `expr::access::field_access`
+The narrowing is consumed by the two member-access paths — `expr::access_grp::access::field_access`
 and `expr::dispatch::calls::method::method_call` — through one predicate,
 `null_scope::receiver_is_proven_non_null`. An un-narrowed `T | null` member
 access is rejected with `field_on_nullable_receiver` or
@@ -89,7 +92,7 @@ expression level but do not register a `NullScope` narrowing for `x`.
 
 ## The `?.` desugar narrows its own temp
 
-`expr::dispatch::calls::safe_nav::guard_null` binds the receiver to a
+`expr::dispatch::calls::method::safe_nav::guard_null` binds the receiver to a
 single-evaluation temp and builds the member only on the else-branch of the
 null test. It records that proof the ordinary way — a `NullScope` frame marking
 the temp non-null — rather than by declaring the temp's name at the payload
@@ -164,3 +167,11 @@ store is well-formed IR.
 
 - [`assignability.md`](assignability.md) — `T → T | null` and `T | null → T` rules
 - [`../checks/flow-reachability.md`](../checks/flow-reachability.md) — reachability analysis it relies on
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Null-test narrowing of a field (`obj.f != null`) | not tracked: only `Local` and `Param` bindings have a stable `NullKey` | a purity proof on the field read, then a key for the place |
+| Definitely-null state (a third lattice value) | not implemented: a binding is proven non-null or unknown | a second set in `NullScope`, consulted by `receiver_is_proven_non_null` |
+| Narrowing from `!(a && b)` | skipped on purpose: a disjunction the flat set cannot represent | a per-frame disjunction, if the flat set grows one |

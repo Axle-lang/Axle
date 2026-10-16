@@ -1,10 +1,17 @@
 # `licm` — loop-invariant code motion
 
-`hir_passes/loops/licm/` (`mod.rs` driver + `invariance.rs` analysis). Hoists a
-loop body's **top-level** `let x = <invariant>` bindings — plus a call to
-a function proven pure and non-throwing, and an invariant sub-expression
-buried inside a larger still-variant term — into the pre-header so the
-value is computed once instead of every iteration.
+**Loop-invariant code motion** moves a computation out of a loop when its value
+cannot change between iterations. `licm` does this for the top-level `let`
+bindings of a loop body. It moves each one into the **pre-header**, the block
+that runs once just before the loop. The value is then computed once instead of
+on every iteration.
+
+Module: `crates/2-sema/axle_sema/src/hir_passes/loops/licm/` (`mod.rs` driver,
+`invariance.rs` analysis, `load_hoist.rs` trap-safety predicates). The row runs
+in the post-check schedule and is `PassTier::Optimise`.
+
+The pass also hoists a call to a function proven pure and non-throwing, and an
+invariant sub-expression buried inside a larger term that still varies.
 
 ## Example
 
@@ -14,7 +21,9 @@ for (i of 0..n) {
     pixels[i] = area + i;
 }
 ```
+
 becomes:
+
 ```axle
 let area = w * h;
 for (i of 0..n) {
@@ -26,132 +35,133 @@ for (i of 0..n) {
 
 A top-level `let x = e` in a loop body is hoistable iff:
 
-- `x` is a **by-value scalar** (no drop / refcount timing to disturb).
+- `x` is a **by-value scalar**. A non-scalar's drop is already scheduled, and a
+  hoist would move it.
 - `x` is **never reassigned** in the body.
 - `e` is one of three surfaces:
-  - **non-trapping pure arithmetic** — `is_hoistable_init` requires it
-    has operators (not a bare leaf), is a pure-arith leaf tree, and
-    contains **no `Div` / `Mod`** whose divisor could be `0` or `-1`;
-  - a **read of memory** (`is_hoistable_load`: `obj.scale`, `arr[k]`,
-    `*p`, a cast) — only when the loop body writes no memory at all
-    (`body_writes_memory`);
-  - a **call to a function proven pure and non-throwing**
-    (`is_hoistable_call`): the callee is stamped `MemoryEffect::None` in
-    a `run`-local snapshot of `HirProgram::purity` and absent from the
-    matching `may_throw` snapshot — gated by the same `body_writes_memory`
-    veto as a load, since the call itself cannot write memory but the
-    loop body's own writes could still matter to whatever depends on the
-    call having run in place.
-- Every operand `e` reads is **external** (`operands_all_external`): none
-  is reassigned, address-taken, declared inside the body, or the loop's
-  induction variable.
+  - **non-trapping pure arithmetic** (`is_hoistable_init`). It must have an
+    operator at its root, read no memory, and contain no `Div` / `Mod` whose
+    divisor could trap.
+  - **a read of a field, or a cast over one** (`is_hoistable_load`, e.g.
+    `obj.scale`). This is allowed only when the loop body writes no memory at all
+    (`body_writes_memory`). `arr[k]` and `*p` never qualify: a bounds check or a
+    raw dereference can trap, and the hoist would run it before a loop that may
+    run zero times.
+  - **a call to a function proven pure and non-throwing** (`is_hoistable_call`).
+    The callee must be stamped `MemoryEffect::None` in a snapshot of
+    `HirProgram::purity` and be absent from the `may_throw` snapshot. The same
+    `body_writes_memory` veto applies as to a load.
+- Every operand `e` reads is **external** (`operands_all_external`). None is
+  reassigned, address-taken, declared inside the body, or the loop's induction
+  variable.
 
-A hoistable **sub-expression** buried inside a larger, still-variant
-top-level `let` / expression statement is extracted on its own
-(`extract_subexprs`): the search stays inside the `Local` / `Param` /
-literal / `Unary` / `ArithBinary` / `CmpBinary` / `BitBinary` family
-`HirExpr::trivial_leaf_children_mut` already delimits — the same family
-`is_hoistable_init` is built on — so it never crosses a `Call` / `Field`
-/ `Index` / `Match` boundary into a pattern-bound or nested-loop-scoped
-local it could mistake for external. A qualifying node is extracted
-whole into a fresh preheader temporary (minted via `LocalMinter`) and
-replaced in place with a read of it; its own children are never
-separately reconsidered. The statement's own top-level value is never a
-candidate for this extraction — that is the whole-`let` hoist's job —
-only a genuine descendant.
+A hoistable **sub-expression** buried inside a larger, still-variant statement is
+extracted on its own (`extract_subexprs`). In the example below, `w * h` is
+computed once and `i` is still added each iteration:
+
+```text
+  before                                  after
+  while (...) {                           let _licm = w * h;      (preheader)
+      let y = w * h + i;                  while (...) {
+      i = i + 1;                              let y = _licm + i;
+  }                                           i = i + 1;
+                                          }
+```
+
+The search stays inside the trivial-leaf family: locals, parameters, literals,
+unary, arithmetic and comparison operators. It never crosses a `Call`, `Field`,
+`Index` or `Match` boundary, so a pattern-bound local is never mistaken for an
+outside operand. A qualifying node is extracted whole into a fresh preheader
+temporary and replaced in place. The statement's own top-level value is never a
+candidate for this step; that is the whole-`let` hoist's job.
 
 ## Algorithm (data flow)
 
-`invariance::collect(body)` builds a `LoopDeps` of the body's mutated
-locals / params + body-declared locals; for a `for-of` it folds the
-induction pattern into the mutated set. `drain_hoistable` then partitions a
-loop body's top-level statements into hoistable and residual, emitting the
-hoistable ones into the pre-header; `extract_subexprs` then walks what's
-left, pulling any qualifying buried sub-expression into its own preheader
-temporary. The driver visits bottom-up (`walk_stmt_rewrite`), so a
-**nested** loop hoists into its own pre-header first and a chain settles
-over the nesting.
+`invariance::collect(body)` builds a `LoopDeps`: the body's mutated locals and
+parameters, plus the locals it declares. For a `for-of`, the induction pattern is
+folded into the mutated set. `drain_hoistable` partitions the top-level statements
+of the body into hoistable and residual, and emits the hoistable ones into the
+pre-header. `extract_subexprs` then pulls any qualifying buried sub-expression out
+of what is left. The driver visits bottom-up (`walk_stmt_rewrite`), so a nested
+loop hoists into its own pre-header first, and a chain of invariants settles over
+the nesting.
 
-`run` takes its own snapshot of `HirProgram::purity` /
-`HirProgram::may_throw` by calling the canonical `hir_analyses::purity` /
-`may_throw` passes directly, before `run_analyses` (the official phase-3
-stamp) runs — `run_post_check` (which schedules `licm`) sits strictly
-before `run_analyses` in the pipeline. `run_analyses` recomputes both
-afterward on the final post-transform HIR, superseding this snapshot for
-every downstream (codegen) reader; the snapshot itself never reaches
-codegen.
+`run` takes its own snapshot of `HirProgram::purity` and `HirProgram::may_throw`
+by calling the canonical `hir_analyses::purity` and `may_throw` passes directly.
+It does this before `run_analyses`, the official phase-3 stamp, runs. `run_analyses`
+recomputes both on the final HIR, and codegen reads those. The snapshot never
+reaches codegen.
 
 All four loop kinds are covered:
 
-- `while` / `for-of` — `pull_invariants` (the `for-of` folds its induction
-  pattern in via `add_induction`).
-- `do-while` — reuses the `while` path (`pull_invariants` with no
-  pattern). Its body runs at least once, so the hoist is even safer than
-  for `while`.
-- C-style `for` — `pull_for_loop_invariants`, gated on the `init`
-  declaring a fresh local. That local is the induction counter (folded
-  into the variant set like a `for-of` pattern); the `update` slot lives
-  outside `body.stmts`, so its writes (`add_expr_writes`) and its memory
-  stores (`expr_writes_memory`) are folded in by hand before partitioning.
-  A `for` with no fresh-local `init` (`for (; cond; )`) is left untouched —
-  no counter to exclude means soundness cannot be guaranteed.
+- `while` and `for-of` go through `pull_invariants`. The `for-of` folds its
+  induction pattern in via `add_induction`.
+- `do-while` reuses the `while` path with no pattern.
+- A C-style `for` goes through `pull_for_loop_invariants`. It is gated on the
+  `init` declaring a fresh local, which is the induction counter. The `update`
+  slot lives outside `body.stmts`, so its writes (`add_expr_writes`) and its
+  memory stores (`expr_writes_memory`) are folded in by hand before partitioning.
+  A `for (; cond; )` with no fresh-local `init` has no counter to exclude, so it
+  is left untouched.
 
 ## Soundness
 
-- **No trapping div / mod**: hoisting a trapping op ahead of a guard, or
-  into a possibly-zero-trip loop, would move the trap. Only two integer
-  divisors trap — `0`, and `-1` paired with `INT_MIN` — so a literal
-  divisor outside that pair is hoistable and everything else is refused.
-  Non-literal and float divisors keep the conservative rejection.
-- **Loads (and pure calls) need the whole body silent**: a `let s =
-  obj.scale`, or a call proven pure, may leave the loop only when the
-  body writes no memory at all (`body_writes_memory` — no store to a
-  place, no opaque call, no `&x`, no allocation; a call already proven
-  pure is exempted from tripping this veto itself — otherwise no body
-  containing the very call under consideration could ever hoist it).
-  Axle has no alias analysis, and `record_binding_write` deliberately
-  ignores stores *through* a binding, so nothing weaker would be sound.
-- **Pure call hoist needs both facts, conservatively**: a callee missing
-  from the `purity` snapshot (not yet proven pure) or present in the
-  `may_throw` snapshot fails closed — the worst case is a missed hoist,
-  never a moved side effect or a swallowed exception raised at the wrong
+- **No trapping div or mod.** Hoisting a trapping operation ahead of a guard, or
+  into a loop that may run zero times, would move the trap. Only two integer
+  divisors trap: `0`, and `-1` paired with `INT_MIN`. A literal integer divisor
+  outside that pair is hoistable, and any other integer divisor is refused. For
+  floats, a nonzero literal divisor is hoistable, and `0.0` and `-0.0` are refused
+  because they fall through to the zero guard.
+- **Loads and pure calls need the whole body silent.** A field read, or a call
+  proven pure, may leave the loop only when the body writes no memory at all.
+  `body_writes_memory` is the veto. It refuses a store to a place, an opaque call,
+  an `&x`, or an allocation. A call already proven pure is exempt from this veto,
+  or no body containing the call could ever hoist it. Axle has no alias analysis,
+  and `record_binding_write` deliberately ignores stores through a binding, so
+  nothing weaker is sound.
+- **Escaped addresses are variant.** When the loop writes memory, every
+  address-taken binding in the function is folded into the variant set. A store
+  through an escaped pointer may have changed it with no reassignment the
+  dependency scan can see.
+- **Pure calls need both facts.** A callee missing from the `purity` snapshot, or
+  present in the `may_throw` snapshot, fails closed. The worst case is a missed
+  hoist, never a moved side effect or a swallowed exception raised at the wrong
   point.
-- **Invariant operands**: with no reassignment / address-take / induction
-  dependence, the value is identical every iteration.
-- **Sub-expression extraction mints via `LocalMinter`, never
-  `max(locals) + 1`**: a `for` / `for-of` induction is bound to a phi
-  with no backing `HirLocal`, so a naive `max`-based seed can alias a
-  live induction; `LocalMinter::for_function` seeds past every id the
-  function has ever handed out.
-- **Scalar only**: `drop_insertion` already finalised cleanup order; a
-  non-scalar hoist would move a value whose drop is scheduled.
+- **Invariant operands.** With no reassignment, no address-taking and no induction
+  dependence, the value is identical on every iteration.
+- **Temporaries are minted from `LocalMinter::for_function`.** A `for-of`
+  induction carries a `LocalId` with no `HirLocal` behind it. A seed of
+  `max(locals) + 1` could therefore alias a live induction. `LocalMinter` seeds
+  past every id the function has handed out.
+- **Scalars only.** `drop_insertion` has already finalised cleanup order for
+  non-scalars, so moving one would move a value whose drop is scheduled.
 
 ## Not wired
 
-- Non-scalar types (arrays, heap objects).
-- A sub-expression buried inside a ternary, a short-circuit operand, a
-  nested `if` / block, or any construct outside the
-  `trivial_leaf_children` family (a `Match` arm, a `Call` argument, a
-  `Field` / `Index` receiver) — the search never crosses that boundary
-  (see Candidacy), so a deeper invariant nested past it is not reached.
-- Invariant loads out of a body that writes memory (no alias analysis).
-- A `for-in` loop (`HirStmtKind::ForOf` over a non-`Range` iterable).
-- A C-style `for` whose `init` declares no fresh local (`for (; cond; )`):
-  with no known counter local, the header slots cannot be excluded soundly.
-- The loop condition, the `for-of` iterable, and the C-style `for`'s own
-  header slots (`init` / `update` are analysed, but nothing is hoisted
-  *out of* them).
+The items that are not implemented are listed in the Limits / Uncabled section
+at the end of this page.
 
 ## Pipeline placement
 
-Runs in `run_post_check` **after `peephole_cleanup`** (so it hoists the
-canonicalised shape) and **before `cse` / `dce`** (a hoisted value that
-ends up dead is then removed, and a hoisted invariant is itself a `cse`
-candidate). `strength_reduce` runs later still, after `auto_vectorize`.
-Disabled on the LSP path — moving a `let` out of the loop would lose its
-source position in the span index.
+The row runs in `run_post_check` **after `peephole_cleanup`**, so it hoists the
+canonicalised shape. It runs **before `cse` and `dce`**: a hoisted invariant is
+itself a `cse` candidate, and a hoisted value that ends up dead is removed by
+`dce`. `strength_reduce` runs later still, after `auto_vectorize`.
+
+The pass is disabled on the LSP path. Moving a `let` out of the loop would lose
+its source position in the span index.
 
 ## See also
 
-- [`overview.md`](overview.md) — full transforms pipeline
-- [`cse.md`](cse.md) — runs right after, over the same scalar surface
+- [`overview.md`](overview.md): the full transforms pipeline
+- [`cse.md`](cse.md): runs right after, over the same scalar surface
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Non-scalar types (arrays, heap objects) | Not hoisted, by design: a non-scalar's drop is scheduled by `drop_insertion` | `is_hoistable_init` and `operands_all_external` in `hir_passes/loops/licm/invariance.rs` |
+| Sub-expression buried inside a ternary, a short-circuit operand, a nested `if` or block, a `Match` arm, a `Call` argument, or a `Field` / `Index` receiver | Not reached: the search never crosses the trivial-leaf boundary | `extract_subexprs` and `trivial_leaf_children_mut` (`hir_passes/loops/licm/invariance.rs`) |
+| Invariant loads out of a body that writes memory | Not hoisted: Axle has no alias analysis, so `body_writes_memory` vetoes every load | A points-to or alias fact feeding `body_writes_memory` |
+| A C-style `for` whose `init` declares no fresh local (`for (; cond; )`) | Left untouched: no counter local, so the header slots cannot be excluded soundly | `pull_for_loop_invariants` in `hir_passes/loops/licm/mod.rs` |
+| The loop condition, the `for-of` iterable, and the C-style `for` header slots | `init` and `update` are analysed, but nothing is hoisted out of them | `hoist` and `pull_for_loop_invariants` in `hir_passes/loops/licm/mod.rs` |

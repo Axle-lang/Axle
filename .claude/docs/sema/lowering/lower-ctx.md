@@ -190,10 +190,14 @@ en-bloc swap:
 ```rust
 // hir_builder/ctx/function_ctx.rs
 impl FunctionCtx {
-    pub fn snapshot(&mut self) -> FunctionCtx { std::mem::take(self) }
-    pub fn restore(&mut self, snap: FunctionCtx) { *self = snap; }
+    pub(crate) fn snapshot(&mut self) -> FunctionCtx { std::mem::take(self) }
+    pub(crate) fn restore(&mut self, snap: FunctionCtx) { *self = snap; }
 }
 ```
+
+`LowerCtx::save_function_state` and `restore_function_state`
+(`hir_builder/ctx/snapshot.rs`) are the two doors the walker calls around a
+nested declaration; they delegate to these two methods.
 
 Any new per-fn field added to `FunctionCtx` is captured by the swap
 without touching the snapshot site — the bug class is closed

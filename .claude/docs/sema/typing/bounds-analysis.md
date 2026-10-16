@@ -235,8 +235,9 @@ can wrap on the way to an index that does not, and the step that moves a cursor
 past the last iteration forms a value no access reads. The mark lives exactly as
 long as the `Elided` beside it, and a pass that moved the access out of the
 prechecked loop would owe the guard back first
-(`arrays/loop_hoist_exact_index.axle`,
-`arrays/loop_hoist_index_operand_signs.axle`, `index_exactness_ir`).
+(`tests/samples/compile_pass/arrays/loop_hoist_exact_index.axle`,
+`tests/samples/compile_pass/arrays/loop_hoist_index_operand_signs.axle`, and the
+`index_exactness_ir` integration test in `axle_cli`).
 
 The array itself is a **place**: a binding, or a field reached through any
 chain of bindings and fields (`self.data`, `obj.plane`, `rows.luma.samples`) —
@@ -315,8 +316,10 @@ covered call is rewritten to its unchecked builtin — the guard is part of the
 intrinsic's identity (`axle_common::word_access`). A word *store* writes the
 buffer, and the region scan treats it as a relocator.
 
-`loop_hoist_mixed_width_narrow_traps.axle`, `loop_hoist_unsigned_narrow_no_invented_trap.axle`
-and `loop_hoist_while_narrow_induction_traps.axle` pin the three ways an index
+The samples `loop_hoist_mixed_width_narrow_traps.axle`,
+`loop_hoist_unsigned_narrow_no_invented_trap.axle` and
+`loop_hoist_while_narrow_induction_traps.axle` (under `tests/samples/compile_pass/arrays/`)
+pin the three ways an index
 can form another value than the checked one; `loop_hoist_nest_early_return.axle`
 pins the inner level of a body that can be left early.
 
@@ -379,3 +382,10 @@ sites. Full design: [`../analyses/relational.md`](../analyses/relational.md).
 - [`../../codegen/optimization/metadata.md`](../../codegen/optimization/metadata.md) — `!range` LLVM metadata
 - [`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md) — the `[ capacity | length ]` header the runtime guard reads
 - [`../lowering/int-eval.md`](../lowering/int-eval.md) — const-eval for static bounds
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Tier-0 proof for a dynamic `T[]` from its `[ capacity \| length ]` header | not made: `check_index_access` reads the receiver type, never the header | tiers 1–4 carry this today; a header-aware fact would enter `hir_builder/bounds/mod.rs` |
+| Positivity discharge for a class whose rebinding setter is reachable from outside the class | the discharge needs every incoming edge to be enumerated; an unenumerated edge leaves the invariant unproven | the call-graph survey in `hir_analyses/bounds/relational/container/positivity_discharge.rs` |

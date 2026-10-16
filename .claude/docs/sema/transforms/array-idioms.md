@@ -94,7 +94,9 @@ for (i of 0..N) {
 ```
 → `HirStmtKind::ArrayCopy { dst, src, range, lower_mode, bounds }`
 
-Codegen emits:
+`lower_mode` (an `ArrayBulkMode`) is stamped by sema and tells codegen which
+intrinsic to emit. The default shape is:
+
 ```llvm
 call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
 ```
@@ -135,8 +137,12 @@ call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
   around both re-declares the buffer each round, where one declared outside
   would be copied into again after it escaped. When distinctness is not
   provable the loop is left as a plain element copy (always correct).
-- **`realloc_idiom` takes only a proven copy.** It deletes the copy it
-  subsumes, and a checked copy's check would go with it.
+- **`realloc_idiom` keeps a checked copy's guard.** When it folds a copy
+  loop into a `realloc`, it deletes the copy it subsumes and stamps
+  `CopyBounds::Checked` if the copy was guarded, so codegen still compares
+  the count before the `realloc`. A copy whose count is written between the
+  allocation and the copy is refused, because the guard would read the count
+  too early.
   Codegen additionally rejects the same-SSA-pointer `arr[i] = arr[i]` case.
 
 ## Shift pattern
@@ -185,3 +191,10 @@ call void @llvm.memmove.p0.p0.i64(ptr a+dst, ptr a+src, i64 N * sizeof(T), i1 fa
 - [`overview.md`](overview.md)
 - [`../../codegen/lowering/loops.md`](../../codegen/lowering/loops.md) — how codegen lowers these patterns
 - [`structural.md`](structural.md) — `uninit_alloc` skips the zero-fill before an ArrayFill
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Copy between two array parameters | Not rewritten. `AliasMap` gives a parameter no fresh origin, so the loop stays an element copy. A `noalias`-style fact stamped on the parameter would let the copy become `ArrayCopy`. | `alias.rs` (`AliasMap::build`, origin of a parameter) fed by an ownership or escape fact |
+| Multi-byte runtime fill | Not memset. `FillByte::Runtime` admits only single-byte elements. | `recognise.rs::runtime_fill_admissible`; a wider fill would need a per-element store |

@@ -1,84 +1,124 @@
 # `slot_class` — binding storage-class annotation
 
-`hir_passes/memory/slot_class/` — annotates each `HirParameter`
-and each `HirLocal` with its final [`SlotClass`]. Runs **last** in the
-post-check pipeline so the analysis sees the post-inline shape.
+Every parameter and local binding needs a **storage class**: either a plain LLVM
+SSA value, or a stack slot (an entry-block `alloca`) that can be read and written
+in memory. `slot_class` decides this for each binding and stamps the answer on
+the HIR. Codegen reads the stamp and does not re-derive it.
+
+Module: `crates/2-sema/axle_sema/src/hir_passes/memory/slot_class/`. The row is
+the last of the post-check schedule, `PassTier::Optimise`. It runs after
+`self_tail_call` and `auto_vectorize`, which can add reassignments, and after
+`ptr_offset`, which can add address-of expressions.
 
 ## What `SlotClass` actually encodes
 
-`SlotClass` describes **how a binding lives at the LLVM level** — SSA
-register vs. entry-block alloca. It does **not** pick the allocator
-tier (stack / arena / shared / heap); the tier is encoded in the
-`HirExprKind::{StackAlloc, ArenaAlloc, SharedAlloc, HeapAlloc}` variant
-of the binding's initializer.
+`SlotClass` describes **how a binding lives at the LLVM level**: an SSA register
+or an entry-block alloca. It does **not** pick the allocator tier (stack, arena,
+shared or heap). The tier is encoded in the
+`HirExprKind::{StackAlloc, ArenaAlloc, SharedAlloc, HeapAlloc}` variant of the
+binding's initializer.
 
 ```rust
 // crates/0-base/axle_hir/src/program/model/binding.rs
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum SlotClass {
-    /// Read-only, non-address-taken — keep on the LLVM SSA register.
+    /// Read-only, non-address-taken: keep on the LLVM SSA register.
     Direct,
-    /// Mutated or `&`-taken — needs a real entry-block alloca.
+    /// Mutated or `&`-taken: needs a real entry-block alloca.
     #[default]
     Alloca,
 }
 ```
 
-Two orthogonal axes:
+The two decisions sit on different nodes:
 
 | Axis | Where it's encoded | Decides |
 |---|---|---|
 | Storage class | `HirParameter.slot_class` / `HirLocal.slot_class` | SSA value vs. entry-block alloca |
 | Allocator tier | `HirExprKind::*Alloc` variant of the initializer | stack / arena / shared / heap |
 
-`SlotClass` lives on the **binding**; the allocator tier lives on the
+`SlotClass` lives on the **binding**. The allocator tier lives on the
 **expression** that produces the binding's initial value.
 
 ## Why last
 
-If `slot_class` ran before `inline_trivial`, a parameter / local that
-appeared to be mutated through a call could become a read-only SSA
-register after the call body is inlined. Running last sees the final
-shape so as many bindings as possible downgrade to `Direct`.
+The annotation must see the final statement shape. Two rows add writes to
+bindings, and one adds address-of expressions:
+
+- `self_tail_call` introduces shadow locals with reassignments, and its
+  induction locals are reassigned as well. These must stay `Alloca`.
+- `auto_vectorize` splits a loop into a main body and a scalar tail. Its
+  induction local is reassigned by the main loop, so it stays `Alloca`.
+- `ptr_offset` builds `&(base as ptr<i8>)[k]`. The root of an address-of chain
+  is treated as address-taken, so the binding it roots stays `Alloca`.
+
+The row also has to run after the escape promotion. An escape promotion that
+ran later would leave a `HeapAlloc` where the verdict says `StackAlloc`. The
+sema invariant `escape_runs_before_slot_class` in
+`crates/2-sema/axle_sema/tests/invariants.rs` pins that order.
 
 ## How the analysis decides
 
-`MutationVisitor` walks the function body once, collecting
-`ParamId.0` / `LocalId.0` of every binding that is
+`MutationVisitor` walks each function body once. It collects the parameters and
+locals that are **mutated** or **address-taken**:
 
-- the target of an `Assign` / `Compound` / `IncDec`, **or**
-- the root of an `AddrOf` chain (including `&p[i]`, `&p.field` — the
-  root binding inherits "address-taken").
+- **Mutated.** The lvalue of an assignment, a compound assignment or an
+  increment writes into the binding's own slot. A write to a field or element is
+  charged to the root binding, unless the receiver is a pointer-like value. A
+  pointer-like receiver's pointee is not part of the slot. A write through a
+  dereference changes only the pointee, so it charges nothing.
+- **Address-taken.** `&x`, `&p[i]` or `&p.field` marks the root binding of the
+  chain, because the address can be used to write through.
 
-Then for each binding:
+The decision then differs for parameters and locals:
 
 ```text
-slot_class = if mutated_or_addr_taken { Alloca }
-             else if !ty.fits_in_ssa_value() { Alloca }   // locals only
-             else                            { Direct }
+  parameter:  mutated or address-taken  ->  Alloca
+              otherwise                 ->  Direct
+
+  local:      mutated or address-taken  ->  Alloca
+              !ty.fits_in_ssa_value()   ->  Alloca      (aggregates)
+              otherwise                 ->  Direct
 ```
 
-Aggregates (`Array<T, N>`, structs, embedded classes) always stay
-`Alloca` because field / index access lowers through GEP, which needs
-a base pointer.
+`fits_in_ssa_value` is checked for locals only. A scalar, a `String`, a pointer
+wrapper or a `Nullable` fits in one SSA value. An `Array`, a tuple, a range, a
+`Vec`, or a user `struct` or `class` by value does not, because its field and
+element accesses lower to GEPs that need a base pointer.
 
-Default is `Alloca` (conservative) so ad-hoc HIR fixtures that bypass
-this pass still produce correct (if unoptimized) LLVM. The pass only
-downgrades — it never upgrades a `Direct` back to `Alloca`.
+The default is `Alloca`. An ad-hoc HIR fixture that bypasses this pass
+therefore still compiles, unoptimised but correct. The pass only downgrades from
+`Alloca` to `Direct`, and it never upgrades a binding back.
+
+Lambdas carry parameters but no locals table, so only their parameters are
+annotated.
 
 ## Codegen consumption
 
-- `functions/bind_params.rs` reads `HirParameter.slot_class` and
-  emits either `ParamSlot::Direct(incoming)` or
-  `ParamSlot::Alloca(entry_alloca + store)`.
-- `stmt/var_decl.rs` reads `HirLocal.slot_class` directly through
-  `cg.current_local(id)` (no `EmitState` mirror map) and skips the
-  alloca/store/load chain for `Direct` locals — the init's SSA value
-  flows straight into `BindingState.locals`.
+- `functions/bind_params.rs` reads `HirParameter.slot_class`. For `Direct` it
+  binds `ParamSlot::Direct(incoming)`, the LLVM parameter value verbatim. For
+  `Alloca` it creates an entry-block slot initialised from the incoming value.
+- `read/local.rs` exposes the stamp through `cg.current_local(id)`. A binding
+  missing from the table answers `Alloca`, the safe default.
+- `stmt/var_decl.rs` binds a `Direct` local straight to its initializer's SSA
+  value, with no alloca, store or load. One exception applies: a local that owns
+  an FFI string (`owns_ffi_string`) is forced to `Alloca` whatever sema said. Its
+  exit-path free needs a stable address to load from.
+
+Codegen never writes through a `Direct` binding. Asking for the address of one
+is a sema bug, and it surfaces as an internal codegen error.
 
 ## See also
 
-- [`escape-promote.md`](escape-promote.md) — picks the allocator tier
-  (heap → stack / arena), an orthogonal axis
-- [`overview.md`](overview.md) — full transforms pipeline
-- [`../../memory/runtime/allocator-routing.md`](../../memory/runtime/allocator-routing.md) — codegen-side tier dispatch
+- [`escape-promote.md`](escape-promote.md): picks the allocator tier (heap to stack or arena), an axis orthogonal to this one
+- [`overview.md`](overview.md): the full transforms pipeline
+- [`../../memory/runtime/allocator-routing.md`](../../memory/runtime/allocator-routing.md): codegen-side tier dispatch
+
+## Guards
+
+- `crates/2-sema/axle_sema/src/hir_passes/memory/slot_class/mod.rs` holds the
+  unit tests: read-only locals and parameters downgrade to `Direct`; assigned
+  locals, assigned parameters, address-taken parameters and an address-taken
+  indexed receiver stay `Alloca`.
+- `crates/2-sema/axle_sema/tests/invariants.rs` pins that escape promotion runs
+  before this pass.

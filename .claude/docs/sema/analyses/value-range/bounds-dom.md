@@ -7,6 +7,10 @@ about a value at all, which is why it reaches indices no interval can bound
 — an element loaded out of another array, a hash, a value read from a
 parameter.
 
+A **dominating** access is one that every path reaching a later access must
+pass first. If that earlier access emitted a guard and did not trap, the later
+access's identical guard cannot trap either, so the later one can be elided.
+
 ## The rule
 
 A later access `A` drops its guard when an earlier access `D` in the same
@@ -18,6 +22,14 @@ not trap, `A` cannot. That is why no lower-bound premise appears: the guard is
 `bounds_redundancy`, whose rule compares *different* offsets `v + kD` /
 `v + kA` and therefore does need an independent `v >= 0` — a premise
 `index_signedness` cannot supply for an index loaded out of an array.)
+
+```text
+  D: arr[i]      Checked   emits  icmp uge i, len ─► trap if false   (dominator)
+  if (c) {
+      x = 1;     write inside a branch: clears the dominator set
+  }
+  A: arr[i]      Elided    same predicate, already checked on every path
+```
 
 "The identical predicate" is read off the stamped
 [`HirLenSource`](../lowering-stamps/bounds-and-length.md), the field codegen
@@ -34,8 +46,8 @@ The `Const` row is the one that pays on real code, and it is not a new proof:
 the base pointer is in the *address computation*, never in the comparison, so
 `a[i]` guarded against `8192` already asked the question `b[i]` against `8192`
 would ask. That is what makes the struct-of-arrays shape — one index, a row of
-same-capacity buffers, thirty stores in a line — cost one guard instead of
-thirty. Two *different* constants are two different comparisons and cover
+same-capacity buffers, many stores in a line — cost one guard instead of one
+per buffer. Two *different* constants are two different comparisons and cover
 nothing:
 [`const_len_dom_distinct_capacity_still_traps.axle`](../../../../../tests/samples/compile_pass/bounds/const_len_dom_distinct_capacity_still_traps.axle)
 is the sample whose exit code says so.
@@ -68,14 +80,20 @@ base pointer, the index, nor the compile-time length. Every clear sweeps
 the proof the enclosing region established and the pop cannot bring it back
 — the asymmetry that makes the pop a sound merge rather than a guess.
 
+> **Unverified:** the clause that an element store leaves the set intact was
+> not traced to the walk in `hir_analyses/bounds/bounds_dom.rs`, whose
+> `clear_all` call sites are the authority for which writes clear it.
+
 ## Why a `Header` length can be trusted between two accesses
 
 The `Header` signature claims that the two sites load the same word. The base
 place is identical by construction (it is in the signature), no path between
 them may rewrite it (see *Invalidation*), and a buffer's header length is
-written once when it is allocated and never again — the same premise codegen
-already asserts to LLVM by marking that load `!invariant.load`. A weaker claim
-than one already shipped is not a new risk.
+written once when it is allocated and never again. Codegen asserts the same
+premise to LLVM by marking that load `!invariant.load`, but only where
+`read::program::array_header_is_write_once` holds: that premise stops holding
+as soon as the program contains a superseding allocation. The claim made here is no
+stronger than the one codegen already ships, so it adds no new risk.
 
 `Const` needs none of that: the comparison holds no memory.
 

@@ -13,11 +13,34 @@ excludes; a misspelled annotation is wrong on every target. See
 [`../../errors/codes/types-and-members.md`](../../errors/codes/types-and-members.md)
 and [`../../overview/ports.md`](../../overview/ports.md).
 
-**Gating.** `run()` drives one method per phase behind two `errors.is_empty()` gates:
-- **First gate** — guards the pre-check / escape half; runs only when lowering left no errors.
-- **Second gate** — guards the owned-`string[]` element upgrade, async lowering, post-check transforms, analyses, debug invariants and the late trait checks; runs only when blocking checks left no errors.
+**Gating.** `run()` is a thin wrapper over `run_recovering()`, the driver. The
+driver always returns the lowered HIR together with its diagnostics (the LSP
+needs the HIR even when a file does not compile), and `run()` turns a
+non-empty diagnostic list into `Err`. Name registration always runs. Two
+`errors.is_empty()` gates guard everything after it:
 
-No phase ever runs on a HIR a preceding check has rejected. The order below is non-negotiable — each step's position is justified by an invariant a later step depends on. Each phase method documents its rationale in a doc comment.
+```text
+run_recovering()
+ ├─ whole_order::report_if_invalid        (the table order, checked once per process)
+ ├─ lower_all_crates → freeze             (stdlib synthesis, names, bodies, id freeze)
+ └─ gate 1: no errors so far?
+     ├─ synth_dtor → prim_bound_dispatch → [stamp_crate_symbols, workspace only]
+     ├─ pre-check transforms  (const_fold … escape_promote)
+     ├─ returns_owned_string → upsert_idiom → container_acquire → materialize_temps
+     ├─ blocking checks       (27 rows, ⟂ rows are mutating transforms)
+     ├─ ffi_string_ownership::compute
+     └─ gate 2: no errors after the blocking checks?
+         ├─ ffi_string_ownership::compute_array_elems
+         ├─ async lowering    (only when inline_trivial is on)
+         ├─ post-check transforms
+         ├─ analyses          (hir_analyses::run_all)
+         ├─ debug invariants  (debug builds only)
+         └─ late trait checks (E0605/E0709 gated, E0610 always)
+ └─ sort diagnostics on every exit path
+```
+
+Gate 2 is the one that guarantees the late phases never see a HIR a blocking
+check has rejected. No phase ever runs on a HIR a preceding check has rejected. The order below is non-negotiable — each step's position is justified by an invariant a later step depends on. Each phase method documents its rationale in a doc comment.
 
 The ordered sequences themselves (blocking checks, transforms, analyses) are authored as **pass tables** run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`: each row is a `PipelineEntry { label, tier, requires, provides, forbids, gate, pass, on_ran }`, `Pipeline::try_new` rejects a table whose edges are unmet or duplicated (in every build profile — a malformed table surfaces as the internal diagnostic `SemanticError::pass_schedule_invalid` via `axle_sema::pass::report` instead of running out of order), and execution follows the declared order, never re-sorting.
 
@@ -302,11 +325,11 @@ them:
 - `own_arg_temps` `requires: ["ownership"]`: binds an owned rvalue argument to a local, so the release machinery — which recognises every provenance of sole ownership in *initialiser* position, against a local — can reach a value that would otherwise never become one — including the `Shared<T>` handle under a method receiver's payload cast (`make().getVox(1)`), which is named so its count is given back. Decides nothing about ownership itself: after `ownership`, whose move discipline the hoisted binding is then read under, and before `drop_insertion`, whose vocabulary it widens.
 - `local_nullability` `requires: ["ownership"]`: stamps `HirLocal::nullability`, so a local bound from a zeroed `Shared<T>` slot stays `MaybeNull`. **Before** `refcount_balance` and `drop_insertion`, whose inc and dec of one binding must carry the same null guard.
 - `refcount_balance` `requires: ["param_rc_convention", "local_nullability"]`: runs **after** the convention and nullability stamps and **before** `drop_insertion` (so it sees the balanced `RefcountInc` / `RefcountDec` pairs).
-- `drop_insertion` `requires: ["refcount_balance"]`: emits the per-scope cleanup at every exit edge, and releases the value an owned single-owner field store displaces on the same per-function ledger — refcounted slots left to `refcount_balance`, each displaced value and each final value released once. It is the one transform that also pushes errors.
+- `drop_insertion` `requires: ["refcount_balance"]`: emits the per-scope cleanup at every exit edge, and releases the value an owned single-owner field store displaces, recorded in the same per-function table — refcounted slots left to `refcount_balance`, each displaced value and each final value released once. It is the one transform that also pushes errors.
 - `exception_check` `requires: ["drop_insertion"]`: runs **after** `drop_insertion`, so the freshly-inserted decrement / free / dtor statements are counted in throw / exception propagation — a synthesised dtor can itself throw, and its cleanup edges must be present before propagation is verified. The edge is mechanical (`Pipeline::try_new` rejects any reorder that violates it), not merely a comment on the authored order.
 - `return_widening` `requires: ["return_type"]`: widens return expressions only once the return type has been validated.
 
-One further `requires` edge orders the diagnostics without a hard data dependency: `async_check requires: ["double_await"]` (groups the concurrency diagnostics).
+One further `requires` edge orders the diagnostics without a hard data dependency: `async_check requires: ["double_await", "drop_insertion"]` (it groups the concurrency diagnostics and reads the cleanups `drop_insertion` synthesised).
 
 `async_check` settles E0767 off the shared call edges rather than off a body's
 text:

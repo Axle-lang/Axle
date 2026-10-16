@@ -1,6 +1,28 @@
 # `tail_call` + `inline_decision`
 
-Two analyses producing hints for codegen.
+Two analyses producing hints for codegen: one marks calls that may use the LLVM
+`tail` qualifier, the other decides how eagerly a function body should be folded
+into its callers.
+
+**What.** `tail_call` finds `return f(args)` sites; `inline_decision` assigns each
+function an `InlineHint`.
+**Why.** Both are sema decisions. The `tail` qualifier and the inline attribute are
+only as good as the facts behind them, and a size budget that spans the whole program
+(how many sites a body lands in) is not something LLVM's per-call-site model computes.
+**How.** `tail_call` records sites in a set, and `call_effects` projects that set onto
+each call node. `inline_decision` reads the body's statement count and its expanded
+count, then picks one of four tiers.
+
+```text
+tail_call ──▶ program.tail_call_sites ──call_effects──▶ HirCallExpr.effect.tail_position
+                                                              │
+                                                    codegen: `tail` qualifier
+
+inline_expansion ──▶ expanded_size ──┐
+own statement count ─────────────────┴─▶ inline_decision ─▶ HirFunction.inline_hint
+                                                              │
+                                  codegen: alwaysinline / inlinehint / noinline
+```
 
 ## `hir_analyses/effects/tail_call.rs`
 
@@ -24,58 +46,58 @@ This analysis is the *hint*; the HIR-side rewriter that turns terminal recursion
 
 ## `hir_analyses/dispatch/inline_decision.rs`
 
-Decides whether a function should be inlined at its call sites. A
-three-tier rule (`verdict`), each tier reading the count its own question
-needs:
+Decides whether a function should be inlined at its call sites. A three-tier size
+rule (`verdict`), each tier reading the count its own question needs, plus two
+overrides that answer `Never`.
 
-- `Always` — the body's **own** statement count is ≤
-  `INLINE_ALWAYS_STMT_THRESHOLD` (`folds_into_caller`). The stamp is sema's
-  estimate, not the verdict: codegen turns it into an `alwaysinline` only at
-  `-O0`, where no pass runs and the attribute is inert, and for an authored
-  `@inline(always)`, which is a demand at every level. From `-O1` LLVM's
-  cost-model inliner runs, so the verdict there is an `inlinehint` and the model
-  keeps its say — see `attrs/inline_hint.rs`. The stamp is a statement about the body,
-  the attribute a statement about the level. The tier and the bodies it
-  charges read one predicate, so they cannot disagree. Excluded: a function on a
-  direct-call cycle (`alwaysinline` on one is an LLVM hard error) and a
-  `uses_arena` body (folding it merges two arena scopes).
+| Tier | Reads | Stamped as | Meaning |
+|---|---|---|---|
+| `Always` | the body's **own** statement count, at most `INLINE_ALWAYS_STMT_THRESHOLD` (`folds_into_caller`) | `InlineHint::Always` | fold it; codegen emits `alwaysinline` at `-O0` and for an authored `@inline(always)` |
+| `Hint` | the **expanded** size, at most `INLINE_HINT_STMT_THRESHOLD`, or a small body the `Always` gates withdrew | `InlineHint::Hint` | `inlinehint`; LLVM's cost model decides |
+| `None` | anything larger | `InlineHint::None` | LLVM's cost model decides, with no hint |
 
-  The body threshold is local — the callee's size — and says nothing of how
-  often the body lands. A body above `INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD`
-  (8) also answers to a global count, `inline_expansion::over_budget`: its
-  expanded size times the call sites past the first must stay under
-  `INLINE_GROWTH_BUDGET`, else it takes `Hint`. A sixteen-statement helper
-  folded at forty sites, and a chain of such helpers folded into one another, is
-  what grows a whole program into `main`. The withdrawn set joins the cycle set
-  as *unfoldable*, which both the tier and the expansion table read, so they
-  still agree on what a body costs. The budget reads an expansion computed with
-  every small body folded — an over-estimate — so it errs towards a call at
-  `-O1`, never towards the explosion.
-- `Hint` — the body's **expanded** size is ≤ `INLINE_HINT_STMT_THRESHOLD`, or a
-  small body the `Always` gates above withdrew. Expanded is what the body becomes once its `Always` callees have landed in it,
-  which is the size LLVM's cost model will see.
-- `None` — anything larger.
+- **`Always` is an estimate, not a command.** The stamp is a statement about the body;
+  the attribute is a statement about the optimisation level. From `-O1` LLVM's cost-model
+  inliner runs, so the verdict there becomes an `inlinehint` and the model keeps its say
+  (see `hir_codegen/optimization/attrs/inline_hint.rs`). The tier and the bodies it
+  charges read one predicate, so they cannot disagree.
+- **`Always` exclusions.** A function on a direct-call cycle is excluded, since
+  `alwaysinline` on one is an LLVM hard error; a `uses_arena` body is excluded, since
+  folding it merges two arena scopes.
+- **The global budget.** The body threshold is local — the callee's size — and says
+  nothing of how often the body lands. A body above
+  `INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD` also answers to `inline_expansion::over_budget`:
+  its expanded size times the call sites past the first must stay under
+  `INLINE_GROWTH_BUDGET`, else it takes `Hint`. A small helper folded at many sites, and a
+  chain of such helpers folded into one another, is what grows a whole program into `main`.
+  The withdrawn set joins the cycle set as *unfoldable*, which both the tier and the
+  expansion table read, so they still agree on what a body costs. The budget reads an
+  expansion computed with every small body folded — an over-estimate — so it errs towards a
+  call at `-O1`, never towards the explosion.
+- **`Hint` on the expanded size.** Expanded is what the body becomes once its `Always`
+  callees have landed in it, which is the size LLVM's cost model will see.
+- **`None`** covers everything larger.
 
 `is_native` / `is_async` short-circuit to `None` ahead of all three: there is no
 Axle-side body to fold.
 
-`Never` sits ahead of the three as well, and is not a size verdict: it is the
-answer for a body `branch_outline` moved out of a small caller
-(`HirFunction::split_from`), the heavy half of a growth path. Folding it back
-would undo the split the caller was made small by, so it carries `noinline` and
-`folds_into_caller` refuses it — the journal names the refusal
-`SplitOutOfItsCaller`. See [`../transforms/branch-outline.md`](../transforms/branch-outline.md).
-A function the source declared `@heat(cold)` (`HirFunction::heat == Heat::Cold`)
-takes `Never` for the same reason from the other side: its caller asked for it
-to stay off the hot path, which folding it in would undo whatever its size —
-the journal names that refusal `DeclaredCold`.
+### The overrides that answer `Never`
 
-`@inline(never)` (`HirFunction::inline_request == InlineRequest::Never`) takes
-`Never` the same way, journaled `DeclaredNeverInline`. `@inline(always)` makes
-`folds_into_caller` true whatever the size and `over_budget` stop counting the
-body, but the cycle and arena gates still refuse it and leave `Hint`. Sema
-refuses `@inline(always)` on a `@heat(cold)` function (E0001) instead of
-picking a winner.
+`Never` sits ahead of the three tiers and is not a size verdict. It is the answer for:
+
+- a body `branch_outline` moved out of a small caller (`HirFunction::split_from`), the heavy
+  half of a growth path. Folding it back would undo the split the caller was made small by,
+  so it carries `noinline`, and `folds_into_caller` refuses it — the journal names the refusal
+  `SplitOutOfItsCaller`. See [`../transforms/branch-outline.md`](../transforms/branch-outline.md).
+- a function the source declared `@heat(cold)` (`HirFunction::heat == Heat::Cold`): its caller
+  asked for it to stay off the hot path, which folding it in would undo whatever its size. The
+  journal names the refusal `DeclaredCold`.
+- `@inline(never)` (`HirFunction::inline_request == InlineRequest::Never`), journaled
+  `DeclaredNeverInline`.
+
+`@inline(always)` makes `folds_into_caller` true whatever the size and `over_budget` stops
+counting the body, but the cycle and arena gates still refuse it and leave `Hint`. Sema
+refuses `@inline(always)` on a `@heat(cold)` function (E0001) instead of picking a winner.
 
 There is no shape recognition: a `return <leaf>`, a `return g(args)` wrapper and
 an `if (c) return X; return Y` all measure few enough statements for the
@@ -102,8 +124,8 @@ one statement, and the two counts diverge without limit. That table
 `HirFunction.expanded_size: u32`. It reads the same `folds_into_caller` the tier
 does — one predicate, so the count and the tier cannot come apart.
 
-One reader: `axle_codegen::units::plan`, which charges each function that weight
-when it packs the program's bodies into codegen units — no other pass computes
+One reader: `axle_codegen::units`, which charges each function that weight
+when it partitions the program's bodies into codegen units — no other pass computes
 an expanded count, and a codegen-side one would be a shape derived in codegen
 (CONV-001). A wrong value costs a worse-balanced partition and a longer build,
 never a different program. Never serialised: a generic stdlib body is
@@ -113,6 +135,28 @@ monomorphised in the consuming compilation, which runs this pass itself.
 
 LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-based (LoC, callee complexity). Sema computes the hint at HIR level — where the body budget and the expanded count both live, and where a body can be weighed against the growth folding it would cause program-wide, a count LLVM's per-call-site cost model does not compute — so codegen stamps `alwaysinline` / `inlinehint` without re-deriving anything.
 
+## Why there is no `Never` tier
+
+The size tiers are `Always`, `Hint` and `None`. `Never` is not a fourth size band: it
+is an override that a structural fact (a split body, a declared cold or never-inline
+function) imposes regardless of size, so it sits outside the threshold ladder.
+
+The budget and the tiers bound what sema *offers*: `alwaysinline` at `-O0` and for an
+authored demand, `inlinehint` where the cost model runs. Even a hint the model accepts
+pays in code size, and a large body folded into a hot loop can cost more in instruction
+cache than the call it replaces. Two consequences follow:
+
+- Demoting a small body out of `Always` and promoting a large one into it are both
+  measurable regressions, so the thresholds are calibrated against the benchmark corpus,
+  not chosen as "conservative by default".
+- No single size threshold separates the bodies that should stay out of line from the
+  ones that should fold. A useful `noinline` has to key on something other than size, which
+  is why the amortised-guard criterion exists and can only apply at `-O1` and above.
+
+**Measurement protocol.** A harness that always runs the baseline first is biased towards
+whichever side runs second. Alternate the order on each pass, and validate the harness on
+an identical pair of binaries before trusting it: it must report no difference.
+
 ## See also
 
 - [`effects.md`](effects.md) — may_throw + purity (consumed by inline_decision)
@@ -120,30 +164,8 @@ LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-ba
 - [`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md) — attr emission
 - [`../../codegen/binary/codegen-units.md`](../../codegen/binary/codegen-units.md) — the one consumer of `expanded_size`, and why `Always` bodies are replicated into every unit rather than partitioned
 
-## Why there is no `Never` tier
+## Limits / Uncabled
 
-The tier is what sema *offers*: `alwaysinline` at `-O0` and for an authored
-demand, `inlinehint` where the cost model runs. The budget below bounds what it
-offers, since even a hint the model accepts pays in code size. Measured on the
-tier thresholds at `-O1`, before the model weighed call sites there:
-
-| change | measured effect at `-O1` |
-|---|---|
-| demote `StringBuilder.append` (own 6, expanded 17) | `churn` **+157 %** |
-| demote `StringBuilder._writeI64` (own 15, expanded 31) | `int_format` **+22 %** |
-| demote `hashStringSeeded` (own 14, expanded 124) | `strmap_intensive` **+7.6 %** |
-| *add* a body to the `Always` tier (threshold 16 → 48) | `hashmap_mixed` **+15.7 %** |
-
-The last row is the instructive one: inlining **more** costs too, a large body
-folded into a hot loop paying more in I-cache than the call it replaces. The
-`Always` tier is therefore calibrated, not conservative by default.
-
-And no size threshold separates the two extremes: `hashStringSeeded` measures
-124, `StringBuilder.appendChar` 122. A useful `noinline` must key on something
-other than size — hence the amortised-guard criterion, which can only bite at
-`-O1`+.
-
-**Measurement protocol.** A harness that always runs A first reported +1.7 % on
-**identical** binaries. Alternate the order each pass, and validate the harness
-on an identical pair before trusting it: it must answer "noise". Observed
-per-pass spread: ±20 %, residual bias ~1 %.
+| Item | State | Where it would plug in |
+|---|---|---|
+| `tail_call` matches only the canonical `Return(Some(Call(_)))` shape | Wrapped tail calls such as `return f() + 0;` are not normalised | A normalisation step before `tail_call` in the schedule |

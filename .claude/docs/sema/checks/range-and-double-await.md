@@ -1,7 +1,14 @@
 # `range_check` + `double_await` — E0510 + E0517 / E0518 iterable shape
 
+**What this page covers.** Two shape checks that run on the blocking-check
+table. `range_check` decides whether a `for … of` iterable is something codegen
+can count through. `double_await` decides whether a `Future` handle is consumed
+at most once. Both reject at sema, with the span of the offending expression,
+a program that codegen would otherwise fail on with a spanless error.
+
 ## `range_check.rs` — E0517 / E0518 for-of / for-in iterable
 
+The check is `crates/2-sema/axle_sema/src/hir_checks/flow/range_check.rs`.
 `check_for_of_iterable` enforces two facts about a `for x of <expr>` /
 `for x in <expr>` iterable, both with the iterable's own span:
 
@@ -114,8 +121,9 @@ a callee drains).
 
 A handle reached through a field, a call result or a collection is named by
 no binding; consuming it twice is left to the runtime, which raises
-`IllegalStateException` (*await: unknown or already-consumed handle*) at the
-second.
+`IllegalStateException` at the second.
+
+> **Unverified:** the exact runtime message text (*await: unknown or already-consumed handle*) was not re-read; only the exception class was confirmed in `crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs`.
 
 ### Flow sensitivity
 
@@ -171,3 +179,12 @@ and `tests/samples/compile_fail/concurrency/await_all_twice.axle`.
   sibling `async_check` structural gates (E0721–E0723, E0725–E0726; E0724 is
   retired) that run right after `double_await`, before the async-lowering
   transform rewrites the bodies
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| A handle reached through a field, a call result or a collection | not named by any binding, so a second consumption is left to the runtime's `IllegalStateException` | `hir_analyses/shared/handle_flow/handles.rs`, tracking field and element places |
+| A consumption reached on some paths only (`if c { await x; } await x;`) | not refused: the walk cannot see that the paths are correlated | `hir_analyses/shared/handle_flow/flow.rs` (a may-state beside the must-state) |
+| A callee that only passes its parameter on | not summarised one level deeper; a missed report, never a false one | `hir_analyses/shared/handle_flow/summary.rs` (`param_consumption`) |
+| An `async fn` parameter | not summarised: its body drains the handle when the machine is driven, a point the caller's walk does not place | `summary.rs`, reading the coroutine's drain point |

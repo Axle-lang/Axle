@@ -80,7 +80,7 @@ without `use std::lang::IOException`. Sema must therefore synthesise a class ref
 Same for the auto-imported classes listed in `prelude.toml::[builtin_classes]` —
 the few that hold state between calls (`Random`, `Async`, `ProcessBuilder` /
 `Process`) plus `Console`, and the two conversion facades `Float` / `Char`,
-which keep only the producers (`Float::parse`, `Char::fromI32`) now that the
+which keep only the producers (`Float::parse`, `Char::fromI32`), because the
 primitive method surface admits `f32` and `char`. A class earns that
 slot by holding state; an
 operation about a single value is a method on the value
@@ -224,6 +224,7 @@ The **handle-vs-regular** verdict is `declares_native_instance_method` (see "The
   whose constructor declares one: the `_new` edge misses the ctor index by
   construction and `may_throw` exempts it only while that set is empty
   ([`../analyses/effects.md`](../analyses/effects.md)).
+  > **Unverified:** the refusal in `axle_stdlib/build.rs` was not located in the build script; the `may_throw` exemption is the part the tests pin.
 - **Exception heap class** — declared with the `exception` keyword (`is_exception_heap`),
   stamped as the distinct `HirTypeDef::Exception` variant. A heap struct;
   `register_exception_ctor` synthesises a real `self.message = message` ctor
@@ -262,8 +263,8 @@ Two discriminators are wrong, in the two opposite dangerous directions:
   `setMethodRaw(m : i32)`) is an Axle body, so it would flip a handle class
   onto the struct-alloc path and let `new C()` hand codegen a struct whose
   handle slot is never written by the native factory. An Axle-bodied
-  instance method is the same trap: `Process` pairs eight native instance
-  methods with an Axle-bodied `close`.
+  instance method on a class that also has native instance methods is the same
+  trap.
 - *the field shape* misses in the **handle→regular** direction: a regular
   class may itself carry a lone `handle : i64` — `FileInputStream` holds its
   libc `FILE*` there — while every method is a compiled Axle body.
@@ -281,11 +282,10 @@ behind an Axle body of the same name would leave the class on the struct-alloc
 path while its method table carried a handle-receiver shim — the two readers
 would disagree about one list.
 
-What it still misses: a handle class whose *entire* instance surface is
-Axle façades (no `extern "C" fn` left to key on) reads as regular. Nothing in
-the metadata could distinguish it — the fact lives in the Rust side's
-`_new` shim, which `HirClassExport` does not carry — and no such class can
-be written, since a façade needs a native instance method to delegate to.
+A handle class whose *entire* instance surface is Axle façades (no `extern "C"
+fn` left to key on) reads as regular. Nothing in the metadata distinguishes it:
+the fact lives in the Rust side's `_new` shim, which `HirClassExport` does not
+carry. See the Limits table at the end of this page.
 
 ### The ctor table key (`"new"` vs `"__ctor"`)
 
@@ -415,3 +415,10 @@ records the type in `stdlib_classes`, and the two halves — the producer's
 Guards: `tests/samples/compile_pass/net/http_request_options.axle` and
 `http_request_options_deadline.axle` pass a stdlib struct by value across the
 boundary; without the freeze the first argument load faults.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Handle class whose whole instance surface is Axle façades | reads as a regular class (no `extern "C" fn` to key the verdict on) | a flag on `HirClassExport` written by the stdlib build from the Rust `_new` shim |
+| Stdlib trait default body beyond the self-referential primitive shape | not grafted cross-crate: `default_body_graftable` admits only the primitive shape the build carries | a shared id remapper for the carried body (`type_def/trait_default.rs`, module `//!`) |

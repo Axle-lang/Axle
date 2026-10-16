@@ -30,6 +30,17 @@ let cat  : i32[] = head + tail;                // {0, 5, 6}, via `+`
 let cat2 : i32[] = head.concat(tail);          // identical lowering to `head + tail`
 ```
 
+What `[ ...head, 99, ...tail ]` builds, slot by slot:
+
+```text
+head = { 0 }            tail = { 5, 6 }          (both borrowed, untouched)
+
+[ ...head, 99, ...tail ]
+  segment 1  Spread(head)  → copy 1 slot   → [ 0 ]
+  segment 2  One(99)       → copy 1 slot   → [ 0, 99 ]
+  segment 3  Spread(tail)  → copy 2 slots  → [ 0, 99, 5, 6 ]   length 4
+```
+
 Value: array building without a manual `malloc<T>(n)` + index loop; and it is
 the substrate `await all [f(), g()]` and `Async::all(futs)` reuse to
 materialise their `Future<T>[]` buffer (see [`../../../concurrency/join-all.md`](../../../concurrency/join-all.md)).
@@ -95,13 +106,14 @@ makes it win over the range operators `..` / `..=`.
   sources are read as `borrowed`. No `mut`/`Borrow` escape (`E0513`) is
   introduced — the copy severs any aliasing.
 - **Exceptions / async**: `ArrayConcat` is neither a suspension point nor an
-  arena allocation — it is allowed in an `async fn` body (added to the
-  `async_check` no-gate arm). Its heap buffer is a frame local like any other
-  (subject to the documented mid-suspend-cancel leak limitation).
+  arena allocation, so it is allowed in an `async fn` body: `async_check` lists
+  it in the enumerated no-gate arm of its body walker. Its heap buffer is a frame
+  local like any other.
 - **Empty result**: `[]` with no declared element type stays the empty
-  `ArrayInit` (`Unit` element, `Static(0)`); into a declared `T[]` slot it is a
-  zero-length `HeapArrayInit` carrying the header the slot's teardown reads.
-  `[...empty]` yields a zero-length heap `T[]`.
+  `ArrayInit` (`Unit` element, `Static(0)`), which is what the literal lowerer's
+  unit test checks. A `[]` aimed at a declared dynamic `T[]` slot takes that
+  element type, and a scalar element then lowers to a zero-length `HeapArrayInit`
+  carrying the header the slot's teardown reads.
 
 ---
 

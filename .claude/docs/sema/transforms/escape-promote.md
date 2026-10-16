@@ -1,176 +1,245 @@
 # `escape::promote_stack_allocations`
 
-The pass that decides which `new T(...)` can live on the stack.
+An **escape** is an allocation that is still reachable after the scope that
+made it has ended: returned, stored in a longer-lived place, or handed to a task
+that outlives the call. A **promotion** moves an allocation that does not escape
+off the heap, to the stack or to the frame's arena. This pass decides which
+`new T(...)` sites can be promoted.
+
+It works in two steps, and the steps are separate rows of the schedule:
+
+```text
+  HeapAlloc (the default tier of new T(...))
+     |
+     | escape_analyse      stamps AllocEscape on every allocation, in every body
+     v
+  AllocEscape::Escapes / ::Confined
+     |
+     | escape_promote      rewrites the kind, never the stamp
+     |   StackPromoter        Confined            -> StackAlloc
+     |   owned_stack          leaf children of a
+     |                        StackAlloc container -> StackAlloc, and the
+     |                        container's destructor is elided
+     |   arena                scope-only escapes  -> ArenaAlloc
+     v
+  the kind that codegen dispatches on
+```
 
 ## Where
 
 `crates/2-sema/axle_sema/src/hir_passes/memory/escape/`
-- `collector/` — `collect_escaped_block` (`EscapeCollector`, HirVisit read-only) for the heap → stack pass
-- `promoter.rs` — `StackPromoter` (HirVisitMut rewrite) for the heap → stack pass
-- `origin.rs` — the shared `OriginMap` alias graph both sub-passes read
-- `mod.rs` — orchestration; builds the shared `OwnershipFacts`, runs the heap→stack pass then the arena sub-pass, and holds `peel_escape_receiver`
-- `arena/` — second sub-pass that promotes the `HeapAlloc`s the stack pass left behind (they frame-escape, so they cannot go on the stack, but stay confined to the current frame) to `ArenaAlloc`, inside functions that already use an arena. The rewrite swaps only the expression **kind** (`HeapAlloc` → `ArenaAlloc`); the node keeps its original `.ty = HeapOwned<T>` and is **never** retyped to `ArenaRef` — codegen dispatches on `kind`, not `ty`, mirroring the `StackPromoter` contract. Because the type is unchanged, the per-iteration loop / frame-escape analysis distinguishes a promotable allocation by its **origin** (the alloc site), not by its type. Layout: `arena/{mod, escape, frame_util, promote}.rs` (`escape.rs` = the exhaustive `FrameWalker` + `collect_frame_escape`; its container-edge fixpoint rides the kernel worklist `axle_sema_kernel::dataflow::propagate`).
+
+- `collector/` holds `collect_escaped_block` and `EscapeCollector`, a read-only
+  `HirVisit` walk for the heap-to-stack pass. `walk.rs` is its traversal.
+- `promoter.rs` holds `StackPromoter`, the `HirVisitMut` rewrite that turns a
+  confined `HeapAlloc` into a `StackAlloc`.
+- `owned_stack.rs` promotes the owned children of an inlined container, and
+  stamps the container for destructor elision. It is described below.
+- `origin.rs` holds `OriginMap`, the alias graph that both sub-passes read.
+- `seal.rs` reconciles escapes through reassigned locals, to a fixpoint.
+- `stamp.rs` writes the `AllocEscape` verdict onto each node. It is the
+  `escape_analyse` row.
+- `handover/` writes each launch's argument handover. It is also part of
+  `escape_analyse`.
+- `owned_util.rs` holds the destructor-class lookup and the teardown table.
+- `mod.rs` orchestrates the passes. It builds the shared `OwnershipFacts`, runs
+  the heap-to-stack pass, then `owned_stack`, then the arena pass. It also holds
+  `peel_escape_receiver`.
+- `arena/` is the second sub-pass. Its layout is `arena/{mod, escape,
+  frame_util, promote}.rs`. `escape.rs` holds `FrameWalker` and
+  `collect_frame_escape`. Its container-edge fixpoint runs on the kernel worklist
+  `axle_sema_kernel::dataflow::propagate`.
+
+The arena sub-pass rewrites only the expression **kind**, `HeapAlloc` to
+`ArenaAlloc`. The node keeps its `.ty = HeapOwned<T>`, and it is never retyped to
+`ArenaRef`. Codegen dispatches on the kind, not the type. The same contract holds
+for `StackPromoter`.
 
 ### Owned object graph (via `ctor_inline`)
 
-A container that owns its children (`class Pair { a:Wrap; b:Wrap }`)
-allocates them inside its constructor, where the store target is `self` —
-so the children frame-escape the ctor and stay heap. The pre-check
-`ctor_inline` pass (runs just before this one) splices the constructor
-body in at the `let p = new C(...)` site with `self` → the container
-local, so `p.a = new Wrap(...)` is a local-receiver store this pass
-already handles.
+A container that owns its children (`class Pair { a:Wrap; b:Wrap }`) allocates
+them inside its constructor. There the store target is `self`, so the children
+look like they escape the constructor, and they stay on the heap. The pre-check
+`ctor_inline` pass splices the constructor body in at the `let p = new C(...)`
+site, with `self` replaced by the container local. The stores then read
+`p.a = new Wrap(...)`, a store through a local receiver that this pass already
+handles.
 
-`ctor_inline` runs in the pre-check half, after `synth_dtor` (it reads the
-`ClassFacts::dtor` origin `synth_dtor` stamps) and before `escape_promote` (the
-spliced stores must be what the escape / arena passes see). It cannot sit
-post-check where `inline_trivial` lives: a post-escape inline is invisible to
+`ctor_inline` runs after `synth_dtor`, which stamps the destructor origin that
+`ctor_inline` reads. It runs before `escape_promote`, because the spliced stores
+must be what the escape and arena passes see. It cannot sit in the post-check
+half, where `inline_trivial` lives, because a post-escape inline is invisible to
 arena promotion.
-Its gate is tight — only a `let p = new C(pure args)` site whose class `C`:
 
-- is a base-less, non-template, non-handle class with a **synth-only**
-  destructor;
-- has a ctor that is a straight line of `self.field = rhs`, one per field,
-  covering every field, and nothing else;
-- gives every owned-heap field an rhs `new Child(pure args)` where `Child` has
-  **no destructor at all** — a leaf, since promoting a child that itself owns
-  heap would leak its children once the child goes arena;
-- gives every POD field a pure-leaf rhs.
+The gate is narrow. Only a `let p = new C(pure args)` site is spliced, and only
+when class `C`:
 
-The un-inlined `C::__ctor` stays in the program, so an escaping
-`new C(...)` (returned / stored / thrown) still calls it.
+- is base-less and has no type parameters, and it is not a stdlib handle, and
+  its destructor is synthesised, not user-written;
+- has a constructor that is a straight line of `self.field = rhs`, one per
+  field, covering every field and nothing else;
+- gives every owned-heap field a `new Child(pure args)` rhs, where `Child` has
+  **no destructor at all**. A child that itself owns heap would leak its own
+  children once it is promoted off the heap;
+- gives every plain-data field a pure-leaf rhs.
 
-**The child's tier follows the container's.** A container that owns its
-children carries a synth destructor, so the arena sub-pass never promotes
-the *container* (it skips `classes_with_dtor`): the container is either
-`StackAlloc` (non-escaping) or `HeapAlloc` (escaping) — never arena. Its
-owned children must therefore match: **stack** with a stack container,
-**heap** with an escaping one. The `owned_stack` step (between the stack
-pass and the arena sub-pass) implements this:
+The un-inlined `C::__ctor` stays in the program, so an escaping `new C(...)`
+(returned, stored or thrown) still calls it.
 
-- For each inlined container the stack pass just made `StackAlloc`, it
-  rewrites the container's single-write owned-heap **leaf** children
-  `HeapAlloc` → `StackAlloc` (their tier follows the stack-promoted container).
-  No fixpoint is needed: the container being `StackAlloc` is itself the
-  proof it doesn't escape, and a child can only escape by a pointer-field
-  read that `peel_escape_receiver` routes back to the container — which
-  would then not be `StackAlloc`.
-- **Atomic gate ⟺ dtor elision**: the container qualifies only if *every*
-  owned-heap field is single-write with a leaf `HeapAlloc`. When it does,
-  each child is stack-promoted and the container's binding is stamped
-  `HirLocal::frame_reclaims_owned_graph`, so `drop_insertion` drops its
-  `StackDtor` — a stack child freed by `libc::free` would corrupt the
-  frame, and eliding the dtor is also what unblocks SROA on the container
-  alloca (the `__dtor(&self)` call would otherwise take its address).
-  Single-write is mandatory: a reassigned owned field is freed by
-  `drop_insertion` before its overwrite, which must never hit a stack
-  pointer. The count covers `Assign` and `Compound` stores alike. A child
-  that itself owns heap, a user-dtor class, a multi-write field, or an
-  escaping container keeps the heap path.
+**The child's tier follows the container's.** `owned_stack` runs between the
+stack pass and the arena pass:
+
+- For each inlined container that the stack pass just made `StackAlloc`, it
+  rewrites the container's single-write owned-heap **leaf** children from
+  `HeapAlloc` to `StackAlloc`. No fixpoint is needed: a container that is
+  `StackAlloc` has already been shown not to escape, and a child can only escape
+  through a read that `peel_escape_receiver` routes back to the container.
+- **The gate is atomic, and it is tied to destructor elision.** The container
+  qualifies only if *every* owned-heap field is single-write and holds a leaf
+  `HeapAlloc`. When it does, each child is promoted, and the container's binding
+  is stamped `HirLocal::frame_reclaims_owned_graph`. `drop_insertion` then drops
+  the container's `StackDtor`. A stack child freed by `libc::free` would corrupt
+  the frame, and eliding the destructor also lets LLVM dissolve the container.
+- A write counts as a store whether it is an assignment or a compound
+  assignment. A reassigned owned field is freed by `drop_insertion` before its
+  overwrite, and that free must never touch a stack pointer. A child that owns
+  heap, a class with its own user destructor, a multi-write field, or an escaping
+  container all keep the heap path.
 
 ### Arena safety rails
 
-The arena sub-pass classifies each `HeapAlloc` the stack pass left behind as
-**frame escape** (crosses the function boundary — return, throw, spawn, stored
-through a `Deref` / `Param` lvalue, handed to an owning callee) or **scope
-escape only** (outlives a lexical block but stays in the frame). Only the
-latter is rewritten to `ArenaAlloc`, so codegen emits `axle_arena_allocate` and
-the function's exit `axle_arena_reset` reclaims it in bulk, with no individual
-`free`. It refuses to promote, and leaves on the heap:
+The arena sub-pass classifies each `HeapAlloc` that the stack pass left behind:
 
-- a class with a user destructor — arena reset is a bulk free, per-object dtors
-  do not run;
-- a stdlib handle class — the LLVM value is an i64 registry handle, not a heap
-  struct (same reason as `StackPromoter`);
-- a value flowing out of a conditional / `If` branch — the result-of-conditional
-  flow is not tracked, so it escapes conservatively to frame;
-- a value visible in a lambda body — the cross-frame closure path is not
-  modelled, so any such value is treated as escaping past the function.
+- **Frame escape.** The value crosses the function boundary. It is returned,
+  thrown, spawned, stored through a `Deref` or a `Param` lvalue, or handed to a
+  callee that owns it. Such a value stays on the heap.
+- **Scope escape only.** The value outlives a lexical block but stays in the
+  frame. Only this kind is rewritten to `ArenaAlloc`. Codegen then emits
+  `axle_arena_allocate`, and the function's exit `axle_arena_reset` reclaims it
+  in bulk.
 
-`arena/escape.rs` holds the `FrameWalker` + `collect_frame_escape`;
-`arena/promote.rs` the `ArenaPromoter` rewrite.
+The arena pass leaves these on the heap:
+
+- a stdlib handle class. Its LLVM value is a registry handle, not a heap struct,
+  for the same reason `StackPromoter` skips it;
+- a value flowing out of a conditional branch. The flow of a conditional result
+  is not tracked, so such a value is treated as escaping to the frame;
+- a value visible in a lambda body. The closure path across frames is not
+  modelled, so such a value is treated as escaping past the function;
+- a class whose teardown is non-trivial but names no destructor function. Nothing
+  would run its release.
+
+A class with a destructor is **not** refused. It is promoted with a finalizer,
+which the arena runs at rewind, when its teardown is `FieldRelease` or
+`UserEffecting`. Bodies that are native shims, `async` or carried stdlib
+generics are not rewritten at all. The arena pass only visits rewritable bodies.
 
 ## Two passes, because they answer two things
 
-`escape_analyse` writes the **fact**; `escape_promote` acts on it.
+`escape_analyse` writes the **fact**. `escape_promote` acts on it.
 
 | Row | Tier | Answers |
 |---|---|---|
-| `escape_analyse` | `Lower` | does this allocation outlive its scope? Stamps `AllocEscape` on every `HeapAlloc` and every `Closure`, in **every** body. Also stamps each launch's argument handover (`hir_passes::escape::handover`) — what a task keeps alive past its scope, which `drop_insertion` reads beside the verdict. The unconsumed-result release is `thread_result_release`'s, in the analyses phase, where the target's ownership proof is stamped. |
-| `escape_promote` | `Lower` | should a confined one live on the stack instead? Rewrites the kind. |
+| `escape_analyse` | `Lower` | Does this allocation outlive its scope? It stamps `AllocEscape` on every `HeapAlloc` and every `Closure`, in **every** body, including the bodies the promotion declines. It also stamps each launch's argument handover (`hir_passes::escape::handover`), which says what a task keeps alive past its scope. The release of an unconsumed task result is `thread_result_release`'s, in the analyses phase. |
+| `escape_promote` | `Lower` | Should a confined allocation live on the stack, or in the arena instead? It rewrites the kind. |
 
-Written as one pass, the rewrite *was* the fact: a surviving `HeapAlloc` meant
-"escaped" only where the promotion had run, and meant nothing where it had not.
-`drop_insertion` had to guess, and both guesses are wrong — registering a
-scope-exit release for every survivor double-frees eleven samples, registering
-none leaks thirteen. The promotion declines two whole function classes, so this
-was not hypothetical: an **`async` body** (it suspends by returning, and a stack
-slot dies at every suspend while the value lives on in the frame) and a
-**`carried_body`** stdlib generic (its drop statements were placed against the
-un-promoted shape at stdlib build time). The analysis covers both.
+Read as one pass, the rewrite would itself be the fact. A surviving `HeapAlloc`
+would then mean "escaped" only when the promotion had run, and "unknown" when it
+had not. `drop_insertion` would have to guess, and both guesses are wrong. A
+scope-exit release registered for every survivor double-frees the values that
+escape, and no release registered leaks the values that do not.
+
+The promotion itself declines three kinds of body: a native shim, an `async`
+body (it suspends by returning, so a stack slot would die at every suspend while
+the value lives on in the frame), and a `carried_body` stdlib generic (its drop
+statements were placed against the un-promoted shape when the stdlib was built).
+`is_rewritable_body` names these three refusals. The escape *stamp* still covers
+all three.
 
 ### Why the promotion is still `Lower`
 
-Not because anything reads its output as a fact — nothing does any more — but
-because of **where it sits**. It must precede `drop_insertion`, which plans
-cleanups against the final shape, and every position before `drop_insertion`
-also precedes a verifier. `check_order`'s first tier rule refuses an optional
-pass there, and rightly: a rewrite the verifiers read would make a diagnostic
-depend on the optimisation level. `ctor_inline` and `factory_inline` sit in the
-same stretch and carry the same verdict for the same reason.
+The promotion is an optimisation, but its position makes it mandatory. It must
+run before `drop_insertion`, which plans cleanups against the final shape. Every
+position before `drop_insertion` also precedes a verifier. The first tier rule of
+`check_order` refuses an optional pass in that stretch, because a rewrite the
+verifiers read would make a diagnostic depend on the optimisation level.
+`ctor_inline` and `factory_inline` sit in the same stretch, for the same reason.
 
 ## When
 
-Pre-check, after `ctor_inline` (which runs after `array_idioms`), before safety walkers.
+Pre-check, after `ctor_inline`. In the schedule, `ctor_inline` itself runs after
+`array_idioms`. The promotion comes before the safety walkers.
 
 ## Algorithm
 
-Callee argument retention is resolved through the shared
-`axle_hir_facts::ownership::retention::OwnershipFacts` (built once per program):
-`retains_arg_async` for call arguments — an `async` callee retains
-**every** argument — and `ctor_retains_arg` for a `new Class(...)`
-allocation's value arguments (it carries no static call target).
+Whether a callee keeps an argument is answered by the shared
+`axle_hir_facts::ownership::retention::OwnershipFacts`, built once per program.
+It has two entry points that matter here:
+
+- `retains_arg_async` answers for a call argument. An `async` callee retains
+  **every** argument, because the arguments move into a heap coroutine frame.
+- `ctor_retains_arg` answers for the value arguments of a `new Class(...)`
+  allocation. A constructor has no static call target, so it is answered per
+  class and per argument position.
 
 ### Phase 1: escape collection (`collect_escaped_block`)
-Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks if in an escape position:
-- Return (return / throw / block tail expression)
-- Argument of a retaining callee (`own` param, `Shared<T>` arg, unknown target, or ANY argument of an `async` callee)
-- Stored in struct field
-- Moved into an enum payload (`EnumCtor` — owned by the enum, freed by its teardown)
-- Pushed to a collection (`ArrayInit`, `TupleInit`)
-- Bound to try-resources
-- Materialised as a value-position branch of any conditional form — either branch of a `Ternary` / `If`, any `Match` arm body, either operand of `??` (routed through `HirExpr::for_each_branch`)
-- `spawn` argument (auto-promoted shared)
-- Field or index read whose value escapes (`obj.field`, `arr[i]`) — `peel_escape_receiver`
-  peels to the container, which escapes instead (the container owns the field's
-  allocation; a stack/arena promotion would free it before the escapee — the UAF
-  guard for a class-typed field read across a `spawn` boundary). A by-value
-  scalar read does not peel — a copied scalar cannot alias the container's storage.
-  The peel applies in every position a value is classified, the reassignment
-  `q = obj.field` included: the recorded edge is the container's, so an
-  escaping `q` keeps `obj` heap-resident.
 
-Borrowed (default) / `mut` parameters do **not** cause escape.
+The collector reads the HIR. For each `HeapAlloc`, it checks whether the
+allocation sits in an escape position:
 
-Collects a `HashSet<HirNodeId>` of escaped allocs, which `EscapeStamper` then
-writes onto the nodes as `AllocEscape::Escapes` / `AllocEscape::Confined`. The
-set never leaves the pass — a set keyed on node ids does not survive the
-inlining and instantiation that renumber what they copy, which is why the
-verdict rides the node like `CtorDisposition` beside it.
+- a return, a throw, or a block's tail expression;
+- an argument of a callee that retains it: an `own` parameter, a `Shared<T>`
+  argument, an unresolved target, or any argument of an `async` callee;
+- a struct field, or an enum payload (`EnumCtor`), which the enum's teardown then
+  owns;
+- an element of a collection (`ArrayInit`, `TupleInit`, or the value of an
+  `ArrayRepeat`);
+- a `try`-resources binding;
+- a value-position branch of a conditional form. That covers either branch of a
+  ternary or `if`, any `match` arm body, and either operand of `??`. The branches
+  are reached through `HirExpr::as_control_flow` and `for_each_branch`;
+- a `spawn` argument, and any other launch argument, since a task outlives the
+  statement that launched it;
+- a field or index read whose value escapes. Here `peel_escape_receiver` steps
+  back to the container. The container owns the field's allocation, and promoting
+  it would free the allocation under the value that escaped. A by-value scalar
+  read does not peel, because a copied scalar cannot alias the container's
+  storage. The peel applies in every position the value is classified in,
+  including a reassignment such as `q = obj.field`. The escape edge is then the
+  container's.
+
+A borrowed or `mut` parameter does not cause an escape. The exception is a
+callee whose body parks the parameter somewhere that outlives the call. That
+case is decided by the retention facts, not by the parameter's declared
+convention.
+
+The collector builds a `HashSet<HirNodeId>` of escaped allocations, and
+`EscapeStamper` writes the verdict onto each node as `AllocEscape::Escapes` or
+`AllocEscape::Confined`. The set does not leave the pass. A set keyed on node ids
+would not survive the inlining and instantiation that renumber the nodes they
+copy, which is why the verdict rides on the node itself.
 
 ### Phase 2: StackPromoter (a `Lower` pass, by position)
-Mutates the HIR. For each `HeapAlloc` the stamp calls `Confined`, rewrites to
-`StackAlloc`. The `HirAllocation` payload — the stamp included — is preserved
-verbatim, so the verdict is still readable after the rewrite.
+
+`StackPromoter` mutates the HIR. For each `HeapAlloc` whose stamp is `Confined`,
+it rewrites the kind to `StackAlloc`. A stdlib handle class is skipped, because
+its value is a registry handle and not a struct. The `HirAllocation` payload,
+including the stamp, is carried over unchanged, so the verdict stays readable
+after the rewrite. The pass visits the rewritable bodies and every lambda.
 
 ## Limits
 
-- Function-local (no inter-procedural)
-- Not for `MallocArray` (dynamic arrays always heap)
-- Sound but conservative
+The limits are listed in the Limits / Uncabled section at the end of this page.
 
 ## See also
 
-- [`../../memory/ownership/escape-analysis.md`](../../memory/ownership/escape-analysis.md) — concept
-- [`../../memory/tiers/stack.md`](../../memory/tiers/stack.md)
-- [`slot-class.md`](slot-class.md)
+- [`../../memory/ownership/escape-analysis.md`](../../memory/ownership/escape-analysis.md): the concept
+- [`../../memory/tiers/stack.md`](../../memory/tiers/stack.md): the stack tier
+- [`slot-class.md`](slot-class.md): the storage class that follows the promotion
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Inter-procedural promotion | Not implemented: the analysis is function-local. A value passed to a callee is judged by the callee's retention facts, not by what the callee does with it | `OwnershipFacts` in `axle_hir_facts/src/ownership/retention.rs` |
+| Dynamic arrays (`MallocArray`) | Not promoted. Only `HeapAlloc` is rewritten, so a dynamic array always stays on the heap | `StackPromoter` and the arena pass in `hir_passes/memory/escape/` |

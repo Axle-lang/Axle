@@ -1,6 +1,19 @@
 # Ownership checks — E0281 + E0283 + flow lattice E0501-E0508 + borrow escape E0513 + receiver move E0765
 
-Details the ownership walkers in `hir_checks/ownership/`.
+**What this page covers.** The ownership walkers in `hir_checks/ownership/`.
+They decide who may read, move or lend a value. An `own` value has exactly one
+owner, and a `borrowed` or `mut` parameter is lent only for the duration of the
+call. The walkers reject a program that reads a value after it moved, writes
+through a read-only receiver, or lets a borrow escape its call.
+
+```text
+hir_checks/ownership/
+├── mutate.rs          E0281         a mut parameter never written
+├── receiver_mut.rs    E0283         a read-only self written or mutated
+├── flow/              E0501-E0508   move/use lattice over the control flow
+├── borrow_escape.rs   E0513         a borrow leaves the call that lent it
+└── receiver_move.rs   E0765         a field of self handed to a new owner
+```
 
 ## Sub-modules
 
@@ -47,8 +60,8 @@ body may read `self.field` but may not, *through the receiver*:
 
 Both spellings key on the same E0283. Constructors and destructors carry an
 implicitly mutable receiver (`OwnershipKind::Mutable`, injected by
-`hir_builder::function::builder`) and are never checked. The scope is the
-receiver only; an ordinary `borrowed` parameter is not yet read-only-enforced.
+`hir_builder::function::builder`) and are never checked. The rule covers the
+receiver only (see the Limits section below).
 Rejecting here keeps a `mut self` promise honest: a method that mutates must
 declare it, so a caller passing a shared receiver knows what can change.
 
@@ -148,8 +161,8 @@ transfer left there.
 
 ### The places a transfer is charged to
 
-The lattice tracks bindings **and their fields** (`BindingKey::Field { root,
-owner, index }`). A transfer out of a bare place charges the binding; a transfer
+The lattice tracks bindings **and their fields** (`BindingKey::Field { root, chain }`,
+where `chain` is the sequence of fields read out of `root`). A transfer out of a bare place charges the binding; a transfer
 out of a field read (`new Wrapper(h.buf)`, `w.w = h.buf`) charges the **field**.
 The difference is what survives: a charged binding is gone, while a charged field
 leaves the object readable, its remaining fields usable, and a field written
@@ -247,3 +260,13 @@ tracks fields of a local or a parameter, not of `self`, which has no binding.
 - [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md) — keywords these checks validate
 - [`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-lattice.md) — lattice + E05xx codes
 - [`../../errors/catalogue.md`](../../errors/catalogue.md)
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| E0283 on an ordinary `borrowed` parameter | not enforced; the read-only rule is scoped to the bare `self` receiver | `hir_checks/ownership/receiver_mut.rs`, extended to other borrowed parameters |
+| E0281 counts only writes; a mutating method call (`x.push(v)`) is not a write | by design today; needs callee introspection to tell a mutating method from a read-only one | `hir_checks/ownership/mutate.rs` |
+| Liveness of a field of `self` after a move-out and refill | not modelled: the flow lattice tracks fields of locals and parameters, not of `self` | `hir_checks/ownership/flow/` (a `self` binding would need a lattice entry) |
+
+> **Unverified:** the claim that a generic-collection body carried from the stdlib template is skipped by `check` was not located in `hir_checks/ownership/mod.rs`; it is described in `sema/lowering/stdlib-generic-monomorphisation.md`.

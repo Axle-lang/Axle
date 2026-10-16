@@ -18,6 +18,12 @@ assignability; `bool` and `char` are **not** numeric here, so `bool → i32`
 
 No implicit narrowing — `i64 → i32` requires explicit `as`.
 
+No implicit signedness change between two integer types, in any context.
+`u32 → i64` is refused even though it loses no value, and `u32 → i32` is
+refused because it changes what a value with the high bit set means.
+`numeric_assignable` (`rules.rs`) checks this before any context rule runs,
+so the refusal is one line rather than a per-context exception.
+
 No implicit `float → int` — in **every** context (including the loose
 ones below). The rounding has to be named: `x as i32` truncates toward zero
 and saturates out of range, and `round()` / `floorToInt()` / `ceilToInt()`
@@ -35,7 +41,8 @@ keep. Exactness is what earns the silence: nothing at the site can read a
 rounding that did not happen. A width that does not fit needs `as`, where the
 author says they know.
 
-Signedness does not enter it. The conversion reads the reading off the
+Signedness does not enter the integer-to-float rule (the signedness check
+applies only when both sides are integers). The conversion reads the reading off the
 *source* type it is handed (`coerce_numeric`'s `from`), because an LLVM integer
 carries no signedness — `4000000000` and `-294967296` are the same bits, and
 `sitofp` on the first hands back `-294967296.0`. `u32 → f64` is therefore
@@ -44,8 +51,8 @@ implicit like `i32 → f64`, and `u16 → f32` like `i16 → f32`.
 In `VariableInit` context the rule is the strict width ordering above
 (`numeric_rank(from) <= numeric_rank(to)`, plus the exact `int → float`
 widening and `f32 → f64`). Every other context (`Return`, `CallArgument`,
-comparison, ternary, match-arm) accepts any numeric ↔ numeric pair with
-`float → int` excluded as above, and lets codegen reconcile the
+comparison, ternary, match-arm) accepts any numeric ↔ numeric pair that keeps
+the signedness and does not go `float → int`, and lets codegen reconcile the
 representation — so an `i64 → f32` argument is admitted where a
 `let x : f32 = someI64` is not. That looseness is deliberate: a call's
 parameter type is stated at the callee, where the author reads it.
@@ -84,10 +91,10 @@ for a payload it never looked at — a `42` accepted into an `Exception | null`
 slot, an `Io` into a `Bar | null` field. A refused payload stays unwrapped,
 and the caller's assignability check reports it. (At a call argument the wrap
 already runs *after* the check, `signature.rs::coerce_call_args`; `into_slot`
-now asks the same question before wrapping.)
+asks the same question before wrapping.)
 
 ### Heap variants
-- `HeapOwned<T>` vs `HeapShared<T>` vs `Borrow<T>` vs `ArenaRef<T>`: all addressable as `T` behind a pointer, but assignment between them carries strict ownership rules. See [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md).
+- `HeapOwned<T>` vs `HeapShared<T>` vs `Borrow<T>` vs `ArenaRef<T>`: all addressable as `T` behind a pointer, but assignment between them carries strict ownership rules. In a pointer-peeling context (`pointer_wrapper_compatible` in `rules.rs`), `HeapOwned<T>` and `HeapShared<T>` interchange with a bare `T` in either direction, and a pair of the same wrapper flows when its inners do. See [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md).
 - **No `HeapOwned<T> → T[]` bridge in argument / return position, for any `T` including `i8`.** A `malloc<T>(n)` buffer reaches a `T[]` parameter by identity — it *is* a `T[]`. What such a bridge would carry is the population it was never meant for: a headerless `i8[N](v)` constructor result, or the `&x` address of one byte, into a slot whose `Checked` index and `.length` read a `[ capacity | length ]` header neither has.
 - `HeapOwned<T> → T[]` in **`VariableInit` only** (`rules.rs::array_compatible_for_init`): the heap-array constructor `T[N]` / `T[N](v)` is typed `HeapOwned<T>`, so a `let arr : T[N] = T[N](v)` binding promotes to the heap form — for any `T`. Being `VariableInit`-only, the rule also admits shapes it was not aimed at: a bare `new Cls()` still type-checks into `let arr : Cls[] = new Cls()`, a different imprecision from the argument-position rule above.
 
@@ -126,7 +133,7 @@ The `unsafe` gate in `type_ops::cast` keys on the raw `HirType::Ptr` shape. It f
 - `ptr ↔ ptr`, `ptr ↔ i64`, `array → ptr` all require `unsafe`
 - Managed `T*` (`HeapOwned` / `Shared`) and class up/downcasts carry no `Ptr` and stay safe
 
-**Open item**: A reinterpret bridging `Nullable<T>` to another pointer shape sidesteps the `Ptr`-keyed gate (tracked in `roadmap/README.md`).
+A reinterpret bridging `Nullable<T>` to another pointer shape sidesteps the `Ptr`-keyed gate; see [Limits / Uncabled](#limits--uncabled).
 
 ### Class hierarchy
 - `Subclass → Superclass`: allowed (upcast)
@@ -207,3 +214,9 @@ operand whose lanes already match, an `i1` widened with `zext` not
 - [`nullable-narrowing.md`](nullable-narrowing.md) — flow tracking for `T | null`
 - [`bounds-analysis.md`](bounds-analysis.md) — ranges for checks
 - [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md) — ownership rules on heap variants
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Reinterpret of `Nullable<T>` to another pointer shape | not gated: the unsafe gate keys on the raw `Ptr` shape, which a nullable does not carry | extend the `unsafe` gate in `type_ops::cast` to a nullable source |

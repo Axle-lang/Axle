@@ -1,6 +1,16 @@
 # Pre-passes — preregister + lower_declarations
 
-Six sequential walkers over the AST, before any body is fully lowered. Avoids declaration-order constraints — a fn may call another defined below, a class may call a method of one declared under it, a trait impl may precede the trait.
+**What this page covers.** The walkers that run over the AST before any body is
+lowered. They exist to remove declaration-order constraints: a function may call
+one defined below it, a class may call a method of a class declared further down,
+and a trait impl may precede its trait. Each pass fills in one kind of fact, so a
+later pass can rely on everything an earlier one settled.
+
+```text
+AST ─► preregister_ids ─► preregister_signatures ─► preregister_field_layouts
+    ─► preregister_method_tables ─► check_inheritance ─► lower_declarations ─► HIR bodies
+       (ids)               (signatures)            (field.index)          (E0001 / E0032)   (bodies)
+```
 
 ## The 6 passes
 
@@ -125,7 +135,7 @@ reservation carries the kind, so the answer is true.
 A call site asks the placeholder two questions, not one: *how many
 arguments does this take* and *does it take a receiver*. The second is
 `HirFunctionKind` — `finish_method_call`
-(`expr/dispatch/calls/method.rs`) reads `kind.is_static_method()` to
+(`expr/dispatch/calls/method/finish.rs`) reads `kind.is_static_method()` to
 decide whether to synthesise one — so leaving it at the `Free` default
 until pass 3 makes every `static fn` read as an instance method for as
 long as it is undeclared. A call written above the declaration is then

@@ -11,10 +11,10 @@ any single file:
 
 - **The directory taxonomy and the phase taxonomy are different partitions.**
   Three source directories (`hir_checks`, `hir_passes`, `hir_analyses`) supply
-  the rows of four pass tables plus ten hand-placed steps, and no directory maps
+  the rows of the pass tables plus the hand-placed steps, and no directory maps
   onto one table.
 - **A table row is not a unit of work.** Rows range from 64 lines
-  (`buf_count`) to 10 892 lines and 52 files (`relational`), and a row's
+  (`buf_count`) to 12 525 lines and 77 files (`relational`), and a row's
   internal order is described by no table.
 
 ## What this crate does not hold
@@ -44,14 +44,14 @@ summary of it and are still written by hand.
 
 | Directory | Lines | Files | Role |
 |---|---:|---:|---|
-| `hir_analyses/` | 31 446 | 196 | Derive-and-stamp passes. Supplies the 61-row analyses table. |
-| `hir_passes/` | 28 849 | 150 | HIR-rewriting passes. Supplies the two transform tables, six rows of the check table, one row of the analyses table, and four hand-placed steps. |
-| `hir_builder/` | 40 150 | 246 | AST → HIR lowering, id tables, stdlib synthesis, generic instantiation, **and** the pipeline orchestrator. |
-| `hir_checks/` | 7 987 | 56 | Diagnostic-only walkers. Supplies 20 rows of the check table and 2 post-analyses steps. |
-| `tests/` (in `src/`) | 8 934 | 37 | Crate-internal integration tests, incl. `invariants.rs`. |
-| `error/` | 4 004 | 25 | `SemanticError`, `ErrorCode`, the `msg::*` factories (CONV-008). |
-| `pretty/` | 1 646 | 7 | `pretty_type` (CONV-009) + the HIR dump. |
-| `assignability/` | 619 | 2 | The assignability relation, shared by lowering and the checks. |
+| `hir_analyses/` | 39 455 | 257 | Derive-and-stamp passes. Supplies the 63-row analyses table. |
+| `hir_passes/` | 31 328 | 167 | HIR-rewriting passes. Supplies the two transform tables, six rows of the check table, one row of the analyses table, and hand-placed steps. |
+| `hir_builder/` | 41 976 | 252 | AST → HIR lowering, id tables, stdlib synthesis, generic instantiation, **and** the pipeline orchestrator. |
+| `hir_checks/` | 9 201 | 65 | Diagnostic-only walkers. Supplies 20 rows of the check table and 2 post-analyses steps. |
+| `tests/` (in `src/`) | 9 807 | 41 | Crate-internal integration tests, incl. `invariants.rs`. |
+| `error/` | 4 411 | 25 | `SemanticError`, `ErrorCode`, the `msg::*` factories (CONV-008). |
+| `pretty/` | 1 649 | 7 | `pretty_type` (CONV-009) + the HIR dump. |
+| `assignability/` | 611 | 2 | The assignability relation, shared by lowering and the checks. |
 | `pass/` | 339 | 4 | The Axle half of the kernel's pass driver: the invalidation domain (`facts`), the schedule's diagnostic sink (`report`), the ran/changed observer (`watch`). Read by all three schedule tables, owned by none. |
 | `tests/` (crate root) | 2 063 | 6 | `invariants.rs`, `samples.rs`, `generics.rs`, `node_id_uniqueness.rs`, `transform_independence.rs`, `support/`. |
 
@@ -68,19 +68,22 @@ left out however long it is: a file under a `tests/` directory, a `tests.rs`, a
 
 | Lines | File |
 |---:|---|
-| 649 | `crates/2-sema/axle_sema/src/error/code.rs` |
+| 718 | `crates/2-sema/axle_sema/src/error/code.rs` |
+| 590 | `crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs` |
 | 574 | `crates/2-sema/axle_sema/src/pretty/hir_dump/expr.rs` |
-| 567 | `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/escape.rs` |
-| 498 | `crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs` |
+| 561 | `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/escape.rs` |
 | 486 | `crates/2-sema/axle_sema/src/hir_analyses/abi/param_ref_attrs.rs` |
-| 450 | `crates/2-sema/axle_sema/src/hir_checks/exceptions/exception_check.rs` |
-| 450 | `crates/2-sema/axle_sema/src/hir_passes/loops/auto_vectorize/emit.rs` |
-| 447 | `crates/2-sema/axle_sema/src/hir_passes/loops/licm/invariance.rs` |
+| 450 | `crates/2-sema/axle_sema/src/hir_passes/loops/licm/invariance.rs` |
 | 447 | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elem_ownership.rs` |
+| 437 | `crates/2-sema/axle_sema/src/hir_passes/loops/auto_vectorize/emit.rs` |
+| 401 | `crates/2-sema/axle_sema/src/hir_checks/exceptions/exception_check.rs` |
 
 Five of these are allowlisted organic (`error/code.rs`, `hir_dump/expr.rs`,
 `escape/arena/escape.rs`, `collections.rs`, `param_ref_attrs.rs`); the rest sit
 under the cap, and the list exists to keep them there.
+
+> **Unverified:** the allowlist membership above was not re-read against
+> `axle_internal_lint`'s `file_length` pass; only the line counts were checked.
 
 ## The pipeline as executed
 
@@ -108,11 +111,11 @@ by nothing but `check_pass_is_scheduled.sh`, which rejects an eleventh.
 | 12 | `ffi_string_ownership::compute_array_elems` | 1 | hand | ❌ |
 | 13 | `async_lowering::run` | 1 | hand | ❌ |
 | 14 | post-check transforms | 16 | `Pipeline` (`post_check::post_check_schedule`) | ✅ per row |
-| 15 | analyses | 61 | `Pipeline` (`hir_analyses::schedule`) | ✅ per row |
+| 15 | analyses | 63 | `Pipeline` (`hir_analyses::schedule`) | ✅ per row |
 | 16 | `assert_invariants` (debug) then `value_trait_use` + `trait_field_gate` + `trait_handle_dispatch` | 4 | hand | ❌ |
 
-Stages 11–13 and 16 do not appear in `axle build --verbose`; they are the four
-steps of the pipeline with no timing row.
+Stages 11–13 and 16 do not appear in `axle build --verbose`. They hold seven
+steps with no timing row: three in stages 11–13 and four in stage 16.
 
 ### Stage 10 — blocking checks (26 rows)
 
@@ -133,28 +136,32 @@ errors. `main_present` is the one gated row (`require_main && !is_stdlib_module`
 
 ### Stage 15 — analyses (61 rows)
 
+The table holds **63 rows**; the count in the heading above predates the last
+two additions and is kept only so the heading's anchor stays put.
+
 ```
-may_throw · tail_call · call_effects · purity · termination · cold_fn
-arena_usage · nofree · ctor_init · zero_init · loop_shape · alloc_routing
-loop_arena_scope · trip_count · loop_unroll · len_source · buf_count
-field_len · index_signedness · scalar_signedness · div_guard · range · bounds_dom
-bounds_redundancy · template_body · realloc_idiom · relational
-accessor_shape · fault_lower · may_throw_post_fault · call_effects_post_fault
-positive_range · loop_invariant_divisor · main_signature · tail_expr
-param_abi_attrs · param_ref_attrs · load_abi_attrs · inline_decision
-subclass_closure · trait_dispatch_rows · thread_locality · trait_box_synth
-trait_impl_closure · rtti_layout · field_inline · field_layout
-shared_weak_usage · loop_bounds_hoist · intrinsic_lowering · atomic_lowering
-join_release · thread_result_release · address_taken · nonneg_params
-malloc_check_downgrade · assume_utility · access_bytes · monitor_exclusion
-hash_key_usage
+error_numbering · may_throw · tail_call · call_effects · purity · termination
+cold_fn · arena_usage · nofree · ctor_init · zero_init · loop_shape
+alloc_routing · loop_arena_scope · trip_count · loop_unroll · len_source
+buf_count · field_len · index_signedness · scalar_signedness · div_guard
+range · bounds_dom · bounds_redundancy · template_body · realloc_idiom
+relational · accessor_shape · fault_lower · accessor_coalesce
+may_throw_post_fault · call_effects_post_fault · positive_range · float_divisor
+loop_invariant_divisor · main_signature · tail_expr · param_abi_attrs
+param_ref_attrs · load_abi_attrs · inline_decision · subclass_closure
+trait_dispatch_rows · thread_locality · trait_box_synth · trait_impl_closure
+rtti_layout · field_inline · field_layout · shared_weak_usage
+loop_bounds_hoist · intrinsic_lowering · atomic_lowering · join_release
+thread_result_release · address_taken · nonneg_params · malloc_check_downgrade
+assume_utility · access_bytes · monitor_exclusion · hash_key_usage
 ```
 
-Three rows rewrite the HIR rather than only stamping it — `realloc_idiom` (whose
-body lives in `hir_passes`), `fault_lower`, and `trait_box_synth` — and are built
-from `RewritePass` so they declare what they destroy; all three answer
-`FactSet::NONE`, each for a reason written at its row. The other fifty-eight are a
-`StampPass`, whose set is empty by construction and has nothing to declare.
+Four rows rewrite the HIR rather than only stamping it — `realloc_idiom` (whose
+body lives in `hir_passes`), `fault_lower`, `accessor_coalesce`, and
+`trait_box_synth` — and are built from `RewritePass` so they declare what they
+destroy; all four answer `FactSet::NONE`, each for a reason written at its row.
+The other fifty-nine are a `StampPass`, whose set is empty by construction and
+has nothing to declare.
 
 Twenty-one rows carry `optional(…)` and are skipped at `-O0`. Flipping an
 `AnalysesRun` bit is *not* what decides that: seven bitless rows are mandatory
@@ -216,8 +223,8 @@ and reported the day it is not.
 **Why `len_source` is mandatory.** Skipped, an access reaches codegen with no
 usable length source and codegen emits *no bounds guard at all* — the opposite
 of "a redundant header load where a constant was available".
-`optimize/frontier/bounds_empty_array_index_zero_traps.axle` reads slot 0 of a
-zero-length buffer and must trap; the floor differential holds it.
+`tests/samples/compile_pass/optimize/frontier/bounds_empty_array_index_zero_traps.axle`
+reads slot 0 of a zero-length buffer and must trap; the floor differential holds it.
 
 **Cross-phase edges** remain unexpressed: the four tables are still four
 `Pipeline`s, so `alloc_routing` after the `uninit_alloc` transform, `trip_count`
@@ -228,7 +235,7 @@ one sequence — `hir_builder::pipeline::whole_order` concatenates the four tabl
 mean anything.
 
 The tier is claimed only by the twenty transforms (`Transform::tier`), where two
-differential guards hold it to its word. Of the 61 analyses rows, the 40 mandatory
+differential guards hold it to its word. Of the 63 analyses rows, the 42 mandatory
 ones declare `Lower`; the 21 wrapped in `optional(…)` declare `Optimise` and are
 held to that claim by the same two guards.
 
@@ -237,17 +244,18 @@ held to that claim by the same two guards.
 Two tiers, per [`analyses/decision-journal.md`](analyses/decision-journal.md):
 
 - **`Profiler`** (`axle build --verbose`) — one row per scheduled pass plus the
-  hand-placed steps that carry a `timed(...)` call. Four steps carry none
+  hand-placed steps that carry a `timed(...)` call. Seven steps carry none
   (stages 11–13, 16).
 - **`pass::watch::observer`** — a decision-field fingerprint before and after
   every row of every table, reported into the decision journal as
   "ran / changed nothing / gated out". It sees only scheduled rows, so the
-  ten hand-placed steps are outside it.
+  hand-placed steps are outside it.
 
-`AnalysesRun` carries 39 bits, 37 of which `HirProgram::assert_analyses_ran`
-requires in debug builds. The two it does not — `accessor_shape`,
-`class_invariants` — are the optional rows' bits, which is why "is the bit
-asserted" is no more a tier heuristic than "does the row have a bit". Four are
+`AnalysesRun` carries 40 bits, 38 of which `HirProgram::assert_analyses_ran`
+requires in debug builds. The two it does not — `accessor_shape` and
+`class_invariants` — are the `optional` group of that declaration. Neither
+bit's absence from the assertion is a tier heuristic: `accessor_shape` has an
+optional row, while `class_invariants` has no schedule row at all. Four are
 set by hand inside a pass body rather than through a schedule row's `flips =`
 hook: `ffi_string_ownership`, `returns_owned_string`
 (both outside any schedule), `accessor_shape`, `class_invariants`.
@@ -291,7 +299,7 @@ floor's run is shorter — which matters less for speed than for
 what the instrument can answer: a floor that still ran the bounds-elision
 analyses could not bisect a bug one of them caused.
 
-The 39 that stay mandatory include the seven whose "no `AnalysesRun` bit" reads
+The 42 that stay mandatory include the seven whose "no `AnalysesRun` bit" reads
 like optionality and is not — among them `buf_count`, which prunes a stale count
 whose survival *un-guards* an overrun, `trait_box_synth`, which materialises the
 dispatch rows a primitive coerced to a trait needs, `thread_result_release`,
@@ -365,7 +373,7 @@ src/
       tuple.rs                                46
       types.rs                               421
       unsupported.rs                         145
-  hir_analyses/                            39455  (257 fichiers)
+  hir_analyses/                            39472  (257 fichiers)
     mod.rs                                   128
     schedule.rs                              361
     schedule_bounds.rs                        98
@@ -618,7 +626,7 @@ src/
         verdict.rs                           103
         decide/                                0  (1 fichiers)
           tests.rs                           320  [test]
-    memory/                                 5353  (32 fichiers)
+    memory/                                 5370  (32 fichiers)
       address_taken.rs                       201
       ctor_init.rs                           200
       join_release.rs                         55
@@ -630,10 +638,10 @@ src/
       shared_weak_usage.rs                    91
       string_accumulator.rs                  234
       thread_result_release.rs               116
-      zero_init.rs                           101
-      alloc_routing/                         613  (3 fichiers)
-        mod.rs                               231
-        strategy.rs                          382
+      zero_init.rs                           100
+      alloc_routing/                         631  (3 fichiers)
+        mod.rs                               232
+        strategy.rs                          399
         tests.rs                             381  [test]
       ffi_string_ownership/                 1256  (5 fichiers)
         disqualify.rs                        295
@@ -1046,7 +1054,7 @@ src/
       mod.rs                                  12
       nullable_repr.rs                       138
       print_args.rs                           63
-  hir_passes/                              31328  (167 fichiers)
+  hir_passes/                              31414  (167 fichiers)
     mod.rs                                    52
     pipeline.rs                              381
     temp_local.rs                            114
@@ -1133,7 +1141,7 @@ src/
         mod.rs                                68
         rewrite.rs                           303
         transform.rs                         229
-    memory/                                14208  (77 fichiers)
+    memory/                                14294  (77 fichiers)
       container_acquire.rs                   260
       materialize_temps.rs                   332
       mod.rs                                  20
@@ -1141,15 +1149,15 @@ src/
       param_rc_convention.rs                 164
       ptr_offset.rs                          252
       refcount_balance.rs                    415
-      drop_insertion/                       8468  (45 fichiers)
+      drop_insertion/                       8552  (45 fichiers)
         acquisition.rs                       223
         awaited_tests.rs                     190  [test]
         block_tail.rs                        176  [test]
         borrow_alias.rs                       76
         classify.rs                          132
         closure_env.rs                       146
-        collectors.rs                        401
-        driver.rs                            421
+        collectors.rs                        454
+        driver.rs                            423
         elem_ownership.rs                    447
         emit_dec.rs                          215
         explicit_free.rs                     152
@@ -1157,7 +1165,7 @@ src/
         field_store.rs                       322
         first_store.rs                       143
         future_handle.rs                      46
-        handle_decl.rs                       308
+        handle_decl.rs                       334
         handle_return.rs                     114
         handle_stmt.rs                       246
         join_ownership.rs                     40
@@ -1179,15 +1187,15 @@ src/
         sole_use_temps.rs                    128
         string_reclaim.rs                    200
         terminates.rs                         28
-        test_support.rs                      159  [test]
+        test_support.rs                      160  [test]
         tests.rs                            1561  [test]
         transferred.rs                        89  [test]
         unwind_reach.rs                      154
         unwind_stamp.rs                       42
-        walker.rs                            371
+        walker.rs                            374
         walker_ops.rs                        366
         withheld.rs                          110
-      escape/                               3135  (20 fichiers)
+      escape/                               3137  (20 fichiers)
         mod.rs                               172
         origin.rs                            143
         owned_stack.rs                       214
@@ -1196,10 +1204,10 @@ src/
         seal.rs                              163
         stamp.rs                              63
         tests.rs                            1393  [test]
-        arena/                               756  (4 fichiers)
+        arena/                               758  (4 fichiers)
           escape.rs                          561
           frame_util.rs                       25
-          mod.rs                              63
+          mod.rs                              65
           promote.rs                         107
         collector/                           565  (2 fichiers)
           mod.rs                             261
@@ -1367,3 +1375,12 @@ src/
     receiver.rs                               74
     root.rs                                   60
 ```
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Cross-phase order: `alloc_routing` after `uninit_alloc`, `trip_count` after `auto_vectorize`, `realloc_idiom` after `drop_insertion` | Stated in row comments only; not `provides` / `requires` edges | Declared `requires` / `provides` on the rows in `hir_analyses/schedule.rs` and `hir_passes/transforms_schedule/` so the kernel `Pipeline` validates them |
+| Four schedules as four `Pipeline`s | Order across tables is checked by `whole_order`, not by one schedule | A single cross-table `Pipeline` in `axle_sema_kernel::pass` |
+| Hand-placed steps (stages 0–4, 6–9, 11–13, 16) | Ordered by statements in Rust bodies, outside the kernel driver; not in the observer | Rows in a schedule table; `check_pass_is_scheduled.sh` rejects new ones until then |
+| `class_invariants` bit | Raised by hand in its pass body; no schedule row | A row with `flips = class_invariants` in the analyses table |

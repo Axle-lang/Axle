@@ -1,10 +1,33 @@
 # Async lowering — `async fn` → coroutine state machine
 
 `hir_passes/concurrency/async_lowering/{mod,normalize,frame,rewrite,segments,extract,release_nulling}.rs`
-— the transform that makes the async world real. A dedicated pipeline
-stage (`SemaPipeline::lower_async`) between `run_blocking_checks` and
-`run_post_check`; skipped on the LSP path (hover wants source-shaped
-HIR) and whenever a blocking check errored.
+— the transform that turns an `async fn` into a coroutine state machine. An
+`async fn` must return to its caller at each `await` and resume later, so its
+locals cannot live on the native stack. This pass moves them into a heap frame
+and splits the body at each suspension.
+
+A dedicated pipeline stage (`SemaPipeline::lower_async`) runs between
+`run_blocking_checks` and `run_post_check`. It is skipped on the LSP path,
+where hover wants source-shaped HIR, and whenever a blocking check reported an
+error.
+
+```text
+source body                         after lower_async
+─────────────────────               ───────────────────────────────────────────
+let a = f();                        fn resume(__frame : HeapOwned<__AsyncFrame$g>) : i64
+let b = await g(a);                 while (true) {
+return a + b;                         if (__state == 0) { __frame.a = f();
+                                         __frame.__pend_0 = g(__frame.a);
+                                         __state = 1; return 0; }        ── suspend
+                                      if (__state == 1) {
+                                         if (!is_done(__frame.__pend_0)) { return 0; }
+                                         __frame.b = await __frame.__pend_0;
+                                         return __frame.a + __frame.b; }
+                                    }
+```
+
+The picture is a simplification. The real arms carry the frame writes, the
+unwind edges, and the `__state = DONE` store that every return now performs.
 
 ## Why this position
 
@@ -152,6 +175,10 @@ site is E0725's, and one site carries one diagnostic.
    builder parks a block's last expression there; the segmenter and
    the frame rewrite only walk `stmts` — if-branch contents would
    otherwise be invisible). Block-*expressions* keep their result.
+
+   > **Unverified:** job (a). The pass's entry point was located, but the
+   > `block.result` materialisation was not traced in the code.
+
    (b) Hoist every await into `let __awN = await fut;` — root-position
    awaits in decls / bare exprs / assigns are already the normal form
    and stay put. After this pass the only suspension shape is
@@ -170,8 +197,12 @@ site is E0725's, and one site carries one diagnostic.
    fields 1..=P     the parameters, moved in by CoroCreate
    fields P+1..=P+L every body local (all hoisted; no liveness
                     minimisation)
-   fields P+L+1..   __pend_k, one Future<T> handle slot per await site
+   fields P+L+1..   __pend_k, one Future<T> handle slot per segmented await
    ```
+
+   An `await` in a value position (a ternary branch, a `match` arm, a
+   short-circuit operand) is not segmented. It stays inline and gets no pend
+   slot. The test `test_async_lowering_await_in_ternary_stays_inline` pins this.
 3. **`rewrite`** (`RefRewriter`) — every `Local` / `Param` / `self`
    reference (expressions AND assignment lvalues) becomes a frame field
    access through the sole `__frame` parameter. An instance method's
@@ -270,8 +301,10 @@ sides, matching the frame's first promoted field.
 
 ## Execution model — the event loop
 
-`await` enters the **cooperative event loop** on the calling thread, through
-the coroutine step of the `axle_await` door:
+An inline `await` reaches the **cooperative event loop** through the `axle_await`
+door. The door parks the calling task, or drives the loop when the calling frame
+has no task (see [`async-exceptions.md`](async-exceptions.md#park-or-drive)).
+Once the loop runs, the scheduler behaves as follows:
 
 - **Every registered coroutine** — not just the awaited one — is resumed
   round-robin. The re-entry guards make pending-blocked machines yield
@@ -288,14 +321,15 @@ the coroutine step of the `axle_await` door:
 - **Promise.all semantics fall out for free**: awaiting futures one by one
   still advances all of them.
 
-`Future.timeout(ms)` (`HirExprKind::AwaitTimeout`) drives the loop with a
-deadline: resolved → consume. Expired → `axle_coro_cancel`, which tears the
-frame down — releasing every owned field the frame's teardown descriptor names
-(see [`../../concurrency/async-world.md`](../../concurrency/async-world.md#frame-teardown);
-a `T[]` field is the one shape with no runtime release, and leaks) — then
-`throw TimeoutException` via `axle_raise_timeout`. Timeout is the single error
-channel — no value-on-expiry form. See
-[`async-exceptions.md`](async-exceptions.md) for the model.
+`Future.timeout(ms)` (`HirExprKind::AwaitTimeout`) waits on the handle with a
+deadline, parking or driving as `await` does. A resolved handle is consumed. On
+expiry, a coroutine backing is cancelled with `axle_coro_cancel`, which tears the
+frame down and releases every owned field the teardown descriptor names. A
+spawned task is abandoned instead. Either way the lowering then throws
+`TimeoutException` through `axle_raise_timeout`. Timeout is the single error
+channel, with no value-on-expiry form. See
+[`async-exceptions.md`](async-exceptions.md) for the model, and its Limits section
+for the shapes a cancel leaks.
 
 `AwaitTimeout` is lowered **inline** (it is not split into its own
 machine segment): the deadline drive happens where the expression sits.
@@ -358,3 +392,13 @@ Every synthesised node carries
   `crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs`.
 - [`tail-call-tre.md`](tail-call-tre.md) — the structural-rewrite precedent
   this pass is modelled on.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| An owned `T[]` local live across a suspension | No frame entry, so a cancel leaks its buffer. `AsyncDropKind` has no array arm. | a new `AsyncDropKind` arm and the runtime release (see [`async-exceptions.md`](async-exceptions.md#limits--uncabled)) |
+| `DropOwnedObject` without a class, `RefcountDec` without a class, enum payloads | `release_nulling::released_field` gives no entry, so a cancel leaks them. | `release_nulling::released_field` |
+| `await` in a lazy operand (ternary branch, `match` arm, `&&` / `\|\|` / `??`) | Not hoisted and not segmented. It drives the loop inline, holding the native stack frame until it resolves. | the segmenter, if lazy operands were split into arms |
+| `await` inside a loop, `defer` / `synchronized`, or a `try` with `finally` | Rejected by E0721 / E0722. Not modelled. | a suspension-aware loop and scope model in the segmenter |
+| A result that may alias another owner's storage, cancelled after it resolved | `async_result_drop` is `None`, so it leaks. Deliberate: freeing it would be a second free. | the alias proof in `launch_result`, once a fresh-value proof exists |

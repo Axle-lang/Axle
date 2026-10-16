@@ -36,8 +36,15 @@ own:
 - Arithmetic binary: `+`, `-`, `*`, `/`, `%`
 - Bitwise / shift binary: `&`, `|`, `^`, `<<`, `>>`, `>>>`
 
-Each arm uses checked arithmetic; a wrap, a `/` / `%` by zero, or a shift
-amount outside `0..64` propagates `None`.
+Each nested operation is width-checked against the type it is computed in
+(`unified_ty` for arithmetic, the node type for a bitwise, shift or negation
+node). An intermediate value that would wrap at runtime makes the whole fold
+return `None`, because folding the tree to a constant would contradict the
+running program. A `/` or `%` by zero, or a shift amount outside `0..64`,
+also yields `None`.
+
+The **outermost** result is returned unchecked: `try_eval(100 + 100)` yields
+`200`, and the caller range-checks it against its target type.
 
 ## Not evaluable
 

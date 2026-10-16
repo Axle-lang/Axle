@@ -1,5 +1,25 @@
 # The decision journal — what a pass concluded, and what it refused
 
+## What, why, how
+
+Every sema pass decides, for each site it looks at, either to **apply** a
+rewrite or stamp, or to **decline** because a premise is missing. Only the
+applied decisions show up in the HIR. A declined one leaves a field at its
+default, and a default looks the same as a pass that never ran.
+
+The journal makes both outcomes queryable. Passes file a `Decision` to a
+thread-local log while sema runs. Two tools read that log: `axle_why` answers
+"why was this not done", and `axle build --emit=decisions` writes the whole log.
+
+A journal entry has this shape (illustrative, not a captured output):
+
+```text
+pass=bounds_dom  subject=bounds check  node=n42
+outcome=Declined(IndexNotProvenNonNegative)
+detail: the obligation as posed, e.g. `0 <= i` with `i` unbounded below
+unblock: a dominating guard `i >= 0`, or a non-negative literal seed for `i`
+```
+
 ## The gap it closes
 
 [`lowering-stamps.md`](lowering-stamps.md) describes the facts sema stamps and
@@ -54,17 +74,22 @@ does around the analysis, the only phase that files.
 ## Two tiers, and why neither subsumes the other
 
 Instrumenting a pass costs a hook at each decision point, so it will always
-cover the passes someone bothered to instrument. Twenty-five sites carry hooks,
-picked by what a silent refusal costs rather than by where the code was easy:
-`escape_promote` (stack or heap — the flagship question of a language with no
-GC), `range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source`,
-`loop_bounds_hoist` (the bounds chain, premise to verdict), `thread_locality`
+cover the passes someone bothered to instrument. The sites that carry hooks are
+picked by what a silent refusal costs, not by where the code was easy:
+`escape_promote` (stack or heap, the central question of a language with no GC),
+`range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source`,
+`loop_bounds_hoist` (the bounds chain, from premise to verdict), `thread_locality`
 (atomic refcounts), `zero_init` (a surviving memset), `loop_unroll`,
 `trip_count`, `auto_vectorize`, `div_guard`, `alloc_routing`, `assume_utility`,
 `inline_decision`, `relational/dataflow/width_stamp`, `param_abi_attrs`,
 `field_len`, `factory_inline`, `upsert_idiom`, `gather_prefetch`,
 `self_tail_call`, `accessor_coalesce` (the `??` it opens and the premise that
 refused each other one), and the observer's own `pass/watch`.
+
+> **Unverified:** the full list above. The hooks in `escape/promoter.rs`,
+> `dispatch/inline_decision.rs`, `loops/loop_bounds_hoist/verdict.rs`,
+> `bounds/accessor_coalesce/rewrite.rs` and `relational/dataflow/width_stamp.rs`
+> were confirmed. The other names were not checked one by one.
 
 The other tier costs nothing per pass: `PassObserver` (`axle_sema_kernel::pass`)
 sits on the loops that drive the schedules — the analyses
@@ -91,7 +116,7 @@ claim about the same thing, and the second one is the one that goes stale.
 | | coverage | answers |
 |---|---|---|
 | `PassObserver` | every scheduled pass, by construction | *which pass stopped touching my program* |
-| per-pass hooks | the twenty-five listed above | *which premise was missing* |
+| per-pass hooks | the sites listed above | *which premise was missing* |
 
 The first localises and is total; the second repairs and is deep. Reporting only
 the second leaves most of the schedule silent; reporting only the first says a
@@ -109,9 +134,9 @@ recorded name is a row the schedule actually ran.
 recording where it never had a site at all reports the absence of an opportunity
 as a refusal. The one exception is a pass that skips a whole function up front
 (`len_source`), where the skip is itself the answer a reader needs. Prefer one
-hook where the verdict lands over one per exit: `loop_unroll` has eleven
-`return`s and one place the value is stamped, and hooking the latter covers
-every path by construction.
+hook where the verdict lands over one per exit. A pass with several `return`
+paths and one place where its value is stamped is hooked at the stamp, which
+covers every path by construction.
 
 **One hook at the verdict covers the paths *through* the walk, not the paths
 that never enter it.** `loop_bounds_hoist` files a verdict per access from the

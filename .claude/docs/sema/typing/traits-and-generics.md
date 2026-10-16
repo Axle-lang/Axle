@@ -19,7 +19,7 @@ an already-handled HIR form by an `axle_sema` pass.
 | Feature | HIR form | Sema lowering | Codegen |
 |---|---|---|---|
 | `trait` contract | `HirTypeDef::Trait` | `trait_def.rs`, conformance check → E0026/E0029 | table dispatch, no variant |
-| Default method | `has_default` field | `reserve/fill_trait_default_grafts` | via dispatch row slot |
+| Default method | `has_default` field | `reserve_trait_default_grafts` (pass 1), `fill_trait_default_bodies` (pass 3) | via dispatch row slot |
 | `impl Self` branches | `trait_impl_self` table | per-type method synthesis, static dispatch | no specialisation |
 | Trait-typed receiver | `HirCallTarget::TraitMethod` | dispatch row lookup by `(trait, class)` pair | read `__type_id`, index row |
 | `class : Base, Trait` | supertype list → classified | E0033 on 2+ bases; base-chain walk for conformance | no new code |
@@ -38,11 +38,12 @@ an already-handled HIR form by an `axle_sema` pass.
 | `dyn Trait` field — boxed | normal, no gate | coerced on store | works, conservatively leaked |
 | `dyn Trait` field — class implementer | E0709 rejection | `trait_field_gate` detects via `trait_box_rows` | ownership undefined |
 | `dyn Trait[]` literal | coerced elements | `array_init_with_target` + `try_box_coercion` per element | box/class pointer per slot |
-| `@derive(Trait)` | synthesised method members | parse-time expansion, normal lowering | normal method table |
-| Derived classes + bounds | structural conformance only | graft at instantiation | via dispatch row |
+| `@derive(Trait)` | synthesised method members and a `: Trait` supertype | parse-time expansion, normal lowering | normal method table |
+| Derived classes + bounds | `implements` path through the posted `: Trait`; structural match also satisfies | graft at instantiation for the structural case | via dispatch row |
 
 ## See also
 
 - [`assignability.md`](assignability.md) — the subtyping relation traits and `dyn Trait` ride on
 - [`../../overview/crate-layout.md`](../../overview/crate-layout.md) — why a trait reuses the trait representation rather than a new layer
+- [`traits-and-generics/traits.md`](traits-and-generics/traits.md#limits--uncabled), [`traits-and-generics/dispatch.md`](traits-and-generics/dispatch.md#limits--uncabled) — the open items of the trait surface
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — error codes E0001, E0014, E0026, E0029, E0033, E0601–E0610, E0714–E0718

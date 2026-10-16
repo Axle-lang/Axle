@@ -36,9 +36,9 @@ operator table, and the bare **integer literal**. Left to their own arithmetics
 they do not agree on the edges, and a consumer that picks one gets a different
 answer from a consumer that picks another.
 
-`hir_analyses::nonneg_facts` makes that structural: every source **deposits**
-what it proved under its own `SourceTag`, and every consumer asks
-`axle_sema_kernel::bounds` instead of re-deciding. The verdict becomes a lookup,
+`hir_analyses/shared/nonneg_facts.rs` makes that structural: every source **deposits**
+what it proved under its own `SourceTag`, and every consumer asks the shared
+reader instead of re-deciding. The verdict becomes a lookup,
 so two sources cannot drift on the edges — and adding a fifth prover cannot
 change an existing consumer's answer by accident.
 
@@ -99,7 +99,7 @@ they reach ISel.
 `hir_analyses::assume_utility` runs after `nonneg_params` (the last writer
 of `nonneg_values`) and narrows each inert argument's own range: its
 `CallSiteFacts::arg_ranges` entry goes `Proven` → `ProvenButInert`.
-Codegen's `assume_nonneg_if_stamped` announces only `Proven` and reads nothing
+Codegen's `announce_arg_range` (`crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`) announces only `Proven` and reads nothing
 else. A reader holding only the node tells "nothing was proved here" from "a
 bound was proved and deliberately not announced" — the reason the inert state is
 a variant of `axle_hir::ProvenRange` rather than a second table filtering the
@@ -215,6 +215,8 @@ Split across the `range/` submodules:
 | `jumps.rs` | Where `break` and `continue` send the environment: one jump frame per loop body (and per `try` with a `finally`), joined per target |
 | `eval.rs` | The expression evaluator (`eval`) — threads embedded writes, stamps index sites |
 | `eval_pure.rs` | Read-only sub-expression evaluator for range bounds / loop-guard RHS (no embedded write) |
+| `collect.rs` | the per-body scans the interpreter starts from: `collect_poisoned` (locals whose address is taken, demoted to ⊤), `collect_widen_thresholds` (the widening ladder, see [widening](#fixpoint-with-threshold-widening)) |
+| `place.rs` | `maybe_elide`: writes the `Elided` stamp on an index site whose `HirLenSource` is a constant the interval fits |
 | `sealed_tables/` | The element interval of every array table nothing but its own name can reach — see [below](#element-intervals-of-sealed-tables); `RangeCtx::element_ranges` holds the result |
 
 `nonneg_params` (`hir_analyses/arithmetic/nonneg_params.rs`) is the interprocedural tier
@@ -280,6 +282,11 @@ the env into the innermost one, and the loop takes it back:
 | `continue` in a C-style `for` | the state the update runs on | the update |
 | `continue` in `do-while` | the state the guard is evaluated on | the guard |
 | `break` | the post-loop state (`run_loop`, with the entry and the body exit) | — |
+
+> **Unverified:** the frame structure (`jumps.rs`: one frame per loop body, a
+> `try` with `finally` replaying its jumps) is confirmed; the per-row targets
+> above, in particular the C-style `for` update and the `do-while` guard, were
+> not checked one by one against `jumps.rs`.
 
 A `try` with a `finally` opens a frame of its own: a jump that leaves it runs
 the `finally` first, so the frame's jumps are replayed through the `finally`
@@ -566,8 +573,8 @@ construction*. Six load-bearing guarantees:
    very allocation the `inbounds` GEP is built against, and the two cannot
    name different lengths for one buffer (CONV-001). It is read, never
    reconstructed from `receiver.ty` plus a locals lookup: that reconstruction
-   was a second opinion beside the stamp, and it also stopped at what the
-   *type* still says, which is nothing for a field-rooted receiver even after
+   would be a second opinion beside the stamp, and it would also stop at what
+   the *type* still says, which is nothing for a field-rooted receiver even after
    `field_len` folded its count.
 
    A `Header` length is a runtime value this interpreter has no numeral for,

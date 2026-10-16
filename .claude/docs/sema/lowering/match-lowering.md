@@ -1,8 +1,11 @@
 # Match lowering
 
 How `match value { arm, … }` becomes a `HirExprKind::Match`, and how each
-AST `Pattern` becomes a `HirPattern`. Three files under
-`hir_builder/expr/ctrl/match_expr/`:
+AST `Pattern` becomes a `HirPattern`. A `match` is a chain of arms tested in
+source order: the first arm whose pattern matches and whose guard holds runs.
+Sema has to prove three things about that chain before codegen sees it: that
+the arms agree on one result type, that every value is covered, and that no
+arm is dead. Four files under `hir_builder/expr/ctrl/match_expr/`:
 
 - `mod.rs` — `check`, the orchestrator: lowers the scrutinee, lowers each
   arm inside its own scope, settles the result type, runs the arm-type,
@@ -11,6 +14,9 @@ AST `Pattern` becomes a `HirPattern`. Three files under
   shape but the variant one.
 - `pattern_variant.rs` — `convert_variant_pattern` and its payload binding,
   plus the bare-name-is-a-variant test `convert_pattern` routes through.
+- `exhaustive.rs` — `is_match_exhaustive`, `missing_enum_variants`,
+  `pattern_is_irrefutable` and `pattern_is_catch_all`: the coverage and
+  reachability predicates `mod.rs` asks.
 
 The stamped facts each pattern carries (a variant's `discriminant` /
 `variant_index`, a payload field index) are decided here and read as-is by
@@ -237,9 +243,9 @@ off its own end.
 Every
 later arm is then checked assignable to that type
 (`AssignContext::MatchArm`); an incompatible arm fires `match_arm_mismatch`
-without changing the settled type. A full least-upper-bound across arm
-types (so arms of related class types unify to their common ancestor) is a
-deferred item tracked in `.claude/roadmap/README.md`.
+without changing the settled type. There is no least-upper-bound across arm
+types, so arms of related class types do not unify to their common ancestor
+(see [Limits / Uncabled](#limits--uncabled)).
 
 **One arm that yields nothing makes the whole match yield nothing**, and it
 overrides the rule above. A block's value is its trailing expression, so the
@@ -350,3 +356,11 @@ for the `Match` routing (`match_expr.rs` + `match_enum.rs`).
   smart-cast, a distinct flow-narrowing mechanism (not pattern matching).
 - [`../../codegen/pipeline/dispatch.md`](../../codegen/pipeline/dispatch.md)
   — the codegen `Match` lowerers that read the stamped facts.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Least-upper-bound of arm types (related class arms unify to a common ancestor) | not implemented; a mismatch is `match_arm_mismatch` | the result-type settlement in `match_expr/mod.rs` `check` |
+| Exhaustiveness for integer and class scrutinees | not proven; such a match needs an explicit irrefutable arm | range-coverage or closed-set analysis in `exhaustive.rs` |
+| Float literal pattern | lowers to `HirPattern::Unsupported`, reported as a codegen `Unsupported` error on a well-formed program | a float comparison in `pattern_lower.rs` and in codegen's `match_pattern.rs` |

@@ -50,10 +50,11 @@ binding (and every local that directly aliases one via `let r = p`):
 | Store into an array element | `arr[i] = p;` | E0513 (`stored in an array element`) |
 | Store through a pointer | `*q = p;` | E0513 (`stored through a pointer`) |
 
-The four escape positions map 1:1 to the assignment-target shapes
-`escape_via` classifies (`HirLValue::Field` / `Index` / `Deref`, plus the
-`Return` site); a `Local` / `Param` target is an in-frame rebind and is
-safe.
+The four escape positions are the three store targets (a field, an array
+element, a pointer deref) and the return site. The store-target half is decided
+by `classify_escape` in `crates/2-sema/axle_hir_facts/src/ownership/escape.rs`,
+which the check reads rather than re-deriving. A `Local` / `Param` target is an
+in-frame rebind and is safe.
 
 The check keys on **reference identity** — it fires when the escaping
 expression *is* the borrow binding (a bare `Param`/`Local`, or a local aliasing
@@ -122,7 +123,7 @@ field, `| null` or not, is refcounted and stays out.
 
    The exemption is applied at the tracking site rather than inside
    `HirType::is_escapable_ref`, because that predicate has a second reader:
-   `hir_analyses::param_ref_attrs` uses it to stamp `nocapture`, which
+   `hir_analyses::abi::param_ref_attrs` uses it to stamp `nocapture`, which
    asks a different question (is this parameter a pointer nobody keeps)
    and must keep its own answer.
 
@@ -164,7 +165,7 @@ hold the two edges of the owning-field rule: a scalar field stores freely, and a
 `tests/samples/compile_pass/ownership/{copy_value_out_of_borrow,return_self_chaining,store_value_struct_in_field}.axle`
 lock the three exemptions (value-copy-out stays legal; `return self` stays
 legal; an inert `struct` stores into a field and an array element with no
-`own`). The stdlib's 26 `return self` sites are the end-to-end guard.
+`own`). The stdlib's `return self` sites are the end-to-end guard.
 
 ## See also
 
@@ -173,3 +174,11 @@ legal; an inert `struct` stores into a field and an array element with no
   — the within-function lattice this check complements
 - [`../../memory/philosophy.md`](../../memory/philosophy.md) — what the
   surface does (and does not) guarantee temporally
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Indirect escape: a borrow laundered through an intermediate data structure, or returned behind a `Cast` | not tracked, by design (under-report rather than false positive) | a derived-expression peel in `hir_checks/ownership/borrow_escape.rs` |
+| Interior address-of, `return &p.field` | not modelled; the address-of is `unsafe`-gated (E0707) before this position is reachable | an interior-address rule in `borrow_escape.rs` if the `unsafe` barrier is ever relaxed |
+| Store into a stack-local array or through a stack pointer | rejected conservatively; the destination's memory tier is not consulted | `borrow_escape.rs`, reading the tier stamped elsewhere |

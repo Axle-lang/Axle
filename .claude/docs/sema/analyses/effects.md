@@ -4,6 +4,26 @@ Three analyses computing function effects. Results are stamped on
 `HirProgram` (most as maps keyed by `FunctionId`) and consumed by
 codegen to attach LLVM attributes.
 
+**What.** Each function gets an effect summary: which exception classes can leave it
+(`may_throw`), what memory it touches (`purity`), and whether its loops and calls
+provably return (`termination`). A small cold-path summary (`cold_fn`) sits beside them.
+
+**Why.** Codegen emits a post-call failure poll only where a call may raise, and LLVM
+attributes (`memory(...)`, `willreturn`, `mustprogress`) are only sound when sema has
+proven them. A wrong "no effect" deletes a poll or a loop; a wrong "effect" only costs speed.
+The conservative direction is therefore fixed per analysis, and each one says which way it errs.
+
+**How.** One body walk per function collects a seed and the static callees; a kernel
+fixpoint then propagates the summary over the call graph.
+
+```text
+HIR bodies ──walk──▶ seed + callees ──fixpoint (inverse call graph)──▶ stamp
+                                                              │
+                 may_throw ─▶ escapes mask ─▶ codegen poll     │
+                 purity    ─▶ MemoryEffect ─▶ memory(...)      │
+                 termination ─▶ will_return / must_progress ───┘
+```
+
 ## `hir_analyses/effects/may_throw.rs`
 
 Computes, for each `HirFunction`, **which** exception classes can leave it —
@@ -389,14 +409,14 @@ affects correctness.
 
 ## Codegen projection
 
-`functions/declare.rs`'s `DeclaredAttrs::with_purity` hands the sema-stamped
-`MemoryEffect` to `memory_effect::memory_effect_spec`, which maps it onto the
+`hir_codegen/functions/declare.rs`'s `DeclaredAttrs::with_purity` hands the sema-stamped
+`MemoryEffect` to `memory_effect_spec` (`hir_codegen/optimization/attrs/memory_effect.rs`), which maps it onto the
 L0 kernel's position-independent `MemoryEffectSpec` (or `None` for the
 variants equal to LLVM's implicit default) and files it as a field of the
-declaration's `FnAttrPlan`. `MemoryEffectSpec::pack` then encodes the
+declaration's `FnAttrPlan`. `MemoryEffectSpec::pack` (`axle_codegen_kernel/src/attributes/effects.rs`) then encodes the
 per-location access bits exactly like LLVM's `MemoryEffects::toIntValue`
 (`argmem | (inaccessible << 2) | (other << 4)`), and
-`annotate::apply_fn_plan` attaches a single typed `memory(...)` attribute:
+`apply_fn_plan` (`axle_codegen_kernel/src/attr_plan.rs`) attaches a single typed `memory(...)` attribute:
 
 | Variant | LLVM attribute |
 |---|---|
@@ -417,7 +437,7 @@ only emits them when every access is provably parameter-rooted.
 
 Classifies which user functions transfer ownership of a freshly-built
 `String` buffer to their caller, stamped as
-`HirFunction::returns_owned_string`. Runs early in `orchestrate::run`
+`HirFunction::returns_owned_string`. Runs early in `SemaPipeline::run_recovering`
 (before `materialize_temps` hoists such calls) as a
 `axle_sema_kernel::dataflow::grow_fixpoint` over the candidate set: a
 function joins once every return path hands back an owned buffer — a
@@ -525,3 +545,12 @@ carries.
 - [`tail-call-inline.md`](tail-call-inline.md) — inline_decision consumes purity
 - [`shape.md`](shape.md) — other analyses
 - [`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md) — attr emission
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `WriteOnly`, `ArgMemWrite`, `InaccessibleMem` in `MemoryEffect` | Reserved: the classifier never produces them | The write-through / escape walker in `purity.rs` |
+| `InaccessibleMemRead`, `ArgAndInaccessibleMem` | Stamped codegen-side on runtime FFI declarations only | `optimization/attrs/runtime_attrs/catalogue.rs` |
+| `HirProgram::may_throw` and `HirFunction::may_throw` | Kept beside `HirFunction::escapes` as shadows; a test pins equality | Retire both once every reader reads the mask |
+| Teardown `__dtor` edges in `termination` | The router is not compiler-exhaustive: a new teardown statement emitting a `__dtor` breaks no build and its edge escapes the gate | An exhaustive match in `termination/call_edges.rs` |

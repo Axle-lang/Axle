@@ -119,7 +119,7 @@ template class from the carried bodies, then monomorphises per concrete arg:
    A call in the body to a generic free `fn` made with one of the class's own
    parameters was specialised at lowering on an abstract argument — a copy
    that keeps its `type_params` and is skipped by codegen — and is
-   re-specialised here (`instantiate/respecialise.rs`) now that the argument
+   re-specialised here (`instantiate/respecialise.rs`) once the argument
    types are concrete.
 4. **Emit locally** — `instantiate::method_clone` re-mangles the template's
    `link_symbol` for the user side; because the carried pure-Axle collection
@@ -185,7 +185,7 @@ element-teardown gaps:
   `Weak<U>` are taken from the caller, so the parameter is stamped
   `ContainerMove::Consumes` and a caller's use-after-move fires E0501. What makes
   the `string` case sound is not here but upstream —
-  `hir_passes::container_acquire` reads that stamp and clones the argument at the
+  `hir_passes::memory::container_acquire` reads that stamp and clones the argument at the
   call site whenever its source survives, so this store never takes a payload
   someone else still names. The internal-helper gate keeps the reclaim out of
   rehash moves, exactly like the store-inc gate.
@@ -205,10 +205,9 @@ per instance from the concrete fields, and `owned_field_cleanup` hands
 so an instance whose element is `Shared<U>` already emits a per-slot walk, which
 the emitted IR shows. What the element's life still lacks is everything around
 that teardown: the caller-side sole-ownership guarantee covers only a `string`
-(`hir_passes::container_acquire` detaches nothing else), `get` hands back a slot
+(`hir_passes::memory::container_acquire` detaches nothing else), `get` hands back a slot
 the collection still owns, and `clear` resets `len` without releasing one. The
-design that lifts this is in
-[`../../../audit/design/owned-collections.md`](../../../audit/design/owned-collections.md).
+design that lifts this is a collection-level teardown that walks `len` slots through the per-slot release, with sole ownership on `get` and `clear`.
 
 This `carried_body` limitation is **distinct** from a *user-defined*
 generic class owning a single `own` class-typed field (`class Box<T> {
@@ -242,3 +241,10 @@ per-element cleanup of a *stdlib collection* remains open.
   monomorphisation contract shared by user and stdlib generics.
 - [`../../stdlib/collections.md`](../../stdlib/collections.md) — the
   collections' user-facing surface.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| By-value owned class element of a stdlib collection (`ArrayList<Point>` with a destructor) | refused with **E0604** by `bounds::owned_element_in_carried_collection` | the owned-collections design: a collection-level `drop()` walking `len` slots, plus sole-ownership on `get` / `clear` |
+| Per-element teardown beyond `string` and `Shared<U>` | not in the tree | the same owned-collections design; `synth_dtor` already classifies the `T[]` field per instance |

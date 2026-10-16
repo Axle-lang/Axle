@@ -3,6 +3,21 @@
 Six grouped analyses producing structural facts about a function or, for the
 last one, about the program as a whole.
 
+**What.** Each analysis reads a function's or a loop's shape and writes one flag or
+one small payload onto the HIR. **Why.** The shape is decided once, in sema, so that
+codegen can emit the right block layout, `memset`, or entry signature without
+re-reading the body. **How.** Every row is a pure read followed by one stamp; none
+emits a diagnostic.
+
+```text
+arena_usage ─▶ uses_arena          ─▶ axle_arena_reset() at return
+ctor_init   ─▶ ctor_inits_all      ─▶ zero_init (skip memset)
+loop_shape  ─▶ has_outer_continue  ─▶ dedicated update block or folded increment
+main_signature ─▶ promoted main    ─▶ __main wrapper expects i32
+template_body  ─▶ is_template_body ─▶ skip emission of uninstantiated templates
+hash_key_usage ─▶ uses_hash_key    ─▶ seed draw in main prologue
+```
+
 | Analysis | Stamps onto | Effect | Codegen use |
 |---|---|---|---|
 | `arena_usage` | `HirFunction::uses_arena` | Detects `ArenaAlloc` anywhere in body | Emit `axle_arena_reset()` only when needed |
@@ -59,7 +74,7 @@ Walks every `for-of` body and stamps a single bool:
 target is this loop, traversing nested `if` / `try` but
 **not** nested loops). Stored on `HirForOfStmt.has_outer_continue`.
 
-Codegen consumes the flag in `loops/range/compare.rs`:
+Codegen consumes the flag in `hir_codegen/loops/range/blocks.rs`, through `RangeLoopPlan::body_has_outer_continue`:
 - `has_outer_continue = true`  → emit a dedicated `update_bb` so the
   increment is reachable from a `continue`.
 - `has_outer_continue = false` → fold the increment into the body's
@@ -86,7 +101,9 @@ back-edge `!prof` weight.
 
 ## `main_signature.rs`
 
-Checks / promotes the `main` signature:
+The pass lives at `hir_analyses/abi/main_signature.rs` and applies
+`HirFunction::promote_main_signature` (defined on the HIR type) to every function.
+The rule itself:
 - `fn main() : void` → promoted to `fn main() : i32` returning `0`
 - `fn main() : i32` → left as-is
 - `fn main(args : string[]) : i32` → not an entry: `hir_checks::main_present`

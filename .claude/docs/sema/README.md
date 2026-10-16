@@ -2,6 +2,20 @@
 
 Sema transforms the AST into HIR and stamps every semantic decision (typing, ownership, exceptions, escape, effects) that codegen consumes.
 
+**What.** `axle_sema` turns a parsed program into a typed, checked, annotated HIR (`axle_hir`).
+**Why.** Codegen transcribes; it never re-derives a shape decision. Every such decision is a field
+written by a sema pass and read by codegen (see [`analyses/lowering-stamps.md`](analyses/lowering-stamps.md)).
+**How.** Four schedule tables run in a fixed order, each driven by the kernel `Pipeline`:
+
+```text
+AST ──lower──▶ HIR ──checks──▶ rewrites ──analyses──▶ stamped HIR ──▶ codegen
+      (hir_builder)  (hir_checks)  (hir_passes)      (hir_analyses)
+                     blocking      pre-check and     read-only, sets
+                     diagnostics   post-check        analyses_run bits
+```
+
+The pipeline only runs past lowering on a clean program (`SemaPipeline::run_on_clean_program`), and it re-checks for errors after the blocking checks before the rewrites start. The checks are blocking; the lowered HIR is still returned to tooling on error.
+
 ## Public surface
 
 ```rust
@@ -38,7 +52,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
   - [`analyses/lowering-stamps.md`](analyses/lowering-stamps.md) — `alloc_routing`, `index_signedness`, `scalar_signedness`, `loop_unroll`, `loop_arena_scope`, `param_abi_attrs`, `load_abi_attrs`, `access_bytes`, `call_effects`, `tail_expr`, `zero_init`, `subclass_closure`, `ffi_string_ownership`, `intrinsic_lowering`, `atomic_lowering`, `thread_locality`, `address_taken`. (`trait_dispatch_rows` is the per-`(trait, class)` dispatch-row cache, also driven by `run_all`, followed by `thread_locality` and `trait_box_synth`.)
   - [`analyses/object-layout.md`](analyses/object-layout.md) — `field_inline` + `field_layout`: which owned children live inside their parent, and what order the remaining fields are packed in. Both store a side table whose absent entry is the identity, so an excluded type lays out exactly as declared
   - [`analyses/value-range.md`](analyses/value-range.md) — `div_guard` + `range` + `bounds_dom` + `bounds_redundancy`: guard-elision analyses (signed div/mod UB guard, array bounds check) over the kernel interval lattice, plus the identical-guard elision that needs no value proof at all and the wider-offset coverage elision a stencil shape needs
-  - [`analyses/relational.md`](analyses/relational.md) — `relational`: bounds-check elision that reasons **between variables** where `value-range` reasons against constants. The difference-bound domain, the forward dataflow over the CFG, class-invariant inference and verification, the interprocedural entry-fact tier, and the measured limits
+  - [`analyses/relational.md`](analyses/relational.md) — `relational`: bounds-check elision that reasons **between variables** where `value-range` reasons against constants. The difference-bound domain, the forward dataflow over the CFG, class-invariant inference and verification, the interprocedural entry-fact tier, and the limits the corpus exposes
   - [`analyses/conditional-fault-elision.md`](analyses/conditional-fault-elision.md) — `accessor_shape` + `fault_lower` + `accessor_coalesce`: a general mechanism (not a container feature) that retargets a faulting call when the relational proof discharges its fault guard, and opens the `?? d` over one it cannot discharge into the callee's own guard. `accessor_coalesce` lives under `hir_analyses/bounds/`, not beside `fault_lower`: that folder gathers the passes that *prove* an access in range, and `accessor_coalesce` is the one that proves none — it is there because it opens a fault-guarded read into the callee's own bounds check, which is the same lowering surface the others stamp
   - [`analyses/decision-journal.md`](analyses/decision-journal.md) — what each pass concluded **and refused**: `Blocker` (the mirror of `Reason`), the schedule-wide `PassObserver` tier, the shared `decision::fields` enumeration the annotated dump and the fingerprint both walk, and `program::hash_program` — which reaches the other three levels a decision is stamped at (local, function, program-level side table)
 
@@ -76,7 +90,7 @@ Sema's checks, transforms and analyses are each authored as a schedule *table* r
   - `orchestrate.rs` — `SemaPipeline`, the named-stage driver for the late phases.
   - `front.rs` — the per-crate lowering half: synthesis, name registration, exports, body lowering, crate-symbol mangling.
   - `checks_schedule.rs` — the blocking-check schedule table.
-- `passes/` — pre-passes: `preregister_ids`, `preregister_signatures`, `field_layouts`, `lower_declarations`.
+- `passes/` — pre-passes: `preregister_ids`, `preregister_signatures`, `field_layouts`, `lower_decls`.
 - `tables/` — `names.rs` (phase-1 name → id maps), `signatures.rs` (phase-2 shape tables), `exports.rs`.
 - `narrowing/` — `null_propagate.rs`, `null_scope.rs`.
 - Lowering folders: `ctx/`, `expr/`, `stmt/`, `function/`, `type_def/`, `types/`, `stdlib_class/`, `bounds/`, `int_eval/`.
@@ -126,7 +140,7 @@ Read-only post-check stamps driven by `hir_analyses::run_all` over the `hir_anal
 
 **`analyses_run` bits.** Each row flips its bit on `HirProgram::analyses_run` via the schedule's `on_ran` hook, so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program.
 
-Twenty-four rows carry no `flips` entry, most because their stamp is default-safe:
+Rows with no `flips` entry are the ones whose stamp is default-safe, most of them:
 
 | Row(s) | Why an un-run pass is safe |
 |---|---|

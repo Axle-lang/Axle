@@ -1,156 +1,227 @@
 # The interprocedural tier — entry facts and the whole-program fixpoint
 
+## What, why, how
+
+The local solver of [dataflow.md](dataflow.md) knows nothing about a function's
+callers. A parameter `n` is therefore unconstrained at entry, and a guard
+`i < n` cannot be composed with `n <= size`, even when every caller establishes
+it. This tier closes that gap in two ways:
+
+1. **Entry facts.** For a function whose call sites are all known, the facts
+   every caller guarantees are computed once and assumed at its entry.
+2. **The whole-program fixpoint.** When a loop's proof needs a callee's exit
+   guarantee and the callee's proof needs the loop's invariant, the two are
+   assumed together and verified together.
+
+## Entry facts
+
 A function's **entry facts** are one `Dbc` over its canonical interface keys
-(`interface.rs`: κ0, each parameter, its physical `Len`, its logical
+(`crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/interproc/interface.rs`): κ0, each parameter, its physical `Len`, its logical
 `ContainerSize`, at fixed positions so a stored summary outlives the `KeyMap` it
-was computed in). `interproc_fault::entry_facts` builds it as the kernel
-`intersect` of what each call site proves about the actuals — what *every* caller
-guarantees. `fault_lower/guard.rs` then **queries** it: a local guard
-`i < Param(n)` composes with any `Param(n) ≤ ContainerSize(Param(r))` the store
-carries into the retargetable `i < recv.size()`.
+was computed in. `interproc_fault::entry_facts` builds it as the kernel
+`intersect` of what each call site proves about the actuals. The result is what
+*every* caller guarantees. `fault_lower/guard.rs` then **queries** it: a local
+guard `i < Param(n)` composes with any `Param(n) ≤ ContainerSize(Param(r))` the
+store carries into the retargetable `i < recv.size()`. The query lives in
+`crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/fault/fault_lower/guard.rs`.
 
-The store is general on purpose: it carries a relation over canonical interface
-keys and nothing else. The codegen metadata for reading a length is a separate
-type lookup (the `LengthAccessor` the size-effect recognition produces),
-deliberately kept off the carrier — weld the emission shape onto the fact and the
-tier can express exactly one relation between exactly two container-shaped
-parameters, so every new kind of relation costs a new carrier.
+```text
+  caller A:  n <= v.size()  ─┐
+  caller B:  n <= w.size()  ─┤  intersect  ──▶  entry(f): Param(n) ≤ ContainerSize(Param(r))
+  caller C:  n <= x.size()  ─┘                 (only what ALL three prove)
 
-Three fail-closed gates: the callee is **sealed** (`SealedCallees`) — the program
-is first-order (a `main`, and no `Indirect` / `TraitMethod` call anywhere,
-**including in a lambda body** — lambda bodies live outside `functions`, so the
-function walk alone would read a program first-order while a dynamic call sits in
-a lambda, and such a call reaches a callee through a vtable while escaping the
-call-site scan), and every call that can reach the function is one the scan
-records: the function is not
-reachable as a value, an override, a trait slot or an exported symbol, and no
-unrecorded body (a control-flow shape the builder refuses, an async frame, a
-carried generic body) or lambda calls it, since an unrecorded body contributes no
-call site and "every recorded site proves it" would then be true of a strict
-subset of its callers; **every** site must establish a relation, since a site the
-harvest never reached contributes ⊤ and empties the meet; and a parameter the
-body reassigns or address-takes, or a container it can **shrink**, has its whole
-interface key group `forget_keys`-ed — a projection, so the gate constrains every
-fact the store carries rather than one relation. The gate errs towards **not
-sealing**: a function whose call-site list it cannot conclude complete receives no
-entry fact, which costs the elision that fact would have enabled and never removes
-a guard.
+  body of f:  if (i < n) { r.get(i) }    ──▶   i < n  ∘  n ≤ size(r)   ⇒  guard discharged
+```
+
+The store is general on purpose. It carries a relation over canonical interface
+keys and nothing else. The sema-side length accessor that the size-effect
+recognition produces (`LengthAccessor`: the class, the size field and its bit
+width) is a separate lookup kept off the carrier. Weld the emission shape onto
+the fact, and the tier can express exactly one relation between exactly two
+container-shaped parameters. Each new kind of relation would then cost a new
+carrier.
+
+### Three fail-closed gates
+
+An entry fact is concluded only when the callee is **sealed**, meaning its call
+sites are all known.
+
+1. **Sealed callees.** `SealedCallees` answers whether a function's call sites
+   are all recorded. The program must be first-order: no `Indirect` or
+   `TraitMethod` call anywhere, **including in a lambda body**. Lambda bodies
+   live outside the function table, so a walk over functions alone would call a
+   program first-order while a dynamic call sits in a lambda. Such a call
+   reaches its callee through a dispatch the call-site scan does not see.
+2. **Every call is recorded.** A function reachable as a value, a trait slot, or
+   an exported symbol is not sealed. Neither is a function called by an
+   unrecorded body (a shape the builder refuses, an async frame, a carried
+   generic body) or by a lambda. An unrecorded body contributes no call site, so
+   "every recorded site proves it" would be true of a strict subset of the
+   callers.
+3. **Every site proves something.** A call site the harvest never reached
+   contributes ⊤, which empties the meet. A single un-analysed caller therefore
+   removes the whole entry fact.
+
+The gate also invalidates what a body changes. A parameter the body reassigns or
+takes the address of, or a container the body can shrink, has its whole
+interface key group forgotten (`keys_the_body_invalidates`, `param_keys`). The
+group is forgotten as a unit, so the gate constrains every fact the store
+carries, not one relation.
+
+The gate errs towards **not sealing**. A function whose call-site list it cannot
+conclude complete receives no entry fact. That costs the elision the fact would
+have enabled, and it never removes a guard.
 
 Outside a closed world nothing is proposed, so the fixpoint is the plain
-per-function solve, and a function's states are read by that function's harvest
-alone: `whole_program::solve_each_alone` harvests each unit as soon as it is
-solved and drops its states, rather than holding every unit's at once — the
-container tier is solved the same way. One unit that does not converge still
-leaves every unit unconverged, as a failed scouting round does.
+per-function solve. `whole_program::solve_each_alone` solves each unit once with
+nothing assumed, and harvests it before solving the next, so no unit's state is
+held alongside another's.
 
 ## The dijkstra wall
 
-The heap `set`-path index throws in `dijkstra_heap` do not elide. The reason is
-exact, and it is *not* a missing merge pin:
+The heap `set`-path index checks in `dijkstra_heap` do not elide. The cause is
+not a missing merge pin:
 
-1. `main`'s outer loop maintains `hsize ≤ heap.size()`. Its base case holds
-   (both are 0 before the loop), but the body pops (`hsize = hsize - 1`) and
-   pushes through a call that forgets the container size, so the back edge
-   arrives proving nothing and the header meet drops it.
-2. Re-establishing it at the back edge needs `heap_push` to prove
+1. `main`'s outer loop maintains `hsize ≤ heap.size()`. The base case holds
+   (both are 0 before the loop). The body pops (`hsize = hsize - 1`) and pushes
+   through a call that forgets the container size. The back edge therefore
+   arrives proving nothing, and the header meet drops the fact.
+2. Re-establishing the invariant at the back edge needs `heap_push` to prove
    `size < h.size()` **at exit**.
 3. `heap_push` proves that only under its **entry precondition**
-   `size ≤ h.size()`. The `else` branch is entered under `size ≥ CS` and appends,
-   giving `CS' = CS + 1`; so `size < CS'` holds iff `size ≤ CS` — the entry
-   precondition itself. Without it `size` may be arbitrarily larger than the size
-   and one append does not catch up.
-4. That entry precondition holds at the pre-loop call site and, at the in-loop
-   one, **only under (1)**.
+   `size ≤ h.size()`. The `else` branch appends, giving `CS' = CS + 1`. So
+   `size < CS'` holds iff `size ≤ CS`, which is the entry precondition itself.
+   Without it, `size` may exceed the container size by more than one append
+   closes.
+4. That entry precondition holds at the call before the loop and, at the call in
+   the loop, **only under (1)**.
 
-So the cycle spans two *kinds* of fact — a loop invariant and an entry
-precondition — and closing it needs both assumed at once. A per-function
-co-inductive pass cannot: it enumerates loop invariants only, proposes the right
-candidate at `main`'s header, and correctly fails to verify it, because the
-callee summary it depends on is not in its candidate set. Nor does any partial
-version help: by (3) a summary tier without entry preconditions proves nothing
-here, and an entry-precondition tier without the loop invariant never gets the
-in-loop site to discharge.
+The cycle spans two *kinds* of fact: a loop invariant and an entry precondition.
+Closing it needs both assumed at once.
+
+A per-function co-inductive pass cannot close it. It enumerates loop invariants
+only. It proposes the right candidate at `main`'s header and correctly fails to
+verify it, because the callee summary the candidate depends on is not in its
+candidate set. Nor does a partial version help. A summary tier without entry
+preconditions proves nothing here, by (3). An entry-precondition tier without the
+loop invariant never gets the in-loop site to discharge.
+
+### The whole-program fixpoint
 
 The engine that closes it is **one greatest fixpoint over a candidate set mixing
-both kinds**, where a round re-solves every function with all active candidates
-in force and each candidate is checked where it must hold — an entry
-precondition at every call site, a loop invariant at the back edge. Under that,
-both survive: (1) verifies given `heap_push`'s summary, and (4) verifies given
-(1).
+both kinds**. Each round re-solves every function with all active candidates in
+force. Each candidate is checked where it must hold: an entry precondition at
+every call site, a loop invariant at the back edge. Under that check, (1) verifies
+given `heap_push`'s summary, and (4) verifies given (1).
 
-That engine is **`whole_program.rs`**, and it ships. A round seeds each
-function's entry with its active preconditions and its headers with its active
-loop invariants, solves, derives each function's exit summary over the canonical
-interface keys, solves again with those summaries instantiated at the call sites,
-and checks every candidate where it must hold. The kernel
-[`assume_verify_loop_invariants`] drives the descent.
+```text
+  round:  candidates C = { entry(heap_push): size ≤ h.size(),
+                           header(main):      hsize ≤ heap.size() }
 
-Three details are load-bearing, each paid for:
+     seed every entry with its preconditions, every header with its invariants
+                                  │
+     solve each function ─────────┤
+                                  ▼
+     derive exit summaries over the canonical interface keys
+                                  │
+     solve again, instantiating those summaries at the call sites
+                                  │
+     drop every candidate that fails at the place it must hold  ──▶  repeat
+                                  │                                  until stable
+                                  ▼
+                 surviving candidates are verified together
+```
 
-- **A loop invariant is assumed on its back edges only** (`flow::meet_at`, which
-  the kernel's forward solver enables by handing the meet each incoming state
-  paired with the predecessor it came from). The entry path stays an independent
-  reading, so the base case cannot restate itself — and a *nested* loop's base
-  case can still use the enclosing loop's invariant, which it must.
-- **Proposal is demand-driven**: the `(index, bound)` pairs a body actually
-  consults, scoped to the loop containing the access. Asking instead what some
-  caller already nearly proves cannot work — in a genuine cycle *nothing* proves
+The engine is `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/interproc/whole_program.rs`. A round seeds each function's entry
+with its active preconditions and its headers with its active loop invariants,
+solves, derives each function's exit summary over the canonical interface keys,
+solves again with those summaries instantiated at the call sites, and checks
+every candidate where it must hold. The kernel `assume_verify_loop_invariants`
+drives the descent.
+
+Three details are load-bearing:
+
+- **A loop invariant is assumed on its back edges only.** `flow::meet_at` hands
+  the meet each incoming state paired with the predecessor it came from. The
+  entry path stays an independent reading, so the base case cannot restate
+  itself. A *nested* loop's base case can still use the enclosing loop's
+  invariant, which it must.
+- **Proposal is demand-driven.** The `(index, bound)` pairs a body consults are
+  proposed, scoped to the loop containing the access. Asking instead what some
+  caller already nearly proves cannot work. In a genuine cycle, nothing proves
   the relation until the callee's summary lets the caller's invariant close, so
   the candidate would never be offered.
-- **Proposal is a cost filter, never a soundness one.** It runs off a single
-  plain solve, and a proposal past
-  [`REL_MAX_WP_CANDIDATES`](../../../../../crates/0-base/axle_common/src/limits.rs) is
-  dropped wholesale (traced, never silent), so a program that gains nothing pays
-  almost nothing.
+- **Proposal is a cost filter, never a soundness one.** Every proposal is
+  verified in full by the fixpoint. A bound the loop never invalidates is not
+  proposed, because the ordinary solve already carries it. The interface-derived
+  candidates come from the entry candidates actually proposed. A proposal set
+  past `REL_MAX_WP_CANDIDATES` is dropped wholesale, and the drop is traced, never
+  silent.
 
-Guarded by `crates/2-sema/axle_sema/src/tests/relational_whole_program.rs`: a single-loop cycle and a
-nested-loop cycle each verify both kinds of fact together, and two tripwires —
-a counter advancing twice per append, and a helper that never grows — verify
-**nothing**. Both tripwires redden if the inductive step is skipped.
+### Tests
 
-## What the engine proved
+`crates/2-sema/axle_sema/src/tests/relational_whole_program.rs` covers the
+cycle. A single-loop cycle and a nested-loop cycle each verify both kinds of
+fact together. Two tripwires verify **nothing**:
 
-`dijkstra_heap` closes on exactly the intended chain: `size <= h.size()` at the
-entry of `heap_push` **and** `heap_pop`, `hsize <= heap.size()` at both of
-`main`'s loop headers, `size <= CS` carried through the sift loop, and the sift
-index bounds — 12 facts verified in 5 rounds, from 76 candidates. Its
-`__axle_throw` count falls from 12 to 7 while `axle_panic_oob` stays at **14**:
-moving the latter would mean eliding a check the engine has no proof for, so the
-pair of numbers is the guard, not the first alone.
+- a counter that advances twice per append, which outruns the container;
+- a helper that never grows, which gives the loop no support.
 
-Two things had to hold for that, and each was a real defect:
+Both tripwires go red if the inductive step is skipped.
 
-- **A widened state must keep its assumption.** `MapLattice::widen` drops keys
-  absent from the previous round, which silently discarded the injected
-  co-inductive assumption — the whole tier verified nothing on `dijkstra_heap`
-  until the header's assumed edges were re-asserted after widening.
-- **The candidate set must be small enough to be affordable.** A loop invariant
-  is proposed only when the loop *invalidates* its bound (an invariant exists to
-  survive an invalidation; a bound the loop never touches is already carried),
-  and the interface-derived invariants are derived from the entry candidates
-  actually proposed rather than from every expressible interface pair.
+## What the engine proves
+
+`dijkstra_heap` closes on the intended chain:
+
+- `size <= h.size()` at the entry of `heap_push` **and** `heap_pop`;
+- `hsize <= heap.size()` at both of `main`'s loop headers;
+- `size <= CS` carried through the sift loop;
+- the sift-index bounds.
+
+Two invariants keep this sound:
+
+- **A widened state keeps its assumption.** A key-wise widen compares against the
+  previous round and drops whatever is absent from it. An injected assumption is
+  by construction absent from the previous round, so the widen would discard it.
+  `widen_pinned` re-asserts the pinned edges after widening.
+- **The candidate set stays affordable.** A loop invariant is proposed only when
+  the loop invalidates its bound. An invariant exists to survive an
+  invalidation. The interface-derived invariants come from the entry candidates
+  proposed, not from every expressible interface pair.
 
 The cost is proportional to the gain and confined to programs where the tier
-fires: the relational phase pays for the candidates actually proposed, on top of
-the passes every program runs, while a program proposing no candidate is
-unaffected.
+fires. A program that proposes no candidate is unaffected.
 
 ### What remains
 
-What remains on `dijkstra_heap` is the 14 `axle_panic_oob`, and not all of it is
-reachable. The six inside `ArrayList` itself are elidable in principle but must
-be elided **when the stdlib is built** — the containers are pre-monomorphised
-into `stdlib.bc`. `adj[slot]` / `wgt[slot]` need the CSR invariant
-`off[u] + cursor[u] < off[u+1]`, which is outside a difference-bound domain. And
-`dist[node]` where `node = packed % 1048576` indexes `dist : i64[500000]` is
-**not soundly elidable at all**: the mask is wider than the array, so proving
-`node < 500000` would mean tracking that every `packed` was built as
-`nd * 2^20 + v` with `v < N`, through a round trip in the heap. Eliding there
-would be an out-of-bounds access, not an optimisation.
+The checks that remain on `dijkstra_heap` fall into three groups.
+
+- **The checks inside `ArrayList`.** They are elidable in principle, but the
+  containers are pre-monomorphised into the stdlib bitcode, so they must be
+  elided when the stdlib is built. **Unverified:** this was not confirmed against
+  the build.
+- **`adj[slot]` and `wgt[slot]`.** They need the CSR invariant
+  `off[u] + cursor[u] < off[u+1]`, which is outside a difference-bound domain.
+- **`dist[node]`.** `node = packed % 1048576` indexes `dist`, a `Vec<i64>` of
+  length `N = 500000`. The modulus is wider than the vector, so proving
+  `node < N` would mean tracking that every `packed` was built as
+  `nd * 2^20 + v` with `v < N`, through a round trip in the heap. Eliding it
+  would be an out-of-bounds access, not an optimisation. It is not soundly
+  elidable with this tier.
+
+A change that makes a check disappear without a proof is visible in the panic
+count for the program. The remaining checks are the guard for the proven ones.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Whole-program data-invariant facts (the CSR `off` / `cursor` relation) | not built | a new analysis feeding the relational domain, see [limits.md](limits.md) |
+| Stdlib container checks elided at stdlib build time | **Unverified** | the stdlib build path, through the same entry facts |
 
 ## See also
 
 - [invariants.md](invariants.md) — class invariants and positivity tier
 - [dataflow.md](dataflow.md) — the per-function CFG and transfer
-- [limits.md](limits.md) — measured limits and what this tier cannot prove
+- [limits.md](limits.md) — what this tier cannot prove
 - [../relational.md](../relational.md) — routing index

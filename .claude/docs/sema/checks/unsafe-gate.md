@@ -36,16 +36,15 @@ on failure, pushes `SemanticError::raw_ptr_op_outside_unsafe(op, span)`
 **Read and write gate separately, and both must.** They are distinct
 lowering paths — an rvalue goes through `index_access` / `dereference`,
 an lvalue through `access_grp::lvalue` — so a gate on one says nothing
-about the other. The asymmetry is not hypothetical: `buf[i] = v` was
-gated while `let v = buf[i]` was not, which made the read the one
-unmarked door into unchecked memory. The reason the check cannot be
-deferred to a single downstream point is [above](#): `unsafe` lowers to
+about the other. Gating only the write would leave the read as the one unmarked door into
+unchecked memory, so each path carries its own check. The reason the check cannot be
+deferred to a single downstream point is [above](#what-is-gated-every-raw-pointer-operation): `unsafe` lowers to
 a plain `HirStmtKind::Block`, so nothing after `hir_builder` knows the
 marker existed.
 
 ## The sibling gate: `getUnchecked` / `setUnchecked` (E0708)
 
-`hir_builder::expr::dispatch::calls::unchecked_index` recognises two
+`hir_builder::expr::dispatch::calls::intrinsics::unchecked_index` recognises two
 reserved call names — `getUnchecked(arr, i)` / `setUnchecked(arr, i, v)`
 — the Axle counterpart of Rust's `slice::get_unchecked`. Reserved at both
 ends: the call is intercepted by name ahead of every user function, and
@@ -84,9 +83,9 @@ unchecked one is worth exactly the same.
 That is a statement about the *difference* between the two spellings, not
 a soundness claim about either. A cross-buffer move of an owned-class
 element aliases one object into two owning slots and frees it twice — and
-does so in plain `dst[j] = src[i]`, with no `unsafe` involved
-(`roadmap/bugs.md` §0.08). Refusing the unchecked spelling of that would
-send its author to the spelling that crashes.
+does so in plain `dst[j] = src[i]`, with no `unsafe` involved. Refusing the
+unchecked spelling of that would send its author to the spelling that crashes.
+This is recorded under Limits below.
 
 ```axle
 fn poke(addr : i64, v : i8) : void {
@@ -236,3 +235,10 @@ leaks — see [`../../memory/philosophy.md`](../../memory/philosophy.md)
   steers users toward
 - [`../../memory/philosophy.md`](../../memory/philosophy.md) — the
   confinement principle and the surface's explicit non-guarantees
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Cross-buffer move of an owned-class element (`dst[j] = src[i]`) aliases one object into two owning slots | not gated by any `unsafe` rule and not refused by the element-type gate; the unchecked spelling is equally unrefused | the store lowering in `hir_builder/expr/access_grp/lvalue.rs`, with the refcount balance in `hir_passes/memory` |
+| `HeapOwned<T> → i64` (managed-pointer address) | not gated; the gate keys on raw `HirType::Ptr` only | a managed-pointer rule in `hir_builder/expr/coerce/type_ops.rs` if the surface decides to confine it |

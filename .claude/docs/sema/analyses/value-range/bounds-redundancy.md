@@ -1,12 +1,20 @@
 # Bounds-check redundancy — dominance + affine coverage
 
 `hir_analyses::bounds_redundancy` (`hir_analyses/bounds/bounds_redundancy/`) is
-the fourth bounds-elision tier. Where [`bounds-dom.md`](bounds-dom.md) elides a
+one tier of the bounds-elision ladder, run after `range` and `bounds_dom`. Where [`bounds-dom.md`](bounds-dom.md) elides a
 **textually identical** guard, this elides a *different* one: an `arr[v + kA]`
 whose guard is already covered by an earlier, dominating guard `arr[v + kD]` on
 the same array base with `kD >= kA`. It targets the monotonic-index shape a
 stencil or a sweep produces — the widest index's guard, resolved first, covers
 every narrower index on the same base.
+
+```text
+  a[i + 2] = a[i] + a[i + 1]          v = i, proven i >= 0 (index_signedness)
+
+  D  a[i + 2]   Checked  guard: 0 <= i + 2 < len, emitted once
+  A  a[i]       Elided   kA = 0 <= kD = 2, lower bound 0 <= i holds
+  A  a[i + 1]   Elided   kA = 1 <= kD = 2, lower bound 0 <= i + 1 holds
+```
 
 ## The rule
 

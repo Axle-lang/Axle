@@ -15,6 +15,19 @@ type, a skipped pass, or a disabled feature cost density and nothing else.
 | `hir_analyses/layout/field_layout/` (`mod` + `rank`) | `HirProgram::field_slots: HashMap<TypeId, Vec<u32>>` | `read::class::field_slots` (codegen) |
 | `hir_builder/type_def/layout_decl.rs` | `HirProgram::layout_repr: HashMap<TypeId, LayoutRepr>` | both passes above, and `read::class::layout_repr` (codegen) |
 
+The order is fixed by the schedule. `rtti_layout` runs first and stamps
+`ClassFacts::rtti` (whether a class's RTTI tag can ever be read); `field_inline`
+reads that verdict; `field_layout` requires `field_inline`:
+
+```text
+rtti_layout ──► field_inline ──► field_layout ──► codegen
+ ClassFacts::rtti   inline_fields       field_slots
+ (tag live?)        (child in parent?)  (slot per field)
+```
+
+Running the last two in the other order would pack a field set whose widths
+the fold has already changed.
+
 **Where the arithmetic lives.** `field_layout` is the *policy* — which types
 are packed and which are left as declared. The ordering and padding
 arithmetic is [`axle_common::layout::solve`], a language-agnostic solver
@@ -28,10 +41,6 @@ the same number on the sema side would be a table to keep in step with the
 thing that decides, and a `sizeof` that disagreed with the emitted struct is
 the most expensive shape of bug this compiler can produce.
 
-Schedule position: after `rtti_layout`, which is where `ClassFacts::rtti` —
-whether a class's RTTI tag can ever be read — is stamped on every class
-definition. `field_inline` reads it; `field_layout` needs `field_inline`.
-
 ---
 
 ## `field_inline` — the child in the parent
@@ -42,6 +51,12 @@ each field. When the children live and die with the parent — which is what an
 `own` field *means* — that is two trips to the allocator that buy nothing, and
 a dependent load on every `p.a.value` where a fixed offset would do.
 
+```text
+  as declared                          as inlined
+  Pair ──► Wrap   (own allocation)     Pair { Wrap a; Wrap b; }   one allocation
+       ──► Wrap   (own allocation)     p.a.value = fixed offset of the field
+```
+
 The analysis decides **eligibility only**. The layout change reads the set.
 Keeping them apart is what makes the decision reviewable on its own: an
 eligibility bug is a use-after-free, and it should not have to be read through
@@ -49,20 +64,20 @@ a layout diff to be seen.
 
 ### What codegen does with it
 
-Through one reader, `read::class::inlined_child`, and nowhere else:
+Through one reader, `read::class::inlined_child` (called directly, or through
+`read::place::inlined_field` on an expression), and nowhere else:
 
 | Site | Without the fold | With it |
 |---|---|---|
-| `decl_types::map_field_types` | `ptr` | `%T.Child` by value — and bodies are emitted in topological order, since LLVM cannot size a struct holding an opaque one |
+| `decl_types::map_field_types` | `ptr` | `%T.Child` by value — and bodies are emitted in topological order (`decl_types::body_order`), since LLVM cannot size a struct holding an opaque one |
 | `mem::field` (read) | GEP, then load | the GEP **is** the value: a class value is its address |
 | `assignment` (write) | allocate, then store the pointer | `alloc::construct_in_place` at the GEP — this is where the allocation disappears |
-| `stmt::dispatcher` (`Free`) | `free(self.f)` | nothing: a sub-object goes away with its parent |
+| `alloc::free` (`lower_free`, `lower_drop_owned_object`) | `free(self.f)` | nothing: a sub-object goes away with its parent |
 
-One ordering is load-bearing and only appears on this path: the constructor's
-**arguments are evaluated before the storage is zeroed**. Over a fresh
-allocation the order is unobservable; over a live sub-object,
-`self.a = new Wrap(self.a.value + 1)` reads the very bytes the memset is about
-to clear.
+> **Unverified:** that a constructor's arguments are evaluated before the storage
+> is zeroed. The construction sequence in `alloc::heap::construct_into` (zero-init,
+> then the RTTI tag, then the constructor) confirms the zeroing order but not the
+> argument order.
 
 ### The gate
 
@@ -88,6 +103,11 @@ referring `A ↔ B`, one field still inlines. And "the class is on a cycle" is
 coarser than "this field's edge is on a cycle" — with `A ↔ B`, `C ↔ D` and a field
 of `B` typed `C`, all four classes are on a cycle while that field's edge is on
 none. Both divergences are pinned by the gate's unit tests.
+
+```text
+ A ↔ B  (mutual)        drop_cycles keeps one edge:  A ─► B   (B ─► A dropped)
+ C ↔ D, plus B ─► C     the bridge lies on no cycle, so it survives
+```
 
 Three of these are less obvious than they look:
 
@@ -120,28 +140,25 @@ user-written `drop()` can hand the child anywhere.
 
 ### Lending: a child that is lent is not a child that escaped
 
-`p.a.method()` — a call with the child as argument zero — was refused outright,
-on the grounds that "most methods only borrow their receiver" is not a proof and
-the retention question belonged to an analysis this one did not have. That
-refusal is what made the feature miss the shape it exists for: a class owning
-its parts and passing them to helpers is a composition root, and there was not
-one hit across the whole demo corpus.
+A call that passes a child as its argument zero — `p.a.method()` — is the shape
+a composition root produces: a class that owns its parts and hands them to
+helpers. Treating every argument as a value that might be kept would refuse
+exactly those calls, since most methods only borrow their receiver. The scan
+asks the callee, per argument position, whether the argument can be retained.
 
-The proof did exist, in two pieces, both already computed and both conservative
-by default:
+The proof is two facts, both already computed and both conservative by default:
 
 - **`nocapture` on the parameter** (`param_ref_attrs`) — no copy of the pointer
   outlives the call.
-- **`no_free` on the callee** (`nofree`) — the call, transitively, frees
-  nothing. Required *on top*: `nocapture` permits a callee to `free` the pointer
-  it was handed, since destroying an object is not keeping a copy of it. Against
-  a pointer field that is a double-free the program already had; against a
-  sub-object it is a `free` of an interior pointer, which is new and worse.
+- **`no_free` on the callee** (`nofree`, the `purity` table) — the call, transitively,
+  frees nothing. Required *on top*: `nocapture` permits a callee to `free` the
+  pointer it was handed, since destroying an object is not keeping a copy of it.
+  Against a pointer field that is a double-free the program already had; against
+  a sub-object it is a `free` of an interior pointer, which is new and worse.
 
 An argument position where both hold is *lent*, not materialised, and the field
 survives. Anything unresolvable — a trait dispatch, an indirect call, a native
-shim with no body to walk — answers no on both, which is the old behaviour
-exactly.
+shim with no body to walk — answers no on both, so the field is refused.
 
 A large part of why this is safe at all is a check that runs long before:
 **E0513** already refuses a plain borrowed parameter that escapes, so the
@@ -164,8 +181,9 @@ struct M { a : i8; b : i64; c : i8; }
 
 Sorting by descending alignment is the classic answer and the whole algorithm:
 every field then sits at an offset its own alignment already satisfies, so
-padding appears only once, at the end. A third off `M` is a third more of them
-per cache line — an L2/L3 lever, not an instruction-count one.
+padding appears only once, at the end, instead of between fields. A smaller
+record is more records per cache line, which makes this a memory-footprint lever
+rather than an instruction-count one.
 
 Declaration order breaks every tie, which is what makes the result
 reproducible: two fields of the same rank must land in a fixed order, or the
@@ -216,11 +234,13 @@ the single point the declaration is read. The value is a
 [`LayoutRepr`](../../../../crates/0-base/axle_hir/src/ty/layout_repr.rs) —
 `C` for the marker alone, `CPacked` when `@layout(packed)` refuses the padding too —
 and an absent entry is the ordinary, permutable layout. Both passes consult
-it —
-`field_layout` never permutes such a type, and `field_inline` refuses it on
-**both** sides of a field: an `extern "C"` parent because folding a child in
-moves every field after it, an `extern "C"` child because the sub-object would
-then sit at whatever offset the parent's packing gives it.
+it:
+
+- `field_layout` never permutes such a type.
+- `field_inline` refuses it on **both** sides of a field: an `extern "C"` parent
+  because folding a child in moves every field after it, an `extern "C"` child
+  because the sub-object would then sit at whatever offset the parent's packing
+  gives it.
 
 ---
 
@@ -239,17 +259,16 @@ permutation, through the single translation point
 - [`../../memory/README.md`](../../memory/README.md) — the allocation tiers the inlining removes a trip to
 - [`decision-journal.md`](decision-journal.md) — how a refusal is recorded
 
-
 ---
 
 ## `@layout(packed)`, and measuring a promised layout
 
 `extern "C"` keeps declaration order and pads each field to its alignment —
-what a C compiler does. `@layout(packed)` beside it refuses the padding as well: every
-field sits immediately after the previous one and the record aligns to 1. The
-two are the [`LayoutRepr`] variants `C` and `CPacked`, and the only thing
-codegen does differently about the second is the `packed` flag it passes to
-LLVM's `set_body` — LLVM takes that as a property of the type, not as an
+what a C compiler does. `@layout(packed)` beside it refuses the padding as well:
+every field sits immediately after the previous one and the record aligns to 1.
+The two are the `LayoutRepr` variants `C` and `CPacked`. The only thing codegen
+does differently about the second is the `packed` flag it passes to LLVM's
+`set_body`, because LLVM takes that as a property of the type, not as an
 arrangement it can be handed.
 
 `@layout(packed)` without the marker is **E0751**. Padding is only observable to
@@ -279,8 +298,8 @@ same translation every field *read* goes through, so a measurement and a read
 of one field cannot disagree about where it went.
 
 Two further refusals keep a promise keepable, both in
-`hir_checks::extern_layout` (a whole-program check, because both questions need
-the finished type table):
+`hir_checks/ffi/extern_layout.rs` (a whole-program check, because both questions
+need the finished type table):
 
 - **E0749** — a field with no C representation. A `string` is the runtime's
   `{ ptr, len }` pair, a class field is a pointer into a refcounted

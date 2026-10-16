@@ -28,6 +28,12 @@ set).
 | `le` (⊑) | subset order; ⊥ ⊑ everything |
 | `widen` / `widen_thresholds` | loop-fixpoint termination guarantee (see [range.md](range.md#fixpoint-with-threshold-widening)) |
 
+```text
+  join([0,0], [1,1])    = [0, 1]         smallest range covering both
+  meet([0,3], [5,9])    = ⊥              disjoint: no value survives
+  [0,0] ▽ [0,1]         = [0, +∞]        hi moved outward, pushed to +∞
+```
+
 ## Transfer functions
 
 Monotone integer operations on intervals:
@@ -41,15 +47,15 @@ Monotone integer operations on intervals:
 ## Index fitness
 
 `Interval::fits_index(len)` = every value is in `[0, len)` (`lo >= 0 &&
-hi < len`). ⊥ vacuously fits (unreachable code proves anything, and the
-degenerate zero-arm `match` is guarded against reaching an index proof in
-`eval`).
+hi < len`). ⊥ vacuously fits: unreachable code proves anything, so the answer for ⊥
+carries no information about the program.
 
 ## Divisor predicates
 
-The lattice carries `excludes_zero` / `excludes_neg_one` /
-`is_positive` — the divisor predicates `div_guard`'s eventual
-interval-backed form will consume (see [div-guard.md](div-guard.md)).
+The lattice answers the divisor question with `excludes_zero`,
+`excludes_neg_one` and `is_positive`. `is_positive` reads ⊥ as vacuously
+true, so a caller that needs a real proof goes through the `nonneg_facts`
+reader, which refuses ⊥ and crossed ranges (see [div-guard.md](div-guard.md)).
 
 ## See also
 
