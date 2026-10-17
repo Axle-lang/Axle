@@ -47,8 +47,7 @@ Calling an `async fn` allocates the frame and returns at once; the body runs onl
 | `Thread` | `.join()` | `.isAlive()` |
 
 - **Wrong verb.** A `Future<T>` has **no** `.join()`, and a `Thread` is not awaited. Pointing either verb at the other handle is **E0719**.
-
-> **Unverified:** the claim that the runtime also raises `IllegalStateException` behind the diagnostic was not traced to a runtime symbol.
+  > **Unverified:** the claim that the runtime also raises `IllegalStateException` behind the diagnostic was not traced to a runtime symbol.
 - **One-shot.** E0510 covers a second consumption of a `Future<T>`, by `await f` or `f.timeout(ms)`. Both drain the handle. `.isAlive()` does not consume.
 - **Timeout.** `f.timeout(ms)` waits on either backing. On expiry it raises `TimeoutException`. A coroutine is cancelled. A spawned task cannot be stopped from outside, so it runs on to its end and its outcome is released rather than handed to anyone.
 - **What an `async fn` body refuses.** The same shapes are legal in an ordinary function, which is what `spawn` runs:

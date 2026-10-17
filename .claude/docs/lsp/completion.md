@@ -90,7 +90,7 @@ trigger_characters: Some(vec![".".into(), ":".into()])
 
 Built-in properties such as `arr.length` and `string.length` come from `axle_hir::builtin_properties`, the table sema resolves member access against.
 
-When the current analysis does not resolve the receiver (typically while the file is mid-edit and no longer parses), `member_items` falls back to `member_items_by_name`: it reads the identifier before the `.` from the rope and looks its declared type up by name in the last good analysis. A receiver that is not a plain identifier (a call, an index) yields `[]` rather than a guess.
+When the current analysis does not resolve the receiver (typically while the file is mid-edit and does not parse), `member_items` falls back to `member_items_by_name`: it reads the identifier before the `.` from the rope and looks its declared type up by name in the last good analysis. A receiver that is not a plain identifier (a call, an index) yields `[]` rather than a guess.
 
 ## Import completion (InImport)
 

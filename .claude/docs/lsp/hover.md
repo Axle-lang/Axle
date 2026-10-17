@@ -73,9 +73,9 @@ For a **local** or a **parameter**, `memory::describe` renders a block headed **
 | Ownership | the parameter's `OwnershipKind` (parameters only) | borrowed (`&`), mutable borrow (`mut`), owned (`own`) |
 | Storage | the type's storage tier, or the borrow / weak / value shape when the type has no tier | stack, arena, owned heap, shared-refcounted, borrow (`&`), weak reference, value (stack) |
 | Mutation | a write-target walk over the enclosing function's body | reassigned, or never reassigned |
+| Slot | the `slot_class` stamp | kept in a register (`Direct`), or addressable (`Alloca`) |
 
 The mutation walk does not enter lambda bodies: those live on `HirProgram.lambdas` rather than inline in the function body, so a write made inside a lambda does not count here.
-| Slot | the `slot_class` stamp | kept in a register (`Direct`), or addressable (`Alloca`) |
 
 The storage line reads the type. The memory block describes the binding; it does not decide anything for codegen.
 
