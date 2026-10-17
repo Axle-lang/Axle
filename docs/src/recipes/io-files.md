@@ -1,35 +1,45 @@
 ---
 title: "Files and I/O"
-description: "Read and write files and streams in Axle with std/io: the Path whole-file helpers, buffered streams, and error handling for filesystem work."
+description: "Read and write files and streams in Axle with std/io: the Path whole-file helpers, the File handle, buffered and byte streams, Scanner, and the error handling that filesystem work needs."
 tags: ["io", "files", "filesystem", "streams"]
 ---
 
 # Files and I/O
 
-`std/io` ships the file-and-stream API. The pieces that cover most
-needs:
+`std/io` ships the file-and-stream API. Pick the tool by how much data you
+move and how you want to see it:
 
-- **`Path`** (`std/io/path`) — whole-file convenience:
-  `readText` / `writeText` / `appendText`, plus lexical path work.
-- **`File`** — a path wrapper for `exists` / `length` / `delete` and
-  for opening the byte streams below (`openRead` / `openWrite` /
-  `openAppend`).
-- **`FileInputStream`** / **`FileOutputStream`** — byte-oriented
-  streams.
-- **`BufferedReader`** / **`BufferedWriter`** — line-by-line and
-  chunked I/O, wrap a stream.
-- **`Scanner`** — typed line reads from standard input (`nextI32`,
-  `nextF64`, …).
+| You want to | Reach for | Shape |
+|---|---|---|
+| read or write a small file in one call | `Path` (`readText`, `writeText`, `appendText`) | whole file as one `string` |
+| check existence, size or delete a file | `File` | a path wrapper |
+| read lines from a file | `BufferedReader` over a `FileInputStream` | one line per call |
+| write lines or text to a file | `BufferedWriter` or `PrintWriter` over a `FileOutputStream` | streamed |
+| move raw bytes | `FileInputStream` / `FileOutputStream` | one byte or a buffer per call |
+| parse typed values from standard input | `Scanner` | one typed line per call |
+| work in memory, for tests | `ByteArrayInputStream` / `ByteArrayOutputStream` | a buffer |
 
-Every stream class satisfies `Closeable` — pair every open with a
-`defer close()`. There is no whole-file `File.readAll` / `writeAll`;
-reach for `Path::readText` / `writeText` (small files) or stream the
-bytes (large files).
+```text
+  file on disk
+     │
+     ├── Path::readText() ───────────────▶ string (whole file)
+     │
+     ├── FileInputStream ──▶ BufferedReader ──▶ readLine() ──▶ one line
+     │        (bytes)          (wraps it)
+     │
+     └── FileOutputStream ─▶ BufferedWriter ──▶ writeLine() ─▶ file
+              (bytes)           (wraps it)       (flushed by close)
+```
 
-Every call on this page is **blocking** — it returns when the kernel has
-the bytes. The event loop drives sockets, not files, so there is no `await`
-form to reach for: the call holds the thread it was made on
-([File reads in tasks](#file-reads-in-tasks)).
+Every stream class is `Closeable`. Pair every open with a `defer close()`.
+There is no whole-file `File.readAll` or `writeAll`: reach for
+`Path::readText` and `writeText` for small files, and stream the bytes for
+large ones.
+
+> **Note**
+> Every call on this page is **blocking**: it returns when the kernel has the
+> bytes, and it holds the thread it was made on. Sockets have an event-loop
+> form; files do not (see [File reads in tasks](#file-reads-in-tasks)).
 
 ## Read a whole file
 
@@ -52,8 +62,8 @@ fn main() : i32 {
 }
 ```
 
-`Path::readText()` slurps the entire file into a `string`. Only
-appropriate for files that fit in memory.
+`Path::readText()` reads the entire file into a `string`. Use it only for files
+that fit in memory.
 
 ## Write a whole file
 
@@ -65,8 +75,8 @@ fn saveText(path : string, content : string) : void ! IOException {
 }
 ```
 
-`writeText` overwrites any existing content; `appendText` adds to the
-end. For streaming append, see `FileOpenMode::APPEND` below.
+`writeText` replaces any existing content. `appendText` adds to the end. For
+streamed appends, see [Append-only logging](#append-only-logging).
 
 ## Existence and metadata
 
@@ -85,10 +95,18 @@ fn dump(path : string) : void ! IOException {
 }
 ```
 
-`exists()` and `length()` don't throw — they short-circuit on
-errors. A `File` satisfies `Closeable`, so the compiler still wants
-a visible `close()` even though a `File` holds no open handle and its
-`close()` is a no-op — pair it with `defer` like any other resource.
+| `File` method | Returns | Effect |
+|---|---|---|
+| `exists()` | `bool` | `true` when the path names an existing file; does not throw |
+| `length()` | `i64` | size in bytes; `0` when the file is absent; does not throw |
+| `delete()` | `void` | remove the file; throws `IOException` |
+| `openRead()` | `FileInputStream` | open for reading; throws `FileNotFoundException` |
+| `openWrite()` | `FileOutputStream` | open for writing; truncates |
+| `openAppend()` | `FileOutputStream` | open for appending |
+| `close()` | `void` | no-op: a `File` holds no open handle |
+
+A `File` is `Closeable`, so the compiler still wants a visible `close()` even
+though it does nothing. Pair it with `defer` like any other resource.
 
 ## Line-by-line read
 
@@ -111,16 +129,38 @@ fn countLines(path : string) : i32 ! IOException, FileNotFoundException {
 }
 ```
 
-`BufferedReader` takes ownership of the `FileInputStream` handle —
-closing the reader closes the file. Construct the stream **inline**
-in the wrapper's constructor (as above) rather than binding it to its
-own local: a named stream is tracked as a second resource that would
-demand its own `close()`, whereas the inline stream is owned wholly by
-the reader, so one `defer reader.close()` covers both. `readLine()`
-strips the trailing newline and returns `""` at end of stream ; a
-blank line in the middle of a file also reads as `""`, so count
-files containing blank lines another way (e.g. `Path::readText`
-plus a newline scan).
+`BufferedReader` takes ownership of the `FileInputStream` it wraps: closing
+the reader closes the file. Construct the stream **inline**, in the wrapper's
+constructor as above, rather than binding it to its own local. A named stream
+is tracked as a second resource that would demand its own `close()`. The
+inline stream belongs wholly to the reader, so one `defer reader.close()`
+covers both.
+
+`readLine()` strips the trailing newline and returns `""` at end of stream.
+A blank line in the middle of a file also reads as `""`, so count files that
+contain blank lines another way, for example with `Path::readText` and a
+newline scan.
+
+`hasMoreLines()` is the explicit end-of-stream test if you want a `while`
+guard that reads better than comparing against `""`:
+
+```axle
+use std::io::BufferedReader;
+use std::io::FileInputStream;
+
+fn firstLine(path : string) : string ! IOException, FileNotFoundException {
+    let reader : BufferedReader = BufferedReader::open(path);
+    defer reader.close();
+    if (reader.hasMoreLines()) {
+        return reader.readLine();
+    }
+    return "";
+}
+```
+
+`BufferedReader::open(path)` is the static shortcut that builds the file
+stream for you. It is the same as the inline `new BufferedReader(new
+FileInputStream(path))`.
 
 ## Line-by-line write
 
@@ -134,28 +174,31 @@ fn writeLines(
   path : string, lines : ArrayList<string>
 ) : void ! IOException {
     let writer : BufferedWriter = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE));
-    defer writer.close();                       // close flushes too — and closes the stolen stream
+    defer writer.close();                       // close flushes too, and closes the wrapped stream
 
     let i : i32 = 0;
     while (i < lines.size()) {
-        writer.writeLine(lines.get(i) ?? "");   // in range — never null
+        writer.writeLine(lines.get(i) ?? "");   // in range: never null
         i = i + 1;
     }
 }
 ```
 
-The `mode : FileOpenMode` argument on `FileOutputStream`:
-- `FileOpenMode::WRITE` truncates the file before writing.
-- `FileOpenMode::APPEND` opens for append (writes go after existing content).
+`FileOpenMode` decides how the file is opened:
 
-`writer.close()` flushes the buffer ; an explicit `flush()` is
-only needed if you want to commit bytes before close (e.g. before
-a long pause).
+| Mode | Effect |
+|---|---|
+| `FileOpenMode::READ` | read-only open (used by readers) |
+| `FileOpenMode::WRITE` | truncate the file, then write |
+| `FileOpenMode::APPEND` | write after the existing content |
 
-## Typed reads from stdin — `Scanner`
+`writer.close()` flushes the buffer. An explicit `flush()` is needed only when
+you want the bytes on disk before close, for example before a long pause.
 
-`Scanner` reads **standard input** line by line and parses each
-line as a typed value:
+## Typed reads from standard input: `Scanner`
+
+`Scanner` reads **standard input** one line at a time, and parses each line as
+a typed value:
 
 ```axle
 use std::io::Scanner;
@@ -172,11 +215,15 @@ fn sumIntegers() : i64 ! IOException, ParseException {
 }
 ```
 
-`Scanner` exposes `nextLine` / `nextI32` / `nextI64` / `nextF64` —
-each reads one line and throws `ParseException` when the line
-doesn't represent the requested type. For typed reads from a
-**file**, read lines with `BufferedReader` and parse them with
-`std::text` (`text::parseI32`, …).
+| `Scanner` method | Returns | Effect |
+|---|---|---|
+| `nextLine()` | `string` | the next line, without its newline |
+| `hasNextLine()` | `bool` | `true` while a line remains |
+| `nextI32()` / `nextI64()` / `nextF64()` | number | one line parsed as that type; throws `ParseException` if it is not one |
+
+`Scanner` has one constructor, and it binds to stdin. To parse typed values
+from a **file**, read the lines with `BufferedReader` and parse each one with
+`std::text` (`text::parseI32` and friends).
 
 ## Append-only logging
 
@@ -188,15 +235,14 @@ use std::io::PrintWriter;
 fn appendLog(path : string, message : string) : void ! IOException {
     let writer : PrintWriter = new PrintWriter(new FileOutputStream(path, FileOpenMode::APPEND));
     defer writer.close();
-    writer.println(message);                 // appends message + a newline
+    writer.println(message);                 // writes message and a newline
 }
 ```
 
-`FileOpenMode::APPEND` opens at end-of-file ; concurrent writers from
-separate processes will serialise on most OSes (POSIX guarantees
-atomic append up to `PIPE_BUF` bytes).
+`FileOpenMode::APPEND` opens at the end of the file. Append mode positions
+every write at the end of the file.
 
-## Chunked binary read
+## Chunked binary copy
 
 ```axle
 use std::io::FileInputStream;
@@ -218,15 +264,36 @@ fn copyStream(src : string, dst : string) : void ! IOException, FileNotFoundExce
 }
 ```
 
-The byte streams are unbuffered and byte-oriented: `read()` returns the
-next byte (0..255) or -1 at end of stream, and `write(b)` emits the low
-8 bits of `b`. `available()` reports the bytes still remaining to EOF.
-For bulk text, wrap the stream in a `BufferedReader`, or reach for
-`Path::readText` / `writeText`.
+The byte streams are unbuffered and byte-oriented. `read()` returns the next
+byte (0 to 255), or `-1` at end of stream. `write(b)` emits the low 8 bits of
+`b`. `available()` reports the bytes still left to end of file. Each byte is a
+separate call, which is simple but slow for large files. For bulk data, use
+`readBytes` / `writeBytes` with a buffer, or wrap the stream in a
+`BufferedReader`.
+
+### Copying a whole stream in one call
+
+`std::io::copy(src, dst)` moves every remaining byte from an `InputStream` into
+an `OutputStream` and returns the number of bytes copied:
+
+```axle
+use std::io::FileInputStream;
+use std::io::FileOutputStream;
+use std::io::FileOpenMode;
+use std::io::copy;
+
+fn mirror(src : string, dst : string) : i64 ! IOException, FileNotFoundException {
+    let input : FileInputStream = new FileInputStream(src);
+    defer input.close();
+    let output : FileOutputStream = new FileOutputStream(dst, FileOpenMode::WRITE);
+    defer output.close();
+    return copy(input, output);
+}
+```
 
 ## In-memory streams
 
-For tests or buffer manipulation without touching disk:
+For tests, or for building a buffer without touching disk:
 
 ```axle
 use std::io::ByteArrayInputStream;
@@ -248,16 +315,18 @@ fn copyThroughMemory(payload : string) : string ! IOException {
 }
 ```
 
-`ByteArrayInputStream::fromString(s)` copies a string's bytes into an
-in-memory read cursor: `read()` returns the next byte (`-1` at end),
-alongside `available()` and `close()`. The plain
-`new ByteArrayInputStream(data, len)` constructor wraps a raw `i8[]`
-without copying.
+`ByteArrayInputStream::fromString(s)` copies a string's bytes into an in-memory
+read cursor. `read()` returns the next byte, or `-1` at the end, and
+`available()`, `skip()`, `reset()` and `close()` complete the input side. The
+constructor `new ByteArrayInputStream(data, len)` wraps an existing `i8[]`
+buffer of `len` bytes without copying it.
 
-## Console output — `PrintWriter`
+`ByteArrayOutputStream` collects written bytes. `toString()` reads them back as
+a `string`, `toByteArray()` as an `i8[]`, and `size()` reports the count.
 
-`PrintWriter` wraps a `FileOutputStream` (e.g. stdout would be a
-fixed path on POSIX `/dev/stdout`) and adds `print` / `println` /
+## Console output: `PrintWriter`
+
+`PrintWriter` wraps a `FileOutputStream` and adds `print`, `println` and
 `printf`:
 
 ```axle
@@ -271,8 +340,11 @@ fn report(out : PrintWriter) : void ! IOException {
 }
 ```
 
-For plain stdout / stderr, `print` / `println`
-(auto-imported from the runtime, output-only) are the simpler choice.
+`printf` takes a single format string; it does not format arguments. Build the
+text with `+` or a `StringBuilder` before the call.
+
+For plain standard output and error, the prelude's `print`, `println`,
+`eprint` and `eprintln` are the simpler choice: they need no stream object.
 
 ## Whole-file copy
 
@@ -284,15 +356,14 @@ fn copy(src : string, dst : string) : void ! IOException {
 }
 ```
 
-`Path` also has a direct `copy(to)` method. Either form is fine for
-small files; large files should use the chunked `copyStream` variant
-above to avoid pulling the whole content into RAM.
+`Path` also has a direct `copy(to)` method. Either form is fine for small
+files. For large files, use the chunked copy above so the content is not held
+in RAM all at once.
 
-## Paths — `Path`
+## Paths: `Path`
 
-`std::io::path` ships a `Path` class for lexical path manipulation and
-direct file operations — the module lived under `std::path` before the
-stdlib reorganisation, so older code spells the `use` the long way:
+`std::io::path` ships a `Path` class for lexical path work and direct file
+operations:
 
 ```axle
 use std::io::path::Path;
@@ -322,13 +393,15 @@ fn main() : i32 ! IOException {
 | Lexical | `parent()`, `join(part)`, `fileName()`, `extension()`, `stripExtension()`, `normalize()`, `isAbsolute()`, `toString()` |
 | Query | `exists()`, `isFile()`, `isDirectory()`, `size()`, `lastModified()` |
 | Content | `readText()`, `writeText(s)`, `appendText(s)` |
-| FS ops | `mkdir()`, `mkdirs()`, `delete()`, `rename(to)`, `copy(to)` |
+| Filesystem | `mkdir()`, `mkdirs()`, `delete()`, `rename(to)`, `copy(to)` |
 
-Lexical operations accept both `/` and `\` separators and emit `/`.
+Lexical operations accept both `/` and `\` as separators on input, and emit
+`/`. `size()` and `lastModified()` throw `IOException`, while `exists()`,
+`isFile()` and `isDirectory()` answer without throwing.
 
 ## Patterns
 
-### Atomic write through a temp file
+### Atomic write through a temporary file
 
 ```axle
 use std::io::path::Path;
@@ -340,10 +413,10 @@ fn writeAtomic(path : string, content : string) : void ! IOException {
 }
 ```
 
-Writing to a temp file and renaming is the standard "don't leave a
-half-written file" pattern.
+Writing to a temporary file and renaming it over the target is the standard
+way to avoid leaving a half-written file behind.
 
-### Read-process-write
+### Read, process, write
 
 ```axle
 use std::io::path::Path;
@@ -359,21 +432,20 @@ fn transform(src : string, dst : string) : void ! IOException {
 }
 ```
 
-`Path::readText` / `writeText` open, transfer, and close in one call —
-no `defer` plumbing for the whole-file case.
+`Path::readText` and `writeText` open, transfer and close in one call, so the
+whole-file case needs no `defer`.
 
 ### File reads in tasks
 
-A file read blocks the kernel, and it is made *on the carrier*: the task
-that reads holds that thread until the read returns. Reads `spawn`ed onto
-tasks that share a carrier run one after the other, and reads the pool
-spread over several carriers run side by side; `spawn` buys each read a
-frame of its own, and overlap only as far as the pool's placement gives it.
+A file read blocks in the kernel, and it runs **on the carrier**: a task that
+reads holds that thread until the read returns. Reads `spawn`ed onto tasks
+that share a carrier run one after another. Reads spread over several carriers
+by the pool run side by side. `spawn` gives each read a frame of its own, but
+the reads overlap only as far as the pool places them.
 
-What a file does **not** have is readiness to report: there is no fd a
-`poll(2)` can subscribe to, so unlike a socket it has no `await` form.
-Overlap for sockets is the reactor
-([Async I/O](../concurrency/async-io.md)).
+A file has no readiness to report. There is no descriptor a `poll(2)` call can
+subscribe to, so unlike a socket it has no `await` form. Overlap for sockets
+comes from the reactor, see [Async I/O](../concurrency/async-io.md).
 
 ## Common pitfalls
 
@@ -384,13 +456,13 @@ use std::io::FileInputStream;
 
 fn leak(path : string) : i32 ! IOException, FileNotFoundException {
     let input : FileInputStream = new FileInputStream(path);
-    return input.read();                        // E0511 — no close() on this path
+    return input.read();                        // E0511: no close() on this path
 }
 ```
 
-You can't actually forget: a `Closeable` resource with no visible
-`close()` is rejected at compile time with `E0511`, not leaked at
-runtime. Pair the open with a `defer close()`:
+You cannot actually forget: a `Closeable` resource with no visible `close()`
+on a path is rejected at compile time with **E0511**, not leaked at run time.
+Pair the open with a `defer close()`:
 
 ```axle
 use std::io::FileInputStream;
@@ -402,8 +474,8 @@ fn ok(path : string) : i32 ! IOException, FileNotFoundException {
 }
 ```
 
-(The whole-file `Path::readText` / `writeText` helpers close their own
-handle, so they need no `defer`.)
+The whole-file helpers `Path::readText` and `writeText` close their own handle,
+so they need no `defer`.
 
 ### Catching `IOException` and continuing
 
@@ -423,11 +495,10 @@ fn fragile() : string {
 }
 ```
 
-`""` is a poor sentinel — distinguishes neither "file empty" from
-"file missing". Either propagate the exception or hand back a named
-value record. A `struct` is the right shape here: plain data with no
-identity, copied by value, built from a literal — no constructor
-boilerplate.
+`""` is a poor sentinel: it cannot tell "file empty" from "file missing".
+Either propagate the exception, or return a record that names the outcome. A
+`struct` is the right shape for that: plain data with no identity, copied by
+value, built from a literal.
 
 ```axle
 use std::io::path::Path;
@@ -445,13 +516,13 @@ fn tryLoad(path : string) : LoadResult {
     try {
         return LoadResult { ok: true, content: loadText(path) };
     } catch e : IOException {
-        return LoadResult { ok: false, content: "" };   // miss is explicit in `ok`
+        return LoadResult { ok: false, content: "" };   // the miss is explicit in `ok`
     }
 }
 ```
 
-The caller reads `result.ok` to tell a real miss from an empty file,
-instead of overloading `""` to mean both.
+The caller reads `result.ok` to tell a real miss from an empty file, instead
+of overloading `""` to mean both.
 
 ### Using `readText` on unbounded input
 
@@ -459,17 +530,28 @@ instead of overloading `""` to mean both.
 use std::io::path::Path;
 
 fn dangerous(path : string) : string ! IOException {
-    return Path::from(path).readText();         // OK for config files ; not for logs
+    return Path::from(path).readText();         // fine for config files; not for logs
 }
 ```
 
-`readText` pulls the whole file into a `string`. For files larger than
-RAM, switch to chunked / line-by-line reads.
+`readText` pulls the whole file into a `string`. For files larger than RAM,
+switch to chunked or line-by-line reads.
+
+## Limits / Uncabled
+
+| Feature | State | Workaround |
+|---|---|---|
+| Whole-file `File.readAll` / `writeAll` | Not provided | `Path::readText` / `writeText` for small files; streams for large ones |
+| `Scanner` on a file | Not provided: its only constructor binds stdin | `BufferedReader` plus `std::text` parsers |
+| Asynchronous file I/O (`await` on a read or write) | Not provided: files have no readiness to wait on | Run file work in a `spawn`ed task, or use sockets for overlap |
+| Stream-object form of stdout or stderr | `PrintWriter` wraps a `FileOutputStream` only | `print`, `println`, `eprint`, `eprintln` from the prelude |
+| `PrintWriter.printf` with arguments | Takes one format string; no argument list | Build the text first with `+` or `StringBuilder` |
+| Random access (seek, positioned reads) | Not provided in `std/io` | Read the bytes you need through a stream, or work on an in-memory copy |
 
 ## See also
 
-- [`std/io` reference](../stdlib/reference/io.md) — full API
-- [`std/io/path` reference](../stdlib/reference/io_path.md) — the `Path` class
-- [Error handling](../errors/error-handling.md) — `IOException` family
-- [Strings and text](./strings-text.md) — for parsing what you read
-- [Concept index](../language/concept-index.md) — every I/O concept cross-linked
+- [`std/io` reference](../stdlib/reference/io.md): full API
+- [`std/io/path` reference](../stdlib/reference/io_path.md): the `Path` class
+- [Error handling](../errors/error-handling.md): the `IOException` family
+- [Strings and text](./strings-text.md): parsing what you read
+- [Concept index](../language/concept-index.md): every I/O concept cross-linked
