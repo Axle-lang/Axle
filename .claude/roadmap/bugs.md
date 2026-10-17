@@ -213,61 +213,66 @@ fuite se mesure en RSS sur un gradient d'annulations, hors processus.
 
 ## Exceptions et déroulement
 
-### §226 — Le tampon `message` d'une exception attrapée n'est libéré par personne — et le fermer demande *deux* décisions 🟡
+### §226 — Le tampon `message` d'une exception attrapée n'est libéré par personne — et libérer l'objet ne suffit pas à fermer la fuite 🟡
 
-**Où** : `crates/4-runtime/axle_runtime/src/exception/free.rs` (`axle_exception_free`) ;
-`crates/4-runtime/axle_runtime/src/exception/payload.rs` (placeholder par thread) ;
-`crates/2-sema/axle_sema/src/hir_builder/synth_dtor/owned_string_fields.rs`
-(`owned_string_fields`, enum `Wrote`) ;
-`crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/dispatch.rs`
-(`emit_caught_exception_free`).
+**Où** : `crates/4-runtime/axle_runtime/src/exception/free.rs` (`free_exception`,
+`axle_exception_free`) ; `crates/4-runtime/axle_runtime/axle/lang.axle` (le
+constructeur de la racine `Exception`) ; `crates/2-sema/axle_sema/src/hir_analyses/memory/ffi_string_ownership/disqualify.rs`
+(l'arm d'allocation, qui retient tout argument d'un `new`) ;
+`crates/2-sema/axle_sema/src/hir_passes/memory/container_acquire.rs` (le modèle de
+l'acquisition par copie) ; `crates/2-sema/axle_hir_facts/src/ownership/retention.rs`
+(`resolve`, qui rend `None` pour `HirCallTarget::Constructor`).
 
 **Docs** : `.claude/docs/codegen/lowering/exceptions.md`, section « Runtime ABI symbols »
-(`symbol::EXCEPTION_FREE` : libère l'objet, ne touche à aucun champ).
+(`symbol::EXCEPTION_FREE` libère l'objet, aucun champ).
 
-**Repro** : `tests/samples/compile_pass/concurrency/async_frame_string_thrown_is_caught_whole.axle`
-avec `--alloc-stats` : une allocation, zéro libération.
+**Repro** : un `throw Bad("bad " + i, i)` ou un `throw Mine(t)` avec `t` une chaîne
+construite, attrapés dans une boucle de trois millions d'itérations : la mémoire
+résidente croît d'environ vingt octets par levée. Le même programme avec un message
+littéral reste plat. L'échantillon
+`compile_pass/concurrency/async_frame_string_thrown_is_caught_whole.axle` le montre
+avec `--alloc-stats` (une allocation, zéro libération).
 
-**Ce qui bloque** : deux bloqueurs, tous deux nécessaires.
+**Ce qui est établi** (par essai, pas par lecture) :
 
-1. *Sema : le fait n'existe pas pour cette classe.* Le seul store est `self.message = m`
-   sur un paramètre de constructeur emprunté ; `owned_string_fields` rend `Wrote::Borrowed`,
-   le champ n'est jamais confirmé possédé, et il n'y a ni destructeur synthétisé ni
-   ctor-inline. Couvrir la classe demande de traiter la `string` d'un constructeur
-   d'exception comme transférée (paramètre `own`, ou cas dédié). Ce n'est pas local : la
-   classe gagne un destructeur, le verdict `moved_out` de l'argument change, et les sites
-   `new E(x)` s'y ajoutent. C'est une décision sémantique. Le fait est recalculé deux fois
-   (`synth_dtor` et `drop_insertion/field_plan`) et n'est pas porté par le programme, donc
-   codegen ne peut pas le lire ; `owned_string_array_fields` est le modèle à persister.
+- *Un littéral ne fuit pas.* Son en-tête porte le bit statique, `axle_string_free`
+  l'ignore, et l'objet lui-même est libéré par `free_exception`.
+- *Libérer le `message` avec l'objet est sain à condition que l'objet en soit l'unique
+  propriétaire.* Le bit statique rend la libération uniforme, mais un
+  `self.message = m` copie le pointeur de l'appelant : libérer ce champ libérerait la
+  chaîne du frame qui la tient encore. Il faut donc que le constructeur prenne une
+  copie (`__string_clone`), à la racine `Exception` et dans tout constructeur écrit par
+  l'utilisateur qui stocke le champ (la forme de `container_acquire` s'y prête).
+- *Cette copie seule ne ferme rien.* Un essai complet (constructeur racine qui copie,
+  réécriture des stores utilisateur, `free_exception` qui libère le champ, tests
+  runtime verts, aucun double free) reste à environ vingt octets par levée sur les
+  formes `Bad(..)` et `Mine(t)` : le tampon d'origine, passé en
+  argument, reste retenu par l'analyse (`disqualify.rs` tient tout argument d'un
+  `new` pour stocké, et un `super(m)` est un `HirCallTarget::Constructor` que
+  `OwnershipFacts::resolve` ne résout pas, donc retenu). L'objet libère sa copie, et le
+  tampon d'origine fuit comme avant.
 
-2. *Runtime : les deux provenances ne s'accordent pas en codegen.* Une exception levée par
-   le programme possède son tampon ; une exception levée par le runtime pointe dans le
-   `MESSAGE_BUF` par thread, qui lui appartient. Le seul discriminant est « ce pointeur
-   est-il le placeholder par thread ? », test que seul le runtime sait faire. Une
-   libération émise depuis le stamp sema seul libérerait donc le `MESSAGE_BUF` de tout
-   `catch` sur un placeholder.
+**Ce qui bloque** : la fuite n'est fermée que par l'ensemble des trois, et le troisième
+est le seul qui n'existe pas. (1) L'exception possède sa copie. (2) Le runtime la libère
+avec l'objet. (3) L'analyse sait qu'un argument passé à un constructeur qui ne fait que
+le copier n'est plus retenu : `ctor_retains_arg` est déjà là mais il est indexé par
+classe et écrasé par le dernier constructeur déclaré (`retention.rs`, boucle de
+`build`), donc inutilisable pour décider d'une libération avec des constructeurs
+surchargés ; il faut le projeter par `FunctionId` (le constructeur résolu du site,
+`HirExpr::allocation_ctor_fid`) et résoudre l'appel `super(..)` vers le constructeur de
+la base quand celui-ci est unique. Rien de tout cela n'est local, et chaque pas va dans
+le sens anti-conservateur (une preuve fausse est une double libération).
 
-**Forme saine** : persister le fait sur le programme, et router la libération par une
-porte runtime (`axle_exception_free_owned_message(ptr, has_owned_message)`, qui garde le
-test de placeholder, libère le `message` puis l'objet, et ne fait rien sur le
-placeholder). Cela demande un symbole ABI neuf (CONV-005) : décision à prendre.
+**Garde** : `ALLOC_BALANCED` sur l'échantillon ci-dessus, aujourd'hui rouge ; un test
+de croissance sur la boucle de levées (littéral plat, dynamique plat) ; et, pour le
+pas (3), un test par forme de constructeur (direct, `super`, surchargé) qui garde la
+libération de l'argument.
 
-**Résidus, à dire dans la conception** : un `catch e : Base` qui reçoit un `Derived` dont
-le champ propre est possédé manque ce champ (la clé est la classe de la clause) ; une
-classe sans stamp ne libère rien. Ce sont des fuites, jamais des libérations fautives.
+**Sévérité** : 🟡 (fuite d'un tampon par levée dynamique attrapée, jamais une
+libération fautive).
 
-**Garde** : `ALLOC_BALANCED` sur le sample ci-dessus, pas ajoutable aujourd'hui (1/0, le
-marqueur rougirait) ; à ajouter avec la correction, le compte devant alors tomber juste.
-Une lecture à corriger au passage : la prose de
-`crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs` affirme qu'un échantillon
-« string » ne peut pas s'équilibrer, alors que la paire du pool de chaînes est dans la
-redirection.
-
-**Sévérité** : 🟡 (fuite à chaque levée attrapée, jamais une libération fautive).
-
-**Dépendances** : le fait « champ `string` possédé » est le même que celui qu'exige
-`§174` pour un résultat `string` ; aucune entrée ouverte ne le précède.
-
+**Dépendances** : le fait « paramètre de constructeur copié, non retenu » est le même
+que celui que `§174` exige pour un résultat `string`.
 ### §107 — Un `finally` retient ce que le `try` a reçu, même pour une classe qu'aucune clause n'accepte 🟢
 
 ```axle
