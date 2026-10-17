@@ -55,7 +55,8 @@ Implements the Red Hat / glibc `x86-64-v{1..4}` levels:
 
 The probe runs once, at startup. SSE2 is mandated by x86-64 itself, so
 `Baseline` is reached without probing. The V2 path requires
-`SSSE3 + SSE4.1 + SSE4.2 + POPCNT`; V3 additionally requires
+`SSSE3 + SSE4.1 + SSE4.2 + POPCNT` (SSE3 is not probed: every x86-64 CPU
+since Prescott has it, so the probe assumes it); V3 additionally requires
 `AVX + FMA + AVX2 + BMI1 + BMI2` with the OS saving YMM state; V4
 additionally requires the five AVX-512 bits above with the OS saving ZMM state.
 
@@ -332,6 +333,12 @@ same job, but:
   (`cpu_features::tests::detect_is_idempotent`).
 - Verify the `CpuLevel` ordering matches the published hierarchy
   (`Baseline < V2 < V3 < V4`).
+
+End to end, `tests/samples/compile_pass/simd/splat_fma_sum.axle` calls the
+`f64x4` FMA and `sum`, which reach the trampolines because `f64x4` is in
+`SIMD_DISPATCH_SHAPES`. The `fast_float_reduction` integration test
+accepts either the inline `llvm.vector.reduce.fadd` or the
+`__axle_simd_reduce_fadd_*` trampoline in the emitted IR.
 
 > **Unverified:** the CPU level of the CI runner is not stated here, so this page does not say which kernel path CI exercises.
 

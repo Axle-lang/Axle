@@ -34,14 +34,22 @@ Bare type-name constructor; not a method.
 
 Typed `<L x elem>` load at `&buf[i]`, aligned to the **element**.
 
+```text
+buf : elem[]   [ e0 ][ e1 ][ e2 ][ e3 ][ e4 ][ e5 ][ e6 ][ e7 ] ...
+                      ^ i
+Tx<L>.load(buf, i)  reads e_i .. e_(i+L-1) as one <L x elem>
+```
+
+The index is free, so the lanes can start at any element. The alignment
+claimed is the element's, not the vector's.
+
 - **Arity**: 2.
 - **Args**: `(buf : elem[] | elem[N], i : integer)`. `check_array_buf_arg` peels indexable types and checks the element type (E0716 on mismatch); `check_integer_index_arg` accepts any integer width (codegen widens to `i64` via `compute_index_gep`).
 - **Sema**: `vector_builtins/memory.rs::build_load`.
 - **Codegen**: `vector_builtins/memory.rs::lower_load`:
   1. `compute_index_gep` (the same helper scalar `buf[i]` uses) — handles static and dynamic arrays uniformly;
   2. `load <L x elem>, ptr %gep`;
-  3. `inst.set_alignment(elem_alignment(elem))` — sema pins `buf` to `elem[]` / `elem[N]` for the lane's own element type, and `i` is a free element index, so the address is `base + i·sizeof(elem)` and its guaranteed alignment is `gcd(align(base), sizeof(elem))` = the element alignment (every backing tier aligns the base to at least the element). Claiming the *vector*'s alignment would be unsound for an arbitrary `i`; claiming `1` is sound but false — it asserts the address may be odd, which a strict-align target has to legalise against. The number is `aggregates::array::layout::elem_alignment` — the element's **ABI alignment**, read off its LLVM type — the same one the array allocator stamped
-on the allocation, so the access can never claim more than the buffer promised.
+  3. `inst.set_alignment(elem_alignment(elem))` — sema pins `buf` to `elem[]` / `elem[N]` for the lane's own element type, and `i` is a free element index, so the address is `base + i·sizeof(elem)` and its guaranteed alignment is `gcd(align(base), sizeof(elem))` = the element alignment (every backing tier aligns the base to at least the element). Claiming the *vector*'s alignment would be unsound for an arbitrary `i`; claiming `1` is sound but false — it asserts the address may be odd, which a strict-align target has to legalise against. The number is `aggregates::array::layout::elem_alignment`: the element's **ABI alignment**, read off its LLVM type. It is the same one the array allocator stamped on the allocation, so the access can never claim more than the buffer promised.
 An `i8x16` load over the SwissTable's `i8[]` control bytes therefore still reads
 `align 1`, by the formula rather than a carve-out.
   4. `TbaaTree::attach_lane_access` — the element's `!tbaa`, the tag a scalar `buf[i]` states, when the call's `CallEffect::buffer_bytes` (stamped by `access_bytes`, as an index into `buf` would be) lets the bytes state a type; a buffer reached through a raw pointer takes none. A byte lane goes through the byte-buffer word door, the access being `align 1` and wider than a byte ([metadata](../../codegen/optimization/metadata.md)).
@@ -92,7 +100,14 @@ The type-name spelling of an instance op is rejected with **E0714** (`vector_op_
 ## See also
 
 - [`../vec-types.md`](../vec-types.md) — supported `(elem, lanes)` shapes
-- [`../cpu-dispatch.md`](../cpu-dispatch.md) — runtime trampoline for `Load`/`Store` on unsupported shapes
+- [`../cpu-dispatch.md`](../cpu-dispatch.md) — the runtime kernels cover `Fma` and the float reductions only; `Load`, `Store` and `StoreCompressed` are inline LLVM IR on every shape
+
+Samples: `tests/samples/compile_pass/simd/load_store_reduce.axle` (load and
+store end to end), `tests/samples/compile_pass/simd/movemask_and_compress.axle`
+(`storeCompressed`), `tests/samples/compile_fail/simd/store_compressed_mask_shape.axle`
+(the mask shape check) and `tests/samples/compile_fail/simd/vector_literal_lane_mismatch.axle`
+(E0717). The alignment of a lane access is pinned by the IR guard
+`crates/6-tools/axle_cli/tests/integration/vector_access_align_ir.rs`.
 
 ## Limits / Uncabled
 

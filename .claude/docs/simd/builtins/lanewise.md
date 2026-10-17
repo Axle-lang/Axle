@@ -72,7 +72,8 @@ nothing.
 
 - [`convert.md`](convert.md) — the widen / narrow / pack steps around these
 - [`arithmetic-and-reduction.md`](arithmetic-and-reduction.md) — `max()` /
-  `min()` / `sum()`, the **horizontal** reductions `laneMax` / `laneMin` are not
+  `min()` / `sum()`, the **horizontal** reductions. `laneMax` / `laneMin` are
+  lane-wise, not horizontal.
 
 ## Limits / Uncabled
 

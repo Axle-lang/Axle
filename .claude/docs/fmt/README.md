@@ -290,7 +290,7 @@ in `crates/6-tools/axle_fmt/tests/format_decls.rs`:
   the forward walk begins inside the prose and reads the rest of it as code,
   answering a keyword the banner happens to spell.
 
-The known gap in constructor preservation is listed under Limits / Uncabled.
+The known gap, zero-init `T[N]` array constructors, is listed under Limits / Uncabled.
 
 ## Drivers
 

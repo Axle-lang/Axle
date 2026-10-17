@@ -114,7 +114,7 @@ requires `lo` to be a non-negative literal; a runtime start keeps the loop
 **scalar**. A parameter or a local of unknown length is guarded like any
 other buffer — reading it as "already unchecked" is the premise that let
 `sum_n(a, 100)` over a four-element `a` read ninety-six elements past it
-(`arrays/loop_hoist_bound_traps.axle`).
+(`tests/samples/compile_pass/arrays/loop_hoist_bound_traps.axle`).
 
 ### Degenerate runtime span (`hi < lo`) stays iso-semantic
 
@@ -181,7 +181,7 @@ directive at the latch and turns it into `!llvm.loop.*` metadata.
 3. the vector main loop `auto_vectorize` emitted: the interleave boost
    `AUTOVEC_INTERLEAVE_FACTOR`, so several vector iterations run in flight;
 4. a strided scatter (`arr[i] = c; i = i + s;` with a non-constant stride,
-   `hir_analyses/loops/loop_unroll/strided.rs`): an unroll stamp, because LLVM's cost model
+   `loops/loop_unroll/strided.rs`): an unroll stamp, because LLVM's cost model
    misjudges that shape on x86-64;
 5. default.
 
@@ -233,6 +233,16 @@ Outside the rewrite, path 2 (`@vectorize` / `@unroll`) stamps `!llvm.loop.*`
 metadata and delegates: whether LLVM's loop vectoriser then fires is outside
 Axle's record. A `@vectorize(width: N)` the emitted target cannot satisfy is rejected at
 sema with **E0292** rather than silently downgraded.
+
+Samples and IR guards that hold these shapes:
+`tests/samples/compile_pass/simd/autovec_axpy_vs_manual_simd_agree.axle`
+(the rewritten AXPY against the hand-written SIMD form),
+`tests/samples/compile_pass/simd/vectorize_degenerate_runtime_range.axle`
+(the `hi < lo` span) and
+`tests/samples/compile_pass/arrays/loop_hoist_bound_traps.axle` (the bounds
+precheck). The IR guards `crates/6-tools/axle_cli/tests/integration/autovec_bounds_precheck_ir.rs`
+and `crates/6-tools/axle_cli/tests/integration/fast_float_reduction.rs` pin the
+emitted shape.
 
 ## See also
 

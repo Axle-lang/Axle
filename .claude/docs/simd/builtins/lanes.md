@@ -52,6 +52,13 @@ unchanged SSA value.
 - **Codegen**: `vector_builtins/insert.rs::lower_insert` —
   `insertelement <lanes x elem> %v, %x, %k`.
 
+```text
+v : f32x4        [ lane 0 ][ lane 1 ][ lane 2 ][ lane 3 ]
+
+v[2]              extractelement  ──►  f32            (lane 2, read only)
+v.withLane(2, x)  insertelement   ──►  new f32x4      (lane 2 replaced, v unchanged)
+```
+
 ## Dispatch
 
 Both lane operations route through the **instance receiver** form:
@@ -61,6 +68,10 @@ is rejected with **E0714** (`vector_op_needs_instance_receiver`).
 ## See also
 
 - [`../vec-types.md`](../vec-types.md) — supported `(elem, lanes)` shapes
+
+Samples: `tests/samples/compile_pass/simd/lane_extract.axle` and
+`tests/samples/compile_pass/simd/withlane_roundtrip.axle` (both spellings,
+end to end).
 
 ## Limits / Uncabled
 

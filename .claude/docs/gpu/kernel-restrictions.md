@@ -50,4 +50,5 @@ Each restriction is a `HirVisit` check walking the `@gpu` fn body, emitting `Sem
 | item | state | where it would plug in |
 |---|---|---|
 | Every restriction listed above | not built; no sema rule enforces any of them | a `HirVisit` check per restriction in sema, each with its own `SemanticError` |
-| Diagnostic codes for the restrictions | not allocated; the catalogue's free block is not yet reserved | the catalogue entry, minted when the implementation starts |
+| Diagnostic codes for the restrictions | not allocated; the catalogue's free block is not yet reserved (the generics and traits block is `E0601`–`E0610`) | the catalogue entry, minted when the implementation starts |
+| The recursion restriction | not enforced. The direct-call cycle set already exists for the inliner (`recursive_functions`, `hir_analyses/shared/call_graph.rs`) and could back the rule | a `@gpu` check in sema that reads that set |

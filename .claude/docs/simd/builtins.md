@@ -94,6 +94,18 @@ Shared validators live in `shape.rs`
 (`type_matches_scalar`, `check_array_buf_arg`, `check_integer_index_arg`,
 `check_shuffle_indices_arg`).
 
+```text
+ surface form                  sema entry                          HIR                              codegen
+ Tx<L>.splat(v), Tx<L>(…) ──►  try_vector_method / try_vector_construct ─────┐
+ v.sum(), a.fma(b, c) ─────►   dispatch_vec_instance ──► route (one match) ──┤
+ v[k] ─────────────────────►   build_lane_extract ───────────────────────────┤
+                                                                             ▼
+                                         make_vec_call ──► HirCallTarget::VectorBuiltin { shape, op }
+                                                                             │
+                                                                             ▼
+                                         vector_builtins::lower (one match arm per VectorOp)
+```
+
 Codegen's `vector_builtins/mod.rs::lower` mirrors the same split —
 one match arm per `VectorOp` calling into the matching file.
 
@@ -167,8 +179,7 @@ and fail-loud during testing.
 - LLVM intrinsic names go through `labels::ll_*_intrinsic` factories.
 - Runtime trampoline symbol names go through
   `axle_common::abi::symbol::{SIMD_INIT, simd_fma_symbol, simd_reduce_symbol}`.
-  the same rule rejects any hand-typed
-  `"__axle_simd_*"` string in compiler crates.
+  The same rule rejects any hand-typed `"__axle_simd_*"` string in compiler crates.
 - Lane scalar name (`"f32"`, `"i64"`, …) is always read from
   `VectorElem::name()` — never re-derived locally in either sema or
   codegen.

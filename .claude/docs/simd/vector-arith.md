@@ -6,11 +6,13 @@
 
 **How.** Sema checks the operand shapes, then the operator lowers the same way a scalar does, with a vector type.
 
-The binary and unary operators between `Vec<elem, lanes>` operands lower as
-lane-wise `<lanes x elem>` instructions. Neither family has an HIR opcode of its
-own: a vector `a + b` is an `ArithBinary`, a vector `a >> b` a `BitBinary`, a
-vector `~a` a `Unary`, each typed `Vec`, and each lowers through the scalar
-operator's lowerer, which routes a `HirType::Vec` result to its vector branch.
+The binary operators between `Vec<elem, lanes>` operands, and `~` on an
+integer-lane vector, lower as lane-wise `<lanes x elem>` instructions. Neither
+family has an HIR opcode of its own: a vector `a + b` is an `ArithBinary`, a
+vector `a >> b` a `BitBinary`, a vector `~a` a `Unary`, each typed `Vec`, and
+each lowers through the scalar operator's lowerer, which routes a
+`HirType::Vec` result to its vector branch. Unary `-` on a vector is not wired;
+see [`## Limits / Uncabled`](#limits--uncabled) below.
 
 ## Arithmetic — `+ - * / %`
 
@@ -93,7 +95,7 @@ vector.
 **The scalar count is the one broadcast the surface allows**, because a uniform
 count is what almost every shift is. Sema materialises it: the literal first
 adopts the lane type (`u32x16 >> 3` means the `u32` 3), then
-`vector_builtins::splat_lane_scalar` wraps it in a
+`broadcast_count` (`expr/binary/bit_vector.rs`) wraps it in a
 `VectorBuiltin { shape: lhs, op: Splat }` built by the same `make_vec_call` the
 `Tx<L>.splat(v)` spelling reaches. Codegen therefore never meets a scalar beside
 a vector and never chooses how to widen one. A non-literal count must already be
@@ -160,7 +162,7 @@ let sum  : f64x4 = a + b;          // fadd <4 x double>
 let quot : f64x4 = a / b;          // fdiv, lane-wise divisor guard
 let rem  : f64x4 = a % b;          // frem (IEEE remainder per lane)
 
-let v : u32x8 = u32x8.splat(4000000000);
+let mut v : u32x8 = u32x8.splat(4000000000);
 let hi : u32x8 = v >> 28;          // lshr <8 x i32>, count broadcast by sema
 let m  : u32x8 = (v & hi) ^ ~v;    // and / xor / xor-with-all-ones
 v >>= 1;                           // compound, same rule and same lshr
@@ -170,3 +172,9 @@ v >>= 1;                           // compound, same rule and same lshr
 
 - [`builtins.md`](builtins.md) — every method-form op
 - [`vec-types.md`](vec-types.md) — what counts as a matching shape
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| Unary `-v` on a `Vec` | not wired: sema's negation check takes only a numeric operand (`is_numeric`, which a `Vec` fails), and `ops::lower_neg` has no vector branch | a `Vec` arm in the unary check under `hir_builder/expr/coerce/unary.rs`, and a vector branch in `lower_neg` (`hir_codegen/ops/mod.rs`), carrying the float fast-math stamp `arith_vector` uses |

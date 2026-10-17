@@ -2,7 +2,7 @@
 
 **What.** The fused multiply-add `Fma` and the horizontal reductions `Sum`, `Max` and `Min`.
 
-**Why.** Float kernels rely on the fused form, and reductions collapse a vector to one lane. Each has a runtime-kernel path for the four wired shapes and an LLVM intrinsic path for the rest.
+**Why.** Float kernels rely on the fused form, and reductions collapse a vector to one lane. `Fma` takes a runtime-kernel path on the four wired shapes and an LLVM intrinsic path elsewhere. The reductions take the runtime path only on float lanes of those shapes; integer lanes always use the intrinsic.
 
 **How.** Sema checks the operand shape. Codegen picks the runtime kernel when the shape has one, and the intrinsic otherwise.
 
@@ -24,6 +24,15 @@ Fused multiply-add — float lanes only.
 
 The four runtime-kernel shapes are exactly `f32x4`, `f32x8`,
 `f64x2`, `f64x4` — codified in `vector_builtins/mod.rs::has_runtime_kernel`.
+
+```text
+a.fma(b, c)  ──► build_fma (float lanes, else E0718)
+                    │
+                    ▼
+            has_runtime_kernel(shape)?
+              yes ─► spill a, b, c ─► call __axle_simd_fma_<elem>x<lanes> ─► reload out
+              no  ─► call llvm.fma.v<lanes>f<bits>
+```
 
 ## Reduction operations — `Sum`, `Max`, `Min`
 
@@ -58,6 +67,12 @@ All four operations follow the **instance receiver** path: `a.fma(b, c)`, `v.sum
 ## See also
 
 - [`../cpu-dispatch.md`](../cpu-dispatch.md) — runtime kernel symbols and CPU dispatch mechanism
+
+Samples: `tests/samples/compile_pass/simd/splat_fma_sum.axle` (`f64x4` FMA and
+`sum`, which reach the runtime trampolines) and
+`tests/samples/compile_pass/simd/instance_reduce.axle` (the instance-form
+reductions). The float `sum` IR shape is pinned by
+`crates/6-tools/axle_cli/tests/integration/fast_float_reduction.rs`.
 
 ## Limits / Uncabled
 

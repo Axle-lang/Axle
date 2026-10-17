@@ -75,7 +75,7 @@ result holds the low bits of lane 0 of the source.
 ## Fixtures
 
 - `tests/samples/compile_pass/simd/lane_conversions.axle` — every rule above,
-  lane by lane, at `-O0` and `-O3`.
+  lane by lane.
 - `tests/samples/compile_fail/simd/{convert_lane_count_mismatch,
   saturate_not_narrowing, reinterpret_width_mismatch, convert_float_lanes,
   convert_on_a_value}.axle`.

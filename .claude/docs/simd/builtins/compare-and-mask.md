@@ -19,7 +19,7 @@ emits the matching `sext`, so the two crates agree.
 - **Args**: each `Vec<elem, lanes>`.
 - **Sema**: `vector_builtins/instance.rs::build_compare`.
 - **Result**: integer-mask `Vec<int_elem, lanes>` (= `shape.integer_mask().vec()`). For float-lane operands, the result is the bit-equivalent integer vector (`f32xN` → `i32xN`, `f64xN` → `i64xN`); integer shapes result in themselves.
-- **Codegen**: `vector_builtins/cmp.rs::lower_eq`:
+- **Codegen**: `vector_builtins/cmp.rs::lower_compare`:
   - Float lanes: `fcmp oeq` (**O**rdered — both operands non-NaN) → `<Nxi1>`.
   - Integer lanes: `icmp eq` → `<Nxi1>`.
   - Both followed by `sext <Nxi1>` to the **integer-mask** lane width
@@ -32,6 +32,13 @@ emits the matching `sext`, so the two crates agree.
 The `-1 / 0` integer-mask design is deliberate: it feeds directly into
 `Movemask` without an intermediate bitcast. When the consumer *is* a
 `Movemask`, the two operations fuse into `EqMovemask` (see below).
+
+```text
+a.lt(b) ──► icmp / fcmp ──► <lanes x i1> ──► sext ──► integer mask (-1 / 0 per lane)
+                                                           ├──► select(mask, a, b)   lane blend
+                                                           └──► movemask()          mask word
+a.eq(b).movemask() ──► EqMovemask: icmp eq, pack directly (no sext, no widen)
+```
 
 ## `Lt` / `Gt` — `a.lt(b)` / `a.gt(b)`
 
@@ -62,9 +69,9 @@ the relation holds and `0` elsewhere, so the result feeds `select` and
   - Labels `LL_VEC_LT` / `LL_VEC_GT`.
 - **No fused form.** The `EqMovemask` peephole matches `Eq` only; an ordered
   compare under `movemask` keeps the two-node form.
-- **HIR**: `VectorOp::{Lt, Gt}` are the last two variants, after `Insert`.
-  bincode writes a variant index, and appending moves no index a serialised
-  stdlib blob already holds.
+- **HIR**: `VectorOp::{Lt, Gt}` are declared after `Insert`. The enum is
+  serialised positionally (bincode writes a variant index), so its declaration
+  order is part of the serialised format.
 
 Fixtures: `tests/samples/compile_pass/simd/vector_ordered_compare_vs_scalar_agree.axle`
 (every lane against the scalar `<` / `>` on signed, unsigned and NaN lanes,

@@ -22,7 +22,7 @@ axle_gpu_memcpy_h2d / d2h / d2d
 
 ## Handle table
 
-Mirrors the task-handle design: a per-thread task registry (`task_table::TaskTable`) in a `const`-built thread-local `LazySlot`, keyed by the ids `handle_bind::mint_handle` draws from one process-wide sequence. A lazy gate, if one is ever needed, is the runtime's own `sync::PublishOnce` and never a `OnceLock` (see [`../runtime/modules/concurrency.md`](../runtime/modules/concurrency.md)).
+Mirrors the task-handle design: a per-thread task registry (`task_table::TaskTable`, under `concurrency/`) in a thread-local `LazySlot`, keyed by the ids `handle_bind::mint_handle` draws from one process-wide sequence (`concurrency/task/handle_bind.rs`). A lazy gate, if one is ever needed, is the runtime's own `sync::PublishOnce` and never a `OnceLock` (see [`../runtime/modules/concurrency.md`](../runtime/modules/concurrency.md)).
 
 Reuse is intentional: the awaiter contract is identical (`await t` does not distinguish which backing minted the `Future<T>` — the runtime reads the handle's `TaskEntry` kind).
 

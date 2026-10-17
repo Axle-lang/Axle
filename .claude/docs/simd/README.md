@@ -40,7 +40,7 @@ under `docs/src/vectorisation/simd.md` + `docs/src/vectorisation/simd-cpu-dispat
 | Vector arithmetic | `+` / `-` / `*` / `/` / `%` on matching `(elem, lanes)` shapes (no broadcasting, no cross-shape arith) — lowers through `ops::arith_vector`, which reads the lane's stamped `ScalarSignedness` and reaches the same kernel opcode doors the scalar path does; `/` and `%` carry the lane-wise divisor guard | Shipped |
 | Vector bitwise and shifts | `&` / `\|` / `^` / `~` / `<<` / `>>` / `>>>` on integer-lane shapes, same shape rule as arithmetic; a shift count may be a scalar of the lane type, broadcast into a `Splat` by sema — lowers through `ops::bit_vector`, `>>` reading the stamped `ScalarSignedness` (`ashr` / `lshr`); compound `&=` … `>>=` share both | Shipped |
 | Cross-platform CPU dispatch | `__axle_simd_init` probes the host at startup, installs the best variant per shape into `AtomicPtr<()>` slots; every call from generated IR is one `Acquire` load + indirect call | Shipped |
-| Wired runtime kernels | FMA + `sum` / `max` / `min` for `f32x4`, `f32x8`, `f64x2`, `f64x4` (V3 = AVX2+FMA path) | Shipped |
+| Wired runtime kernels | FMA and `sum` / `max` / `min` for `f32x4`, `f32x8`, `f64x2`, `f64x4`; the V3 (AVX2+FMA) variant covers `sum`, while `max` / `min` always use the baseline kernel | Shipped |
 | Loop hint stamping (LLVM-delegated auto-vec) | `@vectorize` / `@unroll` annotations + `hir_analyses::loops::loop_unroll` heuristic detectors → `!llvm.loop.*` metadata; LLVM performs the vectorisation | Shipped |
 | Sema-side scalar-loop → SIMD rewrite | `hir_passes::loops::auto_vectorize` rewrites affine same-index element-wise loops → vector main loop + scalar tail | Partial |
 

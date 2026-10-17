@@ -21,7 +21,7 @@ Same model as `nvcc --fatbin` and rustc for experimental GPU backends.
 
 ## Target backends
 
-- **PTX** — NVIDIA, via `llc` with NVPTX backend (LLVM 21 built-in). **Phase 1**.
+- **PTX** — NVIDIA, through an NVPTX target machine built by the kernel's `build_machine` path. The repository's binary path never shells out to `llc`, so the device path would use the same in-process door. **Phase 1**.
 - **SPIR-V** — Vulkan / OpenCL, via SPIR-V LLVM target.
 - **AMDGPU** — AMD ROCm, via AMDGPU LLVM target.
 
@@ -33,7 +33,7 @@ Phase 1 ships PTX only. Others easier once the cross-compile harness exists, but
 
 Two LLVM modules per program:
 - **Host module** — as an ordinary build does, plus a section per kernel embedding the blob
-- **Device module per `@gpu` fn** — compiled with NVPTX / SPIR-V / AMDGPU triple, run through `llc` to produce the blob
+- **Device module per `@gpu` fn** — compiled with an NVPTX / SPIR-V / AMDGPU triple, emitted through that target's machine to produce the blob
 
 The codegen split is the biggest piece of work. The `EmitState` carrier split ([`../codegen/pipeline/state-carriers.md`](../codegen/pipeline/state-carriers.md)) makes this less painful.
 

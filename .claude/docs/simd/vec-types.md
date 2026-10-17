@@ -23,6 +23,19 @@ identity, signedness included: `u8x16` holds `elem = U8` and `i8x16` holds
 `HirType::scalar_signedness` — the same producer every scalar op reads, which
 answers a `Vec` by its lane.
 
+A lane is one scalar in a fixed run of bits. `f32x8` is eight 32-bit lanes,
+256 bits in all, laid out in memory order:
+
+```text
+f32x8 : 8 lanes x 32 bits = 256 bits
+
+ +--------+--------+--------+--------+--------+--------+--------+--------+
+ | lane 0 | lane 1 | lane 2 | lane 3 | lane 4 | lane 5 | lane 6 | lane 7 |
+ |  f32   |  f32   |  f32   |  f32   |  f32   |  f32   |  f32   |  f32   |
+ +--------+--------+--------+--------+--------+--------+--------+--------+
+ ^ base                                                                ^ base + 32 bytes
+```
+
 Signedness lives in `elem` and nowhere else. A separate `signed: bool` beside
 a bit-type `elem` would put one fact in two places, and two values could then
 compare unequal while rendering identically. `parse_simd_vec_name` and the
@@ -34,7 +47,22 @@ A lane argument is checked against the lane's exact type: `u32x4(…)` takes
 [E0037](../errors/codes/types-and-members.md) makes on scalars — a lossy
 projection from lane type to bit type is what would wave it through.
 A bare integer literal in lane position adopts the lane type when it fits, so
-`u32x4(1, 2, 3, 4)` needs no casts.
+`u32x4(1, 2, 3, 4)` needs no casts. A lane computed in an `i32` must be
+cast first:
+
+```axle
+fn main() : i32 {
+    let lanes : u32x4 = u32x4(1, 2, 3, 4);     // literals adopt the lane type
+    let ones : u32 = -1 as u32;                // the all-ones bit pattern, written down
+    let mixed : u32x4 = u32x4(ones, 1, 1, 1);
+    return 0;
+}
+```
+
+Samples: `tests/samples/compile_pass/simd/unsigned_lanes.axle` (the unsigned
+lane ops), `tests/samples/compile_fail/simd/vector_literal_lane_mismatch.axle`
+(E0717 on a short literal list) and
+`tests/samples/compile_fail/simd/f32x8_is_a_reserved_name.axle` (E0003).
 
 The numeric-elem restriction is enforced by
 [`parse_simd_vec_name`](#parser-rule) at the type-resolution boundary
@@ -128,13 +156,13 @@ the host lacks AVX).
 ## Codegen — `<lanes x elem>` materialisation
 
 Codegen never builds vector LLVM types ad-hoc. Every site goes
-through `HirTypeMapper::map(&HirType::Vec)`, which asks the kernel's
-`Types::vector(element, lanes)` — a door that answers `None` for an
-aggregate element, because LLVM has no vector of one. The
-`vector_builtins::vec_llvm_ty` helper is the single entry point used
-by every per-op lowering. It routes through the mapper and returns the
-internal error `VECTOR_BUILTIN_BAD_LANE_TYPE` if the mapped type is
-somehow not a vector type.
+through `HirTypeMapper::map(&HirType::Vec)`. Its `vector_type` maps the
+lane element first and refuses anything that is not an integer or a float
+with the internal error `vec_non_scalar_elem`. The kernel's
+`Types::vector(element, lanes)` then answers `None` for an aggregate, which
+LLVM has no vector of. The `vector_builtins::vec_llvm_ty` helper routes
+through the mapper for the lowerers that use it, and turns a non-vector
+result into the internal error `VECTOR_BUILTIN_BAD_LANE_TYPE`.
 
 ## Pretty-printing
 
@@ -145,7 +173,9 @@ somehow not a vector type.
 
 ## Errors
 
-The vector type itself does not mint dedicated diagnostics; type
+A lane type that is not a numeric primitive is refused at type resolution
+with **E0001** (`SemanticError::simd_lane_not_numeric`), so no later pass sees
+one. A user `fn` named like a lane constructor is refused with **E0003**. Type
 mismatches on operands surface through **E0001** (the generic shape
 mismatch family — e.g. `arithmetic_non_numeric` for cross-shape
 arith, `vector_bitwise_shape_mismatch` for cross-shape `&` or a shift). Method-dispatch failures route through the **E0714-E0718**

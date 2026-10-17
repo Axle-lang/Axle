@@ -11,8 +11,9 @@
 > restrictions. This folder records intent
 > for a future implementation phase — not a contract.
 >
-> The one `gpu` string in `crates/` is a port feature name in a test fixture
-> (`crates/0-base/axle_common/src/target.rs`), not GPU compute.
+> The `gpu` strings in `crates/` are not GPU compute. They are a port feature
+> name in a test of `crates/0-base/axle_common/src/target.rs`, and doc examples
+> and walker fixtures that spell `@GPU` in `crates/0-base/axle_ast/`.
 
 ## Intent
 

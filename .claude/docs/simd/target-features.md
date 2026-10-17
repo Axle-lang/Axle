@@ -66,10 +66,8 @@ functions. The value gates the `vectorize_width_unsupported` rejection
 (`axle_sema::error::msg::simd`, **E0292**) and feeds `auto_vectorize`.
 
 `None` falls back to `SimdCapabilities::baseline()`. The LSP and the tests use
-that fallback.
-
-> **Unverified:** that the LSP analysis options leave `simd_capabilities` as
-> `None`. `axle_lsp::analysis::options_for` was not read for this page.
+that fallback: the editor preset `AnalyzeOptions::for_lsp` does not set the
+field, so it stays at `None`.
 
 ## Cross-compile
 
