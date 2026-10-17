@@ -119,6 +119,12 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
 
         HirExprKind::Cast(c) => {
             let v = eval(ctx, env, &mut c.expr, stamp);
+            // An integer proven `>= 1` converts to a float of magnitude `>= 1`,
+            // never `±0.0`: the interval is what `float_divisor` reads to drop
+            // the zero test of a division by `n as f64`.
+            if stamp && c.kind == CastKind::IntToFloat && v.is_positive() {
+                ctx.mark_nonneg(c.expr.id, v);
+            }
             match c.kind {
                 // A widening keeps the integer value exactly.
                 CastKind::IntWidening => v,

@@ -30,7 +30,7 @@
 //! fact kept wrongly drops a trap on a zero divisor, which is why each rule above
 //! errs towards forgetting.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_hir::query::control_flow;
@@ -40,6 +40,8 @@ use axle_hir::{
     HirIfStmt, HirLogicBinary, HirNodeId, HirStmt, HirStmtKind, HirTryCatchStmt, HirType,
     HirVariableDecl, HirWhileStmt, LogicOp,
 };
+
+use axle_sema_kernel::interval::Interval;
 
 use super::condition;
 use super::known::{KnownValues, Slot};
@@ -52,16 +54,23 @@ mod dispatch;
 pub(super) struct FlowWalk<'a> {
     known: KnownValues,
     aliased: &'a HashSet<Slot>,
+    /// What `range` proved about the operand of an integer-to-float cast.
+    ranges: &'a HashMap<HirNodeId, Interval>,
     proven: &'a mut HashSet<HirNodeId>,
 }
 
 impl<'a> FlowWalk<'a> {
     /// A walk that starts knowing nothing, records proven divisions into
     /// `proven` and never lets a binding in `aliased` hold a fact.
-    pub(super) fn new(aliased: &'a HashSet<Slot>, proven: &'a mut HashSet<HirNodeId>) -> Self {
+    pub(super) fn new(
+        aliased: &'a HashSet<Slot>,
+        ranges: &'a HashMap<HirNodeId, Interval>,
+        proven: &'a mut HashSet<HirNodeId>,
+    ) -> Self {
         Self {
             known: KnownValues::default(),
             aliased,
+            ranges,
             proven,
         }
     }
@@ -94,7 +103,7 @@ impl<'a> FlowWalk<'a> {
     /// followed.
     fn store(&mut self, slot: Slot, value: Option<&HirExpr>, slot_ty: &HirType) {
         let stored = value.filter(|v| v.ty == *slot_ty);
-        let nonzero = stored.is_some_and(|v| proof::nonzero(v, &self.known));
+        let nonzero = stored.is_some_and(|v| proof::nonzero(v, &self.known, self.ranges));
         let sign = stored.and_then(|v| proof::const_sign(v, &self.known));
         self.known.kill(slot);
         if self.aliased.contains(&slot) {
@@ -120,7 +129,7 @@ impl<'a> FlowWalk<'a> {
     /// divisor to zero, so that pair is refused.
     fn divisor_is_proven(&self, result: &HirExpr, divisor: &HirExpr) -> bool {
         let narrowed = result.ty == HirType::F32 && divisor.ty == HirType::F64;
-        !narrowed && proof::nonzero(divisor, &self.known)
+        !narrowed && proof::nonzero(divisor, &self.known, self.ranges)
     }
 
     fn branch(&mut self, branch: &HirIfStmt) {

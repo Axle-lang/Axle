@@ -103,7 +103,7 @@ residual path for the literal `idiv` sites that survive that rewrite. Like
 A float division by zero is an error rather than `±Inf`, so codegen guards it
 with `fcmp oeq divisor, 0.0` and a panic edge — a branch that blocks hoisting and
 vectorising the division. `hir_analyses::float_divisor` (`requires =
-["div_guard"]`, scheduled after `positive_range`) stamps the node's plan when the
+["div_guard", "range"]`, scheduled after `positive_range`) stamps the node's plan when the
 divisor is proven not `±0.0` where it is evaluated. A `NaN` divisor passes the
 guard (`x / NaN` is not a zero-divide), so a proof only has to exclude the two
 zeros.
@@ -111,7 +111,7 @@ zeros.
 | Rule | Proves the divisor non-zero when |
 |---|---|
 | Literal | it is non-zero in the division's own type (an `f32` literal that flushes to `0` is refused) |
-| Conversion | it is an integer-to-float cast, a widening or a checked narrowing of a non-zero operand (magnitude `≥ 1` never rounds to zero), or a negation of one |
+| Conversion | it is an integer-to-float cast, a widening or a checked narrowing of a non-zero operand (magnitude `≥ 1` never rounds to zero), or a negation of one. An integer-to-float cast also qualifies when `range` proved its operand `≥ 1` (`(k & 255) + 1`), read from `nonneg_values` |
 | Dominating test | a comparison against a constant excludes zero — `if (d > c)`, `d >= c` with `c > 0`, `d != 0.0`, `if (d == 0.0) { return; }` — and the binding is not written in between |
 | Sum | a strictly positive term plus a non-negative one (`x * x + 1.0`) |
 
@@ -138,7 +138,8 @@ read by `crates/6-tools/axle_cli/tests/integration/float_div_guard_ir.rs`, plus 
 paired with a keep-the-guard neighbour. Seven `float_divisor_<shape>_keeps_guard.axle`
 samples (`do`/`while` body, `for` update, `catch` handler, `defer` body, `match` arm,
 ternary arm, narrowing cast) each divide by a value that an earlier proof does
-not cover: the IR test holds that the compare stays, and the sample's `EXPECTED_EXIT: 1`
+not cover, and `float_divisor_masked_cast_proven.axle` against
+`float_divisor_unbounded_cast_keeps_guard.axle` holds the range-bounded cast; the IR test holds that the compare stays, and the sample's `EXPECTED_EXIT: 1`
 holds that the program traps. The pass entry is `run` in `float_divisor/mod.rs`.
 
 ---

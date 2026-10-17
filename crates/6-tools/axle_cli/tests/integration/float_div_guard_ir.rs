@@ -9,6 +9,10 @@
 //!     comparison, an integer converted after a positivity test, a positive sum.
 //!   * `float_divisor_unproven_keeps_guard.axle` — a difference of two floats,
 //!     non-zero at run time but not provably so.
+//!   * `float_divisor_masked_cast_proven.axle` — `a / (((n & 255) + 1) as f64)`,
+//!     non-zero because `range` bounds the integer operand to `[1, 256]`, with
+//!     `float_divisor_unbounded_cast_keeps_guard.axle` (`(n + 1) as f64`) as its
+//!     control.
 //!
 //!   * `float_divisor_<shape>_keeps_guard.axle` — one sample per control shape in
 //!     which a proof made earlier does not hold where the division runs: a
@@ -29,6 +33,10 @@ use super::support::ir_at;
 const PROVEN: &str = "tests/samples/compile_pass/optimize/float_divisor_proven_nonzero.axle";
 const UNPROVEN: &str =
     "tests/samples/compile_pass/optimize/float_divisor_unproven_keeps_guard.axle";
+const MASKED_CAST: &str =
+    "tests/samples/compile_pass/optimize/float_divisor_masked_cast_proven.axle";
+const UNBOUNDED_CAST: &str =
+    "tests/samples/compile_pass/optimize/float_divisor_unbounded_cast_keeps_guard.axle";
 
 /// Samples whose divisor is non-zero only where an earlier proof was made, with
 /// the shape that carries the division away from that proof.
@@ -100,5 +108,26 @@ fn test_float_division_by_an_unproven_divisor_keeps_its_guard() {
         unproven > 0,
         "a divisor no rule proves must keep its zero compare — without this half the \
          proven assertion would also pass on a pass that never emitted a guard"
+    );
+}
+
+#[test]
+fn test_float_division_by_a_cast_of_a_range_bounded_integer_drops_its_guard() {
+    let proven = zero_divisor_guards(MASKED_CAST);
+    assert_eq!(
+        proven, 0,
+        "an integer `range` bounds to [1, 256] converts to a float that is never zero, so \
+         its division must not keep the zero compare: {proven} left"
+    );
+}
+
+#[test]
+fn test_float_division_by_a_cast_of_an_unbounded_integer_keeps_its_guard() {
+    let unbounded = zero_divisor_guards(UNBOUNDED_CAST);
+    assert!(
+        unbounded > 0,
+        "`n + 1` can be zero, so no range makes its float conversion non-zero and the \
+         division must keep its compare — without this half the proven assertion would \
+         also pass on a pass that removed every guard"
     );
 }

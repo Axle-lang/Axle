@@ -57,12 +57,13 @@ not serialised). Unlike a plain
 sign flag, the map carries the **full proven interval** — a masked index
 (`i & 1023`) or a `for`-of induction variable proves a tight finite `hi`,
 not just `lo >= 0`. On the stamping pass, `eval` inserts a node-id at
-exactly the two positions codegen reads:
+the two positions codegen reads and at the one position `float_divisor` reads:
 
 | Recorded at | When | Codegen reads it in | Effect |
 |---|---|---|---|
 | a `Call` **argument** | its interval is `>= 0` and its type is integer; the interval is stamped clamped to the argument type's window (`ProvenRange::clamped_to`), so `[0, 300]` for a `u8` is `[0, 255]` and the kernel never meets a bound its width cannot hold | `expr/args.rs` | emits `assume(arg >= lo)`, plus `assume(arg <= hi)` when `hi` is finite (not `POS_INF`), compared in the argument type's own signedness and width through `FnBuilder::assume_int_in_range` — a `u8` proven `[0, 255]` states nothing, since that is the type |
 | a `Div`/`Mod` **operand** | *both* operands' intervals are `>= 0` | `ops/arith.rs` | picks `udiv`/`urem` over `sdiv`/`srem`. The recorded **bounds** are read too, one pass later: `positive_range` consults the divisor entry's interval and drops the signed div/mod UB guard when it proves `>= 1` |
+| the operand of an integer-to-float **cast** | its interval is `>= 1` | `float_divisor` (sema, not codegen) | proves `a / (n as f64)` non-zero without a dominating comparison, so the float zero-divisor compare and its panic edge are dropped |
 
 The `assume` is the load-bearing one for a dynamic accessor. Once LLVM
 inlines a body like `ArrayList.get` (which returns `T | null` and guards

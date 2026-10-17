@@ -163,7 +163,7 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         optional(analysis!(
             "float_divisor",
             float_divisor::run,
-            requires = &["div_guard"]
+            requires = &["div_guard", "range"]
         )),
         // Magic-multiply for a loop-invariant divisor; a profitability gate only.
         optional(analysis!(

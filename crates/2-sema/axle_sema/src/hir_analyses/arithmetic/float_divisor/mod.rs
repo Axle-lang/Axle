@@ -13,7 +13,8 @@
 //!
 //! - a literal that is non-zero in the division's own type;
 //! - an integer converted to float whose operand is non-zero (an integer of
-//!   magnitude one or more is exactly representable, so it never rounds to zero);
+//!   magnitude one or more is exactly representable, so it never rounds to zero),
+//!   including an operand `range` proved `>= 1` (`(k & 255) + 1`);
 //! - a binding a dominating comparison excludes zero from — `if (d > c)`,
 //!   `d >= c` with `c > 0`, `d != 0.0`, the early-exit `if (d == 0.0) { return; }`
 //!   — and which is not written between the test and the division;
@@ -60,7 +61,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     let mut proven = HashSet::new();
     for function in program.iter_user_functions() {
         let aliased = writes::aliased_in(&function.body);
-        FlowWalk::new(&aliased, &mut proven).visit_block(&function.body);
+        FlowWalk::new(&aliased, &program.nonneg_values, &mut proven).visit_block(&function.body);
     }
     div_facts::refine(program, &proven, GuardHalf::ProvenPositive);
 }

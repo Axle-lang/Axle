@@ -372,7 +372,7 @@ src/
       tuple.rs                                46
       types.rs                               421
       unsupported.rs                         145
-  hir_analyses/                            39472  (257 fichiers)
+  hir_analyses/                            39500  (257 fichiers)
     mod.rs                                   128
     schedule.rs                              361
     schedule_bounds.rs                        98
@@ -383,7 +383,7 @@ src/
       mod.rs                                   8
       param_abi_attrs.rs                     373
       param_ref_attrs.rs                     486
-    arithmetic/                             2992  (22 fichiers)
+    arithmetic/                             3013  (22 fichiers)
       div_guard.rs                           111
       loop_invariant_divisor.rs              239
       mod.rs                                  17
@@ -396,12 +396,12 @@ src/
         tested.rs                            199
         tests.rs                             441  [test]
         verdict.rs                           344
-      float_divisor/                        1062  (8 fichiers)
+      float_divisor/                        1083  (8 fichiers)
         condition.rs                         139
-        flow.rs                              302
+        flow.rs                              311
         known.rs                             116
-        mod.rs                                66
-        proof.rs                             166
+        mod.rs                                67
+        proof.rs                             177
         tests.rs                             509  [test]
         writes.rs                            110
         flow/                                163  (1 fichiers)
@@ -410,7 +410,7 @@ src/
         mod.rs                                67
         nonneg.rs                            104
         stamp.rs                              89
-    bounds/                                17127  (105 fichiers)
+    bounds/                                17134  (105 fichiers)
       bounds_dom.rs                          315
       mod.rs                                  18
       accessor_coalesce/                     415  (3 fichiers)
@@ -426,12 +426,12 @@ src/
         spine.rs                             117
         scan/                                  0  (1 fichiers)
           tests.rs                           175  [test]
-      range/                                2586  (17 fichiers)
+      range/                                2593  (17 fichiers)
         carry.rs                             173
         collect.rs                           146
-        ctx.rs                               178
+        ctx.rs                               179
         env.rs                               123
-        eval.rs                              413
+        eval.rs                              419
         eval_pure.rs                          66
         interp.rs                            406
         jumps.rs                             109

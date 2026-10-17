@@ -8,8 +8,11 @@
 //! flush a tiny value, so neither is claimed.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 
-use axle_hir::{ArithOp, CastKind, HirExpr, HirExprKind, HirType, UnaryOp};
+use axle_hir::{ArithOp, CastKind, HirExpr, HirExprKind, HirNodeId, HirType, UnaryOp};
+
+use axle_sema_kernel::interval::Interval;
 
 use super::known::{ConstSign, KnownValues, Slot};
 
@@ -71,7 +74,11 @@ fn keeps_nonzero(kind: CastKind) -> bool {
 
 /// Whether `expr` provably evaluates to something other than zero (`±0.0` for a
 /// float).
-pub(super) fn nonzero(expr: &HirExpr, known: &KnownValues) -> bool {
+pub(super) fn nonzero(
+    expr: &HirExpr,
+    known: &KnownValues,
+    ranges: &HashMap<HirNodeId, Interval>,
+) -> bool {
     if let Some(slot) = Slot::of_expr(expr) {
         return known.is_nonzero(slot);
     }
@@ -79,10 +86,14 @@ pub(super) fn nonzero(expr: &HirExpr, known: &KnownValues) -> bool {
         return sign != ConstSign::Zero;
     }
     if let HirExprKind::Cast(cast) = &expr.kind {
-        return keeps_nonzero(cast.kind) && nonzero(&cast.expr, known);
+        return keeps_nonzero(cast.kind)
+            && (nonzero(&cast.expr, known, ranges)
+                || ranges
+                    .get(&cast.expr.id)
+                    .is_some_and(|interval| interval.is_positive()));
     }
     if let HirExprKind::Unary(unary) = &expr.kind {
-        return unary.op == UnaryOp::Neg && nonzero(&unary.operand, known);
+        return unary.op == UnaryOp::Neg && nonzero(&unary.operand, known, ranges);
     }
     if let HirExprKind::ArithBinary(_) = &expr.kind {
         return expr.ty.is_float() && strictly_positive(expr, known);
