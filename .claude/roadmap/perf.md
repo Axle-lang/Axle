@@ -19,6 +19,18 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | id | Titre | Coût | Zone |
 |---|---|---|---|
 | 306 | `floorDiv` / `wrap` : pas de forme bornable, `sdiv` corrigé et gardes par accès | 🟡 | sema + codegen |
+| 308 | Un champ de `self` lu par pointeur brut est rechargé à chaque itération | 🔴 | codegen + sema |
+| 309 | Une sortie `axle_panic_*` écarte la boucle du vectoriseur | 🔴 | sema bornes + transforms |
+| 310 | `default<O3>` n'est pas à point fixe | 🟡 | pipeline LLVM |
+| 311 | Appels libm transcendants : effet `errno`, ni CSE ni LICM | 🟡 | codegen attributs |
+| 312 | `floorToInt() as i32` : conversion saturante 64 bits puis troncature | 🟡 | stdlib + codegen |
+| 313 | `HashMap.put` / `ArrayList.add` inlinent leur croissance | 🟡 | stdlib + transforms |
+| 314 | `huge_free(ptr, 0)` consulte le registre pour une petite table | 🟢 | codegen + runtime |
+| 315 | Indice `i64` vers `i32` : `shl 32` / `ashr` avant le `gep` | 🟢 | sema bornes |
+| 316 | Agrégats par valeur : `extractvalue` et bruit SLP | 🟡 | codegen ABI |
+| 317 | Bruit d'IR : `fadd contract 0.0`, `assume` à `-O3`, `vectorize.enable=false` à `-O1` | 🟢 | codegen |
+| 318 | `% 1000000007` sur `<2 x i64>` : `mul <2 x i128>` scalarisé | 🟢 | codegen |
+| 319 | `main` libère tout juste avant `__axle_exit(0)` | 🟢 | sema mémoire |
 | 304 | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | 🟡 | pipeline LLVM |
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
@@ -435,6 +447,342 @@ est une fonction du type.
 
 **Garde.** Le test de non-régression de l'unicité des nœuds TBAA par nom
 (`check_no_local_id_in_metadata_label.sh`).
+
+---
+
+## Audit IR : voxel et le corpus de benchmarks
+
+Relevé du `.ll` de voxel à `-O0`…`-O3` puis des 49 benchmarks de `tests/bench/`
+aux quatre niveaux (texte IR, `opt -passes='print<loops>'`, remarques de
+`loop-vectorize`). Rien n'y est chronométré : ce sont des constats de forme, à
+mesurer avant de payer. La méthode est l'entrée §307 de
+[`tooling.md`](tooling.md). Chaque entrée dit ce qui retient la correction.
+
+### 308. Un champ de `self` lu à travers un pointeur brut est rechargé à chaque itération 🔴
+
+**Coût** 🔴 (voxel : la boucle par pixel de `Bloom.compositeRows` relit trois champs de `self` par itération).
+
+**Le fait.** Un accès par pointeur brut (`Mem::`, `i64` converti en `ptr`) est
+émis sans `!tbaa` et en `align 1` : c'est le remède du miscompile de punning
+d'octets (`codegen/optimization/metadata.md` §« When an access may carry a tag »).
+Tout store de cette forme dans une boucle peut donc aliaser n'importe quel load :
+LLVM ne hisse plus les loads à adresse invariante et ne dérive plus les bornes de
+tableau. À `-O3` sur voxel, les stores sans TBAA sont la majorité, une part
+importante des boucles internes en porte un, et `CantIdentifyArrayBounds` revient
+des dizaines de fois dans les remarques du vectoriseur.
+
+**Où.** `hir_codegen/read/` (verdict `AliasTag`), `hir_analyses::layout::access_bytes`
+(source du verdict), `.claude/docs/sema/analyses/lowering-stamps/abi.md` §`access_bytes`.
+
+**Fait manquant.** Une preuve que le pointeur brut ne touche pas les champs de
+`self` d'un objet vivant : soit une portée d'alias par tampon (`!alias.scope` /
+`!noalias`, voir §6.3), soit le hissage côté sema d'un champ non écrit dans la
+boucle (lu une fois avant elle).
+
+**Ce qui bloque.** Le verdict « n'affirme rien » est la correction du punning ;
+lui ajouter une portée d'alias demande de savoir que deux tampons sont disjoints,
+ce que ni sema ni le langage ne disent. Ne jamais re-baliser un accès brut : l'échec
+est un miscompile silencieux.
+
+**Garde.** Un échantillon : boucle qui écrit via `ptr<i32>` dans un `i32[]` local
+en lisant un champ de `self`, dont l'IR n'a qu'un load du champ, avant la boucle.
+Le test de contraste de `raw_pointer_access_ir` doit rester rouge sans le remède
+d'origine.
+
+**Dépendances.** §272, §6.3, §6.8.
+
+---
+
+### 309. Une sortie vers `axle_panic_*` suffit à écarter une boucle du vectoriseur 🔴
+
+**Coût** 🔴 (le plus gros écart entre « vectorisable par construction » et « vectorisé »).
+
+**Le fait.** Une boucle `for … of` à indice vérifié garde une branche vers
+`axle_panic_oob`. LLVM 21 refuse ces boucles : `TooManyUncountableEarlyExits`,
+`UnsupportedUncountableLoop`, `EarlyExitNotLatchPredecessor`,
+`PotentiallyFaultingEarlyExitLoop`. Sur voxel, près d'un tiers des boucles
+internes ont une telle sortie et une douzaine seulement sont vectorisées. Dans le
+corpus, des boucles courtes (`arraylist_intensive`, `sort_int`, `euler20/21/23/31`,
+`int_format`, `strmap`, `dijkstra`) ne tiennent que par une garde.
+
+**Où.** `hir_analyses/bounds/` (preuve), `hir_analyses/loops/loop_unroll/`
+(décision de boucle). Aucune transformation ne hisse la garde devant la boucle.
+
+**Fait manquant.** Pour une boucle d'indice affine `a[i*k + c]` sur `i ∈ [lo, hi)`,
+tester **une fois avant la boucle** que `[lo*k+c, (hi-1)*k+c]` tient dans le
+tableau (versionnage de boucle côté sema : version gardée sans sortie, version de
+repli avec). Un `assume` ne suffit pas : il faut que la version rapide ne
+contienne plus la branche.
+
+**Ce qui bloque.** Aucune passe de versionnage de boucle dans `hir_passes`. Un
+`assume` ne retire pas la branche à `-O1` (§304) et, à `-O3`, ne la retire que
+parfois (§317). La preuve de bornes existe (`bounds/range`) ; c'est la réécriture
+qui manque.
+
+**Garde.** Un `compile_pass` de `for (i of 0..n) c[i] = a[i] + b[i]` sur tableaux
+de longueur dynamique, dont l'IR `-O3` contient `<4 x i32>` et aucun
+`axle_panic_oob` dans la boucle vectorielle ; à voir rouge aujourd'hui.
+
+**Dépendances.** §304, §6.8, §306.
+
+---
+
+### 310. `default<O3>` n'est pas à point fixe : une seconde passe replie encore du travail 🟡
+
+**Coût** 🟡 (taille et gardes restantes ; le gain exact reste à mesurer).
+
+**Le fait.** Relancer `default<O3>` sur la sortie `-O3` fait encore bouger le
+module : `dijkstra_heap` perd environ un cinquième de ses instructions et deux
+trappes d'indice ; dans `euler31` la garde `ways[amount - coin]` survit au premier
+passage et disparaît au second ; relancer `loop-vectorize` seul vectorise encore
+une trentaine de boucles de voxel (remplissages de rectangles du HUD, déroulés en
+scalaire avant que la preuve de pas unitaire n'apparaisse). Ce n'est pas gratuit :
+`terrainHeight` quadruple au second passage.
+
+**Où.** `OptLevel::pass_pipeline_spec` (`crates/3-codegen/axle_codegen/src/config.rs`),
+exécuté par `axle_codegen_kernel/src/passes.rs` (`PassPipeline`). Doc :
+`codegen/optimization/overview.md` §« The LLVM pass pipeline per opt level ».
+
+**Fait manquant.** Une mesure : une queue `function(instcombine,indvars,simplifycfg)`
+ou un second `loop-vectorize` après `default<O3>`, jugée sur le temps de
+compilation et le temps d'exécution de `tests/bench/`.
+
+**Ce qui bloque.** Le coût de compilation d'un second passage et le risque de
+régression (`terrainHeight`). À décider avec `axle bench` sur tout le corpus, pas
+sur un module.
+
+**Garde.** Le tableau avant/après sur le corpus, joint à l'entrée qui ajoute la queue.
+
+**Dépendances.** §6.8, §309.
+
+---
+
+### 311. Les appels libm transcendants gardent l'effet `errno` : ni CSE, ni LICM, ni vectorisation 🟡
+
+**Coût** 🟡 (voxel : `cos(x)` ×2 et `sin(x)` ×2 sur le même opérande dans `computeDay`, `pow(x, 2.4)` par pixel dans le rasteriseur).
+
+**Le fait.** Seuls `sqrt fabs floor ceil trunc` sont remplacés par un intrinsèque
+(`intrinsic_lowering`). `sin cos tan exp log pow` restent des `call` à
+`memory(errnomem: write)` : ni dédupliqués, ni hissés, ni vectorisés
+(`CantVectorizeLibcall`). Axle n'expose pas `errno`.
+
+**Où.** `intrinsic_lowering` (`.claude/docs/sema/analyses/lowering-stamps/layout-and-dispatch.md`
+§`intrinsic_lowering`), `axle_common::abi::libm_symbol`, `functions/declare.rs`
+(`DeclaredAttrs::with_purity`).
+
+**Ce que la doc décide déjà.** Le lowering vers `@llvm.sin.f64` est écarté : il
+redevient un appel libm de même coût, au contrat de précision différent. C'est
+juste pour le **lowering** et laisse le levier voisin intact, **l'attribut de la
+déclaration** : déclarer le symbole sans `errnomem` (`memory(none)`, `nounwind`,
+`willreturn`) donne CSE et LICM sans changer l'appel émis. La vectorisation, elle,
+exige une bibliothèque vectorielle (`-fveclib`), hors de portée.
+
+**Ce qui bloque.** Il faut que le runtime n'observe jamais `errno` après un calcul
+flottant et que l'attribut soit vrai de chaque libm liée (UCRT, glibc, musl). Une
+déclaration `memory(none)` fausse miscompile en silence.
+
+**Garde.** Un test d'IR : `sin(x) + sin(x)` ne contient plus qu'un appel à `-O2` ;
+son contrôle `sin(x) + sin(y)` en garde deux.
+
+**Dépendances.** §5.7 (`optimisations.md`).
+
+---
+
+### 312. `floorToInt() as i32` paie une conversion saturante 64 bits suivie d'une troncature 🟡
+
+**Coût** 🟡 (chaque conversion de pixel : `fptosi.sat.i64` puis `trunc`).
+
+**Le fait.** `floorToInt`, `truncToInt`, `ceilToInt` et `round` rendent `i64` et
+passent par `llvm.fptosi.sat.i64` (`stdlib/numeric.md`). Sur voxel, presque tous
+les `fptosi.sat.i64` sont aussitôt tronqués en `i32`. La saturation sur 64 bits
+puis le rétrécissement empêchent aussi la vectorisation de plusieurs boucles de
+pixels.
+
+**Où.** `stdlib/numeric/math.axle` (`__floorToInt` & co), `hir_codegen/expr/casts`.
+
+**Fait manquant.** Une forme `f64 → i32` directe. Ce n'est **pas** une identité :
+saturer à 32 bits et tronquer la valeur saturée à 64 bits diffèrent hors de
+`[-2^31, 2^31)`. Il faut une décision de langage : un `floorToInt32()` explicite,
+ou un rétrécissement défini comme saturant.
+
+**Ce qui bloque.** La sémantique actuelle est observable pour les magnitudes hors
+`i32` ; changer le lowering sans la changer est un miscompile.
+
+**Garde.** Un échantillon qui fixe la valeur de `1e12.floorToInt() as i32`, vert
+avant et après la décision.
+
+**Dépendances.** §5.7 (`optimisations.md`).
+
+---
+
+### 313. `HashMap.put` et `ArrayList.add` inlinent leur croissance complète dans la boucle chaude 🟡
+
+**Coût** 🟡 (`lru_cache`, `hashmap_*`, `dijkstra` : la boucle chaude porte trois `malloc`, les contrôles de débordement et la boucle de re-hachage).
+
+**Le fait.** Le chemin de croissance vit dans le même corps que le chemin rapide,
+donc dans chaque site inliné. `branch_outline` coupe ce genre de corps
+(`split_from`, `Never`) mais n'a pas coupé ces deux.
+
+**Où.** `stdlib/axle/collections/{hashmap,arraylist}.axle` (`put`, `__regrow`,
+`__growTo`), `hir_passes/branch_outline`, `.claude/docs/sema/transforms/branch-outline.md`,
+`.claude/docs/sema/analyses/tail-call-inline.md` §« The overrides that answer `Never` ».
+
+**Fait manquant.** Savoir pourquoi `branch_outline` n'a pas coupé (sa condition
+n'est pas vraie de `(len + tombstones) * 8 >= cap * 7`). Le plus petit levier est
+`@heat(cold)` sur `__regrow` / `__growTo` : l'inliner répond `Never` et la
+déclaration reçoit `cold` (`sema/analyses/effects.md` §`cold_fn`).
+
+**Ce qui bloque.** Rien de structurel : mesurer d'abord (`axle bench` sur
+`hashmap_mixed`, `lru_cache`) que la sortie de ligne gagne plus qu'elle ne perd sur
+le chemin d'insertion sans croissance.
+
+**Garde.** Le bench ci-dessus, plus un test d'IR : `put` inliné ne contient plus de `malloc`.
+
+**Dépendances.** §6.8.
+
+---
+
+### 314. `__axle_runtime_huge_free(ptr, 0)` interroge le registre de mappings même pour une table de seize cases 🟢
+
+**Coût** 🟢 (une consultation du registre par libération de table ; une dizaine de sites dans `strmap_intensive`).
+
+**Le fait.** La libération d'un `T[]` dynamique passe par
+`array_free::free_dynamic_array_buffer`, qui appelle `huge_free` ; le runtime
+répond par le registre, pas par la taille (`memory/tiers/huge-alloc.md` §« The
+mismatch in the other direction »). Le `0` passé n'est donc pas un défaut de
+correction, seulement le signe que le chemin de croissance ne sait pas dire « sous
+le seuil huge ».
+
+**Où.** `hir_codegen/alloc/array_free.rs`, `axle_runtime/src/mem/heap/memory.rs`.
+
+**Fait manquant.** Un buffer dont la capacité d'en-tête est sous le seuil huge se
+libère par `libc::free` sans passer par le registre. Le test se fait sur la
+capacité lue dans l'en-tête, déjà chargée.
+
+**Ce qui bloque.** La capacité d'en-tête dit le total du dernier stockage, pas
+l'allocateur qui a servi : un `mmap` qui a replié sur libc reste « huge » en taille.
+Seule une borne inférieure sûre (sous le seuil, jamais `mmap`) autorise le raccourci.
+
+**Garde.** Un échantillon de croissance puis libération d'une table sous le seuil
+et d'une au-dessus ; le contrôle huge doit rester sur le registre.
+
+---
+
+### 315. L'indexation `i32` par un `i64` coûte `shl 32` / `ashr` avant le `gep` 🟢
+
+**Coût** 🟢 (visible dans chaque `heap_push` / `heap_pop` de `dijkstra_heap`).
+
+**Le fait.** `h.get(i as i32)` avec `i: i64` rétrécit puis ré-étend l'indice. Sans
+`nsw` sur le rétrécissement LLVM ne replie pas la paire. `width_stamp`
+(`sema/analyses/relational/dataflow.md` §« Width stamping ») ne la prouve que pour
+un indice relié à la taille du conteneur.
+
+**Où.** `hir_codegen/expr/casts`, `relational::dataflow::width_stamp`.
+
+**Fait manquant.** Étendre `NarrowingFit::SignedValue` au rétrécissement dont
+l'opérande est dans `[0, 2^31)` d'après l'analyse d'intervalles `range`, pas
+seulement d'après `size_ctx`.
+
+**Ce qui bloque.** `range` ne publie ses intervalles qu'aux sites de garde ;
+`width_stamp` devrait les lire (une dépendance `requires` de plus dans l'ordre des
+passes).
+
+**Garde.** `dijkstra_heap` à `-O3` : plus de `shl i64 %x, 32` dans `heap_push`.
+
+---
+
+### 316. Les agrégats passés par valeur multiplient les `extractvalue` et le bruit SLP 🟡
+
+**Coût** 🟡 (rasteriseur de voxel : `rasterTriTex` reçoit cinq structures par valeur).
+
+**Le fait.** Une structure passée par valeur arrive en paramètre agrégat de
+première classe ; le prologue la démonte en dizaines d'`extractvalue`, et le SLP y
+ajoute des `insertelement` / `shufflevector`. `bilinearLin` rend un
+`{double,double,double}` et n'est pas inliné dans la boucle de pixel. Une garde
+`fdiv.guard.rzero` reste par pixel (§290 pour le cas composé).
+
+**Où.** `hir_codegen/functions/declare.rs` (paramètres), `abi_resolver.rs`, §6.5.
+
+**Fait manquant.** Passer au-delà d'un seuil de taille par pointeur (`byval`, ou
+`noalias readonly`), décidé par sema et non par codegen.
+
+**Ce qui bloque.** `OwnershipKind::Borrowed` n'est pas « lecture seule » (la doc le
+dit mais rien ne l'impose) : ne jamais stamper `readonly` depuis `Borrowed`.
+
+**Garde.** Un test d'IR : la fonction à cinq structures n'a plus d'`extractvalue`
+dans son prologue.
+
+**Dépendances.** §6.5, §290.
+
+---
+
+### 317. Du bruit d'IR que personne ne lit : `fadd contract x, 0.0`, `llvm.assume` à `-O3`, `vectorize.enable=false` à `-O1` 🟢
+
+**Coût** 🟢 (taille du module et temps de pipeline ; aucun effet d'exécution relevé).
+
+**Le fait.**
+1. `fadd contract double %x, 0.0` reste : seul `contract` est posé, pas `nsz`, et `x + 0.0` ne se replie qu'avec `nsz`.
+2. `llvm.assume` : bien plus de sites à `-O3` qu'à `-O2`. Le filtre `assume_utility` retient les arguments inertes, mais l'inliner du `-O3` en duplique.
+3. À `-O1`, de nombreuses boucles portent `llvm.loop.vectorize.enable=false` alors que la spec de `-O1` n'exécute pas le vectoriseur.
+
+**Où.** `hir_codegen/optimization/metadata/` (drapeaux fast-math), `hir_codegen/expr/args.rs`
+(`announce_arg_range`), `loop_unroll` (`NoVectorize`).
+
+**Fait manquant.** (1) Trancher si `nsz` est sain pour la sémantique flottante
+d'Axle (`-0.0 + 0.0` change de signe). (2) Rien d'exprimable sans passe LLVM.
+(3) Rien à changer : la métadonnée sert `-O2` / `-O3` et reste inerte à `-O1`.
+
+**Ce qui bloque.** (1) Une décision de langage sur le signe de zéro.
+
+**Garde.** (1) Un échantillon qui fixe `(-0.0) + 0.0`.
+
+**Dépendances.** §304.
+
+---
+
+### 318. `x % 1000000007` sur `<2 x i64>` se déroule en `mul <2 x i128>`, scalarisé par SSE 🟢
+
+**Coût** 🟢 (`euler31` : la boucle « vectorisée » peut être plus lente que sa version scalaire).
+
+**Le fait.** L'opérande d'un `%` par constante est signé (`srem`) faute de preuve
+de non-négativité, donc la variante magic-number signée, plus lourde, est
+utilisée ; sur `<2 x i64>` elle exige un multiplicateur 128 bits. SSE n'a pas
+d'`i128` : le modèle de coût du vectoriseur se trompe.
+
+**Où.** `hir_codegen/ops/const_div.rs`, `hir_analyses/bounds/range/` (`nonneg_values`).
+
+**Fait manquant.** Une preuve de non-négativité sur l'opérande (déjà la voie du
+`urem`), ou un `NoVectorize` stampé par sema sur une boucle dont le corps contient
+un `%` / `/` 64 bits par une constante qui n'est pas une puissance de deux.
+
+**Ce qui bloque.** Prouver `dp[a - c] + dp[a] >= 0` demande une borne sur le
+contenu du tableau, que `range` ne porte pas.
+
+**Garde.** `euler31` : la boucle des pièces n'a plus de `mul <2 x i128>`.
+
+---
+
+### 319. `main` libère tout juste avant `__axle_exit(0)` 🟢
+
+**Coût** 🟢 (`dijkstra_heap` : plusieurs dizaines de Mo rendus par `__dtor`, `free` et `huge_free` inutiles juste avant la sortie du processus).
+
+**Le fait.** Le teardown de fin de `main` s'exécute alors que le processus va
+sortir. Les destructeurs à effet de bord (fichier, socket) doivent tourner ; les
+libérations pures (`free`, `munmap`) pas.
+
+**Où.** `drop_insertion` (placement), `hir_passes/memory/`.
+
+**Fait manquant.** Un stamp « libération pure : ne fait que rendre la mémoire » sur
+le nœud de drop, lu par le teardown de fin de `main` pour l'omettre.
+
+**Ce qui bloque.** Distinguer, depuis le `__dtor`, un destructeur sans effet d'un
+destructeur avec effet, et ne pas casser le détecteur de fuites de `--alloc-stats`,
+qui compte sur ces libérations.
+
+**Garde.** Un test d'IR : le `main` d'un programme sans destructeur à effet n'a
+plus de `free` avant `__axle_exit`.
+
+**Dépendances.** §95.
 
 ---
 

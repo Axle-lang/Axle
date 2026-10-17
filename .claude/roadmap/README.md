@@ -260,6 +260,19 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§304` | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | [`perf.md`](perf.md) |
 | `§305` | Un thread hôte que le runtime n'a pas créé devient carrier 0 s'il lance la première tâche, et meurt avec ce que d'autres y ont parqué | [`tooling.md`](tooling.md) |
 | `§306` | `floorDiv` et `wrap` n'ont pas de forme que le compilateur sache borner : un `sdiv` corrigé et deux gardes d'indice par accès | [`perf.md`](perf.md) |
+| `§307` | Auditer le `.ll` de voxel et des benchmarks : la méthode, ses scripts et ses pièges | [`tooling.md`](tooling.md) |
+| `§308` | Un champ de `self` lu à travers un pointeur brut est rechargé à chaque itération | [`perf.md`](perf.md) |
+| `§309` | Une sortie vers `axle_panic_*` suffit à écarter une boucle du vectoriseur | [`perf.md`](perf.md) |
+| `§310` | `default<O3>` n'est pas à point fixe : une seconde passe replie encore du travail | [`perf.md`](perf.md) |
+| `§311` | Les appels libm transcendants gardent l'effet `errno` : ni CSE, ni LICM, ni vectorisation | [`perf.md`](perf.md) |
+| `§312` | `floorToInt() as i32` paie une conversion saturante 64 bits suivie d'une troncature | [`perf.md`](perf.md) |
+| `§313` | `HashMap.put` et `ArrayList.add` inlinent leur croissance complète dans la boucle chaude | [`perf.md`](perf.md) |
+| `§314` | `__axle_runtime_huge_free(ptr, 0)` interroge le registre de mappings même pour une petite table | [`perf.md`](perf.md) |
+| `§315` | L'indexation `i32` par un `i64` coûte `shl 32` / `ashr` avant le `gep` | [`perf.md`](perf.md) |
+| `§316` | Les agrégats passés par valeur multiplient les `extractvalue` et le bruit SLP | [`perf.md`](perf.md) |
+| `§317` | Du bruit d'IR que personne ne lit : `fadd contract 0.0`, `assume` à `-O3`, `vectorize.enable=false` à `-O1` | [`perf.md`](perf.md) |
+| `§318` | `x % 1000000007` sur `<2 x i64>` se déroule en `mul <2 x i128>`, scalarisé par SSE | [`perf.md`](perf.md) |
+| `§319` | `main` libère tout juste avant `__axle_exit(0)` | [`perf.md`](perf.md) |
 
 ## Comment ajouter une entrée
 

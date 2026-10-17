@@ -31,6 +31,7 @@
 | `§82` | `tests/http_server/README.md` §"What the numbers show" attend une mesure Linux | 🟡 | Benchmarks et mesure |
 | `§X12` | Coût et complexité exposés aux agents : faits statiques, mesures, et §42 d'abord | 🟡 | Benchmarks et mesure |
 | `§273` | `dijkstra_heap` lit son tas par un accès qui se tait hors bornes | 🟢 | Benchmarks et mesure |
+| `§307` | Auditer le `.ll` d'un programme ou d'un corpus : la méthode n'existe que dans des scripts jetables | 🟡 | Benchmarks et mesure |
 | `§18.2` | The named comparable suite | — | Benchmarks et mesure |
 | `§18.4` | Dashboard residuals | — | Benchmarks et mesure |
 | `§18.5` | Long-tail | — | Benchmarks et mesure |
@@ -670,6 +671,48 @@ des déséquilibres qui ne veulent rien dire, avec l'air d'un fait.
 
 **Garde** : l'outil refuse le mode absolu tant que le balayage `ALLOC_BALANCED` n'est
 pas vert ; seul le différentiel (variante contre contrôle, même programme) est servi.
+
+### §307 — Auditer le `.ll` d'un programme ou d'un corpus : la méthode n'existe que dans des scripts jetables 🟡
+
+**Le fait.** L'audit qui a produit §308…§319 repose sur quatre lectures de LLVM
+qu'aucun outil du dépôt ne fait :
+
+1. `opt -passes='print<loops>' -disable-output` pour l'appartenance exacte des
+   boucles (une approximation « intervalle de blocs » se trompe sur les boucles
+   à sorties multiples).
+2. `opt -passes='function(loop-simplify,lcssa,loop-vectorize)'
+   -pass-remarks-output=… -pass-remarks-filter=loop-vectorize` pour le verdict du
+   vectoriseur, boucle par boucle, avec sa raison (`CantIdentifyArrayBounds`,
+   `TooManyUncountableEarlyExits`, `CantVectorizeLibcall`).
+3. Relancer `default<O3>` sur la sortie `-O3` : tout ce qui bouge est un travail
+   que le premier passage a laissé (§310).
+4. Un décompte par fonction : instructions, trappes `axle_panic_*`, `assume`,
+   accès `align 1`, stores sans `!tbaa`, `fptosi.sat`, `inttoptr`.
+
+Ces lectures vivent dans des scripts Python jetables. Deux pièges déjà payés :
+compter les trappes sans ancre rate les `tail call` de `-O2`/`-O3` (§304), et le
+bloc d'entrée d'un `join_resume` ne s'appelle pas `entry`, ce qui fabrique de
+faux « alloca hors du bloc d'entrée ».
+
+**Où.** `crates/6-tools/axle_cli` (`--emit=llvm`), `crates/7-dev/axle_mcp`
+(`axle_llvm`), `tools/`. LLVM 21 fournit `opt` et `llvm-mca` à côté de `llc`.
+
+**Fait manquant.** Une commande contributeur (`7-dev/`, jamais une dépendance de
+`6-tools/`) qui rend, pour un module et un niveau, la table par fonction et par
+boucle, avec la raison du vectoriseur ; et une variante « avant / après » entre
+deux niveaux ou deux commits, pour qu'une entrée de `perf.md` cite un delta
+reproductible plutôt qu'un relevé à la main.
+
+**Ce qui bloque.** `opt` n'est pas garanti sur la machine d'un contributeur (il
+accompagne un LLVM complet, pas le seul `inkwell`). L'outil doit trouver
+`LLVM_SYS_211_PREFIX` et refuser clairement sinon.
+
+**Garde.** Un module de référence minuscule avec une boucle vectorisée et une
+boucle refusée pour une raison connue ; la sortie de l'outil nomme les deux.
+
+**Dépendances.** §X12.
+
+---
 
 ### §273 — `dijkstra_heap` lit son tas par un accès qui se tait hors bornes 🟢
 
