@@ -22,7 +22,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 304 | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | 🟡 | pipeline LLVM |
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
-| 291 | `range` n'enregistre pas l'intervalle de l'opérande d'un cast | 🟢 | sema range |
 | 290 | `x /= d` flottant garde son test de zéro même si `d` est prouvé non nul | 🟢 | codegen |
 | 6.8 | Le temps de build est le backend, et le backend est les bornes | 🔴 | sema bornes → codegen |
 | 6.0 | Métadonnées LLVM bloquées côté moteur (`range`, `align` retour, `!range` enum) | 🔴 | kernel + codegen |
@@ -43,7 +42,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 6.5 | Forme d'émission : agrégats, épilogue, `stamp_type_id`, payload d'enum, lifetime | 🟡 | codegen |
 | 6.10 | Densité d'une hiérarchie de classes | 🟢 | layout |
 | 186 | `build_by_trait` dérivé plusieurs fois par compilation | 🟢 | sema |
-| 211 | Rien ne demande à LLVM de ne pas inliner (un `@inline(never)` existe, résidu à prouver) | 🔴 | codegen + langage |
 | 269 | Rien ne dit qu'une fonction ne s'exécute qu'une fois | 🟡 | sema |
 | 125 | `Console::print*` : un appel natif par écriture, tampon non maîtrisé | 🔴 | runtime I/O |
 | 145 | L'injecteur est un `Mutex<VecDeque>` unique | 🔴 | concurrence |
@@ -157,7 +155,7 @@ d'émission, non tranché. Un `diff` brut entre `-O1` et un niveau ≥ 2 est dom
 la renumérotation des métadonnées `!tbaa` / `!prof` : le savoir évite une fausse
 régression.
 
-**Dépendances.** §6.8, §211.
+**Dépendances.** §6.8.
 
 ---
 
@@ -224,33 +222,6 @@ tous ses sites d'écriture produit la relation) ; un échantillon dont l'IR perd
 borne.
 
 **Dépendances.** §213, §306.
-
----
-
-### 291. `range` n'enregistre pas l'intervalle de l'opérande d'un cast 🟢
-
-**Coût** 🟢 (une garde de division flottante).
-
-**Le fait.** `float_divisor` prouve `a / (n as f64)` avec la comparaison dominante
-sur `n`, faute de lire l'intervalle de `n` : `nonneg_values` n'a pas d'entrée pour
-l'opérande d'un `Cast`. Un entier borné par son seul intervalle (`n = k & 0xff`,
-puis `+ 1`) n'est pas reconnu non nul.
-
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/arithmetic/float_divisor/`
-(`mod.rs`, `tests.rs`) ; `crates/2-sema/axle_sema/src/hir_analyses/bounds/range/`
-(l'intervalle des opérandes de division y est consigné) ; l'unique porte d'écriture
-de `nonneg_values` est `HirProgram::set_nonneg_values`
-(`crates/0-base/axle_hir/src/program/mod.rs`), appelée par `hir_analyses::range`.
-
-**Docs.** `.claude/docs/sema/analyses/value-range/div-guard.md`.
-
-**Repro.** `a / ((k & 255) + 1) as f64` : l'IR garde son test de zéro.
-
-**Ce qui bloque.** Que `bounds/range` consigne l'intervalle de chaque opérande de
-cast qu'elle évalue.
-
-**Garde.** Un échantillon `a / ((k & 255) + 1) as f64` dont l'IR n'a plus de
-garde ; rouge aujourd'hui.
 
 ---
 
@@ -1009,41 +980,6 @@ qui est une décision d'ordonnancement.
 
 ## Appels, inlining et attributs
 
-### 211. `@inline(never)` n'a pas de garde IR sur sa taille après `-O2` 🔴
-
-`@inline(never)` garde son `define` à part dans le module émis, mais aucune garde IR ne mesure sa taille après `-O2`.
-
-**Le fait.** Le verdict `@inline(never)` est posé par sema (`InlineRequest::Never`,
-annotation `INLINE` dans `crates/0-base/axle_ast/src/declaration/annotation.rs`,
-verdict `Never` traité dans `hir_analyses/dispatch/inline_decision.rs`), et codegen
-l'émet en `noinline` (`hir_codegen/optimization/attrs/inline_hint.rs`, `InlineHint::Never`).
-Un test unitaire couvre le mapping (`test_earned_the_other_tiers_do_not_depend_on_the_level`) ;
-aucun test IR ne vérifie le `define` distinct ni la taille après `-O2`. Le reste du
-module n'est pas découpé en unités de compilation par défaut : `--codegen-units`
-existe mais n'est pas un défaut, et l'unroller duplique les boucles à compte constant
-qu'il absorbe.
-
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs` ;
-`crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/inline_hint.rs`.
-
-**Docs.** `.claude/docs/codegen/optimization/attrs-fn.md`,
-`.claude/docs/sema/analyses/tail-call-inline.md` (section « overrides that answer `Never` »).
-
-**Ce qui bloque.** Résidu : une fonction `@inline(never)` garde-t-elle un `define` distinct
-et une taille bornée après `-O2`, y compris quand son corps est un appel `alwaysinline` ?
-Une politique par fonction d'unités de compilation reste à décider.
-
-**Garde.** Un test IR : une fonction `@inline(never)` conserve son `define` distinct
-dans le module émis, et sa taille après `-O2` est celle de son corps seul (la mesure
-qui compte est la taille après `-O2`, pas la présence de l'attribut). Échantillon
-existant à réutiliser : `tests/samples/compile_pass/functions/inline_annotation.axle`.
-
-**Coût** 🔴 (icache de la fonction qui tourne à chaque image ; temps de compilation).
-
-**Dépendances.** §6.8, §6.9, §304.
-
----
-
 ### 269. Rien ne dit qu'une fonction ne s'exécute qu'une fois 🟡
 
 Un constructeur de singleton ou une fonction de démarrage, qui ne tourne qu'une fois, est replié en corps énormes par un `alwaysinline` forcé.
@@ -1073,7 +1009,7 @@ l'attribut.
 
 **Coût** 🟡 (taille et compilation de code de démarrage ou de rendu).
 
-**Dépendances.** §211.
+**Dépendances.** aucune.
 
 ---
 

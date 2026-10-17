@@ -12,7 +12,7 @@
 
 use axle_codegen::OptLevel;
 
-use super::support::raw_ir_at;
+use super::support::{ir_at, raw_ir_at};
 
 const SAMPLE: &str = "tests/samples/compile_pass/optimization/inline_size_hint_and_demand.axle";
 
@@ -72,6 +72,41 @@ fn an_authored_refusal_is_kept_out_of_line_at_every_level() {
         assert!(
             attributes_of(&ir, "kept").contains("noinline"),
             "{level:?}: `@inline(never)` must survive"
+        );
+    }
+}
+
+/// The attribute is the compiler's statement; the optimised module is where it
+/// has to hold. After the whole pipeline at the levels that inline hardest, a
+/// `@inline(never)` function is still a `define` of its own that its callers
+/// reach by a call, while the `@inline(always)` twin it was written beside has
+/// been folded into them: without the second half, a pipeline that inlined
+/// nothing at all would pass the first.
+#[test]
+fn an_authored_refusal_survives_the_optimised_module() {
+    for level in [OptLevel::O2, OptLevel::O3] {
+        let ir = ir_at(SAMPLE, level);
+        let defined = |name: &str| {
+            ir.lines()
+                .any(|l| l.starts_with("define ") && l.contains(&format!("@{name}(")))
+        };
+        let called = |name: &str| {
+            ir.lines().any(|l| {
+                !l.starts_with("define ") && l.contains("call ") && l.contains(&format!("@{name}("))
+            })
+        };
+        assert!(
+            defined("kept"),
+            "{level:?}: `@inline(never)` keeps its own `define`"
+        );
+        assert!(
+            called("kept"),
+            "{level:?}: its callers still reach it by a call"
+        );
+        assert!(
+            !called("forced"),
+            "{level:?}: `@inline(always)` is folded into its callers, which proves the \
+             pipeline inlines and gives the assertions above their meaning"
         );
     }
 }

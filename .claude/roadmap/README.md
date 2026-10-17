@@ -210,7 +210,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§208` | L'injecteur cherche la plus ancienne tâche d'un porteur en balayant la file | [`perf.md`](perf.md) |
 | `§209` | La table « les dix plus gros fichiers » de `sema/tree.md` est tenue à la main et ne se régénère pas | [`tooling.md`](tooling.md) |
 | `§210` | Le serveur MCP tourne sur le binaire release, et la recette de rebuild documentée construit le debug | [`tooling.md`](tooling.md) |
-| `§211` | Rien ne peut demander à LLVM de ne pas inliner : un module, tout `internal`, aucune barrière | [`perf.md`](perf.md) |
 | `§212` | Le moteur d'invariants n'a pas de forme « un champ ≤ une constante » | [`perf.md`](perf.md) |
 | `§213` | Le noyau de différences ne sait pas énoncer un invariant de produit | [`perf.md`](perf.md) |
 | `§217` | Cinq branches de garde de refcount par itération, et pourquoi LLVM les garde | [`perf.md`](perf.md) |
@@ -247,7 +246,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§288` | Un `return` passe toujours par `lower_into_slot`, et seul `bounded_reads` pèle le `NullableWrap` | [`refactor.md`](refactor.md) |
 | `§289` | L'unicité d'un symbole C (E0778) se vérifie par crate, la doc dit « par programme » | [`refactor.md`](refactor.md) |
 | `§290` | Un `x /= d` flottant garde son test de zéro, même quand `d` est prouvé non nul | [`perf.md`](perf.md) |
-| `§291` | `range` n'enregistre pas l'intervalle de l'opérande d'un cast | [`perf.md`](perf.md) |
 | `§292` | Aucune constante associée à un type | [`features.md`](features.md) |
 | `§293` | `mut` sur un paramètre porte deux sens | [`features.md`](features.md) |
 | `§294` | Le défaut de visibilité d'un membre de `class` est la classe, pas le fichier | [`features.md`](features.md) |
