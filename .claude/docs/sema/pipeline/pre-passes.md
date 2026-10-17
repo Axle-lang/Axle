@@ -23,6 +23,16 @@ AST ─► preregister_ids ─► preregister_signatures ─► preregister_fiel
 | `check_inheritance` | Validate the inheritance graph once every type id is registered, independent of declaration order. Rejects any inheritance cycle (E0032). The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. Whether a `base` edge crosses between the class and exception circuits is a different question, answered later by `hir_checks::type_circuit` (E0001), where a synthesised base carries the variant that decides it. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
 
+**A refused declaration is skipped by every later pass.** When pass 1 refuses a
+declaration because the library already holds its name (`E0003`), the name still
+resolves — to the library's class. Each pass that walks the declarations
+(`preregister_signatures`, `preregister_field_layouts`, `preregister_method_tables`,
+`check_inheritance`, and the fid join `class_method_fids`) therefore asks
+`IdTable::declared_type`, which answers `None` for a refused name, instead of
+`lookup_type`. A pass that resolved the bare name would install the refused
+class's constructor and method table on the library class, and the library's own
+methods would read as missing in cascade after the one error that mattered.
+
 ### `preregister_ids`
 
 - Allocates a `TypeId` for each struct/class/**exception**/trait/enum/alias.

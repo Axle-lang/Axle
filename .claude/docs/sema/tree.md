@@ -682,7 +682,7 @@ src/
         walk.rs                              442
         walk/                                158  (1 fichiers)
           control.rs                         158
-  hir_builder/                             41976  (252 fichiers)
+  hir_builder/                             41997  (252 fichiers)
     api.rs                                   416
     declaration_visitor.rs                   117
     mod.rs                                    59
@@ -855,7 +855,7 @@ src/
       null_scope.rs                          118
       type_propagate.rs                       88
       type_scope.rs                           95
-    passes/                                 2922  (17 fichiers)
+    passes/                                 2929  (17 fichiers)
       annotation_check.rs                     73
       class_statics.rs                        57
       declared_bindings.rs                    86
@@ -868,7 +868,7 @@ src/
       mod.rs                                 220
       native_symbol_collision.rs              77
       preregister_ids.rs                     431
-      preregister_signatures.rs              339
+      preregister_signatures.rs              346
       register_refusals.rs                   115
       target_filter.rs                       279
       use_tree.rs                            129
@@ -942,10 +942,10 @@ src/
     synthesis/                               513  (2 fichiers)
       mod.rs                                 268
       referenced_types.rs                    245
-    tables/                                  736  (4 fichiers)
+    tables/                                  750  (4 fichiers)
       exports.rs                             135
       mod.rs                                  29
-      names.rs                               316
+      names.rs                               330
       signatures.rs                          256
     type_def/                               2783  (15 fichiers)
       alias.rs                                20

@@ -228,7 +228,7 @@ impl NamingCache {
     /// [`SignatureTable::class_methods_with_fids`] pairs. A caller walking all
     /// members counts methods separately from fields and ctors.
     pub(crate) fn class_method_fids(&self, decl: ClassBody<'_>) -> Vec<Option<FunctionId>> {
-        let Some(id) = self.ids.lookup_type(decl.name) else {
+        let Some(id) = self.ids.declared_type(decl.name) else {
             return Vec::new();
         };
         self.sigs

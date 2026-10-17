@@ -22,7 +22,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§227` | Tests `axle_stdlib` qui deadlockent en exécution parallèle | 🟡 | stdlib · carriers |
 | `§177` | Pile de contextes d'activation partagée entre les tâches (Windows) | 🟢 | runtime · stack/switch |
 | `§237` | `E0508` inatteignable dans l'ordonnancement des checks | 🟡 | sema · checks |
-| `§282` | Refus de nom de bibliothèque re-décidé par les pré-passes | 🟡 | sema · hir_builder |
 | `§284` | Nom de prélude déclaré par une crate masque le prélude des autres | 🟡 | sema · hir_builder |
 | `§283` | Refus nommé perdu sur six sites de spéculation du parseur | 🟡 | parseur |
 | `§281` | Exemples de `docs/` non compilés ; mots réservés sans contexte | 🟢 | front-end · doc |
@@ -484,44 +483,6 @@ miscompilation).
 
 **Dépendances** : aucune entrée ouverte ; la décision touche la table de `checks_schedule.rs`
 et son `EXPECTED_ORDER` (test du même fichier).
-
-### §282 — Un refus de nom de bibliothèque est re-décidé par chaque pré-passe 🟡
-
-`type_declarations` prend **une fois** le verdict « ce nom est refusé » (E0003 : une
-classe de l'utilisateur qui reprend un nom de la bibliothèque). Les pré-passes
-`method_tables`, `preregister_signatures` (`on_class` / `on_struct`) et
-`field_layouts` appellent ensuite `lookup_type(name)`, qui rend l'id **de la
-bibliothèque** pour un nom refusé : la table de méthodes de l'utilisateur est
-installée sur la classe de la bibliothèque. E0003 arrête le programme, donc l'effet
-est des diagnostics en cascade ; le prochain appelant n'aura pas cette chance.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_builder/tables/signatures.rs`
-(`NamingCache::class_method_fids`, qui résout l'id par `lookup_type` sans garde),
-`crates/2-sema/axle_sema/src/hir_builder/tables/names.rs` (`type_name_refused`,
-`lookup_type`), `crates/2-sema/axle_sema/src/hir_builder/ctx/type_declarations.rs`
-(`declared_type_id`, seul lecteur qui applique le refus), appelé uniquement par
-`passes/lower_decls.rs`.
-
-**Docs** : `.claude/docs/sema/pipeline/pre-passes.md` (`preregister_method_tables`).
-
-**Repro** : `class Console { pub fn x(self) : i32 { return 1; } }` — lire les
-diagnostics après E0003. > **À reconfirmer :** l'effet exact (table installée sur
-l'id de la bibliothèque) n'a pas été observé à l'exécution ; il se lit dans le code.
-
-**Ce qui bloque** : rien de structurel. Le correctif local consiste à faire passer
-les pré-passes par `declared_type_id` (ou à garder `class_method_fids` par
-`type_name_refused`). Aucun échantillon ni test ne couvre aujourd'hui la table de
-méthodes d'un id de bibliothèque après un refus : `a_declaration_under_a_library_class_name_reserves_nothing`
-(`invariants.rs`) ne vérifie que la réservation d'id.
-
-**Garde** : à écrire — un test sema vérifiant que la table de méthodes de l'id de la
-bibliothèque est inchangée après un refus.
-
-**Sévérité** : 🟡 (une table de méthodes installée sur une classe de bibliothèque
-peut changer la résolution d'appels de la bibliothèque, pas seulement ajouter des
-diagnostics en cascade).
-
-**Dépendances** : —
 
 ### §284 — Un nom de prélude déclaré par une crate le masque pour toutes les autres 🟡
 

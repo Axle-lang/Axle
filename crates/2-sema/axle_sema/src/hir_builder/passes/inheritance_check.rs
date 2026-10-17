@@ -51,7 +51,7 @@ pub(in crate::hir_builder) fn check_inheritance(ctx: &mut LowerCtx, ast: &Progra
         .iter()
         .filter_map(|d| {
             let body = d.class_body()?;
-            let id = ctx.naming.ids.lookup_type(body.name)?;
+            let id = ctx.naming.ids.declared_type(body.name)?;
             Some((
                 id,
                 ClassEntry {

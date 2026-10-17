@@ -1257,6 +1257,52 @@ fn a_declaration_under_a_library_class_name_reserves_nothing() {
     );
 }
 
+/// **Invariant**: a refused declaration leaves the library class it lost the
+/// name to untouched — the `E0003` is the only diagnostic, and the library's own
+/// methods and constructor still answer.
+///
+/// The pre-passes that walk the declarations (`method_tables`,
+/// `preregister_signatures`, `field_layouts`) resolve the declaration's name,
+/// and the name still resolves to the library's class. A pass that did not ask
+/// whether the declaration was refused installed the refused class's constructor
+/// and method table on the library class: `put` and `size` of a `HashMap` then
+/// read "not found" and its constructor read the wrong arity, in cascade after
+/// the one error the author needed.
+#[test]
+fn a_refused_declaration_leaves_the_library_class_intact() {
+    let src = r#"
+        use std::collections::HashMap;
+
+        class HashMap {
+            pub v : i32,
+
+            constructor(x : i32) {
+                self.v = x;
+            }
+
+            fn read(self) : i32 {
+                return self.v;
+            }
+        }
+
+        fn main() : i32 {
+            let m : HashMap<i32, i32> = new HashMap<i32, i32>();
+            m.put(1, 2);
+            return m.size();
+        }
+    "#;
+    let errs = analyze(src).expect_err("the name belongs to the library");
+    let codes: Vec<String> = errs.iter().map(|e| format!("{}", e.code)).collect();
+    assert_eq!(
+        codes,
+        vec!["E0003".to_string()],
+        "only the refusal may be reported; the library's HashMap must still          resolve `put`, `size` and its own constructor. Got: {:?}",
+        errs.iter()
+            .map(|e| (format!("{}", e.code), &e.message))
+            .collect::<Vec<_>>()
+    );
+}
+
 /// **Invariant**: the `CancelFutureHandle` drop-insertion stamps names a handle
 /// **no** path reads — the must-polarity dual of the some-path set `E0769`
 /// refuses on. A handle read on one path only (stored into a place that outlives

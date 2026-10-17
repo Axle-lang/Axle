@@ -282,9 +282,12 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         span: Span,
     ) {
         // Class methods / ctors / dtors all take an implicit `self`; look the class id up
-        // once so every member records the same shape. `lookup_type` returns `None` only for
-        // a class forward-referenced before its declaration, which `preregister_ids` rules out.
-        let self_class = ctx.naming.ids.lookup_type(&c.name);
+        // once so every member records the same shape. The lookup is `None` for a declaration
+        // pass 1 refused: the name resolves to the library's class, which this pass must not
+        // fill with the refused declaration's signatures.
+        let Some(self_class) = ctx.naming.ids.declared_type(&c.name) else {
+            return;
+        };
         // Bind the class's type parameters so a method signature's `T` — bare or nested in
         // a function type — resolves to `TypeParam`, exactly as `convert_method`'s body scope
         // does. Without it the provisional signature a *forward* call checks against would
@@ -294,7 +297,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         ctx.with_type_param_scope(&type_param_names, |ctx| {
             let mut ctor_index = 0usize;
             for m in &c.members {
-                record_member(ctx, &c.name, self_class, span, m, &mut ctor_index);
+                record_member(ctx, &c.name, Some(self_class), span, m, &mut ctor_index);
             }
         });
     }
@@ -310,12 +313,14 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         s: &StructDecl,
         span: Span,
     ) {
-        let self_class = ctx.naming.ids.lookup_type(&s.name);
+        let Some(self_class) = ctx.naming.ids.declared_type(&s.name) else {
+            return;
+        };
         let type_param_names: Vec<String> =
             s.generic_params.iter().map(|p| p.name.clone()).collect();
         ctx.with_type_param_scope(&type_param_names, |ctx| {
             for m in &s.methods {
-                record_method(ctx, &s.name, self_class, span, m);
+                record_method(ctx, &s.name, Some(self_class), span, m);
             }
         });
     }
@@ -330,10 +335,12 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         // No type-parameter scope: an exception declares none, and a clause it may not
         // write is refused when its body lowers. Its members take the same implicit `self` a
         // class's do, and its constructor signature is what a subclass's `super(...)` checks against.
-        let self_class = ctx.naming.ids.lookup_type(&e.name);
+        let Some(self_class) = ctx.naming.ids.declared_type(&e.name) else {
+            return;
+        };
         let mut ctor_index = 0usize;
         for m in &e.members {
-            record_member(ctx, &e.name, self_class, span, m, &mut ctor_index);
+            record_member(ctx, &e.name, Some(self_class), span, m, &mut ctor_index);
         }
     }
 }

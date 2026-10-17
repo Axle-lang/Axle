@@ -27,17 +27,17 @@ pub(in crate::hir_builder) fn preregister_method_tables(ctx: &mut LowerCtx, ast:
             DeclarationKind::Struct(s) => ctx
                 .naming
                 .ids
-                .lookup_type(&s.name)
+                .declared_type(&s.name)
                 .map(|id| (id, build_struct_method_table(ctx, id, s).1)),
             DeclarationKind::Enum(e) => ctx
                 .naming
                 .ids
-                .lookup_type(&e.name)
+                .declared_type(&e.name)
                 .map(|id| (id, build_enum_method_table(ctx, id, e).1)),
             // A class and an exception share the body grammar, so both are read
             // through the one `ClassBody` view.
             _ => decl.class_body().and_then(|body| {
-                let id = ctx.naming.ids.lookup_type(body.name)?;
+                let id = ctx.naming.ids.declared_type(body.name)?;
                 let table = class_methods(ctx, body, decl.span, Diagnostics::Silent).method_table;
                 Some((id, table))
             }),

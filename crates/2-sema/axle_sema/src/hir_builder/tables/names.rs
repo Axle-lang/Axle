@@ -120,6 +120,20 @@ impl IdTable {
         self.refused_type_names.contains(name)
     }
 
+    /// The id a declaration written under `name` owns — `None` when pass 1
+    /// refused the declaration, so a pre-pass leaves it alone instead of
+    /// installing the declaration's tables on the library class the name still
+    /// resolves to.
+    ///
+    /// The door for every pass that walks the declarations of the crate being
+    /// lowered. A reference to a type by name keeps [`Self::lookup_type`].
+    pub(crate) fn declared_type(&self, name: &str) -> Option<TypeId> {
+        if self.type_name_refused(name) {
+            return None;
+        }
+        self.lookup_type(name)
+    }
+
     /// The map `insert_*` writes to, per [`Self::registering_base`].
     fn writable(&mut self) -> &mut NameMaps {
         if self.registering_base {
