@@ -59,9 +59,15 @@ key with its default; the summaries below are the ones that change what a
 build does.
 
 - **`[package]`** — `name` (also the artefact name), `version`, an
-  optional `entry` (defaults to `src/main.axle`), and an optional
-  `targets` list of triples the project promises to serve (see [code
-  that differs by operating system](#code-that-differs-by-operating-system)).
+  optional `kind` (`bin` or `lib`; inferred from the source layout when
+  omitted), an optional `entry` (defaults to `src/main.axle` for a binary
+  and `src/lib.axle` for a library), and an optional `targets` list of
+  triples the project promises to serve (see [code that differs by
+  operating system](#code-that-differs-by-operating-system)).
+- **`[workspace]`** — `members`, the list of member crate directories,
+  relative to the manifest. Written by `axle new --workspace`.
+- **`[fmt]`** — overrides for `axle fmt` (for example `max_line_width`,
+  `indent_width`, `use_tabs`). Every key is optional.
 - **`[dependencies]`** — local path dependencies. A dependency is itself
   a project (its own `axle.toml` and `src/`), seen through its
   `src/lib.axle` when it has one — a project with a `src/main.axle` too is
@@ -113,9 +119,10 @@ implementation; the ones that sit on an OS have one per backend, and the
 path must not change depending on which is being compiled — otherwise
 every portable caller would carry the backend in its own imports.
 
-A **port** is one such backend: a condition, and the directories that
-carry its code. You declare your own — nothing is reserved, so a program
-*about* Linux can still keep a `probes/linux/` folder without surprises.
+A **port** is one such backend: a condition (`when`), and the directory
+names that carry its code (`dirs`, matched at any depth under `src/`). You
+declare your own — nothing is reserved, so a program *about* Linux can still
+keep a `probes/linux/` folder without surprises.
 
 ```toml
 # axle.toml
@@ -420,16 +427,12 @@ newer `axle` all rebuild. The stamp lives in `.axle-cache/` beside the
 artefact; deleting it costs one rebuild and nothing else. `axle run` ignores
 the cache and always builds fresh.
 
-## Limitations
+## Limits / Uncabled
 
-- **Path dependencies only.** There is no remote registry and no git
-  source, and no lockfile — a dependency is a sibling directory reached
-  through `path`.
-- **`--target` names the artefact for the host.** Cross-compiling a
-  project builds the code for the target but derives the output name from
-  the host; pass `--output` to override.
-- **`@target` takes no `not`, `any`, `all`, or nesting.** The closed
-  grammar, over the axes `os` and `arch`, is what keeps "does this project
-  serve every target it promises" a question with an answer.
-- **`feature` is a `[port]` condition, not a `@target` axis.** A `[port]`
-  `when` may name a feature; a `@target(feature = …)` is refused.
+| Feature | State | Detail / workaround |
+|---|---|---|
+| Remote registry, git source, lockfile | Not supported | Dependencies are sibling directories reached through `path` |
+| Output name when cross-compiling with `--target` | Derived from the host | Pass `--output` to choose the name |
+| `not`, `any`, `all`, or nesting inside `@target` | Refused | The grammar is closed over the axes `os` and `arch`, with `os` / `arch` values from the manifest spellings |
+| `feature = …` inside `@target` | Refused (**E0757**) | A `[port]` `when` may name a feature; gate a whole file through a port instead |
+| Unknown axis or value in `@target` | Refused (**E0757**) | An error, never a declaration that silently applies nowhere |

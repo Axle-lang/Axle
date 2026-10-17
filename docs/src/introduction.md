@@ -48,35 +48,38 @@ compiler does the optimisations a hand-tuned C version would.
 - **No GC, no lifetime annotations.** The compiler checks ownership
   (move / use-after-free / borrow-escape) flow-sensitively — the
   guarantees a borrow checker gives you, with nothing to annotate.
-  Every `new T(...)` lands in the right storage tier automatically. The compiler proves the
-  cheapest safe home for each object across four tiers — **stack**
-  (never escapes), **arena** (request-scoped, bulk-reset),
-  **heap** (single owner), and **`Shared<T>`** (refcounted, the one
-  tier that may cross to a `spawn` target) — with no GC pauses and no
-  lifetime annotations.
-  See [Memory model](./memory/memory.md) for the rules you can
-  rely on.
+  Every `new T(...)` lands in the right storage tier automatically. The compiler
+  proves the cheapest safe home for each object across four tiers:
+
+  - **stack**: the value never escapes its scope;
+  - **arena**: request-scoped, bulk-reset;
+  - **heap**: a single owner;
+  - **`Shared<T>`**: refcounted, the one tier that may cross to a `spawn` target.
+
+  There are no GC pauses and no lifetime annotations. See
+  [Memory model](./memory/memory.md) for the rules you can rely on.
 - **Error sets in the type.** A function's failure set is part of its
   return type — `: R ! E1, E2` ("returns `R`, or fails with `E`").
   A caller must handle every listed failure: declare it onward in its own
   `!` set, or catch it. The declaration is the whole contract, so the call
-  site carries no marker — a failure leaves the frame rather than producing
-  a value. No silent escapes, and no unchecked exemption. A value that may be absent is a nullable `T | null`; a value
-  that may fail carries an error set `T ! E`. See
+  site carries no marker: a failure leaves the frame rather than producing a
+  value. There are no silent escapes and no unchecked exemptions. A value that
+  may be absent is typed `T | null`, which is a value type. A failure is never a
+  value. It is declared in the signature with `!`. See
   [Error handling](./errors/error-handling.md).
 - **First-class SIMD.** `a.fma(b, c)`, `v.sum()`, vector arithmetic
   `a + b` — and one binary that adapts to the CPU under it. SIMD kernels
   are multi-versioned: the first thing `main` does is probe the host's
   microarchitecture level and wire each kernel to the widest variant it
   can run, with no per-call cost. Auto-vectorised loops are the other half:
-  they are compiled for the build's `target-features`, so their lane width is
-  whatever the machine **compiling** them executes — `--target` names the
-  output and does not widen it. See [SIMD and
+  they are compiled for the target's baseline CPU features, so their lane width
+  follows the target, not the machine doing the compiling. Only `--target-cpu
+  native` tunes for that machine. See the [command-line reference](./toolchain/cli.md) and [SIMD and
   auto-vectorisation](./vectorisation/simd.md) and
   [SIMD CPU dispatch](./vectorisation/simd-cpu-dispatch.md).
 - **Deterministic cleanup with `defer`.** `defer f.close();` runs on every
-  exit path, and `try (f : FileInputStream = open(p)) { … }` is the same
-  cleanup in one line.
+  exit path. `try (f : FileInputStream = new FileInputStream(p)) { ... }` gives
+  the same cleanup for a resource, scoped to its block.
 - **One handle, two task surfaces, plus a thread.** `Future<T>` is what a
   `spawn` and an `async fn` call hand back, and `await` is the one verb that
   consumes it — the handle says which surface it came from, so the call site

@@ -6,18 +6,17 @@ tags: ["install", "setup", "apt", "docker", "windows"]
 
 # Install the compiler
 
-The fast path: install a pre-built `axle` binary from the
-project's apt repository (Debian / Ubuntu) or its Windows MSI, or
-build the container below and run `axle` inside it. If you want to
-hack on the compiler itself, see [Build the compiler](./build.md)
-instead.
+The fast path is a pre-built `axle` binary. Install it from the project's apt
+repository (Debian and Ubuntu), or from its Windows MSI. Or build the container
+below and run `axle` inside it. If you want to work on the compiler itself, see
+[Build the compiler](./build.md) instead.
 
 This page covers:
 
 - the apt repository setup, and what apt pulls in alongside `axle`;
 - the Windows MSI, and what to do on macOS or arm64 Linux;
 - a Dockerfile for a reproducible Linux environment;
-- the CLI subcommand surface and the two flags worth knowing early.
+- the CLI subcommand surface, and the flags worth knowing early.
 
 ## Debian / Ubuntu (apt)
 
@@ -27,7 +26,7 @@ The repository setup is scripted:
 curl -fsSL https://axle-lang.dev/install.sh | sh
 ```
 
-or done by hand:
+Or do it by hand:
 
 ```bash
 sudo install -m 0755 -d /etc/apt/keyrings
@@ -40,25 +39,27 @@ sudo apt install axle
 axle --help
 ```
 
-Pulls the latest `axle` package (the compiler driver) plus the two
-tools it drives at link time: an LLD alternative (`lld`, `lld-21`,
-`lld-17` … `lld-14`) and a C driver (`gcc` or `clang`). LLVM itself is
-not installed — the compiler links it into the binary, so no `llvm-*`
-package is needed.
+The package is the compiler driver. Two tools it drives at link time come in
+alongside it: an LLD linker (`lld`, or a versioned `ld.lld-25` through `ld.lld-14`),
+and a C driver (`gcc` or `clang`). LLVM itself is not installed. The compiler
+links LLVM into its own binary, so no `llvm-*` package is needed.
 
-Updates land via plain `sudo apt upgrade` once the repository is
+> **Attention**: the exact dependency list that the `.deb` declares is not
+> recorded in this repository's packaging scripts. Check it with `apt show axle`
+> before relying on a specific linker or driver package.
+
+Updates arrive through a plain `sudo apt upgrade`, once the repository is
 configured.
 
 ## Docker
 
-A reproducible single-image build that bundles the same apt
-install above:
+A reproducible single-image build that bundles the same apt install as above:
 
 ```dockerfile
 FROM debian:bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl gnupg lld-21 \
+        ca-certificates curl gnupg lld-14 \
     && rm -rf /var/lib/apt/lists/*
 
 RUN install -m 0755 -d /etc/apt/keyrings \
@@ -77,37 +78,44 @@ ENTRYPOINT ["axle"]
 CMD ["--version"]
 ```
 
-Build + use it:
+Build the image, then use it:
 
 ```bash
 docker build -t axle .
 docker run --rm -v "$PWD":/work axle build hello.axle -o hello
 ```
 
-The `hyperfine` and `time` packages are pre-installed so you can
-benchmark from inside the container without rebuilding the image.
+The `hyperfine` and `time` packages are pre-installed in this image, so you can
+benchmark from inside the container without rebuilding it.
 
 ## Windows
 
-The release pipeline publishes an `x86_64` MSI — the compiler, the
-language server, and the runtime static libraries — from the
+The release pipeline publishes an `x86_64` MSI, from the
 [download page](https://axle-lang.dev/download):
 
 ```text
 https://dl.axle-lang.dev/latest/axle-windows-x86_64.msi
 ```
 
+The installer places six files in `C:\Program Files\Axle`:
+
+| File | Role |
+|---|---|
+| `axle.exe` | the compiler and its subcommands |
+| `axle-lsp.exe` | the language server, for editors |
+| `axle_stdlib.lib`, `axle_runtime.lib`, `axle_tls.lib`, `axle_reactor.lib` | the four runtime static libraries that every program links against |
+
 The installer is unsigned, so SmartScreen warns on first run.
 
 ## macOS and arm64 Linux
 
-There is no native package on either. The apt repository is
-x86-64 Linux and no macOS artefact is published. Two options:
+There is no native package on either platform. The apt repository serves
+x86-64 Linux only, and no macOS artefact is published. You have two options:
 
-- **Docker** — the Dockerfile above; the `--rm -v "$PWD":/work`
-  invocation works identically on Docker Desktop / Colima.
-- **Build from source** — follow [Build the compiler](./build.md),
-  which pins the Rust toolchain and LLVM 21 the compiler needs.
+- **Docker**: use the Dockerfile above. The `--rm -v "$PWD":/work` invocation
+  works the same under Docker Desktop or Colima.
+- **Build from source**: follow [Build the compiler](./build.md). It pins the
+  Rust toolchain and LLVM 21 that the compiler needs.
 
 ## CLI subcommands
 
@@ -116,67 +124,64 @@ axle new    <name>          Create a new project (manifest + src/main.axle);
                             --lib scaffolds a library, --workspace a
                             multi-crate workspace (the two are exclusive)
 axle build  [input]         Compile a file or project to a native binary
-axle run    [input]         Compile + run a file or project
+axle run    [input]         Compile and run a file or project
 axle check  [input]         Type-check only, no binary produced.
                             A directory (or nothing) checks that project;
                             --target checks another platform's port.
 axle ports  [dir]           List a project's ports, its seams, and what
                             each port still owes (--target to switch)
 axle fmt    [files]         Format .axle sources in place (--check to verify)
-axle bench  <input>         Compile + benchmark (with --compare cpp,rust)
+axle bench  <input>         Compile and benchmark (with --compare cpp,rust)
 axle profile [input]        Run the program and report where its time went
 ```
 
-`axle <subcommand> --help` shows every option. The build
-subcommand notably accepts
-`--emit {binary,llvm,llvm-raw,bitcode,asm,object,hir,ast,header}`,
-`-O 0..3`, and `--target <triple>` for cross-compilation. `object` and
-`header` are the pair that make a library something C can link against —
-see [Exporting to C](../interop/exporting.md).
+`axle <subcommand> --help` lists every option. `axle build` takes
+`--emit` with ten kinds: `binary` (the default), `llvm`, `llvm-raw`,
+`bitcode`, `asm`, `object`, `hir`, `ast`, `header` and `decisions`. It also
+takes `-O 0` through `-O 3`, and `--target <triple>` for cross-compilation.
+`object` and `header` are the pair that make a library something C can link
+against. See [Exporting to C](../interop/exporting.md).
 
 A binary build lowers the program into several object files and builds them
-concurrently, sized from the program and the machine's core count. `--codegen-units
-N` pins that number; `1` is the single-module build, which is what to compile at
-when the question is whether the split is responsible for something. Only the
-binary path splits — every other `--emit` produces one file and one module.
+concurrently. The number follows the program's size and the machine's core
+count. `--codegen-units N` pins it, and `1` gives the single-module build. Only
+the binary path splits. Every other `--emit` produces one file and one module.
 
-The optimisation levels are not a single LLVM dial: `-O 0` runs nothing
-at all — neither the HIR transforms nor the LLVM pipeline — and is the
-level to compile at when the question is whether an optimisation is
-responsible for something. `-O 1` (the default) runs every HIR transform
-with only the canonicalisation pipeline behind them; `-O 2` and `-O 3` add
-LLVM's own.
+The optimisation levels are not a single LLVM dial:
 
-`axle run` builds a native binary and executes it, on a bare `.axle` file
-as inside a project directory; `axle build` is the same build with the
-binary kept.
+| Level | What runs |
+|---|---|
+| `-O 0` | nothing. Neither the HIR transforms nor the LLVM pipeline run. Use it to test whether an optimisation is responsible for something |
+| `-O 1` (default) | every HIR transform, with only the canonicalisation pipeline behind them |
+| `-O 2` and `-O 3` | everything in `-O 1`, plus LLVM's own pipeline (`-O 3` adds its more aggressive passes) |
 
-## Limitations
+`axle run` builds a native binary and then executes it. This works for a bare
+`.axle` file as well as for a project directory. `axle build` performs the same
+build and keeps the binary.
 
-- **The apt repository serves x86-64 Linux only.** Its sources line is
-  pinned to `arch=amd64`. arm64 Linux and macOS have no native package:
-  use the Dockerfile above or [build from source](./build.md). Windows
-  gets its `x86_64` MSI from the download page, not apt.
-- **There is no published image to run.** The project pushes one image
-  to a registry — its pinned CI base, not a distribution of the compiler.
-  The Dockerfile above is for you to `docker build`; there is nothing to
-  `docker pull`.
+## Limits / Uncabled
+
+| Feature | State | Detail / workaround |
+|---|---|---|
+| apt repository for arm64 Linux or macOS | Not published | The repository's sources line is pinned to `arch=amd64`. Use the Dockerfile above, or [build from source](./build.md) |
+| Windows through apt | Not published | Windows gets its `x86_64` MSI from the download page |
+| A published container image to run | Not published | The project pushes its CI base image to a registry. That image is not a distribution of the compiler. Build the Dockerfile above with `docker build`. There is nothing to `docker pull` |
+| Dependency list of the `.deb` | Not verifiable from this repository | Run `apt show axle` to read what the installed package declares |
 
 ## What's next
 
-- Write your first program — [Hello, Axle](./hello.md).
-- Wire up your editor — [Editor support](./editor.md) covers the
-  VS Code extension and how to drive `axle-lsp` from other
-  LSP-aware editors.
-- Browse the [Language tour](../language/tour.md).
+- Write your first program: [Hello, Axle](./hello.md).
+- Wire up your editor: [Editor support](./editor.md) covers the VS Code
+  extension, and how to drive `axle-lsp` from other LSP-aware editors.
+- Browse the [language tour](../language/tour.md).
 - When you need a specific stdlib symbol, see the
   [API reference](../stdlib/reference/README.md).
 
 ## See also
 
-- [Build the compiler](./build.md) — if you want to hack on
-  the compiler itself instead of using a pre-built binary.
-- [Concept index](../language/concept-index.md) — every Axle concept on
-  one page with a link to where it's documented.
-- [Recipes](../recipes/README.md) — task-oriented examples once
-  you've got the toolchain working.
+- [Build the compiler](./build.md): if you want to work on the compiler
+  itself, instead of using a pre-built binary.
+- [Concept index](../language/concept-index.md): every Axle concept on one
+  page, with a link to where it is documented.
+- [Recipes](../recipes/README.md): task-oriented examples, once the toolchain
+  works.
