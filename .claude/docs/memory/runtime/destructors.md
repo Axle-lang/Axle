@@ -360,7 +360,7 @@ it is absent from the chain entirely (see
 
 ### Freeing a scratch read by the returned value
 
-The returned expression is evaluated *after* the exit chain runs, so an owning local the value reads cannot simply be freed first — that would read freed storage. `drop_insertion`'s `Return` handler resolves this in three cases (`handle_stmt.rs`):
+The returned expression is evaluated *after* the exit chain runs, so an owning local the value reads cannot simply be freed first — that would read freed storage. `drop_insertion`'s `Return` handler resolves this in three cases (`handle_return.rs`):
 
 | Case | Example | What's freed | Why |
 |---|---|---|---|

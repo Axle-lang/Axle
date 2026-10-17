@@ -23,6 +23,20 @@ thread the key is simply absent, which the consume verbs report as
 `IllegalStateException` — never a data race, never an aliased entry. The
 `TaskEntry` variant then decides which consumption verb is legal.
 
+```text
+ NEXT_SEQUENCE (process-global AtomicI64, starts at 1)
+   mint_handle(owner) ─► handle = owner tag (bits from 48) | sequence
+          │
+          ├──────────────── thread A ───────────────┐  ┌──────── thread B ────────┐
+          │  TASKS: TaskTable  (plain borrow)       │  │ TASKS: TaskTable         │
+          │    h=7  Stackful(block)                 │  │   h=9  Coro(..)          │
+          │    h=8  Io(..)                          │  │                          │
+          │                                         │  │                          │
+          │  consume h=9 on A ─► key absent         │  │                          │
+          │                    ─► IllegalStateException
+          └─────────────────────────────────────────┘  └──────────────────────────┘
+```
+
 `with_tasks`'s closure must not re-enter `with_tasks`: a syscall, a native
 callback, or a coroutine `resume` may touch the table, so every call site
 releases the borrow before making such a call.
@@ -187,7 +201,7 @@ tasks:
 | `timers: BTreeMap<Monotonic, Vec<i64>>` | nearest timer deadline | push on every `insert_timer`; consumed handles pruned lazily by `nearest_timer` |
 | `waiters: HashMap<i64, Vec<i64>>` | entries parked on a dependency | pushed by `park` / `park_stackful`; drained by `wake_waiters` when the dep resolves or is removed |
 | `task_deadlines: BTreeMap<Monotonic, Vec<i64>>` | parked tasks owed a wake at a deadline — a timer they await, a `.timeout`, a timed primitive wait | pushed by `wake_at`; spent by `wake_due`; entries whose task left the table pruned by `nearest_task_deadline` |
-| `settle_watch` | parked tasks waiting on an offload or an OS thread to finish | pushed by `wake_when_settled`; spent by `wake_due` once the dependency is no longer pending |
+| `settle_watch` | parked tasks waiting on an offload or an OS thread to finish | pushed by `wake_when_settled`; spent by `wake_due` once the dependency has settled |
 
 **Why the two wake registries exist.** A timer, an offload and a thread settle
 without writing a row of this table. Re-queuing a task parked on one would

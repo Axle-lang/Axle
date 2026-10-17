@@ -233,7 +233,7 @@ arrange the order — is [`tests/samples/README.md`](../../../tests/samples/READ
 |---|---|
 | a lock, a semaphore, a latch, a channel | parks the task on the primitive |
 | `sleep` | parks on a timer |
-| the `std/net` family (`accept`, `connect`, a socket read or write, a name lookup), `Process.waitFor` | hands its syscall to the offload pool |
+| the blocking `std/net` verbs (`accept`, `connect`, a socket read or write, a name lookup), `Process.waitFor` | hands its syscall to the offload pool. The `*Async` socket verbs do not block: they park on the IO reactor ([`io-reactor.md`](io-reactor.md)). |
 | a blocking file read or write | holds the carrier it runs on, and every task of that carrier with it, until the call returns |
 
 Because `sleep` and `Process.waitFor` park the calling frame, each is declared

@@ -221,15 +221,16 @@ and a child process's `waitFor` (`crates/5-stdlib/axle_stdlib/axle/sys/process.a
 among others. The annotation is the stdlib's alone:
 
 - a program that writes it is refused with **E0011**
-  (`annotations/a_program_cannot_declare_a_wait.axle`);
+  (`tests/samples/compile_fail/annotations/a_program_cannot_declare_a_wait.axle`);
 - on a function or method **with a body** it is **E0012**: the body's own calls
   answer for it;
 - on an `extern` block it is honoured per member, and the block itself admits
   only `@target` (E0012 otherwise).
 
-> **Unverified:** whether the stdlib's `sleep` native carries `@wait(parks)`. The
-> `Async::sleep` declaration in `concurrent.axle` has no such annotation on the
-> lines above it, so no claim about it is made here.
+`Async::sleep` is not among them: its declaration in
+`crates/5-stdlib/axle_stdlib/axle/concurrent/concurrent.axle` carries no
+`@wait(parks)`. It returns a `Future<void>` that a timer resolves, so an
+`async fn` awaits it as a suspension point rather than as a parking frame.
 
 #### Teardown the compiler inserts is a call
 

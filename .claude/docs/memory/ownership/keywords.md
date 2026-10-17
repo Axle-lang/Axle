@@ -62,7 +62,8 @@ Constructors and destructors (`drop()`) spell no receiver. They carry an
 fields. A `readonly` field is writable only in the owning class's constructor;
 any other write is **E0004**.
 
-> **Unverified:** that `this` is not a keyword.
+`this` is not a keyword: the lexer's keyword table holds no such spelling, so
+`this` reads as an ordinary identifier. The receiver is always spelled `self`.
 
 ```axle
 class Counter {
@@ -77,11 +78,9 @@ class Counter {
 
 - Passing a borrow of a caller's local into `spawn` (`spawn f(&local)`) is
   rejected with **E0509**. The task can outlive the caller's frame.
-- Returning a value that closes over an `own` parameter escapes the callee
-  frame. Escape analysis follows that flow.
-
-  > **Unverified:** the closure-over-`own` example. Only the E0509 rule and
-  > the borrow-escape rules were traced.
+- A capturing lambda may not capture an owning value: **E0731**. The
+  environment would need an owner of its own, so the capture is refused
+  rather than moved.
 - **E0280** was the counter-based check that predates the flow walker. It is
   retired and its slot is not reused. **E0501** covers the same family with
   branch awareness.

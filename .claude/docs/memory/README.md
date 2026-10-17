@@ -108,7 +108,6 @@ Each point below is an invariant the memory subsystem keeps end to end.
   | `HirStmtKind::Free` | a dynamic `T[]` or heap object, by libc `free` |
   | `HirStmtKind::FreeArray { element_cleanup }` | a dynamic array, its elements freed per `ArrayElementCleanup` (`RefcountDec`, `DtorThenFree(class)`, `FreeString`, `WeakDec`, `None`) |
   | `HirStmtKind::StringFree` | an owned string |
-  | `HirStmtKind::MutexDestroy` | a mutex |
   | `HirStmtKind::StackDtor` | a stack-promoted class with a `drop()` |
   | `HirStmtKind::DropOwnedObject` | dtor, then free, on an owned heap object |
   | `HirStmtKind::DropArray` | heap-array teardown, libc `free` or `__axle_runtime_huge_free` by tier |
@@ -142,9 +141,10 @@ Each point below is an invariant the memory subsystem keeps end to end.
 - **Balance is checked, in principle.** The `ownership::flow` tracker counts
   retains and releases per binding (`retain_counts` and `release_counts`,
   outside the `BindingState` lattice) and emits **E0508** when they do not
-  balance. In the current pipeline the tracker runs before `refcount_balance`
-  and `drop_insertion` insert the nodes it counts, so the diagnostic cannot
-  fire yet. See the [Limits table](#limits--uncabled).
+  balance. In the current pipeline the tracker runs in the `ownership` row,
+  before `refcount_balance` and `drop_insertion` insert the nodes it counts
+  (`hir_builder/pipeline/checks_schedule.rs`), so the diagnostic cannot fire
+  yet. See the [Limits table](#limits--uncabled).
 - **Origin collapse.** `hir_passes::drop_insertion` resolves each new binding's
   init through the shared `OriginMap`. A binding that aliases an already
   tracked origin gets no independent cleanup. This prevents the double free on
@@ -222,8 +222,9 @@ Each point below is an invariant the memory subsystem keeps end to end.
 - **Mutex registry.** The runtime mutex registry evicts its own entries. Each
   entry carries a `refs` liveness count, and the final `axle_mutex_unlock`
   brings it to zero and removes the entry. The registry therefore holds only
-  the locks held concurrently. `axle_mutex_destroy` is an idempotent removal,
-  not something synthesised at scope exit.
+  the locks held concurrently. `axle_mutex_destroy` is an idempotent removal.
+  `HirStmtKind::MutexDestroy` lowers to that call, but no sema pass emits it
+  at scope exit, so a mutex binding gets no release statement of its own.
 - **try-resources.** `try (a : T = init; ...) { ... }` is desugared in lowering
   to `{ let a = init; defer a.close(); ... body }`. Its closes are then ordinary
   `defer` bodies, spliced by `drop_insertion` at every exit of the block, in
@@ -319,4 +320,4 @@ says where the missing piece would plug in.
 | Automatic cycle detection | Not implemented. Strong refcounting alone does not break cycles, and a cycle made only of `Shared<T>` edges leaks its backing storage. | A cycle collector would be a new sema analysis stamping weak edges. Today the user breaks a cycle with `Weak<T>`. |
 | Automatic promotion of long-lived collection elements to `Shared<T>` | Not implemented. The user opts in with the `Shared<T>` annotation or `new shared T(...)`. | A sema analysis over collection lifetimes, feeding the existing `SharedAlloc` tier. |
 | Per-scope arena pinning (`arena { ... }` nested blocks with their own reset boundary) | Not implemented. Granularity is per function and per loop only. | A new block form in the parser, then a per-block mark in `hir_passes::escape` and `loop_arena_scope`. |
-| Reference-count imbalance (E0508) at run time | Unreachable in the current pipeline. `ownership::check` (the tracker's only caller) is scheduled before `refcount_balance` and `drop_insertion`, which insert the `RefcountInc` / `RefcountDec` nodes it counts, so its two counters are always empty. The open decision is recorded in the ledger. | Either move the check after `drop_insertion` (then measure what it starts refusing) or retire the code. A fixture for E0508 only makes sense after that decision. |
+| Reference-count imbalance (E0508) at run time | Unreachable in the current pipeline. `ownership::check` (the tracker's only caller) is scheduled before `refcount_balance` and `drop_insertion`, which insert the `RefcountInc` / `RefcountDec` nodes it counts, so its two counters are always empty. Its unit test feeds the tracker hand-built retains, so the code is exercised but not reachable from source. | Either move the check after `drop_insertion` (then measure what it starts refusing) or retire the code. A source-level fixture for E0508 only makes sense after that decision. |

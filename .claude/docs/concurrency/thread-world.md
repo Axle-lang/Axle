@@ -289,4 +289,4 @@ are those of a single map.
 | Dropping an unstarted `Thread::create` handle | `UnstartedThread` holds the argument block as a bare address and has no release, so the block leaks. Only the unrun thunk knows its size. | A release reachable from the table's drop of unstarted rows, paired with the size the thunk records. |
 | `axle_mutex_destroy` emitted from a sema pass | `HirStmtKind::MutexDestroy` exists in HIR, but no pass that synthesises it was traced; the registry instead self-evicts on the final unlock. | A sema stamp that asks for destruction at scope exit, lowered by `hir_codegen/runtime/synchronized.rs`. |
 
-> **Unverified:** the four refusals `axle_task_spawn` raises (fault handler, stack, stack too small, table destroyed) were cited from the design, not checked one by one against `carrier/spawn.rs`.
+`axle_task_spawn` raises four refusals, each its own `Refusal` variant raised from `concurrency/carrier/spawn.rs`: the fault handler, the stack, a stack too small, and a destroyed task table.

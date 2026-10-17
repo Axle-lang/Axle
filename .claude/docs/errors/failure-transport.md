@@ -149,7 +149,7 @@ that refuses is louder and true.
 | **Safety** | The payload is the caller's from the moment it is written: no dead frame, no skipped cleanup. The FFI rule above removes the one silent continuation the language has. |
 | **Threads** | The failure is local to a frame, so a park, a spawn and a join have nothing to save or restore. |
 | **FFI** | A call into C returns "nothing failed" because C cannot raise. A callback that would unwind through C stops at the edge instead of resuming after it. |
-| **Many files in a context** | An escaping set is a **bitmask** (one word covers the usual program) and a **per-function summary**, so per file. The fixpoint runs over summaries and revisits only callers: editing one file no longer re-derives the world. This also keeps an editor context cheap. |
+| **Many files in a context** | An escaping set is a **bitmask** (one word covers the usual program) and a **per-function summary**, so per file. The fixpoint runs over summaries and revisits only callers: editing one file does not re-derive the whole program. This also keeps an editor context cheap. |
 | **Language surface** | None of it changes. `throw`, `! E`, `try` / `catch` / `finally`, the E0005 coverage rule, and the per-site cleanup wiring (`UnwindEdge`, `fault_lower`) stay what they are. The change replaces the **transport**, not the semantics. |
 
 ## What it reuses, deliberately

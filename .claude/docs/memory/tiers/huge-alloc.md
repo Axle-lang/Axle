@@ -19,21 +19,28 @@ and the release asks a registry which allocator served the block.
 
 ## Runtime path
 
-### Linux ≥ 2 MiB
+### Linux, at or above the threshold
+
 ```
 1. mmap(MAP_ANONYMOUS, MAP_PRIVATE)    → page-aligned region
-2. madvise(ptr, size, MADV_HUGEPAGE)   → kernel backs it with 2 MiB pages
-                                          on first touch (eager THP)
+2. hint chain on the 2 MiB-aligned span:
+     madvise(MADV_HUGEPAGE)            → huge pages requested
+     madvise(MADV_POPULATE_WRITE)      → pages faulted in eagerly
+     manual prefault                   → fallback if the advice is refused
 ```
 
-Not the lazy `khugepaged` path — this is eager THP, so pages are 2 MiB-allocated from the first access.
+Each step is best-effort: a refusal degrades to the next one, never to a
+failure of the allocation. The prefault keeps the first touch from paying a
+4 KiB fault per page.
 
 When the kernel returns a base that is not 2 MiB aligned, the runtime reissues
 the mapping with 2 MiB of slack and trims the front and back. The trim costs
 transient address space only.
 
-### Linux < 2 MiB or non-Linux
-Falls through to `libc::malloc` / `calloc`. Below 2 MiB an `mmap` allocation rounds up to a 4 KiB page — pure waste.
+### Linux below the threshold, or non-Linux
+
+Falls through to `libc::malloc` / `calloc`. Below 2 MiB an `mmap` allocation
+rounds up to a 4 KiB page, which is pure waste.
 
 ## When the huge allocator is used
 
@@ -63,14 +70,17 @@ The scope-exit `HirStmtKind::DropArray` carries a `free_size` that the free side
 - `free_size: Some(byte_size)` for a huge-tier buffer (the `is_huge_tier_alloc` test in `axle_hir_facts::ownership::reclaim`)
 - `free_size: None` for libc tier
 
-> **Unverified:** which sema pass writes `free_size` on `DropArray`. The
-> reclaim predicate was read; the writer was not traced.
+Drop insertion writes the field: `hir_passes::memory::drop_insertion` copies
+the plan's `huge_size` into `free_size` on the `DropArray` it emits, both in
+the scope-exit path and in the explicit-free path.
 
 **Codegen** (`alloc::free::lower_drop_array`):
 - `Some(n)` → emit `__axle_runtime_huge_free(base, n)` (self-routes `munmap` vs `free`)
 - `None` → emit `libc::free(base)`
 
-Deallocator mismatches (freeing mmap with `libc::free`) are impossible by construction. The huge tier only triggers on constant counts, so `byte_size` is always a compile-time constant.
+For a constant-count array the stamp picks the deallocator, and the byte size
+is always a compile-time constant. The stamp cannot carry every case, though,
+and the next section covers the ones it misses.
 
 ### The mismatch in the other direction — the mapping registry
 

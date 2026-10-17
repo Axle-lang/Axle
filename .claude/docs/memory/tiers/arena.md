@@ -31,7 +31,8 @@ inlined in generated code
   rewind, no chunk/big change        → a bare store to @axle_arena_cursor
 
 FFI, emitted
-  axle_arena_alloc_slow(size, cursor, base, end)   → full chunk / oversized request
+  axle_arena_alloc_slow(size, cursor, base, end, chunks_len, bigs_len)
+                                                   → full chunk / oversized request (out-pointers)
   axle_arena_reset_to_mark(mark, cursor, base, end, chunks_len, bigs_len)
                                                    → cold edge: pops + frees, writes the globals back
   axle_arena_push_finalizer(ptr, dtor)             → one call per non-Trivial promoted class
@@ -330,7 +331,7 @@ choice, not the only way to get cleanup out of an arena.
 - **Per-function scope.** Every function with an `ArenaAlloc` marks its
   inherited bump position on entry and rewinds to it on every exit, so
   the chunks it took return to the freelist and its caller's stay live.
-- **Per-loop scope.** When sema's `hir_analyses::loop_arena_scope::compute`
+- **Per-loop scope.** When sema's `hir_analyses::memory::loop_arena_scope::compute`
   proves a loop body allocates into the arena without leaking refs
   past the iteration boundary, it stamps `arena_per_iteration = true` and
   codegen wraps the body between the inlined mark and the inlined reset.

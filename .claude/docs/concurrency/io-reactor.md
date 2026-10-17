@@ -20,8 +20,10 @@ Both produce an awaitable `Future<T>` handle and raise errors on the
 consuming thread at the `await`, so a failed operation surfaces as an
 exception at the point the program waits for it.
 
-> **Unverified:** the claim that `try { await op } catch` behaves identically
-> to the sync verb was not traced to a test in the tree.
+> **Unverified:** that `try { await op } catch` behaves identically to the
+> sync verb. `tests/samples/compile_pass/concurrency/read_async_ends_when_a_sibling_closes_the_socket.axle`
+> pins the catch of an `IOException` raised by `readAsync`, but no sample pairs
+> the async form with its sync verb.
 
 The two classes differ in what keeps them from blocking. A reactor operation
 only needs its descriptor to become ready, so the loop watches the descriptor.
@@ -242,12 +244,16 @@ no keys and drops the notice.
 mailbox exists from its first watched arm, so a sibling closing the socket
 while that thread sits between a future's last look at the socket and its
 first arm posts to no mailbox of its, and the future would park on a readiness
-a closed socket never reports. So a close also leaves a **closed mark** on the
+a closed socket never reports.
+
+So a close also leaves a **closed mark** on the
 socket, held process-wide until the last owner's `axle_io_release_socket`
 retires it with the notices. The close marks and reads the mailbox list in one
 critical section of the registry lock; a new mailbox registers and reads the
 marks of the sockets its thread has keys on in another, posting any it finds
-to itself — so whichever comes second sees the other. A thread whose mailbox
+to itself — so whichever comes second sees the other.
+
+A thread whose mailbox
 already existed needs no such look: between a future's last look at its socket
 and its arm the thread never waits, so the post is still in its mailbox when
 the key is noted. A count of the marks lets the retirement skip the lock when
@@ -261,6 +267,7 @@ closed — an `IOException` on a socket nobody closed. So `axle_io_release_socke
 which the last owner's `Sock::drop` runs before `close(2)` gives the number back,
 deletes every notice naming the socket from every mailbox, and its closed mark
 (`purge_retired`).
+
 Nothing is lost by it: a parked IO future holds its own share of the socket, so
 the last drop happens only once no thread has a key left on the descriptor, and
 a notice about the next socket on that number is posted by a `close()` of *that*
@@ -291,7 +298,7 @@ straight back to the platform's own type.
 
 ### Scheduler round
 
-Each round, `coro_scheduler::advance_io_round` drains the thread-local `READY`
+Each round, `coro_scheduler::advance_io_round` (`coro/scheduler.rs`) drains the thread-local `READY`
 set the last park filled (empty ⇒ no-op, the common case during a progress
 burst) and, for each ready handle:
 1. `remove_io(id)` from the table (one `with_tasks` borrow; a stale id —
@@ -459,4 +466,4 @@ receives it as a normal `string` value and frees it at scope exit.
 |---|---|---|
 | Interrupting a running offload job | A cancelled offload future releases its result through the slot's `Drop`, but the worker stays inside its blocking syscall until the kernel returns. | A per-platform cancellable call in the stdlib natives, below `register_offload`. |
 | Moving a registration between carriers | A registration belongs to the carrier that armed it; only a close or abandon is posted across carriers. | `io_poller` and `coro/io_abandon.rs`, carrying the key in the mailbox notice. |
-| Equivalence of `try { await op } catch` with the sync verb | Stated by the design, not traced to a test. | A sample pair in `tests/samples/` comparing the two forms. |
+| Equivalence of `try { await op } catch` with the sync verb | The catch of an async read is pinned by a sample; no sample compares it with the sync verb. | A sample pair in `tests/samples/` comparing the two forms. |

@@ -60,9 +60,9 @@ the user module. An entry marked `LeafFolding::Inline` is imported as
 `LeafFolding::OutOfLine` is imported as `linkonce_odr`, which is how the
 strength-reduction helper in `src/strength_reduce.rs` is folded. The fold is
 gated to `-O ≥ 2` on a host target (the leaf's IR carries the host data
-layout). The level is `OptLevel::runs_optimiser()`, the tier that carries
-LLVM's inliner: folding a body in is only worth
-anything where a pass manager will inline it. LLVM then **inlines** each
+layout). The level is `OptLevel::runs_optimiser()`, the full `default<OX>` pipeline
+(`-O ≥ 2`). Folding a body in is only worth anything where that pass
+manager runs to inline it. LLVM then **inlines** each
 leaf at its call site instead of
 crossing the `libaxle_runtime.a` boundary; the staticlib still carries
 the real definition, so a call the pass manager does not inline resolves

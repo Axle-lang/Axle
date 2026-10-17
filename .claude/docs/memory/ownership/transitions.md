@@ -28,8 +28,9 @@ if let Nullable::Some(uniq) = Shared::try_unwrap(shared_buf) {
 ```
 
 > **Unverified:** the `if let Nullable::Some(…)` surface spelling. The sema
-> side types the call as `Nullable<own T>`, and `Nullable::Some` appears only
-> in the lowering notation below.
+> side types the call as `Nullable<own T>`; `Nullable::Some` is the notation
+> used in this page's lowering sketches, not a spelling the parser was checked
+> for.
 
 ## The two directions
 
@@ -246,8 +247,10 @@ per-slot teardown is emitted only when nothing outside the binding can reach
 the objects its slots hold, so `dst[0] = src[0]` abandons the object rather
 than releasing it twice.
 
-> **Unverified:** the sentence that a derived class and a call whose argument
-> is a projection are kept out of `apply_alloc_consume`. The gate was not read.
+> **Unverified:** the exclusion of a derived class and of a projection argument
+> from the transfer. `apply_alloc_consume` (`hir_checks/ownership/flow/diagnostics.rs`)
+> reads `ctor_declares_own` and `ctor_consumes_arg` for each argument and does
+> not itself test either shape; the gate that does was not located.
 
 ## See also
 

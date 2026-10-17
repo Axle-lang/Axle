@@ -127,9 +127,7 @@ It is what releases the join on the one path the resume body never runs: a
 the runtime's frame teardown walks the descriptor and drops the collector,
 whose `Drop`:
 
-> **Unverified:** the name `teardown_coro_frame` is cited by `axle_common`'s ABI
-> docs, but no Rust function of that name was found under `crates/`; the
-> teardown entry was not traced further.
+The teardown entry is `teardown_coro_frame` in `concurrency/thread/spawn_args.rs`.
 
 - cancels every child it has not collected;
 - releases every value it has;
@@ -245,8 +243,8 @@ well-typed program — decides the outcome; every other child is still
 driven to a terminal state, and its outcome is discarded: a value it produced
 is released through the element's `AsyncDropKind`, since the awaiter receives
 the exception and not the array. Confirmed by the
-`await_all_throws_first.axle` sample: the *slower* child (index 0, 15ms)
-wins over the *faster* one (index 1, 1ms) because array order, not settle
+`await_all_throws_first.axle` sample: the *slower* child (index 0)
+wins over the *faster* one (index 1) because array order, not settle
 order, decides.
 
 A losing exception is **discarded**, not leaked: `axle_join_step` calls
@@ -385,8 +383,8 @@ teardown, alongside the collector box's release.
 
 | Code | Factory | Trigger |
 |---|---|---|
-| E0738 | `async_all_operand_not_future_array(found, span)` | `Async::all(x)` / `await all x` where `x` is not `Future<T>[]` (not an array, or wrong element type) |
-| E0739 | `async_all_arity(count, span)` | `Async::all` called with the wrong number of arguments — it takes exactly one (the futures array) |
+| E0738 | `async_all_operand_not_future_array(found)` | `Async::all(x)` / `await all x` where `x` is not `Future<T>[]` (not an array, or wrong element type) |
+| E0739 | `async_all_arity(count)` | `Async::all` called with the wrong number of arguments — it takes exactly one (the futures array) |
 
 Reused: **E0729** (`T` must be handle-portable — `handle_type_not_portable("Async::all", …)`), **E0721/E0722** (an `await all` suspension in a loop / protected scope, exactly like a bare `await`), **E0510** (double-await on a stored `Future<T[]>` — the existing linear-use walker tracks any `Future<_>`-typed local/param uniformly; a joined handle needs no dedicated code).
 

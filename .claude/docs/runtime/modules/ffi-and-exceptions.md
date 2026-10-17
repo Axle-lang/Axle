@@ -238,10 +238,14 @@ than cut at it — a cut would write a *different* variable, or a different valu
 `std::env::args` is a link edge like the rest, so the command line is taken from
 the platform. `abi.rs` holds the two entry points `std/cli` and
 `std/sys/process` bind to — `axle_rt_arg_count` and `axle_rt_arg_at`
-(out-buffer pair, byte length or a negative code). Captured once and **leaked**, which is what lets `all()` hand out
-a `&'static [String]` instead of a clone per call: the vector lives as long as
-the process either way. POSIX defines no way to mutate `argv` after start, so a
-captured answer is observationally a live one.
+(out-buffer pair, byte length or a negative code).
+
+The command line is captured once and **leaked**. That lets `all()` hand out a
+`&'static [String]` instead of a clone per call, and the vector lives as long
+as the process either way.
+
+POSIX defines no way to mutate `argv` after start, so a captured answer is
+observationally a live one.
 
 | Seam | Source |
 |---|---|
@@ -320,8 +324,10 @@ line. The separator policy lives there too — `SEPARATOR`, what a child path is
 built with, and `is_separator`, what is read back as one — because it is a
 platform fact and a `cfg!` in the portable layer is the same fact stated in a
 second place. `push` uses both, and a seam whose two answers disagreed would
-append a second separator to a path that already ended in one. Neither `sys` block reads an errno slot: every failure comes off the
-call's own return value.
+append a second separator to a path that already ended in one.
+
+Neither `sys` block reads an errno slot: every failure comes off the call's own
+return value.
 
 | Seam function | unix | Windows |
 |---|---|---|
@@ -459,7 +465,7 @@ two threads racing both read the same environment and store the same answer.
 
 Source: `crates/4-runtime/axle_runtime/native/lang.rs`.
 
-Native shims behind the `Object` / `Exception` user-facing classes. `Console` has no native module — its `static fn`s lower to libc (`puts` / `fputs` / `fflush`) directly. The typed print path is separate: the `print` / `println` / `eprint` / `eprintln` builtins lower onto the `axle_printf_*` / `axle_eprintf_*` families in `ffi/ffi.rs` ([`../console.md`](../console.md)).
+Native shims behind the `Object` / `Exception` user-facing classes. `Console` has no native module — its `static fn`s lower to libc (`puts` / `fputs` / `fflush`) directly. The typed print path is separate: the `print` / `println` / `eprint` / `eprintln` builtins lower onto the `axle_printf_*` / `axle_eprintf_*` families in `ffi/printf.rs` ([`../console.md`](../console.md)).
 
 ## `diag.rs` — diagnostics at the C-ABI boundary
 
@@ -485,7 +491,11 @@ root into the panic printer. `eprint_bytes` writes the bytes **as given**: no
 bound, no terminator, no formatting, so a caller composing its own line loses
 nothing. The bounded, marked truncation is `diag_eprint`'s, not the writer's.
 
-**Nothing on this path allocates**, and that is a link-time property. A diagnostic that builds a `String` names the allocator; the allocator's module carries a thread-local whose destructor the linker keeps as a root; that root reaches `std`'s panic hook, its backtrace printer and the demangler — in every binary, because the edge is followed at link time whether or not the diagnostic is ever written. `diag_eprint` formats into a fixed stack buffer (`DIAG_LINE_BYTES`) through `core::fmt::Write`, truncating on a character boundary and marking the cut, so the chain ends at `core::fmt`. The second reason is the one the module was written for: this is the path an unrecoverable failure takes, and a report that needs the heap is one that may not be deliverable when it is most needed.
+**Nothing on this path allocates**, and that is a link-time property. A diagnostic that builds a `String` names the allocator; the allocator's module carries a thread-local whose destructor the linker keeps as a root; that root reaches `std`'s panic hook, its backtrace printer and the demangler — in every binary, because the edge is followed at link time whether or not the diagnostic is ever written. `diag_eprint` formats into a fixed stack buffer (`DIAG_LINE_BYTES`) through `core::fmt::Write`, truncating on a character boundary and marking the cut, so the chain ends at `core::fmt`.
+
+The second reason is the one the module was written for. This is the path an
+unrecoverable failure takes, and a report that needs the heap may not be
+deliverable when it is most needed.
 
 ## `stackfmt.rs` — the crate's alternative to `format!`
 

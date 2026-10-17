@@ -326,6 +326,19 @@ Guards:
 
 ## Suspension and re-entry
 
+```text
+ resume(frame) ─► switch on __state
+   │
+   ├─ ASYNC_STATE_START ─► __pend_k = inner;  __state = k;  return 0   (suspend)
+   │
+   ├─ state k (re-entry guard) ─► is_done(__pend_k)?
+   │       no  ─► return 0                                             (suspend)
+   │       yes ─► consume __pend_k, run the rest of the body
+   │              return v;  __state = ASYNC_STATE_DONE                 (complete)
+   │
+   └─ ASYNC_STATE_DONE ─► nothing left to run
+```
+
 At every `await inner` suspension point, codegen emits:
 
 ```llvm
@@ -376,7 +389,8 @@ thread.
 same owned-local cleanup stamp a throwing call gets (drop_insertion's
 `CallIdCollector` includes them), so the unwind edge after the consume frees
 the locals live across the await instead of leaking them (codegen polls via
-`emit_post_call_unwind_check` in `await_op.rs`).
+`emit_polled_unwind_check` in `exceptions/post_call_check.rs`, called from
+`await_op.rs`).
 
 A bare `try`/`catch` around an `await` catches it inline (E0722 narrowed). See
 [`../sema/transforms/async-exceptions.md`](../sema/transforms/async-exceptions.md).
@@ -426,7 +440,7 @@ backing waits there:
 - a frame with no task drives the carrier step — the coroutine round and the
   task half alike — until the handle is ready or the deadline passes;
 - a task parks on the handle and on the deadline at once
-  (`task_side::park_until`, which registers a `TaskTable::wake_at` before the
+  (`park_until` in `task/side.rs`, which registers a `TaskTable::wake_at` before the
   switch).
 
 On expiry, the cancel:

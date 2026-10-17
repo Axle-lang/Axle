@@ -100,8 +100,7 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 - **E0508 is not reached.** The walker is the only caller of the refcount
   tracker, and `ownership::check` is scheduled before `refcount_balance` and
   `drop_insertion`. The counters are empty when the exit check runs, so the
-  code cannot fire. The open decision (reorder, or retire the code) is in the
-  ledger.
+  code cannot fire. Reordering the check or retiring the code is still open.
 - **Loops** converge within 8 rounds (`MAX_LOOP_ITERS`). A cap hit widens to the
   last state, which may miss a diagnostic but never invents one.
 - No region inference (Rust-style lifetimes) ; reference lifetimes are not tracked beyond the borrow's owning scope. The *direct* escape positions are nonetheless closed structurally — a `borrowed`/`mut` reference returned or stored into a field is rejected (**E0513**, [`../../sema/checks/borrow-escape.md`](../../sema/checks/borrow-escape.md)) — so a borrow cannot trivially outlive its owner even without a region analysis.
@@ -116,7 +115,7 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| E0508 refcount-imbalance check | Declared and unit-tested, but unreachable: the tracker runs before `refcount_balance` and `drop_insertion` insert the counted nodes. | `ownership::check` moved after `drop_insertion` (then measure what it starts refusing), or the code retired. Ledger entry records the decision. |
+| E0508 refcount-imbalance check | Declared and unit-tested, but unreachable: the tracker runs before `refcount_balance` and `drop_insertion` insert the counted nodes. | `ownership::check` moved after `drop_insertion` (then measure what it starts refusing), or the code retired. |
 | E0507 unreachable `free` | Reserved, never minted. | A reachability analysis feeding the walker. |
 | Value-blind branches | Conditions are not evaluated symbolically, so both arms of every `if` are walked. | A value-aware domain in `flow/`. |
 | Loop fixpoint cap | A loop body that does not converge within 8 rounds widens to the last state. A diagnostic may be missed; none is invented. | Raise `MAX_LOOP_ITERS` once a body needs it, with a sample that proves the need. |

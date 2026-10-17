@@ -4,7 +4,7 @@ Diagnostics that report a compiler bug rather than a user error, and the `Codege
 
 A user program can reach none of the messages on this page by writing wrong
 code. Each one means that an earlier stage left a state it promised not to leave,
-or that the compiled standard library no longer matches the compiler that loads it.
+or that the compiled standard library does not match the compiler that loads it.
 
 ## Internal invariants (E0001)
 
@@ -48,7 +48,7 @@ declared in `crates/3-codegen/axle_codegen/src/error/mod.rs`:
 | Variant | Trigger |
 |---|---|
 | `LlvmError { message }` | LLVM's own refusal. The kernel's `IrError::Builder(message)` maps here. |
-| `EmitError { message }` | Module emission failure: the kernel's `machine::verify_and_write` door, bitcode serialisation, the link |
+| `EmitError { message }` | Module emission failure: the kernel's `emit::verify_and_write` door, bitcode serialisation, the link |
 | `Unsupported { feature }` | HIR variant accepted by sema but not yet lowered (the corresponding sema rejection is in the `E07xx` family, see [`unimplemented.md`](unimplemented.md)) |
 | `Internal { message }` | Invariant violation: a sema bug that slipped through, or a contract breach between codegen helpers. The kernel's `IrError::Shape` and `IrError::IllegalArgument` map here too (`From<IrError>`). |
 | `RuntimeLibNotFound { lib_name, searched }` | `libaxle_runtime.a` or `libaxle_stdlib.a` is missing from the search path |

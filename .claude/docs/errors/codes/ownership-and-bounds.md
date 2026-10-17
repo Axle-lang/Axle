@@ -176,7 +176,7 @@ The transition shapes that are refused today, E0031, E0034 and E0039, are on the
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
 | E0509 | A `spawn` argument captures the address of a caller-local. The spawned task runs on its own stack and can outlive the caller's frame | `` `spawn` argument borrows caller-local '{name}' — the spawned task runs on its own stack and can outlive this frame `` | `error/msg/concurrency.rs` (`spawn_borrows_caller_local`), `hir_builder/expr/dispatch/concurrency.rs` (`check_spawn_borrow_capture`) | `compile_fail/concurrency/spawn_of_a_struct_method_borrows_the_receiver_is_e0509.axle` |
-| E0510 | A `Future<T>` handle is consumed a second time. A handle is one-shot: a second `await f` or `f.timeout(ms)` | `'{name}' is consumed a second time — a `Future<T>` handle is one-shot` | `hir_checks/concurrency/double_await.rs` (`await_consumed_future`) | `compile_fail/concurrency/await_consumed_future.axle`, `compile_fail/concurrency/await_all_twice.axle`, `compile_fail/concurrency/double_await_after_a_draining_call.axle` |
+| E0510 | A `Future<T>` handle is consumed a second time. A handle is one-shot: a second `await f` or `f.timeout(ms)` | `'{name}' is consumed a second time — a `Future<T>` handle is one-shot` | `hir_analyses/shared/handle_flow/walk.rs` (`await_consumed_future`), driven by `hir_checks/concurrency/double_await.rs` | `compile_fail/concurrency/await_consumed_future.axle`, `compile_fail/concurrency/await_all_twice.axle`, `compile_fail/concurrency/double_await_after_a_draining_call.axle` |
 
 **E0509 fix:** pass the value, not its address, or join the task before the local
 goes out of scope. A method receiver is a caller-local too.
@@ -193,7 +193,7 @@ by `Async::all`.
 | E0518 | A `for … of` over a `Range<T>` whose element type is not an integer, such as `0.0..2.0` | `` `for … of` over a range requires an integer element type, got `{found}` `` | `hir_checks/flow/range_check.rs` (`for_of_range_must_be_integer`) | `compile_fail/loops/s08_for_of_float_range.axle` |
 
 An array (`T[N]` or `T[]`) is desugared to a counted loop by
-`hir_builder/stmt/loops.rs` (`for_of_array`) and never reaches this check. A
+`hir_builder/stmt/loops/for_of_array.rs` and never reaches this check. A
 collection, a string, or a buffer held through a plain pointer does, because
 the iterator-protocol lowering for arbitrary iterables is not implemented.
 

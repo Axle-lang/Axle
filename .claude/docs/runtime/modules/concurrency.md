@@ -5,8 +5,8 @@
 **per-thread cooperative event loop**.
 
 **The one thing they share.** Both mint into the same `i64` handle space,
-behind one handle type `Future<T>`, consumed by one door `axle_await`. They
-share one mutex registry.
+behind one handle type `Future<T>`, consumed by one door `axle_await`. Every
+handle is minted by `handle_bind::mint_handle` from one process-wide sequence.
 
 ```text
 spawn f()  ──▶ axle_task_spawn_releasing ──▶ stackful task ──┐
@@ -43,7 +43,7 @@ async fn   ──▶ axle_coro_create ───────────▶ state
 | `concurrency/task/table_wake.rs` | the wakes a parked task is owed by something that writes no row — a deadline, a timer, an offload or a thread finishing | `wake_at`, `wake_when_settled`, `wake_due` |
 | `concurrency/task/table_abandon.rs` | a task whose awaiter stopped waiting: hidden from every verb, its outcome released rather than filed | `abandon`, `row`, `take_released_later` |
 | `concurrency/channel/` | the kernel channel a task waits on | `state.rs`, `recv.rs`, `send.rs` |
-| `concurrency/coro/` | the coroutine backing | `axle_coro_create`, `_await`, `_cancel`, timers, offload, join |
+| `concurrency/coro/` | the coroutine backing | `axle_coro_create`, `_cancel`, timers, offload, join |
 | `concurrency/coro/scheduler.rs` | the reactor step, and through its child `idle_park.rs` the park | `advance_io_round`, `settle_io`, `park_idle`, `MAX_PARK` |
 | `concurrency/coro/round.rs` | the coroutine resume engine | `run_one_round` |
 | `concurrency/coro/io_poller.rs` | the reactor's `extern "C"` surface into `axle_reactor`, and the two C entries the stdlib socket seam reaches instead | `arm` / `rearm` / `disarm_key` / `wait_ready`, `axle_io_release_socket`, `axle_io_abandon_socket` |
@@ -135,7 +135,9 @@ next is not its business.
 - `axle_task_spawn_releasing` (or `axle_task_spawn`, the same body naming no
   release) prepares the block;
 - the step binds `CURRENT` last before the switch in;
-- every carrier arms the fault resolver (`task/fault.rs`) before it runs a task.
+- every thread arms its fault path (`task/fault.rs`, reached through
+  `carrier::spawn::arm_once`) before it spawns a task, and a carrier the
+  registry creates arms itself in `carrier::serve`.
 
 Every contract below reads as an obligation on that driver: what it must do,
 and what breaks if it does not.
@@ -245,7 +247,7 @@ thread:
 
 | State | Where | Why it travels |
 |---|---|---|
-| exception state | `exception/context.rs` — the pending slot, the native placeholder and its message buffer | a raise armed in one task is never what a sibling's post-call poll finds |
+| exception state | `exception/context.rs` — the pending slot and the saved payload | a raise armed in one task is never what a sibling's post-call poll finds |
 | profiler frames | `profile/mod.rs` — the profiler's shadow stack of open frames (`ContextFrames`, `profile::swap_frames`) | a frame a task opened is closed by that task, never by the sibling that runs next on the thread |
 | coroutine scheduler state | `task/context_state.rs` — the scheduler half of `ContextState`: the machine a resume in flight belongs to and the dependency that resume found pending | a task parked with a resume of its own on its stack comes back under its own id rather than the carrier's |
 
@@ -267,12 +269,15 @@ Recycling a stack through the pool decommits what the task grew and re-arms the
 guard, so a pooled stack starts every task at its initial commit.
 
 **Where a spent stack goes.** A stack is taken on the thread that spawns and
-given back on the carrier that ran the task, usually another. Each carrier's
-pool keeps `CACHE_CAP` stacks; past that a stack goes to one process-wide
-overflow pool of `OVERFLOW_CAP`, and a pool with none of the right shape looks
-there before it maps. So a frame fanning a burst out gets back the stacks its
-peers ran rather than mapping one per task, and what the pools keep resident is
-bounded by the two caps, each stack at its initial commit.
+given back on the carrier that ran the task, usually another.
+
+Each carrier's pool keeps `CACHE_CAP` stacks. Past that, a stack goes to one
+process-wide overflow pool of `OVERFLOW_CAP`, and a pool with none of the right
+shape looks there before it maps.
+
+So a frame fanning a burst out gets back the stacks its peers ran rather than
+mapping one per task. What the pools keep resident is bounded by the two caps,
+each stack at its initial commit.
 
 A frame larger than a page could move the stack pointer past the guard in one
 step, so every function is compiled with `"probe-stack"="inline-asm"` on a
@@ -282,13 +287,15 @@ folded-in stdlib bodies included, which no declaration-time plan reaches — is
 stamped on the finished module (`post_link::stamp_stack_probes`, see
 [`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md)).
 
-`stack/grow.rs` classifies a fault into four verdicts, and resumes only the
-first:
+`stack/grow.rs` classifies a fault into four verdicts, and only one of them
+resumes the task:
 
-1. a page it may commit;
-2. the terminal guard;
-3. live frames that growth cannot help;
-4. nothing of ours.
+| `FaultClass` | The fault is | Answer |
+|---|---|---|
+| `Grows` | in the uncommitted gap above the terminal guard | commit the page, re-run the instruction |
+| `Exhausted` | at or below the terminal guard | abort, reservation spent |
+| `Committed` | inside a committed page | not growth; the frames are live memory |
+| `Foreign` | outside this stack's reservation | not ours; the previous handler decides |
 
 **The guard page is never committed.** The classification tests the address
 against `base + page` and not against `base`, which is the difference between
@@ -312,24 +319,29 @@ Both platforms reach that classification through their own fault API:
 
 - **unix** — a `SIGSEGV` / `SIGBUS` handler on a per-thread `sigaltstack` with
   a guard page of its own. A handler for "this stack ran out" that runs on that
-  stack faults a second time. The action each signal held before — the Rust
-  standard library's overflow reporter, a sanitizer, a host program's crash
-  handler — is queried and recorded before the install, and a fault the
-  resolver declines is handed to it: its handler is called, or an `SIG_DFL` /
-  `SIG_IGN` is reinstalled for the re-executed fault to meet. A handler is
-  called under the delivery its flags asked the kernel for: `SA_RESETHAND`
-  resets the signal to the default *before* the call — else a handler that
-  returns sends the re-executed fault back through the runtime to itself,
-  forever — the action's `sa_mask` is blocked for the call, `SA_NODEFER`
-  leaves the signal itself unblocked, and the thread's mask is put back once
-  the handler returns. Linking the runtime takes nothing away from what was
-  there.
+  stack faults a second time.
+
+  The action each signal held before (the Rust standard library's overflow
+  reporter, a sanitizer, a host program's crash handler) is queried and
+  recorded before the install. A fault the resolver declines is handed to it:
+  its handler is called, or an `SIG_DFL` / `SIG_IGN` is reinstalled for the
+  re-executed fault to meet.
+
+  A handler is called under the delivery its flags asked the kernel for.
+  `SA_RESETHAND` resets the signal to the default *before* the call, since a
+  handler that returns would otherwise send the re-executed fault back through
+  the runtime to itself, forever. The action's `sa_mask` is blocked for the
+  call, `SA_NODEFER` leaves the signal itself unblocked, and the thread's mask
+  is put back once the handler returns. Linking the runtime takes nothing away
+  from what was there.
 - **Windows** — a first-chance vectored handler answering
   `EXCEPTION_ACCESS_VIOLATION`, which the OS runs on a stack of its own, so no
-  task arms a signal stack there. A `STACK_OVERFLOW` carries no address and is
-  dispatched on the stack that overflowed, so it is attributed to the bound
-  block when its reservation holds the handler's own frame — and to none,
-  answered `Unhandled`, when that is the thread's own stack.
+  task arms a signal stack there.
+
+  A `STACK_OVERFLOW` carries no address and is dispatched on the stack that
+  overflowed. It is attributed to the bound block when its reservation holds
+  the handler's own frame, and to none (answered `Unhandled`) when that is the
+  thread's own stack.
 
 ### A fresh task is reached by the ordinary switch
 
@@ -383,22 +395,25 @@ rather than a silent fallback.
 
 - **No shadow stack.** Every arm resumes a context with a `ret` into a return
   address the *other* stack's `call` pushed, and none switches a hardware
-  shadow stack along with `sp`. Intel CET's user shadow stack — enabled on
-  Windows for an image linked `/CETCOMPAT`, on Linux for a binary whose every
-  object carries the `SHSTK` property — checks each `ret` against its `call`,
-  so the first switch under one is a control-protection fault. The invariant
-  is on the image: a program linking this runtime must not opt into a user
-  shadow stack, and nothing in the runtime asks the platform whether one is
-  active.
+  shadow stack along with `sp`.
+
+  Intel CET's user shadow stack checks each `ret` against its `call`, so the
+  first switch under one is a control-protection fault. It is enabled on
+  Windows for an image linked `/CETCOMPAT`, and on Linux for a binary whose
+  every object carries the `SHSTK` property. The invariant is on the image: a
+  program linking this runtime must not opt into a user shadow stack, and
+  nothing in the runtime asks the platform whether one is active.
 - **Not the TEB's fiber-local or activation-context words.** A task is not a
-  fiber: fiber-local storage stays the thread's, as thread-local storage does,
-  and a per-task block would hand the C runtime one that only `DeleteFiber`'s
-  callbacks release. The activation-context stack is the shared word that can
-  go wrong: foreign code that activates a context and suspends the task before
-  deactivating it lets another task on the same thread pop the wrong frame. No
-  runtime path suspends inside an activation, and the switch does not claim to
-  cover foreign code that would. The Windows arms rewrite the three
-  stack-extent words and nothing else of the TEB.
+  fiber. Fiber-local storage stays the thread's, as thread-local storage does,
+  since a per-task block would hand the C runtime one that only `DeleteFiber`'s
+  callbacks release.
+
+  The activation-context stack is the shared word that can go wrong. Foreign
+  code that activates a context and suspends the task before deactivating it
+  lets another task on the same thread pop the wrong frame. No runtime path
+  suspends inside an activation, and the switch does not claim to cover foreign
+  code that would. The Windows arms rewrite the three stack-extent words and
+  nothing else of the TEB.
 
 ## `concurrency/carrier/` — the loop and its two `extern "C"` entries
 
@@ -409,9 +424,13 @@ The carrier is what a thread becomes when it runs tasks:
 - `park_idle` when none of them made progress;
 - the two `extern "C"` entries the language reaches.
 
-A peer carrier with nothing of its own open waits for work on its own inbox
-instead, until at most its nearest timer. The booting carrier's frame parks no
-later than the moment a task it published becomes its to take back.
+A peer carrier (`carrier/serve.rs`) runs the same `run_step` loop. When a step
+advances nothing it takes the idle park (`park_idle`), which waits on the
+carrier's inbox until at most the nearest timer.
+
+> **Unverified:** the booting carrier's frame parking no later than the moment
+> a task it published becomes its to take back. The park path was not traced to
+> confirm the bound.
 
 ### `axle_task_spawn_releasing(entry, arg, result_kind, result_dtor) -> i64`
 
@@ -517,10 +536,36 @@ question the loop does not ask: *whose* row the task's handle is.
 
 | Verdict | What `distribute/settle.rs` does |
 |---|---|
-| `Parked` | re-files the block against its dependency. `park_stackful` routes it to the waiters of an active dependency; to a deadline wake as well for a timer, and to the settle watch for an offload or a thread — which settle without writing this table, and which `TaskTable::wake_due` re-checks each round — and back onto `runnable_stackful` only when the dependency already has an answer. A borrowed task that parks stays in the **borrower's** table; the module header of `distribute/settle.rs` argues why. |
-| `Waiting` | re-files it with **no queue entry at all**: the dependency is a primitive that holds its own waiters and makes them runnable by handle — the kernel channel is one — so the block is reachable through the handle that primitive keeps, and putting it back on a queue would only have it re-test a predicate nothing had changed. |
-| `Finished` | takes the raise the task left in flight, which `resume_into_task` captured on the task's own side of the switch, before the hand-back traded that exception state away (the model is polled, so the throw armed the slot while the task ran); returns the stack to the pool, lowers the carrier's load, and files the result with the release its spawn named: `Done` in its own table when it owns the row, or the owner's inbox (`loan::post_completed`) when another thread does. |
-| `Unrecorded` | aborts: a switch out of a task that no path in the module performed. |
+| `Parked` | re-files the block against its dependency (`park_stackful`) |
+| `Waiting` | re-files it with **no queue entry** |
+| `Finished` | files the result and returns the stack to the pool |
+| `Unrecorded` | aborts: no path in the module performed this switch-out |
+
+`Parked`, in more detail:
+
+- an active dependency routes the block to its waiters;
+- a timer also wakes it at a deadline;
+- an offload or a thread settles without writing this table, and
+  `TaskTable::wake_due` re-checks it each round;
+- the block goes back onto `runnable_stackful` only when the dependency already
+  has an answer.
+
+A borrowed task that parks stays in the **borrower's** table. The module header
+of `distribute/settle.rs` argues why.
+
+`Waiting` has no queue entry because the dependency is a primitive that holds
+its own waiters and makes them runnable by handle. The kernel channel is one.
+The block is reachable through the handle that primitive keeps, and putting it
+on a queue would only have it re-test a predicate nothing had changed.
+
+`Finished` takes the raise the task left in flight. `resume_into_task` captured
+it on the task's own side of the switch, before the hand-back traded that
+exception state away; the model is polled, so the throw armed the slot while the
+task ran. It then returns the stack to the pool, lowers the carrier's load, and
+files the result with the release its spawn named:
+
+- `Done` in its own table, when this thread owns the row;
+- the owner's inbox (`loan::post_completed`), when another thread does.
 
 ## `concurrency/carrier/registry.rs` — the carriers, and where a task runs
 
@@ -662,10 +707,10 @@ table.
 
 ### The injector (`distribute/injector/`)
 
-Where a task crosses: a `Mutex<VecDeque<InjectedTask>>` holding the block and the
-owner of its row — a carrier, or `HandleOwner::Unbound` for a thread outside
-the pool, which every carrier may take and none may reclaim. It has no condvar:
-nobody sleeps on the queue.
+Where a task crosses: a `Mutex<Queues>` whose queue holds `InjectedTask`s. Each
+one is the block and the owner of its row, a carrier or `HandleOwner::Unbound`
+for a thread outside the pool. Every carrier may take an unbound task and none
+may reclaim it. The injector has no condvar, because nobody sleeps on the queue.
 
 Beside the lock sits `queued`, the queue's length written under the lock after
 every push and removal and read without it, so a step that would find the
@@ -694,6 +739,21 @@ After the push, `publish` calls `carrier_registry::wake_a_taker`: the least
 loaded carrier waiting for work (`carrier_deference::least_loaded_taker`) is
 **claimed** — its phase moves from `Starting` / `Waiting` to `Claimed` by
 compare-and-swap — and its inbox nudged.
+
+```text
+publish(task, owner O)
+  │  push onto the queue (queue lock)
+  ▼
+wake_a_taker(skip O)
+  │  least_loaded_taker: Starting | Waiting, lowest held
+  │  CAS Starting|Waiting → Claimed, then nudge its inbox
+  ▼
+carrier C wakes ─▶ take()
+                     ├─ its own table first?  → spend the claim (pass_on_claim)
+                     ├─ owner O's task?       → skip it (O waits for its result)
+                     ├─ a less loaded peer?   → defer, wake a taker for it
+                     └─ takeable left behind? → wake_a_taker before running
+```
 
 **The claim is what makes a burst spread.** A nudge is a flag: ten of them
 before the carrier runs are one wake, so without the claim every publish of a
@@ -1127,8 +1187,9 @@ table.
 ### It is also where a wake is published
 
 `wake_task_homed(handle, home)` is **the one door** that makes a waiting task
-runnable — every primitive's release and a channel's close go through it. It is published from
-this module and routed by `thread/wake.rs`, below.
+runnable. Every primitive's release and a channel's close go through it.
+
+It is published from this module and routed by `thread/wake.rs`, below.
 
 ## `concurrency/thread/wake.rs` — where a wake goes
 
@@ -1167,12 +1228,12 @@ repeated `malloc`/`free`.
 - `alloc` **aborts** rather than answering null on a positive size: codegen
   writes through the block immediately, so a null would be an unconditional
   segfault.
-- Releasing a coroutine frame's drop slots is described as one function,
-  `teardown_coro_frame`, which bounds-checks each entry's byte offset against the
-  frame and releases it by the `SlotDrop` classification its `kind` names.
-
-> **Unverified:** no Rust function named `teardown_coro_frame` was found under
-> `crates/`; the description above is the design's, not a located symbol.
+- Releasing a coroutine frame's drop slots is the work of `teardown_coro_frame`
+  in `concurrency/thread/spawn_args.rs`. It walks the codegen descriptor and
+  skips any entry whose offset falls outside the frame, so a drifted entry cannot
+  free an arbitrary address. Each live slot is released by the `SlotDrop` kind its
+  entry names, then nulled.
+- The coroutine round calls it from its teardown paths (`concurrency/coro/round.rs`).
 
 Its file sits in the `thread/` folder, but it is a crate module of its own
 (`crate::spawn_args`), apart from `crate::thread`, because a coroutine frame
@@ -1396,6 +1457,10 @@ leaves the carrier rather than parking it — every one goes through one helper
 pair, a resolved address — and it answers them back by value rather than
 widened into a handle.
 
+The closure runs in the calling frame, with no handoff filed, only when the
+thread has no task bound and an empty task table (`may_run_in_place`). Anywhere
+else it goes to the pool.
+
 A generic `T` has no reading on a call that raised, so the door answers
 `Option<T>`: **`None` is a claim about the caller's exception slot — the pair is
 armed** — and `Some(value)` is the only way a value comes back. Two cases reach
@@ -1599,11 +1664,12 @@ lists. The last reader out wakes one writer — a reader only waits while a
 writer holds or is in line, so a writer is the one that can go. A writer's
 release wakes the next writer in line if there is one, and otherwise every
 waiting reader at once. Waking everyone on every release would re-park all but
-one of them each time, a cost that grows with the number of waiters. Each read
-hold is recorded against its `Holder`, so a `read_unlock` from a holder with no
-read hold is refused rather than spending another reader's hold and letting a
-writer in beside it; and a holder that already reads takes another read hold
-past a writer in line, which would otherwise wait on that very hold.
+one of them each time, a cost that grows with the number of waiters.
+
+Each read hold is recorded against its `Holder`. A `read_unlock` from a holder
+with no read hold is refused, rather than spending another reader's hold and
+letting a writer in beside it. A holder that already reads takes another read
+hold past a writer in line, which would otherwise wait on that very hold.
 
 **Ownership is the task's, not the thread's.** Keying a lock's owner on the
 thread would make two tasks of one carrier the same owner, so the second would
@@ -1632,18 +1698,24 @@ before it saw the post, which is the cost the count removes.
 **A primitive closes when its owner lets go.** `TaskLock`, `TaskRwLock`,
 `TaskSemaphore` and `TaskLatch` each carry a `closed` flag and a `close()` shaped
 like `Channel::close`: set once under the lock, every list drained, the wakes
-issued with the lock released, idempotent. A wait answers
-`Result<_, Closed>`, and the predicate says *satisfied first*: a wait whose
-condition holds is answered even on a closed primitive, so a closure takes
-nothing away; one that is not satisfied answers `Closed` instead of registering
-again. A write waiter that leaves the line without the lock gives its place
-back, or the readers it was stopping would stay stopped. The stdlib's `__release`
-closes before it drops the registration's share
-(`native/concurrent/{latch,locks}.rs`): a task parked on the primitive holds a
-share of its own, so the release frees nothing under it, and with its owner gone
-nothing would ever satisfy it. The verbs declaring `InterruptedException`
-(`waitFor`, `waitForWithTimeout`, `acquire`) raise it on `Closed`; `lock`,
-`readLock` and `writeLock` declare nothing and return without the hold.
+issued with the lock released, idempotent.
+
+A wait answers `Result<_, Closed>`, and the predicate says *satisfied first*. A
+wait whose condition holds is answered even on a closed primitive, so a closure
+takes nothing away. One that is not satisfied answers `Closed` instead of
+registering again.
+
+A write waiter that leaves the line without the lock gives its place back, or the
+readers it was stopping would stay stopped.
+
+The stdlib's `__release` closes before it drops the registration's share
+(`native/concurrent/{latch,locks}.rs`). A task parked on the primitive holds a
+share of its own, so the release frees nothing under it. With its owner gone,
+nothing would ever satisfy it.
+
+The verbs declaring `InterruptedException` (`waitFor`, `waitForWithTimeout`,
+`acquire`) raise it on `Closed`. `lock`, `readLock` and `writeLock` declare
+nothing and return without the hold.
 
 ## `concurrency/synchronized.rs` — the `synchronized` registry
 
@@ -1673,8 +1745,9 @@ section of the shard lock — the order the acquire takes the two in — and wak
 the waiter it owes after leaving it. An evicted lock that is free and unshared
 goes to the shard's few spares (`SPARE_LOCKS_PER_SHARD`), which the next new key
 takes, so an uncontended `synchronized` neither allocates on entry nor frees on
-exit while the registry stays bounded by the locks held concurrently.
-`axle_mutex_lock` / `_unlock` / `_destroy`.
+exit, while the registry stays bounded by the locks held concurrently.
+
+The C entries are `axle_mutex_lock`, `axle_mutex_unlock` and `axle_mutex_destroy`.
 
 ## `concurrency/sync/` — the locks the runtime and the stdlib are built on
 
@@ -1682,9 +1755,11 @@ exit while the registry stays bounded by the locks held concurrently.
 plus three things built on them: a one-shot (`sync/primitives/oneshot.rs`), the
 first-use gate every lazily built process-wide value sits behind
 (`sync/primitives/publish_once.rs`, below), and the one thread identity a plain
-frame's `wait::Holder` is keyed on (`sync/platform/thread_id.rs`). They guard the runtime's own state for the few
-instructions a critical section of it lasts; a wait a program makes is
-`concurrency/wait/`'s, never one of these.
+frame's `wait::Holder` is keyed on (`sync/platform/thread_id.rs`).
+
+They guard the runtime's own state for the few instructions a critical section
+of it lasts. A wait a program makes is `concurrency/wait/`'s, never one of
+these.
 
 Every one of the primitives is **`const`-constructible**, which is the property
 the rest of this page turns on: a registry that must outlive any one call is a
@@ -1788,8 +1863,8 @@ nothing runs afterwards that could observe the difference.
 
 ## Lazy statics: only where the initialisation costs something
 
-Five process-wide structures could each sit behind a `OnceLock`, which names
-`std::sys::sync::once::futex::Once::call` — the same `std` edge as above. So the
+Four process-wide structures could each sit behind a `OnceLock`, which names
+`std::sys::sync::once::futex::Once::call`, the same `std` edge as above. So the
 question is whether each one needs a first-call gate at all.
 
 | Static | Gate? | Why |
@@ -1821,9 +1896,11 @@ serialise the threads they run on.
 ### Only a submission starts the pool
 
 `register_offload` and `submit_handoff` (the second door, which
-`blocker::handoff::submit` reaches) are the callers of `pool()`; every *probe* — `has_pending`, which the idle park runs on each round,
-and `wait_for_completion` — goes through `started_pool()`, which reads the slot
-without building. `inbox::has_outstanding` keeps the same rule on the other
+`blocker::handoff::submit` reaches) are the callers of `pool()`.
+
+Every *probe* goes through `started_pool()`, which reads the slot without
+building. The probes are `has_pending`, which the idle park runs on each round,
+and `wait_for_completion`. `inbox::has_outstanding` keeps the same rule on the other
 side: it reads this thread's inbox only if one already exists, so a carrier that
 has submitted nothing never builds one.
 
@@ -1974,5 +2051,4 @@ enum is what makes the failure a caller's problem rather than a diagnostic.
 | A thread the runtime did not create that boots the pool | It becomes carrier 0. Its teardown retires its row and drops the results posted to it; borrowed tasks parked in its table go with the table, because a block that has run cannot migrate. | `carrier/registry.rs` (`boot`), with a re-homing step for parked borrowed tasks. |
 | Blocking regular-file IO | No async verb exists for a file, which has no readiness to report. A blocking read or write holds its carrier and every task on it until the call returns. | A file door on `blocker::hand_off_blocking`, the route the socket natives already take. |
 | Awaited recursion as an accept loop | Each open level keeps its coroutine frame live until its callee resolves, so an unbounded accept holds one frame per served connection. Coverage stops at `n = 50`. | An accept shape the coroutine machine expresses without recursion, admitted past E0721. |
-| Coroutine frame `T[]` field released on cancellation | **Unverified:** the cancel path's release of an array-typed frame field was not traced; `AsyncDropKind` names `String`, `Shared` and `Owned` only. | To be settled by a sample that cancels a coroutine holding an array field. |
-| `teardown_coro_frame` as a located symbol | **Unverified:** the name appears in ABI docs and in this page, but no Rust function of that name was found under `crates/`. | The frame teardown reached through `SlotDrop`, once its entry point is located. |
+| Owned `T[]` field of a coroutine frame | No release kind exists for it: `AsyncDropKind` names `String`, `Shared` and `Owned` only, so an array-typed frame field gets no descriptor entry. | `crates/0-base/axle_hir/src/program/model/async_drop.rs` (`AsyncDropKind`) and the frame stamp in `concurrency/async_lowering/frame.rs`. |

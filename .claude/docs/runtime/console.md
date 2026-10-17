@@ -52,6 +52,10 @@ qualifier. `print` and `println` write stdout; `eprint` and `eprintln` write
 stderr through the `axle_eprintf_*` family in `ffi/printf.rs`. The two families
 differ only in the `Stream` each fixes on the shared `emit_formatted` body.
 
+The bare path flushes stdout after each write (`write_stream` in `ffi/printf.rs`),
+so a prompt printed without a newline is visible at once. `Console` does not:
+see the last row of the limits table.
+
 ## Surface
 
 | Method | Stream | Newline | Lowering |
@@ -68,8 +72,10 @@ accessors in `ffi/printf.rs`. `stderr` is unbuffered, so `Console` has no flush 
 
 Full signatures live next to the implementation in `crates/4-runtime/axle_runtime/axle/console.axle` (the static class + libc bindings).
 
-**Unverified:** sema's overload resolution preferring an exact `string` `static fn`
-over the typed-variadic path. No test or check was located that states this rule.
+**Unverified:** that sema's overload resolution prefers the exact `string`
+`static fn` over the typed-variadic builtin. The rule is stated in the comment
+at `console.axle` (the block above the `println` overloads); no test pinning it
+was located.
 
 ## See also
 
@@ -82,4 +88,4 @@ over the typed-variadic path. No test or check was located that states this rule
 | Item | State | Where it would plug in |
 |---|---|---|
 | `Console` has no `eprint` / `eprintln` method | Absent by design. The stderr print is the bare builtin; `Console` spells it `error` / `errorln`. | Not needed unless the class must mirror the bare vocabulary. |
-| Stdout is not flushed at a `Console` write | Output buffering is libc's. `Console::flush()` is the only explicit flush. | `Console::flush()` at the call site that needs ordering against a child process. |
+| Stdout is not flushed at a `Console` write | `Console::print` and `Console::println` go through libc `fputs` / `puts`, which leave stdout buffered. `Console::flush()` is the explicit flush. | `Console::flush()` at the call site that needs ordering against a child process. |

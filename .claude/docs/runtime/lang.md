@@ -9,8 +9,10 @@ built on them.
 can check a `catch`, a `try` resource or a `@derive` without special cases per
 class.
 
-**How.** The declarations live in `axle_stdlib/axle/lang/lang.axle`. The compiler
-reads them by name, so a rename has to move the reserved constants too.
+**How.** The roots are declared in `axle_runtime/axle/lang.axle`, and the
+failure subclasses that extend them live in `axle_stdlib/axle/lang/lang.axle`.
+The compiler reads the roots by name, so a rename has to move the reserved
+constants too.
 
 **File**: `axle_runtime/axle/lang.axle`.
 **Auto-imported**: yes, via `prelude.toml::[types]` and lazy synthesis at first reference — user code references these roots in `!` effect annotations / `catch` and declares its own `exception MyError { … }` without a `use`.

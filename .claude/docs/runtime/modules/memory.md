@@ -66,9 +66,12 @@ When no chunk or big block can be obtained, the runtime raises
 messages are `arena: out of memory allocating chunk` (`bump.rs`) and
 `arena: out of memory (big alloc)`.
 
-**Unverified:** that the null is caught by the heap tiers' checked-allocation door
-before the constructor stores through it. Neither the abort nor its message was
-located in the source.
+A null from the slow path never reaches the constructor. Codegen's checked
+allocation door (`emit_refusable_alloc` in
+`hir_codegen/mem/array_alloc_guards.rs`) tests the result and calls
+`axle_panic_msg`, which prints the refusal and exits. For the arena the message
+is `arena allocation: out of memory`, so the process ends before the
+`IllegalStateException` the runtime raised could be caught.
 
 ## `mem/shared/refcount.rs` + `mem/shared/shared_obj.rs` — the `Shared<T>` header
 
@@ -168,13 +171,18 @@ exact slab size** rather than by rounded class.
 | `frame_pool::free(ptr, size)` | push it on the freeing thread's list; a full bucket returns it to the global allocator |
 
 Used by `axle_spawn_args_alloc` / `_free` (thread world, `concurrency/thread/spawn_args.rs`).
-**Unverified:** that `axle_coro_create` and the `Done`-cleanup of an `async fn` frame
-use the pool; no caller outside `spawn_args.rs` was located. Thread-local, so there is no contention. The
-free-list is the *freeing* thread's, and a block freed on another thread than
-the one that minted it parks there too: every block comes from the one global
-allocator with the same `(size, FRAME_ALIGN)` layout, so any thread may hand it
-out again or release it. Crossing costs reuse, not safety, and the retention is
-bounded by `BUCKET_CAP` per size per thread, returned at the thread's teardown.
+Coroutine frames take the same door on the allocation side: codegen's
+`coro_create.rs` allocates the `async fn` frame through `alloc_raw_struct`,
+which calls `axle_spawn_args_alloc`. Thread-local, so there is no contention.
+The free-list is the *freeing* thread's, and a block freed on another thread
+than the one that minted it parks there too: every block comes from the one
+global allocator with the same `(size, FRAME_ALIGN)` layout, so any thread may
+hand it out again or release it. Crossing costs reuse, not safety, and the
+retention is bounded by `BUCKET_CAP` per size per thread, returned at the
+thread's teardown.
+
+**Unverified:** the release that pairs a coroutine frame with the pool. The only
+codegen emission of `axle_spawn_args_free` found is the composite-result unbox.
 
 ## `mem/stats/alloc_stats.rs` — counting stand-ins
 
@@ -220,7 +228,7 @@ See [`../../overview/introspection.md`](../../overview/introspection.md).
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Arena out-of-memory abort path | Unverified: the raise is `IllegalStateException`, but the abort that would pre-empt it was not located. | `mem/arena/bump.rs` and the caller's checked-allocation door. |
-| Frame pool for coroutine frames | Unverified: only the spawn-args path calls `frame_pool::alloc` / `free`. | `concurrency/frame_pool.rs`, when a coroutine frame allocation is routed through it. |
+| Arena OOM exception | The runtime raises `IllegalStateException`, but the codegen null check exits the process first, so the exception is not catchable on the emitted path. | `hir_codegen/alloc/arena_alloc.rs` (`ARENA_REFUSAL`) and `mem/arena/bump.rs`. |
+| Coroutine frame release through the pool | Unverified: the allocation side is `axle_spawn_args_alloc`; the pairing release was not located. | The coroutine frame's release path, once located. |
 | Huge tier off Linux | Not provided. Every other target falls back to libc. | A Windows large-page path (needs a privilege token) or a macOS hint. |
 
