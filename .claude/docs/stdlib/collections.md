@@ -158,7 +158,9 @@ The rewrite matches these **roles**, never these names. A container that declare
 
 ## Reserved traits
 
-`axle/collections/collections.axle` also declares `trait Iterator<T>`, `trait Collection<T>`, `trait List<T>`, `trait Map<K, V>` and `trait Set<T>`. They are named contracts a class opts into with `: Trait`, and the conformance check enforces the required method set. No class in the stdlib opts into any of them yet; see the Limits table below.
+`axle/collections/collections.axle` also declares `trait Iterator<T>`, `trait Collection<T>`, `trait List<T>`, `trait Map<K, V>` and `trait Set<T>`. They are named contracts a class opts into with `: Trait`. No class in the stdlib opts into any of them yet; see the Limits table below.
+
+> **Unverified:** that the conformance check enforces each trait's required method set against an opting class is not confirmed by a sample or test.
 
 ## Limits / Uncabled
 
@@ -166,5 +168,5 @@ The rewrite matches these **roles**, never these names. A container that declare
 |---|---|---|
 | Reserved traits `Iterator`, `Collection`, `List`, `Map`, `Set` | Declared, no stdlib class declares `: Trait` | The three concrete classes, each with an opt-in clause in its declaration |
 | `Map<K, V>.get` declares `throws NoSuchElementException`, while `HashMap.get` returns `V \| null` | The trait and the class answer a miss differently, so a `HashMap` cannot conform as written | `axle/collections/collections.axle` and `axle/collections/hashmap.axle` |
-| By-value owned or heap-class elements | Rejected with E0604 (hint: "not yet supported") | Per-element store increment and cleanup in `instantiate/element_ownership` and `instantiate/bounds.rs` (`element_needs_cleanup`) |
+| By-value owned or heap-class elements | Rejected with E0604 (`generic collection element … must be a value or primitive type`) | Per-element store increment and cleanup in `instantiate/element_ownership` and `instantiate/bounds.rs` (`element_needs_cleanup`) |
 | `HashSet` rehash policy | Has no same-size tombstone eviction, which `HashMap` has, so a churning set can grow where a map would not | `axle/collections/hashset.axle`, `__rehashInto` in `add` |

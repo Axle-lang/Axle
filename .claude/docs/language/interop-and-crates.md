@@ -386,4 +386,6 @@ Scaffold with `axle new <name>` (bin) or `axle new <name> --lib` (lib).
 | Record passed by value across an export | Refused by design (**E0753**). Take a `ptr<T>` parameter. | `check_export_signature` in `crates/2-sema/axle_sema/src/hir_checks/ffi/extern_layout.rs`. |
 | Link libraries on every build path | The page states that every build path spends `HirProgram::link_libs`. The method `spend_program_link_libs` exists, but each caller was not traced. | The build entry points under `crates/6-tools/axle_cli/src/pipeline/`. |
 
-> **Unverified:** the `Selection::holds` narrowing of a member's `@target` by the block's `@target` (the `holds` in `crates/2-sema/axle_sema/src/hir_builder/passes/target_filter.rs`) was read by name only, not traced against the page's description.
+`Selection::holds` in `passes/target_filter.rs`
+is where a member's own `@target` narrows the block's: it requires every `@target`
+a declaration carries to select the target.

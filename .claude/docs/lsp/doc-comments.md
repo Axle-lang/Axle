@@ -114,7 +114,5 @@ A function export name is bare (`println`) for a free function, but mangled `Cla
 |---|---|---|
 | Gap test is negative only | The code accepts any gap that holds no `{`, `}`, `;` or `*/`. The "whitespace, annotations and modifiers" wording in the code comment is not enforced: a gap holding a keyword such as `let` is accepted. The API generator uses a stricter whitespace-only test. | `gap_attaches` in `crates/6-tools/axle_lsp/src/doc_comments.rs`, `doc_before` in `build_modules/doc_index.rs`. |
 | User symbols in completion carry no doc | `append_user_symbols` sets no `documentation`. Only stdlib items get docs. | `completion/scope.rs`, through `Document::doc_comments`. |
-| Parser attachment of `///` | Not verified: the claim that the parser leaves `///` unattached was not traced through the parser. | `axle_parser`. |
-
-> **Unverified:** the parser's handling of `Token::DocComment` (last row) is taken from the lexer's own comments and was not traced in the parser source.
+| Parser attachment of `///` | Not wired: the parser skips a leading `///` run (`skip_doc_comments`) and stores it on no declaration; the LSP re-reads the source instead. | `axle_parser`, if the AST ever needs to carry a doc. |
 

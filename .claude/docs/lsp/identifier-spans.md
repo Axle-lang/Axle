@@ -53,7 +53,7 @@ Every sema site that builds a `HirCallExpr` fills `callee_span` explicitly. The 
 
 `HirTypeDef.span` is filled by the type-definition lowerings in `hir_builder/type_def/`, which reuse the `span` that `hir_builder/passes/lower_decls.rs` passes down.
 
-> **Unverified:** the per-file wiring of the `method.rs` and `primitives.rs` sites was confirmed by reading the list against the tree (every named path exists), not by tracing each call.
+> **Unverified:** the list above names files that exist; the thread of `method_span` through each call path was not traced line by line. The vector-builtin fallback to the whole call span was not traced to the call builder that sets it.
 
 ## Helpers on `HirProgram`
 

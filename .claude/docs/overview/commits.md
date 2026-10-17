@@ -87,13 +87,12 @@ body
 MSG
 ```
 
-Every commit ends with the `Co-Authored-By:` trailer that names the author of the
-change. After committing, `git log -1 --format='%(trailers)'` shows whether it
-was kept.
+The working convention is that every commit ends with the `Co-Authored-By:`
+trailer that names the author of the change. After committing,
+`git log -1 --format='%(trailers)'` shows whether it was kept.
 
-> **Unverified:** no page of `CONTRIBUTING.md` states this trailer rule, and no
-> `commit-msg` hook enforces it. It is the working convention of the repository;
-> see the Limits table below.
+The trailer is not written down in `CONTRIBUTING.md` and no hook checks it; see
+the Limits table below.
 
 ## What a commit never does
 

@@ -106,9 +106,9 @@ node recovery dropped returns empty.
 
 ## Sema configuration
 
-The LSP uses `AnalyzeOptions::for_lsp(stdlib())` (`analysis.rs`), the
-single source of truth for the preset, defined in
-`hir_builder/api.rs` as
+Every document is analysed with `AnalyzeOptions::for_lsp(stdlib())`
+(`analysis.rs`, `options_for`), the single source of truth for the preset.
+It is defined in `hir_builder/api.rs` as
 `with_stdlib(meta).with_inline_trivial(false).with_require_main(false)`.
 A document inside the stdlib crate this server was built from
 (`axle_stdlib::STDLIB_SOURCE_DIR`) is analysed with

@@ -28,7 +28,7 @@ overflowed, because `+`, `−` and a literal `·` are ring operations. With
 
 The claim is tested exhaustively on four bits in `span`'s own tests. What it
 needs of the consumer is one signed width for the whole index: a narrow value
-extended into a wider sum is no longer its residue, and an unsigned wrap lands
+extended into a wider sum is not its residue, and an unsigned wrap lands
 inside the buffer instead of below it. `loop_bounds_hoist::groups` refuses both.
 
 `admit` also holds the span's own arithmetic inside `i128`: at most `MAX_DEPTH`

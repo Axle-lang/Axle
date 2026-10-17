@@ -609,9 +609,9 @@ code it accepts, where a predicate hides the range it chose.
 
 The constructor **copies** the body it is handed. The parser owns the
 buffer it filled and frees it at its own scope exit; a response holding
-that same allocation would be a second owner of it.
-
-> **Unverified:** that the constructor copies the body, as stated here. The copy was not traced in this pass.
+that same allocation would be a second owner of it. The constructor
+allocates `len + 1` bytes and copies `len` octets into them
+(`axle/net/httpreq.axle`).
 
 ## `class InetAddress`
 

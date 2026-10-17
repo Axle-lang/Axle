@@ -82,8 +82,14 @@ a default body that subclasses override, a plain `class` suffices.
 ### Runtime type tests: `is` / `!is` and `as`-downcast
 
 `x is T` / `x !is T` test a class value's runtime type against `T` (and
-its subclasses). Each class instance carries a hidden type tag stamped at
-allocation, so the test is a real runtime comparison.
+its subclasses).
+
+A polymorphic class instance carries a hidden `__type_id` tag, stamped at
+allocation before the constructor runs, so the test is a real runtime
+comparison. A class that sema proves has no subclass carries no tag.
+
+> **Unverified:** how an `is` test is lowered against a class that carries no
+> tag was not traced for this page.
 
 A successful `is` test **narrows** the binding (smart-cast): inside the
 proven scope a base-typed `Local` / `Param` is seen as the subclass, so
@@ -189,7 +195,7 @@ p.shift(10);                            // `mut self` — the write is visible o
   owning fields were all allocated at that literal is storage this body
   obtained; anything else — a copy of another value, a field read, a call
   nothing proves fresh, a literal handed a buffer from elsewhere — states no
-  origin, and the release ledger refuses the claim rather than freeing what
+  origin, and the release bookkeeping refuses the claim rather than freeing what
   another owner frees. Two names on one value collapse onto one backing, so
   exactly one release is filed.
 
@@ -276,4 +282,4 @@ independence, nested field writes, whole-field replacement) plus
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `is` narrowing on a field read (`obj.f is T`) | not tracked: only `Local` and `Param` bindings are narrowed | a `TypeKey` for the field place, in `hir_builder/narrowing/type_scope.rs`, after a purity proof on the read |
+| `is` narrowing on a field read (`obj.f is T`) | not tracked: only `Local` and `Param` bindings are narrowed | a `TypeKey` for the field place, in `narrowing/type_scope.rs`, after a purity proof on the read |

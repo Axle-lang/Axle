@@ -38,7 +38,12 @@ The per-`string` operations are the **builtin methods and properties** on the `s
 | `__stringHashCode(s)` (31-polynomial string hash) | hash | `(string) : i32` | — |
 | `__stringRepeat(s, n)` (`""` when `n <= 0`) | repeat | `(string, i32) : string` | — |
 
-> **Unverified:** the row signatures and throws above were not each checked against a lowering. The symbol names were checked against `axle_common::abi::stdlib_text`.
+> The symbol names were checked against `axle_common::abi::stdlib_text`, and the
+> trim, case, blank and repeat rows match their declarations in
+> `axle/text/text.axle`.
+>
+> **Unverified:** the substring throws and the `-1` answer of `__stringCharAt`
+> were not traced to their bodies.
 
 `__stringHashCode`, `__stringEquals`, `__stringEqualsIgnoreCase` and `__stringCompare` read their operands' byte length through the `byteLength` property. That property lowers to a pure-LLVM header read: `gep -8`, a `load i64`, and a mask that clears `STRING_STATIC_LEN_TAG`. It does not call the `strByteLen` FFI shim (`std/ffi/libc/cstr`). Both operands are non-nullable `string`s at these call sites, which is the invariant `cmp_strings` enforces before `__stringEquals`. `__stringEquals` is the compare side of every `HashMap<string, V>` probe, and it reads the same key length as the hash does earlier in the same probe, so the two reads can be folded into one.
 

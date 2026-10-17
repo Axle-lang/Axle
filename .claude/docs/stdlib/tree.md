@@ -89,7 +89,8 @@ The build also refuses a **handle class** that declares a fallible constructor
 shim, and the call graph trusts that edge to raise nothing, so the exception
 would cross every `new C(...)` without a poll.
 
-> **Unverified:** that the build refuses this shape. The sema test on record covers the taint a throwing shim puts on its allocating caller, not the refusal.
+The build refuses this shape with a message that names the handle class
+(`crates/5-stdlib/axle_stdlib/build.rs`).
 
 ## The staleness guard
 
@@ -129,7 +130,9 @@ wired. An orphan shim therefore compiles, is scanned, and is never noticed.
 `crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs` counts the exports against a
 floor, which catches a collapse but not an extra.
 
-> **Unverified:** the floor that `ffi_symbols.rs` applies to the export count. The test on record checks the mangled names in `stdlib.bc`.
+The floor is set in `crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs`, which
+counts the `#[axle_native]` annotations with `syn`. A second test in the same
+file checks the mangled names that `stdlib.bc` declares.
 
 ## Full tree
 

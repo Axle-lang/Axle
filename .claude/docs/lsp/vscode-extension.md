@@ -71,7 +71,9 @@ The `extension.ts` file decides when each setting takes effect, and the table gr
 | `axle.tasks.enable` | `true` | Registers the task provider. |
 | `axle.statusBar.enable` | `true` | Shows the status-bar item. |
 
-> **Unverified:** `axle.semanticHighlighting.enable` is not read anywhere in `src/`. Whether it takes effect without a restart was not traced; the setting's own description says it turns the server's semantic tokens on or off.
+`axle.semanticHighlighting.enable` is declared in `package.json` and described in
+the extension README, but no file under `src/` reads it, so it has no effect
+today (see the Limits table).
 
 ## Task providers
 

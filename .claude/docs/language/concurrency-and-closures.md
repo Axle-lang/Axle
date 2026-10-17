@@ -46,7 +46,9 @@ Calling an `async fn` allocates the frame and returns at once; the body runs onl
 | `Future<T>`, whichever backing minted it | `await t`, `t.timeout(ms)` | `.isAlive()` |
 | `Thread` | `.join()` | `.isAlive()` |
 
-- **Wrong verb.** A `Future<T>` has **no** `.join()`, and a `Thread` is not awaited. Pointing either verb at the other handle is **E0719**. The runtime raises `IllegalStateException` behind it.
+- **Wrong verb.** A `Future<T>` has **no** `.join()`, and a `Thread` is not awaited. Pointing either verb at the other handle is **E0719**.
+
+> **Unverified:** the claim that the runtime also raises `IllegalStateException` behind the diagnostic was not traced to a runtime symbol.
 - **One-shot.** E0510 covers a second consumption of a `Future<T>`, by `await f` or `f.timeout(ms)`. Both drain the handle. `.isAlive()` does not consume.
 - **Timeout.** `f.timeout(ms)` waits on either backing. On expiry it raises `TimeoutException`. A coroutine is cancelled. A spawned task cannot be stopped from outside, so it runs on to its end and its outcome is released rather than handed to anyone.
 - **What an `async fn` body refuses.** The same shapes are legal in an ordinary function, which is what `spawn` runs:
@@ -122,7 +124,9 @@ Captures are restricted to **by-value scalars** and `Shared<T>` handles. A `Shar
 | An untyped parameter with no inferable type, because no expected function type supplies one | E0730 |
 | A lambda that references `self`, or a nested capturing closure | E0700 |
 
-> **Unverified:** the language tour and the north-star page also list `async (params) => body` under E0700. The parser sets `is_async: false` on every lambda it builds, so that form is not produced and the row is not checked here. See [Limits](#limits--uncabled).
+The language tour and the north-star page also list `async (params) => body`
+under E0700. That form is design-only: the parser sets `is_async: false` on
+every lambda it builds, so it is unreachable. See [Limits](#limits--uncabled).
 
 ## See also
 

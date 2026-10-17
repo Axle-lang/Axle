@@ -40,7 +40,7 @@ the table names what holds it; the rest is held by review.
 | Everything proved in sema | CONV-001 and `axle_internal_lint` rules `hir-walker-in-codegen` and `hir-visit-in-codegen` | Mechanical for codegen reads of HIR shape |
 | Four memory tiers | The exhaustive `Tier` enum in `axle_hir` | Mechanical at each tier-deciding site |
 | No garbage collector | None | A design choice; no gate can see a GC that is absent |
-| No user-facing borrow checker | The flow lattice (E0501 to E0513) in sema | Mechanical for what the lattice covers; there is no lifetime syntax to gate |
+| No user-facing borrow checker | The flow lattice (E0501 to E0508) and the borrow-escape check (E0513) in sema | Mechanical for what the lattice covers; there is no lifetime syntax to gate |
 
 
 ### LLVM backend

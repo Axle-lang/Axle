@@ -59,17 +59,25 @@ match s {
 }
 ```
 
-A payload enum is still a **value type** — an inline tagged union
+A payload enum is still a **value type**: an inline tagged union
 (`{ tag, storage }`) sized to the largest variant, never heap-allocated.
-Payload fields may be scalar (`i*` / `f*` / `bool` / `char`), a **payload-free
-`enum`** (a named integer at its own backing width — `KeyDown(Scancode)` is
-the shape a tagged union exists for), `string`, an owning object (a class
-type), a `Shared<T>` or `Weak<T>` handle, or a dynamic `T[]`. A resource-owning field is owned by the enum value: it is freed exactly
-once by a tag-keyed teardown at scope exit — a `string` via the string free, an
-object via its destructor then free — and a `let`-alias, a by-value pass, or a
-move of a local into the payload never double-frees. A **payload-bearing** enum
-is not accepted as a payload (releasing it would need a nested tag dispatch),
-nor is a static `T[N]`, a tuple or a vector.
+
+Payload fields may be:
+
+- a scalar (`i*` / `f*` / `bool` / `char`);
+- a **payload-free `enum`**, a named integer at its own backing width
+  (`KeyDown(Scancode)` is the shape a tagged union exists for);
+- a `string`, an owning object (a class type), a `Shared<T>` or `Weak<T>`
+  handle, or a dynamic `T[]`.
+
+A payload-bearing enum is refused as a payload (**E0001**,
+`enum_payload_unsupported`): releasing it would need a nested tag dispatch.
+A static `T[N]`, a tuple or a vector is not accepted either.
+
+A resource-owning field is owned by the enum value. A tag-keyed teardown
+frees it exactly once at scope exit: a `string` through the string free, an
+object through its destructor and then the free. A `let`-alias, a by-value
+pass, or a move of a local into the payload does not double-free.
 
 An enum may declare **inherent methods** and associated functions in its
 body, mirroring the struct-body method path; dispatch is always static (a
@@ -198,6 +206,6 @@ a binding inside an or-pattern branch) are listed under the limits below.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Tuple patterns in `match` | Not accepted: the pattern grammar has no tuple form. | The pattern grammar in `axle_parser` (`patterns.rs`) and the AST pattern. |
-| Float literal patterns | Sema lowers the arm to `Unsupported` without a diagnostic of its own, so codegen reports an `Unsupported` error on a program sema accepted. | A float comparison in `hir_builder/expr/ctrl/match_expr/pattern_lower.rs` and in codegen's `hir_codegen/expr/match_pattern.rs`. |
+| Tuple patterns in `match` | Not accepted: the pattern grammar has no tuple form. | The pattern grammar in `axle_parser` (`crates/1-frontend/axle_parser/src/patterns.rs`) and the AST pattern. |
+| Float literal patterns | Sema lowers the arm to `Unsupported` without a diagnostic of its own, so codegen reports an `Unsupported` error on a program sema accepted. | A float comparison in `expr/ctrl/match_expr/pattern_lower.rs` and in codegen's `expr/match_pattern.rs`. |
 | A binding inside an or-pattern branch (`a \| Binding(x) \| b`) | Refused by sema with **E0001** (`or_pattern_binding`). | Or-pattern lowering, which must agree the bound names across branches. |

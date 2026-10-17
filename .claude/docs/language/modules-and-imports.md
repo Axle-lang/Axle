@@ -2,8 +2,15 @@
 
 What a `use` line names, how a path is checked against the library it points
 into, and how a crate hands a name on to its own dependents.
-**What it is.** The rules for `use`, the statement that binds a name in a file. **Why it matters.** A wrong path is caught at the `use` line with a diagnostic that names the fix, not several lines later at a call site. **How to use it.** Import a symbol for a short call site, a module for a busy import block, and use `pub use` only for names a dependent should reach through your crate.
 
+**What it is.** The rules for `use`, the statement that binds a name in a file.
+
+**Why it matters.** A wrong path is caught at the `use` line with a diagnostic
+that names the fix, not several lines later at a call site.
+
+**How to use it.** Import a symbol for a short call site, a module for a busy
+import block, and use `pub use` only for names a dependent should reach through
+your crate.
 
 ## The shape of a `use`
 
@@ -211,10 +218,10 @@ A small **prelude** is auto-visible in every file:
   words, not members of anything;
 - the **exception hierarchy**, so a `! IOException` set resolves with no import,
   along with `Object` and `String`;
-- the **class-form facades that hold state** — `Random` (a shared PRNG), `Async`
-  (the executor), `ProcessBuilder` / `Process` (a pid and live stdio handles) —
-  and `Console`, whose `Console::println(…)` reaches the same dispatch as the
-  bare word;
+- the **class-form facades** — `Console`, whose `Console::println(…)` reaches
+  the same dispatch as the bare word; `Random` (a shared PRNG); `Async` (the
+  executor); `ProcessBuilder` / `Process` (a pid and live stdio handles); and
+  `Float` / `Char`;
 - a handful of **process and clock free functions** whose signatures are
   primitive-typed: `exit`, `sleep`, `now`, `nanoTime`, `argc`, `pid`,
   `parentPid`, `hasEnv`.
@@ -262,4 +269,4 @@ either — they are part of the type's surface. See
 | Glob import (`use std::*;`) | Not in the grammar: a `use` names what it brings in, and `*` is a parse error. | `parse_use_item` in `crates/1-frontend/axle_parser/src/declarations/use_decl.rs`. |
 | Brace groups nested deeper than one level | Refused by the parser, which asks for the outer segments to be hoisted. | `parse_use_item` in the same file. |
 | Unused import of a name that exists nowhere | Silent: only a use reaches a check. | The `crate::`-rooted check that `register_refusals::stdlib_path_holds` does not yet make. |
-| Re-exporting a module namespace (`pub use crate::math;`) | Re-exports no member: the export table is keyed by bare name. | A namespace key in `CrateExports`, filled by `record_reexports` in `hir_builder/pipeline/front.rs`. |
+| Re-exporting a module namespace (`pub use crate::math;`) | Re-exports no member: the export table is keyed by bare name. | A namespace key in `CrateExports`, filled by `record_reexports` in `pipeline/front.rs`. |

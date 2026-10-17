@@ -126,7 +126,8 @@ Tests: `crates/6-tools/axle_lsp/tests/project.rs` (LSP side), plus the crate's o
 |---|---|---|
 | `ProjectModel` caching | Not cached across edits. Discovery reruns on each re-analysis. | `dispatch::reanalyze`, where `axle_project::discover` is called. |
 | Doc of `ProjectModel` says the LSP caches it | The struct's own doc comment claims caching that the LSP does not perform. | `crates/6-tools/axle_project/src/model.rs`, the `ProjectModel` doc comment. |
-| Sibling refresh on save | The capability matrix says a saved sibling refreshes the open files. This page does not trace that path. | `dispatch` save handling. |
 
-> **Unverified:** the `didSave` refresh of open siblings (the last row) was not traced through the handler; it is taken from the capability matrix.
+A save, and a watched-file change on disk, re-analyse every open document
+(`did_save` and `did_change_watched_files` in `server.rs`), so a sibling
+edited outside the editor reaches the open files.
 

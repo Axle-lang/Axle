@@ -108,13 +108,11 @@ and failed there, and the run a contributor saw green was a statement about
 their machine. Asking git makes the two runs the same run. A new file resolves
 once it is in the index: `git add` it before the run, as the commit will.
 A run where `git` cannot be started is not clean: it would have fallen back to
-this disk without saying so. A reference to generated output is not
+this disk without saying so, and the report says `GIT NOT RUN` and fails
+`Report::is_clean`. A reference to generated output is not
 allowlisted either — the page names what is in the repository (the generator,
 the ignore rule) and describes the output rather than citing it as a path.
 
-> **Unverified:** the module reads that a git failure "fails the run" (`Untracked::git_ran`
-> is set to `false` in that case, and `untracked.rs` documents the failure as reported);
-> the exit status of `run` was not traced to that finding.
 
 **Every check decides against a closed set, and nothing else is checked.** A
 backticked Rust function name belongs to an open set, and most of the tree's

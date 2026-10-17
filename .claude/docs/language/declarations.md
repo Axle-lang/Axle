@@ -69,7 +69,7 @@ These modifiers span **three orthogonal channels** — keep them distinct:
 ### `async fn`
 
 The body is rewritten into a coroutine state machine
-(`hir_passes/concurrency/async_lowering`). Calling it mints a `Future<T>` and
+(`concurrency/async_lowering`). Calling it mints a `Future<T>` and
 runs nothing; `await` drives the cooperative event loop of the awaiting thread,
 where several machines interleave. Another thread runs its own loop over its own
 task table and reactor.
@@ -149,11 +149,14 @@ let mut (a, b) = pair();   // both names writable
 
 - **Immutable root.** Sema rejects every write that bottoms out on an
   immutable binding — direct (`x = 7`), through a field (`x.field = 7`),
-  through an index (`x[0] = 7`), or through a deref (`*x = 7`). All four
-  surface as **E0004 "Cannot assign to immutable variable"**. The
-  refusal is on the *binding*, so a writable binding reaches a container
-  it holds: `let mut a = …; a[0] = 1;` is legal and `let a = …; a[0] = 1;`
-  is not.
+  through an index (`x[0] = 7`), or through a deref (`*x = 7`). The
+  direct, field and index forms surface as **E0004 "Cannot assign to
+  immutable variable"**. The refusal is on the *binding*, so a writable
+  binding reaches a container it holds: `let mut a = …; a[0] = 1;` is legal
+  and `let a = …; a[0] = 1;` is not.
+
+  > **Unverified:** that the deref form (`*x = 7`) reports E0004; the
+  > lvalue path for a deref was not traced to its check.
 - **Range tracking.** For an immutable binding the value cannot change
   after its initialiser, so sema carries the inferred `[lo, hi]` range
   across the whole scope and uses it for bounds analysis on later reads.
@@ -218,8 +221,8 @@ fn name(p1 : T1, p2 : T2) : R ! Exc1, Exc2 {
 }
 ```
 
-- No default arguments — every parameter is written at every call site. A `Parameter` carries a name, a type, an ownership kind and a `noalias` flag and nothing else; the parser has no branch for `=`, so `p2 : T2 = v` stops at the `=`.
-- `! Exc1, Exc2` error set in the return type — see [§Exceptions](exceptions.md#exceptions)
+- No default arguments — every parameter is written at every call site. A `Parameter` carries a name, a type, an ownership kind, a span and a `noalias` flag, and no default; `p2 : T2 = v` stops at the `=`.
+- `! Exc1, Exc2` error set in the return type — see [Exceptions](exceptions.md#exceptions)
 - Ownership prefixes on params: `mut name: T` (mutable borrow), `own name: T` (move/consume), nothing (read-only borrow)
 - Refcounted handles use the `Shared<T>` type (not a prefix): `fn f(x: Shared<Cell>)`
 - `@inline(always | never)` on a function or method overrides the size-based inlining decision (`HirFunction::inline_request`); `always` beside `@heat(cold)` is **E0001**
@@ -270,7 +273,7 @@ one, which is the failure the feature exists to prevent.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `readFileAsync` / `writeFileAsync` | Not implemented: the file IO surface has no async verbs. There is no fd the reactor can watch for a regular file. | The file module of `axle_stdlib`, beside the reactor-backed socket verbs. |
-| Default values on parameters (`p : T = v`) | Not implemented: `Parameter` carries a name, a type, an ownership kind and a `noalias` flag, and the parser reads no `=`. The stdlib uses name families (`appendI32`, `appendI64`) instead. | `Parameter` in `crates/0-base/axle_ast/src/declaration/function.rs`, with the constant-only rule of E0760 reused for the default. |
-| Reordering arguments by label (`f(b: 1, a: 2)`) | Refused with E0745: a label names a position and does not move the value. The open question is evaluation order. | `hir_builder/expr/dispatch/calls/args/named_args.rs`, by binding each argument to a temporary in source order before the call. |
-| Assignment to a class `static` field | A static field is read through `::` as a class-scoped constant. Whether a write has any form is **Unverified**: no search reached the write path. | The lvalue path in `hir_builder/expr/access_grp/lvalue.rs`, beside `enforce_field_writable`. |
+| Default values on parameters (`p : T = v`) | Not implemented: `Parameter` carries a name, a type, an ownership kind, a span and a `noalias` flag, and the parser reads no `=`. The stdlib uses name families (`appendI32`, `appendI64`) instead. | `Parameter` in `crates/0-base/axle_ast/src/declaration/function.rs`, with the constant-only rule of E0760 reused for the default. |
+| Reordering arguments by label (`f(b: 1, a: 2)`) | Refused with E0745: a label names a position and does not move the value. The open question is evaluation order. | `expr/dispatch/calls/args/named_args.rs`, by binding each argument to a temporary in source order before the call. |
+| Assignment to a class `static` field | A static field is read through `::` as a class-scoped constant. Whether a write has any form is **Unverified**: no search reached the write path. | The lvalue path in `expr/access_grp/lvalue.rs`, beside `enforce_field_writable`. |
 

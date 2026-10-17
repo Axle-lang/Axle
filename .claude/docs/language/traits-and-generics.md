@@ -7,14 +7,17 @@ The capability contract (`trait`), the compile-time type switch (`match type`), 
 **What it is.** The contract mechanism of the language: a `trait` names a set of methods, and a type satisfies it. **Why it matters.** Bounds, dynamic dispatch and `@derive` all reduce to one question: does this type have these methods. **How to use it.** Write `trait` for a capability, `<T : Trait>` to require it, and `match type` to branch on a type at compile time.
 
 A `trait` is the sole named capability contract. A class satisfies it with
-a `: Trait` clause and a trait-typed receiver dispatches at
-runtime off the RTTI header. A trait also carries **default method bodies**
-(grafted onto an implementer that omits the method) and an `impl Self` table
-that equips types it owns (primitives, stdlib) with the capability without a
-`: Trait` clause. A branch of that table is `Type => body` and names no method,
-so the table can only serve a trait declaring exactly one method. On a trait
-with any other number of methods the table is refused with **E0771**, and
-none of it is kept.
+a `: Trait` clause, and a trait-typed receiver dispatches at runtime off the
+RTTI header.
+
+A trait also carries two other things:
+
+- **Default method bodies**, grafted onto an implementer that omits the method.
+- An **`impl Self` table** that equips types it owns (primitives, stdlib) with
+  the capability without a `: Trait` clause. A branch of that table is
+  `Type => body` and names no method, so the table can only serve a trait
+  declaring exactly one method. On a trait with any other number of methods
+  the table is refused with **E0771**, and none of it is kept.
 
 ```axle
 trait Reader {
@@ -67,8 +70,9 @@ is concrete, or carried into a generic body and resolved per instantiation. An
 arm body may be `unsupported "msg"` for a deliberate compile-time failure. The
 failure is raised only when that arm is selected (**E0602**), so a type
 argument that never reaches it is not an error.
-The switch lives inside a generic body — a generic class method or a generic
-free function — switching on a type parameter in scope:
+
+The switch lives inside a generic body, a generic class method or a generic
+free function, switching on a type parameter in scope:
 
 ```axle
 class Tag<T> {
@@ -131,4 +135,4 @@ class Point {
 | `where` clause on a generic | Not built. The `when` block is the shipped form (the parser refuses `where` by name). | Sema generics bounds. |
 | A primitive satisfying a bound of a multi-method trait | Refused with E0601: the `impl Self` table holds one body per type. | A per-method mapping for `impl Self`, so each contract method has its own body. |
 | `@derive` on a generic class | Refused at parse time. | The derive synthesisers would thread the class's type arguments through. |
-| A class behind a trait-typed field that is owned (`own`) | Refused with E0709: the owned-trait representation is not built. | A three-way ownership carried on the field, in the parser and AST. |
+| A class stored in a trait-typed field, `own` and `shared` spellings included | Refused with E0709: the trait-typed field representation for a class implementer is not fully lowered. | The field storage in `traits/trait_field_gate.rs`, once the class-implementer case lowers. |

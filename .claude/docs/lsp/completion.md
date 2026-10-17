@@ -36,7 +36,8 @@ completion::items(doc, pos, snippets)
 |---|---|
 | `mod.rs` | The dispatch (`items`), the ordering enum `CompletionRank`, label dedup, doc markup, and the two **analysis selectors**: `names_analysis` (current **or** last-good, so names stay valid across a broken edit) and `current_analysis` (current only, required for offset-sensitive queries). |
 | `context.rs` | `detect_context`, the rope scan that classifies the cursor. |
-| `members.rs` | `member_items` (`receiver.\|`) and `scoped_items` (`Namespace::\|`). |
+| `members.rs` | `member_items` (`receiver.\|`), the receiver-type walk and the built-in properties. |
+| `scoped.rs` | `scoped_items` (`Namespace::\|`). |
 | `import.rs` | `import_items`: `use a::b::\|` stdlib paths and local project modules (through `axle_project`). |
 | `scope.rs` | `bare_items`, `type_position_items`, `new_position_items`: keywords, snippets, in-scope locals and parameters, user symbols, and the stdlib surface with auto-import edits. |
 | `snippets.rs` | The snippet table served by `bare_items` only. |
@@ -89,7 +90,7 @@ trigger_characters: Some(vec![".".into(), ":".into()])
 
 Built-in properties such as `arr.length` and `string.length` come from `axle_hir::builtin_properties`, the table sema resolves member access against.
 
-If the receiver is not found (typically while the file is mid-edit and sema fails), the handler returns `[]` rather than guessing.
+When the current analysis does not resolve the receiver (typically while the file is mid-edit and no longer parses), `member_items` falls back to `member_items_by_name`: it reads the identifier before the `.` from the rope and looks its declared type up by name in the last good analysis. A receiver that is not a plain identifier (a call, an index) yields `[]` rather than a guess.
 
 ## Import completion (InImport)
 

@@ -4,8 +4,8 @@
 
 State of every protocol method `axle_lsp` advertises (or could). The
 advertised set is declared in one place — `capabilities.rs`
-(`server_capabilities()`); `dispatch.rs` routes each request to its
-serving module.
+(`server_capabilities()`); `server.rs` routes each request to its serving
+module, and `dispatch.rs` carries the re-analysis machinery.
 "Implemented" means the feature ships and the handler covers the
 common cases listed; "Partial" means the handler ships but caveats
 apply; "Planned" means the method will land but has no implementation; "Not planned"
@@ -128,5 +128,5 @@ means it has no use case.
 | `textDocument/semanticTokens/full/delta` | Planned. Every request returns the full token vector. | `semantic_tokens/` next to the full walk. |
 | Lambda return-type inlay hints | Planned. | `inlay_hints/`. |
 | `workspace/symbol` over files outside any open project | Not indexed; needs a persistent index. | `workspace_symbols.rs` and the project model in `axle_project`. |
-| `$/cancelRequest` stopping in-flight work | Not checked by handlers: none runs long pure-Rust work today. | The handlers in `dispatch.rs`, if a long handler is added. |
+| `$/cancelRequest` stopping in-flight work | Not checked by handlers: none runs long pure-Rust work today. | The request handlers in `requests.rs` and `requests_nav.rs`, if a long handler is added. |
 

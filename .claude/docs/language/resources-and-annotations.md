@@ -99,7 +99,7 @@ looked-up value, typically. Anything else is left exactly as written.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A `close()` on one branch of an `if` clears the local on the other path too | Not modelled: the E0511 check is structural and does not follow branches. | The branch lattice of `hir_checks/ownership/flow/`, read by `hir_checks/ownership/closeable_check.rs`. |
-| A `Closeable` stored in a struct field or a global | Not tracked: only locals are. | `hir_checks/ownership/closeable_check.rs`, extended to field and global places. |
-| A discarded fallible resource (`open() catch e { … };` as a statement) | Not reported: the only holder is the internal catch temporary, which the check skips. | `hir_checks/ownership/closeable_check.rs`, reading the catch temporary's obligation from `hir_builder/expr/ctrl/catch_expr.rs`. |
-| An `@upsert` container whose `slot_read` or `slot_write` is not proven | Left alone without a diagnostic: it keeps its two probes, and the trace records the refusal. | A diagnostic in `hir_passes/idioms/upsert_idiom/roles.rs`, if a user needs to see the refusal. |
+| A `close()` on one branch of an `if` clears the local on the other path too | Not modelled: the E0511 check is structural and does not follow branches. | The branch lattice of `ownership/flow/`, read by `ownership/closeable_check.rs`. |
+| A `Closeable` stored in a struct field or a global | Not tracked: only locals are. | `ownership/closeable_check.rs`, extended to field and global places. |
+| A discarded fallible resource (`open() catch e { … };` as a statement) | Not reported: the only holder is the internal catch temporary, which the check skips. | `ownership/closeable_check.rs`, reading the catch temporary's obligation from `expr/ctrl/catch_expr.rs`. |
+| An `@upsert` container whose `slot_read` or `slot_write` is not proven | Left alone without a diagnostic: it keeps its two probes, and the trace records the refusal. | A diagnostic in `idioms/upsert_idiom/roles.rs`, if a user needs to see the refusal. |

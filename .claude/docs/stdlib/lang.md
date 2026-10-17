@@ -20,7 +20,7 @@ fn main() : i32 {
 }
 ```
 
-Every type in this module is an **exception with an empty body**: zero own fields, zero methods. The types exist to be caught and thrown, and are declared with the `exception` form. `Object` and the throwable root `Exception` live in [`../runtime/lang.md`](../runtime/lang.md).
+Every exception type in this module is an **exception with an empty body**: zero own fields, zero methods. The module also carries one non-exception class, `DefaultRankable`, described below. The types exist to be caught and thrown, and are declared with the `exception` form. `Object` and the throwable root `Exception` live in [`../runtime/lang.md`](../runtime/lang.md).
 
 ## The cascade at a glance
 

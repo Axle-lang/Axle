@@ -11,6 +11,8 @@ operation no safe path reaches:
 - `metadata/distinct.rs` — a self-referential node needs an operand rewritten in place
 - `metadata/rewrite.rs` — a named metadata can be neither erased nor trimmed through LLVM's C API, so the strings a foreign toolchain left in `llvm.ident` are rewritten in place (`Module::overwrite_named_metadata_strings`, with `Module::rename_producer` as the producer-name door codegen calls after the fold)
 - `ir_module.rs` — deleting a function is `unsafe` because a remaining operand would dangle
+- `builder/symbol.rs` — clearing a function's personality function, which has no inkwell door (the item carries the grant)
+- `link_needed.rs` — the C surface of `link_shim.cpp`, for lazy bitcode loading and `Linker::LinkOnlyNeeded`, which have no C API
 - `lld.rs` — LLD's entry point is C++, so the call goes through a shim and reaching it is `unsafe`
 
 The choice each one settles is *where* the `unsafe` lives: in one audited kernel
@@ -786,12 +788,15 @@ from tracking its own φ predecessor by hand.
 
 ## `fast_path` — a hot path whose preconditions share one fallback
 
-`FastPath::open(labels)` appends the fallback and the join and leaves the
+`FastPath::open(fb, labels)` appends the fallback and the join and leaves the
 builder where it is; `require(cond, next)` appends `next`, emits the `cond_br`
 that reaches it when `cond` holds and the fallback otherwise, and positions the
-builder in `next`. `otherwise(value)` seals the hot path and moves to the
-fallback; `seal(ty, fallback_value, label)` closes with the φ, `close()`
-without one.
+builder in `next`.
+
+`otherwise(fb, value)` seals the hot path, moves the fallback behind it, and
+hands back a `CondBranchElse` positioned in the fallback. That region is the
+one that closes the shape: its `seal(ty, fallback_value, label)` joins with the
+φ, and its `close()` joins without one.
 
 At one precondition that is exactly `CondBranch`. Past one it is not, and the
 difference is why the sites that need it cannot use a two-way region: the second test
@@ -926,10 +931,9 @@ the IR it is told to.
 
 ## Limits / Uncabled
 
-Every door this page describes was matched to a definition or to a kernel test, with the exceptions in the note below. The kernel source under `crates/3-codegen/axle_codegen_kernel/src/` is where each name lives.
+Every door this page describes was matched to a definition or to a kernel test. The kernel source under `crates/3-codegen/axle_codegen_kernel/src/` is where each name lives.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Doors whose definition was not traced | Named on this page but not matched to a definition in the kernel source. | The module each name sits in, under `crates/3-codegen/axle_codegen_kernel/src/`. |
-
-> **Unverified:** `Context::parse_ir`, `TlsModel`, `Linkage::Other` and `Linkage::LinkOnceOdr`, `FnBuilder::load_int_at` / `load_ptr_at`, `const_int`, `const_like`, `const_of_kind`, `WordSpan::guarded` / `assumed`, `stamp_byte_type_on_word`, `IntWindow::holds_all_of`, `CondGuard::seal_cond`, `FastPath::close`, `blend`, `call_overflow_intrinsic`, `ptr_compare`, `MdNode::distinct_self_referential`, `MdBuilder::stamp`, `ProvenAlignment::claim`, `claimable_align`, `Abi64Encoding`, `FastMath` / `stamp_fast_math`, and the `builder::signature` and `attributes/` files.
+| Typed loads and stores that still pass a type beside a pointer | Left by design: the pointer comes from a HIR type computed at the site, from a `malloc` with no typed allocation, or from a language-fixed width (see `Addr`) | An `Addr` at the producing site, if one ever carries its type |
+| `Linkage::Other` as a request | Read-back only: a caller cannot ask for it, and it has no LLVM spelling of its own | Not planned |

@@ -166,7 +166,7 @@ Four sections, plus one vocabulary that is not in the file at all:
 
 - **The bare print vocabulary** — `print`, `println`, `eprint`, `eprintln` —
   is declared on the builtin, not in `prelude.toml`:
-  `BuiltinSpec::bare_prelude` in `axle_hir::builtins`, read by
+  `BuiltinSpec::bare_prelude` in `axle_hir::tables::builtins`, read by
   `resolve_callable`. The decision lives beside the builtin it describes.
   Every other builtin (`abs`, `hash_key`, `compare`, …) is reachable only
   through a builtin class's method dispatch, never as a free-standing call —

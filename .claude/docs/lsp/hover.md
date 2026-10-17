@@ -21,7 +21,7 @@ position → byte offset
         │
         ├─ 0. operator under cursor?  (??, as, .., >>>, …) ──► construct doc, done
         │
-        ├─ 1. span_index.smallest_enclosing(offset) → HirNodeId
+        ├─ 1. span_index.smallest_enclosing(source, offset) → HirNodeId
         │        └─ goto::find_expr_with_fn → HirExpr + enclosing HirFunction
         │             signature block + doc block + memory block (locals/params)
         │
@@ -47,7 +47,7 @@ Hover reads only the **current** report, through `Document::current_analysis`. A
 
 ## Type rendering — one SSOT
 
-Every user-facing type spelling (hover, signature help, inlay hints, document outline, completion details) goes through `render.rs`. That module is a thin entry point onto `axle_sema::pretty` (`pretty_type_named` when generic parameter names are known), the same renderer sema uses for its error messages. The LSP and the compiler's diagnostics therefore spell `Point*`, `Array<T>` and `null` identically.
+The hover and signature-help spellings of a type go through `render.rs`, as do the function signatures shared with the outline and completion details. Completion's pre-sema stdlib surface is spelled by its own `completion/type_ref.rs`. That module is a thin entry point onto `axle_sema::pretty` (`pretty_type_named` when generic parameter names are known), the same renderer sema uses for its error messages. The LSP and the compiler's diagnostics therefore spell `Point*`, `Array<T>` and `null` identically.
 
 `render::param_labels` skips the synthetic `self` receiver that sema stamps at `params[0]` of methods and constructors. The signature labels then match the arguments the user types.
 
@@ -71,8 +71,10 @@ For a **local** or a **parameter**, `memory::describe` renders a block headed **
 | Line | Source | Values |
 |---|---|---|
 | Ownership | the parameter's `OwnershipKind` (parameters only) | borrowed (`&`), mutable borrow (`mut`), owned (`own`) |
-| Storage | the type's storage tier | stack, arena, owned heap, shared-refcounted, borrow |
-| Mutation | a write-target walk over the enclosing function, including spawned lambda bodies | reassigned, or never reassigned |
+| Storage | the type's storage tier, or the borrow / weak / value shape when the type has no tier | stack, arena, owned heap, shared-refcounted, borrow (`&`), weak reference, value (stack) |
+| Mutation | a write-target walk over the enclosing function's body | reassigned, or never reassigned |
+
+The mutation walk does not enter lambda bodies: those live on `HirProgram.lambdas` rather than inline in the function body, so a write made inside a lambda does not count here.
 | Slot | the `slot_class` stamp | kept in a register (`Direct`), or addressable (`Alloca`) |
 
 The storage line reads the type. The memory block describes the binding; it does not decide anything for codegen.

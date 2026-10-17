@@ -107,3 +107,10 @@ Each crate carries its own README :
 | `axle_mcp` | `crates/7-dev/axle_mcp/README.md` |
 | `axle_fuzz` | `crates/axle_fuzz/README.md` |
 | `axle_fuzz_kernel` | `crates/axle_fuzz_kernel/README.md` |
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| GPU compute (`@gpu`, kernels, fat binary) | SPEC ONLY: no GPU code in `crates/` | A new backend under `crates/3-codegen/` and a runtime ABI in `crates/4-runtime/`, as specified in [`gpu/`](gpu/) |
+| Auto-vectorize and SIMD multi-version dispatch | PARTIAL: see [`simd/`](simd/) for the shipped subset | The `VectorOp` builtins in codegen and the runtime dispatch kernels, as described in [`simd/`](simd/) |

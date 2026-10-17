@@ -124,7 +124,7 @@ fingerprint. See
 | Item | State | Where it would plug in |
 |---|---|---|
 | Cross-phase `requires` across the four sema tables (`alloc_routing` after `uninit_alloc`, `trip_count` after `auto_vectorize`, `realloc_idiom` after `drop_insertion`) | Stated in row comments only. `whole_order` checks the concatenated specs, but these three edges are not `requires` entries. | One table in which the barriers between the four become rows, so the rows can name each other. |
-| Ten driver statements outside every table | Not ordered by `check_order`. `tools/watchdogs/check_pass_is_scheduled.sh` stops an eleventh from joining them. | Rows in one of the four schedule tables. |
+| Driver statements outside every table | Not ordered by `check_order`. `tools/watchdogs/check_pass_is_scheduled.sh` stops a new one from joining them. | Rows in one of the four schedule tables. |
 
 ## See also
 

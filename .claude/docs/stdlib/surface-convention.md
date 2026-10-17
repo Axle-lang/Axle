@@ -67,7 +67,7 @@ A name goes **bare** into the prelude only when both hold:
 and no program means something else by it. `info`, `sqrt`, `round`, `pow`,
 `seed`, `sin` fail the first — each is an ordinary word a program is entitled
 to define — so they stay behind their module path or their receiver. Writing
-`sqrt(x)` bare is `E0002 Undefined function`, because the name genuinely does
+`sqrt(x)` bare is refused with `E0002`, because the name genuinely does
 not exist in the user namespace rather than being shadowed by a library one.
 
 Both halves matter. A rare name that is unambiguous still does not earn the
@@ -91,7 +91,7 @@ What an entry costs the user turns on whether it is a **free function** or a
 
 The four bare builtins (`print`, `println`, `eprint`, `eprintln`) declare
 themselves so, on the builtin they describe: `BuiltinSpec::bare_prelude`
-(`axle_hir::builtins`), read by `resolve_callable`. See
+(`axle_hir::tables::builtins`), read by `resolve_callable`. See
 [`../runtime/console.md`](../runtime/console.md) for the dispatch.
 
 ## How each answer is implemented
@@ -175,7 +175,7 @@ Axle has **no type-associated constant**. A type's bounds therefore cannot be
 written where they belong (`i32::MIN`), and they are not a value's method
 either — `i32Min()` has no receiver, since asking a particular `i32` for the
 type's minimum is a different question from asking it for its own magnitude.
-They land on question 3 as free functions: `math::i32Min()`,
+They land on question 3 as free functions of `math`: `math::i32Min()`,
 `math::i64Max()`, `math::f64PositiveInfinity()`, `math::f64NotANumber()`.
 
 The reader should know this is a workaround, and also why the workaround is
@@ -183,8 +183,7 @@ not a fieldless class with a zero-argument `min`. `a.min(b)` is the binary
 operation on two values; a type's bound is a different question. One word for
 both meanings is a trap, and the free function is what keeps them apart —
 `math::i32Min()` is reached by a module path and `a.min(b)` by a receiver, so
-neither spelling can be read as the other. The free
-function at least cannot be confused with the method.
+neither spelling can be read as the other.
 
 ## See also
 

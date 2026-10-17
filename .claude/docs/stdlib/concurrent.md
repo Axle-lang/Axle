@@ -194,7 +194,7 @@ A queue holding at most `capacity` values. A `send` into a full queue parks the 
 
 The native constructor and release still use the native functions, and their wrappers are `repr(transparent)` over the standard atomic, so the cell is exactly its integer.
 
-> **Unverified:** a default-constructed object (handle `0`) answers `0` or `false`, and a store does nothing, on both paths. The `axle/concurrent/concurrent.axle` surface documents no such behaviour.
+> **Unverified:** the stamp list that lowers `get`, `set`, the counter steps, `compareAndSet` and `swap` in place was not traced to its source, so the claim that the ordered variants stay native rests on the page's own description. On the native path a default-constructed cell (handle `0`) answers `false` (a test in `native/concurrent/atomics.rs`); the store on handle `0` was not traced.
 
 ### `class AtomicI32`
 

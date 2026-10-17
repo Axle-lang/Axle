@@ -49,7 +49,7 @@ Orchestrated by [`axle_cli::pipeline`](../../../crates/6-tools/axle_cli/README.m
 3. **Sema** — driven by `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator (one method per phase).
    Stages: synthesis → name registration (preregister ids + signatures) → body lowering → freeze → pre-check transforms → blocking checks → post-check transforms → read-only analyses.
 
-   > **Unverified:** `crates/2-sema/axle_sema/README.md` names six stages (stdlib synthesis, pre-passes, …) where this list has eight. Both were found in the tree; the two lists are not yet reconciled.
+   The list above is the coarse shape. The crate README names six coarse stages, and the executed sequence (seventeen stages, in the order `SemaPipeline::run_recovering` runs them) is in the sema pipeline page.
    The blocking-check order is held as data by the pass table in `pipeline/checks_schedule.rs`, run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`. Each row declares a `PassTier` — `Verify`, `Lower` or `Optimise` — and `check_order` refuses a table where an `Optimise` row precedes a `Verify` one, or where anything mandatory `requires` an optional pass. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 4. **Codegen** — 3 passes: declare types → declare functions → emit bodies. See [`../codegen/pipeline/overview.md`](../codegen/pipeline/overview.md).
    Before the optimisation pass runs, `axle_stdlib::STDLIB_BITCODE` + `axle_runtime::RUNTIME_BITCODE` are linked into the user module verbatim.
@@ -181,6 +181,8 @@ without being checked.
 - **Unhandled throw.** `axle_unhandled_exception` calls `axle_arena_free_all` before `exit(1)`; no thread-local arena chunks are leaked at abnormal exit.
 - **Zero-byte arena alloc.** `axle_arena_allocate(0)` returns `null`; no header is consumed.
 - **`huge_calloc` fallback.** When the THP-backed path falls back to plain `malloc`, the implementation honours `zeroed: true` itself.
+
+> **Unverified:** the zero-fill on the fallback path was not traced to its line in `mem/heap/memory.rs`; the huge-page tests cover the zero-filled result only.
 
 ## Sema → codegen contract
 

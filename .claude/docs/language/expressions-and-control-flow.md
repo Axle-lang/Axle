@@ -17,24 +17,34 @@ The operator table with precedence and short-circuit behaviour, and every contro
 | Type / range / null | `as` · `is` / `!is` · `..` / `..=` · `??` |
 
 **`===` is equality of two operands of the same type.** `==` converts to make
-its sides meet — it widens an `i32` to an `i64`, floats a `T | null` against a
-concrete value, and joins two numerics at the wider of the two. `===` refuses to
-do any of that: a pair whose two sides are not the same type is **E0772**
-instead of an answer that depends on a conversion the reader cannot see. So
-`i32 === i32` compares, two `string`s compare by content, an object compares by
-its address (as `==` does for that pair), and `i32 === i64` does not compile. A
-literal is not a conversion — `255` has no type of its own and takes its
-counterpart's width — so `n === 0` on an `i64` is the same pair. A shape no
-comparison lowering consumes (a struct, a tuple) is the same **E0761** the pair
-written `==` earns.
+its sides meet: it widens an `i32` to an `i64`, floats a `T | null` against a
+concrete value, and joins two numerics at the wider of the two.
 
-`>>` is the arithmetic right shift: it replicates the sign bit, so
-`-16 >> 2 == -4`. `>>>` is the logical (zero-fill) right shift: the
-vacated high bits become zero regardless of sign, so `(1 << 63) >>> 4`
-is positive. `>>>` makes the canonical rotate `(x << n) | (x >>> (w - n))`
-expressible without a defensive sign-bit mask. Whether the backend folds that
-shape to a single rotate instruction is **Unverified**: the operator's
-lowering is confirmed, the fold was not reached by any search.
+`===` refuses to do any of that. A pair whose two sides are not the same type
+is **E0772**, instead of an answer that depends on a conversion the reader
+cannot see.
+
+- `i32 === i32` compares.
+- Two `string`s compare by content.
+- An object compares by its address, as `==` does for that pair.
+- `i32 === i64` does not compile.
+
+A literal is not a conversion. `255` has no type of its own and takes its
+counterpart's width, so `n === 0` on an `i64` is the same pair. A shape no
+comparison lowering consumes (a struct, a tuple) is the same **E0761** that the
+pair written with `==` earns.
+
+`>>` takes its meaning from the operand's type. On a signed value it is the
+arithmetic shift and replicates the sign bit, so `-16 >> 2 == -4`. On an
+unsigned value it shifts in zeros.
+
+`>>>` is the logical (zero-fill) right shift on both signednesses: the
+vacated high bits become zero regardless of sign, so `(1 << 63) >>> 4` is
+positive. It makes the canonical rotate `(x << n) | (x >>> (w - n))`
+expressible without a defensive sign-bit mask.
+
+> **Unverified:** whether the backend folds that shape to a single rotate
+> instruction. The operator's lowering is confirmed; no search reached the fold.
 
 **A shift count is taken modulo the width of the value being shifted.** On an
 `i32` or `u32` the count is `n & 31`, on a 64-bit value `n & 63`, on a byte
@@ -230,5 +240,5 @@ escape, and the block then emits its body alone.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `obj?.[i]`, the safe-navigation index form | Not implemented. Chain through a non-null binding instead. | The postfix index path in `axle_parser` and its lowering in sema. |
-| `for … of` over a collection or a string | Rejected with E0517: no iterator protocol for arbitrary iterables. | The iterator-protocol lowering in `hir_builder::stmt::loops`. |
+| `for … of` over a collection or a string | Rejected with E0517: no iterator protocol for arbitrary iterables. | The iterator-protocol lowering beside `stmt/loops/for_of_array.rs`. |
 

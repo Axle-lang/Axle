@@ -38,11 +38,12 @@ exception Timeout {
 ```
 
 `exception X` is its own declaration, deriving `Exception` (or the explicit
-`:` supertype) — it shares a class's body grammar and nothing else: no type
-parameters, no `when` groups, no `extern` layout. A plain `class` may **not**
-subclass `Exception` or any of its subclasses — sema rejects it (E0001) and
-points at the `exception` form. A
-derived constructor forwards to its base with a `super(...)` statement.
+`:` supertype). It shares a class's body grammar and nothing else: no type
+parameters, no `when` groups, no `extern` layout.
+
+A plain `class` may **not** subclass `Exception` or any of its subclasses.
+Sema rejects it (E0001) and points at the `exception` form. A derived
+constructor forwards to its base with a `super(...)` statement.
 
 **Throwing.** In throw position, a call on an exception type constructs and
 throws it — there is no `new` (`throw new X()` is rejected, E0001):
@@ -149,16 +150,20 @@ let cfg : Config = load("app.toml") catch e {
 ```
 
 `!` and `catch` are surface spellings over the polling-based exception
-machinery; `Option` is `T | null`, `Result` is `T ! E`.
-**Non-silence is total**: every thrown or propagated exception — *any* family,
-`RuntimeException` included — must be declared in the enclosing `!`
-set or caught, else E0005. There is no unchecked exemption in user code; a
-constructor witnesses its throws with `constructor(...) ! E { … }` and a
-failing `new X(...)` unwinds the half-built object and the frame's owned locals
-exactly once before propagating `E`. The standard library is held to the same rule as
-user code — there is no model toggle — so a stdlib function that can raise
-says so. For an unrecoverable bug you don't want to surface,
-hard-abort with `std::ffi::runtime::panicMsg` instead of `throw`.
+machinery. `Option` is `T | null`, `Result` is `T ! E`.
+
+**Non-silence is total.** Every thrown or propagated exception, *any* family
+and `RuntimeException` included, must be declared in the enclosing `!` set or
+caught, else E0005. There is no unchecked exemption in user code.
+
+A constructor witnesses its throws with `constructor(...) ! E { … }`. A failing
+`new X(...)` unwinds the half-built object and the frame's owned locals exactly
+once before propagating `E`.
+
+The standard library is held to the same rule as user code, with no model
+toggle, so a stdlib function that can raise says so. For an unrecoverable bug
+you don't want to surface, hard-abort with `std::ffi::runtime::panicMsg`
+instead of `throw`.
 
 Hierarchy: `Exception` is the root and derives nothing. `Exception` →
 `RuntimeException` / `IOException` / `ParseException` / `InterruptedException` /

@@ -54,7 +54,7 @@ the slot that holds it.
 ## The first link: a release is filed against an acquisition
 
 Identity says which names reach one storage; arity says it is released once.
-Neither says the storage is *this body's to release*. The gap was real: a
+Neither says the storage is *this body's to release*. The gap is real: a
 method that hands back a field of its receiver — `fn pixels(self) : i32[] {
 return self.px; }` — yields a value nothing in the caller names. It is not an
 alias (no local, parameter or projection reaches it), so it gets a backing of
@@ -264,7 +264,7 @@ consumer should find empty; `unproven()` is storage nobody vouched for, where
 every claim was refused — the safe direction, and the list of facts a producer
 could still supply.
 
-**What "should find empty" does not mean today.** The set is not yet an
+**What "should find empty" does not assert.** The set is not an
 assertion's answer: a shape whose release happens *elsewhere* but was never
 filed is in it too — storage a `rebind` abandons, the value a call hands back,
 an `own` parameter a body returns — so it holds the decisions a producer still
@@ -275,7 +275,7 @@ owes rather than only defects. See the limits table at the end of this page.
 — at `driver::run`, the one place a walk ends. What it does with a non-empty
 answer is a trace (`AXLE_OWNERSHIP_AUDIT`), not a diagnostic: a release nobody
 filed costs the program a leak, which is memory-safe, so rejecting the program
-would refuse sources that are correct today.
+would refuse sources that are correct as written.
 
 `rebind` puts the shape a store to a place creates into that set: after
 `self.f = malloc(...)` the old allocation is abandoned under no name, and unless
