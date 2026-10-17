@@ -35,26 +35,40 @@ fn save() : void ! IOException {
 }
 ```
 
-The compiler lowers the throw into two shapes depending on
-context :
+The lowering depends on where the throw sits. Two questions decide it:
+is there an enclosing `try` in this function, and is this function one
+whose failure travels in its return value (see
+[The check after a call](#the-check-after-a-call))?
 
-- **Inside a try-scope.** Build the exception object, write
-  `(value_ptr, class_id)` into the active try-scope's value and
-  class slots, and branch straight to its dispatch block. Control
-  never leaves the function — the dispatch block takes over.
-- **Outside any try-scope.** Stash `(value_ptr, class_id)` into a
-  thread-local slot via `__axle_throw`, which **returns normally**
-  (it does not abort), then terminate the block: `main` calls
-  `axle_unhandled_exception()` (print + exit 1) followed by
-  `unreachable`, while any other function returns a failure its
-  caller observes, so the chain unwinds frame by frame.
+```text
+throw inside a try-scope             throw with no try-scope here
+------------------------             -----------------------------
+build the exception object           build the exception object
+write (value, class_id) into         tagged function:
+  the try-scope's value and            store (value, class_id) in the
+  class slots                            failure record its caller owns,
+branch to try.dispatch                   return a non-zero tag
+                                     other shapes (main, a native callee,
+                                       a coroutine, ...):
+                                       __axle_throw(value, class_id),
+                                       then return; the caller probes
+                                       axle_has_exception()
+```
 
-A throw of a **stdlib** exception class on the abort path routes
-through `axle_native_throw(class_name, message)` instead — the class
-name and the real message, loaded from the constructed instance — so
-the runtime resolves the class id from its name registry — the stdlib
-module and the user program assign different local `TypeId`s to the
-same class, and the name lookup canonicalises across that boundary.
+In a try-scope the exception never leaves the function: control goes
+straight to the dispatch block. Outside one, the failure climbs one
+frame at a time, each caller testing the tag or the probe, until a
+`try` catches it or the chain reaches `main`. `main` terminates with
+`axle_unhandled_exception()` followed by `unreachable`, so an uncaught
+exception ends the process.
+
+`axle_native_throw(class_name, message)` is the entry point for
+Rust-side native code, and also the path a `throw` of a stdlib exception
+class takes (such as `IOException`). It resolves the class id from the
+runtime's name registry, so a native raise and a user `throw` of the same
+class agree even though the stdlib module and the user program number
+their types separately. In a tagged function the armed slot is then moved
+into the failure record the caller owns.
 
 ## The check after a call
 
@@ -147,6 +161,13 @@ Dispatch is entirely **compile-time class-id comparison**: there is
 no RTTI global, no `landingpad`, and no stack unwinding. Each id in
 each closure is a constant baked into the IR.
 
+When sema proves that every exception able to reach a `try` is covered
+by one of its clauses, the `try.rethrow` block is not emitted: the last
+clause is entered without a compare, and a `try` with one such clause
+reads no class at all. The default, when there is no proof, keeps the
+full chain, because omitting a compare would run a handler on an
+exception of another class.
+
 ## `finally`
 
 `try { B } catch … finally { F }` runs `F` on **every** path out of
@@ -180,8 +201,8 @@ compiler never types them as inline string literals.
 | `axle_has_exception` | `i1` probe of the runtime slot, emitted after a call whose callee raises through that slot rather than in its return. |
 | `axle_current_exception_class_id` | `i32` — reads the pending exception's class id **without clearing** the slot. The dispatch chain compares against it before committing to a handler. |
 | `axle_take_exception` | Consumes the thread-local slot ; returns the `ptr` payload and clears both slots so a call inside the handler (or a `finally`) doesn't re-observe the same exception. |
-| `axle_unhandled_exception` | diverging — terminal abort (print + exit 1), emitted on the no-catch path of `main`. |
-| `axle_register_exception_classes` | `(table_ptr, count)` — emitted **once** at `main`'s prologue, over a table of `(class_name_ptr, class_id)` rows covering every user-visible exception class, populating the name → id registry every native raise consults. |
+| `axle_unhandled_exception` | diverging — prints `axle: unhandled exception {class}: {message}` to stderr (`axle: unhandled exception (class_id=N): …` when the class is unknown), frees the pending exception and the arena, and exits non-zero. Emitted on the no-catch path of `main`. |
+| `axle_register_exception_classes` | `(table_ptr, count)` — emitted **once** at `main`'s prologue, and only when the program holds at least one exception class. The table holds a `(class_name_ptr, class_id)` row per user-visible exception class and fills the name → id registry every native raise consults. |
 
 There is no `axle_is_subclass` runtime helper. Every class id is
 known at compile time and stamped into the IR directly ; the
@@ -190,15 +211,15 @@ over the subclass closure.
 
 ---
 
-## Limitations
+## Limits / Uncabled
 
-| Limit | Why it holds |
-|---|---|
-| An exception carries its `message` and nothing else | there is no cause chain, so a wrapper cannot point at the failure it wrapped |
-| There is no stack trace and no unwinding | `throw` stashes a slot and returns normally; the model has no frames to walk |
-| An uncaught exception ends at `main` | it prints a diagnostic and exits with a non-zero code — no `catch` further out can exist |
-| The dispatch is a linear compare chain per catch arm | each arm OR-chains an `icmp eq` over its type's subclass closure rather than jumping through a table |
-| An Axle exception must not cross a C frame | the runtime that carries it is the Axle runtime's, not the C ABI's |
+| Feature | State | Detail / workaround |
+|---|---|---|
+| Exception cause chain | Not supported | An exception carries its `message` and nothing else, so a wrapper cannot point at the failure it wrapped. Copy the message into the wrapper. |
+| Stack trace and unwinding | Not supported | `throw` stores a slot (or a failure record) and returns; there are no frames to walk. |
+| Catch outside `main` | Not possible | An uncaught exception ends the process at `main` with a diagnostic and a non-zero exit. |
+| Jump-table dispatch | Not built | Each catch arm is a linear chain of `icmp eq` over its subclass closure. |
+| Exceptions across a C frame | Not supported | Keep `throw` and `catch` on the Axle side of every foreign call. |
 
 ## See also
 

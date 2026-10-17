@@ -202,7 +202,7 @@ other family. There is **no unchecked exemption**.
 > **cannot** list them in a `!` set. The three bug-like classes only
 > enter the `!` contract when something *explicitly* `throw`s them:
 > `IndexOutOfBoundsException` is raised by stdlib methods that declare it
-> (e.g. `ArrayList.set` / `ArrayList.removeAt`, `argAt`, `substring`), not
+> (e.g. `ArrayList.replace` / `ArrayList.removeAt`, or `string.substring`), not
 > by `a[i]`; `NullPointerException` and `ArithmeticException` are declared
 > classes the language never raises on its own — only your code or a
 > stdlib method (e.g. `i32.absChecked()`) that `throw`s them produces
@@ -257,10 +257,9 @@ exception ConfigError : AppError {
 A plain `class` may **not** extend `Exception` (or any subclass) — sema
 rejects it (E0001) and points at the `exception` form.
 
-An exception declares a body and nothing around it: it takes no type
-parameters (E0001), implements no trait (E0609 — its runtime type tag sits
-where trait dispatch does not look), and carries no `@derive`, which would
-synthesise the methods of a trait it cannot implement.
+An exception declares a body and nothing around it: it implements no
+trait (E0609 — its runtime type tag sits where trait dispatch does not
+look).
 
 ## The running example
 
@@ -542,8 +541,7 @@ in one block and still closes them in LIFO order at function exit.
 
 A constructor declares its error set the same way — `constructor(...) ! E`
 — and a `new X(...)` that fails propagates `E` to its caller like any
-call. A failing `new` unwinds the half-built object and the frame's owned
-locals exactly once before the failure escapes:
+call:
 
 ```axle
 exception ConfigParseException : ParseException {
@@ -792,22 +790,22 @@ failure into a 500 / error log.
 
 ---
 
-## Limitations
+## Limits / Uncabled
 
-| Limit | Why it holds |
-|---|---|
-| There is no exception chaining | an exception carries a `message`; the failure it wrapped is not reachable from it |
-| A division by zero and an out-of-bounds `a[i]` are not catchable | they abort the process with a diagnostic rather than entering the `!` contract |
-| `panicMsg` cannot stand in a value position | it is typed `: void`, and the language has no diverging / `Never` type |
-| A `catch e : A \| B` clause binds `e` to the nearest common base | only the members shared across the caught types are reachable on it |
-| A plain `class` may not extend `Exception` | a throwable type is declared with the `exception` keyword (**E0001**) |
-| `defer` is per-block, not per-function | a `defer` written in a loop body fires at the end of every iteration, not once at function exit |
-| A postfix `?` no longer propagates | the `!` error set is the contract, so the call site carries no marker: delete the `?` |
+| Feature | State | Detail / workaround |
+|---|---|---|
+| Exception chaining | Not supported | An exception carries a `message` and nothing else. Copy the wrapped message into the new exception, as in [Re-throwing](#re-throwing). |
+| Division by zero, out-of-bounds `a[i]` | Not catchable by design | They abort the process with a diagnostic. Guard the operation, or use a stdlib method that declares its failure. |
+| `panicMsg` in a value position | Not supported | It is typed `: void`, and the language has no diverging `Never` type, so use it as a statement. |
+| `catch e : A \| B` binding | By design | `e` has the nearest common base type; only members shared by the caught types are reachable. |
+| A plain `class` extending `Exception` | Refused (**E0001**) | Declare the type with the `exception` keyword. |
+| `defer` in a loop body | By design | It fires at the end of each iteration, not once at function exit. Hoist the resource out of the loop if the cleanup must wait. |
+| Postfix `?` for propagation | Refused | The `!` error set is the contract, so the call site carries no marker: delete the `?`. |
 
 ## See also
 
 - [Reading compiler errors](./errors.md) — diagnostic format
 - [Exception dispatch](./exception-dispatch.md) — how `throw` / `catch` resolve underneath
-- [`std/lang` reference](../stdlib/reference/lang.md) — exception class details
-- [Conventions § Error handling](../language/conventions.md) — style guide
+- [Standard library overview](../stdlib/overview.md) — where the `std/lang` exception classes live
+- [Conventions](../language/conventions.md) — the style guide's error-handling section
 - [Concept index](../language/concept-index.md) — every exception concept cross-linked

@@ -157,8 +157,10 @@ int main(void) {
 dot=32 clamp=10 apply=42 sizeof(Vec3)=24
 ```
 
-`--emit=staticlib` is not implemented: the artefact is the object, and the
-consumer's build links it like any other.
+There is no `--emit=staticlib`: the `--emit` kinds are `object` and
+`header` for a library, and the artefact is the object, which the
+consumer's build links like any other. On Windows the same four archives
+are `.lib` files, and the link line names them that way.
 
 ## Choosing the symbol name
 
@@ -228,18 +230,16 @@ for exactly that reason.
 
 ---
 
-## Limitations
+## Limits / Uncabled
 
-What an export cannot do, gathered from the sections above:
-
-| Limit | Why it holds |
-|---|---|
-| `--emit=staticlib` is not implemented | the artefact is the object, and the consumer's build links it like any other |
-| An export keeps external linkage and survives internalisation | it is a boundary, so the optimiser must assume arbitrary arguments and cannot drop it |
-| No Axle-managed value crosses the boundary | a `string`, a class reference, a `Shared<T>` handle or a trait object has no form the caller can build (**E0753**) |
-| An `extern "C"` record may not cross by value | Axle hands a record over by pointer while the SysV and Windows ABIs classify its fields into registers (**E0753**) |
-| The generated header writes no sizes and no offsets | those are the consuming compiler's to compute from the declaration |
-| The consumer must link the Axle runtime beside the object | allocation, refcounting and teardown live there |
+| Feature | State | Detail / workaround |
+|---|---|---|
+| `--emit=staticlib` | Not a kind | The library artefact is the object file. Link it like any other. |
+| Axle-managed values in an export | Refused (**E0753**) | A `string`, a class reference, a `Shared<T>` handle or a trait object has no form the caller can build. Marshal on the Axle side into primitives, `ptr` and `extern "C"` records. |
+| Records by value in an export | Refused (**E0753**) | Take a `ptr<T>` parameter and dereference it inside `unsafe`. |
+| Sizes and offsets in the header | Not written | Those are the consuming compiler's to compute from the declaration. |
+| Runtime archives for the consumer | Required | The consumer links the four Axle archives beside the object; allocation, refcounting and teardown live there. |
+| Export optimisation | By design | An export keeps external linkage and survives internalisation, so the optimiser must assume arbitrary arguments. Export the boundary, not the internals. |
 
 ## See also
 
