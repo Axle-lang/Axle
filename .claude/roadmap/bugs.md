@@ -21,7 +21,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§174` | Résultat d'une entrée `Thread` non couvert (`string`, objet possédé) | 🟡 | sema · launch_result |
 | `§227` | Tests `axle_stdlib` qui deadlockent en exécution parallèle | 🟡 | stdlib · carriers |
 | `§177` | Pile de contextes d'activation partagée entre les tâches (Windows) | 🟢 | runtime · stack/switch |
-| `§284` | Nom de prélude déclaré par une crate masque le prélude des autres | 🟡 | sema · hir_builder |
 | `§283` | Refus nommé perdu sur six sites de spéculation du parseur | 🟡 | parseur |
 | `§281` | Exemples de `docs/` non compilés ; mots réservés sans contexte | 🟢 | front-end · doc |
 
@@ -445,42 +444,6 @@ contexte à travers une suspension).
 **Dépendances** : aucune entrée ouverte.
 
 ## Sema, checks et diagnostics
-
-### §284 — Un nom de prélude déclaré par une crate le masque pour toutes les autres 🟡
-
-**Où** : `crates/2-sema/axle_sema/src/hir_builder/pipeline/front.rs`
-(`declared_type_names`, l'ensemble sur toutes les crates) ;
-`crates/2-sema/axle_sema/src/hir_builder/ctx/type_declarations.rs`
-(`set_declared_types`, seul écrivain de `declared_types` ; `owns_prelude_type`, seul
-lecteur, appelé par `synthesis::synthesize_prelude`).
-
-**Docs** : `.claude/docs/sema/lowering/stdlib-class-synthesis.md` (§ « A name the
-program declares itself ») ; `.claude/docs/stdlib/surface-convention.md` (§ « The prelude
-gate »).
-
-**Repro** : un workspace de deux crates, la dépendance déclarant `class Console`, le
-binaire utilisant le `Console` du prélude : le `Console` du prélude n'est pas matérialisé
-dans le binaire, car le nom est « déclaré par le programme ». > **À reconfirmer :**
-l'échec à l'exécution n'a pas été rejoué ; le mécanisme se lit dans `owns_prelude_type`.
-
-**Ce qui bloque** : l'ensemble est global *délibérément* d'après le commentaire de
-`set_declared_types` et la page de synthèse (« a program declaring one of those names
-competes with a class it never asked for »). L'entrée demande l'inverse : que la
-déclaration d'une crate masque le prélude dans *sa* vue seulement. Ce n'est pas un
-correctif local : il faut arbitrer si le nom réservé est par programme ou par crate, puis
-écrire la vue par crate sans sauter la matérialisation unique du prélude. La décision de
-conception vient avant le code.
-
-**Garde** : un test d'intégration à deux crates (dépendance qui déclare `Console`,
-binaire qui utilise le prélude) ; à écrire, et à faire rougir sur le comportement
-actuel.
-
-**Sévérité** : 🟡 (un programme valide ne compile pas selon la crate qui le lit).
-
-**Dépendances** : aucune entrée ouverte ; la décision de portée des noms (par programme
-ou par crate) précède le code.
-
-## Parseur, front-end et documentation
 
 ### §283 — Un refus nommé survit à la spéculation à un seul des sept sites 🟡
 
