@@ -104,7 +104,7 @@ let the raise through its frame — its caller declared it. The residual hole
 is a received handle the callee stores on the heap and that a third
 function, after the caller returned, consumes: no binding traces it there.
 
-> **Unverified:** the sema-side ordering of the `finally` walk was not confirmed by a code excerpt; the runtime order is documented in `codegen/lowering/exceptions.md`.
+> **Unverified:** no sema-side excerpt of the `finally` walk was located; the runtime order is documented in `codegen/lowering/exceptions.md` (`hir_codegen/exceptions/finally.rs`).
 
 A `finally` block is walked **after** the enclosing try's catch frame
 is popped: the finally runs outside the protected region, so a
@@ -167,7 +167,9 @@ gated by `class_is_throwable`).
 > seam where the two could drift; `compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`
 > pins it.
 >
-> **Unverified:** `HirProgram::catch_closure` was not located by search; the codegen side of the claim is taken from the codegen exceptions page.
+> The id-set is `HirProgram::catch_closure` (`axle_hir`, `program/query/queries.rs`),
+> which reads the closure sema stamps through `hir_analyses::subclass_closure`.
+> The codegen side is in the codegen exceptions page.
 
 The one place throws are compared **by name, not by `TypeId`**, is trait
 conformance: `trait_conformance.rs`'s `impl_throws_within_contract` checks that
@@ -252,3 +254,4 @@ fn returnsString() : string {
 |---|---|---|
 | A received handle that the callee stores on the heap and a third function consumes after the caller returned | not traced: no binding follows the handle there | `hir_checks/exceptions/handle_origins.rs` |
 | `Builtin`, `Lambda` and `Import` call targets | carry no error set, so they are not gated | `exception_check.rs`, once those targets carry a `!` set |
+| Sema-side ordering of the `finally` walk | not confirmed by an excerpt | `hir_checks/exceptions/exception_check.rs`, `finally` arm |

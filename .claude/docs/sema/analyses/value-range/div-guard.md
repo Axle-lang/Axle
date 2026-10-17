@@ -23,6 +23,27 @@ So when the divisor is proven `>= 1` the guard is dead, and dropping it
 lifts the `idiv`'s panic edge off the loop's critical path — unblocking
 LLVM loop scheduling.
 
+```text
+  x / 4          literal 4 >= 1            stamped by div_guard
+  x / d          d in [1, 100]             stamped by positive_range
+  x / d          d in [-1, 100]            guard kept (-1 is still possible)
+```
+
+## Where the stamp comes from
+
+```text
+  range ──fills──► HirProgram::nonneg_values  (node id -> Interval)
+                          │
+                          ▼ reads
+  div_guard ──► positive_range                float_divisor
+  (literal)     (interval >= 1)               (flow walk, float non-zero)
+       │               │                              │
+       └──────► plan on the Div / Mod node ◄──────────┘
+                          │
+                          ▼ read by
+            codegen ops/div_guard.rs  (from ops/arith.rs)
+```
+
 ## Proof rule — sound, intentionally narrow
 
 The divisor is accepted as `>= 1` **only when it is a positive integer
@@ -43,9 +64,10 @@ and a `SIGFPE` / an `INT_MIN / -1` overflow. This is exactly the wrap trap
 The variable divisor is recovered by a sibling pass rather than by relaxing
 the rule above. `hir_analyses::positive_range` (`requires = ["div_guard",
 "range"]`) reads the divisor's **converged interval** out of
-`HirProgram::nonneg_values` — which `range` drains there for every `Div` /
-`Mod` site whose operands it proved non-negative — and stamps the node's plan
-when `interval_proves_positive` (`hir_analyses/shared/nonneg_facts.rs`) holds. That reader is not
+`HirProgram::nonneg_values`, the map `range` fills (`set_nonneg_values`) with
+the node ids it proved `>= 0`, each with its interval. It stamps the node's
+plan when `interval_proves_positive` (`hir_analyses/shared/nonneg_facts.rs`)
+holds. That reader is not
 `Interval::is_positive`: the two differ on ⊥, which reads as *vacuously*
 positive and would drop the guard from a divisor the analysis believes cannot
 exist — a divisor that has no value cannot be `>= 1`. An empty or crossed
@@ -101,8 +123,12 @@ and intersect at branch merges. An address-taken or closure-captured binding nev
 holds a fact.
 
 Refused on purpose: a product of non-zero floats (it can underflow to zero) and a
-float narrowing (it can flush to zero). The compound `x /= d` keeps its guard —
-it has no node to carry the plan.
+float narrowing (it can flush to zero). The compound `x /= d` keeps its guard.
+
+> **Unverified:** that a compound `x /= d` has no node able to carry the plan.
+> The flow walk does handle `HirExprKind::Compound` as a write to the target
+> binding (`float_divisor/flow/dispatch.rs`), and no stamp on that path was
+> traced.
 
 The proof rides on the existing `DivGuard::ProvenPositiveDivisor` half, which on a
 float division means "not `±0.0`"; the integer-only `INT_MIN / -1` clause has no
@@ -123,3 +149,12 @@ holds that the program traps. The pass entry is `run` in `float_divisor/mod.rs`.
 - [interval-domain.md](interval-domain.md) — the lattice predicates (`is_positive`, `excludes_zero`)
 - [bounds-dom.md](bounds-dom.md) — identical-guard elision
 - [../value-range.md](../value-range.md) — parent index
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Divisor that is a parameter of a method, or of a function not fully visible | Not seeded by `range` (intraprocedural); the interprocedural seed covers only fully-visible free functions | `hir_analyses::arithmetic::nonneg_params` (`arithmetic/nonneg_params.rs`), which calls `range::interpret_with_param_seeds` |
+| Bodies carried from the stdlib build (generic) and async frame bodies | Not re-interpreted by `range`; their decisions were frozen earlier | The skip in `bounds/range/mod.rs` (`run`) |
+| Product of non-zero floats, float narrowing (`FloatTruncation`) | Refused by design: the cast can underflow or flush to zero | Would need a float interval domain; the kernel carries integers only |
+| Integer variable divisor proven by surface arithmetic (`let d = 1; d += C`) | Refused by design: `+` wraps, so only `range`'s clamped intervals count | Not wired, and must stay so; the proof has to come from `range` |

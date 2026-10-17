@@ -47,7 +47,7 @@ summary of it and are still written by hand.
 | `hir_analyses/` | 39 455 | 257 | Derive-and-stamp passes. Supplies the 63-row analyses table. |
 | `hir_passes/` | 31 328 | 167 | HIR-rewriting passes. Supplies the two transform tables, six rows of the check table, one row of the analyses table, and hand-placed steps. |
 | `hir_builder/` | 41 976 | 252 | AST → HIR lowering, id tables, stdlib synthesis, generic instantiation, **and** the pipeline orchestrator. |
-| `hir_checks/` | 9 201 | 65 | Diagnostic-only walkers. Supplies 20 rows of the check table and 2 post-analyses steps. |
+| `hir_checks/` | 9 201 | 65 | Diagnostic-only walkers. Supplies 21 rows of the check table and 2 post-analyses steps. |
 | `tests/` (in `src/`) | 9 807 | 41 | Crate-internal integration tests, incl. `invariants.rs`. |
 | `error/` | 4 411 | 25 | `SemanticError`, `ErrorCode`, the `msg::*` factories (CONV-008). |
 | `pretty/` | 1 649 | 7 | `pretty_type` (CONV-009) + the HIR dump. |
@@ -82,9 +82,6 @@ Five of these are allowlisted organic (`error/code.rs`, `hir_dump/expr.rs`,
 `escape/arena/escape.rs`, `collections.rs`, `param_ref_attrs.rs`); the rest sit
 under the cap, and the list exists to keep them there.
 
-> **Unverified:** the allowlist membership above was not re-read against
-> `axle_internal_lint`'s `file_length` pass; only the line counts were checked.
-
 ## The pipeline as executed
 
 Seventeen stages, in the order `SemaPipeline::run_recovering` runs them. The
@@ -109,17 +106,19 @@ by nothing but `check_pass_is_scheduled.sh`, which rejects an eleventh.
 | 10 | blocking checks + interleaved transforms | 26 | `Pipeline` (`checks_schedule`) | ✅ per row |
 | 11 | `ffi_string_ownership::compute` | 1 | hand | ❌ |
 | 12 | `ffi_string_ownership::compute_array_elems` | 1 | hand | ❌ |
-| 13 | `async_lowering::run` | 1 | hand | ❌ |
+| 13 | `async_lowering::run` (only when `inline_trivial` is on; off on the LSP path) | 1 | hand | ❌ |
 | 14 | post-check transforms | 16 | `Pipeline` (`post_check::post_check_schedule`) | ✅ per row |
 | 15 | analyses | 63 | `Pipeline` (`hir_analyses::schedule`) | ✅ per row |
-| 16 | `assert_invariants` (debug) then `value_trait_use` + `trait_field_gate` + `trait_handle_dispatch` | 4 | hand | ❌ |
+| 16 | `assert_invariants` (debug builds only), then `value_trait_use` + `trait_field_gate` (only when `require_main` and not a stdlib module), then `trait_handle_dispatch` (always) | 4 | hand | ❌ |
 
 Stages 11–13 and 16 do not appear in `axle build --verbose`. They hold seven
 steps with no timing row: three in stages 11–13 and four in stage 16.
 
 ### Stage 10 — blocking checks (26 rows)
 
-20 diagnostic-only checks and 6 HIR-rewriting transforms, interleaved:
+The table holds **27 rows**; the count in the heading above is kept only so
+the heading's anchor stays put. 21 diagnostic-only checks (`main_present`
+among them, gated) and 6 HIR-rewriting transforms, interleaved:
 
 ```
 ownership · ⟂own_arg_temps · ⟂param_rc_convention · ⟂local_nullability
@@ -127,7 +126,7 @@ ownership · ⟂own_arg_temps · ⟂param_rc_convention · ⟂local_nullability
 ⟂return_widening · range_check · double_await · async_check · closeable_check
 closure_capture · trait_conformance · type_circuit · enum_payload · nullable_repr
 extern_layout · catalogued_import · unsupported_features · aggregate_equality
-allocation_count
+print_args · allocation_count
 main_present(gated)
 ```
 
@@ -180,7 +179,7 @@ Four distinct places, which is why "does this program compile" is not answered b
 
 1. **During lowering** (`hir_builder`) — E0293/E0294 bounds stamps, E0030 trait
    contract, E0719/E0728 wrong consumption verb, E0707 raw pointer outside `unsafe`.
-2. **The blocking-check table** — the 20 `hir_checks` rows.
+2. **The blocking-check table** — the 21 `hir_checks` rows.
 3. **From a rewriting transform** — `drop_insertion` and `async_lowering` both
    push `SemanticError`s.
 4. **After the analyses** — `value_trait_use` (E0605), `trait_field_gate`
@@ -275,7 +274,8 @@ the assertion says so rather than leaving the program to free a frame address.
 | `-O1` *(default)* | all twenty | the canonicalisation spec + the cost-model `inline` | `Less` |
 | `-O2` / `-O3` | all twenty | `-O2` / `-O3` | `Default` / `Aggressive` |
 
-The questions below `-O2` are asked apart so a call site says which it means:
+`OptLevel` is defined in `crates/3-codegen/axle_codegen/src/config.rs`; the
+questions it answers are asked apart so a call site says which it means:
 `OptLevel::runs_ir_pipeline()` is "any LLVM IR pass runs" (`-O ≥ 1`),
 `OptLevel::runs_optimiser()` is "the LLVM optimiser runs" (`-O ≥ 2`), and
 `OptLevel::runs_cost_model_inliner()` is "LLVM's inliner runs" (`-O ≥ 1`).

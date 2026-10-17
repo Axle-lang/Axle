@@ -59,6 +59,10 @@ conditional or partial write leaves `ctor_inits_all = false`, so the
 memset is kept (conservative, never a correctness risk). `zero_init`
 must therefore run after `ctor_init`.
 
+A constructor that may throw (`may_throw`) also stays `false`: a
+`self.field = <throwing expr>` unwinds before its store lands, so the
+field and every field the throw skips stay unwritten.
+
 Only a write that *dominates* the constructor's exit counts. The tally
 stops at the first `return` / `throw` — whether it sits at the top level
 or hidden inside a branch (`if (early) { return; }`) — because a field
@@ -122,10 +126,10 @@ class template**, i.e. its owning `HirTypeDef::Class` still carries
 has already cloned a fully-substituted instance per `Class<T1,…>` site, and
 only the instance is reachable.
 
-Codegen's pass-3 body loop reads the flag and skips emission
-(`if f.is_template_body { continue; }`), instead of re-deriving the "is
-this a template?" fact from the class shape at emit time — keeping the
-shape decision in sema (CONV-001). A fully-instantiated clone has its
+Codegen reads the flag through `emits_a_body` (`crates/3-codegen/axle_codegen/src/units.rs`,
+`!f.is_native && !f.is_template_body`), so a template body is planned into no unit and
+not emitted, instead of re-deriving the "is this a template?" fact from the class
+shape at emit time — keeping the shape decision in sema (CONV-001). A fully-instantiated clone has its
 class carrying `type_args`, so it is stamped `false` and emitted normally;
 a free function is never a template body. Runs after the type table is
 finalised (instantiation happens during HIR building).
@@ -163,8 +167,9 @@ advertise is gone, and — an `internal` global that is never stored being a
 constant to LLVM — GlobalOpt is free to fold the zero into every use. So the
 analysis runs **last** in the schedule, after every body-rewriting pass, and
 flags a call it sees whether or not that call is reachable. The unset default
-is the unsafe direction, so `assert_analyses_ran` asserts the bit in debug
-builds.
+is the unsafe direction, so `assert_analyses_ran` checks the bit with a plain
+`assert!`, with no `cfg(debug_assertions)` gate, so it fires in every build
+where it is called.
 
 Guards: `tools/watchdogs/check_hash_seed_before_use.sh` keeps the writer a
 whole-program analysis and the analysis scheduled;
@@ -177,3 +182,11 @@ not).
 - [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md)
 - [`lowering-stamps.md`](lowering-stamps.md) — `loop_unroll`, `loop_arena_scope`, …
 - [`../../codegen/lowering/control-flow.md`](../../codegen/lowering/control-flow.md) — main wrapper
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| A loop-shape classification (`Affine`, `Strided`, `RandomAccess`, `Generic`) | Not built: `loop_shape` stamps only `has_outer_continue` | No consumer planned; a new field on the loop payload if one appears |
+| A `main` that takes `args : string[]` | Refused by `hir_checks::main_present` (E0001); command-line arguments come from `std::sys::process` | Not wired into the entry signature by design |
+| A `hash_key` or `ArenaAlloc` in dead code | Counted: neither analysis has a reachability model, so the flag is set anyway | Over-approximation is the safe direction; a reachability pass would be needed to refine it |

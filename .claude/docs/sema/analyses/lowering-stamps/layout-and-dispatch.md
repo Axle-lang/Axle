@@ -25,7 +25,7 @@ sema pass  ──writes──▶  HIR field / side table  ──read by──▶
 | `field_layout` | `HirProgram.field_slots` | `hir_analyses::layout::field_layout` | `ProgramCodegen::phys_field_index` | the physical slot of each field |
 | `thread_locality` | `RefcountInc` / `RefcountDec` `atomicity`, `HirProgram.thread_local_shared_classes` | `hir_analyses::memory::thread_locality` | `read::memory::is_thread_local_shared`, the refcount emitters | whether a `Shared<T>` count may be updated without atomics |
 | `shared_weak_usage` | `HirProgram.program_weak_free` | `hir_analyses::memory::shared_weak_usage` | `alloc::refcount::dec::free_role` | whether the last strong drop may use the bare dealloc |
-| `address_taken` | `HirProgram.address_taken` | `hir_analyses::dispatch` (after `trait_dispatch_rows` and async lowering) | `optimization::attrs::call_conv::is_fastcc_eligible` | which functions must keep the C calling convention |
+| `address_taken` | `HirProgram.address_taken` | `hir_analyses::memory::address_taken` (after `trait_dispatch_rows` and async lowering) | `optimization::attrs::call_conv::is_fastcc_eligible` | which functions must keep the C calling convention |
 | `intrinsic_lowering` | `HirFunction.intrinsic` | `hir_analyses::dispatch::intrinsic_lowering` | the function-call lowerer (`ops::float_intrinsic`) | which libm bindings lower to an `@llvm` intrinsic |
 | `atomic_lowering` | `HirFunction.atomic_lowering` | `hir_analyses::dispatch::atomic_lowering` | the call lowerer | which stdlib atomic-cell stubs lower to a hardware atomic |
 | `upsert_role` | `HirFunction.upsert_role` | `hir_builder::function::upsert_role` (from the author's annotation) | `hir_passes::idioms::upsert_idiom` (a transform, not codegen) | which container method plays which part of an upsert |
@@ -108,8 +108,8 @@ During the stdlib self-build the pass stamps every class `Tagged`
 (`is_stdlib_build`), so `stdlib.bc` and every user unit agree on the shared layout.
 Codegen reads the stamp through `read::class::keeps_rtti_header`. That reader feeds
 `ProgramCodegen::class_has_rtti_header`, which gates the slot, the field-index shift
-and the tag stamp together. **Unverified:** the `class_carries_tag` reader named
-alongside it was not located in the source. Throwable classes are never tagless. They keep the
+and the tag stamp together. `ProgramCodegen::class_carries_tag` (`types/rtti_tag.rs`) adds the
+throwable case to that gate for the allocation-side tag store. Throwable classes are never tagless. They keep the
 trailing-tag `ExceptionPayload` ABI, and their catch dispatch matches by
 `subclass_closure` name, not by reading the object tag.
 
@@ -121,7 +121,7 @@ type is not spliced or renumbered, so the copying hazard does not apply.
 | Table | Stamped by | Read by |
 |---|---|---|
 | `layout_repr: HashMap<TypeId, LayoutRepr>` | `hir_builder::type_def::layout_decl`, from the `extern "<abi>"` marker (`CPacked` when `@layout(packed)` joins it) | both passes below: it is the author's refusal of each |
-| `inline_fields: HashMap<TypeId, HashSet<u32>>` | `hir_analyses::layout::field_inline` | codegen's class and field readers (**Unverified:** the full reader list) |
+| `inline_fields: HashMap<TypeId, HashSet<u32>>` | `hir_analyses::layout::field_inline` | `read::class::layout` (`read/class/layout.rs:82`) |
 | `field_slots: HashMap<TypeId, Vec<u32>>` | `hir_analyses::layout::field_layout` | `ProgramCodegen::phys_field_index`, the single translation point |
 
 ```text

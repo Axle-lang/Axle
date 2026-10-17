@@ -54,7 +54,8 @@ unwind edges, and the `__state = DONE` store that every return now performs.
   `OwnershipFacts::retains_arg_async` encodes; the escape pass and
   `moved_out::collect_moved_out` both take it.
 - **Two kinds of argument are copied into the frame, not moved**, and for
-  them `collect_moved_out` reads the narrower `retains_arg` instead. A
+  them `collect_moved_out` (through its `call_keeps_arg`) reads the narrower
+  `retains_arg` instead. A
   strong-refcounted argument is co-owned and rides `refcount_balance`'s
   inc-per-alias. A **stdlib handle class** is an `i64` registry index: the
   frame captures the integer, the registration behind it gains no owner and
@@ -176,8 +177,10 @@ site is E0725's, and one site carries one diagnostic.
    the frame rewrite only walk `stmts` — if-branch contents would
    otherwise be invisible). Block-*expressions* keep their result.
 
-   > **Unverified:** job (a). The pass's entry point was located, but the
-   > `block.result` materialisation was not traced in the code.
+   The body builder parks a block's trailing expression in `block.result`
+   (`hir_builder/stmt/block.rs`). `Hoister::rewrite_block` in `normalize.rs`
+   turns it into a statement when the block is in statement position, where
+   the value is discarded.
 
    (b) Hoist every await into `let __awN = await fut;` — root-position
    awaits in decls / bare exprs / assigns are already the normal form

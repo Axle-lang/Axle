@@ -50,7 +50,9 @@ reproduce. A candidate is therefore not native, not async (and not an async
 frame), not a generic template or a carried body, and not arena-scoped, because
 folding and splitting both move arena scopes. It must not be a body that may throw,
 because the new call would need an unwind poll the caller does not have. A body
-that was already split out is never split again.
+that was already split out is never split again. Bodies that `inline_decision`
+keeps out of line (a cold heat, or `@inline(never)`) are skipped for the same
+reason: splitting them would move no cost off a caller that folds them.
 
 Those three verdicts (`is_template_body`, `uses_arena`, `may_throw`) are official
 stamps of `run_analyses`, which runs after this pass. The pass computes them on
@@ -139,10 +141,9 @@ answers `InlineHint::Never`, which becomes `noinline` in the IR (see
   `licm` disabled (`test_branch_outline_throwing_callee_stays_without_licm`,
   `test_branch_outline_generic_template_body_stays_without_licm`).
 - `tests/samples/compile_pass/functions/outlined_tail_writes_through_self.axle` —
-  a split tail that writes through the receiver and reads a caller local.
-
-  > **Unverified:** the claim that the sample is checked byte for byte across a
-  > thousand growths. The sample was located; the check was not.
+  a split tail that writes through the receiver and reads a caller local. The
+  sample calls `put` a thousand times, so the tail runs at every growth, and
+  `main` returns non-zero if any byte written before a growth is lost.
 
 - `crates/6-tools/axle_cli/tests/integration/branch_outline_ir.rs` — at `-O3` the
   tail is its own `noinline` function, and it is the only function that allocates a

@@ -344,7 +344,7 @@ The consumers and what a stale count does to each:
 | `len_source` | the node's `HirLenSource` | guards the access against the first buffer's size |
 | `range` (the interval analysis) | the receiver's length, to prove `0 ≤ i < N` | proves an index in range that is not |
 | `bounds_dom` | the length a dominating guard covers | treats a guard as covering indices it does not |
-| codegen `mem/index/gep.rs` | the `N` of the typed `[N x elem]` GEP | an `inbounds` GEP past the end, which is UB rather than a trap |
+| codegen `mem/index/gep.rs` (via `read::local::static_buffer_count`) | the `N` of the typed `[N x elem]` GEP | an `inbounds` GEP past the end, which is UB rather than a trap |
 
 All four fail the same way, in the same direction. `static_buf_count` is stamped by
 `hir_builder::stmt::var_decl` from the **declaring initialiser** (`T[N]`, `T[N](v)`
@@ -505,6 +505,6 @@ per-statement visit cannot see.
 |---|---|---|
 | Constructor-parameter counts under a stdlib build | withheld by design: a stdlib class can be built from another module, so no module-scoped walk sees every site | a whole-program construction-site enumeration at user-build time, which `constructors::collect` already runs for user programs |
 | `field_len` on a `SafeField` receiver (`obj?.f[i]`) | not stamped: the null-guarded lowering is a different shape | `hir_analyses::length::field_len::stamp`, if the null-guarded branch is given its own field proof |
-| `field_len` on an access inside a lambda body | **Unverified:** the scan walks `program.lambdas`, but whether the stamp pass rewrites a lambda's own accesses was not confirmed, so they may keep `Header` | the stamp pass over `program.lambdas` in `hir_analyses::length::field_len::stamp` |
+| `field_len` on an access inside a lambda body | the scan walks `program.lambdas`, but the stamp runs over user functions only (`hir_analyses::length::field_len::run`), so a lambda's access keeps `Header` | the stamp pass over `program.lambdas` in `hir_analyses::length::field_len::run` |
 | `trip_count` on `do-while`, C-style `for`, and a `for-of` over a runtime bound | `Unknown` by design: nothing in those shapes bounds the exit test | a prover per shape in `hir_analyses::loops::trip_count` |
 | `mul_induction` bound | loose by design, not exact: an upper bound, saturated at the unclassified default | a tighter bound would need an exact per-iteration model of the induction |

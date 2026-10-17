@@ -72,33 +72,48 @@ This is what covers the read-then-write pair a guard clause produces —
 
 ## Invalidation
 
-A write to a binding, a store through a `Field` / `Deref` place, an `&x`,
-and a `let` rebinding of a binding the signature reads can invalidate a live
-proof. An **element** store (`arr[i] = …`) does not: it moves neither the
-base pointer, the index, nor the compile-time length. Every clear sweeps
-**every** frame of the scope stack, so a write inside a branch body kills
-the proof the enclosing region established and the pop cannot bring it back
-— the asymmetry that makes the pop a sound merge rather than a guess.
+Three kinds of write touch a live proof:
 
-> **Unverified:** the clause that an element store leaves the set intact was
-> not traced to the walk in `hir_analyses/bounds/bounds_dom.rs`, whose
-> `clear_all` call sites are the authority for which writes clear it.
+| Write | Effect | Primitive (`bounds_dom/sig.rs`) |
+|---|---|---|
+| a binding (`Local` / `Param`), a store through a `Field` / `Deref` place, an `&x` | every proof is dropped | `clear_all` |
+| a `let` rebinding one local | only the proofs that read that local are dropped | `drop_proofs_reading` |
+| an element store `arr[i] = …` | nothing: it moves neither the base pointer, the index, nor the compile-time length | `target_invalidates` returns `false` |
+
+Every clear sweeps **every** frame of the scope stack. A write inside a
+branch body therefore kills the proof the enclosing region established, and
+the pop cannot bring it back. That asymmetry is what makes the pop a sound
+merge rather than a guess.
 
 ## Why a `Header` length can be trusted between two accesses
 
-The `Header` signature claims that the two sites load the same word. The base
-place is identical by construction (it is in the signature), no path between
-them may rewrite it (see *Invalidation*), and a buffer's header length is
-written once when it is allocated and never again. Codegen asserts the same
-premise to LLVM by marking that load `!invariant.load`, but only where
-`read::program::array_header_is_write_once` holds: that premise stops holding
-as soon as the program contains a superseding allocation. The claim made here is no
-stronger than the one codegen already ships, so it adds no new risk.
+The `Header` signature claims that the two sites load the same word. Three
+facts make that true:
+
+1. The base place is identical by construction, since it is in the signature.
+2. No path between the sites may rewrite it (see *Invalidation*).
+3. A buffer's header length is written once at allocation and never again.
+
+Codegen asserts the same premise to LLVM by marking that load
+`!invariant.load`, but only where `read::program::array_header_is_write_once`
+holds. That premise stops holding once the program contains a superseding
+allocation. The claim made here is no stronger than the one codegen already
+ships, so it adds no new risk.
 
 `Const` needs none of that: the comparison holds no memory.
 
 Like every stamp on this page it only ever writes `Elided`, so an un-run
 pass keeps every guard.
+
+---
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Dominance across a loop back edge | not modelled: a loop body opens a fresh region, because the latch may move the index | `bounds_dom.rs` `DomElision` `visit_mut` block arm |
+| `Header` proof after a superseding allocation | codegen withholds `!invariant.load` (the premise fails); the sema-side stamp is the same | `read/program.rs` `array_header_is_write_once` |
+| A call, `&&`, `??`, a ternary or a `match` inside an expression | a barrier: it clears the set and re-enters each child as a fresh region | `process_stmt` barrier arm |
 
 ---
 

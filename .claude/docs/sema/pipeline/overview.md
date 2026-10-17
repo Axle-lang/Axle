@@ -148,7 +148,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    range_check::check       — E0517 / E0518               │
 │    double_await::check      — E0510                        │
 │    async_check::check       — E0721-E0726/E0729/E0767/E0769│
-│    closeable_check::check   — E0511 / E0014                │
+│    closeable_check::check   — E0511                           │
 │    closure_capture::check   — E0734                        │
 │    trait_conformance::check — E0026 / E0029 / E0030        │
 │    type_circuit::check      — E0001 (class/exception edge) │

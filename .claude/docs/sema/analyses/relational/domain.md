@@ -103,7 +103,7 @@ Kernel primitives, each property-tested against a brute-force oracle like
 | `shifted_wrapping_edges` | the same transfer for a machine integer of a given `IntKind`: keeps only the edges still true of the wrapped sum, reading the no-wrap proof off the state |
 | `loosest_guarantee` | the bound every one of a family of sites guarantees — an empty family, or one unrelated site, guarantees nothing |
 | `checked_access_edges` | the pair `κ0 - index <= 0`, `index - length <= -1` a guarded access leaves behind once it falls through |
-| `close_over` | `= tighten_into ∘ summarize` — materialise every transitive difference among a key set as a direct edge, so a relation survives the sparse syntactic merge |
+| `close_over` | materialise every transitive difference among a key set as a direct edge (`closure_edges` over the `Graph`, each result tightened into the store), so a relation survives the sparse syntactic merge |
 
 `eliminate_key` is the Fourier–Motzkin / zone "project one clock" step. It
 exists so a bound held only transitively through a rebound variable survives.
@@ -138,8 +138,8 @@ proven" can never bootstrap — they are mutually inductive with no base case:
 
 | Driver (kernel) | Guess-and-verify shape | Used by |
 |---|---|---|
-| `refine_greatest_fixpoint` / `refine_greatest_fixpoint_batch` (`dataflow/gfp.rs`) | refine a candidate set to its largest self-consistent subset | the class-invariant verify, the positivity tier |
-| `assume_verify_loop_invariants` (`dataflow/loop_invariant.rs`) | assume at the header, verify at the back edge | the whole-program tier ([interprocedural.md](interprocedural.md)) |
+| `refine_greatest_fixpoint` / `refine_greatest_fixpoint_batch` (`axle_sema_kernel/src/dataflow/gfp.rs`) | refine a candidate set to its largest self-consistent subset | the class-invariant verify, the positivity tier |
+| `assume_verify_loop_invariants` (`axle_sema_kernel/src/dataflow/loop_invariant.rs`) | assume at the header, verify at the back edge | the whole-program tier ([interprocedural.md](interprocedural.md)) |
 
 ## Rejected
 
@@ -190,3 +190,11 @@ length.
 
 - [dataflow.md](dataflow.md) — the CFG and forward transfer that reads from the domain
 - [../relational.md](../relational.md) — routing index
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Dense zone (DBM) over every pair of keys | Rejected: closing it is `O(V³)` per merge | Not planned; the sparse store and `close_over` cover the need |
+| A term whose key would exceed the capacity | Refused conservatively, so the access keeps its guard | `KeyIntern` in `axle_sema_kernel/src/relational/keys.rs` (`REL_MAX_KEYS`) |
+| Relations between machine-integer sums that can wrap | Only `shifted_wrapping_edges` (reads the no-wrap proof off the state) handles them; a wrapping sum without that proof is not stated | `axle_sema_kernel/src/relational/step.rs` |

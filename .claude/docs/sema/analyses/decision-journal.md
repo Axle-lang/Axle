@@ -55,11 +55,15 @@ pub enum Outcome {
 ```
 
 `Blocker` is the added vocabulary and the point of the whole module: the mirror
-of `Reason`. `IndexNotProvenNonNegative`, `LengthUnknownAtSite`,
-`DivisorNotLiteral`, `BodyTooLarge`, … Each answers `what_would_unblock()` with
-the premise a reader could supply, because an answer that only restates the
-question sends them back to the pass's source — the trip the journal exists to
+of `Reason`. Its variants name the missing premise, for example
+`IndexNotProvenNonNegative`, `LengthUnknownAtSite`, `DivisorNotLiteral` and
+`BodyTooLarge`. Each answers `what_would_unblock()` (`decision/repair.rs`) with
+the premise a reader could supply. An answer that only restates the question
+sends them back to the pass's source, which is the trip the journal exists to
 save.
+
+> **Unverified:** the four variant names above are illustrative; the complete
+> `Blocker` enum was not read.
 
 **A verdict names its node.** A per-site verdict filed with `node: None` cannot
 be reached by `axle_why fn:<name>`, which is the query a reader actually types.
@@ -86,10 +90,10 @@ picked by what a silent refusal costs, not by where the code was easy:
 `self_tail_call`, `accessor_coalesce` (the `??` it opens and the premise that
 refused each other one), and the observer's own `pass/watch`.
 
-> **Unverified:** the full list above. The hooks in `escape/promoter.rs`,
-> `dispatch/inline_decision.rs`, `loops/loop_bounds_hoist/verdict.rs`,
-> `bounds/accessor_coalesce/rewrite.rs` and `relational/dataflow/width_stamp.rs`
-> were confirmed. The other names were not checked one by one.
+> **Unverified:** the full list above. The hooks in `dispatch/inline_decision.rs`,
+> `bounds/range/place.rs`, `bounds/bounds_dom/sig.rs`, `loops/loop_bounds_hoist/verdict.rs`
+> and `relational/dataflow/width_stamp.rs` were confirmed. The other names were
+> not checked one by one.
 
 The other tier costs nothing per pass: `PassObserver` (`axle_sema_kernel::pass`)
 sits on the loops that drive the schedules — the analyses
@@ -211,13 +215,15 @@ a debugging aid, which must never claim an effect that did not happen.
 
 ### A pass outside a schedule
 
-`Pipeline::run_observed` reports the passes it drives. A transform the AST → HIR
-orchestrator calls directly has no schedule around it, and reaches the journal
-as a timing row with no verdict — which `axle_trace` prints as *not observed*,
-the reading reserved for a lowering phase. Those leaves (`synth-destructors`,
-`prim-bound-dispatch`, `returns-owned-string`, `container-acquire`,
-`materialize-temps`) go through `pass::watch::run_step`, which takes the label
-once and uses it for both the timing and the verdict. A phase that *contains* an
+A transform the AST → HIR orchestrator calls directly has no schedule around
+it. Without a report of its own it reaches the journal as a timing row with no
+verdict, which `axle_trace` prints as *not observed*, the reading reserved for
+a lowering phase.
+
+The leaves that the orchestrator drives directly (`synth-destructors`,
+`prim-bound-dispatch`, `upsert-idiom`, `returns-owned-string`,
+`container-acquire`, `materialize-temps`) go through `pass::watch::run_step`,
+which takes the label once and uses it for both the timing and the verdict. A phase that *contains* an
 observed schedule stays out: reporting the container as well would file "changed
 something" over the sub-pass that actually did.
 
@@ -232,6 +238,14 @@ is `axle_common::journal`, shared with the lowering attribution
 ([`codegen/introspection.md`](../../codegen/introspection.md)). Thread-local
 rather than global because the tooling built on this compiles several variants
 to compare them, and two runs on two threads must not interleave their records.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Per-pass hooks | only the sites listed in *Two tiers*; other passes report through `PassObserver` alone (ran / changed) | `record(...)` at the verdict of the pass, see *Where to hook* |
+| Rewrite that leaves every stamp identical | reads as "changed nothing" by design (under-report) | none: the fingerprint hashes stamps, not intent |
+| Stamp in a field the fingerprint does not hash | the pass reported as inert | `program/fingerprint.rs` `hash_function_facts` / `hash_side_tables` |
 
 ## Guards
 

@@ -179,8 +179,9 @@ stays on the heap. Heap boxes are memory-safe (no double-free, no dangling
 read), but a heap box reached through a trait-typed binding is
 **conservatively leaked** — a trait-typed binding is a borrow-view in the
 type model, so single-free under escape awaits an owned-trait representation.
-Because the box carries no destructor, **`String` is excluded from
-`is_boxable_primitive`**: an escaping boxed `String` would free its computed buffer at
+Because the box carries no destructor, **`String` is not a boxable
+primitive** (`boxable_shape` in `trait_box/mod.rs`; the test
+`test_is_boxable_primitive_rejects_string_and_aggregates` pins it): an escaping boxed `String` would free its computed buffer at
 the creating scope while the box still points at it (use-after-free). Only
 trivially-copyable scalars box today; re-enabling `String` is gated on the
 owned-trait representation (the box owning and freeing its field exactly once).

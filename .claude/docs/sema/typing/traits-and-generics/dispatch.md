@@ -64,8 +64,8 @@ entirely by sema (`hir_builder/expr/ctrl/match_type.rs`):
 
 The explicit, Rust/TS-familiar spelling of a trait-object receiver. Because
 a trait-typed value already dispatches dynamically (a trait *is* the
-trait contract), the parser consumes the `dyn` marker and resolves it
-to the named trait type — reusing the existing dispatch, assignability, and
+trait contract), the parser stamps an `is_dyn` marker on the named type, and
+resolution drops it, leaving the named trait type — reusing the existing dispatch, assignability, and
 conformance machinery with no new HIR type variant and no ABI change. A
 `dyn Trait` slot only accepts a value whose class satisfies the trait; the
 existing trait-typed-receiver assignability gate rejects a non-implementer
@@ -209,6 +209,6 @@ Rejected at parse time:
 | Item | State | Where it would plug in |
 |---|---|---|
 | Owned-trait representation (single free of a boxed value or an `own` class behind a trait-typed binding or field) | not built: a boxed value is conservatively leaked and a class implementer in a trait-typed field is refused with E0709 | a 3-way ownership carried on the field through the parser and AST, with `lower_field` wrapping the type by tier |
-| `String` as a boxed primitive | excluded from `is_boxable_primitive`: the box has no destructor, so an escaping box would free the buffer at the creating scope | the owned-trait representation above |
+| `String` as a boxed primitive | not a boxable primitive (`boxable_shape` in `trait_box/mod.rs`): the box has no destructor, so an escaping box would free the buffer at the creating scope | the owned-trait representation above |
 | `dyn Trait` as a fat pointer | deferred: the spelling resolves to the named trait and reuses the dispatch-row machinery | a separate representation, with an ABI change |
 | `@derive` on a generic class | refused at parse time (`ERR_DERIVE_ON_GENERIC_CLASS`) | the derive synthesisers would thread the class's type arguments through |

@@ -27,10 +27,9 @@ behind-the-call shape therefore pays a `malloc` / `free` pair per call for as
 long as nothing inlines `make`. The cost grows with the call count, not with the
 object.
 
-> **Unverified:** LLVM's own inliner can remove the same pair once it inlines
-> `make` itself, which is why the gap matters less at the optimisation level
-> people build at. No measurement backs that statement, so treat it as a
-> hypothesis.
+> **Unverified:** that LLVM's inliner removes the same pair once it inlines
+> `make`, so the gap matters less at the optimisation level people build at.
+> No measurement backs it.
 
 ## What it does
 
@@ -87,9 +86,13 @@ never wrote. That diagnostic would appear or disappear with the optimisation
 level, and no report could explain it. Every other gate condition keeps the pass
 small. This one keeps it sound.
 
-> **Unverified:** `transform_independence.rs` is the guard that this licence
-> holds. It is a corpus-wide differential over every sample, and no
-> factory-inline case is named in that file.
+The corpus differential in `axle_sema/tests/transform_independence.rs` does not
+hold this licence. It disables only the rows whose tier is `PassTier::Optimise`
+(`optional_transforms()`), and `factory_inline` is `Lower`. The refusal is
+enforced by the gate itself: `returned_allocation` in
+`hir_passes/dispatch/factory_inline/mod.rs` declines a factory with an `own`
+parameter, and the caller's ownership is unchanged because the returned value
+must be `HeapOwned`.
 
 ## The gate
 

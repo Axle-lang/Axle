@@ -185,7 +185,7 @@ The triggers above are all *mentions*, and an exception a program never
 mentions is one it can still receive: a method declaring `! IOException` may
 raise a `FileNotFoundException`, and a `catch e : IOException` accepts it. Both
 halves of that acceptance are built from the exceptions present in
-`program.types` — `hir_analyses::subclass_closure` links the ids a catch arm
+`program.types` — `hir_analyses::dispatch::subclass_closure` links the ids a catch arm
 compares, and `main`'s prologue registers each one under its name, which is how
 the runtime turns the *name* a stdlib body raises through `axle_native_throw`
 back into an id. A descendant nobody mentioned is in neither: the raise resolves
@@ -224,7 +224,6 @@ The **handle-vs-regular** verdict is `declares_native_instance_method` (see "The
   whose constructor declares one: the `_new` edge misses the ctor index by
   construction and `may_throw` exempts it only while that set is empty
   ([`../analyses/effects.md`](../analyses/effects.md)).
-  > **Unverified:** the refusal in `axle_stdlib/build.rs` was not located in the build script; the `may_throw` exemption is the part the tests pin.
 - **Exception heap class** — declared with the `exception` keyword (`is_exception_heap`),
   stamped as the distinct `HirTypeDef::Exception` variant. A heap struct;
   `register_exception_ctor` synthesises a real `self.message = message` ctor

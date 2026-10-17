@@ -52,8 +52,8 @@ Spread(Box<Expression>),
 `ArrayInit(Vec<Expression>)` keeps its shape: a spread element is an element
 whose `kind` is `Spread`.
 
-> **Unverified:** the visitor arm in `axle_ast::visitor::walk_expressions` and
-> the `...` rendering in `axle_fmt` were not located in the tree.
+The visitor walks the variant (`axle_ast/src/visitor/walk_expressions.rs`), and
+`axle_fmt` renders the `...` prefix (`axle_fmt/src/lower/exprs/mod.rs`).
 
 ### HIR
 
@@ -208,8 +208,8 @@ The element cleanup is the existing `FreeArray { element_cleanup }` (or
   the copy-time increments;
 - a borrowed `string[]` or scalar result is a bare buffer free.
 
-The alias and reassignment guards (`OriginMap`, `drop_realiased_array_cleanup`)
-apply to the result without change. A concat result is always a fresh buffer,
+The alias and reassignment guards of `drop_insertion` (`realias.rs`,
+`Walker::defuse_realiased_assigns`) apply to the result without change. A concat result is always a fresh buffer,
 so it always opens a new origin.
 
 ---
@@ -261,7 +261,7 @@ The three codes are declared with `def_error!` in
 
 | Code | Factory | Message and hint, as declared |
 |---|---|---|
-| E0735 | `spread_outside_array_literal(span)` | "a `...` spread is only allowed inside an array literal `[ … ]`"; hint: wrap the spread in an array literal, or drop the `...` |
+| E0735 | `spread_outside_array_literal(span)` | "a `...` spread is only allowed inside an array literal `[ … ]`"; hint: wrap the spread in an array literal, e.g. `[ ...arr ]`, or drop the `...` to use the value directly |
 | E0736 | `spread_operand_not_array(found, span)` | "a spread / `+` / `.concat` needs an array; `<found>` is not `T[]`" |
 | E0737 | `array_copy_owned_element(elem, span)` | "cannot copy `<elem>[]`: its elements own a resource, so a copy would create two owners and double-free at scope exit"; hint: wrap the elements in `Shared<…>` |
 
@@ -302,8 +302,8 @@ the routing (spread gives `ArrayConcat`, a dynamic literal with no spread gives
 `HeapArrayInit`, a static one gives `ArrayInit`), the three rejections, and the
 array branch of `route_add`. 
 
-> **Unverified:** the unit-test names for the routing and `route_add` cases were
-> not located in the tree.
+> **Unverified:** no unit test named for the routing or `route_add` cases was
+> located; the three rejections are covered by the `compile_fail` samples above.
 
 ---
 
@@ -355,3 +355,11 @@ Two alternatives were rejected:
 - [`../../../memory/tiers/dynamic-arrays.md`](../../../memory/tiers/dynamic-arrays.md) — the dynamic-array header, free path and element-cleanup matrix
 - [`../../analyses/lowering-stamps.md`](../../analyses/lowering-stamps.md) — the stamped-field discipline `copy_inc` and `strategy` follow
 - [`../array-spread-concat.md`](../array-spread-concat.md) — parent index
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Spread or concat of an owned non-shared element | Rejected with E0737; a copy would give two owners of one object | `classify_copy_inc` in `expr/mem/array_concat.rs` |
+| Trait-object element as a concat operand | Copied as a pointer with `copy_inc: None`; its box is leaked, not freed per slot | `is_heapable_elem` in `expr/mem/collections.rs`, and `ArrayElementCleanup::classify` |
+| In-place `push` / `append` | Not built; `+` and `.concat()` are the only building operations | the array-method arm beside `concat` in `expr/dispatch/calls/method.rs` |

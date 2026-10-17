@@ -132,7 +132,7 @@ stays signed. That means `sdiv`, `srem`, and the sign-correcting `/2` sequence
 (`ashr …, 63; lshr …, 63; add; ashr …, 1`). `nonneg_params` seeds a fully-visible free
 function's integer parameters with the join of their proven call-site argument
 intervals. It then re-runs the `range` interpretation on the callee body. The internal
-operands become provably non-negative, so codegen's `ops::arith` picks `udiv`, `urem`
+operands become provably non-negative, so codegen's division lowering (`ops::div_guard::proven_nonneg`) picks `udiv`, `urem`
 and the bare `lshr` for a `/2`, exactly as it does for an intraprocedural operand.
 
 The pass runs after `range`, which fills the call-argument intervals it reads, and after
@@ -186,3 +186,9 @@ never that an applied seed is in doubt.
 - [`bounds-and-length.md`](bounds-and-length.md): index bounds checking
 - [`../relational.md`](../relational.md): the full `range` analysis
 - [`../../../codegen/lowering/loops.md`](../../../codegen/lowering/loops.md): GEP widening and the range compare in codegen
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `for-in` over `0..len` as a non-negative induction | **Unverified:** the source comments name it; the seeding rule is only pinned for a `for-of` over a literal `lo`, and a non-literal `lo` is a test that does not seed | `hir_analyses::arithmetic::index_signedness::nonneg::compute_nonneg_locals` |

@@ -142,7 +142,7 @@ Two further edges are left out on purpose:
 - **Interior address-of (`return &p.field`) is not modelled.** Taking the
   *address* of an interior field would produce a pointer into the borrowed object
   that dangles past the call, but `&expr` producing a `ptr<T>` is already
-  `unsafe`-gated in surface Axle (`check_no_raw_ptr_outside_unsafe`, E0707), so
+  `unsafe`-gated in surface Axle (`raw_ptr_op_outside_unsafe`, E0707), so
   the user has crossed an explicit `unsafe` barrier before this position is
   reachable. The guarantee is stated for safe code; an interior `&p.field` escape
   is the responsibility of the `unsafe` block that took the address.

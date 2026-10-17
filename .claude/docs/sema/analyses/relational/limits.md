@@ -40,8 +40,16 @@ Each of these needs a fact the local engine lacks:
 - **Masks wider than the array.** `dist[node]` where `node = packed % 2^20`:
   the modulus bounds `node` by `2^20`, which can exceed the array's length, so
   no bound on the mask yields the array's length.
-- **Prefix-sum monotonicity.** The CSR `adj[k]` needs `off[i] ≤ M` for the
-  offsets array, which is a fact about the contents of `off`.
+  The access is real: `dijkstra_heap.axle` reads `dist[node]` with
+  `node = packed % SHIFT` and `SHIFT = 1048576`, against `dist : i64[500000]`
+  (see [interprocedural.md](interprocedural.md)).
+- **Prefix-sum monotonicity.** The CSR `adj[slot]` needs
+  `off[u] + cursor[u] < off[u+1]`, a fact about the contents of `off` and
+  `cursor`, not about their lengths.
+  The CSR sites are in `dijkstra_heap.axle`: `adj[slot]` and `wgt[slot]` with
+  `slot = off[u] + cursor[u]`, the invariant `off[u] + cursor[u] < off[u+1]`
+  that the interprocedural tier does not state (see
+  [interprocedural.md](interprocedural.md)).
 - **Intrusive list slots.** The slot ids of an intrusive recency list (the
   `lru_cache` benchmark) are indices stored inside the structure.
   **Unverified:** the exact access sites in that benchmark were not
@@ -112,7 +120,7 @@ Two other relationships are not stamped:
   - `escape::arena::promote` turns a non-escaping in-loop allocation into an
     `ArenaAlloc`;
   - `loop_arena_scope` stamps `arena_per_iteration`, so codegen brackets the
-    body with `axle_arena_mark` and `reset_to_mark`. That is a bump and a
+    body with `axle_arena_mark` and `axle_arena_reset_to_mark`. That is a bump and a
     pointer reset, not a `malloc`.
 
 Hoisting the residue is not a LICM change. `drop_insertion` runs in
@@ -131,6 +139,13 @@ facts the local engine carries:
   accesses;
 - an **alias oracle**, for the call gate on the dijkstra relax loop.
 
+## See also
+
+- [dataflow.md](dataflow.md) — the local per-function solver
+- [interprocedural.md](interprocedural.md) — the whole-program fixpoint
+- [domain.md](domain.md) — the kernel that enforces composition
+- [../relational.md](../relational.md) — routing index
+
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
@@ -142,9 +157,3 @@ facts the local engine carries:
 | Buffer supersession across a scope | not built; no consumer | `crates/2-sema/axle_sema/src/hir_passes/idioms/realloc_idiom` |
 | Paired rewrite that hoists an in-loop allocation with its `free` | not built | a `realloc_idiom`-shaped rewrite beside `crates/2-sema/axle_sema/src/hir_passes/idioms/realloc_idiom` |
 
-## See also
-
-- [dataflow.md](dataflow.md) — the local per-function solver
-- [interprocedural.md](interprocedural.md) — the whole-program fixpoint
-- [domain.md](domain.md) — the kernel that enforces composition
-- [../relational.md](../relational.md) — routing index

@@ -90,8 +90,10 @@ the pre-branch `assigned` set); an arm that leaves the join drops out of it.
 that exits via `return` / `throw` **or** a terminal `break` / `continue` to an
 enclosing loop — so a `break`/`continue` arm never spuriously drops a local the
 surviving arm did assign. A `while` / `for` / `for-of` body may run zero times
-so its assignments do not survive past the loop; a `do-while` body runs at
-least once so they do. Only SSA-fitting scalar / pointer locals are
+so its assignments do not survive past the loop. A `do-while` body runs at
+least once, so its assignments survive, unless the body can `break` or
+`continue` on that first pass: then they are discarded, which can report an
+E0010 on valid code but never hides one. Only SSA-fitting scalar / pointer locals are
 tracked (the bindings `slot_class` can make `Direct`); aggregate buffers
 (`T[N]`) declared bare sit on the alloca path and never ICE, so they are
 left untracked. Address-taken locals (`&x`) are dropped from tracking.

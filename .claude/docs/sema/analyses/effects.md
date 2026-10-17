@@ -99,8 +99,12 @@ at all. The scanner therefore inserts every row's `FunctionId` as an ordinary
 call edge, and the fixpoint joins them. Tainting instead would mark every
 function containing a virtual call as throwing, and its callers with it. The
 rows are not filled at this pass's position in the schedule, so it derives its
-own copy from the same pure `trait_dispatch_rows::build_table` — one copy of
-the resolution, so the two cannot disagree about which bodies are reachable.
+own copy from the same pure `trait_dispatch_rows::build_table`, through `build_by_trait` — one
+copy of the resolution, so the two cannot disagree about which bodies are reachable.
+
+> **Unverified:** the codegen side of this claim (a `switch` on `__type_id` whose
+> default arm aborts) was not traced; only the sema side, `may_throw.rs` and
+> `trait_dispatch_rows.rs`, was read.
 
 The sharpest illustration of why the classification reports rather than
 decides is the stdlib handle ctor. `HashMap` / `File` register their
@@ -414,9 +418,11 @@ affects correctness.
 L0 kernel's position-independent `MemoryEffectSpec` (or `None` for the
 variants equal to LLVM's implicit default) and files it as a field of the
 declaration's `FnAttrPlan`. `MemoryEffectSpec::pack` (`axle_codegen_kernel/src/attributes/effects.rs`) then encodes the
-per-location access bits exactly like LLVM's `MemoryEffects::toIntValue`
-(`argmem | (inaccessible << 2) | (other << 4)`), and
-`apply_fn_plan` (`axle_codegen_kernel/src/attr_plan.rs`) attaches a single typed `memory(...)` attribute:
+per-location access bits exactly like LLVM's `MemoryEffects::toIntValue`: each of
+the four locations takes a two-bit access kind at bit `2 * loc`, as
+`argmem | (inaccessible << 2) | (errno << 4) | (other << 6)`. Read in all four
+slots is `memory(read)`. `apply_fn_plan` then
+attaches a single typed `memory(...)` attribute (`axle_codegen_kernel/src/attr_plan.rs`):
 
 | Variant | LLVM attribute |
 |---|---|

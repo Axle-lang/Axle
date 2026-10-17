@@ -20,11 +20,11 @@ binding's initializer.
 
 ```rust
 // crates/0-base/axle_hir/src/program/model/binding.rs
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SlotClass {
-    /// Read-only, non-address-taken: keep on the LLVM SSA register.
+    /// Read-only, non-address-taken — keep on the register.
     Direct,
-    /// Mutated or `&`-taken: needs a real entry-block alloca.
+    /// Mutated or `&`-taken — needs a real entry-block alloca.
     #[default]
     Alloca,
 }

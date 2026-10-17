@@ -50,21 +50,27 @@ the type cannot tell the two apart, the `malloc` form keeps its E0517.
 ## `double_await` — E0510
 
 Linear-use analysis on `Future<T>` handles: a handle is a one-shot
-consumable and may be consumed **once**. There are **two consuming forms**,
-and both drain the handle through the same runtime door (`axle_await`):
-`await f`, which lowers to one `HirExprKind::Await` node
-(`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/concurrency.rs`),
-and `f.timeout(ms)`, which lowers to `HirExprKind::AwaitTimeout` and
-reaches `axle_await` on its settle path, cancelling the handle
-(`axle_coro_cancel`) when the deadline expires — for a stackful task that
-stops waiting on it while it runs on. The other handle verbs
-**peek** and consume nothing: `t.isAlive()` mints
-`HirExprKind::HandleIsAlive`, and the async-lowering re-entry guard mints
-`HirExprKind::HandleIsDone` — both answer from the task table without
-draining the entry. `calls/intrinsics/task_methods.rs` mints the `isAlive()` peek and
-rejects `join` on a future (E0719). A second consumption — either form —
-on the same binding reads the slot the runtime already drained (undefined
-behaviour), so the check rejects it statically.
+consumable and may be consumed **once**.
+
+Two forms consume a handle. Both drain it through the same runtime door
+(`axle_await`):
+
+| Form | HIR node | Effect |
+|---|---|---|
+| `await f` | `HirExprKind::Await` (`hir_builder/expr/dispatch/concurrency.rs`) | Drains the handle |
+| `f.timeout(ms)` | `HirExprKind::AwaitTimeout` | Drains on the settle path; cancels the handle (`axle_coro_cancel`) when the deadline expires, so a stackful task stops being waited on while it runs on |
+
+The other handle verbs **peek** and consume nothing:
+
+- `t.isAlive()` mints `HirExprKind::HandleIsAlive`, answered from the task table.
+- The async-lowering re-entry guard mints `HirExprKind::HandleIsDone`, also a peek.
+
+`calls/intrinsics/task_methods.rs` mints the `isAlive()` peek and rejects
+`join` on a future (E0719).
+
+A second consumption, by either form, on the same binding reads the slot the
+runtime already drained (undefined behaviour), so the check rejects it
+statically.
 
 ```axle
 async fn fetch() : i32 {
@@ -123,7 +129,7 @@ A handle reached through a field, a call result or a collection is named by
 no binding; consuming it twice is left to the runtime, which raises
 `IllegalStateException` at the second.
 
-> **Unverified:** the exact runtime message text (*await: unknown or already-consumed handle*) was not re-read; only the exception class was confirmed in `crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs`.
+> **Unverified:** the `IllegalStateException` class raised at the second consumption was not confirmed by an excerpt from `concurrency/carrier/drive.rs`; the message text is not pinned by this page.
 
 ### Flow sensitivity
 

@@ -40,8 +40,10 @@ a fact survives a merge only when every incoming path proves it.
 **Modelled** — `if`, `while`, `for`, `for-of`, `do-while`, plus `break` and
 `continue`.
 
-**Bails the whole function** — `try`, `synchronized`, `defer`, a super-call, a
-nested item, and any shape the kernel builder refuses to wire. The bail is total
+**Bails the whole function** — every statement the walk does not model, such as
+`try`, `synchronized`, `defer`, a super-call or a nested item (the test
+`test_cfg_still_bails_on_an_unmodelled_construct` pins `defer`), and any shape the
+kernel builder refuses to wire. The bail is total
 rather than approximate, and the reason is the asymmetry of the merge:
 
 > a dropped edge removes a merge, and for this must-analysis a missing merge is a
@@ -185,10 +187,15 @@ different `DiffKey` spellings, and the intersection drops both. Closing the fiel
 subgraph (+ κ0) to direct edges after each transfer makes the merge *semantic*
 for fields.
 
-> The closure is the kernel primitive `close_over = tighten_into ∘ summarize`.
-> The kills, the `x := x + c` shift, and the seed/assume tightening are the kernel
-> `forget_keys` / `shifted_edges` / `tighten`. `flow.rs` holds only the order in
-> which they run.
+> The closure is the kernel primitive `close_over`: it lays the store out as a
+> `Graph`, collects every transitive difference among the keys (`closure_edges`),
+> and tightens each one into the store. The kills, the `x := x + c` shift, and the
+> seed/assume tightening are the kernel `forget_keys` / `shifted_edges` / `tighten`.
+> `flow.rs` holds only the order in which they run.
+>
+> **Unverified:** the doc comment on `close_over` in `summary.rs` says it is
+> `tighten_into` of a `summarize` over the keys; the code path is the closure
+> above. The two read the same, but the comment has not been reconciled with the body.
 
 ### `close_masks`
 
@@ -365,7 +372,13 @@ records the writer:
 `range::carry::narrowing_fit` therefore rebuilds only its own verdict. The
 exclusion protects a case visible in `strmap_intensive`, whose truncations are
 SipHash digests cut down on purpose. A rise there would be a miscompile, not a
-gain. This is why a truncation outside the index slot of a discharged
+gain.
+
+> **Unverified:** that `strmap_intensive` (`tests/bench/collections/`) truncates
+> SipHash digests was not traced in its source; the runtime hasher is SipHash-1-3
+> (`hash.rs`).
+
+This is why a truncation outside the index slot of a discharged
 bounded-accessor call is never in the set.
 
 ## See also
@@ -374,3 +387,12 @@ bounded-accessor call is never in the set.
 - [invariants.md](invariants.md) — the class-invariant tier
 - [interprocedural.md](interprocedural.md) — whole-program fixpoint
 - [../relational.md](../relational.md) — routing index
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Function with an unmodelled statement (`try`, `synchronized`, `defer`, super-call, nested item) | Bails the whole function; every guard stays `Checked` | Modelling the statement as a CFG shape in `graph/cfg/stmt.rs` |
+| `for-of` whose bound is a field or length | No induction seed on the guard-true edges: the bound may move between iterations | Would need a term the body cannot move; not wired |
+| Call that hands a reference to a callee without a proven no-write purity | Treated as a field barrier; the relations it could rebind are dropped | `graph/field_barrier.rs`, fed by the purity stamp |
+| Indirect (closure) call | Always a field barrier, however its arguments read | Not planned: the target is unknown |

@@ -1,8 +1,11 @@
 # `drop_insertion` — scope-exit cleanup and the one-release ledger
 
-Module: `hir_passes/memory/drop_insertion/`. Position: it runs after
-`refcount_balance`, which inserts the reference-count increments that the
-releases here pair with (see [`overview.md`](overview.md)).
+Module: `hir_passes/memory/drop_insertion/`. It is a mutating row of the
+blocking-check schedule (`hir_builder/pipeline/checks_schedule.rs`), not of the
+transform tables. It runs after `refcount_balance`, which inserts the
+reference-count increments that the releases here pair with (see
+[`overview.md`](overview.md)), and before the async and double-await checks that
+read the cleanups it synthesises.
 
 `drop_insertion` gives each owned binding its release. The pass decides, for every
 heap value a body owns, who releases it and when. Its answer is written into the
@@ -55,14 +58,19 @@ names it. The filing lives in the kernel's `axle_sema_kernel::ownership::Release
 - A re-bind (`let b = a`) and a field projection parked in a local
   (`let old = obj.buf`) each give one piece of storage a second name. A second
   filing against that storage is **refused** rather than created.
-- Six single-owner shapes share that one collapse rule, instead of each keeping
-  its own registry and pairwise test. The shapes are a dynamic `T[]`, a headerless
-  buffer, a `Weak<T>` slot, a handle registry index, an owning enum value, and a
-  stack object's destructor.
-- Origin collapse also merges aliases through a shared `OriginMap`.
+- Aliases of one backing collapse onto it (`ReleaseLedger::alias`), so the
+  release is filed once for every name that reaches the storage.
+- What a backing owes is a `ReleasePlan` (`drop_insertion/release.rs`), decided
+  where the allocation is declared:
 
-> **Unverified:** the exact list of six shapes, and the `OriginMap` name, were not
-> checked against the code.
+| `ReleasePlan` | Storage | Release |
+|---|---|---|
+| `Buffer` | a headerless heap array (`malloc<T>(n)`) | `DropArray`, at the tier and offset the allocation chose |
+| `ClosureEnv` | a heap closure environment | `DropClosureEnv` |
+| `StackDtor` | a stack-promoted class with a destructor | `StackDtor`; the frame reclaims the bytes |
+| `ByType` | read off the binding's type in `emit_dec` | `FreeArray` (dynamic `T[]`), `WeakDec`, `CloseStdlibHandle`, `DropEnumPayload`, `DropOwnedObject` |
+| `Container` | a field or element projection parked in a local | nothing in this scope; the container releases it |
+| `DisplacedFieldValue` | the value a field store displaces | released right before that store (see [Field reclaim](#field-reclaim)) |
 
 ### Reassignment
 
@@ -197,8 +205,6 @@ never removes one that the floor found.
 - **Positions:** a statement-position store (`s = V;`) and a tail-position store
   (`if { s = V }`) are both reclaimed.
 
-> **Unverified:** the tail-position claim. The statement-position behaviour was
-> read from `local_flow.rs`; the tail-position form was not traced.
 
 ## String accumulators
 
@@ -206,10 +212,12 @@ A `string` is off the reclaim path above, because its superseded value may be re
 the store itself (`s = s + s`). It has its own reclaim, in `string_reclaim.rs`.
 
 - **Qualifies:** a **string accumulator**. The predicate
-  `hir_analyses::memory::string_accumulator` states the rule once. In short, the
-  local is declared from a literal or an owning producer. Its statement-level stores
-  are the only writes. Its reads are copies (a concatenation or comparison operand,
-  or a builtin argument that keeps nothing), or a whole return.
+  `hir_analyses::memory::string_accumulator` states the rule once
+  (`Usage::is_accumulator`): exactly one declaration, declared from an owning
+  initialiser, at least one owning store, every write an owning store, every read
+  either a copy or the whole returned value, and no closure capture. The body must
+  also not be async, carried, or one that launches a task, builds a lambda or an
+  async block.
 - **Rewrite:** at each store, `let old = s; s = V; StringFree(old)`, which is what
   `release_superseded` emits. The old value is registered for a scope-exit
   `StringFree` as well. The new value is computed first, so `s = s + s` reads the
@@ -217,8 +225,6 @@ the store itself (`s = s + s`). It has its own reclaim, in `string_reclaim.rs`.
 - **Otherwise:** any other read, write, capture, launch or async body leaves the
   local alone.
 
-> **Unverified:** the exact read list in the predicate. Only the module's own
-> statement of the rule was read.
 
 ## Unwind edges
 
@@ -257,8 +263,11 @@ so an owning binding declared inside it is cleaned up.
   binds no temporary, and its operands may carry a raw address into a buffer that the
   frame frees (`addrAsPtr(bufferAddr(buf))`). No `LocalId` test can see that address.
 
-> **Unverified:** the rules for scalar and owning tail results. The `Unit` tail
-> ordering was read from `block_tail.rs`.
+The same rules govern the `Return` path (`handle_return.rs`, which names
+`block_tail` as its mirror). Which tails run first is decided by
+`block_tail::tail_must_run_first`: a pending `defer`, a tail that reads a
+released binding, a `Unit` tail when the frame owes releases, or a primitive tail
+that reads through a released local.
 
 ## Limits / Uncabled
 

@@ -33,7 +33,7 @@ an already-handled HIR form by an `axle_sema` pass.
 | `match type` — concrete | folded at lowering | `fold_concrete` per arm, no node survives | N/A |
 | `match type` — abstract | `HirExprKind::MatchType`, typed by its first non-`unsupported` arm | carried to instantiation, `match_type_fold::fold` at instantiation | skipped in template |
 | `match type` — abstract after substitution | `HirExprKind::MatchType` kept | deferred by `fold`; the generic-fn copy keeps `type_params`, `respecialise` cuts the concrete copy when the caller is instantiated | skipped like a template |
-| `dyn Trait` spelling | resolved to named trait | parser marker consumed, no new type | same as trait dispatch |
+| `dyn Trait` spelling | resolved to named trait | `is_dyn` marker dropped on resolution, no new type | same as trait dispatch |
 | Zero-implementor trait use | E0605 rejection | `value_trait_use` check post–dispatch-rows | unreachable |
 | `dyn Trait` field — boxed | normal, no gate | coerced on store | works, conservatively leaked |
 | `dyn Trait` field — class implementer | E0709 rejection | `trait_field_gate` detects via `trait_box_rows` | ownership undefined |

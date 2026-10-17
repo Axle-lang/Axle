@@ -35,8 +35,10 @@ Module paths in the tables below are relative to
 ## Pre-check transforms (before safety walkers)
 
 Every row here is `PassTier::Lower`: it runs ahead of the verifiers, so its
-effect cannot depend on the optimisation level. A row is mandatory by
-position, whatever its toggle says.
+effect cannot depend on the optimisation level. On the compile path a row is
+mandatory by position, whatever its toggle says. The one exception is the LSP
+preset, which never codegens and switches off the `peephole` toggle (it also
+gates `abs_idiom` and `array_idioms`), `factory_inline` and `ctor_inline`.
 
 | Order | Pass | Module | Role |
 |---|---|---|---|
@@ -111,7 +113,8 @@ Per-row constraints beyond the table:
 - Some positions are authored order with no `requires` edge, because a
   mandatory row may not require an optional one: `self_tail_call` runs after
   `inline_trivial`, `gather_prefetch` runs before `strength_reduce`, and
-  `ptr_offset` runs last. A test pins the authored order.
+  `ptr_offset` runs before `slot_class`, the last row. A test pins the authored
+  order.
 
 ## Why the split
 

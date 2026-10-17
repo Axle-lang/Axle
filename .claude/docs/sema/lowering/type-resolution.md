@@ -51,10 +51,10 @@ a sibling module it cannot see, and only that name is allowed through (see
 
 ## Method-call dispatch & overload resolution
 
-`hir_builder/expr/dispatch/calls/method.rs` and `calls/args/resolution.rs` — lowers
-`obj.method(args)` (instance) and `ClassName::method(args)` (static-style)
-into a `HirExprKind::Call` carrying the `HirCallTarget` codegen dispatches
-on.
+`hir_builder/expr/dispatch/calls/method.rs` (instance) and
+`calls/method/static_call.rs` (`ClassName::method(args)`, static-style), with
+overload choice in `calls/args/resolution.rs`. Both lower into a
+`HirExprKind::Call` carrying the `HirCallTarget` codegen dispatches on.
 
 Both call shapes converge on one shared tail, `finish_method_call`; their
 only difference is where the receiver value comes from, modelled by
@@ -122,7 +122,7 @@ overload accepts the args the caller falls back to the name-only
 
 ## Memoization
 
-`hir_builder/types/` is a stateless resolver — `resolve(ctx, ty)` walks
+`hir_builder/types/` is a stateless resolver — `resolve_type(ctx, ty)` walks
 each `AxleType` to its `HirType` with no per-type cache. The one
 memoization is `GenericsCtx::instances`, a
 `HashMap<(TypeId, InstantiationKey), TypeId>` keyed on the template id and the

@@ -88,3 +88,12 @@ latter's `test_affine_of_rejects_a_reassigned_index_variable` is rule 6.
 - [../relational.md](../relational.md) — the cross-variable tier
 - [../../typing/bounds-analysis.md](../../typing/bounds-analysis.md) — the whole
   elision ladder
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Covering `D` elided by `unsafe { getUnchecked(…) }` | Never inherited: an already-`Elided` `D` records no reason (rule 3) | Would need a stamped reason on `Elided` to be trusted as a cover |
+| Affine indices with a non-constant coefficient (`5 * i`) or `lit - local` | Untracked by `affine_index`; the access keeps its guard | `bounds/relational/graph/extract.rs` (`affine_index`) would have to recognise the shape |
+| Covers across two different induction variables (`a[i + 1]` against `a[j]`) | Not covered: rule 2 needs the same `v` | Would need a relation between `i` and `j`, the territory of [`../relational.md`](../relational.md) |
+| Function containing a construct the CFG builder refuses to wire | Bails the whole function; every guard stays `Checked` | `bounds_redundancy/scan.rs` (the builder refusal path) |

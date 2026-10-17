@@ -150,15 +150,18 @@ whole program being re-walked per round.
 
 **Which way conservative runs.** The stamp is *negative*: only a proven-inert
 argument loses its announcement, and that is deliberate. A withheld fact costs a
-real bounds elision and shows up as a slower binary, never as a failure —
+real bounds elision and shows up as a slower binary, never as a failure, and
 nothing downstream reports it. So an un-run pass reproduces the
-emit-everything behaviour exactly, and every unresolved callee keeps its
-`assume`: indirect, trait-dispatched, builtin, constructor, or native with no
-body to read. The **constructor** is a target `HirProgram::resolve_call_fid` declines, and
-rightly here: `direct_uses` indexes a ctor's parameters against its own body,
-while an allocation node's arguments are shifted by the implicit receiver, so
-reading a ctor row would compare argument `i` against parameter `i` and withhold
-a bound on the strength of a misaligned row.
+emit-everything behaviour exactly.
+
+Every unresolved callee keeps its `assume`: indirect, trait-dispatched,
+builtin, constructor, or native with no body to read.
+
+The **constructor** is a target `HirProgram::resolve_call_fid` declines, and
+rightly so. `direct_uses` indexes a ctor's parameters against its own body,
+while an allocation node's arguments are shifted by the implicit receiver. A
+ctor row would compare argument `i` against parameter `i` and withhold a bound
+on a misaligned row.
 
 **A native callee keeps its assume for a reason beyond "no body".** The assume
 sits before the call and dominates the *caller's* code after it, where loop-trip
@@ -284,9 +287,9 @@ the env into the innermost one, and the loop takes it back:
 | `break` | the post-loop state (`run_loop`, with the entry and the body exit) | — |
 
 > **Unverified:** the frame structure (`jumps.rs`: one frame per loop body, a
-> `try` with `finally` replaying its jumps) is confirmed; the per-row targets
-> above, in particular the C-style `for` update and the `do-while` guard, were
-> not checked one by one against `jumps.rs`.
+> `try` with `finally` replaying its jumps) is confirmed, and the C-style `for`
+> row matches the `jumps.rs` module doc. The `do-while` guard row is not
+> confirmed against `jumps.rs`.
 
 A `try` with a `finally` opens a frame of its own: a jump that leaves it runs
 the `finally` first, so the frame's jumps are replayed through the `finally`
@@ -348,12 +351,15 @@ range).
 
 ### `for-of` induction seeding
 
-A `for v of lo..hi` seeds `v` to `[lo, hi-1]` (exclusive) / `[lo, hi]`
-(inclusive) each round — **only** when the loop body never writes `v`
-(`collect_binding_writes`), since a body reassignment would break the
-loop-control range assumption (mirrors the demotion in
-[`../lowering-stamps.md`](../lowering-stamps.md#master-table-of-stamps)). This is the
-common `for i of 0..arr.len { arr[i] }` elision.
+A `for v of lo..hi` seeds `v` to `[lo, hi-1]` (exclusive) or `[lo, hi]`
+(inclusive) each round, **only** when the loop body never writes `v`. A body
+reassignment would break the loop-control range assumption. The seed mirrors
+the demotion in [`../lowering-stamps.md`](../lowering-stamps.md#master-table-of-stamps).
+This is the common `for i of 0..arr.len { arr[i] }` elision.
+
+> **Unverified:** the write scan used here is the binding-write walk of
+> `axle_hir/src/query/local_collect.rs` (`collect_binding_writes`); whether the
+> range seeding calls that walk, rather than a sibling, is not confirmed.
 
 ---
 
@@ -393,8 +399,12 @@ cannot be joined). A lambda that was never hoisted is code this pass cannot read
 and unseals every table of its function. `malloc<T>(n)` is never a table: its
 cells hold whatever the allocator left.
 
-**The element interval.** `Interval::cell_contents(initial, stores, window)` —
-the kernel's join with the width discipline ([domains](../../../overview/kernels/domains.md#storage-cells)).
+**The element interval.** The element interval is the kernel's join with the
+width discipline, over the initializer and every store
+([domains](../../../overview/kernels/domains.md#storage-cells)).
+
+> **Unverified:** the kernel constructor name `Interval::cell_contents(initial,
+> stores, window)` was not confirmed in `axle_sema_kernel`.
 Each store value, and the initializer, is evaluated by the ordinary evaluator
 (`sealed_tables/unbound.rs`, one copy per value) under an **empty environment**, so a value that depends on a local contributes
 the whole window: the answer is wider than any flow-sensitive one and therefore
@@ -484,7 +494,7 @@ transfer(stamp_head, stamp = true)        # the real stamping pass
 ```
 
 Plain interval widening (`Interval::widen`) pushes any outward-moving
-endpoint straight to ∓∞ so the ascending chain stabilises in one step.
+endpoint straight to ∓∞, so the ascending chain stabilises in one step.
 That is too blunt for the workloads that matter: a bound a **modulus or
 mask re-establishes every iteration** would be thrown away.
 
@@ -525,9 +535,9 @@ non-negative induction.
 Both refinements stay **sound** (the result ⊒ both inputs) and
 **terminating** (each endpoint climbs a finite ladder `{concrete} ∪
 thresholds ∪ {∓∞}` monotonically, so the ascending chain stabilises).
-`WIDEN_ROUND_LIMIT = 32` caps the rounds; exhausting it falls back to the
-⊤ stamping head — every index stays `Checked`, sound and just
-unoptimised.
+`WIDEN_ROUND_LIMIT` (in `interp.rs`) caps the rounds. Exhausting it falls
+back to the ⊤ stamping head, so every index stays `Checked`: sound, and
+just unoptimised.
 
 ---
 
@@ -578,14 +588,15 @@ construction*. Six load-bearing guarantees:
    `field_len` folded its count.
 
    A `Header` length is a runtime value this interpreter has no numeral for,
-   and an `Unknown` one is no length at all; both stay `Checked`. This
-   interpreter never elides a runtime-length `T[]`; the lowering-time
+   and an `Unknown` one is no length at all. Both stay `Checked`.
+
+   This interpreter never elides a runtime-length `T[]`. The lowering-time
    *symbolic* length bound (see
    [#sibling stamp source](#sibling-stamp-source-lowering-time-length-bound-elision))
-   reaches the shape a symbolically-tracked index binding gives, while
-   [`relational`](../relational.md) and `loop_bounds_hoist` each reach their own
-   — every one proves `i < length(arr)` against the array's own runtime header
-   rather than a compile-time `N`.
+   reaches the shape a symbolically-tracked index binding gives. The
+   [`relational`](../relational.md) pass and `loop_bounds_hoist` each reach
+   their own shapes, and every one proves `i < length(arr)` against the array's
+   own runtime header rather than a compile-time `N`.
 
 6. **A cell interval is claimed only for a table no one else can write.** The
    `Index` read returns a join over writers, so it is sound exactly when the
@@ -594,6 +605,16 @@ construction*. Six load-bearing guarantees:
    the whole body rather than of the uses someone thought to forbid: a new way to
    name the local is an unsanctioned occurrence, and a new expression variant
    must be classified (the match is exhaustive).
+
+---
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Runtime-length `T[]` index | not reached by this interpreter (soundness point 5) | `loop_bounds_hoist`, [`relational`](../relational.md) |
+| Callee with no statically known body | verdict `Unknown`: its `assume` is kept, so no elision is gained | `arithmetic/assume_utility/verdict.rs` `direct_uses` |
+| Table with an unsanctioned use | unsealed, so every read is ⊤ | `bounds/range/sealed_tables/mod.rs` sanctioned positions |
 
 ---
 

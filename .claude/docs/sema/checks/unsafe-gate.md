@@ -48,9 +48,10 @@ marker existed.
 reserved call names — `getUnchecked(arr, i)` / `setUnchecked(arr, i, v)`
 — the Axle counterpart of Rust's `slice::get_unchecked`. Reserved at both
 ends: the call is intercepted by name ahead of every user function, and
-pass 1 (`preregister_ids`) refuses a top-level user `fn` under either name
-with E0003 (`reserved_intrinsic_name`), the way a prelude name is refused,
-since such a declaration could never be reached. One owner for the list —
+pass 1 (`preregister_ids`, through `passes::register_refusals`) refuses a user
+`fn` under either name with E0003 (`reserved_intrinsic_name`), top-level or
+nested, the way a prelude name is refused, since such a declaration could never
+be reached. One owner for the list —
 `unchecked_index::is_reserved_intrinsic_name` — so the two gates cannot
 name different sets. The caller
 asserts `0 ≤ i < arr.length` and the access is stamped
@@ -64,6 +65,10 @@ through `bounds::check_index_access` for its **diagnostics**, so a literal
 index proven past a static array's end (E0293) or entirely negative
 (E0294) is reported exactly as it is for `arr[i]`. The checker's guard
 *verdict* is discarded — the stamp is `Elided` whatever it decided.
+
+The unchecked word-access intrinsics (`getU32BEUnchecked` and its siblings,
+named in `axle_common::word_access`) take the same gate and the same E0708,
+since they skip the same guard over a byte buffer.
 
 Both intrinsics lower to an *ordinary* HIR node — a read to
 `HirExprKind::Index`, a write to `HirExprKind::Assign` through a
@@ -198,7 +203,7 @@ Inside a block, provenance, bounds, and the lifetime of a raw `ptr<T>`
 are entirely the author's to uphold. The surface does not track mutable
 aliasing, temporal use-after-free outside `Shared<T>`, or reference-cycle
 leaks — see [`../../memory/philosophy.md`](../../memory/philosophy.md)
-§"Raw pointers are confined" and §"What the surface does not guarantee".
+its sections on raw-pointer confinement and on the guarantees the surface does not make.
 
 ## Tripwires
 
@@ -225,7 +230,7 @@ leaks — see [`../../memory/philosophy.md`](../../memory/philosophy.md)
 ## See also
 
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0707/E0708 (and
-  the reserved E0702 / E0706 codegen-leak slots nearby)
+  the reserved E0702 / E0703 codes nearby, and the retired E0706)
 - [`../typing/assignability.md`](../typing/assignability.md) — the
   `HeapOwned<i8> → i8[]` bridge and dynamic-array decay rules
 - [`../lowering/lower-ctx.md`](../lowering/lower-ctx.md) — `unsafe_depth`,

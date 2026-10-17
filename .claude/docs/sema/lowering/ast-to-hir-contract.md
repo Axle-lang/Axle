@@ -21,7 +21,7 @@ settled before the handover.
 2. **All id references are resolved.** Every `TypeId` or `FunctionId` in the HIR points to a populated slot. `assert_well_formed` validates in debug.
 3. **`IdTable` is frozen.** No mutation possible after pre-passes.
 4. **All types are resolved.** No ambiguous `HirType`. An `AxleType::Named { "T" }` that resolves to nothing is reported as E0014 and becomes `HirType::Error`, never a silent `Unit`. The one exception is a stdlib exception root named from a stdlib source that cannot see its sibling module (`UnknownExceptionPolicy::Degrade`), which resolves to `Unit` without a diagnostic. See [`type-resolution.md`](type-resolution.md).
-5. **Unlowered shapes are rejected at sema time, with a span.** `HirExprKind::Lambda` / `AsyncBlock`, nested type declarations (`NestedItemRef::Type`), and unschedulable `spawn` targets are caught by the `unsupported_features` check (E0700/E0701/E0705/E0710–E0713) before codegen — see [`../checks/unsupported-features.md`](../checks/unsupported-features.md). `try (a : T = init; …) { … }` is not a shape codegen sees either: it is a desugar in the lowering (`{ let a = init; defer a.close(); … body }`), and `HirStmtKind` holds no variant for it — the construct never reaches the HIR. Standalone `RangeBinary` lowers normally (to a range struct value). `HirExprKind::Global` and `HirCallTarget::Import` deliberately reach codegen and, if still present, surface a focused codegen `Internal` leak marker, never a silent crash.
+5. **Unlowered shapes are rejected at sema time, with a span.** `HirExprKind::Lambda` / `AsyncBlock`, nested type declarations (`NestedItemRef::Type`), and unschedulable `spawn` targets are caught by the `unsupported_features` check (E0700/E0701/E0705/E0710–E0713) before codegen — see [`../checks/unsupported-features.md`](../checks/unsupported-features.md). `try (a : T = init; …) { … }` is not a shape codegen sees either: it is a desugar in the lowering (`{ let a = init; defer a.close(); … body }`), and `HirStmtKind` holds no variant for it — the construct never reaches the HIR. Standalone `RangeBinary` lowers normally (to a range struct value). `HirExprKind::Global` reaches codegen by design and is lowered as a load (`hir_codegen/expr/leaves/globals.rs`). `HirCallTarget::Import` is answered by codegen with a user-facing `Unsupported` error (`call_target_not_implemented`), so neither crashes silently.
 6. **Ownership is annotated.** Every parameter carries its `OwnershipKind`. Every `HirLocal` carries its `SlotClass` (stack/arena/shared/heap) after the `slot_class` pass.
 7. **Allocation tier is decided.** Every `new T(...)` is `HirExprKind::{Stack|Arena|Heap|Shared}Alloc`, not an ambiguous placeholder.
 8. **Call targets are typed.** `HirCallTarget::{Function|Method|TraitMethod|Builtin|Constructor|VectorBuiltin|Indirect|Import}` exhaustively covers call sites.
@@ -215,7 +215,7 @@ Three properties hold the tables to their word:
 
 - Bugs in a new sema pass. `HirProgram::assert_well_formed` exists for this: in debug builds it checks that every id vector is dense and that no `HirType::Error` survives into the HIR. The debug-only `validate_references` checks that every `FunctionId` inside a type definition is in range.
 
-> **Unverified:** the release-build behaviour (a typed sema error, and codegen raising `Internal`) was not confirmed in the code.
+`assert_invariants` is compiled only under `debug_assertions`. What a release build does with a malformed program (a typed sema error, or a codegen `Internal`) is not confirmed by an excerpt here.
 
 ## See also
 
@@ -228,4 +228,4 @@ Three properties hold the tables to their word:
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `HirExprKind::Global` and `HirCallTarget::Import` | accepted by sema and not rejected by `unsupported_features`; if one reaches codegen it surfaces a codegen `Internal` leak marker (see [`../checks/unsupported-features.md`](../checks/unsupported-features.md)) | a sema lowering that resolves the global or the import before codegen |
+| `HirExprKind::Global` and `HirCallTarget::Import` | accepted by sema and not rejected by `unsupported_features`; codegen lowers `Global` as a load and answers `Import` with `call_target_not_implemented` (see [`../checks/unsupported-features.md`](../checks/unsupported-features.md)) | a sema lowering that resolves the import before codegen |

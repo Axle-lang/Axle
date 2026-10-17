@@ -24,6 +24,10 @@ Post-check   … ─▶ auto_vectorize ─▶ strength_reduce    (cheaper shapes
 (`2 + 3` becomes `5`) and leaves any expression with a non-literal operand
 alone. Strings are not this pass's: see [String concatenation](#string-concatenation-is-folded-at-lowering).
 
+Its pre-check row is `PassTier::Lower` and declares the drop plan: the pass
+reports a change only when a fold makes an allocation's count or fill constant,
+the one fact `alloc_routing` reads from it.
+
 A `const x : iN = <init>` binding whose `init` is const-foldable (any tree
 `int_eval::try_eval` evaluates, not only a bare literal — e.g. `const K =
 2 * 8`) is recorded, so later `Local(x)` references fold to the value. The
@@ -59,8 +63,8 @@ Not a pass: `hir_builder/expr/coerce/string_concat.rs` builds every
 
 ### The second turn — `const_fold_cleanup`
 
-The catalogue runs once more in the post-check schedule, under its own
-declaration. `inline_trivial` substitutes an argument for its parameter
+The catalogue runs once more in the post-check schedule, as the
+`PassTier::Optimise` row `const_fold_cleanup`. `inline_trivial` substitutes an argument for its parameter
 verbatim, so a callee body `a + k` reached with `x` and `0` yields `x + 0`, and
 `2 + k` with a const-propagated `3` yields `2 + 3` — shapes neither the
 pre-check `const_fold` nor the pre-check `peephole` ever saw.
@@ -121,9 +125,11 @@ is sign-consistent with the predicate — its full condition lives in the file.
 
 ### Where the catalogue is worth having
 
-It stops at simplifications LLVM's instcombine also performs, and it runs where
-instcombine runs: the pass is `PassTier::Optimise`, so `-O0` drops it and `-O1+`
-would have folded the same shapes anyway. The purchase is handing one canonical
+It stops at simplifications LLVM's instcombine also performs. The pre-check
+`peephole` row is `PassTier::Lower`: every row of that table is, by position
+ahead of the checks, so it runs at every `-O`. Its post-check copy,
+`peephole_cleanup`, is `PassTier::Optimise` and may be left out without
+changing a diagnostic. The purchase is handing one canonical
 shape to the **sema** passes behind it — `licm` and `cse` hoist and share one
 spelling rather than several, `three_way`'s fold leaves a `CmpBinary` for
 `scalar_signedness` to stamp, and `--emit=hir` reads as what the program means.
@@ -139,6 +145,11 @@ literal `0` on either side folds to the direct comparison of its operands —
 the mirror `0 <OP> compare(a, b)` flips the predicate. One `icmp` replaces
 the three-way lowering's two `icmp` + two `zext` + `sub` + `icmp`, which is
 what matters at `-O0`, where LLVM runs no instcombine.
+
+```text
+before   CmpBinary(Lt, Call(compare, [a, b]), IntLiteral 0)
+after    CmpBinary(Lt, Local(a), Local(b))
+```
 
 Gated to same-typed integer operands, the domain where the builtin's result
 and the direct predicate agree exactly. Refused: **float** (`compare` is a

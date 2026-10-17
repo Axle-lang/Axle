@@ -2,7 +2,11 @@
 
 `hir_passes/idioms/array_idioms/` (`mod.rs` + `alias.rs` + `array_move.rs` + `calloc_elision.rs` + `for_loop.rs` + `recognise.rs` + `fission.rs`) — recognises canonical fill / copy / same-array shift loops and rewrites them as `HirStmtKind::ArrayFill` / `ArrayCopy` / `ArrayMove`. Codegen lowers them to `@llvm.memset` / `@llvm.memcpy` / `@llvm.memmove`.
 
-It runs in the **pre-check** order, before `uninit_alloc`: once a fill loop is an `ArrayFill` it is no longer a `ForOf`, so the later pass can no longer recognise the exhaustive write it exists to find — this pass settles that buffer's calloc itself, in the same step (see [Reconciling the fill with the allocation](#reconciling-the-fill-with-the-allocation)).
+It is a **pre-check** row, so it runs before `uninit_alloc`, which is a
+post-check row. Once a fill loop is an `ArrayFill` it is no longer a `ForOf`,
+and `uninit_alloc` can no longer recognise the exhaustive write it looks for.
+This pass therefore settles that buffer's calloc itself, in the same step (see
+[Reconciling the fill with the allocation](#reconciling-the-fill-with-the-allocation)).
 
 Every gate reads **towards declining**: a loop left un-recognised runs element by element and is always correct, where a bulk op minted over a shape outside the gates is undefined behaviour — an overlapping `memcpy`, a partial fill over raw heap bytes, a `memmove` addressing outside the buffer.
 
@@ -12,7 +16,7 @@ The `for i of lo..hi` and the C-style `for (i = lo; i < hi; i++)` are normalised
 
 - `recognise.rs::recognise_fill_or_copy(induction, range, body, …)` is the shared body matcher for a single-statement body — it never inspects a loop header, only the `arr[i] = …` body over a given induction + range. It delegates to `recognise.rs::recognise_assign`, the lower-level matcher over one already-extracted `Assign` expression.
 - `mod.rs::try_rewrite_for_of` extracts the couple straight from the `ForOf` range.
-- `for_loop.rs::try_rewrite_for_loop` normalises a counted C-style loop: `init` gives `(i, lo)`, `cond` (`i < hi` / `i <= hi`, induction on the left) gives `(hi, inclusive)`, and `update` must be a **unit ascending** step (`i++`, `i += 1`, `i = i + 1`). Descending / non-order compares, non-unit steps, and bounds that read the induction variable (non-hoistable) leave the `ForLoop` untouched.
+- `for_loop.rs::try_rewrite_for_loop` normalises a counted C-style loop: `init` gives `(i, lo)`, `cond` (`i < hi` / `i <= hi`, induction on the left) gives `(hi, inclusive)`, and `update` must be a **unit ascending** step (`i++`, `i += 1`, `i = i + 1`). The body must write `i` nowhere. Descending / non-order compares, non-unit steps, and bounds that read the induction variable (non-hoistable) leave the `ForLoop` untouched.
 
 ## Multi-statement loop-body fission
 
@@ -20,7 +24,7 @@ A single-statement body reaches `recognise_fill_or_copy` directly. A multi-state
 
 `try_peel` locates the idiom statement (via `recognise_assign`) and validates "other" statements against a narrow whitelist:
 
-- Fresh `let` / uninitialised `let x;`
+- `let x = <pure arith leaf>` or an uninitialised `let x;`
 - Plain local assignment / compound-assignment / increment built from `HirExpr::is_pure_arith_leaf`
 - **No** memory read, call, allocation, `if`, nested loop, `break`, `continue`, `return`, `throw`
 
@@ -43,7 +47,7 @@ for (i of 0..N) {
     arr[i] = value;
 }
 ```
-→ `HirStmtKind::ArrayFill { dst: arr, value, range, fill_byte }`
+→ `HirStmtKind::ArrayFill(HirArrayFillStmt { dst, elem_ty, range, value, fill_byte })`
 
 Codegen emits:
 ```llvm
@@ -57,9 +61,13 @@ call void @llvm.memset.p0.i64(ptr arr, i8 byte, i64 N * sizeof(T), i1 false)
 
 **Conditions**:
 - the byte is settled as above (`FillByte::Const` or a single-byte `FillByte::Runtime`).
-- `N` can be constant or dynamic.
-- No aliasing of `arr` in the body.
-- No nested conditional store.
+- the range lies inside the buffer's proven static element count
+  (`statically_within` over `proven_buffer_count`). A range the buffer cannot
+  be proven to hold keeps the guarded loop, so a fill never writes past the
+  buffer.
+- the body is the single `arr[i] = value` statement. Any other store, branch or
+  call in the body is a shape the matcher does not accept (multi-statement
+  bodies go through fission above).
 
 If neither byte form applies (e.g. `arr : i32[N]` with a non-replicable `value = 42`, or a runtime value over a multi-byte element), no memset — the loop stays a `ForOf` / `ForLoop`, which `auto_vectorize` may later splat-vectorise, and which `uninit_alloc` can still recognise as an exhaustive fill.
 
@@ -92,10 +100,15 @@ for (i of 0..N) {
     dst[i] = src[i];
 }
 ```
-→ `HirStmtKind::ArrayCopy { dst, src, range, lower_mode, bounds }`
+→ `HirStmtKind::ArrayCopy(HirArrayCopyStmt { dst, src, elem_ty, range, lower_mode, bounds })`
 
 `lower_mode` (an `ArrayBulkMode`) is stamped by sema and tells codegen which
-intrinsic to emit. The default shape is:
+intrinsic to emit:
+
+- `Inline { bytes }` for a static byte count up to `MEMCPY_INLINE_MAX_BYTES`,
+  emitted as `@llvm.memcpy.inline`;
+- `RuntimeIntrinsic` for a dynamic, zero or over-cap count, emitted as the
+  general form:
 
 ```llvm
 call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
@@ -106,13 +119,13 @@ call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
   or arrays with a header or a static count (a dynamic `u8[]` included).
 - **Bounds.** When the range lies inside both buffers' static counts the copy
   is `BulkBounds::Proven`. Otherwise it is `BulkBounds::Checked`, carrying
-  the length source each replaced guard read; `hir_analyses::len_source`
+  the length source each replaced guard read; `hir_analyses::length::len_source`
   completes those two exactly as it completes the guards', and codegen checks
   the range once before copying (`loops/bulk_bounds.rs`). The loop stopped the
   program at the first index past either buffer; the copy stops it on the same
   input, before copying rather than after the in-range prefix — a difference no
   program can observe once it has stopped. A side left `Unknown` had no guard,
-  and gets no check (`arrays/array_copy_short_source_traps.axle`).
+  and gets no check (`tests/samples/compile_pass/arrays/array_copy_short_source_traps.axle`).
 - **No aliasing.** `@llvm.memcpy` is undefined behaviour on overlapping
   operands, and an array value is a pointer — so `let b = a; for i {
   b[i] = a[i] }` would memcpy a buffer onto itself. `array_idioms`
@@ -152,7 +165,7 @@ for (i of 0..N) {
     a[i + dst] = a[i + src];
 }
 ```
-→ `HirStmtKind::ArrayMove { dst, src, elem_ty, range, dst_offset, src_offset }`
+→ `HirStmtKind::ArrayMove(HirArrayMoveStmt { dst, src, elem_ty, range, dst_offset, src_offset })`
 
 Codegen emits:
 ```llvm

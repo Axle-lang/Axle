@@ -86,6 +86,7 @@ Which way "conservative" runs:
 - **Granting** costs code size and instruction-cache pressure.
 - The bound sits above the widest histogram loop in
   `tests/bench/algorithms/nucleotides`, so the shape the boost exists for keeps it.
+  **Unverified:** the loop widths the bound is compared against were not measured here.
 - A source `@unroll` or `@vectorize` hint is decided first and ignores both gates.
 
 The boost is held by
@@ -95,8 +96,9 @@ a small gather loop keeps `llvm.loop.unroll.count`, and a large-body loop has no
 ## `loop_arena_scope`
 
 Stamps `meta.arena_per_iteration` on a loop whose body allocates into the arena
-without leaking a reference past the iteration boundary. Codegen then wraps the body
-between `axle_arena_mark()` and `axle_arena_reset_to_mark(mark)`, so the peak arena
+without leaking a reference past the iteration boundary. Codegen then takes the mark inline,
+from the arena's thread-local globals (it emits no call to `axle_arena_mark`), and
+rewinds with `axle_arena_reset_to_mark(mark)` at every exit of the body, so the peak arena
 footprint stays bounded by one iteration. See
 [`../../../memory/tiers/arena.md`](../../../memory/tiers/arena.md).
 

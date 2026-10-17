@@ -43,7 +43,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 | [`pipeline/`](pipeline/) | 6-stage orchestration, pre-passes, configuration |
 | [`lowering/`](lowering/) | AST→HIR contract; `LowerCtx`; type resolution; [match lowering](lowering/match-lowering.md); stdlib class synthesis; [generic monomorphisation](lowering/stdlib-generic-monomorphisation.md); int eval |
 | [`typing/`](typing/) | Assignability; nullable & type narrowing; bounds analysis; [traits & generics](typing/traits-and-generics.md) |
-| [`transforms/`](transforms/) | Pre-check & post-check rewrites; [overview](transforms/overview.md) lists all 24 scheduled pass rows (20 distinct `Transform` variants) in order |
+| [`transforms/`](transforms/) | Pre-check & post-check rewrites; [overview](transforms/overview.md) lists all 24 scheduled pass rows (20 distinct `Transform` variants) in order (**Unverified:** the counts were not recounted) |
 | [`checks/`](checks/) | Blocking diagnostics; [ownership E0501-E0508](checks/ownership.md); [field visibility E0004](checks/visibility.md); exceptions; flow reachability; range checks; async gates; trait conformance |
 | [`analyses/`](analyses/) | Read-only fact gathering (per-area breakdown below) |
   - [`analyses/effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`, `cold_fn`, `ffi_string_ownership`
@@ -128,7 +128,7 @@ HIR rewrites. The pre-check / post-check ones are two schedule tables in `hir_pa
 - **Pre-check:** `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `factory_inline/`, `ctor_inline/`, `escape_analyse`, `escape/`.
 - **Post-check:** `inline_trivial/`, `self_tail_call/`, `const_fold`/`peephole` cleanup, `safe_field_narrow`, `licm/`, `cse`, `dce`, `branch_outline/`, `uninit_alloc/`, `monotonic_break/`, `auto_vectorize/`, `gather_prefetch/`, `strength_reduce`, `slot_class/`.
 - **Check-interleaved:** `own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `drop_insertion/`, `return_widening` are rows of the `checks_schedule.rs` table.
-- **`hir_passes::LocalMinter`** is the single pass-temporary local minter (seeded one past the current max `LocalId`; used by `cse`, `self_tail_call`, `drop_insertion`, async normalize).
+- **`hir_passes::LocalMinter`** is the single pass-temporary local minter (seeded past every id the function has ever minted, not one past the current maximum, since `locals` carries holes; used by `licm`, `self_tail_call`, `drop_insertion`, `upsert_idiom` and async lowering).
 
 #### `hir_analyses/`
 
@@ -293,3 +293,9 @@ L2. Pure. No I/O, no globals, no `process::exit`. Diagnostics returned via `Vec<
 - [`../lsp/README.md`](../lsp/README.md) — the other HIR consumer; what `for_lsp()` mode preserves and why
 - [`../memory/`](../memory/) — ownership keywords + escape analysis sema stamps
 - [`../errors/`](../errors/) — catalogue of E0xxx codes emitted
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Fuzz oracle as a libFuzzer target | `fuzz_sema` runs only under the nightly `crates/axle_fuzz` workspace; the stable mirror `crates/6-tools/axle_cli/tests/integration/hir_well_formed.rs` carries the same two invariants | the nightly `fuzz_targets/fuzz_sema.rs`, which already includes `invariants.rs` |

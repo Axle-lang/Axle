@@ -87,6 +87,11 @@ Driven from `if` conditions by `null_propagate.rs`:
   both halves negated. (`!(a && b)` is a disjunction the flat set can't
   represent, so it is intentionally skipped.)
 
+The right operand of `&&` (and of `||`, under the negated left operand) is
+lowered inside the same guard frame (`expr/binary/dispatch.rs`), so
+`x != null && x.field == 0` reads `x` as `T` in its right side. `while`
+bodies get the guard frame too (`stmt/loops.rs`).
+
 `?? default` and `x?.field` produce a `T` result value at the
 expression level but do not register a `NullScope` narrowing for `x`.
 
@@ -122,7 +127,7 @@ lexical-frame-scoped.
 ## Where the wrap is stamped
 
 A value widening into a `T | null` slot carries a
-[`CastKind::NullableWrap`](../../../../crates/0-base/axle_hir/src/expr/mod.rs), and
+[`CastKind::NullableWrap`](../../../../crates/0-base/axle_hir/src/ops.rs), and
 sema stamps it at **one** point: `expr::coerce::into_slot::lower_into_slot`,
 which an annotated `let`, a struct literal's field and an assignment's
 right-hand side all pass through. Codegen transcribes the cast and decides

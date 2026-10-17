@@ -30,9 +30,9 @@ the fold has already changed.
 
 **Where the arithmetic lives.** `field_layout` is the *policy* — which types
 are packed and which are left as declared. The ordering and padding
-arithmetic is [`axle_common::layout::solve`], a language-agnostic solver
-(L0, R-09) taking `(size, align)` pairs and a `LayoutPolicy`. Sema drives it;
-the kernel knows nothing about Axle.
+arithmetic is `axle_common::layout::solve`, a language-agnostic solver (L0,
+R-09) that takes `(size, align)` pairs and a `LayoutPolicy`. Sema drives it;
+the solver knows nothing about Axle.
 
 **Where the bytes do *not* live.** How big a record is, and where each field
 sits, are the target's answers, read through `AbiLayout` at the codegen
@@ -75,9 +75,9 @@ Through one reader, `read::class::inlined_child` (called directly, or through
 | `alloc::free` (`lower_free`, `lower_drop_owned_object`) | `free(self.f)` | nothing: a sub-object goes away with its parent |
 
 > **Unverified:** that a constructor's arguments are evaluated before the storage
-> is zeroed. The construction sequence in `alloc::heap::construct_into` (zero-init,
-> then the RTTI tag, then the constructor) confirms the zeroing order but not the
-> argument order.
+> is zeroed. `alloc::heap::construct_into` confirms the order zero-init, RTTI
+> tag, constructor, but not the argument order. The name `alloc::construct_in_place`
+> used in the table is also unconfirmed; the function found is `construct_into`.
 
 ### The gate
 
@@ -148,17 +148,23 @@ asks the callee, per argument position, whether the argument can be retained.
 
 The proof is two facts, both already computed and both conservative by default:
 
-- **`nocapture` on the parameter** (`param_ref_attrs`) — no copy of the pointer
+- **`nocapture` on the parameter** (`param_ref_attrs`): no copy of the pointer
   outlives the call.
-- **`no_free` on the callee** (`nofree`, the `purity` table) — the call, transitively,
-  frees nothing. Required *on top*: `nocapture` permits a callee to `free` the
-  pointer it was handed, since destroying an object is not keeping a copy of it.
-  Against a pointer field that is a double-free the program already had; against
-  a sub-object it is a `free` of an interior pointer, which is new and worse.
+- **`no_free` on the callee** (`nofree`, the `purity` table): the call,
+  transitively, frees nothing.
+
+The second is required *on top* of the first. `nocapture` permits a callee to
+`free` the pointer it was handed, since destroying an object is not keeping a
+copy of it. Against a pointer field that is a double-free the program already
+had. Against a sub-object it is a `free` of an interior pointer, which is new
+and worse.
 
 An argument position where both hold is *lent*, not materialised, and the field
-survives. Anything unresolvable — a trait dispatch, an indirect call, a native
-shim with no body to walk — answers no on both, so the field is refused.
+survives. Anything unresolvable (a trait dispatch, an indirect call, a native
+shim with no body to walk) answers no on both, so the field is refused.
+
+> **Unverified:** `param_ref_attrs` and the `purity` table were named from the
+> page, not located in the code.
 
 A large part of why this is safe at all is a check that runs long before:
 **E0513** already refuses a plain borrowed parameter that escapes, so the
@@ -201,15 +207,26 @@ is what lets sema decide this without owning the target's ABI.
 
 ### Exclusions
 
-`is_stdlib_build`, every stdlib type in a user build (layouts frozen in the
-embedded `stdlib.bc`), throwable classes (the runtime's
-`ExceptionPayload { message@0, type_id@8 }` ABI), `async fn` frames (an ABI
-shared with the coroutine runtime, which resumes a frame it did not lay out),
-`HirProgram::layout_repr` (below), and types of fewer than two fields
-(nothing to permute).
+`is_stdlib_build`, every stdlib type in a user build, throwable classes,
+`async fn` frames, `HirProgram::layout_repr` (below), and types of fewer than
+two fields (nothing to permute).
+
+The reasons, one per row:
+
+| Exclusion | Why |
+|---|---|
+| every stdlib type in a user build | layouts are frozen in the embedded `stdlib.bc` |
+| throwable classes | the runtime's `ExceptionPayload` ABI |
+| `async fn` frames | an ABI shared with the coroutine runtime, which resumes a frame it did not lay out |
+| `HirProgram::layout_repr` | a declared layout is a promise to the other side of the FFI |
+| fewer than two fields | nothing to permute |
 
 Everything excluded is simply absent from the table, and absent is the
 identity.
+
+> **Unverified:** the byte offsets of `ExceptionPayload` (`message@0`, `type_id@8`)
+> and the `is_stdlib_build` exclusion were not confirmed against the runtime
+> struct.
 
 ---
 
@@ -309,3 +326,17 @@ need the finished type table):
   subclass earns the leading `__type_id` word, which shifts every field after
   it — and the declaration that breaks the promise is the subclass's, written
   elsewhere.
+
+> **Unverified:** the diagnostic codes E0741, E0513 and E0751, and the
+> `rtti_layout` → `field_inline` → `field_layout` schedule order, were not
+> checked against the error catalogue and the schedule table.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Written-exactly-once field initialisation | not a clause: `ctor_inline` splices constructors before this runs | destructor clause in `field_inline/gate.rs` |
+| `p?.a` on a nullable receiver | refused: a sub-object has no address to hand over | `hir_passes/nullability/safe_field_narrow.rs` narrows only a proven non-null receiver |
+| User-written `drop()` releasing an inlined child | refused: the child can escape into the drop body | `field_inline/gate.rs` destructor clause |
+| Packing of a record with a declared layout | not done: `extern "C"` and `@layout(packed)` keep declaration order | `field_layout` skip on `HirProgram::layout_repr` |
+| Measuring an ordinary record | refused (E0752): its size is a density choice, not a promise | `hir_builder/expr/layout_query.rs` |

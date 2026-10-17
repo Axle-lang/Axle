@@ -19,6 +19,8 @@ The pass is optional: a missing run costs performance, never correctness.
 
 ## Worked example
 
+Illustrative: the declaration of `total` is left out.
+
 ```axle
 fn sum(a: i32[], n: i64) -> i64 {
     if (n <= a.length) {          // fact 1: n <= len(a)
@@ -50,8 +52,11 @@ strict loop bound `i < n` contributes the `−1`; the outer guard
 - **Transitive chains** — an outer guard `if (n <= a.length)` and a loop guard
   `i < n` compose to `i < a.length` on a *runtime-length* `a`. The constant
   reasoning of [`range`](value-range/range.md) cannot relate two variables.
-- **Merges** — where *both* arms of a branch establish `size < cap` (the
-  grow-capacity staircase), `size < cap` survives the merge.
+- **Merges** — a relation that *both* arms of a branch establish survives the
+  merge: the forward must-dataflow meets predecessor states by intersection
+  (`meet_states` in `bounds/relational/dataflow/flow.rs`). The `ArrayList`
+  `size <= cap` tier is not closed this way; it is a class invariant, see
+  [`relational/invariants.md`](relational/invariants.md).
 - **Variable AND-masks** — `arr[i & self.mask]` against a runtime buffer, where
   `bounds::infer` handles only a *constant* `a & C`.
 - **Container class invariants** — the SwissTable `self.keys[h & self.mask]`,
@@ -162,3 +167,11 @@ and `tests/samples/compile_pass/oop/private_method_internal_call.axle`.
 - [`../typing/bounds-analysis.md`](../typing/bounds-analysis.md) — the lowering-time `bounds::infer` (constant AND-mask, static `T[N]`) and the `BoundsCheckPolicy` field codegen reads.
 - [`lowering-stamps.md`](lowering-stamps.md) — where this pass sits in the schedule.
 - [`conditional-fault-elision.md`](conditional-fault-elision.md) — the **general** mechanism: any function that faults (null / throw / trap) only under a relational guard `P`; prove `¬P` at a call and the box / poll / bounds branch all die together. Container accessors are one instance, not the scope.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Facts about array contents (data invariants) | Not built: the domain relates lengths and indices, never the values an array holds | A whole-program data-invariant analysis feeding the `relational` domain; see [`relational/limits.md`](relational/limits.md) |
+| Call gate on loop hoisting (`loop_bounds_hoist`, the alias oracle) | Not built: a call to user code vetoes the hoist | Behind `loops/loop_bounds_hoist/scan.rs` (`runs_user_code`) and the LICM veto |
+| Relations across a cast or a sum of two tracked terms | Sums are answered by splitting into two differences (`sum_ub`), not stored; casts are peeled where `ty_facts` allows | `axle_sema_kernel::bounds::sum_ub` and `relational/domain/ty_facts.rs` |

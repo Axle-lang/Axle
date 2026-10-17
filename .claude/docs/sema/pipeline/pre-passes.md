@@ -9,7 +9,7 @@ later pass can rely on everything an earlier one settled.
 ```text
 AST ─► preregister_ids ─► preregister_signatures ─► preregister_field_layouts
     ─► preregister_method_tables ─► check_inheritance ─► lower_declarations ─► HIR bodies
-       (ids)               (signatures)            (field.index)          (E0001 / E0032)   (bodies)
+       (ids)               (signatures)            (field.index)          (E0032)   (bodies)
 ```
 
 ## The 6 passes
@@ -20,7 +20,7 @@ AST ─► preregister_ids ─► preregister_signatures ─► preregister_fiel
 | [`preregister_signatures`](#preregister_signatures) | Resolve parameter and return types so call sites see signatures before bodies are walked. |
 | [`preregister_field_layouts`](#preregister_field_layouts) | Compute the flattened, base-first field layout of every class body. |
 | [`preregister_method_tables`](#preregister_method_tables) | Install the method table of every type that declares methods. |
-| `check_inheritance` | Validate the inheritance graph of both circuits once every type id is registered: order-independent. Rejects a user `class` extending `Exception` transitively (E0001) and any inheritance cycle (E0032). The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. |
+| `check_inheritance` | Validate the inheritance graph once every type id is registered, independent of declaration order. Rejects any inheritance cycle (E0032). The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. Whether a `base` edge crosses between the class and exception circuits is a different question, answered later by `hir_checks::type_circuit` (E0001), where a synthesised base carries the variant that decides it. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
 
 ### `preregister_ids`

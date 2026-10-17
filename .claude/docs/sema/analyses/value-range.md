@@ -45,8 +45,10 @@ Each tier proves a different fact, so each reaches a different set of guards:
 ## Scheduling
 
 The bounds-elision tiers run in sequence, each pass only upgrading `Checked → Elided`.
-The canonical order is the list in `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs`.
-The part that matters here, with `…` for rows that do not touch these guards:
+The schedule table is `schedule.rs`; the
+bounds-tier rows (`range`, `bounds_dom`, `bounds_redundancy`) are built in
+`schedule_bounds.rs`. The part that matters here, with `…` for rows that do not
+touch these guards:
 
 ```text
 len_source ─► buf_count ─► field_len ─► index_signedness ─► scalar_signedness
@@ -100,9 +102,9 @@ The edges that carry meaning:
   - the body is call-free (pure builtins exempt);
   - the array is never reassigned, address-taken, shared, or declared in the body.
 
-  > **Unverified:** the list above was not re-checked clause by clause against
+  > **Unverified:** the clause list above was not re-checked one by one against
   > `loops/loop_bounds_hoist/`; the module's `//!` soundness section is the
-  > authority.
+  > authority. The `while` coverage claim is also unconfirmed.
 
   The pass runs over the bodies `HirFunction::is_source_body` admits. A generic
   template is carried as its class's `generic_body`, and the loop-node precheck
@@ -111,6 +113,16 @@ The edges that carry meaning:
   with `is_template_body == false`) is hoisted instead, its precheck emitted
   straight to codegen. See the module doc's soundness section, and
   `loops/precheck.rs` for the shared preheader emission.
+
+---
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `loop_bounds_hoist` refuses a loop whose body calls user code | by design: the precheck cannot see a callee's writes | [`relational/limits.md`](relational/limits.md) |
+| Hoist of a generic template body | by design: the template is skipped and its concrete instance is hoisted, because the precheck does not survive the per-instance clone | `loops/loop_bounds_hoist/mod.rs` `run` |
+| Clause-by-clause proof of the hoist preconditions | unverified against the module | `loops/loop_bounds_hoist/mod.rs` `//!` section |
 
 ---
 

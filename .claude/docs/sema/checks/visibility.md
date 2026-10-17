@@ -130,7 +130,7 @@ which no user source can reach.
 `ctx.opts.is_stdlib_module` returns `true` for every rung. It is set only when
 the *source being compiled* is a stdlib module, so it grants user code
 nothing. The cost is stated rather than hidden: there is no member
-confidentiality **inside** the stdlib. Ledger entry, not silence.
+confidentiality **inside** the stdlib, listed in the Limits table below.
 
 What crosses *out* of it is a different question, and the blob answers it: a
 stdlib member's declared rung is exported in `HirFunctionExport::visibility`

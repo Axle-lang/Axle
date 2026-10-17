@@ -26,10 +26,12 @@ own statement count ─────────────────┴─▶
 
 ## `hir_analyses/effects/tail_call.rs`
 
-Detects whether a `return` is in tail-call position: `return callee(args)` where
-`callee(args)` is the function's last act (no pending cleanup, no defer). The pass
-only considers the canonical `Return(Some(Call(_)))` HIR shape — wrapped tail calls
-(e.g. `return f() + 0;`) are not normalised back into tail position.
+Detects a `return callee(args)` whose call can take the LLVM `tail` qualifier. The
+pass only considers the canonical `Return(Some(Call(_)))` HIR shape — wrapped tail
+calls (e.g. `return f() + 0;`) are not normalised back into tail position. It also
+requires every argument to be a by-value scalar (`args_are_by_value_scalar`,
+`a.ty.is_by_value_scalar()`): a call passing a non-scalar argument is not recorded,
+because a tail call may not outlive a frame that still owns such a value.
 
 The pass records sites into `program.tail_call_sites: HashSet<HirNodeId>`. A second
 analysis, `call_effects`, then **projects** that set onto each call node:
@@ -47,7 +49,7 @@ This analysis is the *hint*; the HIR-side rewriter that turns terminal recursion
 ## `hir_analyses/dispatch/inline_decision.rs`
 
 Decides whether a function should be inlined at its call sites. A three-tier size
-rule (`verdict`), each tier reading the count its own question needs, plus two
+rule (`verdict`), each tier reading the count its own question needs, plus three
 overrides that answer `Never`.
 
 | Tier | Reads | Stamped as | Meaning |
@@ -150,8 +152,9 @@ cache than the call it replaces. Two consequences follow:
   measurable regressions, so the thresholds are calibrated against the benchmark corpus,
   not chosen as "conservative by default".
 - No single size threshold separates the bodies that should stay out of line from the
-  ones that should fold. A useful `noinline` has to key on something other than size, which
-  is why the amortised-guard criterion exists and can only apply at `-O1` and above.
+  ones that should fold. A useful `noinline` has to key on something other than size.
+  The tree has no such size-independent criterion: the only `noinline` source is the
+  structural `Never` override above.
 
 **Measurement protocol.** A harness that always runs the baseline first is biased towards
 whichever side runs second. Alternate the order on each pass, and validate the harness on
@@ -169,3 +172,5 @@ an identical pair of binaries before trusting it: it must report no difference.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `tail_call` matches only the canonical `Return(Some(Call(_)))` shape | Wrapped tail calls such as `return f() + 0;` are not normalised | A normalisation step before `tail_call` in the schedule |
+| A `return` whose call passes a non-scalar argument | Not recorded as a tail site (`args_are_by_value_scalar`), so no `tail` qualifier | A widened argument rule in `hir_analyses/effects/tail_call.rs` |
+| A `noinline` keyed on the cost of a call rather than the body size | Not built: `noinline` comes only from the structural `Never` overrides | A sema criterion in `hir_analyses/dispatch/inline_decision.rs` |

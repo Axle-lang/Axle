@@ -297,25 +297,34 @@ conversion could truncate before the width gate sees it. See
 
 ## 7. Files
 
+Paths are relative to `bounds/`.
+
 | File | Owns |
 |---|---|
-| `relational/fault/fault_summary.rs` | the fault-guard extraction (fault-summary extraction, under "3. The mechanism") |
-| `fault_lower/mod.rs` | wiring only: the submodule declarations and the re-exports |
-| `fault_lower/run.rs` | the pass entry. Builds the whole-program indexes, then walks every rewritable function |
-| `fault_lower/lower.rs` | the guard-threading `Lower` carrier and the read retarget |
-| `fault_lower/route.rs` | statement routing, one arm per `HirStmtKind`, the walk's shape decisions |
-| `fault_lower/recognise.rs` | the pure shape predicates (bounded read, length accessor, the index and length width gate), and the **strict happy-path rule**: the non-fault return must be a *single unconditional* trailing `return <expr>` referencing only `self` and parameters. A branchy body (`if (i==0) return self.header; return self.data[i]`) is rejected. A walk that spliced the first return it found would silently return the wrong element. |
-| `fault_lower/kill.rs` | the guard-invalidation set (gate 4 above) |
-| `fault_lower/splice.rs` | the stateless graft and the binding-recognition helpers |
-| `fault_lower/guard.rs` | the call-site discharge proof: `len_guard` composes a callee-local `i < n` with the entry fact, and the `discharged_faults` bridge |
-| `fault_lower/write.rs` | the write channel: `bounded_writes` recognition, and the statement-context `recv.set(i, v)` retarget to a raw unchecked store |
-| `fault_lower/test_support.rs` | the probes the tests read the recognisers through. The suites live in `axle_sema/src/tests/relational_write_shape.rs` |
-| `fault/interproc_fault/entry.rs` | the entry-fact driver: the sealed-callee gate, the per-function entry `Dbc` over canonical interface keys, and the fail-closed drops for `mutated_or_addressed_params` and shrinking containers |
-| `fault/interproc_fault/call_site.rs` | what one call site proves about its actuals: the dataflow harvest, the syntactic `v.size()` shape, and the integer-literal pin |
-| `fault/interproc_fault/receiver.rs` | the length-read metadata: the shared `LengthAccessor`, kept off the entry-fact carrier so the tier can express more than one relation |
+| `relational/fault/fault_summary.rs` | the fault-guard extraction (`summarise`, `leading_fault_guard`), under "3. The mechanism" |
+| `relational/fault/fault_lower/mod.rs` | wiring only: the submodule declarations and the re-exports |
+| `relational/fault/fault_lower/run.rs` | the pass entry. Builds the whole-program indexes, then walks every rewritable function |
+| `relational/fault/fault_lower/lower.rs` | the guard-threading `Lower` carrier and the read retarget |
+| `relational/fault/fault_lower/route.rs` | statement routing, one arm per `HirStmtKind`, the walk's shape decisions |
+| `relational/fault/fault_lower/recognise.rs` | the pure shape predicates (bounded read, length accessor, the index and length width gate), and the **strict happy-path rule**: the non-fault return must be a *single unconditional* trailing `return <expr>` referencing only `self` and parameters. A branchy body (`if (i==0) return self.header; return self.data[i]`) is rejected. A walk that spliced the first return it found would silently return the wrong element. |
+| `relational/fault/fault_lower/kill.rs` | the guard-invalidation set (`invalidates_all_guards`, gate 4 above) |
+| `relational/fault/fault_lower/splice.rs` | the stateless graft and the binding-recognition helpers |
+| `relational/fault/fault_lower/guard.rs` | the call-site discharge proof: `len_guard` composes a callee-local `i < n` with the entry fact, and the `discharged_faults` bridge |
+| `relational/fault/fault_lower/write.rs` | the write channel: `bounded_writes` recognition, and the statement-context `recv.set(i, v)` retarget to a raw unchecked store |
+| `relational/fault/fault_lower/test_support.rs` | the probes the tests read the recognisers through. The suites live in `axle_sema/src/tests/relational_write_shape.rs` |
+| `relational/fault/interproc_fault/entry.rs` | the entry-fact driver (`entry_facts`): the sealed-callee gate, the per-function entry `Dbc` over canonical interface keys, and the fail-closed drops for `mutated_or_addressed_params` and shrinking containers |
+| `relational/fault/interproc_fault/call_site.rs` | what one call site proves about its actuals: the dataflow harvest, the syntactic `v.size()` shape, and the integer-literal pin |
+| `relational/fault/interproc_fault/receiver.rs` | the length-read metadata: the shared `LengthAccessor`, kept off the entry-fact carrier so the tier can express more than one relation |
 | `relational/interproc/accessor_stamp.rs` | stamps the shape that both channels read |
 | `relational/interproc/sealed_callees.rs` | the gate for **which** functions' entry facts may be concluded from the recorded call sites |
-| `bounds/accessor_coalesce/` | `shape.rs` (the accessor table and the `??`-opening), `rewrite.rs` (the walk), and `mod.rs` (the soundness statement). It opens a `recv.get(i) ?? d` that the discharge could not prove into the callee's own guard, without the nullable box |
+| `accessor_coalesce/` | `shape.rs` (the accessor table and the `??`-opening), `rewrite.rs` (the walk), and `mod.rs` (the soundness statement). It opens a `recv.get(i) ?? d` that the discharge could not prove into the callee's own guard, without the nullable box |
+
+> **Unverified:** the names `retain_surviving` and `retain_surviving_expr`, the
+> stamps `call_interface_facts` and `mutated_or_addressed_params`, the nested
+> index-cast refusal, the `{ i1, i64 }` box layout, the `may_throw_post_fault`
+> and `call_effects_post_fault` schedule rows, and the dijkstra cost table in
+> section 2 were not confirmed against the code. The `kill.rs` barrier channels
+> and the sample names were.
 
 **Schedule.** Both rows are optional. The rows that follow them recompute what may
 raise once the calls are gone.

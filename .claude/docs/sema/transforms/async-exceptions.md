@@ -204,7 +204,7 @@ promoted to the stack or the arena across the suspension.
 | An enum payload held across a suspension | No entry (the release has no runtime counterpart). A cancel leaks it. | a runtime release for enum payloads, then `released_field` |
 | A result that may alias another owner's storage (`return h.n;`) cancelled after it resolved | `async_result_drop` is `None`, so it leaks rather than being freed twice. This is deliberate. | the alias proof in `launch_result`; only a proof that the value is fresh would lift it |
 | `finally` across a suspension | Gated by E0722 and not modelled. | the `finally` replay on the suspend and resume edges in `async_lowering` |
-| A stackful task that is cancelled | Not stopped. The caller stops waiting, the task runs to its end, and its outcome is released. | by design (`coro/consume.rs`, `TaskTable::abandon`) |
+| A stackful task that is cancelled | Not stopped. The caller stops waiting, the task runs to its end, and its outcome is released. | by design (`TaskTable::abandon` in `concurrency/task/table_abandon.rs`) |
 
 ## See also
 

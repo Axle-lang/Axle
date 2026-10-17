@@ -28,6 +28,10 @@ own:
    the node's type.
 3. **Range validation** — `binary::arith` and `leaves::literals` use
    `limits::signed_range_of` to bound-check literal operands.
+4. **Lane and shape indices** — the vector builtins fold a lane index or a
+   shuffle shape element with `try_eval`
+   (`expr/dispatch/calls/intrinsics/vector_builtins/lane.rs` and `shape.rs`);
+   a value that does not fold is refused there rather than guessed at.
 
 ## Evaluable (what `try_eval` folds)
 
@@ -59,9 +63,10 @@ Enum discriminant initializers are const-folded by `eval_const_int` in
 `type_def/enum_.rs`, **not** by `try_eval`. The two are deliberately
 distinct and kept in lockstep by this note:
 
-- `eval_const_int` folds the **AST** (`axle_ast::BinaryOp` / `UnaryOp`),
-  because enum lowering runs in the type-def phase — before expressions
-  become HIR and with no function context. `try_eval` folds **HIR**
+- `eval_const_int` folds the **AST** (`axle_ast::BinaryOp` / `UnaryOp`) on
+  the `i128` carrier its signature returns. Folding the AST is needed because enum lowering runs
+  in the type-def phase — before expressions become HIR and with no function
+  context. `try_eval` folds **HIR**
   (`ArithOp` / `BitOp` / `UnaryOp`) after lowering. The two op-enum shapes
   differ, so a single shared folder is not possible.
 - **Width policy differs.** `eval_const_int` evaluates the whole

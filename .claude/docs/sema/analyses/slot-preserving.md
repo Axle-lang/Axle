@@ -93,9 +93,11 @@ It is **computed by its consumer at the moment of use**, not stamped on the
 program. The pass that asks runs the analysis and reads the answer itself, so
 the answer cannot go stale between a stamp and its read.
 
-> **Unverified:** the exact position of this analysis in the pass schedule
-> (whether it runs before or after the `upsert_idiom` row in
-> `transforms_schedule`) was not confirmed against the schedule table.
+> **Unverified:** the position of this analysis in the pass schedule relative to
+> the `upsert_idiom` row of `hir_passes/transforms_schedule/mod.rs` was not
+> confirmed. The claim that the analysis is recomputed by its consumer rather
+> than stamped, and that `dataflow::propagate` is its engine, is read from the
+> module doc and was not traced further.
 
 ## Safe direction
 
@@ -126,6 +128,14 @@ that settles it.
 - **Element writes into control metadata are admitted.** Writing `self.meta[i]`
   changes what a *future* probe finds; it does not move the storage an index
   already taken addresses, which is the only property claimed here.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Declared `slot_read` / `slot_write` that is not proven | fusion refused, one probe instead of none | `upsert_idiom/slot_preserving.rs` classification |
+| Scalar bookkeeping field write in `slot_write` | refused: no geometry/bookkeeping split | `stmt_is_preserving` / `expr_is_preserving` field-store arm |
+| Schedule position relative to `upsert_idiom` | unverified | `hir_passes/transforms_schedule/mod.rs` |
 
 ## Guards
 

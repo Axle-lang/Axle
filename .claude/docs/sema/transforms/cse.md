@@ -88,11 +88,10 @@ LICM reads is left untouched.
 
 The temporary's initialiser is a clone of the first occurrence, so its
 parser-assigned node ids appear twice. This is safe because a candidate is pure
-arithmetic and never a `Call`. The page states that calls are the only nodes keyed
-by id in `tail_call_sites`, and that `auto_vectorize` holds the same contract.
-
-> **Unverified:** the `tail_call_sites` keying and the `auto_vectorize` contract.
-> The memo and the clearing rule were checked; these two were not traced.
+arithmetic and never a `Call`. The only id-keyed table that could see the
+duplicate is `tail_call_sites`, which collects `HirCallExpr` nodes
+(`hir_analyses/effects/tail_call.rs`). `auto_vectorize` relies on the same
+contract, and its `walk.rs` module doc states it.
 
 The structural key memo is keyed on the node's heap **address**, never on its
 `HirNodeId`. The zero placeholder is shared by many structurally different nodes,

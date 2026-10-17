@@ -20,8 +20,8 @@ sema pass  ──writes──▶  HIR field  ──read by──▶  codegen fun
 
 | Field | Type | Writer pass | Reader (codegen) | Meaning |
 |---|---|---|---|---|
-| `HirParameter.abi_attrs` (`nonnull`, `noundef`, `noalias`) | `ParamAbiAttrs` | `hir_analyses::abi::param_abi_attrs` | `read/parameter.rs::abi_attrs`, `attrs/param_attrs/{nullness,annotated}.rs` | per-type and structural facts about a pointer parameter |
-| `HirParameter.abi_attrs` (`readonly`, `writeonly`, `nocapture`) | `ParamAbiAttrs` | `hir_analyses::abi::param_ref_attrs` | `attrs/param_attrs/ref_attrs.rs::attrs` | body-walk facts about how the callee touches the pointer |
+| `HirParameter.abi_attrs` (`nonnull`, `noundef`, `noalias`) | `ParamAbiAttrs` | `hir_analyses::abi::param_abi_attrs` | `read/parameter.rs::abi_attrs`, `optimization/attrs/param_attrs/{nullness,annotated}.rs` | per-type and structural facts about a pointer parameter |
+| `HirParameter.abi_attrs` (`readonly`, `writeonly`, `nocapture`) | `ParamAbiAttrs` | `hir_analyses::abi::param_ref_attrs` | `optimization/attrs/param_attrs/ref_attrs.rs::attrs` | body-walk facts about how the callee touches the pointer |
 | `HirFieldExpr.load_attrs` (`nonnull`, `dereferenceable`) | `LoadAbiAttrs` | `hir_analyses::abi::load_abi_attrs` | `mem/field.rs::field` | the field load may be marked `!nonnull` and `!dereferenceable` |
 | `HirLocal.load_nonnull` | `bool` | `hir_analyses::abi::load_abi_attrs` (from `HirLocal.nullability`) | `read/local.rs` | a bare local read may be marked `!nonnull` |
 | `HirFieldExpr.bytes`, `HirIndexExpr.bytes`, `HirLValue::{Field,Index}.bytes`, `CallEffect::buffer_bytes` | `AccessBytes` | `hir_analyses::layout::access_bytes` | `AliasTag::of` / `AliasTag::of_place` | whether the bytes of an access hold the type the access names |
@@ -243,5 +243,5 @@ after `tail_call` and `may_throw`.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `LoadAbiAttrs` `noundef` on field loads | reserved, always defaulted off | a load site that carries the witness `noundef` needs (the load's definedness) |
+| `LoadAbiAttrs` has no `noundef` field | not modelled: the struct carries `nonnull` and `dereferenceable` only | a `noundef` field on `axle_hir::LoadAbiAttrs`, stamped by `hir_analyses::abi::load_abi_attrs` |
 | `CallEffect::preserves_caller_locals` writer | written directly by `call_effects`, with no `set_` setter (CONV-040 gap, not a wrong claim) | a `set_preserves_caller_locals` in `axle_hir` |

@@ -110,7 +110,7 @@ recovered through `ty.array_element()` exactly as for `HeapArrayInit`.
 
 | Field | Writer | Reader |
 |---|---|---|
-| `copy_inc` | `hir_builder` (at construction) | `aggregates::array::concat` |
+| `copy_inc` | `hir_builder` (at construction) | `aggregates::array_concat` |
 | `strategy` | `alloc_routing::strategy::decide_array_concat` | `mem::malloc_array_core` call site |
 | `atomicity` | `hir_analyses::thread_locality` (same fact as `RefcountInc`'s) | the per-slot inc |
 
@@ -131,8 +131,9 @@ unchanged — a concat result is a fresh buffer, so it is always a new origin.
 
 ## Codegen
 
-`aggregates::array::concat(cg, segments, strategy, copy_inc, array_ty)`,
-routed from the dispatcher. Every read is of a stamped field:
+`aggregates::array_concat(cg, segments, strategy, copy_inc, atomicity, array_ty)`
+(`aggregates/array/concat.rs`), routed from `expr/dispatcher.rs`. Every read is of
+a stamped field:
 
 1. Pre-evaluate operands once, left to right — each `One` to an SSA value,
    each `Spread` to its user pointer plus its length (a header load, or the

@@ -12,7 +12,7 @@ Interval ::= Empty            (⊥ — no concrete value: unreachable / contradi
 ```
 
 `top()` = `[−∞, +∞]` (⊤, every integer). Endpoints are `i128`, wide
-enough to hold every `i64` (and narrower) Axle value with headroom, so
+enough to hold every `i64` and `u64` Axle value with headroom, so
 `i128::MIN` / `i128::MAX` are the `∓∞` sentinels no real value collides
 with. Every arithmetic transfer **saturates** to those sentinels rather
 than wrapping — an abstract bound that overflows i128 is simply
@@ -63,3 +63,11 @@ reader, which refuses ⊥ and crossed ranges (see [div-guard.md](div-guard.md)).
 - [div-guard.md](div-guard.md) — signed div/mod guard elision using divisor predicates
 - [bounds-dom.md](bounds-dom.md) — identical-guard elision using index fitness
 - [../value-range.md](../value-range.md) — parent index
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Relations between two variables, or to a runtime array length | Not expressible: an interval holds constants only | The difference-bound domain in [`../relational.md`](../relational.md) |
+| Bit-level facts (known bits, alignment) | Not modelled: `and_mask` bounds the result only for a non-negative constant mask, and a negative mask gives ⊤ | No known-bits lattice exists; a new kernel domain would be needed |
+| Float divisors | No float interval: `float_divisor` proves non-zero with its own flow walk | `hir_analyses/arithmetic/float_divisor/` |

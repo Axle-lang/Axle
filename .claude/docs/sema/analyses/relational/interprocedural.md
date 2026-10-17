@@ -167,7 +167,10 @@ fact together. Two tripwires verify **nothing**:
 - a counter that advances twice per append, which outruns the container;
 - a helper that never grows, which gives the loop no support.
 
-Both tripwires go red if the inductive step is skipped.
+Both tripwires are meant to go red if the inductive step is skipped.
+
+> **Unverified:** the red-on-skip property was not run; the test names and
+> their intent are what was checked.
 
 ## What the engine proves
 
@@ -202,8 +205,8 @@ The checks that remain on `dijkstra_heap` fall into three groups.
   the build.
 - **`adj[slot]` and `wgt[slot]`.** They need the CSR invariant
   `off[u] + cursor[u] < off[u+1]`, which is outside a difference-bound domain.
-- **`dist[node]`.** `node = packed % 1048576` indexes `dist`, a `Vec<i64>` of
-  length `N = 500000`. The modulus is wider than the vector, so proving
+- **`dist[node]`.** `node = packed % SHIFT` (`SHIFT = 1048576`) indexes `dist`,
+  an `i64[500000]` array (`N = 500000`) in `tests/bench/graphs/dijkstra_heap/dijkstra_heap.axle`. The modulus is wider than the vector, so proving
   `node < N` would mean tracking that every `packed` was built as
   `nd * 2^20 + v` with `v < N`, through a round trip in the heap. Eliding it
   would be an out-of-bounds access, not an optimisation. It is not soundly
@@ -212,16 +215,17 @@ The checks that remain on `dijkstra_heap` fall into three groups.
 A change that makes a check disappear without a proof is visible in the panic
 count for the program. The remaining checks are the guard for the proven ones.
 
-## Limits / Uncabled
-
-| Item | State | Where it would plug in |
-|---|---|---|
-| Whole-program data-invariant facts (the CSR `off` / `cursor` relation) | not built | a new analysis feeding the relational domain, see [limits.md](limits.md) |
-| Stdlib container checks elided at stdlib build time | **Unverified** | the stdlib build path, through the same entry facts |
-
 ## See also
 
 - [invariants.md](invariants.md) — class invariants and positivity tier
 - [dataflow.md](dataflow.md) — the per-function CFG and transfer
 - [limits.md](limits.md) — what this tier cannot prove
 - [../relational.md](../relational.md) — routing index
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Whole-program data-invariant facts (the CSR `off` / `cursor` relation) | not built | a new analysis feeding the relational domain, see [limits.md](limits.md) |
+| Stdlib container checks elided at stdlib build time | **Unverified** | the stdlib build path, through the same entry facts |
+| `dist[node]` where the modulus is wider than the array | Not soundly elidable with this tier: proving it needs the packing invariant through the heap | see the mask bullet in [limits.md](limits.md) |
+
