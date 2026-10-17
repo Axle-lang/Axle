@@ -53,7 +53,7 @@ publication: a peer carrier takes a task from the injector's mutex-guarded
 queue (`axle_runtime::injector`), an OS thread starts after its block is
 written, and a task filed in this thread's own table runs on this thread. Each
 orders the stores before it, and every launch door's `memory` summary is
-unbounded (`hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs`), so the compiler cannot sink a store
+unbounded (`runtime_attrs/catalogue.rs`), so the compiler cannot sink a store
 past the call either. A fence of codegen's own would order nothing the
 publication does not.
 

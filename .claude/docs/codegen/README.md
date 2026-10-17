@@ -35,7 +35,7 @@ Compiler::new(module_name: impl Into<String>) -> Self
 
 // Terminal emitters (compiler/emit.rs)
 .compile_hir_to_ir_str(&hir)               -> Result<String,   Vec<CodegenError>>  // LLVM IR text
-.compile_hir_to_ir_str_raw(&hir)           -> Result<String,   Vec<CodegenError>>  // LLVM IR text, without the post-link stage
+.compile_hir_to_ir_str_raw(&hir)           -> Result<String,   Vec<CodegenError>>  // LLVM IR text before the pass pipeline (unoptimised)
 .compile_hir_to_bitcode(&hir)              -> Result<Vec<u8>,  Vec<CodegenError>>  // LLVM bitcode bytes
 .compile_hir_to_bitcode_file(&hir, &path)  -> Result<(),       Vec<CodegenError>>  // bitcode → file
 .compile_hir_to_asm(&hir, &path)           -> Result<(),       Vec<CodegenError>>  // .s file

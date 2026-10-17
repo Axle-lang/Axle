@@ -4,7 +4,7 @@
 
 **Why.** The two platforms have different entry points, system libraries and startup code, and the linker must match the runtime's expectations on each. A Windows user should not need a separate `lld-link.exe` installed.
 
-**How.** `crates/3-codegen/axle_codegen/src/binary/linker/argv.rs` builds the complete argument list for both platforms, and each platform's path runs that list.
+**How.** `linker/argv.rs` builds the complete argument list for both platforms, and each platform's path runs that list.
 
 `crates/3-codegen/axle_codegen/src/binary/linker.rs` — turns the object files
 into an executable. The linker is selected by **target** (not host), so
@@ -13,7 +13,7 @@ cross-compiling to Windows links a PE image even from a Linux runner.
 The two platforms reach LLD differently, and the asymmetry is the point.
 
 A **Windows** image is linked **in this process**, through
-`axle_codegen_kernel::lld::link` (`crates/3-codegen/axle_codegen_kernel/src/lld.rs`): LLD is a library as well as an executable, and the
+`axle_codegen_kernel::lld::link` (`axle_codegen_kernel/src/lld.rs`): LLD is a library as well as an executable, and the
 argv this stage builds is already the complete `lld-link` command line, so a
 subprocess would add nothing. Linking it in is what lets a user compile with no
 `lld-link.exe` on their `PATH` — the linker ships inside the compiler and cannot
@@ -25,7 +25,7 @@ none of which Axle synthesises. LLD remains the linker underneath, through
 `-fuse-ld=lld`. On Linux the dependency is owned by the distribution anyway
 (`apt install lld`), so nothing is bought by removing it.
 
-The command line itself is built by `crates/3-codegen/axle_codegen/src/binary/linker/argv.rs`, as a `Vec<OsString>`, for
+The command line itself is built by `linker/argv.rs`, as a `Vec<OsString>`, for
 both platforms and by neither consumer — which is what lets the ordering
 invariants be asserted by a test that reads a vector rather than a process.
 
@@ -92,8 +92,8 @@ Command anatomy, in order:
    transitive deps: `kernel32`, `ntdll`, `user32`, `ws2_32`,
    `advapi32`, `userenv`, `ucrt`, `msvcrt`, `vcruntime`, `bcrypt`
    (the last for `BCryptGenRandom`, pulled in by `getrandom`). The
-   `ucrt`, `msvcrt` and `vcruntime` entries select the dynamic CRT that
-   item 3 refuses by name.
+   `ucrt`, `msvcrt` and `vcruntime` entries are the dynamic CRT import
+   libraries; item 3 refuses their static counterparts by name.
 7. User `/LIBPATH:<dir>` + `/DEFAULTLIB:<lib>.lib` (a name already
    ending in `.lib` passes verbatim)
 

@@ -19,8 +19,8 @@ before any bail; body emission (pass 3) is reached only when both
 declaration passes are clean.
 
 It is driven from `Compiler::compile_module` (`compiler/pipeline.rs`).
-After lowering, `Compiler::compile_module` hands the module to
-`prepare_user_module` (`compiler/pipeline.rs`), which works in this order:
+`Compiler::compile_module` lowers the HIR to a module. `prepare_user_module`
+(`compiler/pipeline.rs`) wraps it and works on the result in this order:
 
 1. pin the target triple and data layout;
 2. fold in the extra bitcode blobs (`with_extra_bitcode` — the CLI passes the
@@ -189,8 +189,8 @@ kernel never reads the HIR — deciding *what* to emit stays in
   | Region | Shape | Who takes it |
   |---|---|---|
   | `CondBranch` → `CondBranchElse` | the two-armed diamond: `open(ir, cond, CondBranchLabels)`, fill the `then` arm, `otherwise(ir, value)`, fill the `else` arm, then `seal(ir, ty, value, label)` for a value or `close(ir)` for none | `expr/control.rs`, `stmt/if_stmt.rs`, `alloc/{arena_alloc,arena_inline,transitions}.rs`, `concurrency/{await_op,thunk}.rs`, `ops/magic_div.rs` |
-  | `CondGuard` | the one-armed region — work on the true edge, nothing on the false one, and no empty `else` block to pay for | `alloc/{free,array_free}.rs`, `alloc/refcount/{inc,dec}.rs`, `expr/{control,logic}.rs`, `stmt/if_stmt.rs`, `loops/precheck.rs`, `mem/{field,prefetch,reclaim_slot}.rs`, `ops/{atomic,cmp/strings}.rs`, `concurrency/discard.rs` |
-  | `NullGuard` | a one-armed region whose condition is "this pointer is non-null" | `alloc/{free,array_free}.rs`, `alloc/refcount/`, `mem/{field,reclaim_slot}.rs` |
+  | `CondGuard` | the one-armed region — work on the true edge, nothing on the false one, and no empty `else` block to pay for | `alloc/refcount/dec.rs`, `expr/{control,logic}.rs`, `stmt/if_stmt.rs`, `loops/precheck.rs`, `mem/prefetch.rs`, `ops/cmp/strings.rs`, `concurrency/discard.rs` |
+  | `NullGuard` | a one-armed region whose condition is "this pointer is non-null" | `alloc/{free,array_free}.rs`, `alloc/refcount/{inc,dec}.rs`, `mem/{field,reclaim_slot}.rs`, `ops/atomic.rs`, `concurrency/discard.rs` |
   | `CountedLoop` | header / body / latch / exit around an induction variable, over a caller-supplied entry slot | `aggregates/array/{concat,fill}.rs`, `alloc/array_free.rs`, `concurrency/join_narrow.rs` |
   | `TagSwitch` | the n-way branch on a tag | `expr/trait_dispatch.rs` (the vtable dispatch), `stmt/drop_enum.rs` (the per-variant teardown) |
   | `FastPath` | a hot arm with one named fallback every guard routes to | `builtins/string_clone.rs` — three preconditions, one shared slow call |

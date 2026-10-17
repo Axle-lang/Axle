@@ -98,9 +98,8 @@ the dispatch's `__state == k` read), `ASYNC_FRAME_PARAM_NAME` (`"__frame"`).
 If mangling were hand-typed at each call site (`format!("{}::__ctor", class)`), a convention refactor (e.g. changing `__ctor` to `__init`) would require modifying dozens of sites with risk of omission.
 
 With `axle_hir::naming::ctor_of`, the change is local to one function. Today a
-`grep` for the literal `"::__ctor"` finds `naming.rs` and the test fixtures that
-spell a constructor name by hand, and the test fixtures are the only other hits;
-nothing runs that grep.
+`grep` for the literal `::__ctor` finds `naming.rs` and, beside it, doc comments
+and test fixtures that spell a constructor name; nothing runs that grep.
 
 ## Convention enforcement
 

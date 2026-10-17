@@ -41,7 +41,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 
 | Code | Condition | Status | Minted by |
 |---|---|---|---|
-| `E0001` | Type mismatch | live | `error/msg/types.rs`, `error/msg/arith.rs`, `error/msg/flow.rs`, `error/msg/internal.rs` and about a dozen other topic files |
+| `E0001` | Type mismatch | live | `error/msg/*.rs` (types, arith, flow, internal and other topic files) |
 | `E0002` | Undefined variable | live | `error/msg/name.rs`, `hir_builder/expr/leaves/identifier.rs` +1 |
 | `E0003` | Duplicate declaration; also a `fn` (top-level or nested) taking a prelude name, an intrinsic's (`getUnchecked` / `setUnchecked` / `narrowChecked`) or a SIMD constructor's (`f32x8`, …) | live | `error/msg/name.rs` |
 | `E0004` | Cannot assign to immutable / access violation | live | `error/msg/access.rs`, `error/msg/name.rs` |

@@ -62,7 +62,7 @@ stamps it and codegen reads the field:
 | **Non-null loads** | sema's `hir_analyses::abi::load_abi_attrs` → `HirLocal::load_nonnull` and `HirFieldExpr.load_attrs.nonnull` | `expr/leaves/locals.rs` (through `read::local::load_is_nonnull`) and field loads | `!nonnull` metadata attachment |
 | **Index signedness** | sema's `hir_analyses::arithmetic::index_signedness` → `HirIndexExpr.idx_signedness` | `mem::index` (`widen_index` in `mem/index/gep.rs`) | i32→i64 widening direction (zext vs sext) |
 | **Allocation tier** | sema's `alloc_routing` analysis → `HirAllocStrategy` variant | alloc arms | emits matching IR sequence without re-thresholding |
-| **Unwind cleanups** | sema's drop-insertion → `CallEffect`'s site `unwind_cleanups` | `exceptions::emit_polled_unwind_check` | re-lower stamped statements on no-enclosing-try edge |
+| **Unwind cleanups** | sema's drop-insertion → `CallEffect`'s site `unwind_cleanups` | `exceptions::emit_post_call_unwind_check` | re-lower stamped statements on no-enclosing-try edge |
 | **Bounds-check policy** | `hir_builder::bounds::check_index_access`, at lowering → `HirIndexExpr.check: BoundsCheckPolicy` | `mem::index` | elision proof or runtime guard |
 | **Length source** | `check_index_access` and `len_source` → `HirLenSource` | bounds guard + element count | where bounds guard reads buffer length |
 | **Array fill byte** | sema's `hir_passes::idioms::array_idioms` → `HirArrayFillStmt.fill_byte: FillByte` | `loops::idiom::lower_array_fill` | memset byte (const or runtime) |

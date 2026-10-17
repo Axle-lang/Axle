@@ -147,7 +147,7 @@ object's key.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| The E0770 hint names primitives, strings, array slots and handle classes but not value types, though the check refuses them | Diagnostic text gap | The hint of `synchronized_operand_not_a_reference` in `crates/2-sema/axle_sema/src/error/msg/async_rules.rs` |
+| The E0770 hint names primitives, strings, array slots and handle classes but not value types, though the check refuses them | Diagnostic text gap | The hint of `synchronized_operand_not_a_reference` in `error/msg/async_rules.rs` |
 | No sema pass produces `HirStmtKind::MutexDestroy`, so `axle_mutex_destroy` is never emitted at scope exit | Lowerer and runtime present, no producer | The scope-exit insertion in `memory/drop_insertion`, once a user `Mutex` type exists |
 | The `synchronized` operand is only proved confined when it is a bare local | Fields, indices and receivers always keep the monitor | A stamp for those operand shapes in `memory/monitor_exclusion.rs`, behind a proof that the object is not reachable from another context |
 | No user-facing `Mutex` type exists; the registry is reached only through `synchronized` | Not wired | The language's lock surface, once it lands; the `MutexDestroy` producer above follows it |

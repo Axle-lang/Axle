@@ -21,8 +21,8 @@ NeededFold::finish: sort created symbols back into blob rank
 
 A user compile folds the pre-built blobs it is given into its module. The CLI
 gives it two: `axle_stdlib::STDLIB_BITCODE` (`stdlib.bc`) and
-`axle_runtime::RUNTIME_BITCODE` (`runtime.bc`). A compile with no extra
-bitcode folds nothing. `Compiler::prepare_user_module` (`compiler/pipeline.rs`)
+`axle_runtime::RUNTIME_BITCODE` (`runtime.bc`). A compile given no extra
+bitcode folds no blob. `Compiler::prepare_user_module` (`compiler/pipeline.rs`)
 calls `fold_foreign_code` (`compiler/fold.rs`), which calls
 `link_extra_bitcodes`. The mechanism is the kernel's: `module::link_bitcodes_by_need`
 (`crates/3-codegen/axle_codegen_kernel/src/link_needed.rs`) over the C++ entry

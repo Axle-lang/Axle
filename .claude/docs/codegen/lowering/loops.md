@@ -100,9 +100,10 @@ Both the while/do-while builder (`mod.rs`) and the range lowering
 (`ctx/cleanup_chain.rs`), so `break` / `continue` and the two per-iteration
 arena marks resolve the same way in both paths.
 
-> **Unverified:** the claim that each entry is popped from `loop_stack` on the
-> error path as well, by capturing `lower_block`'s result before `?`, was not
-> confirmed against the callers.
+Each entry owes a matching `pop_loop` on the error path too: both callers capture
+`lower_block`'s result, pop, and only then apply `?` (`loops/emit.rs`,
+`loops/range/body.rs`). A frame left behind by a failed body is the next
+function unwinding against a loop that is not its own.
 
 ## For-of-range induction — `nsw` / `nuw` step
 

@@ -53,7 +53,8 @@ HirProgram (immutable, sema-stamped)
 ```
 
 The statement dispatcher is reached as `dispatch_stmt` from the rest of
-`hir_codegen`, and the expression dispatcher as `cg.lower_expr`. `stmt::dispatcher::lower_block` finishes by lowering the block's trailing
+`hir_codegen`, and the expression dispatcher as `cg.lower_expr`.
+`stmt::dispatcher::lower_block` finishes by lowering the block's trailing
 `result` for its side effects, so the value is dropped on the statement path.
 
 All facts the lowerers need are stamped on the HIR nodes by sema; no re-derivation

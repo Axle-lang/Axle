@@ -91,7 +91,7 @@ One thread-local log, opt-in, refusing to nest.
 
 ## Boundary
 
-The `axle_why` introspection tool (`crates/7-dev/axle_mcp/src/introspect/why.rs`) resolves `ir:<ssa-name>`, and it compiles at `-O0` by construction
+The `axle_why` introspection tool (`axle_mcp`, `introspect/why.rs`) resolves `ir:<ssa-name>`, and it compiles at `-O0` by construction
 (`compile_recording_attribution`). SSA names do not survive the LLVM pipeline,
 so a name read out of an `-O3` dump has no node to resolve to. The LLVM
 pipeline's own decisions are outside this record entirely — what is recorded is

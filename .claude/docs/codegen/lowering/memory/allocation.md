@@ -30,13 +30,13 @@ array site ──► HirAllocStrategy ──┬─ StackAlloca ─────�
                                   ├─ SharedAlloc ─────► axle_shared_alloc
                                   └─ StdlibFfiHandle ─► the class's native constructor
 
-object site ───► HIR variant ─────┬─ HeapAlloc ───────► malloc (+ header)
+object site ───► HIR variant ─────┬─ HeapAlloc ───────► malloc (`emit_struct_malloc`)
                                   ├─ StackAlloc ──────► entry-block slot
                                   ├─ ArenaAlloc ──────► inline bump
                                   ├─ SharedAlloc ─────► axle_shared_alloc
                                   └─ stdlib FFI class ► __axle_stdlib_<Class>_new
 
-all paths ──► zero-init (requires_zero_init) ──► construct_into ──► call_ctor
+non-FFI object paths ──► zero-init (requires_zero_init) ──► construct_into ──► call_ctor
 ```
 
 The symbol names come from `axle_common::abi::symbol` (`MALLOC`, `CALLOC`,
@@ -83,10 +83,11 @@ so the check reads the runtime slot instead. See
 
 Escape analysis can turn a `HeapAlloc` into a `StackAlloc` when the object does
 not escape (`hir_passes::memory::escape::promote_stack_allocations`,
-`escape/promoter.rs`). The promoter has one exclusion: a stdlib FFI-handle class
-(`is_stdlib_handle`) is never promoted. `HashMap`, `HashSet`, `ArrayList` and
-`StringBuilder` therefore stay on the `StdlibFfiHandle` path. The promotable
-classes are the user-defined ones.
+`escape/promoter.rs`). The promoter has one exclusion: a stdlib handle class
+(`is_stdlib_handle`, whose instance is a native registry index) is never
+promoted and stays on the `StdlibFfiHandle` path. Every other class, user-defined
+or pure-Axle stdlib (`HashMap`, `ArrayList`, …), is promoted when it does not
+escape.
 
 A promoted object goes through the same `construct_into` as a heap object:
 
@@ -115,4 +116,3 @@ direct `__dtor` call on the slot.
 | item | state | where it would plug in |
 |---|---|---|
 | Array stack fast path compares the byte count with `STACK_ALLOC_BYTES_MAX` in codegen | `try_stack_alloc_buffer` (`aggregates/array/alloc.rs`) checks the threshold itself, so codegen still derives the stack decision for literal buffers. The stamp (`StackAlloca`) is the fact that should decide alone. | sema's `alloc_routing` stamp; codegen then reads the strategy only |
-| Stack promotion of stdlib collections | excluded by design (`is_stdlib_handle` in the promoter); no stack path for FFI-handle classes | `hir_passes/memory/escape/promoter.rs` if a per-class rule is ever wanted |

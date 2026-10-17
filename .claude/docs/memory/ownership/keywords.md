@@ -78,9 +78,8 @@ class Counter {
 
 - Passing a borrow of a caller's local into `spawn` (`spawn f(&local)`) is
   rejected with **E0509**. The task can outlive the caller's frame.
-- A capturing lambda may not capture an owning value: **E0731**. The
-  environment would need an owner of its own, so the capture is refused
-  rather than moved.
+- A lambda cannot yet capture an owning or non-scalar value by value: **E0731**,
+  an unsupported-feature refusal. Only by-value scalars are captured today.
 - **E0280** was the counter-based check that predates the flow walker. It is
   retired and its slot is not reused. **E0501** covers the same family with
   branch awareness.

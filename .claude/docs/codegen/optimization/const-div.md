@@ -34,7 +34,7 @@ Three related lowerings that keep integer `/` `%` fast and UB-free:
 Both are called from `ops::arith::arith_int`, the shared integer-op
 lowerer (standalone `x / y` and compound `x /= y` both route through
 it). The array-bounds guard is the parallel case on the memory side —
-[`../lowering/memory/addressing.md`](../lowering/memory/addressing.md#bounds-guard), its bounds guard section.
+[`../lowering/memory/addressing.md`](../lowering/memory/addressing.md#bounds-guard).
 
 ## Why strength-reduce in codegen
 

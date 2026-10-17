@@ -149,7 +149,7 @@ program that writes cells and reads them straight back still agrees with itself
 and returns the expected answer — it has simply corrupted the pointer.
 
 The guard for it therefore has to cross access paths (write by index, read by
-deref), which is what `tests/samples/compile_pass/unsafe/ptr_index_read.axle` does; the
+deref), which is what `compile_pass/unsafe/ptr_index_read.axle` does; the
 IR-side form is "no `alloca` survives `mem2reg`", pinned by
 `crates/6-tools/axle_cli/tests/integration/ptr_index_ir.rs`.
 
@@ -313,11 +313,11 @@ into the generic last row hands back the address of a temporary holding a
 **copy** of the element — and nothing diagnoses it, because the only use for
 such a pointer is to give it to something that writes through it: the write
 lands in dead memory and the array keeps its old contents. `putStr` in
-`crates/5-stdlib/axle_stdlib/axle/core/bytes.axle` addresses a scratch buffer exactly this way, so the failure
+`core/bytes.axle` addresses a scratch buffer exactly this way, so the failure
 shows up as silently empty buffers rather than a crash.
 
-The guards are `tests/samples/compile_pass/unsafe/addr_of_index_is_the_element.axle` and
-`tests/samples/compile_pass/unsafe/addr_of_field_is_the_field.axle`, which cover both receiver kinds and both
+The guards are `compile_pass/unsafe/addr_of_index_is_the_element.axle` and
+`compile_pass/unsafe/addr_of_field_is_the_field.axle`, which cover both receiver kinds and both
 remaining place forms.
 
 ### Global address-of

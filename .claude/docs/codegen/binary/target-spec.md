@@ -14,7 +14,7 @@ downstream derives its choices from it.
 
 | Item | Location |
 |---|---|
-| `TargetSpec` struct and its methods | `crates/3-codegen/axle_codegen/src/target.rs` (struct at `target.rs:17`) |
+| `TargetSpec` struct and its methods | `crates/3-codegen/axle_codegen/src/target.rs` (struct at `target.rs:19`) |
 | `Arch` and `Platform` enums | `crates/0-base/axle_common/src/target.rs` |
 | Triple constants (`TARGET_TRIPLE_*`) and `triple_for` | `crates/0-base/axle_common/src/target.rs` |
 
