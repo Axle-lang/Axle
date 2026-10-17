@@ -19,28 +19,38 @@ before any bail; body emission (pass 3) is reached only when both
 declaration passes are clean.
 
 It is driven from `Compiler::compile_module` (`compiler/pipeline.rs`).
-After lowering, `prepare_user_module` pins the target triple + data
-layout, folds in the extra bitcode blobs (`with_extra_bitcode` — the
-CLI passes stdlib + runtime) by need
-([`bitcode-fold.md`](bitcode-fold.md)), prunes dead externals, and —
-when stdlib bitcode was merged — internalizes and runs a standalone
-`globaldce` at every level, so no dead stdlib body reaches the pass
-pipeline or object emit. It then stamps the stack probe on every definition
-for a target whose task stacks grow on a fault, and an unwind table on every
-definition of every target (`post_link::stamp_stack_probes` /
-`post_link::stamp_unwind_tables` — the finished module is the one stamping
-point, since the declaration plan carries neither and a synthesised thunk or a
-folded blob body never met it; `compile_hir_to_bitcode` calls the same passes;
-see [`../optimization/attrs-fn.md`](../optimization/attrs-fn.md)), and on Linux
-gives each definition its own section. After the `default<O…>` pipeline runs,
-`post_link::normalize_module_attrs` re-asserts two attribute invariants LLVM's
-inference can contradict — the entry point is not `cold`, and a body with no EH
-pad carries no personality (Axle's polling exception model emits no
-`invoke` / `landingpad`). It never strips `noreturn`: the attribute is a fact
-about the body, so a never-returning function keeps it. See
+After lowering, `Compiler::compile_module` hands the module to
+`prepare_user_module` (`compiler/pipeline.rs`), which works in this order:
+
+1. pin the target triple and data layout;
+2. fold in the extra bitcode blobs (`with_extra_bitcode` — the CLI passes the
+   stdlib and the runtime) by need ([`bitcode-fold.md`](bitcode-fold.md));
+3. prune dead externals;
+4. when stdlib bitcode was merged, internalize and run a standalone `globaldce`
+   at every level, so no dead stdlib body reaches the pass pipeline or object
+   emit;
+5. stamp the stack probe (`post_link::stamp_stack_probes`) on every definition
+   for a target whose task stacks grow on a fault, and an unwind table
+   (`post_link::stamp_unwind_tables`) on every definition of every target.
+
+The finished module is the one stamping point: the declaration plan carries
+neither attribute, and a synthesised thunk or a folded blob body never meets
+it. `compile_hir_to_bitcode` calls the same passes. See
+[`../optimization/attrs-fn.md`](../optimization/attrs-fn.md).
+
+On Linux each definition then gets its own section.
+
+After the `default<O…>` pipeline runs, `post_link::normalize_module_attrs`
+re-asserts two invariants LLVM's inference can contradict:
+
+- the entry point is not `cold`;
+- a body with no EH pad carries no personality, because Axle's polling
+  exception model emits no `invoke` / `landingpad`.
+
+It never strips `noreturn`: the attribute is a fact about the body, so a
+never-returning function keeps it. See
 [`../optimization/attrs-fn.md`](../optimization/attrs-fn.md#invariants-re-asserted-on-the-finished-module).
-See [`../optimization/overview.md`](../optimization/overview.md) for the
-per-level pass pipeline.
+The per-level pass pipeline is in [`../optimization/overview.md`](../optimization/overview.md).
 
 Every emission path ends in `module.verify()` (`verify_module`, mapped
 to a typed `module_verify_failed`). `prepare_user_module` verifies the
@@ -112,13 +122,11 @@ whose tagged classes derive the same runtime tag.
   (`main`), which stay external so the linker can see them
 - LLVM attributes derived from sema analyses (purity, may_throw, termination → `memory()`, `nounwind`, `mustprogress`, …)
 
-After this pass, `TypeIndices::compute(hir)` populates the derived
-type/ctor/base-chain indices, then `mcg.freeze()` locks `mcg.functions`:
-no new user fn can be declared after the freeze.
-
-> **Unverified:** that pass 2 populates the class tables (`constructors`,
-> `class_bases`, `class_by_name`) for `new`, `super(...)` and `self` lowering;
-> the declaration code was read, the table writes were not located.
+Pass 2 does not fill the class tables. Once both declaration passes are clean,
+`TypeIndices::compute(hir)` (`crates/0-base/axle_hir/src/query/indices.rs`)
+builds `constructors`, `class_bases` and `class_by_name` for `new`,
+`super(...)` and `self` lowering, and only then does `mcg.freeze()` lock
+`mcg.functions`: no new user fn can be declared after the freeze.
 
 ## Pass 3 — emit bodies
 
@@ -139,9 +147,6 @@ template bodies, which sema stamps with `is_template_body`
 A source `defer` is not a step of the chain: `hir_passes::drop_insertion` has
 already written its body into the HIR ahead of the exit, interleaved with the
 scope's releases.
-
-> **Unverified:** the `EmitState` allocation at the start of each body (step 1 of
-> the older text); the function was not traced to the `EmitState` constructor.
 
 ## The L0 IR kernel — `cg.ir()`
 
@@ -184,18 +189,12 @@ kernel never reads the HIR — deciding *what* to emit stays in
   | Region | Shape | Who takes it |
   |---|---|---|
   | `CondBranch` → `CondBranchElse` | the two-armed diamond: `open(ir, cond, CondBranchLabels)`, fill the `then` arm, `otherwise(ir, value)`, fill the `else` arm, then `seal(ir, ty, value, label)` for a value or `close(ir)` for none | `expr/control.rs`, `stmt/if_stmt.rs`, `alloc/{arena_alloc,arena_inline,transitions}.rs`, `concurrency/{await_op,thunk}.rs`, `ops/magic_div.rs` |
-  | `CondGuard` | the one-armed region — work on the true edge, nothing on the false one, and no empty `else` block to pay for | `alloc/refcount/`, `expr/{control,logic}.rs`, `stmt/if_stmt.rs`, `mem/prefetch.rs`, `ops/cmp/strings.rs`, `concurrency/join_resume.rs` |
+  | `CondGuard` | the one-armed region — work on the true edge, nothing on the false one, and no empty `else` block to pay for | `alloc/{free,array_free}.rs`, `alloc/refcount/{inc,dec}.rs`, `expr/{control,logic}.rs`, `stmt/if_stmt.rs`, `loops/precheck.rs`, `mem/{field,prefetch,reclaim_slot}.rs`, `ops/{atomic,cmp/strings}.rs`, `concurrency/discard.rs` |
   | `NullGuard` | a one-armed region whose condition is "this pointer is non-null" | `alloc/{free,array_free}.rs`, `alloc/refcount/`, `mem/{field,reclaim_slot}.rs` |
   | `CountedLoop` | header / body / latch / exit around an induction variable, over a caller-supplied entry slot | `aggregates/array/{concat,fill}.rs`, `alloc/array_free.rs`, `concurrency/join_narrow.rs` |
   | `TagSwitch` | the n-way branch on a tag | `expr/trait_dispatch.rs` (the vtable dispatch), `stmt/drop_enum.rs` (the per-variant teardown) |
   | `FastPath` | a hot arm with one named fallback every guard routes to | `builtins/string_clone.rs` — three preconditions, one shared slow call |
   | `SynthFn` | a function the compiler invents, with a region to open inside it | `concurrency/thunk.rs` (the spawn thunk), `concurrency/join_resume.rs` (the join state machine), `expr/fn_value.rs` (a closure's code pointer), `alloc/arena_ops.rs` (the arena-handoff operations); each opens under `emit_under_fresh_state` |
-
-  > **Unverified:** the "Who takes it" column was traced for `CondBranch`
-  > (`expr/control.rs`, `stmt/if_stmt.rs`), `NullGuard` (`alloc/array_free.rs`,
-  > `alloc/free.rs`, `mem/reclaim_slot.rs`) and `TagSwitch`
-  > (`expr/trait_dispatch.rs`, `stmt/drop_enum.rs`). The other callers listed
-  > for `CondGuard`, `CountedLoop`, `FastPath` and `SynthFn` were not located.
 
   Every one of them ends at the kernel's internal 2-way φ seal, which decides
   on **which arms reached the merge** and covers all four live/dead shapes
@@ -229,8 +228,8 @@ kernel never reads the HIR — deciding *what* to emit stays in
   bounds fact is missing, not one that spells its GEP differently.
   The header accessor `header_slot` (`builder/gep.rs`) is the byte-granular
   step over an object's header. `mem::ObjectHeaders` sits above it.
-  > **Unverified:** that `header_slot` rides a `byte_gep` primitive; no such
-  > function was located under that name.
+  `header_slot` steps back from the payload with `byte_addr`, the byte-granular
+  primitive that carries the same in-allocation obligation as `byte_gep`.
 - **Slots**: `slot_in_entry` (over `alloca_in_entry`) is the kernel's entry-block
   door for an alloca, and codegen reaches it through the one canonical wrapper
   `ProgramCodegen::entry_slot` (`alloc/stack.rs`) — every stack slot lands in the entry block, where

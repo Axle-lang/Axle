@@ -1,6 +1,6 @@
 # `RuntimeCall` builder
 
-**What.** `hir_codegen/runtime/call_builder.rs::RuntimeCall`, the single fluent entry point for emitting a call into the runtime.
+**What.** `runtime/call_builder.rs::RuntimeCall`, the single fluent entry point for emitting a call into the runtime.
 
 **Why.** Every runtime call needs the same four steps (declare, look up, build the call, unwrap the result). One builder means the declaration, the signature check and the void/value handling are written once.
 
@@ -189,7 +189,7 @@ about the *machine* rather than about the program: the size of the host's
 last-level data-carrying cache, or `i64::MAX` when it could not be established.
 It is implemented in `axle_runtime::host::llc` (an override, `cpuid`, the OS's
 own report, then the sentinel) and reached from
-`hir_codegen/mem/prefetch.rs` through `axle_common::abi::host_symbol::LLC_BYTES`.
+`mem/prefetch.rs` through `axle_common::abi::host_symbol::LLC_BYTES`.
 
 It lives in `abi::host_symbol` rather than `abi::symbol` because it is a
 different kind of name — not the lowering detail of a language construct, but an

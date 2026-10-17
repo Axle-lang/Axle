@@ -168,29 +168,40 @@ with those same constants.
 - `continue`: jump to its `continue_block` — the header, or the dedicated update block when the loop has one
 - `return`: the full function-exit chain below
 
-Both `break` and `continue` first emit everything registered *inside*
-the loop body — cleanups, owned-`AxleString` frees and `finally` bodies —
-above the depth snapshots the `LoopContext` took at loop entry
-(`cleanup_depth` / `ffi_string_depth` / `finally_depth`), so nothing
-leaks past the branch out. A source `defer` is not among them: its body
-is already in the HIR ahead of this edge, emitted there by
-`hir_passes::drop_insertion`. When sema stamped
-`HirLoopMeta::arena_per_iteration`, each break / continue / body
-fall-through edge also leaves the per-iteration arena scope through
-`ProgramCodegen::emit_arena_scope_exit` against the
-`LoopContext.arena_mark` snapshot, rewinding the arena to its
-per-iteration mark (see [`loops.md`](loops.md)).
+Both `break` and `continue` first emit everything the loop body registered,
+in `stmt/break_continue.rs` (`unwind_to_loop_edge`):
+
+1. `finally` bodies above the loop's `finally_depth` snapshot; a `finally`
+   that exits abruptly seals the block and ends the transfer there;
+2. owned FFI-string frees (`ffi_string_depth`), then the `synchronized`
+   cleanups (`cleanup_depth`);
+3. caught-exception objects of handlers the loop is nested in
+   (`caught_exception_depth`);
+4. the per-iteration arena scope exit, `emit_arena_scope_exit`, which runs the
+   teardowns and then rewinds to the `LoopContext.arena_mark` snapshot. It
+   fires only when sema stamped `HirLoopMeta::arena_per_iteration` (see
+   [`loops.md`](loops.md)).
+
+The snapshots are taken once, in `push_loop_context`, so only what the loop
+body itself registered is released. A source `defer` is not among these
+steps: its body is already in the HIR ahead of this edge, emitted there by
+`hir_passes::drop_insertion`.
 
 `return` runs the single `ProgramCodegen::emit_function_exit` chain
-(`exit/clean.rs`; see [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)),
-in this order — the `finally` step guarded by the
-`current_block_is_terminated` probe, so a `finally` that itself returns
-or throws supersedes the rest:
-1. Run every active `finally` body (`emit_finallies_above_depth(0)`)
-2. Cleanup chain — `synchronized` unlocks (`emit_pending_cleanups`)
-3. Free owned FFI-string locals (`emit_owned_ffi_string_frees`)
-4. Per-function arena rewind (`emit_arena_rewind_if_used`)
-5. Close alloca lifetimes, then the terminator (`ret value` / `ret void` / `unreachable`)
+(`exit/clean.rs`; see [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)).
+It first runs every active `finally` body (`emit_finallies_above_depth(0)`),
+guarded by `current_block_is_terminated`, so a `finally` that itself returns
+or throws supersedes the rest. Then `cleanup::steps::emit` runs the one
+ordered list shared with the throw path:
+
+1. `synchronized` unlocks (`emit_pending_cleanups`)
+2. owned FFI-string frees (`emit_owned_ffi_string_frees`)
+3. caught-exception objects of the handlers being left (floor `0`)
+4. per-function arena rewind (`emit_arena_rewind_if_used`)
+
+After the list come the profiler exit hook (empty outside profiling builds),
+the alloca lifetime ends, and the terminator (`ret value` / `ret void`, or
+`__axle_exit(code)` in `main`).
 
 **A source `defer` is not a step in this chain, and cannot be.** A
 deferred body must run *interleaved* with the scope's own releases —
@@ -223,8 +234,9 @@ pushed them (`lower_synchronized` for cleanups).
   emission, and the function-exit chain bail rather than append an
   instruction past the block's terminator.
 - `exit/clean.rs` — the canonical function-exit chain (`emit_function_exit`):
-  active `finally` bodies → `synchronized` unlocks → owned-FFI-string
-  frees → arena rewind → alloca-lifetime close → terminator. For `main` the
+  active `finally` bodies → the shared `cleanup::steps` list (`synchronized`
+  unlocks → owned-FFI-string frees → caught-exception objects → arena rewind)
+  → profiler exit hook → alloca-lifetime close → terminator. For `main` the
   terminator is `__axle_exit(code)` (bypassing the C-runtime exit sequence), not a `ret`.
 
 Routing every clean-exit site through the one `emit_function_exit` funnel is

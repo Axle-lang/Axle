@@ -91,7 +91,7 @@ emit+link
 │   ├── machine       build_machine — skipped on the machine-sharing path
 │   ├── verify        Module::verify at the shared choke point
 │   └── backend       emit::verify_and_write's write half
-└── link              the linker subprocess
+└── link              the link step: a subprocess on Unix, in-process LLD on Windows
 ```
 
 `verify` and `backend` are the two halves the kernel's door reports back
@@ -167,7 +167,7 @@ opt, reloc)` (SSOT, CONV-005/007). The relocation choice lives in one place:
 
 For reloc↔flag coherence, `axle_codegen_kernel::target::pin_reloc_flags`
 stamps the `PIC Level` / `PIE Level` module flags (value `2`) for a PIC build
-and nothing for a static one; the stamp is idempotent across the 2-3 pins one
+and nothing for a static one; the stamp is idempotent across the repeated pins one
 compile performs, because a module flag is write-once and a second write is
 what `verify()` rejects.
 

@@ -9,7 +9,7 @@ routes each HIR variant to a focused lowerer in a sibling module.
 
 ## `stmt::dispatcher` — statement routing
 
-`hir_codegen/stmt/dispatcher.rs` — matches on `HirStmtKind` in `lower(cg, stmt)`.
+`stmt/dispatcher.rs` — matches on `HirStmtKind` in `lower(cg, stmt)`.
 
 Two entry points:
 
@@ -67,14 +67,14 @@ Free/FreeArray/drop statements route into `alloc/{free,array_free}.rs`; loops an
 throw/try-catch live in dedicated top-level dirs (`loops/`, `exceptions/`), reached
 through the flat re-exports in `stmt/mod.rs`.
 
-Multi-statement peepholes (e.g. `srem` → `abs`) live in sema's `hir_passes::abs_idiom`:
+Multi-statement peepholes (e.g. `srem` → `abs`) live in sema's `hir_passes::numeric::abs_idiom`:
 they emit a single `Call(Builtin(abs), …)` HIR that codegen lowers through the standard
 builtin path, so this dispatcher stays a strict one-statement-in / one-shape-out
 transcriber.
 
 ## `expr::dispatcher` — expression routing
 
-`hir_codegen/expr/dispatcher.rs` — matches on `HirExprKind` in `lower(cg, expr)`.
+`expr/dispatcher.rs` — matches on `HirExprKind` in `lower(cg, expr)`.
 
 Routing by family:
 
@@ -104,7 +104,7 @@ Routing by family:
 | Field | `Field` `SafeField` | `mem::{field,safe_field}` |
 | Index | `Index(i)` | `mem::index` |
 | Struct init | `StructInit(s)` | `mem::struct_init` |
-| Allocation | `HeapAlloc` `StackAlloc` `ArenaAlloc` `SharedAlloc` | `allocation::{heap_alloc,stack_alloc,arena_alloc,shared_alloc}` (the `alloc/` folder, re-exported as `allocation`) |
+| Allocation | `HeapAlloc` `StackAlloc` `ArenaAlloc` `SharedAlloc` | `allocation::{heap_alloc,stack_alloc,arena_alloc,shared_alloc}` (`alloc/heap.rs`, re-exported as `allocation`) |
 | Array alloc | `MallocArray(m)` | `mem::malloc_array` |
 | Refcount | `RefcountInc` `RefcountDec` | `refcount::{refcount_inc,refcount_dec}` (`alloc/refcount/`) |
 | Ownership transitions | `ShareOwned` `TryUnwrapShared` `Downgrade` `UpgradeWeak` `WeakDec` | `transitions::emit_*` |
@@ -115,7 +115,7 @@ Routing by family:
 | RTTI | `TypeCheck(t)` | `rtti::type_check`; the tag address comes from `rtti_tag::tag_slot_ptr` for a class receiver and `rtti_tag::header_tag_ptr` for a trait receiver |
 | Match | `Match(m)` | `match_expr::match_expr` |
 | Match-type | `MatchType(_)` | `internal_err` (sema-resolved, residual unreachable) |
-| Lambda | `Lambda(_)` | `internal_err` in the dispatcher (E0700 is refused by sema first) |
+| Lambda | `Lambda(_)` | `stubs::lambda`, an `internal_err` (E0700 is refused by sema first) |
 | Layout query | `LayoutQuery(q)` | `layout_query::lower` |
 | Prefetch | `Prefetch(place)` | `mem::prefetch::lower` |
 | Error | `Error` | `internal_err` |
@@ -391,6 +391,6 @@ and a receiver that did not lower to a pointer.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `HirCallTarget::Import` | Refused with `Unsupported` at the call site: an import is resolved at link time and has no body here | `expr/calls.rs` (`lower_call`, the `Import` arm) |
-| `HirExprKind::Lambda` and `AsyncBlock` | Internal-error stubs; sema refuses both with E0700 and E0701 | the sema check `hir_checks/unsupported_features.rs`, which would have to lower them |
+| `HirExprKind::Lambda` and `AsyncBlock` | Internal-error stubs; sema refuses both with E0700 and E0701 | the sema check `unsupported_features.rs`, which would have to lower them |
 | `CastKind::Downcast` | Refused with `Unsupported` (no RTTI tag check) | `expr/casts.rs` and `expr/rtti.rs` |
 | `HirStmtKind::Defer` and `NestedItem::Type` | Internal-error stubs; sema's `drop_insertion` and the E0705 check own them | `stmt/dispatcher.rs` arms |

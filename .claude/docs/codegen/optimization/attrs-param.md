@@ -185,9 +185,14 @@ inspects HIR shape:
 | `noalias` | `HirFunction.returns_fresh_alloc` — every return path (and the body tail) provably yields a freshly-minted `new T()` owned object. Exempt from the `may_throw` gate | `returns_fresh_alloc` read by `return_attrs::plan` (its sema writer is the freshness proof shared with `drop_insertion`) |
 | `dereferenceable(N)` | the `nonnull` predicate holds **and** `pointee::layout_of` resolves the pointee to a user class — the same derivation the parameter slots use | `pointee::layout_of` over the kernel layout oracle |
 
-> **Unverified:** the exact sema pass that writes `returns_fresh_alloc` was not
-> located by search; the freshness proof is documented as shared with
-> `drop_insertion`.
+`returns_fresh_alloc` has one write door, `HirFunction::set_returns_fresh_alloc`
+(`axle_hir/src/program/model/function.rs`). Three sites conclude it:
+
+- `hir_passes::memory::drop_insertion` (`driver.rs`), from the return paths.
+  This is the freshness proof it shares with the drop logic.
+- `hir_passes::concurrency::async_lowering`, when it replaces the declared
+  return.
+- `hir_builder::stdlib_class::free_function`, from a stdlib export's stamp.
 
 `dereferenceable` on the return rests on the same filter as the parameter
 slots: `weak<T>` is excluded in both positions, because its payload may
@@ -243,15 +248,19 @@ nothing, so the malloc-style contract still holds on the unwind edge.
 
 The checked-polling exception model has no landingpad. A `may_throw` function's
 unwind edge terminates with `ret undef` for a frame without a failure slot
-(`hir_codegen::exceptions::unwind::emit_unwind_terminator`; a tagged frame
-returns its failure tag instead), and the caller re-checks
-`axle_has_exception()` rather than consulting the returned value.
+(`exceptions/unwind.rs`, `emit_unwind_terminator`). A tagged frame returns its
+failure tag instead. The caller re-checks `axle_has_exception()` rather than
+consulting the returned value.
 
 Stamping `noundef` on such a function's return slot would be a contract its
-own body breaks. Reaching that `ret undef` is then UB by LLVM's rules, and at
-`-O1` and above the optimiser may delete everything control-dependent on it,
-including the caller's catch dispatch (a throwing constructor then faults). So
-both `nonnull` and `noundef` are withheld whenever `may_throw` is true,
+own body breaks:
+
+1. Reaching that `ret undef` is UB by LLVM's rules.
+2. At `-O1` and above the optimiser may delete everything control-dependent
+   on it, including the caller's catch dispatch.
+3. A throwing constructor would then fault.
+
+So both `nonnull` and `noundef` are withheld whenever `may_throw` is true,
 regardless of the return type.
 
 ## Why attach

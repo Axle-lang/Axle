@@ -41,13 +41,15 @@ Where the slot lives is codegen's rule, not the region's: the caller allocates
 it through `cg.entry_slot` so a walk inside a user loop does not re-allocate a
 stack slot per iteration, and the region zeroes it on entry.
 
-**The header's compare carries a `Signedness`, and it is a decision.** Every
-walk over a buffer the compiler itself sized reads its count `Unsigned` — an
-element count is never negative. `alloc/array_free.rs`'s element walk is the
-exception and says so: its length comes out of the **heap header** rather than
-a register the compiler filled, so a signed compare leaves the loop on a
-corrupted header where an unsigned one would read the same bits as a huge count
-and walk off the end freeing whatever follows.
+**The header's compare carries a `Signedness`, and it is a decision.** A walk
+over a buffer the compiler itself sized reads its count `Unsigned`: an element
+count is never negative. The range form does so when sema stamped
+`RangeSignedness::BothNonNeg` (`range/plan.rs`). `alloc/array_free.rs`'s
+element walk is the exception and says so in its own comment: its length comes
+out of the **heap header** rather than a register the compiler filled, so a
+signed compare ends the walk at once on a corrupted header, where an unsigned
+one would read the same bits as a huge count and walk off the end freeing
+whatever follows.
 
 ## Hoisted bounds prechecks — `precheck.rs`
 
@@ -94,12 +96,13 @@ evaluated inside it. The obligations are
 There is no `lowering.rs` file — `HirLoopBuilder` lives in `mod.rs`.
 Both the while/do-while builder (`mod.rs`) and the range lowering
 (`range/mod.rs`) register their loop targets through the shared
-`cg.push_loop_context(continue_target, exit_bb, arena_mark, arena_finalizer_mark)`,
-so `break` / `continue` and the two per-iteration arena marks resolve the same
-way in both paths. Each entry owes a matching `loop_stack.pop()` **on the error
-path too** — the callers capture `lower_block`'s result, pop, then `?` — because
-a frame left behind by a failed body is the next function unwinding against a
-loop that is not its own.
+`cg.push_loop_context(continue_target, exit_bb, arena_mark, arena_finalizer_mark)`
+(`ctx/cleanup_chain.rs`), so `break` / `continue` and the two per-iteration
+arena marks resolve the same way in both paths.
+
+> **Unverified:** the claim that each entry is popped from `loop_stack` on the
+> error path as well, by capturing `lower_block`'s result before `?`, was not
+> confirmed against the callers.
 
 ## For-of-range induction — `nsw` / `nuw` step
 

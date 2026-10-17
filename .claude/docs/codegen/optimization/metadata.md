@@ -485,14 +485,16 @@ what lets the AXPY `a*x + y` shape contract to a single `fma`. `@float(fast)`
 and `@float(strict)` select the other two. `@float(contract)` states the default.
 The mode is read through the annotation engine.
 
-> **Unverified:** that two `@float` annotations naming different modes are an
-> E0001 conflict with the first one standing was not located by search.
+Two `@float` annotations on one declaration that name different values are an
+E0001 conflict (`SemanticError::conflicting_axis_annotation`,
+`hir_builder/annotation/report.rs`). Sema refuses the program, so codegen never
+sees two modes.
 
 `apply_to_float` stamps `flags_for(mode)` on the instruction backing a float
 value, and does nothing when the value is not an instruction (a constant).
-
-> **Unverified:** whether an empty bundle (`Strict`) is a no-op inside
-> `fp::stamp_fast_math` was not located. `apply_to_float` passes it through.
+`Strict` yields an empty bundle, and `fp::stamp_fast_math` returns before
+touching the instruction when the bundle is empty
+(`axle_codegen_kernel/src/builder/fp_flags.rs`).
 
 `@float(fast)` is a user-reachable relaxation, which is what makes `nnan` and
 `ninf` a correctness concern for anything that classifies floats. Under those

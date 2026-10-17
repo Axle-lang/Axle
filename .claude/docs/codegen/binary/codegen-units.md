@@ -29,7 +29,7 @@ build and the LLVM pass pipeline, not only the backend.
 
 Each worker builds, optimises and writes its own module and hands back only
 what it measured: no LLVM value crosses a thread boundary, and the object goes
-out through `binary::write_module`, the same door — and therefore the same
+out through `binary/object/machine.rs::write_module`, the same door — and therefore the same
 `Module::verify` — every other emit path takes
 ([`object-emit.md`](object-emit.md)). A worker that fails or unwinds is
 reported by index and the link never runs, so a build one object short cannot
@@ -49,20 +49,21 @@ Round-robin is unusable: a real program concentrates its cost in a few
 functions, and an assignment that ignores size can put the two heaviest in one
 unit and leave the wall clock where it was.
 
-Each function is charged its expanded size (`inline_decision::expanded_size`,
-read from the `inline_expansion` table; see
-[`tail-call-inline.md`](../../sema/analyses/tail-call-inline.md)) — the
-statement count its body reaches once every `alwaysinline` callee has been
+Each function is charged its expanded size, `HirFunction::expanded_size`. Sema
+stamps it in `hir_analyses::dispatch::inline_decision`, from the same size
+table that `inline_expansion` builds (see
+[`tail-call-inline.md`](../../sema/analyses/tail-call-inline.md)). It is the
+statement count the body reaches once every `alwaysinline` callee has been
 folded into it, which is the size the backend works on. A body's own count is
 not that number and is not a usable proxy: a function that reads as a few dozen
 statements arrives as tens of thousands of IR lines once the Axle-side folding
 has happened.
 
 Placement is longest-processing-time-first: heaviest function into the lightest
-unit so far. The sort key is `(weight descending, index ascending)` and ties
-between equally-loaded units go to the lowest unit index, so the same program
-at the same unit count always yields the same partition, the same objects,
-and the same binary. The derived count follows the machine's parallelism, so
+unit so far. `units::plan` sorts the bodies by `(weight descending, index
+ascending)`, and `lightest_unit` answers the earliest unit on a tie. The
+same program at the same unit count therefore yields the same partition, the
+same objects, and the same binary. The derived count follows the machine's parallelism, so
 across machines that is one program per thread count; `--incremental` folds
 the parallelism into its key for the same reason, and `--codegen-units N` pins
 it.
@@ -75,8 +76,8 @@ that is internal to its module — in a whole-program build every one the
 `internal_linkage_default` knob makes internal, in a split build only the
 replicated bodies. An owned body is called across object files through a
 declaration and keeps the C convention on both sides
-(`optimization/attrs/call_conv.rs` is the one predicate both the definition
-and the call site read).
+(`hir_codegen/optimization/attrs/call_conv.rs` is the one predicate both the
+definition and the call site read).
 
 **`Always` bodies are replicated, not partitioned.** A callee has to be a
 *definition* in the module that calls it — a `declare` cannot be inlined — and an
@@ -90,9 +91,6 @@ backend sees them. Without this a split build silently emits out-of-line calls
 where a whole-program build inlines, which no exit-code guard would notice. An
 `extern "C"` export and the entry point are excluded: the binary owes the outside
 world exactly one of each.
-
-> **Unverified:** the longest-processing-time sort key and its lowest-index
-> tie-break, described under point 1, were not located by search in `units.rs`.
 
 ### 2. Only live bodies are partitioned
 

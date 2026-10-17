@@ -59,8 +59,9 @@ diagnostic; a full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` /
 ```
 
 A full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` /
-`AXLE_REACTOR`) is a deliberate mix and always stands the set rule down for
-that archive, even when the others were found together as a set.
+`AXLE_REACTOR`) is a deliberate mix. When any one of them is set, the set rule
+is skipped for all four archives, and each archive is then resolved on its own
+by the per-archive search, even the archives that no override names.
 
 Env var names and the stems come from `axle_common::abi::libraries`
 (`STDLIB_STEM` / `RUNTIME_STEM` / `TLS_STEM` / `REACTOR_STEM` /

@@ -19,13 +19,14 @@ declare the kept names (keep set, incl. main)
 NeededFold::finish: sort created symbols back into blob rank
 ```
 
-Every user compile folds two pre-built blobs into its module:
-`axle_stdlib::STDLIB_BITCODE` (`stdlib.bc`) and `axle_runtime::RUNTIME_BITCODE`
-(`runtime.bc`). `Compiler::prepare_user_module` (`compiler/pipeline.rs`) calls
-`fold_foreign_code` (`compiler/fold.rs`), which calls `link_extra_bitcodes`.
-The mechanism is the kernel's: `module::link_bitcodes_by_need`
-(`axle_codegen_kernel/src/link_needed.rs`) over the C++ entry points of
-`axle_codegen_kernel/link_shim.cpp`.
+A user compile folds the pre-built blobs it is given into its module. The CLI
+gives it two: `axle_stdlib::STDLIB_BITCODE` (`stdlib.bc`) and
+`axle_runtime::RUNTIME_BITCODE` (`runtime.bc`). A compile with no extra
+bitcode folds nothing. `Compiler::prepare_user_module` (`compiler/pipeline.rs`)
+calls `fold_foreign_code` (`compiler/fold.rs`), which calls
+`link_extra_bitcodes`. The mechanism is the kernel's: `module::link_bitcodes_by_need`
+(`crates/3-codegen/axle_codegen_kernel/src/link_needed.rs`) over the C++ entry
+points of `crates/3-codegen/axle_codegen_kernel/link_shim.cpp`.
 
 ## What a fold must leave
 
@@ -43,7 +44,7 @@ object file lays code and data out in.
 A library blob is almost entirely unreached by any one program, so a whole fold
 parses and copies nearly everything only for `globaldce` to delete it — a fixed
 cost on every build, and on every codegen unit of a split build
-([`../binary/codegen-units.md`](../binary/codegen-units.md) §4).
+([`../binary/codegen-units.md`](../binary/codegen-units.md), "The stdlib merge is paid per unit").
 
 ## The fold by need
 
@@ -77,7 +78,7 @@ creates a subset, in the order the chase from the program reaches it;
 `NeededFold::finish` sorts what the fold created back into rank order.
 
 `finish` runs after the native leaves are folded
-([`../optimization/overview.md`](../optimization/overview.md) §"Inlining native
+([`../optimization/overview.md`](../optimization/overview.md), section "Inlining native
 runtime hot leaves"), because a whole fold would have created, from the blob,
 declarations a leaf then merely reuses:
 

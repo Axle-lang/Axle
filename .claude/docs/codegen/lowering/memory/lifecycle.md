@@ -284,7 +284,7 @@ Some(own_ptr) None
 ```
 
 The decrement takes its `RefcountAtomicity` from the payload class's
-thread-locality stamp (`hir_analyses::thread_locality`), read at this node-less
+thread-locality stamp (`hir_analyses::memory::thread_locality`), read at this node-less
 site the same way the stamped nodes read theirs, so a
 thread-local class takes the plain `load`/`sub`/`store` and **skips** the
 last-drop `Acquire` fence, while an escaping class keeps the atomic shape —

@@ -151,8 +151,9 @@ failing site loads `(payload, class id)` from it into SSA *before* any `finally`
 or cleanup runs, which is what lets a later failure caught inside that code
 overwrite the record without losing the first.
 
-The record is also why a `throw` costs no runtime call: `emit_failure_exit`
-writes the pair and returns the tag. The one throw that still goes through the
+In a tagged frame the record also makes a `throw` cost no runtime call:
+`emit_failure_exit` writes the pair and returns the tag, where any other frame
+re-arms the runtime slot with `__axle_throw`. The one throw that still goes through the
 runtime is a stdlib exception (`axle_native_throw` resolves the class by name),
 whose slot is emptied into the record at once.
 
@@ -302,7 +303,8 @@ The first is the
 **bare edge**: nothing at all runs between the branch and the
 terminator — no try-scope, no active `finally`, no call-site unwind
 cleanup for this site, and an empty `ctx::cleanup::steps` (no
-`synchronized` unlock, no owned-FFI-string, no arena mark).
+`synchronized` unlock, no owned-FFI-string, no caught-exception object, no
+arena mark).
 `is_bare_unwind_edge` tests exactly
 those four plus one about the failure itself — it must already sit where this
 frame's caller looks (the slot for a frame the caller polls, the record for a

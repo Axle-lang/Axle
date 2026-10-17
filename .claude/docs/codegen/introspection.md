@@ -91,7 +91,7 @@ One thread-local log, opt-in, refusing to nest.
 
 ## Boundary
 
-The `axle_why` introspection tool (`axle_mcp`, `introspect/why.rs`) resolves `ir:<ssa-name>`, and it compiles at `-O0` by construction
+The `axle_why` introspection tool (`crates/7-dev/axle_mcp/src/introspect/why.rs`) resolves `ir:<ssa-name>`, and it compiles at `-O0` by construction
 (`compile_recording_attribution`). SSA names do not survive the LLVM pipeline,
 so a name read out of an `-O3` dump has no node to resolve to. The LLVM
 pipeline's own decisions are outside this record entirely — what is recorded is
@@ -101,5 +101,5 @@ what *Axle* decided.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Values emitted by a statement lowerer outside any expression (its own alloca, branch or store plumbing) | Not filed: `note` is called only from the expression dispatcher | `hir_codegen/stmt/dispatcher.rs`, calling `attribution::note` with the statement's node |
+| Values emitted by a statement lowerer outside any expression (its own alloca, branch or store plumbing) | Not filed: `note` is called only from the expression dispatcher | `stmt/dispatcher.rs`, calling `attribution::note` with the statement's node |
 | `why ir:` at `-O1` and above | Not supported: SSA names do not survive the optimiser | Lowering attribution at the optimised pipeline in `axle_codegen` |

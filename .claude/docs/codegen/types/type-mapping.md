@@ -6,7 +6,7 @@
 
 **How.** `HirTypeMapper::map` matches each variant once. The sections below cover the representations that need more than one line: strings, enums, tags, field order and inline children.
 
-`hir_codegen/types/table.rs::HirTypeMapper` — the only place that turns `HirType` into the kernel's `types::Repr<'ctx>`. The mapper is built over `ctx.types()`, the type family of the context the program is emitted into, so a width it names is the width every lowerer names.
+`types/table.rs::HirTypeMapper` — the only place that turns `HirType` into the kernel's `types::Repr<'ctx>`. The mapper is built over `ctx.types()`, the type family of the context the program is emitted into, so a width it names is the width every lowerer names.
 
 ## Mapping
 
@@ -100,7 +100,7 @@ fat-pointer string is not viable). Two production sites:
   slot that expects a `string`, whose `value - 8` would then read garbage.
 - **Runtime-produced** strings (concatenation, `int`/`float`/`bool`/`char`
   → string conversions, native returns, exception messages) are heap
-  allocated by `alloc_string_uninit` in `axle_runtime`'s `ffi/marshal/mod.rs`,
+  allocated by `alloc_string_uninit` in `ffi/marshal/mod.rs`,
   the one owner of the `[ i64 len | bytes | NUL ]` layout. The block comes from
   the thread-local string-buffer recycler (`string_cache::axle_string_pool_alloc`),
   and its size class is `STRING_ALLOC_OVERHEAD_BYTES` beyond the payload.
@@ -170,7 +170,7 @@ classes, so the build stops instead of an `is` answering true for the wrong clas
 
 A polymorphic class carries a hidden `__type_id` header at slot 0; a throwable
 one carries it trailing, and a class sema proved monomorphic
-(`ClassFacts::rtti` is `Tagless`) carries none. `hir_codegen/types/rtti_tag.rs` owns the slot's
+(`ClassFacts::rtti` is `Tagless`) carries none. `types/rtti_tag.rs` owns the slot's
 placement, its **width** and its value, so the allocation that stamps it and
 every reader (`x is T`, trait dispatch) cannot drift. Its write sites are
 `alloc::heap::stamp_type_id` and `concurrency::thunk`; its read sites are
@@ -311,7 +311,7 @@ handle class is `i64` and a trait is a pointer, whatever is registered for them.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A `T \| null` over a resource-owning value type is refused by E0001, because the drop path has no release gated on the present flag | Refused, not represented | A present-flag-gated release form in `hir_passes/memory/drop_insertion`, then the refusal in `hir_checks/types/nullable_repr.rs` lifted |
+| A `T \| null` over a resource-owning value type is refused by E0001, because the drop path has no release gated on the present flag | Refused, not represented | A present-flag-gated release form in `memory/drop_insertion`, then the refusal in `types/nullable_repr.rs` lifted |
 | The `rtti_tag_width` gate does not read the width of the slot in the emitted class body, only the stamps, loads, switches and compares | Out of scope by the gate's own design | A struct-body check in `crates/3-codegen/axle_codegen/tests/rtti_tag_width.rs` once LLVM's named class bodies are read back |
 | The collision refusal in `decl_types::declare_all` is exercised on a synthetic pair; no real program reaches it | Covered by a unit test on `first_tag_collision` only | A corpus sample whose two class names derive one FNV-1a tag, if a pair is found |
 | The `STRING_HEADER_SIZE` doc in `axle_common/src/limits.rs` still describes the header's block as a libc allocation | Stale comment outside this page | The doc of `STRING_HEADER_SIZE` in `crates/0-base/axle_common/src/limits.rs` |

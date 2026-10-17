@@ -117,8 +117,8 @@ the invariant that makes the third safe is a `freeze`.
 | Pass | What it does | What it writes |
 |---|---|---|
 | 1 — `decl_types::declare_all` | registers every user struct / class in the LLVM context in topological order | the type declarations |
-| 2 — `functions::declare` | gives each `HirFunction` a signature, a linkage and its LLVM attributes | the function table, the class tables |
-| — `freeze` | `TypeIndices::compute` then `mcg.freeze()` | locks `mcg.functions` |
+| 2 — `functions::declare` | gives each `HirFunction` a signature, a linkage and its LLVM attributes | the function table |
+| — `freeze` | `TypeIndices::compute` then `mcg.freeze()` | the class tables (`constructors`, `class_bases`, `class_by_name`), then locks `mcg.functions` |
 | 3 — `functions::emit_body` | emits each body through the exhaustive dispatchers | the IR |
 
 **Errors accumulate.** Passes 1 and 2 both run to completion before either

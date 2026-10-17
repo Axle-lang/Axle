@@ -139,17 +139,17 @@ fact is read straight off the sema-stamped HIR:
   `hir_analyses::arithmetic::index_signedness`); read off the index node, never
   mirrored onto the local or into `EmitState`.
 - static buffer count → `HirLocal::static_buf_count`
-  (stamped at lowering by sema's `stmt::var_decl`). Read for the *GEP shape*
+  (stamped at lowering by sema's `hir_builder::stmt::var_decl`). Read for the *GEP shape*
   decision — the typed `[N x T] [0, i]` instead of the flat `T [i]`.
 - bounds-guard length source → the per-node `len_source` on
   `HirIndexExpr` / `HirLValue::Index` / `HirArrayLen` / `HirBoundsPrecheck`
-  (written at lowering, completed by `hir_analyses::len_source` from the
+  (written at lowering, completed by `hir_analyses::length::len_source` from the
   declaring local's `static_buf_count`). Codegen matches the enum for the
   guard's bound and never re-inspects `receiver.ty` to pick a length; the
   receiver type is still read, separately, to choose the GEP's addressing
   shape — a different question.
 - storage class → `HirLocal::slot_class`
-  (stamped by sema's `hir_passes::slot_class`).
+  (stamped by sema's `hir_passes::memory::slot_class`).
 - FFI-string ownership → `HirLocal::owns_ffi_string`
   (stamped by `hir_analyses::memory::ffi_string_ownership`).
 
@@ -189,7 +189,7 @@ as a fault.
   *inside* the body before branching out; `arena_mark` carries the
   per-iteration arena rewind point when sema stamped
   `arena_per_iteration`. Both edges run that sequence through the single
-  `stmt/break_continue.rs` `unwind_to_loop_edge(cg, LoopEdge)` helper —
+  `unwind_to_loop_edge(cg, LoopEdge)` helper in `stmt/break_continue.rs` —
   the order is observable (finallies → owned-string frees →
   `synchronized` unlock → caught-exception frees → arena rewind, then the
   branch), so it is stated once rather than written out per edge. A source `defer` sits

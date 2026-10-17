@@ -49,40 +49,49 @@ cold_functions, abi::never_returns
 | `"probe-stack"="inline-asm"` | every **defined** function, on a target whose task stacks grow on a fault — stamped on the finished module, not by the plan | `TargetSpec::probes_its_own_stack` — a target fact, not a sema one |
 | `uwtable` | every **defined** function, on every target — stamped on the finished module, not by the plan | a policy fact of the back end (a walkable stack); no sema input |
 
-> **Unverified:** the codegen site that withholds `mustprogress` from a function
-> that writes no memory was not located by search. The rule is stated by the
-> sema termination module and by the IR-text guard
-> `axle_cli/tests/integration/trap_survives_readonly_ir.rs`.
+`mustprogress` is withheld in the termination step of `functions/declare.rs`:
+it is set only when `termination.must_progress` holds **and** the function
+writes memory (`!info.memory_effect.writes_nothing()`). The IR-text guard
+`axle_cli/tests/integration/trap_survives_readonly_ir.rs` pins the outcome.
 
-**`probe-stack` and `uwtable` are stamped on the finished module, never at
-declaration.**
-A task's stack is a reservation whose next page down is a guard; on unix the
-runtime's fault handler grows it one fault at a time, and a frame larger than a
+## `probe-stack` and `uwtable` on the finished module
+
+Both attributes are stamped on the finished module, never at declaration.
+The declaration plan does not carry them.
+
+### `probe-stack`
+
+A task's stack is a reservation whose next page down is a guard. On unix the
+runtime's fault handler grows it one fault at a time. A frame larger than a
 page that moves the stack pointer past the guard in one step writes into
-whatever is mapped below — another task's stack — with no fault at all. The
-probe walks the frame down a page at a time, so the first touch below the
-committed top is the guard's. Windows needs nothing: its targets call
-`__chkstk` for every frame larger than a page, the same walk. The declaration
-plan does not carry the attribute: a task's first frame is a synthesised thunk
-and the stdlib bodies folded in were compiled for the host, so neither goes
-through it, and a second stamping point would only be a second answer to keep
-in step. `post_link::stamp_stack_probes` is the one stamping point: it stamps
-every definition of the module for the effective target — in
-`prepare_user_module` after the fold, the prune and `globaldce` and before the
-pass pipeline, and in `compile_hir_to_bitcode` (the `--emit bitcode` artefact
-and the stdlib blob), which never reaches `prepare_user_module`. A function
-that skipped the probe is exactly the one whose frame steps over a guard
-unfaulted. A declaration stays bare, and a function that already carries the
-attribute is left as it is.
+whatever is mapped below, another task's stack, with no fault at all.
 
-**`uwtable` rides the same finished-module point**
-(`post_link::stamp_unwind_tables`), but on **every** target: the table is what
-lets a stack walk step through an Axle frame — a crash dump naming the calls
-that led there, and a C++ exception unwinding across an `extern "C"` boundary
-into Axle code. It is unconditional where the probe is target-gated, and
-idempotent (a definition already carrying it is left alone) for the same
-reason: the synthesised thunks and folded blob bodies never met the
-declaration plan.
+The probe walks the frame down a page at a time, so the first touch below the
+committed top is the guard's. Windows needs nothing: its targets call
+`__chkstk` for every frame larger than a page, the same walk.
+
+Why not at declaration: a task's first frame is a synthesised thunk, and the
+folded stdlib bodies were compiled for the host. Neither goes through the plan.
+
+- `post_link::stamp_stack_probes` is the one stamping point.
+- It stamps every definition for the effective target, with the value
+  `inline-asm` (`LL_PROBE_STACK_INLINE_ASM`).
+- In `prepare_user_module` it runs after the fold, the prune and `globaldce`,
+  before the pass pipeline.
+- In `compile_hir_to_bitcode` it runs for the `--emit bitcode` artefact and
+  the stdlib blob, which never reach `prepare_user_module`.
+- A declaration stays bare, and a function that already carries the attribute
+  is left as it is.
+
+### `uwtable`
+
+`post_link::stamp_unwind_tables` stamps every definition of every target, as
+clang and Rust do. The table lets a stack walk step through an Axle frame: a
+crash dump naming the calls that led there, and a C++ exception unwinding
+across an `extern "C"` boundary into Axle code.
+
+It is idempotent, for the same reason as the probe: synthesised thunks and
+folded blob bodies never met the declaration plan.
 
 ### The `memory(...)` attribute
 

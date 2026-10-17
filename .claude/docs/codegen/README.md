@@ -29,10 +29,13 @@ Compiler::new(module_name: impl Into<String>) -> Self
     .with_target_cpu_attrs(cpu, features)  -> Self   // explicit `--target-cpu`/`--target-features` override
     .with_native_tuning(on: bool)          -> Self   // `--target-cpu native`: tune for the host CPU (host target only)
     .with_codegen_units(units: Option<usize>) -> Self // pin how many object files the binary path emits
+    .with_alloc_stats(on: bool)            -> Self   // diagnostic: count allocations, report at exit
+    .with_profile(on: bool)                -> Self   // diagnostic: entry/exit hooks and per-path allocation charge
     .opt_level(&self)                      -> OptLevel  // accessor
 
 // Terminal emitters (compiler/emit.rs)
 .compile_hir_to_ir_str(&hir)               -> Result<String,   Vec<CodegenError>>  // LLVM IR text
+.compile_hir_to_ir_str_raw(&hir)           -> Result<String,   Vec<CodegenError>>  // LLVM IR text, without the post-link stage
 .compile_hir_to_bitcode(&hir)              -> Result<Vec<u8>,  Vec<CodegenError>>  // LLVM bitcode bytes
 .compile_hir_to_bitcode_file(&hir, &path)  -> Result<(),       Vec<CodegenError>>  // bitcode → file
 .compile_hir_to_asm(&hir, &path)           -> Result<(),       Vec<CodegenError>>  // .s file
@@ -45,22 +48,26 @@ Compiler::new(module_name: impl Into<String>) -> Self
 The kernel's `IrError` converts into them through one `From` impl — LLVM's
 own refusal keeps the `LlvmError` mapping, a shape the kernel refused to
 assemble becomes an `Internal` — so call sites use `?` without naming either.
-Production bitcode merging goes through `with_extra_bitcode`: the CLI
-folds `STDLIB_BITCODE` + `RUNTIME_BITCODE` in, and
-`compiler/pipeline.rs::prepare_user_module` folds what the user module
-reaches of every blob into it, by need and in blob order
-([`pipeline/bitcode-fold.md`](pipeline/bitcode-fold.md)), then prunes
-dead externals, before the pass pipeline runs.
-`bitcode_link.rs` holds `link_with_stdlib` (a test-only single-blob
-path) and `merge_bitcodes` (the stdlib build's merge of its per-module
-blobs). Separately,
-`with_native_ir_leaves` (fed `axle_runtime::RUNTIME_NATIVE_IR`) registers
-native (Rust) hot leaves that are *also* defined in the linked staticlib —
-`prepare_user_module` folds them as `available_externally` (gated to
-`-O ≥ 2` on a host target) so the optimizer inlines them instead of
-calling across the `libaxle_runtime.a` boundary; see
-[`optimization/overview.md`](optimization/overview.md) §"Inlining native
-runtime hot leaves".
+### Foreign code folded into the user module
+
+Production bitcode merging goes through `with_extra_bitcode`:
+
+- the CLI passes `STDLIB_BITCODE` and `RUNTIME_BITCODE`;
+- `compiler/pipeline.rs::prepare_user_module` folds into the user module what
+  it reaches of each blob, by need and in blob order
+  ([`pipeline/bitcode-fold.md`](pipeline/bitcode-fold.md));
+- dead externals are then pruned, before the pass pipeline runs.
+
+`bitcode_link.rs` holds `link_with_stdlib` (a test-only single-blob path) and
+`merge_bitcodes` (the stdlib build's merge of its per-module blobs).
+
+Native hot leaves take a second route. `with_native_ir_leaves` (fed
+`axle_runtime::RUNTIME_NATIVE_IR`) registers Rust leaves that are also defined
+in the linked staticlib. `prepare_user_module` folds them as
+`available_externally`, gated to `-O ≥ 2` on a host target, so the optimizer
+inlines them instead of calling across the `libaxle_runtime.a` boundary. See
+[`optimization/overview.md`](optimization/overview.md), section "Inlining
+native runtime hot leaves".
 
 ## Layer
 
@@ -123,7 +130,7 @@ a bounds-checked table lookup decides nothing.
 4. **All LLVM labels from `labels.rs`.**
 5. **All runtime symbols from `axle_common::abi`.**
 6. **All runtime declarations through `declare_runtime` / `declare_shaped_fn`** — which refuse each other's symbols — usually by way of `RuntimeCall`; `llvm.*` intrinsics through the kernel's `module::get_or_declare_fn`.
-7. **All allocations dispatch on the sema-stamped `HirAllocStrategy`** — codegen emits the matching sequence, never re-derives the tier from size/threshold.
+7. **All allocations dispatch on a sema stamp** — array buffers on the sema-stamped `HirAllocStrategy`, object construction on the HIR variant (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc`). Codegen emits the matching sequence and never re-derives the tier from size or threshold. The one known exception is listed in [`lowering/memory/allocation.md`](lowering/memory/allocation.md#limits--uncabled).
 8. **Per-loop metadata attached at the latch branch**, never elsewhere.
 9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_kernel::ir::FnBuilder`. The raw `cg.mcg.builder` is reached only through that accessor (`ctx/llvm_helpers.rs`); a lowerer that names it directly is a finding of `axle_internal_lint`'s `raw-builder-in-codegen`.
 10. **All value & type downcasts through `downcast::expect_*` / `expect_*_type`** — LLVM's panicking `into_*_value()` / `into_*_type()` are banned in production (`axle_internal_lint`'s `panicking-downcast`).
@@ -135,7 +142,6 @@ a bounds-checked table lookup decides nothing.
 
 - **Zero-offset GEPs are elided.** A struct-field access at field 0 reuses the receiver's pointer and emits no `getelementptr` (`hir_codegen/mem/index/field_gep.rs`, `cached_struct_field_gep`; pinned by `field_access_zero_index_skips_gep` in `mem/tests.rs`).
 - **Zero-field structs skip their zero-initialising store.** `ProgramCodegen::emit_memset_zero` (`alloc/stack.rs`) returns before emitting anything when the struct has no fields.
-  > **Unverified:** whether a zero-length array fill emits a memset call or nothing. The fill path (`aggregates/array/fill.rs`) was not traced to a test pinning either outcome.
 - **Diamond with identical arms skips the phi.** `Diamond::seal` (`axle_codegen_kernel/src/diamond.rs`) returns the shared SSA value when both live arms yield the same one and emits no φ (`diamond_both_live_identical_value_skips_the_phi`).
 - **Function-signature lowering** — `read::function::effective_return_type` (in `read/function.rs`) returns a borrowed `&HirType` read off the stamped field, so no clone is paid for the lookup; `HirTypeMapper::function_type` (`hir_codegen/types/table.rs`) takes the parameters as a slice, `&[&HirType]`.
 - **`BlockCaches`** maps are created with 64 buckets each (`CACHE_PRESIZE_BUCKETS`, `Default for BlockCaches`, `ctx/cache/block_cache_state.rs`), so the codegen hot path does not rehash while it fills.
@@ -152,5 +158,5 @@ a bounds-checked table lookup decides nothing.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Zero-length array fill emits a memset call or nothing | Unverified | `hir_codegen/aggregates/array/fill.rs` (`emit_memset_fill`) and a sample or IR test pinning the outcome |
-| `compile_hir_to_binary` linking on Unix | Spawns a `cc` driver that runs `ld.lld`; only the Windows link is in-process | `binary/linker.rs` and `axle_codegen_kernel::machine::lld_link` |
+| Zero-length constant array fill | `emit_memset_fill` has no early return for a zero count, so a constant zero fill still emits `@llvm.memset.inline` with length 0. No IR test was located that pins it. | `hir_codegen/aggregates/array/fill.rs` (`emit_memset_fill`) and an IR test in `aggregates/array/` |
+| `compile_hir_to_binary` linking on Unix in-process | Unix links through a `cc` driver (`cc`, then `gcc`, then `clang`) that runs `ld.lld`; only the Windows link runs in this process | `binary/linker.rs` and `axle_codegen_kernel::machine::lld_link` |

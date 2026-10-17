@@ -53,8 +53,8 @@ argument already carries the enum's layout (`aggregates::scoped_path`), and a
 in a `NullableWrap` cast.
 
 **The receiver is argument 0, carried in the call's own argument list.** A
-method call is built with `self` in slot 0 (`Box::method#0(local#0)`), so the
-method path and the free-function path lower the same list the same way. Two
+method call puts `self` in slot 0 of the HIR list, so the method path and the
+free-function path lower the same list the same way. Two
 sites thread a receiver separately and use `lower_args_prepended` instead: a
 constructor invocation, whose slot 0 is the freshly allocated pointer
 (`alloc/heap.rs`), and the `super(...)` chain (`expr/super_call.rs`), whose
@@ -66,18 +66,20 @@ slot 0 is the current instance.
 |---|---|
 | `CallEffect::preserves_caller_locals` | when false, the local load cache is cleared before the call |
 | `CallEffect::arg_range(i)` | the interval proved for argument `i`, announced as an `llvm.assume` bound |
-| `CallEffect::tail_position` | `TailPosition::Tail` marks the direct site `tail`, unless the callee is tagged (its failure record points into this frame) |
+| `CallEffect::tail_position` | `TailPosition::Tail` marks the direct site `tail`, unless the callee is tagged (`fail == FailShape::None` in `lower_llvm_call`): its failure record points into this frame |
 | `CallEffect::unwind_cleanups()` | what the post-call unwind check runs |
 | callee `may_throw` | when sema proved the callee cannot throw, the post-call poll is skipped |
 | callee `atomic_lowering` | a stdlib atomic-cell method emits the hardware atomic on the cell its handle names instead of a call into the shim — read in both the `Function` and the `Method` arm |
 | callee `intrinsic` | a libm binding stamped `intrinsic` emits `@llvm.<op>.f64` instead of a call into libm — read off the callee, never off its symbol name |
 
-`announce_arg_range` withholds the `assume` in three cases, all of which would
-turn a proved bound into a stronger false claim: sema proved the bound but
-stamped it inert (`to_announce()` is `None`), the interval is not a
-`Interval::Range`, the value is not an integer, or `lo < 0` — a negative `lo`
-casts to a huge unsigned constant, which makes the `assume` false and silently
-deletes every reachable path below it.
+The withhold decision is made by `ProvenRange::to_announce` on the call node,
+in `axle_hir` (`verdict/range.rs`), not by the call site. It returns `None` for
+a bound sema stamped inert, and it withholds a negative floor: a `lo < 0`
+casts to a huge unsigned constant, which would make the `assume` false and
+silently delete every reachable path below it. `announce_arg_range` only adds
+two checks of its own: the value must be an integer, and the bounds must fit
+the argument's signedness (`FnBuilder::assume_int_in_range`, which surfaces a
+mismatch as an internal error rather than dropping the bound).
 
 ## Indirect calls
 
@@ -160,5 +162,5 @@ promoted is not a call at all, it is a `HirExprKind::StackAlloc`.
 | item | state | where it would plug in |
 |---|---|---|
 | indirect call sites never carry the `tail` qualifier | not wired: `lower_indirect_call` does not read `tail_position` | `expr/calls.rs`, beside the direct `mark_tail_call` |
-| `tail` is a permission, not `musttail` | only sibling calls with identical signatures are reliably eliminated | a verified ABI-match pass before the `musttail` marker |
+| `musttail` is never emitted | the direct site gets the `tail` permission only; `musttail` waits for a pass that can verify the ABI match (`expr/calls.rs`, the comment above `mark_tail_call`) | an ABI-match check before the marker |
 | `HirCallTarget::Import` | reaches codegen as an `unsupported` error | link-time symbol resolution, not yet built |

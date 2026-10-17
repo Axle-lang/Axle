@@ -53,7 +53,7 @@ symbol they want is decided at emission — `alloc/{tier_resolver,array_free,
 transitions,heap}.rs` and `alloc/refcount/dec.rs`. The allocation tier picks
 `free` against `__axle_runtime_huge_free`; a program with no `Weak<T>` picks
 `axle_shared_dealloc` against `axle_shared_free` (`free_role` in
-`refcount/dec.rs`). A site naming one fixed primitive uses its `symbol::*`
+`alloc/refcount/dec.rs`). A site naming one fixed primitive uses its `symbol::*`
 constant directly. An unknown key is an `internal_err`, catching a typo before
 it becomes a link-time failure. See [`runtime-calls.md`](runtime-calls.md).
 
@@ -124,8 +124,8 @@ see [`../../overview/crate-layout.md`](../../overview/crate-layout.md)).
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `ArrayIndexGet` / `ArrayIndexSet` are bound and rebindable by the build's `[internal]` entries, with no codegen reader | Unread by codegen | A `resolve_internal` call at the index lowering under `hir_codegen/mem/index/` |
-| `StringifyAndConcat` is bound to the same symbol as `StringConcat` | Unread by codegen | The stringify path in `hir_codegen/expr/strings.rs` |
+| `ArrayIndexGet` / `ArrayIndexSet` are bound and rebindable by the build's `[internal]` entries, with no codegen reader | Unread by codegen | A `resolve_internal` call at the index lowering under `mem/index/` |
+| `StringifyAndConcat` is bound to the same symbol as `StringConcat` | Unread by codegen | The stringify path in `expr/strings.rs` |
 | `RangeExclusive` / `RangeInclusive` are bound to the collections symbols | Unread by codegen | The range lowering that would emit the call |
 | Runtime-primitive roles (`Throw` to `RefcountDec`) are bound but emitted through `runtime_symbol` keys or `symbol::*` constants | A build cannot rebind these sites today | A `resolve_internal` call at each emitting site, if a build should be able to override them |
-| Three or more concatenation parts (`axle_string_concat_n`) bypass the resolver | A build cannot rebind the variadic concatenation | The variadic branch in `hir_codegen/expr/strings.rs`, through a role if one is added |
+| Three or more concatenation parts (`axle_string_concat_n`) bypass the resolver | A build cannot rebind the variadic concatenation | The variadic branch in `expr/strings.rs`, through a role if one is added |
