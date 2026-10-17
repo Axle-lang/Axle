@@ -37,8 +37,10 @@ Module paths in the tables below are relative to
 Every row here is `PassTier::Lower`: it runs ahead of the verifiers, so its
 effect cannot depend on the optimisation level. On the compile path a row is
 mandatory by position, whatever its toggle says. The one exception is the LSP
-preset, which never codegens and switches off the `peephole` toggle (it also
-gates `abs_idiom` and `array_idioms`), `factory_inline` and `ctor_inline`.
+preset (`for_lsp` in `hir_passes/pipeline.rs`), which keeps user expressions
+intact for the span index and switches off `inline_trivial`, `ctor_inline`,
+`factory_inline`, `dce`, `peephole` and `strength_reduce`, among others (the
+list is in [`../pipeline/config.md`](../pipeline/config.md)).
 
 | Order | Pass | Module | Role |
 |---|---|---|---|

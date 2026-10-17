@@ -104,7 +104,7 @@ The edges that carry meaning:
 
   > **Unverified:** the clause list above was not re-checked one by one against
   > `loops/loop_bounds_hoist/`; the module's `//!` soundness section is the
-  > authority. The `while` coverage claim is also unconfirmed.
+  > authority.
 
   The pass runs over the bodies `HirFunction::is_source_body` admits. A generic
   template is carried as its class's `generic_body`, and the loop-node precheck

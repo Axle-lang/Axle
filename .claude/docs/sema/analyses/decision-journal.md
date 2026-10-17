@@ -56,14 +56,11 @@ pub enum Outcome {
 
 `Blocker` is the added vocabulary and the point of the whole module: the mirror
 of `Reason`. Its variants name the missing premise, for example
-`IndexNotProvenNonNegative`, `LengthUnknownAtSite`, `DivisorNotLiteral` and
-`BodyTooLarge`. Each answers `what_would_unblock()` (`decision/repair.rs`) with
-the premise a reader could supply. An answer that only restates the question
-sends them back to the pass's source, which is the trip the journal exists to
-save.
-
-> **Unverified:** the four variant names above are illustrative; the complete
-> `Blocker` enum was not read.
+`IndexNotProvenNonNegative`, `NoRecognisedLengthAccessor`, `DivisorNotLiteral`
+and `BodyTooLarge`. Each answers `what_would_unblock()` (`decision/repair.rs`)
+with the premise a reader could supply. An answer that only restates the
+question sends them back to the pass's source, which is the trip the journal
+exists to save.
 
 **A verdict names its node.** A per-site verdict filed with `node: None` cannot
 be reached by `axle_why fn:<name>`, which is the query a reader actually types.
@@ -223,8 +220,8 @@ a lowering phase.
 The leaves that the orchestrator drives directly (`synth-destructors`,
 `prim-bound-dispatch`, `upsert-idiom`, `returns-owned-string`,
 `container-acquire`, `materialize-temps`) go through `pass::watch::run_step`,
-which takes the label once and uses it for both the timing and the verdict. A phase that *contains* an
-observed schedule stays out: reporting the container as well would file "changed
+which takes the label once and uses it for both the timing and the verdict.
+A phase that *contains* an observed schedule stays out: reporting the container as well would file "changed
 something" over the sub-pass that actually did.
 
 ## Cost

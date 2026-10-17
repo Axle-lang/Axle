@@ -103,7 +103,7 @@ by nothing but `check_pass_is_scheduled.sh`, which rejects an eleventh.
 | 7 | `upsert_idiom::run` | 1 | hand | ✅ |
 | 8 | `container_acquire::run` | 1 | hand | ✅ |
 | 9 | `materialize_temps::run` | 1 | hand | ✅ |
-| 10 | blocking checks + interleaved transforms | 26 | `Pipeline` (`checks_schedule`) | ✅ per row |
+| 10 | blocking checks + interleaved transforms | 27 | `Pipeline` (`checks_schedule`) | ✅ per row |
 | 11 | `ffi_string_ownership::compute` | 1 | hand | ❌ |
 | 12 | `ffi_string_ownership::compute_array_elems` | 1 | hand | ❌ |
 | 13 | `async_lowering::run` (only when `inline_trivial` is on; off on the LSP path) | 1 | hand | ❌ |
@@ -114,11 +114,10 @@ by nothing but `check_pass_is_scheduled.sh`, which rejects an eleventh.
 Stages 11–13 and 16 do not appear in `axle build --verbose`. They hold seven
 steps with no timing row: three in stages 11–13 and four in stage 16.
 
-### Stage 10 — blocking checks (26 rows)
+### Stage 10 — blocking checks (27 rows)
 
-The table holds **27 rows**; the count in the heading above is kept only so
-the heading's anchor stays put. 21 diagnostic-only checks (`main_present`
-among them, gated) and 6 HIR-rewriting transforms, interleaved:
+21 diagnostic-only checks (`main_present` among them, gated) and 6
+HIR-rewriting transforms, interleaved:
 
 ```
 ownership · ⟂own_arg_temps · ⟂param_rc_convention · ⟂local_nullability

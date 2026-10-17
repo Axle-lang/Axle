@@ -97,8 +97,9 @@ a small gather loop keeps `llvm.loop.unroll.count`, and a large-body loop has no
 
 Stamps `meta.arena_per_iteration` on a loop whose body allocates into the arena
 without leaking a reference past the iteration boundary. Codegen then takes the mark inline,
-from the arena's thread-local globals (it emits no call to `axle_arena_mark`), and
-rewinds with `axle_arena_reset_to_mark(mark)` at every exit of the body, so the peak arena
+from the arena's thread-local globals (it emits no call to `axle_arena_mark`), and rewinds at
+every exit of the body: a bare cursor rewind on the common path, with a call to
+`axle_arena_reset_to_mark` only when the scope spilled into a new chunk. The peak arena
 footprint stays bounded by one iteration. See
 [`../../../memory/tiers/arena.md`](../../../memory/tiers/arena.md).
 

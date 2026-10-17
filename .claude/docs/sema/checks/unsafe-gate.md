@@ -49,9 +49,9 @@ reserved call names — `getUnchecked(arr, i)` / `setUnchecked(arr, i, v)`
 — the Axle counterpart of Rust's `slice::get_unchecked`. Reserved at both
 ends: the call is intercepted by name ahead of every user function, and
 pass 1 (`preregister_ids`, through `passes::register_refusals`) refuses a user
-`fn` under either name with E0003 (`reserved_intrinsic_name`), top-level or
-nested, the way a prelude name is refused, since such a declaration could never
-be reached. One owner for the list —
+`fn` under either name with E0003 (`reserved_intrinsic_name`), the way a prelude
+name is refused, since such a declaration could never be reached. The refusal
+is made on top-level declarations; a nested `fn` is not visited by that pass. One owner for the list —
 `unchecked_index::is_reserved_intrinsic_name` — so the two gates cannot
 name different sets. The caller
 asserts `0 ≤ i < arr.length` and the access is stamped

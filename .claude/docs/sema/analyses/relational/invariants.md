@@ -621,15 +621,10 @@ surviving traps are the expected result.
 | Static-array lengths for a class with a base | not built: the class is skipped because its field indices are the flattened layout's | `invariant/static_lengths.rs`, once the flattened indices are mapped back to the declaring class |
 | Field-write visibility on the `lvalue.rs` write path | **Unverified** whether the write path reaches the same check | `hir_builder/expr/access_grp/lvalue.rs` |
 | Public grow helper whose callers cannot be listed | the precondition is not assumed: the guard is kept, never elided wrongly | `container/grow_precondition.rs`, private-helper gate |
-| A factor decided across more than one local binding | not proven: the search is bounded to one hop | `container/positivity_local.rs`, `MAX_LOCAL_HOPS` |
+| A factor decided across more than one local binding | not proven: the search is bounded to one hop | `container/positivity.rs`, `MAX_LOCAL_HOPS` |
 | Same-class `async`, `native` or generic-template mutator | skipped by the verifier and counted as an external writer | `FieldWrites::externally_written_fields` in `invariant/external_write.rs` |
 
-> **Unverified:** the stamp `HirProgram::class_invariants`, the `HirFunction::is_template_body`
-> flag, the `HirProgram::resolve_method` reader, the `externally_written_fields` method,
-> the `is_visible_here` helper and the `hir_builder/expr/access_grp/access.rs` call
-> site, the `AXLE_REL_TRACE` line formats, and the sample
-> `relational_class_invariant_elides_field_backed_array_index` were named from the
-> page and not confirmed as written.
+> **Unverified:** the `AXLE_REL_TRACE` line formats were not checked against the trace writer.
 
 ## See also
 

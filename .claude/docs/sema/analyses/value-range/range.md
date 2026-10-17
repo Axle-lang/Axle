@@ -357,10 +357,6 @@ reassignment would break the loop-control range assumption. The seed mirrors
 the demotion in [`../lowering-stamps.md`](../lowering-stamps.md#master-table-of-stamps).
 This is the common `for i of 0..arr.len { arr[i] }` elision.
 
-> **Unverified:** the write scan used here is the binding-write walk of
-> `axle_hir/src/query/local_collect.rs` (`collect_binding_writes`); whether the
-> range seeding calls that walk, rather than a sibling, is not confirmed.
-
 ---
 
 ## Element intervals of sealed tables
@@ -403,8 +399,6 @@ cells hold whatever the allocator left.
 width discipline, over the initializer and every store
 ([domains](../../../overview/kernels/domains.md#storage-cells)).
 
-> **Unverified:** the kernel constructor name `Interval::cell_contents(initial,
-> stores, window)` was not confirmed in `axle_sema_kernel`.
 Each store value, and the initializer, is evaluated by the ordinary evaluator
 (`sealed_tables/unbound.rs`, one copy per value) under an **empty environment**, so a value that depends on a local contributes
 the whole window: the answer is wider than any flow-sensitive one and therefore

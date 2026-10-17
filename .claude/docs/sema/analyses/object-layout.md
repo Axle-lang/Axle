@@ -76,8 +76,7 @@ Through one reader, `read::class::inlined_child` (called directly, or through
 
 > **Unverified:** that a constructor's arguments are evaluated before the storage
 > is zeroed. `alloc::heap::construct_into` confirms the order zero-init, RTTI
-> tag, constructor, but not the argument order. The name `alloc::construct_in_place`
-> used in the table is also unconfirmed; the function found is `construct_into`.
+> tag, constructor, but not the argument order.
 
 ### The gate
 
@@ -224,9 +223,8 @@ The reasons, one per row:
 Everything excluded is simply absent from the table, and absent is the
 identity.
 
-> **Unverified:** the byte offsets of `ExceptionPayload` (`message@0`, `type_id@8`)
-> and the `is_stdlib_build` exclusion were not confirmed against the runtime
-> struct.
+> **Unverified:** that the field-layout exclusion of stdlib types is keyed on
+> `is_stdlib_build` was not traced.
 
 ---
 
@@ -327,9 +325,8 @@ need the finished type table):
   it — and the declaration that breaks the promise is the subclass's, written
   elsewhere.
 
-> **Unverified:** the diagnostic codes E0741, E0513 and E0751, and the
-> `rtti_layout` → `field_inline` → `field_layout` schedule order, were not
-> checked against the error catalogue and the schedule table.
+> **Unverified:** the `rtti_layout` → `field_inline` → `field_layout` schedule
+> order was not checked against the schedule table.
 
 ## Limits / Uncabled
 

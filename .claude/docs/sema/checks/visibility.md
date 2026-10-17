@@ -127,7 +127,7 @@ which no user source can reach.
 
 ## The stdlib short-circuit
 
-`ctx.opts.is_stdlib_module` returns `true` for every rung. It is set only when
+When `ctx.opts.is_stdlib_module` is set, `is_visible_here` returns `true` for every rung. It is set only when
 the *source being compiled* is a stdlib module, so it grants user code
 nothing. The cost is stated rather than hidden: there is no member
 confidentiality **inside** the stdlib, listed in the Limits table below.
@@ -192,6 +192,6 @@ prefix to publish the method, or drop the marker to keep it internal.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Struct literal `S { … }` initialising a field that is not visible at the literal | not refused; only writes through an existing value are | `hir_builder/expr/access_grp/access.rs` (`lookup_field`), extended to the literal path |
-| Member confidentiality inside the stdlib | not enforced: `is_stdlib_module` returns `true` for every rung | `hir_builder/visibility/mod.rs`, once the stdlib's own modules carry markers |
+| Member confidentiality inside the stdlib | not enforced: `is_visible_here` returns `true` for every rung while `is_stdlib_module` is set | `hir_builder/visibility/mod.rs`, once the stdlib's own modules carry markers |
 | Constructor visibility | no rung; a constructor reaches no name the ladder governs | would need a `Sight` on constructors in `finish_method_call` |
 | `pub(super)` and `pub(in path)` | absent from the grammar | `axle_ast::Visibility` plus the parser, once a nested module hierarchy exists |

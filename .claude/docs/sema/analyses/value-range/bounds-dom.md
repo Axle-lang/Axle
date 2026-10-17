@@ -113,7 +113,7 @@ pass keeps every guard.
 |---|---|---|
 | Dominance across a loop back edge | not modelled: a loop body opens a fresh region, because the latch may move the index | `bounds_dom.rs` `DomElision` `visit_mut` block arm |
 | `Header` proof after a superseding allocation | codegen withholds `!invariant.load` (the premise fails); the sema-side stamp is the same | `read/program.rs` `array_header_is_write_once` |
-| A call, `&&`, `??`, a ternary or a `match` inside an expression | a barrier: it clears the set and re-enters each child as a fresh region | `process_stmt` barrier arm |
+| A call, `&&`, `??`, a ternary or a `match` inside an expression | a barrier: it clears the set and re-enters each child as a fresh region | `process_expr` barrier arm |
 
 ---
 

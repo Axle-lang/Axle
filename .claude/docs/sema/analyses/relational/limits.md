@@ -120,7 +120,8 @@ Two other relationships are not stamped:
   - `escape::arena::promote` turns a non-escaping in-loop allocation into an
     `ArenaAlloc`;
   - `loop_arena_scope` stamps `arena_per_iteration`, so codegen brackets the
-    body with `axle_arena_mark` and `axle_arena_reset_to_mark`. That is a bump and a
+    body with an inline mark and rewind (the rewind calls `axle_arena_reset_to_mark`
+    only off the common path). That is a bump and a
     pointer reset, not a `malloc`.
 
 Hoisting the residue is not a LICM change. `drop_insertion` runs in

@@ -319,12 +319,8 @@ Paths are relative to `bounds/`.
 | `relational/interproc/sealed_callees.rs` | the gate for **which** functions' entry facts may be concluded from the recorded call sites |
 | `accessor_coalesce/` | `shape.rs` (the accessor table and the `??`-opening), `rewrite.rs` (the walk), and `mod.rs` (the soundness statement). It opens a `recv.get(i) ?? d` that the discharge could not prove into the callee's own guard, without the nullable box |
 
-> **Unverified:** the names `retain_surviving` and `retain_surviving_expr`, the
-> stamps `call_interface_facts` and `mutated_or_addressed_params`, the nested
-> index-cast refusal, the `{ i1, i64 }` box layout, the `may_throw_post_fault`
-> and `call_effects_post_fault` schedule rows, and the dijkstra cost table in
-> section 2 were not confirmed against the code. The `kill.rs` barrier channels
-> and the sample names were.
+> **Unverified:** the `{ i1, i64 }` box layout and the dijkstra cost table in
+> section 2 were not confirmed against the code.
 
 **Schedule.** Both rows are optional. The rows that follow them recompute what may
 raise once the calls are gone.

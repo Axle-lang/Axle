@@ -95,9 +95,7 @@ the answer cannot go stale between a stamp and its read.
 
 > **Unverified:** the position of this analysis in the pass schedule relative to
 > the `upsert_idiom` row of `hir_passes/transforms_schedule/mod.rs` was not
-> confirmed. The claim that the analysis is recomputed by its consumer rather
-> than stamped, and that `dataflow::propagate` is its engine, is read from the
-> module doc and was not traced further.
+> confirmed.
 
 ## Safe direction
 

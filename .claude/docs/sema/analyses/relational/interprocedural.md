@@ -206,8 +206,9 @@ The checks that remain on `dijkstra_heap` fall into three groups.
 - **`adj[slot]` and `wgt[slot]`.** They need the CSR invariant
   `off[u] + cursor[u] < off[u+1]`, which is outside a difference-bound domain.
 - **`dist[node]`.** `node = packed % SHIFT` (`SHIFT = 1048576`) indexes `dist`,
-  an `i64[500000]` array (`N = 500000`) in `tests/bench/graphs/dijkstra_heap/dijkstra_heap.axle`. The modulus is wider than the vector, so proving
-  `node < N` would mean tracking that every `packed` was built as
+  an `i64[500000]` array (`N = 500000`) in
+  `tests/bench/graphs/dijkstra_heap/dijkstra_heap.axle`. The modulus is wider
+  than the vector, so proving `node < N` would mean tracking that every `packed` was built as
   `nd * 2^20 + v` with `v < N`, through a round trip in the heap. Eliding it
   would be an out-of-bounds access, not an optimisation. It is not soundly
   elidable with this tier.
@@ -221,6 +222,7 @@ count for the program. The remaining checks are the guard for the proven ones.
 - [dataflow.md](dataflow.md) — the per-function CFG and transfer
 - [limits.md](limits.md) — what this tier cannot prove
 - [../relational.md](../relational.md) — routing index
+
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |

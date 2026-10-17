@@ -205,7 +205,6 @@ never removes one that the floor found.
 - **Positions:** a statement-position store (`s = V;`) and a tail-position store
   (`if { s = V }`) are both reclaimed.
 
-
 ## String accumulators
 
 A `string` is off the reclaim path above, because its superseded value may be read by
@@ -224,7 +223,6 @@ the store itself (`s = s + s`). It has its own reclaim, in `string_reclaim.rs`.
   old buffer before it is freed.
 - **Otherwise:** any other read, write, capture, launch or async body leaves the
   local alone.
-
 
 ## Unwind edges
 
