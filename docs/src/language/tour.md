@@ -12,9 +12,11 @@ types; here we stay on the syntax you write yourself.
 
 If you have written Java, TypeScript, or Rust, most of this will feel
 familiar. Axle's own flavour is in three places, flagged as you reach
-them: **error sets** live in the return type (`: i32 ! IOException`),
-**memory** is inferred (no garbage collector, no manual `free`), and
-**ownership keywords** annotate how a call treats its arguments.
+them:
+
+- **Error sets** live in the return type: `: i32 ! IOException`.
+- **Memory** is inferred: there is no garbage collector and no manual `free`.
+- **Ownership keywords** annotate how a call treats its arguments.
 
 **Reading path.** The sections build on each other:
 
@@ -40,7 +42,7 @@ fn add(a : i32, b : i32) : i32 {     // free function
 }
 
 class Counter {
-    value : i32,                     // field
+    value : i32;                     // field
     constructor(initial : i32) {
         self.value = initial;
     }
@@ -49,7 +51,7 @@ class Counter {
     }
 }
 
-trait Greeter {                  // trait — the capability contract
+trait Greeter {                      // trait — the capability contract
     fn greet(self, name : string) : string;   // classes opt in via `: Greeter`
 }
 
@@ -63,21 +65,33 @@ class Point {
     }
 }
 
-enum Shape {                         // value-type enums — access a variant
-    Circle(i32),                     // as `Shape::Circle(5)`, compare with
-    Rect(i32, i32),                  // `==`, and `match` on it (destructuring
-    Empty,                           // the payload). `match` is exhaustive.
+enum Shape {                         // value-type enum — a variant is reached
+    Circle(i32),                     // as `Shape::Circle(5)`, compared with
+    Rect(i32, i32),                  // `==`, and destructured by `match`.
+    Empty,                           // `match` over it is exhaustive.
 }
 ```
 
-Free functions, classes, [structs](#structs--value-semantics),
-traits, and `enum` declarations all live at the top level of a
-`.axle` file. Inside classes: fields first (each terminated by
-`;`), then `constructor` / `drop()` (the destructor), then methods.
+| Shape | Keyword | Notes |
+|---|---|---|
+| Free function | `fn` | Lives at file scope |
+| Class | `class` | Fields, `constructor`, optional `drop()` destructor, methods |
+| Struct | `struct` | Plain data, copied on assignment — see [Structs](#structs--value-semantics) |
+| Trait | `trait` | A capability contract — see [Generics and traits](./generics-and-traits.md) |
+| Enum | `enum` | Value type; tag plus optional payload — see [Enums](./enums.md) |
+| Exception | `exception` | A throwable type — see [Exceptions](#exceptions) |
+| Module import | `use` | See [Modules and imports](#modules-and-imports) |
+| File constant | `const` | See [Variables](#variables) |
 
-A class may declare **several constructors**, and both `new C(args)` and
-`super(args)` pick one by **arity, then by argument type** — so a class can be
-built two ways without inventing a `static fn` for the second:
+Free functions, classes, structs, traits, and `enum` declarations all
+live at the top level of a `.axle` file. Inside a class, fields come
+first, then the `constructor` (and an optional `drop()` destructor),
+then the methods. Fields are separated by `;` (or `,`, which the
+parser also accepts).
+
+A class may declare **several constructors**. Both `new C(args)` and
+`super(args)` pick one by **arity, then by argument type**, so a class
+can be built two ways without inventing a `static fn` for the second:
 
 ```axle
 class Texture {
@@ -85,6 +99,7 @@ class Texture {
     constructor(size : i32) { self.px = size; }
     constructor(name : string) { self.px = name.length; }
 }
+
 fn main() : i32 {
     let a : Texture = new Texture(128);     // the i32 overload
     let b : Texture = new Texture("hero");  // the string one
@@ -94,33 +109,49 @@ fn main() : i32 {
 ```
 
 An argument the compiler would widen reaches every candidate that accepts the
-wider type, so two candidates that stand in a widening relation — `(i32)` and
+wider type. Two candidates that stand in a widening relation — `(i32)` and
 `(i64)` — make the call **E0774** rather than a guess: `new Texture(1)` is
 refused, and so is `let n : i32 = 1; new Texture(n)`, because an `i32` argument
 is assignable to both. Give the constructors different arities, or parameter
 types neither of which accepts the other.
 
-The class header places the base class and any traits in one
-`:` list — `class Sprite : Shape, Renderable, Serialisable { … }`.
-The `:` list is the only supertype syntax. A trait may
-carry **default method bodies** (inherited by an implementer that omits
-the method) and an `impl Self` table that equips primitives with the trait
-without a `: Trait` clause — a table serves a single-method trait, since a
-branch names a type and not a method. Pass a trait parameter as `dyn Trait` to
-make the dynamic dispatch explicit:
-`fn process(r : dyn Reader) : i32 { return r.read(); }`.
+### Supertypes: one base class, any number of traits
+
+The class header places the base class and any traits in one `:` list.
+The list is the only supertype syntax, and it accepts at most **one
+class** (a second class is **E0033**). Every other entry is a trait:
+
+```text
+class Sprite : Node, Renderable, Serialisable { … }
+               ─────  ──────────────────────────
+               base   traits (any number)
+               class  (at most one)
+```
+
+A trait may carry **default method bodies** (inherited by an implementer
+that omits the method). A trait may also carry an `impl Self` table that
+equips primitives with the trait without a `: Trait` clause. A table
+serves only a trait that declares **exactly one** method, since a branch
+names a type and not a method; on any other trait the declaration is
+refused with **E0771**. Pass a trait parameter as `dyn Trait` to make the
+dynamic dispatch explicit:
+
+```axle
+fn process(r : dyn Reader) : i32 { return r.read(); }
+```
 
 `@derive(Eq, Ord, Hashable, ToString, Clone)` on a class synthesises
-standard implementations field-by-field. See
+standard implementations field by field. See
 [Generics and traits](./generics-and-traits.md) for bounds
 (`<T : A + B>`), the `match type` compile-time type switch, and the
 full `@derive` table.
 
-An `enum` is a value type (a named integer tag, never heap-allocated). The
-optional `: T` annotation picks the backing integer type (`i8`–`i64`,
-default `i32`); a variant may take an explicit discriminant (`Green = 5`,
-auto-incremented otherwise). Variants may also **carry data** — scalar or
-`string` payloads, stored inline (no allocation):
+### Enums at a glance
+
+An `enum` is a value type: a named integer tag, never heap-allocated.
+The optional `: T` after the name picks the backing integer type
+(`i8`–`i64`, `u8`–`u64`, default `i32`). Variants may carry data — scalar
+or `string` payloads, stored inline:
 
 ```axle
 enum Shape { Circle(i32), Rect(i32, i32), Empty }
@@ -139,8 +170,8 @@ A `match` that names every variant needs no `_` arm; a missing variant is a
 compile error. An arm may name a variant **bare** — `Circle(r)` or `Empty`
 without the `Shape::` prefix — and it resolves against the scrutinee's enum
 as that variant, not as a fresh catch-all binding. Enums get their own
-chapter — backing types, discriminants, string / owned-object payloads,
-methods and trait implementation — in [Enums](./enums.md).
+chapter — backing types, discriminants, payloads, methods and trait
+implementation — in [Enums](./enums.md).
 
 An **or-pattern** arm (`A | B`) may match several tags at once but may **not**
 bind a value on any branch — `Some(x) | None` is rejected, because the `None`
@@ -160,14 +191,17 @@ void                            statement-position only — never a value
 ```
 
 **Signed and unsigned do not mix.** `a + b`, `a < b`, `a & b` with one of each
-is an error, and you write the cast that says which reading you meant :
+is an error, and you write the cast that says which reading you meant:
 
 ```axle
-let big : u32 = 4000000000;
-let one : i32 = 1;
+fn main() : i32 {
+    let big : u32 = 4000000000;
+    let one : i32 = 1;
 
-// big + one                      // E0037 — one is signed, the other is not
-let ok : u32 = big + (one as u32); // say it, and it compiles
+    // big + one                         // E0037 — one is signed, the other is not
+    let ok : u32 = big + (one as u32);   // say it, and it compiles
+    return 0;
+}
 ```
 
 The rule exists because the same 32 bits are `-1` read signed and `4294967295`
@@ -176,7 +210,7 @@ and answers *false*; Axle asks instead. Shifts are exempt — `x << n` does not
 join its operands — and mixing an integer with a float is unchanged
 (`u32 + f64` is `f64`).
 
-`-x` on an unsigned value is an error too (E0038): it is well-defined, since
+`-x` on an unsigned value is an error too (**E0038**): it is well-defined, since
 Axle's integers wrap, which is exactly the problem — `-a` on a `u32` holding 5
 reads as "minus five" and computes 4294967291. Write `~x` for the complement,
 or `0 - x` for a subtraction from zero.
@@ -185,7 +219,10 @@ There is no literal suffix. A literal takes the type of whatever it flows into,
 so `big != 4000000000` compares two `u32`s and `let x : u8 = 300;` is rejected
 for being outside `[0, 255]`.
 
-Composite shapes :
+Integer literals accept hexadecimal, binary and octal forms, with `_` as a
+separator: `0xFF`, `0b1010_0011`, `0o17`, `1_000_000`.
+
+Composite shapes:
 
 ```text
 T[N]            fixed-size array, count known at compile time
@@ -201,21 +238,26 @@ double-quote and the TS-style backtick — that lex to the same token and
 both support `${…}` interpolation:
 
 ```axle
-let name = "Ada";
-println("hi ${name}");      // hi Ada
-println(`hi ${name}`);      // identical; backticks also span newlines
+fn main() : i32 {
+    let name = "Ada";
+    println("hi ${name}");      // hi Ada
+    println(`hi ${name}`);     // identical; backticks also span newlines
+    return 0;
+}
 ```
 
 ## Variables
 
-Two declaration forms:
+Three declaration forms:
 
-- `let` — immutable binding. **The default.**
-- `let mut` — writable binding, and the only spelling that is.
-- `const` — a **file-scope constant**, not a local-binding keyword.
+| Form | Meaning | Note |
+|---|---|---|
+| `let x : T = v;` | Immutable local binding | **The default** |
+| `let mut x : T = v;` | Writable local binding | The only spelling that allows writes |
+| `const NAME : T = v;` | File-scope constant | Not a local-binding keyword |
 
 Reassignment of an immutable binding is rejected at compile time with
-**E0004 "Cannot assign to immutable variable"**, whether the write is
+**E0004** "Cannot assign to immutable variable", whether the write is
 direct (`x = …`), through a field (`x.f = …`), an index (`x[0] = …`), or a
 deref (`*x = …`). The diagnostic is the one a write through a `readonly`
 class field raises too.
@@ -242,11 +284,9 @@ The ownership keywords described below (`own` / `mut` on parameters) are a
 different channel — `mut` in a parameter list says the callee may write
 through the argument — and a declaration may carry both.
 
-Reach for `let mut` only when the binding is actually written — an
-immutable `let` is the default, and the compiler rejects the stray write
-(**E0004** above). At file scope, a `const` whose right-hand side is a
-constant expression participates in compile-time slots like `T[N]` array
-sizes.
+Reach for `let mut` only when the binding is actually written. A file-scope
+`const` takes a literal initialiser, optionally negated; any other
+initialiser is **E0720**.
 
 ## Nullable types
 
@@ -349,19 +389,19 @@ fn main() : i32 {
 }
 ```
 
-`break` and `continue` work in any loop ; nested loops are
-swallowed by the inner-most.
+`break` and `continue` work in any loop; a `break` or `continue` applies to
+the innermost enclosing loop.
+
+The `for … of` head iterates a **range** (`0..n`, `0..=n`) or an **array**
+(`T[N]`, `T[]`). `for (v of xs)` binds `v` to each element in turn, and is
+the same as `for (i of 0..xs.length) { let v = xs[i]; … }`. Iterating a
+collection or a string directly is refused (**E0517**): index over a range
+instead, as in `for (i of 0..items.size()) { … }`.
 
 `match` is a rich construct in its own right — literal, binding, range,
 or-pattern, struct-destructuring, enum-payload, `null` and guard patterns,
 plus the exhaustiveness rule. This section shows the common shapes; the
 complete reference is [Pattern matching](./pattern-matching.md).
-
-The `for … of` head iterates a **range** (`0..n`, `0..=n`) or an
-**array** (`T[N]`, `T[]`) — `for (v of xs)` binds `v` to each element in
-turn, and is exactly `for (i of 0..xs.length) { let v = xs[i]; … }`.
-Iterating a collection or a string directly is not supported — index
-over a range instead: `for (i of 0..items.size()) { … }`.
 
 `match` is an **expression** — its value can be returned, bound or
 passed directly. The arm arrow is `=>`:
@@ -376,7 +416,7 @@ fn classify(x : i32) : string {
 }
 ```
 
-`match type T` is the compile-time counterpart — inside a generic
+`match type T` is the compile-time counterpart. Inside a generic
 **class** method it selects an arm by the static identity of the class's
 type parameter, folded to the matching branch per instantiation:
 
@@ -416,16 +456,16 @@ fn check() : bool { return true; }
 fn retry() : bool { return false; }
 
 fn main() : i32 {
-    let x : i32 = 12;
+    let mut x : i32 = 12;
     x += 5;            // every binary op has a compound form:
     x <<= 2;           // += -= *= /= %=  &= |= ^= <<= >>= >>>=
     x++;               // increment / decrement (prefix or postfix)
 
-    let s : Box | null = lookup();
+    let mut s : Box | null = lookup();
     let v = s ?? fallback();   // null-coalesce: `s` when non-null, else `fallback()`
     s ??= fallback();          // assign only when `s` is null
 
-    let ok : bool = true;
+    let mut ok : bool = true;
     ok &&= check();            // assign only when `ok` is true
     ok ||= retry();            // assign only when `ok` is false
     return x;
@@ -435,21 +475,45 @@ fn main() : i32 {
 The three short-circuit compounds (`&&=` `||=` `??=`) keep their
 binary op's laziness — the right-hand side runs **only when the
 assignment can change the target**. Their target must be a plain
-variable or field chain (an indexed target is rejected with a hint,
-since its receiver would be evaluated twice).
+variable or field chain: an indexed target is rejected with a hint,
+since its receiver would be evaluated twice.
+
+### Operator summary
+
+| Group | Operators | Notes |
+|---|---|---|
+| Arithmetic | `+ - * / %` | Integer or float operands of one type (see [Primitive types](#primitive-types)) |
+| Compound | `+= -= *= /= %=` `&= \|= ^= <<= >>= >>>=` | Every binary operator has one |
+| Short-circuit compound | `&&=` `\|\|=` `??=` | Right side runs only when it can change the target |
+| Comparison | `== != < <= > >=` | `==` converts operands (widening, nullable payloads) |
+| Strict equality | `===` | Needs both sides of one type (see below) |
+| Logical | `&& \|\| !` | Boolean operands |
+| Bitwise | `& \| ^ ~ << >> >>>` | Integer operands; `>>>` is the logical right shift (zeros shifted in) |
+| Null | `??` `?.` | Null-coalesce and safe navigation |
+| Conditional | `cond ? a : b` | An expression; an `if` is a statement |
+| Range | `0..n` `0..=n` | First-class values |
+| Cast / test | `as` `is` `!is` | Numeric cast; runtime type test |
+| Static access | `::` | Never `.` — see below |
 
 `cond ? a : b` is the conditional expression, and it is the way to
 choose a value inside one: an `if` is a statement, so there is no
 `let x = if …` form to reach for instead.
 
 `===` is equality with nothing converted: both sides must be the **same
-type**, and a pair that would meet only after a widening (`i32` against
-`i64`) is refused with E0772 rather than answered. Two `string`s compare by
+type**. A pair that would meet only after a widening (`i32` against `i64`) is
+refused with **E0772** rather than answered. Two `string`s compare by
 **content**, as they do under `==`; an object compares by its address. The
 literal is the exception that makes it usable — `n === 0` on an `i64` is
-one type, because `0` has no type of its own. `match` is the third way to
-choose a value, and
-it is worth reaching for when the choice is a table rather than a test:
+one type, because `0` has no type of its own.
+
+> **Note** — `==` on an **aggregate** is refused with **E0761**. A
+> `struct`, a tuple, a fixed-size array, a SIMD vector, or a `T | null` over
+> one of them cannot be compared with `==`, because there is no structural
+> comparison to fall back on. Compare the parts that matter, or give a class
+> `@derive(Eq)` and call `equals`.
+
+`match` is the third way to choose a value, and it is worth reaching for
+when the choice is a table rather than a test:
 
 ```axle
 let (tint, shade) = match fuse >= 0 {
@@ -466,35 +530,34 @@ fn main() : i32 {
 }
 ```
 
-Ranges (`0..n` exclusive, `0..=n` inclusive) are first-class values;
-`as` converts between numeric types (with one exception below),
-`is` / `!is` tests a runtime type. Integer literals accept hex /
-binary / octal forms with `_` separators: `0xFF`, `0b1010_0011`,
-`0o17`, `1_000_000`.
+Ranges (`0..n` exclusive, `0..=n` inclusive) are first-class values. `as`
+converts between numeric types (with one exception below). `is` / `!is`
+tests a runtime type.
 
 Static and namespace access uses **`::`**, never `.`. A `static fn`,
 a stdlib utility method, an `enum` variant, and a module-qualified
 name are all reached through `::` — `Account::open("alice")`,
 `Color::Red`, `Shared::wrap(p)`, `math::pi()`. The `.`
 operator is for **instance** members only (`account.deposit(5)`);
-spelling a static member with `.` is rejected (E0027).
+spelling a static member with `.` is rejected (**E0027**).
 
 Two guard rails on the numeric operators:
 
 - `x as i32` converts a float to an integer: it **truncates toward zero**
   and **saturates** at the target's bounds rather than wrapping or
   trapping, and `NaN` maps to `0` — so no input is undefined. The three
-  other roundings are named, not spelled: `x.round()` (nearest),
-  `x.floorToInt()`, `x.ceilToInt()`. Each of those returns an `i64` and
-  saturates the same way.
+  other roundings are named, not spelled: `x.round()` (nearest, half away
+  from zero), `x.floorToInt()` and `x.ceilToInt()`. Each of those returns an
+  `i64` and saturates the same way.
 - An integer widens into a float slot **without `as`** when every value of
   its type is exact there — `i32 → f64` is, since an `f64` holds 53 bits of
   significand. `i32 → f32` and `i64 → f64` keep their `as`: each would drop
   bits. An unsigned source is no different — `u32 → f64` is implicit too.
-- Division by zero is an **error**, never an `Inf` / `NaN` producer.
-  A literal zero divisor — integer `x / 0` or float `x / 0.0` alike —
-  is rejected at compile time (**E0019**); float division does not
-  yield IEEE `±Inf`. A runtime zero divisor traps instead of diverging.
+- Division by zero is an **error**, never an `Inf` / `NaN` producer. A
+  literal zero divisor — integer `x / 0` or float `x / 0.0` alike — is
+  rejected at compile time (**E0019**). A zero divisor that is only known at
+  run time aborts the program (exit code 1, with a message) instead of
+  producing `Inf` or `NaN`.
 
 ## Tuples — several values, one expression
 
@@ -597,13 +660,13 @@ struct Point {
 
 fn main() : i32 {
     let a = Point { x: 1, y: 2 };    // literal initialisation
-    let b = a;                       // a full copy
+    let mut b = a;                   // a full copy
     b.x = 99;                        // … so `a.x` is still 1
     return a.x;
 }
 ```
 
-A literal supplies **every** field — omitting one is E0743, because the slot
+A literal supplies **every** field — omitting one is **E0743**, because the slot
 would keep its zero bytes rather than a value you chose. A field whose value
 comes from a binding of the same name may be written in shorthand:
 
@@ -641,7 +704,7 @@ fn main() : i32 {
 
 The value comes from the first source that supplies it — the literal, then
 `..base`, then the default. The base is evaluated once, however many fields
-come out of it.
+come out of it. A `..base` of a different struct type is **E0747**.
 
 A struct whose fields all carry a default is written `S { }` — the literal
 that names nothing and means all of them:
@@ -679,20 +742,20 @@ literal so two values never share one buffer, and a field declared `T[N]`
 holds the elements in the struct itself, so there is no buffer to release.
 A `T[N]` field's fill must be a constant for the same reason a local's need
 not be: the elements *are* the field, so a fill that reads a name would be
-evaluated once per element. Writing one is **E0773**, and the fix is the
-index loop that says what you meant.
+evaluated once per element. Writing one otherwise is **E0773**, and the fix
+is the index loop that says what you meant.
 
 A **class** field may carry a default too, and it is not restricted: a class
 is built by its constructor, so its default is prepended to every constructor
 body — one place, one scope. `px : i32[] = malloc<i32>(8)` is legal on a
-class and E0760 on a struct.
+class and **E0760** on a struct.
 
 And the constructor must *actually* assign the fields that need it. A field
 whose type is a reference — `Shared<T>`, `Weak<T>`, an owned object, an array,
 a `string` — cannot hold "nothing": an unassigned one starts as a null pointer
 that its type says can never be null, and the object's teardown dereferences it.
 So a constructor that leaves such a field unwritten on a path that completes is
-E0740, and so is a class that declares one of those fields with **no**
+**E0740**, and so is a class that declares one of those fields with **no**
 constructor at all:
 
 ```axle
@@ -739,13 +802,13 @@ A member — a field or a method — is visible in one place, and the marker
 names which. The places nest, so each rung admits everything the one
 before it did:
 
-| marker | who reaches the member |
+| Marker | Who reaches the member |
 |---|---|
-| *(none)* | the class that declares it — for a `struct` or `enum`, the file |
-| `pub(derived)` | that class and every type deriving from it |
-| `pub(file)` | the file the class is declared in |
-| `pub(crate)` | the crate |
-| `pub` | everywhere, across the crate boundary |
+| *(none)* | The class that declares it — for a `struct` or `enum`, the file |
+| `pub(derived)` | That class and every type deriving from it |
+| `pub(file)` | The file the class is declared in |
+| `pub(crate)` | The crate |
+| `pub` | Everywhere, across the crate boundary |
 
 One ladder, both halves of a class: `pub fn get(self)` and
 `pub balance : i64` put the same word in the same place. A method you
@@ -809,17 +872,18 @@ a literal that omits the field.
 
 A `static` field is one slot for the **class**, not one per instance —
 it takes no space in an object and is read through `::`
-(`Account::MAX_OVERDRAFT`). It requires a constant initialiser, since
-nothing constructs a class-level slot per object, and that value is
-materialised at each use, which makes a `static` field a class-scoped
-constant. A `struct` field and an `enum` variant refuse `static`: a
-struct is a value with no class behind it, and a variant is not storage.
+(`Account::MAX_OVERDRAFT`). Its initialiser is a literal, optionally
+negated, since nothing constructs a class-level slot per object; any other
+initialiser is **E0720**. The value is materialised at each use, which makes a
+`static` field a class-scoped constant. A `struct` field and an `enum`
+variant refuse `static`: a struct is a value with no class behind it, and a
+variant is not storage.
 
 A write to a `readonly` field outside the owning class's constructor
-is rejected at compile time (E0004 — the same error as a write
+is rejected at compile time (**E0004** — the same error as a write
 through a `const` binding). `static fn` members are called on the
 class itself through `::`: `Account::open("alice")`. Reaching a
-static member with a `.` (`Account.open(…)`) is an error (E0027) —
+static member with a `.` (`Account.open(…)`) is an error (**E0027**) —
 use `::`.
 
 ## Ownership keywords on parameters
@@ -842,6 +906,13 @@ fn share  (p : Shared<Point>): void { }                // refcounted handle
 fn main() : i32 { return 0; }
 ```
 
+| Prefix | Contract | Caller after the call |
+|---|---|---|
+| *(none)* — borrowed | Read-only use; the borrow cannot escape the call | Keeps ownership |
+| `mut` | The callee may write through the argument | Keeps ownership |
+| `own` | The callee takes the value | Must not use it again |
+| `Shared<T>` (type, not prefix) | A refcounted handle | Keeps a handle |
+
 `mut` and `own` are prefix qualifiers — they don't change the
 runtime representation, only the contract. `Shared<T>` is a real
 type wrapper (refcounted, 16-byte header) — written in the type
@@ -857,11 +928,10 @@ is legal — two `_` parameters are not a name collision, since neither is
 reachable by name. A lambda's parameter list follows the same rule, but
 each parameter still carries its **type** — `(_ : i32, _ : i32) => 1`. An
 unannotated parameter takes its type from the function type the lambda is
-written against (the call site, or the `let`); `E0730` is the diagnostic
+written against (the call site, or the `let`); **E0730** is the diagnostic
 for the case where no such type is available and the parameter stays
-unresolved. Repeating any name other
-than `_`, in a function's parameter list or a lambda's, is an error
-(E0003).
+unresolved. Repeating any name other than `_`, in a function's parameter
+list or a lambda's, is an error (**E0003**).
 
 ## Naming arguments at the call site
 
@@ -898,7 +968,7 @@ constructors, instance methods, and static methods, and mixes with positional
 arguments.
 
 A label **annotates a position; it does not move the value**. `checker(cells:
-1, size: 2)` is an error (E0745), not a reorder — so a swapped pair is caught
+1, size: 2)` is an error (**E0745**), not a reorder — so a swapped pair is caught
 at compile time instead of running. A name the callee has no parameter for is
 an error too.
 
@@ -934,7 +1004,8 @@ Everything else is refused, each with its own code:
 | Capturing an owning / non-scalar value | E0731 |
 | Writing to a captured binding — the capture is a copy, so the write would not be visible outside | E0733 |
 | A capturing closure flowing into `spawn`, or held live across `await` | E0734 |
-| `async (params) => body`, a lambda referencing `self`, or a nested capturing lambda | E0700 |
+| A lambda referencing `self`, or a nested capturing lambda | E0700 |
+| `async (params) => body` | Parse error — `async` must be followed by `{` (see below) |
 
 ## Exceptions
 
@@ -973,9 +1044,9 @@ that failure. There are exactly three ways to discharge it:
 
 | Way | Written as | Meaning |
 |---|---|---|
-| **Handle inline** | `divide(a, b) catch e { … }` | run a recovery block right at the call |
-| **Propagate** | `divide(a, b);` | re-throw to the caller — the `!` set of *this* fn must already list the error, and the call site carries no marker |
-| **Handle in a block** | `try { … } catch e : T { … }` | a `try` covering several fallible calls, one clause per error type |
+| **Handle inline** | `divide(a, b) catch e { … }` | Run a recovery block right at the call |
+| **Propagate** | `divide(a, b);` | Re-throw to the caller — the `!` set of *this* fn must already list the error, and the call site carries no marker |
+| **Handle in a block** | `try { … } catch e : T { … }` | A `try` covering several fallible calls, one clause per error type |
 
 Any failure a function doesn't list in its `!` set must be caught — the
 compiler enforces it statically (**E0005**), and that holds for **every**
@@ -984,16 +1055,14 @@ exemption. There is no `panic` keyword; for a bug you never want to
 surface, hard-abort with `std::ffi::runtime::panicMsg`.
 
 Checked failure is not just for functions *you* mark — stdlib operations
-throw too, and the same rule applies. An out-of-range `ArrayList.set` /
-`removeAt` raises a **checked** `IndexOutOfBoundsException`; ignoring it
-is the same E0005. A `try` statement discharges it, and costs nothing on
-the path that does not throw. Where the call's *value* is what you want,
-the inline `expr catch e { … }` form folds the handler into the
-expression instead — note the **trailing `;`**, since the whole thing is
-one statement, and note that its handler must end on a value of the
-guarded type or leave with `return` / `throw`: a `catch` expression whose
-call yields `void` and whose handler falls through has no value to
-produce, and is refused:
+throw too, and the same rule applies. `ArrayList.removeAt` raises a
+**checked** `IndexOutOfBoundsException` when the index is out of range, and
+ignoring it is the same E0005. A `try` statement discharges it, and costs
+nothing on the path that does not throw. Where the call's *value* is what
+you want, the inline `expr catch e { … }` form folds the handler into the
+expression instead. Note the **trailing `;`**, since the whole thing is one
+statement. Its handler must end on a value statement of the guarded type (`value;`) or leave with `return` / `throw`. A handler that
+falls through with nothing to produce is refused (**E0001**):
 
 ```axle
 use std::collections::ArrayList;
@@ -1002,20 +1071,22 @@ fn main() : i32 {
     let xs : ArrayList<i32> = new ArrayList<i32>();
     xs.add(10);
     try {
-        xs.set(0, 99);
+        xs.removeAt(5);                              // throws: no element at index 5
     } catch e : IndexOutOfBoundsException {
         println("index out of range");
     }
-    xs.removeAt(5) catch e { return 1; };            // recovery may also exit the fn
-    return xs.get(0) ?? -1;                          // get returns `T | null`, not a throw
+    let first : i32 = xs.removeAt(0) catch e { return 1; };   // removes 10; recovery may exit the fn
+    return first + (xs.get(0) ?? -1);                 // get returns `T | null`, not a throw: 10 + -1
 }
 ```
 
-Note the asymmetry that runs through the collections: a **fallible read**
-like `get` returns a `T | null` you unwrap with `??`, while a **fallible
-write** like `set` / `removeAt` *throws*. The read has an obvious "no
-value" answer (`null`); the write does not, so it signals failure the
-only other way — an exception.
+Note the asymmetry that runs through the collections:
+
+| Operation | Out of range | Why |
+|---|---|---|
+| `get(i)` — fallible read | Returns `null` (`T \| null`), unwrapped with `??` | The read has an obvious "no value" answer |
+| `set(i, v)` — write | Returns `false` and writes nothing | A boolean answer, not an exception |
+| `removeAt(i)` — fallible removal | Throws `IndexOutOfBoundsException` (checked) | There is no value to return, so it signals failure as an exception |
 
 Declare your own exception types with the `exception` keyword — the
 body uses the same grammar as a class. An exception implicitly
@@ -1097,7 +1168,7 @@ the end of that block, where what it names is still in scope.
 Conditional cleanup needs an explicit `if` around the resource
 acquisition, not around the `defer` itself.
 
-`try (a : T = init; …) { body }` is the same cleanup in one line: each
+`try (a : T = init; …) { body }` is the same cleanup in one line. Each
 resource is closed with `close()` at every exit of the block, in reverse
 declaration order — on the normal path and on an uncaught throw — so a
 manually paired `let` + `defer` and the with-resources form lower to the
@@ -1121,6 +1192,15 @@ Axle backs one handle type, `Future<T>`, with two execution surfaces, plus
 a platform thread for the case that wants a core of its own. The two surfaces
 are distinguished by **what carries the suspended work**, not by
 threads versus coroutines.
+
+```text
+            Future<T>   ┌── spawn f(args)  → a stack from the thread's pool
+                        │                    (task world, switched into by hand)
+                        └── async fn f()   → a state machine on the heap
+                                             (async world, driven by the loop)
+
+            Thread      ── a real platform thread, one per call
+```
 
 ### The task world — a stack you switch into
 
@@ -1189,9 +1269,9 @@ whose verb blocks:
 
 | Handle | Mint | Consume | Also | Carried by |
 |---|---|---|---|---|
-| `Future<T>` | `spawn f(args)` | `await t` | `t.isAlive()` — non-driving peek · `t.timeout(ms)` — bounded wait, returns `T` | a stack from the thread's pool |
-| `Future<T>` | call an `async fn` | `await t` | `t.isAlive()` · `t.timeout(ms)` | a saved state machine on the heap |
-| `Thread` | `Thread::run(f, args…)`, or `Thread::create(f, args…)` then `t.run()` | `t.join()` | `t.isAlive()` | a real platform thread |
+| `Future<T>` | `spawn f(args)` | `await t` | `t.isAlive()` — non-driving peek · `t.timeout(ms)` — bounded wait, returns `T` | A stack from the thread's pool |
+| `Future<T>` | call an `async fn` | `await t` | `t.isAlive()` · `t.timeout(ms)` | A saved state machine on the heap |
+| `Thread` | `Thread::run(f, args…)`, or `Thread::create(f, args…)` then `t.run()` | `t.join()` | `t.isAlive()` | A real platform thread |
 
 `t.timeout(ms)` is **not** an `await`: it waits for the handle with a
 deadline and returns the value directly, throwing `TimeoutException` on
@@ -1205,15 +1285,14 @@ The wrong verb is a compile error in both directions: `.join()` on a
 `Thread` lives in `std::concurrent`, so a file that names it needs
 `use std::concurrent::Thread;` — the statics `Thread::run` and
 `Thread::create` are members of the class, not prelude words. The two surfaces
-give **concurrency** — how readily each gives the thread back is where they
-differ: a coroutine suspends at every `await`, so thousands share one loop,
-while a stackful task yields at an `await` or a runtime-owned wait, so a
-spawned function that makes neither runs to completion with the carrier to
-itself. A `spawn` reaches a core beyond the frame it came from — a peer
-carrier runs it beside the frame that spawned it, and the pool is sized from
-the machine — while a
-`Thread` buys a platform thread, and a core, per call, which is why it is
-proportionate to that one job rather than a third task world. See
+differ in how readily each gives the thread back: a coroutine suspends at every
+`await`, so thousands share one loop, while a stackful task yields at an
+`await` or a runtime-owned wait, so a spawned function that makes neither runs
+to completion with the carrier to itself. A `spawn` reaches a core beyond the
+frame it came from — a peer carrier runs it beside the frame that spawned it,
+and the pool is sized from the machine — while a `Thread` buys a platform
+thread, and a core, per call, which is why it is proportionate to that one job
+rather than a third task world. See
 [Tasks and async](../concurrency/tasks-and-async.md) for which surface a given
 problem wants, and what a `spawn` actually costs.
 
@@ -1261,29 +1340,29 @@ Prefer importing the **module** when you want its free functions —
 every function the module exports, and each call carries the `module::`
 prefix that says where it came from. Importing a single function by name
 (`use std::text::f64ToString;`, then a bare `f64ToString(x)`) is also
-accepted, and is the natural form when a file reaches for exactly one. Importing a **type** by its bare name is the opposite
-default (`use std::collections::ArrayList;`) — a type is used unqualified
+accepted, and is the natural form when a file reaches for exactly one.
+Importing a **type** by its bare name is the opposite default
+(`use std::collections::ArrayList;`) — a type is used unqualified
 (`new ArrayList<i32>()`), so its own name is enough to place it.
 
-Nested stdlib modules also answer to a **flat short spelling**:
-`use std::math;` is the same module as `use std::numeric::math;`.
-The full alias set: `std::math`, `std::random`, `std::process`,
-`std::env`, `std::sysinfo`, `std::cli`, `std::log`, `std::regex`,
-`std::boxing`, `std::util`, `std::path`.
+**Short module spellings.** A stdlib module answers to its last segment
+when that segment is unique in the library: `use std::math;` is the same
+module as `use std::numeric::math;`, and `use std::sys::process;` names
+`std/sys/process`. A short spelling that matches more than one module is
+**E0014** (undefined name) rather than a guess — write the full path in
+that case.
 
 User modules follow the same pattern with the `crate::` root
 (`use crate::config::SCREEN_W;` → `<src>/config.axle`) — see
 [Projects and dependencies](../getting-started/projects.md).
 
 An imported **function** can be renamed with `as`
-(`use std::sys::exit as quit;` — then call `quit(0)`). Glob imports
-(`use std::collections::*`) are not supported — list each imported name
-explicitly.
+(`use std::sys::exit as quit;` — then call `quit(0)`).
 
 ## FFI
 
 For talking to libc / OS APIs that the stdlib doesn't already
-wrap :
+wrap:
 
 ```axle
 @link(symbol = "write")
@@ -1309,7 +1388,7 @@ direction is [Exporting to C](../interop/exporting.md).
 
 ## Performance hints
 
-Two annotations attach to loops :
+Two annotations attach to loops:
 
 ```axle
 fn mix(state : i32, v : i32) : i32 { return state ^ v; }
@@ -1319,11 +1398,11 @@ fn main() : i32 {
     let count : i32 = 64;
     let a : i32[] = malloc<i32>(n);
     let b : i32[] = malloc<i32>(n);
-    let out : i32[] = malloc<i32>(n);
+    let mut out : i32[] = malloc<i32>(n);
     let xs : i32[] = malloc<i32>(count);
     let table : i32[] = malloc<i32>(n);
-    let state : i32 = 0;
-    let accum : i32 = 0;
+    let mut state : i32 = 0;
+    let mut accum : i32 = 0;
 
     @vectorize
     for (i of 0..n) { out[i] = a[i] + b[i]; }
@@ -1340,42 +1419,45 @@ fn main() : i32 {
 }
 ```
 
+| Annotation | Effect |
+|---|---|
+| `@vectorize` | Ask for vectorisation of the loop that follows |
+| `@vectorize(width: N)` | Pin the lane width |
+| `@vectorize(disable)` | Keep the loop scalar |
+| `@unroll(N)` | Pin the unroll factor |
+
 See [SIMD and auto-vectorisation](../vectorisation/simd.md) for what each one
 maps to and how target-feature detection caps the permitted
 widths.
 
-## Limitations
+## Limits / Uncabled
 
-Places where the surface stops short of what the syntax may suggest:
+What the surface does not offer, or offers only in part. The rule each row
+states is enforced at compile time unless marked otherwise.
 
-- **A `for … of` head iterates a range or an array only.** `for (v of xs)`
-  over a `T[]` or `T[N]` is fine; over an `ArrayList` or a `string` it is
-  `E0517`. Index a collection over `0..items.size()` instead.
-- **`Name { field: … }` destructures a `class`, not a `struct`.** The braces
-  name stored fields, which the pattern reads through the reference — so a
-  value-type `struct` scrutinee, which has no reference, is `E0776`. An empty
-  pattern (`P {}`) lists no field, reads nothing, and stays legal.
-  See [Pattern matching → Limitations](./pattern-matching.md#limitations).
-- **`@derive` takes a non-generic class.** Deriving on a generic class is
-  unsupported, and `@derive` on an `exception` is rejected outright — an
-  exception implements no trait.
-- **A `struct` default must be a constant.** `field : T = v` on a struct is
-  evaluated at each literal that omits the field, so it may only be a
-  literal, operators over literals, or a `::` path (`E0760`). A **class**
-  field initialiser has no such restriction: it is prepended to every
-  constructor body, one scope.
-- **A class field of a reference type must be assigned on every path that
-  completes.** Leaving an owned object, array, `string`, `Shared<T>` or
-  `Weak<T>` field unwritten — or declaring such a field on a class with no
-  constructor at all — is `E0740`. Numbers, booleans and `T | null` fields
-  are exempt.
-- **An implicit float→int conversion is rejected.** The rounding must be
-  named: `x as i32` (toward zero, saturating), or `round`, `floorToInt`,
-  `ceilToInt` for the other three.
-- **No glob import.** `use std::collections::*;` does not parse; list every
-  name.
-- **`Thread` is not a prelude word.** A file that names it needs
-  `use std::concurrent::Thread;`.
+| Feature | State | Detail / workaround |
+|---|---|---|
+| `for … of` over a collection or a string | Refused (**E0517**) | Index over a range: `for (i of 0..items.size()) { … }`. Arrays (`T[]`, `T[N]`) do iterate directly |
+| Glob import (`use std::collections::*;`) | Does not parse | List every name explicitly |
+| `Name { field: … }` pattern on a value-type `struct` | Refused (**E0776**) | Read the fields directly (`if (p.x == 0)`). The class form is supported; see [Pattern matching](./pattern-matching.md#limits--uncabled) |
+| `@derive` on a generic class | Unsupported | Write the members by hand |
+| `@derive` on an `exception` | Refused | An exception implements no trait |
+| `@derive` on a `struct` or `enum` | Refused (**E0012**) | Write the members by hand, or implement a trait that declares them |
+| A `struct` default that is not a constant | Refused (**E0760**) | Use a literal, operators over literals, or a `::` path |
+| A class field of a reference type left unassigned on a completing path | Refused (**E0740**) | Assign it in every branch of the constructor. `T \| null`, numbers and booleans are exempt |
+| Implicit float → integer conversion | Refused | Name the rounding: `as` (toward zero, saturating), `round()`, `floorToInt()`, `ceilToInt()` |
+| `==` on an aggregate (struct, tuple, array, SIMD vector) | Refused (**E0761**) | Compare the fields, or `@derive(Eq)` on a class and call `equals` |
+| `async { … }` block at expression position | Not implemented (**E0701**) | Write an `async fn` and call it instead |
+| `async (params) => body` | Parse error | An `async` lambda does not exist; write an `async fn` |
+| Lambda that captures `self`, or a lambda nested in a capturing lambda | Not implemented (**E0700**) | Pass the value as a parameter |
+| Nested `class` / `struct` / `trait` inside a function body | Not implemented (**E0705**) | Declare the type at file scope; only a nested `fn` is lifted |
+| A static field or a `const` whose initialiser is not a literal | Refused (**E0720**) | Use a literal, optionally negated |
+| `feature = …` inside `@target` | Refused (**E0757**) | Gate a whole file through a `[port]` in `axle.toml`; see [Projects and dependencies](../getting-started/projects.md) |
+| `use std::a::b::name` where nothing under the path exports `name` | Refused (**E0756**) | Check the path; the whole path is resolved |
+| `Thread` without an import | Refused (undefined type) | `use std::concurrent::Thread;` — it is not a prelude word |
+| A short module spelling that matches two modules | Refused (**E0014**) | Write the full module path |
+| `Future` consumed with `.join()`, or `Thread` with `await` | Refused (**E0719**) | Use `await` on a `Future<T>`; `.join()` on a `Thread` |
+| `await` applied to `t.timeout(ms)` | Refused (type error) | `t.timeout(ms)` already yields the value |
 
 ---
 

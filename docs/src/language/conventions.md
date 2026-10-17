@@ -19,7 +19,7 @@ stdlib examples and the `axle` tooling output.
 | Variables, parameters, fields | `camelCase` | `userName`, `lineCount` |
 | Boolean queries | `is…` / `has…` / `can…` | `isEmpty`, `hasNext`, `canRead` |
 | Constants (module-level) | `SCREAMING_SNAKE` | `MAX_BUFFER_SIZE` |
-| Type parameters | single uppercase letter | `T`, `K`, `V`, `E` |
+| Type parameters | Single uppercase letter | `T`, `K`, `V`, `E` |
 | Modules / files | `lower_snake` | `std::text::json`, `std::core::util` |
 
 Stdlib follows mainstream OO conventions deliberately — coming from C#,
@@ -28,7 +28,7 @@ not `len`, `isEmpty()` not `is_empty`, `IOException` not `IoError`).
 
 ## File layout
 
-A typical source file groups one logical concern :
+A typical source file groups one logical concern:
 
 ```axle
 // 1. Imports
@@ -59,7 +59,7 @@ fn loadConfig(path : string) : ArrayList<string> ! IOException {
 // 5. Entry point (last)
 fn main() : i32 {
     let cfg : ArrayList<string> = loadConfig("app.conf") catch _ {
-        new ArrayList<string>();
+        new ArrayList<string>();         // a value statement of the guarded type
     };
     return cfg.size();
 }
@@ -68,7 +68,7 @@ fn main() : i32 {
 ## Ownership idioms
 
 The default parameter mode is **borrowed** (no keyword). Reach for a
-prefix only when the contract really differs :
+prefix only when the contract really differs:
 
 ```axle
 class Rectangle {
@@ -84,35 +84,35 @@ class Rectangle {
 // borrow cannot escape the call.
 fn area(rect : Rectangle) : f64 { return rect.w * rect.h; }
 
-// You will mutate fields of the param ; caller still owns it.
+// You will mutate fields of the param; caller still owns it.
 fn translate(mut rect : Rectangle, dx : f64, dy : f64) : void {
     rect.w = rect.w + dx;
     rect.h = rect.h + dy;
 }
 
-// You take ownership ; caller must not use it afterwards. Rare —
+// You take ownership; caller must not use it afterwards. Rare —
 // reserve for explicit hand-off (e.g. into a queue / collection).
 fn enqueue(own r : Rectangle) : void { }
 
-// You take a refcounted handle. Cheap to copy (bumps the refcount),
-// and the one tier a spawned task may be handed.
+// You take a refcounted handle. Cheap to copy (bumps the refcount).
+// A `Shared<T>` is also the form to hand to a spawned task.
 fn schedule(rect : Shared<Rectangle>) : void { }
 ```
 
 **When in doubt, borrow.** Promoting later (`borrow → mut`,
-`borrow → own`) is mechanical ; demoting (`own → borrow`) breaks
+`borrow → own`) is mechanical; demoting (`own → borrow`) breaks
 callers.
 
 ## When to use which storage tier
 
-Axle has four allocation tiers picked automatically by the compiler's escape analysis :
+Axle has four allocation tiers picked automatically by the compiler's escape analysis:
 
 | Tier | When the compiler picks it | When you write it explicitly |
 |---|---|---|
-| **Stack** | local that never escapes the fn | never — automatic |
-| **Arena** | local that escapes its declaring block but not the function frame | rare — automatic in most code |
-| **Heap** (`new T(…)`) | escape into a return value / long-lived store | `let x = new Foo(…)` |
-| **Shared** (`new shared T(…)`) | needs to outlive a single owner, or be handed to a spawned task | `let x = new shared Foo(…)` |
+| **Stack** | Local that never escapes the fn | Never — automatic |
+| **Arena** | Local that escapes its declaring block but not the function frame | Rare — automatic in most code |
+| **Heap** (`new T(…)`) | Escape into a return value / long-lived store | `let x = new Foo(…)` |
+| **Shared** (`new shared T(…)`) | Needs to outlive a single owner, or be handed to a spawned task | `let x = new shared Foo(…)` |
 
 The escape analysis is conservative — when it can't prove an
 allocation stays local, it leaves it on the heap rather than risk
@@ -153,10 +153,10 @@ details.
 ## Error handling
 
 A function's failure set lives in its return type — `: R ! E1, E2`. A
-function that can fail **must** list it there ; callers must either
-propagate (declare it onward) or catch. This
-holds for every family — there is no unchecked exemption ; for a bug you
-never want to surface, hard-abort with `std::ffi::runtime::panicMsg`.
+function that can fail **must** list it there; callers must either
+propagate (declare it onward) or catch. This holds for every family —
+there is no unchecked exemption. For a bug you never want to surface,
+hard-abort with `std::ffi::runtime::panicMsg`.
 
 ```axle
 class Config {
@@ -204,7 +204,8 @@ fn loadOrDefault() : Config {
 }
 ```
 
-Rules :
+Rules:
+
 - Exceptions are **exceptional** — don't use them for control flow on
   the happy path. Narrow a nullable with `if (input == null)` rather
   than reaching for exceptions: a null value is a `T | null` you must
@@ -214,15 +215,16 @@ Rules :
 - Don't swallow exceptions silently. If you really mean "ignore", say
   so with a one-line comment.
 
-Stdlib operations are held to the same rule — a fallible **write** like
-`ArrayList.set` / `removeAt` raises a **checked** `IndexOutOfBoundsException`
-you must discharge. For a single call, the inline `catch e { … }` form is
-lighter than a full `try` block. Mind the **trailing `;`** — the whole
-`expr catch { … }` is one statement, and the handler must either exit
-(`return` / `throw` / a call that never returns) or produce a value of the
-guarded type. An empty `{}` is rejected, and so is a handler that only
-prints: a guarded `void` call has no value for the handler to hand back,
-which is `E0001` "the `catch` handler neither produces a value nor exits".
+Stdlib operations are held to the same rule. `ArrayList.removeAt` raises a
+**checked** `IndexOutOfBoundsException` you must discharge. `ArrayList.set`
+does not throw: it returns `false` and writes nothing when the index is out of
+range. For a single call, the inline `catch e { … }` form is lighter than a full
+`try` block. Mind the **trailing `;`**: the whole `expr catch { … }` is one
+statement, and the handler must either exit (`return` / `throw` / a call that
+never returns) or end on a value statement of the guarded type (`value;`). An empty
+`{}` is refused, and so is a handler that only prints: a guarded `void` call
+has no value for the handler to hand back, which is **E0001** "the `catch`
+handler neither produces a value nor exits".
 
 When the handler only needs to report, use a `try` statement — its clause
 may fall through — and keep the `expr catch` form for a call whose value
@@ -235,7 +237,7 @@ fn demo() : void {
     let xs : ArrayList<i32> = new ArrayList<i32>();
     xs.add(10);
     try {
-        xs.set(0, 99);                       // report and carry on
+        xs.removeAt(3);                      // report and carry on
     } catch e : IndexOutOfBoundsException {
         println("out of range");
     }
@@ -247,13 +249,13 @@ A fallible **read** is the mirror image — `xs.get(i)` returns `T | null`,
 not a throw, so you unwrap it with `?? default` instead of catching.
 
 See [Reading compiler errors](../errors/errors.md) for diagnostic format
-and [errors/error-handling.md](../errors/error-handling.md) for
+and [Error handling](../errors/error-handling.md) for
 patterns.
 
 ## Cleanup with `defer`
 
 Pair every acquisition with a `defer` for the release, immediately
-after acquisition :
+after acquisition:
 
 ```axle
 use std::io::FileInputStream;
@@ -269,7 +271,7 @@ fn copyFile(src : string, dst : string)
     let output : FileOutputStream = new FileOutputStream(dst, FileOpenMode::WRITE);
     defer output.close();
 
-    let b : i32 = input.read();
+    let mut b : i32 = input.read();
     while (b >= 0) {
         output.write(b);
         b = input.read();
@@ -298,7 +300,7 @@ one level up.
 
 `Shared<T>` for lifetime, `synchronized` for access. The combination is
 the safe baseline — reach for atomics only when the state is a single
-value with no section around it :
+value with no section around it:
 
 ```axle
 class Counter {
@@ -329,7 +331,7 @@ A `Shared<T>` is used through its handle exactly as the object is used
 directly: its **fields** read and write (`c.value`), and its **methods** are
 called on the handle (`c.bump()`) — a `self` or `mut self` method borrows the
 object for the call while the handle keeps it alive. Only an `own self` method
-is refused (`E0504`), since it would take the object away from every other
+is refused (**E0504**), since it would take the object away from every other
 handle. The examples here keep the state in fields and the operations as free
 functions, so the reader sees a plain field read rather than a receiver
 conversion.
@@ -337,9 +339,9 @@ conversion.
 The lock is just an object — its **identity** keys the runtime mutex, which
 is re-entrant and owned by the **task** that entered it (by the thread's own
 frame outside any task). A common pattern is to lock on the same `Shared<T>`
-you're mutating, so the lock travels with the data. `spawn fn(args)` packs the
-args struct into a thunk that the spawned task runs ; no lambda machinery
-needed for this shape.
+you're mutating, so the lock travels with the data. `spawn worker(c)` takes a
+function call, packs its arguments into the task, and runs it; no lambda
+machinery is needed for this shape.
 
 **Keep the waits out of a critical section.** A task yields to a sibling at an
 `await` and at any wait the runtime owns — a channel `send` / `receive()`, a
@@ -352,7 +354,7 @@ others; see [Concurrency primitives](../concurrency/concurrency-primitives.md)
 for which waits a task may make, and which still hold the carrier.
 
 For a single value with no section around it, an atomic class is one
-indivisible operation instead of a lock dance :
+indivisible operation instead of a lock dance:
 
 ```axle
 use std::concurrent::AtomicI32;
@@ -406,7 +408,7 @@ Iterative `+=` on strings allocates a new string each time
 
 ## Classes — order of declarations
 
-Inside a class :
+Inside a class:
 
 ```axle
 enum Role {
@@ -462,23 +464,22 @@ reaching for:
 
 | Reaching for… | Write | Call site |
 |---|---|---|
-| a type (class / trait / exception) | `use std::collections::ArrayList;` | `new ArrayList<i32>()` |
-| a module's free functions | `use std::text;` | `text::f64ToString(x)` |
+| A type (class / trait / exception) | `use std::collections::ArrayList;` | `new ArrayList<i32>()` |
+| A module's free functions | `use std::text;` | `text::f64ToString(x)` |
 
 Prefer importing the **module** for its free functions (`use std::text;`) and
 calling `text::f64ToString(...)` — the `module::` prefix documents the origin
 at every call site, and one `use` line then covers the whole module's surface.
 Importing a single free function (`use std::text::f64ToString;`) is accepted by
 the compiler, and is the natural form when a file reaches for exactly one
-symbol. Wildcard imports (`use std::collections::*;`) are not supported —
-spell every type name out. Greps for callers are faster and the diff says
-exactly what each file pulls in.
+symbol. Greps for callers are faster and the diff says exactly what each file
+pulls in.
 
 ## Test programs
 
-Axle has no separate unit-test harness ; the working convention is
+Axle has no separate unit-test harness; the working convention is
 one small program per behaviour, returning its verdict through the
-process exit code :
+process exit code:
 
 ```axle
 // Checks compound assignment on locals.
@@ -490,18 +491,27 @@ fn main() : i32 {
 }
 ```
 
-Conventions :
+Conventions:
+
 - One behaviour per file, named after it (`compound_assign.axle`).
-- `return 0` means "passed" ; distinct non-zero codes identify which
+- `return 0` means "passed"; distinct non-zero codes identify which
   assertion failed.
 - A one-line `//` description at the top says what's being exercised.
-- Each file is a standalone program — build and run it directly :
-  `axle build tests/compound_assign.axle -o /tmp/t && /tmp/t`.
+- Each file is a standalone program — build and run it directly:
+  `axle build compound_assign.axle -o compound_assign` and then run the
+  produced binary.
+
+## Limits / Uncabled
+
+| Feature | State | Detail / workaround |
+|---|---|---|
+| Wildcard import (`use std::collections::*;`) | Does not parse | Spell every type name out. Each `use` names one symbol, or one module |
+| Catch handler that falls through with no value | Refused (**E0001**) | End the handler with a value of the guarded type, or `return` / `throw` |
 
 ## See also
 
 - [Language tour](./tour.md) — the syntax reference.
-- [Memory model](../memory/memory.md) — escape analysis + tiers.
+- [Memory model](../memory/memory.md) — escape analysis and tiers.
 - [`Shared<T>` reference counting](../memory/shared.md) — refcount
   lifecycle.
 - [Reading compiler errors](../errors/errors.md) — diagnostic format.

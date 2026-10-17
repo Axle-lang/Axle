@@ -40,9 +40,9 @@ by providing the methods.
 
 | | Class | Trait |
 |---|---|---|
-| Carries fields (data) | yes | no |
-| Carries method bodies | yes | only optional defaults |
-| Can be instantiated (`new`) | yes | no |
+| Carries fields (data) | Yes | No |
+| Carries method bodies | Yes | Only optional defaults |
+| Can be instantiated (`new`) | Yes | No |
 | Reads as | *is a thing* | *can do a thing* |
 
 Trait declaration, default bodies, and `dyn Trait` live in the
@@ -68,7 +68,7 @@ Axle builds it at compile time and selects the row by the value's runtime
 tag (`__type_id`) — the receiver stays a plain object pointer, no fat
 pointer:
 
-```
+```text
 trait Drawable { draw; area }         vtable rows (trait Drawable):
 
                           column:   draw          area
@@ -80,10 +80,10 @@ trait Drawable { draw; area }         vtable rows (trait Drawable):
 
 | | Static dispatch | Dynamic dispatch |
 |---|---|---|
-| Concrete type known at | compile time | runtime |
-| Cost | none (direct call) | one tag read + one indexed load |
-| Triggered by | class-typed receiver | trait-typed / `dyn Trait` receiver |
-| Rust analogue | generic / `impl Trait` | `dyn Trait` |
+| Concrete type known at | Compile time | Runtime |
+| Cost | None (direct call) | One tag read + one indexed load |
+| Triggered by | Class-typed receiver | Trait-typed / `dyn Trait` receiver |
+| Rust analogue | Generic / `impl Trait` | `dyn Trait` |
 
 ### Monomorphisation — one compiled copy per type argument
 
@@ -92,6 +92,14 @@ parameter `T`. **Monomorphisation** is the strategy of stamping out a
 separate concrete copy for each distinct type argument actually used:
 `Box<i32>` and `Box<string>` compile to two independent bodies, each with
 `T` replaced by the real type.
+
+```text
+class Box<T>  (one template)
+      │
+      ├── Box<i32>     → body with T = i32      (compiled)
+      ├── Box<string>  → body with T = string   (compiled)
+      └── Box<Point>   → body with T = Point    (compiled)
+```
 
 This is the opposite of **type erasure** (Java/Kotlin generics, where
 `Box<Integer>` and `Box<String>` share one `Box<Object>` body and the
@@ -102,14 +110,14 @@ dispatch statically, and primitives are never boxed. The cost is code size
 neither extreme — its generics are erased and gone at runtime; Axle keeps
 and specialises them.
 
-> **Generic free functions infer their type arguments — or take them
-> explicitly.** A free function may be generic — `fn id<T>(v : T) : T` — and the
+> **Note** — generic free functions infer their type arguments, or take them
+> explicitly. A free function may be generic — `fn id<T>(v : T) : T` — and the
 > type argument is **inferred from the call** (`id(42)` instantiates `T = i32`).
 > When a type parameter can't be inferred — it appears only in the return type
 > or only in the body (`fn make<T>() : T`, `fn pick<T>() { match type T { … } }`)
 > — pass it explicitly with a **turbofish** call: `make<i32>()`. Inference with
-> no usable position and no turbofish is rejected with `E0603`; a turbofish on a
-> non-generic function is `E0608`. Each distinct instantiation is monomorphised,
+> no usable position and no turbofish is refused with **E0603**; a turbofish on a
+> non-generic function is **E0608**. Each distinct instantiation is monomorphised,
 > exactly like a generic class.
 
 ## Generic classes
@@ -204,17 +212,19 @@ missing bound.
 A type argument satisfies a bound by any of three paths; the compiler
 accepts the first match:
 
-1. **Explicit `: TraitName`** in the class header —
-   the class declares the trait.
-2. **`impl Self` table** inside the trait — a primitive or named type
-   listed there satisfies the trait without a `: Trait` clause (how
-   `i32` satisfies `Marker` above).
-3. **Structural conformance** — the class already has every method the
-   trait declares, even without naming the trait; the compiler checks
-   the signatures and accepts the match. A class accepted this way gets a
-   real dispatch table built for it at the instantiation site, so a call
-   through the type parameter dispatches correctly — a structural match is
-   not second-class.
+1. **Explicit `: TraitName`** in the class header — the class declares the
+   trait.
+2. **`impl Self` table** inside the trait — a primitive or named type listed
+   there satisfies the trait without a `: Trait` clause (how `i32` satisfies
+   `Marker` above).
+3. **Structural conformance** — the class already has every method the trait
+   declares, even without naming the trait. The compiler checks the signatures
+   and accepts the match, and builds a real dispatch table for the class at the
+   instantiation site, so a call through the type parameter dispatches
+   correctly. The one exception is a method the class gets only from a trait
+   *default*: a structurally conforming class that relies on a default without
+   declaring the trait is refused with **E0606**. Declare the trait in the class
+   header (`: Trait`) to take the default.
 
 A bound also makes the trait's methods **callable through the type
 parameter**: inside the class body `item.mark()` (where `item : K` and
@@ -236,7 +246,8 @@ and `Box<Task>` are two instances with two bodies — they never share code.
 Stdlib generic classes (`HashMap<K, V>`, `ArrayList<T>`, `HashSet<T>`) work
 the same way: their method bodies travel in the stdlib metadata and are
 instantiated locally in your compilation, so any type argument works without a
-fixed precompiled matrix.
+fixed precompiled matrix — subject to the element rule in
+[Limits](#limits--uncabled).
 
 ### FFI dimensions
 
@@ -300,12 +311,13 @@ fn main() : i32 {
 Rules:
 
 - **Concrete scrutinee** — when `T` is known at the instantiation, the
-  compiler folds the match to the matching arm; no runtime code is
-  emitted (exact type first, then `_`).
+  compiler folds the match to the matching arm; no runtime code is emitted
+  (exact type first, then `_`).
 - **Abstract scrutinee** — in the un-instantiated template the switch is
   carried as an HIR node and resolved per instantiation.
 - An arm body may be `unsupported "message"` to produce a deliberate
-  compile-time error for an unsupported type.
+  compile-time error for an unsupported type. Selecting such an arm is
+  **E0602**.
 - A `match type` with no matching arm and no `_` wildcard is a compile
   error (non-exhaustive).
 
@@ -331,9 +343,11 @@ class Width<T> {
 A trait's `impl Self` table lets concrete types (primitives, stdlib
 types) carry a trait method without a `: Trait` clause. A branch names no
 method — it is `Type => body` — so the table serves a trait that declares
-**exactly one method**, and only that; on a multi-method trait nothing of it is
-kept. A method call on a concrete primitive resolves statically to the matching
-branch:
+**exactly one method**, and only that. On a trait with any other number of
+methods the table is refused with **E0771**: a branch that names no method
+could not say which one it implements, so the table is never dropped
+silently. A method call on a concrete primitive resolves statically to the
+matching branch:
 
 ```axle
 trait Doubler {
@@ -349,7 +363,7 @@ fn main() : i32 {
 }
 ```
 
-See [OOP → impl Self](../recipes/oop.md#impl-self--a-type-satisfies-a-trait-without-declaring-it)
+See [OOP → impl Self](../recipes/oop.md#impl-self-a-type-satisfies-a-trait-without-declaring-it)
 for the branch forms. An inline expression, a `{ block }`, and a bare-name
 delegation (`i32 => someFn`, desugaring to `someFn(self, …)`) all produce a
 callable method; `unsupported "msg"` satisfies a bound but is not callable.
@@ -361,7 +375,7 @@ instantiation **only when the bound holds**, letting a generic class expose
 richer behaviour for capable type arguments without making the bound
 mandatory for every use. The gated methods are materialised onto each
 satisfying instantiation during monomorphisation; on a non-satisfying one
-the method is absent (a call is `E0015`).
+the method is absent (a call is **E0015**).
 
 ```axle
 trait Printable {
@@ -403,7 +417,7 @@ fn main() : i32 {
 ```
 
 On a non-satisfying instantiation the method is absent —
-`new Wrapper<i32>(5).tag()` is rejected with **E0015** (`i32` is not
+`new Wrapper<i32>(5).tag()` is refused with **E0015** (`i32` is not
 `Printable`, so `Wrapper<i32>` never grows a `tag` method).
 
 ## `@derive(...)` — synthesised boilerplate
@@ -453,7 +467,7 @@ Derivable traits:
 `@derive` applies to a **concrete `class`** only. The parser refuses it
 on an `exception` — an exception implements no trait — and on a generic
 class, whose synthesised members would have to carry the class's own type
-arguments. On a `struct` or an `enum` sema rejects it with `E0012`, the
+arguments. On a `struct` or an `enum` sema rejects it with **E0012**, the
 same error an annotation on the wrong site earns anywhere else.
 
 Three more parse errors surround it: a name that is not a derivable trait,
@@ -461,6 +475,24 @@ a non-identifier argument (`@derive("Eq")`), and a collision with a
 hand-written method the trait would have synthesised — `equals` for `Eq`,
 `compareTo` for `Ord`, `hashCode` for `Hashable`, `toString` for
 `ToString`, `clone` for `Clone`.
+
+## Limits / Uncabled
+
+| Feature | State | Detail / workaround |
+|---|---|---|
+| `@derive` on a generic class | Refused by the parser | Write the members by hand |
+| `@derive` on an `exception` or on a `struct` / `enum` | Refused (**E0012** for struct / enum) | Write the members by hand |
+| Owned class element with a destructor in a stdlib collection (`ArrayList<Owned>`, `HashMap<K, Owned>`, `HashSet<Owned>`) | Refused (**E0604**) | Use `Shared<T>` as the element type, which is supported |
+| `impl Self` table on a trait with other than one method | Refused (**E0771**) | Give the table a one-method trait, or write the methods on the class |
+| Primitive satisfying a multi-method trait's bound | Refused (**E0601**) | Implement the trait on a class |
+| Structural conformance that relies on a trait default, without declaring the trait | Refused (**E0606**) | Declare the trait in the class header (`: Trait`) |
+| Trait with no implementor used as a value type (parameter, field, return, local) | Refused (**E0605**) | Add an implementer, or drop the trait-typed slot |
+| `exception` declaration that names a trait after its base (`exception E : Base, Trait`) | Refused (**E0609**) | Keep the exception a plain class of its own |
+| Stdlib handle class (a class whose instances are native registry handles) implementing a trait | Refused (**E0610**) | Wrap the handle in a plain class of your own |
+| Trait-typed field whose trait has a class implementer | Refused (**E0709**) | Store the concrete class type in the field instead of the trait |
+| `when T : Bound` method called on an instantiation that does not satisfy the bound | Absent, call refused (**E0015**) | Check the bound, or instantiate with a satisfying type |
+| Type argument on a non-generic function (`f<i32>()`) | Refused (**E0608**) | Drop the turbofish |
+| Type parameter not inferable from the arguments | Refused (**E0603**) | Supply it with a turbofish: `make<i32>()` |
 
 ## See also
 
