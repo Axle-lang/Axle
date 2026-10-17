@@ -58,7 +58,7 @@ Four storage tiers are picked by the compiler:
 ## What the language prevents *by construction*
 
 - **Cross-function use-after-free.** An `own` parameter consumed twice is
-  caught by the ownership-flow walker (E0501 to E0508, see
+  caught by the ownership-flow walker (E0501 to E0506, see
   [`ownership/flow-lattice.md`](ownership/flow-lattice.md)).
 - **Double free.** A `free` on a parameter the callee only borrowed is
   rejected with **E0514**, because the caller still owns that buffer. Arena
@@ -152,7 +152,7 @@ and bounds. Whether the bytes arrive is not in question.
   detail, and why `Shared<T>` is a type.
 - [`ownership/escape-analysis.md`](ownership/escape-analysis.md): how the
   compiler decides a tier.
-- [`ownership/flow-lattice.md`](ownership/flow-lattice.md): E0501 to E0508,
+- [`ownership/flow-lattice.md`](ownership/flow-lattice.md): E0501 to E0506,
   use-after-move and double move.
 
 ## Limits / Uncabled

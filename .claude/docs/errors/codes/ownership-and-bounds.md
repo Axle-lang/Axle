@@ -88,7 +88,6 @@ the live spelling of the old "consumed twice" rule.
 | E0504 | An `own` argument is transferred from a binding the caller only borrowed, or an `own self` method is called through a `Shared<T>` handle | `Cannot transfer ownership of '{name}' to an `own` parameter — the caller only borrowed it` | `error/msg/ownership.rs` (`own_from_borrow`), `hir_builder/expr/dispatch/calls/method/shared_receiver.rs` | `compile_fail/ownership/own_from_borrow.axle` |
 | E0505 | A conditional consume: one branch consumed the binding, another reached past it, and a later read merges them | `Use of '{name}' after a conditional consume — one branch consumed it, another did not` | `error/msg/ownership.rs` (`conditional_consume`) | `compile_fail/ownership/conditional_consume.axle` |
 | E0506 | A use after free: a read through a binding after `free(x)` dropped it | `Use of '{name}' after free — the binding was dropped earlier on this path` | `error/msg/ownership.rs` (`use_after_free`) | `compile_fail/use_after_free.axle` |
-| E0508 | A refcount imbalance: `__retain(x)` calls and `__release(x)` calls on one binding do not match | `Refcount imbalance on '{name}': {retains} `__retain` vs {releases} `__release`` | `error/msg/ownership.rs` (`refcount_imbalance`) | no compile-fail sample; the flow unit tests in `hir_checks/ownership/flow/mod.rs` |
 | E0511 | A local of a `Closeable`-implementing class goes out of scope with no visible `close()` | `Resource '{name}' implements `Closeable` but no `close()` call is visible on this path` | `hir_checks/ownership/closeable_check.rs` (`closeable_not_closed`) | `compile_fail/ownership/resource_local_not_released.axle` |
 | E0513 | A reference-typed `borrowed` or `mut` binding escapes its owner: returned, stored into a field, an array element or through a pointer. An owning field read out of a borrowed object and stored in one of those places is refused the same way | `Borrowed reference '{name}' may not escape its owner: it is {via} here, …`; `'{field}' is owned by a borrowed object, and it is {via} here` | `hir_checks/ownership/borrow_escape.rs` (`borrow_escapes_owner`, `owned_field_of_borrow_escapes`) | `compile_fail/ownership/borrow_escape_compound.axle`, `compile_fail/ownership/let_alias_of_borrow_returned.axle`, `compile_fail/oop/trait_typed_field.axle` |
 | E0514 | `free(p)` where `p` is a parameter the callee only borrowed | `Cannot free '{name}' — the parameter is borrowed, so the caller still owns the buffer and releases it too` | `hir_checks/ownership/flow/walk/stmt.rs` (`free_of_borrowed_param`) | `compile_fail/memory/free_of_a_borrowed_parameter.axle` (passing twin: `compile_pass/memory/free_of_an_owned_parameter.axle`) |
@@ -131,9 +130,7 @@ Fix: give the new owner a copy, or move the object rather than one of its fields
 only borrowed the buffer cannot give it away. Fix: pass the owner, or change the
 parameter to `borrowed`.
 
-**E0506 and E0508.** A binding read after `free` has no storage; a `__retain` with
-no matching `__release` leaks a count and a `__release` with no matching retain
-frees a live object. Both are refcount rules: match every retain with one release.
+**E0506.** A binding read after `free` has no storage.
 
 **E0511.** A `Closeable` local that goes out of scope unclosed leaks its handle.
 Call `close()` before the binding leaves scope, or pass it to a function that
@@ -218,7 +215,7 @@ The slot stays reserved for a dedicated diagnostic if an unresolvable alias orig
 | E0280 | retired; the slot is not reused | the counter-based check gave false positives on branches; E0501 is the flow-sensitive replacement |
 | E0282 | reserved; variant in `error/code.rs`, no factory | a refcount operation on a non-`Shared<T>` operand is not reached by any lowering; a factory in `error/msg/ownership.rs` would plug in if one were |
 | E0295 | not a slot | a bound that cannot be proven is accepted silently; a strict-mode bounds check would be the plug-in point |
-| E0503 | reserved, no rule | the code carries no rule; the live set is E0501, E0502, E0504, E0505, E0506, E0508 |
+| E0503 | reserved, no rule | the code carries no rule; the live set is E0501, E0502, E0504, E0505, E0506 |
 | E0507 | reserved, no rule | an unreachable-`free` rule that needs a reachability analysis the flow walk does not perform |
 | E0512 | variant in `error/code.rs`, no factory | a `malloc<T>(n)` over a refcount- or destructor-bearing element compiles safely: the cleanup pass emits the per-element walk through `HirStmtKind::FreeArray`, so no diagnostic is needed |
 | E0520, E0521, E0522 | reserved, no variant | intended for dedicated `Shared::try_unwrap` and `Shared::wrap` transition diagnostics; the flow lattice refuses the same shapes under E0501, E0504 and E0505 |

@@ -1,4 +1,4 @@
-# Ownership checks — E0281 + E0283 + flow lattice E0501-E0508 + borrow escape E0513 + receiver move E0765
+# Ownership checks — E0281 + E0283 + flow lattice E0501-E0506 + borrow escape E0513 + receiver move E0765
 
 **What this page covers.** The ownership walkers in `hir_checks/ownership/`.
 They decide who may read, move or lend a value. An `own` value has exactly one
@@ -10,7 +10,7 @@ through a read-only receiver, or lets a borrow escape its call.
 hir_checks/ownership/
 ├── mutate.rs          E0281         a mut parameter never written
 ├── receiver_mut.rs    E0283         a read-only self written or mutated
-├── flow/              E0501-E0508   move/use lattice over the control flow
+├── flow/              E0501-E0506   move/use lattice over the control flow
 ├── borrow_escape.rs   E0513         a borrow leaves the call that lent it
 └── receiver_move.rs   E0765         a field of self handed to a new owner
 ```
@@ -21,7 +21,7 @@ hir_checks/ownership/
 |---|---|---|
 | `mutate.rs` | E0281 | Naive counter: `mut` parameter never mutated |
 | `receiver_mut.rs` | E0283 | A read-only `self` receiver is mutated |
-| `flow/` | E0501-E0508 | Fixpoint walker on the binding lattice |
+| `flow/` | E0501-E0506 | Fixpoint walker on the binding lattice |
 | `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding — or an owning field read out of one — escaping its owner |
 | `receiver_move.rs` | E0765 | A field of `self` handed to a new owner while `self` keeps it |
 
@@ -29,7 +29,7 @@ hir_checks/ownership/
 function. A function whose body was carried from a stdlib template
 (`HirFunction::carried_body`) is skipped: it was ownership-checked at the
 stdlib build, and its per-instance clone holds compiler-managed refcounts that
-the in-function E0508 balance check would misread as an imbalance.
+the move walk would misread.
 
 - `mutate.rs` and `receiver_mut.rs` are simple linters.
 - `flow/` is real flow-sensitive analysis. A double consume of an `own` value
@@ -70,7 +70,7 @@ receiver only (see the Limits section below).
 Rejecting here keeps a `mut self` promise honest: a method that mutates must
 declare it, so a caller passing a shared receiver knows what can change.
 
-## Flow lattice E0501-E0508
+## Flow lattice E0501-E0506
 
 `flow/` — fixpoint walker catching the branch- and loop-sensitive patterns a flat counter cannot:
 - Use-after-move on a CFG path

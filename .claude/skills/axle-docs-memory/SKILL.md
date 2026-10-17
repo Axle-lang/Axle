@@ -1,6 +1,6 @@
 ---
 name: axle-docs-memory
-description: "Axle memory model — the storage tiers (stack, arena, heap, huge-alloc, Shared refcount), ownership keywords (`mut` / `own` / borrowed), escape analysis and stack promotion, the E0501–E0508 flow lattice, `own ↔ Shared<T>` transitions, destructors / `defer` / RAII, allocator routing, the thread-local block recycler, and sema-computed parameter ABI attributes. Load before any question about allocation, teardown, leaks, double-free, refcounting, or which tier a site got."
+description: "Axle memory model — the storage tiers (stack, arena, heap, huge-alloc, Shared refcount), ownership keywords (`mut` / `own` / borrowed), escape analysis and stack promotion, the E0501–E0506 flow lattice, `own ↔ Shared<T>` transitions, destructors / `defer` / RAII, allocator routing, the thread-local block recycler, and sema-computed parameter ABI attributes. Load before any question about allocation, teardown, leaks, double-free, refcounting, or which tier a site got."
 ---
 
 # Axle — memory model
@@ -27,7 +27,7 @@ No GC, no user-facing borrow checker: ownership is two prefix keywords plus
 
 - @.claude/docs/memory/ownership/keywords.md — the two optional parameter prefix keywords and what the default (borrowed, read-only) means.
 - @.claude/docs/memory/ownership/escape-analysis.md — how the compiler decides which `new T(...)` can live on the stack, and where the pass runs in the order.
-- @.claude/docs/memory/ownership/flow-lattice.md — the branch-aware fixpoint over typed bindings that catches use-after-move, double-move and refcount imbalance (E0501–E0508).
+- @.claude/docs/memory/ownership/flow-lattice.md — the branch-aware fixpoint over typed bindings that catches use-after-move, double-move and refcount imbalance (E0501–E0506).
 - @.claude/docs/memory/ownership/transitions.md — `own ↔ Shared<T>` crossings: why they are explicit operations with a typed HIR form rather than an implicit conversion.
 
 ## Runtime side

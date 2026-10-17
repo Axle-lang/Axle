@@ -124,7 +124,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │     rows: 21 read-only checks + 6 mutating transforms,     │
 │     run in declared order by the kernel Pipeline)          │
 │    ownership::check         — E0281/E0501/E0502/E0504/     │
-│                               E0505/E0506/E0508/E0513     │
+│                               E0505/E0506/E0513            │
 │    ⟂ own_arg_temps::run     — name an owned rvalue in      │
 │                               argument position            │
 │    ⟂ param_rc_convention::run — stamp Shared<T> param      │

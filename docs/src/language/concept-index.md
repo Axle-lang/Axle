@@ -156,7 +156,7 @@ section covers it.
 | `E0001`–`E0021` | Typing, shape, naming, arity, unreachable code | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0281`–`E0282` | Ownership declaration (`mut` never mutated, refcount op on non-`Shared<T>`) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0293`–`E0294` | Bounds analysis | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0501`–`E0508` | Ownership flow lattice (use-after-move, refcount imbalance) | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0501`–`E0506` | Ownership flow lattice (use-after-move, double move, use after free) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0509`–`E0510` | Concurrency (`spawn` borrow, a handle consumed twice) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0511` | `Closeable` local without `close()` | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0517` | `for … of` iterable that is neither a range nor an array | [Reading compiler errors](../errors/errors.md#code-ranges) |

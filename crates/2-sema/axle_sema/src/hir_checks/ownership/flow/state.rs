@@ -16,8 +16,7 @@ use crate::error::SemanticError;
 /// Typed key for the binding state map.
 /// `BindingKey::{Local, Param}` carries the binding's id and kind
 /// at every call site without bias arithmetic.
-// `Ord` so `tracker::emit_refcount_imbalance` can collect keys into
-// a `BTreeSet` and emit E0508 diagnostics in a deterministic order.
+// `Ord` so diagnostics keyed by binding come out in a deterministic order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) enum BindingKey {
     Local(u32),

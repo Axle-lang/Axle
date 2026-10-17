@@ -17,10 +17,11 @@
 //!   `passes::annotation_check`.
 //! - **E0020** — never minted (gap kept for symmetry with the
 //!   pre-0021 unreachable diagnostic).
-//! - **E0503, E0507** — reserved. E0507 is the unreachable-`free`
+//! - **E0503, E0507, E0508** — reserved. E0507 is the unreachable-`free`
 //!   rule, which needs a reachability analysis this walk does not
-//!   perform; E0503 carries no rule. The live set is
-//!   E0501/E0502/E0504/E0505/E0506/E0508 — see the variants below.
+//!   perform; E0503 carries no rule; E0508 carries none either, since the
+//!   refcount nodes it would count are inserted after the walk runs. The live set is
+//!   E0501/E0502/E0504/E0505/E0506 — see the variants below.
 //! - **E0702, E0703** — reserved (not yet assigned). The surrounding
 //!   E0700/E0701/E0705 codes cover language-feature "not yet implemented"
 //!   diagnostics; try-with-resources is lowered (a desugar into `let` +
@@ -245,9 +246,6 @@ pub enum ErrorCode {
     E0505,
     /// Use after free — a binding read after `free(x)` has dropped it.
     E0506,
-    /// Refcount imbalance — `__retain(x)` calls outnumber
-    /// `__release(x)` calls (or vice versa) on a binding.
-    E0508,
     /// `spawn fn(&local, …)` — argument captures the address of a
     /// caller-local. The spawned task can outlive the caller's
     /// stack frame, so the borrow would dangle.
@@ -700,14 +698,14 @@ error_code_wire!(
     E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0010, E0011, E0012, E0013, E0014,
     E0015, E0016, E0017, E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028,
     E0029, E0030, E0031, E0032, E0033, E0034, E0036, E0037, E0038, E0039, E0040, E0041, E0281,
-    E0282, E0283, E0292, E0293, E0294, E0501, E0502, E0504, E0505, E0506, E0508, E0509, E0510,
-    E0511, E0512, E0513, E0514, E0517, E0518, E0601, E0602, E0603, E0604, E0605, E0606, E0608,
-    E0609, E0610, E0700, E0701, E0705, E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714,
-    E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727,
-    E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740,
-    E0741, E0742, E0743, E0744, E0745, E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753,
-    E0754, E0755, E0756, E0757, E0758, E0759, E0760, E0761, E0762, E0763, E0764, E0765, E0766,
-    E0767, E0769, E0770, E0771, E0772, E0773, E0774, E0775, E0776, E0777, E0778,
+    E0282, E0283, E0292, E0293, E0294, E0501, E0502, E0504, E0505, E0506, E0509, E0510, E0511,
+    E0512, E0513, E0514, E0517, E0518, E0601, E0602, E0603, E0604, E0605, E0606, E0608, E0609,
+    E0610, E0700, E0701, E0705, E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714, E0715,
+    E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728,
+    E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741,
+    E0742, E0743, E0744, E0745, E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753, E0754,
+    E0755, E0756, E0757, E0758, E0759, E0760, E0761, E0762, E0763, E0764, E0765, E0766, E0767,
+    E0769, E0770, E0771, E0772, E0773, E0774, E0775, E0776, E0777, E0778,
 );
 
 impl fmt::Display for ErrorCode {

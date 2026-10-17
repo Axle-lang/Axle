@@ -21,7 +21,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§174` | Résultat d'une entrée `Thread` non couvert (`string`, objet possédé) | 🟡 | sema · launch_result |
 | `§227` | Tests `axle_stdlib` qui deadlockent en exécution parallèle | 🟡 | stdlib · carriers |
 | `§177` | Pile de contextes d'activation partagée entre les tâches (Windows) | 🟢 | runtime · stack/switch |
-| `§237` | `E0508` inatteignable dans l'ordonnancement des checks | 🟡 | sema · checks |
 | `§284` | Nom de prélude déclaré par une crate masque le prélude des autres | 🟡 | sema · hir_builder |
 | `§283` | Refus nommé perdu sur six sites de spéculation du parseur | 🟡 | parseur |
 | `§281` | Exemples de `docs/` non compilés ; mots réservés sans contexte | 🟢 | front-end · doc |
@@ -446,43 +445,6 @@ contexte à travers une suspension).
 **Dépendances** : aucune entrée ouverte.
 
 ## Sema, checks et diagnostics
-
-### §237 — `E0508` est mort dans le pipeline 🟡
-
-**Où** : `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/tracker.rs`
-(`Tracker::emit_refcount_imbalance`, E0508) ; `crates/2-sema/axle_sema/src/hir_builder/pipeline/checks_schedule.rs`
-(`blocking_checks`, la table ordonnée) ; `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/mod.rs`
-(test `refcount_imbalance_emits_e0508`).
-
-**Docs** : `.claude/docs/sema/pipeline/overview.md`, section « The blocking-check schedule »
-(montre l'ordre réel) ; `.claude/docs/errors/` (le catalogue E0508).
-
-**Repro** : aucun programme source ne déclenche E0508. Le test
-`refcount_imbalance_emits_e0508` le prouve sur un HIR construit à la main (deux
-`__retain`, un `__release`), donc sur le modèle, pas sur le pipeline.
-
-**Ce qui bloque** : `emit_refcount_imbalance` ne compte que les nœuds `RefcountInc` /
-`RefcountDec`, insérés par `refcount_balance` et `drop_insertion`. Or `ownership::check`,
-seul appelant du tracker, est la première ligne de la table des checks bloquants
-(`checks_schedule.rs`, `blocking_checks`), et ces deux passes viennent après. Les
-compteurs sont donc vides pour toute fonction et `r != d` ne peut pas tenir : le code
-est vivant dans le catalogue et mort dans le pipeline.
-
-**À trancher** : réordonner (`ownership::check` après `refcount_balance` et
-`drop_insertion`), en mesurant ce que le check se met à refuser puisqu'il n'a jamais
-tourné ; ou retirer le code et son émission comme vestige. Le choix est une décision de
-conception, pas un correctif local. `sema/pipeline/overview.md` montre aujourd'hui
-`ownership::check` avant `refcount_balance` / `drop_insertion` sans dire que E0508 y est
-inatteignable.
-
-**Garde** : une fixture `compile_fail` E0508 ne peut exister qu'après la décision ; le
-test HIR construit ne suffit pas, il ne prouve que l'accord avec le modèle.
-
-**Sévérité** : 🟡 (un diagnostic du catalogue ne peut jamais être émis ; aucune
-miscompilation).
-
-**Dépendances** : aucune entrée ouverte ; la décision touche la table de `checks_schedule.rs`
-et son `EXPECTED_ORDER` (test du même fichier).
 
 ### §284 — Un nom de prélude déclaré par une crate le masque pour toutes les autres 🟡
 

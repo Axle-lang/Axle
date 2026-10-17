@@ -71,17 +71,10 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             }
             apply_lvalue_write(&d.target, state);
         }
-        HirExprKind::RefcountInc { inner, .. } => {
+        // Inserted after this walk runs, so a node seen here comes from a
+        // synthesised body; nothing about the binding changes.
+        HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
             walk_expr(t, inner, state);
-            if let Some(key) = inner.as_place().and_then(key_of) {
-                *t.retain_counts.entry(key).or_insert(0) += 1;
-            }
-        }
-        HirExprKind::RefcountDec { inner, .. } => {
-            walk_expr(t, inner, state);
-            if let Some(key) = inner.as_place().and_then(key_of) {
-                *t.release_counts.entry(key).or_insert(0) += 1;
-            }
         }
         HirExprKind::ShareOwned(inner) => {
             // `Shared::wrap(own x)` consumes `x`: walk the inner read, then

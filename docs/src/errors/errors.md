@@ -101,7 +101,7 @@ The catalogue is organised by concern, not by phase:
 | `E0283`         | A read-only `self` receiver is mutated — a field write, or a call to a `mut self` / `own self` method, through a receiver declared `self` |
 | `E0292`         | `@vectorize(width: N)` requests a lane width the compiling machine cannot execute (`N` exceeds the host CPU's maximum lane count, whichever `--target` is given) |
 | `E0293`–`E0294` | Bounds analysis (compile-time index out of bounds, negative index)                |
-| `E0501`–`E0508` | Ownership flow lattice: `E0501` (a value consumed on one path and read after, or consumed twice), `E0504` (an `own` argument transferred out of a binding the caller only borrowed), `E0505` (a conditional consume, then a read), `E0506` (a read after `free`), `E0508` (a refcount imbalance). `E0503` and `E0507` are reserved. `E0502` flags a field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice; it points at the transfer, and a read of the vacated field afterwards is `E0501` |
+| `E0501`–`E0506` | Ownership flow lattice: `E0501` (a value consumed on one path and read after, or consumed twice), `E0504` (an `own` argument transferred out of a binding the caller only borrowed), `E0505` (a conditional consume, then a read), `E0506` (a read after `free`). `E0503`, `E0507` and `E0508` are reserved. `E0502` flags a field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice; it points at the transfer, and a read of the vacated field afterwards is `E0501` |
 | `E0509`–`E0510` | Concurrency (`spawn` capturing a local borrow; a handle consumed twice, by `await`, `.timeout(ms)` or `await all` — through a copy, an array element, or a function that awaits its parameter) |
 | `E0511`         | Closeable local went out of scope without a visible `close()`                     |
 | `E0513`         | A `borrowed` / `mut` reference — or an owning field read out of one, like `m.store` — escapes its owner: returned from the function, or stored into a field, an array element, or through a pointer (only `own` / `Shared<T>` may outlive the call) |
@@ -142,7 +142,7 @@ The catalogue is organised by concern, not by phase:
 | `E0730`–`E0734` | Lambdas and closures — uninferable parameter, non-scalar capture, write to a capture, a capturing closure into `spawn` (directly or in a field of a value handed to it) or live across an `await` (`E0734`) |
 | `E0738`–`E0739` | `Async::all` / `await all` — operand is not a `Future<T>[]`; wrong argument count |
 | `E0735`–`E0737` | Array spread and concat — a `...` outside an array literal (`E0735`); an operand that is not a `T[]` (`E0736`); a copy of a `T[]` whose elements own a resource, which would create two owners (`E0737`) |
-| `E0007`, `E0020`, `E0022`–`E0025`, `E0280`, `E0503`, `E0507`, `E0512`, `E0702`, `E0703`, `E0724`, `E0746`, `E0768` | *(reserved, retired or never minted)* — the numbers are held so that no id is reused for a different subject; the compiler emits none of them |
+| `E0007`, `E0020`, `E0022`–`E0025`, `E0280`, `E0503`, `E0507`, `E0508`, `E0512`, `E0702`, `E0703`, `E0724`, `E0746`, `E0768` | *(reserved, retired or never minted)* — the numbers are held so that no id is reused for a different subject; the compiler emits none of them |
 | `E0761`         | `a == b` on a value compared as a whole — a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector. Compare the parts, or `@derive(Eq)` on a class |
 | `E0762`         | An allocation whose compile-time element count describes no buffer — negative, or too large for the addressable size. Clamp the count, or allocate fewer elements |
 | `E0763`         | A word access (`getU32BE`, `setU16LE`, …) whose buffer is not a `u8[]` / `i8[]` named by a variable or field. Pass a byte array, or bind a computed one to a local first |
@@ -633,7 +633,7 @@ considered a feature, not an afterthought.
 - [Language tour](../language/tour.md) — the surface syntax most
   diagnostics point at.
 - [Memory model](../memory/memory.md) — ownership rules behind the
-  E0501–E0508 family.
+  E0501–E0506 family.
 - [`Shared<T>` reference counting](../memory/shared.md) — the lifecycle
   rules that produce refcount-imbalance diagnostics.
 - [SIMD and auto-vectorisation](../vectorisation/simd.md) — the E0714–E0718

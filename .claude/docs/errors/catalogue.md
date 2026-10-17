@@ -90,7 +90,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0504` | `own<T>` argument transferred from a binding the caller only borrowed. The caller can't move what it doesn't own. The same code refuses an `own self` method called through a `Shared<T>` handle, which lends its object and cannot give it away. | live | `error/code.rs`, `error/msg/ownership.rs` |
 | `E0505` | Conditional consume: one branch consumed the binding, another reached past it without consuming, and a later read merges them into a `MaybeConsumed` state. | live | `error/code.rs`, `error/msg/ownership.rs` |
 | `E0506` | Use after free — a binding read after `free(x)` has dropped it. | live | `error/code.rs`, `error/msg/ownership.rs` |
-| `E0508` | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` calls (or vice versa) on a binding. | live | `error/code.rs`, `error/msg/ownership.rs` |
+| `E0508` | Refcount imbalance. The count ran before the refcount nodes existed, so it could never fire. | reserved | `error/code.rs` |
 | `E0509` | `spawn fn(&local, …)` — argument captures the address of a caller-local. The spawned task can outlive the caller's stack frame, so the borrow would dangle. | live | `error/msg/concurrency.rs` |
 | `E0510` | Double consumption of the same handle — a `Future<T>` handle is a one-shot consumable, drained on the first `await f`, `f.timeout(ms)` or `await all fs`; through a copy, an array element, or a call that drains its parameter alike. | live | `error/msg/concurrency.rs` |
 | `E0511` | A local of a `Closeable`-implementing class went out of scope without a visible `close()` call. The runtime resource (file descriptor, socket, mutex guard, …) would leak. | live | `error/msg/ownership.rs` |

@@ -518,7 +518,7 @@ does.
 
 - [`keywords.md`](keywords.md) — why `borrowed` / `mut` don't cause escape
 - [`../tiers/stack.md`](../tiers/stack.md) — what the stack enables
-- [`flow-lattice.md`](flow-lattice.md) — E0501-E0508 use-after-move post-escape
+- [`flow-lattice.md`](flow-lattice.md) — E0501-E0506 use-after-move post-escape
 
 ## Limits / Uncabled
 

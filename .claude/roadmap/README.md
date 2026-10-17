@@ -221,7 +221,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§230` | La boucle `for … of` n'exprime pas ce que `while` couvre encore | [`features.md`](features.md) |
 | `§232` | Moteur d'annotations unifié (`axle_attr`) — conception non construite, jamais prise | [`features.md`](features.md) |
 | `§234` | Une famille d'analyses exposée aux agents : sous-commande `axle` ou outil MCP ? | [`tooling.md`](tooling.md) |
-| `§237` | `E0508` est mort dans le pipeline (ordonnancement) | [`bugs.md`](bugs.md) |
 | `§240` | La boucle de round réalloue son `Vec` de coroutines à chaque passe interne | [`perf.md`](perf.md) |
 | `§241` | Les traits réservés de `collections.axle` décrivent un contrat qu'aucun conteneur livré n'honore | [`refactor.md`](refactor.md) |
 | `§251` | Aucun label de boucle | [`features.md`](features.md) |

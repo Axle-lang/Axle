@@ -54,7 +54,7 @@ Lifecycle of one allocation:
 - [`tiers/`](tiers/) has one page per tier (stack, heap, huge-alloc, arena,
   shared-refcount) and an overview.
 - [`ownership/`](ownership/) covers the keywords, escape analysis, the flow
-  lattice (E0501 to E0508) and the `own` to `Shared<T>` transitions.
+  lattice (E0501 to E0506) and the `own` to `Shared<T>` transitions.
 - [`runtime/`](runtime/) covers allocator routing, the block recycler,
   destructors and `defer`, and the ABI parameter attributes.
 - **Not allocating twice.** The tier a site got says which allocator it
@@ -138,13 +138,10 @@ Each point below is an invariant the memory subsystem keeps end to end.
   still holds it. A projection chain that carries a side effect (a `Call`) is
   not incremented: it cannot be re-evaluated for the increment without
   re-running the effect. A fresh-allocation init already starts the count at 1.
-- **Balance is checked, in principle.** The `ownership::flow` tracker counts
-  retains and releases per binding (`retain_counts` and `release_counts`,
-  outside the `BindingState` lattice) and emits **E0508** when they do not
-  balance. In the current pipeline the tracker runs in the `ownership` row,
-  before `refcount_balance` and `drop_insertion` insert the nodes it counts
-  (`hir_builder/pipeline/checks_schedule.rs`), so the diagnostic cannot fire
-  yet. See the [Limits table](#limits--uncabled).
+- **Balance is held by construction, not by a check.** `refcount_balance` inserts
+  the increments and `drop_insertion` the decrements after the ownership walk has
+  run, so no pass counts them against each other; the `ALLOC_BALANCED` samples in
+  the integration corpus are what catch a pair that does not match.
 - **Origin collapse.** `hir_passes::drop_insertion` resolves each new binding's
   init through the shared `OriginMap`. A binding that aliases an already
   tracked origin gets no independent cleanup. This prevents the double free on
@@ -320,4 +317,4 @@ says where the missing piece would plug in.
 | Automatic cycle detection | Not implemented. Strong refcounting alone does not break cycles, and a cycle made only of `Shared<T>` edges leaks its backing storage. | A cycle collector would be a new sema analysis stamping weak edges. Today the user breaks a cycle with `Weak<T>`. |
 | Automatic promotion of long-lived collection elements to `Shared<T>` | Not implemented. The user opts in with the `Shared<T>` annotation or `new shared T(...)`. | A sema analysis over collection lifetimes, feeding the existing `SharedAlloc` tier. |
 | Per-scope arena pinning (`arena { ... }` nested blocks with their own reset boundary) | Not implemented. Granularity is per function and per loop only. | A new block form in the parser, then a per-block mark in `hir_passes::escape` and `loop_arena_scope`. |
-| Reference-count imbalance (E0508) at run time | Unreachable in the current pipeline. `ownership::check` (the tracker's only caller) is scheduled before `refcount_balance` and `drop_insertion`, which insert the `RefcountInc` / `RefcountDec` nodes it counts, so its two counters are always empty. Its unit test feeds the tracker hand-built retains, so the code is exercised but not reachable from source. | Either move the check after `drop_insertion` (then measure what it starts refusing) or retire the code. A source-level fixture for E0508 only makes sense after that decision. |
+| Reference-count imbalance as a compile-time diagnostic | None. The ownership walk runs before the passes that insert the counted nodes, and no later check compares them. | A verify pass after `drop_insertion` that proves the pairing per binding, which needs a per-binding balance rule that returns and `Consumes` parameters respect. The `ALLOC_BALANCED` samples are the guard today. |

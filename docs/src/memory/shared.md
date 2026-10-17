@@ -755,7 +755,7 @@ on [Refcount and transitions](./refcount-and-transitions.md).
   the compiler picks between them.
 - [Language tour](../language/tour.md) — the ownership prefixes on
   parameters that pair with this page.
-- [Reading compiler errors](../errors/errors.md) — E0501–E0508 cover
+- [Reading compiler errors](../errors/errors.md) — E0501–E0506 cover
   the move/use diagnostics that interact with `Shared<T>`
   bindings.
 - [Tasks and async](../concurrency/tasks-and-async.md) — the

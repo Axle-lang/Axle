@@ -571,7 +571,7 @@ linked below.
 - [Conventions → When to use which storage tier](../language/conventions.md#when-to-use-which-storage-tier)
   — idiomatic tier selection.
 - [Reading compiler errors](../errors/errors.md) — how diagnostics
-  are rendered, including E0501–E0508 ownership-flow errors.
+  are rendered, including E0501–E0506 ownership-flow errors.
 - [Escape analysis and promotion](./escape-and-promotion.md) — the
   analysis that picks each tier.
 - [Refcount and transitions](./refcount-and-transitions.md) — the

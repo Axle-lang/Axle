@@ -254,12 +254,12 @@ than releasing it twice.
 
 ## See also
 
-- [`flow-lattice.md`](flow-lattice.md): E0501 to E0508 in detail.
+- [`flow-lattice.md`](flow-lattice.md): E0501 to E0506 in detail.
 - [`keywords.md`](keywords.md): why `Shared<T>` is a type and not a prefix.
 - [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md): the 16-byte
   refcount header.
 - [`../../errors/catalogue.md`](../../errors/catalogue.md): the live ownership-flow
-  codes (E0501, E0502, E0504, E0505, E0506, E0508) and the reserved E0503 and
+  codes (E0501, E0502, E0504, E0505, E0506) and the reserved E0503 and
   E0507, which hold ids so the live set reads as a range.
 
 ## Limits / Uncabled

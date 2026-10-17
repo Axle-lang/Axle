@@ -22,7 +22,7 @@ distinct, so it is a type (see the last section).
 |---|---|---|
 | `x : T` (no keyword) | Borrow, read-only. The caller keeps ownership. | A write to it is refused at compile time (see the note below the table). Zero cost, a pointer copy. |
 | `mut x : T` | Borrow with mutation. The caller keeps ownership. | **E0281**: a `mut` parameter never mutated in the body (`hir_checks/ownership/mutate.rs`). |
-| `own x : T` | Move or consume. The callee takes ownership. | **E0501** to **E0508**: branch-aware use-after-move and double move, from the ownership-flow walker (`hir_checks/ownership/flow/`). |
+| `own x : T` | Move or consume. The callee takes ownership. | **E0501** to **E0506**: branch-aware use-after-move and double move, from the ownership-flow walker (`hir_checks/ownership/flow/`). |
 
 The three forms share one runtime representation, a single pointer. The
 contract is the only difference.
@@ -88,7 +88,7 @@ class Counter {
 
 - `hir_checks/ownership/mutate.rs`: the unused `mut` check, E0281.
 - `hir_checks/ownership/flow/`: the fixpoint walker over `BindingKey` states,
-  E0501 to E0508.
+  E0501 to E0506.
 - `axle_common::OwnershipKind`: the three-variant enum.
 
 ## Shared is a type, not a qualifier
@@ -137,7 +137,7 @@ not blessed".
 
 - [`escape-analysis.md`](escape-analysis.md): how these keywords influence the
   chosen tier.
-- [`flow-lattice.md`](flow-lattice.md): the E0501 to E0508 dataflow checks.
+- [`flow-lattice.md`](flow-lattice.md): the E0501 to E0506 dataflow checks.
 - [`../tiers/overview.md`](../tiers/overview.md): the four storage tiers.
 
 ## Limits / Uncabled
