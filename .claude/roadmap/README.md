@@ -171,13 +171,11 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§117` | Une lecture ou une écriture de fichier bloquante tient le porteur | [`features.md`](features.md) |
 | `§119` | Un `Shared<T>` qui ne franchit aucun fil paie quand même le chemin partagé | [`perf.md`](perf.md) |
 | `§121` | Des sites attendent un enfant hors du watchdog, donc un échantillon qui ne rend pas la main fige encore la suite | [`tooling.md`](tooling.md) |
-| `§122` | Un local réaffecté laisse l'objet de sa déclaration sans destructeur | [`bugs.md`](bugs.md) |
 | `§125` | `Console::print*` paie un aller-retour par appel, et la moitié numérique n'en paie aucun | [`perf.md`](perf.md) |
 | `§127` | L'entrée du programme : la conception est arrêtée, rien n'est construit | [`features.md`](features.md) |
 | `§129` | Un chemin cité hors des racines du gate échappe à `axle_doccheck` | [`tooling.md`](tooling.md) |
 | `§130` | Un `Thread` qu'on ne joint pas garde sa place de registre pour toujours | [`features.md`](features.md) |
 | `§139` | Le pool d'offload plafonne : au-delà, les orthographes bloquantes s'y mettent en file | [`features.md`](features.md) |
-| `§141` | Un `Shared<T>` produit par un appel et jamais lié n'est jamais décrémenté | [`bugs.md`](bugs.md) |
 | `§145` | L'injecteur est un `Mutex<VecDeque>` unique, pris par chaque `spawn` de trame | [`perf.md`](perf.md) |
 | `§146` | La fin d'un job d'offload coroutine réveille tous les porteurs parqués sur sa condvar | [`perf.md`](perf.md) |
 | `§148` | Un `spawn` réparti suivi d'un `await` coûte ~44× le même aller-retour local | [`perf.md`](perf.md) |

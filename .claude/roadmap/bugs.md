@@ -13,8 +13,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | id | Titre | Sévérité | Zone |
 |---|---|---|---|
 | `§280` | Abandon d'un handle de tâche : ensemble *must* qui laisse fuir | 🟡 | sema · handle_flow |
-| `§141` | `Shared<T>` produit par un appel, jamais lié, jamais décrémenté | 🟡 | sema · drop_insertion |
-| `§122` | Local réaffecté : l'objet de sa déclaration n'a aucun destructeur | 🟡 | sema · drop_insertion / arène |
 | `§103` | Sortie qui retient les opérandes d'un appel (repro : rétention requise) | 🟡 | sema · drop_insertion / escape |
 | `§108` | Handle dont l'index sort en `i64` garde sa place de registre | 🟢 | sema · drop_insertion / stdlib net |
 | `§0.0` | Champ `T[]` d'une frame de coroutine qui fuit à l'annulation | 🟢 | sema · async_lowering / runtime |
@@ -79,104 +77,6 @@ en est la forme exécutable.
 **Sévérité** : 🟡 fuite (jamais une libération fautive).
 
 **Dépendances** : aucune entrée ouverte ; lié au refus E0769 (`.claude/docs/errors/codes/concurrency.md`).
-
-### §141 — Un `Shared<T>` produit par un appel et jamais lié n'est jamais décrémenté 🟡
-
-```axle
-class Store {
-    vox : i32[],
-    constructor() { self.vox = malloc<i32>(8); self.vox[1] = 5; }
-    pub fn getVox(self, i : i32) : i32 { return self.vox[i]; }
-}
-
-fn make() : Shared<Store> { return new shared Store(); }
-
-fn main() : i32 {
-    return make().getVox(1);   // aussi : `make().n` sur un champ
-}
-```
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/own_arg_temps.rs`
-(`needs_a_name`) ; `crates/2-sema/axle_sema/src/hir_passes/memory/materialize_temps.rs`
-(seule la `string` y est nommée) ; `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/handle_decl.rs`
-(`handle_variable_decl`, qui pose le dec de sortie d'un local `Shared`) ;
-`crates/2-sema/axle_sema/src/hir_passes/memory/refcount_balance.rs`.
-
-**Docs** : `.claude/docs/memory/ownership/` (le compte d'un handle fort) ;
-`.claude/docs/sema/analyses/effects.md` (§ `materialize_temps` — le binding qu'un
-passage doit recevoir).
-
-**Repro** : le bloc ci-dessus (`make().getVox(1)`, aussi `make().n` sur un champ). Le
-handle rendu par `make()` n'a pas de nom ; `--alloc-stats` montre `frees=0`, le tampon
-`vox` n'est jamais libéré parce que le destructeur du `Store` ne court jamais. Fuite,
-jamais double libération.
-
-**Ce qui bloque** : le compte n'est rendu qu'à un nom. Aucun passage ne nomme un handle
-fort non lié : `needs_a_name` ne couvre qu'un tableau ou un `HeapOwned`,
-`materialize_temps` qu'une `string`. Le correctif est local en apparence : étendre
-`needs_a_name` à `is_strong_refcounted()`, et lire la position receveur (argument 0 d'un
-appel de méthode, vu à travers `CastKind::SharedPayload`) comme une position
-d'argument. Le local minté est un init frais que `rc::classify_init` compte et
-`handle_decl` décrémente ; il n'a pas été vérifié que la chaîne le fait sans régression
-sur les autres temporaires.
-
-Le CHANGELOG 0.17.0 (« A `Shared` built inline as a constructor argument ») ferme un
-cousin voisin par un autre chemin ; > **À reconfirmer :** ce cas-ci (appel rendu, sans
-argument de constructeur) reste ouvert d'après le code lu, non reproduit ici.
-
-**Garde** : le repro en `compile_pass` avec `EXPECTED_EXIT: 5` et `// ALLOC_BALANCED`
-(le marqueur est compté par `crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`).
-Le sample doit rougir avant la correction.
-
-**Sévérité** : 🟡 (fuite, jamais une libération fautive).
-
-**Dépendances** : aucune.
-
-### §122 — Un local réaffecté laisse l'objet de sa déclaration sans destructeur 🟡
-
-```axle
-fn run(n : i64) : i64 {
-    let prev : Tracker = new Tracker(10);   // <- celui-ci n'est jamais détruit
-    let i : i64 = 1;
-    while (i <= n) {
-        prev = new Tracker(10 + i);         // chaque réaffectation en détruit un
-        i = i + 1;
-    }
-    return 0;
-}
-```
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/` (la pose du
-`StackDtor` de sortie de portée sur un local) ; `crates/4-runtime/axle_runtime/src/mem/arena/mod.rs`
-(le registre de destructeurs de l'arène).
-
-**Docs** : `.claude/docs/memory/runtime/destructors.md` (« Destructors, `defer`, RAII ») ;
-`.claude/docs/memory/tiers/` (l'arène et son rewind).
-
-**Repro** : le bloc ci-dessus. Le sample `tests/samples/compile_pass/concurrency/arena_across_suspend.axle`
-(lu par `crates/6-tools/axle_cli/tests/integration/arena_handover_ir.rs`) construit
-huit `Tracker`, quatre par tâche, et son compte `ctr.hits` rapporte deux destructeurs
-manquants, un par tâche. > **À reconfirmer :** le compte exact et l'exécution n'ont pas
-été rejoués ici ; l'entrée rapporte le compte, elle n'établit pas encore *lequel*
-objet manque.
-
-**Ce qui bloque** : le mécanisme décrit est que le `StackDtor` de sortie de portée sur
-un local réaffecté s'exécute sur le dernier objet seulement, pendant que chaque objet
-de l'arène a déjà enregistré le sien. > **À reconfirmer :** le mécanisme est celui de
-l'entrée, non relu dans `drop_insertion`. La forme est déjà nommée comme second mode
-d'échec par `tests/samples/compile_pass/memory/arena_runs_user_destructor.axle` (lignes
-26-30), sans que son compte la couvre.
-
-Le garde de l'arène par tâche distingue un rewind légitime d'un rewind étranger par
-`ctr.first` (sortie 3), pas par `hits` : le compte de destructeurs n'est qu'un témoin
-secondaire, ce qui explique que la fuite n'ait pas été vue.
-
-**Garde** : un échantillon `compile_pass` qui attend **huit** destructeurs pour huit
-constructions, dans la forme ci-dessus ; il doit rougir aujourd'hui.
-
-**Sévérité** : 🟡 (objet sans destructeur, fuite de ressource observable).
-
-**Dépendances** : aucune.
 
 ### §103 — Une sortie retient les opérandes d'un appel — mais sur le repro de cette entrée, la rétention est **requise** 🟡
 
