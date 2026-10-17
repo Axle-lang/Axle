@@ -58,9 +58,9 @@ than repeating them.
 
 | What you get | Page |
 |---|---|
-| **Idiom recognition** — a hand-written fill loop collapses to `memset`, a copy loop to `memcpy`; loop-invariant work is hoisted; a monotonic `break` flag exits early. | [Loop and idiom rewrites](../internals/loop-and-idiom-rewrites.md) |
+| **Idiom recognition** — a hand-written fill loop collapses to `memset` and a copy loop to `memcpy`, from `-O1` up; loop-invariant work is hoisted by LLVM once it is visible. | [Loop and idiom rewrites](../internals/loop-and-idiom-rewrites.md) |
 | **Auto-vectorisation** — an element-wise numeric loop is rewritten into SIMD form (guaranteed, before LLVM), with the `@vectorize` / `@unroll` annotations to steer the rest. | [SIMD and auto-vectorisation](../vectorisation/simd.md) |
-| **CPU dispatch** — the SIMD variant (AVX2+FMA vs SSE2 …) is chosen at process startup from the host's feature set, one binary for every CPU. | [SIMD CPU dispatch](../vectorisation/simd-cpu-dispatch.md) |
+| **CPU dispatch** — the SIMD variant for the host's feature set is chosen at process startup, so one binary serves every CPU. | [SIMD CPU dispatch](../vectorisation/simd-cpu-dispatch.md) |
 
 ### Your function calls
 

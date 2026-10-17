@@ -20,7 +20,7 @@ everywhere, and the compiler proves the cheapest place to put it.**
 storage tiers and what each costs · how the compiler routes one `new T(...)`
 to one of them · the ownership keywords on parameters · the runtime
 guarantees you can rely on · `defer` for ad-hoc cleanup · the surprises to
-expect.
+expect · what is not built yet.
 
 ---
 
@@ -110,12 +110,12 @@ Axle keeps stack and heap, and slots two more tiers in between.
 Every `new T(...)` ends up in exactly one of these four. You
 don't choose — the compiler proves the right one.
 
-| Tier             | When the compiler picks it                                                                       | Cost of allocating | What "free" looks like                                                              |
-|------------------|--------------------------------------------------------------------------------------------------|--------------------|-------------------------------------------------------------------------------------|
-| **Stack**        | The object provably never escapes its declaring scope.                                           | free (frame reservation) | Frame pop. Zero `malloc`, zero `free`.                                        |
-| **Arena**        | The object escapes its scope but not the function — no `return` / `throw` / `spawn` / store into an escaping owner, and the class has no user destructor. | one bump of a pointer | Function exit resets the arena. **All** its objects released in `O(chunks)` time. |
-| **Heap (owned)** | The object outlives its scope but only one owner ever holds it.                                  | one `malloc`       | Single owner is dropped → `free`.                                                   |
-| **Shared**       | You wrote `new shared T(...)` (or the binding type is `Shared<T>`). Refcounted; the counter is atomic when another thread can reach it. | `malloc` + a 16-byte header | Refcount decrement; last drop runs the destructor and frees.            |
+| Tier             | When the compiler picks it                                                                                                                                  | Cost of allocating       | What "free" looks like                                                                 |
+|------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------|----------------------------------------------------------------------------------------|
+| **Stack**        | The object provably never escapes its declaring scope.                                                                                                      | free (frame reservation) | Frame pop. Zero `malloc`, zero `free`.                                                 |
+| **Arena**        | The object escapes its scope but not the function: no `return`, `throw`, `spawn`, or store into an escaping owner.                                          | one bump of a cursor     | The function's exit (or the end of a loop iteration) rewinds the arena in bulk.        |
+| **Heap (owned)** | The object outlives its scope but only one owner ever holds it, or it is a stdlib handle, or the arena cannot take it.                                     | one `malloc`             | Single owner is dropped → destructor (if any) → `free`.                                |
+| **Shared**       | You wrote `new shared T(...)` (or the binding type is `Shared<T>`). Refcounted; the counter is atomic when another thread can reach it.                    | `malloc` + a 16-byte header | Refcount decrement; last drop runs the destructor and frees.                        |
 
 The tiers form a ladder from cheapest to most flexible. The
 compiler always tries the cheapest tier that is provably safe and
@@ -126,7 +126,7 @@ walks up only when it has to:
    Stack          Arena           Heap (owned)        Shared
    never escapes  escapes scope,  outlives scope,     multiple owners /
    the scope      not the fn      single owner        another thread
-   frame pop      bulk reset      one free            reaches it
+   frame pop      bulk rewind     one free            reaches it
 ```
 
 The first three tiers are pure compiler decisions — you write
@@ -136,6 +136,14 @@ handle costs a reference-count update per copy — atomic when another
 thread can reach the value — and you should know when you're paying for
 it. See [`Shared<T>` reference
 counting](./shared.md) for the full treatment.
+
+> **Note**
+>
+> A class with a destructor can still live in the arena. The
+> compiler registers its destructor when the object is allocated and
+> runs the registered destructors, newest first, when the arena
+> rewinds. The [Destructors](#destructors-and-the-arena) section
+> below explains what that means for you.
 
 ### What is an arena?
 
@@ -151,31 +159,38 @@ object's size" — one addition, no search:
 ```text
    arena chunk, allocating three objects
    ┌─────┬─────┬───────┬───────────────────────────────┐
-   │  A  │  B  │   C   │              unused            │
+   │  A  │  B  │   C   │              unused           │
    └─────┴─────┴───────┴───────────────────────────────┘
                        ▲
                        cursor — each new object just bumps it right
 ```
 
 Freeing is the trick: you never free A, B, C individually. When
-the burst is done, you move the cursor **back** to where it
-started — one assignment reclaims everything at once:
+the burst is done, the runtime moves the cursor **back** to the
+mark it recorded on entry — one assignment reclaims everything
+allocated since then:
 
 ```text
-   reset: move the cursor back to the start mark
+   rewind: move the cursor back to the mark taken on entry
    ┌───────────────────────────────────────────────────┐
-   │                     all free                        │
+   │                     all free                      │
    └───────────────────────────────────────────────────┘
    ▲
-   cursor reset — A, B, C all reclaimed in O(chunks)
+   cursor rewound — A, B, C all reclaimed in one step
 ```
 
-Axle uses one arena per function call, reset when the function
-returns, and reset per loop iteration when it can prove the body's
-allocations don't outlive the iteration. Because reset is a bulk
-operation, arena objects **never run destructors** — which is why
-a class with a destructor (yours, or one the compiler synthesises
-for its owned fields) is kept off the arena.
+Axle takes a mark on entry to each function that uses the arena and
+rewinds to it on every return path, including the unwind path. A loop
+body whose allocations provably do not outlive one iteration is wrapped
+the same way, so its memory is reclaimed at each turn of the loop
+rather than at function exit. Nested calls nest their marks, so a callee
+returning never disturbs the objects its caller still holds.
+
+Because the rewind is a bulk operation, the arena does not free objects
+one by one. Destructors are therefore not run by walking the arena at
+rewind time: each object that has one is **registered** when it is
+allocated, and the rewind runs those registrations in reverse order
+before it reclaims the memory.
 
 ---
 
@@ -226,19 +241,21 @@ exactly what counts as "escaping".
 ### Reading the tier you got
 
 You don't have to guess which tier the compiler picked — `--emit=hir`
-prints the allocation with a **tier keyword** in front of it. The three
-functions above lower to:
+prints the allocation with a **tier keyword** in front of it. The
+shape of the three functions above in the HIR is:
 
 ```text
-   local_use:  let p : Point* = stack Point(3, 4);    ← stack slot, no malloc
-   make:       let p : Point* = new   Point(3, 4);    ← bare `new` = heap malloc
+   local_use:  let p : Point* = stack Point(3, 4);          ← stack slot, no malloc
+   make:       let p : Point* = new   Point(3, 4);          ← bare `new` = heap malloc
    shared_use: let p : Shared<Point> = shared Point(3, 4);  ← refcount header
 ```
 
-`stack` and `shared` are explicit; a bare `new` is the heap tier (and the
-arena, the subtle fourth case, is a routing decision the deep-dive pages
-spell out). So `axle build file.axle --emit=hir` is the ground truth for
-"where did this object actually go".
+`stack` and `shared` are explicit; a bare `new` is the heap tier.
+The arena is also a routing decision the compiler makes on its own:
+an object that escapes its block but not its function is marked for
+the arena by the escape pass, and you never write that keyword.
+`axle build file.axle --emit=hir` is the ground truth for "where did
+this object actually go".
 
 ### The arena — the fourth case
 
@@ -247,10 +264,45 @@ Stack, heap, and shared are easy to see from the source: local use, a
 reaches for on its own, for an object that outlives its immediate *block*
 but not its *function* — the dependency-closure analysis in [escape
 analysis](./escape-and-promotion.md) is what proves that shape. You never
-spell it, and it never runs a destructor (the reset is bulk), so a
-destructor-bearing class is kept off it. Treat it as "heap the compiler
-reclaims for free at function exit"; the [escape
+spell it. Treat it as "heap the compiler reclaims in bulk when the
+function (or loop iteration) ends"; the [escape
 analysis](./escape-and-promotion.md) page shows exactly when it applies.
+
+---
+
+## Destructors and the arena
+
+A class with a destructor — one you wrote with `drop()`, or one the
+compiler synthesised because it owns heap fields — is still eligible
+for the arena. The compiler handles its destructor like this:
+
+1. At the allocation site, the object is placed in the arena and its
+   destructor is **registered** with the arena.
+2. When the arena rewinds (function exit, or the end of a loop
+   iteration that was wrapped), the registrations run newest first,
+   and only then is the memory reclaimed.
+
+A class is kept **off** the arena when the compiler cannot name the
+function that will run its teardown, and a stdlib handle class (for
+example a lock or a file-like resource) always stays on the heap,
+because its handle is an integer that the native half of the standard
+library owns.
+
+```axle
+class Log {
+    pub lines : i64;
+    constructor() { self.lines = 0; }
+    drop() { println("log closed"); }   // runs at the arena rewind, if the Log lives there
+}
+```
+
+> **Attention**
+>
+> The rewind happens when the function returns, not when your last
+> use of the object is. A destructor that closes a resource therefore
+> runs at the end of the function, not earlier. For a resource whose
+> release you want at a precise point, pair it with `defer` (see
+> below).
 
 ---
 
@@ -290,12 +342,12 @@ fn share(p : Shared<Point>) : void {
 }
 ```
 
-| Form              | The callee may…                                | Ownership       |
-|-------------------|------------------------------------------------|-----------------|
+| Form              | The callee may…                                | Ownership         |
+|-------------------|------------------------------------------------|-------------------|
 | `p : T` (default) | read `p` only, for the duration of the call    | stays with caller |
 | `mut p : T`       | read **and mutate** `p` in place               | stays with caller |
 | `own p : T`       | do anything, including store or free `p`       | **transferred** to callee |
-| `p : Shared<T>`   | take a co-owning refcounted reference          | shared          |
+| `p : Shared<T>`   | take a co-owning refcounted reference          | shared            |
 
 `mut` and `own` are **prefix qualifiers** (they sit before the
 name). They don't change the runtime representation — a parameter
@@ -339,9 +391,8 @@ and that's the rare opt-in case.
 
 The compiler chooses each allocation's tier from the source shape
 — you write `new T(...)` and the right one is picked. A separate
-chain of rewrites turns hot loops into single vector or
-`memcpy`-style operations and prunes arithmetic the optimiser
-would have folded anyway.
+chain of rewrites turns hot loops into single bulk operations and
+prunes arithmetic the optimiser would have folded anyway.
 
 Two outcomes you can rely on:
 
@@ -350,9 +401,10 @@ Two outcomes you can rely on:
   loop, where the slot is materialised once at function entry and
   overwritten in place each iteration.
 - **`for (i of 0..n) { dst[i] = byte; }`** lowers to a single
-  `memset`; **`{ dst[i] = src[i]; }`** between distinct buffers
-  lowers to `memcpy`. You write the loop, the compiler emits the
-  intrinsic.
+  `memset` and **`{ dst[i] = src[i]; }`** between distinct buffers
+  lowers to `memcpy`, at optimisation level `-O1` and above. You write
+  the loop, the compiler emits the bulk call. At `-O0` the loop is
+  emitted as written.
 
 The full mechanism is documented page by page: escape analysis in
 [Escape analysis and promotion](./escape-and-promotion.md), the
@@ -367,9 +419,9 @@ particular allocation went where it did.
 
 These properties hold for every program; no user opt-in.
 
-- **Arena allocations are bulk-released** at function return (and
-  per-iteration when the compiler proves the body's allocations
-  don't escape).
+- **Arena allocations are released in bulk** when their scope rewinds:
+  at function return, and per loop iteration when the compiler proves
+  the body's allocations do not outlive the iteration.
 - **The `Shared<T>` counter is safe against a second thread** — when
   the compiler cannot rule one out, the refcount inc/dec are atomic
   ops whose ordering guarantees the destructor on the last drop
@@ -378,15 +430,11 @@ These properties hold for every program; no user opt-in.
   (about four billion live references to one object) is the symptom of
   a bug, never a useful program state. The count never saturates; the
   increment that would overflow stops the process instead.
-- **Out-of-memory aborts, except where the runtime marshals it into an
-  exception.** An owned-string allocation — `stringFromBytes`, string
-  concatenation, and everything built on them, `StringBuilder` among them —
-  raises a catchable `IllegalStateException` with a null sentinel, so
-  `catch e : IllegalStateException` can recover.
-  Every other tier stops the process: the shared allocator and the arena's
-  chunk growth go through `handle_alloc_error`, and the libc-malloc heap
-  aborts the same way. Stack slots never fail — their storage is already
-  part of the frame.
+- **Out-of-memory aborts the process**, with one exception described
+  in [Limits / Uncabled](#limits--uncabled). An object, array, or
+  `Shared<T>` allocation that the system refuses ends the program with
+  a message; it is not an exception you can catch. Stack slots never
+  fail — their storage is already part of the frame.
 - **Owned locals are released when an exception propagates.** When
   a call — or a constructor — throws out of a function with no
   enclosing `try`, everything the abandoned scope owned (shared
@@ -398,27 +446,31 @@ These properties hold for every program; no user opt-in.
   `Shared<T>` handles gets a compiler-synthesised destructor that
   releases each owned field when the instance is destroyed — you
   never write that cleanup.
-- **Allocations ≥ 2 MiB route through huge pages** on Linux
-  (`mmap` + `MADV_HUGEPAGE`) so large buffers don't fragment the
-  general libc heap. The threshold is one constant shared by the
+- **Large array buffers route through huge pages on Linux.** A
+  constant-size array buffer of at least 2 MiB is mapped with `mmap`
+  and given the huge-page hint, so large buffers do not fragment the
+  general libc heap. Single objects (`new T(...)`) always use the
+  ordinary allocator. On other platforms the same request falls back to
+  the ordinary allocator. The threshold is one constant shared by the
   compiler and the runtime — no drift.
-- **Unhandled throws flush the arena** before `exit(1)` so
-  Valgrind / ASAN don't report still-reachable chunks as leaks.
+- **Unhandled throws flush the arena** before the process exits with
+  status 1, so Valgrind or ASAN do not report still-reachable chunks
+  as leaks.
 - **Short-lived blocks are recycled, not re-allocated.** A freed
   `Shared<T>` block or string buffer goes onto a per-thread free list
   bucketed by size and is handed back to the next allocation of that
   size — a few unlocked instructions instead of a `malloc`/`free`
-  round trip. The lists are depth-capped, so a churn-heavy phase
-  never grows the program's memory footprint, and a thread returns
-  everything it still holds when it exits. This is invisible from
-  your code: it changes where a block comes from, never which tier
-  the compiler chose or when the block is released.
+  round trip. Each size class keeps a bounded number of blocks per
+  thread, so a churn-heavy phase never grows the program's memory
+  footprint, and a thread that the runtime started returns everything
+  it still holds when it exits. This is invisible from your code: it
+  changes where a block comes from, never which tier the compiler chose
+  or when the block is released.
 
 Implementation details live in this section's deep-dive pages:
 exact atomic ordering on each refcount op in [Refcount and
-transitions](./refcount-and-transitions.md), and chunk size /
-huge-page flags in the [Compiler internals](../internals/README.md)
-pages.
+transitions](./refcount-and-transitions.md), and the allocation
+routing in [Escape analysis and promotion](./escape-and-promotion.md).
 
 ---
 
@@ -463,25 +515,23 @@ see a `close()` for.
   reach the value, a plain read-modify-write otherwise. If you can prove
   single ownership, drop the `Shared` wrapper and let the compiler
   stack- or arena-promote the allocation.
-- **Arena objects do not run destructors.** The arena release is a
-  bulk reset, so per-object cleanup never runs there. The compiler
-  keeps destructor-bearing classes — including classes whose
-  destructor is synthesised because they own heap fields — off the
-  arena, even when escape analysis would otherwise allow
-  promotion. For external resources (file handle, socket), pair
-  the object with a `defer … close()`.
+- **Arena rewinds run destructors late.** An object in the arena has
+  its destructor run when the arena rewinds — at the end of the
+  function, or of the loop iteration — not at its last use. For an
+  external resource (file handle, socket), pair the object with a
+  `defer … close()` so the release happens where you expect.
 - **Escape through return demotes from stack to heap.** A function
   that returns a `new T()` cannot stack-allocate it — the value
   must survive the frame pop.
-- **Long-running loops with arena allocations.** Per-loop arena
-  scoping (mark/reset around the body) handles the common case
-  where allocations don't escape the iteration — peak RSS stays
-  bounded by one iteration. The compiler bails on the scoping when
-  it can't prove non-escape; allocations then accumulate until the
-  function-exit reset. Factor the loop body into a helper if you
-  want a strict per-call reset.
-- **Refcount overflow aborts.** Holding > 2³² live references to
-  one object is not a useful program — the runtime treats it as a
+- **Long-running loops with arena allocations.** Per-iteration arena
+  scoping (mark and rewind around the body) handles the common case
+  where allocations don't escape the iteration — peak memory stays
+  bounded by one iteration. The compiler skips the per-iteration scoping
+  when it cannot prove non-escape; allocations then accumulate until the
+  function-exit rewind. Factor the loop body into a helper if you want a
+  strict per-call reset.
+- **Refcount overflow aborts.** Holding more than 2³² live references
+  to one object is not a useful program — the runtime treats it as a
   bug and exits.
 
 ---
@@ -492,13 +542,23 @@ see a `close()` for.
 |---|---|
 | There is no garbage collector and no borrow checker | placement is a compile-time decision, so there is nothing to collect at run time and nothing for a user to annotate |
 | The tier of an object is not written in the source | `new T(...)` says *a new object*, never *which region*; the compiler picks |
-| An arena is freed only as a whole | an individual object inside one cannot be released early |
+| An arena is released as a whole | an individual object inside one cannot be released early |
 | `defer` is per-block, not per-function | it fires when the block holding it exits, so a `defer` in a loop body registers and runs once per iteration, and one in a nested block runs before the block around it |
 | A cycle of strong `Shared<T>` references leaks | reference counting cannot detect a cycle; break one edge with `Weak<T>` |
 
 The limits a *specific* construct imposes — the escape analysis's refusals, the
 refcount transitions, the shared-ownership rules — belong to their own pages,
 linked below.
+
+## Limits / Uncabled
+
+| Feature | State | Detail or workaround |
+|---|---|---|
+| Catching an arena out-of-memory failure | Not catchable on the emitted path. The runtime can raise `IllegalStateException` from the arena's slow path, but the generated allocation check ends the process first. | Treat arena exhaustion as fatal. Reduce the allocation volume per request or call (see the loop note above). |
+| Catching a string-buffer out-of-memory failure | The runtime's string-buffer allocation returns a null sentinel and raises `IllegalStateException` through the marshalling path. Whether a particular string operation surfaces it as a catchable exception depends on that operation's lowering, which is not uniform. | Unverified for every string operator; do not rely on catching it. |
+| Object and `Shared<T>` allocation failure | Aborts the process. | None; the failure is fatal by design. |
+| Huge pages on non-Linux targets | Not provided; the request falls back to the ordinary allocator. | Nothing to do; the fallback is correct. |
+| Destructors of arena objects that the compiler cannot name | Such an object stays on the heap, so its destructor runs at its owner's scope exit instead. | Nothing to do; this is a placement choice, not an error. |
 
 ## See also
 

@@ -1,6 +1,6 @@
 ---
 title: "Memory placement — the heap is the last resort"
-description: "You write new T(...) everywhere; the compiler proves the cheapest safe place to put it. The stack > arena > refcount > heap ladder, why there's no GC and no lifetime annotations, and where the heap becomes unavoidable."
+description: "You write new T(...) everywhere; the compiler proves the cheapest safe place to put it. The stack > arena > heap ladder and the opt-in `Shared<T>` tier, why there's no GC and no lifetime annotations, and where the heap becomes unavoidable."
 tags: ["optimisation", "memory", "stack", "arena", "no-gc"]
 ---
 
@@ -22,22 +22,23 @@ runtime guarantees — is in the [Memory model](../memory/memory.md)
 chapter, and the analysis that drives it in [Escape analysis and
 promotion](../memory/escape-and-promotion.md).
 
-## The ladder: stack > arena > refcount > heap
+## The ladder: stack > arena > heap, then `Shared<T>`
 
-Every `new T(...)` lands in exactly one of four tiers. They form a
-ladder from *cheapest and least flexible* to *most flexible and most
-expensive*, and the compiler always picks the **cheapest rung the
-object's lifetime allows**, climbing only when it must:
+Every `new T(...)` lands in exactly one of four tiers. Three of them form a
+ladder from *cheapest and least flexible* to *most flexible*, and the
+compiler picks the **cheapest rung the object's lifetime allows**, climbing
+only when it must. The fourth, `Shared<T>`, is not a rung the compiler climbs
+to: you opt into it, and it costs more than an owned heap block.
 
 ```text
    cheapest ───────────────────────────────────────► most flexible
-   Stack          Arena            Refcount            Heap (owned)
-   never leaves   leaves the       genuinely shared    outlives the
-   the function   scope, not       / another thread    function, one
-                  the function     can reach it        owner
+   Stack          Arena            Heap (owned)        Shared<T>  (opt-in)
+   never leaves   leaves the       outlives the        several owners, or
+   the function   scope, not       function, one       another thread
+                  the function     owner               can reach it
    ─────────      ─────────        ─────────           ─────────
-   frame pop      bulk reset       atomic count        one malloc /
-   (free)         (one add)        (16-byte header)    one free
+   frame pop      bulk reset       one malloc /        refcount per copy
+   (free)         (one add)        one free            (16-byte header)
 ```
 
 - **Stack** — the object provably never escapes the function that
@@ -48,12 +49,13 @@ object's lifetime allows**, climbing only when it must:
 - **Arena** — the object outlives its immediate block but not its
   function. It's placed in a per-function *bump allocator*, and the
   whole arena is reset in one operation when the function returns.
-- **Refcount** (`Shared<T>`) — the one tier you opt into, for a value
-  that is genuinely shared, or that another thread can reach. It pays a
-  reference count per copy.
 - **Heap (owned)** — the object outlives its function with a single
   owner. This is the classic `malloc` / `free`, and Axle uses it only
-  when the three cheaper tiers are provably unavailable.
+  when the two cheaper tiers are provably unavailable.
+- **Shared** (`Shared<T>`) — the one tier you opt into, for a value that
+  is genuinely shared, or that another thread can reach. It pays a
+  reference count per copy, atomic unless the class is proved to stay on
+  one thread.
 
 The heap is correct for every case — which is exactly why it's the
 *default the analysis has to beat*. Each cheaper tier is an upgrade
@@ -83,12 +85,13 @@ of objects:
              ▲ cursor                ▲ cursor back to start
 ```
 
-Axle uses one arena per function call, reset at return — and per
+Axle uses one arena per function call, rewound at return — and per
 loop iteration when it can prove the body's allocations don't outlive
 the iteration, so a long-running loop's peak memory stays bounded by
-a single pass. Because the reset is bulk, arena objects **never run
-destructors**, which is why a class with a destructor (yours, or one
-synthesised for its owned fields) is kept off the arena.
+a single pass. The rewind is bulk, so a destructor is not found by
+walking the arena: a class with a destructor (yours, or one
+synthesised for its owned fields) registers it at allocation, and the
+rewind runs the registrations newest first before reclaiming the memory.
 
 ## Watch it happen
 
@@ -157,14 +160,17 @@ built program counts the allocator calls it makes — the standard library's
 included, not just yours — and prints the tally when it exits, even when that
 tally is zero.
 
+The two lines have a fixed shape. The numbers below are illustrative, not
+a measurement of any program:
+
 ```text
 $ axle build word_count.axle --alloc-stats -o word_count && ./word_count
-axle-alloc-stats: allocs=3000 bytes=32000 frees=3000 reallocs=0 mean_bytes=10 sized_freed_bytes=32000
-axle-alloc-stats: hist 8=2000 16=1000
+axle-alloc-stats: allocs=<n> bytes=<n> frees=<n> reallocs=<n> mean_bytes=<n> sized_freed_bytes=<n>
+axle-alloc-stats: hist <band_start>=<count> <band_start>=<count>
 ```
 
 The second line is a histogram of requested sizes by power-of-two band, so
-`8=2000` means two thousand requests between 8 and 15 bytes — usually the fastest
+a `8=<count>` entry counts the requests between 8 and 15 bytes — usually the fastest
 way to see that a program's allocation profile is one shape repeated, which is
 the shape the runtime recycles rather than re-allocates.
 
@@ -256,9 +262,10 @@ answer. In particular:
 
 - **Escape through `return` / `throw` / `spawn` / a stored field**
   demotes an object to the heap — it must outlive the frame.
-- **A destructor-bearing class never goes on the arena** (the bulk
-  reset can't run per-object destructors), even when escape analysis
-  would otherwise allow it. It routes to heap or refcount instead.
+- **A destructor the compiler cannot name keeps its object on the heap.**
+  A class whose destructor is registered at allocation can still use the
+  arena; a stdlib handle class always stays on the heap, because its
+  handle is owned by the native half of the standard library.
 - **A value passed to a function that might retain it** is assumed to
   escape unless the parameter's contract promises otherwise.
 - **`Shared<T>` is never silently downgraded to owned heap.** Once you

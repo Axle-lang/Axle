@@ -75,7 +75,11 @@ the subject of the next section.
 
 The chain can cross a call boundary. When **every** call site of a
 function establishes the bound its body needs, the body may assume
-it at entry:
+it at entry. The rule applies only to a function whose every call is a
+recorded direct call: a function that is also used as a value, reached
+through a trait override, or exported under a symbol name is not
+analysed this way, because a caller the analysis cannot see would break
+the proof:
 
 ```axle
 use std::collections::arraylist::ArrayList;
@@ -229,14 +233,11 @@ both pass `8`. The compiler collects those sites, proves
 `len == data.length` at every one of them, and both the header load
 and the per-index guard disappear.
 
-The measurement is worth stating plainly, because it rules out the
-alternative explanation: at `-O1` LLVM's optimiser has not run — only the
-canonicalisation pipeline and the cost-model inliner sit behind the HIR
-transforms, and neither folds a bounds trap — so the compiler's
-own elision, not the optimiser, accounts for what
-changed. This program compiles to **two bounds traps at `-O0` and
-none at `-O1`** — the traps are gone before the backend's optimiser sees the
-module.
+The elision happens in the front end, before the LLVM optimiser runs.
+At `-O1` the LLVM pipeline is only the canonicalisation passes and the
+cost-model inliner, and neither of them removes a bounds trap. So when
+the trap is absent from the `-O1` module, the compiler's own proof is
+the reason, and you can check it with `--emit=llvm` at `-O1` and `-O0`.
 
 The proof is only as good as its weakest site, and it is read
 conservatively. A site that omits the argument, passes a runtime
@@ -296,10 +297,10 @@ what the type is called.
 
 Take a Dijkstra shortest-path implementation — a binary heap, a
 CSR adjacency structure, an `ArrayList` of distances, the usual
-shape. Compiled unoptimised, the relational proofs remove the bulk of
-its nullable boxes and exception polls: every one of them a `?? 0`
-unwrap or a post-call exception check that the program was paying for
-an out-of-range case the caller had already ruled out.
+shape. Each `?? 0` unwrap or post-call exception check that guards an
+out-of-range case the caller has already ruled out is removed by the same
+proof that removes the bounds check, because they all hang off one
+branch.
 
 The bounds traps that remain in it are instructive, because they
 are the honest ones. `dist[node]` where `node` was read out of the
@@ -314,6 +315,10 @@ proposes nothing to prove pays nothing for it.
 The point is not a headline ratio. It is that the elisions are the
 ones you could have argued for yourself, and the checks that remain
 are the ones you could not.
+
+Where a heap-allocated structure is indexed through values read out of
+another array (an adjacency offset, a node read from a frontier), the
+analysis has no relation to prove, so those accesses keep their check.
 
 ## Where it stops — honestly
 

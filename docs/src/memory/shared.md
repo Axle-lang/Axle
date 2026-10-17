@@ -13,9 +13,10 @@ graph node referenced by multiple parents, anything where the
 escape-analysis tiers (stack / arena / heap-owned) don't fit.
 
 It's the only memory model in Axle that costs you an explicit
-keyword. The compiler will never silently insert refcount ops
-behind your back; you write `Shared<T>` or `new shared T(...)`
-exactly where you want them.
+keyword. The compiler never turns an ordinary object into a counted one:
+you write `Shared<T>` or `new shared T(...)` where you want a refcounted
+value. Once a value is `Shared<T>`, the compiler inserts the increments and
+decrements that its bindings and scopes require, as described below.
 
 **What this page covers:** what a reference count is and why `Shared<T>` is a
 type rather than a prefix · allocating, using and returning one · sharing an
@@ -740,6 +741,13 @@ analysis is faster and just as correct.
 
 The ordering of the atomics and the exact lowering of the two transitions are
 on [Refcount and transitions](./refcount-and-transitions.md).
+
+## Limits / Uncabled
+
+| Feature | State | Detail or workaround |
+|---|---|---|
+| Sharing a handle through a global variable | The thread-locality analysis reads function signatures and class field graphs, not global variables. A class reachable from two threads only through a global keeps non-atomic counts. | Do not publish a `Shared<T>` handle through a global that another thread reads. Hand it over through `spawn` or a `Thread` argument instead. |
+| Shared arrays holding objects or strings | Refused with **E0766**: the elements must own nothing. | Share a class that holds the array; the class is then the shared value. |
 
 ## See also
 

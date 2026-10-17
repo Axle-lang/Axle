@@ -25,25 +25,28 @@ surrounding optimiser now reasons about `x` as *the field itself*.
 Every function is classified at compile time into one of four inline
 hints:
 
-- **A small body → worth folding.** A body within a small statement
-  budget is marked for folding from `-O1` up; the optimiser's cost model
-  weighs each call site and makes the final call. (`-O0` runs no pass, so
-  the mark is inert there.)
-- **A larger body → hint.** The compiler asks the optimiser to prefer
-  inlining.
-- **Anything larger → no hint.** The body is left to LLVM's cost
-  model, which weighs the code-size cost of duplicating it.
-- **A body that must stay out of line → no-inline.** A function the
-  compiler itself splits out, or one marked `@heat(cold)` or
-  `@inline(never)`, is vetoed; a veto wins over the size tiers.
-- **`@inline(always)` → always inline.** The
-  [annotation](../vectorisation/annotations.md#inlinealways--never) forces the
-  fold whatever the body measures.
+| Hint | Set when | What the backend receives |
+|---|---|---|
+| **Always** | The body has at most 16 statements (counted at every nesting depth), or the author wrote `@inline(always)`. A body of at most 8 statements is folded at every site. A larger one is folded only while a global growth budget holds. | `alwaysinline` for an authored `@inline(always)`; `inlinehint` otherwise, so the cost model still weighs each call site. |
+| **Hint** | The body, after its own `Always` callees are expanded into it, has at most 32 statements. | `inlinehint`. The optimiser should prefer inlining. |
+| **None** | Anything larger. | No inline attribute; the cost model decides on its own. |
+| **Never** | The body was split out of a caller by the compiler, or the source declares `@heat(cold)` or `@inline(never)`. | `noinline`. A veto that outranks the size tiers. |
+
+The reasoning behind the split is the cost model. From `-O1` LLVM's
+inliner runs and sees what the statement count cannot: how many sites
+call the body, how hot they are, and how large the caller has grown.
+Forcing an inline there would remove that judgement, and every small
+helper would be copied into every caller. At `-O0` no LLVM pass runs, so
+these hints have no effect; only the optimised levels read them.
+
+A function on a direct call cycle is never marked `Always`, because
+`alwaysinline` on a recursive function is an error. The same holds for a
+function that uses the arena, because folding it would merge two arena
+scopes.
 
 The trade-off is code size: paste a large body into a thousand call
-sites and the binary balloons, so a body nobody marked is inlined
-eagerly only while it stays small. The full four-tier rule, and how the
-hint is stamped, is in
+sites and the binary balloons. The full rule, and the four-tier
+decision it implements, are in
 [Inlining and tail calls](../internals/inlining-and-tail-calls.md#inline-decision).
 
 ## Self-tail-recursion becomes a loop
@@ -72,24 +75,42 @@ nodes, a compare, and a back-edge. The recursion became O(1) stack
 frames instead of O(depth) — a deep input that would have overflowed
 the stack now runs fine.
 
-The rewrite fires only when it's provably equivalent (every parameter is
-a by-value scalar or one the callee does not retain, the call at the
-function's top level or inside plain `if` branches, never inside an inner
-loop or a `try` /
-`synchronized` / `defer` that has cleanup to run). The exact
-conditions, and the two-phase argument update that makes it sound,
-are in [Inlining and tail
-calls](../internals/inlining-and-tail-calls.md#self-tail-recursion-becomes-a-loop).
+The rewrite fires only when it is provably equivalent:
+
+- the function is a free function or a static method (no implicit
+  receiver);
+- the body returns on every path, so the loop can only exit through a
+  `return`;
+- every parameter can be reassigned by a plain value copy. An `own`
+  parameter is refused, because overwriting it would leak the value it
+  owns. A borrowed class parameter qualifies;
+- the self-call sits at the function's top level or inside plain `if`
+  branches. It is never inside an inner loop, where the back-jump would
+  target the wrong loop, nor inside a `try`, `synchronized` or `defer`,
+  where jumping back would skip the cleanup.
+
+Two details matter for soundness. The new argument values are computed
+into temporaries from the old parameters before any parameter is
+overwritten, so `fact(n - 1, acc * n)` reads the old `n` in both
+arguments. And a self-call that fails one of the gates stays an
+ordinary call; the exact conditions are in
+[Inlining and tail calls](../internals/inlining-and-tail-calls.md#self-tail-recursion-becomes-a-loop).
 
 ## The LLVM `tail` qualifier
 
-For a `return f(args)` the loop rewrite *doesn't* claim — a call to a
-*different* function, or mutual recursion — the compiler stamps the
-LLVM `tail` qualifier, which lets the optimiser reuse the caller's
-dead frame for the jump. It's applied only when every argument is a
-by-value scalar, because a pointer into the caller's frame could be
-clobbered once that frame is reused. Details and the safety argument
-are in [Inlining and tail
+For a `return f(args)` that the loop rewrite does not claim, such as a
+call to a *different* function or mutual recursion, the compiler stamps
+the LLVM `tail` qualifier. It lets the optimiser reuse the caller's
+dead frame for the jump.
+
+The qualifier is applied only when every argument is a by-value scalar
+(numbers, `bool`, `char`, unit). A pointer into the caller's frame could
+be clobbered once that frame is reused, and a string, array, `Shared<T>`
+or class argument carries an address. Only the canonical shape
+`return f(args)` is considered; a call wrapped in further arithmetic is
+not moved into tail position. The qualifier is a permission, not a
+guarantee: LLVM may or may not reuse the frame. Details and the safety
+argument are in [Inlining and tail
 calls](../internals/inlining-and-tail-calls.md#tail-call-detection).
 
 ## The whole program is one module
@@ -111,45 +132,39 @@ boundary.
 
 This is **not** ThinLTO: there's no separate link-time step and no
 cross-module summary index — just a plain IR merge followed by the
-ordinary pass pipeline, at the same `-O` level you asked for. (At
-`-O0`, a standalone dead-global pass still runs after the merge so a
-debug binary doesn't carry the whole standard library it never
-calls.)
+ordinary pass pipeline, at the same `-O` level you asked for.
 
 On top of the merge, the runtime functions you hit on nearly every
 line of string-heavy or `Shared<T>`-heavy code are also compiled as
 self-contained, inlinable IR and folded in as `available_externally`
-definitions. At `-O 2` and above on the host target, LLVM inlines them
-to a few instructions right where you call them:
-
-```console
-$ axle build hot_strings.axle --emit=llvm -O 2 -o hot.ll
-$ grep -c 'call.*@axle_string_byte_len' hot.ll
-0                       # the length-header read inlined; no call left
-```
-
-Below `-O 2`, or when cross-compiling to a non-host target, those
-leaves stay ordinary calls — the fold is a release-build win, and debug
-builds keep clean stack traces and fast compiles. And because the
-folded copy is only inlining metadata, the real symbol still lives in
-the runtime archive: nothing changes when the fold doesn't apply. The
-full mechanism, and the reference-count / arena work that was never a
-call to begin with, is in [Runtime and stdlib
-inlining](../internals/runtime-inlining.md).
+definitions. At `-O2` and above on the host target, LLVM can inline
+them to a few instructions right where you call them. Below that
+level, or when cross-compiling to a non-host target, those leaves stay
+ordinary calls. The fold is a release-build win, and debug builds keep
+clean stack traces and fast compiles. The folded copy is only inlining
+metadata: the real symbol still lives in the runtime archive, so nothing
+changes when the fold does not apply. The full mechanism is in [Runtime
+and stdlib inlining](../internals/runtime-inlining.md).
 
 ## Where it stops — honestly
 
-- **Large bodies aren't force-inlined.** Past the small-body
-  threshold the decision is LLVM's cost model, which can decline —
-  inlining everything would bloat the binary and thrash the
-  instruction cache.
-- **The self-recursion rewrite only covers *direct* self-calls** with
-  scalar parameters. Mutual recursion and pointer-argument tail calls
-  get the `tail` qualifier (a permission LLVM may or may not act on),
-  not the guaranteed loop.
-- **Leaf folding is a host-target, `-O ≥ 2` feature.** Cross-compiled or
-  debug builds keep the plain cross-boundary call — correct, just not
-  inlined.
+- **Large bodies aren't force-inlined.** Past the size tiers the decision
+  is LLVM's cost model, which can decline. Inlining everything would bloat
+  the binary and thrash the instruction cache.
+- **The self-recursion rewrite only covers *direct* self-calls** that pass
+  the gates above. Mutual recursion and calls with pointer-shaped
+  arguments get the `tail` qualifier, which is a permission LLVM may or
+  may not act on, not the guaranteed loop.
+- **Leaf folding is a host-target, `-O2`-and-above feature.** Cross-compiled
+  or debug builds keep the plain cross-boundary call. It is correct, just
+  not inlined.
+
+## Limits / Uncabled
+
+| Feature | State | Detail or workaround |
+|---|---|---|
+| Guaranteed tail calls (`musttail`) | Not stamped. The strict form needs matching ABIs and stack discipline that the front end does not verify. | Write the recursion as a self-call that meets the gates above, so it becomes a loop. |
+| Inlining a function called through a function value | The call stays a call; the callee's hint cannot be applied at a site the compiler does not resolve. | Call the function by name where the call cost matters. |
 
 ## See also
 
