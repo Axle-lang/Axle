@@ -99,6 +99,12 @@ under **Breaking**.
 
 ### Changed
 
+- **`-O3` vectorises more loops.** The level re-runs LLVM's loop vectoriser after
+  its pipeline, so loops whose unit stride only becomes provable late (pixel
+  runs of a rectangle fill through a 64-bit index, for instance) now get a
+  vector body. Costs a few percent of pipeline time; `-O1` and `-O2` are
+  unchanged.
+
 - **The default x86-64 target is now `x86-64-v2`.** A build that names no CPU
   tunes for SSE3, SSSE3, SSE4.1, SSE4.2, POPCNT and CMPXCHG16B instead of the
   SSE2 floor: every x86-64 CPU sold since about 2009 has them, and Windows 11
@@ -191,6 +197,12 @@ under **Breaking**.
 
 ### Fixed
 
+- **`let mut t : i64[N] = i64[N](-5)` compiles.** A negative fill (`-5`, `-1.5`,
+  `0 - 5`) was typed as an `i32` / `f64` instead of the declared element, so the
+  buffer built for it no longer matched the array it initialised and the build
+  stopped with an internal codegen error. The fill now takes the declared
+  element type, and `i64[N](x)` over an `i32` value is refused with a type
+  mismatch instead of reaching codegen.
 - **A `Thread` entry's discarded result is released when it is a stdlib handle.**
   A registry-backed class (`AtomicI32`, a stream) returns an `i64` index, so the
   release the thunk runs for a `T[]` or a struct with a destructor did not cover
