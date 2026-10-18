@@ -202,14 +202,14 @@ src/
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
-  abi/                                      3234  (26 fichiers)
+  abi/                                      3259  (26 fichiers)
     alloc_report.rs                           33
     atomic_symbol.rs                          65
     crate_symbol.rs                           30
     fn_name.rs                               273
     host_symbol.rs                            25
     io_symbol.rs                              21
-    libm_symbol.rs                            28
+    libm_symbol.rs                            53
     libraries.rs                              65
     llvm_md.rs                                83
     loop_hints.rs                             45
@@ -375,11 +375,11 @@ src/
     mod.rs                                   132
     repair.rs                                201
     subject.rs                               105
-  expr/                                     4657  (17 fichiers)
+  expr/                                     4683  (17 fichiers)
     access_bytes.rs                          143
     arg_mem.rs                               155
     call_effect.rs                           180
-    call_target.rs                           178
+    call_target.rs                           204
     closure.rs                               148
     effect.rs                                143
     evaluation.rs                             82
@@ -395,7 +395,7 @@ src/
     writes.rs                                155
   naming/                                    133  (1 fichiers)
     handles.rs                               133
-  program/                                  5725  (28 fichiers)
+  program/                                  5734  (28 fichiers)
     analyses_run.rs                          141
     error_mask.rs                            205
     fingerprint.rs                           398
@@ -409,7 +409,7 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       110
       node_id_uniqueness.rs                   66
-    model/                                  2488  (10 fichiers)
+    model/                                  2503  (10 fichiers)
       alloc_strategy.rs                       97
       annotation_value.rs                     92
       async_drop.rs                          131
@@ -418,16 +418,16 @@ src/
       dispatch_tables.rs                      79
       function.rs                            938
       mod.rs                                  16
-      type_def.rs                            429
+      type_def.rs                            444
       value_type.rs                          258
-    query/                                   953  (7 fichiers)
+    query/                                   947  (7 fichiers)
       accessor.rs                             77
       binding_queries.rs                     120
-      call_resolve.rs                        150
+      call_resolve.rs                        139
       class_queries.rs                        85
       hierarchy.rs                            99
       mod.rs                                  13
-      queries.rs                             409
+      queries.rs                             414
   query/                                    1562  (11 fichiers)
     array_fill.rs                             98
     borrowed_return.rs                        64
@@ -621,7 +621,7 @@ src/
   link_needed.rs                             234
   lld.rs                                     194
   native_ir.rs                               132
-  passes.rs                                   74
+  passes.rs                                   88
   redirect.rs                                150
   scoped_cache.rs                            256
   synth_fn.rs                                105
@@ -695,7 +695,7 @@ src/
     mod.rs                                   164
     rewrite.rs                               100
     writer.rs                                244
-  tests/                                   12309  (48 fichiers)  [test]
+  tests/                                   12350  (48 fichiers)  [test]
     abi64.rs                                 399
     addr.rs                                  490
     arith_ops.rs                             506
@@ -732,7 +732,7 @@ src/
     ops_coverage.rs                          482
     ops_gaps.rs                              387
     overflow.rs                              235
-    passes.rs                                 94
+    passes.rs                                135
     phi.rs                                   338
     position.rs                              215
     proven_alignment.rs                      353

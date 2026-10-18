@@ -250,7 +250,7 @@ src/
   abi_resolver.rs                             83
   attribution.rs                             148
   bitcode_link.rs                            117
-  config.rs                                  251
+  config.rs                                  271
   labels.rs                                 1364
   lib.rs                                      92
   post_link.rs                               240
