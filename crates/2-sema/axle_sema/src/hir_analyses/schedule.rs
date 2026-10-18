@@ -274,11 +274,17 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         ),
         // One preheader precheck for a counted loop's guard; after
         // `template_body`, so templates are skipped, and reads the access's
-        // stamped `HirLenSource`.
+        // stamped `HirLenSource`. A callee is admitted on the final exception
+        // set and the termination proof, so both are read after they settle.
         optional(analysis!(
             "loop_bounds_hoist",
             loop_bounds_hoist::run,
-            requires = &["template_body", "len_source"]
+            requires = &[
+                "template_body",
+                "len_source",
+                "termination",
+                "may_throw_post_fault"
+            ]
         )),
         // Faithful-libm intrinsic stamp; order-independent.
         analysis!(

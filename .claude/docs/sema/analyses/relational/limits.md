@@ -66,11 +66,15 @@ preheader precheck. Its scan refuses a loop that contains a call to user code:
 [`loops/loop_bounds_hoist/scan.rs`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/scan.rs)
 returns `true` for a `Function` target. A call is exempt when the function it
 names — a free function, or a method resolved to its body (class dispatch is
-static) — carries a write-free, `no_free` purity stamp.
+static) — carries a write-free, `no_free` purity stamp, or is a **stable
+callee**: a body that frees nothing, re-points no array, stores through no
+pointer, stores only scalars and always returns
+([`../effects.md`](../effects.md), *Stable callees of a hoisted loop*).
 
 In the dijkstra relax loop, that call is `heap_push`. `heap_push` may
 reallocate its `Vec` argument, so every array reachable through an alias is a
-candidate for reallocation. The hoisted length would then be stale.
+candidate for reallocation. The hoisted length would then be stale, and the
+callee is not stable.
 
 Two facts follow:
 
@@ -95,7 +99,7 @@ caller's state. Loosening each one moves little, for different reasons.
 | Veto | What it refuses | Why loosening it does not move much |
 |---|---|---|
 | `invariance::body_writes_memory` in [`licm/invariance.rs`](../../../../../crates/2-sema/axle_sema/src/hir_passes/loops/licm/invariance.rs) | loops whose body may write memory | LICM's load arm is constrained by `is_hoistable_load`, which excludes `Index` and `Deref` because they can trap. The veto is not the binding constraint. |
-| `loop_bounds_hoist::scan::runs_user_code` | loops containing a call to user code | the non-induction indices remain, as above |
+| `loop_bounds_hoist::scan::runs_user_code` | loops containing a call to user code that is not a stable callee | the non-induction indices remain, as above |
 | `call_effects::preserves_caller_locals` in [`effects/call_effects.rs`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/effects/call_effects.rs) | calls after which caller-held caches are dropped | a perfect oracle would change the `-O0` output of a small fraction of modules |
 
 An oracle may still pay for optimisations that do not exist yet, such as

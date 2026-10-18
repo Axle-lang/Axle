@@ -35,7 +35,7 @@ pub(super) enum ArrayKey {
 
 /// A field's storage as its access names it: the receiver's class and the
 /// field's position in that class's flattened layout.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct FieldSlot {
     pub(super) origin: TypeId,
     pub(super) index: u32,

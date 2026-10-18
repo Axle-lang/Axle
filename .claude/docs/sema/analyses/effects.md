@@ -326,6 +326,121 @@ runtime-registrar shapes stamped codegen-side on runtime FFI declarations
 (`optimization/attrs/runtime_attrs/catalogue.rs`), carried on the same `MemoryEffect`
 enum.
 
+## Stable callees of a hoisted loop
+
+`loop_bounds_hoist` (`crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/stable_callees.rs`)
+replaces a counted loop's per-iteration guards with one precheck taken before
+the loop. A call in the body keeps that sound only if its callee changes
+neither the array the precheck measured nor any value the precheck read, and
+only if the call comes back: the precheck traps before iterations the loop might
+not have reached. That is a different question from the one `purity` answers,
+and the two are kept apart on purpose.
+
+| | `purity` (`memory_effect`, `no_free`) | stable callee |
+|---|---|---|
+| Backs | LLVM `memory(...)` / `nofree` attributes | the hoist's call gate only |
+| A body that writes a field | `Unknown` | admitted when the store is a scalar |
+| A body that may abort (a bounds trap, a checked cast) | must not be called read-only | admitted: the abort is the fatal trap the precheck already stands in for |
+| A body with a loop, a recursion, a `throw` | `Unknown` | refused (see below) |
+| Stored on | `HirProgram::purity` | nowhere: derived inside the pass, read by the pass |
+
+Nothing here reads a purity stamp it does not already trust, and nothing
+writes one, so every LLVM attribute derived from `purity` is exactly as sound
+as before. The verdict is a pure function of the final `HirProgram`, derived at
+the top of `loop_bounds_hoist::run`; it adds no HIR field, so the metadata
+schema is untouched, and it is not a pass row, so it owes no `PassTier`.
+
+### What a stable callee is
+
+A function that is a source body (not native, not `async`, not a generic
+template) and:
+
+1. **always returns or traps** — `termination.will_return`. A callee that may
+   never return would turn a program that hangs inside it into one that traps
+   at the loop entry. `will_return` denies every loop and every call cycle, so
+   a callee with a loop is refused and recursion is refused twice over.
+2. **lets no exception out** — `may_throw` is false. An exception leaves the
+   loop early; the accesses after the call in later iterations would not run,
+   and a precheck that demanded them would trap on a program that recovers.
+3. **does not use the arena** — its reset at exit is a free.
+4. **passes the region scan** as a body: no `Free` / `Drop*` / `ReclaimSlot`,
+   no release (`RefcountDec`, `ShareOwned`, …), no constructor, no `super(…)`,
+   no `await` / `spawn`, no `synchronized`, no store through a pointer
+   (`Deref` lvalue), no call to a target that names no single body
+   (`TraitMethod`, `Indirect`, `Import`, `Constructor`), no builtin that writes
+   caller memory, and no side-effecting vector builtin.
+5. **stores only what `callee_stores` admits**:
+   - to its own `Local` / `Param` — arguments pass by value, so rebinding one
+     never reaches the caller's binding;
+   - a **scalar** (`is_value_primitive`: integer, float, `bool`, `char`) into a
+     field whose receiver is typed as a class object (the object, or an owning,
+     shared or borrowed pointer to it) — a scalar is not an array pointer, so
+     it cannot re-point an array or replace a struct that holds one;
+   - a scalar into an element of an array-typed place — the element lies above
+     the `[capacity | length]` header, and a pointer-typed or raw receiver is
+     not an array-typed place;
+   - and no `malloc` that **supersedes** a buffer: that is a `realloc` of a
+     block the caller may still name, with no `Free` statement left to say so.
+6. **calls only stable callees** — a *least* fixpoint (`grow_fixpoint`): a
+   function joins once every callee it names has. A cycle never joins.
+
+A callee whose purity stamp is already write-free and `no_free` is stable with
+nothing to report (the stamp is stricter than clauses 2–6, and the classifier
+admits no loop, branch into unclassified code or recursion, which is clause 1).
+
+### Why the length cannot move
+
+An array's length lives in the header below its first element, and its address
+in the slot (local, parameter or field) that holds it. A stable callee cannot
+reach either:
+
+- **free / realloc** — clauses 3 and 4 refuse every teardown statement, release
+  expression, `realloc` supersession and arena reset; clause 6 carries the
+  refusal up the call graph.
+- **re-pointing** — a store to an array-valued slot is a non-scalar store
+  (clause 5); a store to a binding is the callee's own.
+- **writing the header in place** — only a raw write can (`Deref`, an index or
+  field through a raw pointer, a writing builtin, a native): all refused.
+  A typed store addresses the declared field or an in-bounds element.
+
+### Why the other values hold
+
+The precheck also reads the loop bound, the indices' places and the receiver
+chain at the preheader. A stable callee may change a field the loop reads, so
+the field slots it stores — transitively over its callees — are filed with the
+loop's own writes (`Mutated::record_slot`, normalised to the root class of the
+receiver's hierarchy exactly like a store in the body). A bound or index that
+reads such a slot fails the invariance test and keeps the guard
+(`loop_bounds_hoist/bound_invariance.rs`). A bound that reads an element or a
+pointee is refused outright, whoever stores. Local scalars cannot be reached by
+a callee: it has no name for them, and a pointer to one is only ever written
+through a `Deref`, which is refused.
+
+### Which way each default runs
+
+| Default | Protects against | Opens |
+|---|---|---|
+| a callee with no verdict (absent from the table) keeps the guard | a trap on a correct program, or an elided guard over a moved array | a lost hoist |
+| a call cycle never joins | an unproven return | a lost hoist for recursion |
+| `termination` or `may_throw` not run: nothing is stable | the same | `may_throw` is a mandatory row; an empty `termination` table costs only the hoist |
+| a callee stores a non-scalar | a swapped buffer | a lost hoist for stores of structs and strings |
+
+### What it does not do
+
+An abort in the callee and the precheck's trap are both fatal; which fires
+first can change, as it already can for the loop's own prior element stores.
+The hoist never turns a program that returns into one that traps, nor the
+reverse. Callees that loop (`will_return` is false for any loop) stay refused;
+a counted-loop proof for callees is a separate piece of work.
+
+Guards: the unit tests of `stable_callees` and `callee_stores` (one refusal per
+unsound shape above, each red without its guard),
+`crates/2-sema/axle_sema/src/tests/loop_hoist_purity.rs` (front-end programs,
+each refusal beside a twin that hoists), the sample pair
+`tests/samples/compile_pass/optimize/loop_hoist_callee_stores.axle` /
+`tests/samples/compile_pass/optimize/loop_hoist_method_call_writes_keeps_guard.axle`
+and `crates/6-tools/axle_cli/tests/integration/loop_hoist_method_call_ir.rs`.
+
 ## `hir_analyses/effects/termination/`
 
 A **whole-program** analysis — a caller returns only if its callees do —
@@ -592,4 +707,5 @@ carries.
 | `WriteOnly`, `ArgMemWrite`, `InaccessibleMem` in `MemoryEffect` | Reserved: the classifier never produces them | The write-through / escape walker in `purity.rs` |
 | `InaccessibleMemRead`, `ArgAndInaccessibleMem` | Stamped codegen-side on runtime FFI declarations only | `optimization/attrs/runtime_attrs/catalogue.rs` |
 | `HirProgram::may_throw` and `HirFunction::may_throw` | Kept beside `HirFunction::escapes` as shadows; a test pins equality | Retire both once every reader reads the mask |
+| Stable-callee verdict for a callee with a counted loop | Refused: `will_return` denies every loop | A counted-loop termination proof feeding the `will_return` gate |
 | Teardown `__dtor` edges in `termination` | The router is not compiler-exhaustive: a new teardown statement emitting a `__dtor` breaks no build and its edge escapes the gate | An exhaustive match in `termination/call_edges.rs` |

@@ -141,9 +141,11 @@ pub(super) fn checked_word_read(call: &HirCallExpr) -> Option<WordRead<'_>> {
 
 /// Whether `kind` may leave part of its subtree unevaluated. A wrong `false`
 /// admits an access the precheck would trap for and the program would not.
-/// `Call` and `Await` defer too but already abandon the loop in
-/// `scan::BodyScan`. A `Block` is here because post-dominance is computed over
-/// the loop body's statements, not one nested in an expression.
+/// `Await` defers too but already abandons the loop in `scan::BodyScan`. A
+/// `Call` reaches here only to a stable callee, which always returns
+/// (`stable_callees`), so it leaves nothing after it unevaluated. A `Block` is
+/// here because post-dominance is computed over the loop body's statements, not
+/// one nested in an expression.
 pub(super) fn defers(kind: &HirExprKind) -> bool {
     matches!(
         kind,

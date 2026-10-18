@@ -173,5 +173,5 @@ and `tests/samples/compile_pass/oop/private_method_internal_call.axle`.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Facts about array contents (data invariants) | Not built: the domain relates lengths and indices, never the values an array holds | A whole-program data-invariant analysis feeding the `relational` domain; see [`relational/limits.md`](relational/limits.md) |
-| Call gate on loop hoisting (`loop_bounds_hoist`, the alias oracle) | Not built: a call to user code vetoes the hoist | Behind `loops/loop_bounds_hoist/scan.rs` (`runs_user_code`) and the LICM veto |
+| Call gate on loop hoisting (`loop_bounds_hoist`, the alias oracle) | Not an alias oracle: a call to user code vetoes the hoist unless the callee is stable (re-points no array, frees nothing, stores only scalars, returns) | Behind `loops/loop_bounds_hoist/scan.rs` (`runs_user_code`) and the LICM veto |
 | Relations across a cast or a sum of two tracked terms | Sums are answered by splitting into two differences (`sum_ub`), not stored; casts are peeled where `ty_facts` allows | `axle_sema_kernel::bounds::sum_ub` and `relational/domain/ty_facts.rs` |
