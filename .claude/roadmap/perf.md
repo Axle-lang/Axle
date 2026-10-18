@@ -38,6 +38,7 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 329 | `has_buffer_realloc` : un repli retire `!invariant.load` à tout le programme | 🟢 | codegen |
 | 330 | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | 🟡 | runtime + codegen |
 | 332 | `set_jaccard` à `-O1` gagne 28 instructions sans cause attribuée | 🟢 | sema · à localiser |
+| 333 | `-O3` revectorise le reste de déroulage d'une boucle marquée `NoVectorize` | 🟢 | pipeline LLVM · codegen |
 | 304 | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | 🟡 | pipeline LLVM |
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
@@ -2415,3 +2416,29 @@ une exécution. Le repli unix-non-Linux n'est atteint par aucun gate.
 **Repro.** `axle build tests/bench/algorithms/set_jaccard/set_jaccard.axle -O 1 --emit=llvm` aux deux commits ; comparer les fonctions qui diffèrent.
 
 **Garde.** Le tableau de planchers lui-même, une fois la cause trouvée et le plancher rabaissé.
+
+---
+
+### 333. `-O3` revectorise le reste de déroulage d'une boucle marquée `NoVectorize` 🟢
+
+**Coût** 🟢 (`euler34` : 59 → 91 instructions à `-O3` pour le même temps ; le gain du §321 est acquis, mais le module grossit).
+
+**Le fait.** La boucle `while (i <= n)` de `factorial` porte `llvm.loop.vectorize.enable = false` et
+sort de `-O3` déroulée par huit, scalaire. Le reste du déroulage (au plus sept tours, bloc
+`vector.ph` / `vector.body` / `middle.block`) est pourtant un corps `<4 x i32>` avec réduction :
+la boucle de reste que l'unrolleur crée ne reprend pas `vectorize.enable = false`, et la queue
+`function(loop-vectorize,instcombine,simplifycfg)` ajoutée à `-O3` par `fd9f32862` la vectorise. À
+`-O2`, sans cette queue, le reste reste scalaire (74 instructions, 0 vecteur).
+
+**Où.** `crates/3-codegen/axle_codegen/src/config.rs` (`OptLevel::pass_pipeline_tail`) ;
+`…/optimization/metadata/` (l'émission des directives de boucle) ; `short_trip` pour la source du
+`NoVectorize`.
+
+**Repro.** `axle build tests/bench/euler/euler34_digit_factorials/euler34_digit_factorials.axle -O 3 --emit=llvm`
+puis chercher `vector.body` : il suit `factorial.exit.i.loopexit.unr-lcssa`.
+
+**Fait manquant.** Soit désactiver le déroulage à l'exécution pour une boucle `NoVectorize`
+(`llvm.loop.unroll.runtime.disable` à côté de `vectorize.enable = false`, ce qui supprime le reste), soit
+faire porter `vectorize.enable = false` par la boucle de reste.
+
+**Garde.** Un test d'IR : la boucle de `factorial` à `-O3` ne contient aucun `vector.body`.
