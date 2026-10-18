@@ -14,14 +14,12 @@
 //! - `params` — the current function's parameter table, so a `free(p)`
 //!   can be tested against the one fact that makes it legitimate: the
 //!   binding was transferred (`own`), not lent.
-//! - `retain_counts` / `release_counts` — per-binding counters
-//!   used for the E0508 imbalance check at function exit.
 //! - `errors` — append-only diagnostic sink.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirFunction, HirParameter, HirProgram, HirStmt};
+use axle_hir::{naming, HirParameter, HirProgram, HirStmt};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::state::{BindingKey, State};
@@ -37,8 +35,6 @@ pub(super) struct Tracker<'a> {
     /// map cannot answer: was this binding **transferred** to us? A
     /// `free(p)` is legitimate exactly when `p` is `own`.
     pub(super) params: &'a [HirParameter],
-    pub(super) retain_counts: HashMap<BindingKey, usize>,
-    pub(super) release_counts: HashMap<BindingKey, usize>,
     pub(super) errors: &'a mut Vec<SemanticError>,
     /// Stack of deferred-body frames, one per enclosing scope.
     /// `defer stmt;` pushes a clone of `stmt` onto the top frame ;
@@ -79,39 +75,13 @@ impl<'a> Tracker<'a> {
         }
     }
 
-    /// E0508 — emit one diagnostic per binding whose retain/release
-    /// counts diverge over the function. Called once at function
-    /// exit so the count totals are final.
-    pub(super) fn emit_refcount_imbalance(&mut self, f: &HirFunction) {
-        // `BTreeSet` (not `HashSet`) so multiple E0508 diagnostics
-        // from the same function span keep a deterministic order —
-        // `sort_errors` only re-sorts by `(span.start, code)`, the
-        // insertion order here is what survives.
-        let keys = self
-            .retain_counts
-            .keys()
-            .chain(self.release_counts.keys())
-            .copied()
-            .collect::<BTreeSet<_>>();
-        for k in keys {
-            let r = self.retain_counts.get(&k).copied().unwrap_or(0);
-            let d = self.release_counts.get(&k).copied().unwrap_or(0);
-            if r != d {
-                let name = self.name_of(k);
-                self.errors
-                    .push(SemanticError::refcount_imbalance(&name, r, d, f.span));
-            }
-        }
-    }
-
     /// E0502 — one diagnostic per field whose value left and was never put
     /// back, at the span of the transfer that took it.
     ///
     /// The field's new owner releases it, and so does the object it was read
     /// out of: two owners, one allocation, two releases — the double free the
     /// per-node checks cannot see, because nothing re-reads the field. Sorted
-    /// by key so a function with several keep a deterministic order, the same
-    /// reason `emit_refcount_imbalance` collects into a `BTreeSet`.
+    /// by key so a function with several keep a deterministic order.
     ///
     /// Asked at a `return` and at the end of the body — every exit where every
     /// binding's teardown runs — and the charges it reported are cleared, so

@@ -154,7 +154,7 @@ pub fn list_json() -> Value {
         ),
         tool(
             "axle_own",
-            "The life of a VARIABLE, not of a function: for each binding, what aliases it, which call and constructor sites it was handed to, and where — if anywhere — it is released. `unreleased`: true reports only bindings that own storage and carry no release, which is the leak list. `fn` / `local` narrow it. Releases are the statements the compiler inserted (DropOwnedObject, FreeArray, DropArray, StringFree, DropEnumPayload, CloseStdlibHandle, StackDtor) plus a `free` written by hand, so a compiler-decided release and an author's read the same. An unreleased owning binding is not automatically a bug: the conservative default leaks rather than risk a double free, so this is the list of places the compiler declined to prove ownership. The opposite failure is not reported because the kernel ledger makes it impossible — one release per backing, a second refused.",
+            "The life of a VARIABLE, not of a function: for each binding, what aliases it, which call and constructor sites it was handed to, and where — if anywhere — it is released. `unreleased`: true reports only bindings that own storage and carry no release, which is the leak list. `fn` / `local` narrow it. Releases are the statements the compiler inserted (DropOwnedObject, FreeArray, DropArray, StringFree, DropEnumPayload, CloseStdlibHandle, CancelFutureHandle, StackDtor) plus a `free` written by hand, so a compiler-decided release and an author's read the same. An unreleased owning binding is not automatically a bug: the conservative default leaks rather than risk a double free, so this is the list of places the compiler declined to prove ownership. The opposite failure is not reported because the kernel ledger makes it impossible — one release per backing, a second refused.",
             input_props(&[
                 ("fn", json!({ "type": "string", "description": "restrict to one function by name" })),
                 ("local", json!({ "type": "string", "description": "substring filter on the binding name" })),
@@ -210,7 +210,10 @@ pub fn list_json() -> Value {
         ),
         tool(
             "axle_restart",
-            "Exit the server so the client relaunches it — picks up a rebuilt axle-mcp binary (the compiler is linked in-process, so a rebuild only takes effect on a fresh process). Rebuild first (`cargo build -p axle_mcp`), then call this after any compiler-crate change to refresh the introspection tools.",
+            &format!(
+                "Exit the server so the client relaunches it — picks up a rebuilt axle-mcp binary (the compiler is linked in-process, so a rebuild only takes effect on a fresh process). Rebuild first (`{}`), then call this after any compiler-crate change to refresh the introspection tools.",
+                health::REBUILD_COMMAND
+            ),
             json!({}),
         ),
     ])

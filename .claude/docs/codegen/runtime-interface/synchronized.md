@@ -1,6 +1,10 @@
 # `synchronized` block lowering
 
-`hir_codegen/runtime/synchronized.rs` — lowering of `synchronized (mutex) { stmts }`.
+**What.** `runtime/synchronized.rs` lowers `synchronized (mutex) { stmts }` into a lock, the body, and an unlock on every exit.
+
+**Why.** The lock must be held for exactly the block, including on exception and early exit. The monitor is keyed on an address, so two blocks on one object exclude each other.
+
+**How.** Sema decides whether the lock can be observed at all (the exclusion verdict). Codegen reads that verdict and emits either the lock calls or the body alone.
 
 ## The block
 
@@ -20,7 +24,8 @@ Sema enforces that the operand has one: `synchronized` takes a reference —
 `HirType::is_escapable_ref()` — and an operand that is not is **E0770**.
 
 That predicate answers the parameter-ABI question and is not on its own the
-question here, so two further shapes are refused beside it:
+question here, so two further shapes are refused beside it, under the same
+diagnostic (`stmt/synchronized.rs`):
 
 * **a value type** — a `struct` or an `enum`. `is_escapable_ref` answers `true`
   for every `User(_)`, but a value type's value *is* the aggregate, not an
@@ -34,11 +39,10 @@ question here, so two further shapes are refused beside it:
   own `lock()`: the monitor registry and the lock a handle carries are two
   different mechanisms and nothing joined them.
 
-Those three checks are what retired `as_ptr_or_spill`'s fallback here. It used to
-store a non-pointer operand into a fresh entry-block slot and key on *that
-slot*: `synchronized (someI32)` took a monitor on a private temporary holding a
-copy of the integer, and `synchronized (aReentrantLock)` one holding a copy of
-the handle — neither excluded anything, both compiled, and nothing said so.
+Without these three checks an operand of another shape would be spilled into a
+fresh temporary and the monitor keyed on that slot. The lock would then be private to
+the block and exclude nothing, and the program would compile without any sign of it.
+Sema refuses such an operand, so the lowering only ever keys on a real address.
 
 ## The exclusion may be vacuous
 
@@ -58,6 +62,10 @@ coroutine — so the two FFI calls around the body bought nothing. The verdict i
 per *site*, so a program that spawns threads still elides its frame-local
 monitors and keeps the lock on anything shared.
 
+Only a bare local operand is stamped. A field, an index or a receiver keeps
+`Observable`, because proving that such an operand names no shared object is a
+walk the pass does not make.
+
 ## The lowering
 
 ```llvm
@@ -71,8 +79,9 @@ store i32 %c.inc, ptr %counter
 call void @axle_mutex_unlock(ptr %m_ptr)
 ```
 
-`axle_mutex_lock` / `_unlock` come from `axle_runtime::mutex`
-(`concurrency/synchronized.rs`), which keeps one `wait::TaskLock` per key.
+`axle_mutex_lock` / `_unlock` are `#[no_mangle]` in `concurrency/synchronized.rs`,
+which the runtime mounts as its `mutex` module (`pub(crate)`). Each live key holds
+one `Arc<wait::TaskLock>` in the registry.
 
 **The lock is re-entrant, and its owner is the running task** — or, outside
 any task, the thread's own frame (`wait::Holder`). The owner re-acquires it
@@ -89,35 +98,56 @@ double unlock — raises `IllegalStateException` and releases nothing.
 **`axle_mutex_destroy(lock_ptr)`** is a third FFI symbol: a defensive,
 idempotent removal of a registry entry (unknown / evicted keys are silent
 no-ops). Codegen carries the lowerer (`HirStmtKind::MutexDestroy` →
-`lower_mutex_destroy`), but no sema drop-insertion synthesises it, so it is
+`lower_mutex_destroy`), but no sema pass produces that statement, so it is
 never emitted at scope exit.
 
 **The registry is self-evicting.** Each entry carries a `refs` liveness count
-(the `lock` calls not yet balanced by an `unlock`) and is evicted when the
+(the `lock` calls not balanced by an `unlock`) and is evicted when the
 final `unlock` drops it to zero. The registry is therefore bounded by the
 concurrent lock count, not by the total of distinct addresses — a long-running
 program that mints fresh monitors does not leak it (pinned by
 `lock_then_unlock_self_evicts_entry` and
-`test_mutex_fresh_address_loop_stays_bounded`). It is sharded into 16
-independent maps, with a debug-only assertion at 64 Ki live entries per shard as
-a runaway-concurrent-fan-out tripwire.
+`test_mutex_fresh_address_loop_stays_bounded`). An evicted lock that is free and
+unshared is kept in a per-shard spare pool, so an uncontended block reuses it
+rather than allocating. The registry is sharded into 16 independent maps, with a
+debug-only assertion at 64 Ki live entries per shard as a runaway-concurrent-fan-out
+tripwire.
 
 ## Exception safety
 
-If an exception is raised inside the body, `unlock` must still run. Codegen emits a cleanup chain:
-1. Body normal path → `unlock` then continuation
-2. Body exception path → `unlock` then re-throw
+If an exception is raised inside the body, `unlock` must still run. The lock is
+one `Cleanup::MutexUnlock` frame on `cg.state.scopes.cleanup_stack`, and each
+exit reads that stack:
 
-Handled via `cleanup_stack` of `EmitState` (push `unlock` on entry, pop + emit at normal exit **and** at dispatch.exc).
+1. Normal fall-through: the frame is popped after the body and its unlock is
+   emitted.
+2. `return`, or `break` / `continue` out of the block: the cleanups above the
+   target depth are emitted before the branch.
+3. `throw`: inside a `try` of the same function, the cleanups registered inside
+   that `try` are emitted before control moves to its dispatch block. A throw
+   that leaves the function emits every pending cleanup before the unwind return.
+
+The exception edges emit the unlock without popping it, because the block that
+pushed the frame still owns it; only the normal exit pops.
 
 ## Granularity
 
-Block-level mutex, not per-fn or per-class. The lock expression is a user
-`Mutex` object; the block wraps its body between `lock`/`unlock` on that
+Block-level mutex, not per-fn or per-class. The operand is any object reference
+that sema accepts (`is_escapable_ref`, and neither a value type nor a stdlib
+handle class); the block wraps its body between `lock`/`unlock` on that
 object's key.
 
 ## See also
 
 - [`runtime-calls.md`](runtime-calls.md) — RuntimeCall for `axle_mutex_lock`/`_unlock`
 - [`../lowering/exceptions.md`](../lowering/exceptions.md) — cleanup chain on exception
-- `crates/4-runtime/axle_runtime/README.md` (step 2) — mutex impl detail
+- `crates/4-runtime/axle_runtime/README.md` — mutex impl detail
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| The E0770 hint names primitives, strings, array slots and handle classes but not value types, though the check refuses them | Diagnostic text gap | The hint of `synchronized_operand_not_a_reference` in `error/msg/async_rules.rs` |
+| No sema pass produces `HirStmtKind::MutexDestroy`, so `axle_mutex_destroy` is never emitted at scope exit | Lowerer and runtime present, no producer | The scope-exit insertion in `memory/drop_insertion`, once a user `Mutex` type exists |
+| The `synchronized` operand is only proved confined when it is a bare local | Fields, indices and receivers always keep the monitor | A stamp for those operand shapes in `memory/monitor_exclusion.rs`, behind a proof that the object is not reachable from another context |
+| No user-facing `Mutex` type exists; the registry is reached only through `synchronized` | Not wired | The language's lock surface, once it lands; the `MutexDestroy` producer above follows it |

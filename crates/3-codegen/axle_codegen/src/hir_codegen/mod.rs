@@ -85,11 +85,19 @@ use crate::units::UnitPlan;
 #[derive(Debug, Default, Clone)]
 pub struct CodegenOptions {
     pub internal_linkage_default: bool,
-    /// `"target-cpu"` string attribute stamped on every fn. `None`
-    /// at `-O0` to keep unoptimised builds host-independent.
+    /// `"target-cpu"` string attribute stamped on every fn. The driver always
+    /// resolves one, the portable baseline when host tuning is refused, at every
+    /// optimisation level; `None` only for a hand-built options value.
     pub target_cpu: Option<String>,
     /// `"target-features"` string attribute. Paired with `target_cpu`.
     pub target_features: Option<String>,
+    /// What the code this module emits can execute, resolved by the driver from
+    /// the very CPU/feature pair stamped on every function (the answer sema
+    /// plans against). Read where a lowering has a choice between an inline
+    /// instruction and a runtime-dispatched kernel: a target that already has
+    /// the instruction needs no dispatch. The default claims nothing, so a
+    /// hand-built options value keeps the dispatched path.
+    pub simd: axle_common::SimdCapabilities,
     /// The requested optimisation level, propagated so IR emission can
     /// gate transforms whose payoff depends on the LLVM pass pipeline
     /// (e.g. the loop-invariant divisor magic-multiply, which only wins
@@ -135,6 +143,25 @@ pub struct CodegenOptions {
     /// that has never heard of profiling: the hooks are the whole mechanism,
     /// so there is nothing to pay for when they are not emitted.
     pub profile: bool,
+    /// Whether an array release states the byte size it gives back.
+    pub freed_size: ReleaseSize,
+}
+
+/// Whether an array release computes and passes the byte size it gives back —
+/// a mode of the release, not a report it produces.
+///
+/// The runtime release routes by its own mapping record and ignores the size;
+/// only the `--alloc-stats` stand-in reads it, to total the bytes that came
+/// back. A build that does not redirect onto that stand-in would pay a shift,
+/// an add and a header load per release for a number nothing reads, so the
+/// compiler states the size only when a reader exists.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ReleaseSize {
+    /// The release passes a constant zero; the signature is unchanged.
+    #[default]
+    Unreported,
+    /// The release recomputes the allocation's byte size from the header.
+    Reported,
 }
 
 /// Compile an HIR program into a fresh LLVM module (empty stdlib metadata).

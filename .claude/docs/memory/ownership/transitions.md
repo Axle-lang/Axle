@@ -1,6 +1,16 @@
 # `own ↔ Shared<T>` transitions
 
-The two ownership families do not silently cross : moving a value from a single-owner `own T` slot into a refcounted `Shared<T>` slot (or back) is an explicit operation with a typed HIR form, sema-side ownership checks, and a dedicated codegen lowering.
+**What.** Moving a value from a single-owner `own T` slot into a refcounted
+`Shared<T>` slot, or back, is an explicit operation. It has a typed HIR form,
+sema-side ownership checks and a dedicated codegen lowering.
+
+**Why.** The two families have different teardown rules. An `own` value is freed
+once, at a known point. A `Shared<T>` is freed by its last reference. A silent
+conversion between them would hide which rule applies, and it could free the
+block twice or never. Making the crossing explicit keeps each value under one rule.
+
+**How.** Two stdlib static methods, `Shared::wrap` and `Shared::try_unwrap`, are
+recognised by sema and lowered to two dedicated HIR variants.
 
 ## Surface syntax
 
@@ -10,97 +20,253 @@ let shared_buf : Shared<Buffer> = Shared::wrap(buf)         // buf consumed
 // shared_buf is refcounted; buf is consumed and cannot be read again
 
 if let Nullable::Some(uniq) = Shared::try_unwrap(shared_buf) {
-    // uniq : own Buffer — succeeded because the strong count was 1
+    // uniq : own Buffer, succeeded because the strong count was 1
     process(uniq)
 } else {
-    // strong count > 1 — Shared<Buffer> stays live elsewhere
+    // strong count > 1: the Shared<Buffer> stays live elsewhere
 }
+```
+
+> **Unverified:** the `if let Nullable::Some(…)` surface spelling. The sema
+> side types the call as `Nullable<own T>`; `Nullable::Some` is the notation
+> used in this page's lowering sketches, not a spelling the parser was checked
+> for.
+
+## The two directions
+
+```
+own T ──Shared::wrap──► Shared<T>          (move into a counted block)
+   │                        │
+   │ buf consumed           │ refcount handle
+   ▼                        ▼
+ (no longer readable)   Shared::try_unwrap(s)
+                            │
+                ┌───────────┴────────────┐
+           last reference           another reference live
+                │                        │
+     copy to malloc, free block    release our handle,
+     ──► Nullable::Some(own T)     ──► Nullable::None
 ```
 
 ## HIR variants
 
-- `HirExprKind::ShareOwned(Box<HirExpr>)` — `Shared::wrap(own x)`. Carries the source expression to be moved into the refcounted slot.
-- `HirExprKind::TryUnwrapShared(Box<HirExpr>)` — `Shared::try_unwrap(s)`. Returns `Nullable<own T>` ; lowered as a diamond on the runtime strong count.
+- `HirExprKind::ShareOwned(Box<HirExpr>)`: `Shared::wrap(own x)`. Carries the
+  source expression that moves into the counted slot.
+- `HirExprKind::TryUnwrapShared(Box<HirExpr>)`: `Shared::try_unwrap(s)`. Returns
+  `Nullable<own T>`, lowered as a diamond on the runtime strong count.
 
-Sema recognises the stdlib static methods `Shared::wrap` and `Shared::try_unwrap` via the stdlib metadata and routes them to the dedicated HIR forms rather than treating them as regular FFI calls. The dispatch lives in `axle_sema::hir_builder::expr::dispatch::calls::shared_call::shared_transition_call`.
+Sema recognises the two stdlib static methods through the stdlib metadata. It
+routes them to the dedicated forms rather than to ordinary FFI calls. The
+dispatch is `axle_sema::hir_builder::expr::dispatch::calls::intrinsics::shared_call::shared_transition_call`.
 
-**An array is not a transition.** `Shared::wrap(malloc<T>(n))` produces no `ShareOwned`: `shared_transition_call` retypes the `MallocArray` itself as the handle, and `alloc_routing` places it in the shared tier (`HirAllocStrategy::SharedAlloc`), so the array is born shared and nothing is copied or freed at the call — the layout is in [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md). The two array shapes a transition would have to copy are refused there with **E0766**: `Shared::wrap` of an array allocated anywhere but inside the call, and `Shared::try_unwrap` of a `Shared<T[]>`. So is a shared array whose elements own something.
+### Arrays are not a transition
+
+`Shared::wrap(malloc<T>(n))` produces no `ShareOwned`. `shared_transition_call` (through `share_array_allocation`)
+retypes the `MallocArray` itself as the handle. `alloc_routing` then places it
+in the shared tier (`HirAllocStrategy::SharedAlloc`). The array is born shared,
+and nothing is copied or freed at the call. The layout is in
+[`../tiers/shared-refcount.md`](../tiers/shared-refcount.md).
+
+Two array shapes would need a copy, and both are refused with **E0766**:
+
+- `Shared::wrap` of an array allocated anywhere except inside the call;
+- `Shared::try_unwrap` of a `Shared<T[]>`.
+
+A shared array whose elements own something, or hold a SIMD vector wider than
+the shared payload alignment, is refused with **E0766** as well.
 
 ## Ownership-flow handling
 
-The flow lattice (`hir_checks::ownership::flow`) handles the two transition variants directly in its expression walk ; there are **no dedicated diagnostic codes** for a class payload — a misuse surfaces through the existing `own`-flow codes (E0501 / E0504 / E0505 / E0506). The one dedicated code, E0766, is the array refusal above, raised before either variant is built.
+The flow lattice (`hir_checks::ownership::flow`) walks both variants in its
+expression pass. No dedicated code exists for a class payload. A misuse surfaces
+through the `own`-flow codes E0501, E0504, E0505 and E0506. The array refusals
+above carry E0766, raised before either variant is built.
 
-| Variant | Flow-lattice effect |
+| Variant | Effect on the operand |
 |---|---|
-| `ShareOwned` (`Shared::wrap(own x)`) | The operand is walked as a read, then its binding transitions to `Consumed` (`collect_transition_consumed` withholds the backing in `drop_insertion`'s release ledger, so no scope-exit cleanup can be filed against it — including the strong-refcount dec, the one release a *move* would have left in place). A subsequent read of the same local along the same path surfaces **E0501** (use-after-move). |
-| `TryUnwrapShared` (`Shared::try_unwrap(s)`) | The operand is walked as a read, then **`Consumed`** — the speculative `axle_refcount_decrement` IS the drop of this handle's reference, so `s` is gone on both branches and a later read is **E0501**. |
+| `ShareOwned`, `Shared::wrap(own x)` | Walked as a read, then the binding becomes `Consumed`. `collect_transition_consumed` withholds it from `drop_insertion`'s release ledger, so no scope-exit cleanup is filed against it, including the strong-count decrement that a plain move would have left in place. A later read on the same path is **E0501**. |
+| `TryUnwrapShared`, `Shared::try_unwrap(s)` | Walked as a read, then **`Consumed`**. The speculative decrement is the drop of this handle's reference, so `s` is gone on both branches and a later read is **E0501**. |
 
-Both transitions therefore consume their operand. Drop-insertion (`hir_passes::drop_insertion`) collects every transition operand and **excludes it from scope-exit cleanup** (the transition lowering reclaims the storage itself), so the binding is released exactly once. The unique-vs-shared decision is taken at runtime by the strong-count check below.
+Both transitions consume their operand. `hir_passes::drop_insertion` collects
+every transition operand and excludes it from scope-exit cleanup. The
+transition lowering reclaims the storage itself, so the binding is released
+exactly once. Whether the value was unique or shared is decided at run time by
+the strong-count check below.
 
 ## Codegen — emitted
 
-`alloc/transitions.rs::{emit_share_owned, emit_try_unwrap}` emit the IR below. Escape analysis (both the stack collector and the arena frame walker) treats the `ShareOwned` operand as frame-escaping so it stays a **real libc allocation** — never stack- or arena-promoted — because the lowering `free`s it (an arena pointer cannot be individually freed).
+`alloc/transitions.rs::{emit_share_owned, emit_try_unwrap}` emit the IR. Both
+escape collectors, the stack collector and the arena frame walker, treat the
+`ShareOwned` operand as escaping the frame. It therefore stays a real libc
+allocation and is never stack- or arena-promoted. The lowering frees it
+explicitly, and an arena pointer cannot be freed one at a time.
 
 ### `emit_share_owned`
 
 ```
-src_ptr = lower(inner_own)             ; a real heap allocation (escape-pinned)
+src_ptr    = lower(inner_own)          ; real heap allocation (escape-pinned)
 shared_ptr = axle_shared_alloc(sizeof T)
-memcpy(shared_ptr, src_ptr, sizeof T)  ; copies the __type_id tag too
-libc::free(src_ptr)                    ; old heap buffer reclaimed
+memcpy(shared_ptr, src_ptr, sizeof T) ; copies the __type_id tag too
+libc::free(src_ptr)                   ; old heap buffer reclaimed
 return shared_ptr
 ```
 
-The struct is memcpy'd with its RTTI tag (leading for classes, trailing for exceptions), so no separate stamp is needed. The operand is marked `Consumed` and excluded from drop-insertion; this `free` is the sole release.
-
-`axle_shared_alloc` aborts on OOM (never returns null for a live allocation), so codegen emits **no** post-alloc `axle_has_exception()` poll — the pointer is always valid. This OOM policy (abort, no recovery) matches the arena and libc tiers, making the allocation inlinable as a native-IR leaf. A leaf that could throw would need the exception poll.
+- The whole struct is copied with its RTTI tag, leading for classes and
+  trailing for exceptions, so no separate stamp is needed.
+- The operand is marked `Consumed` and excluded from drop insertion, so this
+  `free` is the only release.
+- `axle_shared_alloc` aborts on out-of-memory and never returns null for a live
+  allocation. So codegen emits no exception poll after it. This policy matches
+  the arena and libc tiers, and it keeps the allocation inlinable as a native-IR
+  leaf. A leaf that could throw would need the poll.
 
 ### `emit_try_unwrap`
 
 ```
 shared_ptr = lower(inner_shared)
-rc = axle_refcount_decrement(shared_ptr)   ; THIS is the drop of our reference
-if rc == 1 {
-    ; we held the last reference (count hit zero)
-    own_ptr = libc::malloc(sizeof T)
+is_last    = axle_refcount_decrement(shared_ptr) == last   ; this IS the drop of our reference
+if is_last {
+    own_ptr = malloc(sizeof T)
     memcpy(own_ptr, shared_ptr, sizeof T)
-    axle_shared_free(shared_ptr)           ; orphaned header + payload released
+    axle_shared_free(shared_ptr)      ; orphaned header and payload released
     return Nullable::Some(own_ptr)
 } else {
-    ; another reference is still live — our handle is released, no restore
-    return Nullable::None
+    return Nullable::None             ; another reference is live; our handle is released
 }
 ```
 
-There is **no** restore-increment on the contended branch: `try_unwrap` consumes `s` uniformly. On failure, the reference is genuinely released (surviving holders free at their scope exits). `Nullable<own T>` lowers to an opaque pointer, so the merge is a single `phi` against `null`. The `Acquire` fence in `axle_refcount_decrement` on last-drop already orders the `memcpy` against another thread's last write.
+- The contended branch does not restore the increment. `try_unwrap` consumes
+  `s` on both paths. A failed unwrap really releases the reference, and the
+  surviving holders free at their own scope exits.
+- `Nullable<own T>` lowers to an opaque pointer, so the merge is a single phi
+  against null.
+- The `Acquire` fence inside the decrement, on last drop, orders the `memcpy`
+  after another thread's last write.
 
-**Scope-exit cleanup.** The `own T` recovered is a fresh libc allocation the escape pass cannot promote. `drop_insertion` registers it and emits a scope-exit `HirStmtKind::DropOwnedObject` (dtor + `free`, null-guarded since `Nullable<own T>`). The binding is excluded from cleanup when moved out (returned / passed / stored / re-wrapped), so `free` fires exactly once. Codegen path: `axle_codegen::hir_codegen::alloc::free::lower_drop_owned_object`.
+### Scope exit of the recovered value
 
-**Owned-object fields.** A `HeapOwned<class>` *field* is released by the container's synthesised destructor, not by `drop_insertion`.
+The `own T` that `try_unwrap` recovers is a fresh libc allocation that the escape
+pass cannot promote. `drop_insertion` registers it and emits a scope-exit
+`HirStmtKind::DropOwnedObject`: destructor, then `free`, null-guarded because
+the value is `Nullable<own T>`. The binding is excluded from cleanup when it is
+moved out (returned, passed, stored or re-wrapped), so `free` fires once.
+The codegen path is `axle_codegen::hir_codegen::alloc::free::lower_drop_owned_object`.
 
-`field_cleanup::owned_field_cleanup` maps such fields to `FieldCleanup::DropObject(Option<TypeId>)` and emits:
-- `HirStmtKind::DropOwnedObject` (call `__dtor` if registered, then `free`) for classes with dtors
-- Plain `HirStmtKind::Free` (no dtor, POD object) otherwise
+## Owned-object fields
 
-**Alias safety**: storing a `HeapOwned` object into a field (`outer.inner = new Inner()`) is sound because the escape pass force-marks the object as frame-escaping (`is_heap_owned_object` → `mark_frame`), converting it to a real heap alloc. The source local is moved out and excluded from drop-insertion (`moved_out` skip), so exactly one `free` fires through the container's dtor.
+A `HeapOwned<class>` field is released by the container's synthesised
+destructor, not by `drop_insertion`.
 
-**Constructor arguments.** `new Class(args)` is a callee like any other: a value parameter the constructor parks in a field outlives the call, and from then on the object's teardown releases it. `collect_moved_out` asks `OwnershipFacts::ctor_retains_arg` for every allocation node (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc`) and moves the source local out, so the scope-exit release does not race the teardown. All four tiers answer alike, because the question is what the constructor does with the argument, not where the object it builds happens to live.
+`field_cleanup::owned_field_cleanup` maps such a field to
+`FieldCleanup::DropObject(Option<TypeId>)`. Every class pointee takes the same
+statement, one release path for one question, whether or not the class has a
+destructor:
 
-A strong-refcounted argument is **co-owned rather than moved**: the field store raises a `RefcountInc` and the source keeps its own scope-exit dec, balanced against the teardown's — the same exclusion the `EnumCtor` payload makes.
+| Pointee | Statement |
+|---|---|
+| a class, with a destructor | `HirStmtKind::DropOwnedObject`: call `__dtor`, then `free` |
+| a class, no destructor | `HirStmtKind::DropOwnedObject` with the dtor call absent, then `free` |
+| not a class | `HirStmtKind::DropOwnedObject` with no class id, so a plain `free` |
 
-The reading matters only for a constructor that is *not* spliced into its caller. `ctor_inline` splices a constructor that is a straight line of `self.field = rhs`, one per field, and nothing else; it then turns the field store into an ordinary `Assign` to a `Field` lvalue — a shape the move collector already recognises. A constructor carrying any other statement — an `if`, a loop — fails that clause, so a real allocation node survives with its arguments, and that is the shape the constructor reading answers about (`tests/samples/compile_pass/memory/array_argument_parked_in_a_constructor_field.axle`).
+**Alias safety.** Storing a `HeapOwned` object into a field, as in
+`outer.inner = new Inner()`, is sound. The escape pass force-marks the object as
+frame-escaping (`is_heap_owned_object` calls `mark_frame`), so it becomes a real
+heap allocation. The source local is moved out and skipped by drop insertion
+(the `moved_out` rule), so exactly one `free` fires through the container's
+destructor.
 
-That dependence is itself guarded. A sample whose constructor became splicable would keep exiting 0 while exercising none of the constructor reading, so the loss would be silent; `drop_insertion::moved_out`'s `ctor_arg_tests` asserts the sample's `main` still carries an allocation node with its arguments attached, which makes it loud instead.
+## Constructor arguments
 
-**A store that outlives the source.** `place = value` is a transfer whenever the place outlives the binding the value came from — the hand-written `h.w = mine` as much as the `self.w = b` a spliced constructor performs. What the store does to the source is read off the **value's type** (`Keep::of_stored_type`, the rung the parameter table also carries): a buffer or an owned object is `Sole` and the store takes it, a `Shared<T>` / `string` is `Retained` and the store only co-owns it, a value type is copied. Only `Sole` moves the binding, and the ownership walk reports the read that follows it (E0501).
+`new Class(args)` is a call like any other. A value parameter that the
+constructor parks in a field outlives the call. From then on the object's
+teardown releases it.
 
-Two drivers reach that verdict, each load-bearing for a shape the other cannot see. `apply_store_consume` reads the store itself — all that is left of the transfer once `ctor_inline` has spliced the constructor into the caller. `apply_alloc_consume` reads the allocation node's argument list, which is the caller's whole side of it when the constructor is **not** spliced: a derived class is kept out of that transform, and so is a call whose argument is a projection.
+- `collect_moved_out` asks `OwnershipFacts::ctor_retains_arg` about the
+  arguments of each allocation node (`HeapAlloc`, `StackAlloc`, `ArenaAlloc`,
+  `SharedAlloc`) and moves a retained source local out. It does so only when
+  the class has a destructor, so a teardown will run for what the object kept,
+  and only when the declaring local is not rebound. Otherwise the source
+  release would be suppressed and the buffer would leak.
+- All four tiers answer alike. The question is what the constructor does with
+  the argument, not where the object it builds lives.
+- A strong-counted argument is **co-owned, not moved**. The field store raises a
+  `RefcountInc`, and the source keeps its own scope-exit decrement, balanced
+  against the teardown's. This is the same exclusion that an `EnumCtor` payload
+  makes.
 
-The value may be read out of a **field** rather than held in a binding (`new Wrapper(h.buf)`). The walk charges that transfer to the root binding, because the object it left still releases the value at its own teardown — the read is refused on a program that was already a double free there. An **element** is not that shape and is not charged: a per-slot teardown is emitted only when nothing outside the binding can reach the objects its slots hold, so `dst[0] = src[0]` abandons the object rather than releasing it twice.
+### When the constructor is spliced into its caller
+
+`ctor_inline` splices a constructor whose body is a straight line of
+`self.field = rhs`, one per field, and nothing else. It then turns each field
+store into an ordinary `Assign` to a `Field` lvalue, a shape the move collector
+already recognises. A constructor with any other statement, such as an `if` or a
+loop, is not spliced. The allocation node then survives with its arguments, and
+that is the shape the constructor rule above reads. The sample is
+`tests/samples/compile_pass/memory/array_argument_parked_in_a_constructor_field.axle`.
+
+That dependence is guarded. If the sample's constructor became splicable, the
+sample would still exit 0 while exercising none of the constructor rule, and the
+loss would be silent. The `ctor_arg_tests` in `drop_insertion::moved_out` assert
+that the sample's `main` still carries an allocation node with its arguments
+attached. A regression then fails loudly.
+
+## Stores that outlive their source
+
+`place = value` is a transfer whenever the place outlives the binding the value
+came from. This covers a hand-written `h.w = mine` and the `self.w = b` that a
+spliced constructor performs.
+
+What the store does to the source is read from the value's type
+(`Keep::of_stored_type`, the same rung the parameter table carries):
+
+| Value type | Verdict | Effect on the source |
+|---|---|---|
+| buffer or class object | `Sole` | the store takes it, the binding moves |
+| `Shared<T>` or `string` | `Retained` | the store only co-owns it |
+| value type owning nothing | `Nothing` | the copy duplicates no resource, nothing moves |
+| value type owning a resource | `Retained` | the copy names that resource, so the caller keeps it |
+
+Only `Sole` moves the binding. The ownership walk then reports any later read as
+E0501.
+
+Two drivers reach the verdict, each needed for a shape the other cannot see:
+
+- `apply_store_consume` reads the store itself. It is all that remains of the
+  transfer once `ctor_inline` has spliced the constructor.
+- `apply_alloc_consume` reads the allocation node's argument list. That is the
+  caller's whole side of the transfer when the constructor is **not** spliced.
+  A derived class is kept out of this transform, and so is a call whose argument
+  is a projection.
+
+A value read out of a **field**, not held in a binding (`new Wrapper(h.buf)`),
+is charged to that **field**, not to the root binding. The object it left still
+releases the field at its own teardown. A field still charged at the end of its
+block, loop turn, `return` or function body is refused as **E0502**, so the
+program is not accepted as a double free. An **element** is not charged. A
+per-slot teardown is emitted only when nothing outside the binding can reach
+the objects its slots hold, so `dst[0] = src[0]` abandons the object rather
+than releasing it twice.
+
+> **Unverified:** the exclusion of a derived class and of a projection argument
+> from the transfer. `apply_alloc_consume` (`hir_checks/ownership/flow/diagnostics.rs`)
+> reads `ctor_declares_own` and `ctor_consumes_arg` for each argument and does
+> not itself test either shape; the gate that does was not located.
 
 ## See also
 
-- [`flow-lattice.md`](flow-lattice.md) — E0501-E0508 detail
-- [`keywords.md`](keywords.md) — why `Shared<T>` is a type, not a prefix qualifier
-- [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md) — the 16-byte refcount header layout
-- [`../../errors/catalogue.md`](../../errors/catalogue.md) — the active ownership-flow codes (E0501 / E0502 / E0504 / E0505 / E0506 / E0508) and the reserved E0503 / E0507 range — ids held so the live set reads as a range rather than as a sequence with holes
+- [`flow-lattice.md`](flow-lattice.md): E0501 to E0506 in detail.
+- [`keywords.md`](keywords.md): why `Shared<T>` is a type and not a prefix.
+- [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md): the 16-byte
+  refcount header.
+- [`../../errors/catalogue.md`](../../errors/catalogue.md): the live ownership-flow
+  codes (E0501, E0502, E0504, E0505, E0506) and the reserved E0503 and
+  E0507, which hold ids so the live set reads as a range.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Transition of a flat buffer or of a `Shared<T[]>` into `own` | Refused with **E0766**. The transition copies a class layout, and an array has no class header to copy. | An array-aware copy through the `[capacity \| length]` header, in `alloc/transitions.rs`. |
+| `Shared::try_unwrap` and `wrap` of a non-class payload | Refused by `shared_transition_non_class`. | The same array-aware copy as above. |
+| An owned `string` field that the caller's value is parked in | The store reads as `Retained`, so no diagnostic reports that the caller must not keep it. A missing diagnostic, never a wrong one. | A per-field ownership fact read by `Keep::of_stored_type`. |
+| Field charges deeper than the chain bound, and fields reached through an array element | Not charged, so no E0502 is raised for them. | `MAX_FIELD_CHAIN` and `field_chain.rs`. |

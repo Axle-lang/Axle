@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 98
+// `steps` copies its parameter into a mutable local and then reassigns that local on
+// every iteration, so the loop's comparison and division read other values: a bound
+// on `start` decides none of them. The argument is proven `[1, 31]` at the call and
+// the announcement is withheld.
+//
+// The chain lengths of 1..31 sum to 0 + 2*1 + 4*2 + 8*3 + 16*4 = 98.
+//
+// Guarded in IR by
+// `crates/6-tools/axle_cli/tests/integration/assume_utility_ir.rs`; the contrast, a
+// copy that is never written, is `assume_kept_through_a_forwarding_wrapper.axle`.
+
+fn steps(start : i64) : i64 {
+    let mut n : i64 = start;
+    let mut count : i64 = 0;
+    while (n > 1) {
+        n = n / 2;
+        count = count + 1;
+    }
+    return count;
+}
+
+fn main() : i32 {
+    let mut s : i64 = 1;
+    let mut total : i64 = 0;
+    while (s < 32) {
+        total = total + steps(s);
+        s = s + 1;
+    }
+    return total as i32;
+}

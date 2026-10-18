@@ -4,17 +4,19 @@
 //! and the branchy load-into-slot dance its doc-comment describes. Read-only —
 //! writes through `Field` go through `assignment::lvalue`.
 //!
-//! Read/write asymmetry: this read path spills a by-value receiver to a
-//! throwaway alloca via `as_ptr_or_spill`, whereas the write path resolves the
-//! receiver's real backing pointer through `index::receiver::place_base_ptr`
-//! so the store lands in the owning storage, not a copy.
+//! The receiver's storage is resolved by [`field_read_base_ptr`]:
+//! a struct held inline in an array (`arr[i].f`) is addressed where it sits and
+//! never loaded whole and spilled to read one member; every other receiver is
+//! lowered and spilled to a throwaway alloca when it is only a value. The write
+//! path resolves the real backing pointer through `place_base_ptr` so the store
+//! lands in the owning storage, not a copy.
 
-use axle_hir::{HirFieldExpr, HirType, LoadAbiAttrs};
+use axle_hir::{HirExpr, HirFieldExpr, HirType, LoadAbiAttrs};
 
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::ir::{Pointer, Value};
 use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 
-use super::cached_struct_field_gep;
+use super::{cached_struct_field_gep, place_base_ptr};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::optimization::tbaa::{self, AliasTag};
@@ -45,6 +47,30 @@ fn attach_dereferenceable<'ctx, 'hir>(
     Ok(())
 }
 
+/// The base pointer a field **read** takes off `receiver`.
+///
+/// A struct stored inline in an array (`arr[i].f`, `arr[i].inner.f`) is addressed
+/// in the array's own storage through [`place_base_ptr`]: lowering it as a value
+/// would load the whole element and spill it just to read one member out of the
+/// copy. Every other receiver takes the read fallback — lower it, then
+/// pointer-or-spill — because only an array or pointer receiver can be addressed
+/// as an index place, and a class element is a pointer the value path loads.
+///
+/// The inline-element case takes the write path's resolver for the *addressing*
+/// but names the nested index GEP for a read, so a read never reaches the IR
+/// wearing the write's `lv.idx`.
+fn field_read_base_ptr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    tmp_label: &str,
+) -> Result<Pointer<'ctx>, CodegenError> {
+    if read::place::is_inline_struct_element(cg, receiver) {
+        return place_base_ptr(cg, receiver, tmp_label, labels::LL_INDEX_GEP);
+    }
+    let value = cg.lower_expr(receiver)?;
+    cg.as_ptr_or_spill(value, tmp_label)
+}
+
 /// `obj.field` — receiver must resolve to a value-or-pointer of a
 /// user type. We GEP at the given field index on the struct layout
 /// registered for `origin`, then load. `load_attrs` is the
@@ -66,8 +92,7 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     // `(*p).f` addresses the bytes `p` names, so the access promises nothing
     // about their type or their alignment.
     let tag = AliasTag::of(bytes);
-    let recv_val = cg.lower_expr(receiver)?;
-    let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
+    let recv_ptr = field_read_base_ptr(cg, receiver, labels::LL_RECV_TMP)?;
     // Build the path-aware TBAA plan from the *logical* index before it
     // is shifted to the physical slot — `field_tbaa_plan` does its own
     // header shift off the layout.

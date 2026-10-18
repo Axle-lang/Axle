@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// A decimal integer or boolean constant concatenated with a string is folded
+// into the literal at compile time. The fold must print what the runtime
+// stringifier prints for the same value, so each folded rendering is compared
+// with the one built from a non-constant operand, at both ends of each width.
+// A mismatch exits with the code of the case.
+
+fn render32(v : i32) : string {
+    return "" + v;
+}
+
+fn render64(v : i64) : string {
+    return "" + v;
+}
+
+fn renderBool(v : bool) : string {
+    return "" + v;
+}
+
+fn expect(folded : string, runtime : string, code : i32) : void {
+    if (!folded.equals(runtime)) {
+        exit(code);
+    }
+}
+
+fn main() : i32 {
+    expect("n=" + 2147483647, "n=" + render32(2147483647), 1);
+    expect("n=" + -2147483648, "n=" + render32(-2147483648), 2);
+    expect("n=" + 9223372036854775807, "n=" + render64(9223372036854775807), 3);
+    expect("n=" + -9223372036854775808, "n=" + render64(-9223372036854775808), 4);
+    expect("b=" + true, "b=" + renderBool(true), 5);
+    expect("b=" + false, "b=" + renderBool(false), 6);
+    expect("x" + 2147483647 + "," + true, "x" + render32(2147483647) + "," + renderBool(true), 7);
+    expect("${2147483647}|${false}", render32(2147483647) + "|" + renderBool(false), 8);
+    expect("" + "", "", 9);
+    return 0;
+}

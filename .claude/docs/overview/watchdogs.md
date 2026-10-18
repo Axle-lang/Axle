@@ -1,5 +1,11 @@
 # The watchdog suite — what each gate holds
 
+**What it is.** The CI gates in `tools/watchdogs/`, one script per invariant, and
+the harness that proves each one still looks for something. **Why it matters.**
+A gate that never fails is decoration, so each gate has a rejecting and an
+accepting fixture. **How to use it.** Find the invariant you touch in the table
+below, then read the gate's header before changing its pattern.
+
 The gates in `tools/watchdogs/`, and the harness that proves each one still
 looks for something. The rule-to-mechanism mapping lives with the rules, in the
 `Enforcement:` line each one carries in
@@ -13,7 +19,7 @@ this list exists so nothing is reachable only by `ls`.
 
 | Gate | Holds |
 |---|---|
-| `axle_internal_lint` `unsupported-ratchet` | caps the `CodegenError::Unsupported` sites — each is a feature sema should have refused upstream with an E0xxx |
+| `axle_internal_lint` `unsupported-ratchet` | holds the count of `CodegenError::Unsupported` sites to a baseline in both directions — each site is a feature sema should have refused upstream with an E0xxx, and a removed site must lower the baseline |
 | `check_layers.sh` | R-01…R-09: every dependency edge descends |
 | `check_l0_purity.sh` | R-09: the L0 kernels name no Axle domain type |
 | `check_layer_declaration.sh` | R-07: every library `lib.rs` declares its layer and its dependencies, cross-checked against the manifest |
@@ -69,7 +75,20 @@ divergent subset.
 
 **A gate is tested or it is decoration.** `tools/watchdogs/test_watchdogs.sh` runs each
 covered gate against a fixture that must be **rejected** and one that must be
-**accepted** (`tools/watchdogs/fixtures/<gate>/`). Adding a gate means adding both;
+**accepted** (`tools/watchdogs/fixtures/<gate>/`).
+
+```
+gate (check_*.sh, or an axle_internal_lint pass)
+   │
+   ├─ fixtures/<gate>/bad…   must be REJECTED   (non-zero exit)
+   └─ fixtures/<gate>/good   must be ACCEPTED   (zero exit)
+   ▼
+test_watchdogs.sh runs both; a gate with neither is decoration
+```
+
+The lint passes are tested the other way round: `crates/7-dev/axle_internal_lint/tests/passes.rs`
+plants each shape as a source string and asserts its finding count, so a rule
+that never fires fails there rather than in CI. Adding a gate means adding both;
 changing a gate's pattern means re-running the harness, because the fixture is
 the only thing that distinguishes "this gate found nothing" from "this gate
 looks for nothing". That distinction is not academic: the raw-builder gate
@@ -124,3 +143,10 @@ ones a reader of this page is most likely to go looking for:
   `check_pass_is_scheduled.sh` holds to a schedule row
 - [`../overview/crate-layout.md`](crate-layout.md) — the layers
   `check_layers.sh` and `check_layer_declaration.sh` descend
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `check_platform_cross.sh` acceptance and rejection fixtures | Not present: the gate has no fixture directory, so `test_watchdogs.sh` never shows it failing. | A `bad` and a `good` fixture under `tools/watchdogs/fixtures/`, wired into `test_watchdogs.sh`. |
+| `report_large_files.sh` and `track_hardcoded_strings.sh` | Informational: they print and are not a CI gate. | Promoting either to a gate needs a fixture pair and a CI line. |

@@ -76,7 +76,6 @@ impl Display for Token {
             Token::Async => "async",
             Token::Await => "await",
             Token::Shared => kw::SHARED,
-            Token::Volatile => kw::VOLATILE,
             Token::Readonly => kw::READONLY,
             Token::Synchronized => "synchronized",
             // Exceptions
@@ -232,7 +231,6 @@ mod tests {
         (Token::Async, "`async`"),
         (Token::Await, "`await`"),
         (Token::Shared, "`shared`"),
-        (Token::Volatile, "`volatile`"),
         (Token::Readonly, "`readonly`"),
         (Token::Synchronized, "`synchronized`"),
         // Exceptions
@@ -341,7 +339,7 @@ mod tests {
         // Every unit variant of `Token` but the data-carrying ones (identifier,
         // literals, doc comment), which the dedicated tests below cover. A variant
         // added or removed without updating this table makes the assertion stale.
-        assert_eq!(UNIT_TOKENS.len(), 127);
+        assert_eq!(UNIT_TOKENS.len(), 126);
     }
 
     #[test]

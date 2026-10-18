@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// A `T[]` local that is bound twice has no allocator of its own: the buffer it
+// holds at scope exit is whichever the last binding made, so its release reads the
+// tier off the buffer's header and goes through the dispatcher
+// (`__axle_runtime_huge_free`), never the libc `free` a constant-count local
+// pairs with its `malloc`.
+//
+// Both allocations have a literal count, so their own size arithmetic folds to a
+// constant and every checked multiply left in the module would be a release's —
+// which the IR guards beside this sample count.
+
+fn main() : i32 {
+    let mut a : i64[] = malloc<i64>(8);
+    let mut i : i64 = 0;
+    while (i < 8) {
+        a[i] = i;
+        i = i + 1;
+    }
+    a = malloc<i64>(8);
+    a[7] = 7;
+    if (a[7] != 7) { return 1; }
+    return 0;
+}

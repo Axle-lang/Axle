@@ -61,17 +61,18 @@ fn test_folded_cache_free_declaration_is_bounded_and_may_free() {
 
 /// An unpublished block's header is plain stores.
 ///
-/// The probe is `main`'s body, so it measures something only while the folded
-/// leaf — and with it the header write — has been inlined there. The positive
-/// half says so: without it, a build that left the allocation in `run` would
-/// satisfy the absence below by never looking at the stores at all.
+/// The probe is the body of `run`, the function that allocates in a loop, so it
+/// measures something only while the folded leaf — and with it the header write
+/// — has been inlined there. The positive half says so: without it, a build that
+/// left the allocation in a callee would satisfy the absence below by never
+/// looking at the stores at all.
 #[test]
 fn test_fresh_shared_block_header_is_written_without_atomic_stores() {
     let ir = optimised();
-    let body = function_body(&ir, "main");
+    let body = function_body(&ir, "run");
     assert!(
         body.contains(&format!("@{CACHE_ALLOC}(")),
-        "`main` must hold the folded allocator, or the absence below measures \
+        "`run` must hold the folded allocator, or the absence below measures \
          nothing — re-target this guard at whichever body inlines it:\n{body}"
     );
     assert!(

@@ -4,7 +4,7 @@
 //!
 //! | tier | condition | why that count |
 //! |---|---|---|
-//! | `Always` | `@inline(always)`, or body ≤ [`INLINE_ALWAYS_STMT_THRESHOLD`] within the growth budget | at `-O0` nothing but `always-inline` runs, so this *is* the decision — there is no cost model behind it to weigh code growth against the call it removes |
+//! | `Always` | `@inline(always)`, or body ≤ [`INLINE_ALWAYS_STMT_THRESHOLD`] within the growth budget | sema's *offer*, not the verdict: codegen forces it only at `-O0`, where no pass runs, and for an authored `@inline(always)`; from `-O1` it is an `inlinehint` the cost model weighs against the call it removes |
 //! | `Hint` | expanded ≤ [`INLINE_HINT_STMT_THRESHOLD`] | LLVM's cost model sees the body *after* its `Always` callees have landed in it, so that is the size worth suggesting on |
 //! | `None` | anything larger | |
 //! | `Never` | a body `branch_outline` split out of its caller, or one declared `@heat(cold)` or `@inline(never)` | none — size is not the question: folding either back puts rarely-run code on a hot path |
@@ -72,27 +72,20 @@ pub(in crate::hir_analyses) fn decide(
     unfoldable: &HashSet<FunctionId>,
     sizes: &ExpandedSizes,
 ) -> InlineHint {
-    let hint = verdict(f, unfoldable, sizes);
-    // Recorded on every path, `None` included: "why was this not inlined" has
-    // no other answer than this function's source and a threshold constant.
+    let Verdict { hint, applied } = verdict(f, unfoldable, sizes);
+    // Recorded on every path, a body kept out of line included: "why was this
+    // not inlined" has no other answer than this function's source and a
+    // threshold constant.
     let fid = f.id;
     let expanded = expanded_size(f, sizes);
-    let opaque = f.is_native || f.is_async;
     record(move || Decision {
         pass: "inline_decision",
         function: Some(fid),
         node: None,
         subject: Subject::Inline,
-        outcome: match hint {
-            InlineHint::Always => Outcome::Applied(Reason::NonRetainingAndCallerDominated),
-            InlineHint::Hint => Outcome::Applied(Reason::ProvenBoundIsInert),
-            InlineHint::None if opaque => Outcome::Declined(Blocker::BodyNotAnalysable),
-            InlineHint::None => Outcome::Declined(Blocker::BodyTooLarge),
-            InlineHint::Never if f.heat == Heat::Cold => Outcome::Declined(Blocker::DeclaredCold),
-            InlineHint::Never if f.inline_request == InlineRequest::Never => {
-                Outcome::Declined(Blocker::DeclaredNeverInline)
-            }
-            InlineHint::Never => Outcome::Declined(Blocker::SplitOutOfItsCaller),
+        outcome: match applied {
+            Some(reason) => Outcome::Applied(reason),
+            None => Outcome::Declined(decline_blocker(f)),
         },
         detail: format!("expanded body is {expanded} statement(s)"),
     });
@@ -109,30 +102,90 @@ pub(crate) fn kept_out_of_line(f: &HirFunction) -> bool {
     f.split_from.is_some() || f.heat == Heat::Cold || f.inline_request == InlineRequest::Never
 }
 
-/// The tier itself, with no recording — kept apart so the verdict reads as one
+/// A tier, and — where the body is folded — the rule that folded it.
+///
+/// The two are computed together so the recorded rule cannot drift from the
+/// tier: a size rule that moves here moves the reason with it.
+struct Verdict {
+    hint: InlineHint,
+    /// The rule behind an `Always` or `Hint`. `None` for a body kept out of
+    /// line, whose blocker [`decline_blocker`] derives from what kept it.
+    applied: Option<Reason>,
+}
+
+/// The tier itself, with no recording — kept apart so the decision reads as one
 /// expression and the journal cannot change it.
-fn verdict(f: &HirFunction, unfoldable: &HashSet<FunctionId>, sizes: &ExpandedSizes) -> InlineHint {
+fn verdict(f: &HirFunction, unfoldable: &HashSet<FunctionId>, sizes: &ExpandedSizes) -> Verdict {
     if f.is_native || f.is_async {
-        return InlineHint::None;
+        return Verdict {
+            hint: InlineHint::None,
+            applied: None,
+        };
     }
     if kept_out_of_line(f) {
-        return InlineHint::Never;
+        return Verdict {
+            hint: InlineHint::Never,
+            applied: None,
+        };
     }
     if folds_into_caller(f, unfoldable) {
-        return InlineHint::Always;
+        let reason = if f.inline_request == InlineRequest::Always {
+            Reason::AuthoredInlineAlways
+        } else {
+            Reason::BodyWithinUnconditionalInlineThreshold
+        };
+        return Verdict {
+            hint: InlineHint::Always,
+            applied: Some(reason),
+        };
     }
-    // `@inline(always)` reaches here only where folding was refused (a cycle, an
-    // arena body): `Hint` is the strongest claim left, as it is for a body the
-    // growth budget withdrew, whatever its expansion measures.
-    let withdrawn =
+    // Reachable only where folding was refused. `@inline(always)` is the
+    // author's own measurement, so it stays the strongest claim left; a body
+    // that measures within the unconditional threshold yet sits in `unfoldable`
+    // — a call-cycle member, or a fold the growth budget withdrew — is hinted;
+    // anything else is hinted only for measuring small.
+    if f.inline_request == InlineRequest::Always {
+        return Verdict {
+            hint: InlineHint::Hint,
+            applied: Some(Reason::AuthoredInlineAlwaysFoldRefused),
+        };
+    }
+    let held_by_a_gate =
         unfoldable.contains(&f.id) && f.body.stmt_count() <= INLINE_ALWAYS_STMT_THRESHOLD;
-    if f.inline_request == InlineRequest::Always
-        || withdrawn
-        || expanded_size(f, sizes) <= INLINE_HINT_STMT_THRESHOLD
-    {
-        return InlineHint::Hint;
+    if held_by_a_gate {
+        return Verdict {
+            hint: InlineHint::Hint,
+            applied: Some(Reason::BodyWithinAlwaysThresholdHeldToHint),
+        };
     }
-    InlineHint::None
+    if expanded_size(f, sizes) <= INLINE_HINT_STMT_THRESHOLD {
+        return Verdict {
+            hint: InlineHint::Hint,
+            applied: Some(Reason::BodyWithinHintThreshold),
+        };
+    }
+    Verdict {
+        hint: InlineHint::None,
+        applied: None,
+    }
+}
+
+/// The premise a body kept out of line lacked.
+///
+/// Reached only where [`verdict`] records no rule: a native or async body, a
+/// body an annotation keeps out of line, or one too large for either tier.
+fn decline_blocker(f: &HirFunction) -> Blocker {
+    if f.is_native || f.is_async {
+        Blocker::BodyNotAnalysable
+    } else if f.heat == Heat::Cold {
+        Blocker::DeclaredCold
+    } else if f.inline_request == InlineRequest::Never {
+        Blocker::DeclaredNeverInline
+    } else if f.split_from.is_some() {
+        Blocker::SplitOutOfItsCaller
+    } else {
+        Blocker::BodyTooLarge
+    }
 }
 
 /// What the body reaches once every `Always` callee has been folded in,

@@ -5,7 +5,7 @@
 //! sees only `DiffKey { hi, lo }` over `u32`. This module owns the whole
 //! mapping — [`Term`] → key via [`KeyMap`]. The *policy* of which comparison
 //! shape means which constraint — turning an HIR condition into seed edges —
-//! lives one layer up in [`crate::hir_analyses::relational::decompose`]; this file only defines the terms
+//! lives one layer up in [`super::decompose`]; this file only defines the terms
 //! those edges are stated over and the interning table that keys them.
 
 use std::iter;
@@ -159,6 +159,12 @@ impl KeyMap {
             .keys_where(|t| matches!(t, Term::ContainerSize(_)))
     }
 
+    /// The keys of every interned physical array length (`Len`) — the terms an
+    /// element count can never drive below zero, whatever else is known.
+    pub(crate) fn array_length_keys(&self) -> Vec<u32> {
+        self.keys.keys_where(|t| matches!(t, Term::Len(_)))
+    }
+
     /// The keys of every interned **upper-bound** term — a physical buffer
     /// length (`Len` / `FieldLen` / `PlaceFieldLen`) or a logical container size
     /// (`ContainerSize`). These are the right-hand sides an index is proven
@@ -205,11 +211,13 @@ impl KeyMap {
             ],
             // Rebinding a buffer field changes its length too.
             Term::Field(idx) => vec![Term::FieldLen(idx)],
+            // The place-rooted twin: a store into `place.f` moves that field's
+            // buffer length as well.
+            Term::PlaceField(place, idx) => vec![Term::PlaceFieldLen(place, idx)],
             Term::Zero
             | Term::Len(_)
             | Term::FieldLen(_)
             | Term::ContainerSize(_)
-            | Term::PlaceField(_, _)
             | Term::PlaceFieldLen(_, _) => Vec::new(),
         };
         // A rebind of a bare place also invalidates every field-rooted term of

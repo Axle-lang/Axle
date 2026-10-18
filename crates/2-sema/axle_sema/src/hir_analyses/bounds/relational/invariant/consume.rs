@@ -1,7 +1,7 @@
 //! Stage 2 — consuming the verified class invariants to elide a container's
 //! internal field-rooted bounds checks.
 //!
-//! Stage 1 ([`crate::hir_analyses::relational::invariant`]) proves, per class, the difference relations
+//! Stage 1 ([`super`]) proves, per class, the difference relations
 //! its fields keep across every method (`keys.length == cap`, `mask == cap - 1`,
 //! …). This module turns that proof into elision fuel for a method's own
 //! dataflow: the invariant is seeded at entry and re-injected after every
@@ -26,9 +26,12 @@ use axle_hir::LocalId;
 
 use axle_sema_kernel::relational::{query_diff, scale_bound, tighten, Dbc, DiffKey, MaxBound};
 
-use crate::hir_analyses::relational::invariant::InvEdge;
-use crate::hir_analyses::relational::terms::{KeyMap, Term};
-use crate::hir_analyses::relational::{trace, MAX_HOPS};
+use super::InvEdge;
+use crate::hir_analyses::relational::domain::terms::{KeyMap, Term};
+use crate::hir_analyses::relational::graph::cfg_types::{
+    MaskRec, ProductRec, QuotientRec, SelectionRec,
+};
+use crate::hir_analyses::relational::trace;
 
 /// The class invariant as keyed difference edges over a method's keymap. Only an
 /// edge whose *both* terms the method already interned is kept — an invariant
@@ -77,11 +80,11 @@ pub(crate) fn nonneg_edges(keys: &KeyMap, nonneg: &HashSet<LocalId>) -> Vec<(Dif
 /// equality edge, and that edge dies with a rebind of the field, so a stale alias
 /// severs the chain rather than outliving it. This is the one conditional step in
 /// the module — it adds nothing unless the premise holds.
-pub(crate) fn close_masks(d: &mut Dbc, masks: &[(u32, u32)]) {
-    for &(slot, mask) in masks {
-        if query_diff(d, 0, mask, MAX_HOPS) <= 0 {
-            tighten(d, DiffKey::new(slot, mask), 0); // slot − mask ≤ 0
-            tighten(d, DiffKey::new(0, slot), 0); // 0 − slot ≤ 0  (slot ≥ 0)
+pub(crate) fn close_masks(d: &mut Dbc, masks: &[MaskRec]) {
+    for m in masks {
+        if query_diff(d, 0, m.mask, limits::REL_MAX_HOPS) <= 0 {
+            tighten(d, DiffKey::new(m.slot, m.mask), 0); // slot − mask ≤ 0
+            tighten(d, DiffKey::new(0, m.slot), 0); // 0 − slot ≤ 0  (slot ≥ 0)
         }
     }
 }
@@ -93,12 +96,12 @@ pub(crate) fn close_masks(d: &mut Dbc, masks: &[(u32, u32)]) {
 /// `target ≤ base + off` upper bound is false; withholding it there keeps the
 /// access checked. Mirrors [`close_masks`] — the sift-up `parent = (i − 1) / 2`
 /// under a loop guard `i ≥ 1` gets `parent ≤ i − 1 < i` and `parent ≥ 0`.
-pub(crate) fn close_quotients(d: &mut Dbc, quotients: &[(u32, u32, i128)]) {
-    for &(target, base, off) in quotients {
-        // dividend `base + off ≥ 0`  ⟺  `0 − base ≤ off`.
-        if query_diff(d, 0, base, MAX_HOPS) <= off {
-            tighten(d, DiffKey::new(target, base), off); // target − base ≤ off (target ≤ base+off)
-            tighten(d, DiffKey::new(0, target), 0); // 0 − target ≤ 0  (target ≥ 0)
+pub(crate) fn close_quotients(d: &mut Dbc, quotients: &[QuotientRec]) {
+    for q in quotients {
+        // dividend `base + offset ≥ 0`  ⟺  `0 − base ≤ offset`.
+        if query_diff(d, 0, q.base, limits::REL_MAX_HOPS) <= q.offset {
+            tighten(d, DiffKey::new(q.target, q.base), q.offset); // target − base ≤ offset
+            tighten(d, DiffKey::new(0, q.target), 0); // 0 − target ≤ 0  (target ≥ 0)
         }
     }
 }
@@ -114,10 +117,12 @@ pub(crate) fn close_quotients(d: &mut Dbc, quotients: &[(u32, u32, i128)]) {
 /// straight onto the node's assume set from the same recognition
 /// (`decompose::selection_operands`); this is the half that needs the solved
 /// state, which is why the rule is split across the two modules.
-pub(crate) fn close_selections(d: &mut Dbc, selections: &[(u32, u32, u32)]) {
-    for &(target, a, b) in selections {
-        if query_diff(d, 0, a, MAX_HOPS) <= 0 && query_diff(d, 0, b, MAX_HOPS) <= 0 {
-            tighten(d, DiffKey::new(0, target), 0); // 0 − target ≤ 0  (target ≥ 0)
+pub(crate) fn close_selections(d: &mut Dbc, selections: &[SelectionRec]) {
+    for s in selections {
+        if query_diff(d, 0, s.then_arm, limits::REL_MAX_HOPS) <= 0
+            && query_diff(d, 0, s.else_arm, limits::REL_MAX_HOPS) <= 0
+        {
+            tighten(d, DiffKey::new(0, s.target), 0); // 0 − target ≤ 0  (target ≥ 0)
         }
     }
 }
@@ -134,17 +139,17 @@ pub(crate) fn close_selections(d: &mut Dbc, selections: &[(u32, u32, u32)]) {
 /// container-size ceiling is seeded at all: an index proven `< recv.size()`
 /// where the accessor returns `i32` is thereby `< 2^31`, and `2 * i + 1` on such
 /// an index demonstrably fits.
-pub(crate) fn close_products(d: &mut Dbc, products: &[(u32, u32, i128, i128)]) {
-    for &(target, base, k, c) in products {
+pub(crate) fn close_products(d: &mut Dbc, products: &[ProductRec]) {
+    for p in products {
         let outcome = scale_bound(
             d,
-            target,
-            base,
-            k,
-            c,
-            MAX_HOPS,
+            p.target,
+            p.base,
+            p.scale,
+            p.offset,
+            limits::REL_MAX_HOPS,
             limits::REL_PRODUCT_CEILING_HOPS,
         );
-        trace::product_gate(target, base, k, c, outcome);
+        trace::product_gate(p.target, p.base, p.scale, p.offset, outcome);
     }
 }

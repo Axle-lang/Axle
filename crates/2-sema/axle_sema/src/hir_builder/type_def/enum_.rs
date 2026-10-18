@@ -126,7 +126,7 @@ pub(in crate::hir_builder) fn enum_def(
 /// `class_method_decl_fids`), producing the method-id list (`MethodId.0`
 /// indexes it) and the name → `MethodEntry` overload table method
 /// resolution consults. Mirrors the struct path's `build_struct_method_table`.
-fn build_enum_method_table(
+pub(in crate::hir_builder) fn build_enum_method_table(
     ctx: &LowerCtx,
     id: TypeId,
     decl: &EnumDecl,

@@ -1,5 +1,25 @@
 # The decision journal — what a pass concluded, and what it refused
 
+## What, why, how
+
+Every sema pass decides, for each site it looks at, either to **apply** a
+rewrite or stamp, or to **decline** because a premise is missing. Only the
+applied decisions show up in the HIR. A declined one leaves a field at its
+default, and a default looks the same as a pass that never ran.
+
+The journal makes both outcomes queryable. Passes file a `Decision` to a
+thread-local log while sema runs. Two tools read that log: `axle_why` answers
+"why was this not done", and `axle build --emit=decisions` writes the whole log.
+
+A journal entry has this shape (illustrative, not a captured output):
+
+```text
+pass=bounds_dom  subject=bounds check  node=n42
+outcome=Declined(IndexNotProvenNonNegative)
+detail: the obligation as posed, e.g. `0 <= i` with `i` unbounded below
+unblock: a dominating guard `i >= 0`, or a non-negative literal seed for `i`
+```
+
 ## The gap it closes
 
 [`lowering-stamps.md`](lowering-stamps.md) describes the facts sema stamps and
@@ -20,12 +40,12 @@ obligation. The journal is that idea, generalised into a queryable record.
 
 ```rust
 pub struct Decision {
-    pub pass: &'static str,     // the schedule label, so one name serves everywhere
-    pub function: Option<u32>,
-    pub node: Option<u32>,      // HirNodeId
-    pub subject: Subject,       // BoundsCheck, DivGuard, AllocationTier, …
+    pub pass: &'static str,       // the schedule label, so one name serves everywhere
+    pub function: Option<FunctionId>,
+    pub node: Option<HirNodeId>,
+    pub subject: Subject,         // BoundsCheck, DivGuard, AllocationTier, …
     pub outcome: Outcome,
-    pub detail: String,         // the obligation as posed, or what was missing
+    pub detail: String,           // the obligation as posed, or what was missing
 }
 
 pub enum Outcome {
@@ -35,28 +55,42 @@ pub enum Outcome {
 ```
 
 `Blocker` is the added vocabulary and the point of the whole module: the mirror
-of `Reason`. `IndexNotProvenNonNegative`, `LengthUnknownAtSite`,
-`DivisorNotLiteral`, `BodyTooLarge`, … Each answers `what_would_unblock()` with
-the premise a reader could supply, because an answer that only restates the
-question sends them back to the pass's source — the trip the journal exists to
-save.
+of `Reason`. Its variants name the missing premise, for example
+`IndexNotProvenNonNegative`, `NoRecognisedLengthAccessor`, `DivisorNotLiteral`
+and `BodyTooLarge`. Each answers `what_would_unblock()` (`decision/repair.rs`)
+with the premise a reader could supply. An answer that only restates the
+question sends them back to the pass's source, which is the trip the journal
+exists to save.
 
 **A verdict names its node.** A per-site verdict filed with `node: None` cannot
 be reached by `axle_why fn:<name>`, which is the query a reader actually types.
 A verdict about a whole function (inlining) names the function instead, and the
 `fn:` query matches on either.
 
+**Two read surfaces, one log.** The MCP tools (`axle_why`, `axle_trace`) query
+it, and `axle build --emit=decisions` writes it whole. Both must open the
+recorder themselves — `record` writes nothing while none is live — which the CLI
+does around the analysis, the only phase that files.
+
 ## Two tiers, and why neither subsumes the other
 
 Instrumenting a pass costs a hook at each decision point, so it will always
-cover the passes someone bothered to instrument. Seventeen carry hooks, picked
-by what a silent refusal costs rather than by where the code was easy:
-`escape_promote` (stack or heap — the flagship question of a language with no
-GC), `range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source`,
-`loop_bounds_hoist` (the bounds chain, premise to verdict), `thread_locality`
+cover the passes someone bothered to instrument. The sites that carry hooks are
+picked by what a silent refusal costs, not by where the code was easy:
+`escape_promote` (stack or heap, the central question of a language with no GC),
+`range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source`,
+`loop_bounds_hoist` (the bounds chain, from premise to verdict), `thread_locality`
 (atomic refcounts), `zero_init` (a surviving memset), `loop_unroll`,
-`trip_count`, `auto_vectorize`, `div_guard`, `alloc_routing`, `assume_utility`,
-`inline_decision`, `relational/dataflow/width_stamp`.
+`short_trip`, `trip_count`, `auto_vectorize`, `div_guard`, `alloc_routing`, `assume_utility`,
+`inline_decision`, `relational/dataflow/width_stamp`, `param_abi_attrs`,
+`field_len`, `factory_inline`, `upsert_idiom`, `gather_prefetch`,
+`self_tail_call`, `accessor_coalesce` (the `??` it opens and the premise that
+refused each other one), and the observer's own `pass/watch`.
+
+> **Unverified:** the full list above. The hooks in `dispatch/inline_decision.rs`,
+> `bounds/range/place.rs`, `bounds/bounds_dom/sig.rs`, `loops/loop_bounds_hoist/verdict.rs`
+> and `relational/dataflow/width_stamp.rs` were confirmed. The other names were
+> not checked one by one.
 
 The other tier costs nothing per pass: `PassObserver` (`axle_sema_kernel::pass`)
 sits on the loops that drive the schedules — the analyses
@@ -83,7 +117,7 @@ claim about the same thing, and the second one is the one that goes stale.
 | | coverage | answers |
 |---|---|---|
 | `PassObserver` | every scheduled pass, by construction | *which pass stopped touching my program* |
-| per-pass hooks | the seventeen listed above | *which premise was missing* |
+| per-pass hooks | the sites listed above | *which premise was missing* |
 
 The first localises and is total; the second repairs and is deep. Reporting only
 the second leaves most of the schedule silent; reporting only the first says a
@@ -101,9 +135,9 @@ recorded name is a row the schedule actually ran.
 recording where it never had a site at all reports the absence of an opportunity
 as a refusal. The one exception is a pass that skips a whole function up front
 (`len_source`), where the skip is itself the answer a reader needs. Prefer one
-hook where the verdict lands over one per exit: `loop_unroll` has eleven
-`return`s and one place the value is stamped, and hooking the latter covers
-every path by construction.
+hook where the verdict lands over one per exit. A pass with several `return`
+paths and one place where its value is stamped is hooked at the stamp, which
+covers every path by construction.
 
 **One hook at the verdict covers the paths *through* the walk, not the paths
 that never enter it.** `loop_bounds_hoist` files a verdict per access from the
@@ -159,13 +193,18 @@ the same reason the expression enumeration is exhaustive over `HirExprKind`.
 The alternative is an annotated dump silent about a stamp and an observer blind
 to the pass that writes it.
 
-**One field is excluded, and the exclusion is the point.** `analyses_run` is the
-per-analysis has-run bitmask, flipped from the schedule's `on_ran` hook — inside
-the window the hash brackets. Counting it reports every analysis in the pipeline
-as having changed something whatever it concluded: the same tool broken in the
-other direction, and harder to notice because it flatters every pass. The two
-remaining exclusions are derived state, not decisions: `string_index` mirrors
-`strings`, and `node_ids` is the id allocator's watermark.
+**A few fields are excluded, and the exclusions are the point.** `analyses_run`
+is the per-analysis has-run bitmask, flipped from the schedule's `on_ran` hook —
+inside the window the hash brackets. Counting it reports every analysis in the
+pipeline as having changed something whatever it concluded: the same tool broken
+in the other direction, and harder to notice because it flatters every pass. The
+rest are not decisions: `string_index` mirrors `strings`; `node_ids` is the id
+allocator's watermark; `reserved_types` is empty outside the two passes that
+bracket filling it in; `errors` is derived and held in a map whose iteration
+order is not stable; and `link_libs` is published after the window this hash
+brackets. `HirFunction::escapes` is the same exclusion one level down — derived
+from the body and the classes, and ranked by a numbering that belongs to one
+compilation.
 
 It **under-reports** by design elsewhere: a rewrite that leaves every stamp and
 every shape identical reads as "changed nothing". That is the safe direction for
@@ -173,14 +212,16 @@ a debugging aid, which must never claim an effect that did not happen.
 
 ### A pass outside a schedule
 
-`Pipeline::run_observed` reports the passes it drives. A transform the AST → HIR
-orchestrator calls directly has no schedule around it, and reaches the journal
-as a timing row with no verdict — which `axle_trace` prints as *not observed*,
-the reading reserved for a lowering phase. Those leaves (`synth-destructors`,
-`prim-bound-dispatch`, `returns-owned-string`, `container-acquire`,
-`materialize-temps`) go through `pass::watch::run_step`, which takes the label
-once and uses it for both the timing and the verdict. A phase that *contains* an
-observed schedule stays out: reporting the container as well would file "changed
+A transform the AST → HIR orchestrator calls directly has no schedule around
+it. Without a report of its own it reaches the journal as a timing row with no
+verdict, which `axle_trace` prints as *not observed*, the reading reserved for
+a lowering phase.
+
+The leaves that the orchestrator drives directly (`synth-destructors`,
+`prim-bound-dispatch`, `upsert-idiom`, `returns-owned-string`,
+`container-acquire`, `materialize-temps`) go through `pass::watch::run_step`,
+which takes the label once and uses it for both the timing and the verdict.
+A phase that *contains* an observed schedule stays out: reporting the container as well would file "changed
 something" over the sub-pass that actually did.
 
 ## Cost
@@ -194,6 +235,14 @@ is `axle_common::journal`, shared with the lowering attribution
 ([`codegen/introspection.md`](../../codegen/introspection.md)). Thread-local
 rather than global because the tooling built on this compiles several variants
 to compare them, and two runs on two threads must not interleave their records.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Per-pass hooks | only the sites listed in *Two tiers*; other passes report through `PassObserver` alone (ran / changed) | `record(...)` at the verdict of the pass, see *Where to hook* |
+| Rewrite that leaves every stamp identical | reads as "changed nothing" by design (under-report) | none: the fingerprint hashes stamps, not intent |
+| Stamp in a field the fingerprint does not hash | the pass reported as inert | `program/fingerprint.rs` `hash_function_facts` / `hash_side_tables` |
 
 ## Guards
 

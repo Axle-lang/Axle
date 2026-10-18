@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// A loop that releases one owned string per turn (`axle_string_free`, which
+// hands the buffer back to the string recycler) while a `HashMap<string, _>`
+// hashes another. The per-process hash key is written once at program start,
+// so the recycler's release must not read as a write to it: if it did, every
+// hash would reload the key after the release instead of keeping it in a
+// register. The release still has to recycle correctly, which the lookups after
+// the loop prove — a block handed back to the wrong size class would corrupt a
+// key and lose its entry.
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let m : HashMap<string, i32> = new HashMap<string, i32>();
+    for (i of 0..500) {
+        let scratch : string = "scratch_" + (i as i64);
+        m.put("key_" + (i as i64), i as i32);
+        if ((scratch.byteAt(0) as i32) != 115) { return 1; }
+    }
+    let mut sum : i32 = 0;
+    for (i of 0..500) {
+        sum = sum + m.getOrDefault("key_" + (i as i64), -1);
+    }
+    if (sum != 124750) { return 2; }
+    return 0;
+}

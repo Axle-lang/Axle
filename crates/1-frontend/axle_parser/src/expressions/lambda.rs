@@ -14,10 +14,14 @@ use crate::parser::Parser;
 impl Parser {
     pub(super) fn parse_paren_or_tuple_or_lambda(&mut self) -> Result<Expression, ParseError> {
         let start: Span = self.current_span();
-        if let Ok(lambda) = self.with_speculation(|p| p.try_parse_lambda(start)) {
-            return Ok(lambda);
+        match self.with_speculation(|p| p.try_parse_lambda(start)) {
+            Ok(lambda) => Ok(lambda),
+            // A signposted refusal is the author's fault, not a shape this
+            // `(` turned out not to be: the fallback would report "expected
+            // `)`" at the parameter list, blaming a token nobody wrote.
+            Err(e) if e.is_signposted() => Err(e),
+            Err(_) => self.parse_paren_or_tuple(),
         }
-        self.parse_paren_or_tuple()
     }
 
     fn finish_lambda(

@@ -1,0 +1,41 @@
+// UNIX_ONLY
+// EXPECTED_EXIT: 7
+// A buffer that starts at the huge tier (a constant 8 MiB request is `mmap`ed
+// on Linux) and grows through the folded `malloc` + copy + `free` idiom. The
+// grow must not be a `libc::realloc` on that base: it is not a block libc
+// handed out, and glibc aborts on it — the read back of element 0 is what makes
+// a grow that lost the contents a wrong exit code rather than a silent one.
+class Buf {
+    data : i64[],
+    len : i64,
+
+    constructor() {
+        self.len = 4;
+        self.data = malloc<i64>(1048576);
+    }
+
+    pub fn seed(mut self) : void {
+        self.data[0] = 7;
+    }
+
+    pub fn grow(mut self, n : i64) : void {
+        let old : i64[] = self.data;
+        self.data = malloc<i64>(n);
+        let mut i : i64 = 0;
+        while (i < self.len) {
+            self.data[i] = old[i];
+            i = i + 1;
+        }
+    }
+
+    pub fn at(self, i : i64) : i64 {
+        return self.data[i];
+    }
+}
+
+fn main() : i32 {
+    let b : Buf = new Buf();
+    b.seed();
+    b.grow(8);
+    return b.at(0) as i32;
+}

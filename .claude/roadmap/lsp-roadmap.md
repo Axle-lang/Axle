@@ -16,189 +16,302 @@ off the async reactor; a generation + version guard drops a stale result
 when a newer edit supersedes it. Handlers are panic-trapped
 (`with_doc` → `catch_unwind`), so one bad file never kills the server.
 
-This file is the **forward-looking** ledger: what is *not* yet done, in
-priority order, each item scoped to the serving module. The shipped
-surface lives in `capabilities.md` (the per-method matrix is the source
-of truth for "what exists"); don't duplicate it here.
+This file is the **forward-looking** ledger: what is *not* yet done, each
+item scoped to the module that serves it. The shipped surface lives in
+`capabilities.md` (the per-method matrix is the source of truth for "what
+exists"); it is not duplicated here.
+
+Each item states **Où** (the serving paths), **Docs** (the page that owns
+the behaviour), **Ce qui bloque** (the missing prerequisite), **Garde** (the
+test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
+
+## Index
+
+| Item | État | Taille |
+|---|---|---|
+| Lambda-capture `definition` | Non construit (sema rewrites the read to `EnvCapture`) | M |
+| `documentHighlight` write for bare-local assignment | Partiel (sema span missing) | S |
+| `await all` sugar resolves to `Await`, not `JoinCreate` | Bloqué (sema span) | S |
+| Persistent `workspace/symbol` index | Non construit | L |
+| Code actions E0014 / E0015 / E0016 | Non construit | M |
+| Member completion on a `TypeParam` receiver | Bloqué (sema bounds) | M |
+| `semanticTokens/full/delta` | Non construit | M |
+| `NAMESPACE` token emission | Non construit (legend only) | S |
+| Lambda return-type inlay hints | Non construit | S |
+| Allocation-tier surfacing (hover block, `: tier` hints) | Non construit (sema stamp exists) | M |
+| CodeLens « allocation footprint » | Non construit | M |
+| Tier modifiers on semantic tokens | Non construit (legend change) | S |
+| `HirType::Dyn` | Bloqué (sema variant) | L |
+| Context-aware `type` keyword hover | Non construit | S |
+| `when` / `impl` grammar keywords | Bloqué (language decision) | S |
+| Salsa incremental layer (5 sub-items) | Non construit | L |
+| Incremental `didChange` sync | Non construit | M |
+| `$/progress` for cold-start analyses | Non construit | S |
+| Marketplace icon | Non construit | S |
+| Extension smoke-test harness | Non construit | M |
+| DAP / debug adapter | Non construit | L |
 
 ---
 
-## P0 — Phase 5: Salsa incremental layer
+## 1. Navigation & symbols
 
-The single largest remaining scope. The per-URI debounce plus
-`spawn_blocking` hides most per-keystroke latency, but a file > ~1 kLOC
-re-runs the **entire** pipeline on every change (`analysis::analyze_once`
-is start-to-finish, no memoisation), and a `didSave` re-analyses every
-open document in the project unit. True incremental re-analysis (re-lower
-only the functions that changed) needs:
+- [ ] **Lambda captures do not resolve in `definition`.** `goto.rs` covers
+      locals, params, calls, fields, struct literals, scoped paths, casts,
+      `is` checks and methods. A read of an enclosing binding inside a
+      lambda is rewritten by sema to `EnvCapture(i)`
+      (`hir_builder/expr/ctrl/lambda_capture.rs`, `rewrite_body_captures`),
+      and the LSP has no arm for it (`EnvCapture` appears only in
+      `hover/kinds.rs`).
+      - **Où** `crates/6-tools/axle_lsp/src/goto.rs`,
+        `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda_capture.rs`
+      - **Docs** `.claude/docs/lsp/identifier-spans.md`
+      - **Ce qui bloque** the `EnvCapture` index names an env field, not the
+        outer source span; sema must carry the captured source's span (or the
+        capture list must be exposed to the LSP).
+      - **Garde** a goto test on a captured identifier that is red without the fix.
+      - **Taille** M · **Dépendances** sema lambda capture stamp.
 
-- [ ] **Stable `FunctionId`s across edits.** `HirProgram` already uses
-      monotonic `FunctionId`, but a re-parse reassigns them. Salsa's
-      interning + dependency tracking gives the cross-edit invariant
-      "the same AST input ⇒ the same id".
-- [ ] **Parse-tree diff.** Identify which function bodies actually
-      changed so only their `HirFunction` slot is re-lowered while
-      siblings stay untouched.
-- [ ] **Selective re-lowering.** With a salsa-owned `HirProgram`, the
-      analysis queries each function's "dirty" flag and skips the clean
-      ones; the cached `Analysis` keeps the stale `HirFunction` values.
-- [ ] **Salsa database wiring.** Introduce the database type, the query
-      groups (parse, lower, analyse per function), and route
-      `analyze_project` through it. Keep the non-salsa `analyze_once`
-      path as the cold-start / fallback.
-- [ ] **Cross-file invalidation.** A `didSave` on a sibling must
-      invalidate only the queries that depend on the changed module, not
-      re-analyse the whole unit (today's behaviour).
-
-Acceptance: editing one function in a 5 kLOC file re-lowers one function,
-not the file; `cargo test -p axle_lsp` stays green; `last_good_analysis`
-fallback semantics preserved (see Invariants).
-
----
-
-## P1 — Navigation completeness
-
-The resolver covers locals, params, functions, methods, fields, and
-types. Three gaps remain:
+- [ ] **`documentHighlight` cannot paint a bare-local assignment as `WRITE`.**
+      A local or parameter binding is `WRITE` at its declaration, but `x = …`
+      on a bare local reads as `READ`, because `HirLValue` carries no source
+      span (`hir_builder/expr/access_grp/lvalue.rs`, `identifier_lvalue`).
+      - **Où** `crates/6-tools/axle_lsp/src/highlight.rs`
+      - **Docs** `.claude/docs/lsp/capabilities.md` (Navigation)
+      - **Ce qui bloque** the lvalue span stamp in sema.
+      - **Garde** a highlight test where an assignment target is `WRITE`.
+      - **Taille** S · **Dépendances** sema `HirLValue` span.
 
 - [ ] **`await all futures` (the sugar spelling) resolves to `Await`, never
-      to the nested `JoinCreate`.** Verified via
+      to the nested `JoinCreate`.** Verified by
       `hover.rs::tests::test_hover_at_await_all_sugar_currently_resolves_to_await`.
-      Root cause: `hir_builder::expr::dispatch::concurrency::await_all_expr`
-      threads the sugar's own `expr.span` straight through to both the
-      wrapping `Await` node *and* `calls::intrinsics::async_call::build_join_create`'s
-      `JoinCreate` (plus its internal single-spread `ArrayConcat`) — all
-      three end up with byte-for-byte identical spans.
-      `SpanIndex::smallest_enclosing` breaks a same-span tie in favour of
-      whichever node its DFS recorded first (`visit_expr` records the node
-      itself before descending into children), which is always the
-      outermost one — so `Await` permanently shadows `JoinCreate` for this
-      spelling. Hover (and, transitively, goto / any future semantic-token
-      emission keyed on the node) can never show "join of futures
-      (Async::all)" for `let r = await all xs;`, only for the
-      `Async::all(xs)` / `await Async::all(xs)` facade spellings (their
-      call span is naturally narrower than the wrapping `await`, verified
-      by the two passing sibling tests in the same file). **Not fixable in
-      `axle_lsp` alone** — the span-index tie-break is generic
-      infrastructure other constructs may legitimately rely on; the real
-      fix is sema stamping `JoinCreate` (and its internal `ArrayConcat`)
-      with a span scoped to `all futures` (excluding the leading `await`),
-      distinguishing it from the wrapping `Await`. Escalate to
-      `@arch` / `@dev`.
-- [ ] **`definition` for lambda captures.** `goto.rs` resolves locals,
-      params, calls, fields, struct literals, scoped paths, casts, `is`
-      checks, and methods. A captured variable inside a lambda body does
-      not yet resolve to its outer binding.
-- [ ] **`documentHighlight` write-split for bare-local assignment.**
-      `highlight.rs` reports a bare-local assignment as `READ` because
-      `HirLValue` carries no source span. Stamp an lvalue span in sema so
-      the write can be painted `WRITE`.
+      `await_all_expr` (`hir_builder/expr/dispatch/concurrency.rs`) gives the
+      wrapping `Await`, the `JoinCreate` and its internal `ArrayConcat` one
+      identical span; `SpanIndex::smallest_enclosing` then keeps the outermost.
+      The `Async::all(xs)` facade spellings are not affected.
+      - **Où** `crates/6-tools/axle_lsp/src/hover.rs`
+      - **Docs** `.claude/docs/lsp/hover.md`, `.claude/docs/lsp/identifier-spans.md`
+      - **Ce qui bloque** not fixable in `axle_lsp`: the span-index tie-break is
+        shared infrastructure. The fix is sema stamping `JoinCreate` (and its
+        `ArrayConcat`) with a span covering `all futures` only.
+      - **Garde** the existing test, flipped to expect `JoinCreate` once sema stamps it.
+      - **Taille** S (sema) · **Dépendances** sema concurrency lowering.
 
----
+- [ ] **Persistent `workspace/symbol` index.** `workspace_symbols.rs`
+      substring-matches only the open project units (200-result cap). A file
+      that belongs to no open project is invisible.
+      - **Où** `crates/6-tools/axle_lsp/src/workspace_symbols.rs`, project model in `crates/6-tools/axle_project`
+      - **Docs** `.claude/docs/lsp/project-model.md`, `.claude/docs/lsp/capabilities.md` (Symbols)
+      - **Ce qui bloque** no on-disk or in-memory index exists; it needs a
+        cache-invalidation rule on file change (`didChangeWatchedFiles` already
+        re-analyses open documents).
+      - **Garde** a test where a closed file's symbol is found by query.
+      - **Taille** L · **Dépendances** none on sema; shares invalidation with the salsa layer.
 
-## P1 — Editing: rename + code actions
+## 2. Editing assistance
 
 - [ ] **Code actions for `E0014` / `E0015` / `E0016`.** `code_actions.rs`
-      fixes `E0002` (undefined variable: "did you mean" + stdlib
-      auto-import) and the prefer-const lint. Undefined type (`E0014`),
-      method-not-found (`E0015`), field-not-found (`E0016`) have no quick
-      fix — add typo-suggestion + import fixes reading the structured
-      `SemanticErrorData` payload.
+      offers fixes for `E0002` (typo suggestion and stdlib auto-import) and the
+      unused-`mut` lint. Undefined type (`E0014`), method not found (`E0015`)
+      and field not found (`E0016`) have none.
+      - **Où** `crates/6-tools/axle_lsp/src/code_actions.rs`
+      - **Docs** `.claude/docs/lsp/capabilities.md` (Editing), `.claude/docs/lsp/completion.md`
+      - **Ce qui bloque** the fixes must read the structured `SemanticErrorData`
+        payload. The sema emitters are `error/msg/types.rs` (E0014) and the
+        member-lookup errors. > **À reconfirmer :** whether the payload already
+        carries the name and the receiver type for E0014–E0016.
+      - **Garde** a code-action test in the style of
+        `code_action_offers_stdlib_auto_import` (`tests/handlers.rs`).
+      - **Taille** M.
 
----
+## 3. Highlighting, hints & memory surfaces
 
-## P2 — Highlighting + hints
+- [ ] **`semanticTokens/full/delta`.** `semantic_tokens/` always sends the full
+      vector. Delta responses need the option advertised in `capabilities.rs`
+      and a previous result id kept per `Document`, then a diff of the token
+      arrays.
+      - **Où** `crates/6-tools/axle_lsp/src/semantic_tokens/mod.rs`, `capabilities.rs`, `document.rs`
+      - **Docs** `.claude/docs/lsp/semantic-tokens.md` (Limits)
+      - **Ce qui bloque** nothing; the work is LSP-local.
+      - **Garde** a test decoding a delta and applying it to the previous vector
+        must equal the full vector.
+      - **Taille** M.
 
-- [ ] **`semanticTokens/full/delta`.** `semantic_tokens.rs` always sends
-      the full vector. Add delta responses (advertise the delta option,
-      keep a per-document previous-result id, diff the token arrays).
-- [ ] **`NAMESPACE` token emission.** Token index 13 is published in the
-      advertised legend but never emitted. Paint `use std::…` path
-      segments — the module paths `documentLink` already makes clickable.
-- [ ] **Inlay hints: lambda return types.** Annotate an inferred lambda
-      return type.
-- [ ] **Surfacer le tier d'allocation.** Le hover porte déjà un bloc
-      mémoire (`memory.rs::render` — Ownership / Storage / Mutation / Slot),
-      mais son étiquette de stockage vient du **type déclaré**
-      (`ty.type_tier()`), pas du verdict stampé sur le nœud d'allocation
-      (`HirAllocStrategy`, posé par `hir_analyses::alloc_routing`). La phase 1
-      — bloc « Allocation » sur un `new` / `malloc` / littéral de tableau, plus
-      des inlay hints `: tier` — est spécifiée et applicable telle quelle dans
+- [ ] **`NAMESPACE` token emission.** Index 13 is in the advertised legend
+      (`semantic_tokens/legend.rs`, `Tok::Namespace`) and is never produced.
+      The `Type::Name` split in `collector.rs` (`push_scoped_path`) paints the
+      namespace as a type, not a namespace. The `use std::…` path segments are
+      the target; `documentLink` already locates those module paths.
+      - **Où** `crates/6-tools/axle_lsp/src/semantic_tokens/legend.rs`, `collector.rs`
+      - **Docs** `.claude/docs/lsp/semantic-tokens.md`
+      - **Ce qui bloque** the `use` path spans are not in the HIR; they must be
+        read from the rope or stamped.
+      - **Garde** a decode test asserting a `NAMESPACE` token on `use std::…`.
+      - **Taille** S.
+
+- [ ] **Allocation tier surfaced in hover and inlay hints.** The hover memory
+      block (`crates/6-tools/axle_lsp/src/memory.rs`) takes its storage label
+      from the declared type, not from the verdict sema stamped on the
+      allocation node (`HirAllocStrategy`, set by
+      `hir_analyses::alloc_routing`). No `alloc_tier` module exists in the
+      crate yet. The phase-1 spec (an Allocation block on `new` / `malloc` /
+      array literals, and `: tier` inlay hints) is in
       [`../audit/design/tooling/LSP_MEMORY_HOVER_prepared.md`](../audit/design/tooling/LSP_MEMORY_HOVER_prepared.md).
-- [ ] **CodeLens « empreinte d'allocation »** sur une fonction, et
-      **modificateurs de tier sur les jetons sémantiques** — les deux items de
-      phase 2 que rien d'autre ne porte. Le second coûte un changement de
-      légende, donc casse les index de bits de modificateur (contrat de fil,
-      cf. §Invariants).
+      - **Où** `crates/6-tools/axle_lsp/src/memory.rs`, `hover.rs`, `inlay_hints.rs`
+      - **Docs** `.claude/docs/lsp/hover.md`, `.claude/docs/memory/tiers/overview.md`
+      - **Ce qui bloque** nothing on the sema side; the transcoding module must be written.
+      - **Garde** `tests/alloc_tier.rs`: a stack `new` reports the stack tier.
+      - **Taille** M.
 
----
+- [ ] **CodeLens « allocation footprint » on a function.** `code_lens.rs`
+      emits only the references and implementors lenses.
+      - **Où** `crates/6-tools/axle_lsp/src/code_lens.rs`
+      - **Docs** `.claude/docs/lsp/capabilities.md` (Misc)
+      - **Ce qui bloque** a per-function aggregate of the allocation verdicts;
+        the aggregate must be read off stamped sites, not re-derived in the LSP.
+      - **Garde** a lens test on a function with one stack and one heap site.
+      - **Taille** M · **Dépendances** the allocation-tier item above.
 
-## P2 — Text sync + workspace
+- [ ] **Tier modifiers on semantic tokens.** Adding one changes the legend, and
+      the modifier bit indices are a wire contract (new entries append at the end).
+      - **Où** `crates/6-tools/axle_lsp/src/semantic_tokens/legend.rs`
+      - **Docs** `.claude/docs/lsp/semantic-tokens.md`
+      - **Ce qui bloque** the allocation-tier item above.
+      - **Garde** a legend test that the new modifier index is appended, not inserted.
+      - **Taille** S · **Dépendances** allocation-tier item.
 
-- [ ] **Incremental `didChange` sync** (`TextDocumentSyncKind::INCREMENTAL`).
-      Sync kind is `FULL` today — the rope is rebuilt from the whole text
-      on each change. Apply ranged edits to the rope instead. Pairs
-      naturally with the salsa work (P0) since both reduce per-keystroke
-      cost.
-- [ ] **Persistent `workspace/symbol` index.** `workspace_symbols.rs`
-      substring-matches only across **open** project units (200-result
-      cap); a file belonging to no open project is invisible. Build a
-      persistent on-disk-or-memory symbol index so closed files are
-      searchable.
-- [ ] **`$/progress` reporting** for long cold-start analyses of large
-      projects (until salsa makes them cheap).
+- [ ] **Lambda return-type inlay hints.** Annotate an inferred lambda return type.
+      - **Où** `crates/6-tools/axle_lsp/src/inlay_hints.rs`
+      - **Docs** `.claude/docs/lsp/capabilities.md` (Highlighting + hints)
+      - **Ce qui bloque** > **À reconfirmer :** whether the lambda's inferred
+        return type is stamped on the HIR node or only on its type.
+      - **Garde** an inlay test on a lambda without an annotated return.
+      - **Taille** S.
 
----
+## 4. Types & generics surface
 
-## P3 — VS Code extension polish
+These items wait on sema or on a language decision. `completion/type_ref.rs`
+renders `TypeParam(idx)` as `T{idx}`, and nothing offers members for it.
 
-The extension is shipped and `.vsix`-packageable (`editors/vscode/`):
-LSP client, TextMate grammar, 15-type semantic-token theming, inlay-hint
-/ completion middleware toggles, four task providers, status bar,
-get-started walkthrough. Remaining:
+- [ ] **`HirType::Dyn` variant.** `dyn Trait` is parsed (`axle_parser/src/types.rs`,
+      `mark_dyn`) but has no HIR variant, so hover on `dyn Printable` shows the
+      inner trait name via `HirType::User`.
+      - **Où** `crates/0-base/axle_hir/` (the `HirType` enum), `crates/6-tools/axle_lsp/src/hover.rs`
+      - **Docs** `.claude/docs/lsp/hover.md`, `.claude/docs/sema/` (typing pages)
+      - **Ce qui bloque** a sema change: new HIR variant and substitution update.
+      - **Garde** a hover test on a `dyn` annotation that is red on the inner-name rendering.
+      - **Taille** L · **Dépendances** sema.
 
-- [ ] **Marketplace icon** (`icon.png`) — not bundled; published without
-      one.
-- [ ] **Smoke-test harness** (`@vscode/test-electron`) — validation is
-      manual (Extension Development Host, F5) today.
-- [ ] **DAP / debug adapter** — no debugger today.
+- [ ] **Member completion on a `TypeParam` receiver.** `completion/members.rs`
+      returns nothing for `TypeParam(n)`: `HirFunction.type_params` stores
+      names only, not the bounds (`T : Trait`).
+      - **Où** `crates/6-tools/axle_lsp/src/completion/members.rs`
+      - **Docs** `.claude/docs/lsp/completion.md`
+      - **Ce qui bloque** a per-TypeParam bound list stamped on the HIR.
+      - **Garde** a completion test on `x.` with `x: T` where `T : Trait`.
+      - **Taille** M · **Dépendances** sema generic bounds.
 
----
+- [ ] **Context-aware `type` keyword hover.** Inside `match type T { … }` the
+      `type` keyword shows the generic type-alias doc entry. The keyword
+      fallback (`hover_keyword.rs`) has no HIR context to tell the two apart.
+      - **Où** `crates/6-tools/axle_lsp/src/hover_keyword.rs`, `crates/6-tools/axle_lsp/src/hover.rs`
+      - **Docs** `.claude/docs/lsp/hover.md`
+      - **Ce qui bloque** the hover path must carry the enclosing expression kind per token.
+      - **Garde** a hover test on `type` inside `match type`.
+      - **Taille** S.
 
-## Trait / generics surface — deferred items
+- [ ] **`when` / `impl` grammar keywords.** `Token::When` and `Token::Impl` do
+      not exist in the lexer, so they cannot join `hover_keyword.rs` (the
+      `keyword_docs_keys_lex` test would fail) nor a keyword TextMate pattern
+      without mis-colouring user identifiers.
+      - **Où** `crates/1-frontend/axle_lexer/`, `crates/6-tools/axle_lsp/src/hover_keyword.rs`
+      - **Docs** `.claude/docs/language.md`
+      - **Ce qui bloque** the language has not settled their reserved status.
+      - **Garde** `keyword_docs_keys_lex`.
+      - **Taille** S, once the language decides.
 
-- **`HirType::Dyn` variant** (`dyn Trait` existential at the HIR level). Hover on
-  a `dyn Printable` type annotation currently shows the inner trait name via
-  `HirType::User`. A proper `HirType::Dyn(TypeId)` variant would let the LSP
-  surface the `dyn` prefix and enable `dyn`-receiver member completion. Blocked
-  on a sema change (new HIR type variant + substitution update); too invasive to
-  add in the LSP alone. Track in sema roadmap.
+## 5. Project model & performance
 
-- **Context-aware `type` keyword hover.** Hover on the `type` keyword inside
-  `match type T { … }` shows the generic type-alias doc entry. The keyword handler
-  has no HIR context to distinguish alias declaration from `match type`; fixing
-  it requires passing the enclosing expression kind down to the keyword fallback.
-  Deferred until the hover path carries per-token HIR context.
+- [ ] **Salsa incremental layer.** A file over ~1 kLOC re-runs the whole
+      pipeline on every change (`analysis::analyze_once` is start-to-finish,
+      no memoisation), and `didSave` re-analyses every open document in the
+      unit. Work in `crates/6-tools/axle_lsp/src/analysis.rs`, `dispatch.rs`
+      and `document.rs`; the project model is `crates/6-tools/axle_project`.
+      - **Docs** `.claude/docs/lsp/project-model.md`, `.claude/docs/lsp/README.md`
+      - **Ce qui bloque** no salsa database and no query groups exist; the
+        non-salsa `analyze_once` path stays as the cold-start fallback.
+      - **Garde** editing one function in a multi-function file re-lowers that
+        one function only (a counter-based test, red on the current full re-run).
+      - **Taille** L.
 
-- **`HirType::TypeParam` arm in member completion.** `completion/members.rs`
-  returns nothing for a receiver whose type is `TypeParam(n)` — the bound
-  information (`T : Trait`) is not stored on `HirFunction.type_params` (names
-  only). Offering the bound's methods requires new sema infrastructure: a
-  per-TypeParam bound list stamped on the HIR. Deferred until sema tracks
-  generic bounds in the type table.
+  Sub-items, in order:
+  - [ ] **Stable `FunctionId`s across edits.** `HirProgram` uses monotonic
+        `FunctionId`, but a re-parse reassigns them; the cross-edit invariant
+        "same AST input ⇒ same id" needs interning. Taille M.
+  - [ ] **Parse-tree diff.** Identify which function bodies changed, so only
+        their `HirFunction` slot is re-lowered. Taille M.
+  - [ ] **Selective re-lowering.** A salsa-owned `HirProgram` with a dirty flag
+        per function; the cached `Analysis` keeps stale clean values. Taille L.
+  - [ ] **Salsa database wiring.** The database type, the query groups (parse,
+        lower, analyse per function), `analyze_project` routed through it. Taille L.
+  - [ ] **Cross-file invalidation.** A `didSave` on a sibling invalidates only the
+        queries that depend on the changed module. Taille M.
 
-- **`when` / `impl` grammar keywords.** These contextual keywords are not in the
-  Axle lexer's reserved-word list (`Token::When` / `Token::Impl` do not exist),
-  so they cannot be added to `hover_keyword.rs` (the `keyword_docs_keys_lex` test
-  would fail) or to a keyword-class TextMate pattern without mis-coloring user
-  identifiers named `when` or `impl`. Deferred until the language finalises their
-  reserved status.
+  Acceptance: editing one function in a 5 kLOC file re-lowers one function;
+  `cargo test -p axle_lsp` stays green; `last_good_analysis` fallback semantics
+  preserved (see Invariants).
 
-- **`TypeParameter` semantic-token emission.** The legend now advertises
-  `typeParameter` (index 14), but no site emits tokens with it — `HirFunction.type_params`
-  carries names but no source spans for the `<T>` clause tokens. Emitting them
-  requires sema to stamp a span per type-param declaration. Deferred until sema
-  provides those spans.
+- [ ] **Incremental `didChange` sync.** The sync kind is `FULL` (`capabilities.rs`,
+      `TextDocumentSyncKind::FULL`), and the rope is rebuilt from the whole text
+      on each change (`document.rs`, `replace_all`). Ranged edits applied to the
+      rope cut the per-keystroke copy; the payoff in analysis waits on the salsa layer.
+      - **Où** `crates/6-tools/axle_lsp/src/capabilities.rs`, `document.rs`, `server.rs`
+      - **Docs** `.claude/docs/lsp/capabilities.md` (Text synchronisation, Limits)
+      - **Ce qui bloque** nothing for the rope itself; `last_good_analysis` keeps
+        names across the edit, so offsets must be re-mapped for the stale HIR.
+      - **Garde** a test that a ranged edit and the full text give the same rope
+        and the same diagnostics.
+      - **Taille** M · **Dépendances** salsa layer for the payoff.
+
+- [ ] **`$/progress` reporting** for long cold-start analyses of large projects.
+      - **Où** `crates/6-tools/axle_lsp/src/server.rs`, `dispatch.rs` (`reanalyze`)
+      - **Docs** `.claude/docs/lsp/README.md`
+      - **Ce qui bloque** nothing; it is a server-to-client notification around
+        the existing analysis call. Useful until salsa makes cold starts cheap.
+      - **Garde** a test that a progress begin and end pair is sent around a cold analysis.
+      - **Taille** S.
+
+## 6. Editor integration
+
+The extension is `editors/vscode/` (LSP client, TextMate grammar, 15-type
+semantic-token theming, inlay-hint and completion middleware toggles, four
+task providers, status bar, get-started walkthrough). Its manifest is
+`editors/vscode/package.json`.
+
+- [ ] **Marketplace icon.** No `icon` key is set in `package.json`, and no icon
+      file is bundled under `editors/vscode/media/`. The package is published without one.
+      - **Où** `editors/vscode/package.json`, `editors/vscode/media/`
+      - **Docs** `.claude/docs/lsp/vscode-extension.md`
+      - **Ce qui bloque** an icon asset to be designed.
+      - **Garde** a packaging check that fails when `icon` is absent.
+      - **Taille** S.
+
+- [ ] **Smoke-test harness** (`@vscode/test-electron`). Validation is manual
+      (Extension Development Host, F5). No test-electron dependency appears in
+      `package.json`. > **À reconfirmer :** the dev dependency list before adding one.
+      - **Où** `editors/vscode/src/extension.ts`, `editors/vscode/package.json`
+      - **Docs** `.claude/docs/lsp/vscode-extension.md`
+      - **Ce qui bloque** nothing; the harness is new.
+      - **Garde** a test that activates the extension and starts the server.
+      - **Taille** M.
+
+- [ ] **DAP / debug adapter.** No debugger is contributed. `package.json` has no
+      `debuggers` section.
+      - **Où** `editors/vscode/package.json`
+      - **Docs** `.claude/docs/lsp/vscode-extension.md`
+      - **Ce qui bloque** source-level debugging needs debug information from
+        codegen > **À reconfirmer :** whether it is emitted today.
+      - **Garde** a launch-and-break test once it exists.
+      - **Taille** L.
 
 ---
 

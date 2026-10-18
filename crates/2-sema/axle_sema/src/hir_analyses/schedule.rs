@@ -13,8 +13,8 @@
 //! phase ordering in `orchestrate`, not expressible here.
 //!
 //! Most rows derive facts and destroy none, so their invalidation set is empty
-//! by construction ([`StampPass`]). The three that **rewrite** (`realloc_idiom`,
-//! `fault_lower`, `trait_box_synth`) declare theirs ([`RewritePass`]) —
+//! by construction ([`StampPass`]). The four that **rewrite** (`realloc_idiom`,
+//! `fault_lower`, `accessor_coalesce`, `trait_box_synth`) declare theirs ([`RewritePass`]) —
 //! "destroys nothing, and here is why" is a different statement from "nobody
 //! looked".
 
@@ -25,83 +25,11 @@ use axle_sema_kernel::pass::{
     always, no_hook, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass, StampPass,
 };
 
+use super::schedule_bounds::{bounds_rows, fault_rows};
+use super::schedule_row::{analysis, optional, rewrite, AnalysesCtx, Row};
 use super::*;
 use crate::hir_passes::idioms::realloc_idiom;
 use crate::pass::facts::{self, FactSet};
-
-/// What the analyses phase needs from the run: whether the optional rows run at
-/// all. `-O0` clears it and every row marked `optional` is skipped.
-pub(crate) struct AnalysesCtx {
-    pub(crate) run_optional: bool,
-}
-
-/// The analyses table's row type: it derives onto the program and reports
-/// nothing.
-type Row = PipelineEntry<HirProgram, (), AnalysesCtx, FactSet>;
-
-/// One analysis row: its label, its intra-phase `requires`, the compute entry
-/// point, and the `analyses_run` bit it flips on completion.
-///
-/// Mandatory by default; a row opts out through [`optional`]. Forgetting the
-/// marker costs a pass that runs when it need not, while a wrong `optional` is a
-/// `-O0` that miscompiles.
-macro_rules! analysis {
-    ($label:literal, $run:path $(, requires = $req:expr)? $(, flips = $flip:ident)?) => {
-        PipelineEntry {
-            label: $label,
-            tier: PassTier::Lower,
-            requires: analysis!(@req $($req)?),
-            provides: &[],
-            forbids: &[],
-            gate: always,
-            pass: Box::new(StampPass::new($run)),
-            on_ran: analysis!(@flip $($flip)?),
-        }
-    };
-    (@req $req:expr) => { $req };
-    (@req) => { &[] };
-    (@flip $flip:ident) => { |p: &mut HirProgram| p.analyses_run.$flip = true };
-    (@flip) => { no_hook };
-}
-
-/// A row that **rewrites** the HIR rather than only deriving onto it.
-///
-/// A rewrite cannot claim the [`StampPass`] adapter's "only ever adds", so it
-/// declares its invalidation set instead.
-macro_rules! rewrite {
-    ($label:literal, $run:path, destroys = $facts:expr
-     $(, requires = $req:expr)? $(, flips = $flip:ident)?) => {
-        PipelineEntry {
-            label: $label,
-            tier: PassTier::Lower,
-            requires: analysis!(@req $($req)?),
-            provides: &[],
-            forbids: &[],
-            gate: always,
-            pass: Box::new(RewritePass::new($run, $facts)),
-            on_ran: analysis!(@flip $($flip)?),
-        }
-    };
-}
-
-/// Mark a row optional: `PassTier::Optimise`, and skipped at the floor.
-///
-/// A claim, not a convenience: the row asserts that skipping it still compiles
-/// to correct code, because each stamp it would have written defaults to the
-/// conservative answer — which is why its row below names that answer. Held by
-/// two differential guards at the floor: identical diagnostics
-/// (`axle_sema/tests/transform_independence.rs`) and identical runtime behaviour
-/// (`axle_cli`'s `opt_floor_equivalence`).
-///
-/// A wrapper rather than a macro argument because `optional(analysis!(…))` reads
-/// as what it is at the call site.
-fn optional(row: Row) -> Row {
-    Row {
-        tier: PassTier::Optimise,
-        gate: |c: &AnalysesCtx, _: &()| c.run_optional,
-        ..row
-    }
-}
 
 /// Build the analyses table.
 ///
@@ -114,9 +42,16 @@ fn optional(row: Row) -> Row {
 /// has no bit.
 pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, FactSet>, KernelError>
 {
-    let rows: Vec<Row> = vec![
-        // Which functions may raise — read by codegen's post-call poll skip.
-        analysis!("may_throw", may_throw::compute, flips = may_throw),
+    let mut rows: Vec<Row> = vec![
+        // Dense ranks for the exception classes: what a raise set indexes.
+        analysis!("error_numbering", error_numbering::run, flips = error_ranks),
+        // Which classes can leave which function.
+        analysis!(
+            "may_throw",
+            may_throw::compute,
+            requires = &["error_numbering"],
+            flips = may_throw
+        ),
         // Tail-call sites — read by codegen's `tail` qualifier.
         analysis!("tail_call", tail_call::compute, flips = tail_call),
         // Projects both sets above onto each `Call`'s `effect`.
@@ -168,10 +103,17 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             flips = loop_arena_scope
         ),
         // Per-loop trip-count bound — read by codegen's `!prof` weight and by
-        // `loop_unroll` below.
-        optional(analysis!("trip_count", trip_count::run)),
+        // `loop_unroll` below. Mandatory: `loop_unroll` is a `Lower` pass that
+        // reads this stamp, and a `Lower` pass may not depend on an `Optimise`
+        // one.
+        analysis!("trip_count", trip_count::run),
         // Per-loop unroll/vectorize directive. Reads the trip count above.
-        analysis!("loop_unroll", loop_unroll::run, flips = loop_unroll),
+        analysis!(
+            "loop_unroll",
+            loop_unroll::run,
+            requires = &["trip_count"],
+            flips = loop_unroll
+        ),
         // Index length source from the local's const buffer count. Mandatory:
         // unstamped, codegen emits no bounds guard at all —
         // `tests/samples/compile_pass/optimize/frontier/bounds_empty_array_index_zero_traps.axle`.
@@ -192,12 +134,9 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         analysis!("scalar_signedness", scalar_signedness::run),
         // Div/mod guard elision on a divisor proven `>= 1`; unstamped keeps it.
         optional(analysis!("div_guard", div_guard::compute)),
-        // Interval bounds-check elision; an unproven index keeps `Checked`.
-        optional(analysis!("range", range::run)),
-        // Elides a guard a dominating identical one covers; after `range`.
-        optional(analysis!("bounds_dom", bounds_dom::run)),
-        // Elides `arr[v + kA]` under a dominating `arr[v + kD]`, `kD >= kA`.
-        optional(analysis!("bounds_redundancy", bounds_redundancy::run)),
+    ];
+    rows.extend(bounds_rows());
+    rows.extend(vec![
         // Template-body flag, before every reader: only this pass clears the
         // template's `true` on an instantiated method.
         analysis!("template_body", template_body::run, flips = template_body),
@@ -211,45 +150,19 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             requires = &["alloc_routing", "template_body"],
             flips = realloc_idiom
         ),
-        // Difference-bound elision where `range`'s intervals fall short.
-        optional(analysis!(
-            "relational",
-            relational::run,
-            requires = &["range"]
-        )),
-        // Container-accessor shapes; just before its only reader, since the
-        // stamp holds cloned subtrees.
-        optional(analysis!(
-            "accessor_shape",
-            relational::stamp_accessor_shapes,
-            requires = &["relational"]
-        )),
-        // `recv.f(i) ?? d` proven in bounds → the unchecked access. Destroys
-        // nothing: it touches no allocation.
-        optional(rewrite!(
-            "fault_lower",
-            relational::elide_conditional_faults,
-            destroys = FactSet::NONE,
-            requires = &["relational", "accessor_shape"]
-        )),
-        // `fault_lower` removes throw sites: recompute what may raise, then
-        // re-project it onto each call.
-        optional(analysis!(
-            "may_throw_post_fault",
-            may_throw::compute,
-            requires = &["fault_lower"],
-            flips = may_throw
-        )),
-        optional(analysis!(
-            "call_effects_post_fault",
-            call_effects::run,
-            requires = &["may_throw_post_fault"],
-            flips = call_effects
-        )),
+    ]);
+    rows.extend(fault_rows());
+    rows.extend(vec![
         // Div guard elision for a variable divisor `range` proved `>= 1`.
         optional(analysis!(
             "positive_range",
             positive_range::run,
+            requires = &["div_guard", "range"]
+        )),
+        // Float `/` `%` guard elision; after `div_guard`, whose reset would erase it.
+        optional(analysis!(
+            "float_divisor",
+            float_divisor::run,
             requires = &["div_guard", "range"]
         )),
         // Magic-multiply for a loop-invariant divisor; a profitability gate only.
@@ -360,8 +273,19 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             flips = shared_weak_usage
         ),
         // One preheader precheck for a counted loop's guard; after
-        // `template_body`, so templates are skipped.
-        optional(analysis!("loop_bounds_hoist", loop_bounds_hoist::run)),
+        // `template_body`, so templates are skipped, and reads the access's
+        // stamped `HirLenSource`. A callee is admitted on the final exception
+        // set and the termination proof, so both are read after they settle.
+        optional(analysis!(
+            "loop_bounds_hoist",
+            loop_bounds_hoist::run,
+            requires = &[
+                "template_body",
+                "len_source",
+                "termination",
+                "may_throw_post_fault"
+            ]
+        )),
         // Faithful-libm intrinsic stamp; order-independent.
         analysis!(
             "intrinsic_lowering",
@@ -393,11 +317,13 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             nonneg_params::run,
             requires = &["range", "address_taken"]
         )),
-        // A size accessor's truncation, bounded by its declared width.
+        // `NoVectorize` on a counting `while` its guard intervals bound under the
+        // vector floor. Unrun leaves the directive `loop_unroll` chose — the back
+        // end's default.
         optional(analysis!(
-            "length_narrowing",
-            length_narrowing::run,
-            requires = &["accessor_shape", "nonneg_params"]
+            "short_trip",
+            short_trip::run,
+            requires = &["loop_unroll", "nonneg_params"]
         )),
         // Drops an allocation's `count < 0` guard on a count proven non-negative.
         optional(analysis!(
@@ -413,7 +339,13 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         )),
         // Per-access byte-meaning verdict — read by codegen's alias tag, range
         // and alignment; a missed node keeps `Reinterpreted`, which states nothing.
-        analysis!("access_bytes", access_bytes::run),
+        // After `alloc_routing`: a raw pointer's alignment proof reads the final
+        // allocation tier of the buffer it was derived from.
+        analysis!(
+            "access_bytes",
+            access_bytes::run,
+            requires = &["alloc_routing"]
+        ),
         // A `synchronized` block whose monitor nothing can contend for — read by
         // codegen's `synchronized` lowering, which then emits no lock at all.
         // Unrun keeps every lock, which is the conservative direction and why
@@ -426,7 +358,7 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             hash_key_usage::run,
             flips = hash_key_usage
         ),
-    ];
+    ]);
     // Wired although every row's declared set is empty, so a rewriting row that
     // declares one is applied without touching the driver.
     Pipeline::try_new(rows, Box::new(facts::apply))
@@ -449,6 +381,7 @@ mod tests {
     /// downstream stamps depend on. Pinned so an accidental reorder or a
     /// dropped row reddens here, not in a hard-to-trace miscompile.
     const EXPECTED_ORDER: &[&str] = &[
+        "error_numbering",
         "may_throw",
         "tail_call",
         "call_effects",
@@ -478,9 +411,11 @@ mod tests {
         "relational",
         "accessor_shape",
         "fault_lower",
+        "accessor_coalesce",
         "may_throw_post_fault",
         "call_effects_post_fault",
         "positive_range",
+        "float_divisor",
         "loop_invariant_divisor",
         "main_signature",
         "tail_expr",
@@ -504,7 +439,7 @@ mod tests {
         "thread_result_release",
         "address_taken",
         "nonneg_params",
-        "length_narrowing",
+        "short_trip",
         "malloc_check_downgrade",
         "assume_utility",
         "access_bytes",

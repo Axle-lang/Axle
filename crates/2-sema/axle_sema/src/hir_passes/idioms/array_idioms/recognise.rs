@@ -33,7 +33,7 @@ pub(super) fn recognise_fill_or_copy(
     span: Span,
     facts: &BodyFacts<'_>,
 ) -> Option<HirStmt> {
-    let assign = single_index_assign(body)?;
+    let assign = body.single_assign()?;
     recognise_assign(induction, range, assign, span, facts)
 }
 
@@ -297,21 +297,6 @@ pub(super) fn range_within_buffer(range: &HirRangeBinary, count: u64) -> bool {
         (hi as u64) < count
     } else {
         (hi as u64) <= count
-    }
-}
-
-fn single_index_assign(body: &HirBlock) -> Option<&HirAssignExpr> {
-    if body.stmts.len() != 1 || body.result.is_some() {
-        return None;
-    }
-    let stmt = &body.stmts[0];
-    let expr = match &stmt.kind {
-        HirStmtKind::Expression(e) => e,
-        _ => return None,
-    };
-    match &expr.kind {
-        HirExprKind::Assign(a) => Some(a),
-        _ => None,
     }
 }
 

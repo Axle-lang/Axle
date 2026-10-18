@@ -1,6 +1,6 @@
 //! Publishing the derived class invariants onto the program.
 //!
-//! [`invariant`](crate::hir_analyses::bounds::relational::invariant) derives them in the analysis's own term vocabulary, which
+//! [`invariant`](super::invariant) derives them in the analysis's own term vocabulary, which
 //! can name locals, parameters and arbitrary places. What a *class* invariant may
 //! say is much narrower — a relation among the class's own fields — so the
 //! published [`HirClassInvariant`] cannot express anything else. Translating here,
@@ -11,13 +11,14 @@ use std::collections::HashMap;
 
 use axle_hir::{HirClassInvariant, HirFieldTerm, HirProgram, TypeId};
 
-use crate::hir_analyses::relational::grow::{GrowHelper, MethodTable};
-use crate::hir_analyses::relational::invariant::{class_invariants, HelperPreconditions, InvEdge};
-use crate::hir_analyses::relational::terms::Term;
+use super::{class_invariants, HelperPreconditions, InvEdge};
+use crate::hir_analyses::relational::container::grow::GrowHelper;
+use crate::hir_analyses::relational::domain::terms::Term;
+use crate::hir_analyses::relational::methods::MethodTable;
 
 /// Derive every class's verified invariant, **publish it on the program**
 /// ([`axle_hir::HirProgram::class_invariants`]), and return it in the analysis's
-/// own term vocabulary for [`crate::hir_analyses::relational::consume`] to seed
+/// own term vocabulary for [`super::consume`] to seed
 /// a method's bounds-elision dataflow with.
 ///
 /// The published form is the narrower [`HirClassInvariant`] — field indices and
@@ -30,15 +31,14 @@ pub(crate) fn publish_class_invariants(
     table: &MethodTable,
 ) -> (HashMap<TypeId, Vec<InvEdge>>, HelperPreconditions) {
     let (derived, preconditions) = class_invariants(program, helpers, table);
-    program.class_invariants = derived
-        .iter()
-        .map(|(&class, edges)| {
-            let published: Vec<HirClassInvariant> =
-                edges.iter().filter_map(|&e| to_hir(e)).collect();
-            (class, published)
-        })
-        .filter(|(_, edges): &(TypeId, Vec<HirClassInvariant>)| !edges.is_empty())
-        .collect();
+    let mut published: HashMap<TypeId, Vec<HirClassInvariant>> = HashMap::new();
+    for (&class, edges) in &derived {
+        let kept: Vec<HirClassInvariant> = edges.iter().filter_map(|&e| to_hir(e)).collect();
+        if !kept.is_empty() {
+            published.insert(class, kept);
+        }
+    }
+    program.set_class_invariants(published);
     program.analyses_run.class_invariants = true;
     (derived, preconditions)
 }

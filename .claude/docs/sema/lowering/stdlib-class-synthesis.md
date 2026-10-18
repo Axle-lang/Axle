@@ -79,8 +79,9 @@ without `use std::lang::IOException`. Sema must therefore synthesise a class ref
 
 Same for the auto-imported classes listed in `prelude.toml::[builtin_classes]` —
 the few that hold state between calls (`Random`, `Async`, `ProcessBuilder` /
-`Process`) plus `Console`, and the two conversion facades `Float` / `Char`
-whose receivers the primitive method surface cannot reach. A class earns that
+`Process`) plus `Console`, and the two conversion facades `Float` / `Char`,
+which keep only the producers (`Float::parse`, `Char::fromI32`), because the
+primitive method surface admits `f32` and `char`. A class earns that
 slot by holding state; an
 operation about a single value is a method on the value
 ([`../../language/types.md`](../../language/types.md#methods-on-primitive-values)),
@@ -140,13 +141,51 @@ happens to mention the name: a class with a method declaring `! X` pulls `X` in
 as a side effect, for free and for every user, which is enough to hide a hole in
 one of the paths above.
 
+### A name the program declares itself
+
+The prelude is injected, not imported: `synthesize_prelude` materialises every
+`[builtin_classes]` entry before any crate is read, so a program declaring one
+of those names competes with a class it never asked for. The rule is one line —
+**the prelude does not offer a name the program declares** — and the place it
+is applied is what keeps it sound: the filter is on the prelude's **candidate
+list** (`LowerCtx::owns_prelude_type`), not inside `synthesize`.
+
+That distinction is the whole of it. `class Console` is accepted, because
+nothing in the library needs a `Console`. `class Process` is not: materialising
+`ProcessBuilder` pulls `Process`, the library's one is the only type its own
+definition can mean, and the declaration therefore reads the `E0003` any
+duplicate earns — better than a `Process` that silently means two different
+types in one program, which is what a filter inside `synthesize` produced.
+Filtering the candidates says exactly what the compiler is entitled to say: it
+does not *inject* this name, and whether the library still *needs* it is a
+question the class's own definition answers.
+
+A name reached through an **explicit `use`** (`use std::collections::HashMap;`
+beside `class HashMap`), and one a library class needs, are both refused, and
+the refusal is taken as a **whole**: `LowerCtx::reserve_declared_type` reports
+the `E0003` and reserves nothing for it, and records the refusal, so that
+`LowerCtx::declared_type_id` leaves the declaration alone in pass 3 — the
+verdict is taken **once**, read where it is needed. Pass 3 cannot re-derive it
+for itself: it walks the AST again, the name still resolves — to the library's
+class — and a pass that took the id it found would lower the declaration over
+that class and then ask for method tables the refusal never registered.
+
+The set of names the program declares is **one set over the whole program**,
+not one per crate, because the prelude is materialised once ahead of every
+crate and so is what it declines. The consequence is worth stating: in a
+workspace, a crate declaring `class Console` removes the eager prelude `Console`
+for its siblings too, and one that still wants the library's takes it through
+the lazy path a `use` and a signature share. The alternative — deciding per
+crate — would give two crates one name and two meanings, which is what a
+program is not allowed to have.
+
 ### Naming an exception admits the ones below it
 
 The triggers above are all *mentions*, and an exception a program never
 mentions is one it can still receive: a method declaring `! IOException` may
 raise a `FileNotFoundException`, and a `catch e : IOException` accepts it. Both
 halves of that acceptance are built from the exceptions present in
-`program.types` — `hir_analyses::subclass_closure` links the ids a catch arm
+`program.types` — `hir_analyses::dispatch::subclass_closure` links the ids a catch arm
 compares, and `main`'s prologue registers each one under its name, which is how
 the runtime turns the *name* a stdlib body raises through `axle_native_throw`
 back into an id. A descendant nobody mentioned is in neither: the raise resolves
@@ -223,8 +262,8 @@ Two discriminators are wrong, in the two opposite dangerous directions:
   `setMethodRaw(m : i32)`) is an Axle body, so it would flip a handle class
   onto the struct-alloc path and let `new C()` hand codegen a struct whose
   handle slot is never written by the native factory. An Axle-bodied
-  instance method is the same trap: `Process` pairs eight native instance
-  methods with an Axle-bodied `close`.
+  instance method on a class that also has native instance methods is the same
+  trap.
 - *the field shape* misses in the **handle→regular** direction: a regular
   class may itself carry a lone `handle : i64` — `FileInputStream` holds its
   libc `FILE*` there — while every method is a compiled Axle body.
@@ -242,11 +281,10 @@ behind an Axle body of the same name would leave the class on the struct-alloc
 path while its method table carried a handle-receiver shim — the two readers
 would disagree about one list.
 
-What it still misses: a handle class whose *entire* instance surface is
-Axle façades (no `extern "C" fn` left to key on) reads as regular. Nothing in
-the metadata could distinguish it — the fact lives in the Rust side's
-`_new` shim, which `HirClassExport` does not carry — and no such class can
-be written, since a façade needs a native instance method to delegate to.
+A handle class whose *entire* instance surface is Axle façades (no `extern "C"
+fn` left to key on) reads as regular. Nothing in the metadata distinguishes it:
+the fact lives in the Rust side's `_new` shim, which `HirClassExport` does not
+carry. See the Limits table at the end of this page.
 
 ### The ctor table key (`"new"` vs `"__ctor"`)
 
@@ -376,3 +414,10 @@ records the type in `stdlib_classes`, and the two halves — the producer's
 Guards: `tests/samples/compile_pass/net/http_request_options.axle` and
 `http_request_options_deadline.axle` pass a stdlib struct by value across the
 boundary; without the freeze the first argument load faults.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Handle class whose whole instance surface is Axle façades | reads as a regular class (no `extern "C" fn` to key the verdict on) | a flag on `HirClassExport` written by the stdlib build from the Rust `_new` shim |
+| Stdlib trait default body beyond the self-referential primitive shape | not grafted cross-crate: `default_body_graftable` admits only the primitive shape the build carries | a shared id remapper for the carried body (`type_def/trait_default.rs`, module `//!`) |

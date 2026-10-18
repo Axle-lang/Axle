@@ -1,6 +1,9 @@
 # Nullable narrowing — flow-sensitive
 
-`null_propagate.rs` + `null_scope.rs` — narrows `T | null` to `T` when the flow proves it.
+A `T | null` binding is read as `T` only where the flow has proven it is not
+null. The narrowing lives in `hir_builder/narrowing/`: `null_propagate.rs`
+reads the condition and `null_scope.rs` holds the frame stack. It is the
+null-side twin of [`type-narrowing.md`](type-narrowing.md).
 
 ## The need
 
@@ -55,7 +58,7 @@ then-branch never leaks into siblings or the enclosing scope.
 | `!(a \|\| b)` (De Morgan → `!a && !b`) | — | both `a` and `b`, negated, recursively |
 | `!(a && b)` | — | — (a disjunction the flat set cannot represent; skipped) |
 
-The narrowing is consumed by the two member-access paths — `expr::access::field_access`
+The narrowing is consumed by the two member-access paths — `expr::access_grp::access::field_access`
 and `expr::dispatch::calls::method::method_call` — through one predicate,
 `null_scope::receiver_is_proven_non_null`. An un-narrowed `T | null` member
 access is rejected with `field_on_nullable_receiver` or
@@ -84,12 +87,17 @@ Driven from `if` conditions by `null_propagate.rs`:
   both halves negated. (`!(a && b)` is a disjunction the flat set can't
   represent, so it is intentionally skipped.)
 
+The right operand of `&&` (and of `||`, under the negated left operand) is
+lowered inside the same guard frame (`expr/binary/dispatch.rs`), so
+`x != null && x.field == 0` reads `x` as `T` in its right side. `while`
+bodies get the guard frame too (`stmt/loops.rs`).
+
 `?? default` and `x?.field` produce a `T` result value at the
 expression level but do not register a `NullScope` narrowing for `x`.
 
 ## The `?.` desugar narrows its own temp
 
-`expr::dispatch::calls::safe_nav::guard_null` binds the receiver to a
+`expr::dispatch::calls::method::safe_nav::guard_null` binds the receiver to a
 single-evaluation temp and builds the member only on the else-branch of the
 null test. It records that proof the ordinary way — a `NullScope` frame marking
 the temp non-null — rather than by declaring the temp's name at the payload
@@ -119,11 +127,17 @@ lexical-frame-scoped.
 ## Where the wrap is stamped
 
 A value widening into a `T | null` slot carries a
-[`CastKind::NullableWrap`](../../../../crates/0-base/axle_hir/src/expr/mod.rs), and
+[`CastKind::NullableWrap`](../../../../crates/0-base/axle_hir/src/ops.rs), and
 sema stamps it at **one** point: `expr::coerce::into_slot::lower_into_slot`,
 which an annotated `let`, a struct literal's field and an assignment's
 right-hand side all pass through. Codegen transcribes the cast and decides
 nothing about it.
+
+The wrap is applied only once the value reaches the slot's **inner** type (the
+"Nullable" section of [assignability.md](assignability.md)): it retypes the
+value to the whole nullable type, so wrapping a payload the slot would refuse
+would leave the caller's later check comparing `Nullable(X)` with `Nullable(X)`
+and accepting on identity a payload no one inspected.
 
 That single point is the whole guarantee. Over a *pointer* payload the two
 representations coincide and a missing wrap is invisible; over a **value**
@@ -158,3 +172,11 @@ store is well-formed IR.
 
 - [`assignability.md`](assignability.md) — `T → T | null` and `T | null → T` rules
 - [`../checks/flow-reachability.md`](../checks/flow-reachability.md) — reachability analysis it relies on
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Null-test narrowing of a field (`obj.f != null`) | not tracked: only `Local` and `Param` bindings have a stable `NullKey` | a purity proof on the field read, then a key for the place |
+| Definitely-null state (a third lattice value) | not implemented: a binding is proven non-null or unknown | a second set in `NullScope`, consulted by `receiver_is_proven_non_null` |
+| Narrowing from `!(a && b)` | skipped on purpose: a disjunction the flat set cannot represent | a per-frame disjunction, if the flat set grows one |

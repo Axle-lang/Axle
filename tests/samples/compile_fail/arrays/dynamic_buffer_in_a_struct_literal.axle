@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0001
+// The same hole by the other door: a struct literal's field is a place too, so
+// a `T[]` cannot fill a `T[N]` one. Here the mismatch reached the store's type
+// check instead, which reported the address and the value disagreeing.
+struct P {
+    hi : u8[300];
+}
+
+fn main() : i32 {
+    let buf : u8[] = malloc<u8>(300);
+    let p = P { hi: buf };
+    return 0;
+}

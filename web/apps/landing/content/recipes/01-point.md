@@ -25,7 +25,7 @@ class Point {
 fn main() : i32 {
     let a : Point = new Point(0.0, 0.0);   // proven non-escaping
     let b : Point = new Point(3.0, 4.0);   // → stack slots
-    Console::println(a.dist(b));           // 5.0
+    println(a.dist(b));           // 5.0
 
     // Freed here — no malloc, no GC.
     return 0;

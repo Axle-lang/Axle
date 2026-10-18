@@ -19,7 +19,7 @@
 //! `refcount_balance`, not exactly-*once*, so each keeps its own dec and it
 //! registers directly.
 
-use axle_hir::{HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
+use axle_hir::{ArrayElementCleanup, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
 
 use axle_hir_facts::ownership::rc::scope_exit_dec_due;
 
@@ -27,6 +27,7 @@ use super::collectors::collect_exit_escaping_locals;
 use super::release::ReleasePlan;
 use super::{classify_array_buffer_init, is_drop_owned_object, Walker};
 use crate::error::SemanticError;
+use crate::hir_analyses::alloc_routing::{classify_constant_libc_buffer, ArrayBufferDrop};
 
 /// The pass a broken-invariant diagnostic names.
 const PASS_NAME: &str = "drop_insertion";
@@ -52,6 +53,14 @@ impl Walker<'_> {
         if let Some(init) = &decl.init {
             self.stamp_throwing_calls(init, span);
             self.record_borrow_alias(decl.local, init);
+        }
+        // An abandoned `Future<T>` handle (see `future_handle`): registered
+        // directly, like a `Shared` dec, since a handle is a scalar index and
+        // not a backing the ledger collapses.
+        if self.abandoned_futures.contains(&decl.local) {
+            self.register_cleanup(decl.local);
+            out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+            return;
         }
         // Track every binding whose type carries a heap allocation we own.
         // The emit-site looks the type back up to pick the right cleanup
@@ -147,7 +156,10 @@ impl Walker<'_> {
             // libc backing: freed once however many local names reach it, and a
             // projection or re-bind reaches storage another owner already
             // releases.
-            self.file_release(decl.local, decl.init.as_ref(), ReleasePlan::ByType);
+            let plan = self
+                .constant_libc_buffer(&decl)
+                .map_or(ReleasePlan::ByType, ReleasePlan::Buffer);
+            self.file_release(decl.local, decl.init.as_ref(), plan);
         } else if is_strong_shared {
             // Each strong binding keeps its own scope-exit dec, balanced by the
             // inc `refcount_balance` prepends at every alias site — no inc, no
@@ -168,6 +180,28 @@ impl Walker<'_> {
             self.file_release(decl.local, decl.init.as_ref(), ReleasePlan::ByType);
         }
         out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+    }
+
+    /// The buffer plan of a `T[]` local initialised by a constant-count libc
+    /// `malloc<T>(k)`, never re-bound and only ever indexed or measured, whose
+    /// elements need no per-slot walk.
+    ///
+    /// Such a local's tier is its initialiser's, so its release is the libc
+    /// `free` that pairs with the `malloc`. Any other `T[]` may hold a buffer of
+    /// either tier and is released through the dispatcher that reads the header,
+    /// and an owning element type is released by the `FreeArray` walk.
+    fn constant_libc_buffer(&self, decl: &axle_hir::HirVariableDecl) -> Option<ArrayBufferDrop> {
+        let element = decl.ty.array_element()?;
+        let plain_elements = matches!(
+            self.classify_array_element(element, decl.local),
+            ArrayElementCleanup::None
+        );
+        let confined = !self.rebound_locals.contains(&decl.local)
+            && !self.named_beyond_indexing.contains(&decl.local);
+        if !confined || !plain_elements {
+            return None;
+        }
+        classify_constant_libc_buffer(decl.init.as_ref()?)
     }
 
     /// Register the scope-exit cleanup for an `is_drop_owned_object` binding

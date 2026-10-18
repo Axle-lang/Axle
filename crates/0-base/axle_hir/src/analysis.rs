@@ -94,7 +94,9 @@ pub struct PurityInfo {
 /// abort — and `willreturn` makes reaching one undefined, which licenses LLVM
 /// to delete the check. So the attribute is never stamped from it: LLVM infers
 /// `willreturn` where no trap is reachable, since the abort entry points do not
-/// carry it.
+/// carry it. `must_progress` has the same reach on a function that writes no
+/// memory, where LLVM reads it as `willreturn`, so codegen stamps it only on a
+/// function that may write.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct TerminationInfo {
     /// `true` when every reachable path ends — returns or traps (no infinite

@@ -23,7 +23,7 @@ pub mod ref_attrs;
 
 use axle_hir::HirParameter;
 
-use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan};
+use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan, ProvenAlignment};
 use axle_codegen_kernel::calls;
 use axle_codegen_kernel::ir::Function;
 
@@ -107,7 +107,8 @@ fn file(plan: &mut FnAttrPlan, slot: u32, attrs: Vec<AttrKind>, pointee: Option<
 
     if let Some(l) = pointee {
         entry.dereferenceable = Some(l.size);
-        // 0 and 1 are the trivial ABI default LLVM already assumes.
-        entry.align = (l.align > 1).then_some(l.align);
+        // The proof is minted here, where the layout's alignment enters the
+        // plan; `0` and `1` are the trivial ABI default LLVM already assumes.
+        entry.align = ProvenAlignment::from_abi_alignment(l.align);
     }
 }

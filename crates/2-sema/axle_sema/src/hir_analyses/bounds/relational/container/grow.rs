@@ -22,26 +22,28 @@
 //! `arg` huge/negative, but the helper allocates `malloc(arg)` from it before the
 //! caller reaches any elided access, and that allocation traps first — so the
 //! fact is exactly as strong as the container's own growth (mirrors
-//! [`crate::hir_analyses::relational::positivity`]). `__`-privacy makes the helper's call sites
+//! [`super::positivity`]). `__`-privacy makes the helper's call sites
 //! fully enumerable; a mis-recognition can only *fail* to fire (keeping a check),
 //! never assert a false bound: the `F_pre >= 1` guard and the "rebinds F once to a
 //! param" check are both necessary conditions for the asserted `t < F'`.
 
 use std::collections::HashMap;
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_common::limits;
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    ArithOp, BitOp, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram,
-    HirTypeDef, MethodId, TypeId,
+    ArithOp, BitOp, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, MethodId, ParamId,
+    TypeId,
 };
 
 use axle_sema_kernel::relational::{query_diff, Dbc, DiffKey, MaxBound};
 
-use crate::hir_analyses::relational::cfg::Cfg;
-use crate::hir_analyses::relational::decompose::is_self;
-use crate::hir_analyses::relational::extract::body_has_field_barrier;
-use crate::hir_analyses::relational::terms::Term;
-use crate::hir_analyses::relational::MAX_HOPS;
+use super::field_write::for_each_self_field_write;
+use crate::hir_analyses::relational::domain::decompose::{is_self, self_field};
+use crate::hir_analyses::relational::domain::terms::Term;
+use crate::hir_analyses::relational::graph::cfg::Cfg;
+use crate::hir_analyses::relational::graph::field_barrier::body_has_field_barrier;
+use crate::hir_analyses::relational::methods::MethodTable;
 
 /// A validated grow-helper: the scalar field it rebinds, the parameter index
 /// (mirrored by call `args[param]`) the new value comes from, and **every** field
@@ -77,9 +79,12 @@ pub(crate) enum GrowCallee {
 
 /// Scan `expr` for grow-call candidates: a `Call` one of whose arguments is
 /// `self.F * k` / `self.F << j`, pushing `(F, arg position, callee)` for each.
-pub(crate) fn scan_grow_calls(expr: &HirExpr, out: &mut Vec<GrowRec>) {
-    struct W<'a>(&'a mut Vec<GrowRec>);
-    impl HirVisit for W<'_> {
+pub(crate) fn scan_grow_calls(expr: &HirExpr, out: &mut Vec<GrowRec>, recv: Option<ParamId>) {
+    struct GrowCallScan<'a> {
+        out: &'a mut Vec<GrowRec>,
+        recv: Option<ParamId>,
+    }
+    impl HirVisit for GrowCallScan<'_> {
         fn visit_expr(&mut self, e: &HirExpr) {
             if let HirExprKind::Call(c) = &e.kind {
                 let callee = match &c.target {
@@ -88,18 +93,23 @@ pub(crate) fn scan_grow_calls(expr: &HirExpr, out: &mut Vec<GrowRec>) {
                         method: *method,
                     }),
                     HirCallTarget::Function(fid) => Some(GrowCallee::Function(*fid)),
-                    _ => None,
+                    HirCallTarget::TraitMethod { .. }
+                    | HirCallTarget::Builtin(_)
+                    | HirCallTarget::Constructor(_)
+                    | HirCallTarget::VectorBuiltin { .. }
+                    | HirCallTarget::Indirect(_)
+                    | HirCallTarget::Import(_) => None,
                 };
                 // The transfer stamps `t < self.<F>'` — **self**'s grown field, sound
                 // only when the call grows *self* (the receiver, `args[0]`, is `self`).
                 // A same-class `victim.__growTo(...)` grows `victim`, not `self`;
                 // without this guard it would falsely assert `t < self.cap'` (a reproduced OOB).
-                let receiver_is_self = c.args.first().is_some_and(is_self);
+                let receiver_is_self = c.args.first().is_some_and(|a| is_self(a, self.recv));
                 if let Some(callee) = callee {
                     if receiver_is_self {
                         for (arg_pos, arg) in c.args.iter().enumerate() {
-                            if let Some(field) = scaled_self_field(arg) {
-                                self.0.push(GrowRec {
+                            if let Some(field) = scaled_self_field(arg, self.recv) {
+                                self.out.push(GrowRec {
                                     field,
                                     arg_pos,
                                     callee,
@@ -112,7 +122,7 @@ pub(crate) fn scan_grow_calls(expr: &HirExpr, out: &mut Vec<GrowRec>) {
             walk_hir_expr(self, e);
         }
     }
-    W(out).visit_expr(expr);
+    GrowCallScan { out, recv }.visit_expr(expr);
 }
 
 /// The scaled field a grow-call candidate is sound for, or `None` — its callee
@@ -126,10 +136,10 @@ pub(crate) fn validated_helper<'a>(
 ) -> Option<&'a GrowHelper> {
     let fid = match rec.callee {
         GrowCallee::Function(fid) => fid,
-        GrowCallee::Method { class, method } => *table.get(&(class, method))?,
+        GrowCallee::Method { class, method } => table.method(class, method)?,
     };
-    let h = helpers.get(&fid)?;
-    (h.field == rec.field && h.param as usize == rec.arg_pos).then_some(h)
+    let helper = helpers.get(&fid)?;
+    (helper.field == rec.field && helper.param as usize == rec.arg_pos).then_some(helper)
 }
 
 /// One validated grow at a CFG node.
@@ -201,7 +211,7 @@ pub(crate) fn grow_edges(
     let mut edges = Vec::new();
     for fact in facts {
         // `cap >= 1` in the pre-state:  `0 - cap <= -1`.
-        if query_diff(d, 0, fact.cap, MAX_HOPS) > -1 {
+        if query_diff(d, 0, fact.cap, limits::REL_MAX_HOPS) > -1 {
             continue;
         }
         for &t in all_keys {
@@ -209,7 +219,7 @@ pub(crate) fn grow_edges(
             // unless the helper also rebinds `t`.
             if t != fact.cap
                 && !fact.excluded.contains(&t)
-                && query_diff(d, t, fact.cap, MAX_HOPS) <= 0
+                && query_diff(d, t, fact.cap, limits::REL_MAX_HOPS) <= 0
             {
                 edges.push((DiffKey::new(t, fact.cap), MaxBound(-1)));
             }
@@ -226,19 +236,29 @@ pub(crate) fn grow_edges(
 pub(crate) fn grow_helpers(program: &HirProgram) -> HashMap<FunctionId, GrowHelper> {
     let mut out = HashMap::new();
     for f in program.iter_user_functions() {
+        let recv = f.receiver_param();
         // A helper whose body has a self-receiving call could rebind a field via that
         // callee which the direct-store scan never sees, leaving `rebound` incomplete
         // and the exclusion set unsound. Skip it — the set is trustworthy only barrier-free.
-        if body_has_field_barrier(&f.body) {
+        if body_has_field_barrier(&f.body, recv) {
             continue;
         }
-        // field -> (rebind count, the single param it was set from)
+        // field -> (write count, the single param the value came from)
         let mut rebinds: HashMap<u32, (u32, Option<u32>)> = HashMap::new();
-        for_each_self_field_store(&f.body, |field, rhs| {
-            let entry = rebinds.entry(field).or_insert((0, None));
+        for_each_self_field_write(&f.body, recv, |w| {
+            let entry = rebinds.entry(w.field).or_insert((0, None));
             entry.0 += 1;
-            entry.1 = match &rhs.kind {
-                HirExprKind::Param(p) => Some(p.0),
+            // A clean `F' == arg` helper stores `self.F = <bare parameter>` on
+            // the receiver itself. A write through a mere possible-self
+            // (`on_self` false) or a read-modify-write (`value` `None`) cannot
+            // certify it, so the field stays param-less and the helper is refused
+            // — the transfer would assert `F' == arg` on a value the body does
+            // not store.
+            entry.1 = match (w.on_self, w.value) {
+                (true, Some(v)) => match &v.kind {
+                    HirExprKind::Param(p) => Some(p.0),
+                    _ => None,
+                },
                 _ => None,
             };
         });
@@ -262,36 +282,19 @@ pub(crate) fn grow_helpers(program: &HirProgram) -> HashMap<FunctionId, GrowHelp
     out
 }
 
-/// A `(class, method-slot) -> FunctionId` resolution table, built once from the
-/// program's class definitions so a call site can be resolved without borrowing
-/// the whole program (the elision loop holds `program` mutably).
-pub(crate) type MethodTable = HashMap<(TypeId, MethodId), FunctionId>;
-
-/// Build the [`MethodTable`] from every class's method list.
-pub(crate) fn method_table(program: &HirProgram) -> MethodTable {
-    let mut table = HashMap::new();
-    for (id, def) in &program.types {
-        if let HirTypeDef::Class { methods, .. } = def {
-            for (slot, &fid) in methods.iter().enumerate() {
-                table.insert((*id, MethodId::new(slot as u32)), fid);
-            }
-        }
-    }
-    table
-}
-
 /// If `arg` is `self.<field> * k` / `self.<field> << j` (a doubling-style growth
-/// argument, `k >= 2` / `j >= 1`), the `(field, )` it scales. The `>= 2`
+/// argument, `k >= 2` / `j >= 1`), the field index it scales. The `>= 2`
 /// multiplier is what guarantees `F * k >= F + 1` for `F >= 1`.
-pub(crate) fn scaled_self_field(arg: &HirExpr) -> Option<u32> {
+pub(crate) fn scaled_self_field(arg: &HirExpr, recv: Option<ParamId>) -> Option<u32> {
     match &arg.kind {
         HirExprKind::ArithBinary(b) if matches!(b.op, ArithOp::Mul) => {
             // `self.F * k` or `k * self.F`, k >= 2.
-            self_field_scaled_by(&b.lhs, &b.rhs).or_else(|| self_field_scaled_by(&b.rhs, &b.lhs))
+            self_field_scaled_by(&b.lhs, &b.rhs, recv)
+                .or_else(|| self_field_scaled_by(&b.rhs, &b.lhs, recv))
         }
         HirExprKind::BitBinary(b) if matches!(b.op, BitOp::Shl) => {
             // `self.F << j`, j >= 1  ==  self.F * 2^j.
-            let field = self_field(&b.lhs)?;
+            let field = self_field(&b.lhs, recv)?;
             matches!(&b.rhs.kind, HirExprKind::IntLiteral(j) if *j >= 1).then_some(field)
         }
         _ => None,
@@ -299,46 +302,76 @@ pub(crate) fn scaled_self_field(arg: &HirExpr) -> Option<u32> {
 }
 
 /// `self.F` scaled by a literal `>= 2` → the field index.
-fn self_field_scaled_by(field_expr: &HirExpr, mult: &HirExpr) -> Option<u32> {
-    let field = self_field(field_expr)?;
+fn self_field_scaled_by(
+    field_expr: &HirExpr,
+    mult: &HirExpr,
+    recv: Option<ParamId>,
+) -> Option<u32> {
+    let field = self_field(field_expr, recv)?;
     matches!(&mult.kind, HirExprKind::IntLiteral(k) if *k >= 2).then_some(field)
 }
 
-/// The field index of a `self.<field>` scalar read.
-fn self_field(e: &HirExpr) -> Option<u32> {
-    match &e.kind {
-        HirExprKind::Field(fa) if is_self(&fa.receiver) => Some(fa.index),
-        _ => None,
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::analyze_code;
 
-/// Invoke `f(field_index, rhs)` for every `self.<field_index> = rhs` store in
-/// `body` (a plain scalar/buffer rebind; an element store `self.buf[i] = v` is
-/// not one).
-fn for_each_self_field_store(body: &axle_hir::HirBlock, mut f: impl FnMut(u32, &HirExpr)) {
-    struct W<F> {
-        f: F,
+    /// Whether `__grow` — the sole writer of the one-field class `Box` — is
+    /// recognised as a capacity grow-helper: `self.cap` rebound exactly once,
+    /// from a bare parameter. `body` is spliced into the helper.
+    ///
+    /// Asked of *that* function, never of the whole table: the stdlib's own
+    /// constructors are recognised helpers too (`Exception(msg)` stores one field
+    /// from a parameter), so a whole-table query answers `true` whatever the
+    /// fixture does.
+    fn helper_recognised(body: &str) -> bool {
+        let source = format!(
+            r#"class Box {{
+    cap : i64;
+    constructor() {{ self.cap = 8; }}
+    fn __grow(mut self, newCap : i64) : void {{
+        {body}
+    }}
+    pub fn grow(mut self, n : i64) : void {{ self.__grow(n); }}
+}}
+fn main() : i32 {{
+    let mut b : Box = new Box();
+    b.grow(4);
+    return 0;
+}}
+"#
+        );
+        let hir = analyze_code(&source).expect("analyze");
+        let helpers = grow_helpers(&hir);
+        let grow = hir
+            .iter_user_functions()
+            .find(|f| f.name.ends_with(".__grow"))
+            .expect("the fixture declares `Box::__grow`");
+        helpers.contains_key(&grow.id)
     }
-    impl<F: FnMut(u32, &HirExpr)> HirVisit for W<F> {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if let HirExprKind::Assign(a) = &e.kind {
-                if let HirLValue::Field {
-                    receiver, index, ..
-                } = &a.target
-                {
-                    if is_self(receiver) {
-                        (self.f)(*index, &a.value);
-                    }
-                }
-            }
-            walk_hir_expr(self, e);
-        }
+
+    #[test]
+    fn test_grow_helper_single_assign_is_recognised() {
+        assert!(
+            helper_recognised("self.cap = newCap;"),
+            "a lone `self.cap = newCap` is the clean `cap' == newCap` helper"
+        );
     }
-    let mut w = W { f: &mut f };
-    for stmt in &body.stmts {
-        walk_hir_stmt(&mut w, stmt);
+
+    #[test]
+    fn test_grow_helper_compound_rebind_is_refused() {
+        assert!(
+            !helper_recognised("self.cap = newCap; self.cap -= 1;"),
+            "a `-=` write to `cap` is a second rebind, so the helper cannot \
+             certify `cap' == newCap`"
+        );
     }
-    if let Some(result) = &body.result {
-        w.visit_expr(result);
+
+    #[test]
+    fn test_grow_helper_decrement_rebind_is_refused() {
+        assert!(
+            !helper_recognised("self.cap = newCap; self.cap--;"),
+            "a `--` write to `cap` is a second rebind and must be refused"
+        );
     }
 }

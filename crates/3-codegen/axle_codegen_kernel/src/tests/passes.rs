@@ -82,6 +82,7 @@ fn test_merge_functions_rides_the_same_request() {
         &host_machine(),
         PassPipeline {
             spec: "default<O2>",
+            tail: None,
             merge_functions: MergeFunctions::Yes,
         },
     )
@@ -91,4 +92,44 @@ fn test_merge_functions_rides_the_same_request() {
         module.verify().is_ok(),
         "the module survives the pipeline it was given"
     );
+}
+
+/// The tail is part of the same request: a spec that leaves the dead function
+/// alone followed by a tail that removes it must end with it gone.
+#[test]
+fn test_run_pipeline_runs_the_tail_after_the_spec() {
+    let ctx = Context::new();
+    let module = module_with_dead_internal(&ctx);
+
+    run_pipeline(
+        &module,
+        &host_machine(),
+        PassPipeline {
+            tail: Some("globaldce"),
+            ..PassPipeline::plain("function(simplifycfg)")
+        },
+    )
+    .expect("a spec followed by a tail is one pipeline");
+
+    assert!(
+        module.function("unreferenced").is_none(),
+        "the tail ran: the spec alone never removes a function"
+    );
+}
+
+/// A tail LLVM cannot parse is refused like a bad spec, not skipped.
+#[test]
+fn test_run_pipeline_refuses_a_tail_llvm_cannot_parse() {
+    let ctx = Context::new();
+    let module = module_with_dead_internal(&ctx);
+
+    run_pipeline(
+        &module,
+        &host_machine(),
+        PassPipeline {
+            tail: Some("not-a-pass-name"),
+            ..PassPipeline::plain("globaldce")
+        },
+    )
+    .expect_err("an unparseable tail must not pass silently");
 }

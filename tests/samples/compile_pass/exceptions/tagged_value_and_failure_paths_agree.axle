@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// Fallible functions return an i64, an f64 and a bool on their success path and
+// fail on another; the pair is destructured the same way each time.
+exception Nope : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+fn wide(ok : bool) : i64 ! Nope {
+    if (!ok) { throw Nope("w"); }
+    return 5000000000;
+}
+fn real(ok : bool) : f64 ! Nope {
+    if (!ok) { throw Nope("r"); }
+    return 2.5;
+}
+fn flag(ok : bool) : bool ! Nope {
+    if (!ok) { throw Nope("f"); }
+    return true;
+}
+
+fn successes() : i32 ! Nope {
+    if (wide(true) != 5000000000) { return 1; }
+    if (real(true) != 2.5) { return 2; }
+    if (!flag(true)) { return 3; }
+    return 0;
+}
+
+fn main() : i32 {
+    let mut ok : i32 = 9;
+    try { ok = successes(); } catch e : Nope { return 5; }
+    if (ok != 0) { return ok; }
+    let mut seen : i32 = 0;
+    try { let a : i64 = wide(false); } catch e : Nope { seen = seen + 1; }
+    try { let b : f64 = real(false); } catch e : Nope { seen = seen + 1; }
+    try { let c : bool = flag(false); } catch e : Nope { seen = seen + 1; }
+    if (seen != 3) { return 4; }
+    return 0;
+}

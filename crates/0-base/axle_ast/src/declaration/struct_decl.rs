@@ -37,7 +37,6 @@ pub struct StructField {
     pub visibility: Visibility,
     pub is_shared: bool,
     pub mutability: Mutability,
-    pub is_volatile: bool,
     /// `static` field — class-level storage rather than a per-instance
     /// slot. Excluded from the instance layout and registered as a global
     /// named `Class::FIELD`; a struct has no class to hold one, so the

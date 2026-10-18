@@ -76,23 +76,31 @@ mod emit;
 mod legality;
 mod node;
 mod reduce;
+mod refusal;
+mod walk;
 
 use std::collections::HashMap;
 
 use axle_common::SimdCapabilities;
 use axle_diagnostics::Span;
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
+use axle_hir::decision::Blocker;
+use axle_hir::visitor::HirVisitMut;
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLValue,
-    HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, Reason,
-    VectorElem, VectorShape,
+    FunctionId, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLValue, HirLocal,
+    HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, VectorElem, VectorShape,
 };
 use axle_hir_facts::place::counts::trusted_buf_counts;
 
 use crate::hir_passes;
 use bounds::{owed_prechecks, IndexedBuffer, LaneSpan, OwedPrecheck};
 use legality::{is_pure_bound, select_lanes};
+use refusal::{
+    BODY_NOT_SINGLE_INDEX_STORE, BOUND_NOT_PURE, DESTINATION_ELEMENT_UNREADABLE,
+    DESTINATION_IS_FIXED_ARRAY, DESTINATION_NOT_INDEXED, DESTINATION_NOT_INDEXED_BY_INDUCTION,
+    LOCAL_ID_SPACE_EXHAUSTED, NOT_A_FOR_OF_RANGE, NOT_A_RANGE, NO_LANE_WIDTH_FILLS_TRIP_COUNT,
+    NO_VECTOR_LANE_FOR_ELEMENT, PATTERN_DESTRUCTURES_ITERATION, PRECHECK_BOUNDS_ABOVE_ONLY,
+    RHS_NOT_A_SAME_INDEX_REBUILD,
+};
 
 /// Rewrite every vectorisable element-wise loop in the program, choosing
 /// the lane count from what `caps` says the target executes natively.
@@ -112,6 +120,7 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram, caps: SimdCapabilitie
         let mut v = Vectorizer {
             ids: &mut ids,
             locals: &mut f.locals,
+            function: f.id,
             counts,
             next_local,
             caps,
@@ -124,9 +133,39 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram, caps: SimdCapabilitie
     program.restore_node_id_allocator(ids);
 }
 
+/// Why one attempt on a loop left it scalar, with the term that said so.
+///
+/// The blocker is the premise a reader can supply; the detail is what at *this*
+/// loop was missing it. The two travel together because the journal prints them
+/// on one line and the record site never saw the loop's shape.
+#[derive(Debug, Clone, Copy)]
+struct Refusal {
+    blocker: Blocker,
+    detail: &'static str,
+}
+
+/// A refusal that says only "not the form this rewrite recognises".
+fn shape_refusal(detail: &'static str) -> Refusal {
+    Refusal {
+        blocker: Blocker::LoopShapeNotVectorisable,
+        detail,
+    }
+}
+
+/// No fresh `LocalId` could be minted. Named apart from a shape refusal so the
+/// journal does not send a reader after a loop shape that was never the problem.
+fn exhausted() -> Refusal {
+    Refusal {
+        blocker: Blocker::LocalIdSpaceExhausted,
+        detail: LOCAL_ID_SPACE_EXHAUSTED,
+    }
+}
+
 struct Vectorizer<'a> {
     ids: &'a mut NodeIdAllocator,
     locals: &'a mut Vec<HirLocal>,
+    /// The function being walked — the site every record this pass files names.
+    function: FunctionId,
     /// The `static_buf_count`s this pass may read as a length — the map
     /// [`trusted_buf_counts`] builds over the bindings the body never re-binds.
     /// Fixed at entry: the analysis that clears a re-bound local's count runs
@@ -142,56 +181,6 @@ struct Vectorizer<'a> {
     /// Floating-point contract of the function being rewritten. `Contract`
     /// (the default) permits fusing a multiply-add into one `fma`.
     fp_mode: axle_hir::FpMode,
-}
-
-impl axle_hir::NodeBuilder for Vectorizer<'_> {
-    fn node_ids(&mut self) -> &mut NodeIdAllocator {
-        self.ids
-    }
-}
-
-impl HirVisitMut for Vectorizer<'_> {
-    fn visit_block(&mut self, block: &mut HirBlock) {
-        // Bottom-up: vectorise inner loops before the enclosing block
-        // inspects them. Descent is delegated to the central walker so
-        // a new statement kind can't hide a loop from this pass.
-        walk_hir_block_mut(self, block);
-        for i in 0..block.stmts.len() {
-            // Only a loop is a candidate; anything else is not a refusal.
-            let candidate = matches!(
-                block.stmts[i].kind,
-                HirStmtKind::ForOf(_) | HirStmtKind::ForLoop(_)
-            );
-            let attempt = self.try_vectorize(&block.stmts[i]);
-            if candidate {
-                let won = attempt.is_some();
-                record(move || Decision {
-                    pass: "auto_vectorize",
-                    function: None,
-                    node: None,
-                    subject: Subject::Vectorisation,
-                    outcome: if won {
-                        Outcome::Applied(Reason::LoopInvariantVerified)
-                    } else {
-                        // The legality gate refused: the trip count is not a
-                        // profitable multiple, a bound is not duplicable, or an
-                        // access could not be proven in range.
-                        Outcome::Declined(Blocker::TripCountUnknown)
-                    },
-                    detail: "loop vectorisation legality".to_string(),
-                });
-            }
-            if let Some(mut rewritten) = attempt {
-                // The rewrite clones the loop it replaces and reuses its parts —
-                // the bound in the main range, the tail range and the aligned
-                // trip count, the body in both loops — so every reuse would
-                // carry one id on several nodes. One installation point, any
-                // number of clone sites: the re-stamp belongs to the point.
-                axle_hir::refresh_stmt_ids(&mut rewritten, self.ids);
-                block.stmts[i] = rewritten;
-            }
-        }
-    }
 }
 
 /// Shared context for [`Vectorizer::build_vec`] — bundles the two
@@ -259,18 +248,31 @@ impl Vectorizer<'_> {
     /// are mutually exclusive (store targets `HirLValue::Index`, the
     /// reduction targets `HirLValue::Local`), so the store form is tried
     /// first and the reduction only when it declines.
-    fn try_vectorize(&mut self, stmt: &HirStmt) -> Option<HirStmt> {
-        if let Some(plan) = self.analyze(stmt) {
-            return self.emit(plan);
+    fn try_vectorize(&mut self, stmt: &HirStmt) -> Result<HirStmt, Refusal> {
+        // A shape refusal says only "not this form", so when the reduction is
+        // the attempt that got past the shape and refused the loop for a named
+        // premise, its verdict is the one a reader can act on. Otherwise the
+        // store form's stands, it being the form a `d[i] = …` loop reaches.
+        let refused = match self.analyze(stmt) {
+            Ok(plan) => return self.emit(plan),
+            Err(refusal) => refusal,
+        };
+        let more_specific = refused.blocker == Blocker::LoopShapeNotVectorisable;
+        match self.analyze_reduction(stmt) {
+            Ok(plan) => self.emit_reduction(plan),
+            Err(reduction)
+                if more_specific && reduction.blocker != Blocker::LoopShapeNotVectorisable =>
+            {
+                Err(reduction)
+            }
+            Err(_) => Err(refused),
         }
-        let plan = self.analyze_reduction(stmt)?;
-        self.emit_reduction(plan)
     }
 
     /// Legality + classification. Returns a [`VectorPlan`] only for a
     /// same-index element-wise body whose RHS vectorises and whose
     /// bounds are pure and (if constant) above the trip threshold.
-    fn analyze(&mut self, stmt: &HirStmt) -> Option<VectorPlan> {
+    fn analyze(&mut self, stmt: &HirStmt) -> Result<VectorPlan, Refusal> {
         let HirStmtKind::ForOf(HirForOfStmt {
             pattern,
             iterable,
@@ -278,21 +280,28 @@ impl Vectorizer<'_> {
             ..
         }) = &stmt.kind
         else {
-            return None;
+            return Err(shape_refusal(NOT_A_FOR_OF_RANGE));
         };
         let induction = match pattern {
             HirForPattern::Identifier(id) => *id,
-            HirForPattern::Destructure(_) => return None,
+            HirForPattern::Destructure(_) => {
+                return Err(Refusal {
+                    blocker: Blocker::LoopNamesNoInduction,
+                    detail: PATTERN_DESTRUCTURES_ITERATION,
+                })
+            }
         };
         let HirExprKind::RangeBinary(range) = &iterable.kind else {
-            return None;
+            return Err(shape_refusal(NOT_A_RANGE));
         };
         if !is_pure_bound(&range.lo) || !is_pure_bound(&range.hi) {
-            return None;
+            return Err(shape_refusal(BOUND_NOT_PURE));
         }
         // Single `d[i] = value` body, `i` the induction, `d` a buffer of
         // a SIMD lane type.
-        let assign = single_index_assign(body)?;
+        let assign = body
+            .single_assign()
+            .ok_or(shape_refusal(BODY_NOT_SINGLE_INDEX_STORE))?;
         let HirLValue::Index {
             receiver,
             idx,
@@ -301,23 +310,33 @@ impl Vectorizer<'_> {
             ..
         } = &assign.target
         else {
-            return None;
+            return Err(shape_refusal(DESTINATION_NOT_INDEXED));
         };
         if !is_local(idx, induction) {
-            return None;
+            return Err(shape_refusal(DESTINATION_NOT_INDEXED_BY_INDUCTION));
         }
         // A buffer addressed through a pointer: an owned or borrowed pointer, or
         // a dynamic `T[]`, whose value is the pointer past its header. A fixed
         // `T[N]` is the storage itself and stays scalar.
         let dst = receiver.as_ref();
         if !(dst.ty.is_pointer_like() || dst.ty.is_dynamic_array()) {
-            return None;
+            return Err(shape_refusal(DESTINATION_IS_FIXED_ARRAY));
         }
-        let elem_ty = dst.ty.peel_indexable()?.clone();
-        let elem = VectorElem::from_hir_type(&elem_ty)?;
+        let elem_ty = dst
+            .ty
+            .peel_indexable()
+            .ok_or(shape_refusal(DESTINATION_ELEMENT_UNREADABLE))?
+            .clone();
+        let elem =
+            VectorElem::from_hir_type(&elem_ty).ok_or(shape_refusal(NO_VECTOR_LANE_FOR_ELEMENT))?;
         // Picks the widest profitable lane count for the target, so it is
         // also the trip-count gate: `None` means "leave this loop scalar".
-        let lanes = select_lanes(self.caps, elem, &range.lo, &range.hi, range.inclusive)?;
+        let lanes = select_lanes(self.caps, elem, &range.lo, &range.hi, range.inclusive).ok_or(
+            Refusal {
+                blocker: Blocker::TripCountBelowVectorFloor,
+                detail: NO_LANE_WIDTH_FILLS_TRIP_COUNT,
+            },
+        )?;
         let shape = VectorShape::new(elem, lanes);
         // The RHS must vectorise into `Vec<elem, lanes>`; the check reuses
         // `build_vec` (the pattern's SSOT). `iv == induction` is a placeholder —
@@ -331,7 +350,9 @@ impl Vectorizer<'_> {
             elem_ty: elem_ty.clone(),
             shape,
         };
-        let build = self.build_vec(&assign.value, &check_ctx)?;
+        let build = self
+            .build_vec(&assign.value, &check_ctx)
+            .ok_or(shape_refusal(RHS_NOT_A_SAME_INDEX_REBUILD))?;
         let mut buffers = build.buffers;
         buffers.push(IndexedBuffer {
             receiver: dst,
@@ -346,8 +367,12 @@ impl Vectorizer<'_> {
                 inclusive: range.inclusive,
             },
             &self.counts,
-        )?;
-        Some(VectorPlan {
+        )
+        .ok_or(Refusal {
+            blocker: Blocker::LoopStartNotANonNegativeLiteral,
+            detail: PRECHECK_BOUNDS_ABOVE_ONLY,
+        })?;
+        Ok(VectorPlan {
             induction,
             iv_ty,
             lo: (*range.lo).clone(),
@@ -367,23 +392,9 @@ fn is_local(expr: &HirExpr, id: LocalId) -> bool {
     matches!(&expr.kind, HirExprKind::Local(l) if *l == id)
 }
 
-/// The single `d[i] = value` assignment of a one-statement loop body, or
-/// `None` for any other body shape. Mirrors `array_idioms`.
-fn single_index_assign(body: &HirBlock) -> Option<&HirAssignExpr> {
-    if body.stmts.len() != 1 || body.result.is_some() {
-        return None;
-    }
-    match &body.stmts[0].kind {
-        HirStmtKind::Expression(e) => match &e.kind {
-            HirExprKind::Assign(a) => Some(a),
-            _ => None,
-        },
-        _ => None,
-    }
-}
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirAssignExpr, HirLValue, HirNodeId};
+    use axle_hir::HirNodeId;
 
     use super::*;
 
@@ -405,47 +416,10 @@ mod tests {
         )
     }
 
-    fn assign_stmt() -> HirStmt {
-        let e = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Local(LocalId::new(0)),
-                value: Box::new(lit(1)),
-            }),
-        );
-        HirStmt::new(HirStmtKind::Expression(e), Span::dummy())
-    }
-
     #[test]
     fn test_is_local_matches_only_same_id() {
         assert!(is_local(&local_expr(2), LocalId::new(2)));
         assert!(!is_local(&local_expr(2), LocalId::new(3)));
         assert!(!is_local(&lit(2), LocalId::new(2)));
-    }
-
-    // ── single_index_assign ─────────────────────────────────────────
-
-    #[test]
-    fn test_single_index_assign_some_for_one_assign_stmt() {
-        let body = HirBlock::new(vec![assign_stmt()], Span::dummy());
-        assert!(single_index_assign(&body).is_some());
-    }
-
-    #[test]
-    fn test_single_index_assign_none_for_multi_stmt_or_result_or_non_assign() {
-        // two statements
-        let two = HirBlock::new(vec![assign_stmt(), assign_stmt()], Span::dummy());
-        assert!(single_index_assign(&two).is_none());
-        // a trailing result expression
-        let with_result = HirBlock::with_result(vec![assign_stmt()], lit(0), Span::dummy());
-        assert!(single_index_assign(&with_result).is_none());
-        // a single non-assign expression statement
-        let non_assign = HirBlock::new(
-            vec![HirStmt::new(HirStmtKind::Expression(lit(1)), Span::dummy())],
-            Span::dummy(),
-        );
-        assert!(single_index_assign(&non_assign).is_none());
     }
 }

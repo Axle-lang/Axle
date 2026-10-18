@@ -1,5 +1,11 @@
 # Function attributes — `alwaysinline` / `noinline` / `cold` / `nounwind` / `mustprogress` / `memory(...)`
 
+**What.** The LLVM attributes a function declaration carries: inlining hints, cold placement, the never-returns and unwinding facts, and the memory effect.
+
+**Why.** Each attribute licenses one optimisation (inlining, hoisting a call out of a loop, dead-call elimination). Each one must be true of the body, or LLVM miscompiles.
+
+**How.** Sema decides each fact and stamps it on the `HirFunction`. `declare.rs` files the facts into one plan and attaches them together. Two attributes are stamped on the finished module instead, because they depend on the target and on code that never passes through the declaration.
+
 `hir_codegen/optimization/attrs/inline_hint.rs` (`alwaysinline` /
 `inlinehint`) + `functions/declare.rs` — attach LLVM attributes on fn
 `declare` / `define`.
@@ -14,67 +20,109 @@ is never half-attributed by a derivation that failed after the second one; and
 what each *position* carries is a value a test can compare, which an IR
 substring search cannot answer.
 
+```text
+sema stamps on HirFunction / HirProgram      codegen                              finished module
+---------------------------------------      -------------------------------      ---------------------------------
+inline_hint, purity, termination,       -->  DeclaredAttrs -> FnAttrPlan     -->  apply_fn_plan (declare / define)
+cold_functions, abi::never_returns                                                 
+                                             post_link::stamp_stack_probes   -->  probe-stack   (every definition)
+                                             post_link::stamp_unwind_tables  -->  uwtable      (every definition)
+                                             post_link::normalize_module_attrs -> cold off main, personality off pad-less bodies
+                                                                                  (runs after default<O...>)
+```
+
 ## Attached attributes
 
 | Attribute | When | Source |
 |---|---|---|
-| `alwaysinline` | `inline_hint == Always` | `hir_analyses::inline_decision` — a body within `INLINE_ALWAYS_STMT_THRESHOLD`, or any body declared `@inline(always)`; refused on a call cycle or an arena body |
-| `inlinehint` | `inline_hint == Hint` | `hir_analyses::inline_decision` — expanded size within `INLINE_HINT_STMT_THRESHOLD`, or a small body the `Always` gates refused |
-| `noinline` | `inline_hint == Never` | `hir_analyses::inline_decision` — a body `branch_outline` split out of its caller, or one declared `@heat(cold)` or `@inline(never)` (`kept_out_of_line`) |
-| `cold` | function always throws (+ transitive callers), never the entry point | `hir_analyses::cold_fn` (`HirProgram::cold_functions`), gated by `is_program_entry` |
+| `alwaysinline` | `inline_hint == Always` **and** (`-O0`, or the body is declared `@inline(always)`) | `hir_analyses::dispatch::inline_decision` — a body within `INLINE_ALWAYS_STMT_THRESHOLD`, or any body declared `@inline(always)`; refused on a call cycle or an arena body. `-O0` runs no pass, so the forced attribute there is inert. From `-O1` a size-derived `Always` is only an `inlinehint`, because the cost model runs and must keep its say |
+| `inlinehint` | `inline_hint == Hint`, or a size-derived `Always` at `-O1` and up | `hir_analyses::dispatch::inline_decision` — expanded size within `INLINE_HINT_STMT_THRESHOLD`, or a small body the `Always` gates refused |
+| `noinline` | `inline_hint == Never` | `hir_analyses::dispatch::inline_decision` — a body `branch_outline` split out of its caller, or one declared `@heat(cold)` or `@inline(never)` (`kept_out_of_line`) |
+| `cold` | function always throws (+ transitive callers), never the entry point | `hir_analyses::effects::cold_fn` (`HirProgram::cold_functions`), gated by `is_program_entry` in `with_cold` |
 | `noreturn` | a runtime helper on `abi::never_returns`, or LLVM's inference on a body whose every path leaves without returning (value-returning included) | `axle_common::abi::runtime_fn::never_returns`; never stripped — a fact about the body |
 | `nounwind` | every function | the polling exception model: a throw returns, and a native `extern "C"` aborts on panic — no function unwinds |
 | `willreturn` | never stamped — LLVM infers it | a trap ends a path without returning, which `willreturn` makes undefined (see below) |
-| `mustprogress` | `termination.must_progress` | `hir_analyses::termination` |
-| `memory(...)` | `purity.memory_effect` (any non-default variant) | `hir_analyses::purity` |
-| `nofree` | `purity.no_free` | `hir_analyses::purity` (+ the call-graph `hir_analyses::nofree`) |
-| `nosync` | `purity.no_sync` | `hir_analyses::purity` |
+| `mustprogress` | `termination.must_progress` **and** the function may write memory | `hir_analyses::effects::termination`; withheld from a read-only function, where LLVM reads it as `willreturn` (see below) |
+| `memory(...)` | `purity.memory_effect` (any variant that maps to a spec) | `hir_analyses::effects::purity` |
+| `nofree` | `purity.no_free` | `hir_analyses::effects::purity` (+ the call-graph `hir_analyses::effects::nofree`) |
+| `nosync` | `purity.no_sync` | `hir_analyses::effects::purity` |
 | `"probe-stack"="inline-asm"` | every **defined** function, on a target whose task stacks grow on a fault — stamped on the finished module, not by the plan | `TargetSpec::probes_its_own_stack` — a target fact, not a sema one |
 | `uwtable` | every **defined** function, on every target — stamped on the finished module, not by the plan | a policy fact of the back end (a walkable stack); no sema input |
 
-**`probe-stack` and `uwtable` are stamped on the finished module, never at
-declaration.**
-A task's stack is a reservation whose next page down is a guard; on unix the
-runtime's fault handler grows it one fault at a time, and a frame larger than a
-page that moves the stack pointer past the guard in one step writes into
-whatever is mapped below — another task's stack — with no fault at all. The
-probe walks the frame down a page at a time, so the first touch below the
-committed top is the guard's. Windows needs nothing: its targets call
-`__chkstk` for every frame larger than a page, the same walk. The declaration
-plan does not carry the attribute: a task's first frame is a synthesised thunk
-and the stdlib bodies folded in were compiled for the host, so neither goes
-through it, and a second stamping point would only be a second answer to keep
-in step. `post_link::stamp_stack_probes` is the one stamping point: it stamps
-every definition of the module for the effective target — in
-`prepare_user_module` after the fold, the prune and `globaldce` and before the
-pass pipeline, and in `compile_hir_to_bitcode` (the `--emit bitcode` artefact
-and the stdlib blob), which never reaches `prepare_user_module`. A function
-that skipped the probe is exactly the one whose frame steps over a guard
-unfaulted. A declaration stays bare, and a function that already carries the
-attribute is left as it is.
+`mustprogress` is withheld in the termination step of `functions/declare.rs`:
+it is set only when `termination.must_progress` holds **and** the function
+writes memory (`!info.memory_effect.writes_nothing()`). The IR-text guard
+`axle_cli/tests/integration/trap_survives_readonly_ir.rs` pins the outcome.
 
-**`uwtable` rides the same finished-module point**
-(`post_link::stamp_unwind_tables`), but on **every** target: the table is what
-lets a stack walk step through an Axle frame — a crash dump naming the calls
-that led there, and a C++ exception unwinding across an `extern "C"` boundary
-into Axle code. It is unconditional where the probe is target-gated, and
-idempotent (a definition already carrying it is left alone) for the same
-reason: the synthesised thunks and folded blob bodies never met the
-declaration plan.
+## `probe-stack` and `uwtable` on the finished module
+
+Both attributes are stamped on the finished module, never at declaration.
+The declaration plan does not carry them.
+
+### `probe-stack`
+
+A task's stack is a reservation whose next page down is a guard. On unix the
+runtime's fault handler grows it one fault at a time. A frame larger than a
+page that moves the stack pointer past the guard in one step writes into
+whatever is mapped below, another task's stack, with no fault at all.
+
+The probe walks the frame down a page at a time, so the first touch below the
+committed top is the guard's. Windows needs nothing: its targets call
+`__chkstk` for every frame larger than a page, the same walk.
+
+Why not at declaration: a task's first frame is a synthesised thunk, and the
+folded stdlib bodies were compiled for the host. Neither goes through the plan.
+
+- `post_link::stamp_stack_probes` is the one stamping point.
+- It stamps every definition for the effective target, with the value
+  `inline-asm` (`LL_PROBE_STACK_INLINE_ASM`).
+- In `prepare_user_module` it runs after the fold, the prune and `globaldce`,
+  before the pass pipeline.
+- In `compile_hir_to_bitcode` it runs for the `--emit bitcode` artefact and
+  the stdlib blob, which never reach `prepare_user_module`.
+- A declaration stays bare, and a function that already carries the attribute
+  is left as it is.
+
+### `uwtable`
+
+`post_link::stamp_unwind_tables` stamps every definition of every target, as
+clang and Rust do. The table lets a stack walk step through an Axle frame: a
+crash dump naming the calls that led there, and a C++ exception unwinding
+across an `extern "C"` boundary into Axle code.
+
+It is idempotent, for the same reason as the probe: synthesised thunks and
+folded blob bodies never met the declaration plan.
+
+### The `memory(...)` attribute
 
 `.with_purity` projects the sema `MemoryEffect` onto LLVM's **typed**
 `memory(...)` attribute via `memory_effect::memory_effect_spec`, which maps the
 sema effect onto the kernel's `MemoryEffectSpec` and files it as a field of the
 plan — so it lands through `apply_fn_plan` like everything else rather than
-through a stamping call of its own. The legacy single-bit `readnone` /
+through a stamping call of its own. The single-bit `readnone` /
 `readonly` / `writeonly` fn-level enums are rejected by the LLVM
-verifier from version 16 onwards, so they are never emitted. The pack
-layout mirrors LLVM's `MemoryEffects::toIntValue` (2 bits per location
-— `argmem | inaccessible << 2 | other << 4`; access kind
-0/1/2/3 = NoAccess/Read/Write/ReadWrite). The `Unknown` /
-`InaccessibleMem` variants pack to the implicit default (full r/w
-everywhere) and no-op the attach; the helper also no-ops on LLVM builds
-where `get_named_enum_kind_id("memory") == 0`.
+verifier from version 16 onwards, so they are never emitted.
+
+The packed value mirrors LLVM's `MemoryEffects::toIntValue`: four locations,
+each a 2-bit access kind at bit `2 * loc`.
+
+| Location | Bits | Meaning |
+|---|---|---|
+| `argmem` | 0–1 | memory reached through pointer arguments |
+| `inaccessiblemem` | 2–3 | runtime-internal state, thread-locals |
+| `errnomem` | 4–5 | `errno` |
+| `other` | 6–7 | globals, module state, captured pointers |
+
+Access kind: `0` NoAccess, `1` Read, `2` Write, `3` ReadWrite.
+
+A native libm declaration whose only effect is the `errno` write (`sin`, `pow`,
+`exp`, …) is stamped `memory(none)` by sema's native purity whitelist, so the
+plan files the spec and LLVM's own `memory(errnomem: write)` inference does not
+apply: two calls on the same operands merge. The call emitted is unchanged.
+
+`Unknown` maps to no spec and attaches nothing, since LLVM's implicit default
+is full read-write everywhere. `InaccessibleMem` is not the default: it attaches
+`inaccessiblemem: readwrite` and claims no access to the other three locations.
 
 ## Invariants re-asserted on the finished module
 
@@ -134,6 +182,23 @@ abort is undefined, so LLVM deletes the check and the access runs out of bounds
 (`arrays/index_i64_min_on_a_dynamic_array_traps.axle` at `-O2`). The abort
 entry points carry no `willreturn`, so LLVM's own inference grants it exactly
 to the functions that reach none.
+
+`mustprogress` reaches the same place by another road: on a function declared
+`memory(read)` or `memory(none)`, LLVM takes `mustprogress` for `willreturn`
+without looking at what the body calls. The `memory` attribute is sema's claim
+that nothing is written, and the abort on a guard's error path is not counted in
+it, so the pair let LLVM delete a call whose result was dead and the trap with
+it (the same sample at `-O2`, when its callee is left unfolded into the
+caller). A function that writes no memory therefore carries no `mustprogress`;
+the cost is the attribute on pure and read-only bodies, nothing on a body that
+writes.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `willreturn` as a stamped attribute | Deliberately never stamped; LLVM infers it from the absence of reachable traps. Stamping it needs every abort entry point proven trap-free | `TerminationInfo::will_return` is the callee gate only; no codegen path reads it as `willreturn` |
+| `probe-stack` on synthesised `spawn` / `join` thunks | Covered by a hand-built module test (`post_link` tests) only. No source-level sample checks the attribute on the bodies the compiler synthesises | A `compile_pass` sample emitted with `--emit=llvm` for a Linux target, each `define` line checked for `"probe-stack"` |
 
 ## See also
 

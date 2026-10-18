@@ -7,20 +7,14 @@
 
 use inkwell::{AtomicOrdering, AtomicRMWBinOp};
 
+use super::refusal::{
+    ACCESS_NOT_AN_INSTRUCTION, FENCE_ORDERING_REFUSED, ORDERING_REFUSED_FOR_ACCESS,
+};
 use super::sealed::Wraps;
 use super::typed;
 use super::{
     Cond, FnBuilder, Instruction, Int, IntRepr, IrError, IrResult, Pointer, Repr, Struct, Value,
 };
-
-/// `set_atomic_ordering` refused the ordering for the kind of access: a release
-/// or acquire-release load, or an acquire or acquire-release store.
-const ORDERING_REFUSED_FOR_ACCESS: &str =
-    "an atomic load cannot release and an atomic store cannot acquire";
-
-/// The value a load door just emitted is not an instruction the ordering can be
-/// set on.
-const ACCESS_NOT_AN_INSTRUCTION: &str = "an atomic access is emitted as an instruction";
 
 /// How strongly an atomic operation orders the memory around it.
 ///
@@ -241,7 +235,15 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// naming a void instruction is invalid IR `module.verify()` rejects. A
     /// parameter whose only legal value is `""` is a trap the door removes
     /// rather than documents.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] for [`Ordering::Relaxed`]: a fence orders other
+    /// accesses, so one that orders nothing is invalid IR the verifier rejects
+    /// far from this site.
     pub fn fence(&self, ordering: Ordering, scope: SyncScope) -> IrResult<Instruction<'ctx>> {
+        if ordering == Ordering::Relaxed {
+            return Err(IrError::shape(FENCE_ORDERING_REFUSED));
+        }
         self.emit(|b| b.build_fence(ordering.llvm(), scope.is_single_thread(), ""))
     }
 }

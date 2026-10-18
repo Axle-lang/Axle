@@ -11,6 +11,7 @@ dependency runs one way only.
 axle bench   <SOURCE> [-O LEVEL] [--runs N] [--warmup N] [--min-seconds S]
              [--compare cpp,rust] [--cpp-source FILE] [--rust-source FILE]
              [--baseline AXLE] [--build-once | --no-compile-timing] [--pin]
+             [--target-cpu CPU]
              [--format text|json] [--output FILE]
 axle profile <SOURCE> [--frequency N] [--output FILE.svg] [--timeout SECS]
 ```

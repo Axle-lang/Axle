@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0001
+// A primitive in a trait-typed nullable slot. The slot once accepted it
+// unboxed — the wrap rewrote the type before the check ran, and the box
+// coercion never fired — so the value that reached the slot was not an
+// implementer at all.
+trait Speak {
+    fn say(self) : i32;
+}
+class Dog : Speak {
+    constructor() { }
+    pub fn say(self) : i32 { return 1; }
+}
+fn main() : i32 {
+    let x : Speak | null = 7;
+    return 0;
+}

@@ -180,11 +180,6 @@ fn seed_spawn_target(
                     }
                 }
             }
-            HirCallTarget::Constructor(tid) => {
-                if let Some(fid) = program.resolve_ctor_fid(*tid) {
-                    seed_from_function(program, fid, escaping, reachable, worklist);
-                }
-            }
             _ => {
                 if let Some(raw) = ownership.resolve(&call.target) {
                     seed_from_function(
@@ -199,10 +194,12 @@ fn seed_spawn_target(
         }
         return;
     }
-    if let Some(ty) = inner.allocation_ctor_type() {
-        if let Some(fid) = program.resolve_ctor_fid(ty) {
-            seed_from_function(program, fid, escaping, reachable, worklist);
-        }
+    // The constructor sema resolved for this site, read off the node: a
+    // by-class lookup names only the first of an overloaded set, and the one
+    // this site runs is the one whose signature has to escape. `None` means the
+    // class chain registers no constructor, so there is no signature to seed.
+    if let Some(fid) = inner.allocation_ctor_fid() {
+        seed_from_function(program, fid, escaping, reachable, worklist);
     }
 }
 

@@ -10,8 +10,8 @@ use axle_hir::visitor::{
     walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut,
 };
 use axle_hir::{
-    ArrayElementCleanup, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, Reason,
-    RefcountAtomicity, TypeId,
+    ArrayElementCleanup, FunctionId, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt,
+    HirStmtKind, Reason, RefcountAtomicity, TypeId,
 };
 
 use axle_hir_facts::cfg::unwind;
@@ -111,10 +111,25 @@ impl HirVisit for UniverseCollector<'_> {
     }
 }
 
+/// Where a refcount site is, for the journal.
+///
+/// The node is optional because a slot cleanup is reached through a statement
+/// and a `HirStmt` carries no id; the function is then the whole site. Keeping
+/// them one value is what stops a caller passing the two in the wrong order.
+#[derive(Clone, Copy)]
+struct Site {
+    function: FunctionId,
+    node: Option<HirNodeId>,
+}
+
 /// `Plain` when `class_id` names a proven thread-local class, else the
 /// conservative `Atomic` default (including the `None` — no resolved
 /// class — case).
-fn atomicity_for(class_id: Option<TypeId>, thread_local: &HashSet<TypeId>) -> RefcountAtomicity {
+fn atomicity_for(
+    class_id: Option<TypeId>,
+    thread_local: &HashSet<TypeId>,
+    site: Site,
+) -> RefcountAtomicity {
     let (atomicity, outcome, detail) = match class_id {
         Some(id) if thread_local.contains(&id) => (
             RefcountAtomicity::Plain,
@@ -137,8 +152,8 @@ fn atomicity_for(class_id: Option<TypeId>, thread_local: &HashSet<TypeId>) -> Re
     };
     record(move || Decision {
         pass: "thread_locality",
-        function: None,
-        node: None,
+        function: Some(site.function),
+        node: site.node,
         subject: Subject::RefcountAtomicity,
         outcome,
         detail: detail.to_string(),
@@ -159,8 +174,11 @@ fn atomicity_for(class_id: Option<TypeId>, thread_local: &HashSet<TypeId>) -> Re
 /// conservative `Atomic` default while its normal-exit twin is `Plain` —
 /// two different emitted shapes for what should be one class-wide fact.
 pub(super) fn stamp_atomicity(program: &mut HirProgram, thread_local: &HashSet<TypeId>) {
-    let mut stamper = AtomicityStamper { thread_local };
     for f in &mut program.functions {
+        let mut stamper = AtomicityStamper {
+            thread_local,
+            function: f.id,
+        };
         stamper.visit_block(&mut f.body);
     }
 }
@@ -169,10 +187,17 @@ pub(super) fn stamp_atomicity(program: &mut HirProgram, thread_local: &HashSet<T
 /// node's stamped field.
 struct AtomicityStamper<'a> {
     thread_local: &'a HashSet<TypeId>,
+    /// The function being walked — the site a record names when the node it was
+    /// reached through has no id of its own.
+    function: FunctionId,
 }
 
 impl HirVisitMut for AtomicityStamper<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
+        let site = Site {
+            function: self.function,
+            node: Some(expr.id),
+        };
         match &mut expr.kind {
             HirExprKind::RefcountInc {
                 class_id,
@@ -184,7 +209,7 @@ impl HirVisitMut for AtomicityStamper<'_> {
                 atomicity,
                 ..
             } => {
-                *atomicity = atomicity_for(*class_id, self.thread_local);
+                *atomicity = atomicity_for(*class_id, self.thread_local, site);
             }
             // The per-slot co-owning inc of a `Shared<U>` concat element —
             // `copy_inc` is the same resolved class `atomicity_for` reads.
@@ -193,7 +218,7 @@ impl HirVisitMut for AtomicityStamper<'_> {
                 atomicity,
                 ..
             } => {
-                *atomicity = atomicity_for(*copy_inc, self.thread_local);
+                *atomicity = atomicity_for(*copy_inc, self.thread_local, site);
             }
             _ => {}
         }
@@ -219,7 +244,14 @@ impl HirVisitMut for AtomicityStamper<'_> {
                 cleanup: ArrayElementCleanup::RefcountDec(class, atomicity),
                 ..
             } => {
-                *atomicity = atomicity_for(*class, self.thread_local);
+                *atomicity = atomicity_for(
+                    *class,
+                    self.thread_local,
+                    Site {
+                        function: self.function,
+                        node: None,
+                    },
+                );
             }
             _ => {}
         }
@@ -402,12 +434,68 @@ mod tests {
         assert_eq!(*atomicity, RefcountAtomicity::Plain);
     }
 
+    /// Any site: `atomicity_for` reaches a verdict from the class and the set
+    /// alone, so the tests below vary only those two.
+    fn site() -> Site {
+        Site {
+            function: FunctionId::new(0),
+            node: None,
+        }
+    }
+
+    /// A refusal names the function and the refcount node it was reached at.
+    ///
+    /// The pass files one verdict per refcount site, and every one of them used
+    /// to arrive with no site at all: a reader told "this one stayed atomic"
+    /// and never which of the program's refcounts it meant. The class is not a
+    /// usable site either — it is what the verdict is *about*, and the same
+    /// class is answered once per site.
+    #[test]
+    fn test_stamp_atomicity_record_names_the_function_and_the_node() {
+        let mut p = HirProgram::new();
+        let node = p.push_type(HirTypeDef::Class {
+            name: "Node".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+            facts: Default::default(),
+        });
+        let fid = p.push_function(axle_hir::HirFunction {
+            id: FunctionId::new(0),
+            name: "main".into(),
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Expression(dec_expr(7, node)),
+                    sp(),
+                )],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+
+        let r = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        stamp_atomicity(&mut p, &HashSet::new());
+        let log: Vec<_> = r.take();
+        let recorded = log
+            .iter()
+            .find(|d| d.subject == Subject::RefcountAtomicity)
+            .expect("the pass files one verdict per refcount site");
+        assert_eq!(recorded.function, Some(fid));
+        assert_eq!(recorded.node, Some(HirNodeId::new(7)));
+    }
+
     /// A proven thread-local class drops the atomic traffic.
     #[test]
     fn test_atomicity_for_thread_local_class_is_plain() {
         let node = TypeId::new(3);
         assert_eq!(
-            atomicity_for(Some(node), &HashSet::from([node])),
+            atomicity_for(Some(node), &HashSet::from([node]), site()),
             RefcountAtomicity::Plain
         );
     }
@@ -417,7 +505,7 @@ mod tests {
     #[test]
     fn test_atomicity_for_escaping_class_is_atomic() {
         assert_eq!(
-            atomicity_for(Some(TypeId::new(3)), &HashSet::new()),
+            atomicity_for(Some(TypeId::new(3)), &HashSet::new(), site()),
             RefcountAtomicity::Atomic
         );
     }
@@ -431,7 +519,11 @@ mod tests {
     fn test_atomicity_for_unresolved_class_id_is_atomic() {
         // Even with a non-empty thread-local set, `None` resolves to nothing.
         assert_eq!(
-            atomicity_for(None, &HashSet::from([TypeId::new(0), TypeId::new(3)])),
+            atomicity_for(
+                None,
+                &HashSet::from([TypeId::new(0), TypeId::new(3)]),
+                site()
+            ),
             RefcountAtomicity::Atomic
         );
     }
@@ -441,7 +533,11 @@ mod tests {
     #[test]
     fn test_atomicity_for_other_class_thread_local_stays_atomic() {
         assert_eq!(
-            atomicity_for(Some(TypeId::new(1)), &HashSet::from([TypeId::new(0)])),
+            atomicity_for(
+                Some(TypeId::new(1)),
+                &HashSet::from([TypeId::new(0)]),
+                site()
+            ),
             RefcountAtomicity::Atomic
         );
     }
@@ -561,6 +657,7 @@ mod tests {
             HirExprKind::SharedAlloc(axle_hir::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                ctor_fid: None,
                 ty: node,
                 args: Vec::new(),
                 strategy: HirAllocStrategy::default(),

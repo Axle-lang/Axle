@@ -63,6 +63,7 @@ pub(super) fn loop_class(kind: &HirStmtKind, addr_taken: &HashSet<Root>) -> Loop
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::CloseStdlibHandle { .. }
+        | HirStmtKind::CancelFutureHandle { .. }
         | HirStmtKind::StackDtor { .. }
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropEnumPayload { .. }

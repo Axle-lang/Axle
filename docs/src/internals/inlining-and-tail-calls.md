@@ -59,31 +59,35 @@ LLVM `tail` call qualifier be stamped on the matching
 
 ## Inline decision
 
-Every function is classified as one of four inline hints :
+Every function is classified as one of four inline hints (`None`, `Hint`, `Always`, `Never`):
 
 ```
 None    — emit no inline attribute; the LLVM cost model decides
 Hint    — emit `inlinehint`; the optimiser should prefer inlining
-Always  — emit `alwaysinline`; the optimiser must inline
+Always  — worth folding: `alwaysinline` at `-O0` (inert, no pass runs) or on a declared demand, `inlinehint` where the cost model runs
 Never   — emit `noinline`; the optimiser must not inline
 ```
 
-The classifier applies a four-tier rule :
+The classifier applies an ordered rule (the `Never` veto is checked first):
 
-- **A small body → `Always`.** A body within a small statement budget
-  takes it without being asked. At `-O1` the only LLVM inliner that runs
-  is `always-inline`, so at that level this *is* the decision — no cost
-  model sits behind it to weigh code growth against the call it
-  removes. (`-O0` runs no inliner at all.)
+- **A small body → `Always`.** A body of at most 8 statements takes it
+  without being asked. A body of 9 to 16 statements takes it only while
+  its expanded size times the call sites past the first stays under 512;
+  otherwise it falls to `Hint`. What the verdict becomes depends on the
+  level. At `-O0` no pass runs, so the verdict is emitted as `alwaysinline`
+  and nothing consumes it — a record of the offer in the unoptimised module.
+  From `-O1` the cost model runs, and it knows what the statement count
+  cannot — how many sites call the body, how hot they are, how large the
+  caller has grown — so the same verdict is emitted as `inlinehint` and the
+  model decides. Forcing it there inlines functions into callers whatever those have
+  become, and with no InstCombine or GVN in the `-O1` pipeline the guard each
+  inlined copy re-emitted is never folded back.
+  `@inline(always)` is the exception: it is a demand, and stays
+  `alwaysinline` at every level.
 - **A body within a wider expanded budget → `Hint`.** The count is
-  the body's size *after* its `Always` callees have landed in it,
-  which is what LLVM's cost model will see. A body the `Always` gates
-  below refused lands here too.
-- **A body split out of its caller, or `@heat(cold)` → `Never`.** A
-  body the compiler itself carved out of a caller is not one the inliner
-  should fold back, and a function declared cold is sized for the binary
-  rather than for the call site. `Never` emits `noinline` and outranks
-  every tier above.
+  the body's size *after* its `Always` callees have landed in it, up to
+  32 statements, which is what LLVM's cost model will see. A body the
+  `Always` gates below refused lands here too.
 - **`@inline(always)` → `Always`, `@inline(never)` → `Never`.** The
   [annotation](../vectorisation/annotations.md#inlinealways--never) overrides the
   size tiers: `always` takes the `Always` verdict whatever the body measures
@@ -142,9 +146,10 @@ The two-phase update is the soundness crux : `fact(n - 1, acc * n)`
 reads the *old* `n` in both arguments, so the new values are
 computed into temporaries before either parameter is overwritten.
 
-This is not a conceptual approximation — it is the shape the
-front-end actually stamps. `axle build fact.axle --emit=hir` prints
-the rewritten body, temporaries and all:
+The rewrite happens in the HIR, so `axle build fact.axle --emit=hir`
+shows the rewritten body. The sketch below is illustrative: the compiler
+chooses the names of the shadow locals and temporaries, and the numbers
+are not a stable format.
 
 ```text
 149: fact {
@@ -165,9 +170,8 @@ the rewritten body, temporaries and all:
 ```
 
 By the time LLVM sees the function there is no recursion left to
-optimise — `--emit=llvm` shows a single block loop whose induction
-values are plain φ nodes (named `tre.n` / `tre.acc`), a compare, and a
-back-edge:
+optimise: the body is a single loop whose induction values are plain φ
+nodes, a compare, and a back-edge (illustrative):
 
 ```llvm
 while.header:
@@ -195,8 +199,9 @@ recursion (O(depth) frames)      loop rewrite (O(1) frame)
 ```
 
 The rewrite fires only when it is provably equivalent : the function takes
-no implicit receiver, every parameter is a by-value scalar or one the
-callee does not retain, the body returns on every path, and the rewritten
+no implicit receiver, every parameter can be shadowed by a plain copy on
+each turn (an `own` parameter is refused, because overwriting its shadow
+would leak it), the body returns on every path, and the rewritten
 `return fact(…)` sits at the function's top level or inside plain
 `if` branches — never inside an inner loop (the inserted back-jump
 would target the wrong loop) or inside `try` / `synchronized` /
@@ -210,10 +215,10 @@ recursion, which the rewrite never touches.
 A dedicated analysis collects every `return f(args)` whose
 arguments are all by-value scalars (no pointer-shaped arguments
 that could alias into the caller's frame). At every such call
-site the compiler stamps the LLVM `tail` qualifier on the
-emitted `call` instruction. The matching `return` is rewritten so
-the call result flows directly into the function's return slot
-without an intermediate `alloca`.
+site the compiler stamps the LLVM `tail` qualifier on the emitted
+`call` instruction. The analysis recognises only the `return f(args)`
+statement form: a call that is a block's final expression, without a
+`return`, is not tagged.
 
 By-value-scalar means the numeric scalars (`i8` / `i16` / `i32` /
 `i64` / `u8` / `u16` / `u32` / `u64` / `f32` / `f64`), plus `bool`,
@@ -266,22 +271,16 @@ gate.
   itself or uses the arena falls to `Hint`, because folding is illegal or
   harmful there.
 
-## Limitations
+## Limits / Uncabled
 
-- **A veto outranks the size tiers.** A body the compiler splits out, or
-  one marked `@heat(cold)` or `@inline(never)`, is stamped `Never` whatever its
-  size.
-- **The self-recursion rewrite covers direct self-calls only.** A mutual
-  recursion, or a self-call whose tail position sits inside a loop, a
-  `try` or a `defer` with cleanup to run, keeps its recursion — it gets
-  the `tail` qualifier instead, which LLVM may or may not act on.
-- **`tail` is a permission, not a guarantee.** It is stamped only when
-  every argument is a by-value scalar; a pointer, a `Shared<T>` or a
-  class argument leaves the site unstamped, because a pointer into the
-  caller's frame would be clobbered when that frame is reused.
-- **`musttail` is never stamped.** It requires matching ABIs and stack
-  discipline the front end does not verify, so an incorrect one would be
-  a verification failure that aborts the build.
+| Feature | State | Detail / workaround |
+|---|---|---|
+| Size tiers under a veto | By design | A body the compiler splits out, or one marked `@heat(cold)` or `@inline(never)`, is stamped `Never` whatever its size. |
+| Self-tail-recursion rewrite for mutual recursion | Not built | Only direct self-calls become loops. A mutual recursion keeps its calls and gets the `tail` qualifier, which LLVM may or may not act on. |
+| Self-tail call inside a loop, `try`, or `defer` | Not rewritten | Turning the `return` into a `continue` would skip the loop's or the block's cleanup. Restructure so the recursive call sits in a plain `if` branch. |
+| `tail` on a non-scalar argument | Not stamped | A pointer, a `Shared<T>` or a class argument could point into the caller's frame once it is reused. Pass scalars, or accept the ordinary call. |
+| `tail` on a final-expression call | Not stamped | Only the `return f(args)` form is recognised. |
+| `musttail` | Never stamped | It needs matching ABIs and stack discipline the front end does not verify; an incorrect one would abort the build. |
 
 ## See also
 

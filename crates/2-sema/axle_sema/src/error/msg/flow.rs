@@ -240,6 +240,14 @@ impl SemanticError {
     );
 
     def_error!(
+        struct_pattern_scrutinee_is_a_value(actual_ty: &str) = E0776,
+        "a struct pattern cannot destructure `{actual_ty}` — a value-type \
+         `struct` scrutinee has no pointer for the pattern to read through",
+        hint = "Read the fields directly (`v.x`), or match on the `struct`'s \
+                fields with an `if` chain."
+    );
+
+    def_error!(
         or_pattern_binding() = E0001,
         "an or-pattern branch cannot bind a value — a binding here \
          (including one nested in a variant or struct sub-pattern, e.g. \
@@ -342,6 +350,15 @@ impl SemanticError {
         hint = "Assign `self.{field} = …` on every branch before the \
                 constructor returns (or declare the field `T | null` if it is \
                 genuinely optional)."
+    );
+
+    def_error!(
+        ctor_missing_super_call(class: &str, base: &str) = E0777,
+        "`{class}` may complete construction without ever calling a `{base}` \
+         constructor — the object is allocated zeroed, so the inherited half of \
+         it keeps those zero bytes and every inherited field reads as 0 / null",
+        hint = "Call `super(…)` on every path that completes the constructor, \
+                matching a `{base}` constructor by its arguments."
     );
 
     def_error!(

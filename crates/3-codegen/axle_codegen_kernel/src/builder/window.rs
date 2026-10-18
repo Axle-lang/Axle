@@ -19,6 +19,11 @@ use super::{
     SplitLabels,
 };
 
+/// The refusal a width past 64 bits earns from a door that needs the window it
+/// has none of: the bounds no longer fit the `u64`-taking constant door, so the
+/// [`IntWindow`] constructors answer `None` and this is what the caller names.
+pub(super) const WIDTH_HAS_NO_WINDOW: &str = "no window for a width past 64 bits";
+
 /// The inclusive range of values an integer type holds, at a width wide
 /// enough for every one of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

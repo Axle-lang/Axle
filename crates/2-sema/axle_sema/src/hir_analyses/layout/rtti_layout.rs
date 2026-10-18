@@ -49,6 +49,7 @@ fn tagless_classes(program: &HirProgram) -> HashSet<TypeId> {
         return HashSet::new();
     }
     let needs = collect_polymorphic(program);
+    let boundary = stdlib_boundary_classes(program);
     program
         .types
         .iter()
@@ -58,10 +59,100 @@ fn tagless_classes(program: &HirProgram) -> HashSet<TypeId> {
             // from the baked field offsets across the crate boundary.
             let is_droppable = matches!(def, HirTypeDef::Class { .. })
                 && !program.class_is_throwable(*id)
-                && !program.stdlib_classes.contains(id);
+                && !layout_is_frozen(program, *id, def, &boundary);
             (is_droppable && !needs.contains(id)).then_some(*id)
         })
         .collect()
+}
+
+/// Whether `id`'s layout is shared with `stdlib.bc` and so must be reproduced
+/// with its header.
+///
+/// Every class synthesised from the metadata is, except a generic
+/// instantiation that stays inside this unit: its methods are carried bodies
+/// emitted into the user module, so the only code that addresses its fields is
+/// code this build lays out itself. It still counts as frozen when a value of
+/// it can reach `stdlib.bc` — see [`stdlib_boundary_classes`].
+fn layout_is_frozen(
+    program: &HirProgram,
+    id: TypeId,
+    def: &HirTypeDef,
+    boundary: &HashSet<TypeId>,
+) -> bool {
+    program.stdlib_classes.contains(&id)
+        && (boundary.contains(&id) || !is_unit_local_instance(program, def))
+}
+
+/// A generic instantiation whose every method is defined in this unit.
+///
+/// A method left `is_native` is a declaration resolved against `stdlib.bc`, so
+/// the instance would have a compiled counterpart there. Instances are the only
+/// classes with a `template_id`, and the instantiator clones carried bodies
+/// whose `link_symbol` is empty, which codegen defines under a unit-private
+/// name.
+fn is_unit_local_instance(program: &HirProgram, def: &HirTypeDef) -> bool {
+    let HirTypeDef::Class {
+        template_id: Some(_),
+        type_args,
+        methods,
+        ..
+    } = def
+    else {
+        return false;
+    };
+    !type_args.is_empty()
+        && methods
+            .iter()
+            .all(|fid| program.try_function(*fid).is_some_and(|f| !f.is_native))
+}
+
+/// The classes a value can carry across the `stdlib.bc` boundary, closed over
+/// field types and type arguments.
+///
+/// Seeds: every class named in the signature of a declaration resolved against
+/// `stdlib.bc` (`is_native`), and every class named by a field of a frozen
+/// stdlib class that is not itself a unit-local instance. A compiled stdlib
+/// function can only handle a type its own source names, and the stdlib source
+/// applies no generic template to arguments, so an instance minted from user
+/// code lands in no seed; the signature scan is what keeps that true if one
+/// ever appears. The closure follows what such a value can hand back: a field
+/// of an exposed class, or an element type of an exposed instance, is read by
+/// both units at the offsets of the same layout.
+fn stdlib_boundary_classes(program: &HirProgram) -> HashSet<TypeId> {
+    let mut reached: HashSet<TypeId> = HashSet::new();
+    for f in program.functions.iter().filter(|f| f.is_native) {
+        for p in &f.params {
+            p.ty.collect_class_ids(&mut reached);
+        }
+        f.return_type.collect_class_ids(&mut reached);
+    }
+    for id in &program.stdlib_classes {
+        let Some((_, def)) = program.types.get(id.0 as usize) else {
+            continue;
+        };
+        if !is_unit_local_instance(program, def) {
+            for field in def.declared_fields() {
+                field.ty.collect_class_ids(&mut reached);
+            }
+        }
+    }
+    let mut pending: Vec<TypeId> = reached.iter().copied().collect();
+    while let Some(id) = pending.pop() {
+        let Some((_, def)) = program.types.get(id.0 as usize) else {
+            continue;
+        };
+        let mut next: HashSet<TypeId> = HashSet::new();
+        for field in def.declared_fields() {
+            field.ty.collect_class_ids(&mut next);
+        }
+        if let HirTypeDef::Class { type_args, .. } = def {
+            for arg in type_args {
+                arg.collect_class_ids(&mut next);
+            }
+        }
+        pending.extend(next.into_iter().filter(|n| reached.insert(*n)));
+    }
+    reached
 }
 
 /// Carry the verdict onto each class definition.
@@ -233,6 +324,128 @@ mod tests {
         p.stdlib_classes.insert(s);
         run(&mut p);
         assert_eq!(rtti_of(&p, s), RttiLayout::Tagged);
+    }
+
+    /// A generic instantiation of a stdlib template, minted for this unit.
+    fn instance(template: TypeId, traits: Vec<TypeId>) -> HirTypeDef {
+        HirTypeDef::Class {
+            name: "Bag<i64>".into(),
+            base: None,
+            traits,
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: vec![HirType::I64],
+            template_id: Some(template),
+            span: Span::dummy(),
+            facts: Default::default(),
+        }
+    }
+
+    /// A program holding a stdlib template and one instance of it, both in
+    /// `stdlib_classes` as the instantiator registers them.
+    fn program_with_instance(traits: Vec<TypeId>) -> (HirProgram, TypeId) {
+        let mut p = HirProgram::new();
+        let template = p.push_type(class("Bag", None, Vec::new()));
+        p.stdlib_classes.insert(template);
+        let inst = p.push_type(instance(template, traits));
+        p.stdlib_classes.insert(inst);
+        (p, inst)
+    }
+
+    // An instance whose methods are all emitted in this unit and which no
+    // `stdlib.bc` declaration can hand back shares its layout with nobody, so
+    // its dead header goes. Its template keeps the header: the template is
+    // the layout the stdlib build froze.
+    #[test]
+    fn test_rtti_layout_unit_local_instance_becomes_tagless() {
+        let (mut p, inst) = program_with_instance(Vec::new());
+        run(&mut p);
+        assert_eq!(rtti_of(&p, inst), RttiLayout::Tagless);
+        assert_eq!(rtti_of(&p, TypeId::new(0)), RttiLayout::Tagged);
+    }
+
+    // The exemption lifts only the *forced* header: a trait the instance
+    // implements still makes its tag readable.
+    #[test]
+    fn test_rtti_layout_instance_with_trait_keeps_header() {
+        let mut p = HirProgram::new();
+        let tr = p.push_type(HirTypeDef::Trait {
+            name: "T".into(),
+            methods: Vec::new(),
+            extends: Vec::new(),
+            span: Span::dummy(),
+        });
+        let template = p.push_type(class("Bag", None, vec![tr]));
+        p.stdlib_classes.insert(template);
+        let inst = p.push_type(instance(template, vec![tr]));
+        p.stdlib_classes.insert(inst);
+        run(&mut p);
+        assert_eq!(rtti_of(&p, inst), RttiLayout::Tagged);
+    }
+
+    // A declaration resolved against `stdlib.bc` that returns the instance
+    // means the compiled side builds objects of that layout: keep the header.
+    #[test]
+    fn test_rtti_layout_instance_returned_by_native_fn_keeps_header() {
+        let (mut p, inst) = program_with_instance(Vec::new());
+        p.push_function(HirFunction {
+            kind: HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "makeBag".into(),
+            is_native: true,
+            return_type: HirType::HeapOwned(Box::new(HirType::User(inst))),
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        run(&mut p);
+        assert_eq!(rtti_of(&p, inst), RttiLayout::Tagged);
+    }
+
+    // The closure follows type arguments: an instance stored as the element
+    // of an exposed instance is read by both units.
+    #[test]
+    fn test_rtti_layout_instance_nested_in_exposed_instance_keeps_header() {
+        let (mut p, inner) = program_with_instance(Vec::new());
+        let template = TypeId::new(0);
+        let mut outer_def = instance(template, Vec::new());
+        if let HirTypeDef::Class { type_args, .. } = &mut outer_def {
+            *type_args = vec![HirType::HeapOwned(Box::new(HirType::User(inner)))];
+        }
+        let outer = p.push_type(outer_def);
+        p.stdlib_classes.insert(outer);
+        p.push_function(HirFunction {
+            kind: HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "makeBags".into(),
+            is_native: true,
+            return_type: HirType::HeapOwned(Box::new(HirType::User(outer))),
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        run(&mut p);
+        assert_eq!(rtti_of(&p, outer), RttiLayout::Tagged);
+        assert_eq!(rtti_of(&p, inner), RttiLayout::Tagged);
+    }
+
+    // A method left as a `stdlib.bc` declaration means a compiled twin of the
+    // instance exists there: keep the header.
+    #[test]
+    fn test_rtti_layout_instance_with_native_method_keeps_header() {
+        let (mut p, inst) = program_with_instance(Vec::new());
+        let fid = p.push_function(HirFunction {
+            kind: HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "Bag.size".into(),
+            is_native: true,
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        if let Some(HirTypeDef::Class { methods, .. }) = p.types_def_mut(inst) {
+            methods.push(fid);
+        }
+        run(&mut p);
+        assert_eq!(rtti_of(&p, inst), RttiLayout::Tagged);
     }
 
     // The stdlib self-build must keep every header so its `stdlib.bc`

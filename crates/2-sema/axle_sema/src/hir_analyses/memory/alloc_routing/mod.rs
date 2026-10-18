@@ -18,7 +18,8 @@ mod tests;
 use std::collections::HashSet;
 
 pub(crate) use strategy::{
-    array_repeat_freed_when_uninit, classify_array_buffer_init, ArrayBufferDrop,
+    array_repeat_freed_when_uninit, classify_array_buffer_init, classify_constant_libc_buffer,
+    ArrayBufferDrop,
 };
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};

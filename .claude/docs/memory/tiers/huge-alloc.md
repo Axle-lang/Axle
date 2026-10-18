@@ -1,6 +1,15 @@
 # `__axle_runtime_huge_alloc` — Linux Transparent Huge Pages
 
-For heap allocations whose static size is ≥ 2 MiB, codegen swaps `malloc` for `__axle_runtime_huge_alloc` (defined in `axle_runtime/src/mem/heap/memory.rs`).
+**What.** A large-array allocator that maps memory with `mmap` and asks the kernel
+for huge pages on it. Codegen uses it in place of `malloc` for array buffers whose
+constant size is at least 2 MiB. It is defined in `axle_runtime/src/mem/heap/memory.rs`.
+
+**Why.** A huge page cuts the number of TLB misses across a large buffer. The
+kernel only promotes a region that starts on a 2 MiB boundary, and `malloc` does
+not give one, so the allocator has to be custom.
+
+**How.** Size and tier are stamped by sema. Codegen emits one call per allocation,
+and the release asks a registry which allocator served the block.
 
 ## Why a custom allocator
 
@@ -10,17 +19,28 @@ For heap allocations whose static size is ≥ 2 MiB, codegen swaps `malloc` for 
 
 ## Runtime path
 
-### Linux ≥ 2 MiB
+### Linux, at or above the threshold
+
 ```
 1. mmap(MAP_ANONYMOUS, MAP_PRIVATE)    → page-aligned region
-2. madvise(ptr, size, MADV_HUGEPAGE)   → kernel backs it with 2 MiB pages
-                                          on first touch (eager THP)
+2. hint chain on the 2 MiB-aligned span:
+     madvise(MADV_HUGEPAGE)            → huge pages requested
+     madvise(MADV_POPULATE_WRITE)      → pages faulted in eagerly
+     manual prefault                   → fallback if the advice is refused
 ```
 
-Not the lazy `khugepaged` path — this is eager THP, so pages are 2 MiB-allocated from the first access.
+Each step is best-effort: a refusal degrades to the next one, never to a
+failure of the allocation. The prefault keeps the first touch from paying a
+4 KiB fault per page.
 
-### Linux < 2 MiB or non-Linux
-Falls through to `libc::malloc` / `calloc`. Below 2 MiB an `mmap` allocation rounds up to a 4 KiB page — pure waste.
+When the kernel returns a base that is not 2 MiB aligned, the runtime reissues
+the mapping with 2 MiB of slack and trims the front and back. The trim costs
+transient address space only.
+
+### Linux below the threshold, or non-Linux
+
+Falls through to `libc::malloc` / `calloc`. Below 2 MiB an `mmap` allocation
+rounds up to a 4 KiB page, which is pure waste.
 
 ## When the huge allocator is used
 
@@ -46,17 +66,23 @@ stay on `malloc` / `calloc`.
 
 The deallocator is chosen statically: *sema decides, codegen transcribes*.
 
-**Sema phase (phase 5)**: `hir_analyses::alloc_routing` stamps each scope-exit `HirStmtKind::DropArray`:
-- `free_size: Some(byte_size)` for `HugeAlloc` / `HugeCalloc` strategies
+The scope-exit `HirStmtKind::DropArray` carries a `free_size` that the free side reads:
+- `free_size: Some(byte_size)` for a huge-tier buffer (the `is_huge_tier_alloc` test in `axle_hir_facts::ownership::reclaim`)
 - `free_size: None` for libc tier
+
+Drop insertion writes the field: `hir_passes::memory::drop_insertion` copies
+the plan's `huge_size` into `free_size` on the `DropArray` it emits, both in
+the scope-exit path and in the explicit-free path.
 
 **Codegen** (`alloc::free::lower_drop_array`):
 - `Some(n)` → emit `__axle_runtime_huge_free(base, n)` (self-routes `munmap` vs `free`)
 - `None` → emit `libc::free(base)`
 
-Deallocator mismatches (freeing mmap with `libc::free`) are impossible by construction. The huge tier only triggers on constant counts, so `byte_size` is always a compile-time constant.
+For a constant-count array the stamp picks the deallocator, and the byte size
+is always a compile-time constant. The stamp cannot carry every case, though,
+and the next section covers the ones it misses.
 
-### The mismatch in the other direction — `is_mmap_block`
+### The mismatch in the other direction — the mapping registry
 
 The size the caller hands back is not evidence of which allocator served the
 request. A huge *size* reaches `__axle_runtime_huge_free` holding a libc pointer
@@ -65,27 +91,49 @@ carry, is released at whatever total its header records; and an `mmap` that
 failed under memory pressure fell back to `libc::malloc` inside the alloc path
 itself. `munmap`ping such a block hands the kernel a length it never mapped.
 
-So the release side reads the **pointer**, not the size. `is_mmap_block(addr,
-size)` (`axle_runtime::memory`) is the single discriminator: a block is a
-mapping only when its size clears `HUGE_PAGE_MIN_BYTES` *and* its base is
-`HUGE_PAGE_MIN_BYTES`-aligned. Only `mmap_aligned` produces such a base — every
-libc pointer sits past the allocator's chunk header, a few bytes off a page
-boundary. Which way it errs: requiring both terms means the surviving mistake
-would be `libc::free`ing an `mmap` base found under the threshold, and the alloc
-path takes the `mmap` branch only at or above that same threshold, so no such
-block exists.
+The family is not a property of the pointer either: libc can serve a 2 MiB-sized
+block on a 2 MiB-aligned base, which no alignment test separates from a mapping.
+So the allocator records what it mapped — `axle_runtime::mmap_registry`, one
+entry per live block, base → mapped length — and the release asks it. A recorded
+base is `munmap`ped with the length it was mapped with; anything else is
+`libc::free`d. The record is what keeps a second release from `munmap`ping a
+region the kernel already unmapped.
+
+## Growing a buffer that may be a mapping
+
+The `realloc_idiom` rewrite deletes the explicit copy and free of a hand-grown
+buffer, so the allocation it leaves behind has to carry the old contents. A bare
+`libc::realloc` cannot do it: the buffer may be a mapping of this tier, whose
+base libc never issued, and `realloc` on it aborts (`realloc(): invalid
+pointer`) or corrupts the allocator's bookkeeping. Which tier a buffer holds at
+run time is not a stamp — a `T[]` slot may hold a libc buffer or a mapping
+depending on the size of the value last stored.
+
+So the grow is one runtime call, `__axle_runtime_buffer_realloc(base, new_size)`
+(`mem::malloc_array::emit_buffer_realloc`): `libc::realloc` when the base is
+libc's, allocate-copy-release through the registry when it is a mapping. A null
+base is a first growth and allocates.
 
 ## ABI symbols
 
 | Symbol | Runtime impl | `axle_common::abi::symbol` const |
 |---|---|---|
-| `__axle_runtime_huge_alloc` | `axle_runtime::memory` | `HUGE_ALLOC` |
-| `__axle_runtime_huge_calloc` | `axle_runtime::memory` | `HUGE_CALLOC` |
-| `__axle_runtime_huge_free` | `axle_runtime::memory` | `HUGE_FREE` |
+| `__axle_runtime_huge_alloc` | `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` | `HUGE_ALLOC` |
+| `__axle_runtime_huge_calloc` | `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` | `HUGE_CALLOC` |
+| `__axle_runtime_huge_free` | `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` | `HUGE_FREE` |
+| `__axle_runtime_buffer_realloc` | `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` | `BUFFER_REALLOC` |
 
-All three symbols are declared in `axle_common::abi::symbol::*` (the role name `fn_name::HUGE_FREE` resolves to the symbol via `abi_resolver`). See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
+All four symbols are declared in `axle_common::abi::symbol::*` (the role name `fn_name::HUGE_FREE` resolves to the symbol via `abi_resolver`). See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
 
 ## See also
 
 - [`heap.md`](heap.md) — general heap path
 - [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — `lower_alloc` / `AllocKind` dispatch
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Huge tier below 2 MiB | Not used. A sub-threshold buffer is served by libc, since a mapping rounds up to a page. | `HUGE_PAGE_MIN_BYTES` in `axle_common::limits`. |
+| Huge tier on Windows and macOS | Not used. Those targets fall through to libc. | A platform branch in the runtime allocator, once the large-page privilege is available. |
+| Huge tier for non-constant counts | Not used. A dynamic count routes to libc, so the release side must find the block in the mapping registry. | A runtime size check at allocation, with the registry already in place. |

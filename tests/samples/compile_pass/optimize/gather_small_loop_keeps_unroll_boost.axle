@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 32
+// A small histogram loop: the count slot is picked by a value read from the
+// sequence, so the index is scattered with respect to the induction variable
+// and the body is a few nodes long. `hir_analyses::loop_unroll` stamps the
+// raised unroll factor on it, which is the shape that factor exists for.
+// `gather_unroll_boost_ir.rs` reads the directive off the emitted module; this
+// half proves the loop still counts correctly.
+//
+// seq[i] = (i * 7) & 3 cycles 0, 3, 2, 1 over 64 elements, so every bucket
+// receives 16 and `counts[0] + counts[3]` is 32.
+
+fn main() : i32 {
+    let mut seq : i32[64] = i32[64];
+    for (i of 0..64) {
+        seq[i] = (i * 7) & 3;
+    }
+
+    let mut counts : i32[4] = i32[4];
+    for (idx of 0..64) {
+        counts[seq[idx]] = counts[seq[idx]] + 1;
+    }
+
+    return counts[0] + counts[3];
+}

@@ -1,3 +1,11 @@
+//! Unit tests for [`StructuredBuilder`] — the frontier discipline and the wiring
+//! that turns a described [`Shape`] into nodes and edges.
+//!
+//! What is pinned here: the two properties a bounds analysis rides the built
+//! graph for — a **latch reaches the header from every node the body exits on**,
+//! and a **jump targets the innermost loop's header** — plus the determinism of
+//! the minted node numbering, which the analysis's own answer must not vary with.
+
 use super::*;
 use crate::dataflow::back_edge_targets;
 use crate::error::KernelError;
@@ -103,6 +111,103 @@ fn test_close_loop_wires_the_latch_so_the_header_is_a_widening_point() {
         "the latch edge closes the cycle"
     );
     assert!(g.widen_at()[header], "the header is a widening point");
+}
+
+#[test]
+fn test_the_latch_leaves_from_the_frontier_close_loop_is_handed() {
+    // A counted loop's step: the body falls through to an **update** node the
+    // caller wires after it, and the latch must leave from *that* node, not from
+    // the body's tail. Wiring the body instead gives the header a back edge that
+    // re-tests a counter the update never moved, so a bound the update
+    // re-establishes each round reads as broken on the retest — and a check is
+    // kept that should have elided.
+    let mut b = B::new();
+    let init = leaf(&mut b, &Frontier::entry(), "init");
+    let opening = b
+        .open_loop(&init, while_plan())
+        .expect("the init frontier is live");
+    let body = leaf(&mut b, &opening.body, "body");
+    let update = leaf(&mut b, &body, "update");
+    let after = b
+        .close_loop_with(opening.handle, &update)
+        .expect("the depth is unchanged");
+    b.record_exits(&after);
+    let g = b.finish();
+
+    let (init_id, header, body_id, update_id) = (0, 1, 5, 6);
+    assert_eq!(g.nodes()[update_id], "update");
+    assert_eq!(
+        g.preds()[update_id],
+        vec![body_id],
+        "the update runs exactly once per completed body"
+    );
+    assert!(
+        g.preds()[header].contains(&update_id),
+        "the latch leaves from the update, not the body tail"
+    );
+    assert!(
+        !g.preds()[header].contains(&body_id),
+        "the body must not reach the header directly — the update stands between"
+    );
+    assert!(
+        g.preds()[header].contains(&init_id),
+        "the init still enters the header"
+    );
+}
+
+#[test]
+fn test_the_latch_reaches_the_header_from_every_node_of_a_multi_node_tail() {
+    // A loop body ending in an `if` / `else`: the walker mints no join node, so
+    // the body exits as two nodes and the latch leaves from both. One dropped arm
+    // is a missing predecessor — hence a missing `meet`, and a **must**-analysis
+    // reads fewer merges as *more* proven.
+    let mut b = B::new();
+    let opening = b
+        .open_loop(&Frontier::entry(), while_plan())
+        .expect("the entry frontier is live");
+    let arms = b
+        .open_branch(&opening.body, "cond")
+        .expect("the body frontier is live");
+    let then_tail = leaf(&mut b, &arms.then_arm, "then");
+    let else_tail = leaf(&mut b, &arms.else_arm, "else");
+    let tail = Frontier::union(&[then_tail, else_tail]);
+    let after = b
+        .close_loop_with(opening.handle, &tail)
+        .expect("the depth is unchanged");
+    b.record_exits(&after);
+    let g = b.finish();
+
+    let (header, then_id, else_id) = (0, 5, 6);
+    assert_eq!(g.nodes()[then_id], "then");
+    assert_eq!(g.nodes()[else_id], "else");
+    assert!(g.preds()[header].contains(&then_id), "the then-arm latches");
+    assert!(g.preds()[header].contains(&else_id), "the else-arm latches");
+}
+
+#[test]
+fn test_driving_the_same_shape_twice_yields_an_identical_graph() {
+    // The node numbering and the predecessor order are the graph a downstream
+    // solver reads; two builds of one source must produce the same one, or an
+    // analysis's answer — and the elision it stamps — varies run to run. Pinned
+    // by rebuilding the same nested shape and comparing the whole graph.
+    let build = || {
+        let mut b = B::new();
+        let pre = leaf(&mut b, &Frontier::entry(), "pre");
+        let opening = b
+            .open_loop(&pre, while_plan())
+            .expect("the pre frontier is live");
+        let body = leaf(&mut b, &opening.body, "body");
+        let after = b
+            .close_loop_with(opening.handle, &body)
+            .expect("the depth is unchanged");
+        b.record_exits(&after);
+        b.finish()
+    };
+    let (first, second) = (build(), build());
+    assert_eq!(first.nodes(), second.nodes());
+    assert_eq!(first.preds(), second.preds());
+    assert_eq!(first.exits(), second.exits());
+    assert_eq!(first.widen_at(), second.widen_at());
 }
 
 #[test]

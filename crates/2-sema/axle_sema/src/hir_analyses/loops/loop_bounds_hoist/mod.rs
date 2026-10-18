@@ -29,25 +29,33 @@
 //!     bounds, the array's length, each place the index reads: no place the
 //!     region writes, none declared inside, no field reached through a shared
 //!     object ([`keys::field_base`]).
-//!   * **Nothing in the region can move an array** — no user call, release,
-//!     destructor, suspension or `synchronized` block ([`scan::BodyScan`]).
+//!   * **Nothing in the region can move an array** — no release, destructor,
+//!     suspension or `synchronized` block, and no user call that is not stable
+//!     ([`scan::BodyScan`]).
 //!
-//! A call is exempt only on a stamp: a pure builtin / SIMD call, or a callee
-//! whose purity is a read-shaped `MemoryEffect` **and** `no_free` — the array's
-//! length moves only through a write or a free. Anything else, `Unknown`
-//! included, keeps its guards ([`scan::BodyScan::call_can_move_an_array`]).
+//! A call is exempt only on a verdict: a pure builtin / SIMD call, or a callee
+//! in [`stable_callees::StableCallees`] — one that cannot free, reallocate or
+//! re-point an array, cannot store through a pointer, stores only scalars, lets
+//! no exception out and always returns or traps. The callee is the function
+//! the target names: a free function, or a method (class dispatch is static, so
+//! a `Method` target is one body). Anything else keeps its guards
+//! ([`scan::BodyScan::note_call`]). The slots a stable callee stores join the
+//! region's own writes, so a bound or an index reading one is no longer
+//! invariant.
 //!
 //! An unsynchronised concurrent mutation of a shared array is a data race with
 //! or without the guard. Like its siblings the pass only ever writes `Elided`.
 
 mod base;
 mod bound_invariance;
+mod callee_stores;
 mod exactness;
 mod groups;
 mod keys;
 mod nest;
 mod scan;
 mod sites;
+mod stable_callees;
 mod unconditional;
 mod verdict;
 mod writes;
@@ -57,7 +65,8 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::decision::Blocker;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt_mut, HirVisit, HirVisitMut};
 use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirType, LocalId, NodeIdAllocator,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirType, LocalId,
+    MethodId, NodeIdAllocator, TypeId,
 };
 
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
@@ -67,6 +76,7 @@ use bound_invariance::bound_is_invariant;
 use nest::{LoopRef, Nest, NestEnv};
 use scan::{scan_region, RegionFacts};
 use sites::SiteEnv;
+use stable_callees::StableCallees;
 use verdict::loop_declined;
 
 pub(crate) use groups::width_of;
@@ -89,10 +99,12 @@ pub(crate) use keys::nonneg_literal;
 /// codegen. So the stdlib collections DO get the elision — just on the instance,
 /// never the template.
 pub(crate) fn run(program: &mut HirProgram) {
-    let facts = ProgramFacts {
-        pure: write_free_callees(program),
+    let mut facts = ProgramFacts {
+        methods: program.method_functions().collect(),
         families: writes::ClassFamilies::of(program),
+        ..ProgramFacts::default()
     };
+    StableCallees::derive(program, &mut facts);
     // `groups::hoist` splices cloned bounds, bases and receivers into the
     // prechecks; it re-stamps them from this allocator to keep node ids unique
     // program-wide (I-SEMA-5).
@@ -123,23 +135,21 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// rewritten.
 #[derive(Default)]
 pub(in crate::hir_analyses) struct ProgramFacts {
-    /// See [`write_free_callees`].
-    pure: HashSet<FunctionId>,
+    /// The callees a loop may call without losing its precheck.
+    stable: StableCallees,
+    /// The function each `(class, method)` pair names. Dispatch on a class is
+    /// static (there is no vtable), so a `Method` target is one function.
+    methods: HashMap<(TypeId, MethodId), FunctionId>,
     /// The class each field store is recorded against ([`writes`]).
     families: writes::ClassFamilies,
 }
 
-/// The callees that neither write memory
-/// ([`MemoryEffect::writes_nothing`](axle_hir::analysis::MemoryEffect::writes_nothing))
-/// nor free: a call to one has no path to move a hoisted array. If the
-/// optional `nofree` pass did not run, fewer callees pass, never a wrong one.
-fn write_free_callees(program: &HirProgram) -> HashSet<FunctionId> {
-    program
-        .purity
-        .iter()
-        .filter(|(_, info)| info.no_free && info.memory_effect.writes_nothing())
-        .map(|(id, _)| *id)
-        .collect()
+impl ProgramFacts {
+    /// The one function a call target names, or `None` for a target that
+    /// dispatches at run time or names no body.
+    fn callee_of(&self, target: &HirCallTarget) -> Option<FunctionId> {
+        target.named_function(|class, method| self.methods.get(&(class, method)).copied())
+    }
 }
 
 /// Walks each body; at every counted loop attempts the hoist, then descends so
@@ -231,35 +241,5 @@ impl HirVisit for Reads<'_> {
             self.found = true;
         }
         walk_hir_expr(self, expr);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use axle_hir::analysis::{MemoryEffect, PurityInfo};
-
-    use super::*;
-
-    /// A read-only effect is not evidence the body cannot free.
-    #[test]
-    fn test_write_free_callees_excludes_a_read_only_callee_not_proven_free() {
-        let mut program = HirProgram::new();
-        let unproven_free = PurityInfo {
-            memory_effect: MemoryEffect::ReadOnly,
-            no_free: false,
-            no_sync: false,
-        };
-        program.purity.insert(FunctionId::new(7), unproven_free);
-        let proven_free = PurityInfo {
-            memory_effect: MemoryEffect::ArgMemRead,
-            no_free: true,
-            no_sync: false,
-        };
-        program.purity.insert(FunctionId::new(9), proven_free);
-
-        let pure = write_free_callees(&program);
-
-        assert!(!pure.contains(&FunctionId::new(7)));
-        assert!(pure.contains(&FunctionId::new(9)));
     }
 }

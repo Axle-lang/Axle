@@ -141,6 +141,17 @@ pub(super) fn has_runtime_kernel(shape: VectorShape) -> bool {
         .any(|(tag, lanes)| shape.elem.name() == *tag && shape.lanes == *lanes)
 }
 
+/// Whether a fused multiply-add on `shape` goes through the runtime-dispatched
+/// kernel rather than inline.
+///
+/// Only when the shape has a kernel **and** the compiled target lacks FMA: with
+/// FMA in the target, `llvm.fma` is one instruction per vector and the kernel
+/// would add a spill of three operands, an indirect call and a reload for the
+/// same answer. Both are single-rounding, so the choice never changes a result.
+pub(super) fn fma_needs_runtime_kernel(cg: &ProgramCodegen<'_, '_>, shape: VectorShape) -> bool {
+    has_runtime_kernel(shape) && !cg.opts.simd.has_fma
+}
+
 /// Declare the `llvm.*` intrinsic `intrinsic` at the signature its arguments
 /// and `answers` imply, and call it.
 ///

@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// A `try` that catches everything the callee declares leaves nothing for the
+// caller to answer for: the call into `swallows` carries no exception poll.
+// exit 1 / 2 if the caught value did not come back.
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+
+fn risky(n : i32) : i32 ! Boom {
+    if (n < 0) {
+        throw Boom("negative");
+    }
+    return n;
+}
+
+fn swallows(n : i32) : i32 {
+    try {
+        return risky(n);
+    } catch e : Boom {
+        return -1;
+    }
+}
+
+fn caller(n : i32) : i32 {
+    return swallows(n) + 1;
+}
+
+fn main() : i32 {
+    if (caller(1) != 2) {
+        return 1;
+    }
+    if (caller(-1) != 0) {
+        return 2;
+    }
+    return 0;
+}

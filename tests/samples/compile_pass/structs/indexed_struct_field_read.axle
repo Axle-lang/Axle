@@ -1,0 +1,78 @@
+// EXPECTED_EXIT: 0
+// Reading a field of an indexed struct element, `arr[i].f`, addresses the
+// field where it sits in the array.
+//
+// The element is a place, not a value: lowering it as a value loads the whole
+// aggregate, spills the copy and reads one member out of the copy. The read is
+// the same either way, so only a *distinct* value per slot and per field tells
+// a wrong stride, a wrong field offset or a stale copy from a right answer.
+//
+// exit codes: 1-3 static array · 4-6 dynamic array · 7-9 nested field ·
+// 10-12 index with a side effect · 13 read after a write
+
+struct Inner {
+    pub a : i32;
+    pub b : i32;
+}
+
+struct Entry {
+    pub k     : i32;
+    pub v     : i32;
+    pub inner : Inner;
+}
+
+class Counter {
+    pub(file) n : i32;
+
+    constructor() {
+        self.n = 0;
+    }
+    pub fn next(mut self) : i32 {
+        let cur : i32 = self.n;
+        self.n = self.n + 1;
+        return cur;
+    }
+}
+
+fn entry(i : i32) : Entry {
+    return Entry { k: i + 1, v: (i + 1) * 10, inner: Inner { a: (i + 1) * 100, b: (i + 1) * 1000 } };
+}
+
+fn main() : i32 {
+    let mut fixed : Entry[3] = [entry(0), entry(1), entry(2)];
+    for (i of 0..3) {
+        if (fixed[i].k != i + 1) { return 1; }
+        if (fixed[i].v != (i + 1) * 10) { return 2; }
+    }
+    if (fixed[2].k + fixed[0].v != 13) { return 3; }
+
+    let mut heap : Entry[] = malloc<Entry>(4);
+    for (i of 0..4) {
+        heap[i] = entry(i);
+    }
+    for (i of 0..4) {
+        if (heap[i].k != i + 1) { return 4; }
+        if (heap[i].v != (i + 1) * 10) { return 5; }
+    }
+    if (heap[3].k != 4) { return 6; }
+
+    // A field of a field of an element: both steps stay inside the array.
+    for (i of 0..4) {
+        if (heap[i].inner.a != (i + 1) * 100) { return 7; }
+        if (heap[i].inner.b != (i + 1) * 1000) { return 8; }
+    }
+    if (fixed[1].inner.b != 2000) { return 9; }
+
+    // The index runs once per read: a second evaluation would skip a slot.
+    let mut c : Counter = new Counter();
+    if (heap[c.next()].k != 1) { return 10; }
+    if (heap[c.next()].k != 2) { return 11; }
+    if (c.n != 2) { return 12; }
+
+    // A write to the element is seen by the next read of its field.
+    heap[2].v = 77;
+    if (heap[2].v != 77) { return 13; }
+
+    free(heap);
+    return 0;
+}

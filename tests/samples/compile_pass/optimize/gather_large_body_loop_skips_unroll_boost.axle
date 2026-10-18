@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// A gather loop whose body is many statements long: the scattered reads are
+// there, but the index-then-load chain is a small share of what an unroll
+// factor would copy, so `hir_analyses::loop_unroll` leaves the loop on the
+// back end's own default instead of stamping the raised factor.
+// `gather_unroll_boost_ir.rs` reads the directive off the emitted module; this
+// half proves the loop still runs.
+//
+// Table values are 0..=255, so none equals -1 and `hits` stays 0.
+
+fn main() : i32 {
+    let mut table : i32[256] = i32[256];
+    for (i of 0..256) {
+        table[i] = (i * 5) & 255;
+    }
+
+    let mut hits : i32 = 0;
+    for (idx of 0..64) {
+        let k : i32 = table[idx];
+        if (table[(k + 1) & 255] == -1) { hits = hits + 1; }
+        if (table[(k + 2) & 255] == -1) { hits = hits + 1; }
+        if (table[(k + 3) & 255] == -1) { hits = hits + 1; }
+        if (table[(k + 4) & 255] == -1) { hits = hits + 1; }
+        if (table[(k + 5) & 255] == -1) { hits = hits + 1; }
+        if (table[(k + 6) & 255] == -1) { hits = hits + 1; }
+        if (table[(k + 7) & 255] == -1) { hits = hits + 1; }
+        if (table[(k + 8) & 255] == -1) { hits = hits + 1; }
+        if (table[(k + 9) & 255] == -1) { hits = hits + 1; }
+        if (table[(k + 10) & 255] == -1) { hits = hits + 1; }
+        if (table[(k + 11) & 255] == -1) { hits = hits + 1; }
+        if (table[(k + 12) & 255] == -1) { hits = hits + 1; }
+        if (table[(k + 13) & 255] == -1) { hits = hits + 1; }
+        if (table[(k + 14) & 255] == -1) { hits = hits + 1; }
+        if (table[(k + 15) & 255] == -1) { hits = hits + 1; }
+        if (table[(k + 16) & 255] == -1) { hits = hits + 1; }
+    }
+
+    return hits;
+}

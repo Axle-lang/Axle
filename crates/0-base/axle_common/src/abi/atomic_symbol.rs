@@ -41,6 +41,27 @@ pub const BOOLEAN_GET: &str = "__axle_stdlib_concurrent_AtomicBoolean_get";
 pub const BOOLEAN_SET: &str = "__axle_stdlib_concurrent_AtomicBoolean_set";
 /// `AtomicBoolean.compareAndSet`.
 pub const BOOLEAN_COMPARE_AND_SET: &str = "__axle_stdlib_concurrent_AtomicBoolean_compareAndSet";
+/// `AtomicI32.getAcquire`.
+pub const I32_GET_ACQUIRE: &str = "__axle_stdlib_concurrent_AtomicI32_getAcquire";
+/// `AtomicI32.setRelease`.
+pub const I32_SET_RELEASE: &str = "__axle_stdlib_concurrent_AtomicI32_setRelease";
+/// `AtomicI32.compareAndSetAcqRel`.
+pub const I32_COMPARE_AND_SET_ACQ_REL: &str =
+    "__axle_stdlib_concurrent_AtomicI32_compareAndSetAcqRel";
+/// `AtomicI64.getAcquire`.
+pub const I64_GET_ACQUIRE: &str = "__axle_stdlib_concurrent_AtomicI64_getAcquire";
+/// `AtomicI64.setRelease`.
+pub const I64_SET_RELEASE: &str = "__axle_stdlib_concurrent_AtomicI64_setRelease";
+/// `AtomicI64.compareAndSetAcqRel`.
+pub const I64_COMPARE_AND_SET_ACQ_REL: &str =
+    "__axle_stdlib_concurrent_AtomicI64_compareAndSetAcqRel";
+/// `AtomicBoolean.getAcquire`.
+pub const BOOLEAN_GET_ACQUIRE: &str = "__axle_stdlib_concurrent_AtomicBoolean_getAcquire";
+/// `AtomicBoolean.setRelease`.
+pub const BOOLEAN_SET_RELEASE: &str = "__axle_stdlib_concurrent_AtomicBoolean_setRelease";
+/// `AtomicBoolean.compareAndSetAcqRel`.
+pub const BOOLEAN_COMPARE_AND_SET_ACQ_REL: &str =
+    "__axle_stdlib_concurrent_AtomicBoolean_compareAndSetAcqRel";
 
 #[cfg(test)]
 mod tests {
@@ -53,7 +74,28 @@ mod tests {
     /// call against a homonym the stamp no longer recognises.
     #[test]
     fn test_every_atomic_symbol_equals_the_mangled_class_method() {
-        let table: [(&str, &str, &str); 17] = [
+        let table: [(&str, &str, &str); 26] = [
+            (I32_GET_ACQUIRE, "AtomicI32", "getAcquire"),
+            (I32_SET_RELEASE, "AtomicI32", "setRelease"),
+            (
+                I32_COMPARE_AND_SET_ACQ_REL,
+                "AtomicI32",
+                "compareAndSetAcqRel",
+            ),
+            (I64_GET_ACQUIRE, "AtomicI64", "getAcquire"),
+            (I64_SET_RELEASE, "AtomicI64", "setRelease"),
+            (
+                I64_COMPARE_AND_SET_ACQ_REL,
+                "AtomicI64",
+                "compareAndSetAcqRel",
+            ),
+            (BOOLEAN_GET_ACQUIRE, "AtomicBoolean", "getAcquire"),
+            (BOOLEAN_SET_RELEASE, "AtomicBoolean", "setRelease"),
+            (
+                BOOLEAN_COMPARE_AND_SET_ACQ_REL,
+                "AtomicBoolean",
+                "compareAndSetAcqRel",
+            ),
             (I32_GET, "AtomicI32", "get"),
             (I32_SET, "AtomicI32", "set"),
             (I32_INCREMENT_AND_GET, "AtomicI32", "incrementAndGet"),

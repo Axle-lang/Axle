@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// The control for `loop_hoist_callee_stores.axle`: the method re-points the
+// array the loop indexes, so a precheck taken before the loop would speak for
+// the old buffer. The loop keeps its per-iteration guards. The hoist is
+// refused on what the callee does, not on the call's spelling, and the result
+// is checked: a hoist that kept the precheck would trap at the loop entry on
+// the two-element array the loop starts with, and exit non-zero.
+class Buf {
+    pub(file) data : i32[];
+
+    constructor(d : i32[]) {
+        self.data = d;
+    }
+
+    pub fn grow(mut self) : i32 {
+        self.data = [1, 2, 3, 4];
+        return 0;
+    }
+}
+
+fn walk(b : Buf, n : i32) : i32 {
+    let mut t : i32 = 0;
+    for (i of 0..n) {
+        t = t + b.data[i];
+        b.grow();
+    }
+    return t;
+}
+
+fn main() : i32 {
+    let init : i32[] = [10, 20];
+    let b = new Buf(init);
+    if (walk(b, 4) != 19) { return 1; }
+    return 0;
+}

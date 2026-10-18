@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0006
+// `new C(1, 2, 3)` reaches no constructor: `C` declares arities 1 and 2, and no
+// candidate takes three arguments. The wrong-argument-count diagnostic holds.
+
+class C {
+    pub v : i32;
+
+    constructor(a : i32) {
+        self.v = a;
+    }
+
+    constructor(a : i32, b : i32) {
+        self.v = a + b;
+    }
+}
+
+fn main() : i32 {
+    let c : C = new C(1, 2, 3);
+    return c.v;
+}

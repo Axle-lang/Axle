@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// `super(x)` and `super(x, y)` resolve against the base's constructor set the
+// same way `new` does: the base declares two, and each `super` call reaches the
+// one its argument list selects.
+
+class Base {
+    pub v : i32;
+
+    constructor(a : i32) {
+        self.v = a;
+    }
+
+    constructor(a : i32, b : i32) {
+        self.v = a + b;
+    }
+}
+
+class Derived : Base {
+    constructor() {
+        super(9);
+    }
+
+    constructor(p : i32, q : i32) {
+        super(p, q);
+    }
+}
+
+fn main() : i32 {
+    let d1 : Derived = new Derived();
+    let d2 : Derived = new Derived(3, 4);
+    if (d1.v != 9) {
+        return 1;
+    }
+    if (d2.v != 7) {
+        return 2;
+    }
+    return 0;
+}

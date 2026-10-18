@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// A `+` chain whose operands are all compile-time constants (string literals,
+// decimal integer literals, `bool` literals) is one string literal: no
+// concatenation is emitted and nothing is allocated or freed at run time.
+fn main() : i32 {
+    let path : string = "a/" + 3 + ".wav";
+    if (!path.equals("a/3.wav")) { return 1; }
+
+    let wide : string = "n=" + 9000000000 + ";" + true + ";" + false;
+    if (!wide.equals("n=9000000000;true;false")) { return 2; }
+
+    let tpl : string = `id-${42}-end`;
+    if (!tpl.equals("id-42-end")) { return 3; }
+    return 0;
+}

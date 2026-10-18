@@ -11,7 +11,7 @@ This page is the index. Each area below is its own page under
 
 - **Strict static typing.** Signatures and fields are explicitly typed. A `let` may omit its type when the initialiser settles it (`let n = 5;`), and states it when the reader would have to work it out.
 - **Manual memory with help.** Two ownership prefixes (`own`, `mut`, default = borrow) on params, plus the `Shared<T>` type for refcounted pointers + automatic escape analysis. No GC.
-- **Hybrid error model.** Error sets in the return type (`: R ! E1, E2`) with `?` propagation and inline `catch`.
+- **Hybrid error model.** Error sets in the return type (`: R ! E1, E2`) with implicit propagation and inline `catch`.
   Every thrown / propagated exception — checked *or* unchecked — must be declared in the enclosing `!` set or caught (E0005); there is no unchecked exemption.
   `Option` is `T | null` and `Result` is `T ! E` — surface spellings over the existing exception machinery, not first-class value types (no `Result<T, E>` / `Option<T>` types are synthesised by sema).
 
@@ -36,7 +36,7 @@ This page is the index. Each area below is its own page under
 | [`language/traits-and-generics.md`](language/traits-and-generics.md) | `trait` contracts, `<T: Bound>`, `when` blocks, `dyn`, `match type`, `@derive(...)` |
 | [`language/enums-and-matching.md`](language/enums-and-matching.md) | Payload-bearing enums as inline tagged unions; `match` forms, guards, exhaustiveness |
 | [`language/expressions-and-control-flow.md`](language/expressions-and-control-flow.md) | Operator table and precedence, short-circuit rules, `if` / `while` / `for` / `defer` / `synchronized` |
-| [`language/exceptions.md`](language/exceptions.md) | `!` error sets, `?` propagation, `throw` / `catch` / `finally`, the exception hierarchy |
+| [`language/exceptions.md`](language/exceptions.md) | `!` error sets, implicit propagation, `throw` / `catch` / `finally`, the exception hierarchy |
 | [`language/concurrency-and-closures.md`](language/concurrency-and-closures.md) | `spawn` → `Future<T>`, `async fn` → `Future<T>`, `await`, the `async fn` gates; `Thread`; lambda syntax and capture rules |
 | [`language/resources-and-annotations.md`](language/resources-and-annotations.md) | `Closeable` and the E0511 release contract; `@upsert` container-method hints |
 | [`language/modules-and-imports.md`](language/modules-and-imports.md) | `use` — symbol imports, module aliases, the checked stdlib path rule (E0756), `pub use` re-exports, what the prelude gives for free |
@@ -67,3 +67,14 @@ This page is the index. Each area below is its own page under
 - [`errors/catalogue.md`](errors/catalogue.md) — the `E0xxx` catalogue
 - [`simd/`](simd/) + [`gpu/`](gpu/) — low-level features
 - [`runtime/lang.md`](runtime/lang.md) — the pre-loaded root types (`Object`, `Exception`, `Closeable`)
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `where` clause and the `where T: … { … }` method group | Parser rejects it (`ERR_WHERE_CLAUSES_UNIMPLEMENTED`). The `when` block is the shipped form. | Sema bounds beside the `<T: A + B>` check (E0601). |
+| `extension`, `open`, `wraps`, `extends`, `implements`, `interface`, `this` | Not keywords: they lex as plain identifiers. | Lexer keyword table, then the parser. |
+| Postfix `!` capture into a `Result`-like value | Rejected by the parser with a signposted message. No `Result<T, E>` or `Option<T>` type is synthesised. | Parser postfix expressions, then a carrier type in sema. |
+| `async (params) => body` lambda | Rejected with E0700. | Async lowering, which needs the closure capture of an `async` block. |
+
+`north-star.md` lists the same items with their status and the reason each is blocked.

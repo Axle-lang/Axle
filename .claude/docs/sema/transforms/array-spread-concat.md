@@ -72,9 +72,10 @@ reusing `ArrayElementCleanup::classify` and the per-slot `RefcountInc` emitter
 rather than a new path.
 
 The owned non-shared row is rejected because a copy would produce two owners
-of one object pointer — double `__dtor` and double `free`. `E0604` gates such
-elements out of generic collections for the same reason; the fix at the use
-site is to wrap them in `Shared<U>`.
+of one object pointer — double `__dtor` and double `free`. The fix at the use
+site is to wrap them in `Shared<U>`. A fresh rvalue spread over a `Shared`
+element is first lifted into a `let` temp, so the copy is balanced by that
+temp's own release; the details are in [ownership.md](array-spread-concat/ownership.md).
 
 ## The node
 
@@ -109,7 +110,7 @@ recovered through `ty.array_element()` exactly as for `HeapArrayInit`.
 
 | Field | Writer | Reader |
 |---|---|---|
-| `copy_inc` | `hir_builder` (at construction) | `aggregates::array::concat` |
+| `copy_inc` | `hir_builder` (at construction) | `aggregates::array_concat` |
 | `strategy` | `alloc_routing::strategy::decide_array_concat` | `mem::malloc_array_core` call site |
 | `atomicity` | `hir_analyses::thread_locality` (same fact as `RefcountInc`'s) | the per-slot inc |
 
@@ -130,8 +131,9 @@ unchanged — a concat result is a fresh buffer, so it is always a new origin.
 
 ## Codegen
 
-`aggregates::array::concat(cg, segments, strategy, copy_inc, array_ty)`,
-routed from the dispatcher. Every read is of a stamped field:
+`aggregates::array_concat(cg, segments, strategy, copy_inc, atomicity, array_ty)`
+(`aggregates/array/concat.rs`), routed from `expr/dispatcher.rs`. Every read is of
+a stamped field:
 
 1. Pre-evaluate operands once, left to right — each `One` to an SSA value,
    each `Spread` to its user pointer plus its length (a header load, or the
@@ -152,8 +154,9 @@ and the tier-agnostic free are the ones `malloc<T>(n)` already uses.
   as borrowed, and the copy severs any aliasing, so no `E0513` escape is
   introduced.
 - **Exceptions / async**: `ArrayConcat` is neither a suspension point nor an
-  arena allocation, so it is allowed in an `async fn` body (it is in
-  `async_check`'s no-gate arm). Its buffer is a frame local like any other.
+  arena allocation, so it is allowed in an `async fn` body: `async_check` lists
+  it in the enumerated no-gate arm of its body walker. Its buffer is a frame
+  local like any other.
 - **Empty result**: `[]` with no declared element type stays the empty
   `ArrayInit`; into a declared `T[]` slot it is a zero-length `HeapArrayInit`.
   `[...empty]` yields a zero-length heap `T[]`.

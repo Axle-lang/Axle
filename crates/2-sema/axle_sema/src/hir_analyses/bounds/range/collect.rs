@@ -1,24 +1,27 @@
 //! The two pre-passes that read a body once, before the interpretation runs,
 //! and hand the context the facts it holds fixed for the whole function.
 //!
-//! Role: name the locals whose address escapes (they read ⊤), and build the
-//! widening ladder the loop fixpoint snaps to instead of jumping to ∓∞.
+//! Role: name the locals whose address escapes (they read ⊤) and the parameters
+//! the body writes (their entry seed no longer holds), and build the widening
+//! ladder the loop fixpoint snaps to instead of jumping to ∓∞.
 //!
 //! Entry invariant: the body is the one `interpret_function` is about to
-//! interpret. Exit invariant: both collectors are conservative — a missed
-//! poison entry is the only unsound direction and neither collector has one,
-//! while a threshold only ever makes widening *tighter*, so a missed rung
-//! costs precision and nothing else.
+//! interpret. Exit invariant: every collector is conservative — a missed
+//! poison or rewrite entry is the only unsound direction and neither collector
+//! has one, while a threshold only ever makes widening *tighter*, so a missed
+//! rung costs precision and nothing else.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
-    ArithOp, BitOp, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirReturnBound,
-    LocalId,
+    ArithOp, BitOp, CaptureMode, CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, LocalId,
+    ParamId,
 };
 
 use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
+
+use super::callees::CalleeSummaries;
 
 /// The modulo-derived widening thresholds of `body`, largest first.
 ///
@@ -28,7 +31,7 @@ use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
 /// purpose: it needs *candidate premises*, and the modulus a body confines itself
 /// by is the one interval worth assuming about its input.
 pub(crate) fn modulus_ceilings(body: &HirBlock) -> Vec<i128> {
-    let mut out: Vec<i128> = collect_widen_thresholds(body, &HashMap::new())
+    let mut out: Vec<i128> = collect_widen_thresholds(body, &CalleeSummaries::default())
         .into_iter()
         .filter(|t| *t > 0)
         .collect();
@@ -62,6 +65,56 @@ impl HirVisit for PoisonCollector {
     }
 }
 
+/// The parameters `body` writes or whose address it takes.
+///
+/// A `Param` read answers the parameter's entry seed for the whole body, so a
+/// write the interpreter does not track (`v = v - 4`) would leave every later
+/// read at the interval the parameter held before it. Such a parameter reads ⊤
+/// instead. Axle allows reassigning a parameter that is not declared `mut`, so
+/// this is not a corner of the language.
+pub(super) fn collect_rewritten_params(body: &HirBlock) -> HashSet<ParamId> {
+    let mut collector = RewriteCollector {
+        rewritten: HashSet::new(),
+    };
+    collector.visit_block(body);
+    collector.rewritten
+}
+
+struct RewriteCollector {
+    rewritten: HashSet<ParamId>,
+}
+
+impl HirVisit for RewriteCollector {
+    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
+        if let HirLValue::Param(id) = lvalue {
+            self.rewritten.insert(*id);
+        }
+        walk_hir_lvalue(self, lvalue);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::AddrOf(inner) = &expr.kind {
+            if let HirExprKind::Param(id) = &inner.kind {
+                self.rewritten.insert(*id);
+            }
+        } else if let HirExprKind::Closure(closure) = &expr.kind {
+            let borrowed = closure
+                .captures
+                .iter()
+                .filter_map(|c| match (c.source, c.mode) {
+                    (CaptureSource::Param(id), CaptureMode::Borrow) => Some(id),
+                    (
+                        CaptureSource::Param(_),
+                        CaptureMode::ByValueCopy | CaptureMode::ByValueMove,
+                    )
+                    | (CaptureSource::Local(_) | CaptureSource::SelfRecv, _) => None,
+                });
+            self.rewritten.extend(borrowed);
+        }
+        walk_hir_expr(self, expr);
+    }
+}
+
 /// The loop-widening threshold ladder for `body`: for every `x % C` with a
 /// literal `C`, the bounds `C-1` and `-(C-1)` a signed remainder cannot
 /// exceed; for every `x & mask` with a literal non-negative `mask`, the bound
@@ -69,13 +122,10 @@ impl HirVisit for PoisonCollector {
 /// each iteration, so snapping the widening to them (rather than ∓∞) keeps the
 /// bound alive through the fixpoint. Sound regardless of what is collected —
 /// thresholds only make widening *tighter*, never wider.
-pub(super) fn collect_widen_thresholds(
-    body: &HirBlock,
-    fn_returns: &HashMap<FunctionId, HirReturnBound>,
-) -> Vec<i128> {
+pub(super) fn collect_widen_thresholds(body: &HirBlock, callees: &CalleeSummaries) -> Vec<i128> {
     let mut c = ThresholdCollector {
         thresholds: Vec::new(),
-        fn_returns,
+        callees,
     };
     c.visit_block(body);
     c.thresholds.sort_unstable();
@@ -96,7 +146,7 @@ struct ThresholdCollector<'a> {
     /// premise, the summary is refused, and the fact is lost for good. The modulus
     /// that confines the value lives in the callee; the loop that carries it lives
     /// in the caller; the ladder has to span both.
-    fn_returns: &'a HashMap<FunctionId, HirReturnBound>,
+    callees: &'a CalleeSummaries,
 }
 
 impl HirVisit for ThresholdCollector<'_> {
@@ -115,16 +165,14 @@ impl HirVisit for ThresholdCollector<'_> {
             // that ceiling is what keeps the premise satisfiable across the
             // back edge.
             HirExprKind::Call(c) => {
-                if let HirCallTarget::Function(fid) = &c.target {
-                    if let Some(b) = self.fn_returns.get(fid) {
-                        for iv in [b.premise, b.result] {
-                            if let Interval::Range { lo, hi } = iv {
-                                if hi < POS_INF {
-                                    self.thresholds.push(hi);
-                                }
-                                if lo > NEG_INF {
-                                    self.thresholds.push(lo);
-                                }
+                if let Some(b) = self.callees.summary_of(&c.target) {
+                    for iv in [b.premise, b.result] {
+                        if let Interval::Range { lo, hi } = iv {
+                            if hi < POS_INF {
+                                self.thresholds.push(hi);
+                            }
+                            if lo > NEG_INF {
+                                self.thresholds.push(lo);
                             }
                         }
                     }
@@ -142,5 +190,84 @@ impl HirVisit for ThresholdCollector<'_> {
             _ => {}
         }
         walk_hir_expr(self, expr);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        Capture, EnvTier, FunctionId, HirAssignExpr, HirClosure, HirNodeId, HirStmt, HirStmtKind,
+        HirType,
+    };
+
+    use super::*;
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::FIRST, Span::dummy(), HirType::I32, kind)
+    }
+
+    fn body_of(e: HirExpr) -> HirBlock {
+        HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(e), Span::dummy())],
+            Span::dummy(),
+        )
+    }
+
+    fn param(id: u32) -> HirExpr {
+        expr(HirExprKind::Param(ParamId::new(id)))
+    }
+
+    #[test]
+    fn test_collect_rewritten_params_assignment_to_a_param_is_collected() {
+        let write = expr(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Param(ParamId::new(1)),
+            value: Box::new(expr(HirExprKind::IntLiteral(-5))),
+        }));
+        let rewritten = collect_rewritten_params(&body_of(write));
+        assert_eq!(rewritten, HashSet::from([ParamId::new(1)]));
+    }
+
+    #[test]
+    fn test_collect_rewritten_params_address_of_a_param_is_collected() {
+        let taken = expr(HirExprKind::AddrOf(Box::new(param(2))));
+        let rewritten = collect_rewritten_params(&body_of(taken));
+        assert_eq!(rewritten, HashSet::from([ParamId::new(2)]));
+    }
+
+    #[test]
+    fn test_collect_rewritten_params_read_only_param_is_not_collected() {
+        let read = expr(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(0)),
+            value: Box::new(param(0)),
+        }));
+        assert!(collect_rewritten_params(&body_of(read)).is_empty());
+    }
+
+    fn closure_capturing(mode: CaptureMode) -> HirExpr {
+        expr(HirExprKind::Closure(HirClosure {
+            fid: FunctionId::new(1),
+            captures: vec![Capture {
+                source: CaptureSource::Param(ParamId::new(3)),
+                ty: HirType::I32,
+                mode,
+                refcount_on_capture: false,
+                nullability: Default::default(),
+            }],
+            env_tier: EnvTier::Stack,
+            escape: Default::default(),
+        }))
+    }
+
+    #[test]
+    fn test_collect_rewritten_params_borrowed_by_a_closure_is_collected() {
+        let rewritten = collect_rewritten_params(&body_of(closure_capturing(CaptureMode::Borrow)));
+        assert_eq!(rewritten, HashSet::from([ParamId::new(3)]));
+    }
+
+    #[test]
+    fn test_collect_rewritten_params_copied_into_a_closure_is_not_collected() {
+        let copied = closure_capturing(CaptureMode::ByValueCopy);
+        assert!(collect_rewritten_params(&body_of(copied)).is_empty());
     }
 }

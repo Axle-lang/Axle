@@ -1,72 +1,95 @@
 # LSP — VS Code extension
 
-The reference client lives at `editors/vscode/`. It's a thin
-LanguageClient wrapper plus the contribution points that turn the
-LSP's wire surface into a useful editor experience.
+**What it is.** The reference editor client in `editors/vscode/`. **Why it matters.** It adds the grammar, settings, tasks and status bar that the language protocol does not carry. **How to use it.** Read the contribution map, then the section for the setting or task you need.
+
+The extension is a thin **LanguageClient** wrapper. It starts `axle-lsp` over stdio, forwards the editor's requests, and adds what the protocol cannot express: the grammar, the colour scopes, the task definitions, a status bar, and the client-side filters for settings.
+
+## Architecture
+
+```text
+VS Code
+  │
+  ├─ contributes.*  (package.json)          static: language, grammar, scopes,
+  │                                          settings schema, commands, tasks, walkthrough
+  │
+  └─ src/extension.ts  (activate)
+        │
+        ├─ LanguageClient ── stdio ──► axle-lsp   (textDocument/*, workspace/*)
+        │      │
+        │      └─ middleware                       client-side filters:
+        │           provideInlayHints              inlayHints.enable, InlayHintKind
+        │           provideCompletionItem          completion.snippets
+        │           provideCodeLenses              codeLens.enable
+        │
+        ├─ tasks.ts        AxleTaskProvider  ── runs ──► axle <subcommand> ${file}
+        ├─ statusBar.ts    Starting / Running / Stopped
+        └─ onDidChangeConfiguration
+               restart keys ──► stopClient + startClient
+```
 
 ## Contribution map
 
 | Manifest key | What it adds |
 |---|---|
-| `contributes.languages` | Registers `.axle` file extension under language id `axle`, points at `language-configuration.json` (brackets, comments, indentation, on-enter rules for doc-comments). |
-| `contributes.grammars` | TextMate grammar (`syntaxes/axle.tmLanguage.json`). Used as a fallback before semantic tokens arrive and as a syntax layer when the LSP is unavailable. |
-| (LSP-served snippets) | Snippets are delivered by the server through `textDocument/completion` in bare-identifier position only (`axle_lsp::completion::snippets`), so they never pollute member / scoped / type positions — covering `fn main`, `class`, `trait`, `try / catch`, `defer`, `spawn` / `await`, generic class / fn, struct literal, multi-arm match, doc-comment template, etc. Snippets are LSP-served only — the extension ships no native `contributes.snippets` / `snippets/axle.json`. |
-| `contributes.semanticTokenScopes` | Maps each of the 15 LSP semantic-token types onto its canonical TextMate scope (`entity.name.type.class`, `entity.name.function.member`, …) so existing themes colour Axle correctly without per-theme overrides. |
-| `contributes.configurationDefaults` | Ships `editor.semanticTokenColorCustomizations` defaults for the built-in Dark+ and Light+ themes, distinguishing classes / traits / enums / enum members / namespaces from the generic type colour. |
-| `contributes.taskDefinitions` | Declares the `axle` task type with `command` / `args` / `file` properties. |
-| `contributes.configuration` | 12 settings (see below). |
+| `contributes.languages` | Registers the `.axle` extension under the language id `axle`, with `language-configuration.json` (brackets, comments, indentation, on-enter rules for doc comments). |
+| `contributes.grammars` | The TextMate grammar, `syntaxes/axle.tmLanguage.json`. It colours the file before semantic tokens arrive, and it is the only syntax layer when no language client is running. |
+| *(snippets, served by the server)* | Snippets come from `textDocument/completion`, in bare-identifier position only (`axle_lsp::completion::snippets`). They never appear after `.`, `::` or `:`. The extension ships no `contributes.snippets` file. |
+| `contributes.semanticTokenScopes` | Maps the 15 semantic-token types onto TextMate scopes, so any theme colours Axle without per-theme rules. |
+| `contributes.configurationDefaults` | Default `editor.semanticTokenColorCustomizations` rules, scoped to `[axle]`. |
+| `contributes.taskDefinitions` | Declares the `axle` task type, with `command` (required), `args` and `file`. |
+| `contributes.configuration` | 12 settings, listed below. |
 | `contributes.commands` | `axle.restartServer`, `axle.showServerLog`, `axle.rename`, `axle.findReferences`, `axle.formatDocument`, `axle.toggleCodeLens`. |
+| `contributes.walkthroughs` | A get-started walkthrough with four steps. |
 
 ## Settings
 
-Restart-required:
+The `extension.ts` file decides when each setting takes effect, and the table groups them by that timing.
+
+**Restart-required.** A change restarts the server (`stopClient` then `startClient`):
 
 | Key | Default | Effect |
 |---|---|---|
-| `axle.server.path` | `axle-lsp` | Path to the binary. `~` and `${workspaceFolder}` expanded. Bare names go through `PATH`. |
-| `axle.server.extraArgs` | `[]` | Extra CLI args. |
-| `axle.server.env` | `{}` | Extra env vars (e.g. `{ "RUST_LOG": "axle_lsp=debug" }`). |
-| `axle.trace.server` | `off` | LSP-trace level (`off` / `messages` / `verbose`). |
+| `axle.server.path` | `axle-lsp` | Path to the binary. `~` and `${workspaceFolder}` are expanded. A bare name goes through `PATH`. |
+| `axle.server.extraArgs` | `[]` | Extra arguments passed when the server starts. |
+| `axle.server.env` | `{}` | Extra environment variables, for example `{ "RUST_LOG": "axle_lsp=debug" }`. |
+| `axle.trace.server` | `off` | LSP trace level: `off`, `messages` or `verbose`. |
 
-Live (applied without restart, via middleware filters):
-
-| Key | Default | Effect |
-|---|---|---|
-| `axle.inlayHints.enable` | `true` | Master switch for inlay hints. |
-| `axle.inlayHints.typeAnnotations` | `true` | Type-inference hints on `let`. |
-| `axle.inlayHints.parameterNames` | `true` | Parameter-name hints at call sites. |
-| `axle.semanticHighlighting.enable` | `true` | Use the server's semantic tokens. Disable for grammar-only highlighting. |
-| `axle.completion.snippets` | `true` | Include snippet items in completion proposals. |
-| `axle.codeLens.enable` | `true` | Show the server's code lenses (reference counts above declarations). Toggle at runtime with the `Axle: Toggle Code Lens` command. |
-
-Activation-time (applied only at extension startup):
+**Read per request.** A middleware reads these at each request, so a change applies at once:
 
 | Key | Default | Effect |
 |---|---|---|
-| `axle.tasks.enable` | `true` | Register the `axle build` / `axle run` / `axle check` / `axle bench` task providers. |
-| `axle.statusBar.enable` | `true` | Show the Axle status-bar item. |
+| `axle.inlayHints.enable` | `true` | Master switch for inlay hints. When off, the middleware returns no hints. |
+| `axle.inlayHints.typeAnnotations` | `true` | Keeps or drops `Type` hints on `let` bindings. |
+| `axle.inlayHints.parameterNames` | `true` | Keeps or drops `Parameter` hints at call sites. |
+| `axle.completion.snippets` | `true` | When off, the middleware strips items of kind `Snippet`. |
+| `axle.codeLens.enable` | `true` | Shows or hides the reference-count lenses. The `Axle: Toggle Code Lens` command flips it. |
+
+**Read at extension startup.** These are checked once in `activate`:
+
+| Key | Default | Effect |
+|---|---|---|
+| `axle.tasks.enable` | `true` | Registers the task provider. |
+| `axle.statusBar.enable` | `true` | Shows the status-bar item. |
+
+`axle.semanticHighlighting.enable` is declared in `package.json` and described in
+the extension README, but no file under `src/` reads it, so it has no effect
+today (see the Limits table).
 
 ## Task providers
 
-`src/tasks.ts` registers an `AxleTaskProvider` exposing four
-default tasks under the `axle` type:
+`src/tasks.ts` registers an `AxleTaskProvider` for the `axle` task type. It provides five default tasks, each running on the active file:
 
-| Label | Subcommand | Group |
+| Label | Command | Group |
 |---|---|---|
 | `axle: build` | `axle build ${file}` | Build |
 | `axle: run` | `axle run ${file}` | Test |
-| `axle: check` | `axle check ${file}` | — |
-| `axle: bench` | `axle bench ${file}` | — |
+| `axle: check` | `axle check ${file}` | none |
+| `axle: bench` | `axle bench ${file}` | none |
+| `axle: profile` | `axle profile ${file}` | none |
 
-The `axle` binary is resolved as the sibling of
-`axle.server.path` when the configured path has a directory
-component, or via bare `PATH` lookup otherwise. The apt / Docker
-packaging ships `axle` and `axle-lsp` together, so the sibling
-heuristic finds the right binary; users with a source build point
-at `${workspaceFolder}/target/release/axle-lsp` and the sibling
-becomes `${workspaceFolder}/target/release/axle`.
+The `axle` binary is resolved as the **sibling** of `axle.server.path` when that path has a directory part. The packaged `axle` and `axle-lsp` ship together, so the sibling is the right binary. A bare `axle.server.path` falls back to `axle` on `PATH`.
 
-User-declared tasks in `tasks.json` are accepted via `resolveTask`:
+Tasks declared by the user in `tasks.json` are accepted by `resolveTask`. The `args` and `file` fields are appended after the subcommand:
 
 ```jsonc
 {
@@ -78,63 +101,55 @@ User-declared tasks in `tasks.json` are accepted via `resolveTask`:
 }
 ```
 
-If a new subcommand lands in `crates/6-tools/axle_cli` (Commands enum),
-mirror it in `src/tasks.ts` — the source of truth is the CLI.
+The task list is hand-written. A new subcommand in the CLI's `Commands` enum (`crates/6-tools/axle_cli`) must be mirrored in `src/tasks.ts`.
 
 ## Status bar
 
-`src/statusBar.ts` registers one item, bottom-left:
+`src/statusBar.ts` registers one item at the bottom left:
 
 | State | Text | Click | Background |
 |---|---|---|---|
-| `Starting` | `$(loading~spin) Axle` | Open log | — |
-| `Running` | `$(check) Axle` (tooltip: version) | Open log | — |
-| `Stopped` | `$(error) Axle` (tooltip: restart hint) | Restart | `statusBarItem.warningBackground` |
+| `Starting` | `$(loading~spin) Axle` | Open the log | none |
+| `Running` | `$(check) Axle`, tooltip with the version | Open the log | none |
+| `Running`, server older than the extension | `$(warning) Axle`, tooltip explaining the mismatch | Open the log | `statusBarItem.warningBackground` |
+| `Stopped` | `$(error) Axle`, tooltip with a restart hint | Restart | `statusBarItem.warningBackground` |
 
-The handle wraps both the `StatusBarItem` and its
-`onDidChangeState` subscription so the per-restart lifecycle
-disposes both — no subscription leaks accumulate across server
-restarts.
+The older-server case compares `major.minor` of the server with the extension version. The item's lifecycle subscription is disposed on each restart, so restarts do not leak subscriptions.
 
 ## Middleware filters
 
-`src/extension.ts` installs two LanguageClient middlewares so the
-live settings above take effect without restarting the server :
+`extension.ts` installs three LanguageClient middlewares:
 
-- **`provideInlayHints`** — short-circuits to `[]` when
-  `axle.inlayHints.enable` is false; otherwise filters the server
-  response by `InlayHintKind` (`Type` / `Parameter`) according to
-  the sub-flags. Settings are read at request time, so toggles are
-  immediate.
-- **`provideCompletionItem`** — strips items with
-  `CompletionItemKind.Snippet` when `axle.completion.snippets` is
-  false. Preserves the `CompletionItem[]` vs `CompletionList` shape
-  the server returned.
+- **`provideInlayHints`** returns `[]` when `axle.inlayHints.enable` is off. Otherwise it keeps the server's hints whose kind matches the `Type` or `Parameter` sub-flag.
+- **`provideCompletionItem`** removes `CompletionItemKind.Snippet` items when `axle.completion.snippets` is off. It keeps the `CompletionItem[]` or `CompletionList` shape the server returned.
+- **`provideCodeLenses`** returns `[]` when `axle.codeLens.enable` is off.
 
 ## Grammar precedence note
 
-The TextMate `operators` patterns are ordered so multi-character
-operators (`==`, `=>`, `->`, `<=`, `>=`, `<<`, `>>`) win over
-their single-character prefixes (`=`, `<`, `>`, `&`, `|`). TextMate
-matches top-down — a lone `=` rule listed before `==` would render
-`==` as two assignment tokens.
+The TextMate `operators` patterns list multi-character operators (`==`, `=>`, `->`, `<=`, `>=`, `<<`, `>>`) before their single-character prefixes (`=`, `<`, `>`, `&`, `|`). TextMate matches top-down, so a lone `=` rule placed first would colour `==` as two assignment tokens.
 
 ## Status
 
-Implemented and packageable as a `.vsix` via `npm run package`. Ships a
-**Get-started walkthrough** (`contributes.walkthroughs`, four steps with
-markdown in `media/`). Pending :
+The extension is implemented and packages as a `.vsix` with `npm run package` (`vsce package`). It ships the four-step get-started walkthrough, with its Markdown in `media/`.
 
-- **Marketplace icon** (`icon.png`) — not bundled; published
-  without one.
-- **Smoke test harness** (`@vscode/test-electron`) — not wired;
-  smoke validation is manual (Extension Development Host, F5).
-- **DAP / debugger** — no debug adapter today.
+Not done:
+
+- **Marketplace icon.** No `icon` key in `package.json`, and no `icon.png` is bundled.
+- **Smoke test harness.** `@vscode/test-electron` is not in `package.json`. Smoke validation is manual, in an Extension Development Host (F5).
+- **Debugger.** No debug adapter exists.
 
 ## See also
 
-- [`README.md`](README.md) — LSP architecture
-- [`semantic-tokens.md`](semantic-tokens.md) — token legend the
-  manifest's `semanticTokenScopes` maps
-- `editors/vscode/README.md` — user-facing setup + customisation
-  guide
+- [`README.md`](README.md): LSP architecture.
+- [`semantic-tokens.md`](semantic-tokens.md): the token legend that `contributes.semanticTokenScopes` maps.
+- [`capabilities.md`](capabilities.md): which LSP methods the server answers.
+- `editors/vscode/README.md`: user-facing setup and customisation.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Semantic highlighting toggle | `axle.semanticHighlighting.enable` is declared but not read in `src/`. | `src/extension.ts`, in the configuration listener or a middleware. |
+| Task list | Hand-maintained in `src/tasks.ts`, not generated from the CLI. | Generation from the CLI's `Commands` enum. |
+| Marketplace icon, smoke test, debugger | Not done (see Status). | `package.json` `icon`; a `@vscode/test-electron` script; a debug adapter. |
+

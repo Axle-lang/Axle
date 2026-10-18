@@ -200,6 +200,14 @@ impl SemanticError {
     );
 
     def_error!(
+        print_unrenderable_type(ty: &str) = E0775,
+        "`print` cannot render a value of type `{ty}`",
+        hint = "A value-type `struct` / `enum`, a fixed-size array, a tuple \
+                and a function all have no text form. Print the fields \
+                (`p.x`), or print the result of a `toString()` method you define."
+    );
+
+    def_error!(
         shared_wrap_arity(found: usize) = E0006,
         "`Shared::wrap` takes exactly one `own T` argument, found {found}"
     );

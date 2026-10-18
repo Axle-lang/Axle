@@ -1,95 +1,133 @@
 # Project model — `axle_project`
 
-Multi-file projects are resolved by the `crates/6-tools/axle_project` crate
-(L3 front-end support; depends only on `axle_diagnostics` /
-`axle_ast` / `axle_hir` / `axle_lexer` / `axle_parser`, so the CLI and
-the LSP share it with no L4→L4 edge). Diagnostics are returned as data
-(`ResolveError`); rendering is the caller's job.
+**What it is.** How the language server and the CLI decide which files make up a program. **Why it matters.** A file is analysed as part of its project, so `use crate::…` and cross-file navigation resolve the same way for both. **How to use it.** Read the consumer table first, then the section for the piece you touch.
+
+The crate is `crates/6-tools/axle_project`. It sits at L3, so both drivers can share it without an edge between them. It depends on `axle_common`, `axle_diagnostics`, `axle_ast`, `axle_hir`, `axle_lexer` and `axle_parser`. It returns every failure as data (`ResolveError`, `WorkspaceError`), and rendering is the caller's job.
 
 ## Two consumers, two shapes
 
-Both render each file separately and keep its spans. They differ in how
-the file set is found:
+Both consumers render each file separately and keep its spans. They differ in how they find the file set:
 
-- **CLI** — walks from an entry with the build's ports (`unit` /
-  `unit_at` / `workspace_units`).
-- **LSP** — uses `model::discover` + `model::file_set` to enumerate the
-  project with the host's ports, because an editor analyses files nobody
-  imported yet
-  (`analysis::analyze_project`). The active buffer is served unsaved;
-  siblings are read from disk and refreshed on `didSave`.
+| Consumer | Entry point | Why |
+|---|---|---|
+| **CLI** | Walks from an entry with the build's ports: `unit`, `unit_at`, `workspace_units`. | A build starts from a known entry and the set it reaches. |
+| **LSP** | `model::discover` then `model::file_set`, with the host's ports, through `analysis::analyze_project`. | An editor analyses files nobody has imported yet. |
 
-Both share the import-discovery `graph`: `<a>::<b>` → a sibling
-`<dir>/a/b.axle`, `crate::<a>::<b>` → `<root>/a/b.axle`, `std::…` left
-for the stdlib.
+The LSP serves the active buffer from its unsaved text and reads siblings from disk.
+
+Both share one **import-discovery graph**, which maps each `use` path to a file:
+
+| `use` path | File |
+|---|---|
+| `<a>::<b>` | a sibling `<dir>/a/b.axle` |
+| `crate::<a>::<b>` | `<root>/a/b.axle`, from the package source root |
+| `std::…` | nothing: left for the stdlib |
+
+The graph also reaches the active port's directory. `<root>/a/<port-dir>/b.axle` answers the same path, so a portable file never names a backend. See [`../overview/ports.md`](../overview/ports.md).
+
+## Discovery at a glance
+
+```text
+file (an open .axle buffer)
+   │
+   ▼
+model::discover(file)
+   │
+   ├─ an ancestor holds axle.toml?
+   │     ├─ yes, parses   → root = entry's directory, entry and deps from manifest
+   │     ├─ yes, malformed → no-deps model on that manifest's src/ layout
+   │     └─ no manifest    → nearest ancestor src/ (main.axle if present)
+   │                         or, last resort, the file's own directory
+   ▼
+ProjectModel { root, entry, deps, fmt, ports }
+   │
+   ▼
+model::file_set(model, extra_roots, read)     dependency-first list of files
+   │
+   ▼
+analysis::analyze_project                     one SourceId per file, one Program
+```
 
 ## `layout::` — canonical spellings
 
-The package-layout spellings live once in `axle_project::layout`
-(`AXLE_EXT`, `SRC_DIR` = `src`, `ENTRY_FILE` = `main.axle`,
-`SEG_CRATE`, `SEG_STD`) so CLI and LSP module resolution can never
-drift.
+The package-layout spellings live once in `axle_project::layout`, so the CLI and the LSP cannot drift:
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `AXLE_EXT` | `axle` | Source extension, without the dot. |
+| `SRC_DIR` | `src` | Package source directory. |
+| `ENTRY_FILE` | `main.axle` | Default entry of a `bin` crate. |
+| `LIB_ENTRY_FILE` | `lib.axle` | Default entry of a `lib` crate, the public root. |
+| `SEG_CRATE` | `crate` | `use` root that resolves from the package root. |
+| `SEG_STD` | `std` | `use` root owned by the stdlib. |
 
 ## `manifest` — `axle.toml`
 
-`Manifest::load(project_dir)` parses `axle.toml`: `[package]` (name,
-optional `kind = "bin" | "lib"` → `CrateKind`, optional `entry`
-override, and `targets`), `[link]` (`libs` + search `paths` threaded to
-the linker — see
-[`../codegen/binary/linker.md`](../codegen/binary/linker.md)), path
-`[dependencies]`, the `[features]` and `[port.<name>]` tables
-[`../overview/ports.md`](../overview/ports.md) documents, and the
-`[workspace]` / `[fmt]` tables.
-`entry_path` defaults to `src/main.axle` for a
-`bin` crate and `src/lib.axle` for a `lib` crate (inferred from the
-`src/` layout when `kind` is absent); `dependency_roots` yields
-`(name, src-root)` pairs.
+`Manifest::load(project_dir)` parses `axle.toml`. The tables it reads:
+
+| Table | Holds |
+|---|---|
+| `[package]` | `name`; optional `kind` (`bin` or `lib`, read as `CrateKind`); optional `entry` override; `targets`. |
+| `[link]` | `libs` and search `paths`, threaded to the linker. See [`../codegen/binary/linker.md`](../codegen/binary/linker.md). |
+| `[dependencies]` | Path dependencies. |
+| `[features]`, `[port.<name>]` | The backends the project has. See [`../overview/ports.md`](../overview/ports.md). |
+| `[workspace]`, `[fmt]` | Workspace members, and formatter overrides. |
+
+The entry file and its kind are inferred from the layout when they are not written:
+
+| Layout | Kind | Entry |
+|---|---|---|
+| `src/main.axle` present | `bin` | `src/main.axle` |
+| only `src/lib.axle` | `lib` | `src/lib.axle` |
+
+`entry_path` returns an explicit `entry` if there is one, or the default for the kind. `dependency_roots` yields `(name, <dep>/src)` for each path dependency.
 
 ## `workspace` — the crate graph
 
-`workspace.rs` resolves a root `axle.toml` into a `Workspace` of
-`CrateNode`s (id, name, manifest dir, root, entry, kind, dependency
-aliases, link libs), following `[dependencies]` edges in
-dependency-first topological order with a cycle guard. The CLI build
-walks this graph; `unit::workspace_units` renders each member's files.
+`crates/6-tools/axle_project/src/workspace/` resolves a root `axle.toml` into a `Workspace`. It holds a list of `CrateNode`s, each carrying its id, name, manifest directory, root, entry, kind, dependency aliases, link libraries, ports, targets and features.
+
+The builder follows `[dependencies]` edges and the `[workspace]` members. It loads each manifest once, rejects a cycle, and refuses a chain deeper than the depth guard. Crates come out in **dependency-first** order: a crate's `CrateId` is its position in that list, so every dependency has a smaller id than its dependents. The CLI build walks this graph, and `unit::workspace_units` renders each member's files.
 
 ## `model::discover` — who owns this file
 
-Walks the file's ancestors for an `axle.toml`. On a hit, the manifest
-dictates entry + deps and the crate root is the entry's directory.
-**A malformed manifest degrades in place** — the nearest manifest
-still owns the file with a no-deps model on its package layout,
-instead of re-rooting at some other ancestor (the CLI surfaces the
-manifest error for that same directory). With no manifest, the
-fallback is the nearest ancestor `src/` (entry = its `main.axle` when
-present), or last resort the file's own directory with the file
-itself as entry — a loose folder still gets sibling-import
-resolution. `ProjectModel { root, entry, deps }` is cheap to clone
-and cached by the LSP.
+`discover` walks the file's ancestors for an `axle.toml`. The rule that matters most: **a malformed manifest degrades in place**. The nearest manifest still owns the file, with a no-deps model on its package layout. The walk does not continue to an outer ancestor, because that would re-root the project somewhere else. The CLI reports the manifest error for the same directory.
+
+With no manifest at all, `fallback` takes the nearest ancestor `src/` as the root, and its `main.axle` as the entry when that file exists. If there is no `src/` ancestor, the file's own directory becomes the root and the file itself the entry. A loose folder still resolves its sibling imports this way.
+
+`ProjectModel { root, entry, deps, fmt, ports }` is cheap to clone. The LSP rediscovers it on every re-analysis inside `dispatch::reanalyze`; nothing caches it across edits (see [Limits](#limits--uncabled)).
 
 ## `unit` — the compilation unit, one file at a time
 
-A `UnitFile` carries the file's `original` text and a `sema_source` of
-**identical byte length**, with local `use` lines, duplicate stdlib
-imports and module-alias qualifiers blanked to spaces (newlines kept).
-Preserving every offset is what keeps a token's span aligned with the
-text on disk.
+A `UnitFile` carries two texts for one file:
 
-`unit` / `unit_at` walk from an entry; `workspace_units` does it per
-crate, keeping `use <dep>::…` for sema to resolve across the crate
-boundary. `compilation_unit` serves the LSP from a `ProjectModel`, with
-the active buffer's unsaved text supplied through the caller's `read`.
+| Field | Content | Used by |
+|---|---|---|
+| `original` | The exact text on disk, or the unsaved buffer. | The `SourceMap`, so ranges and diagnostics read the author's text. |
+| `sema_source` | The same byte length, with local `use` lines, duplicate stdlib `use` lines and module-alias qualifiers blanked to spaces. Newlines are kept. | The lexer and parser that feed sema. |
 
-The driver lexes and parses each `sema_source` under its own `SourceId`
-and appends the declarations into one `Program`: one namespace, real
-per-file spans. Parsing stays the driver's — a build wants the first
-failure, an editor wants to recover.
+Keeping every byte offset is what keeps a token's span aligned with `original`. The blanking itself, in `blank_qualifiers`, skips string literals and comments, so a `config::` inside text is untouched.
 
-Tests: `crates/6-tools/axle_lsp/tests/project.rs` (LSP side), plus the crate's
-own unit tests.
+`unit` and `unit_at` walk from an entry. `workspace_units` does it per crate, keeping `use <dep>::…` for sema to resolve across the crate boundary. `compilation_unit` serves the LSP from a `ProjectModel`, and takes the active buffer's unsaved text through the caller's `read` closure.
+
+The driver lexes and parses each `sema_source` under its own `SourceId` and appends the declarations into one `Program`. The namespace is single, and each declaration keeps the real span of its own file. Parsing stays with the driver: a build wants the first failure, and an editor wants recovery.
+
+Tests: `crates/6-tools/axle_lsp/tests/project.rs` (LSP side), plus the crate's own unit tests.
 
 ## See also
 
-- [`README.md`](README.md) — pipeline integration
-- [`../overview/crate-layout.md`](../overview/crate-layout.md) — where `axle_project` sits
-- [`../overview/pipeline.md`](../overview/pipeline.md) — the CLI orchestration step
+- [`README.md`](README.md): pipeline integration.
+- [`../overview/crate-layout.md`](../overview/crate-layout.md): where `axle_project` sits.
+- [`../overview/pipeline.md`](../overview/pipeline.md): the CLI orchestration step.
+- [`../overview/ports.md`](../overview/ports.md): the port seam that the graph reaches.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `ProjectModel` caching | Not cached across edits. Discovery reruns on each re-analysis. | `dispatch::reanalyze`, where `axle_project::discover` is called. |
+| Doc of `ProjectModel` says the LSP caches it | The struct's own doc comment claims caching that the LSP does not perform. | `crates/6-tools/axle_project/src/model.rs`, the `ProjectModel` doc comment. |
+
+A save, and a watched-file change on disk, re-analyse every open document
+(`did_save` and `did_change_watched_files` in `server.rs`), so a sibling
+edited outside the editor reaches the open files.
+

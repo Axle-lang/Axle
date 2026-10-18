@@ -503,6 +503,25 @@ pub const LL_CLASS_ID_LOAD_CALL: &str = "class_id.call";
 /// of the runtime thread-local (clears both slots).
 pub const LL_TAKE_EXCEPTION_CALL: &str = "take_exception.call";
 
+// ── failure transport (`{ i64 tag, T }` in a fallible signature) ────────────
+/// The tag field of a tagged return — field 0, `0` for a result and non-zero
+/// when a failure left the callee.
+pub const LL_FAIL_TAG: &str = "fail.tag";
+/// The result field of a tagged return — field 1, undefined on the failure
+/// path.
+pub const LL_FAIL_VALUE: &str = "fail.value";
+/// The failure record a fallible callee writes its payload into, owned by its
+/// caller. One slot per calling function that was handed none of its own to
+/// forward.
+pub const LL_FAIL_RECORD: &str = "fail.record";
+/// The payload field of a failure record.
+pub const LL_FAIL_PAYLOAD: &str = "fail.payload";
+/// The class-id field of a failure record.
+pub const LL_FAIL_CLASS: &str = "fail.class";
+/// The `tag != 0` test a site that reads the tag branches on, in place of the
+/// runtime slot probe.
+pub const LL_FAIL_GUARD: &str = "fail.guard";
+
 // ── try / catch — compile-time class match ──────────────────────────────────
 pub const LL_TRY_VALUE: &str = "try.value";
 pub const LL_TRY_CLASS: &str = "try.class";
@@ -1279,6 +1298,9 @@ pub const LL_THUNK_RESULT_RELEASE_END_BB: &str = "thunk.result.release.end";
 /// runs. Named apart from `ll_thunk_arg`: that one numbers a launched argument,
 /// and a dump of the thunk must not read the result as one.
 pub const LL_THUNK_RESULT_SLOT: &str = "thunk.result.slot";
+/// The call releasing a discarded handle-class result: the class's native
+/// `__release`, over the `i64` registry index the worker built.
+pub const LL_THUNK_HANDLE_RELEASE_CALL: &str = "thunk.handle.release.call";
 
 // ── RTTI ─────────────────────────────────────────────────────────────────────
 pub const LL_RTTI_TAG_PTR: &str = "rtti_tag_ptr";
@@ -1317,6 +1339,16 @@ pub fn ll_field_lvalue_gep(i: u32) -> String {
 pub fn ll_text_section(name: &str) -> String {
     format!(".text.{}", name)
 }
+
+// ── Producer identification ──────────────────────────────────────────────────
+//
+// A bitcode blob built by another toolchain (the runtime archive's Rust half)
+// folds its `llvm.ident` into the module; `Module::rename_producer`
+// rewrites the string those entries carry to the one below, so the emitted
+// module names this compiler and no toolchain it did not run.
+
+/// What the producer entries are rewritten to.
+pub const LL_IDENT_PRODUCER: &str = "Axle";
 
 // ── Test-only labels ────────────────────────────────────────────────────────
 // Used by `#[cfg(test)]` modules that build LLVM IR through the kernel to

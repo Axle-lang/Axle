@@ -58,7 +58,7 @@ pub(crate) const SRC_INDEX_SIGNEDNESS: SourceTag = SourceTag(2);
 /// is, and the one a caller reaching for [`literal_proves_nonneg`] asks about.
 pub(crate) const SRC_LITERAL: SourceTag = SourceTag(3);
 
-/// The deposit tag of [`crate::hir_analyses::relational::nonneg`] — an interval computed from
+/// The deposit tag of [`crate::hir_analyses::relational::dataflow::nonneg`] — an interval computed from
 /// the shared operator table over the locals a least fixpoint already proved.
 pub(crate) const SRC_RELATIONAL: SourceTag = SourceTag(4);
 

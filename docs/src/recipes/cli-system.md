@@ -1,14 +1,34 @@
 ---
 title: "CLI tools and system access"
-description: "Build command-line tools in Axle: read args and env, resolve user config paths, spawn child processes and log output with the std/sys package."
+description: "Build command-line tools in Axle: read args and env, resolve user config paths, spawn child processes and log output with the std/sys and std/system packages."
 tags: ["cli", "system", "process", "environment"]
 ---
 
 # CLI tools and system access
 
-Build a command-line tool — read args and env, find user config
-paths, run child processes, log output. The bricks live in
-`std/sys` (a multi-module package).
+Build a command-line tool: read its arguments and environment, find the
+user's config directories, run child processes and log what happens. The
+bricks live in `std/sys` (process, cli, env, sys, sysinfo) and in
+`std/system/log`.
+
+## How argv is laid out
+
+Before any helper, it helps to see what the runtime hands `main`. The
+program name always sits at index 0, and every token the user typed
+follows it:
+
+```text
+  command line:   axle build --verbose src/main.axle
+                    │     │     │          │
+  argv index:       0     1     2          3
+
+  process::argc()   == 4        (count includes the program name)
+  process::argAt(3) == "src/main.axle"
+  process::argAt(9) → throws IndexOutOfBoundsException
+```
+
+Everything below is a view over that vector: `process` returns it raw,
+`cli` interprets flags inside it.
 
 ## Command-line arguments
 
@@ -29,23 +49,22 @@ fn main() : i32 ! IndexOutOfBoundsException {
 }
 ```
 
-- `argc()` — count of arguments **including** the program name at
-  index 0.
-- `argAt(i)` — the i-th arg ; throws `IndexOutOfBoundsException`
-  on out-of-range.
-- `programName()` — same as `argAt(0)`, exposed separately for
-  clarity.
+| Function | Returns | Notes |
+|---|---|---|
+| `process::argc()` | `i32` | number of tokens, **including** the program name |
+| `process::argAt(i)` | `string` | the i-th token; throws `IndexOutOfBoundsException` out of range |
+| `process::programName()` | `string` | the same value as `argAt(0)`, named for clarity |
 
 ### Flag and option parsing
 
-`std/sys/cli` ships small helpers for ad-hoc CLI parsing:
+`std/sys/cli` ships small helpers for ad-hoc parsing:
 
 ```axle
 use std::sys::cli;
 
 fn main() : i32 {
     if (cli::argParseFlag("verbose")) {
-        // -v / --verbose mode
+        // -verbose / --verbose mode
     }
     if (cli::argHasOption("input")) {
         let path : string = cli::argParseOption("input");
@@ -57,12 +76,25 @@ fn main() : i32 {
 }
 ```
 
-Pass the **bare** flag name — `"verbose"`, not `"--verbose"`. The
-helper adds the dashes itself and matches both the `--name` long form
-and the `-name` short form, plus `--name=value` and `--name value`
-for options. For real CLIs with subcommands, use a proper argument
-parser (or build one on top — `process::argc` + `argAt` give you the
-raw vector).
+Pass the **bare** name: `"verbose"`, not `"--verbose"`. The helpers add the
+dashes themselves:
+
+| Helper | Matches | Does not match |
+|---|---|---|
+| `argParseFlag(name)` | `--name` or `-name`, as a separate token | `--name=value` (that is an option) |
+| `argHasOption(name)` | `--name=value`, `-name=value`, or `--name value` (value in the next token) | a flag with no value |
+| `argParseOption(name)` | the value of the option, in either spelling above | any other token |
+| `argFirstPositional()` | index of the first token that does not start with `-` | — returns `-1` when there is none |
+
+> **Note**
+> `argFirstPositional()` skips only the flags themselves. An option written
+> in the separated form (`--config app.toml`) leaves `app.toml` looking like a
+> positional, so `argFirstPositional()` can return the index of an option's
+> value. Check options first, or walk `argAt` yourself.
+
+For a real CLI with subcommands, build a dispatcher on top of
+`process::argc` and `process::argAt`: they give you the raw vector, and the
+helpers above only answer the questions listed in the table.
 
 ## Environment variables
 
@@ -72,7 +104,7 @@ use std::sys::process;
 fn main() : i32 {
     let term : string = process::getEnv("TERM");        // "" if absent
     if (process::hasEnv("DEBUG")) {
-        // explicit presence check — useful for "set but empty"
+        // explicit presence check: useful for "set but empty"
     }
 
     process::setEnv("MY_APP_KEY", "value");
@@ -83,8 +115,12 @@ fn main() : i32 {
 }
 ```
 
-`getEnv(key)` returns `""` for missing vars — combine with
-`hasEnv` to distinguish "missing" from "present but empty".
+`getEnv(key)` returns `""` for a missing variable. Combine it with `hasEnv`
+to tell "missing" apart from "present but empty". `envOrDefault(key, fallback)`
+does the usual two-step in one call.
+
+`setEnv` and `unsetEnv` change the **process-wide** environment, and child
+processes started afterwards inherit the change.
 
 ## Standard paths
 
@@ -102,14 +138,14 @@ fn main() : i32 ! IOException {
 }
 ```
 
-Use these instead of hardcoded paths — they Do The Right Thing
-per-OS without `if (sys::osName() == "Linux")` ladders.
+Use these instead of hard-coded paths: each one follows the convention of
+the host, so there is no `if (sys::osName() == "Linux")` ladder to maintain.
 
-Each returns `""` when the host names no such convention, and none of
-them carries a trailing separator — join with `Path` or with the
-platform's `sys::fileSeparator()` rather than assuming one is there. A
-variable set to the empty string counts as unset: it names no directory,
-so the next fallback is used instead.
+Each returns `""` when the host names no such convention. None of them
+carries a trailing separator, so join with `Path` or with
+`sys::fileSeparator()` rather than assuming one is there. A variable set to
+the empty string counts as unset: it names no directory, so the next
+fallback is used.
 
 ## Process introspection
 
@@ -127,6 +163,10 @@ fn main() : i32 ! IOException {
 }
 ```
 
+`chdir` changes the working directory of the **current** process only.
+`pid`, `parentPid` and `argc`, `hasEnv` are in the prelude, so they also
+resolve without the `use` line.
+
 ## OS info
 
 ```axle
@@ -142,9 +182,36 @@ fn main() : i32 {
 }
 ```
 
-`lineSeparator()` is the platform-native newline — use it when
-writing files for human consumption ; for protocols / config
-parsers, hardcode `"\n"` to avoid surprising consumers.
+`lineSeparator()` is the platform-native newline. Use it when writing files
+for human readers; for protocols and config parsers, hard-code `"\n"` so
+the consumer does not get a surprise.
+
+### Host facts: `std/sys/sysinfo`
+
+`std/sys/sysinfo` answers questions about the machine itself:
+
+```axle
+use std::sys::sysinfo::cpuCount;
+use std::sys::sysinfo::hostname;
+use std::sys::sysinfo::totalMemory;
+
+fn main() : i32 ! UnsupportedOperationException {
+    let cores : i32 = cpuCount();
+    let host  : string = hostname();
+    let ram   : i64 = totalMemory();    // throws where the host does not report it
+    return cores;
+}
+```
+
+| Function | Returns | Notes |
+|---|---|---|
+| `cpuCount()` | `i32` | logical CPUs |
+| `pageSize()` | `i64` | memory page size in bytes |
+| `hostname()` | `string` | the machine name |
+| `username()` | `string` | the user running the process |
+| `exePath()` | `string` | absolute path of the running binary |
+| `totalMemory()` | `i64` | throws `UnsupportedOperationException` on hosts that do not report it |
+| `availableMemory()` | `i64` | same contract as `totalMemory()` |
 
 ## Exit codes
 
@@ -161,15 +228,15 @@ fn main() : i32 {
 }
 ```
 
-`fn main` returning a non-zero `i32` and `exit(code)` both
-work ; the explicit form is needed when you want to bail from
-deep inside the call stack.
+Returning a non-zero `i32` from `main` and calling `exit(code)` both set the
+process status. `exit` is in the prelude. Reach for it when you want to stop
+from deep inside the call stack.
 
-`process::abort()` (free function in `std::sys::process`) skips
-destructors and `defer` blocks — use only for unrecoverable
-corruption ; otherwise prefer `exit`.
+`process::abort()` raises `SIGABRT`. It does not flush buffers and does not
+run destructors or `defer` blocks, so use it only when continuing would be
+worse than stopping uncleanly. Otherwise prefer `exit`.
 
-## Sleeping / timing
+## Sleeping and timing
 
 ```axle
 fn work() : void {
@@ -186,15 +253,17 @@ fn main() : i32 {
 }
 ```
 
-`sleep(ms)` called from a task parks the task on a timer, so the other tasks
-of its carrier run through the pause. Called outside any task — `main`, a
-`Thread::run` body — it pauses that thread. Because it parks, an `async fn`
-may not call it (**E0767**): a wait the *async* world should interleave is a
-timer instead (`await Async::sleep(ms)`, see
-[Async I/O](../concurrency/async-io.md)).
+`now()`, `nanoTime()`, `sleep(ms)` and `exit(code)` are in the prelude.
 
-See [numeric & time](./numeric-time.md) for `LocalDateTime` and
-wall-clock formatting.
+`sleep(ms)` called from a task parks that task on a timer, so the other
+tasks of its carrier run through the pause. Called outside any task (in
+`main`, or in a `Thread::run` body) it pauses the calling thread. Because
+it parks, an `async fn` may not call it (**E0767**). An `async fn` that
+needs to wait uses a timer the event loop can interleave instead:
+`await Async::sleep(ms)`, see [Async I/O](../concurrency/async-io.md).
+
+See [numeric & time](./numeric-time.md) for `LocalDateTime` and wall-clock
+formatting.
 
 ## Running a child process
 
@@ -209,19 +278,30 @@ fn main() : i32 ! IOException {
         .inheritIO();                            // forwards child stdio to our stdout/stderr
 
     let p : Process = pb.start();
-    defer p.close();                             // signals + reaps the child
+    defer p.close();                             // kills the child if still running, then releases it
 
     let exitCode : i32 = p.waitFor();
     return exitCode;
 }
 ```
 
-`ProcessBuilder` is fluent — each setter returns the same builder.
-`start()` launches and yields a `Process` handle.
+A child goes through three states, and each builder call sits before the
+first of them:
 
-### Capturing stdout / stderr
+```text
+  ProcessBuilder ──start()──▶ running ──waitFor()──▶ exited ──close()──▶ released
+   (addArg, setEnv,            │                      │
+    setDirectory, inheritIO)   │ destroy()            │ exitValue()
+                               ▼                      ▼
+                            killed (SIGKILL)     status available
+```
 
-Drop `inheritIO()` if you want to capture instead:
+`ProcessBuilder` is fluent: each setter returns the same builder. `start()`
+launches the child and yields a `Process` handle.
+
+### Capturing stdout and stderr
+
+Drop `inheritIO()` to capture the output instead:
 
 ```axle
 use std::sys::process::Process;
@@ -242,11 +322,11 @@ fn main() : i32 ! IOException {
 }
 ```
 
-The output is read after `waitFor()` ; long-running children
-that print continuously fill an internal buffer — capture is
-intended for small outputs (a few KB).
+Read the output after `waitFor()`. Capture is meant for small outputs: a
+child that prints a lot while you are not reading it is not drained by a
+streaming reader, because there is no streaming API (see the Limits table).
 
-### Setting env / cwd
+### Setting the child's env and directory
 
 ```axle
 use std::sys::process::Process;
@@ -263,10 +343,8 @@ fn main() : i32 ! IOException {
 }
 ```
 
-`setDirectory` is the child's `cwd` ; the parent's `cwd` is
-unaffected. `setEnv` adds to the inherited environment — to start
-with a blank env, there is no API (write the wrapper around your
-specific use case).
+`setDirectory` sets the child's working directory; the parent's is
+unaffected. `setEnv` adds to the environment the child inherits.
 
 ### Terminating a child
 
@@ -279,25 +357,25 @@ fn main() : i32 ! IOException {
     defer p.close();
 
     if (p.isAlive()) {
-        p.destroy();                             // forcible kill — SIGKILL on Unix
+        p.destroy();                             // forcible kill: SIGKILL on Unix
     }
     return 0;
 }
 ```
 
-`destroy()` terminates the child forcibly (`SIGKILL` on Unix — it
-gets no chance to clean up). `p.close()` also kills a
-still-running child before releasing the handle, so a
-`defer p.close()` is enough for the "kill on scope exit" pattern.
+`destroy()` terminates the child forcibly (`SIGKILL` on Unix; the child gets
+no chance to clean up). `close()` is the same act as `destroy()`, so
+`defer p.close()` gives you "kill on scope exit".
 
-### Overlap two children
+### Overlapping two children
 
-`waitFor()` waits until the child exits: from a task it parks the task while
-a runtime worker reaps the child, so the carrier keeps running its other
-tasks; outside a task it blocks the thread. An `async fn` may not call it
-(**E0767**). The concurrency for child processes is in the children
-themselves — they are separate processes the OS schedules on its own —
-so start every child first and wait afterwards:
+`waitFor()` waits until the child exits. From a task it parks that task
+while a runtime worker reaps the child, so the carrier keeps running its
+other tasks; outside a task it blocks the thread. An `async fn` may not call
+it (**E0767**).
+
+The children themselves run in parallel because the OS schedules them. Start
+every child first and wait afterwards:
 
 ```axle
 use std::sys::process::Process;
@@ -313,15 +391,14 @@ fn main() : i32 ! IOException {
 }
 ```
 
-Both children are launched before either is reaped, so the two builds
-run side by side — the parallelism is theirs, not ours. `spawn` could file
-each `waitFor()` as a task instead, which buys a handle per child: each task
-parks while its reap runs on a runtime worker, so the two waits overlap.
+Both children are launched before either is reaped, so the two commands run
+side by side. Wrapping each `waitFor()` in a `spawn` would give each wait a
+task of its own, so the two waits overlap inside the runtime as well.
 
 ## Logging
 
 ```axle
-use std::system::log;              // bind the module — call everything through log::
+use std::system::log;              // bind the module: call everything through log::
 use std::system::log::LogLevel;    // the enum type, needed to name a level
 
 fn main() : i32 {
@@ -330,7 +407,7 @@ fn main() : i32 {
     log::trace("very chatty");                   // suppressed below INFO
     log::debug("variable details");              // suppressed
     log::info("starting up");
-    log::warn("config file missing — using defaults");
+    log::warn("config file missing: using defaults");
     log::error("connection failed");
 
     if (log::isEnabled(LogLevel::DEBUG)) {
@@ -340,24 +417,22 @@ fn main() : i32 {
 }
 ```
 
-Bind the module once with `use std::system::log;` and reach every
-function through `log::` — `log::info(…)`, `log::setLevel(…)`,
-`log::isEnabled(…)`. The one extra `use` line imports the `LogLevel`
-enum *type*, which you need to spell a level (`LogLevel::INFO`); the
-functions themselves are never imported one-by-one. Output goes to
-stderr (one line per call, with a millisecond timestamp + level
-prefix). Levels are the `LogLevel` enum (`TRACE=0`, `DEBUG=10`,
-`INFO=20`, `WARN=30`, `ERROR=40`). The default minimum is `INFO` ;
-`log::setLevel(level)` changes it process-wide and `log::getLevel()`
-reads it back. Calls below the threshold are O(1) — the message is
-not formatted.
+Bind the module once with `use std::system::log;` and reach every function
+through `log::`. The extra `use` line imports the `LogLevel` enum type, which
+you need to spell a level (`LogLevel::INFO`).
+
+Each call writes one line to **stderr**, with a millisecond timestamp and the
+level prefix. Levels are the `LogLevel` enum: `TRACE = 0`, `DEBUG = 10`,
+`INFO = 20`, `WARN = 30`, `ERROR = 40`.
 
 | Call | Effect |
 |---|---|
-| `log::setLevel(LogLevel::INFO)` | raise/lower the process-wide threshold |
+| `log::setLevel(LogLevel::INFO)` | set the process-wide threshold (default `INFO`) |
 | `log::getLevel()` | read the current `LogLevel` back |
-| `log::trace/debug/info/warn/error(msg)` | emit at that level (dropped below the threshold) |
-| `log::isEnabled(LogLevel::DEBUG)` | `true` iff a call at that level would emit |
+| `log::trace/debug/info/warn/error(msg)` | emit at that level; dropped below the threshold |
+| `log::isEnabled(LogLevel::DEBUG)` | `true` if a call at that level would emit |
+
+Calls below the threshold are dropped before the message is formatted.
 
 ### Conditional expensive logging
 
@@ -377,14 +452,14 @@ fn main() : i32 {
 }
 ```
 
-`log::debug(msg)` evaluates `msg` even when debug is disabled —
-the level gate is inside the helper, so the argument is built before
-the call decides to drop it. Guard expensive message-building with an
-explicit `log::isEnabled` check.
+`log::debug(msg)` receives its argument already built: the level gate is
+inside the helper, so the argument is evaluated before the call decides to
+drop it. Guard expensive message-building with an explicit `log::isEnabled`
+check.
 
 ## System properties
 
-A small key/value store for runtime config:
+A small key/value store for runtime configuration:
 
 ```axle
 use std::sys;
@@ -400,11 +475,12 @@ fn main() : i32 {
 }
 ```
 
-These are process-local and not persisted — closer to env vars in
-spirit, but separate so user code can store typed defaults
-without colliding with the OS environment.
+Properties are process-local and not persisted. They are closer to
+environment variables in spirit, but they are kept apart so that user code
+can store its own defaults without colliding with the OS environment.
+Child processes do **not** inherit them; use `process::setEnv` for that.
 
-## Putting it together — small CLI skeleton
+## Putting it together: a small CLI skeleton
 
 ```axle
 use std::sys::process;
@@ -449,13 +525,28 @@ fn runCommand(name : string) : i32 {
 }
 ```
 
+The skeleton reads its flags first, configures logging, resolves a config
+path and then dispatches on the first positional argument. Each part is one
+of the sections above.
+
+## Limits / Uncabled
+
+| Feature | State | Workaround |
+|---|---|---|
+| Streaming a child's output while it runs | Not provided: `Process` exposes `getStdout()` and `getStderr()` after the child exits | `inheritIO()` to forward the output, or capture after `waitFor()` for small outputs |
+| Starting a child with an empty environment | No API: `setEnv` only adds to the inherited environment | Wrap the command in a script that clears what it needs to |
+| Full argument parsing (subcommands, typed values, `--help` generation) | Not provided; `cli` only answers flag, option and first-positional questions | Build a dispatcher on `process::argc` and `process::argAt` |
+| Options with separated values counted as positionals | `argFirstPositional()` does not know which flags take a value | Test options with `argHasOption` / `argParseOption` first, or walk `argAt` yourself |
+| Log output to a file or a custom sink | Not provided: `std/system/log` writes to stderr only | Redirect stderr in the shell, or log through your own writer |
+| `process::abort()` with cleanup | Not provided: no flushing, no destructors, no `defer` blocks | Use `exit(code)` where cleanup matters |
+
 ## See also
 
 - [`std/sys` reference](../stdlib/reference/sys.md)
-- [`std/sys/cli`](../stdlib/reference/sys_cli.md) — flag parsing
-- [`std/sys/env`](../stdlib/reference/sys_env.md) — standard dirs
-- [`std/sys/process`](../stdlib/reference/sys_process.md) — pid / argv / chdir
-- [`std/system/log`](../stdlib/reference/system_log.md) — logging
-- [Error handling](../errors/error-handling.md) — `IOException` patterns
-- [Files and I/O](./io-files.md) — file ops to combine with paths
-- [Concept index](../language/concept-index.md) — every CLI / system concept cross-linked
+- [`std/sys/cli` reference](../stdlib/reference/sys_cli.md): flag parsing
+- [`std/sys/env` reference](../stdlib/reference/sys_env.md): standard dirs
+- [`std/sys/process` reference](../stdlib/reference/sys_process.md): pid, argv, chdir
+- [`std/system/log` reference](../stdlib/reference/system_log.md): logging
+- [Error handling](../errors/error-handling.md): `IOException` patterns
+- [Files and I/O](./io-files.md): file operations to combine with paths
+- [Concept index](../language/concept-index.md): every CLI and system concept cross-linked

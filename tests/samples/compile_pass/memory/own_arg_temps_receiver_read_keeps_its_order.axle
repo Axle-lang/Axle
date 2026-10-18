@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// An argument is not lifted ahead of a receiver read that can act.
+//
+// `slots[pos(c)].tag(make(c))` evaluates the receiver — an index whose
+// subscript calls `pos` — before the argument. Naming `make(c)` ahead of the
+// statement would run it first, bump the counter `pos` reads, and select the
+// other slot. The pass declines instead: the argument stays where it was
+// written and the order is the one the source states.
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Store {
+    pub(file) v : i32;
+
+    constructor(x : i32) {
+        self.v = x;
+    }
+
+    pub fn tag(self, other : Shared<Store>) : i32 {
+        return self.v * 10 + other.v;
+    }
+}
+
+fn pos(c : Shared<Counter>) : i64 {
+    return c.hits as i64;
+}
+
+fn make(c : Shared<Counter>) : Shared<Store> {
+    c.hits = c.hits + 1;
+    return new shared Store(9);
+}
+
+fn main() : i32 {
+    let c : Shared<Counter> = new shared Counter();
+    let mut slots : Shared<Store>[] = malloc<Shared<Store>>(2);
+    slots[0] = new shared Store(1);
+    slots[1] = new shared Store(2);
+    let r : i32 = slots[pos(c)].tag(make(c));
+    if (r != 19) {
+        return 1;
+    }
+    return 0;
+}

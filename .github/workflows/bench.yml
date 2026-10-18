@@ -55,7 +55,11 @@ jobs:
             # A broken program must not abort the whole corpus (the step
             # runs under `set -e`); warn and move on so the rest still
             # populate the page.
-            if ! ./target/release/axle bench "$f" --compare cpp,rust --format json \
+            # --target-cpu native: C++ and Rust are always built for the host
+            # (-march=native), so Axle is too, or the ratio measures the
+            # instruction set rather than the compiler.
+            if ! ./target/release/axle bench "$f" --compare cpp,rust \
+                --target-cpu native --format json \
                 --output "web/bench-input/$name.json"; then
               echo "::warning::axle bench failed for $name — skipped"
               rm -f "web/bench-input/$name.json"

@@ -14,8 +14,9 @@
 //! the running program shows whether it is met.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
-use super::support::{emit_ir_raw, workspace_root};
+use super::support::{call_needle, emit_ir_raw, workspace_root};
 
 /// A loop whose allocation must outlive its iteration, so escape analysis
 /// cannot sink it to the frame and the arena bump is emitted.
@@ -25,13 +26,14 @@ const SAMPLE: &str = "tests/samples/compile_pass/memory/arena_loop_reads_no_thre
 /// of the call itself rather than assumed from the label — the argument
 /// position is what the runtime's contract is written against.
 fn out_cursor_operand(ir: &str) -> String {
+    let needle = call_needle(symbol::ARENA_ALLOC_SLOW);
     let call = ir
         .lines()
         .map(str::trim)
-        .find(|l| l.contains("@axle_arena_alloc_slow("))
+        .find(|l| l.contains(&needle))
         .unwrap_or_else(|| panic!("the sample must emit the arena slow path — IR:\n{ir}"));
     let args = call
-        .split_once("@axle_arena_alloc_slow(")
+        .split_once(needle.as_str())
         .and_then(|(_, rest)| rest.split_once(')'))
         .map(|(args, _)| args)
         .unwrap_or_else(|| panic!("malformed call line: {call}"));
@@ -63,10 +65,11 @@ fn test_arena_slow_path_is_handed_a_cursor_it_can_return_unchanged() {
     );
 
     // Everything the slow block does, in order, up to the call.
+    let needle = call_needle(symbol::ARENA_ALLOC_SLOW);
     let before_call: Vec<&str> = ir
         .lines()
         .map(str::trim)
-        .take_while(|l| !l.contains("@axle_arena_alloc_slow("))
+        .take_while(|l| !l.contains(&needle))
         .collect();
 
     let seeded = before_call

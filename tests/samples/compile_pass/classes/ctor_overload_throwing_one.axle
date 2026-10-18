@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// Only one of the two constructors declares an error set. The caller's `!`
+// must witness it, and the non-throwing overload must not require it.
+exception Bad { constructor(m : string) { super(m); } }
+class Risky {
+    pub v : i32;
+    constructor(a : i32) { self.v = a; }
+    constructor(a : i32, b : i32) ! Bad {
+        if (b < 0) { throw Bad("negative"); }
+        self.v = a + b;
+    }
+}
+fn plain(a : i32) : i32 {
+    let r : Risky = new Risky(a);
+    return r.v;
+}
+fn risky(a : i32, b : i32) : i32 ! Bad {
+    let r : Risky = new Risky(a, b);
+    return r.v;
+}
+fn main() : i32 {
+    if (plain(5) != 5) { return 1; }
+    try {
+        if (risky(1, 2) != 3) { return 2; }
+        let never : i32 = risky(1, -1);
+        return 3;
+    } catch e : Bad {
+        return 0;
+    }
+}

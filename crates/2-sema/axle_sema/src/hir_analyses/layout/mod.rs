@@ -6,6 +6,7 @@
 //! metadata; a wrong one is a silent layout or alias miscompile rather than a
 //! missing optimisation.
 
+mod access_align;
 pub(crate) mod access_bytes;
 pub(crate) mod field_inline;
 pub(crate) mod field_layout;

@@ -36,12 +36,15 @@ stdlib coherence**.
 - **Handle field**: every handle class has a single `handle : i64` field (the root `Object` in `runtime/lang`, a
   layout marker, is the only `i32` case). Native methods take it as their first param.
 - **Throwing ABI**: `(args..., err : *mut AxleException) -> T` with direct return. `err` is kept for binary compat but
-  ignored — exceptions flow through `AxleException::raise` into the thread-local slot `axle_runtime::exception`
-  owns (`exception/slot.rs`), which the caller's post-call poll reads.
+  ignored. A native raises through `AxleException::raise` into the runtime slot `axle_runtime::exception` owns
+  (`exception/slot.rs`); a foreign declaration is not a tagged function, so its call site probes `axle_has_exception`.
+  A tagged Axle caller moves the failure from the slot into the failure record it owns and propagates it as a tag in
+  the return value. See [`.claude/docs/codegen/lowering/exceptions.md`](../../../.claude/docs/codegen/lowering/exceptions.md).
 - **Surface convention** — one question, *who is the subject?*: an operation about one value is a method on it
   (`x.sqrt()`, `n.abs()`); one with state between two calls is a class (`Random`, `Async`, `ProcessBuilder`,
   `Process`, `Console`); one that is neither is a free function of a module (`math::pi()`, `json::parse(s)`).
-  `Float` / `Char` are class-form only because the primitive-receiver gate admits neither `f32` nor `char`. A
+  `Float` / `Char` are class-form only for their producers (`Float::parse`, `Char::fromI32`); the receiver gate
+  admits `f32` and `char`, so their value operations (`x.sqrt()`, `c.toI32()`) are methods. A
   fieldless namespace class is not written: there is no `Math`, `System`, `I32`, `I64`, `F64` or `Bool`. See
   [`.claude/docs/stdlib/surface-convention.md`](../../../.claude/docs/stdlib/surface-convention.md).
 - **Naming**: `handle` (not `inner`/`placeholder`); `max` (not `maximum`); `removeAt(index)` on lists, `remove(arg)` on

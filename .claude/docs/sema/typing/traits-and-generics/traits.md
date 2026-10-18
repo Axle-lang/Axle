@@ -30,11 +30,12 @@ picking another equivalent body: it indexes another row
   through `trait_fallback::try_trait_default_method` → `HirCallTarget::Function`.
   **Dynamic dispatch** (trait-typed receiver) works because the graft fid fills
   the omitted contract slot in `program.trait_dispatch_rows`
-  (`hir_analyses::trait_dispatch_rows::build_row`), so a `TraitMethod` call
-  finds a non-empty row. Codegen is unchanged (CONV-001). Residual edge
-  (`roadmap/README.md` §5.11.2): a default body on a **cross-crate / stdlib**
-  trait is not grafted — the body lives on the AST `TraitDecl`, and only the
-  contract (with `has_default`) survives in `stdlib_meta`.
+  (`hir_analyses::dispatch::trait_dispatch_rows::build_row`), so a `TraitMethod` call
+  finds a non-empty row. Codegen is unchanged (CONV-001).
+  A stdlib trait's default body is carried in the metadata
+  (`HirTraitMethodExport::default_body`) and grafted cross-crate by the same
+  two-pass shape, but only for the self-referential primitive bodies the build
+  admits (`default_body_graftable`); see the Limits table at the end of this page.
 
   **Which default wins in a diamond is decided by the walk's order.** The
   supertype closure (`type_def::supertypes`, the one walk both the class and
@@ -53,7 +54,9 @@ picking another equivalent body: it indexes another row
   the concrete types (resolved from each branch's `TypePattern`) that
   satisfy the trait without a `:` supertype clause. Each branch body is an
   expression, a `{ block }`, a bare-name delegation, or `unsupported "msg"`.
-  This is what lets primitives satisfy a bound. The **expression**, **block**,
+  This is what lets primitives satisfy a bound. An `impl Self` table is
+  admitted only on a trait with exactly one method (E0771): a branch names a
+  type and a body, never a method, so the table can answer for one method alone. The **expression**, **block**,
   and **delegation** forms each lower (pass 1 `preregister_ids` reserves a
   slot, pass 3 `trait_def::lower_impl_self_bodies` fills it) into a free
   function recorded in `program.impl_self_methods`; a delegation `i32 => g`
@@ -176,8 +179,9 @@ stays on the heap. Heap boxes are memory-safe (no double-free, no dangling
 read), but a heap box reached through a trait-typed binding is
 **conservatively leaked** — a trait-typed binding is a borrow-view in the
 type model, so single-free under escape awaits an owned-trait representation.
-Because the box carries no destructor, **`String` is excluded from
-`is_boxable_primitive`**: an escaping boxed `String` would free its computed buffer at
+Because the box carries no destructor, **`String` is not a boxable
+primitive** (`boxable_shape` in `trait_box/mod.rs`; the test
+`test_is_boxable_primitive_rejects_string_and_aggregates` pins it): an escaping boxed `String` would free its computed buffer at
 the creating scope while the box still points at it (use-after-free). Only
 trivially-copyable scalars box today; re-enabling `String` is gated on the
 owned-trait representation (the box owning and freeing its field exactly once).
@@ -186,7 +190,7 @@ owned-trait representation (the box owning and freeing its field exactly once).
 
 `class Foo : Base, Trait1, Trait2 { … }` is the sole supertype form.
 The parser stores the supertype list and leaves `base_class = None` as the
-marker; sema (`type_def/class.rs` `lower_class_inheritance`) classifies each
+marker; sema (`type_def/class_inherit.rs` `lower_class_inheritance`) classifies each
 resolved supertype as **base class** vs **trait** using the
 `name → DeclarationKind` registry populated in pass 1 (`preregister_ids`) —
 *not* the `HirTypeDef`, which may still be the pre-pass `Struct` placeholder
@@ -205,3 +209,9 @@ a `Closeable` is expected.
 - [`../assignability.md`](../assignability.md) — the subtyping relation traits ride on
 - [`dispatch.md`](dispatch.md) — trait dispatch tables and box coercion at call sites
 - [`generics.md`](generics.md) — bounds checking and structural conformance
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Stdlib trait default body that is not a self-referential primitive body | not grafted cross-crate: `default_body_graftable` refuses it | a shared id remapper for the carried body (see the `//!` of `type_def/trait_default.rs`) |

@@ -34,6 +34,7 @@
 
 mod blocker;
 pub mod fields;
+mod repair;
 mod subject;
 
 use std::cell::RefCell;

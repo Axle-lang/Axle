@@ -1,21 +1,34 @@
 # AST → HIR contract
 
-What sema guarantees when it hands a `HirProgram` to codegen.
+What sema guarantees when it hands a `HirProgram` to codegen. Codegen is
+written to trust this contract: it re-checks no types, re-resolves no ids and
+re-derives no shape. Each guarantee below is a fact that sema has already
+settled before the handover.
+
+```
+  AST (what the author wrote)
+    │  sema lowers, resolves, checks, stamps
+    ▼
+  HirProgram (every id resolved, every shape decided)
+    │  the contract on this page holds at this line
+    ▼
+  codegen (transcribes; never re-derives)
+```
 
 ## Guarantees
 
 1. **Every `HirNodeId` has a valid source span.** No `Span::dummy()` in production.
 2. **All id references are resolved.** Every `TypeId` or `FunctionId` in the HIR points to a populated slot. `assert_well_formed` validates in debug.
 3. **`IdTable` is frozen.** No mutation possible after pre-passes.
-4. **All types are resolved.** No ambiguous `HirType` (`AxleType::Named { "T" }` that resolves to nothing becomes `HirType::Error`, never silently `Unit` — except in specific stdlib context for non-instantiated generics).
-5. **Unlowered shapes are rejected at sema time, with a span.** `HirExprKind::Lambda` / `AsyncBlock`, nested type declarations (`NestedItemRef::Type`), and unschedulable `spawn` targets are caught by the `unsupported_features` check (E0700/E0701/E0705/E0710–E0713) before codegen — see [`../checks/unsupported-features.md`](../checks/unsupported-features.md). `try (a : T = init; …) { … }` is not a shape codegen sees either: it is a desugar in the lowering (`{ let a = init; defer a.close(); … body }`), and `HirStmtKind` holds no variant for it — the construct never reaches the HIR. Standalone `RangeBinary` lowers normally (to a range struct value). `HirExprKind::Global` and `HirCallTarget::Import` deliberately reach codegen and, if still present, surface a focused codegen `Internal` leak marker, never a silent crash.
+4. **All types are resolved.** No ambiguous `HirType`. An `AxleType::Named { "T" }` that resolves to nothing is reported as E0014 and becomes `HirType::Error`, never a silent `Unit`. The one exception is a stdlib exception root named from a stdlib source that cannot see its sibling module (`UnknownExceptionPolicy::Degrade`), which resolves to `Unit` without a diagnostic. See [`type-resolution.md`](type-resolution.md).
+5. **Unlowered shapes are rejected at sema time, with a span.** `HirExprKind::Lambda` / `AsyncBlock`, nested type declarations (`NestedItemRef::Type`), and unschedulable `spawn` targets are caught by the `unsupported_features` check (E0700/E0701/E0705/E0710–E0713) before codegen — see [`../checks/unsupported-features.md`](../checks/unsupported-features.md). `try (a : T = init; …) { … }` is not a shape codegen sees either: it is a desugar in the lowering (`{ let a = init; defer a.close(); … body }`), and `HirStmtKind` holds no variant for it — the construct never reaches the HIR. Standalone `RangeBinary` lowers normally (to a range struct value). `HirExprKind::Global` reaches codegen by design and is lowered as a load (`hir_codegen/expr/leaves/globals.rs`). `HirCallTarget::Import` is answered by codegen with a user-facing `Unsupported` error (`call_target_not_implemented`), so neither crashes silently.
 6. **Ownership is annotated.** Every parameter carries its `OwnershipKind`. Every `HirLocal` carries its `SlotClass` (stack/arena/shared/heap) after the `slot_class` pass.
 7. **Allocation tier is decided.** Every `new T(...)` is `HirExprKind::{Stack|Arena|Heap|Shared}Alloc`, not an ambiguous placeholder.
 8. **Call targets are typed.** `HirCallTarget::{Function|Method|TraitMethod|Builtin|Constructor|VectorBuiltin|Indirect|Import}` exhaustively covers call sites.
 
    - `VectorBuiltin` carries the `{ shape, op }` payload sema's dispatcher builds; see [`../../simd/builtins.md`](../../simd/builtins.md).
    - **Method dispatch** — classes, structs, and enums all route through `HirCallTarget::Method { class, method }`. The dispatcher resolves a receiver by calling `resolve_method` / `resolve_method_with_id` identically across all three types.
-   - **Struct methods** — `HirTypeDef::Struct` carries `methods: Vec<FunctionId>` + `method_tables`. An instance method receives its receiver **by reference** (`&receiver`, a pointer typed `HeapOwned<User>`), so a `mut self` write is visible to the caller. An **associated function** (no receiver, called `Struct::assoc(…)`) lowers to `StaticMethod` with no receiver.
+   - **Struct methods** — `HirTypeDef::Struct` carries `methods: Vec<FunctionId>` + `method_tables`. An instance method receives its receiver **by reference** (`&receiver`, a pointer typed `HeapOwned<User>`), so a `mut self` write is visible to the caller. An **associated function** (no receiver, called `Struct::assoc(…)`) lowers to a `HirCallTarget::Method` with no receiver prepended.
    - **Enum methods** — `HirTypeDef::Enum` carries identical `methods` + `method_tables`. An instance method receives its receiver **by value** (not `&receiver`), so `self` lowers to a `Param` read of the enum value. This lets `match self` dispatch on the variant tag. A `mut self` body mutates its local copy only.
    - Receiver kind (instance vs associated) is decided by the AST's leading `self` parameter (`self`-named, `Inferred` type), stripped by `convert_method` (class **and** struct — nothing downstream distinguishes them) / `convert_enum_method`.
 9. **`may_throw` is precomputed.** After `hir_analyses::may_throw`, every `HirFunction.may_throw` is settled.
@@ -113,18 +126,19 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     `assignment::lower_rhs_for_slot` keeps its own arm for an array literal
     landing in a dynamic slot — that one must be built *headered*, and only
     it knows the slot is dynamic — and then hands everything else to the same
-    `lower_into_slot`. Before it did, `bytes[i] = 65` on a `u8[]` was refused
-    for a mismatch the author never wrote, while `let b : u8 = 65;` two lines
-    up was fine.
+    `lower_into_slot`. Without that arm, `bytes[i] = 65` on a `u8[]` would be
+    refused for a mismatch the author never wrote, while `let b : u8 = 65;`
+    on the line above is accepted.
 
-    A **call argument** reaches that door through `calls::arg_slots`, which
+    A **call argument** reaches that door through `calls::args::arg_slots`, which
     resolves the callee's parameter types before lowering the arguments and
     hands each shape that has no type of its own the type of its slot: an
     untyped lambda parameter, and an array literal in either spelling.
     `f([0, 7, 64])` into an `i64[]` is three `i64`s in a headered heap array,
     where the literal's own reading is three `i32`s in a headerless inline one
     — neither the width the parameter stores nor the header its bounds check
-    reads, and the call was refused for a mismatch the author never wrote.
+    reads. Without that door the call is refused for a mismatch the author
+    never wrote.
     Every other argument keeps the type it has and meets the parameter at
     `signature::coerce_call_args`, which widens and boxes it: retyping a
     literal argument that already flows would hand the later passes a
@@ -138,10 +152,11 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     its elements are *coerced* into the trait slot (boxing a value type),
     which is the same question answered by the mechanism that fits it. With no
     declared type the first element is still the answer and the rest must be
-    assignable to it. Before the elements went through, `let a : i64[] =
-    [0, 1, 2]` inferred `i32` from `0`, and the per-slot store wrote four
-    bytes into eight — an internal codegen error, while `[0 as i64, 1 as i64,
-    2 as i64]` compiled.
+    assignable to it. Lowering the elements against the declared type is what
+    keeps `let a : i64[] = [0, 1, 2]` at `i64`. The alternative, inferring
+    `i32` from the first `0`, makes the per-slot store write four bytes into an
+    eight-byte slot, an internal codegen error; `[0 as i64, 1 as i64, 2 as i64]`
+    is the spelling that avoids it.
 
     What this settles, and what it does not, is worth stating because the
     boundary between them is where a hole hides. `lower_into_slot` settles a
@@ -150,7 +165,7 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     and a *narrower* one than the slot: assignability widens, so `stamp : i64`
     accepts an `i32` expression, and no cast is stamped for it at these three
     boundaries. The width is therefore reconciled where the store is —
-    `stmt::var_decl`, `assignment::assign` and `mem::struct_init` each read the
+    `stmt::var_decl`, `assignment::assign` and `mem::struct_literal` each read the
     **declared** type and widen against it. Reading the initialiser's own type
     instead would make the reconciliation a no-op, since that type is the
     narrower side of the very mismatch being closed.
@@ -160,12 +175,14 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     for a call argument, `calls::path::enum_ctor` for an enum variant's payload. Every
     slot an operand can flow into belongs to one family or the other, and the
     enum payload is the case that shows why the enumeration has to be complete
-    rather than approximately right. It was in neither: assignability accepted
-    an `i32` into an `i64` field, the operand kept its own type, and codegen
-    stored four bytes into an eight-byte slot. Nothing was refused and nothing
-    faulted — the value read back only because the union is zeroed before the
-    payload write and the target is little-endian, which is a correctness no
-    rule states.
+    rather than approximately right. An enum payload outside both families is
+    the failure to rule out: assignability accepts an `i32` into an `i64`
+    field, so the operand keeps its own type and codegen stores four bytes into
+    an eight-byte slot. Nothing is refused and nothing faults at compile time.
+
+    > **Unverified:** the claim that such a store reads back correctly only
+    > because the payload union is zeroed first and the target is little-endian
+    > was not checked against the enum lowering.
 
 16. **A method on a primitive receiver is an ordinary call by the time codegen
     looks.** `x.sqrt()`, `n.abs()`, `s.toI32()` resolve through the
@@ -196,7 +213,9 @@ Three properties hold the tables to their word:
 
 ## What can still reach codegen malformed
 
-- Bugs in a new sema pass. That's why `assert_well_formed` exists: in debug, panic if an id reference is broken. In release, sema ships a typed error and codegen raises `Internal`.
+- Bugs in a new sema pass. `HirProgram::assert_well_formed` exists for this: in debug builds it checks that every id vector is dense and that no `HirType::Error` survives into the HIR. The debug-only `validate_references` checks that every `FunctionId` inside a type definition is in range.
+
+`assert_invariants` is compiled only under `debug_assertions`. What a release build does with a malformed program (a typed sema error, or a codegen `Internal`) is not confirmed by an excerpt here.
 
 ## See also
 
@@ -204,3 +223,9 @@ Three properties hold the tables to their word:
 - [`../../codegen/pipeline/dispatch.md`](../../codegen/pipeline/dispatch.md) — exhaustiveness invariant codegen side
 - [`../../lsp/identifier-spans.md`](../../lsp/identifier-spans.md) — identifier-span guarantees (callee_span / name_span / HirTypeDef.span) and the LSP consumers
 - `crates/0-base/axle_hir/README.md` — HIR variants (step 2)
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `HirExprKind::Global` and `HirCallTarget::Import` | accepted by sema and not rejected by `unsupported_features`; codegen lowers `Global` as a load and answers `Import` with `call_target_not_implemented` (see [`../checks/unsupported-features.md`](../checks/unsupported-features.md)) | a sema lowering that resolves the import before codegen |

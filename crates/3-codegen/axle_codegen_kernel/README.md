@@ -32,10 +32,11 @@ Its fixtures are in
 
 ## `unsafe`
 
-`#![deny(unsafe_code)]`, with six audited `#[allow]`s in production —
-`builder/gep.rs`, `builder/flags.rs`, `metadata/distinct.rs`, `ir_module.rs`,
-`lld.rs`, `link_needed.rs` — and no others. (`src/tests/gep.rs` carries one too, to exercise the
-`unsafe fn` GEP family the first of them owns.)
+`#![deny(unsafe_code)]`, with eight audited `#[allow]`s in production —
+`builder/gep.rs`, `builder/flags.rs`, `builder/symbol.rs`,
+`metadata/distinct.rs`, `metadata/rewrite.rs`, `ir_module.rs`, `lld.rs`,
+`link_needed.rs` — and no others. (`src/tests/gep.rs` carries one too, to
+exercise the `unsafe fn` GEP family the first of them owns.)
 
 Each covers an operation LLVM offers no safe path to, and each is here rather
 than in the back-end for the same reason: the alternative is every call site
@@ -52,6 +53,9 @@ re-deriving the same raw plumbing behind its own `// SAFETY:` note.
   instruction is built, guarded by an opcode check.
 - **`metadata/distinct.rs`** — a `distinct !{<self>, …}` node needs operand 0
   rewritten in place, which inkwell exposes no constructor for.
+- **`metadata/rewrite.rs`** — LLVM's C API cannot erase a named metadata or drop
+  one of its operands, so the text a foreign toolchain left in `llvm.ident` is
+  changed in place instead, through the same operand rewrite.
 - **`ir_module.rs`** — deleting a function is `unsafe` because a remaining
   operand would dangle. `Function::erase_if_unused` is the safe door over it:
   LLVM's precondition *is* the use check, so proving it once here is what keeps
@@ -64,7 +68,7 @@ re-deriving the same raw plumbing behind its own `// SAFETY:` note.
   order handle `NeededFold` owns and frees exactly once.
 
 Centralising `unsafe` is what `unsafe` encapsulation is for; `deny` rather than
-`forbid` exists only to make those six `allow`s expressible.
+`forbid` exists only to make those eight `allow`s expressible.
 
 ## The surface
 
@@ -161,9 +165,15 @@ pattern, a pointer, or a boxed aggregate whose address travels — and
 value, so the directions cannot drift apart into a corruption that crosses a
 thread boundary and surfaces far from its cause. `IntWrapFlags` builds an
 addition carrying exactly the no-wrap flags asked for, including the both-flags
-form inkwell has no constructor for. And `type_size_i64` / `type_align_i64`
+form inkwell has no constructor for. `type_size_i64` / `type_align_i64`
 normalise the ABI measures as `i64` operands, the SSA counterpart of what
-`layout` answers as a compile-time number.
+`layout` answers as a compile-time number. `load_aligned_to` /
+`store_aligned_to` are the memory doors that state an alignment a front end
+**proved**, taking a `ProvenAlignment` rather than a number so neither can
+over-claim. `assume_int_in_range`, with `IntBounds` and `RangeAssumeLabels`
+(under `bounds`), states a proven integer range as `llvm.assume`; it refuses a
+bound the value's width cannot hold, and equally a value its bound is a
+constant proof against — an `assume(false)` is UB, not a hypothesis.
 
 ### The regions — `regions`
 
@@ -218,7 +228,11 @@ LLVM context; `apply_fn_plan` is the single site that attaches one, and the one
 that refuses an operand LLVM would reject. `attributes` is the raw attachment
 beneath it, and `metadata` builds and attaches the nodes. A metadata stamp needs
 no builder — it annotates an instruction that already exists — so `MdBuilder`
-holds the context alone.
+holds the context alone. `attributes` also owns the two operands whose validity
+is decidable ahead of the attach: `ProvenAlignment`, an alignment a front end
+*proved* (minted by `claim`, which refuses a non-power-of-two and caps at
+`MAX_CLAIMABLE_ALIGN`, or by the total `from_exponent`), and `AllocFnKind`, the
+`allockind` role mask built only from its named constants.
 
 The answers that are *not* annotations leave by other doors, and are listed here
 because they are what a reader of this section goes on to want: `layout` for
@@ -266,6 +280,8 @@ module reaches of a set of blobs and lays it out as the whole fold would
 `lld` drives the linker over a set of
 objects, `redirect` points every call to one function at another, and
 `native_ir` is the registry behind folding a named Rust leaf into the IR.
+`Module::rename_producer` changes in place the producer string a folded foreign
+blob left in `llvm.ident` — the one edit LLVM's C API allows to a named metadata.
 `globals` carries `define_content_addressed` — a global defined `private
 constant unnamed_addr`, the triple that lets the linker fold every definition
 holding the same bytes. The initializer is part of the call for the same reason

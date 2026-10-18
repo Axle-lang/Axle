@@ -33,6 +33,7 @@ use axle_codegen_kernel::module;
 
 use crate::compiler::{module_link_error, Compiler};
 use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+use crate::labels;
 use crate::units::UnitPlan;
 
 /// Buffer label for the embedded stdlib blob folded by [`Compiler::link_with_stdlib`].
@@ -87,6 +88,7 @@ impl Compiler {
         }
 
         self.run_passes(&accumulator, self.pass_target_machine()?.as_ref())?;
+        accumulator.rename_producer(labels::LL_IDENT_PRODUCER);
 
         // Written in the order a whole fold creates its symbols, which is what
         // lets a user compile fold the blob by need and still lay it out as the

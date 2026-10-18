@@ -1,15 +1,16 @@
-//! `!align` metadata on loads / stores with statically-known alignment.
+//! `!align` metadata on a load whose **loaded value** is a pointer whose type
+//! proves an alignment.
 //!
-//! Tells LLVM the pointer operand of a load / store is aligned to at
-//! least the advertised number of bytes — without it LLVM falls back
-//! to the type's ABI alignment which may be looser than what the
-//! source type actually guarantees.
+//! Tells LLVM that pointer is aligned to at least the advertised number of
+//! bytes — without it LLVM falls back to the type's ABI alignment, which may be
+//! looser than what the source type guarantees.
 //!
-//! Stamping is opportunistic: callers that already know the
-//! alignment (typically because they just emitted an `alloca` or a
-//! `GEP` over a struct with a known layout) pass it explicitly.
-//! Sites without that knowledge stay unattributed — better silent
-//! than wrong.
+//! One door, one fact. The only caller is the aligned pointer load
+//! (`ctx::llvm_helpers::load_with`), and the alignment it passes is
+//! `HirType::loaded_pointer_alignment` read off the type, never a site
+//! re-deriving it. Only a `Shared` handle's type proves one; a scalar load or
+//! any other pointer kind stays unattributed — better silent than wrong, and
+//! LLVM's verifier rejects `!align` on a non-pointer load.
 
 use axle_common::abi::llvm_md;
 use axle_common::IntKind;
@@ -19,12 +20,14 @@ use axle_codegen_kernel::ir::Instruction;
 
 use crate::error::CodegenError;
 
-/// Stamp `!align !{ i64 N }` on the load / store instruction.
-/// `alignment_bytes` MUST be a power of two; passing 0 or a
-/// non-power-of-two is a programming error and the helper drops
-/// the request silently. Called by `typed_load` / `typed_store`
-/// for every HIR primitive scalar whose natural alignment is
-/// statically known.
+/// Stamp `!align !{ i64 N }` on a load whose loaded value is a pointer of
+/// statically-known alignment.
+///
+/// `alignment_bytes` comes from `HirType::loaded_pointer_alignment`, so it is a
+/// power of two by construction and the `0` / non-power-of-two branch below is
+/// unreachable through that caller — it stands as a guard on the parameter, not
+/// as a live path. A scalar load never reaches here: only a `Shared` handle's
+/// type proves an alignment.
 ///
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach
@@ -67,8 +70,9 @@ mod tests {
 
         // `!align` is only valid on a load whose result is a pointer
         // (LLVM rejects it on a scalar load), mirroring the production
-        // gate in `llvm_helpers::loaded_pointer_alignment`. Load a
-        // pointer value from a pointer-to-pointer.
+        // gate: `HirType::loaded_pointer_alignment` states one only for a
+        // pointer whose kind proves it. Load a pointer value from a
+        // pointer-to-pointer.
         let ptr_ty = context.types().pointer();
         let fn_ty = FnParams::new().and(ptr_ty).fn_type(ptr_ty);
         let f = module.declare_function("load_aligned", fn_ty, None);

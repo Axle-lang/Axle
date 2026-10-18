@@ -148,7 +148,6 @@ fn is_constant(expr: &Expression) -> bool {
         | ExpressionKind::AddressOf(_)
         | ExpressionKind::Dereference(_)
         | ExpressionKind::TypeCheck { .. }
-        | ExpressionKind::TryPropagate(_)
         | ExpressionKind::CatchExpr { .. }
         | ExpressionKind::Lambda { .. }
         | ExpressionKind::Assignment { .. }

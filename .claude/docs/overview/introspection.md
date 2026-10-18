@@ -62,9 +62,12 @@ a `hir` cell counts what sema decided. The two answer different questions and
 the difference between them is often the answer:
 
 ```
-stage=hir    no-const-fold   hir_nodes: 20 → 33, arithmetic: 0 → 3, literals: 1 → 6
+stage=hir    no-const-fold   hir_nodes: <before> → <after>, arithmetic: <before> → <after>
 stage=llvm   no-const-fold   (identical)
 ```
+
+The shape is what matters: the `hir` row changes when the pass is off, and the
+`llvm` row does not.
 
 The toggle works perfectly. The LLVM pipeline folds the same expression itself,
 so the IR cannot tell "this pass does nothing" from "this pass does something
@@ -75,14 +78,11 @@ Read at the HIR stage, the pair below is one character apart (`i >= 1` versus
 pipeline can fold, both variants converge and the comparison measures nothing.
 With an opaque index it survives to `-O3`:
 
-| | `-O0` | `-O3` |
-|---|---|---|
-| `i >= 1` (provable) | 64 instr, 0 traps | 42 instr, 0 traps |
-| `i >= 0` (not provable) | 68 instr, 2 traps | 47 instr, 2 traps |
-
-That is the honest measure of what a sema proof is worth: nothing on a program
-LLVM can constant-fold end to end, and two traps plus five instructions on one
-it cannot see through — which is the shape a real program has.
+Read the two variants at `-O3` on an opaque index: the provable one keeps no
+bounds trap, and the unprovable one keeps the guard's trap. That difference is
+what a sema proof is worth on a program LLVM cannot constant-fold end to end,
+which is the shape a real program has. On a program LLVM can fold completely,
+both variants converge and the comparison says nothing.
 
 **`opt` moves the backend, `without` moves sema.** A cell's optimisation level is
 handed to the codegen pipeline; the sema schedule runs the same at every level,
@@ -91,8 +91,8 @@ so a `hir` row is identical across `-O0`…`-O3` by construction. The sema axis 
 fired" is reading the wrong axis.
 
 **An index is an index in either position.** The HIR-stage `checked_indices` /
-`elided_indices` pair counts the stamped policy of every indexed access, in read
-**and** in write position — `a[i]`, `a[i] = v`, `a[i] += v`, `a[i]++`. The IR side
+`elided_indices` / `waived_indices` triple counts the stamped `BoundsCheckPolicy`
+of every indexed access, in read **and** in write position — `a[i]`, `a[i] = v`, `a[i] += v`, `a[i]++`. The IR side
 cannot tell them apart: every guard that survives is one call to the same trap
 symbol. A HIR row that counted only reads would sit beside an IR row that counted
 both, incomparable by exactly the number of indexed stores, with nothing in
@@ -107,6 +107,14 @@ them all — a floor the metric can never reach zero from, on the one question i
 exists to answer. `nullable_boxes` is read over the whole module on purpose: it
 counts a *type*, and a `{ i1, i64 }` in a signature is a box that crosses the ABI
 whether or not this module ever builds one.
+
+`exception_polls` is the narrowest of the three, and says so in its name: it
+counts the `axle_has_exception` probe, which is the question a site asks when
+its callee raises through the runtime slot. A callee that carries the failure in
+its own return is asked about by a tag test instead, so a module compiled
+whole-program can answer `0` here and still ask at every site —
+[`../codegen/lowering/exceptions.md`](../codegen/lowering/exceptions.md) has the
+two transports.
 
 ## `axle_trace` — the path the compiler took
 
@@ -127,19 +135,36 @@ once and a site that allocates three times per iteration are the same stamp.
 
 `axle build --alloc-stats` closes that. The build redirects the **linked**
 module's allocator declarations onto counting stand-ins in
-`axle_runtime::alloc_stats`, which print at exit. Nine entries, not four: the
-libc `malloc` / `calloc` / `realloc` / `free`, the huge tier's sized trio
-(`__axle_runtime_huge_alloc` / `_huge_calloc` / `_huge_free`), and the
-string-buffer recycler's pair (`axle_string_pool_alloc` /
-`axle_string_pool_free`) — the authoritative list is
-`axle_codegen::compiler::alloc_stats::ALLOC_STATS_REDIRECTS`, which a test holds
-complete. Each of the last two families was added because its absence was
-*measured*, and an entry left out reads as a program that allocates less. The
-string pool counts as its own family rather than under `malloc` because it *is*
-the allocator for string buffers ([`../memory/runtime/block-cache.md`](../memory/runtime/block-cache.md)),
-and string buffers are the volume.
+`axle_runtime::alloc_stats`, which print at exit. Ten allocator entries, not four:
 
-A tenth row is in the table and is not an allocator: `__axle_exit`, swapped for
+- the libc `malloc` / `calloc` / `realloc` / `free`;
+- the huge tier's sized trio (`__axle_runtime_huge_alloc` / `_huge_calloc` /
+  `_huge_free`);
+- the array-buffer grow (`__axle_runtime_buffer_realloc`), whose `realloc`
+  happens inside the staticlib;
+- the string-buffer recycler's pair (`axle_string_pool_alloc` /
+  `axle_string_pool_free`).
+
+The authoritative list is
+`axle_codegen::compiler::alloc_stats::ALLOC_STATS_REDIRECTS`, which a test holds
+complete. Each of the last three families is listed because an entry left out
+reads as a program that allocates less. The string pool counts as its own family
+rather than under `malloc` because it *is* the allocator for string buffers
+([`../memory/runtime/block-cache.md`](../memory/runtime/block-cache.md)), and
+string buffers are the volume.
+
+```text
+linked module (user + stdlib.bc + runtime.bc)
+  |  redirect_symbols(ALLOC_STATS_REDIRECTS)   declarations renamed,
+  |                                            call sites follow the value
+  v
+malloc / free / huge trio / buffer grow / string pool  -> counting stand-ins
+__axle_exit                                            -> tally writer
+  |
+  v  at exit: "axle-alloc-stats: allocs=... hist ..."
+```
+
+An eleventh row is in the table and is not an allocator: `__axle_exit`, swapped for
 the entry that writes the tally. Deciding that at compile time is what lets the
 linker discard the reporter — and the formatting and panic path behind it —
 from a build that did not ask to be measured, so `--alloc-stats` off is
@@ -153,9 +178,11 @@ tally covers their allocations too — and a refusal is an error rather than a
 shrug, because a half-instrumented binary looks exactly like a whole one and
 reports fewer allocations than were made.
 
+The report has a fixed format (the values below are placeholders):
+
 ```
-axle-alloc-stats: allocs=3000 bytes=32000 frees=3000 reallocs=0 mean_bytes=10 sized_freed_bytes=32000
-axle-alloc-stats: hist 8=2000 16=1000
+axle-alloc-stats: allocs=<n> bytes=<n> frees=<n> reallocs=<n> mean_bytes=<n> sized_freed_bytes=<n>
+axle-alloc-stats: hist <band_start>=<count> ...
 ```
 
 A `realloc` is counted on both sides — one block out, one block back — because
@@ -228,3 +255,13 @@ nothing to count still reports its zero, one that a plain build says nothing.
   [`../sema/analyses/decision-journal.md`](../sema/analyses/decision-journal.md)
   — named there rather than counted here, because a count in two places is a
   count that disagrees with itself. The first tier is total by construction.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Allocations made by Rust code inside the staticlib (arena chunks, the `Shared<T>` block cache, spawn argument blocks, coroutine frames, task stacks, the `axle_string_concat_n` buffer) | Not counted. The redirect renames only what the linked module declares. | A redirect per runtime door, or a counter the measured build arms at startup (`axle_runtime::alloc_stats`). |
+| Shared-cache door redirect | Only meaningful where the native leaf is folded in (`-O ≥ 2`, host target), so counting there would depend on the optimisation level. | Same as above, decided per door. |
+| Why a sema pass refused, for passes outside the second tier | Not recorded. Only the second tier of passes reports refusal reasons. | `axle_hir` decision journal, one pass at a time. |
+| `why ir:` at optimisation levels above `-O0` | Not supported: SSA names do not survive the optimiser. | Lowering attribution in `axle_codegen`. |
+

@@ -139,8 +139,10 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         Addressing::Value => receiver::receiver_base_ptr(cg, receiver, plan.tmp_label)?,
         // A hint addresses the receiver's own storage for the same reason a
         // write does: a copy would name a buffer the program never reads from.
+        // Both emit the nested receiver's index GEP as an lvalue: a hint names
+        // a line the write path will reach, and a write *is* the lvalue.
         Addressing::Place | Addressing::Hint => {
-            receiver::place_base_ptr(cg, receiver, plan.tmp_label)?
+            receiver::place_base_ptr(cg, receiver, plan.tmp_label, labels::LL_LV_IDX)?
         }
     };
 

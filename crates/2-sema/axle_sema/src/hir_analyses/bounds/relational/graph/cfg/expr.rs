@@ -12,14 +12,15 @@
 //! with it.
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue};
+use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirLenSource};
 
-use crate::hir_analyses::relational::cfg::shape::{CallEffectScan, Mode};
-use crate::hir_analyses::relational::cfg::Cfg;
-use crate::hir_analyses::relational::extract::{collect_writes, contains_field_barrier};
-use crate::hir_analyses::relational::grow::scan_grow_calls;
-use crate::hir_analyses::relational::record::build_rec;
-use crate::hir_analyses::relational::terms::Term;
+use super::shape::{CallEffectScan, Mode};
+use super::Cfg;
+use crate::hir_analyses::relational::container::grow::scan_grow_calls;
+use crate::hir_analyses::relational::domain::terms::Term;
+use crate::hir_analyses::relational::graph::extract::collect_writes;
+use crate::hir_analyses::relational::graph::field_barrier::contains_field_barrier;
+use crate::hir_analyses::relational::graph::record::build_rec;
 
 impl Cfg<'_> {
     /// Walk the unconditional spine recording (Build) / stamping (Stamp) each
@@ -30,7 +31,7 @@ impl Cfg<'_> {
             HirExprKind::Index(i) => {
                 self.spine(&mut i.receiver);
                 self.spine(&mut i.idx);
-                self.note_access(&i.receiver, &i.idx, &mut i.check);
+                self.note_access(&i.receiver, &i.idx, i.len_source, &mut i.check);
             }
             HirExprKind::ArithBinary(b) => {
                 self.spine(&mut b.lhs);
@@ -67,13 +68,85 @@ impl Cfg<'_> {
                 let walkable = c
                     .args
                     .iter()
-                    .take_while(|a| !contains_field_barrier(a, &self.self_aliases))
+                    .take_while(|a| {
+                        !contains_field_barrier(
+                            a,
+                            &self.self_aliases,
+                            self.receiver,
+                            self.write_facts,
+                        )
+                    })
                     .count();
                 for a in c.args.iter_mut().take(walkable) {
                     self.spine(a);
                 }
             }
-            _ => {}
+            // A barrier: an access under it runs in a state this node's payload
+            // does not describe — a conditional (`Ternary` / `Match` / `&&` /
+            // `??`), a value built off the unconditional spine, a hand-off, an
+            // allocation whose operands are not evaluated on the spine, or a bare
+            // name. Its inner accesses are left untouched, so their guards stay.
+            //
+            // Exhaustive, no wildcard: a new `HirExprKind` is a compile error here
+            // until it is placed, so it can never become a silent barrier.
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::LayoutQuery(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Prefetch(_) => {}
+            // The poisoned node is not a barrier but an absence of program:
+            // refuse the whole function — every check kept — rather than model
+            // around a hole.
+            HirExprKind::Error => self.bailed = true,
         }
     }
 
@@ -83,11 +156,12 @@ impl Cfg<'_> {
                 receiver,
                 idx,
                 check,
+                len_source,
                 ..
             } => {
                 self.spine(receiver);
                 self.spine(idx);
-                self.note_access(receiver, idx, check);
+                self.note_access(receiver, idx, *len_source, check);
             }
             HirLValue::Field { receiver, .. } => self.spine(receiver),
             HirLValue::Deref(inner) => self.spine(inner),
@@ -95,31 +169,46 @@ impl Cfg<'_> {
         }
     }
 
-    /// Record one index access (Build) or flip its guard when the elide set
-    /// names its sequence number (Stamp). The counter advances in both phases
-    /// so the numbering stays aligned even for an untrackable access.
+    /// Record one index access (Build) or flip its guard when the elidable set
+    /// names the node it sits on (Stamp).
+    ///
+    /// Build advances the access counter so each recorded access carries its own
+    /// sequence number; Stamp reads no counter, so the two phases need no shared
+    /// numbering.
     pub(super) fn note_access(
         &mut self,
         receiver: &HirExpr,
         idx: &HirExpr,
+        len_source: HirLenSource,
         check: &mut BoundsCheckPolicy,
     ) {
         match self.mode {
             Mode::Build => {
                 if matches!(*check, BoundsCheckPolicy::Checked) {
                     let seq = self.access_ix;
-                    if let Some(rec) = build_rec(&mut self.keys, receiver, idx, seq) {
+                    if let Some(rec) = build_rec(
+                        &mut self.keys,
+                        receiver,
+                        idx,
+                        len_source,
+                        seq,
+                        self.receiver,
+                    ) {
                         self.cur.accesses.push(rec);
                     }
                 }
+                self.access_ix += 1;
             }
             Mode::Stamp => {
-                if self.elide.contains(&self.access_ix) {
+                // Keyed by the receiver node, not a sequence number: the guard
+                // falls only when *every* recorded visit of that node was proven
+                // (see `begin_stamp`), and the real node is what the walk below
+                // reaches — a clone would take the write with it.
+                if self.elide_nodes.contains(&receiver.id) {
                     *check = BoundsCheckPolicy::Elided;
                 }
             }
         }
-        self.access_ix += 1;
     }
 
     /// Collect the bindings a statement's expression writes — assignment /
@@ -131,15 +220,15 @@ impl Cfg<'_> {
             return;
         }
         let mut w: Vec<Term> = Vec::new();
-        collect_writes(expr, &mut w, &self.self_aliases);
+        collect_writes(expr, &mut w, &self.self_aliases, self.receiver);
         self.cur.writes.extend(w);
         // A call / closure / async can mutate `self` (directly, through a
         // `Shared` alias, or later via a captured field) — conservatively kill
         // every field relation at such a node.
-        if contains_field_barrier(expr, &self.self_aliases) {
-            self.cur.has_call = true;
+        if contains_field_barrier(expr, &self.self_aliases, self.receiver, self.write_facts) {
+            self.cur.is_field_barrier = true;
         }
-        scan_grow_calls(expr, &mut self.cur.grows);
+        scan_grow_calls(expr, &mut self.cur.grows, self.receiver);
         // Record each call's `ContainerSize` size-effect and mark the node a
         // container-size barrier (any call forgets every `ContainerSize` term,
         // then the recorded effects re-assert the refined ones).
@@ -155,6 +244,7 @@ impl Cfg<'_> {
                     calls: &mut calls,
                     caps: &mut caps,
                     any: false,
+                    recv: self.receiver,
                 };
                 scan.visit_expr(expr);
                 scan.any

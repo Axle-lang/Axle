@@ -50,7 +50,17 @@ pub fn compile_workspace_emit(
         return Err(());
     };
     let index = source_index(&front.frames, entry);
-    let hir = analyze(&front, &index, opts, &prof)?;
+    // The journal is filled by the analysis, and only while a recorder is live,
+    // so the bracket spans `analyze` rather than the emission that reads the log
+    // — the same shape the single-source path takes.
+    let recorder = if emit == EmitKind::Decisions {
+        axle_hir::decision::recorder()
+    } else {
+        None
+    };
+    let analysed = analyze(&front, &index, opts, &prof);
+    let journal = recorder.map(|r| r.take()).unwrap_or_default();
+    let hir = analysed?;
 
     // Appended to whatever the manifests and `--link-lib` already asked
     // for; `spend_program_link_libs` de-duplicates, so a library named in both
@@ -58,16 +68,17 @@ pub fn compile_workspace_emit(
     let mut opts = opts.clone();
     opts.spend_program_link_libs(&hir);
 
-    let outcome = emit::emit_hir(
-        &hir,
-        &index,
-        front.root_program(),
-        &entry.path,
+    let outcome = emit::emit_hir(emit::EmitRequest {
+        hir: &hir,
+        sources: &index,
+        program: front.root_program(),
+        path: &entry.path,
         output,
         emit,
-        &opts,
-        &prof,
-    );
+        opts: &opts,
+        prof: &prof,
+        decisions: &journal,
+    });
     render(&prof);
     outcome
 }
@@ -177,7 +188,7 @@ fn analyze(
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_profiler(prof)
         .with_optional_passes(opts.opt_level.enables_hir_transforms());
-    analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
+    analyze_opts.simd_capabilities = Some(opts.simd_capabilities());
     // Every crate's `@target` declarations are selected by the build's
     // target, the same one that selected each crate's port.
     analyze_opts.target = Some(opts.target_facts());

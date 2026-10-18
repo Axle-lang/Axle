@@ -1,5 +1,11 @@
 # SIMD vector types — `Vec<elem, lanes>`
 
+**What.** The HIR type `Vec<elem, lanes>` and the lane shapes built from it (`f32x8`, `u8x16`, …).
+
+**Why.** A vector's lane type and lane count decide which operations are legal and which instruction they become. Keeping the shape in one type lets sema, codegen and the runtime agree on it.
+
+**How.** Sema parses a name such as `f32x8` into the type, and codegen maps it to an LLVM `<8 x float>`.
+
 ## HIR shape
 
 ```rust
@@ -17,20 +23,46 @@ identity, signedness included: `u8x16` holds `elem = U8` and `i8x16` holds
 `HirType::scalar_signedness` — the same producer every scalar op reads, which
 answers a `Vec` by its lane.
 
-Signedness lives in `elem` and nowhere else, and that is load-bearing rather
-than tidy. A separate `signed: bool` beside an `elem` carrying only the *bit*
-type puts one fact in two places inside one type, and the two disagree: `u8x16`
-resolves through the parser's SIMD sugar as `elem: U8, signed: true` and
-through `parse_simd_vec_name` as `elem: I8, signed: false` — two values that
-compare unequal while rendering identically, which surfaces as the
-uninterpretable `declared u8x16, initializer is u8x16`.
+A lane is one scalar in a fixed run of bits. `f32x8` is eight 32-bit lanes,
+256 bits in all, laid out in memory order:
+
+```text
+f32x8 : 8 lanes x 32 bits = 256 bits
+
+ +--------+--------+--------+--------+--------+--------+--------+--------+
+ | lane 0 | lane 1 | lane 2 | lane 3 | lane 4 | lane 5 | lane 6 | lane 7 |
+ |  f32   |  f32   |  f32   |  f32   |  f32   |  f32   |  f32   |  f32   |
+ +--------+--------+--------+--------+--------+--------+--------+--------+
+ ^ base                                                                ^ base + 32 bytes
+```
+
+Signedness lives in `elem` and nowhere else. A separate `signed: bool` beside
+a bit-type `elem` would put one fact in two places, and two values could then
+compare unequal while rendering identically. `parse_simd_vec_name` and the
+shape constructor both produce `elem: U8` for `u8x16`, and
+`test_parse_simd_vec_name_agrees_with_the_shape_constructor` holds them equal.
 
 A lane argument is checked against the lane's exact type: `u32x4(…)` takes
 `u32`s. Building one from an `i32` needs a cast, which is the same refusal
 [E0037](../errors/codes/types-and-members.md) makes on scalars — a lossy
 projection from lane type to bit type is what would wave it through.
 A bare integer literal in lane position adopts the lane type when it fits, so
-`u32x4(1, 2, 3, 4)` needs no casts.
+`u32x4(1, 2, 3, 4)` needs no casts. A lane computed in an `i32` must be
+cast first:
+
+```axle
+fn main() : i32 {
+    let lanes : u32x4 = u32x4(1, 2, 3, 4);     // literals adopt the lane type
+    let ones : u32 = -1 as u32;                // the all-ones bit pattern, written down
+    let mixed : u32x4 = u32x4(ones, 1, 1, 1);
+    return 0;
+}
+```
+
+Samples: `tests/samples/compile_pass/simd/unsigned_lanes.axle` (the unsigned
+lane ops), `tests/samples/compile_fail/simd/vector_literal_lane_mismatch.axle`
+(E0717 on a short literal list) and
+`tests/samples/compile_fail/simd/f32x8_is_a_reserved_name.axle` (E0003).
 
 The numeric-elem restriction is enforced by
 [`parse_simd_vec_name`](#parser-rule) at the type-resolution boundary
@@ -124,13 +156,13 @@ the host lacks AVX).
 ## Codegen — `<lanes x elem>` materialisation
 
 Codegen never builds vector LLVM types ad-hoc. Every site goes
-through `HirTypeMapper::map(&HirType::Vec)`, which asks the kernel's
-`Types::vector(element, lanes)` — a door that answers `None` for an
-aggregate element, because LLVM has no vector of one. The
-`vector_builtins::vec_llvm_ty` helper is the single entry point used
-by every per-op lowering — it routes through the mapper and panics
-the build (`internal_err(VECTOR_BUILTIN_BAD_LANE_TYPE)`) if the
-mapped type is somehow not a vector type.
+through `HirTypeMapper::map(&HirType::Vec)`. Its `vector_type` maps the
+lane element first and refuses anything that is not an integer or a float
+with the internal error `vec_non_scalar_elem`. The kernel's
+`Types::vector(element, lanes)` then answers `None` for an aggregate, which
+LLVM has no vector of. The `vector_builtins::vec_llvm_ty` helper routes
+through the mapper for the lowerers that use it, and turns a non-vector
+result into the internal error `VECTOR_BUILTIN_BAD_LANE_TYPE`.
 
 ## Pretty-printing
 
@@ -141,11 +173,13 @@ mapped type is somehow not a vector type.
 
 ## Errors
 
-The vector type itself does not mint dedicated diagnostics; type
+A lane type that is not a numeric primitive is refused at type resolution
+with **E0001** (`SemanticError::simd_lane_not_numeric`), so no later pass sees
+one. A user `fn` named like a lane constructor is refused with **E0003**. Type
 mismatches on operands surface through **E0001** (the generic shape
 mismatch family — e.g. `arithmetic_non_numeric` for cross-shape
 arith, `vector_bitwise_shape_mismatch` for cross-shape `&` or a shift). Method-dispatch failures route through the **E0714-E0718**
-family — see [`builtins.md`](builtins.md) §"Error codes".
+family — see the error codes section of [`builtins.md`](builtins.md).
 
 ## See also
 
@@ -166,23 +200,28 @@ only guaranteed alignment is `gcd(align(base), sizeof(elem))`. For `f64x8` that
 is `align 8`.
 
 `align 64` — the real alignment when the index is a multiple of the lane count
-(`f64x8.load(buf, c * 8)`, the shape `simd_sort` is written in and the one
+(`f64x8.load(buf, c * 8)`, and the one
 `auto_vectorize` produces by construction) — would need:
 
 - an `index_divisibility` analysis: a congruence lattice
   `⊤ / MultipleOf(NonZeroU32) / ⊥`, join = gcd, over the index of a
   `VectorBuiltin{Load|Store}`. Two producers: the hand-written `c * 8` (a
   `Mul(local, IntLiteral)`, provable in one match) and
-  `hir_passes::auto_vectorize`, which knows its own stride and can stamp
+  `hir_passes::loops::auto_vectorize`, which knows its own stride and can stamp
   `MultipleOf(lanes)` as it rewrites the loop;
 - the field in `CallSiteFacts` (`expr/call_effect.rs`) — the boxed group of
   **per-site** facts — and not on `HirCallTarget::VectorBuiltin`, which
   describes the target;
 - on the codegen side, `align = min(elem_align · witness, lanes · sizeof(elem))`.
 
-**It is not done, and the measurement says why.** On the measured target the
-gain is `vmovaps` instead of `vmovups` — identical on an aligned address since
-Sandy Bridge, zero cycles. Against that: a lattice, a schedule row, a HIR field
-and a soundness obligation whose failure is a `SIGSEGV` rather than a slowdown.
-Reopen if a strict-alignment target ships, or if a profile shows a cache-line
-penalty on the vector loop.
+**It is not done.** On the x86 targets Axle supports, the aligned and the unaligned
+form of the vector move cost the same when the address is aligned, so the gain
+would be small. The cost is a new analysis, a new HIR field and a soundness
+obligation whose failure is a memory fault rather than a slowdown. See Limits / Uncabled.
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| `align 64` on a vector `load` or `store` whose index is a multiple of the lane count | not built; the access carries the element alignment | an `index_divisibility` congruence analysis (`MultipleOf` joined by gcd) over the index of a `VectorBuiltin` `Load` or `Store`, stamped by sema, with the codegen alignment `min(elem_align · witness, lanes · sizeof(elem))` |
+| The per-site field that would carry that congruence | not built | `CallSiteFacts` in `expr/call_effect.rs`, not `HirCallTarget::VectorBuiltin` |

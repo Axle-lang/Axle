@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 15
+// A counter stepped by `++`, `--` or `+= 1` keeps its relation to the buffer it
+// indexes, exactly as `n = n + 1` does: the step moves the bound by one instead
+// of forgetting it. `push` refuses at the capacity before the increment, `drain`
+// decrements only under `n > 0`, and so `n <= items.length` holds on entry to
+// every method and leaves each of them — which places `items[n]` in `push` and
+// `items[n]` after the decrement in `drain` in range without a guard of their own.
+//
+// Read against `relational_counter_step_uncovered.axle`, whose decrement has no
+// lower guard.
+class Stack {
+    items : i32[];
+    n : i32;
+
+    constructor() {
+        self.items = malloc<i32>(64);
+        self.n = 0;
+    }
+
+    pub fn push(mut self, v : i32) : void {
+        if (self.n >= 64) {
+            return;
+        }
+        self.items[self.n] = v;
+        self.n++;
+    }
+
+    pub fn drain(mut self) : i32 {
+        let mut sum : i32 = 0;
+        while (self.n > 0) {
+            self.n--;
+            sum += self.items[self.n];
+        }
+        return sum;
+    }
+}
+
+fn main() : i32 {
+    let mut s : Stack = new Stack();
+    for (v of 1..6) {
+        s.push(v);
+    }
+    return s.drain();
+}

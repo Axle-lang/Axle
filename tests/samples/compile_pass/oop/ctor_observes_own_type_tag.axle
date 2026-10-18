@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 12
+// A constructor body holds `self` and can ask what class the object is. The
+// RTTI tag is therefore written before any constructor runs: the base
+// constructor already sees the most-derived class (7, not 3), and the derived
+// constructor sees itself (5, not 0). A tag stamped after the constructor
+// returns would be read as zero here and the program would exit 3.
+class Base {
+    pub(file) seen : i32;
+
+    constructor() {
+        self.seen = 3;
+        if (self is Derived) {
+            self.seen = 7;
+        }
+    }
+}
+
+class Derived : Base {
+    pub(file) mine : i32;
+
+    constructor() {
+        super();
+        self.mine = 0;
+        if (self is Derived) {
+            self.mine = 5;
+        }
+    }
+}
+
+fn main() : i32 {
+    let d : Derived = new Derived();
+    return d.seen + d.mine;   // 7 + 5
+}

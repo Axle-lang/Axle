@@ -22,7 +22,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, LocalId};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirType, LocalId};
 
 use super::collectors::AssignPairs;
 use super::release::{Backed, Withheld};
@@ -63,9 +63,10 @@ impl Walker<'_> {
     /// release it left behind, and it does not take over the one it joined
     /// (the backing it joins keeps its own releaser, its plan and its origin).
     ///
-    /// `Shared<T>` / `Nullable<Shared<T>>` are unaffected: they file no
-    /// release, so moving their names moves nothing, and each alias keeps the
-    /// dec `refcount_balance` balanced.
+    /// A strong `Shared<T>` / `Nullable<Shared<T>>` target is skipped before the
+    /// ledger is asked: it files no release, and its scope entry releases the
+    /// *final* value of the name, which a reassignment does not change. Dropping
+    /// that entry would leak the last value the name holds.
     ///
     /// [`ReleaseLedger::alias`]: axle_sema_kernel::ownership::ReleaseLedger::alias
     /// [`ReleaseLedger::repoint`]: axle_sema_kernel::ownership::ReleaseLedger::repoint
@@ -101,6 +102,13 @@ impl Walker<'_> {
             }
             if skip_declared_in.is_some()
                 && self.decl_scope.get(&target).copied() == skip_declared_in
+            {
+                continue;
+            }
+            if self
+                .local_tys
+                .get(&target)
+                .is_some_and(HirType::is_strong_refcounted)
             {
                 continue;
             }
@@ -362,6 +370,26 @@ mod tests {
                 pending(w),
                 vec![LocalId::new(0)],
                 "a name rebound to its own storage still emits its release",
+            );
+        });
+    }
+
+    /// `p = q` over strong `Shared<T>` names: the scope entry releases `p`'s
+    /// final value, so a reassignment must not take it off the stack.
+    #[test]
+    fn test_reassignment_of_a_strong_shared_target_keeps_its_scope_entry() {
+        with_walker(|w| {
+            push_scope(w);
+            declare_owner(w, 0);
+            declare_owner(w, 2);
+            let shared = HirType::HeapShared(Box::new(HirType::I32));
+            w.local_tys.insert(LocalId::new(0), shared.clone());
+            w.local_tys.insert(LocalId::new(2), shared);
+            w.defuse_realiased_assigns(&assign(0, 2));
+            assert_eq!(
+                pending(w),
+                vec![LocalId::new(0), LocalId::new(2)],
+                "a Shared target keeps the entry that releases its final value",
             );
         });
     }

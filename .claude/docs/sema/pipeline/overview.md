@@ -13,11 +13,34 @@ excludes; a misspelled annotation is wrong on every target. See
 [`../../errors/codes/types-and-members.md`](../../errors/codes/types-and-members.md)
 and [`../../overview/ports.md`](../../overview/ports.md).
 
-**Gating.** `run()` drives one method per phase behind two `errors.is_empty()` gates:
-- **First gate** — guards the pre-check / escape half; runs only when lowering left no errors.
-- **Second gate** — guards the owned-`string[]` element upgrade, async lowering, post-check transforms, analyses, debug invariants and the late trait checks; runs only when blocking checks left no errors.
+**Gating.** `run()` is a thin wrapper over `run_recovering()`, the driver. The
+driver always returns the lowered HIR together with its diagnostics (the LSP
+needs the HIR even when a file does not compile), and `run()` turns a
+non-empty diagnostic list into `Err`. Name registration always runs. Two
+`errors.is_empty()` gates guard everything after it:
 
-No phase ever runs on a HIR a preceding check has rejected. The order below is non-negotiable — each step's position is justified by an invariant a later step depends on. Each phase method documents its rationale in a doc comment.
+```text
+run_recovering()
+ ├─ whole_order::report_if_invalid        (the table order, checked once per process)
+ ├─ lower_all_crates → freeze             (stdlib synthesis, names, bodies, id freeze)
+ └─ gate 1: no errors so far?
+     ├─ synth_dtor → prim_bound_dispatch → [stamp_crate_symbols, workspace only]
+     ├─ pre-check transforms  (const_fold … escape_promote)
+     ├─ returns_owned_string → upsert_idiom → container_acquire → materialize_temps
+     ├─ blocking checks       (27 rows, ⟂ rows are mutating transforms)
+     ├─ ffi_string_ownership::compute
+     └─ gate 2: no errors after the blocking checks?
+         ├─ ffi_string_ownership::compute_array_elems
+         ├─ async lowering    (only when inline_trivial is on)
+         ├─ post-check transforms
+         ├─ analyses          (hir_analyses::run_all)
+         ├─ debug invariants  (debug builds only)
+         └─ late trait checks (E0605/E0709 gated, E0610 always)
+ └─ sort diagnostics on every exit path
+```
+
+Gate 2 is the one that guarantees the late phases never see a HIR a blocking
+check has rejected. No phase ever runs on a HIR a preceding check has rejected. The order below is non-negotiable — each step's position is justified by an invariant a later step depends on. Each phase method documents its rationale in a doc comment.
 
 The ordered sequences themselves (blocking checks, transforms, analyses) are authored as **pass tables** run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`: each row is a `PipelineEntry { label, tier, requires, provides, forbids, gate, pass, on_ran }`, `Pipeline::try_new` rejects a table whose edges are unmet or duplicated (in every build profile — a malformed table surfaces as the internal diagnostic `SemanticError::pass_schedule_invalid` via `axle_sema::pass::report` instead of running out of order), and execution follows the declared order, never re-sorting.
 
@@ -42,7 +65,10 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 ```
 ┌────────────────────────────────────────────────────────────┐
 │ 0. Stdlib synthesis (lower_all_crates)                     │
-│    synthesize_prelude        (into shared `base` view)     │
+│    synthesize_prelude        (into shared `base` view;     │
+│                               skips a name the program     │
+│                               declares — see lowering/     │
+│                               stdlib-class-synthesis.md)   │
 │    synthesize_imports        (per crate, `use` graph)      │
 │    synthesize_user_class_bases                             │
 ├────────────────────────────────────────────────────────────┤
@@ -94,11 +120,11 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (hir_builder/pipeline/checks_schedule.rs — 26 table     │
-│     rows: 20 read-only checks + 6 mutating transforms,     │
+│    (hir_builder/pipeline/checks_schedule.rs — 27 table     │
+│     rows: 21 read-only checks + 6 mutating transforms,     │
 │     run in declared order by the kernel Pipeline)          │
 │    ownership::check         — E0281/E0501/E0502/E0504/     │
-│                               E0505/E0506/E0508/E0513     │
+│                               E0505/E0506/E0513            │
 │    ⟂ own_arg_temps::run     — name an owned rvalue in      │
 │                               argument position            │
 │    ⟂ param_rc_convention::run — stamp Shared<T> param      │
@@ -116,13 +142,13 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    exception_check::check   — E0005 / E0014                │
 │    flow::check              — E0001/E0008/E0009/E0010/     │
 │                               E0013                         │
-│    ctor_field_init::check   — E0740                        │
+│    ctor_field_init::check   — E0740 / E0777                │
 │    return_type::check       — E0001                        │
 │    ⟂ return_widening::run   — widen return exprs           │
 │    range_check::check       — E0517 / E0518               │
 │    double_await::check      — E0510                        │
 │    async_check::check       — E0721-E0726/E0729/E0767/E0769│
-│    closeable_check::check   — E0511 / E0014                │
+│    closeable_check::check   — E0511                        │
 │    closure_capture::check   — E0734                        │
 │    trait_conformance::check — E0026 / E0029 / E0030        │
 │    type_circuit::check      — E0001 (class/exception edge) │
@@ -133,6 +159,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    unsupported_features::check  — E0700/E0701/E0705/       │
 │                                   E0710-E0713              │
 │    aggregate_equality::check — E0761                       │
+│    print_args::check        — E0775                        │
 │    allocation_count::check  — E0762                        │
 │    main_present::check      — E0001 (conditional)          │
 ├────────────────────────────────────────────────────────────┤
@@ -156,7 +183,9 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    → ptr_offset → slot_class                                │
 ├────────────────────────────────────────────────────────────┤
 │ 5. Analyses (hir_analyses::run_all over the                │
-│    hir_analyses/schedule.rs table), in this order          │
+│    hir_analyses/schedule.rs table; row type in             │
+│    schedule_row.rs), in this order                         │
+│    error_numbering                                         │
 │    may_throw · tail_call · call_effects · purity           │
 │    termination · cold_fn · arena_usage · nofree · ctor_init│
 │    zero_init · loop_shape · alloc_routing · loop_arena_scope│
@@ -165,7 +194,10 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    scalar_signedness · div_guard · range · bounds_dom      │
 │    bounds_redundancy · template_body · realloc_idiom       │
 │    relational · accessor_shape · fault_lower               │
-│    positive_range · loop_invariant_divisor                 │
+│    accessor_coalesce                                       │
+│    may_throw_post_fault                                     │
+│    call_effects_post_fault                                 │
+│    positive_range · float_divisor · loop_invariant_divisor │
 │    main_signature · tail_expr · param_abi_attrs            │
 │    param_ref_attrs · load_abi_attrs                        │
 │    inline_decision · subclass_closure · trait_dispatch_rows      │
@@ -174,8 +206,10 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    shared_weak_usage · loop_bounds_hoist                  │
 │    intrinsic_lowering · atomic_lowering · join_release     │
 │    thread_result_release · address_taken · nonneg_params   │
-│    length_narrowing · malloc_check_downgrade               │
-│    assume_utility · access_bytes · hash_key_usage          │
+│    short_trip · malloc_check_downgrade · assume_utility    │
+│    access_bytes                                            │
+│    monitor_exclusion                                       │
+│    hash_key_usage                                          │
 ├────────────────────────────────────────────────────────────┤
 │ 6. Debug invariants (assert_invariants, debug builds only) │
 │    program.assert_well_formed / assert_analyses_ran        │
@@ -282,21 +316,21 @@ Async lowering sits **between** the blocking checks and the post-check transform
 
 ## The blocking-check schedule
 
-The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: twenty-six table rows — twenty read-only checks plus six interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
+The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: twenty-seven table rows — twenty-one read-only checks plus six interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
 The six interleaved transforms sit inside the check block by design — listed
 here with `exception_check`, the one check whose position depends on one of
 them:
 
 - `param_rc_convention` `requires: ["ownership"]`: runs **after** `ownership::check` has settled the moves it reads (own vs borrow, escape shapes) and **before** `refcount_balance`, stamping each `Shared<T>` parameter's refcount calling convention (`Consumes` default / proven `Borrows`) so the balancer can skip the co-ownership inc of a `Borrows` slot.
-- `own_arg_temps` `requires: ["ownership"]`: binds an owned rvalue argument to a local, so the release machinery — which recognises every provenance of sole ownership in *initialiser* position, against a local — can reach a value that would otherwise never become one. Decides nothing about ownership itself: after `ownership`, whose move discipline the hoisted binding is then read under, and before `drop_insertion`, whose vocabulary it widens.
+- `own_arg_temps` `requires: ["ownership"]`: binds an owned rvalue argument to a local, so the release machinery — which recognises every provenance of sole ownership in *initialiser* position, against a local — can reach a value that would otherwise never become one — including the `Shared<T>` handle under a method receiver's payload cast (`make().getVox(1)`), which is named so its count is given back. Decides nothing about ownership itself: after `ownership`, whose move discipline the hoisted binding is then read under, and before `drop_insertion`, whose vocabulary it widens.
 - `local_nullability` `requires: ["ownership"]`: stamps `HirLocal::nullability`, so a local bound from a zeroed `Shared<T>` slot stays `MaybeNull`. **Before** `refcount_balance` and `drop_insertion`, whose inc and dec of one binding must carry the same null guard.
 - `refcount_balance` `requires: ["param_rc_convention", "local_nullability"]`: runs **after** the convention and nullability stamps and **before** `drop_insertion` (so it sees the balanced `RefcountInc` / `RefcountDec` pairs).
-- `drop_insertion` `requires: ["refcount_balance"]`: emits the per-scope cleanup at every exit edge, and releases the value an owned single-owner field store displaces on the same per-function ledger — refcounted slots left to `refcount_balance`, each displaced value and each final value released once. It is the one transform that also pushes errors.
+- `drop_insertion` `requires: ["refcount_balance"]`: emits the per-scope cleanup at every exit edge, and releases the value an owned single-owner field store displaces, recorded in the same per-function table — refcounted slots left to `refcount_balance`, each displaced value and each final value released once. It is the one transform that also pushes errors.
 - `exception_check` `requires: ["drop_insertion"]`: runs **after** `drop_insertion`, so the freshly-inserted decrement / free / dtor statements are counted in throw / exception propagation — a synthesised dtor can itself throw, and its cleanup edges must be present before propagation is verified. The edge is mechanical (`Pipeline::try_new` rejects any reorder that violates it), not merely a comment on the authored order.
 - `return_widening` `requires: ["return_type"]`: widens return expressions only once the return type has been validated.
 
-One further `requires` edge orders the diagnostics without a hard data dependency: `async_check requires: ["double_await"]` (groups the concurrency diagnostics).
+One further `requires` edge orders the diagnostics without a hard data dependency: `async_check requires: ["double_await", "drop_insertion"]` (it groups the concurrency diagnostics and reads the cleanups `drop_insertion` synthesised).
 
 `async_check` settles E0767 off the shared call edges rather than off a body's
 text:

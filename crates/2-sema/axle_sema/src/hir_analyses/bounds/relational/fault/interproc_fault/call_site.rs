@@ -15,15 +15,13 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
-    visitor, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram,
-};
+use axle_hir::{visitor, FunctionId, HirExpr, HirExprKind, HirNodeId, HirProgram};
 
 use axle_sema_kernel::relational::{tighten, Dbc, DiffKey};
 
-use crate::hir_analyses::relational::grow::MethodTable;
-use crate::hir_analyses::relational::interface;
-use crate::hir_analyses::relational::terms::{Place, Term};
+use crate::hir_analyses::relational::domain::terms::{Place, Term};
+use crate::hir_analyses::relational::interproc::interface;
+use crate::hir_analyses::relational::methods::MethodTable;
 
 /// One call site's proven relations over the callee's canonical interface keys:
 /// what the caller's dataflow harvested, plus the relations the *syntax* alone
@@ -101,7 +99,7 @@ impl CallArgs {
         let HirExprKind::Call(c) = &size_arg.kind else {
             return false;
         };
-        let Some(fid) = call_fid(c, table) else {
+        let Some(fid) = table.callee(c) else {
             return false;
         };
         if !accessors.contains(&fid) {
@@ -129,7 +127,7 @@ pub(super) fn collect_call_sites(
     impl HirVisit for Scan<'_> {
         fn visit_expr(&mut self, e: &HirExpr) {
             if let HirExprKind::Call(c) = &e.kind {
-                if let Some(fid) = call_fid(c, self.table) {
+                if let Some(fid) = self.table.callee(c) {
                     self.out.entry(fid).or_default().push(CallArgs {
                         args: c.args.clone(),
                         node_id: e.id,
@@ -147,14 +145,6 @@ pub(super) fn collect_call_sites(
         if let Some(r) = &f.body.result {
             scan.visit_expr(r);
         }
-    }
-}
-
-fn call_fid(c: &HirCallExpr, table: &MethodTable) -> Option<FunctionId> {
-    match &c.target {
-        HirCallTarget::Function(fid) => Some(*fid),
-        HirCallTarget::Method { class, method } => table.get(&(*class, *method)).copied(),
-        _ => None,
     }
 }
 

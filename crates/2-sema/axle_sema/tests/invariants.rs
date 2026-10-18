@@ -1205,3 +1205,247 @@ fn main() : i32 {
          call at {call}, scope release at {release}"
     );
 }
+
+/// **Invariant**: a declaration under a name the library already bound is
+/// refused as a **whole** — no `TypeId` is reserved for it, so no later pass
+/// reads a class split between the id the declaration minted and the id the
+/// name resolves to.
+///
+/// Two halves, and the assertion below holds them together: the `E0003` says
+/// the name was refused, and the absence of an `internal:` diagnostic says the
+/// lowering pass *read* that verdict. That pass walks the AST a second time,
+/// and the name still resolves — to the library's class — so one that took the
+/// id it found would lower the declaration over that class and ask for method
+/// tables the refusal never registered.
+#[test]
+fn a_declaration_under_a_library_class_name_reserves_nothing() {
+    let src = r#"
+        use std::collections::HashMap;
+
+        class HashMap {
+            pub v : i32,
+
+            constructor(x : i32) {
+                self.v = x;
+            }
+
+            fn read(self) : i32 {
+                return self.v;
+            }
+        }
+
+        fn main() : i32 {
+            let h = new HashMap(1);
+            return h.read();
+        }
+    "#;
+    let errs = analyze(src).expect_err("the name belongs to the library");
+    assert!(
+        errs.iter().any(|e| format!("{}", e.code) == "E0003"),
+        "the duplicate is the refusal the author reads. Got: {:?}",
+        errs.iter()
+            .map(|e| (format!("{}", e.code), &e.message))
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        !errs.iter().any(|e| e.message.contains("internal:")),
+        "refusing the declaration must reserve nothing for it; an internal \
+         error here means an id was minted that no name resolves to. Got: {:?}",
+        errs.iter()
+            .map(|e| (format!("{}", e.code), &e.message))
+            .collect::<Vec<_>>()
+    );
+}
+
+/// **Invariant**: a refused declaration leaves the library class it lost the
+/// name to untouched — the `E0003` is the only diagnostic, and the library's own
+/// methods and constructor still answer.
+///
+/// The pre-passes that walk the declarations (`method_tables`,
+/// `preregister_signatures`, `field_layouts`) resolve the declaration's name,
+/// and the name still resolves to the library's class. A pass that did not ask
+/// whether the declaration was refused installed the refused class's constructor
+/// and method table on the library class: `put` and `size` of a `HashMap` then
+/// read "not found" and its constructor read the wrong arity, in cascade after
+/// the one error the author needed.
+#[test]
+fn a_refused_declaration_leaves_the_library_class_intact() {
+    let src = r#"
+        use std::collections::HashMap;
+
+        class HashMap {
+            pub v : i32,
+
+            constructor(x : i32) {
+                self.v = x;
+            }
+
+            fn read(self) : i32 {
+                return self.v;
+            }
+        }
+
+        fn main() : i32 {
+            let m : HashMap<i32, i32> = new HashMap<i32, i32>();
+            m.put(1, 2);
+            return m.size();
+        }
+    "#;
+    let errs = analyze(src).expect_err("the name belongs to the library");
+    let codes: Vec<String> = errs.iter().map(|e| format!("{}", e.code)).collect();
+    assert_eq!(
+        codes,
+        vec!["E0003".to_string()],
+        "only the refusal may be reported; the library's HashMap must still          resolve `put`, `size` and its own constructor. Got: {:?}",
+        errs.iter()
+            .map(|e| (format!("{}", e.code), &e.message))
+            .collect::<Vec<_>>()
+    );
+}
+
+/// **Invariant**: the `CancelFutureHandle` drop-insertion stamps names a handle
+/// **no** path reads — the must-polarity dual of the some-path set `E0769`
+/// refuses on. A handle read on one path only (stored into a place that outlives
+/// the frame) is read on that path, so the release must not be emitted: it fires
+/// once at a shared exit and would free the row the surviving owner still names.
+///
+/// Both halves are asserted, because the some-path set alone satisfies either
+/// one: the conditional store must leave `g` uncancelled, and an unconditionally
+/// abandoned handle must still be cancelled — a release set the pass emptied
+/// entirely would pass the first half vacuously.
+#[test]
+fn a_conditionally_handed_on_handle_is_not_cancelled() {
+    use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+    use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
+
+    /// The locals a `CancelFutureHandle` statement names in `f`'s body.
+    fn cancelled(f: &axle_hir::HirFunction) -> Vec<LocalId> {
+        #[derive(Default)]
+        struct Named {
+            ids: Vec<LocalId>,
+        }
+        impl HirVisit for Named {
+            fn visit_expr(&mut self, expr: &HirExpr) {
+                if let HirExprKind::Local(id) = &expr.kind {
+                    self.ids.push(*id);
+                }
+                walk_hir_expr(self, expr);
+            }
+        }
+        #[derive(Default)]
+        struct Cancels {
+            ids: Vec<LocalId>,
+        }
+        impl HirVisit for Cancels {
+            fn visit_stmt(&mut self, stmt: &HirStmt) {
+                if let HirStmtKind::CancelFutureHandle { handle } = &stmt.kind {
+                    let mut read = Named::default();
+                    read.visit_expr(handle);
+                    self.ids.extend(read.ids);
+                }
+                walk_hir_stmt(self, stmt);
+            }
+        }
+        let mut c = Cancels::default();
+        c.visit_block(&f.body);
+        c.ids
+    }
+
+    fn local_named(f: &axle_hir::HirFunction, name: &str) -> LocalId {
+        f.locals
+            .iter()
+            .find(|l| l.name == name)
+            .map(|l| l.id)
+            .unwrap_or_else(|| panic!("`{name}` must be a local of `{}`", f.name))
+    }
+
+    let hir = analyze_hir(
+        r#"
+        fn work() : i32 { return 1; }
+
+        class Box {
+            pub(file) f : Future<i32>;
+            constructor() { }
+        }
+
+        fn run(take : bool) : Box {
+            let mut b : Box = new Box();
+            let g : Future<i32> = spawn work();
+            if (take) { b.f = g; }
+            return b;
+        }
+
+        fn drop_always() : i32 {
+            let h : Future<i32> = spawn work();
+            return 0;
+        }
+
+        fn branch_scoped(c : bool) : i32 {
+            if (c) {
+                let inner : Future<i32> = spawn work();
+            }
+            return 0;
+        }
+
+        fn loop_scoped(n : i32) : i32 {
+            let mut i : i32 = 0;
+            while (i < n) {
+                let each : Future<i32> = spawn work();
+                i = i + 1;
+            }
+            return 0;
+        }
+
+        fn main() : i32 {
+            let b : Box = run(true);
+            let v : i32 = await b.f;
+            return v - 1;
+        }
+        "#,
+    );
+
+    let run = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "run")
+        .expect("the fixture declares `run`");
+    let g = local_named(run, "g");
+    assert!(
+        !cancelled(run).contains(&g),
+        "a handle one path stores into a surviving place must not be cancelled \
+         — the cancel fires at the shared exit and would free the row that \
+         store's owner still holds. got {:?}",
+        cancelled(run)
+    );
+
+    // Non-vacuity: a handle no path reads is still cancelled, so a release set
+    // the pass left empty cannot pass the assertion above by cancelling nothing.
+    let drop = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "drop_always")
+        .expect("the fixture declares `drop_always`");
+    let h = local_named(drop, "h");
+    assert!(
+        cancelled(drop).contains(&h),
+        "a handle no path reads must still be cancelled, or the pass releases \
+         nothing. got {:?}",
+        cancelled(drop)
+    );
+
+    // A handle whose scope only some paths enter is still abandoned on the paths
+    // that enter it: the arm that never declared it is not a path that read it.
+    for (function, name) in [("branch_scoped", "inner"), ("loop_scoped", "each")] {
+        let f = hir
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .unwrap_or_else(|| panic!("the fixture declares `{function}`"));
+        let handle = local_named(f, name);
+        assert!(
+            cancelled(f).contains(&handle),
+            "`{name}` is declared in a branch or loop body and never read;              the join with the path that skips its scope must not clear it. got {:?}",
+            cancelled(f)
+        );
+    }
+}

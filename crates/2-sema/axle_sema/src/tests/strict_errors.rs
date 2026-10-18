@@ -59,17 +59,18 @@ fn risky(n : i32) : i32 {
     );
 }
 
-/// A user exception (checked family) is declarable in `!` and a
-/// `?`-propagated call to a function declaring it is accepted.
+/// A user exception (checked family) is declarable in `!`, and a call to a
+/// function declaring it needs no marker at the site: the signature is the
+/// contract.
 #[test]
-fn test_fallible_call_with_question_accepted_strict() {
+fn test_fallible_call_declared_is_accepted_strict() {
     let src = "\
 exception NetError : IOException { constructor(m : string) { super(m); } }
 fn inner() : i32 ! NetError { throw NetError(\"x\"); }
-fn outer() : i32 ! NetError { return inner()?; }";
+fn outer() : i32 ! NetError { return inner(); }";
     assert!(
         analyze_code(src).is_ok(),
-        "a `?`-acknowledged, declared fallible call must be accepted"
+        "a declared fallible call must be accepted without a site marker"
     );
 }
 

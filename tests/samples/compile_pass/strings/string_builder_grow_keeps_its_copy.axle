@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// A `StringBuilder` that outgrows its first buffer keeps every byte it held.
+// The shipped stdlib grows it with an explicit copy, not a `realloc`, so this
+// is the run half of `string_builder_grow_ir.rs`, which pins that shape.
+use std::text::StringBuilder;
+
+fn main() : i32 {
+    let sb : StringBuilder = new StringBuilder();
+    for (i of 0..200) {
+        sb.append("ab");
+    }
+    let s : string = sb.toString();
+    if (s.byteAt(0) != 97) { return 1; }
+    if (s.byteAt(1) != 98) { return 2; }
+    if (s.byteAt(398) != 97) { return 3; }
+    if (s.byteAt(399) != 98) { return 4; }
+    return 0;
+}

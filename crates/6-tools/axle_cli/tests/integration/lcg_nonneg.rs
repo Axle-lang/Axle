@@ -2,20 +2,23 @@
 //!
 //! `hir_analyses::range` proves an LCG-derived index non-negative (`seed` stays
 //! in `[0, 2147483647)`, and a non-negative dividend's remainder is
-//! non-negative), records the `get(idx)` argument in `nonneg_values`, and
-//! codegen emits `assume(idx >= 0)` at the call plus unsigned div/rem. After
-//! LLVM inlines `ArrayList.get`, the `index < 0` guard, the `T | null` it
-//! feeds, and the signed remainders all vanish.
+//! non-negative) and stamps the remainders whose operands both cannot be negative,
+//! so codegen emits `urem` there; a remainder by `size()` stays signed, since
+//! `size()` truncates an `i64` length and its sign is unproven. The `l.get(idx) ?? -1` read is
+//! opened into the accessor's own guard (`hir_analyses::accessor_coalesce`), so
+//! no call to `get` exists for an `assume(idx >= 0)` to sit at: the proof shows in
+//! the unsigned remainder it produced.
 //!
-//! Both the naive (`O1`) and optimised (`O3`) builds exit `0`, so a regression
-//! — the stamp not firing, or the `assume` not emitted — would be invisible to
-//! the run-only corpus. This asserts on the emitted IR at both levels instead:
-//! `O1` proves codegen emits the `assume` (and keeps the nullable, no inlining
-//! yet); `O3` proves the guard, nullable, and `srem` are gone.
+//! Both the naive (`O1`) and optimised (`O3`) builds exit `0`, so a regression —
+//! the stamp not firing — would be invisible to the run-only corpus. This asserts
+//! on the emitted IR instead: the module as codegen emitted it proves the read
+//! was opened and the LCG remainder is already unsigned; `O3` proves no signed
+//! remainder and no nullable select survive.
 
 use axle_codegen::OptLevel;
 
-use super::support::{emit_ir, workspace_root};
+use super::ir_counts::accessor_calls;
+use super::support::{emit_ir, function_body, raw_ir, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/optimize/lcg_nonneg_read.axle";
 
@@ -24,37 +27,55 @@ fn count(ir: &str, needle: &str) -> usize {
 }
 
 #[test]
+fn lcg_nonneg_read_stamps_unsigned_remainders_in_the_emitted_module() {
+    let emitted = raw_ir(SAMPLE);
+
+    // The read has no call left to carry a fact: it was opened into its guard.
+    assert_eq!(
+        accessor_calls(&emitted, "get"),
+        0,
+        "the `get(idx) ?? -1` read must be opened into its guard:\n{emitted}"
+    );
+
+    // The LCG's `% M` is proven non-negative on both sides and lowers unsigned.
+    // The read's `% size64` keeps the signed form: `size()` truncates an `i64`
+    // length, so nothing bounds the divisor's sign.
+    let main = function_body(&emitted, "main");
+    assert_eq!(
+        count(main, "= urem "),
+        1,
+        "the LCG remainder must be lowered unsigned by the non-negativity proof:\n{main}"
+    );
+    assert_eq!(
+        count(main, "= srem "),
+        1,
+        "the remainder by the unproven `size()` must stay signed:\n{main}"
+    );
+}
+
+#[test]
 fn lcg_nonneg_read_folds_guard_and_nullable_at_o3() {
     let sample = workspace_root().join(SAMPLE);
-    let o1 = emit_ir(&sample, OptLevel::O1).expect("O1 emit");
     let o3 = emit_ir(&sample, OptLevel::O3).expect("O3 emit");
 
-    // O1: no inlining yet, so codegen's own output is visible. The stamp fired
-    // ⇒ `assume(idx >= 0)` calls are emitted, and the nullable `?? -1` is still
-    // there (the guard folds only once `get` inlines under the assume at O2+).
-    assert!(
-        count(&o1, "call void @llvm.assume") > 0,
-        "codegen must emit `assume(idx >= 0)` for the proven-nonneg index at O1"
-    );
-    assert!(
-        count(&o1, "coalesce.select") > 0,
-        "the `?? -1` nullable is expected to survive at O1 (no inlining)"
-    );
-
-    // O3: the assume dominates the inlined `get`, so the `index < 0` guard and
-    // the tagged-nullable select fold away, and every remainder goes unsigned.
+    // O3: the guard and the tagged-nullable select fold away. The LCG remainder
+    // stays unsigned. The remainder by `size()` stays signed: the list grows
+    // through an out-of-line `__growTo` call that can touch the list, so LLVM
+    // never learns the length is non-negative. Inlined, the growth lets it, and
+    // both remainders go unsigned.
     assert_eq!(
         count(&o3, "coalesce.select"),
         0,
         "the `?? -1` nullable select must fold away at O3:\n{o3}"
     );
     assert_eq!(
-        count(&o3, "srem "),
-        0,
-        "signed remainders must become `urem` once the index is proven >= 0:\n{o3}"
+        count(&o3, "= urem "),
+        1,
+        "the LCG remainder must stay unsigned at O3:\n{o3}"
     );
-    assert!(
-        count(&o3, "urem ") > 0,
-        "expected unsigned remainders after the non-negativity proof:\n{o3}"
+    assert_eq!(
+        count(&o3, "= srem "),
+        1,
+        "the remainder by the unproven `size()` must stay signed at O3:\n{o3}"
     );
 }

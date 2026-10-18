@@ -82,9 +82,9 @@ pub(super) fn tail_is_statically_empty(
 /// carry a side effect (a call, an index, …) is rejected.
 ///
 /// A `Local` bound is safe to duplicate because the loop body is a
-/// single `d[i] = …` store (`super::single_index_assign`) — it reassigns
+/// single `d[i] = …` store (`HirBlock::single_assign`) — it reassigns
 /// no local, so a bound local holds the same value across both the main
-/// loop and the tail. If `single_index_assign` is ever widened to admit
+/// loop and the tail. If `single_assign` is ever widened to admit
 /// multi-statement bodies, this assumption must be revisited.
 ///
 /// A `const`-global bound arrives already a literal (`hir_passes::const_fold`).

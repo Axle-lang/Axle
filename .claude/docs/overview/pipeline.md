@@ -1,5 +1,15 @@
 # Compilation pipeline
 
+**What it is.** The fixed sequence of phases that turns one `.axle` file into
+a native executable. **Why it matters.** Every other design page assumes a
+phase boundary described here: a fact is decided in one phase and only read in
+the next. **How it runs.** The CLI calls the four stages in order, and the
+LSP runs the first three on every edit.
+
+Two terms recur below. The **AST** is the tree the parser builds from the
+tokens, close to the source text. The **HIR** (high-level IR) is the lowered
+tree that sema annotates and codegen reads; it is the only input codegen sees.
+
 ```
 .axle source
    │
@@ -38,6 +48,8 @@ Orchestrated by [`axle_cli::pipeline`](../../../crates/6-tools/axle_cli/README.m
 2. **Parser** — recursive descent for decls/stmts/types, Pratt for expressions. Multi-level error recovery (accumulator + sync + speculation). See `crates/1-frontend/axle_parser/README.md`.
 3. **Sema** — driven by `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator (one method per phase).
    Stages: synthesis → name registration (preregister ids + signatures) → body lowering → freeze → pre-check transforms → blocking checks → post-check transforms → read-only analyses.
+
+   The list above is the coarse shape. The executed sequence, in the order `SemaPipeline::run_recovering` runs it, is in the sema pipeline page; the crate README gives a coarser split.
    The blocking-check order is held as data by the pass table in `pipeline/checks_schedule.rs`, run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`. Each row declares a `PassTier` — `Verify`, `Lower` or `Optimise` — and `check_order` refuses a table where an `Optimise` row precedes a `Verify` one, or where anything mandatory `requires` an optional pass. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 4. **Codegen** — 3 passes: declare types → declare functions → emit bodies. See [`../codegen/pipeline/overview.md`](../codegen/pipeline/overview.md).
    Before the optimisation pass runs, `axle_stdlib::STDLIB_BITCODE` + `axle_runtime::RUNTIME_BITCODE` are linked into the user module verbatim.
@@ -76,7 +88,7 @@ Notes:
   A mismatch in the embedded binary is the "binary is corrupt, reinstall" case.
   Both metadata blobs are `include_bytes!`-baked into `axle_stdlib` / `axle_runtime` by their `build.rs`.
 - `host_simd_capabilities()` is cached inside `axle_codegen` and fed back into sema so the `vectorize` checks reject hints unsupported on the host.
-- The same shared `run_analysis_pipeline` powers every `--emit` kind — `{binary,llvm,llvm-raw,bitcode,asm,object,hir,ast,header}`. Only the final step differs per emit kind.
+- The same shared `run_analysis_pipeline` powers every `--emit` kind — `{binary,llvm,llvm-raw,bitcode,asm,object,hir,ast,header,decisions}`. Only the final step differs per emit kind; `decisions` additionally brackets the analysis with a `axle_hir::decision` recorder, since the journal records only while one is live.
 - LSP runs the same lex → parse → sema sequence per edit — debounced per URI and off the async reactor (`dispatch.rs` / `server.rs`).
   Open and save re-analyse immediately. There is no incremental (Salsa) memoisation.
   Sema runs in `for_lsp()` mode — every transform that rewrites the HIR shape is off so hover / signature-help / goto-def land on the user's source bytes.
@@ -159,15 +171,18 @@ without being checked.
 
 ## Memory-model guarantees emitted by the pipeline
 
-- **Refcount overflow.** Strong-count increment saturates-or-aborts; the runtime never silently wraps.
+- **Refcount overflow.** A strong-count increment that would overflow aborts; the runtime never silently wraps.
 - **Refcount last-drop.** An `Acquire` fence is emitted before the destructor / free, so readers on other threads cannot observe a freed object.
-- **Handle sequence.** `NEXT_SEQUENCE` is overflow-checked.
-- **Shared allocator size math.** `axle_shared_alloc` uses `checked_add(HEADER_SIZE, user_size)` so the header offset can never wrap.
+- **Handle sequence.** `NEXT_SEQUENCE` (`concurrency/task/handle_bind.rs`) is a monotonic atomic counter, and a handle whose sequence is at or past it is refused.
+- **Shared allocator size math.** `axle_shared_alloc` computes `HEADER_SIZE.checked_add(user_size)`, so the header offset can never wrap; an overflow is reported as `None`.
 - **Shared free is size-free at the call site.** `axle_shared_free(ptr)` recovers the original allocation size from the header — the codegen call site cannot pass a stale size and trigger a `Layout` mismatch in the `dealloc`.
-- **Allocator OOM.** `AxleString::from_rust` raises `IllegalStateException` and returns null on allocation failure rather than panicking the process. An object allocation **aborts** on every tier: `axle_shared_alloc` inside the runtime (`handle_alloc_error`, the `Box::new` / `Rc::new` policy — the reason it can fold in as an inlinable native-IR leaf with no post-alloc poll), and `malloc` and the arena's `axle_arena_alloc_slow` behind codegen's checked-allocation door, which aborts on the null they answer with.
+- **Invalid string input.** An interior NUL byte given to `AxleString::from_rust` raises `IllegalArgumentException` and yields the null string; it does not panic.
+- **Allocator OOM.** An object allocation **aborts** on every tier: `axle_shared_alloc` inside the runtime (`handle_alloc_error`, the `Box::new` / `Rc::new` policy — the reason it can fold in as an inlinable native-IR leaf with no post-alloc poll), and `malloc` and the arena's `axle_arena_alloc_slow` behind codegen's checked-allocation door, which aborts on the null they answer with.
 - **Unhandled throw.** `axle_unhandled_exception` calls `axle_arena_free_all` before `exit(1)`; no thread-local arena chunks are leaked at abnormal exit.
 - **Zero-byte arena alloc.** `axle_arena_allocate(0)` returns `null`; no header is consumed.
 - **`huge_calloc` fallback.** When the THP-backed path falls back to plain `malloc`, the implementation honours `zeroed: true` itself.
+
+> **Unverified:** the zero-fill on the fallback path was not traced to its line in `mem/heap/memory.rs`; the huge-page tests cover the zero-filled result only.
 
 ## Sema → codegen contract
 
@@ -186,7 +201,7 @@ The contract is **sema decides, codegen transcribes**.
 Compiler-wide policies attached during emission:
 
 - User functions get `Linkage::Internal` by default; only `main` and FFI exports are external. Dead user functions are dropped by the linker.
-- Global string constants are emitted `private unnamed_addr`, allowing the linker to fold identical literals across translation units.
+- Content-addressed constant globals (array initialisers, drop tables) are emitted `constant`, `private` and `unnamed_addr` through `define_content_addressed`. The linker may then fold identical contents across translation units.
 - `!range` is attached to the two loads whose value set the language fixes: `Bool` (`i8 [0, 2)`) and `Char` (`i32 [0, 0x110000)`, the tightest single-range superset of the Unicode scalar values), so LLVM folds downstream comparisons and drops redundant extensions.
 - `!nonnull` is attached to loads of heap-pointer locals, eliminating the null branch in downstream uses.
 - `!prof !{!"branch_weights", cold, hot}` is attached to runtime guards (overflow, OOM, divide-by-zero, bounds-check) so they stay off the hot path.
@@ -198,7 +213,7 @@ The HIR-level passes that run by default:
 | Pass | Role |
 |---|---|
 | `const_fold` | Compile-time arithmetic + bool folding |
-| `peephole` | Local rewrites in `hir_passes/numeric/peephole.rs` (≈12 pattern families: `x+0`, `x*1`, `x/1`, `x%1`, `x^x`, `c?x:x`, `!!b`, …) |
+| `peephole` | Local algebraic rewrites in `hir_passes/numeric/peephole.rs` (for example `x+0`, `x*1`, `x/1`, `x%1`, `x^x`, `c?x:x`, `!!b`) |
 | `strength_reduce` | `Mul` by a power-of-two → shift (negative: shift + negate). `Div` / `Mod` stay put — signed rounding asymmetry |
 | `self_tail_call` | Self-tail-recursion → `while(true)` loop (TRE) |
 | `licm` | Hoists loop-invariant scalar `let`s into the pre-header |
@@ -232,3 +247,11 @@ Every `unsafe` block across `axle_runtime` — its `mem/`, `concurrency/` and `f
 - [`philosophy.md`](philosophy.md) — why this pipeline
 - [`crate-layout.md`](crate-layout.md) — which crate does what
 - [`kernels.md`](kernels.md) — the L0 kernels the pass scheduler / fixpoint / IR builder come from
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Link-time optimisation of the runtime into user code | Not wired. The runtime is merged as IR for a fixed set of leaves; there is no LTO plugin at the `lld` step. | `axle_codegen` binary emission, after the IR merge. |
+| Incremental (memoised) re-analysis in the LSP | Not built. Every edit re-runs lex, parse and sema for the file set. | LSP analysis driver (`axle_lsp`). |
+| In-process `lld` on Unix | Not wired. Unix links through a `cc` driver that runs `ld.lld`; only Windows links in-process. | `axle_codegen_kernel::machine::lld_link`. |

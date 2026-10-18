@@ -124,6 +124,7 @@ pub(in crate::hir_builder::expr::dispatch::calls) fn finish_method_call(
                 HirType::User(cid),
                 HirExprKind::HeapAlloc(axle_hir::HirAllocation {
                     ctor: Default::default(),
+                    ctor_fid: None,
                     ty: cid,
                     args: Vec::new(),
                     strategy: HirAllocStrategy::default(),

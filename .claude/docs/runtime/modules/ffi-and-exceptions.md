@@ -1,5 +1,14 @@
 # FFI, marshalling, and exception dispatch
 
+**What.** The C-ABI boundary of the runtime: how a `string` and an exception cross
+it, and which shims serve the filesystem, the environment and the diagnostics.
+
+**Why.** Foreign code knows nothing of Axle's layout, so every value that crosses
+the boundary is converted there, and an exception must not unwind into C.
+
+**How.** Each shim converts its arguments at the boundary. An exception is stashed
+and re-raised by the dispatcher on the Axle side.
+
 The C-ABI surface: how a `string` and an exception cross the boundary, the
 filesystem shims, class-table exception dispatch, and the diagnostic primitives
 every `extern "C"` entry point relies on.
@@ -111,6 +120,19 @@ for the whole crate rather than a lookup beside each caller, so the platform
 split has one place to be right (`getenv` on unix, `GetEnvironmentVariableW` on
 Windows).
 
+What each `std` entry point costs is not its panic but its **link edge**: the
+object holding the runtime's `extern "C"` entry points names it as an undefined
+symbol, so the linker pulls `std`'s codegen unit into every program, and with it
+the panic hook, the backtrace printer and the symbol demangler. Removing all but
+the last such edge buys nothing — that one still drags the unit — which is why
+each of them is worth a seam of its own. A second copy of this seam would be a
+second place for the platform split to drift.
+
+Entry is an **ASCII** variable name, always a `const` of the reader's own module,
+so the restriction is on names that do not exist rather than on a caller's data.
+Both queries are total; neither allocates, and the value lands in a
+caller-owned buffer.
+
 The **W** entry point and not `getenv` on Windows, and the distinction is
 load-bearing: the C runtime keeps its own copy of the environment, taken at
 startup and updated only through `_putenv`, so a variable set through the Win32
@@ -134,6 +156,29 @@ Two answers, because they are not the same question:
   of a character-set conversion, and it is conservative against *acting on a
   value nobody meant* — it forfeits telling a mis-set variable from an unset
   one, a distinction this runtime offers for neither.
+
+Both queries are private to `os_env`. The only way in is a cache type the
+reader declares as a `static` of its own — `Cached` for an answer that fits a
+word (`is_set`, or `decoded` with the reader's parser), `CachedText<T>` for one
+that is a value (`fill` once, `with_cached` to read it back) — so a reader cannot
+be written that re-queries the environment: the door it would need is not open.
+`axle_internal_lint` `env-read-is-not-primed` holds the two halves of that shape
+(the seam offers no bare read; a cache is built in a `static` and nowhere else —
+not a local, a field, a `const`, nor a `thread_local!`, whose cache is empty
+again on every new thread). It also holds the call sites: a third caller elsewhere
+in the runtime would read the environment at some unpredictable later point, from
+whichever thread got there first, and nothing in the seam could tell.
+
+**When the environment is read, and why only then.** Both queries run before the
+process has a second thread, and never again. `getenv` and the unix `environ` walk
+hand back a pointer *into* the environment table; `setenv` / `putenv` /
+`unsetenv` free the string they replace and may reallocate the table itself.
+`std::env::set_var` takes an internal lock for exactly that reason, and this seam
+joins no lock — nor could it, since the writer is `libc`'s and takes none either.
+A read racing a write is a use-after-free. So the race is removed rather than
+guarded: `os_thread::spawn` forces every reader to its cached answer before it
+creates a thread, so every query in the process happens while there is exactly
+one.
 
 Callers: `host/llc.rs` (`AXLE_LLC_BYTES`), `host/cpu_count.rs` (the carrier
 pool's size override), `exception/verbose.rs` (`AXLE_VERBOSE`) and
@@ -193,10 +238,14 @@ than cut at it — a cut would write a *different* variable, or a different valu
 `std::env::args` is a link edge like the rest, so the command line is taken from
 the platform. `abi.rs` holds the two entry points `std/cli` and
 `std/sys/process` bind to — `axle_rt_arg_count` and `axle_rt_arg_at`
-(out-buffer pair, byte length or a negative code). Captured once and **leaked**, which is what lets `all()` hand out
-a `&'static [String]` instead of a clone per call: the vector lives as long as
-the process either way. POSIX defines no way to mutate `argv` after start, so a
-captured answer is observationally a live one.
+(out-buffer pair, byte length or a negative code).
+
+The command line is captured once and **leaked**. That lets `all()` hand out a
+`&'static [String]` instead of a clone per call, and the vector lives as long
+as the process either way.
+
+POSIX defines no way to mutate `argv` after start, so a captured answer is
+observationally a live one.
 
 | Seam | Source |
 |---|---|
@@ -275,8 +324,10 @@ line. The separator policy lives there too — `SEPARATOR`, what a child path is
 built with, and `is_separator`, what is read back as one — because it is a
 platform fact and a `cfg!` in the portable layer is the same fact stated in a
 second place. `push` uses both, and a seam whose two answers disagreed would
-append a second separator to a path that already ended in one. Neither `sys` block reads an errno slot: every failure comes off the
-call's own return value.
+append a second separator to a path that already ended in one.
+
+Neither `sys` block reads an errno slot: every failure comes off the call's own
+return value.
 
 | Seam function | unix | Windows |
 |---|---|---|
@@ -361,7 +412,20 @@ disagree about where the answer lives: the `procfs` link, then Darwin's
 
 ## `exception/` — class-table dispatch
 
-Class-table dispatch infrastructure:
+Class-table dispatch infrastructure. An exception never unwinds through C. The
+runtime arms it in the calling thread's slot, returns a sentinel, and the
+compiled caller polls the slot right after the call:
+
+```text
+ runtime entry (extern "C")         compiled Axle caller
+ --------------------------         --------------------
+ failure found
+   raise(class, message) ──► slot armed
+   return sentinel      ──────────► call returns
+                                    poll: axle_has_exception()?
+                                      yes ─► catch clause, or leave the frame
+                                      no  ─► continue with the value
+```
 
 | Symbol | Role |
 |---|---|
@@ -392,7 +456,7 @@ another. Built by the capture, which leaves the throwing slot empty; consumed
 exactly once, by `restash` or `discard`.
 
 `exception/verbose.rs` holds the `AXLE_VERBOSE` gate the throw diagnostics
-read: one `os_env::is_set` lookup, cached in an atomic so the per-throw path is
+read: one `os_env::Cached::is_set` lookup, held in an atomic so the per-throw path is
 a relaxed load. An atomic and not a `OnceLock`, because `std`'s once-cell
 reaches the futex `Once` — another edge of the same kind — and nothing is lost:
 two threads racing both read the same environment and store the same answer.
@@ -401,7 +465,7 @@ two threads racing both read the same environment and store the same answer.
 
 Source: `crates/4-runtime/axle_runtime/native/lang.rs`.
 
-Native shims behind the `Object` / `Exception` user-facing classes. `Console` has no native module — its `static fn`s lower to libc (`puts` / `fputs` / `fflush`) directly. The typed print path is separate: the `print` / `println` / `eprint` / `eprintln` builtins lower onto the `axle_printf_*` / `axle_eprintf_*` families in `ffi/ffi.rs` ([`../console.md`](../console.md)).
+Native shims behind the `Object` / `Exception` user-facing classes. `Console` has no native module — its `static fn`s lower to libc (`puts` / `fputs` / `fflush`) directly. The typed print path is separate: the `print` / `println` / `eprint` / `eprintln` builtins lower onto the `axle_printf_*` / `axle_eprintf_*` families in `ffi/printf.rs` ([`../console.md`](../console.md)).
 
 ## `diag.rs` — diagnostics at the C-ABI boundary
 
@@ -427,7 +491,11 @@ root into the panic printer. `eprint_bytes` writes the bytes **as given**: no
 bound, no terminator, no formatting, so a caller composing its own line loses
 nothing. The bounded, marked truncation is `diag_eprint`'s, not the writer's.
 
-**Nothing on this path allocates**, and that is a link-time property. A diagnostic that builds a `String` names the allocator; the allocator's module carries a thread-local whose destructor the linker keeps as a root; that root reaches `std`'s panic hook, its backtrace printer and the demangler — in every binary, because the edge is followed at link time whether or not the diagnostic is ever written. `diag_eprint` formats into a fixed stack buffer (`DIAG_LINE_BYTES`) through `core::fmt::Write`, truncating on a character boundary and marking the cut, so the chain ends at `core::fmt`. The second reason is the one the module was written for: this is the path an unrecoverable failure takes, and a report that needs the heap is one that may not be deliverable when it is most needed.
+**Nothing on this path allocates**, and that is a link-time property. A diagnostic that builds a `String` names the allocator; the allocator's module carries a thread-local whose destructor the linker keeps as a root; that root reaches `std`'s panic hook, its backtrace printer and the demangler — in every binary, because the edge is followed at link time whether or not the diagnostic is ever written. `diag_eprint` formats into a fixed stack buffer (`DIAG_LINE_BYTES`) through `core::fmt::Write`, truncating on a character boundary and marking the cut, so the chain ends at `core::fmt`.
+
+The second reason is the one the module was written for. This is the path an
+unrecoverable failure takes, and a report that needs the heap may not be
+deliverable when it is most needed.
 
 ## `stackfmt.rs` — the crate's alternative to `format!`
 
@@ -473,3 +541,11 @@ worker's thread name).
 - [`concurrency.md`](concurrency.md) — threads, tasks, the event loop
 - [`../lang.md`](../lang.md) — the `Object` / `Exception` / `Closeable` root types
 - [`../../codegen/types/type-mapping.md`](../../codegen/types/type-mapping.md) — the string representation
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `Object.classId` | `__axle_runtime_Object_classId` answers `0` for every instance. Real RTTI lookup waits on the codegen dispatch table. | `native/lang.rs`, reading the type tag that `axle_common::abi::rtti` defines. |
+| Non-ASCII or over-long environment values through `os_env` | Read back as unset, deliberately. | A UTF-16 read on Windows once Axle has the marshalling for it (`ffi/process_env/` already reads W). |
+| Writes to the environment after a thread exists | Refused with `WriteRefused::ThreadsExist`. A `setenv` issued by foreign C code on another thread is not guarded. | A process-wide lock shared with the foreign code, which the runtime cannot impose. |

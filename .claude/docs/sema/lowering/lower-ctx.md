@@ -1,9 +1,9 @@
 # `LowerCtx` — sema state design
 
 `LowerCtx` (in `hir_builder/ctx/lower_ctx.rs`) carries the shared
-state during the AST → HIR walk. Both the type and its fields are
-`pub(crate)` — sema's external surface is `analyze_with_opts` /
-`AnalyzeOptions`, never the lowering context.
+state during the AST → HIR walk. The type is `pub(crate)`, and its fields are
+declared `pub`; because the type does not leave the crate, neither do they. Sema's external surface is
+`analyze_with_opts` / `AnalyzeOptions`, never the lowering context.
 
 The state is partitioned by **who writes it and when**, so a reader can tell a
 fact that is still moving from one that is settled. Each cluster lives in its
@@ -190,10 +190,17 @@ en-bloc swap:
 ```rust
 // hir_builder/ctx/function_ctx.rs
 impl FunctionCtx {
-    pub fn snapshot(&mut self) -> FunctionCtx { std::mem::take(self) }
-    pub fn restore(&mut self, snap: FunctionCtx) { *self = snap; }
+    pub(crate) fn snapshot(&mut self) -> FunctionCtx { std::mem::take(self) }
+    pub(crate) fn restore(&mut self, snap: FunctionCtx) { *self = snap; }
 }
 ```
+
+`LowerCtx::save_function_state` and `restore_function_state`
+(`hir_builder/ctx/snapshot.rs`) are the two doors under the walker. The walker
+does not call them by hand: `LowerFnCtx` (`hir_builder/ctx/snapshot.rs`) is a
+`Drop` guard that takes the snapshot when it is built and restores it when it
+is dropped, so an early return from the nested body still restores the parent.
+`hir_builder/stmt/mod.rs` constructs it around each nested function.
 
 Any new per-fn field added to `FunctionCtx` is captured by the swap
 without touching the snapshot site — the bug class is closed

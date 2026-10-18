@@ -3,7 +3,18 @@
 //! Lives in L1 so sema and codegen can pin the same arbitrary bounds
 //! (e.g. inheritance-chain depth) without duplicating literals.
 
+use std::num::NonZeroU32;
+
 use crate::IntKind;
+
+/// `count` as a `NonZeroU32`; a zero fails the build where it is evaluated,
+/// so a constant built through it needs no runtime check at its readers.
+const fn non_zero(count: u32) -> NonZeroU32 {
+    assert!(count != 0, "a limit declared non-zero is zero");
+    // SAFETY: the assertion above settled `count != 0`, and it is evaluated at
+    // compile time for every constant this builds.
+    unsafe { NonZeroU32::new_unchecked(count) }
+}
 
 /// Depth limit for walking a class `base` chain before bailing on a
 /// cyclic or malformed HIR. 64 is arbitrary-but-generous: no real
@@ -42,7 +53,7 @@ pub const REL_MAX_HOPS: u32 = 4;
 
 /// Composition steps allowed the one relational query that must reach a
 /// **constant** rather than another term: the no-overflow gate on a product
-/// (`hir_analyses::relational::consume::close_products`), which asks how large
+/// (`hir_analyses::relational::invariant::consume::close_products`), which asks how large
 /// its base can get by chaining out to κ0.
 ///
 /// That chain is structurally longer than a bounds query's, because it runs the
@@ -75,7 +86,7 @@ pub const REL_WIDEN_DELAY_BASE: u32 = 8;
 pub const REL_MAX_SOLVE_ROUNDS: u32 = 2 * REL_MAX_KEYS as u32 + 8;
 
 /// Hard cap on how many candidates the whole-program relational fixpoint carries
-/// (`hir_analyses::relational::whole_program`).
+/// (`hir_analyses::relational::interproc::whole_program`).
 ///
 /// A round of that fixpoint re-solves the program, so the cost scales with the
 /// candidate count. The facts it exists to prove are *specific* — a loop
@@ -159,24 +170,24 @@ pub const MEMCPY_INLINE_MAX_BYTES: u64 = 64;
 pub const INLINE_HINT_STMT_THRESHOLD: usize = 32;
 
 /// Maximum recursive statement count (statements at every nesting depth, not
-/// just top-level) for sema to stamp `InlineHint::Always`. At `-O0` the only
-/// inliner that runs is `always-inline`, so folding a small body has to be
-/// requested explicitly here — LLVM's cost-model inliner never runs.
+/// just top-level) for sema to stamp `InlineHint::Always`. From `-O1` LLVM's
+/// cost-model inliner runs, so codegen emits the stamp as an `inlinehint` and
+/// the model decides; the tier is the offer, not the verdict. At `-O0` no pass
+/// runs, so the stamp is only a record the unoptimised module carries.
 ///
 /// A *moderate* budget: large enough to fold a hot leaf helper with a loop,
 /// small enough to bound code growth and compile time. Both directions cost:
 /// raising it folds a large body into a hot loop, which pays more in I-cache
 /// than the call it replaces, and the **expanded** count cannot drive this
-/// tier at all: every body whose expansion
-/// is pathological is one `-O0` still wants folded, because `-O0` has no cost
-/// model to weigh the growth against the call it removes. Demoting
+/// tier at all: a body whose expansion is pathological is still one the tier
+/// must offer, and the `Always` budget reads the callee's own size. Demoting
 /// `StringBuilder.append` (own 6, expanded 17) is a large regression on an
 /// append-heavy program.
 pub const INLINE_ALWAYS_STMT_THRESHOLD: usize = 16;
 
 /// Largest body that takes `InlineHint::Always` whatever it costs its callers:
 /// a getter, a wrapper, a small append. Cheaper folded than called at every
-/// site, and the `-O0` mandate for exactly these shapes is what
+/// site, and the shapes this covers are what
 /// [`INLINE_ALWAYS_STMT_THRESHOLD`] exists for.
 pub const INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD: usize = 8;
 
@@ -205,8 +216,8 @@ pub const STACK_ARRAY_BYTES_THRESHOLD: u64 = 512;
 /// left-folded chain of N-1 binary `__string_concat` calls. At 2 parts the
 /// binary call is strictly cheaper (no parts array to materialise); at 3+ the
 /// variadic path replaces the O(N²) prefix recopy with one O(N) pass and one
-/// allocation. Shared home so a future sema pass that flattens a `+`-chain into
-/// a flat `StringConcat` keys the same threshold codegen reads.
+/// allocation. Sema flattens a `+` chain and an interpolation into the same flat
+/// `StringConcat`, so one threshold decides both.
 pub const STRING_CONCAT_VARIADIC_MIN_PARTS: usize = 3;
 
 /// Size in bytes of the metadata header prepended to a dynamic-array
@@ -238,14 +249,29 @@ pub const SHARED_HEADER_SIZE: usize = 16;
 /// header guarantees. Paired with [`SHARED_HEADER_SIZE`].
 pub const SHARED_ALLOC_ALIGN: usize = 16;
 
-/// The alignment every tier that stores an Axle value guarantees: `malloc`,
-/// the arena bump, and the payload after a `Shared` or dynamic-array header.
+/// The alignment the `malloc`-family tiers guarantee: `malloc`, the huge tier,
+/// and the payload after a `Shared` or dynamic-array header.
+///
+/// The arena bump is not among them: it rounds its cursor to each object's own
+/// ABI alignment so small leaves pack at their natural stride, so an
+/// arena-allocated address carries no claim beyond that alignment.
 ///
 /// A type may ask for more — a SIMD lane asks for its own width — and no tier
 /// honours that, so emitted code never claims more than this about an address
 /// it did not allocate on the stack. Raising it is a change to every allocator
 /// and every matching free, not to this number.
 pub const ALLOCATION_ALIGN: u32 = 16;
+
+/// Alignment an array element may claim when its LLVM type cannot be named: the
+/// byte alignment every address has, so the claim is true of any buffer.
+pub const UNNAMED_ELEMENT_ALIGN: u32 = 1;
+
+// The header slot and the whole header must sit inside what the base claim
+// covers, or the elements past the header would carry a claim the layout breaks.
+const _: () = assert!(ARRAY_HEADER_KIND.width().bytes() <= ALLOCATION_ALIGN as i64);
+const _: () = assert!(ARRAY_HEADER_SIZE.is_multiple_of(ALLOCATION_ALIGN as u64));
+// An unnamed element claims less than the allocators guarantee, never more.
+const _: () = assert!(UNNAMED_ELEMENT_ALIGN < ALLOCATION_ALIGN);
 
 // The `Shared<T>` refcount header field layout, as **byte offsets from the
 // user-visible payload pointer** (all negative — the header sits *before*
@@ -401,6 +427,11 @@ pub const SIMD_BASELINE_LANE_BITS: u32 = 128;
 /// the loop is left scalar (LLVM's own vectoriser may still act on the
 /// hint). A runtime trip count is rewritten regardless — the main loop
 /// simply runs zero times for a small `n` and only the tail executes.
+///
+/// The same floor gates `NoVectorize`: `hir_analyses::loop_unroll` compares an
+/// exact count strictly below it, and `hir_analyses::short_trip` compares a
+/// ceiling at or below it, since a loop that can reach the floor mostly runs
+/// fewer iterations than it.
 pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;
 
 /// Unroll factor stamped on a `for-of` loop whose body holds a
@@ -425,17 +456,34 @@ pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;
 /// statements is that bench.
 pub const RANDOM_ACCESS_UNROLL_FACTOR: u32 = 8;
 
+/// [`RANDOM_ACCESS_UNROLL_FACTOR`] as the `NonZeroU32` an unroll directive
+/// carries.
+pub const RANDOM_ACCESS_UNROLL_FACTOR_NONZERO: NonZeroU32 = non_zero(RANDOM_ACCESS_UNROLL_FACTOR);
+
+/// Largest loop body, counted in HIR statements plus expressions, that still
+/// earns the [`RANDOM_ACCESS_UNROLL_FACTOR`] boost.
+///
+/// The boost overlaps the index-then-load chain of several iterations, which
+/// only matters when that chain is most of the body. In a large body the
+/// chain is a small share, so the factor copies the whole body for no extra
+/// overlap and the cost lands in code size and instruction-cache pressure —
+/// and inlining clones such loops, multiplying it.
+///
+/// Conservative in the direction of **smaller code**: a loop just over the
+/// bound loses the boost and the memory-level parallelism it bought, which is
+/// the cheaper error. The bound sits above the widest k-mer histogram loop in
+/// `tests/bench/algorithms/nucleotides`, the shape the boost exists for.
+pub const RANDOM_ACCESS_BOOST_BODY_COST_MAX: u32 = 160;
+
 /// How many iterations ahead a gather prefetch reaches.
 ///
 /// A count of iterations, not a size: it says how far in front of the load the
 /// hint is issued, and what it has to cover is memory latency measured in
 /// cycles — which does not vary between machines the way a cache size does.
 ///
-/// Swept over four distances spanning two orders of magnitude, at every working
-/// set large enough to gain. The curve has an interior optimum with a broad
-/// flat middle, and this sits in it: too short and the line has not arrived
-/// when the load wants it, too long and it is evicted before the load reaches
-/// it. Both ends were measurably worse than the middle.
+/// The gain has an interior optimum with a broad flat middle, and this sits in
+/// it: too short and the line has not arrived when the load wants it, too long
+/// and it is evicted before the load reaches it.
 ///
 /// **The threshold that decides *whether* to hint is deliberately not here.**
 /// It is the last-level cache size, a property of the machine the program runs
@@ -457,6 +505,10 @@ pub const SIMD_AVX512_LANE_BITS: u32 = 512;
 /// vector iterations in flight hides that latency. Read by
 /// `hir_analyses::loop_unroll`.
 pub const AUTOVEC_INTERLEAVE_FACTOR: u32 = 4;
+
+/// [`AUTOVEC_INTERLEAVE_FACTOR`] as the `NonZeroU32` an unroll directive
+/// carries.
+pub const AUTOVEC_INTERLEAVE_FACTOR_NONZERO: NonZeroU32 = non_zero(AUTOVEC_INTERLEAVE_FACTOR);
 
 /// Inclusive upper bound of the `0..K` window the loop-unroll
 /// suppression detector treats as "small-trip" (its unroll is capped
@@ -600,10 +652,11 @@ const _: () = assert!(STACK_ARRAY_BYTES_THRESHOLD <= STACK_ALLOC_BYTES_MAX);
 const _: () = assert!(STACK_ALLOC_BYTES_MAX < HUGE_PAGE_MIN_BYTES);
 const _: () = assert!(HUGE_PAGE_MIN_BYTES == 2 * 1024 * 1024);
 
-// The random-access unroll factor must be non-zero so the
-// `NonZeroU32::new(...)` build in `loop_unroll` is genuinely
-// infallible — fail the build here rather than at the `.expect`.
+// The unroll factors are non-zero: `non_zero` fails the build for the
+// `*_NONZERO` twins, and these keep the plain constants honest on their own.
 const _: () = assert!(RANDOM_ACCESS_UNROLL_FACTOR > 0);
+// A zero bound would refuse the boost to every loop.
+const _: () = assert!(RANDOM_ACCESS_BOOST_BODY_COST_MAX > 0);
 // A zero distance would prefetch the line the loop is already reading.
 const _: () = assert!(PREFETCH_DISTANCE > 0);
 const _: () = assert!(AUTOVEC_INTERLEAVE_FACTOR > 0);

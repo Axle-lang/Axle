@@ -3,7 +3,7 @@
 // *scaled* rather than stepped: the child of `i` is `2 * i + 1`, and proving
 // that in bounds needs `i >= 0` — which comes back round the loop from the
 // child itself. The relational pass carries that cycle as a loop invariant and
-// discharges the reads through `hir_analyses::relational::consume::close_products`.
+// discharges the reads through `hir_analyses::relational::invariant::consume::close_products`.
 //
 // Every element is read back out at the end, so an index the fold got wrong is
 // a wrong exit code rather than a missing line of IR. The heap is popped in

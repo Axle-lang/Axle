@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 0
+// The control of `float_divisor_masked_cast_proven.axle`: `n + 1` can be zero
+// for an `n` of -1, so no range makes its float conversion non-zero and the
+// division keeps its zero test. It does not trap here only because `n` is 64.
+fn main() : i32 {
+    let n : i32 = "@".byteAt(0);
+    let a : f64 = n as f64;
+
+    let d : f64 = a / ((n + 1) as f64);
+
+    if (d <= 0.98 || d >= 0.99) { return 1; }
+    return 0;
+}

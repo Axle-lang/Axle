@@ -1,18 +1,32 @@
 # Arithmetic folds — const_fold + peephole + strength_reduce + abs_idiom
 
-Four complementary passes reducing arithmetic expressions. Const_fold + peephole + abs_idiom are pre-check; strength_reduce is post-check.
+Four passes that rewrite arithmetic in the HIR into a simpler equivalent
+before any code is emitted. They come in two flavours:
+
+- **Fold** — evaluate or simplify an expression whose result is already
+  known (`2 + 3` → `5`, `x * 1` → `x`).
+- **Reduce** — replace an expensive operation with a cheaper one that gives
+  the same answer (`x * 8` → `x << 3`).
+
+`const_fold`, `peephole` and `abs_idiom` run in the pre-check schedule;
+`strength_reduce` runs in the post-check schedule, after
+`auto_vectorize`. Every rewrite here must preserve the program's values
+exactly, including on wrapping and on NaN.
+
+```text
+Pre-check    const_fold ─▶ peephole ─▶ abs_idiom       (shape the source)
+Post-check   … ─▶ auto_vectorize ─▶ strength_reduce    (cheaper shapes)
+```
 
 ## `const_fold`
 
-`hir_passes/numeric/const_fold.rs` — folds pure literal expressions.
+`hir_passes/numeric/const_fold.rs` — folds pure literal **integer** arithmetic
+(`2 + 3` becomes `5`) and leaves any expression with a non-literal operand
+alone. Strings are not this pass's: see [String concatenation](#string-concatenation-is-folded-at-lowering).
 
-```
-2 + 3        → 5
-!true        → false
-"a" + "b"    → "ab"
-```
-
-Doesn't touch expressions with a single non-literal operand.
+Its pre-check row is `PassTier::Lower` and declares the drop plan: the pass
+reports a change only when a fold makes an allocation's count or fill constant,
+the one fact `alloc_routing` reads from it.
 
 A `const x : iN = <init>` binding whose `init` is const-foldable (any tree
 `int_eval::try_eval` evaluates, not only a bare literal — e.g. `const K =
@@ -29,10 +43,28 @@ stride reader see one spelling of a constant and read no globals table. The
 editor path (`ConstOnly`) leaves the name standing, as it does for a `let`, so
 hover still resolves it.
 
+### String concatenation is folded at lowering
+
+Not a pass: `hir_builder/expr/coerce/string_concat.rs` builds every
+`StringConcat` (a `+` chain or an interpolation) in normal form, at every `-O`.
+
+- **Flat.** A nested concatenation on either side is spliced, so
+  `a + b + c` is one three-part node (codegen joins it with the single-pass
+  `axle_string_concat_n`). Operands keep their left-to-right order and are
+  evaluated once.
+- **Constant runs merge.** Adjacent constant parts become one `StringLiteral`:
+  `"a" + "b"` → `"ab"`, `"a/" + 3 + x + ".wav"` → `["a/3", x, ".wav"]`.
+- **What is constant.** String literals, `i32` / `i64` literals (decimal,
+  `-` sign, no padding, as `__i32ToString` / `__i64ToString` render them) and
+  `bool` literals (`true` / `false`). Floats, chars and narrower integers go
+  through the runtime stringifier.
+- **Ownership.** An all-constant concatenation is a borrowed static literal,
+  never freed; any other node still yields an owned buffer.
+
 ### The second turn — `const_fold_cleanup`
 
-The catalogue runs once more in the post-check schedule, under its own
-declaration. `inline_trivial` substitutes an argument for its parameter
+The catalogue runs once more in the post-check schedule, as the
+`PassTier::Optimise` row `const_fold_cleanup`. `inline_trivial` substitutes an argument for its parameter
 verbatim, so a callee body `a + k` reached with `x` and `0` yields `x + 0`, and
 `2 + k` with a const-propagated `3` yields `2 + 3` — shapes neither the
 pre-check `const_fold` nor the pre-check `peephole` ever saw.
@@ -71,6 +103,7 @@ tier-deciding operand alone, and that costs it nothing — the `x + 0` and
 | `b == false` / `b != true` | `!b` |
 | `b && true` / `b \|\| false` | `b` |
 | `b && false` / `b \|\| true` | `false` / `true` (purity-gated) |
+| `!(x < y)` | `x >= y` (integer comparisons only; De Morgan is unsound under IEEE NaN ordering) |
 | `c ? x : x` | `x` (purity-gated) |
 | `x - x` | `0` (purity-gated) |
 | `x ?? c` | branchless `select` (when `c` is side-effect-free and non-trapping; stamps `NullCoalesce.branchless`) |
@@ -92,9 +125,11 @@ is sign-consistent with the predicate — its full condition lives in the file.
 
 ### Where the catalogue is worth having
 
-It stops at simplifications LLVM's instcombine also performs, and it runs where
-instcombine runs: the pass is `PassTier::Optimise`, so `-O0` drops it and `-O1+`
-would have folded the same shapes anyway. The purchase is handing one canonical
+It stops at simplifications LLVM's instcombine also performs. The pre-check
+`peephole` row is `PassTier::Lower`: every row of that table is, by position
+ahead of the checks, so it runs at every `-O`. Its post-check copy,
+`peephole_cleanup`, is `PassTier::Optimise` and may be left out without
+changing a diagnostic. The purchase is handing one canonical
 shape to the **sema** passes behind it — `licm` and `cse` hoist and share one
 spelling rather than several, `three_way`'s fold leaves a `CmpBinary` for
 `scalar_signedness` to stamp, and `--emit=hir` reads as what the program means.
@@ -110,6 +145,11 @@ literal `0` on either side folds to the direct comparison of its operands —
 the mirror `0 <OP> compare(a, b)` flips the predicate. One `icmp` replaces
 the three-way lowering's two `icmp` + two `zext` + `sub` + `icmp`, which is
 what matters at `-O0`, where LLVM runs no instcombine.
+
+```text
+before   CmpBinary(Lt, Call(compare, [a, b]), IntLiteral 0)
+after    CmpBinary(Lt, Local(a), Local(b))
+```
 
 Gated to same-typed integer operands, the domain where the builtin's result
 and the direct predicate agree exactly. Refused: **float** (`compare` is a
@@ -133,12 +173,18 @@ exempt — it flips the sign bit, so `-(-x)` restores the bit pattern even
 for NaN and ±0.0. `0 - x → -x` is integer-only: at `x = +0.0` the float
 `0.0 - x` is `+0.0` while `-x` is `-0.0`.
 
-The purity gate (`is_side_effect_free`) accepts only literals / locals /
-params / `self` and pure-arith trees over them; it refuses `Field` /
-`Index` / `Call` / `Unary`. It guards the rewrites that *drop* an
-operand: `x % 1 → 0` may only erase a pure `x` (an impure one might carry
-a bound check or call), `c ? x : x → x` may only drop a pure `c`, and
-`x == x → true` only when `x` can't throw or side-effect.
+The purity gate is `is_droppable_arith` in `hir_passes/numeric/peephole.rs`.
+It accepts literals, locals, params and `self`, recursively through `Unary`,
+`ArithBinary`, `CmpBinary` and `BitBinary`, and it refuses every integer
+`Div` / `Mod` (those can trap on a zero divisor, which is an observable
+effect). It refuses `Field`, `Index` and `Call` outright. The identity
+rewrites that keep their operand (`x + 0`, `x * 1`) use the weaker
+`is_pure_arith_leaf`, which the inliner shares.
+
+The gate guards the rewrites that *drop* an operand: `x % 1 → 0` may only
+erase a droppable `x` (an impure one might carry a bound check or call),
+`c ? x : x → x` may only drop a droppable `c`, and `x == x → true` only when
+`x` can't throw or side-effect.
 
 ## `abs_idiom`
 
@@ -189,6 +235,13 @@ unsigned integer types).
 | `x / 2^k`, dividend proven ≥ 0 | `x >>> k` |
 | `x % 2^k`, dividend proven ≥ 0 | `x & (2^k − 1)` |
 
+A before/after pair, for the shift family:
+
+```text
+let y = x * 8    (source HIR, ArithBinary Mul)
+let y = x << 3   (after strength_reduce, BitBinary Shl)
+```
+
 The negative rewrites are exact because Axle's `*` wraps in two's
 complement — codegen emits a bare `mul`, no `nsw` / `nuw`, no trap — so
 `x << k` already computes the product mod 2^n and negating it is exact
@@ -200,13 +253,14 @@ arm and codegen's `ops::bit` has no vector path, so reducing `s[i] * 2`
 to `s[i] << 1` upstream would leave the loop scalar.
 
 `Div(x, 2^k)` → `x >>> k` and `Mod(x, 2^k)` → `x & (2^k − 1)` are rewritten
-**only on a dividend proven ≥ 0** — a non-negative literal, or a local in the
-per-body non-negativity set the pass shares with `hir_analyses::index_signedness`.
+**only on a dividend proven ≥ 0**: an unsigned dividend (answered by its
+type), a non-negative literal, or a local in the per-body non-negativity set
+the pass shares with `hir_analyses::index_signedness`.
 The guard is what makes the rewrite exact: signed division rounds toward zero
 while `ashr` rounds toward negative infinity, and the two agree only where the
 dividend cannot be negative. With no such proof the `Div` / `Mod` is left
-standing for LLVM's instcombine; the `(x % k).abs()` shape is covered by
-codegen's `srem_abs_peephole`.
+standing for LLVM's instcombine. No dedicated rewrite covers the
+`(x % k).abs()` shape (see [Limits / Uncabled](#limits--uncabled)).
 
 A **constant non-power-of-two** divisor (`x / C`, `x % C`) is not handled here:
 codegen's `ops::const_div::const_int_div_strength_reduce` already lowers it to an
@@ -224,10 +278,18 @@ lowers on every other path.
 
 ## Why not all in LLVM
 
-LLVM would do these optimisations at `-O1+`. Axle aims for `-O0` to beat clang `-O0`, so we run them in sema.
+LLVM performs most of these at `-O1+`. The design goal is for `-O0` output to
+beat clang's `-O0`, so the rewrites run in sema, where the HIR passes that
+follow can read the cheaper shape.
 
 ## See also
 
 - [`overview.md`](overview.md)
 - [`structural.md`](structural.md) — dce + inline_trivial + uninit_alloc
 - [`../lowering/int-eval.md`](../lowering/int-eval.md) — AST-time const-eval (different)
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `(x % k).abs()` shape | No dedicated rewrite exists in the tree, and no codegen `srem_abs_peephole` is defined. At `-O1+` LLVM's instcombine may still fold it. Unverified: whether instcombine does. | A sema row in `hir_passes/numeric/` beside `abs_idiom`, or a codegen-side match on `Builtin(abs)` |

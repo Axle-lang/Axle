@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 101
+// `list.get(i) ?? d` where no guard bounds `i`: the read keeps its range check,
+// but the check is the accessor's own `i < 0 || i >= len`, selecting between the
+// element and the default. No `T | null` value is built and unpicked.
+//
+// Every index below is one the program cannot bound statically: negative,
+// exactly `size()`, past it, and against an empty list. A default with an effect
+// (`c.bump()`) must run only on the out-of-range path, and exactly once there.
+use std::collections::ArrayList;
+
+class Counter {
+    n : i32;
+    constructor() {
+        self.n = 0;
+    }
+    pub fn bump(mut self) : i64 {
+        self.n = self.n + 1;
+        return 1;
+    }
+    pub fn count(self) : i32 {
+        return self.n;
+    }
+}
+
+@inline(never)
+fn probe64(h : ArrayList<i64>, k : i32) : i64 {
+    return h.get(k) ?? 7;
+}
+
+@inline(never)
+fn probe32(h : ArrayList<i32>, k : i32) : i32 {
+    return h.get(k) ?? 7;
+}
+
+@inline(never)
+fn probeLazy(h : ArrayList<i64>, k : i32, c : Counter) : i64 {
+    return h.get(k) ?? c.bump();
+}
+
+fn main() : i32 {
+    let a : ArrayList<i64> = new ArrayList<i64>();
+    let b : ArrayList<i32> = new ArrayList<i32>();
+    let empty : ArrayList<i64> = new ArrayList<i64>();
+    let c : Counter = new Counter();
+    a.add(10);
+    a.add(20);
+    a.add(30);
+    b.add(1);
+    b.add(2);
+
+    let mut total : i64 = 0;
+    total = total + probe64(a, 0);
+    total = total + probe64(a, 2);
+    total = total + probe64(a, 3);
+    total = total + probe64(a, 0 - 1);
+    total = total + probe64(empty, 0);
+    total = total + (probe32(b, 1) as i64);
+    total = total + (probe32(b, 2) as i64);
+    total = total + (probe32(b, 0 - 5) as i64);
+
+    total = total + probeLazy(a, 1, c);
+    total = total + probeLazy(a, 5, c);
+    total = total + probeLazy(a, 0 - 1, c);
+    total = total + (c.count() as i64);
+    return total as i32;
+}

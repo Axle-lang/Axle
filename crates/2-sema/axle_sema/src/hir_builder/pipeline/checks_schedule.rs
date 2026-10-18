@@ -218,6 +218,11 @@ fn blocking_checks(
         // type's *definition*, and during lowering a type declared later is
         // still a placeholder that answers "struct" for every kind.
         check("aggregate_equality", &[], checks::aggregate_equality::check),
+        // A **check** rather than a rule at the call, for the reason the whole
+        // phase exists: refusing during lowering aborts before these run, and a
+        // `for … of` over an integer — whose untyped binding is what reaches a
+        // `println` — would report the print instead of the loop head.
+        check("print_args", &[], checks::print_args::check),
         check("allocation_count", &[], checks::allocation_count::check),
         CheckEntry {
             gate: gate_main_present,
@@ -285,6 +290,7 @@ mod tests {
         "catalogued_import",
         "unsupported_features",
         "aggregate_equality",
+        "print_args",
         "allocation_count",
         "main_present",
     ];

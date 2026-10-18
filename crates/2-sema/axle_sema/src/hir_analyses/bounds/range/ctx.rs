@@ -15,10 +15,12 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FunctionId, HirNodeId, HirReturnBound, LocalId, ParamId};
+use axle_hir::{HirExpr, HirExprKind, HirLoopGuardRanges, HirNodeId, LocalId, ParamId};
 
+use axle_hir_facts::int::ty_range::fit_or_top;
 use axle_sema_kernel::interval::Interval;
 
+use super::callees::CalleeSummaries;
 use super::jumps::PendingJumps;
 
 /// Read-only per-function context: the alias-poisoned locals (always ⊤) and
@@ -38,6 +40,11 @@ pub(crate) struct RangeCtx {
     /// past the seed, which soundly over-approximates every value the parameter
     /// can take (all call sites are statically visible when a seed exists).
     pub(super) param_ranges: HashMap<ParamId, Interval>,
+    /// The interval every cell of a sealed array table holds, by the table's
+    /// local — see `sealed_tables`. Written once, when the context is
+    /// built, and lent to a hypothesis by `with_element_ranges`; a table absent
+    /// from it reads as ⊤.
+    pub(super) element_ranges: RefCell<HashMap<LocalId, Interval>>,
     /// Node-ids proven `>= 0` on the converged stamping pass, each keyed to
     /// its full proven [`Interval`] — drained into
     /// [`HirProgram::nonneg_values`](axle_hir::HirProgram::nonneg_values).
@@ -50,10 +57,15 @@ pub(crate) struct RangeCtx {
     /// that is what it narrows a premise candidate against. Filtered, the first
     /// round would hand back nothing to narrow with.
     pub(super) ret_ranges: RefCell<HashMap<HirNodeId, Interval>>,
+    /// The operand intervals of every `while` guard the converged stamping pass
+    /// reached, keyed by the guard's node — drained into
+    /// [`HirProgram::loop_guard_ranges`](axle_hir::HirProgram::loop_guard_ranges).
+    pub(super) loop_guards: RefCell<HashMap<HirNodeId, HirLoopGuardRanges>>,
     /// The conditional return summaries published so far
-    /// (`HirProgram::fn_return_bounds`). Empty on the intraprocedural `run`
+    /// (`HirProgram::fn_return_bounds`) and the method table that resolves a
+    /// call to the function one is keyed by. Empty on the intraprocedural `run`
     /// pass, where a `Call` is ⊤.
-    pub(super) fn_returns: HashMap<FunctionId, HirReturnBound>,
+    pub(super) callees: CalleeSummaries,
     /// The jump frames of the loop bodies (and `finally` blocks) enclosing the
     /// statement being interpreted, innermost last — see `jumps`.
     pub(super) jump_frames: RefCell<Vec<PendingJumps>>,
@@ -86,22 +98,28 @@ impl RangeCtx {
             .unwrap_or(Interval::top())
     }
 
-    /// What a call to `id` returns, given that every integer argument at the site
-    /// sits inside the summary's premise — ⊤ when no summary is published, or when
-    /// the arguments do not establish the premise.
-    ///
-    /// The premise is checked *here*, against the intervals the site actually
-    /// proved, so a summary can never be read under weaker assumptions than the
-    /// ones it was derived under.
-    pub(super) fn return_range(&self, id: FunctionId, int_args: &[Interval]) -> Interval {
-        let Some(bound) = self.fn_returns.get(&id).copied() else {
+    /// What reading a cell of `receiver` yields: the sealed table's element
+    /// interval when `receiver` is a bare local that has one and the read's own
+    /// type (`ty_range`) can hold it, ⊤ otherwise.
+    pub(super) fn cell_read(&self, receiver: &HirExpr, ty_range: Option<Interval>) -> Interval {
+        let HirExprKind::Local(id) = receiver.kind else {
             return Interval::top();
         };
-        if int_args.iter().all(|iv| iv.le(bound.premise)) {
-            bound.result
-        } else {
-            Interval::top()
-        }
+        let cells = self.element_ranges.borrow().get(&id).copied();
+        fit_or_top(cells.unwrap_or(Interval::top()), ty_range)
+    }
+
+    /// Runs `read` on this context as if `ranges` were the sealed-table
+    /// intervals, then puts the real ones back.
+    pub(super) fn with_element_ranges<R>(
+        &self,
+        ranges: HashMap<LocalId, Interval>,
+        read: impl FnOnce(&Self) -> R,
+    ) -> R {
+        let real = self.element_ranges.replace(ranges);
+        let answer = read(self);
+        self.element_ranges.replace(real);
+        answer
     }
 
     /// The loop-widening threshold ladder for this function: the `C-1` /
@@ -117,7 +135,8 @@ impl RangeCtx {
     /// proven `interval` (the tightest bound reaches `codegen`, not just the
     /// sign). Called from `eval` only on the converged stamping pass, at the
     /// two positions codegen reads (a `Call` argument, a `Div`/`Mod`
-    /// operand).
+    /// operand) and at the operand of an integer-to-float cast proven `>= 1`,
+    /// which `float_divisor` reads.
     pub(super) fn mark_nonneg(&self, id: HirNodeId, interval: Interval) {
         if !id.is_table_keyable() {
             return;
@@ -134,10 +153,32 @@ impl RangeCtx {
         self.ret_ranges.borrow_mut().insert(id, interval);
     }
 
-    /// Constructor from a raw poison set, with no local-type ranges (stores are
-    /// left unclamped — the interval-domain unit tests exercise the transfer
-    /// functions directly; the store-clamp and threshold paths are covered
-    /// end-to-end through `run` via `func_with_locals`).
+    /// Record the operand intervals of the `while` guard `id`, joined with any
+    /// the same guard already filed in this interpretation — a body replayed
+    /// under another state answers for both.
+    pub(super) fn mark_loop_guard(&self, id: HirNodeId, ranges: HirLoopGuardRanges) {
+        if !id.is_table_keyable() {
+            return;
+        }
+        let mut filed = self.loop_guards.borrow_mut();
+        let merged = match filed.get(&id) {
+            Some(earlier) => earlier.join(ranges),
+            None => ranges,
+        };
+        filed.insert(id, merged);
+    }
+
+    /// The one `#[cfg(test)]` constructor: an all-empty context over `poisoned`.
+    /// A test that needs one of the other fields sets it directly through the
+    /// struct-update syntax — the fields are `pub(super)`, so a descendant of
+    /// `range` fills them without a constructor per field:
+    /// `RangeCtx { local_ranges: …, ..RangeCtx::for_test(HashSet::new()) }`.
+    ///
+    /// No local-type ranges, thresholds, parameter seeds or sealed-table
+    /// elements are seedable here: the store-clamp and threshold paths are
+    /// covered end-to-end through `run` via `func_with_locals`, and this context
+    /// is for exercising the interval-domain transfer functions on their own
+    /// frontier.
     #[cfg(test)]
     pub(crate) fn for_test(poisoned: HashSet<LocalId>) -> Self {
         Self {
@@ -145,28 +186,11 @@ impl RangeCtx {
             local_ranges: HashMap::new(),
             widen_thresholds: Vec::new(),
             param_ranges: HashMap::new(),
+            element_ranges: RefCell::new(HashMap::new()),
             nonneg: RefCell::new(HashMap::new()),
             ret_ranges: RefCell::new(HashMap::new()),
-            fn_returns: HashMap::new(),
-            jump_frames: RefCell::new(Vec::new()),
-        }
-    }
-
-    /// Constructor carrying declared per-local type ranges — the input
-    /// `env_set`'s two's-complement store clamp reads. Lets the clamp be
-    /// exercised on its own frontier (an interval that exactly fits its width
-    /// vs one value past it) rather than only end-to-end through a loop
-    /// fixpoint.
-    #[cfg(test)]
-    pub(crate) fn for_test_with_ranges(local_ranges: HashMap<LocalId, Interval>) -> Self {
-        Self {
-            poisoned: HashSet::new(),
-            local_ranges,
-            widen_thresholds: Vec::new(),
-            param_ranges: HashMap::new(),
-            nonneg: RefCell::new(HashMap::new()),
-            ret_ranges: RefCell::new(HashMap::new()),
-            fn_returns: HashMap::new(),
+            loop_guards: RefCell::new(HashMap::new()),
+            callees: CalleeSummaries::default(),
             jump_frames: RefCell::new(Vec::new()),
         }
     }

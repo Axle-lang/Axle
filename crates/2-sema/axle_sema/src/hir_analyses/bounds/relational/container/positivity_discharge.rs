@@ -1,6 +1,6 @@
 //! Whether every call site inside a class passes a `>= 1` argument.
 //!
-//! [`positivity`](crate::hir_analyses::bounds::relational::positivity) proves a field `>= 1` from what is stored into it, and
+//! [`positivity`](super::positivity) proves a field `>= 1` from what is stored into it, and
 //! the one store it cannot read locally is `self.f = param`: the answer then
 //! lives at the *callers*. This module is that walk — enumerate the class's own
 //! calls to the method, and ask each one's argument.
@@ -26,13 +26,14 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     CmpOp, FunctionId, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirProgram, HirStmt,
-    HirStmtKind, MethodId, TypeId,
+    HirStmtKind, MethodId, ParamId, TypeId,
 };
 
-use crate::hir_analyses::relational::decompose::is_self;
-use crate::hir_analyses::relational::extract::reassigned_terms;
-use crate::hir_analyses::relational::positivity::{expr_ge_one, ClassScope, PosCtx};
-use crate::hir_analyses::relational::terms::Term;
+use super::bare_term::binding_term;
+use super::positivity::{expr_ge_one, ClassScope, PosCtx};
+use crate::hir_analyses::relational::domain::decompose::is_self;
+use crate::hir_analyses::relational::domain::terms::Term;
+use crate::hir_analyses::relational::graph::extract::reassigned_terms;
 
 /// `true` when method `target` is called at least once in the program and
 /// *every* call passes an argument `>= 1` in position `arg_pos`. An argument is
@@ -59,6 +60,7 @@ pub(crate) fn all_call_sites_discharge(
         positive,
         program: scope.program,
         class: scope.class,
+        receiver: None,
         reassigned: HashSet::new(),
         body: None,
         found: false,
@@ -67,6 +69,7 @@ pub(crate) fn all_call_sites_discharge(
     for m in scope.program.functions.iter() {
         // A guard `q > self.F` is trustworthy only if `q` is not reassigned in
         // this method (Axle allows reassigning a non-`mut` param).
+        d.receiver = m.receiver_param();
         d.reassigned = reassigned_terms(&m.body);
         d.body = Some(&m.body);
         d.block(&m.body, &[]);
@@ -74,6 +77,7 @@ pub(crate) fn all_call_sites_discharge(
     for l in scope.program.lambdas.iter() {
         // A lambda body is a call site like any other, and it lives outside
         // `functions` — missing it would call an incomplete set complete.
+        d.receiver = None;
         d.reassigned = reassigned_terms(&l.body);
         d.body = Some(&l.body);
         d.block(&l.body, &[]);
@@ -91,6 +95,9 @@ struct Discharge<'p> {
     positive: &'p HashSet<u32>,
     program: &'p HirProgram,
     class: TypeId,
+    /// The receiver of the body currently being walked — a `self.<f>` guard term
+    /// is `Field(f)` only for that parameter.
+    receiver: Option<ParamId>,
     /// `Local`/`Param` terms reassigned in the method currently being walked —
     /// a guard naming one of them is not carried to a dominated call.
     reassigned: HashSet<Term>,
@@ -119,7 +126,7 @@ impl Discharge<'_> {
             // unchecked call could set the field non-positive).
             self.scan(&f.condition, guards);
             let mut then_guards = guards.to_vec();
-            if let Some(g) = guard_gt_field(&f.condition) {
+            if let Some(g) = guard_gt_field(&f.condition, self.receiver) {
                 // Drop the guard if its term is reassigned in this method — its
                 // value at the dominated call need not be the guarded one.
                 if !self.reassigned.contains(&g.0) {
@@ -135,35 +142,21 @@ impl Discharge<'_> {
         } else {
             // A non-`if` statement introduces no dominating guard: scan its whole
             // expression tree for target calls under the guards already in force.
-            struct S<'a, 'p> {
-                d: &'a mut Discharge<'p>,
-                guards: &'a [(Term, u32)],
-            }
-            impl HirVisit for S<'_, '_> {
-                fn visit_expr(&mut self, e: &HirExpr) {
-                    self.d.check_call(e, self.guards);
-                    walk_hir_expr(self, e);
-                }
-            }
-            let mut s2 = S { d: self, guards };
-            walk_hir_stmt(&mut s2, s);
+            let mut calls = GuardedCalls {
+                discharge: self,
+                guards,
+            };
+            walk_hir_stmt(&mut calls, s);
         }
     }
 
     fn scan(&mut self, e: &HirExpr, guards: &[(Term, u32)]) {
         self.check_call(e, guards);
-        struct S<'a, 'p> {
-            d: &'a mut Discharge<'p>,
-            guards: &'a [(Term, u32)],
-        }
-        impl HirVisit for S<'_, '_> {
-            fn visit_expr(&mut self, e: &HirExpr) {
-                self.d.check_call(e, self.guards);
-                walk_hir_expr(self, e);
-            }
-        }
-        let mut s2 = S { d: self, guards };
-        walk_hir_expr(&mut s2, e);
+        let mut calls = GuardedCalls {
+            discharge: self,
+            guards,
+        };
+        walk_hir_expr(&mut calls, e);
     }
 
     fn check_call(&mut self, e: &HirExpr, guards: &[(Term, u32)]) {
@@ -179,7 +172,12 @@ impl Discharge<'_> {
                 *class == self.class
                     && resolve_method_fid(self.program, *class, *method) == Some(self.target)
             }
-            _ => false,
+            HirCallTarget::TraitMethod { .. }
+            | HirCallTarget::Builtin(_)
+            | HirCallTarget::Constructor(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Indirect(_)
+            | HirCallTarget::Import(_) => false,
         };
         if !hits {
             return;
@@ -193,11 +191,11 @@ impl Discharge<'_> {
     }
 
     fn arg_ge_one(&self, a: &HirExpr, guards: &[(Term, u32)]) -> bool {
-        if expr_ge_one(a, PosCtx::new(self.positive, self.body)) {
+        if expr_ge_one(a, PosCtx::new(self.positive, self.body, self.receiver)) {
             return true;
         }
         // Guarded: `a` is a bare param/local proven `a > self.F`, `F` positive.
-        match bare_term(a) {
+        match binding_term(a) {
             Some(t) => guards
                 .iter()
                 .any(|(g, f)| *g == t && self.positive.contains(f)),
@@ -206,9 +204,22 @@ impl Discharge<'_> {
     }
 }
 
+/// A walk that checks every call it meets under one fixed guard set.
+struct GuardedCalls<'a, 'p> {
+    discharge: &'a mut Discharge<'p>,
+    guards: &'a [(Term, u32)],
+}
+
+impl HirVisit for GuardedCalls<'_, '_> {
+    fn visit_expr(&mut self, e: &HirExpr) {
+        self.discharge.check_call(e, self.guards);
+        walk_hir_expr(self, e);
+    }
+}
+
 /// The bare term a guard `q > self.field` / `self.field < q` proves greater than
 /// `self.<field>`, as `(q, field)`, or `None`.
-fn guard_gt_field(cond: &HirExpr) -> Option<(Term, u32)> {
+fn guard_gt_field(cond: &HirExpr, recv: Option<ParamId>) -> Option<(Term, u32)> {
     let HirExprKind::CmpBinary(b) = &cond.kind else {
         return None;
     };
@@ -218,19 +229,10 @@ fn guard_gt_field(cond: &HirExpr) -> Option<(Term, u32)> {
         _ => return None,
     };
     let field = match &field_side.kind {
-        HirExprKind::Field(fa) if is_self(&fa.receiver) => fa.index,
+        HirExprKind::Field(fa) if is_self(&fa.receiver, recv) => fa.index,
         _ => return None,
     };
-    bare_term(bare).map(|t| (t, field))
-}
-
-/// A bare `Local` / `Param` read as a difference-domain term.
-fn bare_term(e: &HirExpr) -> Option<Term> {
-    match &e.kind {
-        HirExprKind::Local(id) => Some(Term::Local(id.0)),
-        HirExprKind::Param(id) => Some(Term::Param(id.0)),
-        _ => None,
-    }
+    binding_term(bare).map(|t| (t, field))
 }
 
 /// Resolve `Method { class, method }` to the callee's `FunctionId`.
@@ -241,6 +243,13 @@ fn bare_term(e: &HirExpr) -> Option<Term> {
 /// others. Dropping a site is not conservative here: [`Discharge::check_call`]
 /// lowers `all_ok` only for the sites it *sees*, so an invisible call passing
 /// `0` leaves a `>= 1` floor certified and the bounds check it discharges gone.
+///
+/// This is the deliberately wider of the two relational method resolutions:
+/// the walk here covers every function and lambda in the program, so a call it
+/// meets may name a method on any method-bearing definition.
+/// `grow_precondition`'s `is_target` resolves through `MethodTable::method`
+/// (classes only) instead, because it walks only the class's own methods, whose
+/// `Method` targets are that class — where the narrow table is already complete.
 fn resolve_method_fid(program: &HirProgram, class: TypeId, method: MethodId) -> Option<FunctionId> {
     program.resolve_method(class, method).map(|f| f.id)
 }

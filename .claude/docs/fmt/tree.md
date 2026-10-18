@@ -1,5 +1,9 @@
 # `axle_fmt` — module inventory
 
+**What.** A map of the formatter's files, with the production lines of each, and the boundaries the formatter keeps.
+
+**How to read it.** The tree block at the end is generated. The prose above it says which module owns which rule.
+
 Every file of the formatter with its production lines, so a question about
 where a rendering rule lives, or how large the printer is, is answered by
 lookup rather than by a tree walk.
@@ -86,11 +90,9 @@ grammar spelling, so the lowering must not print one; a test is again the guard.
 
 ## What is not held
 
-Comment fidelity is **granularity-bounded, not total**. An `@vectorize` /
-`@unroll` loop decorator is parsed into a hint — neither a comment nor an
-annotation — and is not re-emitted, and a zero-init `T[N]` array constructor is
+Comment fidelity is **granularity-bounded, not total**. A zero-init `T[N]` array constructor is
 rendered verbatim from the source slice because its element type survives on the
-AST only as a synthesised default value. A file carrying either is formatted
+AST only as a synthesised default value. A file carrying one is formatted
 with that piece displaced, and nothing goes red. So the formatter's central
 promise — that it deletes nothing — rests on the corpus test above, not on a
 construction that cannot drop a node.
@@ -113,23 +115,29 @@ src/
   doc/                                       286  (2 fichiers)
     layout.rs                                181
     mod.rs                                   105
-  lower/                                    3260  (16 fichiers)
+  lower/                                    3254  (16 fichiers)
     decls.rs                                 344
     mod.rs                                   240
     punct.rs                                 106
     sequence.rs                              268
     stmts.rs                                 413
     types.rs                                  97
-    decls/                                   940  (4 fichiers)
+    decls/                                   937  (4 fichiers)
       aggregates.rs                          267
       extern_block.rs                        233
       member_span.rs                         195
-      members.rs                             245
-    exprs/                                   852  (6 fichiers)
-      atoms.rs                               158
+      members.rs                             242
+    exprs/                                   849  (6 fichiers)
+      atoms.rs                               156
       calls.rs                               108
       from_source.rs                         103
       matching.rs                             59
-      mod.rs                                 371
+      mod.rs                                 370
       patterns.rs                             53
 ```
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| Zero-init `T[N]` array constructors | rendered verbatim from the source slice, because the element type is on the AST only as a synthesised default value | the array-constructor arm of `lower/exprs/`, once the element type is kept on the node |

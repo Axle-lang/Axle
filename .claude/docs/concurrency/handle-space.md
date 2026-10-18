@@ -1,5 +1,14 @@
 # Handle space — `TaskTable` and `TaskEntry`
 
+**What.** The registry that maps each `i64` handle to the state of its task.
+
+**Why.** A handle is a plain integer, so it crosses the ABI and can be stored in a
+field. The state it names has to live somewhere the runtime can find it from the
+integer alone.
+
+**How.** One process-wide sequence mints the handles, and each thread keeps one
+table of rows keyed by them.
+
 Both execution backings share **one process-global monotonic `i64` handle
 sequence** (`NEXT_SEQUENCE`, an `AtomicI64` in `task/handle_bind.rs`, minted
 only through `handle_bind::mint_handle`) and **one task
@@ -13,6 +22,20 @@ consuming it is only legal **on the thread that minted it**: on any other
 thread the key is simply absent, which the consume verbs report as
 `IllegalStateException` — never a data race, never an aliased entry. The
 `TaskEntry` variant then decides which consumption verb is legal.
+
+```text
+ NEXT_SEQUENCE (process-global AtomicI64, starts at 1)
+   mint_handle(owner) ─► handle = owner tag (bits from 48) | sequence
+          │
+          ├──────────────── thread A ───────────────┐  ┌──────── thread B ────────┐
+          │  TASKS: TaskTable  (plain borrow)       │  │ TASKS: TaskTable         │
+          │    h=7  Stackful(block)                 │  │   h=9  Coro(..)          │
+          │    h=8  Io(..)                          │  │                          │
+          │                                         │  │                          │
+          │  consume h=9 on A ─► key absent         │  │                          │
+          │                    ─► IllegalStateException
+          └─────────────────────────────────────────┘  └──────────────────────────┘
+```
 
 `with_tasks`'s closure must not re-enter `with_tasks`: a syscall, a native
 callback, or a coroutine `resume` may touch the table, so every call site
@@ -107,7 +130,13 @@ same answer on every path:
 
 ### An abandoned task reads as consumed
 
-A `.timeout` that expires on a `Stackful` or `OnLoan` row cancels the handle.
+A handle nobody waits on is cancelled through `axle_coro_cancel`. Two sites
+reach the verb: a `.timeout` that expires, and the death of a `Future<T>` local
+drop-insertion found **no** path reads — every exit of the frame leaves it
+unread, so the handle dies with its frame (`HirStmtKind::CancelFutureHandle`).
+The polarity is the load-bearing half: the cancel is emitted once at a scope
+exit every reaching path shares, so a handle read on any one path is another
+owner's and is left uncancelled. On a `Stackful` or `OnLoan` row
 `axle_coro_cancel` cannot stop a live task — it owns a stack and may hold a
 lock — so it abandons the handle instead (`TaskTable::abandon`):
 
@@ -131,6 +160,17 @@ finishes and a loan carries home. Codegen launches every `spawn` through
 its caller ownership of the value, none for one that may return an alias its
 holder still owns. A spawn naming no release (that pair, or `axle_task_spawn`)
 leaks its owned result, never frees it twice.
+
+The abandoned-handle path and the unclaimed-release pair are two halves of one
+question — *who releases a result no awaiter took* — answered by two facts: the
+handle's death (`axle_coro_cancel` at the `Future<T>` local's exit, sema-stamped
+by drop-insertion for a local **every** path leaves unread) and the task door's
+release pair (stamped by `hir_analyses::thread_result_release`). A handle any
+path reads — awaited, stored into a surviving place, returned, passed on — is
+not stamped at all: the caller's release never runs under an owner that survives
+the frame, and a handle another path abandons leaks rather than frees twice. A
+handle whose row is already gone when the cancel does run — one a `.timeout`
+gave up first — is skipped by the runtime, so the release runs at most once.
 
 ### Two peeks, one per question
 
@@ -156,12 +196,12 @@ tasks:
 
 | Index | Answers | Maintenance rule |
 |---|---|---|
-| `runnable: VecDeque<i64>` | which coroutines to resume this round | push on every `insert_coro`, `mark_runnable`, passive `park`, every `wake_handle` of a row that is not a task, and `queue_unrouted`; over-complete (stale / already-`running` ids skipped by `take_runnable_tasks`) |
+| `runnable: VecDeque<i64>` | which coroutines to resume this round | push on every `insert_coro`, `mark_runnable`, passive `park`, and every `wake_handle` of a row that is not a task; over-complete (stale / already-`running` ids skipped by `take_runnable_tasks`) |
 | `runnable_stackful: VecDeque<i64>` | which stackful tasks to resume this round | push on `insert_stackful`, on a `park_stackful` whose dependency already has an answer, and on every `wake_handle` of a `Stackful` row; over-complete, drained by the carrier's own loop (`take_stackful`) |
 | `timers: BTreeMap<Monotonic, Vec<i64>>` | nearest timer deadline | push on every `insert_timer`; consumed handles pruned lazily by `nearest_timer` |
 | `waiters: HashMap<i64, Vec<i64>>` | entries parked on a dependency | pushed by `park` / `park_stackful`; drained by `wake_waiters` when the dep resolves or is removed |
 | `task_deadlines: BTreeMap<Monotonic, Vec<i64>>` | parked tasks owed a wake at a deadline — a timer they await, a `.timeout`, a timed primitive wait | pushed by `wake_at`; spent by `wake_due`; entries whose task left the table pruned by `nearest_task_deadline` |
-| `settle_watch` | parked tasks waiting on an offload or an OS thread to finish | pushed by `wake_when_settled`; spent by `wake_due` once the dependency is no longer pending |
+| `settle_watch` | parked tasks waiting on an offload or an OS thread to finish | pushed by `wake_when_settled`; spent by `wake_due` once the dependency has settled |
 
 **Why the two wake registries exist.** A timer, an offload and a thread settle
 without writing a row of this table. Re-queuing a task parked on one would

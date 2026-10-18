@@ -59,8 +59,8 @@ satisfies the trait by any of three paths:
    type pattern (`i32`, `string`, `User`) in the trait's `impl Self` table.
    A `_` / `_ where …` blanket branch registers no membership: its covered
    set is unbounded, so exact membership is the wrong table for it, and a
-   primitive covered only by a blanket branch fails the bound (ledger
-   `features.md` §5.11).
+   primitive covered only by a blanket branch fails the bound (see the Limits
+   table at the end of this page).
 3. **structural conformance** — the class structurally has every method of
    the trait (`hir_checks/traits/trait_conformance::class_satisfies_trait`,
    reusing the signature-matching used for trait conformance). A class that
@@ -127,3 +127,11 @@ parameter inferable from no argument is `E0603`.
 
 - [`traits.md`](traits.md) — trait declaration and conformance checking
 - [`dispatch.md`](dispatch.md) — structural conformance and instantiation-time grafting
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Bound satisfied by a primitive only through a blanket `_` branch of `impl Self` | fails the bound: a blanket branch has an unbounded covered set, so exact membership cannot record it | a per-type membership test in `bounds::satisfies` that consults the blanket branch's pattern |
+| Structural primitive satisfying a multi-method trait bound | rejected with E0601: the flat `impl Self` table records one body per type | a per-method mapping for `impl Self`, so each contract method has its own body |
+| Per-instance cleanup of a generic stdlib collection's owned elements | gated with E0604 for by-value owned class elements | the owned-collections design (see [`../../lowering/stdlib-generic-monomorphisation.md`](../../lowering/stdlib-generic-monomorphisation.md)) |

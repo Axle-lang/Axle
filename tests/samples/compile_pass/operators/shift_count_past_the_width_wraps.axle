@@ -40,7 +40,7 @@ fn main() : i32 {
     if (shlByParam(big, 65) != big * 2) { return 4; }
 
     // A negative count masks into the same window: -1 & 31 is 31.
-    let neg : i32 = 0 - (argc() as i32);
+    let neg : i32 = -(argc() as i32);
     if ((1 << neg) != (1 << 31)) { return 5; }
 
     let mut acc : u32 = v;

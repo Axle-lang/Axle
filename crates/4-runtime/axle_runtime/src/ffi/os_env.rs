@@ -1,66 +1,19 @@
 //! Environment-variable lookup, from the operating system.
 //!
-//! `std::env::var` / `var_os` answer the same question and are `std` entry
-//! points that reach `panic!` inside their own bodies. What that costs is not
-//! the panic — it is the **link edge**: the object holding the runtime's
-//! `extern "C"` entry points names them as undefined symbols, so the linker
-//! pulls `std`'s codegen unit into every program, and with it the panic hook,
-//! the backtrace printer and the symbol demangler. Removing all but the last
-//! such edge buys nothing — that one still drags the unit — which is why each
-//! of them is worth a seam of its own.
+//! The one place the runtime asks the platform for an environment variable, so
+//! `std::env`'s link edge (panic hook, backtrace printer, demangler) stays out
+//! of every program. The platform lives in the `sys` blocks at the bottom.
 //!
-//! One module rather than a lookup per caller: the runtime reads two
-//! variables from two unrelated places, and a second copy of this seam is a
-//! second place for the platform split to drift (CONV-005/007's reason,
-//! applied to a mechanism instead of a constant).
-//!
-//! **The platform lives in the `sys` blocks at the bottom** and nowhere else,
-//! the shape [`crate::os_thread`] and [`crate::os_time`] already follow, so
-//! `check_platform_cross.sh` can hold the line.
-//!
-//! Entry: an **ASCII** variable name — every name this runtime reads is a
-//! `const` in its own module, so the restriction is on names that do not
-//! exist rather than on a caller's data. Exit: both queries are **total**;
-//! neither allocates, and the value lands in a caller-owned buffer.
-//!
-//! ## When the environment is read, and why only then
-//!
-//! **Both queries run before this process has a second thread, and never
-//! again.** `getenv` and the unix `environ` walk hand back a pointer *into*
-//! the environment table; `setenv` / `putenv` / `unsetenv` free the string
-//! they replace and may reallocate the table itself. `std::env::set_var`
-//! takes an internal lock for exactly that reason, and this seam
-//! participates in no lock — nor could it, since the writer is `libc`'s and
-//! takes none either. A read racing a write is a use-after-free.
-//!
-//! So the race is removed rather than guarded: [`crate::os_thread::spawn`]
-//! forces both readers to their cached answer before it creates a thread, so
-//! every query in the process happens while there is exactly one. Both
-//! callers already cache — `AXLE_VERBOSE` in an atomic gate, `AXLE_LLC_BYTES`
-//! in the last-level-cache figure — so nothing re-queries afterwards.
-//!
-//! That is a rule about *call sites*, which is why
-//! [`axle_internal_lint` `env-read-is-not-primed`](../../../../../crates/7-dev/axle_internal_lint/src/passes/env_read_is_primed.rs)
-//! holds it: a third caller elsewhere in the runtime would read the
-//! environment at some unpredictable later point, from whichever thread got
-//! there first, and nothing in this module could tell.
-//!
-//! ## What the two answers mean
-//!
-//! [`is_set`] is exact on both platforms, including for a variable set to the
-//! empty string — it is the presence test a flag variable wants.
-//!
-//! [`read_ascii`] reports the value only when every byte of it is ASCII, and
-//! reports `None` — the same answer as "unset" — otherwise. That collapse is
-//! deliberate and it is what keeps the Windows half free of a character-set
-//! conversion: the values this serves are a decimal integer and a flag, a
-//! non-ASCII one is neither, and both callers already treat an unusable value
-//! as absent rather than as an error. It runs conservative against *acting on
-//! a value nobody meant*, and forfeits the ability to distinguish a mis-set
-//! variable from an unset one — a diagnostic this runtime does not offer for
-//! either case.
+//! Entry: an **ASCII** name, a `const` of the reader's module. Exit: both
+//! queries are total, never allocate, and are private — a reader reaches them
+//! only through a [`Cached`] / [`CachedText`] `static`, so each runs once,
+//! before `os_thread::spawn` creates a second thread. `is_set` is exact;
+//! `read_ascii` answers `None` for an unset, overlong or non-ASCII value.
 
 use core::str;
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use crate::sync::Mutex;
 
 /// Longest variable name this module will query, NUL included.
 ///
@@ -75,9 +28,102 @@ const MAX_NAME_BYTES: usize = 64;
 /// gives.
 pub(crate) const MAX_VALUE_BYTES: usize = 256;
 
+/// "Not asked yet" for a [`Cached`] word. Never an answer: a decoded
+/// `u64::MAX` is stored one below it.
+const UNREAD: u64 = u64::MAX;
+
+/// One scalar answer about the environment, asked once.
+///
+/// Declared as a `static` by the reader that owns the question, so the cache
+/// lives as long as the process and cannot be dropped between calls. A plain
+/// atomic rather than a `OnceLock`, for the reason the module header gives:
+/// two threads racing the first ask both query a variable no part of this
+/// runtime writes and store the same answer.
+pub(crate) struct Cached {
+    word: AtomicU64,
+}
+
+impl Cached {
+    /// A cache nothing has filled.
+    pub(crate) const fn new() -> Self {
+        Self {
+            word: AtomicU64::new(UNREAD),
+        }
+    }
+
+    /// Whether `name` is set, whatever its value, asked once.
+    pub(crate) fn is_set(&self, name: &str) -> bool {
+        self.fill(|| u64::from(is_set(name))) != 0
+    }
+
+    /// `decode` of the value of `name` (`None` when unset, overlong or not
+    /// ASCII), asked once. The decoded word saturates one below `u64::MAX`,
+    /// which is the "not asked yet" marker.
+    pub(crate) fn decoded(&self, name: &str, decode: impl FnOnce(Option<&str>) -> u64) -> u64 {
+        self.fill(|| {
+            let mut buf = [0u8; MAX_VALUE_BYTES];
+            decode(read_ascii(name, &mut buf))
+        })
+    }
+
+    /// The cached word, or the one query that fills it.
+    fn fill(&self, query: impl FnOnce() -> u64) -> u64 {
+        let cached = self.word.load(Ordering::Relaxed);
+        if cached != UNREAD {
+            return cached;
+        }
+        let answer = query().min(UNREAD - 1);
+        self.word.store(answer, Ordering::Relaxed);
+        answer
+    }
+
+    /// Whether an answer is held, so a test can tell "asked" from "never asked".
+    #[cfg(test)]
+    pub(crate) fn is_filled(&self) -> bool {
+        self.word.load(Ordering::Relaxed) != UNREAD
+    }
+}
+
+/// One answer about the environment that is a value rather than a word, asked
+/// once. Declared as a `static`, like [`Cached`].
+///
+/// Behind the runtime's own [`Mutex`] and not an atomic because the value does
+/// not fit one; the lock is taken by the priming ask and by the reader that
+/// consumes the value, never by a query of the environment.
+pub(crate) struct CachedText<T> {
+    slot: Mutex<Option<T>>,
+}
+
+impl<T> CachedText<T> {
+    /// A cache nothing has filled.
+    pub(crate) const fn new() -> Self {
+        Self {
+            slot: Mutex::new(None),
+        }
+    }
+
+    /// Fill the cache from `decode` of the value of `name` (`None` when unset,
+    /// overlong or not ASCII), unless an earlier call already did.
+    pub(crate) fn fill(&self, name: &str, decode: impl FnOnce(Option<&str>) -> T) {
+        let mut slot = self.slot.lock();
+        if slot.is_some() {
+            return;
+        }
+        let mut buf = [0u8; MAX_VALUE_BYTES];
+        *slot = Some(decode(read_ascii(name, &mut buf)));
+    }
+
+    /// Hand `then` the cached value, or `None` while nothing has filled the
+    /// cache. Never queries the environment.
+    pub(crate) fn with_cached<R>(&self, then: impl FnOnce(Option<&T>) -> R) -> R {
+        let slot = self.slot.lock();
+        then(slot.as_ref())
+    }
+}
+
 /// `true` when `name` is set in this process's environment, whatever its
 /// value — including the empty string.
-pub(crate) fn is_set(name: &str) -> bool {
+fn is_set(name: &str) -> bool {
     with_name(name, sys::is_set).unwrap_or(false)
 }
 
@@ -86,7 +132,7 @@ pub(crate) fn is_set(name: &str) -> bool {
 /// `None` when the variable is unset, when its value does not fit `out`, or
 /// when it is not entirely ASCII — the three cases the module header treats
 /// alike.
-pub(crate) fn read_ascii<'b>(name: &str, out: &'b mut [u8; MAX_VALUE_BYTES]) -> Option<&'b str> {
+fn read_ascii<'b>(name: &str, out: &'b mut [u8; MAX_VALUE_BYTES]) -> Option<&'b str> {
     let len = with_name(name, |n| sys::read_ascii(n, out))??;
     let bytes = out.get(..len)?;
     if !bytes.is_ascii() {
@@ -307,6 +353,55 @@ mod tests {
         env::set_var(NAME, &long);
         assert!(is_set(NAME), "it is set — it is only unreadable");
         assert_eq!(read_ascii(NAME, &mut buf), None);
+        env::remove_var(NAME);
+    }
+
+    /// The first answer is the only one: a variable changed afterwards is not
+    /// asked about again, which is the property that closes the `setenv`
+    /// window for every later thread.
+    #[test]
+    fn test_cached_flag_keeps_its_first_answer_after_the_variable_changes() {
+        const NAME: &str = "AXLE_OS_ENV_TEST_CACHED_FLAG";
+        let cache = Cached::new();
+        env::remove_var(NAME);
+        assert!(!cache.is_filled());
+        assert!(!cache.is_set(NAME));
+        assert!(cache.is_filled());
+        env::set_var(NAME, "1");
+        assert!(!cache.is_set(NAME), "the cache re-queried the environment");
+        env::remove_var(NAME);
+    }
+
+    /// The decoder runs on the first ask alone, and a decoded `u64::MAX` is
+    /// stored as an answer instead of reading as "not asked yet".
+    #[test]
+    fn test_cached_decoded_runs_the_decoder_once_and_saturates_the_marker() {
+        const NAME: &str = "AXLE_OS_ENV_TEST_CACHED_DECODED";
+        let cache = Cached::new();
+        env::set_var(NAME, "7");
+        let first = cache.decoded(NAME, |raw| raw.and_then(|v| v.parse().ok()).unwrap_or(0));
+        assert_eq!(first, 7);
+        env::set_var(NAME, "9");
+        let second = cache.decoded(NAME, |_| unreachable!("a filled cache must not decode"));
+        assert_eq!(second, 7);
+        env::remove_var(NAME);
+
+        let maxed = Cached::new();
+        assert_eq!(maxed.decoded(NAME, |_| u64::MAX), u64::MAX - 1);
+        assert!(maxed.is_filled(), "a saturated answer is still an answer");
+    }
+
+    /// A value-shaped answer is decoded once and then only read back.
+    #[test]
+    fn test_cached_text_fills_once_and_is_read_back_without_a_query() {
+        const NAME: &str = "AXLE_OS_ENV_TEST_CACHED_TEXT";
+        let cache: CachedText<usize> = CachedText::new();
+        assert_eq!(cache.with_cached(|held| held.copied()), None);
+        env::set_var(NAME, "abc");
+        cache.fill(NAME, |raw| raw.map_or(0, str::len));
+        env::set_var(NAME, "abcdef");
+        cache.fill(NAME, |_| unreachable!("a filled cache must not decode"));
+        assert_eq!(cache.with_cached(|held| held.copied()), Some(3));
         env::remove_var(NAME);
     }
 

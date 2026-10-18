@@ -8,14 +8,13 @@
 
 use inkwell::attributes::AttributeLoc;
 
-use super::align::{claimable_align, require_representable_align};
+use super::align::ProvenAlignment;
+use super::alloc_kind::AllocFnKind;
 use super::effects::MemoryEffectSpec;
-use super::kind::{
-    enum_attr, enum_kind_id, valued_attr, AttrKind, SPELL_ALIGN, SPELL_ALLOCSIZE,
-    SPELL_DEREFERENCEABLE, SPELL_MEMORY,
-};
+use super::kind::{enum_attr, enum_kind_id, valued_attr, AttrKind};
+use super::labels::{LL_ALIGN, LL_ALLOCKIND, LL_ALLOCSIZE, LL_DEREFERENCEABLE, LL_MEMORY};
 use crate::builder::sealed::Wraps;
-use crate::builder::{Function, IrResult, Types};
+use crate::builder::{Function, Types};
 
 /// Attach a zero-payload enum attribute (`nounwind`, `cold`, …) to the
 /// function itself.
@@ -54,7 +53,20 @@ pub(crate) fn apply_fn_allocsize<'ctx>(
     let value = ((elt_size_arg as u64) << 32) | num_elts;
     function.llvm().add_attribute(
         AttributeLoc::Function,
-        valued_attr(types.context(), SPELL_ALLOCSIZE, value),
+        valued_attr(types.context(), LL_ALLOCSIZE, value),
+    );
+}
+
+/// Attach `allockind(...)` to `function`: the role it plays in LLVM's
+/// allocator model. The enum form is the only one LLVM consults.
+pub(crate) fn apply_fn_alloc_kind<'ctx>(
+    types: Types<'ctx>,
+    function: Function<'ctx>,
+    kind: AllocFnKind,
+) {
+    function.llvm().add_attribute(
+        AttributeLoc::Function,
+        valued_attr(types.context(), LL_ALLOCKIND, kind.bits()),
     );
 }
 
@@ -70,7 +82,7 @@ pub(crate) fn apply_fn_memory_effect<'ctx>(
 ) {
     function.llvm().add_attribute(
         AttributeLoc::Function,
-        valued_attr(types.context(), SPELL_MEMORY, effect.pack()),
+        valued_attr(types.context(), LL_MEMORY, effect.pack()),
     );
 }
 
@@ -113,30 +125,28 @@ pub(crate) fn apply_param_dereferenceable<'ctx>(
 ) {
     function.llvm().add_attribute(
         AttributeLoc::Param(param_idx),
-        valued_attr(types.context(), SPELL_DEREFERENCEABLE, n),
+        valued_attr(types.context(), LL_DEREFERENCEABLE, n),
     );
 }
 
 /// Attach `align(n)` to parameter `param_idx` — the pointer is known to be
-/// `n`-byte aligned, letting LLVM emit aligned / vectorised accesses. The
-/// caller guarantees `n` is a true lower bound (an over-stated alignment
-/// is UB on the first misaligned access).
+/// `n`-byte aligned, letting LLVM emit aligned / vectorised accesses.
 ///
-/// # Errors
-/// [`IrError::Shape`](crate::ir::IrError::Shape) when `n` is not a non-zero power of two within LLVM's
-/// range — a value LLVM would reject at `verify()`, long after this site.
+/// Takes a [`ProvenAlignment`], which only exists for a representable operand
+/// already capped at the claimable ceiling, so this door cannot print the
+/// `align(0)` / `align(12)` LLVM rejects at `verify()`. The caller still owes
+/// the proof's soundness: an over-stated alignment is undefined behaviour on
+/// the first misaligned access.
 pub(crate) fn apply_param_align<'ctx>(
     types: Types<'ctx>,
     function: Function<'ctx>,
-    n: u64,
+    alignment: ProvenAlignment,
     param_idx: u32,
-) -> IrResult<()> {
-    require_representable_align(n)?;
+) {
     function.llvm().add_attribute(
         AttributeLoc::Param(param_idx),
-        valued_attr(types.context(), SPELL_ALIGN, claimable_align(n)),
+        valued_attr(types.context(), LL_ALIGN, u64::from(alignment.bytes())),
     );
-    Ok(())
 }
 
 /// Attach a zero-payload enum attribute (`noalias`, `nonnull`, `noundef`)
@@ -163,7 +173,7 @@ pub(crate) fn apply_return_dereferenceable<'ctx>(
 ) {
     function.llvm().add_attribute(
         AttributeLoc::Return,
-        valued_attr(types.context(), SPELL_DEREFERENCEABLE, n),
+        valued_attr(types.context(), LL_DEREFERENCEABLE, n),
     );
 }
 

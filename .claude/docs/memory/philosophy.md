@@ -1,115 +1,167 @@
 # Why no GC, why no borrow checker
 
+Axle manages memory without a garbage collector and without a Rust-style
+borrow checker. This page explains the reasons for that choice, what the
+language still checks, and what it deliberately leaves to the author. The
+mechanisms are described in the pages linked at the end.
+
 ## Design constraints
 
-- **Garbage collectors ruin p99.** Stop-the-world pauses are incompatible with the tail-latencies of a 100 k req/s server. No GC.
-- **Borrow checkers are correct but costly.** Rust gets the semantics right, but the learning cost is high. Axle aims at TypeScript-shaped ergonomics without paying that price.
-- **Arenas match HTTP semantics.** Allocate, run, release. The compiler infers this shape without annotations — request-scoped is the default, cross-request needs `Shared<T>`.
-- **Escape analysis cleans up the residue.** Provably-local objects fall to `alloca`; the rest stays on heap or shared.
+- **Garbage collectors ruin tail latency.** Stop-the-world pauses are
+  incompatible with a server handling 100 k requests per second. So there is
+  no GC.
+- **Borrow checkers are correct but costly to learn.** Rust gets the
+  semantics right, but its learning cost is high. Axle aims for
+  TypeScript-shaped ergonomics without paying that price.
+- **Arenas match HTTP semantics.** Allocate, run, release. The compiler infers
+  this shape without annotations: request-scoped is the default, and
+  cross-request data needs `Shared<T>`.
+- **Escape analysis handles the residue.** An object proven local falls to
+  `alloca`. The rest lives on the heap or in a shared block.
 
-> **"No borrow checker" is shorthand, not a literal claim.** Axle *does*
-> check ownership at compile time — use-after-move, use-after-free,
-> double-free, leaked borrows and unbalanced refcounts are compile errors
-> (E0501–E0513), enforced by a branch-aware flow lattice. What it does
-> **not** have is Rust-style region inference: there are no lifetime
-> annotations to write. It is a borrow checker *without lifetimes* (the
-> Hylo / Mojo / Val family), not the absence of one — the honest slogan is
-> "ownership checking without lifetime annotations".
+> **"No borrow checker" is shorthand, not a literal claim.** Axle does check
+> ownership at compile time. Use-after-move, use-after-free, double free,
+> leaked borrows and unbalanced refcounts are compile errors (E0501 to E0513),
+> enforced by a branch-aware flow lattice. What Axle does not have is
+> Rust-style region inference, so there are no lifetime annotations to write.
+> It is a borrow checker *without lifetimes*, in the family of Hylo, Mojo and
+> Val. The accurate slogan is "ownership checking without lifetime
+> annotations".
 
 ## The tradeoff
 
-Two ownership prefixes on params (`mut`, `own`) + the `Shared<T>` type wrapper cover the common patterns:
+Two ownership prefixes on parameters (`mut`, `own`) and the `Shared<T>` type
+wrapper cover the common patterns:
 
-- **borrowed (default, no prefix)** — read-only, caller keeps ownership
-- **`mut name: T`** — borrow with mutation, caller keeps ownership
-- **`own name: T`** — move / consume, callee takes ownership
-- **`Shared<T>`** — refcounted reference, safe to *send* across threads (the atomic counts guarantee the block is never double-freed no matter which thread drops last). The **payload is not synchronised** — concurrent field mutation from two threads is a data race the compiler does not prevent; guard it with `synchronized` (see the refcount bullet under [The tradeoff](#the-tradeoff) below). Spelled as a *type*, not as a prefix, because the runtime representation is distinct (16-byte header: two `AtomicU32` counts — strong + weak — plus a `u64` payload size).
+| Form | Meaning | Who keeps ownership |
+|---|---|---|
+| no prefix | borrowed, read-only | the caller |
+| `mut name: T` | borrowed with mutation | the caller |
+| `own name: T` | moved, consumed | the callee |
+| `Shared<T>` | refcounted reference | shared, counted atomically |
 
-Four storage tiers picked by the compiler:
+`Shared<T>` is safe to send across threads. Its atomic counts guarantee the
+block is never double-freed, whichever thread drops last. Its **payload is not
+synchronised**. Two threads that mutate the same `Shared<T>` fields race, as
+they would on a raw pointer. Guard such fields with `synchronized`. The
+type is spelled as a type and not a prefix because the runtime layout is
+distinct: a 16-byte header holds two `AtomicU32` counts (strong and weak) and a
+`u64` payload size.
 
-- **Stack** — provably local, `alloca`
-- **Arena** — request-scoped, bump + reset
-- **Heap (owned)** — unique ownership, deterministic free
-- **Heap (shared)** — atomic refcount
+Four storage tiers are picked by the compiler:
+
+- **Stack**: provably local, `alloca`.
+- **Arena**: request-scoped, bump and reset.
+- **Heap (owned)**: unique ownership, deterministic free.
+- **Heap (shared)**: atomic refcount.
 
 ## What the language prevents *by construction*
 
-- **Cross-function use-after-free** — an `own` param consumed twice is caught by the ownership-flow walker (E0501-E0508; see [`ownership/flow-lattice.md`](ownership/flow-lattice.md)).
-- **Double-free** — impossible. At most one `axle_shared_free` per `Shared<T>` path. Arenas don't free individually. `free` on a borrowed pointer is a type error.
-- **Null dereference** — primitives non-nullable. `Nullable<T>` is opt-in with flow-sensitive narrowing.
-- **Corruption of the refcount itself** — the strong/weak counts are atomic, so concurrent `inc`/`dec` from different threads never lose an update or double-free the block. This does **not** extend to the payload: two threads mutating the same `Shared<T>`'s fields race exactly as they would on a raw pointer. Keyword rules (E0509/E0513) only stop a `mut`/`borrowed` *stack reference* from escaping into `spawn` — a different hazard (dangling borrow), not a payload race.
+- **Cross-function use-after-free.** An `own` parameter consumed twice is
+  caught by the ownership-flow walker (E0501 to E0506, see
+  [`ownership/flow-lattice.md`](ownership/flow-lattice.md)).
+- **Double free.** A `free` on a parameter the callee only borrowed is
+  rejected with **E0514**, because the caller still owns that buffer. Arena
+  storage is never freed one object at a time. A refcounted block is released
+  through its balanced count (see
+  [`tiers/shared-refcount.md`](tiers/shared-refcount.md)).
+- **Null dereference.** Primitives are not nullable. `Nullable<T>` is opt-in,
+  with flow-sensitive narrowing.
+- **Corruption of the refcount itself.** The strong and weak counts are
+  atomic, so concurrent increments and decrements from different threads never
+  lose an update. This guarantee does **not** extend to the payload, as
+  described above. The borrow-escape rules (E0509 and E0513) stop a `mut` or
+  borrowed stack reference from escaping into `spawn`. That is a dangling-borrow
+  hazard, not a payload race.
 
 ## What the surface does *not* guarantee (be explicit)
 
-The honesty above cuts both ways — these are real holes the model does
-**not** close, so user code must not assume them:
+The model is honest about its holes, and user code must not assume these
+are closed:
 
-- **Mutable aliasing** — two live `mut` borrows of the same value are not
-  rejected (the flow lattice is branch-aware, not value-aware). The
-  compiler does not *rely* on their absence: `noalias` is
-  stamped only where uniqueness is provable (a lone pointer parameter),
-  so an aliased call can never miscompile — see
+- **Mutable aliasing.** Two live `mut` borrows of the same value are not
+  rejected, because the flow lattice is branch-aware and not value-aware. The
+  compiler does not rely on their absence. The structural `noalias` attribute
+  is stamped only where uniqueness is provable, which is a lone `own` pointer
+  parameter, so an aliased call cannot miscompile. See
   [`runtime/abi-attributes.md`](runtime/abi-attributes.md).
-- **Temporal use-after-free outside `Shared<T>`** — the *direct* escape
-  positions are closed without region inference: a `borrowed`/`mut`
-  reference that is returned, stored into a field, or `spawn`-captured is
-  rejected (**E0513** / E0509 — borrows are second-class). What is still
-  not tracked is an *indirect* escape (a borrow laundered through an
-  intermediate data structure). Co-ownership that must outlive a scope is
-  the job of `Shared<T>`.
+- **Indirect escape.** The direct escape positions are closed without region
+  inference. A `borrowed` or `mut` reference that is returned, stored into a
+  field, or captured by `spawn` is rejected (E0513 and E0509). Borrows are
+  second-class. A borrow laundered through an intermediate data structure is
+  not tracked. Co-ownership that must outlive a scope is the job of
+  `Shared<T>`.
 
-  A getter returning an owned field (`return self.buf;`) is admitted, so a
-  caller can hold a reference into an object it owns. Returning that
-  reference out of the scope that owns the object is then **kept safe by
-  withholding the owner's teardown**, not by refusing the program: the owner
-  leaks, whichever way the result is spelled (`return h.field();` or through
-  a local). What removes the leak is proving the callee's return fresh
-  (`drop_insertion`'s `returns_fresh`), and the direction of the
-  conservatism is fixed — a leak, never a read of a freed block.
-- **Reference-cycle leaks** — `Shared<T>` is a *strong* refcount: a cycle
-  whose every edge is strong never reaches zero and leaks, because the
-  compiler does not detect cycles. The tool to break one is
-  `Weak<T>` (`shared.downgrade()` / `weak.upgrade()`, a non-owning
-  reference that does not keep the payload alive); making one edge of the
-  cycle `Weak<T>` lets the block be reclaimed when the strong owners drop
-  (the `Arc`/`Weak` model). Responsibility for *choosing* the weak edge is
-  the user's — see [`tiers/shared-refcount.md`](tiers/shared-refcount.md).
+  A getter that returns an owned field (`return self.buf;`) is admitted. So a
+  caller can hold a reference into an object it owns. When that reference is
+  returned out of the scope that owns the object, the program is kept safe by
+  **withholding the owner's teardown**, not by refusing it. The owner then
+  leaks, whichever way the result is spelled (`return h.field();` or through a
+  local). Removing the leak needs the callee's return proven fresh, which is the
+  fact `returns_fresh_alloc`, stamped by `hir_passes::drop_insertion`. The
+  conservatism runs one way: a leak, never a read of a freed block.
+- **Reference-cycle leaks.** `Shared<T>` is a strong refcount. A cycle whose
+  every edge is strong never reaches zero, and it leaks, because the compiler
+  does not detect cycles. The tool to break one is `Weak<T>`
+  (`shared.downgrade()` and `weak.upgrade()`). A weak reference does not keep
+  the payload alive. Making one edge of the cycle `Weak<T>` lets the block be
+  reclaimed once the strong owners drop, as in the `Arc` and `Weak` model. The
+  user chooses the weak edge. See [`tiers/shared-refcount.md`](tiers/shared-refcount.md).
 
 ## Raw pointers are confined, not blessed
 
-`ptr<T>` is the FFI bridge and is **unchecked**. Every raw-pointer
-operation — dereferencing a `ptr<T>`, or casting `i64 ↔ ptr<T>` — is a
-compile error (**E0707**) outside an `unsafe { … }` block. The unsafe
-surface is therefore *confined and grep-exhaustive*: all dangerous code
-is marked. `unsafe` does not make the operation safe; it marks that the
-author has taken responsibility for a guarantee the compiler cannot give.
-Prefer a bounds-checked array / buffer to a raw `ptr<T>` wherever the
-bytes are owned rather than borrowed across the FFI seam.
+`ptr<T>` is the FFI bridge, and it is **unchecked**. These operations are
+compile errors (**E0707**) outside an `unsafe { ... }` block:
 
-**Reinterpretation is what `ptr<T>` is for, and it is honoured.** Writing a
-`u32` through a `ptr<u32>` into an `i8[]` and reading the bytes back is a
-defined thing to do, and so is writing it at an offset that is not a multiple
-of four: an access through a raw pointer claims neither the type of the bytes
-nor the natural alignment of the address, so the optimiser may not conclude
-that a word write and a byte read of the same address cannot see each other,
-nor that the address's low bits are clear. What `unsafe` still leaves to the
-author is provenance and bounds — not the question of whether the bytes
-arrive. The mechanism is
-[`codegen/optimization/metadata.md`](../codegen/optimization/metadata.md)
-§`!tbaa`.
+- dereferencing a `ptr<T>`;
+- casting `i64` to or from `ptr<T>`;
+- casting between a `ptr` and a thin C function pointer, in either direction.
+
+The confinement covers those operations. Searching for `unsafe` finds every
+dereference and every pointer cast. It does **not** find every foreign call: a
+direct call to a top-level `extern "C" fn`, and a call through a
+function-pointer value, compile from safe code. `unsafe` does not make an
+operation safe. It marks that the author has taken responsibility for a
+guarantee the compiler cannot give.
+
+Prefer a bounds-checked array or buffer to a raw `ptr<T>` wherever the bytes
+are owned rather than borrowed across the FFI seam.
+
+**Reinterpretation through `ptr<T>` is defined.** Writing a `u32` through a
+`ptr<u32>` into an `i8[]` and reading the bytes back is valid. So is writing at
+an offset that is not a multiple of four. An access through a raw pointer
+claims neither the type of the bytes nor the natural alignment of the address.
+The optimiser therefore may not conclude that a word write and a byte read of
+the same address cannot see each other, nor that the low bits of the address
+are clear. The mechanism is in
+[`codegen/optimization/metadata.md`](../codegen/optimization/metadata.md), in
+its `!tbaa` section. `unsafe` still leaves two things to the author: provenance
+and bounds. Whether the bytes arrive is not in question.
 
 ## What's still on the user (or future walkers)
 
-- Bounds checks on non-literal indices (gated on range analysis)
-- Fine-grained data race patterns on non-`shared` aliased data
-- The safety *inside* an `unsafe` block — provenance, bounds, and
-  lifetime of a raw `ptr<T>` are the author's responsibility there.
-
-See [`../../roadmap/features.md`](../../roadmap/features.md) §5 for tracking.
+- Bounds checks on non-literal indices, which depend on range analysis.
+- Fine-grained data race patterns on aliased data that is not `Shared<T>`.
+- The safety *inside* an `unsafe` block. Provenance, bounds and the lifetime
+  of a raw `ptr<T>` are the author's responsibility there.
 
 ## See also
 
-- [`tiers/overview.md`](tiers/overview.md) — comparative table of the 4 tiers
-- [`ownership/keywords.md`](ownership/keywords.md) — `own` / `mut` / borrow detail (and why `Shared<T>` is a type)
-- [`ownership/escape-analysis.md`](ownership/escape-analysis.md) — how the compiler decides
-- [`ownership/flow-lattice.md`](ownership/flow-lattice.md) — E0501-E0508 use-after-move, double-move
+- [`tiers/overview.md`](tiers/overview.md): comparison table of the four tiers.
+- [`ownership/keywords.md`](ownership/keywords.md): `own`, `mut` and borrow in
+  detail, and why `Shared<T>` is a type.
+- [`ownership/escape-analysis.md`](ownership/escape-analysis.md): how the
+  compiler decides a tier.
+- [`ownership/flow-lattice.md`](ownership/flow-lattice.md): E0501 to E0506,
+  use-after-move and double move.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Mutable aliasing between two live `mut` borrows | Not rejected. The flow lattice is branch-aware, not value-aware. | A value-aware alias domain in `hir_checks/ownership/flow`. |
+| Indirect escape of a borrow through a data structure | Not tracked. | A region or escape graph over stored borrows, beyond E0513. |
+| Reference cycles of strong edges | Leak. No cycle detector exists. | A sema analysis choosing weak edges, or a cycle collector. |
+| Race-freedom of `Shared<T>` payloads | Not provided. Use `synchronized`. | Out of the memory model. |
+| Owner leak when a getter's result leaves the owner's scope | The owner's teardown is withheld, so the object leaks rather than being freed twice. Removing the leak needs the callee's return proven fresh for every caller. | The `ReturnedStorage` fold in `hir_passes::drop_insertion` (`returns_fresh.rs`), extended to the getter shape. |
+| Mutable aliasing of two `mut` arguments to one call | Not rejected. Only a lone `own` pointer parameter earns structural `noalias`. | A value-aware alias check, if one is ever wanted. |

@@ -28,6 +28,7 @@ use axle_hir_facts::call::from_hir::TraitPolicy;
 use axle_hir_facts::call::suspending::{self, FrameSuspension, SuspendingFrames};
 
 use super::metadata::is_own_function;
+use super::method_links::{refuse_linked_own_methods, LinkedMethod};
 use super::{ModuleOwnNames, ModuleRungs, ModuleThrows};
 
 /// One compiled stdlib module: its path, its HIR and the AST-side tables the
@@ -113,11 +114,19 @@ fn derive_module(hir: &HirProgram, parking: &HashSet<String>) -> SuspendingFrame
 ///
 /// A worklist: a module is derived again only when one of its imports is newly
 /// found to park. The parking set only grows, so the work terminates.
+///
+/// Refused before any derivation when a module's own class method carries a
+/// link symbol: the importer would not find it under that symbol, so the wait
+/// it exports would stop at the module boundary ([`refuse_linked_own_methods`]).
 pub(crate) fn frames_by_module(
     compiled: &[CompiledModule],
     own_by_module: &HashMap<String, ModuleOwnNames>,
-) -> Vec<SuspendingFrames> {
+) -> Result<Vec<SuspendingFrames>, LinkedMethod> {
     let empty_own = ModuleOwnNames::default();
+    for (path, hir, _, _) in compiled {
+        let own = own_by_module.get(path).unwrap_or(&empty_own);
+        refuse_linked_own_methods(&hir.functions, |name| is_own_function(own, name))?;
+    }
     // Which modules import each symbol: the ones to derive again once it parks.
     let mut importers: HashMap<&str, Vec<usize>> = HashMap::new();
     for (index, (_, hir, _, _)) in compiled.iter().enumerate() {
@@ -167,8 +176,8 @@ pub(crate) fn frames_by_module(
             *slot = Some(module_frames);
         }
     }
-    frames
+    Ok(frames
         .into_iter()
         .map(|derived| derived.expect("every module is derived at least once by the worklist"))
-        .collect()
+        .collect())
 }

@@ -9,6 +9,7 @@
 
 pub(crate) mod assume_utility;
 pub(crate) mod div_guard;
+pub(crate) mod float_divisor;
 pub(crate) mod index_signedness;
 pub(crate) mod loop_invariant_divisor;
 pub(crate) mod nonneg_params;

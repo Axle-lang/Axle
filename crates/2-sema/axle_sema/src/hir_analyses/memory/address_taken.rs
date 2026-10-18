@@ -37,7 +37,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram};
+use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram};
 
 /// Compute [`HirProgram::address_taken`] and store it on the program.
 ///
@@ -96,21 +96,14 @@ impl SpawnScanner<'_> {
         if let HirExprKind::Call(call) = &inner.kind {
             if let Some(fid) = self.program.resolve_call_fid(&call.target) {
                 self.taken.insert(fid);
-                return;
             }
-            if let HirCallTarget::Constructor(tid) = &call.target {
-                if let Some(fid) = self.program.resolve_ctor_fid(*tid) {
-                    self.taken.insert(fid);
-                }
-                return;
-            }
+            return;
         }
-        // `spawn new Class(args)` lowers to a `HeapAlloc`, whose ctor is
-        // recovered from the allocation's class type.
-        if let Some(ty) = inner.allocation_ctor_type() {
-            if let Some(fid) = self.program.resolve_ctor_fid(ty) {
-                self.taken.insert(fid);
-            }
+        // `spawn new Class(args)` lowers to a `HeapAlloc`. The constructor is
+        // the one sema resolved and stamped on the node: a by-class lookup
+        // names only the first of an overloaded set.
+        if let Some(fid) = inner.allocation_ctor_fid() {
+            self.taken.insert(fid);
         }
     }
 }
@@ -210,8 +203,8 @@ impl HirVisit for SpawnScanner<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirSpawn,
-        HirStmt, HirStmtKind, HirType, TypeId,
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, TypeId,
     };
 
     use super::*;

@@ -33,7 +33,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 #[cfg(test)]
 mod tests {
     use axle_common::abi::atomic_symbol;
-    use axle_hir::{AtomicCell, AtomicOperation, HirFunction};
+    use axle_hir::{AtomicCell, AtomicOperation, AtomicOrdering, HirFunction};
 
     use super::*;
 
@@ -47,7 +47,7 @@ mod tests {
     }
 
     #[test]
-    fn test_run_atomic_stub_stamps_its_cell_and_operation() {
+    fn test_run_atomic_stub_stamps_its_cell_operation_and_ordering() {
         let mut p = HirProgram::new();
         p.push_function(stub(atomic_symbol::I32_INCREMENT_AND_GET, true));
         run(&mut p);
@@ -56,7 +56,28 @@ mod tests {
             Some(AtomicLowering {
                 cell: AtomicCell::I32,
                 operation: AtomicOperation::Increment,
+                ordering: AtomicOrdering::SequentiallyConsistent,
             })
+        );
+    }
+
+    #[test]
+    fn test_run_ordering_variant_stamps_its_ordering() {
+        let mut p = HirProgram::new();
+        p.push_function(stub(atomic_symbol::I32_GET_ACQUIRE, true));
+        p.push_function(stub(atomic_symbol::I64_COMPARE_AND_SET_ACQ_REL, true));
+        run(&mut p);
+        let orderings: Vec<_> = p
+            .functions
+            .iter()
+            .map(|f| f.atomic_lowering.map(|l| l.ordering))
+            .collect();
+        assert_eq!(
+            orderings,
+            vec![
+                Some(AtomicOrdering::Acquire),
+                Some(AtomicOrdering::AcquireRelease)
+            ]
         );
     }
 

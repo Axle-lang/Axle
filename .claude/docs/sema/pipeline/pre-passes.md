@@ -1,17 +1,84 @@
 # Pre-passes — preregister + lower_declarations
 
-Six sequential walkers over the AST, before any body is fully lowered. Avoids declaration-order constraints — a fn may call another defined below, a class may call a method of one declared under it, a trait impl may precede the trait.
+**What this page covers.** The walkers that run over the AST before any body is
+lowered. They exist to remove declaration-order constraints: a function may call
+one defined below it, a class may call a method of a class declared further down,
+and a trait impl may precede its trait. Each pass fills in one kind of fact, so a
+later pass can rely on everything an earlier one settled.
+
+```text
+AST ─► preregister_ids ─► preregister_signatures ─► preregister_field_layouts
+    ─► preregister_method_tables ─► check_inheritance ─► lower_declarations ─► HIR bodies
+       (ids)               (signatures)            (field.index)          (E0032)   (bodies)
+```
 
 ## The 6 passes
 
 | Pass | Role |
 |---|---|
-| `preregister_ids` | Allocate `TypeId` for each struct/class/**exception**/trait/enum/alias and `FunctionId` for each fn (incl. mangled class, **struct, and enum** body methods — each reserved slot is recorded per declaration position in `class_method_decl_fids`). Bodies untouched. |
-| `preregister_signatures` | Resolve parameter / return types so call-site type checks have signatures available before bodies are walked. A `static fn` records **no** implicit `self` (mirrors `convert_method`); the `self` it does record for instance methods is the canonical `HeapOwned<User(class)>` pointer form `HirParameter::self_param` emits. It also records the **`HirFunctionKind`** — see below. |
-| `preregister_field_layouts` | Compute the flattened, base-first field layout of every user declaration with a class body — a `class` or an `exception`, reached through `Declaration::class_body` (`class B : A` stores `[A's fields…, B's own…]`); `field.index` is the real layout offset every later pass and codegen GEP reads. |
-| `preregister_method_tables` | Install the method table of every declaration with a class body — name → overloads, with the `MethodId` / `FunctionId` / rung of each. Built by the same walk `class_def` runs (`type_def::class_methods`, with diagnostics silenced here, since pass 3 covers the same members on the same spans). Without it a class's table appeared only while that class was lowered, so a call written **above** the declaration it names found no table and was refused with `E0015 Method \`m\` not found on type \`C\`` — the type resolved, the method denied beside it. It struck a static body, an instance body and a free function alike, on a static callee or an instance one. |
-| `check_inheritance` | Validate the inheritance graph of both circuits once every type id is registered — order-independent. Rejects a user `class` extending `Exception` transitively (E0001) and any inheritance cycle (E0032). The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. |
+| [`preregister_ids`](#preregister_ids) | Allocate a `TypeId` per declaration and a `FunctionId` per fn. Bodies untouched. |
+| [`preregister_signatures`](#preregister_signatures) | Resolve parameter and return types so call sites see signatures before bodies are walked. |
+| [`preregister_field_layouts`](#preregister_field_layouts) | Compute the flattened, base-first field layout of every class body. |
+| [`preregister_method_tables`](#preregister_method_tables) | Install the method table of every type that declares methods. |
+| `check_inheritance` | Validate the inheritance graph once every type id is registered, independent of declaration order. Rejects any inheritance cycle (E0032). The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. Whether a `base` edge crosses between the class and exception circuits is a different question, answered later by `hir_checks::type_circuit` (E0001), where a synthesised base carries the variant that decides it. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
+
+**A refused declaration is skipped by every later pass.** When pass 1 refuses a
+declaration because the library already holds its name (`E0003`), the name still
+resolves — to the library's class. Each pass that walks the declarations
+(`preregister_signatures`, `preregister_field_layouts`, `preregister_method_tables`,
+`check_inheritance`, and the fid join `class_method_fids`) therefore asks
+`IdTable::declared_type`, which answers `None` for a refused name, instead of
+`lookup_type`. A pass that resolved the bare name would install the refused
+class's constructor and method table on the library class, and the library's own
+methods would read as missing in cascade after the one error that mattered.
+
+### `preregister_ids`
+
+- Allocates a `TypeId` for each struct/class/**exception**/trait/enum/alias.
+- Allocates a `FunctionId` for each fn, including mangled class, **struct, and
+  enum** body methods.
+- Each reserved method slot is recorded per declaration position in
+  `class_method_decl_fids`.
+- Bodies are untouched.
+
+### `preregister_signatures`
+
+- Resolves parameter and return types so call-site type checks have
+  signatures available before bodies are walked.
+- A `static fn` records **no** implicit `self` (mirrors `convert_method`).
+  The `self` it records for instance methods is the canonical
+  `HeapOwned<User(class)>` pointer form `HirParameter::self_param` emits.
+- It also records the **`HirFunctionKind`** — see below.
+- It covers **`struct`** methods as well as a class's. Without that hook a
+  struct method would keep pass 1's placeholder, an empty parameter list, so
+  a sibling lowered earlier would resolve it as `E0006 wrong argument count`
+  and the body would compile only once its callee happened to be declared
+  above it.
+
+### `preregister_field_layouts`
+
+- Computes the flattened, base-first field layout of every user declaration
+  with a class body: a `class` or an `exception`, reached through
+  `Declaration::class_body`.
+- `class B : A` stores `[A's fields…, B's own…]`.
+- `field.index` is the real layout offset every later pass and codegen GEP
+  reads.
+
+### `preregister_method_tables`
+
+- Installs the method table of every type that declares methods: name →
+  overloads, with the `MethodId` / `FunctionId` / rung of each.
+- A class or exception, a `struct` and an `enum` each go through the builder
+  its own lowering uses (`type_def::class_methods`,
+  `build_struct_method_table`, `build_enum_method_table`). Diagnostics are
+  silenced here, since pass 3 covers the same members on the same spans.
+- Without it, a type's table would exist only while that type was lowered, so
+  a call written **above** the declaration it names would find no table and be
+  refused with `E0015 Method \`m\` not found on type \`C\``: the type
+  resolved, the method denied beside it. It would strike a static body, an
+  instance body and a free function alike, on a static callee or an instance
+  one.
 
 ## A `class` and an `exception` are two declarations, one body grammar
 
@@ -78,7 +145,7 @@ reservation carries the kind, so the answer is true.
 A call site asks the placeholder two questions, not one: *how many
 arguments does this take* and *does it take a receiver*. The second is
 `HirFunctionKind` — `finish_method_call`
-(`expr/dispatch/calls/method.rs`) reads `kind.is_static_method()` to
+(`expr/dispatch/calls/method/finish.rs`) reads `kind.is_static_method()` to
 decide whether to synthesise one — so leaving it at the `Free` default
 until pass 3 makes every `static fn` read as an instance method for as
 long as it is undeclared. A call written above the declaration is then

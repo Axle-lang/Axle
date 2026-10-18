@@ -28,6 +28,7 @@
 
 use axle_common::abi;
 
+use axle_codegen_kernel::annotate::ProvenAlignment;
 use axle_codegen_kernel::bounds::{GuardAbort, SplitLabels};
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
@@ -78,11 +79,17 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     /// entry point serves every tier. The message is its own: the other two
     /// guards name a request the program should not have made, this one a
     /// request the machine could not honour.
+    ///
+    /// `align` is the alignment the caller *proved* for the returned address —
+    /// a [`ProvenAlignment`], so a value LLVM cannot encode, and one above what
+    /// an allocator on these targets returns, are already unrepresentable by the
+    /// time it arrives. The door transcribes the proof into the call's return
+    /// attribute and re-proves nothing.
     pub(in crate::hir_codegen) fn emit_checked_alloc(
         &mut self,
         allocator: Function<'ctx>,
         args: &CallArgs<'ctx>,
-        align: u32,
+        align: ProvenAlignment,
         dereferenceable: Option<u64>,
     ) -> Result<Pointer<'ctx>, CodegenError> {
         self.emit_refusable_alloc(

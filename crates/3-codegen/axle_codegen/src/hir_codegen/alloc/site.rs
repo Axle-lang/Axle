@@ -39,11 +39,18 @@ pub(in crate::hir_codegen) struct AllocSite<'a> {
     /// registry here (CONV-001). `None` on every other tier: their teardown is
     /// placed by `drop_insertion` as ordinary statements.
     pub finalizer: Option<FunctionId>,
+    /// The constructor this site runs, resolved by sema — read off
+    /// [`axle_hir::HirAllocation::ctor_fid`] / [`axle_hir::HirArenaAllocation::ctor_fid`],
+    /// never re-selected here (CONV-001). A class may declare several; the wrong
+    /// one is a call with the wrong arguments, so the choice travels with the
+    /// node. `None` is a class that declares none of its own, where codegen
+    /// falls back to the nearest ancestor's.
+    pub ctor_fid: Option<FunctionId>,
 }
 
 impl<'a> AllocSite<'a> {
     /// The site described by an allocation payload, carrying its stamped
-    /// constructor disposition and its unwind edge.
+    /// constructor disposition, its resolved constructor and its unwind edge.
     pub(in crate::hir_codegen) fn new(a: &'a HirAllocation) -> Self {
         Self {
             ty: a.ty,
@@ -51,16 +58,20 @@ impl<'a> AllocSite<'a> {
             ctor: a.ctor,
             unwind: a.unwind.replay(),
             finalizer: None,
+            ctor_fid: a.ctor_fid,
         }
     }
 
     /// A site whose HIR node carries no splice disposition — an arena
     /// allocation, or a bare `Foo(args)` call expression. Neither is ever
-    /// spliced, so the constructor is invoked.
+    /// spliced, so the constructor is invoked. `ctor_fid` is the resolved
+    /// constructor read off the node, or `None` where the node carries none (a
+    /// `Foo(args)` call target has no allocation node to read it from).
     pub(in crate::hir_codegen) fn invoked(
         ty: TypeId,
         args: &'a [HirExpr],
         unwind: UnwindReplay<'a>,
+        ctor_fid: Option<FunctionId>,
     ) -> Self {
         Self {
             ty,
@@ -68,6 +79,7 @@ impl<'a> AllocSite<'a> {
             ctor: CtorDisposition::Invoked,
             unwind,
             finalizer: None,
+            ctor_fid,
         }
     }
 

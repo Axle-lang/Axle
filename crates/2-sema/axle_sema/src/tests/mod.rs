@@ -157,9 +157,11 @@ pub(super) fn analyze_stdlib_module(source: &str) -> SemanticResult<HirProgram> 
     analyze_with_opts(&program, AnalyzeOptions::for_stdlib_with(stdlib_metadata()))
 }
 
+mod accessor_coalesce;
 mod array_literal_element_width;
 mod async_handle_move;
 mod auto_vectorize_const_global_bound;
+mod compound_float_division;
 mod core;
 mod enum_payload_coercion;
 mod enumerated_calls;
@@ -171,15 +173,19 @@ mod invariants;
 mod local_nullability;
 mod loop_hoist_displaced;
 mod loop_hoist_purity;
+mod method_return_summary;
 mod param_alias_release;
 mod pipeline_gating;
 mod relational_class_invariant_stamp;
 mod relational_consume;
 mod relational_interproc;
 mod relational_invariant;
+mod relational_unsat_state;
 mod relational_whole_program;
 mod relational_write_shape;
 mod same_frame_try_release;
+mod sealed_callees;
+mod short_trip_loops;
 mod stdlib_factory_release;
 mod store_consume;
 mod strict_errors;

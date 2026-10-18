@@ -105,8 +105,16 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => f.origin = self.tid(f.origin),
             HirExprKind::HeapAlloc(a)
             | HirExprKind::StackAlloc(a)
-            | HirExprKind::SharedAlloc(a) => a.ty = self.tid(a.ty),
-            HirExprKind::ArenaAlloc(a) => a.ty = self.tid(a.ty),
+            | HirExprKind::SharedAlloc(a) => {
+                a.ty = self.tid(a.ty);
+                let remapped = a.ctor_fid.map(|fid| (self.map_fid)(fid));
+                a.set_ctor_fid(remapped);
+            }
+            HirExprKind::ArenaAlloc(a) => {
+                a.ty = self.tid(a.ty);
+                let remapped = a.ctor_fid.map(|fid| (self.map_fid)(fid));
+                a.set_ctor_fid(remapped);
+            }
             // A prefetch annotates nothing: its address expression carries
             // whatever types it carries, and the descent walk reaches it.
             HirExprKind::Prefetch(_) => {}
@@ -276,6 +284,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirStmtKind::Free(_)
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::Block(_)
             | HirStmtKind::NestedItem(_)
@@ -1049,15 +1058,21 @@ mod tests {
                 strategy: HirAllocStrategy::default(),
                 unwind: Default::default(),
                 escape: Default::default(),
+                ctor_fid: Some(FunctionId::new(5)),
             }),
         );
         let mut ids = NodeIdAllocator::new(0);
-        with_full_rewrite(&mut ids, false, false, true, |rw| rw.visit_expr(&mut expr));
+        with_full_rewrite(&mut ids, true, false, true, |rw| rw.visit_expr(&mut expr));
         assert_eq!(expr.ty, HirType::User(tid(11)));
         let HirExprKind::HeapAlloc(a) = &expr.kind else {
             unreachable!("test fixture built a HeapAlloc above");
         };
         assert_eq!(a.ty, tid(11));
+        assert_eq!(
+            a.ctor_fid,
+            Some(FunctionId::new(20)),
+            "a monomorphised body must retarget the resolved ctor the way it retargets the class"
+        );
     }
 
     #[test]
@@ -1073,6 +1088,7 @@ mod tests {
                 strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
                 finalizer: None,
+                ctor_fid: None,
             }),
         );
         let mut ids = NodeIdAllocator::new(0);

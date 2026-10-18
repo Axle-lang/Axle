@@ -226,7 +226,7 @@ impl SuspendingFrames {
                 | CallEdge::UnresolvedBody
                 | CallEdge::UnresolvedCtor { .. }
                 | CallEdge::TraitSlot { .. }
-                | CallEdge::Opaque
+                | CallEdge::Opaque { .. }
                 | CallEdge::Intrinsic,
                 _,
             ) => SiteBodies::NoBody,

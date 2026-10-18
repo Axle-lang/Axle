@@ -34,12 +34,19 @@ use crate::dataflow::lattice::Lattice;
 use crate::interval::{NEG_INF, POS_INF};
 use crate::MapLattice;
 
+mod access_fact;
+mod feasibility;
 mod graph;
+mod guarantee;
 mod keys;
+mod step;
 mod summary;
 mod zone;
+pub use access_fact::checked_access_edges;
 pub use graph::{Graph, Row};
+pub use guarantee::loosest_guarantee;
 pub use keys::{KeyIntern, SENTINEL_KEY};
+pub use step::shifted_wrapping_edges;
 pub use summary::{close_over, instantiate_into, intersect, rename, summarize, tighten_into};
 pub use zone::{
     eliminate_key, forget_keys, lower_edges, meet_pinned, pin_pairs, scale_bound, shifted_edges,

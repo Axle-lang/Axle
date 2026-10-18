@@ -26,6 +26,7 @@ use std::ffi::CString;
 
 use axle_common::{limits, IntBits};
 
+use axle_codegen_kernel::annotate::ProvenAlignment;
 use axle_codegen_kernel::ir::{Global, Pointer, Value};
 use axle_codegen_kernel::module;
 use axle_codegen_kernel::types::Packing;
@@ -81,7 +82,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     );
     let name = labels::ll_string_global(id);
     let global = module::define_content_addressed(&cg.mcg.module, &name, init.into());
-    global.set_alignment(STRING_HEADER as u32);
+    // The header is an `i64`, so the global must start at an 8-byte boundary:
+    // the proof is minted here, where the header's width is known, and the
+    // door takes it rather than a bare operand.
+    global.set_alignment(ProvenAlignment::claim(STRING_HEADER as u32)?);
 
     if cg.mcg.string_globals.len() <= idx {
         cg.mcg.string_globals.resize(idx + 1, None);

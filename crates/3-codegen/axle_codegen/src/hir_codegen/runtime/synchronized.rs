@@ -21,7 +21,7 @@ use axle_codegen_kernel::ir::Pointer;
 
 use super::call_builder::RuntimeCall;
 use super::{dispatch_stmt, Cleanup, ProgramCodegen};
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::CodegenError;
 use crate::hir_codegen::ctx::cleanup::emit_cleanup;
 use crate::labels;
 
@@ -51,13 +51,11 @@ pub(in crate::hir_codegen) fn lower_synchronized<'ctx, 'hir>(
     // MutexUnlock frame. A `Drop` guard can't run user code (`emit_cleanup` needs
     // `&mut cg`), so restore the stack manually.
     let body_result = dispatch_stmt::lower_block(cg, body);
-    // The push above guarantees `Some` on every nominal path. A `None` means the
-    // body emission popped a frame it does not own — a structural breach: an
-    // `unwrap_or_default()` would skip the unlock loop and leak the mutex
-    // permanently.
-    let Some(frame) = cg.state.scopes.cleanup_stack.pop() else {
-        return Err(internal_err(msg::cleanup_stack_unbalanced("synchronized")));
-    };
+    // The push above guarantees a frame on every nominal path. An empty stack
+    // means the body emission popped a frame it does not own — a structural
+    // breach the typed door reports; skipping the unlock loop instead would leak
+    // the mutex permanently.
+    let frame = cg.state.scopes.pop_cleanup()?;
     body_result?;
     // If the body terminated (return / throw / unconditional break),
     // `emit_pending_cleanups` already released this lock as part of

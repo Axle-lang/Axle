@@ -8,7 +8,8 @@
 //!
 //! Three facts of the native shim are kept, because a program may observe them:
 //!
-//! * every access is sequentially consistent;
+//! * every access carries the ordering sema stamped on the callee: sequentially
+//!   consistent unless the method's name states a weaker one;
 //! * a counter wraps, and the new value handed back is derived from the old one
 //!   by a plain add or sub;
 //! * a null handle (a default-constructed object) answers `0` / `false` and a
@@ -19,7 +20,7 @@
 //! widened on the way in and narrowed on the way out.
 
 use axle_common::IntBits;
-use axle_hir::{AtomicCell, AtomicLowering, AtomicOperation, HirExpr};
+use axle_hir::{AtomicCell, AtomicLowering, AtomicOperation, AtomicOrdering, HirExpr};
 
 use axle_codegen_kernel::atomics::{Ordering, RmwOp};
 use axle_codegen_kernel::downcast;
@@ -149,7 +150,7 @@ fn emit_operation<'ctx>(
     access: &CellAccess<'ctx>,
 ) -> Result<Option<Int<'ctx>>, CodegenError> {
     let ir = cg.ir();
-    let order = Ordering::SequentiallyConsistent;
+    let order = kernel_ordering(atomic.ordering);
     let CellAccess {
         ptr,
         shape,
@@ -181,14 +182,14 @@ fn emit_operation<'ctx>(
         )?)),
         (AtomicCell::I32 | AtomicCell::I64, AtomicOperation::Increment) => {
             let one = ir.const_exact(shape.value, 1)?;
-            counter_step(cg, ptr, RmwOp::Add, one)
+            counter_step(cg, ptr, RmwOp::Add, one, order)
         }
         (AtomicCell::I32 | AtomicCell::I64, AtomicOperation::Decrement) => {
             let one = ir.const_exact(shape.value, 1)?;
-            counter_step(cg, ptr, RmwOp::Sub, one)
+            counter_step(cg, ptr, RmwOp::Sub, one, order)
         }
         (AtomicCell::I32 | AtomicCell::I64, AtomicOperation::AddDelta) => {
-            counter_step(cg, ptr, RmwOp::Add, operands[0])
+            counter_step(cg, ptr, RmwOp::Add, operands[0], order)
         }
         (
             AtomicCell::Flag,
@@ -208,20 +209,25 @@ fn counter_step<'ctx>(
     ptr: Pointer<'ctx>,
     op: RmwOp,
     amount: Int<'ctx>,
+    order: Ordering,
 ) -> Result<Option<Int<'ctx>>, CodegenError> {
     let ir = cg.ir();
-    let old = ir.atomicrmw(
-        op,
-        ptr,
-        amount,
-        Ordering::SequentiallyConsistent,
-        labels::LL_ATOMIC_OLD,
-    )?;
+    let old = ir.atomicrmw(op, ptr, amount, order, labels::LL_ATOMIC_OLD)?;
     let new = match op {
         RmwOp::Sub => ir.int_sub(old, amount, labels::LL_ATOMIC_NEW)?,
         RmwOp::Add | RmwOp::Xchg => ir.int_add(old, amount, labels::LL_ATOMIC_NEW)?,
     };
     Ok(Some(new))
+}
+
+/// The back end's spelling of the ordering sema stamped.
+fn kernel_ordering(stamped: AtomicOrdering) -> Ordering {
+    match stamped {
+        AtomicOrdering::SequentiallyConsistent => Ordering::SequentiallyConsistent,
+        AtomicOrdering::Acquire => Ordering::Acquire,
+        AtomicOrdering::Release => Ordering::Release,
+        AtomicOrdering::AcquireRelease => Ordering::AcquireRelease,
+    }
 }
 
 /// A program-width operand at the width the cell stores.
@@ -250,4 +256,23 @@ fn to_value<'ctx>(
     Ok(cg
         .ir()
         .int_truncate(stored, shape.value, labels::LL_ATOMIC_FLAG)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_kernel_ordering_maps_each_stamped_ordering_to_its_own() {
+        assert_eq!(
+            kernel_ordering(AtomicOrdering::SequentiallyConsistent),
+            Ordering::SequentiallyConsistent
+        );
+        assert_eq!(kernel_ordering(AtomicOrdering::Acquire), Ordering::Acquire);
+        assert_eq!(kernel_ordering(AtomicOrdering::Release), Ordering::Release);
+        assert_eq!(
+            kernel_ordering(AtomicOrdering::AcquireRelease),
+            Ordering::AcquireRelease
+        );
+    }
 }

@@ -103,7 +103,7 @@ fn is_trait_type(ctx: &LowerCtx, id: axle_hir::TypeId) -> bool {
 /// pair isn't a supported cast. Only genuine reinterpret candidates
 /// (same-shape identity, pointer ↔ pointer) get `Reinterpret`;
 /// everything else yields `None` so the caller can diagnose.
-pub(super) fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
+pub(crate) fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
     use HirType::*;
     // Exact match is a no-op reinterpret — keeps `x as T` a trivial
     // pass-through when `x: T`.

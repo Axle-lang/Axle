@@ -21,6 +21,7 @@
 //! untouched, and an un-run pass leaves every guard in place (correct, just
 //! unoptimised).
 
+mod callees;
 mod carry;
 mod collect;
 mod ctx;
@@ -29,20 +30,25 @@ mod eval;
 mod eval_pure;
 mod interp;
 mod jumps;
+mod loop_guard;
+mod narrow;
 mod place;
+mod remainder;
+mod sealed_tables;
 mod try_catch;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use axle_hir::query::return_sites::return_value_nodes;
-use axle_hir::{FunctionId, HirFunction, HirNodeId, HirProgram, HirReturnBound, LocalId, ParamId};
+use axle_hir::{HirFunction, HirLoopGuardRanges, HirNodeId, HirProgram, LocalId, ParamId};
 
 use axle_hir_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::interval::Interval;
 
-use collect::{collect_poisoned, collect_widen_thresholds};
+use collect::{collect_poisoned, collect_rewritten_params, collect_widen_thresholds};
 
+pub(crate) use callees::CalleeSummaries;
 pub(crate) use collect::modulus_ceilings;
 pub(crate) use ctx::RangeCtx;
 
@@ -58,13 +64,17 @@ pub(crate) fn run(program: &mut HirProgram) {
     // re-issued, so no key repeats — `HirNodeId::is_table_keyable` keeps the
     // one id outside that space from being a key at all.
     let mut nonneg_all: HashMap<HirNodeId, Interval> = HashMap::new();
+    let mut loop_guards_all: HashMap<HirNodeId, HirLoopGuardRanges> = HashMap::new();
     for f in program.iter_rewritable_functions_mut() {
         // The intraprocedural pass seeds no parameter: a `Param` read is ⊤,
         // so nothing is proven from a parameter's value. `nonneg_params`
         // supplies the interprocedural seeds in a later re-interpretation.
-        nonneg_all.extend(interpret_function(f, HashMap::new(), HashMap::new()).nonneg);
+        let marks = interpret_function(f, HashMap::new(), CalleeSummaries::default());
+        nonneg_all.extend(marks.nonneg);
+        loop_guards_all.extend(marks.loop_guards);
     }
-    program.nonneg_values = nonneg_all;
+    program.set_nonneg_values(nonneg_all);
+    program.set_loop_guard_ranges(loop_guards_all);
 }
 
 /// Re-interpret a single stamped function with `param_seeds` initialising its
@@ -85,12 +95,12 @@ pub(crate) fn run(program: &mut HirProgram) {
 pub(crate) fn interpret_with_param_seeds(
     f: &mut HirFunction,
     param_seeds: HashMap<ParamId, Interval>,
-    fn_returns: &HashMap<FunctionId, HirReturnBound>,
+    callees: &CalleeSummaries,
 ) -> RangeMarks {
     if !f.is_rewritable_body() {
         return RangeMarks::default();
     }
-    interpret_function(f, param_seeds, fn_returns.clone())
+    interpret_function(f, param_seeds, callees.clone())
 }
 
 /// Interpret one function body to the range fixpoint under `param_ranges`
@@ -98,28 +108,39 @@ pub(crate) fn interpret_with_param_seeds(
 /// on its provably-in-bounds indices and returning the `HirNodeId → Interval`
 /// non-negativity marks recorded at the positions codegen reads (a `Call`
 /// argument, a `Div` / `Mod` operand).
+///
+/// A seed describes a parameter's value **on entry** and a `Param` read answers
+/// it for the whole body, so a parameter the body writes is dropped from the
+/// seeds: after `v = v - 4` the read would still say what `v` held before.
 fn interpret_function(
     f: &mut HirFunction,
-    param_ranges: HashMap<ParamId, Interval>,
-    fn_returns: HashMap<FunctionId, HirReturnBound>,
+    mut param_ranges: HashMap<ParamId, Interval>,
+    callees: CalleeSummaries,
 ) -> RangeMarks {
     let local_ranges: HashMap<LocalId, Interval> = f
         .locals
         .iter()
         .filter_map(|l| int_type_range(&l.ty).map(|iv| (l.id, iv)))
         .collect();
+    let rewritten = collect_rewritten_params(&f.body);
+    param_ranges.retain(|id, _| !rewritten.contains(id));
     let poisoned = collect_poisoned(&f.body);
-    let widen_thresholds = collect_widen_thresholds(&f.body, &fn_returns);
-    let ctx = RangeCtx {
+    let widen_thresholds = collect_widen_thresholds(&f.body, &callees);
+    let mut ctx = RangeCtx {
         poisoned,
         local_ranges,
         widen_thresholds,
         param_ranges,
+        element_ranges: RefCell::new(HashMap::new()),
         nonneg: RefCell::new(HashMap::new()),
         ret_ranges: RefCell::new(HashMap::new()),
-        fn_returns,
+        loop_guards: RefCell::new(HashMap::new()),
+        callees,
         jump_frames: RefCell::new(Vec::new()),
     };
+    // Computed against the context it joins, so the first evaluation of a stored
+    // value sees no table intervals at all.
+    ctx.element_ranges = RefCell::new(sealed_tables::element_ranges(&ctx, &f.body));
     // The **function-body** entry point, not `exec_block`: a body's trailing
     // expression is a return value and has to be recorded as one, and only a
     // caller holding the `HirFunction` can tell it apart from a nested block's
@@ -128,6 +149,7 @@ fn interpret_function(
     let marks = RangeMarks {
         nonneg: ctx.nonneg.into_inner(),
         returns: ctx.ret_ranges.into_inner(),
+        loop_guards: ctx.loop_guards.into_inner(),
     };
     debug_assert!(
         marks
@@ -150,6 +172,9 @@ pub(crate) struct RangeMarks {
     /// Every `return` value's interval, unfiltered — read only by the summary
     /// producer in `hir_analyses::nonneg_params`.
     pub(crate) returns: HashMap<HirNodeId, Interval>,
+    /// The operand intervals of every `while` guard, keyed by the guard's node —
+    /// what [`HirProgram::loop_guard_ranges`] is built from.
+    pub(crate) loop_guards: HashMap<HirNodeId, HirLoopGuardRanges>,
 }
 
 #[cfg(test)]
@@ -160,11 +185,11 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir::{
-        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr,
-        HirBlock, HirCallTarget, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction,
-        HirIndexExpr, HirLValue, HirLenSource, HirLoopMeta, HirNodeId, HirRangeBinary, HirStmt,
-        HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, IndexSignedness, ProvenRange,
-        RangeSignedness, ScalarSignedness,
+        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, FunctionId, HirArithBinary,
+        HirAssignExpr, HirBlock, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind, HirForOfStmt,
+        HirForPattern, HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLoopMeta, HirNodeId,
+        HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt,
+        IndexSignedness, ProvenRange, RangeSignedness, ScalarSignedness,
     };
 
     use super::*;
@@ -304,8 +329,8 @@ mod tests {
     }
 
     fn collect_checks(body: &HirBlock) -> Vec<BoundsCheckPolicy> {
-        struct C(Vec<BoundsCheckPolicy>);
-        impl HirVisit for C {
+        struct CheckCollector(Vec<BoundsCheckPolicy>);
+        impl HirVisit for CheckCollector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::Index(i) = &e.kind {
                     self.0.push(i.check);
@@ -313,9 +338,9 @@ mod tests {
                 walk_hir_expr(self, e);
             }
         }
-        let mut c = C(Vec::new());
-        c.visit_block(body);
-        c.0
+        let mut collector = CheckCollector(Vec::new());
+        collector.visit_block(body);
+        collector.0
     }
 
     #[test]
@@ -383,13 +408,14 @@ mod tests {
         );
     }
 
-    /// An operand the interpreter cannot bound leaves both slots at the
-    /// default that claims nothing — the same silence the recording map keeps.
-    /// A false bound here licenses arbitrary miscompilation downstream.
+    /// An operand the interpreter cannot bound leaves its slot at the default
+    /// that claims nothing, while a bounded operand states its own proof — the
+    /// recording map, which needs both, stays silent. A false bound here
+    /// licenses arbitrary miscompilation downstream.
     #[test]
     fn test_run_unbounded_div_operand_keeps_the_no_claim_default() {
-        // `p / 4` with `p` a parameter — ⊤, so nothing is proven about either
-        // operand and neither slot may claim anything.
+        // `p / 4` with `p` a parameter — ⊤, so nothing is proven about the
+        // dividend; the literal divisor is proven on its own.
         let div = div_at(
             10,
             node_at(11, HirExprKind::Param(ParamId::new(0))),
@@ -404,7 +430,7 @@ mod tests {
         assert!(p.nonneg_values.is_empty());
         let (lhs, rhs, _, _) = first_div_ranges(&p);
         assert_eq!(*lhs, ProvenRange::Unknown);
-        assert_eq!(*rhs, ProvenRange::Unknown);
+        assert_eq!(*rhs, ProvenRange::Proven(Interval::range(4, 4)));
     }
 
     /// The other carrying position: a call's argument slots must be positional
@@ -486,8 +512,8 @@ mod tests {
         HirNodeId,
         HirNodeId,
     ) {
-        struct C(Option<(axle_hir::DivFacts, HirNodeId, HirNodeId)>);
-        impl HirVisit for C {
+        struct DivFactCollector(Option<(axle_hir::DivFacts, HirNodeId, HirNodeId)>);
+        impl HirVisit for DivFactCollector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if self.0.is_none() {
                     if let HirExprKind::ArithBinary(a) = &e.kind {
@@ -499,9 +525,9 @@ mod tests {
                 walk_hir_expr(self, e);
             }
         }
-        let mut c = C(None);
-        c.visit_block(&p.functions[0].body);
-        let (facts, l, r) = c.0.expect("the fixture body holds a division");
+        let mut collector = DivFactCollector(None);
+        collector.visit_block(&p.functions[0].body);
+        let (facts, l, r) = collector.0.expect("the fixture body holds a division");
         (facts.lhs_range, facts.rhs_range, l, r)
     }
 
@@ -646,6 +672,92 @@ mod tests {
             &[(0, HirType::I32), (2, HirType::I32)],
         );
         assert_eq!(run_and_collect(f), vec![BoundsCheckPolicy::Checked]);
+    }
+
+    /// `let i = 2; while (i <= 9) { i = i + 1; }` files what the guard compared:
+    /// the counter's entry value on the first test, and the limit on every one.
+    #[test]
+    fn test_run_while_guard_files_the_operand_intervals() {
+        let guard = HirExpr::new(
+            HirNodeId::new(40),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op: CmpOp::LessEq,
+                lhs: Box::new(local_read(0)),
+                rhs: Box::new(int_lit(9)),
+                unified_ty: HirType::I64,
+                signedness: ScalarSignedness::Signed,
+            }),
+        );
+        let advance = node(
+            HirType::I64,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(arith(ArithOp::Add, local_read(0), int_lit(1))),
+            }),
+        );
+        let counting = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: guard,
+                body: HirBlock::new(
+                    vec![HirStmt::new(
+                        HirStmtKind::Expression(advance),
+                        Span::dummy(),
+                    )],
+                    Span::dummy(),
+                ),
+                bounds_prechecks: Vec::new(),
+                meta: HirLoopMeta::default(),
+            }),
+            Span::dummy(),
+        );
+        let mut p = HirProgram::new();
+        p.push_function(func(HirBlock::new(
+            vec![var_decl(0, int_lit(2)), counting],
+            Span::dummy(),
+        )));
+        run(&mut p);
+        let filed = p
+            .loop_guard_ranges
+            .get(&HirNodeId::new(40))
+            .expect("the guard of a `while` is filed");
+        assert_eq!(filed.first_test.lhs, Interval::constant(2));
+        assert_eq!(filed.first_test.rhs, Interval::constant(9));
+        assert_eq!(filed.every_test.rhs, Interval::constant(9));
+    }
+
+    /// A guard under a `do-while` is tested after the body, so the entry state
+    /// is not the state it first sees: nothing is filed for it.
+    #[test]
+    fn test_run_do_while_guard_files_nothing() {
+        let guard = HirExpr::new(
+            HirNodeId::new(41),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op: CmpOp::LessEq,
+                lhs: Box::new(local_read(0)),
+                rhs: Box::new(int_lit(9)),
+                unified_ty: HirType::I64,
+                signedness: ScalarSignedness::Signed,
+            }),
+        );
+        let looping = HirStmt::new(
+            HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
+                body: HirBlock::new(vec![], Span::dummy()),
+                condition: guard,
+                meta: HirLoopMeta::default(),
+            }),
+            Span::dummy(),
+        );
+        let mut p = HirProgram::new();
+        p.push_function(func(HirBlock::new(
+            vec![var_decl(0, int_lit(2)), looping],
+            Span::dummy(),
+        )));
+        run(&mut p);
+        assert!(p.loop_guard_ranges.is_empty());
     }
 
     /// The reserved id is refused as a key, so two synthetic nodes cannot

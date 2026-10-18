@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// A `try` for one class lets another through a fallible callee up to the frame
+// that answers it.
+exception Mine : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+exception Yours : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+fn raise_yours() : i32 ! Yours { throw Yours("y"); }
+
+fn only_mine() : i32 ! Yours {
+    try {
+        return raise_yours();
+    } catch e : Mine {
+        return 1;
+    }
+}
+
+fn main() : i32 {
+    try {
+        let v : i32 = only_mine();
+        return 1;
+    } catch e : Yours {
+        return 0;
+    }
+}

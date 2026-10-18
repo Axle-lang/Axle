@@ -1,5 +1,5 @@
-//! What a sema analysis proved *about a class*, kept beside the
-//! program rather than on one of its nodes.
+//! What a sema analysis proved *about a class* or about a loop guard, kept
+//! beside the program rather than on one of its nodes.
 //!
 //! Entry invariant: a fact here is absent until its analysis ran, and
 //! absence reads as "nothing proven". Exit: the readers are the passes
@@ -7,3 +7,4 @@
 
 pub mod class_facts;
 pub mod class_invariant;
+pub mod loop_guard;

@@ -42,31 +42,6 @@ pub(super) struct RegisterVisitor<'a> {
 }
 
 impl RegisterVisitor<'_> {
-    /// Reserve a `TypeId` for a declaration of `kind` (a real slot up-front, so
-    /// a lazily-synthesised type can't `push_type` onto this id);
-    /// `LowerDeclarationsVisitor` overwrites it via `set_type`.
-    ///
-    /// The reservation carries the **declared kind**, and that is load-bearing:
-    /// pass 3 walks declarations in source order, so while declaration *k* is
-    /// lowered every type declared after it is still a reservation, and a rule
-    /// that asks "is this an enum / a class / a trait" gets its answer from
-    /// here. A kind-blind reservation made `b as i32` on an enum declared below
-    /// a hard "invalid cast", and let a brace-initialised class declared below
-    /// past the refusal that keeps an object from being built without its
-    /// runtime type tag.
-    ///
-    /// What the reservation does **not** carry is contents, and
-    /// `HirProgram::resolved_def` is what stops those being read off it.
-    fn take_type(
-        &mut self,
-        ctx: &mut LowerCtx,
-        kind: DeclaredKind,
-        name: &str,
-        span: Span,
-    ) -> TypeId {
-        ctx.program.reserve_type(kind, name, span)
-    }
-
     /// Reserve the `TypeId` of a declaration with a class body and bind its
     /// name. `kind` is what puts the name on the class circuit or the
     /// throwable one, and it is settled here because a later pass reads the
@@ -77,8 +52,8 @@ impl RegisterVisitor<'_> {
         kind: DeclaredKind,
         name: &str,
         span: Span,
-    ) -> TypeId {
-        let id = self.take_type(ctx, kind, name, span);
+    ) -> Option<TypeId> {
+        let id = ctx.reserve_declared_type(kind, name, span)?;
         reg_type(
             &mut ctx.naming.ids,
             &mut ctx.errors,
@@ -89,7 +64,7 @@ impl RegisterVisitor<'_> {
         // Flag it a reference type now so a later signature sees
         // `HeapOwned<User>` even for a forward-referenced return type.
         ctx.naming.sigs.class_type_ids.insert(id);
-        id
+        Some(id)
     }
 
     /// Reserve the ids a single member needs. The bodies live as top-level
@@ -102,6 +77,7 @@ impl RegisterVisitor<'_> {
         id: TypeId,
         member: &ClassMember,
         span: Span,
+        ctor_index: &mut usize,
     ) {
         match member {
             ClassMember::Method(meth) => {
@@ -120,9 +96,23 @@ impl RegisterVisitor<'_> {
                     .push(fid);
             }
             ClassMember::Constructor(_) => {
-                let ctor = naming::ctor_of(owner);
-                let fid = self.take_fn(ctx, &ctor, span);
-                reg_fn(&mut ctx.naming.ids, &mut ctx.errors, ctor, fid, span);
+                // A class may declare several constructors, so each is reserved
+                // under its own declaration-indexed key — the canonical
+                // `Class::__ctor` for the first, a suffixed one for the rest.
+                // The IdTable would otherwise reject the second on the first
+                // key as a duplicate (E0003). They still group under
+                // `naming::CTOR_NAME` in the method table, which the call-site
+                // resolution reads.
+                let key = naming::ctor_of_indexed(owner, *ctor_index);
+                *ctor_index += 1;
+                let fid = self.take_fn(ctx, &key, span);
+                reg_fn(&mut ctx.naming.ids, &mut ctx.errors, key, fid, span);
+                ctx.naming
+                    .sigs
+                    .class_ctor_decl_fids
+                    .entry(id)
+                    .or_default()
+                    .push(fid);
             }
             ClassMember::Destructor(_) => {
                 let dtor = naming::dtor_of(owner);
@@ -163,8 +153,8 @@ impl RegisterVisitor<'_> {
         kind: DeclaredKind,
         name: &str,
         span: Span,
-    ) {
-        let id = self.take_type(ctx, kind, name, span);
+    ) -> Option<TypeId> {
+        let id = ctx.reserve_declared_type(kind, name, span)?;
         reg_type(
             &mut ctx.naming.ids,
             &mut ctx.errors,
@@ -172,6 +162,7 @@ impl RegisterVisitor<'_> {
             id,
             span,
         );
+        Some(id)
     }
 
     /// Reserve a `FunctionId` by pushing a placeholder `HirFunction` onto
@@ -215,12 +206,11 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         s: &StructDecl,
         span: Span,
     ) {
-        self.register_type_name(ctx, DeclaredKind::Struct, &s.name, span);
         // Reserve a `FunctionId` for every inherent struct method, mirroring `on_class`.
         // The per-declaration-position fids (`class_method_decl_fids`) are the dispatch
         // source of truth, so an overload set does not collapse onto the last IdTable
         // write. A struct method is a static free function at the LLVM level.
-        let Some(id) = ctx.naming.ids.lookup_type(&s.name) else {
+        let Some(id) = self.register_type_name(ctx, DeclaredKind::Struct, &s.name, span) else {
             return;
         };
         for m in &s.methods {
@@ -246,9 +236,12 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         c: &ClassDecl,
         span: Span,
     ) {
-        let id = self.reserve_body_type(ctx, DeclaredKind::Class, &c.name, span);
+        let Some(id) = self.reserve_body_type(ctx, DeclaredKind::Class, &c.name, span) else {
+            return;
+        };
+        let mut ctor_index = 0usize;
         for m in &c.members {
-            self.reserve_member(ctx, &c.name, id, m, span);
+            self.reserve_member(ctx, &c.name, id, m, span, &mut ctor_index);
         }
         self.reserve_synthetic_ctor(ctx, &c.name, &c.members, span);
         type_def::reserve_trait_default_grafts(ctx, c, id, &self.traits, &self.classes, span);
@@ -264,9 +257,12 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         // The reservation is what says which circuit the name is on, so
         // `class_is_throwable` answers for a throwable declared below its use.
         // No trait grafts: an exception implements none (E0609).
-        let id = self.reserve_body_type(ctx, DeclaredKind::Exception, &e.name, span);
+        let Some(id) = self.reserve_body_type(ctx, DeclaredKind::Exception, &e.name, span) else {
+            return;
+        };
+        let mut ctor_index = 0usize;
         for m in &e.members {
-            self.reserve_member(ctx, &e.name, id, m, span);
+            self.reserve_member(ctx, &e.name, id, m, span, &mut ctor_index);
         }
         self.reserve_synthetic_ctor(ctx, &e.name, &e.members, span);
     }
@@ -285,7 +281,12 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         if ctx.opts.is_stdlib_module && ctx.naming.ids.lookup_type(&t.name).is_some() {
             return;
         }
-        self.register_type_name(ctx, DeclaredKind::Trait, &t.name, span);
+        if self
+            .register_type_name(ctx, DeclaredKind::Trait, &t.name, span)
+            .is_none()
+        {
+            return;
+        }
         // Reserve a slot per lowerable `impl Self` branch (pass 3 fills it),
         // keyed by branch index so the two stay aligned. Single-method
         // traits only; an `Expr`/`Block`/`Delegate` branch becomes a
@@ -315,12 +316,11 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         e: &EnumDecl,
         span: Span,
     ) {
-        self.register_type_name(ctx, DeclaredKind::Enum, &e.name, span);
         // Reserve a `FunctionId` for every inherent enum method, mirroring
         // `on_struct`. The per-declaration-position fids are the dispatch
         // source of truth (`class_method_decl_fids`); pass 3's `on_enum`
         // body lowering fills each reserved slot.
-        let Some(id) = ctx.naming.ids.lookup_type(&e.name) else {
+        let Some(id) = self.register_type_name(ctx, DeclaredKind::Enum, &e.name, span) else {
             return;
         };
         for m in &e.methods {
@@ -346,7 +346,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         a: &TypeAliasDecl,
         span: Span,
     ) {
-        self.register_type_name(ctx, DeclaredKind::Alias, &a.name, span);
+        let _ = self.register_type_name(ctx, DeclaredKind::Alias, &a.name, span);
     }
 
     fn on_use(

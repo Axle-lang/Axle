@@ -25,8 +25,8 @@
 use std::mem;
 
 use axle_hir::{
-    ArithOp, CastKind, CompoundOp, HirArraySegment, HirCallTarget, HirExpr, HirExprKind, HirLValue,
-    IncDecOp, UnaryOp,
+    ArithOp, CastKind, CompoundOp, HirArraySegment, HirExpr, HirExprKind, HirLValue, IncDecOp,
+    UnaryOp,
 };
 
 use axle_hir_facts::int::transfers;
@@ -37,7 +37,7 @@ use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, Env};
 use crate::hir_analyses::range::interp::exec_block;
 use crate::hir_analyses::range::place::{maybe_elide, stamp_lvalue};
-use crate::hir_analyses::range::{carry, RangeCtx};
+use crate::hir_analyses::range::{carry, remainder, RangeCtx};
 
 /// Descend into an operand whose *result* the interval domain cannot bound —
 /// a dereference, a handle probe, an `arr.length`. The walk still matters (the
@@ -77,7 +77,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             if stamp {
                 maybe_elide(&i.receiver, idx_iv, i.len_source, &mut i.check);
             }
-            Interval::top()
+            ctx.cell_read(&i.receiver, self_ty_range)
         }
 
         HirExprKind::ArithBinary(b) => {
@@ -87,16 +87,15 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             // (shorter than the signed magic sequence); one side is not enough
             // for value-equivalence.
             if stamp && matches!(b.op, ArithOp::Div | ArithOp::Mod) {
-                let both_nonneg =
-                    interval_proves_nonneg(l, SRC_RANGE) && interval_proves_nonneg(r, SRC_RANGE);
-                let proven = both_nonneg.then_some((l, r));
-                if proven.is_some() {
+                let dividend = interval_proves_nonneg(l, SRC_RANGE).then_some(l);
+                let divisor = interval_proves_nonneg(r, SRC_RANGE).then_some(r);
+                if dividend.is_some() && divisor.is_some() {
                     ctx.mark_nonneg(b.lhs.id, l);
                     ctx.mark_nonneg(b.rhs.id, r);
                 }
-                carry::div_operands(b, proven);
+                carry::div_operands(b, dividend, divisor);
             }
-            transfers::arith_binary(b.op, l, r, self_ty_range)
+            remainder::arith_binary(ctx, env, b, (l, r), self_ty_range)
         }
 
         HirExprKind::BitBinary(b) => {
@@ -117,6 +116,12 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
 
         HirExprKind::Cast(c) => {
             let v = eval(ctx, env, &mut c.expr, stamp);
+            // An integer proven `>= 1` converts to a float of magnitude `>= 1`,
+            // never `±0.0`: the interval is what `float_divisor` reads to drop
+            // the zero test of a division by `n as f64`.
+            if stamp && c.kind == CastKind::IntToFloat && v.is_positive() {
+                ctx.mark_nonneg(c.expr.id, v);
+            }
             match c.kind {
                 // A widening keeps the integer value exactly.
                 CastKind::IntWidening => v,
@@ -146,8 +151,11 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         }
 
         HirExprKind::Assign(a) => {
-            let v = eval(ctx, env, &mut a.value, stamp);
+            // The place first: codegen resolves a store's target, and runs its
+            // guard, before evaluating the value — so an index the value writes
+            // is sized from the value it holds at the guard, not after it.
             stamp_lvalue(ctx, env, &mut a.target, stamp);
+            let v = eval(ctx, env, &mut a.value, stamp);
             if let HirLValue::Local(id) = &a.target {
                 env_set(env, ctx, *id, v);
             }
@@ -155,8 +163,9 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
         }
 
         HirExprKind::Compound(c) => {
-            let rv = eval(ctx, env, &mut c.value, stamp);
+            // Place before value, as for `Assign` above.
             stamp_lvalue(ctx, env, &mut c.target, stamp);
+            let rv = eval(ctx, env, &mut c.value, stamp);
             if let HirLValue::Local(id) = &c.target {
                 let cur = env_get(env, ctx, *id);
                 let next = match c.op {
@@ -256,14 +265,18 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             Interval::top()
         }
 
-        // Containers: descend to reach nested index sites; value is ⊤.
+        // The callee's summary, read only for a target naming one body and only
+        // when it fits the call's own type: a result wider than the type could
+        // wrap on the way out.
         HirExprKind::Call(c) => {
             let int_args = carry::call_args(ctx, env, c, stamp);
-            match c.target {
-                HirCallTarget::Function(fid) => ctx.return_range(fid, &int_args),
-                _ => Interval::top(),
-            }
+            fit_or_top(
+                ctx.callees.return_range(&c.target, &int_args),
+                self_ty_range,
+            )
         }
+
+        // Containers: descend to reach nested index sites; value is ⊤.
         HirExprKind::StackAlloc(a) | HirExprKind::HeapAlloc(a) | HirExprKind::SharedAlloc(a) => {
             for arg in &mut a.args {
                 eval(ctx, env, arg, stamp);
@@ -409,14 +422,15 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArraySize, BitOp, BoundsCheckPolicy, FunctionId, HirArithBinary, HirLenSource,
-        HirNodeId, HirType, IndexSignedness, LocalId, ScalarSignedness,
+        AccessBytes, ArraySize, BitOp, BoundsCheckPolicy, FunctionId, HirArithBinary,
+        HirCallTarget, HirLenSource, HirNodeId, HirReturnBound, HirType, IndexSignedness, LocalId,
+        MethodId, ScalarSignedness, TypeId,
     };
 
     use axle_sema_kernel::interval;
 
     use super::*;
-    use crate::hir_analyses::range::RangeCtx;
+    use crate::hir_analyses::range::{CalleeSummaries, RangeCtx};
 
     fn ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default())
@@ -660,6 +674,151 @@ mod tests {
         assert!(
             !ctx.nonneg.borrow().contains_key(&arg_id),
             "an unproven argument must not be recorded"
+        );
+    }
+
+    const CLASS: TypeId = TypeId(3);
+    const SLOT: MethodId = MethodId(1);
+    const WRAP: FunctionId = FunctionId(5);
+
+    /// A context where the method `(CLASS, SLOT)` runs `WRAP`, whose summary says
+    /// `result` for arguments inside `premise`.
+    fn ctx_summarising_wrap(premise: Interval, result: Interval) -> RangeCtx {
+        RangeCtx {
+            callees: CalleeSummaries::with(
+                [(WRAP, HirReturnBound { premise, result })],
+                [((CLASS, SLOT), WRAP)],
+            ),
+            ..ctx()
+        }
+    }
+
+    /// `receiver.<target>(local 0)` typed `ty`: the receiver is no integer, so
+    /// only local 0 is an integer argument.
+    fn call_of(target: HirCallTarget, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(20),
+            Span::dummy(),
+            ty,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target,
+                args: vec![
+                    HirExpr::new(
+                        HirNodeId::new(21),
+                        Span::dummy(),
+                        HirType::Bool,
+                        HirExprKind::Local(LocalId::new(8)),
+                    ),
+                    node_at(22, HirExprKind::Local(LocalId::new(0))),
+                ],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    fn wrap_method() -> HirCallTarget {
+        HirCallTarget::Method {
+            class: CLASS,
+            method: SLOT,
+        }
+    }
+
+    /// What the call evaluates to when local 0 holds `arg`.
+    fn value_of_call(ctx: &RangeCtx, mut call: HirExpr, arg: Interval) -> Interval {
+        let mut env = Env::new();
+        env.set(LocalId::new(0), arg);
+        eval(ctx, &mut env, &mut call, false)
+    }
+
+    #[test]
+    fn test_eval_method_call_inside_the_premise_reads_the_summary() {
+        let ctx = ctx_summarising_wrap(Interval::range(0, 40), Interval::range(0, 16));
+        let call = call_of(wrap_method(), HirType::I32);
+        let iv = value_of_call(&ctx, call, Interval::range(0, 16));
+        assert_eq!(iv, Interval::range(0, 16));
+        assert!(iv.fits_index(17), "[0, 16] fits a 17-cell table");
+        assert!(!iv.fits_index(16));
+    }
+
+    #[test]
+    fn test_eval_method_call_premise_edges_are_inclusive() {
+        let ctx = ctx_summarising_wrap(Interval::range(0, 40), Interval::range(0, 16));
+        let at = |n: i128| {
+            value_of_call(
+                &ctx,
+                call_of(wrap_method(), HirType::I32),
+                Interval::constant(n),
+            )
+        };
+        assert_eq!(at(-1), Interval::top());
+        assert_eq!(at(0), Interval::range(0, 16));
+        assert_eq!(at(1), Interval::range(0, 16));
+        assert_eq!(at(40), Interval::range(0, 16));
+        assert_eq!(at(41), Interval::top());
+    }
+
+    #[test]
+    fn test_eval_method_call_argument_not_established_by_the_site_is_top() {
+        let ctx = ctx_summarising_wrap(Interval::range(0, 40), Interval::range(0, 16));
+        let call = call_of(wrap_method(), HirType::I32);
+        assert_eq!(
+            value_of_call(&ctx, call, Interval::top()),
+            Interval::top(),
+            "an argument the site proved nothing about cannot satisfy a bounded premise"
+        );
+    }
+
+    #[test]
+    fn test_eval_method_call_result_wider_than_the_call_type_is_top() {
+        let wide = Interval::range(0, 1 << 40);
+        let ctx = ctx_summarising_wrap(Interval::top(), wide);
+        let arg = Interval::constant(1);
+        assert_eq!(
+            value_of_call(&ctx, call_of(wrap_method(), HirType::I32), arg),
+            Interval::top(),
+            "an i32 call cannot carry a bound only an i64 holds"
+        );
+        assert_eq!(
+            value_of_call(&ctx, call_of(wrap_method(), HirType::I64), arg),
+            wide,
+            "the same summary at a type that holds it is kept"
+        );
+    }
+
+    #[test]
+    fn test_eval_call_through_a_trait_or_a_function_value_is_top() {
+        let ctx = ctx_summarising_wrap(Interval::top(), Interval::range(0, 16));
+        let trait_call = HirCallTarget::TraitMethod {
+            trait_id: CLASS,
+            method_index: SLOT.0,
+        };
+        let indirect = HirCallTarget::Indirect(Box::new(node(HirExprKind::FnValue(WRAP))));
+        for target in [trait_call, indirect] {
+            let described = target.describe();
+            assert_eq!(
+                value_of_call(&ctx, call_of(target, HirType::I32), Interval::constant(1)),
+                Interval::top(),
+                "{described}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_eval_method_call_of_a_class_without_a_summary_is_top() {
+        let ctx = ctx_summarising_wrap(Interval::top(), Interval::range(0, 16));
+        let other_class = HirCallTarget::Method {
+            class: TypeId(4),
+            method: SLOT,
+        };
+        assert_eq!(
+            value_of_call(
+                &ctx,
+                call_of(other_class, HirType::I32),
+                Interval::constant(1)
+            ),
+            Interval::top(),
+            "a same-numbered slot of another class is another function"
         );
     }
 }

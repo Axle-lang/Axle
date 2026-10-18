@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 33
+// Control of `coalesce_bounded_accessor_nonneg_index`: the index `i - 3` is
+// negative for the first three iterations, so the accessor's `index < 0` half
+// must stay and send those reads to the default.
+//
+// Three negative indices fall to the default, then elements 0 and 1 are read:
+// 1 + 1 + 1 + 10 + 20.
+use std::collections::ArrayList;
+
+@inline(never)
+fn scanShifted(h : ArrayList<i64>, n : i32) : i64 {
+    let mut total : i64 = 0;
+    let mut i : i32 = 0;
+    while (i < n) {
+        total = total + (h.get(i - 3) ?? 1);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : ArrayList<i64> = new ArrayList<i64>();
+    a.add(10);
+    a.add(20);
+    a.add(30);
+    return scanShifted(a, a.size() + 2) as i32;
+}

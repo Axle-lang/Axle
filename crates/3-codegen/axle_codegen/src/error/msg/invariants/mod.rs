@@ -159,6 +159,15 @@ mod tests {
         assert!(msg.contains("\"String\""));
     }
 
+    /// [`scope_stack_underflow`] must render both the stack and the closing
+    /// context it is handed — the two facts that make an underflow locatable.
+    #[test]
+    fn test_scope_stack_underflow_names_stack_and_context() {
+        let m = scope_stack_underflow("loop_stack", "loop body");
+        assert!(m.contains("loop_stack"), "got: {m}");
+        assert!(m.contains("loop body"), "got: {m}");
+    }
+
     #[test]
     fn test_ir_shape_violation_embeds_what_and_fixed_suffix() {
         assert_eq!(

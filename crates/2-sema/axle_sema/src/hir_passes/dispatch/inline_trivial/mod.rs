@@ -331,6 +331,11 @@ fn try_inline_call(expr: &mut HirExpr, callees: &Callees<'_>, ids: &mut NodeIdAl
         return false;
     }
     let inlined = substitute_call(&trivial.body, &call.args, trivial.receiver, ids);
+    // `kind` travels to the call but `ty` does not: a root typed differently
+    // would weld a kind and a type that describe different values.
+    if inlined.ty != expr.ty {
+        return false;
+    }
     // `substitute_call` → `renumber_in_place` already allocated a
     // fresh `HirNodeId` for the substituted root, so reuse it rather
     // than minting a second id from `next_node_id` for the same node

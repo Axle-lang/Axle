@@ -55,6 +55,8 @@ pub(crate) struct PlanInputs<'a> {
     pub(crate) comparisons: &'a [(Lang, Option<PathBuf>)],
     /// Where the binaries are written.
     pub(crate) scratch: &'a Path,
+    /// The `--target-cpu` every Axle build is given; `None` keeps the baseline.
+    pub(crate) target_cpu: Option<&'a str>,
 }
 
 /// How a comparison language's toolchain turns a source into a binary at
@@ -121,7 +123,7 @@ fn axle_variant(inputs: &PlanInputs<'_>, compiler: &Path, label: &str, opt: u8) 
         label: label.to_string(),
         opt_level: opt,
         stake: Stake::Required,
-        compile_cmd: build_axle_build_command(compiler, inputs.input, &bin, opt),
+        compile_cmd: build_axle_build_command(compiler, inputs.input, &bin, opt, inputs.target_cpu),
         bin,
     }
 }
@@ -158,6 +160,31 @@ mod tests {
             opt_levels: &[2, 3],
             comparisons,
             scratch: Path::new("scratch"),
+            target_cpu: None,
+        }
+    }
+
+    #[test]
+    fn test_plan_gives_every_axle_build_the_target_cpu_and_no_other_language() {
+        let comparisons = [(Lang::Cpp, None)];
+        let mut planned = inputs(&comparisons, Some(Path::new("old/axle")));
+        planned.target_cpu = Some("native");
+        let (variants, _) = plan(&planned);
+        for variant in &variants {
+            let forwarded = variant.compile_cmd.iter().any(|a| a == "--target-cpu");
+            let is_axle = variant.label == Lang::Axle.as_str() || variant.label == LANG_BASELINE;
+            assert!(
+                !is_axle || forwarded,
+                "{} must be built for the target CPU: {:?}",
+                variant.label,
+                variant.compile_cmd
+            );
+            assert!(
+                is_axle || !forwarded,
+                "{} is built for the host by its own flags: {:?}",
+                variant.label,
+                variant.compile_cmd
+            );
         }
     }
 

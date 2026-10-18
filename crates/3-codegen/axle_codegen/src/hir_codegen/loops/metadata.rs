@@ -52,7 +52,10 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
     // vectorization off.
     let properties: Vec<MdNode<'ctx>> = match hint {
         VectorizeHint::Enable => vec![bool_property(md, loop_hints::VECTORIZE_ENABLE, true)],
-        VectorizeHint::Disable => vec![bool_property(md, loop_hints::VECTORIZE_ENABLE, false)],
+        VectorizeHint::Disable => {
+            let disabled = bool_property(md, loop_hints::VECTORIZE_ENABLE, false);
+            vec![disabled, remainder_property(md, disabled)]
+        }
         VectorizeHint::Width(n) => vec![
             bool_property(md, loop_hints::VECTORIZE_ENABLE, true),
             i32_property(md, loop_hints::VECTORIZE_WIDTH, n),
@@ -77,6 +80,17 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
 /// as bool tags whose presence alone carries the meaning.
 fn tag_property<'ctx>(md: MdBuilder<'ctx>, name: &str) -> MdNode<'ctx> {
     let operands: [MdOperand<'ctx>; 1] = [md.string(name)];
+    md.node(&operands)
+}
+
+/// Build `!{ !"llvm.loop.unroll.followup_remainder", !<inherited> }`: the loop
+/// that runtime unrolling leaves for the iterations that do not fill a whole
+/// unrolled body keeps `inherited`.
+fn remainder_property<'ctx>(md: MdBuilder<'ctx>, inherited: MdNode<'ctx>) -> MdNode<'ctx> {
+    let operands: [MdOperand<'ctx>; 2] = [
+        md.string(loop_hints::UNROLL_FOLLOWUP_REMAINDER),
+        inherited.as_operand(),
+    ];
     md.node(&operands)
 }
 

@@ -103,10 +103,9 @@ pub(in crate::hir_codegen) fn lower_array_move<'ctx, 'hir>(
         .ir()
         .type_size_i64(storage_ty, labels::LL_ELEM_SIZE)
         .map_err(|_| internal_err(msg::MEMMOVE_IDIOM_UNSIZED))?;
-    // Same natural-alignment logic as `emit_memset_for_range` — both
-    // sides carry the same element type so a single align value
-    // applies to both the destination and source pointers.
-    let align = array::elem_align_bytes(cg, &am.elem_ty);
+    // Same element alignment as `emit_memset_for_range` — both sides carry
+    // the same element type, so one proof applies to both pointers.
+    let align = array::elem_alignment(cg, &am.elem_ty)?.bytes();
 
     let dst_buffer = resolve_array_buffer_ptr(cg, &am.dst)?;
     let src_buffer = resolve_array_buffer_ptr(cg, &am.src)?;
@@ -222,10 +221,9 @@ fn emit_memset_for_range<'ctx, 'hir>(
         .type_size_i64(storage_ty, labels::LL_ELEM_SIZE)
         .map_err(|_| internal_err(msg::MEMSET_IDIOM_UNSIZED))?;
     let buffer = resolve_array_buffer_ptr(cg, receiver)?;
-    // Natural alignment of a typed array is the element's byte size for a
-    // primitive scalar, which lets LLVM widen the memset to vector stores;
-    // aggregates fall back to 1.
-    let align = array::elem_align_bytes(cg, elem_hir);
+    // Stating the element's alignment lets LLVM widen the memset to vector
+    // stores; `elem_alignment` derives and caps it.
+    let align = array::elem_alignment(cg, elem_hir)?.bytes();
 
     let (lo_i64, count) = lower_range_bounds(cg, range)?;
     let (start_offset_bytes, total_bytes) = scale_extent(cg, lo_i64, count, elem_size, elem_hir)?;
@@ -243,10 +241,11 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
         .ir()
         .type_size_i64(storage_ty, labels::LL_ELEM_SIZE)
         .map_err(|_| internal_err(msg::MEMCPY_IDIOM_UNSIZED))?;
-    // Same natural-alignment logic as `emit_memset_for_range` —
-    // both arrays carry the same element type so a single align
-    // value applies to both `dst` and `src`.
-    let align = array::elem_align_bytes(cg, &ac.elem_ty);
+    // Same element alignment as `emit_memset_for_range` — both buffers carry
+    // the same element type, so one proof applies to both `dst` and `src`. The
+    // inline emitter carries the proof; the `memcpy_buffer` operand reads its
+    // scalar.
+    let align = array::elem_alignment(cg, &ac.elem_ty)?;
     let dst_buffer = resolve_array_buffer_ptr(cg, &ac.dst)?;
     let src_buffer = resolve_array_buffer_ptr(cg, &ac.src)?;
     if is_same_buffer(dst_buffer, src_buffer) {
@@ -282,7 +281,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
             emit_memcpy_inline(cg, dst_ptr, src_ptr, bytes as u64, align)?;
         }
         ArrayBulkMode::RuntimeIntrinsic => {
-            cg.memcpy_buffer(dst_ptr, align, src_ptr, align, total_bytes)?;
+            cg.memcpy_buffer(dst_ptr, align.bytes(), src_ptr, align.bytes(), total_bytes)?;
         }
     }
     Ok(())

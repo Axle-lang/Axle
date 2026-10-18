@@ -123,6 +123,34 @@ pub struct HirAllocation {
     /// saw them. A fresh build starts unstamped, which replays nothing.
     #[serde(skip)]
     pub unwind: super::UnwindEdge,
+    /// The constructor this site runs, resolved by sema against the class's
+    /// overload set (arity, then argument types).
+    ///
+    /// A class may declare several constructors; which one a `new C(…)` runs is
+    /// decided once during lowering, and codegen calls the resolved
+    /// [`FunctionId`] rather than re-selecting by class — a class with two
+    /// constructors would otherwise always call whichever the index happened to
+    /// name first, with the wrong arguments. `None` is the class that declares
+    /// none of its own: codegen falls back to the nearest ancestor's, the walk
+    /// it has always done.
+    ///
+    /// Not persisted, and the schema is untouched by it: the value is a
+    /// **resolution** of this site, and the reader that wants it is the pass
+    /// that runs in this compilation. A body carried in the stdlib metadata
+    /// arrives with `None` and stays `None` — its construction sites are
+    /// re-lowered where they are instantiated, not decoded.
+    #[serde(skip)]
+    pub ctor_fid: Option<FunctionId>,
+}
+
+impl HirAllocation {
+    /// Stamp the resolved constructor, or remap it when the instantiation
+    /// rewrite moves the function table. A named door (CONV-040): the lowering
+    /// stamps it at construction and `type_id_rewrite` remaps it through here,
+    /// so `git grep set_ctor_fid` names every writer.
+    pub fn set_ctor_fid(&mut self, ctor: Option<FunctionId>) {
+        self.ctor_fid = ctor;
+    }
 }
 
 /// Payload for `ArenaAlloc` — like `HirAllocation` plus the arena
@@ -144,6 +172,16 @@ pub struct HirArenaAllocation {
     #[serde(skip)]
     pub unwind: super::UnwindEdge,
 
+    /// The constructor this site runs, carried over from the `HeapAlloc` the
+    /// escape promotion rewrote — same fact, same resolution, and the same
+    /// reason it lives on the node rather than being re-derived in codegen
+    /// (CONV-001). `None` for a class that declares no constructor of its own.
+    ///
+    /// Not persisted: a resolution, recomputed every compilation, not a datum
+    /// of the blob. The schema is untouched.
+    #[serde(skip)]
+    pub ctor_fid: Option<FunctionId>,
+
     /// The destructor this object registers with the arena, when tearing it
     /// down does anything.
     ///
@@ -160,6 +198,16 @@ pub struct HirArenaAllocation {
     /// reads the field and resolves no registry of its own (CONV-001).
     #[serde(skip)]
     pub finalizer: Option<FunctionId>,
+}
+
+impl HirArenaAllocation {
+    /// Remap the resolved constructor when the instantiation rewrite moves the
+    /// function table — the same door as [`HirAllocation::set_ctor_fid`], on
+    /// the node the escape promotion rebuilds a `HeapAlloc` into. A named door
+    /// (CONV-040).
+    pub fn set_ctor_fid(&mut self, ctor: Option<FunctionId>) {
+        self.ctor_fid = ctor;
+    }
 }
 
 /// Eager arithmetic binary operator payload.
@@ -625,6 +673,22 @@ pub struct HirCastExpr {
     pub signedness: signedness::ScalarSignedness,
 }
 
+impl HirCastExpr {
+    /// Stamp [`Self::narrowing_fit`] — the fact's one write door (CONV-040).
+    ///
+    /// Two passes conclude it from premises that cannot see each other, so
+    /// `git grep set_narrowing_fit` is what states both writers:
+    /// `range::carry::narrowing_fit` proves a *value* premise and rewrites its
+    /// verdict every round, positive and negative; the relational
+    /// `dataflow::width_stamp` proves a *width* premise the interval domain
+    /// cannot see and refines without ever clearing. The who-wins rule that keeps
+    /// the two apart reads the stamp's provenance at each write site, not here —
+    /// this door replaces the write, not the protocol.
+    pub fn set_narrowing_fit(&mut self, narrowing_fit: Stamped<signedness::NarrowingFit>) {
+        self.narrowing_fit = narrowing_fit;
+    }
+}
+
 /// `expr is T` — runtime type check payload.
 ///
 /// Only the positive form is a node: the parser desugars `expr !is T`
@@ -754,6 +818,14 @@ pub enum HandedRelease {
     /// A struct value whose type owns heap fields: its destructor over the
     /// worker's copy, which the frame reclaims.
     Struct(TypeId),
+    /// A stdlib handle-class instance — an `i64` registry index, not storage,
+    /// so `free` would be handed a number. The release is the class's native
+    /// `__release` ([`crate::naming::HANDLE_RELEASE_METHOD`]), the same call
+    /// `drop_insertion` stamps at a handle local's scope exit. Carries the
+    /// resolved [`FunctionId`] — read off
+    /// [`crate::HirProgram::stdlib_handle_teardowns`] by the pass that stamps
+    /// it — so codegen needs no second lookup.
+    Handle(FunctionId),
 }
 
 /// The handover an argument has when no analysis wrote one.
@@ -807,15 +879,15 @@ pub struct HirSpawn {
     #[serde(skip)]
     pub unclaimed_release: Option<AsyncDropKind>,
     /// The release a `Thread` entry's discarded value is owed when
-    /// [`Self::result`]'s [`AsyncDropKind`] cannot name it: a `T[]` or a struct
-    /// with a destructor, whose teardown is a walk by element or by address
-    /// rather than a runtime call. The same classification an argument handed to
-    /// a worker gets, kept only when the entry is proven to hand its caller
-    /// ownership of the value. `None` for a task, for a value
+    /// [`Self::result`]'s [`AsyncDropKind`] cannot name it: a `T[]`, a struct
+    /// with a destructor, or a stdlib handle, whose teardown is a walk by
+    /// element, a call by address, or a call to the class's native `__release`
+    /// rather than a runtime primitive. Kept only when the entry is proven to
+    /// hand its caller ownership of the value. `None` for a task, for a value
     /// [`SpawnResult::Discarded`] already releases, and for an unproven entry.
     /// Written through [`Self::set_result_release`] by the escape pass's
-    /// handover stamp, which holds the sole-owner verdict for array and struct
-    /// returns; read by codegen, which releases the value in the worker.
+    /// handover stamp, which holds the sole-owner verdict for array, struct and
+    /// handle returns; read by codegen, which releases the value in the worker.
     ///
     /// Not persisted: the pass rewrites it on every body of every compilation
     /// before codegen reads it.
@@ -1103,6 +1175,7 @@ mod unwind_carrier_tests {
             ctor: Default::default(),
             unwind: Default::default(),
             escape: Default::default(),
+            ctor_fid: None,
         }
     }
 
@@ -1117,6 +1190,7 @@ mod unwind_carrier_tests {
             strategy: HirAllocStrategy::ArenaBump,
             unwind: Default::default(),
             finalizer: None,
+            ctor_fid: None,
         };
         let await_expr = HirAwait {
             future: Box::new(an_expr()),

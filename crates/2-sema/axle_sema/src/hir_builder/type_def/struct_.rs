@@ -98,7 +98,7 @@ pub(in crate::hir_builder) fn struct_def(
 /// method resolution consult. Mirrors the class path's
 /// `lower_class_members`, minus the field / ctor / dtor members a struct
 /// never has.
-fn build_struct_method_table(
+pub(in crate::hir_builder) fn build_struct_method_table(
     ctx: &LowerCtx,
     id: TypeId,
     decl: &StructDecl,

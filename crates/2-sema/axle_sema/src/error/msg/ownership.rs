@@ -1,5 +1,5 @@
 //! Ownership / refcount diagnostics — E0281-E0282 + the
-//! flow-sensitive E0501-E0508 family.
+//! flow-sensitive E0501-E0506 family.
 //!
 //! E0280 (`own` parameter consumed multiple times) is not emitted: its
 //! branch-blind counter-based semantics give false positives on
@@ -72,12 +72,6 @@ impl SemanticError {
         free_of_borrowed_param(name: &str) = E0514,
         "Cannot free '{name}' — the parameter is borrowed, so the caller still owns the buffer and releases it too",
         hint = "Declare it `own {name} : …` to take the transfer, or let the owner free it."
-    );
-
-    def_error!(
-        refcount_imbalance(name: &str, retains: usize, releases: usize) = E0508,
-        "Refcount imbalance on '{name}': {retains} `__retain` vs {releases} `__release`",
-        hint = "Match every `__retain` with exactly one `__release`."
     );
 
     def_error!(

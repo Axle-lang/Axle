@@ -109,10 +109,9 @@ pub const LLVM_CALLCONV_FAST: u32 = 8;
 /// ABI alignment, in bytes, of every Axle pointer kind on the
 /// supported 64-bit targets. All heap / shared / arena / borrow /
 /// nullable / string values lower to LLVM `ptr`, which is 8-byte
-/// aligned on every 64-bit triple Axle targets. The single source so a
-/// future 32-bit port (or an `AddressSpace` change) propagates the
-/// `!align` stamp mechanically instead of chasing hand-typed `8`s
-/// across codegen.
+/// aligned on every 64-bit triple Axle targets. This is the alignment of the
+/// *slot* holding a pointer, never of the address it holds: no `!align` claim
+/// about a loaded pointer's value derives from it.
 pub const PTR_ALIGN_BYTES: u32 = 8;
 
 /// Runtime-abort message baked into the produced binary when a

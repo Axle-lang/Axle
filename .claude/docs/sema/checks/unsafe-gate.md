@@ -36,22 +36,22 @@ on failure, pushes `SemanticError::raw_ptr_op_outside_unsafe(op, span)`
 **Read and write gate separately, and both must.** They are distinct
 lowering paths — an rvalue goes through `index_access` / `dereference`,
 an lvalue through `access_grp::lvalue` — so a gate on one says nothing
-about the other. The asymmetry is not hypothetical: `buf[i] = v` was
-gated while `let v = buf[i]` was not, which made the read the one
-unmarked door into unchecked memory. The reason the check cannot be
-deferred to a single downstream point is [above](#): `unsafe` lowers to
+about the other. Gating only the write would leave the read as the one unmarked door into
+unchecked memory, so each path carries its own check. The reason the check cannot be
+deferred to a single downstream point is [above](#what-is-gated-every-raw-pointer-operation): `unsafe` lowers to
 a plain `HirStmtKind::Block`, so nothing after `hir_builder` knows the
 marker existed.
 
 ## The sibling gate: `getUnchecked` / `setUnchecked` (E0708)
 
-`hir_builder::expr::dispatch::calls::unchecked_index` recognises two
+`hir_builder::expr::dispatch::calls::intrinsics::unchecked_index` recognises two
 reserved call names — `getUnchecked(arr, i)` / `setUnchecked(arr, i, v)`
 — the Axle counterpart of Rust's `slice::get_unchecked`. Reserved at both
 ends: the call is intercepted by name ahead of every user function, and
-pass 1 (`preregister_ids`) refuses a top-level user `fn` under either name
-with E0003 (`reserved_intrinsic_name`), the way a prelude name is refused,
-since such a declaration could never be reached. One owner for the list —
+pass 1 (`preregister_ids`, through `passes::register_refusals`) refuses a user
+`fn` under either name with E0003 (`reserved_intrinsic_name`), the way a prelude
+name is refused, since such a declaration could never be reached. The refusal
+is made on top-level declarations; a nested `fn` is not visited by that pass. One owner for the list —
 `unchecked_index::is_reserved_intrinsic_name` — so the two gates cannot
 name different sets. The caller
 asserts `0 ≤ i < arr.length` and the access is stamped
@@ -65,6 +65,10 @@ through `bounds::check_index_access` for its **diagnostics**, so a literal
 index proven past a static array's end (E0293) or entirely negative
 (E0294) is reported exactly as it is for `arr[i]`. The checker's guard
 *verdict* is discarded — the stamp is `Elided` whatever it decided.
+
+The unchecked word-access intrinsics (`getU32BEUnchecked` and its siblings,
+named in `axle_common::word_access`) take the same gate and the same E0708,
+since they skip the same guard over a byte buffer.
 
 Both intrinsics lower to an *ordinary* HIR node — a read to
 `HirExprKind::Index`, a write to `HirExprKind::Assign` through a
@@ -84,9 +88,9 @@ unchecked one is worth exactly the same.
 That is a statement about the *difference* between the two spellings, not
 a soundness claim about either. A cross-buffer move of an owned-class
 element aliases one object into two owning slots and frees it twice — and
-does so in plain `dst[j] = src[i]`, with no `unsafe` involved
-(`roadmap/bugs.md` §0.08). Refusing the unchecked spelling of that would
-send its author to the spelling that crashes.
+does so in plain `dst[j] = src[i]`, with no `unsafe` involved. Refusing the
+unchecked spelling of that would send its author to the spelling that crashes.
+This is recorded under Limits below.
 
 ```axle
 fn poke(addr : i64, v : i8) : void {
@@ -199,7 +203,7 @@ Inside a block, provenance, bounds, and the lifetime of a raw `ptr<T>`
 are entirely the author's to uphold. The surface does not track mutable
 aliasing, temporal use-after-free outside `Shared<T>`, or reference-cycle
 leaks — see [`../../memory/philosophy.md`](../../memory/philosophy.md)
-§"Raw pointers are confined" and §"What the surface does not guarantee".
+its sections on raw-pointer confinement and on the guarantees the surface does not make.
 
 ## Tripwires
 
@@ -226,7 +230,7 @@ leaks — see [`../../memory/philosophy.md`](../../memory/philosophy.md)
 ## See also
 
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0707/E0708 (and
-  the reserved E0702 / E0706 codegen-leak slots nearby)
+  the reserved E0702 / E0703 codes nearby, and the retired E0706)
 - [`../typing/assignability.md`](../typing/assignability.md) — the
   `HeapOwned<i8> → i8[]` bridge and dynamic-array decay rules
 - [`../lowering/lower-ctx.md`](../lowering/lower-ctx.md) — `unsafe_depth`,
@@ -236,3 +240,10 @@ leaks — see [`../../memory/philosophy.md`](../../memory/philosophy.md)
   steers users toward
 - [`../../memory/philosophy.md`](../../memory/philosophy.md) — the
   confinement principle and the surface's explicit non-guarantees
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Cross-buffer move of an owned-class element (`dst[j] = src[i]`) aliases one object into two owning slots | not gated by any `unsafe` rule and not refused by the element-type gate; the unchecked spelling is equally unrefused | the store lowering in `hir_builder/expr/access_grp/lvalue.rs`, with the refcount balance in `hir_passes/memory` |
+| `HeapOwned<T> → i64` (managed-pointer address) | not gated; the gate keys on raw `HirType::Ptr` only | a managed-pointer rule in `hir_builder/expr/coerce/type_ops.rs` if the surface decides to confine it |

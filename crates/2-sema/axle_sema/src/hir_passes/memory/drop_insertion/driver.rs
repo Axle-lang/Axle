@@ -32,7 +32,7 @@ use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 use super::borrow_alias;
 use super::closure_env::{compute_returns_owned_closure, ClosureEnvDrop};
-use super::collectors::collect_owning_enums;
+use super::collectors::{collect_named_beyond_indexing, collect_owning_enums};
 use super::field_plan::FieldPlan;
 use super::field_store::FieldStoreRule;
 use super::moved_out::{collect_moved_out, TeardownFacts};
@@ -283,6 +283,7 @@ pub(super) fn rewrite_function(
     // (an `own` argument, a store into an outliving place, a `spawn` operand)
     // must not have its superseded value reclaimed while its holder still reads it.
     let (rebound_locals, _) = collect_binding_writes(&f.body);
+    let named_beyond_indexing = collect_named_beyond_indexing(&f.body);
     let moved_out = collect_moved_out(
         &f.body,
         tables.facts,
@@ -335,6 +336,9 @@ pub(super) fn rewrite_function(
     let net_zero_pairs = stamped_local_ids(f, |l| l.refcount_pair_is_net_zero);
     let shared_roots = shared_alias_roots(f, &local_tys, &net_zero_pairs, &rebound_locals);
     let net_zero_sources = NetZeroSources::of_function(f, &net_zero_pairs);
+    // Read off the body before a single cleanup is inserted: which `Future<T>`
+    // handles the frame abandons, so the walk stamps a cancel for them.
+    let abandoned_futures = super::abandoned_future_handles(f);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
@@ -362,11 +366,13 @@ pub(super) fn rewrite_function(
         field_plan: tables.field_plan,
         field_stores: FieldStoreRule::for_function(f),
         handle_teardowns: tables.handle_teardowns,
+        abandoned_futures,
         destructors: tables.destructors,
         // Locals the body writes after their declaration. A `StackDtor` is
         // registered against a *local*, and codegen runs it over whatever that
         // local holds at scope exit — see `stack_alloc_class_with_dtor`.
         rebound_locals,
+        named_beyond_indexing,
         owning_enums: tables.owning_enums,
         struct_values: tables.struct_values,
         sole_use_temps: sole_use_temps::SoleUseTemps::of(f, tables.facts, tables.strings),

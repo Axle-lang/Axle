@@ -24,7 +24,6 @@
 use axle_common::abi::runtime_env;
 
 use crate::os_env::{self, MAX_VALUE_BYTES};
-use crate::sync::Mutex;
 
 /// Where the dump goes when the environment names nothing.
 const DEFAULT_PATH: &str = "axle-profile.txt";
@@ -48,7 +47,7 @@ pub(super) extern "C" fn at_exit() {
 /// which is precisely when reading the environment is a use-after-free
 /// (`crate::os_env`'s header states the rule, and
 /// `axle_internal_lint` `env-read-is-not-primed` holds it).
-static OUT_PATH: Mutex<Option<NulPath>> = Mutex::new(None);
+static OUT_PATH: os_env::CachedText<Option<NulPath>> = os_env::CachedText::new();
 
 /// Read the destination from the environment, once, while this process is
 /// still single-threaded.
@@ -56,14 +55,9 @@ static OUT_PATH: Mutex<Option<NulPath>> = Mutex::new(None);
 /// Called from `super::interrupt::arm_once`, which runs on the first
 /// instrumented call and before the interrupt writer is spawned.
 pub(super) fn prime() {
-    let mut slot = OUT_PATH.lock();
-    if slot.is_some() {
-        return;
-    }
-    let mut env_buf = [0u8; MAX_VALUE_BYTES];
-    let named =
-        os_env::read_ascii(runtime_env::PROFILE_OUT_ENV, &mut env_buf).unwrap_or(DEFAULT_PATH);
-    *slot = NulPath::new(named);
+    OUT_PATH.fill(runtime_env::PROFILE_OUT_ENV, |raw| {
+        NulPath::new(raw.unwrap_or(DEFAULT_PATH))
+    });
 }
 
 /// Write every thread's tree, merged into one set of paths.
@@ -100,7 +94,7 @@ pub(super) fn write_dump() {
     }
     // Under the lock rather than copied out of it: the buffer is a kilobyte of
     // path, and nothing contends here — one writer, at exit.
-    match OUT_PATH.lock().as_ref() {
+    OUT_PATH.with_cached(|held| match held.and_then(Option::as_ref) {
         Some(path) => write_file(path, out.as_bytes()),
         // `prime` never ran, or named a path that did not fit. Neither is a
         // reason to lose the measurements, and the default needs no
@@ -110,7 +104,7 @@ pub(super) fn write_dump() {
                 write_file(&path, out.as_bytes());
             }
         }
-    }
+    });
 }
 
 /// A filesystem path in the NUL-terminated form libc takes.

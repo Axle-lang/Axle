@@ -11,7 +11,7 @@
 //! field they justify, instead of thirty lines inside a call.
 
 use super::Compiler;
-use crate::hir_codegen::CodegenOptions;
+use crate::hir_codegen::{CodegenOptions, ReleaseSize};
 use crate::units::UnitPlan;
 use crate::TargetSpec;
 
@@ -27,6 +27,7 @@ impl Compiler {
             internal_linkage_default: self.internal_linkage_default && unit.is_whole_program(),
             target_cpu,
             target_features,
+            simd: self.simd_capabilities(),
             opt_level: self.opt_level,
             // The magic-divisor leaf call is safe only where the leaf is
             // folded (host) AND the `{i64,i64}` return matches the target
@@ -39,6 +40,14 @@ impl Compiler {
             target: Some(self.effective_target()),
             unit: unit.clone(),
             profile: self.profile(),
+            // The stand-in the allocator redirect installs is the only reader
+            // of a release's size, so the size is computed exactly when the
+            // redirect runs.
+            freed_size: if self.alloc_stats() {
+                ReleaseSize::Reported
+            } else {
+                ReleaseSize::Unreported
+            },
         }
     }
 }

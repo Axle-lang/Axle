@@ -12,7 +12,7 @@ Interval ::= Empty            (⊥ — no concrete value: unreachable / contradi
 ```
 
 `top()` = `[−∞, +∞]` (⊤, every integer). Endpoints are `i128`, wide
-enough to hold every `i64` (and narrower) Axle value with headroom, so
+enough to hold every `i64` and `u64` Axle value with headroom, so
 `i128::MIN` / `i128::MAX` are the `∓∞` sentinels no real value collides
 with. Every arithmetic transfer **saturates** to those sentinels rather
 than wrapping — an abstract bound that overflows i128 is simply
@@ -28,6 +28,12 @@ set).
 | `le` (⊑) | subset order; ⊥ ⊑ everything |
 | `widen` / `widen_thresholds` | loop-fixpoint termination guarantee (see [range.md](range.md#fixpoint-with-threshold-widening)) |
 
+```text
+  join([0,0], [1,1])    = [0, 1]         smallest range covering both
+  meet([0,3], [5,9])    = ⊥              disjoint: no value survives
+  [0,0] ▽ [0,1]         = [0, +∞]        hi moved outward, pushed to +∞
+```
+
 ## Transfer functions
 
 Monotone integer operations on intervals:
@@ -41,15 +47,15 @@ Monotone integer operations on intervals:
 ## Index fitness
 
 `Interval::fits_index(len)` = every value is in `[0, len)` (`lo >= 0 &&
-hi < len`). ⊥ vacuously fits (unreachable code proves anything, and the
-degenerate zero-arm `match` is guarded against reaching an index proof in
-`eval`).
+hi < len`). ⊥ vacuously fits: unreachable code proves anything, so the answer for ⊥
+carries no information about the program.
 
 ## Divisor predicates
 
-The lattice carries `excludes_zero` / `excludes_neg_one` /
-`is_positive` — the divisor predicates `div_guard`'s eventual
-interval-backed form will consume (see [div-guard.md](div-guard.md)).
+The lattice answers the divisor question with `excludes_zero`,
+`excludes_neg_one` and `is_positive`. `is_positive` reads ⊥ as vacuously
+true, so a caller that needs a real proof goes through the `nonneg_facts`
+reader, which refuses ⊥ and crossed ranges (see [div-guard.md](div-guard.md)).
 
 ## See also
 
@@ -57,3 +63,11 @@ interval-backed form will consume (see [div-guard.md](div-guard.md)).
 - [div-guard.md](div-guard.md) — signed div/mod guard elision using divisor predicates
 - [bounds-dom.md](bounds-dom.md) — identical-guard elision using index fitness
 - [../value-range.md](../value-range.md) — parent index
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Relations between two variables, or to a runtime array length | Not expressible: an interval holds constants only | The difference-bound domain in [`../relational.md`](../relational.md) |
+| Bit-level facts (known bits, alignment) | Not modelled: `and_mask` bounds the result only for a non-negative constant mask, and a negative mask gives ⊤ | No known-bits lattice exists; a new kernel domain would be needed |
+| Float divisors | No float interval: `float_divisor` proves non-zero with its own flow walk | `hir_analyses/arithmetic/float_divisor/` |

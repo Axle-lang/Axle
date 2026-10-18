@@ -6,9 +6,9 @@
 // (`p.process(v, 100)`), whose body codegen selects at runtime via the vtable —
 // a call site `collect_call_sites` cannot record. Trusting the entry-fact would
 // discharge `h.get(i) ?? 0`'s fault and retarget it to a raw read, so the trait
-// call with `n = 100` on a size-3 list reads out of bounds. `is_closed_world`
-// must open the world on a `TraitMethod` call (as it already does for
-// `Indirect`), keeping the bounded read's nullable box. Paired with
+// call with `n = 100` on a size-3 list reads out of bounds. The sealed-callee
+// gate must refuse a trait-slot method and open the world on a `TraitMethod`
+// call (as it does for `Indirect`), keeping the bounded read's nullable box. Paired with
 // `relational_interproc_fault_covered.axle`, which has no dynamic dispatch and
 // so elides. Analysis-only (no EXPECTED_EXIT): the trait call would fault past
 // the end, which is exactly the read the kept check still guards.

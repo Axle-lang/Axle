@@ -248,12 +248,11 @@ fn test_atomic_type_parsing_string() {
 }
 
 #[test]
-fn test_const_volatile_keywords() {
-    let source = "const volatile";
+fn test_const_keyword_lexes() {
+    let source = "const";
     let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
-    assert_eq!(tokens.len(), 3); // const + volatile + EOF
+    assert_eq!(tokens.len(), 2); // const + EOF
     assert!(matches!(tokens[0].token, Token::Const));
-    assert!(matches!(tokens[1].token, Token::Volatile));
 }
 
 // ============================================================================
@@ -280,6 +279,26 @@ fn test_parse_type_first_function_rejected() {
     let tokens =
         axle_lexer::tokenize("i32 add(a : i32, b : i32) { return a + b; }").expect("tokenize");
     assert!(crate::parse(tokens).is_err());
+}
+
+#[test]
+fn test_parse_question_in_a_lambda_body_names_the_operator() {
+    // The lambda body is parsed under speculation; the refusal that names `?`
+    // must reach the author instead of the parenthesis branch's
+    // "expected `)`" about the parameter list.
+    let tokens = axle_lexer::tokenize("fn main() : i32 { let f = (x : i32) => g(x)?; return 0; }")
+        .expect("tokenize");
+    let errors = crate::parse(tokens).expect_err("`?` in propagation position is refused");
+    assert!(
+        errors.iter().any(|e| e.is_signposted()),
+        "the named refusal must survive the rollback, got {errors:?}"
+    );
+    assert!(
+        errors
+            .iter()
+            .all(|e| !e.to_string().contains("expected `)`")),
+        "no error may blame the parameter list, got {errors:?}"
+    );
 }
 
 // ============================================================================
@@ -419,7 +438,7 @@ fn test_is_variable_decl_start_false_for_bare_call_expression() {
 
 #[test]
 fn test_expect_identifier_accepts_contextual_keywords_with_lexer_spelling() {
-    // `shared` / `ptr` / `volatile` / `new` / `self` double as identifiers
+    // `shared` / `ptr` / `new` / `self` double as identifiers
     // in the few grammar spots that allow it; the returned text must be
     // the exact lexer spelling, not a hand-typed copy that could drift.
     assert_eq!(

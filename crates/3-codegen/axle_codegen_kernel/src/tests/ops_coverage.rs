@@ -9,7 +9,7 @@ use super::i64_fn_fixture;
 use crate::atomics::{Ordering, RmwOp, SyncScope};
 use crate::builder::{call_site_basic, FloatCmp, IntCmp, Signedness};
 use crate::calls::{CallArgs, FnParams};
-use crate::ir::{Context, Value};
+use crate::ir::{Context, IrError, Value};
 use crate::types::FloatBits;
 use crate::widths::SignFill;
 
@@ -85,6 +85,44 @@ fn memory_ops_build_valid_ir() {
     fb.ret(Some(loaded.into())).unwrap();
 
     assert_valid!(module);
+}
+
+/// A bulk memory op's `align` operand is validated **at the door**: a value
+/// LLVM's `Align` has no encoding for (`0`, `3`) is refused before any
+/// instruction is emitted, rather than reaching the intrinsic as invalid IR.
+#[test]
+fn memory_ops_refuse_a_non_power_of_two_alignment() {
+    let ctx = Context::new();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let i8t = ctx.types().int(IntBits::B8);
+    let fb = builder.ir();
+    let dst = fb.alloca(i64t, "dst").unwrap();
+    for bad in [0u32, 3, 12] {
+        assert!(
+            fb.memset(
+                dst,
+                bad,
+                i8t.const_zero(),
+                i64t.const_bits(8, SignFill::Zeroed)
+            )
+            .is_err(),
+            "memset align {bad} must be refused"
+        );
+        assert!(
+            fb.memcpy(dst, bad, dst, 8, i64t.const_bits(8, SignFill::Zeroed))
+                .is_err(),
+            "memcpy align {bad} must be refused"
+        );
+        assert!(
+            fb.memmove(dst, 8, dst, bad, i64t.const_bits(8, SignFill::Zeroed))
+                .is_err(),
+            "memmove align {bad} must be refused"
+        );
+    }
+    let ir = module.ir_text();
+    assert!(!ir.contains("memset"), "a refused op emits nothing:\n{ir}");
+    assert!(!ir.contains("memcpy"), "a refused op emits nothing:\n{ir}");
 }
 
 #[test]
@@ -378,6 +416,38 @@ fn test_an_atomic_load_that_releases_and_a_store_that_acquires_are_refused() {
     assert!(fb
         .atomic_store(slot, one, Ordering::AcquireRelease)
         .is_err());
+}
+
+/// A fence that orders nothing is invalid IR; the door refuses it, for both
+/// scopes, and the four real orderings are accepted so the refusal is not a
+/// blanket one.
+#[test]
+fn test_a_relaxed_fence_is_refused_and_the_four_real_orderings_are_not() {
+    let ctx = Context::new();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = builder.ir();
+
+    for scope in [SyncScope::System, SyncScope::SingleThread] {
+        assert!(
+            matches!(
+                fb.fence(Ordering::Relaxed, scope),
+                Err(IrError::Shape { .. })
+            ),
+            "a relaxed fence must be refused at {scope:?}"
+        );
+    }
+    for ordering in [
+        Ordering::Acquire,
+        Ordering::Release,
+        Ordering::AcquireRelease,
+        Ordering::SequentiallyConsistent,
+    ] {
+        fb.fence(ordering, SyncScope::System)
+            .unwrap_or_else(|e| panic!("{ordering:?} is a legal fence: {e:?}"));
+    }
+    fb.ret(Some(ctx.types().int(IntBits::B64).const_zero().into()))
+        .expect("the fixture returns");
+    assert_valid!(module);
 }
 
 /// Each scope reaches the instruction it names.

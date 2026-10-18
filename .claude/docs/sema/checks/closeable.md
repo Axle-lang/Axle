@@ -1,6 +1,6 @@
 # `closeable_check` — E0511
 
-Rejects a local of a `Closeable`-implementing class that goes out of scope without a visible `close()` call. The runtime resource (file descriptor, socket, mutex guard, …) would otherwise leak past the scope boundary.
+**What this page covers.** The leak check for `Closeable` resources. Rejects a local of a `Closeable`-implementing class that goes out of scope without a visible `close()` call. The runtime resource (file descriptor, socket, mutex guard, …) would otherwise leak past the scope boundary. The check is structural: it reads the bindings and calls of one function and needs no flow lattice.
 
 ```axle
 fn read_file(path : string) {
@@ -43,13 +43,13 @@ be followed. A diagnostic naming a binding the author cannot write is worse
 than no diagnostic: it sends them looking for something that does not exist.
 
 The price is stated rather than hidden: a fallible resource whose value is
-**discarded** (`open() catch e { … };` as a statement) is no longer reported,
+**discarded** (`open() catch e { … };` as a statement) is not reported,
 because the only binding holding it is the temp.
 
 ## `Closeable` and `close` are reserved names
 
 Both are reserved **by the language**, the way `AutoCloseable` is in Java: the
-trait ships with the runtime (`axle_runtime/axle/lang.axle`) and a type opts in by
+trait ships with the runtime (`crates/4-runtime/axle_runtime/axle/lang.axle`) and a type opts in by
 implementing it. `closeable_check.rs` therefore holds the two names
 (`axle_hir::naming::CLOSEABLE_TRAIT_NAME` / `CLOSEABLE_RELEASE_METHOD`) rather
 than discovering which trait plays the part from an annotation on the
@@ -57,8 +57,8 @@ declaration.
 
 A reserved name is a name that can drift out from under the code that reserves
 it: a stdlib rename that kept every `.axle` source consistent would leave this
-check resolving nothing and reporting nothing, in silence. The unit test
-`the_reserved_closeable_contract_is_declared_as_written` pins the runtime's
+check resolving nothing and reporting nothing, in silence. The test `the_reserved_closeable_contract_is_declared_as_written`
+(`crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs`) pins the runtime's
 declaration against the two constants, so the rename fails the build instead.
 
 The trait's absence is not an error. If sema never had to synthesise it — no
@@ -75,23 +75,16 @@ closed releases its buffer through the destructor like any other object. Held
 to this check they would need a `close()` call that does nothing, written only
 to satisfy the checker.
 
-The seam is the program's **provenance**, not the `!` / `?` model: that model is
-now the same on both sides
+The seam is the program's **provenance**, not the `!` model: that model is
+the same on both sides
 ([`exception-and-return.md`](exception-and-return.md)), so reading it here would
 turn this check on over the stdlib as a side effect of a decision about
 exceptions.
 
 ## Limits
 
-Two shapes are out of scope, and both are silent rather than wrong:
-
-- **Branch-aware analysis.** The check is structural — a `close()` in one arm of
-  an `if` clears the local even when the other arm never reaches it. The lattice
-  machinery in `ownership::flow` is what would sharpen it, once a real
-  false-positive is observed to aim at. The intent is the obvious leak (never
-  closed at all), not a full liveness analysis.
-- **A resource stored in a struct field or a global.** Only locals are tracked,
-  so a resource that escapes into one is not this check's business.
+Two shapes are out of scope, and both are silent rather than wrong. They are
+tabulated under [Limits / Uncabled](#limits--uncabled) at the end of this page.
 
 ## What keeps it honest
 
@@ -104,3 +97,11 @@ both resolution routes — a stdlib-synthesised `Closeable` and a user-declared 
 - `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs`
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0511 detail
 - [`../../runtime/lang.md`](../../runtime/lang.md) — the `Closeable` declaration
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Branch-aware analysis: a `close()` in one arm of an `if` clears the local even when the other arm never reaches it | not modelled; the check is structural | `hir_checks/ownership/closeable_check.rs`, reading the branch lattice of `hir_checks/ownership/flow/` once a false positive makes it worth the cost |
+| A resource stored in a struct field or a global | not tracked: only locals are | `closeable_check.rs`, extended to field and global places |
+| A discarded fallible resource (`open() catch e { … };` as a statement) | not reported: the only binding holding it is the internal `__catch_tmp` temp, which the check skips | `closeable_check.rs`, reading the catch temp's obligation from `hir_builder/expr/ctrl/catch_expr.rs` |

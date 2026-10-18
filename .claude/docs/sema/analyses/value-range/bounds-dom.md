@@ -7,6 +7,10 @@ about a value at all, which is why it reaches indices no interval can bound
 — an element loaded out of another array, a hash, a value read from a
 parameter.
 
+A **dominating** access is one that every path reaching a later access must
+pass first. If that earlier access emitted a guard and did not trap, the later
+access's identical guard cannot trap either, so the later one can be elided.
+
 ## The rule
 
 A later access `A` drops its guard when an earlier access `D` in the same
@@ -19,6 +23,14 @@ not trap, `A` cannot. That is why no lower-bound premise appears: the guard is
 `v + kA` and therefore does need an independent `v >= 0` — a premise
 `index_signedness` cannot supply for an index loaded out of an array.)
 
+```text
+  D: arr[i]      Checked   emits  icmp uge i, len ─► trap if false   (dominator)
+  if (c) {
+      x = 1;     write inside a branch: clears the dominator set
+  }
+  A: arr[i]      Elided    same predicate, already checked on every path
+```
+
 "The identical predicate" is read off the stamped
 [`HirLenSource`](../lowering-stamps/bounds-and-length.md), the field codegen
 itself dispatches the guard on, and the two sources it recognises make
@@ -27,15 +39,15 @@ itself dispatches the guard on, and the two sources it recognises make
 | Stamp | Guard codegen emits | Signature | So a proof covers |
 |---|---|---|---|
 | `Const(n)` | `icmp uge idx, n` | `(n, index)` | any receiver of the same constant length |
-| `Header` | `icmp uge idx, load(base - 8)` | `(base, index)` | the same base place only |
+| `Header` | `icmp uge idx, load(base + ARRAY_LEN_OFFSET)` | `(base, index)` | the same base place only |
 | `Unknown` | none | — | nothing; the access never participates |
 
 The `Const` row is the one that pays on real code, and it is not a new proof:
 the base pointer is in the *address computation*, never in the comparison, so
 `a[i]` guarded against `8192` already asked the question `b[i]` against `8192`
 would ask. That is what makes the struct-of-arrays shape — one index, a row of
-same-capacity buffers, thirty stores in a line — cost one guard instead of
-thirty. Two *different* constants are two different comparisons and cover
+same-capacity buffers, many stores in a line — cost one guard instead of one
+per buffer. Two *different* constants are two different comparisons and cover
 nothing:
 [`const_len_dom_distinct_capacity_still_traps.axle`](../../../../../tests/samples/compile_pass/bounds/const_len_dom_distinct_capacity_still_traps.axle)
 is the sample whose exit code says so.
@@ -60,27 +72,48 @@ This is what covers the read-then-write pair a guard clause produces —
 
 ## Invalidation
 
-A write to a binding, a store through a `Field` / `Deref` place, an `&x`,
-and a `let` rebinding of a binding the signature reads can invalidate a live
-proof. An **element** store (`arr[i] = …`) does not: it moves neither the
-base pointer, the index, nor the compile-time length. Every clear sweeps
-**every** frame of the scope stack, so a write inside a branch body kills
-the proof the enclosing region established and the pop cannot bring it back
-— the asymmetry that makes the pop a sound merge rather than a guess.
+Three kinds of write touch a live proof:
+
+| Write | Effect | Primitive (`bounds_dom/sig.rs`) |
+|---|---|---|
+| a binding (`Local` / `Param`), a store through a `Field` / `Deref` place, an `&x` | every proof is dropped | `clear_all` |
+| a `let` rebinding one local | only the proofs that read that local are dropped | `drop_proofs_reading` |
+| an element store `arr[i] = …` | nothing: it moves neither the base pointer, the index, nor the compile-time length | `target_invalidates` returns `false` |
+
+Every clear sweeps **every** frame of the scope stack. A write inside a
+branch body therefore kills the proof the enclosing region established, and
+the pop cannot bring it back. That asymmetry is what makes the pop a sound
+merge rather than a guess.
 
 ## Why a `Header` length can be trusted between two accesses
 
-The `Header` signature claims that the two sites load the same word. The base
-place is identical by construction (it is in the signature), no path between
-them may rewrite it (see *Invalidation*), and a buffer's header length is
-written once when it is allocated and never again — the same premise codegen
-already asserts to LLVM by marking that load `!invariant.load`. A weaker claim
-than one already shipped is not a new risk.
+The `Header` signature claims that the two sites load the same word. Three
+facts make that true:
+
+1. The base place is identical by construction, since it is in the signature.
+2. No path between the sites may rewrite it (see *Invalidation*).
+3. A buffer's header length is written once at allocation and never again.
+
+Codegen asserts the same premise to LLVM by marking that load
+`!invariant.load`, but only where `read::program::array_header_is_write_once`
+holds. That premise stops holding once the program contains a superseding
+allocation. The claim made here is no stronger than the one codegen already
+ships, so it adds no new risk.
 
 `Const` needs none of that: the comparison holds no memory.
 
 Like every stamp on this page it only ever writes `Elided`, so an un-run
 pass keeps every guard.
+
+---
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Dominance across a loop back edge | not modelled: a loop body opens a fresh region, because the latch may move the index | `bounds_dom.rs` `DomElision` `visit_mut` block arm |
+| `Header` proof after a superseding allocation | codegen withholds `!invariant.load` (the premise fails); the sema-side stamp is the same | `read/program.rs` `array_header_is_write_once` |
+| A call, `&&`, `??`, a ternary or a `match` inside an expression | a barrier: it clears the set and re-enters each child as a fresh region | `process_expr` barrier arm |
 
 ---
 

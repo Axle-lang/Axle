@@ -18,26 +18,30 @@ notes:
 // The per-range work. Each `spawn` is a task on the runtime's carrier pool,
 // which is sized to the machine: the eight ranges can run side by side, and each
 // result comes back typed.
-fn countPrimes(lo : i32, hi : i32) : i32 {
-    let n : i32 = 0;
-    for (i of lo..hi) {
-        let d : i32 = 2;
-        let prime : bool = i > 1;
-        while (d * d <= i && prime) {
-            if (i % d == 0) { prime = false; }
-            d = d + 1;
-        }
-        if (prime) { n = n + 1; }
+fn isPrime(n : i32) : bool {
+    if (n < 2) { return false; }
+    let mut d : i32 = 2;
+    while (d * d <= n) {
+        if (n % d == 0) { return false; }
+        d = d + 1;
     }
-    return n;
+    return true;
+}
+
+fn countPrimes(lo : i32, hi : i32) : i32 {
+    let mut count : i32 = 0;
+    for (i of lo..hi) {
+        if (isPrime(i)) { count = count + 1; }
+    }
+    return count;
 }
 
 fn total() : i32 {
-    let jobs : Future<i32>[8];
+    let mut jobs : Future<i32>[8];
     for (i of 0..8) {
         jobs[i] = spawn countPrimes(i * 125000, (i + 1) * 125000);
     }
-    let sum = 0;
+    let mut sum : i32 = 0;
     for (i of 0..8) {
         sum = sum + await jobs[i];
     }

@@ -6,6 +6,17 @@ to be for the gate to have something worth keeping true. A page that passes
 `axle_doccheck` and still misleads is the failure no check reaches, and it is
 the common one.
 
+## The shape of a page
+
+```markdown
+# Title that names the question
+
+**What.** One sentence on what it is. **Why.** The decision it records. **How.**
+The mechanism, with its entry and exit.
+
+## A section per sub-question
+```
+
 ## It answers a question, and is named for it
 
 A page exists because somebody arrives with a question and would otherwise have
@@ -57,6 +68,14 @@ nothing finds it for you.
 
 Both are enumerated with the rest under
 [`watchdogs.md`](watchdogs.md).
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Orphan pages (nothing links to them) | Reported by `--full` only, never failing a run | A `tools/watchdogs/` gate on an empty `orphans` list |
+| `> **STATUS** :` marker convention | Read by no gate; `tools/watchdogs/` has no script that checks it | A watchdog script that finds design-only pages with no marker, plus a fixture for each side |
+| One subject per page, named for its question | Reviewer judgement only | `reviewer` agent on each new page |
 
 ## See also
 

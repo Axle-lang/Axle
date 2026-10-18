@@ -270,7 +270,6 @@ fn widen_call_result<'ctx, 'hir>(
         },
     )?;
 
-    // Throw path: hand back `0` without allocating a box.
     let zero = i64_ty.const_zero();
     let region = region.otherwise(&cg.ir(), Some(zero.into()))?;
 
@@ -327,18 +326,20 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
     // alignment and the byte count every other heap struct does.
     let self_ptr = cg.emit_struct_malloc(struct_ty)?;
     cg.ir().store(self_ptr, struct_ty.const_zero())?;
-    let mut call_args = CallArgs::with_capacity(unpacked_args.len() + 1);
-    call_args.push(self_ptr);
-    call_args.extend(unpacked_args.iter().copied());
-    cg.ir().call(ctor, &call_args, labels::LL_CTOR_CALL)?;
-    // Stamp the most-derived id into the leading RTTI slot. Unlike the guarded
-    // `new` path, `class_id` here is always a `SpawnKind::Constructor` class, so
-    // a miss means sema and codegen drifted — surface it as `internal_err`
-    // rather than an unstamped tag (later wrong-class RTTI dispatch / UB).
+    // Stamp the most-derived id into the leading RTTI slot before the
+    // constructor runs, so a constructor that tests `self is T` or hands `self`
+    // to a trait-typed parameter reads its own class. Unlike the guarded `new`
+    // path, `class_id` here is always a `SpawnKind::Constructor` class, so a miss
+    // means sema and codegen drifted — surface it as `internal_err` rather than
+    // an unstamped tag (later wrong-class RTTI dispatch / UB).
     if cg.class_def(class_id).is_none() {
         return Err(internal_err(msg::SPAWN_CTOR_CLASS_LOOKUP_MISS));
     }
     cg.stamp_tag(struct_ty, self_ptr, class_id)?;
+    let mut call_args = CallArgs::with_capacity(unpacked_args.len() + 1);
+    call_args.push(self_ptr);
+    call_args.extend(unpacked_args.iter().copied());
+    cg.ir().call(ctor, &call_args, labels::LL_CTOR_CALL)?;
     Ok(self_ptr)
 }
 

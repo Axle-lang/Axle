@@ -41,6 +41,9 @@ pub(crate) enum CliEmitKind {
     Ast,
     /// A C header (`.h`) declaring this program's `extern "C"` exports.
     Header,
+    /// The decision journal — what sema concluded and *refused*, at every
+    /// instrumented site, with the premise that was missing on each refusal.
+    Decisions,
 }
 
 impl From<CliEmitKind> for EmitKind {
@@ -55,6 +58,7 @@ impl From<CliEmitKind> for EmitKind {
             CliEmitKind::Hir => EmitKind::Hir,
             CliEmitKind::Header => EmitKind::Header,
             CliEmitKind::Ast => EmitKind::Ast,
+            CliEmitKind::Decisions => EmitKind::Decisions,
         }
     }
 }
@@ -71,8 +75,8 @@ pub(crate) enum Commands {
         #[arg(long)]
         lib: bool,
 
-        /// Scaffold a multi-crate workspace: a root `[workspace]`
-        /// manifest plus an `app` binary depending on a `core` library.
+        /// Scaffold a multi-crate workspace: the root is a binary crate
+        /// carrying the `[workspace]`, beside a `core` library it depends on.
         /// Mutually exclusive with `--lib`.
         #[arg(long, conflicts_with = "lib")]
         workspace: bool,

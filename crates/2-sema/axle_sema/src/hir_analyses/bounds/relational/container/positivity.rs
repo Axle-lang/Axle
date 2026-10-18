@@ -24,29 +24,30 @@
 //! # Soundness
 //! The constructor establishes `cap >= 1` unconditionally (the base case); a
 //! rebind is accepted only when its RHS is a positive literal, an
-//! already-positive field scaled by a positive literal (`cap * 2`), or a
-//! parameter whose `>= 1` precondition discharges at *every* call site under the
-//! assumed invariant. A field that fails any rebind yields no edge (sound by
-//! omission), so a mis-analysis can only *keep* a bounds check, never drop a
-//! real one.
+//! already-positive field scaled by a positive literal (`cap * 2`), a
+//! value-preserving widening cast of any of those (sema wraps a method argument
+//! literal in one), or a parameter whose `>= 1` precondition discharges at
+//! *every* call site under the assumed invariant. A field that fails any rebind
+//! yields no edge (sound by omission), so a mis-analysis can only *keep* a bounds
+//! check, never drop a real one.
 
 use std::collections::HashSet;
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ArithOp, BitOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
-    HirProgram, TypeId,
+    ArithOp, BitOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirProgram,
+    ParamId, TypeId,
 };
 
 use axle_sema_kernel::dataflow::refine_greatest_fixpoint;
 
+use super::field_write::for_each_self_field_write;
+use super::positivity_discharge::all_call_sites_discharge;
+use super::positivity_local::every_written_value;
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
-use crate::hir_analyses::relational::decompose::is_self;
+use crate::hir_analyses::relational::domain::decompose::{is_self, peel_widening_int_cast};
+use crate::hir_analyses::relational::domain::terms::Term;
 use crate::hir_analyses::relational::invariant::InvEdge;
-use crate::hir_analyses::relational::positivity_discharge::all_call_sites_discharge;
-use crate::hir_analyses::relational::positivity_local::every_written_value;
-use crate::hir_analyses::relational::terms::Term;
 use crate::hir_analyses::relational::trace;
 
 /// The `cap >= 1`-style positivity edges verified for `class`'s scalar fields.
@@ -109,8 +110,14 @@ fn field_stays_positive(f: u32, scope: ClassScope<'_>, positive: &HashSet<u32>) 
         .filter(|m| !matches!(m.kind, HirFunctionKind::Constructor { .. }))
         .all(|m| {
             let mut ok = true;
-            for_each_field_rebind(&m.body, |idx, rhs| {
-                if idx == f && !rebind_keeps_positive(rhs, m, scope, positive) {
+            for_each_self_field_write(&m.body, m.receiver_param(), |w| {
+                // A read-modify-write (`op=` / `++`) reports no stored value, so
+                // it can never be proven `>= 1` — the field loses its floor.
+                if w.field == f
+                    && !w
+                        .value
+                        .is_some_and(|v| rebind_keeps_positive(v, m, scope, positive))
+                {
                     ok = false;
                 }
             });
@@ -127,7 +134,10 @@ fn rebind_keeps_positive(
     scope: ClassScope<'_>,
     positive: &HashSet<u32>,
 ) -> bool {
-    if expr_ge_one(rhs, PosCtx::new(positive, Some(&method.body))) {
+    if expr_ge_one(
+        rhs,
+        PosCtx::new(positive, Some(&method.body), method.receiver_param()),
+    ) {
         return true;
     }
     // `self.f = param` — the parameter must be `>= 1` at every call site.
@@ -177,15 +187,23 @@ pub(crate) struct PosCtx<'a> {
     /// The body whose local writes may be enumerated — `None` where the caller
     /// has no body in hand, which simply means no local is provable.
     body: Option<&'a HirBlock>,
+    /// The receiver of the body being analysed — a `self.<f>` read is `Field(f)`
+    /// only for that parameter.
+    receiver: Option<ParamId>,
     /// Remaining local hops (see [`MAX_LOCAL_HOPS`]).
     hops: u8,
 }
 
 impl<'a> PosCtx<'a> {
-    pub(crate) fn new(positive: &'a HashSet<u32>, body: Option<&'a HirBlock>) -> Self {
+    pub(crate) fn new(
+        positive: &'a HashSet<u32>,
+        body: Option<&'a HirBlock>,
+        receiver: Option<ParamId>,
+    ) -> Self {
         Self {
             positive,
             body,
+            receiver,
             hops: MAX_LOCAL_HOPS,
         }
     }
@@ -202,6 +220,18 @@ impl<'a> PosCtx<'a> {
 /// every one of whose written values is itself `>= 1`. Anything else is not
 /// proven positive.
 ///
+/// A **value-preserving** integer cast is looked through first
+/// ([`peel_widening_int_cast`]): sema spells a method argument literal as a
+/// widening cast, so `__grow(32)` arrives with its argument as `32 as i64`. Left
+/// in place that cast makes `newCap >= 1` undischargeable, the field keeps no
+/// floor, and every masked index in the class keeps its check. The peel is sound
+/// *for this question* because a widening cast maps each source value to itself,
+/// so `x as T >= 1` holds exactly when `x >= 1` does; the same-width `u64 as i64`
+/// is not widening (the peel asks `IntKind::fits_in`) and stops the peel, as does
+/// a narrowing cast, which can wrap a non-negative operand negative (`300 as
+/// i8`). A refused peel only drops the proof, and a dropped proof costs a check —
+/// never the reverse, for a lower bound that authorises a masked index.
+///
 /// The `>= 1` reasoning is in i128 while Axle's `*`/`<<` wrap. An
 /// overflowing double would make the new capacity negative/huge, so the domain's
 /// `cap >= 1` would be false at runtime — but this discharge is consumed only
@@ -211,9 +241,11 @@ impl<'a> PosCtx<'a> {
 /// is one whose allocation trapped first: the value never reaches an access, and
 /// the invariant is exactly as strong as the container's own growth.
 pub(crate) fn expr_ge_one(e: &HirExpr, ctx: PosCtx<'_>) -> bool {
-    match &e.kind {
+    match &peel_widening_int_cast(e).kind {
         HirExprKind::IntLiteral(k) => *k >= 1,
-        HirExprKind::Field(fa) if is_self(&fa.receiver) => ctx.positive.contains(&fa.index),
+        HirExprKind::Field(fa) if is_self(&fa.receiver, ctx.receiver) => {
+            ctx.positive.contains(&fa.index)
+        }
         // `a * b` ≥ 1 when both factors are ≥ 1.
         HirExprKind::ArithBinary(b) if matches!(b.op, ArithOp::Mul) => {
             expr_ge_one(&b.lhs, ctx) && expr_ge_one(&b.rhs, ctx)
@@ -233,36 +265,5 @@ pub(crate) fn expr_ge_one(e: &HirExpr, ctx: PosCtx<'_>) -> bool {
             every_written_value(body, id.0, |v| expr_ge_one(v, inner))
         }
         _ => false,
-    }
-}
-
-/// Invoke `f(field_index, rhs)` for every `self.<field_index> = rhs` rebind in
-/// `body` (a plain store to a self field; an element store `self.buf[i] = v` is
-/// not a rebind and is skipped).
-fn for_each_field_rebind(body: &HirBlock, mut f: impl FnMut(u32, &HirExpr)) {
-    struct W<F> {
-        f: F,
-    }
-    impl<F: FnMut(u32, &HirExpr)> HirVisit for W<F> {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if let HirExprKind::Assign(a) = &e.kind {
-                if let HirLValue::Field {
-                    receiver, index, ..
-                } = &a.target
-                {
-                    if is_self(receiver) {
-                        (self.f)(*index, &a.value);
-                    }
-                }
-            }
-            walk_hir_expr(self, e);
-        }
-    }
-    let mut w = W { f: &mut f };
-    for stmt in &body.stmts {
-        walk_hir_stmt(&mut w, stmt);
-    }
-    if let Some(result) = &body.result {
-        w.visit_expr(result);
     }
 }

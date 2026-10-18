@@ -16,10 +16,10 @@
 
 use std::collections::HashSet;
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirBlock, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, LocalId, ParamId, TypeId,
+    CaptureSource, HirBlock, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt,
+    HirStmtKind, HirType, HirTypeDef, LocalId, ParamId, TypeId,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -59,6 +59,59 @@ pub(super) fn collect_owning_enums(program: &HirProgram) -> HashSet<TypeId> {
 /// Collect every `LocalId` referenced (read) anywhere inside `expr`.
 pub(super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
     axle_hir::collect_local_reads(expr)
+}
+
+/// The locals the body names anywhere but as the receiver of an index or of
+/// `.length`.
+///
+/// A buffer named only that way is read and written through and never handed to
+/// another name, so nothing can outlive the scope that owns it and its release
+/// is the one fact its initialiser states. Any other appearance — a `let`
+/// initialiser, an assignment source, an argument, a return, a capture — may
+/// hand the storage to a name with a different lifetime, and the local keeps the
+/// release that reads the buffer's header instead.
+pub(super) fn collect_named_beyond_indexing(body: &HirBlock) -> HashSet<LocalId> {
+    struct Named(HashSet<LocalId>);
+
+    impl Named {
+        fn is_local(expr: &HirExpr) -> bool {
+            matches!(expr.kind, HirExprKind::Local(_))
+        }
+    }
+
+    impl HirVisit for Named {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            match &expr.kind {
+                HirExprKind::Local(id) => {
+                    self.0.insert(*id);
+                }
+                HirExprKind::Index(index) if Self::is_local(&index.receiver) => {
+                    self.visit_expr(&index.idx);
+                }
+                HirExprKind::ArrayLen(len) if Self::is_local(&len.receiver) => {}
+                _ => walk_hir_expr(self, expr),
+            }
+        }
+
+        fn visit_lvalue(&mut self, lvalue: &HirLValue) {
+            match lvalue {
+                HirLValue::Index { receiver, idx, .. } if Self::is_local(receiver) => {
+                    self.visit_expr(idx);
+                }
+                _ => walk_hir_lvalue(self, lvalue),
+            }
+        }
+
+        fn visit_capture_source(&mut self, source: &CaptureSource) {
+            if let CaptureSource::Local(id) = source {
+                self.0.insert(*id);
+            }
+        }
+    }
+
+    let mut named = Named(HashSet::new());
+    named.visit_block(body);
+    named.0
 }
 
 /// Collect the locals that must outlive the scope-exit cleanup because the

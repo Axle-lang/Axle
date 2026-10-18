@@ -3,7 +3,8 @@
 Every diagnostic code, its condition, whether it is live, and where it is minted.
 
 The enum in `crates/2-sema/axle_sema/src/error/code.rs` is the **authoritative**
-list; this page is generated against it. The wire spelling is kept in lock-step
+list. This page is kept by hand against it: no tool writes it, so a new code is
+added here in the same commit that mints it. The wire spelling is kept in lock-step
 by `error_code_wire!`, whose `match` is exhaustive — adding a variant without
 listing it there is a compile error, so the enum and the wire table cannot drift
 apart.
@@ -40,7 +41,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 
 | Code | Condition | Status | Minted by |
 |---|---|---|---|
-| `E0001` | Type mismatch | live | `error/diag.rs`, `error/msg/access.rs` +10 |
+| `E0001` | Type mismatch | live | `error/msg/*.rs` (types, arith, flow, internal and other topic files) |
 | `E0002` | Undefined variable | live | `error/msg/name.rs`, `hir_builder/expr/leaves/identifier.rs` +1 |
 | `E0003` | Duplicate declaration; also a `fn` (top-level or nested) taking a prelude name, an intrinsic's (`getUnchecked` / `setUnchecked` / `narrowChecked`) or a SIMD constructor's (`f32x8`, …) | live | `error/msg/name.rs` |
 | `E0004` | Cannot assign to immutable / access violation | live | `error/msg/access.rs`, `error/msg/name.rs` |
@@ -89,7 +90,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0504` | `own<T>` argument transferred from a binding the caller only borrowed. The caller can't move what it doesn't own. The same code refuses an `own self` method called through a `Shared<T>` handle, which lends its object and cannot give it away. | live | `error/code.rs`, `error/msg/ownership.rs` |
 | `E0505` | Conditional consume: one branch consumed the binding, another reached past it without consuming, and a later read merges them into a `MaybeConsumed` state. | live | `error/code.rs`, `error/msg/ownership.rs` |
 | `E0506` | Use after free — a binding read after `free(x)` has dropped it. | live | `error/code.rs`, `error/msg/ownership.rs` |
-| `E0508` | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` calls (or vice versa) on a binding. | live | `error/code.rs`, `error/msg/ownership.rs` |
+| `E0508` | Refcount imbalance. The count ran before the refcount nodes existed, so it could never fire. | reserved | `error/code.rs` |
 | `E0509` | `spawn fn(&local, …)` — argument captures the address of a caller-local. The spawned task can outlive the caller's stack frame, so the borrow would dangle. | live | `error/msg/concurrency.rs` |
 | `E0510` | Double consumption of the same handle — a `Future<T>` handle is a one-shot consumable, drained on the first `await f`, `f.timeout(ms)` or `await all fs`; through a copy, an array element, or a call that drains its parameter alike. | live | `error/msg/concurrency.rs` |
 | `E0511` | A local of a `Closeable`-implementing class went out of scope without a visible `close()` call. The runtime resource (file descriptor, socket, mutex guard, …) would leak. | live | `error/msg/ownership.rs` |
@@ -175,6 +176,12 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0770` | A `synchronized` operand is not a reference to an object. The monitor is keyed on the operand's **address**, so a value with no address to name cannot key one — the block would take a monitor no other code can reach and exclude nothing. A stdlib lock class is the natural mistake: `ReentrantLock`, `ReadWriteLock` and `Semaphore` are handles, so the operand keys on the handle rather than on the lock their own `lock()` takes. Pass the object the section guards, or take a lock through its own method | live | `error/msg/async_rules.rs` |
 | `E0771` | An `impl Self { … }` table on a trait that does not declare exactly one method. A branch is `Type => body` and names no method, so it can only stand for the single method of a one-method trait; on any other trait the table is dropped (no slot, no body, no conformance entry), and the diagnostics that follow — `E0601` at a bound, `E0015` at a call — point at the use and never at the declaration. Raised at the declaration, at the first branch, naming the trait and its method count. Split the trait so the answered method is alone, or implement the methods on a class | live | `error/msg/oop.rs` |
 | `E0772` | `===` where the two operands are not the same type. `===` is equality with nothing converted to bring the sides together, so `i32 === i64` and `i32 === f64` are refused rather than answered at the wider of the two the way `==` answers them. A literal is not a conversion — `255` has no type of its own and takes its counterpart's width — so `n === 0` on an `i64` is the same pair. The hint offers `==`, which performs the widening, or a cast that makes both sides one type | live | `error/msg/arith.rs` |
+| `E0773` | An inline `T[N]` place initialised by a fill that is not a constant. The place holds its `N` elements itself, so the initialiser becomes `N` copies of the fill, and a fill that reads or calls would run that many times. | live | `error/msg/types.rs` |
+| `E0774` | `new C(…)` (or `super(…)`) against a class that declares several constructors, where more than one accepts the arguments — resolved by arity then by argument type, an argument the compiler would widen reaches every candidate that accepts the wider type (`new C(n)` with `n : i32` against `(i32)` and `(i64)`). Refused rather than picked by declaration order. The message names the candidates. Both the `new` and the `super` resolution raise it | live | `error/msg/oop.rs` |
+| `E0775` | A `print` / `println` argument whose type has no rendering — see [E0775](codes/types-and-members.md#e0775--print-of-a-type-with-no-rendering) | live | `error/msg/access.rs` |
+| `E0776` | A struct pattern with fields against a value-type `struct` scrutinee — see [E0776](codes/types-and-members.md#e0776--struct-pattern-on-a-value) | live | `error/msg/flow.rs` |
+| `E0777` | A derived constructor that may complete without reaching `super(...)` where the base set has no zero-argument entry — see [E0777](codes/types-and-members.md) | live | `error/msg/flow.rs` |
+| `E0778` | A second top-level `extern "C" fn` binding one uncatalogued C symbol — see [E0778](codes/types-and-members.md#e0778--one-c-symbol-one-binding) | live | `error/msg/layout.rs` |
 
 ## Numbers that are not slots
 
@@ -194,6 +201,8 @@ protocol holds them.
 | `E0526` | the dynamic-array alias case, handled conservatively instead |
 | `E0607` | left open inside the generics / traits range |
 | `E0702`, `E0704`, `E0706` | described in the unimplemented-features range; no variant backs them |
+| `E0703` | reserved beside E0702, not yet assigned; the enum documents it at the top of `error/code.rs` |
+| `E0768` | reserved: the enum keeps the slot beside E0767 so the codes after it do not shift |
 
 The distinction matters when allocating: a number in this list is free, and a
 number in the table above is not.
@@ -227,3 +236,12 @@ number in the table above is not.
 - [`README.md`](README.md) — the 5 non-negotiable rules for writing a diagnostic
 - `crates/2-sema/axle_sema/src/error/code.rs` — the authoritative enum
 - `crates/3-codegen/axle_codegen/src/error/msg/` — codegen message templates
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| The table is hand-maintained | No generator writes it. The enum and the wire table are checked by the compiler; the rows are checked by review. | A generator over `ErrorCode` and the factory files, run by `axle_doccheck`. |
+| E0704 and E0706 | Not slots: no variant, no factory. | Claim the number by adding the variant, a factory and a sample. |
+| E0292 cap | Read from the compiling machine, not from `--target`. | A per-target lane cap read from the port. |
+| E0610 sample | No `compile_fail` fixture: the shape needs a stdlib module that declares the conformance. | The unit pair in `hir_checks::trait_handle_dispatch` is the guard. |

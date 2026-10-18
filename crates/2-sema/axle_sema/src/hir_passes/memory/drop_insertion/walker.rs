@@ -24,9 +24,9 @@ use std::mem;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{self, HirStmtRewrite};
 use axle_hir::{
-    CleanupSetId, FunctionId, HirBlock, HirFunction, HirLocal, HirNodeId, HirStmt, HirType,
-    HirTypeDef, LocalId, NodeBuilder, NodeIdAllocator, ParamId, PointerNullability, TypeId,
-    UnwindCleanups,
+    CleanupSetId, FunctionId, HirBlock, HirFunction, HirLocal, HirNodeId, HirStmt, HirStmtKind,
+    HirType, HirTypeDef, LocalId, NodeBuilder, NodeIdAllocator, ParamId, PointerNullability,
+    TypeId, UnwindCleanups,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
@@ -172,6 +172,16 @@ pub(super) struct Walker<'a> {
     /// never a double-free). The resolved id is copied onto the emitted
     /// statement so codegen needs no second lookup.
     pub(super) handle_teardowns: &'a HashMap<TypeId, FunctionId>,
+    /// The scalar `Future<T>` locals a launch minted that **every** exit of the
+    /// function leaves unread. A `let` of one registers a scope-exit
+    /// `CancelFutureHandle`, so the task nothing joins releases the result it
+    /// settles. A handle read on any path — awaited, stored, returned, passed —
+    /// is absent, because the cancel is emitted once at an exit every reaching
+    /// path shares and would otherwise release a row that path's owner still
+    /// holds; such a handle leaks if another path abandons it, the direction
+    /// that leaks rather than the one that frees twice. Computed by
+    /// [`super::abandoned_future_handles`] before the walk rewrites the body.
+    pub(super) abandoned_futures: HashSet<LocalId>,
     /// Class `TypeId`s that own a user destructor. Read at array
     /// cleanup classification time to decide between
     /// `RefcountDec` (for `Shared<U>` elements) and
@@ -186,6 +196,9 @@ pub(super) struct Walker<'a> {
     /// not, and the destructor runs over storage this declaration never
     /// allocated — possibly of another tier entirely.
     pub(super) rebound_locals: HashSet<LocalId>,
+    /// Every local the body names anywhere but as the receiver of an index or of
+    /// `.length` — see [`super::collectors::collect_named_beyond_indexing`].
+    pub(super) named_beyond_indexing: HashSet<LocalId>,
     /// Container locals whose scope-exit destructor is **elided** (the escape
     /// passes promoted their whole owned graph off the heap). `handle_decl`
     /// files no `StackDtor` release for these.
@@ -315,6 +328,7 @@ impl HirStmtRewrite for Walker<'_> {
     /// would be unreachable IR).
     fn rewrite_block(&mut self, block: &mut HirBlock) {
         self.settle_accumulator_tail(block);
+        self.settle_shared_tail(block);
         self.scopes.push(CleanupScope {
             serial: self.next_scope_serial,
             entries: Vec::new(),
@@ -356,6 +370,12 @@ impl HirStmtRewrite for Walker<'_> {
     }
 
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
+        if let HirStmtKind::Expression(expr) = &stmt.kind {
+            if let Some(local) = self.superseding_shared_store(expr) {
+                self.release_superseded_shared(local, stmt, out);
+                return;
+            }
+        }
         self.handle_accumulator_stmt(stmt, out);
     }
 }

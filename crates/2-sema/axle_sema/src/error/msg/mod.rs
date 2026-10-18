@@ -14,7 +14,7 @@ mod exception;
 mod flow;
 mod globals;
 pub mod internal;
-mod layout;
+pub mod layout;
 mod memory;
 mod name;
 mod oop;

@@ -9,12 +9,16 @@
 //! Entry: a positioned builder. Exit: the instruction, or the typed refusal
 //! naming the invariant it would have broken.
 
+use super::refusal::{
+    UNALIGNED_LOAD_ALIGNMENT_REFUSED, UNALIGNED_LOAD_NOT_AN_INSTRUCTION,
+    UNALIGNED_STORE_ALIGNMENT_REFUSED,
+};
 use super::sealed::Wraps;
 use super::{
     expect_int, expect_int_type, expect_ptr, expect_ptr_type, typed, Addr, Cond, FnBuilder, Global,
     Instruction, Int, IrError, IrResult, Pointer, Repr, StructRepr, TypedAs, Value,
 };
-use crate::attributes::claimable_align;
+use crate::attributes::{claimable_align, ProvenAlignment};
 use crate::globals;
 
 /// A typed load was asked of an address that does not hold an integer. Named
@@ -43,19 +47,6 @@ const STRUCT_GEP_POINTEE: &str = "struct_gep: the pointee is not a struct";
 /// opaque, which declares none.
 const STRUCT_GEP_INDEX: &str = "struct_gep: the struct declares no field at that index";
 
-/// The two ways [`FnBuilder::load_unaligned`] cannot state its own alignment.
-/// A constant-folded load has no instruction to annotate, and a refused
-/// `set_alignment` means the value is not a load at all — either way the
-/// emitted load would silently keep the natural alignment it does not have,
-/// which is the failure this returns rather than ignores.
-const LOAD_NOT_AN_INSTRUCTION: &str =
-    "load_unaligned: the load folded to a value, not an instruction";
-/// See [`LOAD_NOT_AN_INSTRUCTION`].
-const LOAD_ALIGNMENT_REFUSED: &str = "load_unaligned: the emitted instruction refused an alignment";
-/// [`FnBuilder::store_unaligned`]'s mirror of [`LOAD_ALIGNMENT_REFUSED`]. A
-/// store is always an instruction, so there is no folded case to name.
-const STORE_ALIGNMENT_REFUSED: &str =
-    "store_unaligned: the emitted instruction refused an alignment";
 /// A load or store refused the alignment [`claimable_align`] narrowed it to —
 /// a power of two no larger than the one LLVM had just given it, so a refusal
 /// means the instruction is not the load or store it was emitted as.
@@ -116,7 +107,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             self.emit(|b| b.build_store(ptr.llvm(), value.into().llvm()))?;
         inst.llvm()
             .set_alignment(1)
-            .map_err(|_| IrError::shape(STORE_ALIGNMENT_REFUSED))?;
+            .map_err(|_| IrError::shape(UNALIGNED_STORE_ALIGNMENT_REFUSED))?;
         Ok(inst)
     }
 
@@ -295,10 +286,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             self.emit(|b| b.build_load(pointee_ty.into().llvm(), ptr.llvm(), name))?;
         let inst = loaded
             .instruction()
-            .ok_or_else(|| IrError::shape(LOAD_NOT_AN_INSTRUCTION))?;
+            .ok_or_else(|| IrError::shape(UNALIGNED_LOAD_NOT_AN_INSTRUCTION))?;
         inst.llvm()
             .set_alignment(1)
-            .map_err(|_| IrError::shape(LOAD_ALIGNMENT_REFUSED))?;
+            .map_err(|_| IrError::shape(UNALIGNED_LOAD_ALIGNMENT_REFUSED))?;
         typed::at::<T>(loaded)
     }
 
@@ -339,8 +330,16 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(Addr::assume(addr, field))
     }
 
-    /// `memset(dest, val, size)` with `dest` aligned to `align` bytes, capped
-    /// at [`claimable_align`].
+    /// `memset(dest, val, size)` with `dest` aligned to `align` bytes.
+    ///
+    /// `align` is claimed through [`ProvenAlignment`]: a value that is not a
+    /// non-zero power of two is refused here rather than reaching LLVM's
+    /// `Align`, which has no encoding for it, and the claim is capped at what an
+    /// allocator on these targets returns.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `align` is not a
+    /// non-zero power of two inside LLVM's range.
     pub fn memset(
         &self,
         dest: Pointer<'ctx>,
@@ -348,12 +347,16 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         val: Int<'ctx>,
         size: Int<'ctx>,
     ) -> IrResult<Pointer<'ctx>> {
-        let align = claimable_align(align);
+        let align = ProvenAlignment::claim(align)?.bytes();
         self.emit(|b| b.build_memset(dest.llvm(), align, val.llvm(), size.llvm()))
     }
 
     /// `memcpy(dest, src, size)` with the given source/destination byte
-    /// alignments, each capped at [`claimable_align`].
+    /// alignments, each claimed and validated like [`Self::memset`]'s.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when either alignment is
+    /// not a non-zero power of two inside LLVM's range.
     pub fn memcpy(
         &self,
         dest: Pointer<'ctx>,
@@ -362,14 +365,19 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         src_align: u32,
         size: Int<'ctx>,
     ) -> IrResult<Pointer<'ctx>> {
-        let (dest_align, src_align) = (claimable_align(dest_align), claimable_align(src_align));
+        let dest_align = ProvenAlignment::claim(dest_align)?.bytes();
+        let src_align = ProvenAlignment::claim(src_align)?.bytes();
         self.emit(|b| b.build_memcpy(dest.llvm(), dest_align, src.llvm(), src_align, size.llvm()))
     }
 
     /// `memmove(dest, src, size)` with the given source/destination byte
-    /// alignments, each capped at [`claimable_align`]. Unlike
+    /// alignments, each claimed and validated like [`Self::memset`]'s. Unlike
     /// [`Self::memcpy`], `dest` and `src` may overlap — `@llvm.memmove` has no
     /// no-overlap precondition.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when either alignment is
+    /// not a non-zero power of two inside LLVM's range.
     pub fn memmove(
         &self,
         dest: Pointer<'ctx>,
@@ -378,7 +386,8 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         src_align: u32,
         size: Int<'ctx>,
     ) -> IrResult<Pointer<'ctx>> {
-        let (dest_align, src_align) = (claimable_align(dest_align), claimable_align(src_align));
+        let dest_align = ProvenAlignment::claim(dest_align)?.bytes();
+        let src_align = ProvenAlignment::claim(src_align)?.bytes();
         self.emit(|b| b.build_memmove(dest.llvm(), dest_align, src.llvm(), src_align, size.llvm()))
     }
 

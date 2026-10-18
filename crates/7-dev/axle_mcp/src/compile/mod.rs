@@ -242,7 +242,6 @@ pub fn compile_once_profiled(
     };
 
     let mut opts = AnalyzeOptions::with_stdlib(meta);
-    opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
     opts.disabled_transforms = without;
     opts.profiler = profiler;
     match axle_sema::analyze_with_opts(&program, opts) {
@@ -261,14 +260,17 @@ pub fn compile_once_profiled(
     }
 }
 
-/// A codegen `Compiler` carrying the same stdlib + runtime bitcode the
-/// `axle` CLI links, so a binary this server produces matches the CLI's.
+/// A codegen `Compiler` carrying the same stdlib + runtime bitcode and the same
+/// inlinable runtime leaves the `axle` CLI links for a build with no target
+/// flags, so IR and binaries this server produces match the CLI's.
 pub fn make_compiler(name: &str, opt: OptLevel) -> Compiler {
     Compiler::new(name)
         .with_opt_level(opt)
         .with_internal_linkage_default(true)
         .with_extra_bitcode(axle_stdlib::STDLIB_BITCODE)
         .with_extra_bitcode(axle_runtime::RUNTIME_BITCODE)
+        .with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)
+        .with_linkonce_ir_leaves(axle_runtime::RUNTIME_LINKONCE_IR)
 }
 
 /// Render a codegen failure as a `DOMAIN` envelope with capped, structured

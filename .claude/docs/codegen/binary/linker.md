@@ -1,5 +1,11 @@
 # Linker — LLD in process, `ld.lld` through `cc`
 
+**What.** The step that turns the object files into an executable: the Windows image is linked in this process, the Unix one by a C compiler driver that runs `ld.lld`.
+
+**Why.** The two platforms have different entry points, system libraries and startup code, and the linker must match the runtime's expectations on each. A Windows user should not need a separate `lld-link.exe` installed.
+
+**How.** `linker/argv.rs` builds the complete argument list for both platforms, and each platform's path runs that list.
+
 `crates/3-codegen/axle_codegen/src/binary/linker.rs` — turns the object files
 into an executable. The linker is selected by **target** (not host), so
 cross-compiling to Windows links a PE image even from a Linux runner.
@@ -7,7 +13,7 @@ cross-compiling to Windows links a PE image even from a Linux runner.
 The two platforms reach LLD differently, and the asymmetry is the point.
 
 A **Windows** image is linked **in this process**, through
-`axle_codegen_kernel::machine`'s `lld_link`: LLD is a library as well as an executable, and the
+`axle_codegen_kernel::lld::link` (`axle_codegen_kernel/src/lld.rs`): LLD is a library as well as an executable, and the
 argv this stage builds is already the complete `lld-link` command line, so a
 subprocess would add nothing. Linking it in is what lets a user compile with no
 `lld-link.exe` on their `PATH` — the linker ships inside the compiler and cannot
@@ -25,7 +31,7 @@ invariants be asserted by a test that reads a vector rather than a process.
 
 | | Windows | Unix |
 |---|---|---|
-| Linker reached | `axle_codegen_kernel::machine::lld_link` (`lld-link` argv), in-process | `cc`/`gcc`/`clang` driver, `-fuse-ld=lld` (`ld.lld`), subprocess |
+| Linker reached | `axle_codegen_kernel::lld::link` (`lld-link` argv), in-process | `cc`/`gcc`/`clang` driver, `-fuse-ld=lld` (`ld.lld`), subprocess |
 | Entry point | CRT's `mainCRTStartup` (no `/ENTRY`) | `_start` from `crt1.o` (`-e main` would skip CRT init) |
 | Dead-code drop | `/OPT:REF,ICF` | `-Wl,--gc-sections` (+ `-Wl,--icf=safe -Wl,-O2` on ELF; `-Wl,-dead_strip` on macOS) |
 | Debug info | `/DEBUG` (sidecar `.pdb`), gated on `AXLE_DEBUG_INFO` | `-Wl,--strip-debug` instead of `-Wl,--strip-all`, same gate |
@@ -35,7 +41,7 @@ invariants be asserted by a test that reads a vector rather than a process.
 | Subprocess timeout | none — an in-process call cannot be interrupted from its own thread | none — `cmd.output()` blocks until the driver exits |
 
 Both share `LinkInputs { objects, output, axle_stdlib, axle_runtime,
-axle_reactor, axle_tls }` and the same archive tail order (§"Inputs" below).
+axle_reactor, axle_tls }` and the same archive tail order (see the Inputs section below).
 
 ## Inputs
 
@@ -49,19 +55,18 @@ the stdlib allocates against. `objects` is a slice: one user object normally, an
 one per codegen unit when the program was split
 ([`codegen-units.md`](codegen-units.md)). The staticlib paths come from
 [`lib-lookup.md`](lib-lookup.md). User libraries arrive as `LinkConfig
-{ libs, paths }`, populated from `Compiler::with_link_lib` /
-`with_lib_path` (which the CLI fills from `--link-lib` / `--lib-path`
-and the project manifest's `[link]` table); empty by default.
+{ libs, paths }`, populated from `Compiler::with_link_lib` / `with_lib_path`
+(which the CLI fills from `--link-lib` / `--lib-path` and the project
+manifest's `[link]` table); empty by default.
 
 ## Windows (`lld-link.exe`, MSVC `link.exe` shape)
 
 Command anatomy, in order:
 
-1. `<obj…> <libaxle_stdlib.lib> <libaxle_runtime.lib>` — every user object, in
-   unit order, ahead of the archives
-2. `/out:<exe>` `/SUBSYSTEM:console` `/OPT:REF,ICF`
-   (drop dead sections + fold identical COFF sections — the lld-link
-   analogue of Unix `--gc-sections` + `--icf`). **No `/ENTRY`**, so the
+1. `<obj…> <axle_stdlib.lib> <axle_runtime.lib> <axle_reactor.lib> <axle_tls.lib>` —
+   every user object, in unit order, ahead of the four archives. Windows
+   archive names carry no `lib` prefix (see [`lib-lookup.md`](lib-lookup.md)).
+2. `/out:<exe>` `/SUBSYSTEM:console`. **No `/ENTRY`**, so the
    program is entered through the CRT's own `mainCRTStartup`, which
    initialises the C runtime, calls `main`, and turns its return into the
    exit code. `/ENTRY:main` makes the Axle `main` the program's entry and
@@ -69,14 +74,7 @@ Command anatomy, in order:
    `atexit` hook and buffered `stdout` is flushed on the same path, neither
    of which runs. Axle's `main` takes no arguments and the startup passes
    three — the C convention leaves them to the caller, so they are ignored.
-3. `/DEBUG` — only when the `AXLE_DEBUG_INFO` env var is set (sidecar
-   `.pdb` from the COFF public-symbol table; consumed by `axle
-   profile` / blondie)
-4. Ten system `/DEFAULTLIB:` entries pulled in by Rust std +
-   transitive deps: `kernel32`, `ntdll`, `user32`, `ws2_32`,
-   `advapi32`, `userenv`, `ucrt`, `msvcrt`, `vcruntime`, `bcrypt`
-   (the last for `BCryptGenRandom`, pulled in by `getrandom`)
-5. `/NODEFAULTLIB:` for `libcmt`, `libucrt` and `libvcruntime` — the static
+3. `/NODEFAULTLIB:` for `libcmt`, `libucrt` and `libvcruntime` — the static
    CRT, **refused** rather than merely not asked for. The Axle archives are
    compiled `+crt-static` (`.cargo/config.toml` forces it so the compiler's
    heap matches the `/MT` LLVM libraries it links), so each of their objects
@@ -85,13 +83,23 @@ Command anatomy, in order:
    the other is a corruption no diagnostic reports. Refusing them by name
    makes the choice above binding and fails the *link* when the two
    disagree.
-6. User `/LIBPATH:<dir>` + `/DEFAULTLIB:<lib>.lib` (a name already
+4. `/OPT:REF,ICF` (drop dead sections + fold identical COFF sections — the
+   lld-link analogue of Unix `--gc-sections` + `--icf`).
+5. `/DEBUG` — only when the `AXLE_DEBUG_INFO` env var is set (sidecar
+   `.pdb` from the COFF public-symbol table; consumed by `axle
+   profile` / blondie)
+6. Ten system `/DEFAULTLIB:` entries pulled in by Rust std +
+   transitive deps: `kernel32`, `ntdll`, `user32`, `ws2_32`,
+   `advapi32`, `userenv`, `ucrt`, `msvcrt`, `vcruntime`, `bcrypt`
+   (the last for `BCryptGenRandom`, pulled in by `getrandom`). The
+   `ucrt`, `msvcrt` and `vcruntime` entries are the dynamic CRT import
+   libraries; item 3 refuses their static counterparts by name.
+7. User `/LIBPATH:<dir>` + `/DEFAULTLIB:<lib>.lib` (a name already
    ending in `.lib` passes verbatim)
 
-On a Linux host, `lld-link.exe` is usually absent (distro `lld`
-packages ship the ELF flavour only); the error message points at
-installing clang's bundle or wrapping with
-`clang -target x86_64-pc-windows-msvc -fuse-ld=lld-link`.
+The Windows image needs no `lld-link.exe` on any host: the link runs
+in-process through `axle_codegen_kernel::lld`, so no separate linker binary
+is looked up on `PATH`.
 
 ## Unix (cc driver → `ld.lld`)
 
@@ -105,9 +113,8 @@ segfault. Command anatomy, in order:
 2. `-fuse-ld=lld` (short name — gcc rejects absolute paths there)
 3. macOS (ld64 rejects GNU spellings) gets `-Wl,-dead_strip -Wl,-S`.
    Other Unix (ELF) gets, in order and **before** any `-l` entry:
-   - `-no-pie` — **only** for a final executable built under
-     `Reloc::Static` (see *Relocation / PIE policy* below); omitted
-     for a PIC/PIE build
+   - `-no-pie` — **only** for a final executable built under `Reloc::Static`
+     (see *Relocation / PIE policy* below); omitted for a PIC/PIE build
    - `-Wl,--build-id=none` — drop the `.note.gnu.build-id` section (whose
      image hash varies run-to-run) for byte-reproducible output, the
      linker-stage complement of the generic target CPU
@@ -124,7 +131,8 @@ segfault. Command anatomy, in order:
    RELR relative relocations (`-z pack-relative-relocs`) are
    deliberately not emitted — they need a glibc ≥ 2.36 loader on the
    target, below Axle's supported floor.
-4. `<obj> <libaxle_stdlib.a> <libaxle_runtime.a>` then `-o <exe>`
+4. `<obj…> <libaxle_stdlib.a> <libaxle_runtime.a> <libaxle_reactor.a> <libaxle_tls.a>`
+   then `-o <exe>`
 5. `-lpthread -ldl -lm -lrt -lutil` — referenced directly by Rust std,
    kept explicit
 6. User `-L<dir>` + `-l<lib>`
@@ -161,7 +169,7 @@ the ELF branch when it is `Reloc::Static`. The decision chain:
   which wins over the final-exe intent, so a hardened-distro user gets a
   PIE binary back (ASLR re-enabled) and no `-no-pie`.
 
-`axle_codegen_kernel::machine::pin_reloc_flags` (called from
+`axle_codegen_kernel::target::pin_reloc_flags` (called from
 `prepare_user_module`) stamps the `PIC Level` / `PIE Level` module flags
 **only** under `Reloc::Pic`, so a static build carries neither —
 coherent with the absolute relocations and the `-no-pie` link.
@@ -189,8 +197,7 @@ missing DLL is fine — static and system libs have none.
 
 The Unix path spawns, and has no subprocess timeout (`cmd.output()` blocks until
 the driver exits). lld hangs are vanishingly rare; adding a watchdog needs a
-`wait-timeout` dep or a thread+pipe pattern. Tracked as §6.6 in
-[`roadmap/refactor.md`](../../../roadmap/refactor.md).
+`wait-timeout` dep or a thread+pipe pattern. See Limits / Uncabled.
 
 The Windows path has no timeout to give: an in-process call cannot be
 interrupted from the thread that made it.
@@ -210,3 +217,10 @@ linked from corrupt state is not, and nothing about it looks wrong.
 - [`object-emit.md`](object-emit.md) — produces the object file we link
 - [`lib-lookup.md`](lib-lookup.md) — Axle lib resolution
 - [`target-spec.md`](target-spec.md) — TargetSpec dictates which linker
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| A timeout on the Unix link subprocess | not built; `cmd.output()` blocks until the driver exits | a `wait-timeout` dependency or a thread-and-pipe wait in `binary/linker/` around the driver spawn |
+| A timeout on the in-process Windows link | not possible: an in-process call cannot be interrupted from its own thread | none without moving the link out of process |

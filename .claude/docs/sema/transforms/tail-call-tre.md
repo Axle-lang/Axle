@@ -1,9 +1,25 @@
 # `self_tail_call` — tail-recursion elimination (TRE)
 
-`hir_passes/loops/self_tail_call/` (`mod.rs` driver + `rewrite.rs` body rewriter).
-Rewrites a function's **direct self-recursive tail calls** into a
-`while(true)` loop with a simultaneous parameter update, turning
-O(depth) stack frames into O(1).
+**Tail-recursion elimination** turns a function that calls itself in tail position
+into a loop. A call is in tail position when its result is returned unchanged,
+so nothing remains to do in the caller once it returns. The recursion then needs
+one stack frame per call, and the loop needs one frame in total.
+
+Module: `crates/2-sema/axle_sema/src/hir_passes/loops/self_tail_call/` (`mod.rs`
+driver, `transform.rs` per-function decision, `eligibility.rs` gates,
+`rewrite.rs` body rewriter, `journal.rs` refusal records). The row runs in the
+post-check schedule and is `PassTier::Lower`: the program would exhaust the stack
+without it, so it also runs at `-O0`.
+
+```text
+  recursive form                          after TRE
+  fact(5, 1)                              one frame, reused:
+    fact(4, 5)                              n, acc  <- overwritten each turn
+      fact(3, 20)
+        fact(2, 60)
+          fact(1, 120) -> 120
+  O(depth) frames                         O(1) frame
+```
 
 ## The transformation
 
@@ -47,91 +63,103 @@ The two-phase (temps-then-commit) update is the soundness crux:
 interdependent arguments like `fact(n-1, acc*n)` must read the *old*
 shadows before either is overwritten.
 
+Before detection, a body whose value is a final expression rather than an
+explicit `return` has that expression moved into a trailing `return`. Otherwise
+the rewrite, which works on `return` statements, would not see the self-call.
+
 ## Eligibility (all required)
 
 - Function kind is `Free` or `StaticMethod` (no implicit `self`).
-- The body has no tail-expression result (`block.result == None`).
-- **Every parameter is shadowable** (`is_tre_shadowable`) — reassigning
-  its shadow each iteration must be a plain value copy. By-value scalars
-  qualify; so does every **non-owning** parameter
-  (`!OwnershipKind::retains_argument()`), since the callee never had to
-  release the referent. The gate reads the ownership, not the type: a
-  class-typed parameter is spelled `HeapOwned(User(..))` whether it is
-  borrowed or owned. An `own` parameter is refused — overwriting its
-  shadow would leak.
+- The body has no tail-expression result after that normalisation.
+- **Every parameter is shadowable** (`is_tre_shadowable`). Reassigning its
+  shadow each iteration must be a plain value copy. A by-value scalar always
+  qualifies. So does a non-owning parameter (`!OwnershipKind::retains_argument()`),
+  because the callee never had to release the referent. The gate reads the
+  ownership, not the type: a class-typed parameter is spelled `HeapOwned(User(..))`
+  whether it is borrowed or owned. An `own` parameter that is not a scalar is
+  refused, because overwriting its shadow would leak.
 - The body terminates on every path, so `while(true)` can only leave via
   `return`.
 - At least one *rewritable* tail self-return exists.
 
 ## Rewritability scope
 
-A tail self-return is rewritable only at the function **top level** or
-inside `if` branches — never inside an inner loop (a `continue` would
-target the wrong loop) or inside `try` / `synchronized` / `defer`
-(turning `return` into `continue` would skip finalisation). Self-calls
-that don't qualify are left as ordinary recursive calls — correct, just
-not loop-optimised.
+A tail self-return is rewritable only at the function **top level** or inside
+`if` branches. The rewrite does not descend into a loop, because a `continue`
+there would target the wrong loop. It does not descend into `try`,
+`synchronized` or `defer` either, because turning `return` into `continue` would
+skip the finalisation those constructs run. A self-call that does not qualify is
+left as an ordinary recursive call, which is correct, just not loop-optimised.
 
 ## Owned body locals
 
-Eligibility constrains only the **parameters**; the body may still declare
-owned heap locals (`let b = new Thing()`, a `malloc<T>` array). Their
-lifetimes stay correct because `drop_insertion` — a blocking-check
-transform that runs *before* this pass — has already stamped the explicit
-scope-exit drop (`DropOwnedObject` / `StackDtor` / `DropArray`) ahead of
-the tail `return`. The rewrite re-emits those drops verbatim (they fall
-through the enumerated pass-through arm) and only turns the `Return` into
-the continue-sequence, so each drop still runs before the `continue` and
-the next iteration re-initialises the local — no leak, no double-free.
-Locked by `compile_pass/optimize/tre_owned_body_local.axle`.
+Eligibility constrains only the **parameters**. The body may still declare
+owned heap locals (`let b = new Thing()`, a `malloc<T>` array). Their lifetimes
+stay correct because `drop_insertion`, a blocking-check transform that runs
+before this pass, has already placed the explicit scope-exit drop
+(`DropOwnedObject`, `StackDtor` or `DropArray`) ahead of the tail `return`. The
+rewrite re-emits those drops unchanged and changes only the `Return` into the
+continue sequence. Each drop therefore runs before the `continue`, and the next
+iteration re-initialises the local. The sample
+`tests/samples/compile_pass/optimize/tre_owned_body_local.axle` covers this.
 
 ## Non-terminating input
 
 A recursion with no base case (`fn loop(n) { return loop(n+1); }`) still
-satisfies `block_terminates` (every leaf is a `return`) and is eligible.
-Both the original and the rewrite are non-terminating, so the "does it
-stop" semantics is preserved — but the *manifestation* changes: the
-original overflows the stack (`SIGSEGV` / abort, an observable abnormal
-exit), while the `while(true)` rewrite no leaf can leave spins forever (a
-hang). This is the intended effect of TRE (the whole point is to stop
-overflowing the stack); a reader seeing a hang on an already-broken
-program should not mistake it for a regression this pass introduced.
+satisfies `block_terminates`, since every leaf is a `return`. It is therefore
+eligible. The original and the rewrite are both non-terminating, so the "does it
+stop" answer is the same.
+
+> **Unverified:** the manifestation changes. The original is expected to exhaust
+> the stack and abort, and the rewrite to spin without end. No test in the tree
+> pins either behaviour.
+
+A reader who sees a hang from an already non-terminating program should not take
+it for a regression from this pass.
 
 ## Not wired
 
-- Mutual recursion (only direct self-calls are detected).
-- Non-tail self-calls (e.g. `return f() + 0;` — the call isn't terminal).
-- Functions with an `own` parameter (overwriting its shadow would leak,
-  so the whole function is ineligible — see the `is_tre_shadowable`
-  gate above; a *non-owning* class parameter does qualify).
+The cases this pass does not handle are listed in the Limits / Uncabled section
+at the end of this page.
 
 ## Pipeline placement
 
-Runs in `run_post_check` **after `inline_trivial`** (so it sees the
-post-inline shape) and **before `slot_class`** (so the annotator keeps
-the reassigned shadow locals as `Alloca`). Disabled on the LSP path
-(`for_lsp()`): the rewrite replaces parameter reads with shadow locals,
-which the span index would lose.
+Runs in `run_post_check` **after `inline_trivial`**, so it sees the post-inline
+shape. It runs **before `slot_class`**, so the annotator keeps the reassigned
+shadow locals as `Alloca`. It requires nothing else in the table. Its position
+is stated by the authored order, and a test pins that order.
+
+The pass is disabled on the LSP path (`for_lsp()`). The rewrite replaces
+parameter reads with shadow locals, which the span index would lose.
 
 ## Synthetic provenance
 
-Every node the rewrite fabricates — the shadow-parameter seeds, the
-`while(true)` condition, the `continue`, and the shadow commits — carries a
-`Span::Inherited` stamped `SyntheticReason::TailCallElim`, so a downstream
-diagnostic or the LSP span index can attribute a TRE-synthesised node to
-this pass. The reason is its own variant, distinct from `StrengthReduce` /
-`MonotonicBreak` / `AsyncLowering`, so the provenance is never conflated
-across transforms.
+Every node the rewrite fabricates (the shadow-parameter seeds, the
+`while(true)` condition, the `continue`, and the shadow commits) carries a
+`Span::Inherited` stamped `SyntheticReason::TailCallElim`. A downstream
+diagnostic or the LSP span index can therefore attribute a synthesised node to
+this pass. The reason is its own variant, distinct from `StrengthReduce`,
+`MonotonicBreak` and `AsyncLowering`, so provenance is never conflated across
+transforms.
 
 ## Relation to the `tail_call` analysis
 
-Distinct from `hir_analyses::tail_call` (see
-[`../analyses/tail-call-inline.md`](../analyses/tail-call-inline.md)),
-which only *detects* tail position to stamp the LLVM `tail` qualifier on
-a call that stays a call. TRE *removes* the recursion entirely when the
-function qualifies.
+This pass is distinct from `hir_analyses::tail_call` (see
+[`../analyses/tail-call-inline.md`](../analyses/tail-call-inline.md)). That
+analysis only *detects* tail position, in order to stamp the LLVM `tail`
+qualifier on a call that stays a call. TRE *removes* the recursion entirely when
+the function qualifies.
 
 ## See also
 
-- [`overview.md`](overview.md) — full transforms pipeline
-- [`../pipeline/config.md`](../pipeline/config.md) — why the LSP disables it
+- [`overview.md`](overview.md): the full transforms pipeline
+- [`../pipeline/config.md`](../pipeline/config.md): why the LSP disables it
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Mutual recursion | Not detected: only a self-call whose target is the function itself is matched | `calls_itself` and `is_tail_self` in `hir_passes/loops/self_tail_call/` |
+| Non-tail self-call (for example `return f() + 0;`) | Not rewritten: the call is not the whole of what the function returns. Refused with `RecursionNotInTailPosition` | `is_tail_self` in `hir_passes/loops/self_tail_call/rewrite.rs` |
+| `own` parameter that is not a by-value scalar | Refused by design: overwriting its shadow would leak. Refused with `ParameterOwnsItsArgument` | `is_tre_shadowable` in `hir_passes/loops/self_tail_call/eligibility.rs` |
+| Self-call inside a loop, `try`, `synchronized` or `defer` | Left as a call: the `continue` would target the wrong construct, or skip finalisation | `count_in_stmt` and `expand_stmt` in `hir_passes/loops/self_tail_call/` |

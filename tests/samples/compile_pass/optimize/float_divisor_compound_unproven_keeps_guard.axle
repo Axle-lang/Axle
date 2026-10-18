@@ -1,0 +1,11 @@
+// EXPECTED_EXIT: 0
+// The control for `float_divisor_compound_proven.axle`: the divisor is 1 at run
+// time (64 - 63) but nothing the compiler can read says it is non-zero, so the
+// compound keeps its zero-divisor guard.
+fn main() : i32 {
+    let a : f64 = "@".byteAt(0) as f64;
+    let mut y : f64 = 64.0;
+    y /= a - 63.0;
+    if (y != 64.0) { return 1; }
+    return 0;
+}

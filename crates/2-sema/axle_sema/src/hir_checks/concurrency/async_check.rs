@@ -278,6 +278,7 @@ mod tests {
                 try_block: try_body,
                 catches: vec![catch],
                 finally_block: None,
+                rethrow: Default::default(),
             }),
             sp(),
         )];
@@ -310,6 +311,7 @@ mod tests {
                     result: None,
                     span: sp(),
                 }),
+                rethrow: Default::default(),
             }),
             sp(),
         )];
@@ -412,6 +414,7 @@ mod tests {
                 strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
                 finalizer: None,
+                ctor_fid: None,
             }),
         );
         // Keep a real suspension so E0726 (no-await) does not also fire.

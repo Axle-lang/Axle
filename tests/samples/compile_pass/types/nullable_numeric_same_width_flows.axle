@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// A numeric payload flows into its own `T | null` slot at the same width, in
+// binding, argument and return positions.
+fn take(v : i64 | null) : i64 { return v ?? -1; }
+fn give(n : i64) : i64 | null { return n; }
+fn main() : i32 {
+    let n : i64 = 41;
+    let a : i64 | null = n;
+    if ((a ?? 0) != 41) { return 1; }
+    if (take(n) != 41) { return 2; }
+    if ((give(7) ?? 0) != 7) { return 3; }
+    let none : i64 | null = null;
+    if (take(none) != -1) { return 4; }
+    return 0;
+}

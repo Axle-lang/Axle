@@ -10,6 +10,7 @@
 //! and the first lane load in the emitted IR is.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
 use super::support::{emit_ir_raw, workspace_root};
 
@@ -41,9 +42,11 @@ fn assert_traps_before_the_first_lane(sample: &str, function: &str) {
     let first_lane = body.find("load <").unwrap_or_else(|| {
         panic!("`{function}` must be vectorised — without a vector load this guard asks nothing")
     });
-    let first_trap = body.find("@axle_panic_oob").unwrap_or_else(|| {
-        panic!("`{function}` indexes a parameter, so it must carry a bounds trap")
-    });
+    let first_trap = body
+        .find(&format!("@{}", symbol::PANIC_OOB))
+        .unwrap_or_else(|| {
+            panic!("`{function}` indexes a parameter, so it must carry a bounds trap")
+        });
     assert!(
         first_trap < first_lane,
         "the vector lanes read a buffer before any bounds trap — a guarded access \

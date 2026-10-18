@@ -16,7 +16,7 @@
 //! is sound-by-omission.
 //!
 //! # This output is consumed to elide checks
-//! [`crate::hir_analyses::relational::consume`] seeds a method's dataflow with these edges and stamps a
+//! [`super::consume`] seeds a method's dataflow with these edges and stamps a
 //! container's field-rooted access (`keys[h & self.mask]`) check-free. A wrong
 //! invariant is therefore a **silent out-of-bounds read** — so every path a
 //! candidate can be broken on (a field-rebinding method the fixpoint cannot
@@ -29,16 +29,19 @@ use axle_hir::{HirFunction, HirFunctionKind, HirProgram, HirTypeDef, TypeId};
 
 use axle_sema_kernel::dataflow::refine_greatest_fixpoint_batch;
 
+use super::external_write::FieldWrites;
+use super::field_mutation::{address_escaped_fields, rebound_fields};
+use super::invariant_solve::{edge_at_exits, exit_state, field_edges, solve_body, ExitVerdict};
+use super::literal_writes::literal_stores;
+use super::static_lengths::static_length_edges;
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
-use crate::hir_analyses::relational::external_write::FieldWrites;
-use crate::hir_analyses::relational::field_mutation::{address_escaped_fields, rebound_fields};
-use crate::hir_analyses::relational::grow::{GrowHelper, MethodTable};
-use crate::hir_analyses::relational::grow_precondition::precondition_edges;
-use crate::hir_analyses::relational::invariant_solve::{
-    edge_at_exits, exit_state, field_edges, solve_body, ExitVerdict,
+use crate::hir_analyses::relational::container::grow::GrowHelper;
+use crate::hir_analyses::relational::container::grow_precondition::{
+    precondition_edges, GrowScope,
 };
-use crate::hir_analyses::relational::positivity::{positivity_invariants, ClassScope};
-use crate::hir_analyses::relational::terms::Term;
+use crate::hir_analyses::relational::container::positivity::{positivity_invariants, ClassScope};
+use crate::hir_analyses::relational::domain::terms::Term;
+use crate::hir_analyses::relational::methods::MethodTable;
 use crate::hir_analyses::relational::trace;
 
 /// A class-invariant edge over field terms: `hi - lo <= c`, holding at every
@@ -58,8 +61,8 @@ pub(crate) type InvEdge = (Term, Term, i128);
 /// or nothing at all because the body cannot name the terms.
 ///
 /// The vocabulary is the decision journal's (`Outcome::Declined(Blocker)` with
-/// its `what_would_unblock`): when that lands here, the sink changes and the
-/// vocabulary does not.
+/// its `what_would_unblock`), so routing refusals into the journal changes the
+/// sink and not the vocabulary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Refusal {
     /// The solver could not model the body, so every edge naming a field it
@@ -202,6 +205,9 @@ pub(crate) fn class_invariants(
             verified.retain(|&e| !edge_names_field(e, &escaped));
             trace::invariant_stage(class.0, "address escape", before, verified.len());
         }
+        // A static array's length is its type's, so no store can withdraw it: added
+        // after the gates that drop an edge naming a written field.
+        verified.extend(static_length_edges(program, class));
         if verified.is_empty() {
             continue;
         }
@@ -215,13 +221,7 @@ pub(crate) fn class_invariants(
         // `__`-private (the rung confines its callers to the class, so the
         // enumerated call sites are the complete set) and *every* one of them
         // must discharge the precondition, or nothing is recorded.
-        let positivity_fields: HashSet<u32> = verified
-            .iter()
-            .filter_map(|&(hi, lo, c)| match (hi, lo) {
-                (Term::Zero, Term::Field(f)) if c <= -1 => Some(f),
-                _ => None,
-            })
-            .collect();
+        let positivity_fields = positive_fields(&verified);
         for f in &fns {
             let (false, Some(helper)) = (
                 matches!(f.kind, HirFunctionKind::Constructor { .. }),
@@ -229,29 +229,33 @@ pub(crate) fn class_invariants(
             ) else {
                 continue;
             };
-            let edges = precondition_edges(
-                f.id,
-                helper,
-                &verified,
-                &positivity_fields,
-                &fns,
+            let scope = GrowScope {
+                positivity_fields: &positivity_fields,
+                fns: &fns,
                 class,
                 table,
-            );
+            };
+            let edges = precondition_edges(f.id, helper, &verified, scope);
             if !edges.is_empty() {
                 preconditions.insert(f.id, edges);
             }
         }
         out.insert(class, verified);
     }
-    // The sharing pass: every other instantiation of a derived template.
-    let shared: Vec<(TypeId, Vec<InvEdge>)> = template_of
-        .iter()
-        .filter_map(|(&instance, t)| {
-            let source = derived_for_template.get(t)?;
-            (*source != instance).then(|| out.get(source).map(|e| (instance, e.clone())))?
-        })
-        .collect();
+    // The sharing pass: every other instantiation of a derived template shares
+    // the answer derived for the first.
+    let mut shared: Vec<(TypeId, Vec<InvEdge>)> = Vec::new();
+    for (&instance, t) in &template_of {
+        let Some(source) = derived_for_template.get(t) else {
+            continue;
+        };
+        if *source == instance {
+            continue;
+        }
+        if let Some(edges) = out.get(source) {
+            shared.push((instance, edges.clone()));
+        }
+    }
     out.extend(shared);
     (out, preconditions)
 }
@@ -290,13 +294,9 @@ fn verify(
     table: &MethodTable,
     class: TypeId,
 ) -> Vec<InvEdge> {
-    // The fields the positivity tier proved `>= 1` — a `(Zero, Field(f), _)`
-    // edge. The grow-precondition discharge needs `cap >= 0` for its scaled
-    // `self.cap * k` argument case.
-    let positivity_fields: HashSet<u32> = positivity
-        .iter()
-        .filter_map(|&(hi, lo, _)| (hi == Term::Zero).then(|| field_index(lo)).flatten())
-        .collect();
+    // The positivity tier's own edges, for the grow-precondition discharge: its
+    // scaled `self.cap * k` argument case needs `cap >= 0`.
+    let positivity_fields = positive_fields(positivity);
     // The kernel drives the descent: every candidate starts assumed, each round
     // drops the ones no longer re-proved. The **batch** form shares one dataflow
     // solve per method across all candidates, where a per-candidate one re-runs it.
@@ -305,7 +305,7 @@ fn verify(
         let inv_fields = invariant_fields(&current);
         let mut verdict = assumed_mask.to_vec();
         for f in fns {
-            let rebound = rebound_fields(&f.body, &inv_fields);
+            let rebound = rebound_fields(&f.body, &inv_fields, f.receiver_param());
             if rebound.is_empty() {
                 continue;
             }
@@ -322,15 +322,13 @@ fn verify(
             // site discharges it — complete only for a **private** helper, so fail
             // closed on `is_private()` or `list.resize(0)` would falsely prove `len <= cap`.
             if let (false, true, Some(helper)) = (is_ctor, f.is_private(), helpers.get(&f.id)) {
-                assumed.extend(precondition_edges(
-                    f.id,
-                    helper,
-                    &current,
-                    &positivity_fields,
+                let scope = GrowScope {
+                    positivity_fields: &positivity_fields,
                     fns,
                     class,
                     table,
-                ));
+                };
+                assumed.extend(precondition_edges(f.id, helper, &current, scope));
             }
             match solve_body(f, &assumed, &assumed, helpers, table) {
                 // Modellable: keep only the edges it re-proves at every exit.
@@ -351,10 +349,15 @@ fn verify(
                 // Unmodellable: it might break any relation naming a field it
                 // rebinds — drop exactly those, keep the rest (which it cannot
                 // touch). A method that rebinds only `len` cannot invalidate
-                // `keys.length == cap`.
+                // `keys.length == cap`. An edge survives when every write to
+                // the field is a literal the edge admits.
                 None => {
+                    let literals = literal_stores(&f.body, &rebound, f.receiver_param());
                     for (i, &e) in candidates.iter().enumerate() {
-                        if verdict[i] && edge_names_field(e, &rebound) {
+                        if !verdict[i] || !edge_names_field(e, &rebound) {
+                            continue;
+                        }
+                        if !literals.as_ref().is_some_and(|l| l.preserves(e)) {
                             verdict[i] = false;
                             trace::invariant_refusal(class.0, &f.name, Refusal::Unmodellable, e);
                         }
@@ -395,6 +398,24 @@ fn invariant_fields(edges: &[InvEdge]) -> HashSet<u32> {
         .collect()
 }
 
+/// The fields an edge set proves positive (`>= 1`): the `Field(f)` of a
+/// `(Zero, Field(f), c ≤ -1)` edge.
+///
+/// The bound guard is load-bearing. A `(Zero, Field(f), +c)` edge states a
+/// *ceiling*, not a floor, so admitting it would name a field the set never
+/// proved `>= 1` — and the two callers (the grow-precondition discharge in
+/// [`verify`] and in [`class_invariants`]) would then disagree on which fields
+/// are positive.
+fn positive_fields(edges: &[InvEdge]) -> HashSet<u32> {
+    edges
+        .iter()
+        .filter_map(|&(hi, lo, c)| match (hi, lo) {
+            (Term::Zero, Term::Field(f)) if c <= -1 => Some(f),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The field index a `Field` / `FieldLen` term names.
 fn field_index(t: Term) -> Option<u32> {
     match t {
@@ -412,8 +433,8 @@ fn field_index(t: Term) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hir_analyses::relational::invariant_solve::build_dbc;
-    use crate::hir_analyses::relational::terms::KeyMap;
+    use crate::hir_analyses::relational::domain::terms::KeyMap;
+    use crate::hir_analyses::relational::invariant::invariant_solve::build_dbc;
 
     #[test]
     fn test_field_edges_extracts_a_transitive_field_relation() {

@@ -91,6 +91,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirStmtKind::CloseStdlibHandle { handle, teardown } => {
             cleanup::lower_close_stdlib_handle(cg, handle, *teardown)
         }
+        HirStmtKind::CancelFutureHandle { handle } => {
+            cleanup::lower_cancel_future_handle(cg, handle)
+        }
         HirStmtKind::StackDtor { class, ptr } => cleanup::lower_stack_dtor(cg, *class, ptr),
         HirStmtKind::DropOwnedObject {
             class_id,
@@ -116,7 +119,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             try_block,
             catches,
             finally_block,
-        }) => exceptions::lower_try_catch(cg, try_block, catches, finally_block.as_ref()),
+            rethrow,
+        }) => exceptions::lower_try_catch(cg, try_block, catches, finally_block.as_ref(), *rethrow),
         HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt {
             lock,
             body,

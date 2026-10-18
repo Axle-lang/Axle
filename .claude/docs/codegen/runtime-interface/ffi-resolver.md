@@ -1,5 +1,11 @@
 # `AbiResolver` — internal role → FFI symbol
 
+**What.** The mapping from a language-level *role* (a string concatenation, an arena allocation) to the concrete symbol the stdlib exports for it.
+
+**Why.** A stdlib build may rename or override that symbol, and codegen must follow without a code change. The mapping lives in metadata the build writes, not in codegen.
+
+**How.** `AbiResolver::new(&cg.stdlib_meta).resolve_internal(role)` reads one entry of that metadata. Ordinary runtime symbols take the other door, `runtime_symbol(key)`.
+
 `crates/3-codegen/axle_codegen/src/abi_resolver.rs::AbiResolver` — resolves
 **internal roles** (`StringConcat`, `ArrayIndexGet`, …) to concrete FFI
 symbols via `StdlibMetadata`.
@@ -16,9 +22,13 @@ let symbol = AbiResolver::new(&cg.stdlib_meta).resolve_internal(InternalRole::St
 // → "__axle_stdlib_text___string_concat"
 ```
 
-The resolver is a borrow of `cg.stdlib_meta` and nothing else, built at the
-one site that needs it — `expr/strings.rs`, the only construct whose symbol a
-build may rebind.
+The resolver is a borrow of `cg.stdlib_meta` and nothing else. Its one
+production call site is `expr/strings.rs`, for the two-part concatenation
+`a + b`; a concatenation of three or more parts is emitted as one
+`axle_string_concat_n` call and does not pass through the resolver. The stdlib
+build can rebind three intrinsics through its `[internal]` entries
+(`__string_concat`, `__array_index_get`, `__array_index_set`), but codegen reads
+only the string concatenation role today.
 
 `resolve_internal(role: InternalRole) -> Result<String, CodegenError>` maps a
 language-construct role to its mangled stdlib symbol via the `QualifiedName`
@@ -39,13 +49,13 @@ signature that same row carries cannot belong to a different symbol. It answers
 nothing a build can override, which is why it takes no resolver.
 
 Its callers are the sites that hold a *key* rather than a symbol because which
-symbol they want is decided at emission — `alloc/{tier_resolver,refcount,
-array_free,transitions,heap}.rs`, where the allocation tier picks `free`
-against `__axle_runtime_huge_free` and a program with no `Weak<T>` picks
-`axle_shared_dealloc` against `axle_shared_free`. A site naming one fixed
-primitive uses its `symbol::*` constant directly. An unknown key is an
-`internal_err`, catching a typo before it becomes a link-time failure. See
-[`runtime-calls.md`](runtime-calls.md).
+symbol they want is decided at emission — `alloc/{tier_resolver,array_free,
+transitions,heap}.rs` and `alloc/refcount/dec.rs`. The allocation tier picks
+`free` against `__axle_runtime_huge_free`; a program with no `Weak<T>` picks
+`axle_shared_dealloc` against `axle_shared_free` (`free_role` in
+`alloc/refcount/dec.rs`). A site naming one fixed primitive uses its `symbol::*`
+constant directly. An unknown key is an `internal_err`, catching a typo before
+it becomes a link-time failure. See [`runtime-calls.md`](runtime-calls.md).
 
 ## Internal roles
 
@@ -72,37 +82,50 @@ pub enum InternalRole {
 }
 ```
 
-No `Print*` roles — printing is dispatched through normal stdlib
-calls (`std/io::println` etc.) resolved through the usual function
-lookup, not through this enum. The roles only cover language
-constructs that codegen lowers to a stdlib / runtime symbol directly:
-`a + b` on strings, string interpolation, array index get/set, range
-literals, `throw` / `free`, the arena + shared allocator tiers, and the
-refcount intrinsics.
+There are no `Print*` roles: printing is dispatched through normal stdlib
+calls (`std/io::println` etc.) resolved through the usual function lookup.
+The enum names every role the default metadata binds
+(`default_qualified_name`), but only `StringConcat` has a codegen reader that
+calls `resolve_internal`; the other thirteen variants are bound with no
+resolver caller in the codegen tree. Codegen reaches the runtime symbols among
+them through `runtime_symbol` keys or `symbol::*` constants at the emitting
+site.
 
-Some roles have **double membership** — `Throw` / `Free` / `ArenaAllocate` /
-`ArenaReset` exist both as an `InternalRole` and as an `fn_name` key. Both
-paths bottom out in the same `axle_common::abi` constant, so they cannot spell
-the symbol differently; a call site picks its path by *what it holds* — a role,
-a key or a compile-time symbol — rather than resolving the same fact twice.
+Every runtime-primitive role (`Throw`, `Free`, `ArenaAllocate`, `ArenaReset`,
+`SharedAllocate`, `SharedFree`, `RefcountInc`, `RefcountDec`) also has an
+`fn_name` key whose `abi::runtime_fn` row names the same `symbol::*` constant
+that `default_qualified_name` binds. The two doors cannot spell the symbol
+differently; a call site picks its path by what it holds, a role or a key.
 
 ## Why not hardcode names
 
 FFI names can change (stdlib module rename, restructuring). The
-metadata bundle is the single source of truth: if the stdlib renames
-`__string_concat`, the new name flows in through `stdlib_meta.bin` at
-build time and codegen picks it up without code changes. Hardcoding
-mangled names in codegen would silently break on every stdlib rename.
+metadata bundle is the single source of truth: if the stdlib's `[internal]`
+entry for `__string_concat` changes, the new name flows in through
+`stdlib_meta.bin` at build time and codegen picks it up without code changes.
+Hardcoding mangled names in codegen would silently break on every stdlib
+rename.
 
 ## Cross-crate boundary
 
-`AbiResolver` is the only bridge between operation identity (codegen
-side) and concrete ABI names (stdlib side). Without this indirection,
-codegen would need to know stdlib mangling, which would break R-06
-(codegen depends only on `axle_common` + `axle_hir`).
+`AbiResolver` is where codegen crosses from an operation's role to a stdlib
+symbol. Without this indirection, codegen would need to know stdlib mangling,
+which would break R-06 (codegen depends only on `axle_common`,
+`axle_diagnostics` and `axle_hir`, plus its L0 kernel `axle_codegen_kernel`;
+see [`../../overview/crate-layout.md`](../../overview/crate-layout.md)).
 
 ## See also
 
 - [`runtime-calls.md`](runtime-calls.md) — pure runtime symbols (vs stdlib)
 - `crates/5-stdlib/axle_stdlib/README.md` — `StdlibMetadata` shape + generation
 - `crates/0-base/axle_hir/src/stdlib_metadata/` — the embedded metadata schema
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `ArrayIndexGet` / `ArrayIndexSet` are bound and rebindable by the build's `[internal]` entries, with no codegen reader | Unread by codegen | A `resolve_internal` call at the index lowering under `mem/index/` |
+| `StringifyAndConcat` is bound to the same symbol as `StringConcat` | Unread by codegen | The stringify path in `expr/strings.rs` |
+| `RangeExclusive` / `RangeInclusive` are bound to the collections symbols | Unread by codegen | The range lowering that would emit the call |
+| Runtime-primitive roles (`Throw` to `RefcountDec`) are bound but emitted through `runtime_symbol` keys or `symbol::*` constants | A build cannot rebind these sites today | A `resolve_internal` call at each emitting site, if a build should be able to override them |
+| Three or more concatenation parts (`axle_string_concat_n`) bypass the resolver | A build cannot rebind the variadic concatenation | The variadic branch in `expr/strings.rs`, through a role if one is added |

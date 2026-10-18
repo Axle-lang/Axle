@@ -1,8 +1,18 @@
 # Flow & reachability — E0001 + E0008 + E0009 + E0010 + E0013
 
-`hir_checks/flow/` — checks reachability, missing return, missing
-return value, definite assignment (init before use), break/continue in
-the right context, non-bool condition.
+**What this page covers.** The control-flow rules in `hir_checks/flow/`. They
+answer whether every path of a function reaches the end the signature promises,
+whether a variable is set before it is read, and whether `break`, `continue` and
+`if`/`while` conditions appear where they are legal. Without them the program
+would reach codegen, where a missing piece of information is an internal error, not a diagnostic a user can act on.
+
+```text
+function body ──► reachable_return   every path ends in return/throw  (E0001)
+              ├─► bare_return         `return;` in a non-void function (E0009)
+              ├─► break_continue      break/continue inside a loop     (E0008 / E0013)
+              ├─► bool_condition      condition has type bool          (E0001)
+              └─► definite_assignment every read follows an assignment (E0010)
+```
 
 ## Codes
 
@@ -20,6 +30,11 @@ functions only), `reachable_return` (E0001, non-void functions only),
 and `definite_assignment` (E0010, every function). Unreachable-code
 (E0021) is **not** part of this check — it is emitted earlier, during
 AST → HIR lowering (see "E0021 — unreachable" below).
+
+The same folder also holds `return_type` and `range_check`. They are not part of
+this rule set: the blocking-check table invokes them as their own rows, and their
+codes are documented on their own pages. See [`exception-and-return.md`](exception-and-return.md)
+for `return_type`.
 
 ## `flow/reachable_return.rs` — E0001 (missing return)
 
@@ -75,8 +90,10 @@ the pre-branch `assigned` set); an arm that leaves the join drops out of it.
 that exits via `return` / `throw` **or** a terminal `break` / `continue` to an
 enclosing loop — so a `break`/`continue` arm never spuriously drops a local the
 surviving arm did assign. A `while` / `for` / `for-of` body may run zero times
-so its assignments do not survive past the loop; a `do-while` body runs at
-least once so they do. Only SSA-fitting scalar / pointer locals are
+so its assignments do not survive past the loop. A `do-while` body runs at
+least once, so its assignments survive, unless the body can `break` or
+`continue` on that first pass: then they are discarded, which can report an
+E0010 on valid code but never hides one. Only SSA-fitting scalar / pointer locals are
 tracked (the bindings `slot_class` can make `Direct`); aggregate buffers
 (`T[N]`) declared bare sit on the alloca path and never ICE, so they are
 left untracked. Address-taken locals (`&x`) are dropped from tracking.
@@ -111,7 +128,7 @@ fn g() : i32 {
 
 ## `flow/bool_condition.rs` — E0001 (non-bool condition)
 
-Checks `if (cond)`, `while (cond)`, `do { } while (cond)`, `for (...; cond; ...)` have a `bool` `cond`. No truthy coercion: `if (0)` and `if ("")` are rejected. The diagnostic shares E0001 with the generic type-mismatch family — splitting into a dedicated code is intentionally deferred (cf. [`../../errors/catalogue.md`](../../errors/catalogue.md) §"Every code").
+Checks `if (cond)`, `while (cond)`, `do { } while (cond)`, `for (...; cond; ...)` have a `bool` `cond`. No truthy coercion: `if (0)` and `if ("")` are rejected. The diagnostic shares E0001 with the generic type-mismatch family — a dedicated code is not split out today (cf. [`../../errors/catalogue.md`](../../errors/catalogue.md) §"Every code").
 
 ## E0021 — unreachable (emitted during lowering, not by `flow/`)
 
@@ -145,3 +162,9 @@ class Foo {}                     // E0001: no `main` function defined
 - [`exception-and-return.md`](exception-and-return.md) — return type compat (different E0001)
 - [`../typing/nullable-narrowing.md`](../typing/nullable-narrowing.md) — reachability use for narrowing
 - [`../../errors/catalogue.md`](../../errors/catalogue.md)
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| A dedicated code for a non-bool condition (today E0001, shared with the type-mismatch family) | deferred split | `hir_checks/flow/bool_condition.rs`, with a new `E0xxx` in `error/code.rs` |

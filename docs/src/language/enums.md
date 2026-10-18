@@ -30,7 +30,9 @@ enum Color { Red, Green, Blue }
 
 fn main() : i32 {
     let c : Color = Color::Green;
-    if (c == Color::Green) { println("green"); }
+    if (c == Color::Green) {
+        println("green");
+    }
     return 0;
 }
 ```
@@ -48,9 +50,11 @@ Two knobs override that:
 - **The backing type** — an optional `: T` after the enum name picks the
   integer type that stores the tag (`i8`…`i64`, `u8`…`u64`; default
   `i32`). Use a narrow type when the enum lives in a large array and every
-  byte counts.
+  byte counts. A non-integer backing type is **E0001**.
 - **Explicit discriminants** — a variant may fix its integer value with
-  `= N`; the variants after it auto-increment from there.
+  `= N`; the variants after it auto-increment from there. A discriminant
+  must be a constant, must fit the backing type, and must not repeat a value
+  already taken — each of these is **E0001**.
 
 ```axle
 enum Level : i8 {
@@ -142,6 +146,19 @@ Shape::Rect(4, 5)                Shape::Circle(9)         Shape::Empty
    Rect    w      h                Circle  r    unused       Empty
 ```
 
+### What a payload may hold
+
+| Payload type | Accepted | Storage and lifetime |
+|---|---|---|
+| Scalar (`i32`, `f64`, `bool`, `char`, …) | Yes | Inline; no teardown |
+| `string` | Yes | Inline; an owning field, freed once when the enum goes out of scope |
+| A class object (owned) | Yes | Moved into the enum; the object is freed once at scope exit |
+| Another plain enum (tag only) | Yes | Inline |
+| `Shared<T>` / `Weak<T>` handle | Yes | The handle is released once with the enum |
+| A dynamic array (`T[]`) | Yes | Freed once at scope exit |
+| A `struct`, a tuple, a vector, a static `T[N]` array | No (**E0001**) | Use scalar fields, or a class |
+| An enum that itself carries a payload | No (**E0001**) | Hold it through a `Shared<Inner>` payload |
+
 ### String payloads
 
 A payload field may be a `string`. The enum is still an inline value type,
@@ -215,7 +232,7 @@ Because an enum is a value type, `self` crosses **by value**: a method
 receives a copy, and the caller's binding keeps its variant whatever the
 method does. A `mut self` receiver is accepted, but there is nothing to
 write through — an enum carries no named field, and assigning `self`
-itself is rejected (`E0001`, invalid assignment target). The idiomatic
+itself is rejected (**E0001**, invalid assignment target). The idiomatic
 "mutating" operation therefore **returns a new value**:
 
 ```axle
@@ -278,11 +295,14 @@ called on the type (`Direction::default()`).
 ## Enums and traits
 
 An enum can **implement a trait**, so an enum value flows into a
-trait-typed slot and dispatches dynamically. Because the enum is a value
-type with no RTTI header of its own, flowing into a trait slot boxes it
-into a tagged carrier whose type tag drives the dispatch — the mechanics
-are handled for you; at the source level it reads exactly like a class
-implementing a trait:
+trait-typed slot and dispatches dynamically. The supertype clause after the
+name lists the backing type (optional) and then the traits, in one list:
+
+```text
+enum Name : <backing type>, Trait1, Trait2 { … }
+            ^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^
+            optional        one or more traits
+```
 
 ```axle
 trait Area {
@@ -310,6 +330,14 @@ fn main() : i32 {
     return compute(c);            // 25
 }
 ```
+
+With a backing type as well, the trait follows it after a comma:
+`enum Level : i8, Area { … }`.
+
+Because the enum is a value type with no RTTI header of its own, flowing into
+a trait slot boxes it into a tagged carrier whose type tag drives the
+dispatch. The mechanics are handled for you; at the source level it reads
+exactly like a class implementing a trait.
 
 A trait's **default method bodies** graft onto an enum implementer the
 same way they do onto a class: if the enum provides the trait's required
@@ -348,26 +376,25 @@ destructuring, guards, or-patterns) are in
 
 | Model a closed set as… | When |
 |---|---|
-| **`enum`** (this page) | a fixed set of cases, especially if `match` should be exhaustive or a case carries data |
-| **`const` integers** | interop values that must equal specific numbers and never gain a `match` |
-| **`string` states** | never — a typo (`"amdin"`) slips to runtime; an enum rejects it at compile time |
+| **`enum`** (this page) | A fixed set of cases, especially if `match` should be exhaustive or a case carries data |
+| **`const` integers** | Interop values that must equal specific numbers and never gain a `match` |
+| **`string` states** | Never — a typo (`"amdin"`) slips to runtime; an enum rejects it at compile time |
 
 Prefer an `enum` over a bag of strings or loose integers for any state a
 program branches on: the compiler then rejects an impossible value and a
 forgotten case before the program runs.
 
-## Limitations
+## Limits / Uncabled
 
-- **An enum takes no `@derive`** — `E0012`. `@derive` synthesises a trait's
-  methods and applies to a non-generic `class` only; a `struct` is refused
-  the same way. An enum that needs `equals` or `hashCode` writes it, or
-  implements a trait declaring it.
-- **`static` is refused on a variant** — a variant is not storage. A
-  class-level constant belongs to a `static` field on a `class`.
-- **A payload field is positional.** It is bound by `match`, not reached by
-  name, so a variant's payload carries no accessor.
-- **The variant set is closed.** There is no way to add a variant from
-  another file or another module.
+| Feature | State | Detail / workaround |
+|---|---|---|
+| `@derive` on an enum | Refused (**E0012**) | `@derive` applies to a non-generic `class` only. Write `equals` or `hashCode` by hand, or implement a trait that declares them |
+| `static` on a variant | Refused | A variant is not storage. A class-level constant belongs to a `static` field on a `class` |
+| `struct` as a variant payload | Refused (**E0001**) | Use scalar fields, a class object, or a plain enum |
+| Payload accessed by name | Not supported | A payload is positional; bind it in `match` (`Shape::Rect(w, h)`) |
+| Adding a variant from another file or module | Not possible | The variant set is closed where the enum is declared |
+| Duplicate discriminant, or a discriminant outside the backing type | Refused (**E0001**) | Give each variant a distinct value that fits the backing type |
+| Non-integer backing type (`enum E : f64`) | Refused (**E0001**) | Use an integer type (`i8`–`i64`, `u8`–`u64`) |
 
 ## See also
 

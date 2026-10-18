@@ -80,13 +80,13 @@ fn test_store_unaligned_states_byte_alignment_where_a_plain_store_states_the_nat
     let ir = module.ir_text();
     assert!(
         ir.contains("store i64 7, ptr %s, align 1"),
-        "the unaligned store must state align 1 — anything else is a promise          about the address the caller did not make:
-{ir}"
+        "the unaligned store must state align 1 — anything else is a promise about \
+         the address the caller did not make:\n{ir}"
     );
     assert!(
         !ir.contains("store i64 0, ptr %s, align 1"),
-        "the plain store must not state byte alignment — otherwise the          unaligned form states nothing the plain one does not:
-{ir}"
+        "the plain store must not state byte alignment — otherwise the unaligned \
+         form states nothing the plain one does not:\n{ir}"
     );
     assert_valid!(module);
 }

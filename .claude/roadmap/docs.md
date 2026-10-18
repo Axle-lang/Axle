@@ -11,52 +11,51 @@
 
 ### 17. Documentation debt
 
-Link, anchor, backticked-path, `file.rs:120` and symbol references are
-gated by `cargo run -p axle_doccheck` over `.claude/docs/`, `docs/`, the
-crate READMEs, `CONVENTIONS.md` and the four top-level pages — and over
-every Rust file's comments (exceptions in `tools/doccheck.toml`). What is left is
-content, not integrity — and `.claude/roadmap/` is **outside** the gate's
-roots, so nothing checks the citations in this ledger.
+Les liens, ancres, chemins cités et références `fichier.rs:120` sont gardés par
+`cargo run -p axle_doccheck` sur `.claude/docs/`, `docs/`, les READMEs de crate,
+`CONVENTIONS.md`, les quatre pages racine et les commentaires Rust. Ce qui reste
+est du contenu, pas de l'intégrité. `.claude/roadmap/` est **hors** des racines du
+gate : rien ne vérifie les citations de ce ledger.
 
-**Shipped with no page of its own.** Each of these exists and is tested; a
-reader of `docs/` finds no page that teaches it — which is the same thing as
-absent from the point of view of somebody writing Axle. Measured against a real
-17 k-line consumer, each cost that author a workaround:
+**Fermé depuis le dernier audit** (ne pas rouvrir sans nouveau fait) :
 
-- The **ternary** (`ExpressionKind::Ternary`, `parse_infix_ternary`, test
-  `test_ternary`) is taught in no page of `docs/`. It now appears once, as a
-  passing clause inside `docs/src/errors/error-handling.md`'s rule for what `?`
-  binds to — a reader who wants the operator itself still has nowhere to go.
-- **`p[i]` through a `ptr<T>`** has its own lowering
-  (`crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs::index_access`
-  on the read side, `access_grp/lvalue.rs::index_access_lvalue` on the write
-  side — both gated on `unsafe` by E0707) and is in the CHANGELOG. The FFI
-  page teaches the other spelling — step the address by `index × sizeof(T)`
-  bytes — and never the sugar.
-- **Static class vs free function**: the `Shared<T>` case is answered in
-  `docs/src/language/conventions.md` (keep the state behind fields, the
-  operations as free functions). The general rule is still unstated: nothing
-  says which to reach for, and the answer is not derivable from either page.
+- **Opérateur ternaire** : enseigné dans `docs/src/language/tour.md:441`.
+- **Deux `ErrorCode`** : il n'existe plus qu'un `pub enum ErrorCode`
+  (`crates/2-sema/axle_sema/src/error/code.rs`) ; `W0101` n'apparaît ni dans
+  `crates/`, ni dans `docs/`, ni dans `.claude/docs/`.
 
-- **Signed overflow wraps, and no page says so.** `+`, `-` and `*` past
-  the type's range wrap, two's complement. The HIR carries the decision —
-  `ArithExactness::Wrapping` is its `#[default]`, documented as "the operation
-  wraps, as the language defines it"
-  (`crates/0-base/axle_hir/src/verdict/arith.rs`) — and codegen emits the plain
-  instruction unless sema proved the result exact. A reader arriving from a
-  language where signed overflow is undefined, or from one that traps on it,
-  finds no page that tells them which Axle chose. `/` and `%` are the documented
-  exception: they trap.
+**Shipped with no page of its own.** Chacun existe et est testé ; aucune page de
+`docs/` ne l'enseigne.
 
-- **Dual `ErrorCode` enums** :
-  un `ErrorCode` de sema (family-numbered E0101…, W0101…
-  + `legacy_name`, W-codes never emitted) coexists with
-  `axle_sema::error::code::ErrorCode` (the E0xxx scheme the catalogue
-  documents). Worth a consolidation decision.
-- `language.md` documents the shipped hybrid error model (the "Hybrid error
-  model" bullet — `! E` return sets, `?` propagation, inline `catch`, E0005 non-
-  silence) and the E-code catalogue covers the diagnostics. The pending doc work
-  is a dedicated `expr!`-capture-into-`Result` subsection, gated on §15.1.
+- **`p[i]` through a `ptr<T>`** a sa propre lowering, gardée `unsafe` par E0707,
+  et figure au CHANGELOG. La page FFI n'enseigne que la forme `index × sizeof(T)`
+  octets (`docs/src/interop/ffi.md:436`).
+  - **Où** `crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs`
+    (`index_access`, lecture) ; l'écriture est donnée à `access_grp/lvalue.rs`,
+    **chemin absent de l'arbre** (`> **À reconfirmer :** ` son nouvel emplacement).
+  - **Ce qui bloque** : une section de page sur le sucre `p[i]` à `ptr<T>`.
+  - **Garde** : aucune ; un `compile_pass` qui l'utilise tiendrait la forme.
+- **Static class vs free function** : `docs/src/language/conventions.md` répond
+  au cas `Shared<T>` (état derrière les champs, opérations en fonctions libres).
+  - **Où** `docs/src/language/conventions.md`.
+  - **Ce qui bloque** : la règle générale n'est écrite nulle part ; la réponse
+    n'est dérivable d'aucune des deux pages.
+  - **Garde** : aucune.
+- **Le dépassement entier enveloppe** : `docs/src/internals/loop-and-idiom-rewrites.md:31`
+  dit « Axle integer arithmetic **wraps** », mais aucune page de
+  `docs/src/language/` ne le dit au lecteur. La décision est dans
+  `crates/0-base/axle_hir/src/verdict/arith.rs` (`ArithExactness::Wrapping`).
+  - **Où** `docs/src/language/` (absent), `crates/0-base/axle_hir/src/verdict/arith.rs`.
+  - **Ce qui bloque** : une page utilisateur ; `/` et `%` font exception et
+    trappent (> **À reconfirmer :** dans quelle page ce trap est écrit).
+  - **Garde** : aucune.
+- **Modèle d'erreur hybride et `expr!`** : le modèle `! E` / `?` / `catch` est dans
+  `docs/src/language/`. La capture `expr!` vers un `Result` est une surface réservée.
+  - **Où** `.claude/docs/north-star.md:77` (« Reserved surface »).
+  - **Ce qui bloque** : `expr!` n'est pas implémenté ; la sous-section attendrait
+    son implémentation. > **À reconfirmer :** la référence « §15.1 » ne résout
+    dans aucune page de `.claude/docs/` ni de `docs/`.
+  - **Garde** : aucune.
 
 ---
 
@@ -67,16 +66,27 @@ fermés — il ne vérifie pas qu'un bloc ` ```axle ` compile, et c'est le seul
 moyen qu'un exemple de prose ne redérive pas. Le corpus qui existe
 (`tests/samples/`) prouve le langage, pas la documentation.
 
+Le gate **existe, non suivi** : `crates/6-tools/axle_cli/tests/integration/doc_blocks.rs`
+(153 lignes, `test_every_documented_axle_block_compiles`). Il n'est **pas déclaré**
+dans `crates/6-tools/axle_cli/tests/integration.rs` (zéro occurrence de
+`doc_blocks`), donc il ne tourne pas. Sa convention est déjà écrite dans son
+`//!` : chaque bloc est analysé entier, `require_main` désactivé, et le marqueur
+` ```axle,fragment ` est la seule exemption.
+
+- **Où** `crates/6-tools/axle_cli/tests/integration/doc_blocks.rs`,
+  `crates/6-tools/axle_cli/tests/integration.rs`.
+- **Ce qui bloque** : (1) déclarer `mod doc_blocks;` ; (2) le faire passer sur
+  `docs/src/` — les fragments à marquer `,fragment`, les blocs faux à corriger ;
+  (3) committer le fichier avec sa déclaration. La convention « fragment ou
+  `main` synthétique » n'est plus à choisir.
+- **Garde** : le test lui-même une fois déclaré ; un bloc volontairement cassé
+  doit le faire tomber (à vérifier avant commit, pas encore fait).
+
 Le cas d'école : le chantier HTTP a réécrit deux exemples de
 `docs/src/concurrency/` vers `HttpRequest` / `setTimeoutMillis` /
-`client.send(req)` — les trois formes que le même CHANGELOG déclarait mortes
-sous **Breaking** — et a ajouté qu'une URL `https://` lève, vingt-cinq lignes
-sous un bloc qui en récupère trois. Les quatre exemples sont corrigés ; rien ne
-tient la correction.
+`client.send(req)` — des formes que le CHANGELOG déclarait mortes sous
+**Breaking** — et a ajouté qu'une URL `https://` lève, sous un bloc qui en
+récupère trois. Les quatre exemples sont corrigés ; rien ne tient la correction.
 
-**Ce qui le bloque** : les blocs de `docs/` sont souvent des fragments (une
-fonction sans `main`, un `use` implicite), donc le gate doit soit accepter un
-marqueur qui exempte un fragment, soit envelopper chaque bloc dans un `main`
-synthétique — et l'une des deux conventions doit être choisie avant d'écrire le
-scanner. `web/apps/docs/src/content/prose/` n'est pas concerné : c'est un
-artefact que `web/tools/gen-docs.mjs` régénère depuis `docs/src` au `prebuild`.
+`web/apps/docs/src/content/prose/` n'est pas concerné : c'est un artefact que
+`web/tools/gen-docs.mjs` régénère depuis `docs/src` au `prebuild`.

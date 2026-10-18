@@ -2,7 +2,8 @@
 //!
 //! The markers let LLVM's stack-colouring pass reuse one physical slot for two
 //! disjoint Axle allocas; without them every alloca pins its slot for the whole
-//! function. Emission is **function-scope**: every
+//! function. Emission is **function-scope**: above the `-O0` floor (which runs no
+//! stack colouring to consume a marker) every
 //! [`crate::hir_codegen::ProgramCodegen::entry_slot`] call registers the alloca,
 //! `start` goes right after it in the entry block, and `end` is emitted on the
 //! clean-exit chain only ([`crate::hir_codegen::exit::ExitReason`]) — throw and
@@ -16,9 +17,10 @@
 //! (where `size_of()`'s `ptrtoint` constant expression is not), never a `-1`
 //! whole-object sentinel. The exact size lets the colourer pack
 //! differently-sized slots tightly and is always sound, being the full
-//! allocation the alloca reserves — never under-reported. A failed declaration
-//! or emit is swallowed: a missing marker pessimises layout but cannot produce
-//! incorrect code, so it is never a reason to abort compilation.
+//! allocation the alloca reserves — never under-reported.
+//!
+//! A refusal from the kernel — a declaration drifted from `void(i64, ptr)`, a
+//! block that cannot take the call — is the builder's and propagates.
 
 use axle_common::IntBits;
 
@@ -29,10 +31,6 @@ use axle_codegen_kernel::module::Module;
 use axle_codegen_kernel::widths::SignFill;
 
 use crate::labels;
-
-// Single source of the intrinsic spellings is `labels::LL_INTR_LIFETIME_*`.
-const INTR_LIFETIME_START: &str = labels::LL_INTR_LIFETIME_START;
-const INTR_LIFETIME_END: &str = labels::LL_INTR_LIFETIME_END;
 
 /// One registered alloca: the pointer plus the exact ABI size (in
 /// bytes) of the allocated type, which feeds the intrinsic's
@@ -46,9 +44,8 @@ pub(crate) struct LifetimeSlot<'ctx> {
 }
 
 /// Idempotently fetch / declare a `void(i64, ptr)` lifetime intrinsic
-/// (`llvm.lifetime.start.p0` / `.end.p0`) on the module. Both markers
-/// share the exact same signature, so `intr_start` / `intr_end` differ
-/// only by the symbol `name`.
+/// (`llvm.lifetime.start.p0` / `.end.p0`) on the module. Both markers share the
+/// exact same signature and differ only by the symbol `name`.
 ///
 /// # Errors
 /// Surfaces the kernel's [`module::get_or_declare_fn`] drift error when `name`
@@ -67,68 +64,54 @@ fn declare_lifetime_intrinsic<'ctx>(
     module::get_or_declare_fn(module, name, signature)
 }
 
-/// Idempotently fetch / declare the `llvm.lifetime.start.p0`
-/// intrinsic on the module.
-fn intr_start<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> IrResult<Function<'ctx>> {
-    declare_lifetime_intrinsic(context, module, INTR_LIFETIME_START)
+/// Call the lifetime intrinsic `name` over `slot` at the builder's current
+/// position.
+fn emit_marker<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+    fb: FnBuilder<'ctx, '_>,
+    name: &str,
+    slot: LifetimeSlot<'ctx>,
+) -> IrResult<()> {
+    let marker = declare_lifetime_intrinsic(context, module, name)?;
+    let size = context
+        .types()
+        .int(IntBits::B64)
+        .const_bits(slot.size, SignFill::Zeroed);
+    fb.call(
+        marker,
+        &CallArgs::new().and(size).and(slot.ptr),
+        labels::LL_NOOP,
+    )?;
+    Ok(())
 }
 
-/// Idempotently fetch / declare the `llvm.lifetime.end.p0`
-/// intrinsic on the module.
-fn intr_end<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> IrResult<Function<'ctx>> {
-    declare_lifetime_intrinsic(context, module, INTR_LIFETIME_END)
-}
-
-/// Emit `llvm.lifetime.start(i64 N, ptr)` at the builder's current
-/// position, where `N = slot.size` is the exact ABI byte-size of the
-/// allocation. A literal `ConstantInt` — unlike `size_of()`'s
-/// `ptrtoint(GEP)` constant expression — is accepted by the
-/// intrinsic's `immarg i64` operand. The exact size lets stack
-/// colouring pack differently-sized slots tightly, and is always
-/// sound: it is the full allocation the alloca reserves, never
-/// under-reported.
+/// Emit `llvm.lifetime.start(i64 N, ptr)` at the builder's current position,
+/// where `N = slot.size` is the exact ABI byte-size of the allocation.
+///
+/// # Errors
+/// The kernel's, for a drifted declaration or a block that takes no call.
 pub(in crate::hir_codegen) fn emit_start<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
     fb: FnBuilder<'ctx, '_>,
     slot: LifetimeSlot<'ctx>,
-) {
-    // Declaration drift is swallowed for the same reason as the builder
-    // error below: a lifetime marker is a pure stack-colouring hint, so a
-    // failure to emit one pessimises layout but cannot produce incorrect
-    // code — never a reason to abort compilation.
-    let Ok(f) = intr_start(context, module) else {
-        return;
-    };
-    let size = context
-        .types()
-        .int(IntBits::B64)
-        .const_bits(slot.size, SignFill::Zeroed);
-    // Builder error is swallowed by design: lifetime markers are a
-    // pure stack-colouring hint to LLVM. A failure to emit one
-    // pessimises layout but cannot produce incorrect code, so we
-    // never want to abort compilation over it.
-    let _ = fb.call(f, &CallArgs::new().and(size).and(slot.ptr), labels::LL_NOOP);
+) -> IrResult<()> {
+    emit_marker(context, module, fb, labels::LL_INTR_LIFETIME_START, slot)
 }
 
 /// Emit `llvm.lifetime.end(i64 N, ptr)`. Symmetric counterpart to
 /// [`emit_start`].
+///
+/// # Errors
+/// See [`emit_start`].
 pub(in crate::hir_codegen) fn emit_end<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
     fb: FnBuilder<'ctx, '_>,
     slot: LifetimeSlot<'ctx>,
-) {
-    // See `emit_start` for why a declaration-drift error is swallowed.
-    let Ok(f) = intr_end(context, module) else {
-        return;
-    };
-    let size = context
-        .types()
-        .int(IntBits::B64)
-        .const_bits(slot.size, SignFill::Zeroed);
-    // See `emit_start` for why the builder error is swallowed.
-    let _ = fb.call(f, &CallArgs::new().and(size).and(slot.ptr), labels::LL_NOOP);
+) -> IrResult<()> {
+    emit_marker(context, module, fb, labels::LL_INTR_LIFETIME_END, slot)
 }
 
 #[cfg(test)]
@@ -146,14 +129,12 @@ mod tests {
     fn lifetime_decls_are_idempotent() {
         let context = Context::new();
         let module = context.open_module("lifetime_decl_test");
-        let s1 = intr_start(&context, &module).expect("declare lifetime.start");
-        let s2 = intr_start(&context, &module).expect("declare lifetime.start");
-        let e1 = intr_end(&context, &module).expect("declare lifetime.end");
-        let e2 = intr_end(&context, &module).expect("declare lifetime.end");
-        assert_eq!(s1.name(), s2.name());
-        assert_eq!(e1.name(), e2.name());
-        assert_eq!(count_decls(&module, INTR_LIFETIME_START), 1);
-        assert_eq!(count_decls(&module, INTR_LIFETIME_END), 1);
+        for name in [labels::LL_INTR_LIFETIME_START, labels::LL_INTR_LIFETIME_END] {
+            let first = declare_lifetime_intrinsic(&context, &module, name).expect("declare");
+            let second = declare_lifetime_intrinsic(&context, &module, name).expect("declare");
+            assert_eq!(first.name(), second.name());
+            assert_eq!(count_decls(&module, name), 1);
+        }
     }
 
     /// `emit_start` / `emit_end` bracket the alloca with a start/end
@@ -175,8 +156,8 @@ mod tests {
             ptr: slot_ptr,
             size: 4,
         };
-        emit_start(&context, &module, builder.ir(), slot);
-        emit_end(&context, &module, builder.ir(), slot);
+        emit_start(&context, &module, builder.ir(), slot).expect("lifetime.start");
+        emit_end(&context, &module, builder.ir(), slot).expect("lifetime.end");
         ir.ret(None).expect("the function returns");
 
         let ir = module.ir_text();
@@ -190,7 +171,7 @@ mod tests {
         );
         assert!(
             !ir.contains("i64 -1"),
-            "the -1 whole-allocation sentinel must no longer be emitted; got:\n{ir}"
+            "the -1 whole-allocation sentinel must not be emitted; got:\n{ir}"
         );
         module
             .verify()

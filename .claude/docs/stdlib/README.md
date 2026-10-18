@@ -1,8 +1,27 @@
 # stdlib — `std/*` modules
 
+**What it is.** The index of the `std/*` modules, one page per group. **Why it matters.** A module's group says where its name is documented and whether it needs a Rust native. **How to use it.** Find the group, then open its page.
+
 54 `.axle` modules under `crates/5-stdlib/axle_stdlib/axle/` (48 thematic + 6 FFI-binding modules under `ffi/`), backed by Rust shims under `crates/5-stdlib/axle_stdlib/native/` for the modules that need one — see [when a module needs a Rust native at all](#when-a-module-needs-a-rust-native-at-all), which is a narrower set than "the ones that touch the OS". A module with no native pair compiles to bitcode like user code.
 
 Module paths mirror the on-disk layout: `axle/text/regex.axle` → `std/text/regex`, reachable from user code via `use std::text::regex`. When a group's own `.axle` file shares the group name (`axle/io/io.axle`), the path collapses to the umbrella (`std/io`).
+
+## Layout at a glance
+
+```text
+crates/5-stdlib/axle_stdlib/
+├── axle/                 .axle surface, compiled to bitcode (every module)
+│   ├── prelude.toml      auto-imported names (single source of truth)
+│   ├── ffi/              raw foreign bindings, bound once
+│   └── <group>/<stem>.axle
+├── native/<group>/<stem>.rs   Rust natives, only where the language cannot express it
+├── build.rs              compiles axle/ -> STDLIB_BITCODE, STDLIB_METADATA
+└── build_modules/        metadata, fingerprint, wait-export derivations
+```
+
+A user writes `use std::text::regex`; the compiler resolves it through
+the metadata blob, and the call lands either in the module's bitcode or in
+the `__axle_stdlib_<stem>_*` symbol of its native pair.
 
 ## When a module needs a Rust native at all
 
@@ -29,8 +48,8 @@ cannot express**, and for nothing else:
 Everything else — parsing, formatting, buffering, framing, argument assembly,
 error mapping — is computation over bytes and belongs in `.axle`, whether or not
 it sits above a syscall. `axle/io/io.axle` is the worked example: the whole
-stream-class surface, its buffering and its error paths over `@link(symbol = …)` bindings to
-`fopen` / `fread` / `fwrite`, with no native pair.
+stream-class surface, its buffering and its error paths over the `fileOpen` seam
+(`axle_rt_file_open`) and the libc `fread` / `fwrite` bindings, with no native pair.
 
 **And the choice has a link-time consequence, which is why it is not taste.** A
 native compiles into `axle_stdlib`'s **object**; an `.axle` module compiles into
@@ -147,7 +166,7 @@ Four sections, plus one vocabulary that is not in the file at all:
 
 - **The bare print vocabulary** — `print`, `println`, `eprint`, `eprintln` —
   is declared on the builtin, not in `prelude.toml`:
-  `BuiltinSpec::bare_prelude` in `axle_hir::builtins`, read by
+  `BuiltinSpec::bare_prelude` in `axle_hir::tables::builtins`, read by
   `resolve_callable`. The decision lives beside the builtin it describes.
   Every other builtin (`abs`, `hash_key`, `compare`, …) is reachable only
   through a builtin class's method dispatch, never as a free-standing call —
@@ -174,15 +193,24 @@ Four sections, plus one vocabulary that is not in the file at all:
 - `[builtin_classes]` — auto-synthesised, with `Class.method(args)` routed to
   a `__`-prefixed dispatch id when one exists and to the regular handle FFI
   when it does not. Seven entries, each earning its place under the surface
-  convention: `Random` and `Async` carry a stream; `ProcessBuilder` and
-  `Process` carry a pid and live stdio handles; `Float` and `Char`
-  (`std/text/boxing`) exist because the primitive-receiver gate admits neither
-  `f32` nor `char`. `Console` (`runtime/console`) is the one entry the
-  convention does not justify, and it stays for a reason stated in
-  [`../runtime/console.md`](../runtime/console.md). A fieldless namespace class
-  — `Math`, `System`, `I32`, `I64`, `F64`, `Bool` — has no entry here and no
-  file anywhere: each such member is a method on the value it is about, or a
-  free function of its module.
+  convention:
+
+  | Entry | Module | Why a class |
+  |---|---|---|
+  | `Random` | | carries a stream |
+  | `Async` | | carries a stream |
+  | `ProcessBuilder` | | carries a pid and live stdio handles |
+  | `Process` | | carries a pid and live stdio handles |
+  | `Float` | `std/text/boxing` | holds only what has no receiver: the producers `Float::parse` and the `f32` special constants |
+  | `Char` | `std/text/boxing` | holds only what has no receiver: the producers `Char::fromI32` / `parse` and the `char` bounds |
+  | `Console` | `runtime/console` | the one entry the convention does not justify; it stays for the reason in [`../runtime/console.md`](../runtime/console.md) |
+
+  - Every value operation of an `f32` or a `char` is a method on the value
+    (`x.sqrt()`, `c.toI32()`), the primitive-receiver gate having admitted
+    both.
+  - A fieldless namespace class (`Math`, `System`, `I32`, `I64`, `F64`,
+    `Bool`) has no entry here and no file anywhere: each such member is a
+    method on the value it is about, or a free function of its module.
 - `[internal]` — compiler-lowered fns (prefix `__`): `__string_concat`
   (`std/text`), `__array_index_get` / `__array_index_set`
   (`std/collections`). The `spawn` / `await` lowering is built into sema, not
@@ -207,7 +235,7 @@ Both blobs enter a driver at **link** time, so `cargo build -p axle_stdlib` refr
 `build_modules/fingerprint.rs` closes that window. It is compiled into **both** `build.rs` and `axle_stdlib_drift`, so producer and consumer share one digest algorithm by construction:
 
 - `build.rs` hashes every input under `fingerprint::SOURCE_ROOTS` (`axle/`, `native/`, `build.rs`, `build_modules/`) and stamps the digest into the crate as `STDLIB_SOURCE_FINGERPRINT`, alongside the tree it read from (`STDLIB_SOURCE_DIR`). The stamp resolves when `src/lib.rs` compiles — the same moment the blobs are `include_bytes!`'d — so digest and blobs are always one snapshot.
-- `axle_stdlib_drift::source_drift()` re-hashes that tree at run time. `axle_cli::stdlib_guard::ensure_fresh_stdlib` calls it once at startup, for the commands that read stdlib contracts (`build` / `run` / `check` / `bench` / `profile`; `new` and `fmt` never load metadata), and refuses to compile against a binary whose embedded stdlib has diverged from the source tree. `axle-mcp` reports the same answer from its health tools, and `axle-lsp` shows it to the editor once at `initialized` (`stdlib::stale_stdlib_warning`) — a server has no command to refuse, but hover and diagnostics would otherwise answer from contracts the stdlib no longer has.
+- `axle_stdlib_drift::source_drift()` re-hashes that tree at run time. `axle_cli::stdlib_guard::ensure_fresh_stdlib` calls it once at startup, for the commands that read stdlib contracts (`build` / `run` / `check` / `bench` / `profile` / `ports`; `new` and `fmt` never load metadata), and refuses to compile against a binary whose embedded stdlib has diverged from the source tree. `axle-mcp` reports the same answer from its health tools, and `axle-lsp` shows it to the editor once at `initialized` (`stdlib::stale_stdlib_warning`) — a server has no command to refuse, but hover and diagnostics would otherwise answer from contracts the stdlib source does not have.
 
 **The consumer is its own crate, and that is the point.** `axle_stdlib` is built `crate-type = ["staticlib", "rlib"]`, and the staticlib is linked into every program the compiler produces. Re-hashing a tree walks a directory — `read_dir`, `metadata`, `Path::join` — and those name `std` entry points; an archive's object is taken all or nothing, so one of them in `axle_stdlib`'s own object drags `std`'s unit, the panic hook and the DWARF backtrace reader into a `fn main() { return 0; }`. A cargo feature would not have closed it either: features unify across a build graph, so any command that also built `axle_cli` would switch the walk back on for the archive, with nothing going red. `axle_stdlib` keeps the two `env!` strings, which carry no code.
 
@@ -221,3 +249,10 @@ The digest is **content**-addressed, never mtime-addressed: a `git checkout` or 
 - [`../sema/lowering/stdlib-class-synthesis.md`](../sema/lowering/stdlib-class-synthesis.md) — sema integration
 - `crates/5-stdlib/axle_stdlib/README.md` — crate-side overview
 - `crates/7-dev/axle_doc/README.md` — public reference generator
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| String-returning free functions (`osName`, `osArch`, `*Separator`, `cwd`, `getEnv`, …) are not auto-imported | Deferred until the `AxleString` return ABI matches Axle's `string == i8*` representation | `[free_functions]` in `crates/5-stdlib/axle_stdlib/axle/prelude.toml` |
+| `Console` stays a `[builtin_classes]` entry | Kept by exception: the surface convention does not justify a stateless class | Retired once the bare `print` family is the only path, see [`../runtime/console.md`](../runtime/console.md) |

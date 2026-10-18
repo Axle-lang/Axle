@@ -1,13 +1,16 @@
 # `RuntimeCall` builder
 
-`hir_codegen/runtime/call_builder.rs::RuntimeCall` — fluent single
-entry point for emitting runtime-function calls.
+**What.** `runtime/call_builder.rs::RuntimeCall`, the single fluent entry point for emitting a call into the runtime.
+
+**Why.** Every runtime call needs the same four steps (declare, look up, build the call, unwrap the result). One builder means the declaration, the signature check and the void/value handling are written once.
+
+**How.** Name the symbol, pass the arguments, then finish with `build` (value or void) or `build_basic` (value required).
 
 ## The pattern
 
 Emitting a runtime-function call is four steps:
 
-1. `declare` the fn if not yet seen
+1. `declare` the fn if it has not been declared
 2. Look up the `Function`
 3. Build the call site
 4. Unwrap the `Option<Value>` (or assert it's `None` for void)
@@ -58,6 +61,13 @@ that expects a value — it folds the "value must be present" `ok_or_else` and
 embeds the symbol name in the diagnostic, so a `void` row reached that way is
 a typed refusal rather than a swallowed `None`.
 
+`build` brackets the call with the arena and the load cache. Unless the row
+writes nothing (`runtime_attrs::writes_nothing`), it flushes the bump cursor
+before the call and reloads the chunk slots after it, because a callee may mark
+the arena or swap its chunk. It then drops the local load cache, because the
+callee may write through a pointer it was handed. The exception poll is the row
+that writes nothing, so it takes neither step.
+
 `ShapedReturn` is `axle_codegen_kernel`'s, and names shapes rather than LLVM
 types: `Handle` for a pointer the callee produced, `WordPair` for the register
 pair `axle_sdiv_magic` answers in. It has no `Void`, because a `void` return is
@@ -74,16 +84,16 @@ the same door.
 A site that reads a runtime call's value as an integer or a pointer goes
 through `returned::of_call::<K>(site, symbol)` (a call it emitted itself) or
 `returned::narrow::<K>(value, symbol)` (a value `build_basic` handed back),
-`K` being `Int` or `Pointer`. Both take the symbol from `axle_common::abi`, and
-the two refusals — a call that returned nothing
-(`msg::runtime_basic_call_returned_void`), one that returned another kind
-(`msg::runtime_return_wrong_kind`) — are worded once and name it. A per-site
-invariant string spelling the symbol by hand is what this replaces: it drifts
-on a rename, and nothing goes red when it does.
+`K` being `Int` or `Pointer`. Both take the symbol name the call was made with,
+normally an `axle_common::abi` constant, and the two refusals — a call that
+returned nothing (`msg::runtime_basic_call_returned_void`), one that returned
+another kind (`msg::runtime_return_wrong_kind`) — are worded once and name it. A
+per-site invariant string spelling the symbol by hand is what this replaces: it
+drifts on a rename, and nothing goes red when it does.
 
 The exception poll is one helper too, `exceptions::post_call_check::poll_raised`:
-the post-call check and the spawn thunk ask the same question of
-`axle_has_exception`, under the one label `LL_HAS_EXCEPTION_CALL`.
+the post-call check, the spawn thunk and the discard path ask the same question
+of `axle_has_exception`, under the one label `LL_HAS_EXCEPTION_CALL`.
 
 ## Sibling helpers in `call_builder.rs`
 
@@ -95,12 +105,13 @@ the post-call check and the spawn thunk ask the same question of
 The array-bounds trap is not in this table either: every guard that aborts
 through `axle_panic_oob(index, len)` — an element access, a word's span, a
 bulk copy's range, a hoisted precheck, a checked `realloc` copy — goes through
-`mem::emit_bounds_trap`, which takes an `IndexGuard` (an index against a
-length, or a fault condition the caller computed) and names its compare,
-blocks and call with `labels::IDX_BOUNDS_GUARD`.
+`mem::emit_bounds_trap` (defined in `mem/index/length.rs`), which takes an
+`IndexGuard` (an index against a length, or a fault condition the caller
+computed) and names its compare, blocks and call with
+`labels::IDX_BOUNDS_GUARD`.
 
 The checked narrowing's trap is **not** in this table: `axle_panic_narrow`
-is declared and called from `expr/casts.rs`, not from this module. It names
+is declared and called from `expr/narrow_guard.rs`, not from this module. It names
 the value it refused and the window it missed, and takes a fourth word saying
 how to read the other three (bit 0 the value, bit 1 the window) — a `u64`
 bound does not fit an `i64`, and printing one signed reports `0..=-1`. The
@@ -112,7 +123,7 @@ skeleton is itself the kernel's: `FnBuilder::guard_split` owns the two blocks,
 the branch, and the fold of a compare that cannot be true. `emit_guard_with`
 is `guard_split` plus a caller-filled abort body; `FnBuilder::guard_condition`
 is `guard_split` plus a call-and-`unreachable`, which is what the checked
-narrowing rides (`expr/casts.rs`, through `guard_int_window` — one guard per
+narrowing rides (`expr/narrow_guard.rs`, through `guard_int_window` — one guard per
 bound the source can miss). Each site attaches its own `RuntimeErrorGuard`
 branch-weight profile, so LLVM keeps the panic block off the hot path; the
 kernel hands the branch back rather than deciding it, because how cold an
@@ -178,16 +189,19 @@ about the *machine* rather than about the program: the size of the host's
 last-level data-carrying cache, or `i64::MAX` when it could not be established.
 It is implemented in `axle_runtime::host::llc` (an override, `cpuid`, the OS's
 own report, then the sentinel) and reached from
-`hir_codegen/mem/prefetch.rs` through `axle_common::abi::host_symbol::LLC_BYTES`.
+`mem/prefetch.rs` through `axle_common::abi::host_symbol::LLC_BYTES`.
 
 It lives in `abi::host_symbol` rather than `abi::symbol` because it is a
 different kind of name — not the lowering detail of a language construct, but an
 interrogation of the host — and it carries no `fn_name` key, no `RuntimeFnDef`
 row and no `InternalRole`, in the same direct manner as `symbol::SIMD_INIT`.
 
-Its `memory(none)` declaration is what lets LICM hoist the gather prefetch's
-size test out of the loop it guards; see
-[`../lowering/memory.md`](../lowering/memory.md).
+Its catalogue row is `memory(inaccessiblemem: rw)`, not `memory(none)`: the body
+reads a module-private atomic on every call and writes it on the first. Placement
+does not rest on that row. Codegen emits the call once, in the entry block, and
+re-uses the value at each prefetch site, so no loop carries it. See
+[`../lowering/memory.md`](../lowering/memory.md) for the memory model the
+prefetch sits in.
 
 ## Centralisation invariant
 
@@ -237,21 +251,24 @@ possibly-null pointer. The decision is sema's — see below.
 
 A symbol with no row in `abi::runtime_fn` is still one C symbol whichever
 Axle name imports it — the stdlib binds libc's `strlen` twice, once as
-`string`-typed (`cstr::strlen`) and once as `ptr`-typed (`mem::libc_strlen`). Sema keeps them two functions, each call typed against its own signature:
-a stdlib import is deduplicated by **binding** — its module and Axle name
+`string`-typed (`cstr::strlen`) and once as `ptr`-typed (`mem::libc_strlen`).
+Sema keeps them two functions, each call typed against its own signature: a
+stdlib import is deduplicated by **binding** — its module and Axle name
 (`stdlib_class::free_function::binding_key`) — never by the symbol it links.
 Merging the symbol is this page's job.
+
 `functions::declare` (`native_declaration`) hands a second binding the
 existing declaration when its LLVM type matches, rather than minting an
 unresolvable `@strlen.1`. A binding whose marshalled type differs gets a
 declaration of its own, which the module names with a suffix: that is how two
 overloads of one stdlib method, sharing a mangled stem, stay apart, in the
-order the stdlib's own build declared them. A user binding that disagrees with
-another over one uncatalogued C symbol takes the same path, and fails at the
-link on the suffixed name: nothing in sema compares the two.
+order the stdlib's own build declared them. A program's own second binding of
+one uncatalogued C symbol is refused by sema before codegen with E0778
+(`hir_builder::passes::native_symbol_collision`); the stdlib build is exempt,
+because its overloads share a mangled stem by construction.
 
 Which of those bindings may put a parameter claim on the declaration is
-decided in sema, before any of them is declared: `hir_analyses::param_abi_attrs`
+decided in sema, before any of them is declared: `hir_analyses::abi::param_abi_attrs`
 stamps a native's parameters only when it is the sole native linking an
 uncatalogued symbol (`HirFunction::linked_symbol`), and stamps them with no
 claim otherwise. `cstr::strlen(string)` would earn a `noundef` its `ptr` twin
@@ -264,3 +281,10 @@ declaration alike, in whatever order the bindings arrive.
 - [`ffi-resolver.md`](ffi-resolver.md) — resolution of stdlib symbols (non-runtime)
 - [`../optimization/runtime-attrs.md`](../optimization/runtime-attrs.md) — attached attributes
 - [`synchronized.md`](synchronized.md) — synchronized blocks lowering via RuntimeCall
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `RuntimeCall::shaped` takes no row, so its arguments are not checked against a declared parameter list | Unchecked | A parameter list passed to `shaped`, compared through `CallArgs::mismatch_against` the way `check_args_against` does for a row |
+| The `memory(none)` wording in the `hir_codegen/mem/prefetch.rs` module doc names a verdict the catalogue does not carry for `__axle_llc_bytes` | Stale comment outside this page | The module doc of `hir_codegen/mem/prefetch.rs` |

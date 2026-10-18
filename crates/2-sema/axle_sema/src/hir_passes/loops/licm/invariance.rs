@@ -19,7 +19,8 @@ use axle_hir::analysis::{MemoryEffect, PurityInfo};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     record_binding_write, ArithOp, FunctionId, HirBlock, HirExpr, HirExprKind, HirForPattern,
-    HirLValue, HirStmt, HirStmtKind, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
+    HirLValue, HirStmt, HirStmtKind, HirVariableDecl, LiteralRef, LocalId, NodeIdAllocator,
+    ParamId,
 };
 
 use super::load_hoist::{computes_something, contains_trapping_load};
@@ -111,8 +112,8 @@ pub(super) fn add_induction(pattern: &HirForPattern, deps: &mut LoopDeps) {
 /// `true` when `e` is a non-trivial, side-effect-free arithmetic tree
 /// safe to hoist out of a loop: it computes (has an operator at the
 /// root), reads no memory (`is_pure_arith_leaf`), and cannot trap — a
-/// `Div` / `Mod` whose divisor might be `0` or `-1` is excluded so
-/// hoisting never moves a trap ahead of a guard or into a zero-trip loop.
+/// `Div` / `Mod` whose divisor might trap (`divisor_cannot_trap`) is excluded
+/// so hoisting never moves a trap ahead of a guard or into a zero-trip loop.
 ///
 /// Integer overflow safety: `Add` / `Sub` / `Mul` do not trap. Where sema's
 /// `ArithExactness` stamped a no-overflow claim the instruction carries
@@ -143,14 +144,16 @@ fn contains_trapping_div_mod(e: &HirExpr) -> bool {
         .any(contains_trapping_div_mod)
 }
 
-/// The only integer divisors codegen guards against are `0` (division by
-/// zero) and `-1` (which pairs with `INT_MIN` to overflow the quotient).
-/// Any other integer *literal* divisor makes the operation total, so
-/// hoisting it out of a possibly-zero-trip loop cannot move a trap. A
-/// non-literal divisor, and every float divisor (`as_int_literal` refuses
-/// them), stays behind the conservative rejection.
+/// The divisors codegen guards against, and nothing else: `0`, `-1` (which
+/// pairs with `INT_MIN` to overflow the quotient) and, for a float, `±0.0`
+/// (`emit_float_div_guard` aborts there). Any other literal makes the division
+/// total; a non-literal divisor stays behind the conservative rejection.
 fn divisor_cannot_trap(rhs: &HirExpr) -> bool {
-    matches!(rhs.as_int_literal(), Some(v) if v != 0 && v != -1)
+    match rhs.as_literal() {
+        Some(LiteralRef::Int(v)) => v != 0 && v != -1,
+        Some(LiteralRef::Float(f)) => f != 0.0,
+        _ => false,
+    }
 }
 
 /// `true` when `e` only reads memory and computes something — the wider
@@ -537,6 +540,28 @@ mod tests {
         // `INT_MIN / -1` overflows the quotient — codegen guards it.
         assert!(!is_hoistable_init(&arith(ArithOp::Div, local(0), lit(-1))));
         assert!(!is_hoistable_init(&arith(ArithOp::Mod, local(0), lit(-1))));
+    }
+
+    fn float_lit(v: f64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::F64,
+            HirExprKind::FloatLiteral(v),
+        )
+    }
+
+    /// A float division is guarded on `±0.0` (`emit_float_div_guard`), so a
+    /// nonzero float literal divisor hoists while a zero one stays behind the
+    /// conservative rejection.
+    #[test]
+    fn test_is_hoistable_init_float_divisor_follows_the_zero_guard() {
+        let div = |d: f64| arith(ArithOp::Div, local(0), float_lit(d));
+        assert!(is_hoistable_init(&div(2.0)));
+        assert!(is_hoistable_init(&div(-4.5)));
+        assert!(!is_hoistable_init(&div(0.0)));
+        // `-0.0 == 0.0`, so the same comparison refuses it.
+        assert!(!is_hoistable_init(&div(-0.0)));
     }
 
     fn field(recv: HirExpr) -> HirExpr {

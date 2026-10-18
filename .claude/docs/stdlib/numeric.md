@@ -1,24 +1,27 @@
 # `std/numeric/*`
 
+**What it is.** The math and random-number modules. **Why it matters.** Most numeric work is a method on the value, with no import. Only what has no receiver lives in a module. **How to use it.** Call the method on the value, or import the module and call its function by name, such as `math::hypot`.
+
+```axle
+use std::numeric::math;
+use std::numeric::random::Random;
+
+fn demo() : void {
+    let a : f64 = (-2.0).abs().sqrt();      // methods, no import
+    let h : f64 = math::hypot(3.0, 4.0);     // a free function of the module
+    let r : i32 = Random::nextRangeI32(1, 7); // [1, 7), a die roll
+}
+```
+
 ## `std/numeric/math`
 
-IEEE-754 scalar numerics. No state, no allocation, and — apart from the
-checked magnitude — nothing thrown: an operation that would mathematically
-fail (`sqrt` of a negative, `ln` of zero) follows IEEE 754 and returns `NaN` /
-`±∞`.
+IEEE-754 scalar numerics. There is no state and no allocation. Apart from the checked magnitude, nothing throws. An operation that would mathematically fail, such as `sqrt` of a negative or `ln` of zero, follows IEEE 754 and returns `NaN` or `±∞`.
 
-There is **no `Math` class**. The module is the archetype of the surface
-convention ([`surface-convention.md`](surface-convention.md)): an operation
-about one value is a method on it, and only what has no receiver to invent
-stays a free function of the module.
+There is **no `Math` class**. The module is the archetype of the [surface convention](surface-convention.md): an operation about one value is a method on it, and only what has no receiver stays a free function of the module.
 
 ### The method surface
 
-Every operation with a natural receiver resolves through the primitive-method
-tables (`axle_hir::primitive_methods::NUMERIC_METHODS`) onto a top-level
-`__`-prefixed free function declared here. The receiver's type is what
-disambiguates the width, so one idea carries one name: `n.abs()` answers for
-`i32` and `i64` alike, and `x.abs()` for `f64`.
+Each operation with a natural receiver resolves through the primitive-method tables (`axle_hir::primitive_methods::NUMERIC_METHODS`) onto a top-level `__`-prefixed free function declared in this module. The receiver's type decides the width, so one idea carries one name: `n.abs()` answers for `i32` and `i64` alike, and `x.abs()` for `f64`.
 
 | Receiver | Methods | Result |
 |---|---|---|
@@ -31,146 +34,115 @@ disambiguates the width, so one idea carries one name: `n.abs()` answers for
 | `f64` | `truncToInt` `floorToInt` `ceilToInt` | `i64` |
 | `f64` | `abs` `sign` `min` `max` | `f64` |
 | `f64` | `isNaN` `isFinite` `isInfinite` | `bool` |
+| `f32` | the whole `f64` surface above, at the narrower width | `f32` / `i64` / `bool` |
 | `i32` / `i64` | `abs` `min` `max` | same width |
-| `i32` / `i64` | `absChecked` (raises on the type's minimum) | same width |
-| `i32` / `i64` | `toHex` `toBin` (`toOct` on `i32`) | `string` |
+| `i32` / `i64` | `absChecked` (throws `ArithmeticException` on the type's minimum) | same width |
+| `i32` / `i64` | `toHex` `toBin` (`toOct` on `i32` only) | `string` |
+| `u8` `u16` `u32` `u64` | `min` `max` | same width |
+| `u8` `u16` `u32` `u64` | `toHex` `toBin` | `string` |
 
-`round` and the three `*ToInt` narrow to `i64` through an `as i64` boundary
-cast, which lowers via the saturating `fptosi.sat` intrinsic: an out-of-range
-magnitude clamps and `NaN` maps to `0` rather than being undefined.
+`f32` mirrors `f64` row for row, so that no width lacks an operation its neighbour has. Every `f32` function delegates to its `f64` twin through the exact widening cast, `x as f64`, and narrows the result back.
 
-`min` / `max` on `f64` answer `b` when either operand is `NaN`. That is the
-comparison's answer, not a choice: `a < b` is false whenever a NaN is
-involved, so the fallthrough returns `b`. The two argument orders are not
-interchangeable for a caller who cares.
+`round` rounds half away from zero, through `libm::round`, and narrows to `i64`. `round` and the three `*ToInt` methods narrow through an `as i64` cast. That cast lowers to the saturating `fptosi.sat` intrinsic, so an out-of-range magnitude clamps and `NaN` maps to `0` rather than being undefined. The result is total.
 
-`absChecked` throws `ArithmeticException` on the type's minimum, where the
-plain `abs` wraps. It carries no width suffix, for the same reason `abs` does
-not: the receiver's type is what disambiguates.
+`min` and `max` on `f64` answer `b` when either operand is `NaN`. That is the comparison's answer, not a choice: `a < b` is false whenever a NaN is involved, so the fall-through returns `b`. The two argument orders are therefore not interchangeable.
+
+On the unsigned widths, `min` and `max` compare with the **unsigned** ordering, selected from the receiver's type. A `u64` above `i64::MAX` orders above every value. The unsigned widths carry no `abs`: an unsigned value has no sign to strip, and a row that returned its argument would be a method that lies. `tests/samples/compile_pass/integers/unsigned_width_methods.axle` locks this, including the `u64` case that a signed formatter would render negative.
+
+`absChecked` throws `ArithmeticException` on the type's minimum, where the plain `abs` wraps. Like `abs`, it carries no width suffix, because the receiver's type decides.
 
 ### IEEE classification reads the encoding
 
-`isNaN` / `isFinite` / `isInfinite` are stated on the bit pattern, and that is
-a **correctness requirement**, not a micro-optimisation.
+`isNaN`, `isFinite` and `isInfinite` are stated on the bit pattern. That is a **correctness requirement**, not a speed trick.
 
-Written in float arithmetic — `x != x` for a NaN, `(x - x) != 0.0` for an
-infinity — each predicate asks the FPU about values that `FpMode::Fast` tells
-LLVM do not exist. Under `nnan` / `ninf` the compiler is entitled to fold both
-comparisons to `false`, and a predicate whose entire job is to detect those
-values would then answer "no" for every input, with nothing going red. A
-classification written in float arithmetic is a bet on which relaxations never
-reach it, and `@float(fast)` is a source annotation the user controls
-([`../codegen/optimization/metadata.md`](../codegen/optimization/metadata.md#fast-math-flags)).
+Written in float arithmetic (`x != x` for a NaN, `(x - x) != 0.0` for an infinity), each predicate asks the FPU about values that `FpMode::Fast` tells LLVM do not exist. Under `nnan` and `ninf` the compiler may fold both comparisons to `false`. A predicate whose whole job is to detect those values would then answer "no" for every input, and nothing would go red. A classification written in float arithmetic is a bet on which relaxations never reach it. `@float(fast)` is a source annotation the user controls (see [`../codegen/optimization/metadata.md`](../codegen/optimization/metadata.md#fast-math-flags)).
 
-Read off the encoding there is no float instruction to carry such a flag.
-Clearing the sign bit orders the pattern space against the infinity pattern
-(`0x7FF0000000000000`):
+Read from the encoding, there is no float instruction to carry such a flag. Clearing the sign bit orders the pattern space against the infinity pattern `0x7FF0000000000000`:
 
-| Magnitude vs. the infinity pattern | Classification |
+| Magnitude against the infinity pattern | Classification |
 |---|---|
 | below | finite |
 | equal | an infinity |
 | above | a NaN |
 
-One mask and one comparison each — no branch, and no NaN pre-exclusion step,
-because the ordering already separates them. `__f64Magnitude` is the single
-reinterpret: a stack slot read back as `ptr<i64>` inside an `unsafe` block, the
-inverse of `__f64FromBits`. `sign` reads `__f64IsNaN` rather than a
-self-compare, for the same reason.
+Each predicate is one mask and one comparison, with no branch and no NaN pre-exclusion step, because the ordering already separates the three cases. `__f64Magnitude` is the single reinterpret: a stack slot read back as `ptr<i64>` inside an `unsafe` block, the inverse of `__f64FromBits`. `sign` reads `__f64IsNaN` rather than a self-compare, for the same reason.
 
-**The mechanism lives in `std/numeric/ieee`, at both widths.** That module
-carries `__f64Magnitude` / `__f64FromBits` and the three `f64` predicates
-alongside their `f32` twins (`__f32Magnitude`, `__f32FromBits`,
-`__f32IsNaN` / `__f32IsFinite` / `__f32IsInfinite`), plus the two infinity
-patterns they order against. The reinterpret, the mask and the ordering
-argument above are width-independent, so they are written once: split across
-the two modules that consume them — `std/numeric/math` for `f64`, the `Float`
-façade of `std/text/boxing` for `f32` — the argument is restated per width and
-a correction lands on one copy. `math.axle` reaches them with
-`use std::numeric::ieee::{…}`; the primitive-method surface reaches
-`__f64IsNaN` and friends by Axle name, so which module declares them is not
-something the compiler side keys on.
+**The mechanism lives in `std/numeric/ieee`, at both widths.**
 
-The two `*_INFINITY_BITS` constants are module-private: a `const` does not
-export across modules (E0756), and a caller reads the ordering through the
-predicates rather than against the pattern.
+- The module carries `__f64Magnitude`, `__f64FromBits` and the three `f64` predicates, alongside their `f32` twins (`__f32Magnitude`, `__f32FromBits`, `__f32IsNaN`, `__f32IsFinite`, `__f32IsInfinite`), and the two infinity patterns they order against.
+- The reinterpret, the mask and the ordering argument are the same at both widths, so they are written once. Split across the two widths, the argument would be restated per width, and a correction would land on one copy.
+- `math.axle` reaches them with `use std::numeric::ieee::{…}`.
+- The primitive-method surface reaches `__f64IsNaN` and `__f32IsNaN` by their Axle names, so the compiler side does not depend on which module declares them.
 
-Locked by
-`tests/samples/compile_pass/builtins/ieee_classification_reads_the_bits.axle`,
-which walks all five cases the three predicates separate (NaN, `+inf`, `-inf`,
-an ordinary value, zero).
+The two `*_INFINITY_BITS` constants are module-private. A `const` does not export across modules (E0756), so a caller reads the ordering through the predicates rather than against the pattern.
+
+The sample `tests/samples/compile_pass/builtins/ieee_classification_reads_the_bits.axle` walks all five cases the three predicates separate: NaN, `+inf`, `-inf`, an ordinary value, and zero.
 
 ### The free functions
 
-What has no single natural receiver stays a free function, reached as
-`math::…` after `use std::numeric::math;`.
+What has no single natural receiver stays a free function, reached as `math::…` after `use std::numeric::math;`.
 
 | fn | sig | why not a method |
 |---|---|---|
 | `pi()` / `e()` / `tau()` | `() : f64` | a constant has no receiver |
 | `atan2(y, x)` | `(f64, f64) : f64` | two arguments, neither the subject |
-| `hypot(x, y)` | `(f64, f64) : f64` | same |
-| `sinCos(x)` | `(f64) : (f64, f64)` | a paired result, not an answer *about* `x` |
+| `hypot(x, y)` | `(f64, f64) : f64` | the same |
+| `sinCos(x)` | `(f64) : (f64, f64)` | a paired result, not an answer about `x` |
 | `absF32(x)` | `(f32) : f32` | `f32` is not a receiver the dispatcher admits |
-| `i32Min()` / `i32Max()` / `i64Min()` / `i64Max()` | `() : i32` / `: i64` | a type's bound, not a value's |
-| `f64Min()` (smallest positive normal) / `f64Max()` (largest finite) | `() : f64` | same |
-| `f64PositiveInfinity()` / `f64NegativeInfinity()` / `f64NotANumber()` | `() : f64` | same |
+| `i32Min()` / `i32Max()` / `i64Min()` / `i64Max()` | `() : i32` / `() : i64` | a type's bound, not a value's |
+| `u32Max()` / `u64Max()` | `() : u32` / `() : u64` | the same, for the unsigned widths |
+| `f64Min()` / `f64Max()` | `() : f64` | the smallest positive normal, and the largest finite value |
+| `f64PositiveInfinity()` / `f64NegativeInfinity()` / `f64NotANumber()` | `() : f64` | the special values, not a value's answer |
 
-The bounds are **free functions and not constants** because Axle has no
-type-associated constant to hold them. That is a language gap this module names
-rather than hides.
+The bounds are free functions rather than constants because Axle has no type-associated constant to hold them (see Limits).
 
-They are free functions and not methods for a second reason, which the naming
-makes visible: `a.min(b)` is the binary operation on two values, and a type's
-minimum is a different question that no particular value answers. A
-zero-argument `min` sitting beside the binary one would be one word for two
-meanings; `math::i32Min()` cannot be mistaken for it, because a free function
-and a method are not reached the same way.
+They are free functions and not methods for a second reason. `a.min(b)` is the binary operation on two values, and a type's minimum is a different question that no particular value answers. A zero-argument `min` beside the binary one would be one word for two meanings. `math::i32Min()` cannot be mistaken for it, because a free function and a method are not reached the same way.
 
-The special `f64` values are materialised from their exact IEEE bit patterns
-through `__f64FromBits`, imported from `std/numeric/ieee`.
+The special `f64` values are built from their exact IEEE bit patterns through `__f64FromBits`, imported from `std/numeric/ieee`.
 
 ### Implementation
 
-Pure Axle. The transcendentals delegate to libm through the shared
-`std/ffi/libm` binding module (`use std::ffi::libm;` — no inline externs, see
-[`README.md`](README.md#ffi-layering)); the rest have Axle bodies.
+Pure Axle. The transcendentals delegate to libm through the shared `std/ffi/libm` binding module (`use std::ffi::libm;`, with no inline externs; see [`README.md`](README.md#ffi-layering)). The rest have Axle bodies.
 
-`check_facade_delegates.sh` is vacuously satisfied here: with no façade class
-there is nothing that could re-declare an `extern "C" fn` its module already
-exposes.
+`check_facade_delegates.sh` is vacuously satisfied here. With no façade class, nothing could re-declare an `extern "C" fn` that its module already exposes.
 
 ## `std/numeric/random`
 
-Process-wide xoshiro256** RNG, seeded on first use from the OS CSPRNG
-(`getrandom`), falling back to the wall clock. Deliberately not the
-monotonic clock, whose origin is set by the first read: a seed drawn from
-it would be near-zero and near-constant across runs, and this seed keys
-`HashMap` / `HashSet` bucket order.
+A process-wide xoshiro256** generator. It is seeded on first use from the OS CSPRNG (`getrandom`), and falls back to the wall clock. It is deliberately not the monotonic clock, whose origin is set by the first read. A seed drawn from that clock would be near zero and nearly the same on every run, and this seed keys the bucket order of `HashMap` and `HashSet`.
 
 ### Free functions
 
-| fn | sig |
-|---|---|
-| `seed(s)` | `(i64) : void` |
-| `nextI32` / `nextI64` | `() : i32` / `() : i64` |
-| `nextF64` (`[0.0, 1.0)`) | `() : f64` |
-| `nextBool` | `() : bool` |
-| `nextRangeI32(min, max)` / `nextRangeI64(min, max)` | `(i32, i32) : i32` / `(i64, i64) : i64` |
+| fn | sig | range |
+|---|---|---|
+| `seed(s)` | `(i64) : void` | reseeds the shared stream |
+| `nextI32` / `nextI64` | `() : i32` / `() : i64` | the full range of the type |
+| `nextF64` | `() : f64` | `[0.0, 1.0)` |
+| `nextBool` | `() : bool` | equal probability |
+| `nextRangeI32(min, max)` / `nextRangeI64(min, max)` | `(i32, i32) : i32` / `(i64, i64) : i64` | `[min, max)`, half-open; `nextRangeI64` returns `min` when `max <= min` |
 
 ### `class Random`
 
-A class with no user-visible field, and one of the two the surface convention
-keeps: it carries a **stream**. The process-wide PRNG's next value depends on
-every previous one, which is state between two calls even though it lives
-process-wide rather than per-instance. What the class buys is that every call
-demonstrably reaches the one stream.
+`Random` has no user-visible field, and it is one of the two classes the surface convention keeps, because it carries a **stream**. The process-wide generator's next value depends on every previous one. That is state between two calls, even though it lives process-wide rather than per instance. The class buys one thing: every call demonstrably reaches the one stream.
 
-Same method names as the free fns; each method is a same-file pure-Axle
-delegation to the native free fn
-(`tools/watchdogs/check_facade_delegates.sh`).
+```axle
+use std::numeric::random::Random;
+
+fn roll() : i32 {
+    Random::seed(42);                  // deterministic from here on
+    return Random::nextRangeI32(1, 7);
+}
+```
+
+Its methods have the same names as the free functions. Each one is a same-file pure-Axle delegation to the native free function, which `tools/watchdogs/check_facade_delegates.sh` holds in place.
 
 ## See also
 
-- [`surface-convention.md`](surface-convention.md) — why `Math` is not a class
-- [`text.md`](text.md) — the radix and `f32` / `char` conversions that stay façades
+- [`surface-convention.md`](surface-convention.md): why there is no `Math` class.
+- [`text.md`](text.md): the radix and `f32` / `char` conversions that stay façades.
+- [`core.md`](core.md): the bit helpers, the other half of the arithmetic surface.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Type-associated constants (`i32::MIN`, `f64::EPSILON`) | Not in the language. Type bounds are therefore free functions (`i32Min()`), which is a gap this module names rather than hides. | A type-associated constant in the language, after which the free functions above would become constants. |

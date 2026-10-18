@@ -3,13 +3,16 @@
 
 use axle_common::IntBits;
 
-use super::align::MAX_ALIGN;
+use super::align::ProvenAlignment;
+use super::alloc_kind::*;
 use super::call_site::*;
 use super::declare::*;
 use super::effects::*;
 use super::kind::*;
+use super::labels::*;
+use crate::builder::call_site_basic;
 use crate::calls::{CallArgs, FnParams};
-use crate::ir::{Context, Function, IrError, Value};
+use crate::ir::{Context, Function, Value};
 use crate::module::Module;
 
 /// A `void(ptr, ptr)` function so param-position attributes are legal.
@@ -242,6 +245,49 @@ fn test_every_param_position_attr_kind_round_trips_in_ir() {
     }
 }
 
+/// `allockind` is attached as LLVM's integer-valued enum attribute, printed
+/// `allockind("...")` — never the inert string form `"allockind"="..."`.
+///
+/// The expected spelling is the **literal**, not `kind.spelling()`: deriving
+/// the expectation from the kind compares one set of bits to itself and passes
+/// on a mask that lost a flag.
+#[test]
+fn test_apply_fn_alloc_kind_prints_the_enum_form() {
+    let sets = [
+        (
+            AllocFnKind::FRESH_UNINITIALIZED,
+            "allockind(\"alloc,uninitialized\")",
+        ),
+        (AllocFnKind::FRESH_ZEROED, "allockind(\"alloc,zeroed\")"),
+    ];
+    let context = Context::new();
+    let module = context.open_module("t");
+    let ptr = context.types().pointer();
+    for (i, (kind, want)) in sets.into_iter().enumerate() {
+        let f = module.declare_function(&format!("k{i}"), FnParams::new().fn_type(ptr), None);
+        apply_fn_alloc_kind(context.types(), f, kind);
+        let ir = f.text();
+        assert!(ir.contains(want), "want {want}; got:\n{ir}");
+        assert!(
+            !ir.contains("\"allockind\"="),
+            "the string spelling is inert; got:\n{ir}"
+        );
+    }
+    module.verify().expect("module must verify");
+}
+
+/// The constants and the print table are one fact: each constant's
+/// `spelling()` reads the words its bits select out of `ALLOC_FLAG_WORDS`, so a
+/// mask that lost a flag, or a table row whose bit moved, fails here.
+#[test]
+fn test_alloc_fn_kind_constants_spell_their_declared_words() {
+    assert_eq!(
+        AllocFnKind::FRESH_UNINITIALIZED.spelling(),
+        "alloc,uninitialized"
+    );
+    assert_eq!(AllocFnKind::FRESH_ZEROED.spelling(), "alloc,zeroed");
+}
+
 /// `allocsize(elt)` — the single-argument `malloc` shape: `num_elts` packs
 /// to `0xFFFFFFFF` ("no count arg"), so only the element index prints.
 #[test]
@@ -318,13 +364,19 @@ fn test_apply_param_dereferenceable_prints_exact_byte_count() {
     );
 }
 
-/// `align(n)` attaches on the requested parameter with its exact alignment.
+/// `align(n)` attaches on the requested parameter, stating exactly the claim
+/// the [`ProvenAlignment`] was narrowed to.
 #[test]
 fn test_apply_param_align_prints_exact_alignment() {
     let context = Context::new();
     let module = context.open_module("t");
     let f = defined_one_ptr_fn(&context, &module, "al");
-    apply_param_align(context.types(), f, 16, 0).expect("16 is a valid alignment");
+    apply_param_align(
+        context.types(),
+        f,
+        ProvenAlignment::claim(16).expect("16 is representable"),
+        0,
+    );
     let ir = module.ir_text();
     assert!(
         ir.contains("align 16"),
@@ -332,60 +384,25 @@ fn test_apply_param_align_prints_exact_alignment() {
     );
 }
 
-/// `align 0` is not a weaker alignment claim — LLVM has no encoding for
-/// it and rejects the module at `verify()`, an abort a whole compilation
-/// away from the site that computed the number. It must be refused here.
+/// A proof past the allocator ceiling is stated at the ceiling: the door prints
+/// the claim the type narrowed to, adding nothing of its own. The refusal of a
+/// malformed operand — `0`, an odd alignment — lives at the claim, which no
+/// value reaching this door can bypass.
 #[test]
-fn test_apply_param_align_zero_is_a_shape_error() {
+fn test_apply_param_align_states_the_capped_claim() {
     let context = Context::new();
     let module = context.open_module("t");
-    let f = defined_one_ptr_fn(&context, &module, "al0");
-
-    let r = apply_param_align(context.types(), f, 0, 0);
-
-    assert!(
-        matches!(r, Err(IrError::Shape { .. })),
-        "align 0 must be refused, got {r:?}"
+    let f = defined_one_ptr_fn(&context, &module, "alcap");
+    apply_param_align(
+        context.types(),
+        f,
+        ProvenAlignment::claim(32).expect("32 is representable"),
+        0,
     );
     let ir = module.ir_text();
     assert!(
-        !ir.contains("align"),
-        "a refused alignment must attach nothing; got:\n{ir}"
-    );
-}
-
-/// A non-power-of-two alignment is equally unrepresentable: `align 3`
-/// passes any "is it non-zero" check and still fails the verifier.
-#[test]
-fn test_apply_param_align_non_power_of_two_is_a_shape_error() {
-    let context = Context::new();
-    let module = context.open_module("t");
-    let f = defined_one_ptr_fn(&context, &module, "al3");
-
-    let r = apply_param_align(context.types(), f, 3, 0);
-
-    assert!(
-        matches!(r, Err(IrError::Shape { .. })),
-        "align 3 must be refused, got {r:?}"
-    );
-}
-
-/// The upper bound: LLVM stores an alignment as an exponent, so `2^32` is
-/// the largest expressible value and anything past it is out of domain
-/// even though it is a power of two.
-#[test]
-fn test_apply_param_align_above_llvm_maximum_is_a_shape_error() {
-    let context = Context::new();
-    let module = context.open_module("t");
-    let f = defined_one_ptr_fn(&context, &module, "alhuge");
-
-    let ok = apply_param_align(context.types(), f, MAX_ALIGN, 0);
-    let too_big = apply_param_align(context.types(), f, MAX_ALIGN * 2, 0);
-
-    assert!(ok.is_ok(), "2^32 is the largest expressible alignment");
-    assert!(
-        matches!(too_big, Err(IrError::Shape { .. })),
-        "an alignment past 2^32 must be refused, got {too_big:?}"
+        ir.contains("align 16"),
+        "a proof of 32 must state the ceiling, 16; got:\n{ir}"
     );
 }
 
@@ -434,7 +451,12 @@ fn test_call_site_param_align_and_conv_round_trip() {
     let site = ir
         .call(callee, &CallArgs::new().and(arg), "c")
         .expect("build call");
-    apply_call_param_align(context.types(), site, 16, 0).expect("16 is a valid alignment");
+    apply_call_param_align(
+        context.types(),
+        site,
+        ProvenAlignment::claim(16).expect("16 is representable"),
+        0,
+    );
     set_call_site_conv(site, FASTCC);
     ir.ret(None).expect("ret void");
     assert_eq!(site.call_convention(), FASTCC, "call conv round-trips");
@@ -442,55 +464,6 @@ fn test_call_site_param_align_and_conv_round_trip() {
     assert!(
         ir.contains("align 16"),
         "call-site align 16 must attach on the operand; got:\n{ir}"
-    );
-}
-
-/// The call-site form carries the same domain guard as the declaration
-/// form: an inline memcpy / memset lowering that computed a `0` or an odd
-/// alignment must be told at the site, not at `verify()`.
-#[test]
-fn test_apply_call_param_align_invalid_operand_is_a_shape_error() {
-    let context = Context::new();
-    let module = context.open_module("t");
-    let ptr = context.types().pointer();
-
-    let callee = module.declare_function(
-        "g",
-        FnParams::new().and(ptr).fn_type_void(context.types()),
-        None,
-    );
-    let caller = module.declare_function(
-        "f",
-        FnParams::new().and(ptr).fn_type_void(context.types()),
-        None,
-    );
-    let builder = context.open_builder();
-    let ir = builder.ir();
-    ir.position(ir.append_in(caller, "entry"));
-    let arg = caller
-        .param(0)
-        .and_then(Value::as_pointer)
-        .expect("caller has one pointer param");
-    let site = ir
-        .call(callee, &CallArgs::new().and(arg), "c")
-        .expect("build call");
-
-    let zero = apply_call_param_align(context.types(), site, 0, 0);
-    let odd = apply_call_param_align(context.types(), site, 12, 0);
-
-    ir.ret(None).expect("ret void");
-    assert!(
-        matches!(zero, Err(IrError::Shape { .. })),
-        "call-site align 0 must be refused, got {zero:?}"
-    );
-    assert!(
-        matches!(odd, Err(IrError::Shape { .. })),
-        "call-site align 12 must be refused, got {odd:?}"
-    );
-    let ir = module.ir_text();
-    assert!(
-        !ir.contains("align"),
-        "a refused alignment must attach nothing; got:\n{ir}"
     );
 }
 
@@ -591,4 +564,66 @@ fn test_apply_fn_memory_effect_preserves_the_location_axis() {
         !arg_ir.contains("inaccessiblemem: read"),
         "argmem-only must not claim inaccessible read; got:\n{arg_ir}"
     );
+}
+
+/// The valued-attribute spellings are a closed table with no duplicates: two
+/// constants holding one word would route two differently-named attributes to
+/// one LLVM id, and the printed IR would read exactly like the intended table.
+/// The set is small and closed, so every pair is named.
+#[test]
+fn test_valued_attribute_spellings_are_pairwise_distinct() {
+    let spellings = [
+        LL_ALLOCSIZE,
+        LL_ALLOCKIND,
+        LL_MEMORY,
+        LL_DEREFERENCEABLE,
+        LL_DEREFERENCEABLE_OR_NULL,
+        LL_ALIGN,
+    ];
+    for (i, first) in spellings.iter().enumerate() {
+        for second in &spellings[i + 1..] {
+            assert_ne!(
+                first, second,
+                "two valued attributes share the spelling {first:?}"
+            );
+        }
+    }
+}
+
+/// The two call-site **return** doors. `dereferenceable_or_null(n)` lands on
+/// the return slot with its exact count; the alignment door takes a
+/// [`ProvenAlignment`], so `align 0` / `align 12` — operands LLVM has no
+/// encoding for — are not values it can be handed. The frontier is the type,
+/// not a runtime check.
+#[test]
+fn test_call_site_return_doors_state_their_operands_and_cannot_carry_a_bad_align() {
+    let context = Context::new();
+    let module = context.open_module("call_return");
+    let ptr = context.types().pointer();
+    let callee = module.declare_function("alloc", FnParams::new().fn_type(ptr), None);
+    let caller = module.declare_function("f", FnParams::new().fn_type(ptr), None);
+    let builder = context.open_builder();
+    let ir = builder.ir();
+    ir.position(ir.append_in(caller, "entry"));
+
+    let site = ir.call(callee, &CallArgs::new(), "c").expect("build call");
+    apply_call_return_align(
+        context.types().context(),
+        site,
+        ProvenAlignment::claim(8).expect("8 is representable"),
+    );
+    apply_call_return_dereferenceable_or_null(context.types().context(), site, 16);
+    let returned = call_site_basic(site).expect("alloc returns a pointer as a basic value");
+    ir.ret(Some(returned)).expect("ret builds");
+
+    let text = module.ir_text();
+    assert!(
+        text.contains("align 8"),
+        "the return alignment must reach the call site; got:\n{text}"
+    );
+    assert!(
+        text.contains("dereferenceable_or_null(16)"),
+        "the return byte count must reach the call site; got:\n{text}"
+    );
+    module.verify().expect("module must verify");
 }

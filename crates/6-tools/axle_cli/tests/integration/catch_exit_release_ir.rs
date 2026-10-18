@@ -12,8 +12,9 @@
 //! blindness). The assertion is therefore the emitted IR.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
-use super::support::{emit_ir_raw, workspace_root};
+use super::support::{call_needle, emit_ir_raw, workspace_root};
 
 /// A function that `return`s from inside its `catch`, called in a loop.
 const RETURNING: &str =
@@ -27,11 +28,10 @@ const FRESH_THROW: &str =
 /// catch-binding storage (`try.value…`). The module's `declare` line and the
 /// throw-site and native-throw releases do not qualify.
 fn catch_binding_releases(ir: &str) -> usize {
+    let needle = call_needle(symbol::EXCEPTION_FREE);
     ir.lines()
         .map(str::trim)
-        .filter(|l| {
-            l.starts_with("call ") && l.contains("@axle_exception_free(") && l.contains("try.value")
-        })
+        .filter(|l| l.starts_with("call ") && l.contains(&needle) && l.contains("try.value"))
         .count()
 }
 

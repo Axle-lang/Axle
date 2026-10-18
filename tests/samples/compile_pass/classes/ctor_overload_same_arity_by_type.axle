@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// Four constructors of arity 1, told apart by the argument's type alone. The
+// types are chosen so that none is assignable to another: a numeric pair would
+// not be — an `i32` widens to an `i64` or an `f64`, so `(i32)` and `(i64)`
+// accept the same argument and the call is E0774 by design
+// (`compile_fail/classes/ambiguous_constructor_call.axle` pins that).
+class Point {
+    pub x : i32;
+    constructor(x : i32) { self.x = x; }
+}
+class Tagged {
+    pub kind : i32;
+    constructor(a : i32) { self.kind = 1; }
+    constructor(a : bool) { self.kind = 2; }
+    constructor(a : string) { self.kind = 3; }
+    constructor(a : Point) { self.kind = 4; }
+}
+fn main() : i32 {
+    let i : i32 = 5;
+    let b : bool = true;
+    let s : string = "x";
+    let p : Point = new Point(1);
+    if (new Tagged(i).kind != 1) { return 1; }
+    if (new Tagged(b).kind != 2) { return 2; }
+    if (new Tagged(s).kind != 3) { return 3; }
+    if (new Tagged(p).kind != 4) { return 4; }
+    return 0;
+}

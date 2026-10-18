@@ -1,9 +1,12 @@
 // Relational Stage-2: a class invariant (`buf.length == cap`, `mask == cap - 1`)
 // elides a masked field-rooted index `self.buf[x & self.mask]` — the HashMap
 // read-path win. `regrow` keeps the invariant *relational* (mask is not a
-// constant), so `mask >= 0` rests on `cap >= 1`, which the `probed < self.cap`
-// probe guard supplies. Paired with `relational_maskfield_uncovered.axle`,
-// which bounds the probe by a constant instead and so keeps the check.
+// constant), so `mask >= 0` rests on `cap >= 1`, which the constructor's literal
+// capacity and the literal grow argument establish as a class invariant (and the
+// `probed < self.cap` probe guard also supplies locally). Paired with
+// `relational_maskfield_uncovered.axle`, which forwards an unbound grow argument
+// and bounds the probe by a constant, so `cap >= 1` is unprovable and the check
+// survives.
 class Ring {
     buf : i64[];
     cap : i64;

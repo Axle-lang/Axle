@@ -270,7 +270,9 @@ impl Hoister<'_> {
 
     /// Replace `expr` with a read of a fresh `let __strtmpN = <expr>;` when it
     /// is an owned-`string` producer — a `Call` (its result buffer) or a
-    /// `StringConcat` (a `+` intermediate).
+    /// `StringConcat` used as an operand. A `+` chain is already one flat
+    /// node by now, so only a concatenation nested under a call or another
+    /// expression is hoisted here.
     ///
     /// `ffi_string_ownership` decides which of these temps actually own a buffer
     /// and get freed, so hoisting a non-owning call is harmless: it stays an

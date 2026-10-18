@@ -145,7 +145,7 @@ fn str_ast(s: &str) -> Expression {
 }
 
 #[test]
-fn add_two_strings_produces_string_concat() {
+fn add_two_string_literals_folds_to_one_literal() {
     let mut ctx = LowerCtx::new();
     let e = Expression::new(
         ExpressionKind::Binary {
@@ -158,14 +158,14 @@ fn add_two_strings_produces_string_concat() {
     );
     let hir = convert_expression(&mut ctx, &e);
     assert_eq!(hir.ty, HirType::String);
-    let HirExprKind::StringConcat { parts } = hir.kind else {
-        panic!("expected StringConcat");
+    let HirExprKind::StringLiteral(id) = hir.kind else {
+        panic!("expected a folded StringLiteral, got {:?}", hir.kind);
     };
-    assert_eq!(parts.len(), 2);
+    assert_eq!(ctx.program.string(id), "ab");
 }
 
 #[test]
-fn add_string_and_int_still_string_concat() {
+fn add_string_and_int_literal_folds_to_decimal_text() {
     let mut ctx = LowerCtx::new();
     let e = Expression::new(
         ExpressionKind::Binary {
@@ -178,7 +178,10 @@ fn add_string_and_int_still_string_concat() {
     );
     let hir = convert_expression(&mut ctx, &e);
     assert_eq!(hir.ty, HirType::String);
-    assert!(matches!(hir.kind, HirExprKind::StringConcat { .. }));
+    let HirExprKind::StringLiteral(id) = hir.kind else {
+        panic!("expected a folded StringLiteral, got {:?}", hir.kind);
+    };
+    assert_eq!(ctx.program.string(id), "x1");
 }
 
 #[test]
@@ -314,8 +317,8 @@ fn interpolation_lowers_to_string_concat() {
     );
     let hir = convert_expression(&mut ctx, &e);
     assert_eq!(hir.ty, HirType::String);
-    let HirExprKind::StringConcat { parts } = hir.kind else {
-        panic!("expected StringConcat");
+    let HirExprKind::StringLiteral(id) = hir.kind else {
+        panic!("expected a folded StringLiteral, got {:?}", hir.kind);
     };
-    assert_eq!(parts.len(), 2);
+    assert_eq!(ctx.program.string(id), "hello 42");
 }

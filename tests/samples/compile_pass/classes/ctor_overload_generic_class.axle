@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// Overloaded constructors on a *generic* class: each instantiation carries
+// both, and the resolution runs per instantiation. This is what the
+// instantiation-time remap of the resolved ctor has to keep straight.
+class Box<T> {
+    pub v : T;
+    pub tag : i32;
+    constructor(v : T) { self.v = v; self.tag = 1; }
+    constructor(v : T, tag : i32) { self.v = v; self.tag = tag; }
+}
+fn main() : i32 {
+    let a : Box<i32> = new Box<i32>(7);
+    let b : Box<i32> = new Box<i32>(7, 2);
+    let c : Box<string> = new Box<string>("s");
+    let d : Box<string> = new Box<string>("s", 4);
+    if (a.tag != 1 || a.v != 7) { return 1; }
+    if (b.tag != 2 || b.v != 7) { return 2; }
+    if (c.tag != 1) { return 3; }
+    if (d.tag != 4) { return 4; }
+    return 0;
+}

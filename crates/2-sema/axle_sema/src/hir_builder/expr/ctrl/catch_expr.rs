@@ -129,6 +129,7 @@ pub(crate) fn catch_expr(
             try_block,
             catches: vec![catch],
             finally_block: None,
+            rethrow: Default::default(),
         }),
         span,
     );

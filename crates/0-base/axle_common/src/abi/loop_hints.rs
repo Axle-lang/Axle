@@ -32,6 +32,14 @@ pub const VECTORIZE_ENABLE: &str = "llvm.loop.vectorize.enable";
 /// emits both properties together.
 pub const VECTORIZE_WIDTH: &str = "llvm.loop.vectorize.width";
 
+/// Property naming what the loop produced by **runtime unrolling's remainder**
+/// carries: `!{ !"llvm.loop.unroll.followup_remainder", !<property> }`. LLVM gives
+/// that remainder loop a fresh loop id holding only `unroll.disable`, so a
+/// property the original loop carried (`vectorize.enable = false`) is lost unless
+/// it is repeated here, and a later vectorisation pass then vectorises the
+/// remainder of a loop that was meant to stay scalar.
+pub const UNROLL_FOLLOWUP_REMAINDER: &str = "llvm.loop.unroll.followup_remainder";
+
 /// `@unroll(N)` — paired with an `i32` operand giving the unroll
 /// factor. LLVM's loop-unroll pass picks this up directly; no
 /// implicit toggling property is needed.

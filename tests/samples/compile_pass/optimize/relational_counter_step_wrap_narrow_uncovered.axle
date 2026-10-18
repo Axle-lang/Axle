@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// The control for the narrow half of `relational_counter_step_covered.axle`: an
+// increment is a step of +1 only below the type's maximum. `i` is 127, so `i++`
+// leaves -128, not 128; the equality `i == 127` does not become `i == 128`
+// after the step. A 200-slot buffer would hold 128, which is exactly why a
+// relation that ignores the wrap would remove the guard on a read at -128.
+fn pick() : i32 {
+    let mut big : i32[200] = i32[200];
+    let mut i : i8 = 127;
+    i++;
+    return big[i];
+}
+
+fn main() : i32 {
+    return pick();
+}

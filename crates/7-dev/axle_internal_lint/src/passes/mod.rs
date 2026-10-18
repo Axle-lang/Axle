@@ -17,12 +17,15 @@ use crate::report::{Report, Rule};
 
 pub mod address_space_outside_kernel;
 pub mod alloca_outside_entry;
+pub mod blocker_has_a_producer;
 mod comments;
 pub mod confine;
 pub mod dead_ssot_entry;
 pub mod diag_message_inline;
+pub mod env_cache_shape;
 pub mod env_read_is_primed;
 pub mod file_length;
+pub mod handle_slot_arity;
 pub mod hir_fact_call_in_codegen;
 pub mod hir_fields;
 pub mod hir_visit_in_codegen;
@@ -92,7 +95,9 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(inline_threshold::InlineThreshold),
         Box::new(unsupported_ratchet::UnsupportedRatchet),
         Box::new(subject_has_a_producer::SubjectHasAProducer),
+        Box::new(blocker_has_a_producer::BlockerHasAProducer),
         Box::new(env_read_is_primed::EnvReadIsPrimed),
+        Box::new(env_cache_shape::EnvCacheShape),
         Box::new(no_std_in_runtime_leaf::NoStdInRuntimeLeaf),
         Box::new(no_temporal_marker::NoTemporalMarker),
         Box::new(no_process_pointer::NoProcessPointer),
@@ -121,6 +126,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(dead_ssot_entry::DeadSsotEntry),
         Box::new(runtime_attr_claim::RuntimeAttrClaim),
         Box::new(runtime_module_cycle::RuntimeModuleCycle::new()),
+        Box::new(handle_slot_arity::HandleSlotArity),
     ];
     passes.extend(
         confine::TABLE
@@ -197,6 +203,40 @@ fn split_top_level(tokens: proc_macro2::TokenStream) -> Vec<proc_macro2::TokenSt
 /// but zero; the manifest enables it and says why.
 pub fn line_of(span: proc_macro2::Span) -> usize {
     span.start().line
+}
+
+/// The variants of the `enum` named `enum_name`, declared in the file whose
+/// path contains `definition`, with the line each is declared at.
+///
+/// `None` when the file or the enum is not found, and when the enum parses to
+/// no variant. A producer rule reads its subject list from here, so an empty
+/// reading is itself a finding: it would pass that rule over every variant at
+/// once.
+pub fn enum_variants(
+    corpus: &Corpus,
+    definition: &str,
+    enum_name: &str,
+) -> Option<(std::path::PathBuf, Vec<(String, usize)>)> {
+    let file = corpus.production().find(|f| {
+        f.path
+            .to_string_lossy()
+            .replace('\\', "/")
+            .contains(definition)
+    })?;
+    let variants: Vec<(String, usize)> = file
+        .ast
+        .items
+        .iter()
+        .filter(|i| !item_is_test_gated(i))
+        .find_map(|i| match i {
+            Item::Enum(e) if e.ident == enum_name => Some(e),
+            _ => None,
+        })?
+        .variants
+        .iter()
+        .map(|v| (v.ident.to_string(), line_of(v.ident.span())))
+        .collect();
+    (!variants.is_empty()).then_some((file.path.clone(), variants))
 }
 
 pub fn item_is_test_gated(item: &syn::Item) -> bool {

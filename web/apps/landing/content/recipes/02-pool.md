@@ -8,7 +8,7 @@ note: >-
 ```axle
 /** Sum of squares over a half-open range. */
 fn squares(lo : i32, hi : i32) : i64 {
-    let acc : i64 = 0;
+    let mut acc : i64 = 0;
     for (x of lo..hi) {
         acc = acc + (x as i64) * (x as i64);
     }
@@ -16,19 +16,19 @@ fn squares(lo : i32, hi : i32) : i64 {
 }
 
 fn main() : i32 {
-    let jobs : Future<i64>[4];
+    let mut jobs : Future<i64>[4];
     for (i of 0..4) {
         // Fan out — one job per quarter of the range.
         jobs[i] = spawn squares(i * 250000, (i + 1) * 250000);
     }
 
-    let total : i64 = 0;
+    let mut total : i64 = 0;
     for (i of 0..4) {
         // Fan in, in order.
         total = total + await jobs[i];
     }
 
-    Console::println(total);
+    println(total);
     return 0;
 }
 ```

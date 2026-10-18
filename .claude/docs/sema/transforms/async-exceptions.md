@@ -1,156 +1,219 @@
 # Async exceptions — `try`/`catch` across a suspension point
 
-The async error model has **one channel**: exceptions. An `async fn`
-may `throw`; awaiting its `Future<T>` re-raises at the await site; and a
-`try`/`catch` placed around an `await` catches that throw *inside* the
-async body — not only at a synchronous edge. Timeout is not a second
+An `async fn` reports failure in one way only: it throws. Awaiting its
+`Future<T>` re-raises that throw at the await site, and a `try`/`catch` placed
+around the `await` catches it inside the async body. Timeout is not a second
 channel: `Future<T>.timeout(ms)` throws `TimeoutException`, so the same
 `try`/`catch` handles it.
 
-The static half agrees: `exception_check` charges an `async fn`'s (and a
-`spawn`ed function's) `!` set at the verb consuming its handle, not at the
-call — see
+```axle
+async fn load(id : i32) : i32 {
+    try {
+        return await fetch(id);        // a throw inside fetch() lands here
+    } catch e : IOException {
+        return -1;
+    }
+}
+```
+
+The static half agrees. `exception_check` charges an `async fn`'s (and a
+`spawn`ed function's) `!` set at the verb that consumes its handle, not at the
+call. See
 [`../checks/exception-and-return.md`](../checks/exception-and-return.md#a-launched-callee-raises-where-its-handle-is-consumed).
 
-This builds directly on [`async-lowering.md`](async-lowering.md) — read
-that first; this page only states why a `try`/`catch` survives a
-suspension and what stays gated.
+This page builds on [`async-lowering.md`](async-lowering.md), which you should
+read first. This page covers why a `try`/`catch` survives a suspension, what
+stays gated, and what the frame teardown releases after a throw or a cancel.
 
 ## Why it needs no extra machine state
 
-The machine is a flat `while (true) { if (__state == k) {arm k} … }`.
-A naive reading says a `catch` in a later arm cannot see a throw raised
-in an earlier one. It can, because of a single structural fact:
+The machine is a flat `while (true) { if (__state == k) {arm k} … }`. A naive
+reading says a `catch` in a later arm cannot see a throw raised in an earlier
+one. It can, because of one structural fact:
 
-> **An `await` inside a `try`/`catch` is not segmented.** It stays
-> inline in its arm, and an inline `await` lowers to `axle_await`, the one
-> consuming door, which *drives this thread's carrier step* until the
-> awaited handle resolves — pumping every other machine round-robin, and one
-> stackful task per step — then returns the value, or re-stashes the awaited
-> handle's exception into this thread's slot.
+> **An `await` inside a `try`/`catch` is not segmented.** It stays inline in its
+> arm. The inline `await` lowers to `axle_await`, and whether that call parks or
+> drives depends on who calls it (see below). Either way it returns the value,
+> or re-stashes the awaited handle's exception into this thread's slot.
 
-So the throw surfaces at the inline `await`'s **post-call unwind check**
-(`emit_post_call_unwind_check`, the same poll every may-throw call gets).
-That check consults codegen's `try_catch_stack`. When the arm is being
-lowered, it is lowered *through* `lower_try_catch`, which has pushed the
-catch dispatch block onto that stack — so the throw routes into the
-catch, RTTI-matches, and runs the handler, all within the **same resume
-invocation**. The resume function re-establishes that catch block on
-every entry (it is part of the function body, dispatched by `__state`),
-so the catch is always present when the in-`try` arm runs.
+The throw surfaces at the inline `await`'s post-call unwind check, the same poll
+that every may-throw call gets (`emit_post_call_unwind_check`). That check reads
+the codegen stack `try_catch_stack`. While an arm is lowered inside a `try`,
+`lower_try_catch` has pushed the catch dispatch block onto that stack. So the
+throw routes into the catch, is matched by its runtime type, and the handler
+runs, all in the **same resume invocation**.
 
-No `__handler` word, no `__exc` slot, no state-routing: the existing
-synchronous exception path (`try_catch_stack` + post-call poll + the
-RTTI dispatch chain) already spans the suspension because the suspension
-is hidden *inside* a call the try-scope encloses.
+```text
+resume invocation
+  arm k:  try {
+            x = await fetch(id)   ── axle_await ──▶ handle fails
+                                                    │ re-stash exception
+            ◀── post-call poll  ◀───────────────────┘
+            │ try_catch_stack.last() = this try's dispatch block
+            ▼
+          dispatch: IOException? ──▶ catch body ──▶ return -1
+          }
+```
+
+The resume function re-establishes the catch block on every entry, because the
+block is part of the function body and is dispatched by `__state`. So the catch
+is always present when the in-`try` arm runs. No `__handler` word, no `__exc`
+slot and no state routing are needed. The existing synchronous exception path
+already spans the suspension, because the suspension is hidden inside a call the
+try-scope encloses.
+
+### Park or drive
+
+The waits in the carrier decide between two cases, on one question: is the
+calling frame a task?
+
+| Caller | What `axle_await` does |
+|---|---|
+| a stackful task | **parks** the task; its carrier runs the other tasks |
+| a frame with no task (`main`, an OS thread body, a coroutine resume on the thread's own frame) | **drives** the event loop until the handle resolves |
+
+An `async fn` body runs as a coroutine resume, not as a task, so an inline
+`await` in it drives the loop.
 
 ### The cost
 
-An `await` inside a `try` does not cooperatively park its own machine —
-it holds its native stack frame while it drives the loop inline (other
-machines still progress; only *this* machine is pinned until its awaited
-handle resolves). Native-stack depth grows with `try`-nesting, not with
-the number of suspensions. For the bare-`await` (no enclosing try) case,
-segmentation still applies and the machine parks normally — only
-in-`try` awaits trade cooperative parking for the zero-cost catch.
+An `await` inside a `try` does not park its own machine. It keeps its native
+stack frame while it drives the loop inline. Other machines still progress, but
+this one is pinned until its handle resolves. Native-stack depth grows with
+`try` nesting, not with the number of suspensions. A bare `await` with no
+enclosing `try` is still segmented, so the machine parks normally. Only an
+in-`try` await trades cooperative parking for the zero-cost catch.
 
 ## Uncaught throw — propagation
 
-An `await` whose awaited coroutine threw, with no enclosing `try`,
-re-stashes the exception and the resume function returns via the unwind
-terminator (`return undef`). The scheduler captures the pending
-exception, **tears the frame down** (releasing every owned frame field
-through `async_frame_drops`, each entry typed by its `AsyncDropKind`),
-and parks a `Done(exception)`
-entry. The awaiter of *this* `Future` re-raises one level up — the same
-mechanism, recursively, until a `try`/`catch` (async or at the
-synchronous edge) catches it or `main` aborts. A value owned by the
-throwing frame across the suspension is freed exactly once by that
-teardown; a value owned by a not-yet-executed segment was never
-constructed.
+An `await` whose awaited coroutine threw, with no enclosing `try`, re-stashes
+the exception. The resume function then returns through the unwind terminator
+(`return undef`). The scheduler captures the pending exception and tears the
+frame down, releasing the owned frame fields through the descriptor
+(`async_frame_drops`). It then parks a `Done(exception)` entry.
+
+The awaiter of this `Future` re-raises one level up. That repeats until a
+`try`/`catch`, async or at the synchronous edge, catches the throw, or until
+`main` aborts. A value owned by the throwing frame across the suspension is
+freed exactly once by the teardown. A value owned by a segment that has not run
+yet was never constructed.
+
+```text
+callee frame raises
+  │ resume returns undef, exception stashed
+  ▼
+scheduler: teardown_coro_frame(frame, async_frame_drops)   ── frees owned fields once
+  │ Done(exception) parked
+  ▼
+awaiter: await re-raises ──▶ outer try/catch?  yes → catch
+                                               no  → next awaiter … → main aborts
+```
 
 **Which fields the teardown owns** is read off the releases the body already
-carries (`async_lowering::release_nulling`): a `StringFree`, a
-`DropOwnedObject`, a `RefcountDec`, each naming the frame field it releases —
-plus one `Owned` entry per argument the frame took over (an owned object
-parameter whose callee result cannot name it), so an argument a cancel lands
-under is released rather than leaked.
+carries. `async_lowering::release_nulling` walks the body and its unwind lists.
+It maps three statement shapes to a frame field and a kind:
 
-- **The kind is the statement's own.** The entry's `AsyncDropKind` carries the
-  statement's class when it names one, and none when the pointee is not a
-  class — the runtime releases a class-less entry without a destructor, exactly
-  as the statement's lowering does.
-- **Both lists are walked.** The walk covers the raising nodes' own unwind
-  lists as well as the statement list, and nulls the field at each release so
-  the teardown cannot free it twice.
-- **One field, one entry.** A field both that walk and the frame's layout name
-  (a local that owns an FFI string) is one entry, and the two never disagree
-  on its kind.
+| Release in the body | Entry kind |
+|---|---|
+| `StringFree` | `String` |
+| `DropOwnedObject` with a class | `Owned(class)` |
+| `RefcountDec` with a class | `Shared(class)` |
+
+Each argument the frame took over also gets an `Owned` entry, when the callee's
+result cannot name that argument (see
+[`async-lowering.md`](async-lowering.md)).
+
+- **The kind comes from the statement.** The release `drop_insertion` chose
+  decides the kind. It is not re-derived from the field's type.
+- **Both lists are walked.** The walk covers the statement list and the unwind
+  lists that raising nodes carry. It nulls the field at each release, so the
+  teardown cannot free it twice.
+- **One field, one entry.** A field that both the walk and the frame layout name
+  (a local that owns an FFI string) gets a single entry, and the two agree on its
+  kind.
+- **A field handed on gets no entry.** A field the body also returns as a whole
+  value (`return p`) is kept off the descriptor, so the caller's release is not
+  duplicated. Such a field leaks on cancel instead.
 
 ## Timeout as a `TimeoutException`
 
-`Future<T>.timeout(ms)` is the awaitable-with-deadline: it drives the
-loop until the handle resolves (→ its value) or the deadline elapses (→
-`axle_coro_cancel` then `throw TimeoutException`). The expiry raises
-through the **same** inline post-call poll as any other throw, so a
-`try`/`catch` around `f.timeout(ms)` catches the timeout with no
-second control channel. `TimeoutException` lives in `std/lang`
-(`crates/5-stdlib/axle_stdlib/axle/lang/lang.axle`).
+`Future<T>.timeout(ms)` waits on the handle with a deadline, using the same
+park-or-drive rule as `await`. It resolves to the value, or it throws
+`TimeoutException` when the deadline elapses. `TimeoutException` is declared in
+`crates/5-stdlib/axle_stdlib/axle/lang/lang.axle`. The expiry raises through the
+same post-call poll as any other throw, so a `try`/`catch` around `f.timeout(ms)`
+catches it with no second channel.
 
-A cancel that lands after the machine resolved discards a result nobody
-awaited, and that result left the frame through the resume's return value, so
-`async_frame_drops` cannot name it. Its release is a second stamp the async
+What happens to the work on expiry depends on the backing:
+
+| Backing | On expiry |
+|---|---|
+| coroutine | `axle_coro_cancel` drops the frame; its owned fields are released by the teardown |
+| spawned task | abandoned: it runs to its end and its outcome is released, not filed |
+
+A cancel that lands after the machine has resolved discards a result nobody
+awaited. That result left the frame through the resume's return value, so
+`async_frame_drops` cannot name it. The release is a second stamp that the async
 lowering writes beside the first: `HirFunction::async_result_drop`, the
 `AsyncDropKind` of the logical return type (`AsyncDropKind::of_value`), which
-codegen passes to `axle_coro_create` as the result pair. The kind is kept only
-when the function hands its awaiter ownership of the value — the proof
-`launch_result` asks of a launch's consumer, read off the function's own
-`returns_owned_string` / `returns_fresh_alloc` stamps before the lowering erases
-the second. A result that may alias storage another owner releases
-(`return h.n;`) carries `None` and leaks on cancel instead of being freed twice.
+codegen passes to `axle_coro_create` as the result pair.
+
+The kind is kept only when the function hands its awaiter ownership of the
+value. That is the same proof `launch_result` asks of a launch's consumer, read
+from the function's `returns_owned_string` and `returns_fresh_alloc` stamps before
+the lowering erases them. A result that may alias storage another owner releases
+(`return h.n;`) carries `None` and leaks on cancel rather than being freed twice.
 
 ## What stays gated
 
-These apply to every suspension point — `await` and `.timeout(ms)`
-(`AwaitTimeout`) alike, since the timeout drives the loop inline exactly
-as a bare `await` does:
+These apply to every suspension point, `await` and `.timeout(ms)` alike. The
+timeout drives or parks the same way a bare `await` does:
 
-- **`await` / `.timeout(ms)` in a loop** (E0721) — the flat machine
-  cannot re-enter a structured loop; a loop that awaits belongs in a
-  plain function reached through `spawn`, whose task suspends anywhere.
-- **`await` in `defer` / `synchronized`** (E0722, narrowed) — these
-  fire cleanup at scope exit, and a suspend *is* an exit; no
-  suspension-aware model of them exists. A `try (r : T = …)`
-  resource's close is a `defer`, so it is covered here; an `await` in
-  the resource *body* is an ordinary block await, allowed — unless the
-  form carries a `finally`, which is the `try`-with-`finally` case
-  below.
-- **`await` in a `try` carrying a `finally`** (E0722, narrowed) — a
-  `finally` must replay on the suspend/resume edges. The bare
-  `try`/`catch` is the lifted case; `finally` across a suspend is not
-  modelled.
+- **`await` / `.timeout(ms)` in a loop** (E0721). The flat machine cannot
+  re-enter a structured loop. A loop that awaits belongs in a plain function
+  reached through `spawn`, whose task suspends anywhere.
+- **`await` in `defer` / `synchronized`** (E0722, narrowed). These forms run
+  cleanup at scope exit, and a suspension is an exit. No suspension-aware model
+  of them exists. A `try (r : T = …)` resource's close is a `defer`, so it is
+  covered here. An `await` in the resource body is an ordinary block await and
+  is allowed, unless the form carries a `finally`, which is the case below.
+- **`await` in a `try` carrying a `finally`** (E0722, narrowed). A `finally`
+  would have to replay on the suspend and resume edges. The bare `try`/`catch` is
+  the lifted case. A `finally` across a suspension is not modelled.
 
-`async_check` enforces these: a bare `try`/`catch` (no `finally`) is
-walked without the `protected` flag; a `try`/`finally`, `defer`, and
-`synchronized` keep it.
+`async_check` enforces these. A bare `try`/`catch` with no `finally` is walked
+without the protected flag. A `try`/`finally`, a `defer`, and a `synchronized`
+block each keep it.
 
 ## Pipeline position
 
-As in [`async-lowering.md`](async-lowering.md): the transform runs after
-`drop_insertion`. The in-`try` await is left inline by the
-segmenter (`segments::lower_compound` keeps a `TryCatch` statement
-verbatim — its interior awaits never split), and the escape pass already
-skips `is_async` bodies, so no try-scoped value is stack/arena promoted
-across the suspension.
+As in [`async-lowering.md`](async-lowering.md), the transform runs after
+`drop_insertion`. The segmenter leaves the in-`try` await inline. Its
+`lower_compound` keeps any compound statement other than an `if` or a plain
+block verbatim, and a `try` is such a statement, so its interior awaits never
+split. The escape pass skips `is_async` bodies entirely, so no try-scoped value is
+promoted to the stack or the arena across the suspension.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| An owned `T[]` local live across a suspension | No frame entry. `AsyncDropKind` has no array arm, and a `T[]` buffer's header is not released by any runtime primitive. The buffer leaks when the coroutine is cancelled mid-suspend. | `AsyncDropKind` (a new arm), `release_nulling::released_field`, and the runtime's `ResultDrop` / `SlotDrop` decode in `concurrency/coro/types.rs` |
+| `DropOwnedObject` whose pointee is not a class | `released_field` returns `None` for it, so there is no entry. A cancel leaks the object. | `release_nulling::released_field`; an `Owned(None)` kind would need a runtime arm that frees without a destructor |
+| `RefcountDec` whose class is absent | No entry, so a cancel leaks the count. | `release_nulling::released_field` |
+| An enum payload held across a suspension | No entry (the release has no runtime counterpart). A cancel leaks it. | a runtime release for enum payloads, then `released_field` |
+| A result that may alias another owner's storage (`return h.n;`) cancelled after it resolved | `async_result_drop` is `None`, so it leaks rather than being freed twice. This is deliberate. | the alias proof in `launch_result`; only a proof that the value is fresh would lift it |
+| `finally` across a suspension | Gated by E0722 and not modelled. | the `finally` replay on the suspend and resume edges in `async_lowering` |
+| A stackful task that is cancelled | Not stopped. The caller stops waiting, the task runs to its end, and its outcome is released. | by design (`TaskTable::abandon` in `concurrency/task/table_abandon.rs`) |
 
 ## See also
 
 - [`async-lowering.md`](async-lowering.md) — the base transform.
 - [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md)
-  — the resume / verb-dispatch codegen half.
+  — the resume and verb-dispatch codegen half.
 - `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/post_call_check.rs` —
   the post-call poll that routes the in-`try` throw to the catch.
 - `crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs` — `axle_await`
-  and `axle_coro_await`, both over `wait_consumed` (the inline loop driver).
-- `crates/4-runtime/axle_runtime/src/concurrency/coro/consume.rs` — the consume
-  a wait asks of a handle, and frame teardown on the uncaught path.
+  and `axle_coro_await`, both over `wait_consumed` (park or drive).
+- `crates/4-runtime/axle_runtime/src/concurrency/coro/consume.rs` — the consume a
+  wait asks of a handle, and the frame teardown on cancel.

@@ -1,12 +1,13 @@
 //! What LLVM's `-O2` pipeline concludes from a row, asked of its output.
 //!
-//! `plan`'s suite holds each row to the table and to the declaration. These
-//! hold a row to what the optimiser *does* with it, for the one fault a row can
-//! cause that no column comparison sees: a summary that reads as "nothing in
-//! this loop can change the answer" lets LICM lift a poll out of the loop that
-//! exists to repeat it. Each test builds `fn spin() { while (poll()) {} }`
-//! around one catalogued symbol, runs the real pipeline, and asks whether the
-//! call still sits in a block the loop branches back to.
+//! `plan`'s suite holds each row to the table, to the declaration, and to what
+//! the optimiser makes of the allocator model. These hold a row to what it does
+//! with a *summary*, for the one fault a row can cause that no column
+//! comparison sees: a summary that reads as "nothing in this loop can change
+//! the answer" lets LICM lift a poll out of the loop that exists to repeat it.
+//! Each test builds `fn spin() { while (poll()) {} }` around one catalogued
+//! symbol, runs the real pipeline, and asks whether the call still sits in a
+//! block the loop branches back to.
 
 use axle_common::abi::symbol as sym;
 use axle_common::IntBits;

@@ -27,10 +27,11 @@
 //! - **E0505** — conditional consume: one branch consumed, another did not, and
 //!   a later read merges into `MaybeConsumed`.
 //! - **E0506** — use after `free(x)`.
-//! - **E0508** — refcount imbalance (`__retain(x)` ≠ `__release(x)`).
 //!
 //! E0280 is an alias of E0501. E0507 (free in an unreachable branch)
-//! needs full reachability analysis, which this walk does not perform.
+//! needs full reachability analysis, which this walk does not perform. The
+//! refcount nodes (`RefcountInc` / `RefcountDec`) are inserted after this walk
+//! runs, so it neither counts nor checks them.
 //!
 //! Entry: the HIR is built and ownership-annotated. Exit: the codes above have
 //! surfaced for every user function. Submodules: [`state`] (`BindingKey`,
@@ -77,8 +78,6 @@ pub(super) fn check_function(
         local_names: &local_names,
         param_names: &param_names,
         params: &f.params,
-        retain_counts: HashMap::new(),
-        release_counts: HashMap::new(),
         errors,
         deferred_frames: Vec::new(),
         reported_charges: Vec::new(),
@@ -86,7 +85,6 @@ pub(super) fn check_function(
 
     walk::walk_block(&mut tracker, &f.body, &mut state);
 
-    tracker.emit_refcount_imbalance(f);
     tracker.leave_function(&mut state);
 }
 
@@ -205,60 +203,6 @@ mod tests {
         let f = fn_with(stmts, one_local(0));
         let errors = run(&HirProgram::new(), &f);
         assert!(errors.is_empty(), "{:?}", errors);
-    }
-
-    #[test]
-    fn refcount_imbalance_emits_e0508() {
-        // __retain(x) ; __retain(x) ; __release(x)  → 2 retains, 1 release.
-        let stmts = vec![
-            HirStmt::new(
-                HirStmtKind::Expression(HirExpr::new(
-                    HirNodeId::new(0),
-                    sp(),
-                    HirType::Unit,
-                    HirExprKind::RefcountInc {
-                        nullability: Default::default(),
-                        class_id: None,
-                        inner: Box::new(local_expr(0)),
-                        atomicity: Default::default(),
-                    },
-                )),
-                sp(),
-            ),
-            HirStmt::new(
-                HirStmtKind::Expression(HirExpr::new(
-                    HirNodeId::new(0),
-                    sp(),
-                    HirType::Unit,
-                    HirExprKind::RefcountInc {
-                        nullability: Default::default(),
-                        class_id: None,
-                        inner: Box::new(local_expr(0)),
-                        atomicity: Default::default(),
-                    },
-                )),
-                sp(),
-            ),
-            HirStmt::new(
-                HirStmtKind::Expression(HirExpr::new(
-                    HirNodeId::new(0),
-                    sp(),
-                    HirType::Unit,
-                    HirExprKind::RefcountDec {
-                        nullability: Default::default(),
-                        class_id: None,
-                        inner: Box::new(local_expr(0)),
-                        atomicity: Default::default(),
-                        last_drop: Default::default(),
-                    },
-                )),
-                sp(),
-            ),
-        ];
-        let f = fn_with(stmts, one_local(0));
-        let errors = run(&HirProgram::new(), &f);
-        assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].code, ErrorCode::E0508);
     }
 
     /// Loop-rebind tracking. A local declared *outside* the loop,
@@ -463,44 +407,6 @@ mod tests {
         let mut f = fn_with(vec![conditional_consume_stmt()], vec![]);
         f.params = vec![caller_param(OwnershipKind::Owned)];
         let errors = run(&program_with_own_callee(), &f);
-        assert!(errors.is_empty(), "{:?}", errors);
-    }
-
-    #[test]
-    fn balanced_refcount_is_clean() {
-        let stmts = vec![
-            HirStmt::new(
-                HirStmtKind::Expression(HirExpr::new(
-                    HirNodeId::new(0),
-                    sp(),
-                    HirType::Unit,
-                    HirExprKind::RefcountInc {
-                        nullability: Default::default(),
-                        class_id: None,
-                        inner: Box::new(local_expr(0)),
-                        atomicity: Default::default(),
-                    },
-                )),
-                sp(),
-            ),
-            HirStmt::new(
-                HirStmtKind::Expression(HirExpr::new(
-                    HirNodeId::new(0),
-                    sp(),
-                    HirType::Unit,
-                    HirExprKind::RefcountDec {
-                        nullability: Default::default(),
-                        class_id: None,
-                        inner: Box::new(local_expr(0)),
-                        atomicity: Default::default(),
-                        last_drop: Default::default(),
-                    },
-                )),
-                sp(),
-            ),
-        ];
-        let f = fn_with(stmts, one_local(0));
-        let errors = run(&HirProgram::new(), &f);
         assert!(errors.is_empty(), "{:?}", errors);
     }
 }

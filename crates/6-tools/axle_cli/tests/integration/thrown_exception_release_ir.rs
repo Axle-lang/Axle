@@ -14,21 +14,24 @@
 //! different failure — the second being the double free.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
-use super::support::{emit_ir_raw, workspace_root};
+use super::support::{call_needle, emit_ir_raw, workspace_root};
 
 const SAMPLE: &str =
     "tests/samples/compile_pass/memory/thrown_exception_owned_here_is_released.axle";
 
 /// How many throws leave the frame through the runtime's name→id registry.
 fn native_throws(ir: &str) -> usize {
-    calls_to(ir, "@axle_native_throw(").count()
+    let needle = call_needle(symbol::NATIVE_THROW);
+    calls_to(ir, &needle).count()
 }
 
 /// Releases of an object the frame owned — every other `axle_exception_free`
 /// frees what `axle_take_exception` handed a `catch` back.
 fn releases_of_an_owned_object(ir: &str) -> usize {
-    calls_to(ir, "@axle_exception_free(")
+    let needle = call_needle(symbol::EXCEPTION_FREE);
+    calls_to(ir, &needle)
         .filter(|l| !l.contains("take_exception") && !l.contains("try.value"))
         .count()
 }

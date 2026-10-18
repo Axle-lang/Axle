@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 21
+// The strict bound of an entry fact. `headSum` reads slot zero, which exists
+// only when the container holds at least one element. The sole call site follows
+// an `add`, so it proves `0 - ContainerSize(v) <= -1`; an entry fact stored as
+// merely `<= 0` would say `size >= 0` and leave the read's null path in place.
+use std::collections::ArrayList;
+
+fn headSum(h : ArrayList<i64>, n : i32) : i64 {
+    let mut total : i64 = 0;
+    let mut i : i32 = 0;
+    while (i < n) {
+        total = total + (h.get(0) ?? 0);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let v : ArrayList<i64> = new ArrayList<i64>();
+    v.add(7);
+    return headSum(v, 3) as i32;
+}

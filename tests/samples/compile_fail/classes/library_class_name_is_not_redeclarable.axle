@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0003
+// A class the program *asked* for is not a fallback: `use` names the library's
+// `HashMap`, so declaring one of its own is the duplicate it looks like rather
+// than a name taken from the prelude.
+//
+// The refusal is whole — no id is reserved for the declaration, so nothing
+// downstream reads a class split between the id it minted and the id the name
+// resolves to.
+use std::collections::HashMap;
+
+class HashMap {
+    pub v : i32,
+
+    constructor(x : i32) {
+        self.v = x;
+    }
+}
+
+fn main() : i32 {
+    let h = new HashMap(1);
+    return h.v;
+}

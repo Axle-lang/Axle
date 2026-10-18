@@ -285,6 +285,10 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
                 // spawn_thunk_name`, so it can carry no module mangling —
                 // it belongs to no module.
                 && !n.starts_with(symbol::SPAWN_THUNK_PREFIX)
+                // The variadic concatenation a `+` chain of enough parts folds
+                // to: a runtime entry point like the string runtime names in
+                // `RUNTIME_EXTERNS`, spelled by the ABI table.
+                && n.as_str() != symbol::STRING_CONCAT_N
                 // `axle_tls`'s surface, bound with `@link(symbol = …)` in
                 // `axle/net/tls.axle`. It carries no stdlib mangling
                 // because it is not a stdlib symbol: it lives in its own
@@ -438,7 +442,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 64;
+    const PINNED_SCHEMA_VERSION: u32 = 68;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -492,10 +496,10 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirTypeExportKind", 64),
         ("HirClassExport", 320),
         ("HirTraitExport", 72),
-        ("HirTraitMethodExport", 680),
+        ("HirTraitMethodExport", 712),
         ("HirFieldExport", 72),
-        ("HirFunctionExport", 784),
-        ("HirFunction", 496),
+        ("HirFunctionExport", 816),
+        ("HirFunction", 528),
         ("HirBoundsPrecheck", 368),
         ("HirLocal", 112),
         ("HirType", 40),
@@ -507,6 +511,11 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // the struct and writes no bytes. Check which kind you have before bumping
     // the version — an unnecessary bump invalidates every built blob for a
     // change no decoder can see.
+    //
+    // `HirFunction`'s `#[serde(skip)] pub escapes` is that case: it widens the
+    // struct (and every export carrying it by value) and encodes nothing, so
+    // only the snapshot moves. `stdlib_meta_deserializes_with_current_schema`
+    // settles it — the built blob still decodes.
     assert_eq!(
         sizes, EXPECTED,
         "stdlib metadata shape drifted — re-pin the EXPECTED snapshot, and bump \

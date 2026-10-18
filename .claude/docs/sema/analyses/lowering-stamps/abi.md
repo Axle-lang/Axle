@@ -1,196 +1,247 @@
 # ABI attributes and call effects
 
-Five stamps encode calling-convention attributes, access facts and call-site
-behaviour.
+**What.** Five stamps that tell codegen which LLVM attributes a parameter,
+a load or a call site may carry, and what the bytes of a field or index
+access are allowed to claim.
+
+**Why.** Each LLVM attribute is a *proof* the optimiser acts on. A
+`readonly` that is not true lets `-O2` delete a store; a `nonnull` that is
+not true lets it fold a null check away. Sema holds the proof, codegen only
+transcribes it (CONV-001).
+
+**How.** Each stamp is written by one sema pass onto a field of the HIR, and
+read back by one codegen function. The flow for every row is the same:
+
+```text
+sema pass  ──writes──▶  HIR field  ──read by──▶  codegen function  ──emits──▶  LLVM attribute
+```
+
+## The stamps at a glance
+
+| Field | Type | Writer pass | Reader (codegen) | Meaning |
+|---|---|---|---|---|
+| `HirParameter.abi_attrs` (`nonnull`, `noundef`, `noalias`) | `ParamAbiAttrs` | `hir_analyses::abi::param_abi_attrs` | `read/parameter.rs::abi_attrs`, `optimization/attrs/param_attrs/{nullness,annotated}.rs` | per-type and structural facts about a pointer parameter |
+| `HirParameter.abi_attrs` (`readonly`, `writeonly`, `nocapture`) | `ParamAbiAttrs` | `hir_analyses::abi::param_ref_attrs` | `optimization/attrs/param_attrs/ref_attrs.rs::attrs` | body-walk facts about how the callee touches the pointer |
+| `HirFieldExpr.load_attrs` (`nonnull`, `dereferenceable`) | `LoadAbiAttrs` | `hir_analyses::abi::load_abi_attrs` | `mem/field.rs::field` | the field load may be marked `!nonnull` and `!dereferenceable` |
+| `HirLocal.load_nonnull` | `bool` | `hir_analyses::abi::load_abi_attrs` (from `HirLocal.nullability`) | `read/local.rs` | a bare local read may be marked `!nonnull` |
+| `HirFieldExpr.bytes`, `HirIndexExpr.bytes`, `HirLValue::{Field,Index}.bytes`, `CallEffect::buffer_bytes` | `AccessBytes` | `hir_analyses::layout::access_bytes` | `AliasTag::of` / `AliasTag::of_place` | whether the bytes of an access hold the type the access names |
+| `HirCallExpr.effect.tail_position` | `TailPosition` | `hir_analyses::effects::call_effects` (projects `program.tail_call_sites`) | `expr/calls.rs` (LLVM `tail`) | the call may carry the LLVM `tail` qualifier |
+| `HirCallExpr.effect.preserves_caller_locals` | `bool` | `hir_analyses::effects::call_effects` | `expr/calls.rs` (cache clear before the call) | the call cannot disturb the caller's cached loads |
+
+The parameter stamps are the only ones that name a whole group of bits:
+`ParamAbiAttrs` is the single ABI-attribute surface a parameter carries, and
+its six booleans are filled by two passes that never write each other's bits.
 
 ## `param_abi_attrs`
 
-Stamps the per-type / structural three of `abi_attrs: ParamAbiAttrs` —
-`nonnull`, `noundef`, `noalias` — on every `HirParameter` (the other
-three, `readonly` / `writeonly` / `nocapture`, are stamped by the
-separate `param_ref_attrs` pass below). Codegen reads the booleans and
-applies the matching LLVM `nonnull` / `noundef` / `noalias` parameter
-attribute without re-inspecting the HIR type — `ParamAbiAttrs` is the
-single ABI-attribute surface a parameter carries.
+Stamps the per-type and structural three of `ParamAbiAttrs` on every
+`HirParameter`: `nonnull`, `noundef`, `noalias`. Codegen applies the matching
+LLVM attribute without looking at the HIR type again.
 
-`nonnull` / `noundef` are type-derived (predicate
+**`nonnull` and `noundef`** are type-derived. `nonnull` comes from
 `PointerNullability::admits_nonnull_attr` over `HirType::is_nonnull_pointer`,
-the single source of truth shared with the load-side analysis below; a
-`Shared<T>` also needs the parameter's `nullability` proof, since a zeroed
-slot hands one out as null; `noundef` holds universally). `noalias`
-combines two sound sources, OR-ed, and this is the **only** place it is
-decided:
+the same predicate the load side uses. A `Shared<T>` also needs the
+parameter's `nullability` proof, because a zeroed slot hands one out as null.
+`noundef` holds for every parameter, since Axle initialises every parameter
+at the call site.
 
-- the explicit source `@noalias` annotation, carried into `abi_attrs`
-  at parameter lowering and preserved by this pass;
-- the **structural** rule: an `own<T>` pointer parameter that is the
-  **lone pointer parameter** of its function. With no sibling pointer
-  parameter there is nothing for it to alias, so `noalias` holds
-  regardless of what the caller passes. A function with two or more
-  pointer parameters gets no structural `noalias` — Axle does not reject
-  mutable aliasing (`let b = a; f(a, b)` hands two parameters one
-  buffer), so stamping every `own<T>` pointer would be a miscompile.
+**`noalias`** is OR-ed from two sources, and this pass is the only place it
+is decided:
 
-The lone-pointer count is computable here because the pass has the whole
-function in hand; the pointer-ness predicate mirrors codegen's
-`param_abi_type` lowering (pointer-like / `String` / `Array` / raw `Ptr` /
-function pointer / non-handle `User(id)`). Which `User(id)` is a pointer is
-the one door `HirTypeDef::param_abi_is_pointer`, read — not a local
-`Class | Exception` list — so a class, an exception and a trait all count
-(traits are reference types too), while stdlib handle classes lower to `i64`
-and do not. Codegen reads the three booleans and applies the matching LLVM
-attribute without re-inspecting `HirType`.
+1. the explicit `@noalias` annotation, carried into `abi_attrs` at parameter
+   lowering and preserved here;
+2. the **structural** rule: an `own<T>` pointer parameter that is the
+   **lone pointer parameter** of its function has no sibling to alias.
 
-A **native** binding stamps these only when it speaks for its symbol alone:
-it is the one native linking that symbol (`HirFunction::linked_symbol`) and
-the runtime catalogue (`abi::runtime_fn`) does not declare it. Its claims are
-read off its own Axle types but land on the symbol's single declaration, so
-two bindings of one symbol (`cstr::strlen(string)` and
-`mem::libc_strlen(ptr)`), or a binding of a catalogued one (`free`), leave
-every parameter with no claim at all.
+Axle does not reject mutable aliasing (`let b = a; f(a, b)` hands two
+parameters one buffer), so a function with two or more pointer parameters
+gets no structural `noalias`. Stamping every `own<T>` pointer would be a
+miscompile.
+
+**Which `User(id)` counts as a pointer** is read from one door,
+`HirTypeDef::param_abi_is_pointer`: a class, an exception and a trait are
+reference types and count; a struct, an enum or an alias do not; stdlib
+handle classes lower to `i64` and do not. A local `Class | Exception` list
+would under-count traits, and an under-count is what would grant a false
+`noalias`.
+
+**Native bindings** stamp these only when they speak for their symbol alone:
+the one native linking that symbol (`HirFunction::linked_symbol`), and the
+runtime catalogue (`abi::runtime_fn`) does not declare it. Two bindings of one
+symbol (`cstr::strlen(string)` and `mem::libc_strlen(ptr)`), or a binding of a
+catalogued symbol such as `free`, leave every parameter with no claim, because
+the claim would land on the one declaration every call site shares.
 
 ## `param_ref_attrs`
 
-Stamps the body-walk three of `ParamAbiAttrs` — `readonly`, `writeonly`,
-`nocapture` — from one read-only walk of each function body. These are
-**not** derived from an ownership keyword (`OwnershipKind::Borrowed` is
-the default and is *not* enforced read-only — every `self` is `Borrowed`
-yet a method writes `this.field`), so reading them off the keyword would
-be a miscompile. The walk is a conservative over-approximation of
-"written-through", "read-through", and "escapes":
+Stamps `readonly`, `writeonly` and `nocapture` from one read-only walk of each
+function body.
 
-- **`readonly`** — no write lvalue roots at the parameter (`p.f = …`,
-  `p[i] = …`, `*p = …`, `p.f++`, an `ArrayFill`/`ArrayCopy` into `p`)
-  **and** the pointer never escapes (a captured copy could be written
-  through an alias later).
-- **`writeonly`** — the mirror: the body writes through the parameter,
-  reads none of its pointee, and never captures it. A read `Field` /
-  `Index` / `Deref` / `TupleAccess` receiver, a read-modify-write target,
-  or an `ArrayCopy` source marks it `read` and kills the bit; only a
-  direct store is read-free (a deep-projection write is conservatively a
-  read). A **dynamic array `T[]`** is excluded outright — codegen's bounds
-  guard loads the length header *through* the parameter, a read the HIR
-  never carries. Mutually exclusive with `readonly`.
-- **`nocapture`** — the pointer never reaches a capturing position
-  (returned, thrown, stored, passed to a call, spawned, closure-captured,
-  `&p`) **and** its type is an escapable-ref shape (`Array` / `Function` /
-  `Future` / `Ptr` excluded).
+These bits are **not** derived from an ownership keyword.
+`OwnershipKind::Borrowed` is the default and is *not* enforced read-only:
+every `self` is `Borrowed`, yet a method writes `this.field`. Reading the bits
+off the keyword would be a miscompile.
 
-A wrong `readonly` lets `-O2` delete a store, a wrong `writeonly` drop a
-load, a wrong `nocapture` reuse a live allocation — all silent
-miscompiles — so any unmodelled use defaults to the disqualifying case.
+| Bit | Stamped when | Why it is a miscompile if wrong |
+|---|---|---|
+| `readonly` | no write lvalue roots at the parameter (`p.f = …`, `p[i] = …`, `*p = …`, `p.f++`, an array fill or copy into `p`) **and** the pointer never escapes | `-O2` deletes a store a caller can observe |
+| `writeonly` | the body writes through the parameter, never reads its pointee, and never captures it | `-O2` drops a load of the pointee |
+| `nocapture` | the pointer never reaches a capturing position (returned, thrown, stored, passed to a call, spawned, closure-captured, `&p`) **and** its type is an escapable-ref shape | `-O2` reuses memory a copy still points at |
 
-The escape half is the shared
-[`axle_hir_facts::ownership::param::capture`](../../../../../crates/2-sema/axle_hir_facts/src/ownership/param/capture/mod.rs)
-walk, which `hir_passes::param_rc_convention` also reads, so the two cannot
-disagree about what escapes. It classifies *positions a parameter occurs in* —
-and one call in the language occurs nowhere: `super(args)` carries the
-arguments only, the `self` pointer being synthesised by codegen at the call
-site. A constructor that delegates and stores nothing of its own therefore
-contains no occurrence of `self` at all; read as clean, it would be stamped
-`readonly` on the pointer the *base* constructor writes its fields through, and
-LLVM would answer a later read of an inherited field with the zero-initialiser
-at `-O2`. The walk captures the receiver on the statement itself, because the
-fact is that the pointer reaches a callee, not that a `SelfExpr` node appears
-in an argument list.
+Details that matter:
+
+- `writeonly` is **excluded for a dynamic array `T[]`**. Codegen's bounds
+  guard loads the length header *through* the parameter, a read the HIR does
+  not carry. A static `T[N]` has a compile-time length and stays eligible.
+- A **direct** store is read-free. A deeper write (`p.a.b = …`) may load an
+  intermediate pointer, so it counts as a read.
+- `nocapture` excludes `Array`, `Function`, `Future` and `Ptr`: their capture
+  semantics would make the attribute misstate what happens.
+- **Any unmodelled use defaults to the disqualifying case.** The walk is a
+  conservative over-approximation.
+
+The escape half is the shared walk `axle_hir_facts::ownership::param::capture`
+(`captured_params`), which `hir_passes::param_rc_convention` also reads, so
+the two passes cannot disagree about what escapes. Source:
+[`capture/mod.rs`](../../../../../crates/2-sema/axle_hir_facts/src/ownership/param/capture/mod.rs).
+
+**The `super(args)` case.** A `super(…)` call carries its arguments only. The
+`self` pointer is synthesised by codegen at the call site, so no argument list
+mentions it. A constructor that delegates and stores nothing of its own would
+then look clean, and it would be stamped `readonly` on the pointer the base
+constructor writes its fields through. The walk therefore captures the
+receiver on the statement itself: the fact is that the pointer reaches a
+callee.
 
 ## `load_abi_attrs`
 
-Stamps two load-ABI facts. The `nonnull` fact rides two load paths, both
-via the `HirType::is_nonnull_pointer` predicate shared with
-`param_abi_attrs`:
+Stamps the `!nonnull` and `!dereferenceable` facts for loads. Two load paths
+carry the `nonnull` fact, and both use `HirType::is_nonnull_pointer`.
 
-- **Field loads** — `load_attrs.nonnull` on every `HirFieldExpr`
-  (`Field` and `SafeField`). For `SafeField` (`obj?.field`) the load
-  codegen emits inside the receiver-non-null branch materialises the
-  field's **declared** type, and that is the type tested — never
-  `expr.ty` peeled. `x?.f` is `T | null` whether `f` was declared `T` or
-  already `T | null`, so peeling the result would stamp `!nonnull` on a
-  load that reads a null slot: LLVM then proves the path undefined and
-  deletes it. The declaration is read by `(origin, index)` on the type's own
-  field list, the same lookup codegen's `read::class::field_type` makes.
-- **Local loads** — `HirLocal::load_nonnull: bool`. The bare `Local(id)`
-  read carries no access-node payload, so the fact lives on the binding;
-  codegen reads `cg.current_local(id).load_nonnull` and stamps `!nonnull`
-  on the local-load instruction (mirror of the field-load path). The
-  type alone is not the answer here either: a pointer local bound from a
-  zeroed slot (`let x = cells[i]`) holds a null its type denies — a
-  `Shared<T>` and an owned object alike, since a container read reaches both —
-  so the bit requires `HirLocal::nullability == NonNull` for every pointer type,
-  where a parameter or a return asks it of a `Shared<T>` only
-  (`PointerNullability::admits_nonnull_attr`). The proof is stamped by
-  `hir_passes::local_nullability` — the proof that every value the binding
-  can hold traces to a closed list of trusted producers (a fresh allocation,
-  another proven local, a `Cast` of one, or a runtime branch every arm of
-  which qualifies). A call result, a parameter read or any other opaque
-  value leaves the binding unproven, because this function's own body cannot
-  see whether that value itself came from a container read.
+**Field loads** (`HirFieldExpr.load_attrs`, on `Field` and `SafeField`):
 
-The `dereferenceable` fact rides the field-load path only:
-`load_attrs.dereferenceable: Option<TypeId>` holds the **pointee class
-id** when the field materialises an `own` / `shared` / `borrow` /
-`arenaref` of a user class (`weak` excluded — its payload may already be
-freed). The eligibility mirrors the parameter-side
-[`../../../codegen/optimization/attrs-param.md`](../../../codegen/optimization/attrs-param.md)
-gate. The *size* `N` is deliberately **not** stamped here: codegen
-projects `abi_size` off its authoritative `TargetData` layout, so sema
-and codegen cannot drift on an over-stated `N` (which would be a UB
-speculative read). Codegen attaches `!nonnull` / `!dereferenceable(N)`
-from the stamps instead of testing the HIR type. The `noundef` slot
-still needs a witness the load site doesn't always carry.
+- `nonnull` is the predicate on the type the load **materialises**.
+- For `SafeField` (`obj?.field`) the type tested is the field's **declared**
+  type, read by `(origin, index)` on the type's own field list. `expr.ty` is
+  `T | null` whether the field was declared `T` or `T | null`. Peeling it
+  would stamp `!nonnull` on a load that reads a null slot, and LLVM would
+  delete the branch that tests it.
+- `dereferenceable` holds the **pointee class id** (`Option<TypeId>`) when the
+  field is an `own`, `shared`, `borrow` or `arenaref` of a user class. A
+  `weak` is excluded: its payload may already be freed.
+
+The **size** `N` is deliberately not stamped. Codegen projects `abi_size`
+from its own `TargetData` layout, so sema and codegen cannot disagree on a
+size. An over-stated `N` would be a speculative read of UB.
+
+**Local loads** (`HirLocal.load_nonnull`). A bare `Local(id)` read has no
+access-node payload, so the fact lives on the binding. The type alone is not
+enough. A pointer local bound from a zeroed slot (`let x = cells[i]`) can hold
+a null its type denies. So the bit requires `HirLocal.nullability == NonNull`
+for every pointer type. Parameters and returns ask that proof of a
+`Shared<T>` only.
+
+The proof is stamped by `hir_passes::local_nullability`. A value is proven
+when it traces to a closed list of trusted producers: a fresh allocation,
+another proven local, a `Cast` of one, or a runtime branch whose every arm
+qualifies. A call result or a parameter read leaves the binding unproven.
+
+```text
+field load:   HirFieldExpr.load_attrs ──▶ mem/field.rs::field ──▶ !nonnull, !dereferenceable(N)
+local load:   HirLocal.load_nonnull   ──▶ read/local.rs       ──▶ !nonnull
+```
 
 ## `access_bytes`
 
-Stamps an `AccessBytes` on every field and index access, read and write:
-`HirFieldExpr.bytes` (`Field` and `SafeField`), `HirIndexExpr.bytes`, the
-`bytes` of `HirLValue::Field` / `HirLValue::Index`, and
-`CallEffect::buffer_bytes` on a vector builtin that addresses a buffer
-(`VectorOp::addresses_buffer`: `load`, `store`, `storeCompressed`) — the lanes
-at `buf[i .. i + L)` are the bytes an index into `buf` reaches, so they take
-the verdict that index would. `Reinterpreted` says the
-access reached its bytes through a raw pointer — `*p`, `p[i]`, `(*p).f`, and
-any projection whose receiver's own stamp says so — and may state nothing
-about them; `Declared` says the address holds the type the access names.
+Stamps an `AccessBytes` verdict on every field and index access, read and
+write, and on the vector builtins that address a buffer.
 
-The verdict belongs to the addressing chain, not the leaf, so the walk is
-post-order: a receiver's stamp is already the answer for everything beneath
-it, and one pass decides the read and the write of one place alike. `*p = v`
-carries no stamp of its own: `HirLValue::access_bytes` answers
-`Reinterpreted` for it whatever `p` is, the direction that only costs an
-optimisation.
+**Why.** An access through a raw pointer may read bytes under another type,
+so an alias tag on it would be false. The tag must follow the program's
+reinterpretation, not the field's declared type.
 
-Codegen reads the stamp through `AliasTag` — no `!tbaa`, no `!range`, no
-`!nonnull` and byte alignment under `Reinterpreted`. The default is
-`Reinterpreted`, so a node the pass never reached states nothing. The row
-runs after every transform and analysis that builds an access; see
-[`../../../codegen/optimization/metadata.md`](../../../codegen/optimization/metadata.md)
-for the miscompile the rule exists for.
+```rust
+pub enum AccessBytes {
+    Declared,                    // the address holds the type the access names
+    Reinterpreted,               // reached through a raw pointer: claim nothing (default)
+    ReinterpretedAligned(ProvenAlign), // as above, plus: the address is a multiple of N
+}
+```
+
+| Verdict | Codegen consequence (`AliasTag`) |
+|---|---|
+| `Declared` | `AliasTag::FromType`: `!tbaa` for the named type, plus `!range`, `!nonnull`, `!dereferenceable` |
+| `Reinterpreted` | `AliasTag::None`: no metadata at all, byte alignment |
+| `ReinterpretedAligned(a)` | `AliasTag::Aligned(a)`: the alignment `a`, nothing else |
+
+**The chain decides, not the leaf.** The verdict belongs to the addressing
+chain, so the walk is post-order: a receiver's stamp answers for everything
+beneath it, and one pass decides the read and the write of one place alike.
+
+- `p[i]` is `*(p + i)`: a raw-pointer receiver, or a receiver reached through
+  one, gives `Reinterpreted`.
+- `(*p).f` is `Reinterpreted` whatever `f` was declared as. This is the FFI
+  spelling (`extern "C" fn f(v : ptr<Vec3>)` reaches `(*v).x`).
+- A deref of a borrow keeps its promise: `(*b).f` for a `Borrow` is `Declared`.
+- `*p = v` carries no stamp of its own. `HirLValue::access_bytes` answers
+  `Reinterpreted` for it whatever `p` is, which costs only an optimisation.
+- A lane load or store (`VectorOp::addresses_buffer`: `load`, `store`,
+  `storeCompressed`) takes the verdict of the index into its buffer. An op that
+  addresses no buffer states nothing.
+
+**Alignment.** `ReinterpretedAligned` is the one claim a raw access may still
+make. Two sources prove an alignment without the target's record layout:
+`HirType::loaded_pointer_alignment` (a `Shared<T>` handle) and a scalar
+binding's own width. The proof travels the expression: a pointer
+reinterpretation is the same address, and `&x` is `x`'s slot. An index narrows
+it by the element's alignment, since `sizeof(T)` is a multiple of `alignof(T)`.
+A field's byte offset comes from the target's layout, which sema does not own,
+so a field through a raw pointer states no alignment.
+
+**Default.** `AccessBytes` defaults to `Reinterpreted`. A node the pass never
+reached states nothing, which is the safe direction.
+
+Writer: `hir_analyses::layout::access_bytes`. The row runs after every
+transform and analysis that builds an access. For the miscompile this rule
+prevents, see [`../../../codegen/optimization/metadata.md`](../../../codegen/optimization/metadata.md).
 
 ## `call_effects`
 
-Stamps two per-call-site facts on `HirCallExpr.effect`:
+Stamps two per-call-site facts on `HirCallExpr.effect`.
 
-- `tail_position` — a projection of `program.tail_call_sites` (computed
-  by `tail_call`) onto the owning call node (`TailPosition::No` →
-  `::Tail`). Codegen reads the local field to apply the LLVM `tail`
-  qualifier rather than consulting the `HirNodeId`-keyed set per call.
-- `preserves_caller_locals` — whether this specific call provably
-  cannot clobber the caller-visible state codegen caches (locals via
-  `local_load_cache`, heap pointers via `heap_ptr_cache`), so the
-  caches survive across it. `true` for a non-throwing `Function` target
-  whose args are all by-value scalars (no pointer could alias a caller
-  local), a side-effect-free `Builtin`, or a pure `VectorBuiltin`;
-  conservatively `false` for methods / ctors / throwing / pointer-arg
-  calls. Codegen clears the caches exactly when this is `false`.
+**`tail_position`.** A projection of `program.tail_call_sites` (computed by
+`tail_call`) onto the owning call node: `TailPosition::No` becomes
+`TailPosition::Tail`. Codegen reads the field and applies the LLVM `tail`
+qualifier, instead of consulting a `HirNodeId`-keyed set at every call.
 
-This is a per-call-site fact (it depends on *this* call's args), not a
-per-function one — hence it belongs on the node, not the callee. Sema
-stamps it so codegen reads the field instead of re-deriving the alias
-safety (CONV-001). Must run after `tail_call` and `may_throw`.
+**`preserves_caller_locals`.** Whether this specific call provably cannot
+disturb the caller-visible state codegen caches: locals in `local_load_cache`,
+heap pointers in `heap_ptr_cache`. It is `true` for:
+
+- a non-throwing `Function` target whose arguments are all by-value scalars
+  (no pointer could alias a caller local);
+- a side-effect-free `Builtin`;
+- a pure `VectorBuiltin`.
+
+It is `false` for methods, constructors, throwing calls and calls with a
+pointer argument. Codegen clears the caches exactly when it is `false`
+(`expr/calls.rs`).
+
+This is a per-call fact, because it depends on *this* call's arguments. So it
+lives on the node, not on the callee. Sema stamps it so codegen reads the
+field instead of re-deriving the alias safety (CONV-001). The pass must run
+after `tail_call` and `may_throw`.
 
 ## See also
 
-- [`../lowering-stamps.md`](../lowering-stamps.md) — the master index
-- [`../tail-call-inline.md`](../tail-call-inline.md) — full `call_effects` context
-- [`../../../codegen/optimization/attrs-param.md`](../../../codegen/optimization/attrs-param.md) — codegen parameter ABI lowering
-- [`../../../codegen/optimization/metadata.md`](../../../codegen/optimization/metadata.md) — codegen load ABI lowering
+- [`../lowering-stamps.md`](../lowering-stamps.md): the master index of stamps
+- [`../tail-call-inline.md`](../tail-call-inline.md): the full context of `call_effects`
+- [`../../../codegen/optimization/attrs-param.md`](../../../codegen/optimization/attrs-param.md): codegen parameter ABI lowering
+- [`../../../codegen/optimization/metadata.md`](../../../codegen/optimization/metadata.md): codegen load ABI lowering and `!tbaa`
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `LoadAbiAttrs` has no `noundef` field | not modelled: the struct carries `nonnull` and `dereferenceable` only | a `noundef` field on `axle_hir::LoadAbiAttrs`, stamped by `hir_analyses::abi::load_abi_attrs` |
+| `CallEffect::preserves_caller_locals` writer | written directly by `call_effects`, with no `set_` setter (CONV-040 gap, not a wrong claim) | a `set_preserves_caller_locals` in `axle_hir` |

@@ -18,7 +18,7 @@ use std::path::PathBuf;
 
 use axle_ast::{Declaration, Program};
 use axle_common::target::TargetFacts;
-use axle_common::Profiler;
+use axle_common::{Profiler, SimdCapabilities};
 use axle_diagnostics::{SourceId, SourceMap, Span};
 use axle_hir::HirProgram;
 
@@ -139,6 +139,7 @@ pub(crate) fn run_analysis_pipeline(
     path: &str,
     opt: OptLevel,
     facts: &TargetFacts,
+    simd: SimdCapabilities,
     prof: &Profiler,
 ) -> Result<(Program, HirProgram), ()> {
     let one = [UnitFile {
@@ -146,7 +147,7 @@ pub(crate) fn run_analysis_pipeline(
         original: source.to_string(),
         sema_source: source.to_string(),
     }];
-    run_analysis_pipeline_unit(&one, opt, facts, prof, true)
+    run_analysis_pipeline_unit(&one, opt, facts, simd, prof, true)
 }
 
 /// The analysis pipeline over a whole unit, for a caller with no
@@ -155,10 +156,11 @@ pub(crate) fn run_analysis_pipeline_unit(
     files: &[UnitFile],
     opt: OptLevel,
     facts: &TargetFacts,
+    simd: SimdCapabilities,
     prof: &Profiler,
     require_entry: bool,
 ) -> Result<(Program, HirProgram), ()> {
-    analyse_unit(files, opt, facts, prof, require_entry).map(|(p, h, _)| (p, h))
+    analyse_unit(files, opt, facts, simd, prof, require_entry).map(|(p, h, _)| (p, h))
 }
 
 /// The same, handing back the per-file frames so a caller that renders
@@ -174,6 +176,7 @@ pub(crate) fn analyse_unit(
     files: &[UnitFile],
     opt: OptLevel,
     facts: &TargetFacts,
+    simd: SimdCapabilities,
     prof: &Profiler,
     require_entry: bool,
 ) -> Result<(Program, HirProgram, Vec<FileFrame>), ()> {
@@ -189,9 +192,9 @@ pub(crate) fn analyse_unit(
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_profiler(prof)
         .with_optional_passes(opt.enables_hir_transforms());
-    // The cap `@vectorize(width: N)` is validated against is the set
-    // of widths the compiling machine executes (E0292).
-    analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
+    // The cap `@vectorize(width: N)` is validated against, and the lane width
+    // `auto_vectorize` plans, are the emitted target's (E0292).
+    analyze_opts.simd_capabilities = Some(simd);
     // The same facts that pick a port's files pick a declaration's
     // `@target`: one target, one program, whichever granularity the
     // author wrote the condition at.

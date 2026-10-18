@@ -64,8 +64,8 @@ entirely by sema (`hir_builder/expr/ctrl/match_type.rs`):
 
 The explicit, Rust/TS-familiar spelling of a trait-object receiver. Because
 a trait-typed value already dispatches dynamically (a trait *is* the
-trait contract), the parser consumes the `dyn` marker and resolves it
-to the named trait type — reusing the existing dispatch, assignability, and
+trait contract), the parser stamps an `is_dyn` marker on the named type, and
+resolution drops it, leaving the named trait type — reusing the existing dispatch, assignability, and
 conformance machinery with no new HIR type variant and no ABI change. A
 `dyn Trait` slot only accepts a value whose class satisfies the trait; the
 existing trait-typed-receiver assignability gate rejects a non-implementer
@@ -121,8 +121,7 @@ implementor at all in a value position). The full owned/borrow-field lowering
 (carry a 3-way ownership on the field through the parser/AST, wrap the field
 type by tier in `lower_field`, hook `try_box_coercion` at `assignment::assign`
 mirroring `stmt::return_stmt`, and the `own`-field single-free via the deferred
-owned-trait representation) is tracked in
-[`../../../../roadmap/README.md`](../../../../roadmap/README.md).
+owned-trait representation) is listed under [Limits / Uncabled](#limits--uncabled).
 
 ### `dyn Trait[]` — heterogeneous trait-object arrays
 
@@ -184,25 +183,32 @@ fields:
 | `ToString` | `toString() : string` |
 | `Clone` | `clone()` |
 
-`@derive` synthesises **methods only** — it does not make the class a trait
-*implementer*. None of the five derivable names is backed by a real trait
-type (the stdlib declares no `Eq` / `Ord` / `Hashable` / `ToString` / `Clone`
-trait), so the parser posts **no `:` clause**: doing so would name a
-non-existent trait and surface a spurious **E0014**. A derived class therefore
-satisfies a `<T : Trait>` bound only by **structural conformance** (which, per
-the bounds section, still grafts a `trait_dispatch_rows` row at the use site). The
-follow-up, once such a trait exists (stdlib or built-in), is to add a hook in
-the parser that posts a `: <Trait>` supertype for the matching derivable — **not
-yet wired**.
+Each synthesiser also posts the matching capability trait as a `:` supertype.
+The five traits (`Eq`, `Ord`, `Hashable`, `ToString`, `Clone`) are declared in
+the runtime's `lang.axle`, so a derived class is a real trait implementer and
+satisfies `<T : Trait>` through the `implements` path, not only by structural
+conformance.
 
-Rejected at parse time: a collision with a hand-written method of the same
-name (`cannot derive Eq: equals is already defined`), an unknown derivable
-trait (the message lists the registry), a non-identifier argument
-(`@derive("Eq")`), and — deferred — derivation on a generic class (the
-synthesised members would need the class's own type arguments).
+Rejected at parse time:
+
+- a collision with a hand-written method of the same name
+  (``cannot derive `Eq`: `equals` is already defined``);
+- an unknown derivable trait (the message lists the registry);
+- a non-identifier argument (`@derive("Eq")`);
+- derivation on a generic class (`ERR_DERIVE_ON_GENERIC_CLASS`): the
+  synthesised members would need the class's own type arguments.
 
 ## See also
 
 - [`traits.md`](traits.md) — trait declaration, default bodies, and conformance
 - [`generics.md`](generics.md) — bounds checking and structural conformance
 - [`../assignability.md`](../assignability.md) — the subtyping relation traits ride on
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Owned-trait representation (single free of a boxed value or an `own` class behind a trait-typed binding or field) | not built: a boxed value is conservatively leaked and a class implementer in a trait-typed field is refused with E0709 | a 3-way ownership carried on the field through the parser and AST, with `lower_field` wrapping the type by tier |
+| `String` as a boxed primitive | not a boxable primitive (`boxable_shape` in `trait_box/mod.rs`): the box has no destructor, so an escaping box would free the buffer at the creating scope | the owned-trait representation above |
+| `dyn Trait` as a fat pointer | deferred: the spelling resolves to the named trait and reuses the dispatch-row machinery | a separate representation, with an ABI change |
+| `@derive` on a generic class | refused at parse time (`ERR_DERIVE_ON_GENERIC_CLASS`) | the derive synthesisers would thread the class's type arguments through |

@@ -11,7 +11,7 @@
 use axle_common::abi::symbol;
 use axle_hir::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
 
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::dtor;
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::runtime_call::RuntimeCall;
@@ -79,6 +79,30 @@ pub(in crate::hir_codegen) fn lower_close_stdlib_handle<'ctx, 'hir>(
     Ok(())
 }
 
+/// `HirStmtKind::CancelFutureHandle { handle }` lowering — emit
+/// `axle_coro_cancel(handle)`, the runtime's handle-death verb, at the exit of
+/// the frame that dropped a `Future<T>` nobody joins.
+///
+/// It abandons a live task (the outcome is released when it settles) and
+/// releases a settled one outright, so the value an abandoned program leaves
+/// behind is freed. It skips a handle whose row is already gone, which is what
+/// makes it a no-op on the exit path of a frame that awaited the handle first.
+pub(in crate::hir_codegen) fn lower_cancel_future_handle<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    handle: &HirExpr,
+) -> Result<(), CodegenError> {
+    let value = cg.lower_expr(handle)?;
+    // A handle crosses as the `i64` index it is; anything else means sema and
+    // codegen disagree about the operand.
+    let handle = value
+        .as_int()
+        .ok_or_else(|| internal_err(msg::CANCEL_HANDLE_NOT_INT))?;
+    RuntimeCall::new(cg, symbol::CORO_CANCEL)
+        .arg(handle)
+        .build(labels::LL_CORO_CANCEL)?;
+    Ok(())
+}
+
 /// `HirStmtKind::StackDtor { class, ptr }` lowering — call the user
 /// destructor `<class>::__dtor(ptr)` at frame pop. No `free` follows :
 /// the alloca is reclaimed by the LLVM frame.
@@ -135,6 +159,33 @@ mod tests {
         }
     }
 
+    /// The `i64` handle index a `CancelFutureHandle` operand crosses as — a
+    /// pointer here would be a sema↔codegen disagreement the lowering rejects.
+    fn handle_param_expr() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::Param(ParamId::new(0)),
+        )
+    }
+
+    fn fn_with_i64_param(name: &str, stmt: HirStmt) -> HirFunction {
+        HirFunction {
+            name: name.into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "h".into(),
+                ty: HirType::I64,
+                ..Default::default()
+            }],
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![stmt], sp()),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
     fn compile(hir: &HirProgram, name: &str) -> String {
         let ctx = Context::new();
         let module = compile_hir_to_module(hir, &ctx, name).expect("must compile");
@@ -169,6 +220,27 @@ mod tests {
         assert!(
             ir.contains(&format!("call void @{}(ptr", symbol::MUTEX_DESTROY)),
             "MutexDestroy must call the runtime mutex-destroy symbol on the pointer:\n{ir}"
+        );
+    }
+
+    /// `CancelFutureHandle { handle }` must lower to a direct call to the
+    /// runtime's handle-death symbol on the `i64` index — the verb a `.timeout`
+    /// expiry edge also uses — so the task a `Future<T>` local dies with is
+    /// abandoned and the result it settles is released rather than leaked.
+    #[test]
+    fn test_lower_cancel_future_handle_calls_runtime_coro_cancel_symbol() {
+        let stmt = HirStmt::new(
+            HirStmtKind::CancelFutureHandle {
+                handle: handle_param_expr(),
+            },
+            sp(),
+        );
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_with_i64_param("f", stmt));
+        let ir = compile(&hir, "cancel_future_handle");
+        assert!(
+            ir.contains(&format!("call void @{}(i64", symbol::CORO_CANCEL)),
+            "CancelFutureHandle must call the runtime coro-cancel symbol on the i64 handle:\n{ir}"
         );
     }
 

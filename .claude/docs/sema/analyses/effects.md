@@ -4,16 +4,49 @@ Three analyses computing function effects. Results are stamped on
 `HirProgram` (most as maps keyed by `FunctionId`) and consumed by
 codegen to attach LLVM attributes.
 
+**What.** Each function gets an effect summary: which exception classes can leave it
+(`may_throw`), what memory it touches (`purity`), and whether its loops and calls
+provably return (`termination`). A small cold-path summary (`cold_fn`) sits beside them.
+
+**Why.** Codegen emits a post-call failure poll only where a call may raise, and LLVM
+attributes (`memory(...)`, `willreturn`, `mustprogress`) are only sound when sema has
+proven them. A wrong "no effect" deletes a poll or a loop; a wrong "effect" only costs speed.
+The conservative direction is therefore fixed per analysis, and each one says which way it errs.
+
+**How.** One body walk per function collects a seed and the static callees; a kernel
+fixpoint then propagates the summary over the call graph.
+
+```text
+HIR bodies ──walk──▶ seed + callees ──fixpoint (inverse call graph)──▶ stamp
+                                                              │
+                 may_throw ─▶ escapes mask ─▶ codegen poll     │
+                 purity    ─▶ MemoryEffect ─▶ memory(...)      │
+                 termination ─▶ will_return / must_progress ───┘
+```
+
 ## `hir_analyses/effects/may_throw.rs`
 
-Computes for each `HirFunction` whether it **can** throw (directly or
-via a transitive callee) via a worklist fixpoint over the call graph —
-the direct throwers seed `axle_sema_kernel::dataflow::propagate`, which
-taints along the inverse (caller) edges built in one body walk per
-function. A function with a body is classified by that body alone; only bodyless (`extern "C"`, native) and `async` functions are seeded by a declared `throws`. The pass runs again after `fault_lower` (`may_throw_post_fault`, followed by `call_effects_post_fault`), so a function that lost its last throw site stops being polled; the second run only shrinks the set. The canonical store is `HirProgram::may_throw: HashSet<FunctionId>`
-(queried through `HirProgram::may_throw_for(id)`); the same result is
-mirrored onto each `HirFunction.may_throw: bool` flag, kept strictly in
-lockstep so a consumer can read either representation.
+Computes, for each `HirFunction`, **which** exception classes can leave it —
+a set, not a flag: `HirFunction::escapes`, an [`axle_hir::ErrorMask`] over the
+program's dense ranks (`HirProgram::errors`, numbered by `error_numbering`
+before this pass). The engine is `axle_sema_kernel::dataflow::propagate_joined`
+over the sites that let an exception **out** of a body (`CallSites::tainting`,
+one body walk per function): a resolved site the `catch` clauses around it do
+not cover, plus the covered sites of a callee that raises beyond its
+declaration. A `try` that handles the whole `!` set of the call it wraps leaves
+its caller clean, which is what keeps a `try`-wrapping helper from forcing a
+poll through its entire caller chain. A class the program cannot name — a
+`Thread.join` re-stash, an `await`, a site the resolver could not reach — is
+the mask's `unnamed` bit rather than a rank. The pass runs again after
+`fault_lower` (`may_throw_post_fault`, followed by `call_effects_post_fault`),
+so a function that lost its last throw site stops being polled; the second run
+only shrinks the set.
+
+Two older carriers survive beside the mask and are written in the same loop, so
+they cannot disagree: `HirProgram::may_throw: HashSet<FunctionId>` (read
+through `HirProgram::may_throw_for`) and the per-node `HirFunction.may_throw:
+bool`. Both are the mask's shadow — `!escapes.is_empty()` — and a test pins the
+equality on a real program, which is what lets either be retired.
 
 Which body a call site enters is not resolved here. It comes from
 `axle_hir_facts::call` — the one resolution six passes read — which
@@ -21,7 +54,13 @@ classifies each site as a `CallEdge` and, crucially, **reports** a miss instead
 of judging one. This pass then applies its own policy to that classification,
 and the policy is stated at the arm rather than implied by the resolution: an
 unknown callee taints, because the taint only ever adds a poll while assuming
-non-throwing drops one and lets an exception cross the call unhandled.
+non-throwing drops one and lets an exception cross the call unhandled. Two
+facts the edge carries invert that reading, each with its reason at the arm: a
+stdlib handle class' synthesised `_new` declaring no `throws`, and a call
+through a value of the **C ABI** — a bare code address has no thread-local to
+leave a pending exception in, and no coercion crosses the two ABIs (the one
+cast pair is `ptr ↔ thin fn`), so an FFI table accessor does not mark its whole
+caller chain throwing.
 
 A `new Foo(args)` lowers to an allocation expression (`HeapAlloc` /
 `StackAlloc` / `SharedAlloc` / `ArenaAlloc`), never a
@@ -60,8 +99,12 @@ at all. The scanner therefore inserts every row's `FunctionId` as an ordinary
 call edge, and the fixpoint joins them. Tainting instead would mark every
 function containing a virtual call as throwing, and its callers with it. The
 rows are not filled at this pass's position in the schedule, so it derives its
-own copy from the same pure `trait_dispatch_rows::build_table` — one copy of
-the resolution, so the two cannot disagree about which bodies are reachable.
+own copy from the same pure `trait_dispatch_rows::build_table`, through `build_by_trait` — one
+copy of the resolution, so the two cannot disagree about which bodies are reachable.
+
+> **Unverified:** the codegen side of this claim (a `switch` on `__type_id` whose
+> default arm aborts) was not traced; only the sema side, `may_throw.rs` and
+> `trait_dispatch_rows.rs`, was read.
 
 The sharpest illustration of why the classification reports rather than
 decides is the stdlib handle ctor. `HashMap` / `File` register their
@@ -94,6 +137,15 @@ counts, not quadratic in call-graph depth. Builtins, runtime calls, lambdas and
 imports are added conservatively: they go through call paths that never reach
 `lower_llvm_call`, so they gate no poll.
 
+Both halves of the seed read the body's own `catch` frames. The **call** half
+answers it through `caught_here` — a site written inside a `try` whose clauses
+catch everything its callee can leave seeds nothing — and the **`throw`** half
+through the same frames, from the same walk: a `throw` no enclosing clause
+answers is the only one that seeds. So the mask is what can *leave* the body,
+never what it mentions, and a `try` the body writes around its own raise costs
+it nothing at the signatures that carry the failure
+(`read::function::fail_shape`).
+
 A verb whose call **re-raises an exception its producer captured** seeds
 without an edge, from the callee's own registration. `Thread.join` waits for the
 thread body, then re-stashes onto the joining thread whatever that body threw.
@@ -122,11 +174,37 @@ here rather than only at the reader a change is aimed at. `licm` and
 own snapshot through this same `compute`; the phase-3 table recomputes it on the final HIR, superseding
 that snapshot for every reader below.
 
-Codegen uses it to skip the `axle_has_exception()` post-call poll when
-`may_throw == false` (zero hot-path cost). It does **not** decide `nounwind`:
+Codegen reads it twice: it skips the post-call failure check when
+`may_throw == false` (zero hot-path cost), and it gives a function that can leave
+a failure the signature that carries it
+([`../../errors/failure-transport.md`](../../errors/failure-transport.md)). It does
+**not** decide `nounwind`:
 "may throw" is a language fact and "may unwind" an ABI one, and no Axle function
 unwinds — a throw stashes a thread-local and returns — so every function carries
 `nounwind` ([`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md)).
+
+### What reaches each `try` — `HirTryCatchStmt::rethrow`
+
+`call_effects` (`hir_analyses/effects/call_effects.rs`) walks every body with
+the `catch` frames the cursor sits inside, to classify each call site. The same
+descent answers a second question for each `try`: *can a class reach its
+dispatch chain that none of its clauses covers?* Every construct that can raise
+belongs to the innermost open `try` — a `throw` (its rank, or the unnamed escape
+when it names no numbered class), a call (the callee's mask), the constructor an
+allocation or a `super(...)` runs, and `await` / `spawn` (unnamed). When the
+`try` closes, whatever its clauses do not cover is passed to the next one out, and
+`rethrow` is `Never` exactly when nothing is left. A handler body and a `finally`
+are walked after the frame is popped, so what they raise goes to the `try`
+outside, as it does at run time.
+
+The mistake is asymmetric. A `try` wrongly stamped `Never` sends a class no
+clause names into the last handler, which then reads an object of another class
+as its own; one wrongly stamped `Possible` keeps a tail that never runs. So the
+default is `Possible`, an unnamed escape is never covered (a clause cannot be
+shown to name a class nobody named), and the verdict is recomputed by
+`call_effects_post_fault` against the final masks. Codegen reads it in
+`exceptions::dispatch::emit_dispatch_chain`; see
+[`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md).
 
 ## `hir_analyses/effects/purity.rs`
 
@@ -185,6 +263,39 @@ either — and a `match` expression is a wider shape (an arbitrary arm
 count, patterns that may bind) left classified `Unknown` for the same
 reason those combinators are.
 
+**Native libm declarations.**
+
+A **native** (`@link(symbol = …)`) declaration has no body to walk, so
+`native_purity` answers **per symbol**, and only for libm. Two families reach
+`None` (stamped together with `no_free` and `no_sync`):
+
+| Family | Symbols | Why it is pure |
+|---|---|---|
+| Faithful ops the compiler lowers to an `@llvm` intrinsic | `sqrt`, `fabs`, `floor`, `ceil`, `trunc` | one-to-one IEEE operations with no side effect |
+| `axle_common::abi::libm_symbol::ERRNO_ONLY` | `sin`, `cos`, `tan`, `exp`, `log`, `pow`, `cbrt`, … | the only side effect is the `errno` write of a domain or range error |
+
+**Why the second family may claim `None`.** The claim rests on a fact about the
+language, not about libm:
+
+- Axle exposes no `errno`, and nothing it compiles reads one.
+- The runtime reads `errno` only inside the function that made the failing
+  system call, never across a math call.
+
+**What the stamp buys.** Without it, LLVM infers `memory(errnomem: write)` for
+these names from its library-function table. That blocks two optimisations:
+
+- merging two calls on the same operands;
+- hoisting a call out of a loop.
+
+**Consequences.**
+
+- A caller whose body only calls such a symbol composes to `None` through
+  `purity_compose`, so `x.sin()` is `memory(none)` as well.
+- The emitted call is unchanged. The intrinsic redirect stays limited to the
+  first family.
+- A program that binds `__errno_location` itself and reads it after a math call
+  sees an unspecified value, as C does under `-fno-math-errno`.
+
 - `None` — purely arithmetic over locals + params + literals + `self`,
   and scalar global uses (`HirExpr::is_pure_arith_leaf`); touches no
   memory. A global carries its value as the `HirConstValue` sema stamped
@@ -214,6 +325,121 @@ deeper write-through / escape walker. `InaccessibleMemRead` and
 runtime-registrar shapes stamped codegen-side on runtime FFI declarations
 (`optimization/attrs/runtime_attrs/catalogue.rs`), carried on the same `MemoryEffect`
 enum.
+
+## Stable callees of a hoisted loop
+
+`loop_bounds_hoist` (`crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/stable_callees.rs`)
+replaces a counted loop's per-iteration guards with one precheck taken before
+the loop. A call in the body keeps that sound only if its callee changes
+neither the array the precheck measured nor any value the precheck read, and
+only if the call comes back: the precheck traps before iterations the loop might
+not have reached. That is a different question from the one `purity` answers,
+and the two are kept apart on purpose.
+
+| | `purity` (`memory_effect`, `no_free`) | stable callee |
+|---|---|---|
+| Backs | LLVM `memory(...)` / `nofree` attributes | the hoist's call gate only |
+| A body that writes a field | `Unknown` | admitted when the store is a scalar |
+| A body that may abort (a bounds trap, a checked cast) | must not be called read-only | admitted: the abort is the fatal trap the precheck already stands in for |
+| A body with a loop, a recursion, a `throw` | `Unknown` | refused (see below) |
+| Stored on | `HirProgram::purity` | nowhere: derived inside the pass, read by the pass |
+
+Nothing here reads a purity stamp it does not already trust, and nothing
+writes one, so every LLVM attribute derived from `purity` is exactly as sound
+as before. The verdict is a pure function of the final `HirProgram`, derived at
+the top of `loop_bounds_hoist::run`; it adds no HIR field, so the metadata
+schema is untouched, and it is not a pass row, so it owes no `PassTier`.
+
+### What a stable callee is
+
+A function that is a source body (not native, not `async`, not a generic
+template) and:
+
+1. **always returns or traps** — `termination.will_return`. A callee that may
+   never return would turn a program that hangs inside it into one that traps
+   at the loop entry. `will_return` denies every loop and every call cycle, so
+   a callee with a loop is refused and recursion is refused twice over.
+2. **lets no exception out** — `may_throw` is false. An exception leaves the
+   loop early; the accesses after the call in later iterations would not run,
+   and a precheck that demanded them would trap on a program that recovers.
+3. **does not use the arena** — its reset at exit is a free.
+4. **passes the region scan** as a body: no `Free` / `Drop*` / `ReclaimSlot`,
+   no release (`RefcountDec`, `ShareOwned`, …), no constructor, no `super(…)`,
+   no `await` / `spawn`, no `synchronized`, no store through a pointer
+   (`Deref` lvalue), no call to a target that names no single body
+   (`TraitMethod`, `Indirect`, `Import`, `Constructor`), no builtin that writes
+   caller memory, and no side-effecting vector builtin.
+5. **stores only what `callee_stores` admits**:
+   - to its own `Local` / `Param` — arguments pass by value, so rebinding one
+     never reaches the caller's binding;
+   - a **scalar** (`is_value_primitive`: integer, float, `bool`, `char`) into a
+     field whose receiver is typed as a class object (the object, or an owning,
+     shared or borrowed pointer to it) — a scalar is not an array pointer, so
+     it cannot re-point an array or replace a struct that holds one;
+   - a scalar into an element of an array-typed place — the element lies above
+     the `[capacity | length]` header, and a pointer-typed or raw receiver is
+     not an array-typed place;
+   - and no `malloc` that **supersedes** a buffer: that is a `realloc` of a
+     block the caller may still name, with no `Free` statement left to say so.
+6. **calls only stable callees** — a *least* fixpoint (`grow_fixpoint`): a
+   function joins once every callee it names has. A cycle never joins.
+
+A callee whose purity stamp is already write-free and `no_free` is stable with
+nothing to report (the stamp is stricter than clauses 2–6, and the classifier
+admits no loop, branch into unclassified code or recursion, which is clause 1).
+
+### Why the length cannot move
+
+An array's length lives in the header below its first element, and its address
+in the slot (local, parameter or field) that holds it. A stable callee cannot
+reach either:
+
+- **free / realloc** — clauses 3 and 4 refuse every teardown statement, release
+  expression, `realloc` supersession and arena reset; clause 6 carries the
+  refusal up the call graph.
+- **re-pointing** — a store to an array-valued slot is a non-scalar store
+  (clause 5); a store to a binding is the callee's own.
+- **writing the header in place** — only a raw write can (`Deref`, an index or
+  field through a raw pointer, a writing builtin, a native): all refused.
+  A typed store addresses the declared field or an in-bounds element.
+
+### Why the other values hold
+
+The precheck also reads the loop bound, the indices' places and the receiver
+chain at the preheader. A stable callee may change a field the loop reads, so
+the field slots it stores — transitively over its callees — are filed with the
+loop's own writes (`Mutated::record_slot`, normalised to the root class of the
+receiver's hierarchy exactly like a store in the body). A bound or index that
+reads such a slot fails the invariance test and keeps the guard
+(`loop_bounds_hoist/bound_invariance.rs`). A bound that reads an element or a
+pointee is refused outright, whoever stores. Local scalars cannot be reached by
+a callee: it has no name for them, and a pointer to one is only ever written
+through a `Deref`, which is refused.
+
+### Which way each default runs
+
+| Default | Protects against | Opens |
+|---|---|---|
+| a callee with no verdict (absent from the table) keeps the guard | a trap on a correct program, or an elided guard over a moved array | a lost hoist |
+| a call cycle never joins | an unproven return | a lost hoist for recursion |
+| `termination` or `may_throw` not run: nothing is stable | the same | `may_throw` is a mandatory row; an empty `termination` table costs only the hoist |
+| a callee stores a non-scalar | a swapped buffer | a lost hoist for stores of structs and strings |
+
+### What it does not do
+
+An abort in the callee and the precheck's trap are both fatal; which fires
+first can change, as it already can for the loop's own prior element stores.
+The hoist never turns a program that returns into one that traps, nor the
+reverse. Callees that loop (`will_return` is false for any loop) stay refused;
+a counted-loop proof for callees is a separate piece of work.
+
+Guards: the unit tests of `stable_callees` and `callee_stores` (one refusal per
+unsound shape above, each red without its guard),
+`crates/2-sema/axle_sema/src/tests/loop_hoist_purity.rs` (front-end programs,
+each refusal beside a twin that hoists), the sample pair
+`tests/samples/compile_pass/optimize/loop_hoist_callee_stores.axle` /
+`tests/samples/compile_pass/optimize/loop_hoist_method_call_writes_keeps_guard.axle`
+and `crates/6-tools/axle_cli/tests/integration/loop_hoist_method_call_ir.rs`.
 
 ## `hir_analyses/effects/termination/`
 
@@ -291,8 +517,10 @@ everywhere else — an unresolved edge denies the proof — so the failure mode 
 a missed edge is a lost `willreturn`, except for that one spinning-dtor corner.
 
 Stored on `HirProgram::termination: HashMap<FunctionId, TerminationInfo>`.
-Codegen attaches `mustprogress` (from `must_progress`); a bounded looping
-function that never returns still earns it. `will_return` is its callee gate
+Codegen attaches `mustprogress` (from `must_progress`) to a function that may
+write memory; a bounded looping function that never returns still earns it. A
+function that writes nothing never does — LLVM would read the pair as
+`willreturn`. `will_return` is its callee gate
 and never becomes `willreturn`: a proven path may end in a trap, which LLVM's
 `willreturn` makes undefined (see
 [`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md)).
@@ -333,14 +561,16 @@ affects correctness.
 
 ## Codegen projection
 
-`functions/declare.rs`'s `DeclaredAttrs::with_purity` hands the sema-stamped
-`MemoryEffect` to `memory_effect::memory_effect_spec`, which maps it onto the
+`hir_codegen/functions/declare.rs`'s `DeclaredAttrs::with_purity` hands the sema-stamped
+`MemoryEffect` to `memory_effect_spec` (`hir_codegen/optimization/attrs/memory_effect.rs`), which maps it onto the
 L0 kernel's position-independent `MemoryEffectSpec` (or `None` for the
 variants equal to LLVM's implicit default) and files it as a field of the
-declaration's `FnAttrPlan`. `MemoryEffectSpec::pack` then encodes the
-per-location access bits exactly like LLVM's `MemoryEffects::toIntValue`
-(`argmem | (inaccessible << 2) | (other << 4)`), and
-`annotate::apply_fn_plan` attaches a single typed `memory(...)` attribute:
+declaration's `FnAttrPlan`. `MemoryEffectSpec::pack` (`axle_codegen_kernel/src/attributes/effects.rs`) then encodes the
+per-location access bits exactly like LLVM's `MemoryEffects::toIntValue`: each of
+the four locations takes a two-bit access kind at bit `2 * loc`, as
+`argmem | (inaccessible << 2) | (errno << 4) | (other << 6)`. Read in all four
+slots is `memory(read)`. `apply_fn_plan` then
+attaches a single typed `memory(...)` attribute (`axle_codegen_kernel/src/attr_plan.rs`):
 
 | Variant | LLVM attribute |
 |---|---|
@@ -361,7 +591,7 @@ only emits them when every access is provably parameter-rooted.
 
 Classifies which user functions transfer ownership of a freshly-built
 `String` buffer to their caller, stamped as
-`HirFunction::returns_owned_string`. Runs early in `orchestrate::run`
+`HirFunction::returns_owned_string`. Runs early in `SemaPipeline::run_recovering`
 (before `materialize_temps` hoists such calls) as a
 `axle_sema_kernel::dataflow::grow_fixpoint` over the candidate set: a
 function joins once every return path hands back an owned buffer — a
@@ -469,3 +699,13 @@ carries.
 - [`tail-call-inline.md`](tail-call-inline.md) — inline_decision consumes purity
 - [`shape.md`](shape.md) — other analyses
 - [`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md) — attr emission
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `WriteOnly`, `ArgMemWrite`, `InaccessibleMem` in `MemoryEffect` | Reserved: the classifier never produces them | The write-through / escape walker in `purity.rs` |
+| `InaccessibleMemRead`, `ArgAndInaccessibleMem` | Stamped codegen-side on runtime FFI declarations only | `optimization/attrs/runtime_attrs/catalogue.rs` |
+| `HirProgram::may_throw` and `HirFunction::may_throw` | Kept beside `HirFunction::escapes` as shadows; a test pins equality | Retire both once every reader reads the mask |
+| Stable-callee verdict for a callee with a counted loop | Refused: `will_return` denies every loop | A counted-loop termination proof feeding the `will_return` gate |
+| Teardown `__dtor` edges in `termination` | The router is not compiler-exhaustive: a new teardown statement emitting a `__dtor` breaks no build and its edge escapes the gate | An exhaustive match in `termination/call_edges.rs` |

@@ -1,6 +1,6 @@
 # Resources and container hints
 
-`Closeable` and the release contract E0511 enforces, plus `@upsert` — the annotation that tells the compiler which of a container's methods probe, read a slot, and write one.
+**What it is.** Two surface features: `Closeable`, a trait whose `close()` the compiler insists on, and `@upsert`, an annotation that tells the compiler which of a container's methods probe, read a slot or write one. **Why it matters.** A forgotten `close()` leaks a handle, and a keyed container written the ordinary way hashes and probes its key twice. **How to use it.** Implement `Closeable` on a type you own; put `@upsert` roles on a container's methods only when you can prove they match the roles.
 
 ## Resources that must be released
 
@@ -20,9 +20,11 @@ class Pipe : Closeable {
 }
 ```
 
-A local of such a type that reaches the end of its scope without a `close()` —
-and without being returned, or handed to a function that consumes it — is
-**E0511**. Standard-library handle classes get their scope-exit teardown from
+A local of such a type is cleared by a visible `close()` call on it, or by
+returning it, including as the implicit tail of a function. Any other local of
+such a type that reaches the end of its scope is **E0511**. Parameters are
+never checked: the caller that passed the handle in stays responsible for
+closing it. Standard-library handle classes get their scope-exit teardown from
 a *different* method — `__release`, which hands the registry slot back and which
 only the compiler names ([`../runtime/lang.md`](../runtime/lang.md)). `close()`
 releases the resource this check is about, and stays idempotent.
@@ -85,3 +87,19 @@ looked-up value, typically. Anything else is left exactly as written.
 - [`types.md`](types.md) — Types
 - [`classes-and-structs.md`](classes-and-structs.md) — Classes and structs
 - [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`
+
+## Diagnostics at a glance
+
+| Form | Meaning | Diagnostic |
+|---|---|---|
+| a `Closeable` local with no visible `close()` and not returned | the resource leaks at scope exit | E0511 (`closeable_not_closed`) |
+| `@upsert("…")` with a word the language does not have | the fusion was asked for and cannot be read | E0001 (`malformed_upsert_role`) |
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| A `close()` on one branch of an `if` clears the local on the other path too | Not modelled: the E0511 check is structural and does not follow branches. | The branch lattice of `ownership/flow/`, read by `ownership/closeable_check.rs`. |
+| A `Closeable` stored in a struct field or a global | Not tracked: only locals are. | `ownership/closeable_check.rs`, extended to field and global places. |
+| A discarded fallible resource (`open() catch e { … };` as a statement) | Not reported: the only holder is the internal catch temporary, which the check skips. | `ownership/closeable_check.rs`, reading the catch temporary's obligation from `expr/ctrl/catch_expr.rs`. |
+| An `@upsert` container whose `slot_read` or `slot_write` is not proven | Left alone without a diagnostic: it keeps its two probes, and the trace records the refusal. | A diagnostic in `idioms/upsert_idiom/roles.rs`, if a user needs to see the refusal. |

@@ -1,5 +1,10 @@
 # The runtime crates — module inventory
 
+**What.** The file inventory of the three runtime crates that ship beside a
+compiled program. **Why.** A file that grows in the runtime is a file in every
+binary, so the sizes are kept visible. **How.** The full tree is generated and
+gated by `axle_doccheck`, and the sections around it name each crate's role.
+
 Every file of the three crates that ship beside a compiled program — the
 runtime, the TLS stack, and the reactor — with its line count, so the size of
 each is read rather than guessed. For `axle_runtime` that is its `src/` tree,
@@ -119,8 +124,8 @@ second lock implementation in the archive set is a second crate reaching `std`).
   pool's blocks and task stacks stay uncounted, and a program made only of them
   reports a zero tally.
 - **The huge tier is Linux-only.** Every other platform, and every
-  under-pressure fallback, returns a libc pointer — which is why the huge free
-  discriminates on the pointer's alignment rather than on the size it was handed.
+  under-pressure fallback, returns a libc pointer. That is why the huge free
+  consults the mapping registry rather than trusting the size it was handed.
 - **The recycler's class agreement is unenforced across the boundary.** A block
   allocated with one total and freed into a rounding class hands the next caller
   fewer bytes than the class promises; both ends go through the cache, or
@@ -145,9 +150,10 @@ src/
   halt.rs                                     51
   hash.rs                                     89
   lazy_slot.rs                               109
-  lib.rs                                     433
+  lib.rs                                     442
   stackfmt.rs                                115
   strength_reduce.rs                         129
+  test_support.rs                             18
   thread_teardown.rs                         101
   concurrency/                             17067  (107 fichiers)
     frame_pool.rs                            187
@@ -273,7 +279,7 @@ src/
       rwlock.rs                              268
       semaphore.rs                            99
       tests.rs                               696  [test]
-  exception/                                1416  (10 fichiers)
+  exception/                                1389  (10 fichiers)
     context.rs                                38
     free.rs                                   69
     mod.rs                                    68
@@ -283,13 +289,13 @@ src/
     registry.rs                              131
     slot.rs                                  140
     stash.rs                                  82
-    verbose.rs                                64
-  ffi/                                      5632  (35 fichiers)
+    verbose.rs                                37
+  ffi/                                      5703  (35 fichiers)
     ffi.rs                                    97
-    os_env.rs                                248
+    os_env.rs                                294
     os_sleep.rs                              224
     os_time.rs                               320
-    printf.rs                                427
+    printf.rs                                449
     win32.rs                                  59
     fs_shims/                               2354  (15 fichiers)
       abi.rs                                 341
@@ -309,11 +315,11 @@ src/
         query.rs                             124
         walk.rs                               84
         wide.rs                              258
-    marshal/                                 940  (8 fichiers)
+    marshal/                                 943  (8 fichiers)
       byte_at.rs                              60
       char_count.rs                           61
       exception.rs                           179
-      mod.rs                                 374
+      mod.rs                                 377
       string_clone.rs                         60
       string_concat.rs                        64
       string_free.rs                          88
@@ -326,12 +332,12 @@ src/
     process_env/                             482  (2 fichiers)
       abi.rs                                 151
       mod.rs                                 331
-  host/                                      803  (4 fichiers)
+  host/                                      829  (4 fichiers)
     cache_query.rs                           301
-    cpu_count.rs                             242
-    llc.rs                                   235
+    cpu_count.rs                             260
+    llc.rs                                   243
     mod.rs                                    25
-  mem/                                      3708  (15 fichiers)
+  mem/                                      3802  (16 fichiers)
     arena/                                  1461  (6 fichiers)
       bump.rs                                297
       chunk.rs                               126
@@ -339,9 +345,10 @@ src/
       mod.rs                                 391
       slot.rs                                314
       state.rs                               193
-    heap/                                    520  (2 fichiers)
+    heap/                                    594  (3 fichiers)
       global_alloc.rs                        185
-      memory.rs                              335
+      memory.rs                              358
+      mmap_registry.rs                        51
     recycle/                                 616  (3 fichiers)
       block_cache.rs                         347
       shared_cache.rs                        141
@@ -349,16 +356,16 @@ src/
     shared/                                  543  (2 fichiers)
       refcount.rs                            205
       shared_obj.rs                          338
-    stats/                                   568  (2 fichiers)
-      alloc_stats.rs                         378
+    stats/                                   588  (2 fichiers)
+      alloc_stats.rs                         398
       alloc_track.rs                         190
-  profile/                                   779  (3 fichiers)
-    dump.rs                                  274
+  profile/                                   773  (3 fichiers)
+    dump.rs                                  268
     interrupt.rs                             117
     mod.rs                                   388
-  simd_dispatch/                             697  (4 fichiers)
+  simd_dispatch/                             713  (4 fichiers)
     cpu_features.rs                          149
-    fma.rs                                   204
+    fma.rs                                   220
     mod.rs                                    79
     reduce.rs                                265
   stress/                                    587  (5 fichiers)  [test]

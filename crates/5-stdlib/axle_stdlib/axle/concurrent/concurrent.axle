@@ -330,6 +330,31 @@ class AtomicI32 {
     pub extern "C" fn swap(self, newValue : i32) : i32;
 
     /**
+     * Like `get`, ordered acquire instead of sequentially consistent:
+     * when this load observes a value stored with `setRelease`, everything
+     * the storing thread wrote before that store is visible after the load.
+     */
+    pub extern "C" fn getAcquire(self) : i32;
+
+    /**
+     * Like `set`, ordered release instead of sequentially consistent:
+     * everything this thread wrote before the store is visible to a
+     * thread that observes the value with `getAcquire`.
+     * @param newValue  the i32 value to publish.
+     */
+    pub extern "C" fn setRelease(self, newValue : i32) : void;
+
+    /**
+     * Like `compareAndSet`, ordered acquire-release instead of
+     * sequentially consistent: a successful swap both publishes what
+     * this thread wrote and observes what the previous owner wrote.
+     * @param expected  value the counter must currently hold for the swap to occur.
+     * @param update    value to store when the witnessed value matches `expected`.
+     * @return `true` if the swap happened.
+     */
+    pub extern "C" fn compareAndSetAcqRel(self, expected : i32, update : i32) : bool;
+
+    /**
      * Hands the boxed value back. Compiler-owned: `drop_insertion`
      * stamps exactly one call at the owning scope exit, so no source
      * calls it and a second release cannot be written.
@@ -395,6 +420,31 @@ class AtomicI64 {
     pub extern "C" fn swap(self, newValue : i64) : i64;
 
     /**
+     * Like `get`, ordered acquire instead of sequentially consistent:
+     * when this load observes a value stored with `setRelease`, everything
+     * the storing thread wrote before that store is visible after the load.
+     */
+    pub extern "C" fn getAcquire(self) : i64;
+
+    /**
+     * Like `set`, ordered release instead of sequentially consistent:
+     * everything this thread wrote before the store is visible to a
+     * thread that observes the value with `getAcquire`.
+     * @param newValue  the i64 value to publish.
+     */
+    pub extern "C" fn setRelease(self, newValue : i64) : void;
+
+    /**
+     * Like `compareAndSet`, ordered acquire-release instead of
+     * sequentially consistent: a successful swap both publishes what
+     * this thread wrote and observes what the previous owner wrote.
+     * @param expected  value the counter must currently hold for the swap to occur.
+     * @param update    value to store when the witnessed value matches `expected`.
+     * @return `true` if the swap happened.
+     */
+    pub extern "C" fn compareAndSetAcqRel(self, expected : i64, update : i64) : bool;
+
+    /**
      * Hands the boxed value back. Compiler-owned: `drop_insertion`
      * stamps exactly one call at the owning scope exit, so no source
      * calls it and a second release cannot be written.
@@ -433,6 +483,31 @@ class AtomicBoolean {
      *         differed from `expected`.
      */
     pub extern "C" fn compareAndSet(self, expected : bool, update : bool) : bool;
+
+    /**
+     * Like `get`, ordered acquire instead of sequentially consistent:
+     * when this load observes a flag stored with `setRelease`, everything
+     * the storing thread wrote before that store is visible after the load.
+     */
+    pub extern "C" fn getAcquire(self) : bool;
+
+    /**
+     * Like `set`, ordered release instead of sequentially consistent:
+     * everything this thread wrote before the store is visible to a
+     * thread that observes the flag with `getAcquire`.
+     * @param newValue  the bool flag value to publish.
+     */
+    pub extern "C" fn setRelease(self, newValue : bool) : void;
+
+    /**
+     * Like `compareAndSet`, ordered acquire-release instead of
+     * sequentially consistent: a successful swap both publishes what
+     * this thread wrote and observes what the previous owner wrote.
+     * @param expected  value the flag must currently hold for the swap to occur.
+     * @param update    value to store when the witnessed value matches `expected`.
+     * @return `true` if the swap happened.
+     */
+    pub extern "C" fn compareAndSetAcqRel(self, expected : bool, update : bool) : bool;
 
     /**
      * Hands the boxed value back. Compiler-owned: `drop_insertion`

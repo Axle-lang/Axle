@@ -28,6 +28,7 @@
 //! only sema has acted.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
 use super::support::{emit_ir_raw, workspace_root};
 
@@ -38,7 +39,7 @@ const UNCOVERED: &str = "tests/samples/compile_pass/optimize/bounds_redundancy_u
 /// (plus the single shared `declare`, which cancels out when the two samples
 /// are compared).
 fn oob_mentions(ir: &str) -> usize {
-    ir.matches("@axle_panic_oob").count()
+    ir.matches(&format!("@{}", symbol::PANIC_OOB)).count()
 }
 
 #[test]

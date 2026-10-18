@@ -52,6 +52,7 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
     let HirProgram {
         functions,
         stdlib_handle_classes,
+        stdlib_handle_teardowns,
         ..
     } = &mut *program;
     let tables = FateTables {
@@ -61,6 +62,7 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
         classes: &classes,
         structs: &structs,
         handles: &*stdlib_handle_classes,
+        handle_teardowns: &*stdlib_handle_teardowns,
         results: proofs,
     };
     for function in functions.iter_mut() {

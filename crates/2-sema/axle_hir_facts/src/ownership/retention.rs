@@ -177,11 +177,13 @@ impl OwnershipFacts {
     }
 
     /// `true` when the resolved callee keeps ownership of argument `i` past
-    /// return — its parameter is `own` ([`OwnershipKind::retains_argument`]).
-    /// An unresolved callee or out-of-range index is conservatively `true`.
-    /// This is the escape / `drop_insertion` reading (`own` only); the
-    /// FFI-string owner layers its method-conservatism policy on top at its
-    /// own call site.
+    /// return — its parameter is `own` ([`OwnershipKind::retains_argument`]),
+    /// **or** its body parks the argument beyond the call (the `store_away`
+    /// table, read first, because the convention answers `false` there and
+    /// that is the direction that double-frees). An unresolved callee or
+    /// out-of-range index is conservatively `true`. Read by escape and
+    /// `drop_insertion`; the FFI-string owner layers its
+    /// method-conservatism policy on top at its own call site.
     pub fn retains_arg(&self, target: &HirCallTarget, i: usize) -> bool {
         // A builtin has no parameter list; its row declares whether it keeps
         // an argument.

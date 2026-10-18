@@ -18,7 +18,9 @@
 //! reference), [`link`] (module folding and its buffer contract),
 //! [`fat_ptr`], [`layout`], [`globals`]. [`position`] pins the
 //! insertion-point contract by asserting instruction *order*, the half a
-//! `verify()` cannot see.
+//! `verify()` cannot see. [`emission_text`] reads the printed text itself:
+//! what it states (`align`, `!range`), and that two emissions of one sequence
+//! are one text.
 //!
 //! Two suites attack the ops whose failure mode is *valid* IR that does
 //! the wrong thing, so they assert the emitted opcode or the instruction's
@@ -58,10 +60,12 @@ macro_rules! assert_valid {
 mod abi64;
 mod addr;
 mod arith_ops;
+mod assume_range;
 mod attr_plan;
 mod builder_core;
 mod call_args;
 mod casts;
+mod checked_alloc;
 mod cond;
 mod cond_branch;
 mod consts_and_types;
@@ -69,6 +73,7 @@ mod counted_loop;
 mod diamond;
 mod distinct_md;
 mod downcasts;
+mod emission_text;
 mod fast_path;
 mod fat_ptr;
 mod fp_flags;
@@ -90,6 +95,7 @@ mod overflow;
 mod passes;
 mod phi;
 mod position;
+mod proven_alignment;
 mod scoped_cache;
 mod sizes;
 mod synth_fn;

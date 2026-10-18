@@ -49,12 +49,12 @@ fn main() : i32 ! NoSuchElementException {
     // churn alongside the sparse multiples already present).
     let mut k : i64 = 0;
     while (k < n) {
-        m.put(0 - (k + 1), k);
+        m.put(-(k + 1), k);
         k = k + 1;
     }
     let mut q : i64 = 0;
     while (q < n) {
-        if (m.get(0 - (q + 1)) != q) { return 3; }
+        if (m.get(-(q + 1)) != q) { return 3; }
         q = q + 1;
     }
     if (m.size() != n * 2) { return 4; }

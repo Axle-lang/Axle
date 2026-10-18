@@ -1,5 +1,7 @@
 # LSP — Language Server Protocol
 
+**What it is.** The `axle_lsp` crate, the language server behind editor features. **Why it matters.** Hover, go-to-definition, completion and diagnostics in an editor are answered by the same compiler a build uses, so they cannot disagree with the build. **How to use it.** Find the feature in [`capabilities.md`](capabilities.md), then read the page that owns its handler.
+
 The `axle_lsp` crate is an L4 handler that runs the same lex → parse →
 sema sequence as the CLI and translates the resulting HIR into LSP
 wire types. It does **no** sema logic of its own — every type, scope,
@@ -104,9 +106,9 @@ node recovery dropped returns empty.
 
 ## Sema configuration
 
-The LSP uses `AnalyzeOptions::for_lsp(stdlib())` (`analysis.rs`), the
-single source of truth for the preset, defined in
-`hir_builder/api.rs` as
+Every document is analysed with `AnalyzeOptions::for_lsp(stdlib())`
+(`analysis.rs`, `options_for`), the single source of truth for the preset.
+It is defined in `hir_builder/api.rs` as
 `with_stdlib(meta).with_inline_trivial(false).with_require_main(false)`.
 A document inside the stdlib crate this server was built from
 (`axle_stdlib::STDLIB_SOURCE_DIR`) is analysed with
@@ -156,16 +158,8 @@ when a newer edit superseded it.
 
 ## What's planned (not implemented)
 
-- **Incremental (Salsa) layer.** Re-analysis runs the full pipeline on a
-  rope snapshot — no Salsa-style memoisation — so its cost grows with the
-  project unit.
-- **`semanticTokens/full/delta`** responses — the full token vector is
-  always sent. Type hierarchy, call hierarchy, formatting (via
-  `axle_fmt`), code lens, document links, semantic-token `range`, hover,
-  completion, signature help, inlay hints, code actions, rename,
-  references, document/workspace symbols, folding, selection, and pull
-  diagnostics all ship — see [`capabilities.md`](capabilities.md) for
-  the per-method matrix.
+The items the server does not provide are listed, with where each would plug
+in, under the limits section at the end of this page.
 
 ## Layer
 
@@ -186,3 +180,11 @@ also used by `axle_cli`. No direct dep on `axle_codegen`; it does depend on
   — guarantees the LSP relies on (notably identifier spans)
 - `crates/6-tools/axle_lsp/README.md` — module map
 - `editors/vscode/README.md` — reference client
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Incremental, memoised re-analysis (a Salsa-style layer) | Not built. Each re-analysis runs the full pipeline on a rope snapshot, so its cost grows with the project unit. | `analysis.rs` and the document store in `dispatch.rs`. |
+| `textDocument/semanticTokens/full/delta` | Not built. The full token vector is always sent. | `semantic_tokens/`. |
+

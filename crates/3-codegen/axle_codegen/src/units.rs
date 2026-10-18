@@ -64,10 +64,11 @@ pub enum BodyRole {
     Owned,
     /// Emitted in **every** unit with `internal` linkage.
     ///
-    /// An `alwaysinline` callee has to be a definition in the module that calls
-    /// it — a `declare` cannot be inlined, and below `-O2` the always-inliner
-    /// is the only inliner that runs. Replicating is what keeps a split build's
-    /// generated code the same shape as a whole-program build's; the copies are
+    /// An inlineable callee has to be a definition in the module that calls it —
+    /// a `declare` cannot be inlined, and an inliner runs at every level from
+    /// `-O1` (the `always-inline` pass and the cost model). Replicating keeps a
+    /// split build's generated code the same shape as a whole-program build's;
+    /// the copies are
     /// small by construction and the inliner deletes the unused ones.
     Replicated,
 }
@@ -222,9 +223,11 @@ fn lightest_unit(load: &[u64]) -> usize {
 
 /// Whether a function is emitted in every unit rather than one.
 ///
-/// `alwaysinline` and nothing else: the callee must be a definition where it is
-/// called. An `extern "C"` export and the entry point are excluded — the binary
-/// owes the outside world exactly one of each.
+/// A body stamped `Always` and nothing else: it must be a definition where it is
+/// called, because the mark is either a forced `alwaysinline` (`-O0`, inert there
+/// since no pass runs) or a hint the cost model acts on (`-O1` and up), and both
+/// fold a body the unit must therefore hold. An `extern "C"` export and the entry
+/// point are excluded — the binary owes the outside world exactly one of each.
 fn is_replicated(f: &HirFunction) -> bool {
     f.inline_hint == InlineHint::Always && !f.c_export && !f.is_program_entry()
 }
@@ -414,9 +417,9 @@ mod tests {
         assert_eq!(unit_count_for(0, 64), 1);
     }
 
-    /// An `alwaysinline` body is defined in every unit and owned by none: a
-    /// `declare` cannot be inlined, and below `-O2` the always-inliner is the
-    /// only inliner that runs. The two exclusions — a C export and the entry
+    /// An `Always` body is defined in every unit and owned by none: a `declare`
+    /// cannot be inlined, and an inliner runs at every level from `-O1`. The two
+    /// exclusions — a C export and the entry
     /// point — are owed to the outside world exactly once and stay owned.
     #[test]
     fn test_plan_replicated_body_is_claimed_by_every_unit() {

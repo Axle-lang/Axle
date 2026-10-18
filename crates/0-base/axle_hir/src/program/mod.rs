@@ -5,14 +5,15 @@
 //! of declaration Axle supports; AST→HIR construction is a separate
 //! phase in `axle_sema`.
 //!
-//! The container itself + every `impl HirProgram` method live in
-//! this file. Its sub-shapes are grouped by the question they answer
-//! — `model` (what the program holds), `query` (what is asked of it),
-//! `facts` (what an analysis proved about a class), `mint` (the node-id
-//! space) — and re-exported here so the historical
+//! The container and its own methods live here; the `impl HirProgram`
+//! blocks a subject owns live beside it. Its sub-shapes are grouped by the
+//! question they answer — `model` (what the program holds), `query` (what is
+//! asked of it), `facts` (what an analysis proved about a class), `mint` (the
+//! node-id space) — and re-exported here so the historical
 //! `use axle_hir::program::HirFunction` paths keep working.
 
 mod analyses_run;
+mod error_mask;
 mod facts;
 mod fingerprint;
 #[cfg(debug_assertions)]
@@ -23,11 +24,13 @@ mod query;
 
 use std::collections::{HashMap, HashSet};
 
-pub use crate::tables::atomics::{AtomicCell, AtomicLowering, AtomicOperation};
+pub use crate::tables::atomics::{AtomicCell, AtomicLowering, AtomicOperation, AtomicOrdering};
 pub use crate::tables::intrinsics::IntrinsicLowering;
 pub use analyses_run::AnalysesRun;
+pub use error_mask::{ErrorMask, ErrorRanks};
 pub use facts::class_facts::ClassFacts;
 pub use facts::class_invariant::{HirClassInvariant, HirFieldTerm};
+pub use facts::loop_guard::{GuardOperands, HirLoopGuardRanges};
 pub use fingerprint::hash_program;
 pub use mint::node_id_alloc::NodeIdAllocator;
 pub use mint::node_id_uniqueness::duplicate_node_ids;
@@ -59,14 +62,18 @@ use crate::ids::{FunctionId, GlobalId, HirNodeId, LambdaId, StringId, TypeId};
 use crate::stmt::ColdArm;
 use crate::ty::LayoutRepr;
 
-/// Top-level HIR container. Every item is addressed by id;
-/// references are Copy-cheap indices.
+/// Top-level HIR container.
 ///
 /// **Write-once contract.** The id-addressed tables are append-only
 /// through the `push_*` / `set_*` / `intern_string` helpers, which
 /// mint each id from the table's length (`table[id.0].id == id`);
 /// `assert_well_formed` re-checks density in debug builds at the end
 /// of sema. A direct push silently shifts the id↔slot mapping.
+///
+/// **Derived tables.** The `HirNodeId`-keyed maps and the analysis sets below
+/// are rebuilt by every compilation and never serialised, so a body carried in
+/// the stdlib metadata arrives with them empty and the pass that owns each one
+/// refills it.
 #[derive(Debug, Clone, Default)]
 pub struct HirProgram {
     /// Top-level user functions plus stdlib synthesis.
@@ -75,20 +82,14 @@ pub struct HirProgram {
     /// to maintain it; pushing onto the field directly would shift
     /// the id↔slot mapping `axle_codegen::hir_codegen::ctx::program_codegen::ProgramCodegen` relies on.
     pub functions: Vec<HirFunction>,
-    /// User-defined types (struct / class / trait / enum /
-    /// alias). **Invariant**: each entry's `TypeId` matches its
-    /// position in the vec. Use [`Self::add_type`] (or its alias
-    /// [`Self::push_type`]) to append; the
-    /// public field stays accessible for read-side iteration but
-    /// mutating it skips the invariant guard.
+    /// User-defined types (struct / class / trait / enum / alias). Each
+    /// entry's `TypeId` is its position in the vec.
     ///
-    /// Kept `pub` for the dozens of read-side iterations that scan
-    /// `.types` directly (LSP, codegen, pretty-print, assignability).
-    /// Writes route exclusively through [`Self::add_type`] (append) and
-    /// [`Self::types_def_mut`] (in place — a stdlib class's method list, an
-    /// instantiated class's `when` methods, the class facts analyses stamp).
-    /// External code that pushes into `.types` directly silently breaks the
-    /// `id == index` invariant.
+    /// Kept `pub` for the read-side iterations that scan `.types` directly
+    /// (LSP, codegen, pretty-print, assignability). Writes route through
+    /// [`Self::add_type`] (append) and [`Self::types_def_mut`] (in place — a
+    /// stdlib class's method list, an instantiated class's `when` methods, the
+    /// class facts analyses stamp).
     pub types: Vec<(TypeId, HirTypeDef)>,
     /// The type slots pass 1 has **reserved** and no lowering has filled in.
     ///
@@ -124,8 +125,8 @@ pub struct HirProgram {
     /// consume one), so the Axle side follows suit.
     ///
     /// Kept `pub` for the read-side `.contains(&ty)` queries
-    /// (`axle_codegen::hir_codegen::ctx::program_codegen::ProgramCodegen::is_stdlib_handle_class`,
-    /// `transforms::escape::promoter`). Writes funnel through
+    /// (`axle_codegen::hir_codegen::ctx::program_codegen::ProgramCodegen::is_stdlib_handle`,
+    /// `hir_passes::memory::escape::promoter`). Writes funnel through
     /// [`Self::add_stdlib_handle_class`] so external code
     /// can't accidentally smuggle a non-handle TypeId into the
     /// set and break the i32-vs-pointer ABI.
@@ -228,23 +229,23 @@ pub struct HirProgram {
     /// [`Self::alloc_node_id`] / [`Self::take_node_id_allocator`].
     ///
     /// Private, and moved only by that minting API: node-id uniqueness is
-    /// what the ten `HirNodeId`-keyed tables above rest on, so a hand-written
+    /// what the `HirNodeId`-keyed tables above rest on, so a hand-written
     /// rewind of the counter would re-issue an id already carried by a live
     /// node and silently merge two nodes' stamped facts. Read it with
     /// [`Self::node_id_watermark`], publish a producer's own mark with
     /// [`Self::set_node_id_watermark`].
     node_ids: mint::node_id_alloc::NodeIdWatermark,
-    /// Functions whose body **may** propagate an exception to the
-    /// caller — either through a direct `throw` statement, a `throws T`
-    /// declaration, or a transitive call to another function in this
-    /// set. Populated by `axle_sema::hir_analyses::may_throw::compute`
-    /// after the structural passes run.
+    /// Functions whose body **may** propagate an exception to the caller —
+    /// through a `throw`, a declared `!` set, or a transitive call to a
+    /// function in this set. Populated by
+    /// `axle_sema::hir_analyses::may_throw::compute` after the structural
+    /// passes run. Its shadow of the same fact is
+    /// [`HirFunction::escapes`](crate::HirFunction::escapes), which names the
+    /// classes rather than answering yes or no.
     ///
-    /// Codegen's polling-model post-call check
-    /// (`emit_post_call_unwind_check`) consults this set to skip the
-    /// `axle_has_exception` check on calls whose callee is proven
-    /// non-throwing. Functions absent from the set never throw under
-    /// any reachable execution.
+    /// Codegen reads it at the call site, to skip the `axle_has_exception`
+    /// poll after a callee proven non-throwing. Functions absent from the set
+    /// never throw under any reachable execution.
     ///
     /// Conservatism: native / extern / unresolved targets are members
     /// (they may throw arbitrarily), and a call graph
@@ -256,6 +257,11 @@ pub struct HirProgram {
     /// the unresolvable-graph path to taint, since it must never leave
     /// the set empty by accident.
     pub may_throw: HashSet<FunctionId>,
+
+    /// Each exception class, densely ranked most-derived-first — the domain an
+    /// escaping set is indexed on. Written by
+    /// `axle_sema::hir_analyses::error_numbering`.
+    pub errors: ErrorRanks,
 
     /// User functions whose body unconditionally terminates in a
     /// `throw` on every path — error-reporting helpers that never
@@ -276,8 +282,7 @@ pub struct HirProgram {
     /// lowering reads it to attach a `!prof` `branch_weights` node steering
     /// the optimiser away from the cold arm. Advisory only (a wrong or
     /// absent value pessimises, never miscompiles); an absent key means the
-    /// conservative `ColdArm::Neither` (no weight). Rebuilt every compile;
-    /// not serialised.
+    /// conservative `ColdArm::Neither` (no weight).
     pub cold_if_arms: HashMap<HirNodeId, ColdArm>,
 
     /// Per-function memory-effect / purity summary, populated by
@@ -291,10 +296,11 @@ pub struct HirProgram {
     /// `mustprogress`.
     pub termination: HashMap<FunctionId, TerminationInfo>,
 
-    /// `HirNodeId`s of `Call` expressions in tail position.
-    /// Codegen consults this set after `build_call` and stamps the
-    /// LLVM `tail` qualifier on the call site. Sema's
-    /// `hir_analyses::tail_call::compute` is the sole writer.
+    /// `HirNodeId`s of `Call` expressions in tail position. Sema's
+    /// `hir_analyses::tail_call::compute` is the sole writer, and
+    /// `hir_analyses::call_effects` folds it into each call's own
+    /// `tail_position` — which is what codegen reads. A direct read here would
+    /// be a second derivation of the same fact.
     pub tail_call_sites: HashSet<HirNodeId>,
 
     /// The full proven [`Interval`] of every integer expression the `range`
@@ -308,12 +314,35 @@ pub struct HirProgram {
     /// and a `Div` / `Mod` operand
     /// (codegen picks `urem` / `udiv` when *both* operands are listed — the
     /// signedness choice only needs the entry to exist, not its bounds).
-    /// Sema's `hir_analyses::range` is the sole writer; an empty map (the
-    /// default, and what an un-run pass leaves) keeps every guard and the
-    /// signed form — correct, just unoptimised. The lattice only ever
-    /// tightens what is recorded, never widens a stored bound past what was
-    /// proven. Rebuilt every compile; not serialised.
+    ///
+    /// Two passes write it, each through its own door (CONV-040):
+    /// `hir_analyses::range` **replaces** it ([`Self::set_nonneg_values`]) with
+    /// the marks its intraprocedural interpretation proves, and
+    /// `hir_analyses::nonneg_params` **extends** it
+    /// ([`Self::extend_nonneg_values`]) with the interprocedural marks only that
+    /// pass can prove — a parameter bounded by its call sites, which the
+    /// intraprocedural pass reads as ⊤. The replace is the complete
+    /// intraprocedural answer on its own, so the extend must follow it: the
+    /// schedule keeps `range` before `nonneg_params`, and swapping the two would
+    /// let the replace wipe every interprocedural mark. An empty map (the
+    /// default, and what an un-run pass leaves) keeps every guard and the signed
+    /// form — correct, just unoptimised. The lattice only ever tightens what is
+    /// recorded, never widens a stored bound past what was proven.
     pub nonneg_values: HashMap<HirNodeId, Interval>,
+
+    /// Per `while` guard, the intervals of its two comparison operands — keyed by
+    /// the guard expression's `HirNodeId`. What `hir_analyses::short_trip` turns
+    /// into a ceiling on the loop's trip count; no other pass reads it.
+    ///
+    /// Two passes write it, mirroring [`Self::nonneg_values`]:
+    /// `hir_analyses::range` **replaces** it ([`Self::set_loop_guard_ranges`])
+    /// with its intraprocedural answer, where a parameter reads as ⊤, and
+    /// `hir_analyses::nonneg_params` **extends** it
+    /// ([`Self::extend_loop_guard_ranges`]) with the re-interpretations under a
+    /// parameter seed, which overwrite the entry of a guard they bound tighter.
+    /// An absent entry — the default, and what an un-run pass leaves — refines
+    /// nothing. Rebuilt every compile; not serialised.
+    pub loop_guard_ranges: HashMap<HirNodeId, HirLoopGuardRanges>,
 
     /// Per function, what its return value is proven to be **given** an interval
     /// its integer parameters stay within — a conditional summary, the condition
@@ -342,38 +371,6 @@ pub struct HirProgram {
     /// `hir_analyses::range` at a `Call` node. An absent entry reads as ⊤.
     pub fn_return_bounds: HashMap<FunctionId, HirReturnBound>,
 
-    /// Call-argument nodes whose proven interval codegen must **not**
-    /// turn into an `llvm.assume`, because nothing in the callee can
-    /// act on it: the parameter the argument feeds is never compared,
-    /// branched on, or used as an index, anywhere the callee's own
-    /// calls can carry it either.
-    ///
-    /// An assume is a fact handed to LLVM, and one it cannot use is
-    /// four instructions per call — the two `icmp`s and the two
-    /// `llvm.assume`s — that survive to ISel at `-O0`. `ArrayList.add`
-    /// is the shape that motivated it: `add(list, value)`'s stored
-    /// element carries a proven range and the callee only writes it to
-    /// a slot, while twenty lines away the identical stamp on
-    /// `get(index)` is what folds the bounds guard away.
-    ///
-    /// # Which way "conservative" runs
-    ///
-    /// The set is **negative**, and that is the whole design. An assume
-    /// removed in error costs a real bounds elision and makes the
-    /// binary slower — a silent pessimisation, not a crash, so nothing
-    /// downstream would report it. So an empty set (the default, and
-    /// what an un-run pass leaves) reproduces the emit-everything
-    /// behaviour exactly: the pass can only ever *withhold* a fact it
-    /// has positively shown to be inert, and a callee it cannot resolve
-    /// — indirect, trait-dispatched, builtin, or native and bodiless —
-    /// keeps its assume.
-    ///
-    /// Keyed by `HirNodeId` like [`Self::nonneg_values`], whose entries
-    /// it filters; a stale or colliding key can only drop an assume,
-    /// never invent one. `hir_analyses::assume_utility` is the sole
-    /// writer. Rebuilt every compile; not serialised.
-    pub assume_suppressed: HashSet<HirNodeId>,
-
     /// The `HirNodeId` of every call whose **conditional fault** the relational
     /// engine discharged — a callee that faults (throws, returns null, traps)
     /// only when a relational guard holds, at a site where that guard is proven
@@ -397,15 +394,28 @@ pub struct HirProgram {
     pub discharged_faults: HashSet<HirNodeId>,
 
     /// Per class, the field relations its own methods provably maintain — see
-    /// [`HirClassInvariant`]. What a container's internal `self.data[slot]` rests
-    /// on, and the most expensive thing the relational engine derives.
+    /// [`HirClassInvariant`]. The field-only projection of the relational
+    /// engine's verified invariants; deriving one is the most expensive thing it
+    /// does.
     ///
     /// `hir_analyses::relational::invariant` is the sole writer, and it publishes
-    /// only what its assume-guarantee fixpoint **verified**: an absent class
-    /// (the default, and what an un-run pass leaves) claims nothing, so a missing
-    /// entry costs an optimisation and never a bound. Unlike
-    /// [`HirFunction::accessor`] this survives monomorphisation — an edge names
-    /// field indices, and a generic class's instances share its field layout.
+    /// only what its assume-guarantee fixpoint **verified**: an absent class (the
+    /// default, and what an un-run pass leaves) claims nothing, so a missing
+    /// entry costs an optimisation and never a bound.
+    ///
+    /// Its one production reader is the pass-effect fingerprint
+    /// ([`hash_program`]) that `axle_sema::pass::watch` hashes per pass to back
+    /// the `--emit=decisions` journal's "did this pass change anything". The tier
+    /// that *consumes* the invariants to elide an access reads them in the
+    /// analysis's own term vocabulary, not this map, so the published projection
+    /// is not a second derivation for a consumer — it is what makes the
+    /// derivation's result observable to the journal, and dropping it would
+    /// report `relational` as inert on every program whose only change is a
+    /// published invariant.
+    ///
+    /// Unlike [`HirFunction::accessor`] it survives monomorphisation — an edge
+    /// names field indices, and a generic class's instances share its field
+    /// layout.
     pub class_invariants: HashMap<TypeId, Vec<HirClassInvariant>>,
 
     /// Per call site (`HirNodeId`), what the caller proves about the **actuals**,
@@ -422,8 +432,7 @@ pub struct HirProgram {
     /// container-shaped parameters and nothing else; it was the wrong shape and
     /// is not what this is.
     ///
-    /// `hir_analyses::relational` is the sole writer. Rebuilt every compile; not
-    /// serialised.
+    /// `hir_analyses::relational` is the sole writer.
     pub call_interface_facts: HashMap<HirNodeId, Dbc>,
 
     /// For each class `TypeId`, the list of every class whose `base`
@@ -438,9 +447,9 @@ pub struct HirProgram {
     /// `FunctionId` to run for each trait method, indexed in the
     /// same order as `HirTypeDef::Trait.methods`. Codegen selects
     /// the row by the receiver's runtime `__type_id` and indexes it by
-    /// the call's `method_index`. Empty until the trait-dispatch-row
-    /// analysis fills it; the field exists ahead of that so call sites
-    /// don't churn. Sema's trait-dispatch-row pass is the sole writer.
+    /// the call's `method_index`. Filled by
+    /// `hir_analyses::dispatch::trait_dispatch_rows`, the sole writer; every
+    /// module declaring a class is in it.
     ///
     /// **Not a vtable**, despite what dispatch through a trait usually means.
     /// Nothing here is emitted: no table of function pointers exists in the
@@ -663,7 +672,6 @@ pub struct HirProgram {
     /// it stays `ccc` on both sides. Populated by
     /// `axle_sema::hir_analyses::address_taken`; an empty set (an un-run
     /// pass) keeps every function `ccc` — correct, just unoptimised.
-    /// Rebuilt every compile; not serialised.
     pub address_taken: HashSet<FunctionId>,
 
     /// Per-analysis "has-run" flags. `assert_well_formed` consults
@@ -715,8 +723,7 @@ pub struct HirProgram {
     /// Empty (the default) keeps every class on the atomic path, so an
     /// un-run pass — or a class this analysis cannot prove confined — is
     /// always correct, merely unoptimised. Populated by
-    /// `axle_sema::hir_analyses::thread_locality`. Rebuilt every compile;
-    /// not serialised.
+    /// `axle_sema::hir_analyses::thread_locality`.
     pub thread_local_shared_classes: HashSet<TypeId>,
 }
 
@@ -894,6 +901,74 @@ impl HirProgram {
         self.link_libs = link_libs;
     }
 
+    /// Publish [`Self::discharged_faults`] — the fact's one write door (CONV-040).
+    /// `hir_analyses::relational` is the single pass that concludes it, from the
+    /// whole-program solve's `¬P` discharges.
+    pub fn set_discharged_faults(&mut self, discharged_faults: HashSet<HirNodeId>) {
+        self.discharged_faults = discharged_faults;
+    }
+
+    /// Replace [`Self::nonneg_values`] with `range`'s intraprocedural marks — one
+    /// of the fact's two write doors (CONV-040), called by
+    /// `hir_analyses::range` alone.
+    ///
+    /// A replace, not a merge: `range` re-interprets every body from scratch, so
+    /// its map is the whole intraprocedural answer and must clear any earlier
+    /// round's. `hir_analyses::nonneg_params` then extends the result, and the
+    /// schedule keeps `range` before it so the extend lands on a complete base.
+    pub fn set_nonneg_values(&mut self, nonneg_values: HashMap<HirNodeId, Interval>) {
+        self.nonneg_values = nonneg_values;
+    }
+
+    /// Add `hir_analyses::nonneg_params`'s interprocedural marks to
+    /// [`Self::nonneg_values`] — the fact's other write door (CONV-040), called
+    /// by that pass alone.
+    ///
+    /// An extend, not a replace: the pass runs after `range` and proves marks
+    /// `range` could not (a parameter its visible call sites bound), so a replace
+    /// here would wipe every intraprocedural mark. Growth is monotone — a mark is
+    /// added only on proof — so a later tour unions into what an earlier one left
+    /// and never weakens it.
+    pub fn extend_nonneg_values(&mut self, marks: HashMap<HirNodeId, Interval>) {
+        self.nonneg_values.extend(marks);
+    }
+
+    /// Replace [`Self::loop_guard_ranges`] with `range`'s intraprocedural answer —
+    /// one of the fact's two write doors (CONV-040), called by
+    /// `hir_analyses::range` alone. A replace for the reason
+    /// [`Self::set_nonneg_values`] is one.
+    pub fn set_loop_guard_ranges(&mut self, ranges: HashMap<HirNodeId, HirLoopGuardRanges>) {
+        self.loop_guard_ranges = ranges;
+    }
+
+    /// Add the guard ranges a parameter-seeded re-interpretation proved to
+    /// [`Self::loop_guard_ranges`] — the fact's other write door (CONV-040),
+    /// called by `hir_analyses::nonneg_params` alone.
+    ///
+    /// An entry replaces the one for the same guard: a seeded run answers for the
+    /// same loop under a premise every visible call site proves, so its ranges
+    /// are the tighter and equally sound reading of that guard.
+    pub fn extend_loop_guard_ranges(&mut self, ranges: HashMap<HirNodeId, HirLoopGuardRanges>) {
+        self.loop_guard_ranges.extend(ranges);
+    }
+
+    /// Publish [`Self::class_invariants`] — the fact's one write door (CONV-040).
+    /// `hir_analyses::relational` is the single pass that concludes it, from the
+    /// assume-guarantee fixpoint it verified.
+    pub fn set_class_invariants(
+        &mut self,
+        class_invariants: HashMap<TypeId, Vec<HirClassInvariant>>,
+    ) {
+        self.class_invariants = class_invariants;
+    }
+
+    /// Publish [`Self::call_interface_facts`] — the fact's one write door
+    /// (CONV-040). `hir_analyses::relational` is the single pass that concludes
+    /// it, from what each caller proves about its actuals.
+    pub fn set_call_interface_facts(&mut self, call_interface_facts: HashMap<HirNodeId, Dbc>) {
+        self.call_interface_facts = call_interface_facts;
+    }
+
     /// Register `close_fid` as the native-`close` teardown of handle class
     /// `id`. Only `axle_sema::hir_builder::stdlib_class::synthesize` should call this,
     /// paired with [`Self::add_stdlib_handle_class`]. Absence means the
@@ -924,12 +999,9 @@ impl HirProgram {
         id
     }
 
-    /// Add a top-level global and return its [`GlobalId`]. The id is
-    /// the index into `globals`, kept in lockstep here so no caller
-    /// open-codes the `GlobalId::new(globals.len())` computation — the
-    /// failure mode of a direct `globals.push` that forgets to
-    /// recompute the id, shifting the id↔slot mapping
-    /// `HirExprKind::Global` reads. The incoming `g.id` is overwritten.
+    /// Add a top-level global and return its [`GlobalId`] — append-only for
+    /// the same reason as [`Self::push_function`]. The incoming `g.id` is
+    /// overwritten.
     pub fn push_global(&mut self, mut g: HirGlobal) -> GlobalId {
         let id = GlobalId::new(self.globals.len() as u32);
         g.id = id;
@@ -950,9 +1022,9 @@ impl HirProgram {
         id
     }
 
-    // Read-side accessors live in [`queries`], node-id minting in
-    // [`node_id_alloc`], the uniqueness audit in [`node_id_uniqueness`],
-    // debug-only invariants in [`invariants`].
+    // Read-side accessors live in [`query`], node-id minting in
+    // [`mint::node_id_alloc`], the uniqueness audit in
+    // [`mint::node_id_uniqueness`], debug-only invariants in [`invariants`].
 }
 
 /// One function's conditional return summary: what it returns, and the premise

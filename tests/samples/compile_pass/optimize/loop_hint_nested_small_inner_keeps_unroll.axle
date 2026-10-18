@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 12
+// The same `0..8` outer loop, now around a `0..3` inner loop. The inner count
+// is proven small, so the nest is cheap to flatten whole and the induction
+// values fold into constants; `hir_analyses::loop_unroll` leaves the outer
+// loop alone. `loop_hint_audit_ir.rs` reads the absence of `unroll.disable`
+// off the emitted module; this half proves the nest still counts correctly.
+//
+// `mask | (1 << bit)` differs from `mask` exactly when bit `bit` of `mask` is
+// clear. Across the eight masks each of the three low bits is clear in four,
+// so the nest counts 3 * 4 = 12.
+
+fn main() : i32 {
+    let mut changed : i32 = 0;
+    for (mask of 0..8) {
+        for (bit of 0..3) {
+            let other : i32 = mask | (1 << bit);
+            if (other != mask) {
+                changed = changed + 1;
+            }
+        }
+    }
+    return changed;
+}

@@ -8,6 +8,14 @@
 //! names whatever `f`'s declared type is, and `(*p).xs[i]` one level further
 //! down. Codegen reads the stamp and never walks the chain.
 //!
+//! The one thing a raw access may state is an alignment sema **proved** for its
+//! address ([`AccessBytes::ReinterpretedAligned`]);
+//! `hir_analyses::layout::access_align` owns that proof, and this pass carries
+//! its verdict onto each index access. A
+//! field's byte offset is the target's record layout, which sema does not own
+//! (`hir_analyses::layout::field_layout`), so a field access through a raw
+//! pointer states no alignment — the conservative direction.
+//!
 //! Entry: final bodies — every transform that builds a field or index access
 //! has run. Exit: every `Field`, `SafeField` and `Index` expression, every
 //! `Field` / `Index` lvalue and every vector builtin that addresses a buffer
@@ -16,30 +24,51 @@
 //!
 //! Which way conservative runs: a node this pass never reached keeps the
 //! `Reinterpreted` default, which costs an optimisation and states nothing
-//! false. `*p = v` is not stamped here: [`HirLValue::access_bytes`] answers it
-//! for every `p`, for the reason that method gives.
+//! false, and a local a write touches is never given an alignment at all — its
+//! initialiser's proof held for a value the store has replaced. An overstated
+//! proven alignment is not that shape: it is a misaligned access the optimiser
+//! is entitled to assume away.
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use axle_hir::{
-    AccessBytes, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram,
+    AccessBytes, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram,
 };
+
+use super::access_align::AlignedBases;
 
 /// Stamp every field and index access in the program.
 pub(crate) fn run(program: &mut HirProgram) {
-    AccessBytesStamper.visit_program(program);
+    for function in program.functions.iter_mut() {
+        stamp_body(&mut function.body);
+    }
+    for lambda in program.lambdas.iter_mut() {
+        stamp_body(&mut lambda.body);
+    }
 }
 
-struct AccessBytesStamper;
+/// Stamp one body, from the alignment its declarations prove.
+fn stamp_body(body: &mut HirBlock) {
+    let aligns = AlignedBases::of(body);
+    AccessBytesStamper { aligns }.visit_block(body);
+}
+
+#[derive(Debug, Default)]
+struct AccessBytesStamper {
+    aligns: AlignedBases,
+}
 
 impl HirVisitMut for AccessBytesStamper {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         walk_hir_expr_mut(self, expr);
-        if let HirExprKind::Field(f) | HirExprKind::SafeField(f) = &mut expr.kind {
-            f.bytes = projected_from(&f.receiver);
-        } else if let HirExprKind::Index(i) = &mut expr.kind {
-            i.bytes = projected_from(&i.receiver);
-        } else if let HirExprKind::Call(call) = &mut expr.kind {
-            stamp_lane_buffer(call);
+        match &mut expr.kind {
+            HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
+                f.bytes = projected_from(&f.receiver);
+            }
+            HirExprKind::Index(i) => {
+                i.bytes = index_verdict(&i.receiver, &self.aligns);
+            }
+            HirExprKind::Call(call) => stamp_lane_buffer(call),
+            _ => {}
         }
     }
 
@@ -48,10 +77,12 @@ impl HirVisitMut for AccessBytesStamper {
         match lvalue {
             HirLValue::Field {
                 receiver, bytes, ..
-            }
-            | HirLValue::Index {
-                receiver, bytes, ..
             } => *bytes = projected_from(receiver),
+            HirLValue::Index {
+                receiver, bytes, ..
+            } => {
+                *bytes = index_verdict(receiver, &self.aligns);
+            }
             HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Deref(_) | HirLValue::Error => {}
         }
     }
@@ -88,6 +119,19 @@ fn projected_from(receiver: &HirExpr) -> AccessBytes {
     } else {
         AccessBytes::Declared
     }
+}
+
+/// The verdict for `receiver[idx]` — [`projected_from`] refined with the
+/// alignment sema proved for the address, when it proved one.
+fn index_verdict(receiver: &HirExpr, aligns: &AlignedBases) -> AccessBytes {
+    let bytes = projected_from(receiver);
+    if bytes != AccessBytes::Reinterpreted {
+        return bytes;
+    }
+    aligns.index_alignment(receiver).map_or(
+        AccessBytes::Reinterpreted,
+        AccessBytes::ReinterpretedAligned,
+    )
 }
 
 /// Does `place` name bytes a raw pointer reached?
@@ -179,9 +223,12 @@ fn reaches_raw_bytes(place: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir::visitor::HirVisit;
     use axle_hir::{
-        ArraySize, BoundsCheckPolicy, CallEffect, HirFieldExpr, HirIndexExpr, HirLenSource,
-        HirNodeId, HirType, IndexSignedness, LocalId, TypeId, VectorElem, VectorOp, VectorShape,
+        ArraySize, BoundsCheckPolicy, CallEffect, CastKind, HirAssignExpr, HirCastExpr,
+        HirFieldExpr, HirIndexExpr, HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType,
+        HirVariableDecl, IndexSignedness, LocalId, ProvenAlign, ScalarSignedness, TypeId,
+        VectorElem, VectorOp, VectorShape,
     };
 
     use super::*;
@@ -248,7 +295,7 @@ mod tests {
 
     /// The buffer verdict a call carries once the pass has run over it.
     fn stamped_buffer(mut e: HirExpr) -> AccessBytes {
-        AccessBytesStamper.visit_expr(&mut e);
+        AccessBytesStamper::default().visit_expr(&mut e);
         match e.kind {
             HirExprKind::Call(call) => call.effect.buffer_bytes,
             other => panic!("not a call: {other:?}"),
@@ -261,7 +308,7 @@ mod tests {
 
     /// The stamp `e` carries once the pass has run over it.
     fn stamped(mut e: HirExpr) -> AccessBytes {
-        AccessBytesStamper.visit_expr(&mut e);
+        AccessBytesStamper::default().visit_expr(&mut e);
         match e.kind {
             HirExprKind::Field(f) => f.bytes,
             HirExprKind::Index(i) => i.bytes,
@@ -357,7 +404,7 @@ mod tests {
             origin: TypeId::new(3),
             bytes: AccessBytes::Declared,
         };
-        AccessBytesStamper.visit_lvalue(&mut through_a_pointer);
+        AccessBytesStamper::default().visit_lvalue(&mut through_a_pointer);
         assert_eq!(through_a_pointer.access_bytes(), AccessBytes::Reinterpreted);
 
         let mut named = HirLValue::Field {
@@ -366,7 +413,7 @@ mod tests {
             origin: TypeId::new(3),
             bytes: AccessBytes::Reinterpreted,
         };
-        AccessBytesStamper.visit_lvalue(&mut named);
+        AccessBytesStamper::default().visit_lvalue(&mut named);
         assert_eq!(named.access_bytes(), AccessBytes::Declared);
 
         let borrowed = local(HirType::Borrow(Box::new(class())));
@@ -378,5 +425,236 @@ mod tests {
             HirLValue::Local(LocalId::new(0)).access_bytes(),
             AccessBytes::Declared
         );
+    }
+
+    // ── The proven-alignment consumer ────────────────────────────────
+
+    fn leaf(ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::IntLiteral(0),
+        )
+    }
+
+    fn local_read(id: u32, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn ptr_to_i64() -> HirType {
+        HirType::Ptr(Some(Box::new(HirType::I64)))
+    }
+
+    /// `receiver[k]`, typed as the element.
+    fn index_of(receiver: HirExpr, elem: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            elem,
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(receiver),
+                idx: Box::new(local_read(9, HirType::I64)),
+                idx_signedness: IndexSignedness::default(),
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::default(),
+                bytes: AccessBytes::default(),
+            }),
+        )
+    }
+
+    /// `let x : ty = init;`
+    fn decl(id: u32, ty: HirType, init: HirExpr) -> HirStmt {
+        use axle_ast::Mutability;
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: format!("v{id}"),
+                ty,
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        )
+    }
+
+    fn stmt(e: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(e), Span::dummy())
+    }
+
+    /// `let view : ptr<i64> = (&slot) as ptr<i64>;`
+    fn view_from_slot_addr(slot: u32) -> HirExpr {
+        let addr = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::HeapOwned(Box::new(HirType::I64)),
+            HirExprKind::AddrOf(Box::new(local_read(slot, HirType::I64))),
+        );
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ptr_to_i64(),
+            HirExprKind::Cast(HirCastExpr {
+                signedness: ScalarSignedness::default(),
+                expr: Box::new(addr),
+                to: ptr_to_i64(),
+                kind: CastKind::Reinterpret,
+                narrowing_fit: Default::default(),
+            }),
+        )
+    }
+
+    /// Run the pass over `body` and return the stamp of its first `Index`.
+    fn stamped_index_in(body: &mut HirBlock) -> AccessBytes {
+        struct FirstIndex(Option<AccessBytes>);
+        impl HirVisit for FirstIndex {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if let HirExprKind::Index(i) = &e.kind {
+                    if self.0.is_none() {
+                        self.0 = Some(i.bytes);
+                    }
+                }
+                axle_hir::visitor::walk_hir_expr(self, e);
+            }
+        }
+        stamp_body(body);
+        let mut probe = FirstIndex(None);
+        axle_hir::visitor::walk_hir_block(&mut probe, body);
+        probe.0.expect("the body holds an index access")
+    }
+
+    /// `let slot : i64 = …; let view : ptr<i64> = (&slot) as ptr<i64>; view[k]`
+    /// — the address is a slot of an 8-byte scalar, so it is a multiple of 8
+    /// whatever `k` is. This is the idiom a bit-reinterpretation is written in
+    /// (`axle/numeric/ieee.axle` reaches its slot the same way).
+    #[test]
+    fn test_access_bytes_index_of_a_proven_aligned_pointer_states_the_alignment() {
+        let mut body = HirBlock::new(
+            vec![
+                decl(1, HirType::I64, leaf(HirType::I64)),
+                decl(2, ptr_to_i64(), view_from_slot_addr(1)),
+                stmt(index_of(local_read(2, ptr_to_i64()), HirType::I64)),
+            ],
+            Span::dummy(),
+        );
+        assert_eq!(
+            stamped_index_in(&mut body),
+            AccessBytes::ReinterpretedAligned(ProvenAlign::Eight)
+        );
+    }
+
+    /// The malloc-backed twin: a `ptr<u32>` decayed from a buffer this function
+    /// allocated proves the element's four bytes, while the same access through
+    /// an address held in an `i64` proves nothing.
+    #[test]
+    fn test_access_bytes_index_of_a_malloc_backed_pointer_states_the_element_size() {
+        let buf_ty = HirType::Array {
+            elem: Box::new(HirType::I8),
+            size: ArraySize::Dynamic,
+        };
+        let words_ty = HirType::Ptr(Some(Box::new(HirType::U32)));
+        let malloc = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            buf_ty.clone(),
+            HirExprKind::MallocArray(axle_hir::HirMallocArray {
+                elem: HirType::I8,
+                count: Box::new(leaf(HirType::I32)),
+                strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+                runtime_check: Default::default(),
+                zero_data: false,
+                supersedes: None,
+            }),
+        );
+        let decay = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            words_ty.clone(),
+            HirExprKind::Cast(HirCastExpr {
+                signedness: ScalarSignedness::default(),
+                expr: Box::new(local_read(1, buf_ty)),
+                to: words_ty.clone(),
+                kind: CastKind::Reinterpret,
+                narrowing_fit: Default::default(),
+            }),
+        );
+        let mut body = HirBlock::new(
+            vec![
+                decl(1, buf_ty_of(), malloc),
+                decl(2, words_ty.clone(), decay),
+                stmt(index_of(local_read(2, words_ty), HirType::U32)),
+            ],
+            Span::dummy(),
+        );
+        assert_eq!(
+            stamped_index_in(&mut body),
+            AccessBytes::ReinterpretedAligned(ProvenAlign::Four)
+        );
+    }
+
+    fn buf_ty_of() -> HirType {
+        HirType::Array {
+            elem: Box::new(HirType::I8),
+            size: ArraySize::Dynamic,
+        }
+    }
+
+    /// The twin: the same address computed as an integer, so nothing proves it
+    /// — the access must state no alignment. Without this half the test above
+    /// would pass for a rule that stamped every raw index.
+    #[test]
+    fn test_access_bytes_index_of_an_unproven_pointer_states_nothing() {
+        let from_int = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ptr_to_i64(),
+            HirExprKind::Cast(HirCastExpr {
+                signedness: ScalarSignedness::default(),
+                expr: Box::new(local_read(1, HirType::I64)),
+                to: ptr_to_i64(),
+                kind: CastKind::Reinterpret,
+                narrowing_fit: Default::default(),
+            }),
+        );
+        let mut body = HirBlock::new(
+            vec![
+                decl(1, HirType::I64, leaf(HirType::I64)),
+                decl(2, ptr_to_i64(), from_int),
+                stmt(index_of(local_read(2, ptr_to_i64()), HirType::I64)),
+            ],
+            Span::dummy(),
+        );
+        assert_eq!(stamped_index_in(&mut body), AccessBytes::Reinterpreted);
+    }
+
+    /// A write demotes the binding: the proof held for the value its initialiser
+    /// produced, and a later store replaces that value. The demotion
+    /// `index_signedness` rests on, applied to the pointer's address.
+    #[test]
+    fn test_access_bytes_index_after_a_reassignment_states_nothing() {
+        let reassign = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ptr_to_i64(),
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(2)),
+                value: Box::new(local_read(2, ptr_to_i64())),
+            }),
+        );
+        let mut body = HirBlock::new(
+            vec![
+                decl(1, HirType::I64, leaf(HirType::I64)),
+                decl(2, ptr_to_i64(), view_from_slot_addr(1)),
+                stmt(reassign),
+                stmt(index_of(local_read(2, ptr_to_i64()), HirType::I64)),
+            ],
+            Span::dummy(),
+        );
+        assert_eq!(stamped_index_in(&mut body), AccessBytes::Reinterpreted);
     }
 }

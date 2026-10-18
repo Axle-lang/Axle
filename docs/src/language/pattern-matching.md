@@ -43,6 +43,14 @@ match scrutinee {
 }
 ```
 
+```text
+   match x {                 ← scrutinee: any expression
+       0      => "zero",     ← arm: pattern, then `=>`, then body
+       n if n > 0 => "pos",  ← guarded arm: pattern, `if`, condition
+       _      => "neg",      ← wildcard arm
+   }
+```
+
 - The **scrutinee** is the value being examined — any expression.
 - Each line is an **arm**: a `pattern`, an optional `if guard`, the arrow
   `=>`, and the **arm body**.
@@ -89,6 +97,17 @@ fn main() : i32 {
 Every pattern below is a real, compilable form. They combine freely: a
 class pattern can nest a range, an or-pattern can hold a mix of literals
 and ranges, any arm can carry a guard.
+
+| Kind | Example | Matches | Irrefutable? |
+|---|---|---|---|
+| Wildcard | `_` | Anything, binds nothing | Yes |
+| Literal | `200`, `true`, `"start"`, `'a'`, `null` | One value, by equality | No |
+| Binding | `n` | Anything, binds it to `n` | Yes |
+| Const | `SPACE` (a file `const`) | Equal to the constant | No |
+| Range | `0..10`, `'a'..='z'` | A span of integers or code points | No |
+| Or | `1 \| 3 \| 5` | Any listed alternative | If one branch is |
+| Class | `Point { x: 0 }` | A class whose listed fields match | Only if every listed field binds |
+| Enum variant | `Shape::Rect(w, h)` | One variant, binding its payload | If every variant is covered |
 
 ### Wildcard — `_`
 
@@ -150,12 +169,9 @@ String arms compare **content**, not addresses — a string built at
 runtime matches the literal it equals. `char` is a 32-bit codepoint, so
 a `char` range orders by codepoint.
 
-> A range's two bounds must be the same kind: `'a'..='z'` or `0..=9`,
-> never `'a'..9`. Both spellings lower to a 32-bit integer, so a mixed
-> range would compile into a comparison that runs and means nothing.
->
-> A **float** literal in pattern position is still unsupported. Compare
-> floats with an `if` chain, where the tolerance is written down.
+> **Note** — a range's two bounds must be the same kind: `'a'..='z'` or
+> `0..=9`, never `'a'..9` (**E0001**). Both spellings lower to a 32-bit integer,
+> so a mixed range would compile into a comparison that runs and means nothing.
 
 ### Binding patterns
 
@@ -178,8 +194,9 @@ name.
 ### Const-equality patterns
 
 A name in pattern position usually *binds*. But if the name is a
-**file-scope constant**, the pattern becomes an **equality test** against
-that constant's value — `SPACE => …` behaves like `c == SPACE`:
+**file-scope constant** of a comparable type, the pattern becomes an
+**equality test** against that constant's value — `SPACE => …` behaves like
+`c == SPACE`:
 
 ```axle
 const SPACE   : i32 = 32;
@@ -197,15 +214,23 @@ fn classify(c : i32) : i32 {
 ```
 
 This is what lets you match against named constants instead of scattering
-magic numbers through the arms. **Every other name binds**, including one
-that shadows a local of the same name: the arm's own scope is what decides,
-not what an enclosing scope holds, so `match x { n => … }` is a binding
-however many `n`s are around it.
+magic numbers through the arms. Three rules decide the meaning of a name in
+pattern position:
+
+| The name… | Pattern is |
+|---|---|
+| Is a file-scope `const` of type integer, `bool`, `char` or `string`, and no local or parameter of that name is in scope | An equality test against the constant |
+| Is a file-scope `const` but a local or parameter of the same name is in scope | A fresh binding (the local shadows the constant) |
+| Is not a constant at all | A fresh binding |
+
+A `const` of type `f64` (or of a class type) in pattern position is **not**
+compared: the name binds, so the arm is irrefutable. Compare floats with an
+`if` chain instead (see [Limits](#limits--uncabled)).
 
 ### Range patterns
 
-A range pattern matches a span of integers. Both range forms from the
-[operators](./tour.md#operators) carry over:
+A range pattern matches a span of integers or `char` codepoints. Both range
+forms from the [operators](./tour.md#operators) carry over:
 
 | Pattern | Matches |
 |---|---|
@@ -216,13 +241,13 @@ A range pattern matches a span of integers. Both range forms from the
 fn size(n : i32) : string {
     return match n {
         0..10   => "small",     // 0..=9
-        10..=99 => "medium",    // includes 100? no — up to 99
+        10..=99 => "medium",    // up to 99 inclusive; 100 falls through
         _       => "large",
     };
 }
 ```
 
-The bounds need not be literals — any numeric expression works, so a range
+A bound is an integer or `char` literal (negated if needed) or a name, so a range
 pattern can be keyed on locals:
 
 ```axle
@@ -251,8 +276,8 @@ fn classify(n : i32) : i32 {
 ```
 
 **Restriction — an or-pattern may not bind a value on any branch.** The
-compiler rejects `Some(x) | None`, because the `None` branch would leave
-`x` uninitialised. Match the tag alone (`Some(_) | None`) or split the
+compiler rejects `Some(x) | None` (**E0001**), because the `None` branch would
+leave `x` uninitialised. Match the tag alone (`Some(_) | None`) or split the
 binding into its own arm.
 
 ### Class destructuring
@@ -309,9 +334,8 @@ fn dig(o : Outer) : i32 {
 ```
 
 > **Note** — this pattern shape is for `class`, whose scrutinee is a
-> pointer. A value-type `struct` scrutinee does not take one: sema admits
-> it and codegen stops with an internal error rather than a diagnostic.
-> Match on a `struct`'s fields by reading them (`if (p.x == 0)`).
+> pointer. A value-type `struct` scrutinee is refused (**E0776**); read its
+> fields directly (`if (p.x == 0)`). See [Limits](#limits--uncabled).
 
 ### Enum variant patterns
 
@@ -340,7 +364,7 @@ that variant, not as a fresh binding. Enums have their own chapter — see
 `null` in pattern position matches the null case of a nullable
 (`T | null`) scrutinee. The scrutinee's type **must** be nullable — a
 non-null binding can never equal `null`, so the compiler rejects the
-pattern on a non-nullable type:
+pattern on a non-nullable type (**E0001**):
 
 ```axle
 class Box { pub value : i32, constructor(v : i32) { self.value = v; } }
@@ -372,7 +396,8 @@ fn sign(n : i32) : i32 {
 ```
 
 A guard can read the bindings the pattern introduced, which is what makes
-`x if x < 0` work — `x` is bound first, then tested.
+`x if x < 0` work — `x` is bound first, then tested. A guard must be a
+`bool` (**E0001** otherwise).
 
 > **Guards do not count toward exhaustiveness.** The compiler can't prove a
 > runtime condition covers every value, so a `match` whose only non-`_`
@@ -384,7 +409,7 @@ A guard can read the bindings the pattern introduced, which is what makes
 
 A `match` must be **exhaustive**: for every possible scrutinee value, some
 arm must match. A `match` that can fall through every arm is rejected at
-compile time with **E0001** ("match is not exhaustive"). This is the
+compile time with **E0001** ("match on `T` is not exhaustive"). This is the
 guarantee that a new enum variant, or a forgotten case, becomes a build
 error instead of a silent gap.
 
@@ -394,18 +419,18 @@ arm, *or* the compiler can prove the arms cover the type:
 
 | Scrutinee | Proved exhaustive when… | Otherwise |
 |---|---|---|
-| `bool` | both `true` and `false` appear (unguarded) | needs an irrefutable arm |
-| `enum` | every variant appears (unguarded) | needs an irrefutable arm |
-| `i32`, `char`, `string`, class, `T \| null`, … | an irrefutable arm is present | needs an irrefutable arm |
+| `bool` | Both `true` and `false` appear (unguarded) | Needs an irrefutable arm |
+| `enum` | Every variant appears (unguarded) | Needs an irrefutable arm |
+| `i32`, `char`, `string`, class, `T \| null`, … | An irrefutable arm is present | Needs an irrefutable arm |
 
 An arm is irrefutable in exactly these shapes:
 
 | Arm | Irrefutable when… |
 |---|---|
-| `_` (wildcard) | always |
-| a bare binding (`other => …`) | always |
-| an or-pattern (`A \| B`) | any branch is irrefutable — `1 \| _` is total |
-| a class pattern (`Point { x: xv }`) | **every listed field** binds or ignores its value, **and** the scrutinee is not nullable |
+| `_` (wildcard) | Always |
+| A bare binding (`other => …`) | Always |
+| An or-pattern (`A \| B`) | Any branch is irrefutable — `1 \| _` is total |
+| A class pattern (`Point { x: xv }`) | **Every listed field** binds or ignores its value, **and** the scrutinee is not nullable |
 
 A **guard** takes an arm out of this count: the compiler cannot prove a
 runtime condition covers anything, so a guarded arm never contributes to
@@ -429,7 +454,10 @@ enum Direction { North, East, South, West }
 class Point {
     pub x : i32;
     pub y : i32;
-    constructor(x : i32, y : i32) { self.x = x; self.y = y; }
+    constructor(x : i32, y : i32) {
+        self.x = x;
+        self.y = y;
+    }
 }
 
 fn main() : i32 {
@@ -464,32 +492,26 @@ shape:
 
 | Reach for `match` when… | Reach for `if` when… |
 |---|---|
-| branching on a **closed set** (an enum, a fixed set of codes) | testing an **open** boolean condition |
-| you want **destructuring** in the same step | there is nothing to pull apart |
-| **exhaustiveness** should be enforced | the cases are not meant to be total |
-| the branch **produces a value** to bind or return | you branch for side effects only |
+| Branching on a **closed set** (an enum, a fixed set of codes) | Testing an **open** boolean condition |
+| You want **destructuring** in the same step | There is nothing to pull apart |
+| **Exhaustiveness** should be enforced | The cases are not meant to be total |
+| The branch **produces a value** to bind or return | You branch for side effects only |
 
 An enum plus an exhaustive `match` is the idiomatic way to model a closed
 set of states: add a variant, and every `match` that forgot to handle it
 fails to compile — the compiler becomes your checklist.
 
-## Limitations
+## Limits / Uncabled
 
-- **No float literal in pattern position.** The parser stops at `1.5` and
-  asks for a pattern. Compare floats with an `if` chain, where the
-  tolerance is written down.
-- **A class pattern reads fields, not methods.** Only stored fields can be
-  listed; a computed property has no slot for the pattern to load.
-- **A destructured field needs its visibility marker.** An unmarked field
-  belongs to its declaring class, so a pattern written elsewhere stops with
-  `E0004` — the same rule as a field read.
-- **A value-type `struct` scrutinee is not supported.** Sema admits
-  `Vec2 { x: 0 }` against a `struct`, and codegen stops with an internal
-  error rather than a diagnostic. Read the fields directly instead.
-- **Exhaustiveness stops at the outer pattern.** The compiler descends into
-  an or-pattern, but not into a nested class pattern: `Outer { inner: Inner
-  { value: v } }` counts as refutable, so a redundant `_` is required. The
-  miss is in the safe direction — an extra arm, never a fall-through.
+| Feature | State | Detail / workaround |
+|---|---|---|
+| Float literal in pattern position (`1.5 => …`) | Not parsed: `1.5 =>` is a syntax error (*Expected pattern*) | Compare floats with an `if` chain, where the tolerance is written down |
+| `const` of type `f64` (or a class type) in pattern position | Binds instead of comparing (the arm is irrefutable) | Compare with an `if`, or use an integer or `char` constant |
+| `Name { field: … }` on a value-type `struct` | Refused (**E0776**) | Read the fields directly: `if (p.x == 0)`. An empty pattern `Vec2 {}` is accepted and reads nothing |
+| Class pattern reading a computed property | Not supported | Only stored fields can be listed; a computed property has no slot for the pattern to load |
+| Destructured field without its visibility marker | Refused (**E0004**) | Give the field a marker, as for an ordinary field read |
+| Nested class pattern counted as irrefutable | Not counted (the compiler does not descend into it) | Keep a `_` arm. The miss is in the safe direction: an extra arm, never a fall-through |
+| Guard counted toward exhaustiveness | Not counted | Add a `_` or a bare binding |
 
 ## See also
 

@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// A reassignment into a `T | null` slot checks the payload exactly as the
+// initialising `let` does: `s` holds a string or nothing, and an `i32` is
+// neither.
+
+fn main() : i32 {
+    let mut s : string | null = null;
+    s = 42;
+    return 0;
+}

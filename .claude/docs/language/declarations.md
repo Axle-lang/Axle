@@ -1,11 +1,11 @@
 # Declarations — order, modifiers, variables, functions
 
-The shape of a declaration: what order a file's items may appear in, the visibility ladder, when a `;` is required, and how `let` / `const` / `fn` are written.
+**What it is.** The surface form of a declaration: the modifiers that may sit in front of a name, the visibility ladder, the `;` rule, and how `let`, `const` and `fn` are written. **Why it matters.** Each modifier answers one question about a name (who may see it, who may write it, who owns an argument), and the three channels below keep those questions apart. **How to use it.** Read the modifier table, then the section for the form you are writing.
 
 ## Canonical declaration order
 
 ```
-[visibility] [static] [const] [readonly] [volatile] name : Type [= value]
+[visibility] [static] [const] [readonly] name : Type [= value]
 ```
 
 Example:
@@ -48,9 +48,8 @@ The rule, its module key and its exemptions are in
 | `pub` … `pub(crate)` … `pub(file)` … `pub(derived)` | **The visibility ladder** — `pub` optionally narrowed, never a `public` / `private` / `protected` keyword. On a top-level item, `pub` exports it **across the crate boundary** and its absence keeps it crate-private. On a class **member** — field or method alike — the rungs nest: the declaring class (a `struct`'s or `enum`'s: its file), `pub(derived)`, `pub(file)`, `pub(crate)`, `pub`. Sema enforces them at the one point each kind of access is built; the full rule, the module key and the exemptions are in [`sema/checks/visibility.md`](../sema/checks/visibility.md). See also [Crates & workspaces](interop-and-crates.md#crates--workspaces). |
 | `static` | **Class-level, not per instance.** On a method: no receiver, called `Class::method(…)`. On a **class** field: one slot for the class, read as `Class::FIELD`, taking no space in any instance and no GEP offset. It requires a constant initialiser — nothing constructs a class-level slot per object, so there is no later moment at which it could be given a value — and that value is materialised at each use, so a static field is a class-scoped **constant**. A `struct` field and an `enum` variant refuse it at parse: a struct is a value with no class behind it, and a variant is not storage. Written after the visibility, like every other field modifier. |
 | `readonly` | Read-only field — assignable only inside the owning class's constructor (on `self`); any other write is **E0004**. |
-| `const` | On a **field** (with `[static] [const] [readonly] [volatile]` above): a field-mutability marker. At **file scope**: a top-level constant. It is not a local-binding keyword — inside a body, write `let` (immutable) or `let mut`. See [Variable declarations](#variable-declarations). |
+| `const` | On a **field** (with `[static] [const] [readonly]` above): a field-mutability marker. At **file scope**: a top-level constant. It is not a local-binding keyword — inside a body, write `let` (immutable) or `let mut`. See [Variable declarations](#variable-declarations). |
 | `mut` | After a `let`: the binding is writable (`let mut x = 0;`). In a parameter list: the ownership prefix declaring a mutable borrow. One word on two channels — see [Variable declarations](#variable-declarations). |
-| `volatile` | (PARTIAL — not observed by codegen) |
 | `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`../memory/tiers/shared-refcount.md`](../memory/tiers/shared-refcount.md)) |
 | `async` | `async fn` only — the body is rewritten into a coroutine state machine; calling it mints `Future<T>`. See [`async fn`](#async-fn) below. |
 
@@ -62,15 +61,15 @@ These modifiers span **three orthogonal channels** — keep them distinct:
 2. **Sharing of a heap value** — the `Shared<T>` *type* (refcounted,
    cross-thread). It governs *aliasing/lifetime*, and is a type, not a prefix.
 3. **Writability of a binding/field** — `let` without `mut` (binding) and
-   `readonly` (field) reject post-init writes (E0004); `volatile` marks a
-   field's reads ordered. They govern *mutation*, not ownership or sharing —
-   which is why the `mut` of channel 1 and the `mut` of channel 3 can sit on
-   the same parameter without contradicting each other.
+   `readonly` (field) reject post-init writes (E0004). They govern *mutation*,
+   not ownership or sharing — which is why the `mut` of channel 1 and the
+   `mut` of channel 3 can sit on the same parameter without contradicting
+   each other.
 
 ### `async fn`
 
 The body is rewritten into a coroutine state machine
-(`hir_passes/concurrency/async_lowering`). Calling it mints a `Future<T>` and
+(`concurrency/async_lowering`). Calling it mints a `Future<T>` and
 runs nothing; `await` drives the cooperative event loop of the awaiting thread,
 where several machines interleave. Another thread runs its own loop over its own
 task table and reactor.
@@ -87,7 +86,7 @@ shapes are legal in an ordinary function:
 | E0726 | a body with no suspension point |
 | E0767 | anything that parks the task driving the machine: a `synchronized` block, or a call reaching a function that waits |
 
-E0724 (`spawn` of an `async fn`) is reserved and never emitted: `spawn` of an
+E0724 (`spawn` of an `async fn`) is retired and never emitted: `spawn` of an
 `async fn` drives the coroutine on the spawned task, and an `async fn` may
 `spawn` a `Future<T>` and `await` it across a suspension.
 
@@ -108,8 +107,7 @@ an in-body `try`/`catch`.
 - HTTP is not among them: `HttpClient::getAsync` / `postAsync` are written in
   Axle and `spawn` the exchange, answering a `Future<string>` whose `await` is
   itself a suspension point.
-- File IO has no async verbs: `readFileAsync` / `writeFileAsync` are not
-  implemented.
+- File IO has no async verbs. See the limits table at the end of this page.
 
 ## Statement termination
 
@@ -151,17 +149,19 @@ let mut (a, b) = pair();   // both names writable
 
 - **Immutable root.** Sema rejects every write that bottoms out on an
   immutable binding — direct (`x = 7`), through a field (`x.field = 7`),
-  through an index (`x[0] = 7`), or through a deref (`*x = 7`). All four
-  surface as **E0004 "Cannot assign to immutable variable"**. The
-  refusal is on the *binding*, so a writable binding reaches a container
-  it holds: `let mut a = …; a[0] = 1;` is legal and `let a = …; a[0] = 1;`
-  is not.
-- **Range tracking.** Because the value cannot change after init, sema
-  carries the inferred `[lo, hi]` range of the initialiser across the
-  whole scope and uses it for bounds analysis on later reads. A `let mut`
-  binding would need invalidation on every write, so the analysis is
-  limited to the immutable ones — which is now the default rather than an
-  opt-in.
+  through an index (`x[0] = 7`), or through a deref (`*x = 7`). The
+  direct, field and index forms surface as **E0004 "Cannot assign to
+  immutable variable"**. The refusal is on the *binding*, so a writable
+  binding reaches a container it holds: `let mut a = …; a[0] = 1;` is legal
+  and `let a = …; a[0] = 1;` is not.
+
+  > **Unverified:** that the deref form (`*x = 7`) reports E0004; the
+  > lvalue path for a deref was not traced to its check.
+- **Range tracking.** For an immutable binding the value cannot change
+  after its initialiser, so sema carries the inferred `[lo, hi]` range
+  across the whole scope and uses it for bounds analysis on later reads.
+  A `let mut` binding is tracked too, but every write invalidates what was
+  proven about it (see [`../sema/analyses/value-range/range.md`](../sema/analyses/value-range/range.md)).
 - **Compile-time `const`.** When the initialiser is a constant
   integer expression, the value participates in `T[N]` array sizes
   and other compile-time slots — see
@@ -194,10 +194,11 @@ const TITLE          = "axle";   // type inferred → string
 ```
 
 The two spellings are synonyms *there* and nowhere else: neither carries
-runtime storage, so both are the same immutable global. `let` at file
-scope is the older spelling; `const` is the one that says what the item
-is. Inside a body, `const` is refused — a local binding is a `let`, and
-being immutable is what a `let` already is.
+runtime storage, so both are the same immutable global. `let` is also accepted
+at file scope; `const` is the spelling that says what the item is.
+
+Inside a body, `const` is refused (`ERR_CONST_LOCAL_IS_LET`): a local
+binding is a `let`, and being immutable is what a `let` already is.
 
 The initialiser must be a compile-time constant — a literal, optionally
 negated (`-7`, `-9.81`). A missing or non-constant initialiser is **E0720
@@ -215,13 +216,13 @@ not there".
 ## Function declarations
 
 ```axle
-fn name(p1 : T1, p2 : T2 = default) : R ! Exc1, Exc2 {
+fn name(p1 : T1, p2 : T2) : R ! Exc1, Exc2 {
     // body
 }
 ```
 
-- Default args supported
-- `! Exc1, Exc2` error set in the return type — see [§Exceptions](exceptions.md#exceptions)
+- No default arguments — every parameter is written at every call site. A `Parameter` carries a name, a type, an ownership kind, a span and a `noalias` flag, and no default; `p2 : T2 = v` stops at the `=`.
+- `! Exc1, Exc2` error set in the return type — see [Exceptions](exceptions.md#exceptions)
 - Ownership prefixes on params: `mut name: T` (mutable borrow), `own name: T` (move/consume), nothing (read-only borrow)
 - Refcounted handles use the `Shared<T>` type (not a prefix): `fn f(x: Shared<Cell>)`
 - `@inline(always | never)` on a function or method overrides the size-based inlining decision (`HirFunction::inline_request`); `always` beside `@heat(cold)` is **E0001**
@@ -266,3 +267,13 @@ one, which is the failure the feature exists to prevent.
 - [`classes-and-structs.md`](classes-and-structs.md) — Classes and structs
 - [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`
 - [`enums-and-matching.md`](enums-and-matching.md) — Enums and pattern matching
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `readFileAsync` / `writeFileAsync` | Not implemented: the file IO surface has no async verbs. There is no fd the reactor can watch for a regular file. | The file module of `axle_stdlib`, beside the reactor-backed socket verbs. |
+| Default values on parameters (`p : T = v`) | Not implemented: `Parameter` carries a name, a type, an ownership kind, a span and a `noalias` flag, and the parser reads no `=`. The stdlib uses name families (`appendI32`, `appendI64`) instead. | `Parameter` in `crates/0-base/axle_ast/src/declaration/function.rs`, with the constant-only rule of E0760 reused for the default. |
+| Reordering arguments by label (`f(b: 1, a: 2)`) | Refused with E0745: a label names a position and does not move the value. The open question is evaluation order. | `expr/dispatch/calls/args/named_args.rs`, by binding each argument to a temporary in source order before the call. |
+| Assignment to a class `static` field | A static field is read through `::` as a class-scoped constant. Whether a write has any form is **Unverified**: no search reached the write path. | The lvalue path in `expr/access_grp/lvalue.rs`, beside `enforce_field_writable`. |
+

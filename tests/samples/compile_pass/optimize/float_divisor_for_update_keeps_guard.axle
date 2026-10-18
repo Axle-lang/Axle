@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 1
+// The update clause of a C-style `for` runs after the body, which has already
+// rewritten the divisor the guard before the loop proved positive, so the
+// division in the update reads `0.0` and must still trap.
+//
+// The divisor starts at `1.0` through a native primitive (`"@".byteAt(0)` is 64)
+// so nothing folds.
+fn main() : i32 {
+    let a : f64 = "@".byteAt(0) as f64;
+    let mut d : f64 = a - 63.0;
+    let mut r : f64 = 0.0;
+    if (d > 0.0) {
+        for (let mut i : i32 = 0; i < 3; r = r + 1.0 / d) {
+            d = d - 1.0;
+            i = i + 1;
+        }
+    }
+    return 7;
+}

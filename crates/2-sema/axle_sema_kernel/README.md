@@ -240,7 +240,7 @@ caller numbered its keys.
 | queries | `query_diff` (one pair), `query_diff_bound` → `DiffBound` (`Proven` / `Unproven` / `Infeasible`), `relax_from` + `row_bound` (a whole row), `Graph` + `Row` (the store laid out once for several rows, mirrored by `Graph::tighten`), `*_traced` forms reporting `BudgetUse` |
 | narrow | `tighten`, `tighten_all` |
 | forget | `forget_keys`, `eliminate_key` (the exact projection: paths through the key become direct edges first) |
-| re-assert | `shifted_edges` (`x := x + c`), `lower_edges` |
+| re-assert | `shifted_edges` (`x := x + c`, unbounded), `shifted_wrapping_edges` (the same for an `IntKind`), `lower_edges` |
 | precision | `pin_pairs`, `meet_pinned`, `widen_pinned` — stored copies of transitive bounds, so they survive the sparse domain's syntactic merge |
 | scaling | `scale_bound` → `ScaleOutcome`, the one transfer that can refuse |
 | interprocedural | `summarize`, `rename`, `tighten_into`, `instantiate_into`, `close_over`, `intersect` |
@@ -357,7 +357,7 @@ the direction its conservativity runs written beside it.
 | Consumer | Rides |
 |---|---|
 | `axle_sema`'s analysis / check / transform tables | `pass::Pipeline` |
-| `returns_owned_string`, `relational::nonneg` | `dataflow::grow_fixpoint` |
+| `returns_owned_string`, `relational::dataflow::nonneg` | `dataflow::grow_fixpoint` |
 | `may_throw` | `dataflow::propagate` — taint along inverse call edges |
 | the ownership flow analysis, `nonneg_params` | `dataflow::iterate_to_fixpoint` |
 | `hir_analyses::range` | `interval` over the `dataflow` solvers |

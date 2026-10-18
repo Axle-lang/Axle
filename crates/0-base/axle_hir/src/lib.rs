@@ -109,9 +109,9 @@ pub use expr::{
     HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary,
     HirReallocSource, HirSpawn, HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp,
     IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, NarrowingFit, NodeEffect, OperatorRef,
-    OwnedEnvField, PlaceRef, RangeSignedness, RefcountAtomicity, ScalarSignedness, SpawnResult,
-    SpawnRuntime, TailPosition, UnwindCleanups, UnwindEdge, UnwindReplay, VectorElem, VectorOp,
-    VectorShape,
+    OwnedEnvField, PlaceRef, ProvenAlign, RangeSignedness, RefcountAtomicity, ScalarSignedness,
+    SpawnResult, SpawnRuntime, TailPosition, UnwindCleanups, UnwindEdge, UnwindReplay, VectorElem,
+    VectorOp, VectorShape,
 };
 pub use ids::{
     ArenaId, BuiltinId, CleanupSetId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId,
@@ -121,12 +121,13 @@ pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
     duplicate_node_ids, AnnotationValue, AsyncDropKind, AsyncFrameDrop, AtomicCell, AtomicLowering,
-    AtomicOperation, ClassFacts, ContainerMove, DeclaredKind, FpMode, Heat, HirAccessor,
-    HirAllocStrategy, HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm,
-    HirFunction, HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram,
-    HirReturnBound, HirTraitMethod, HirTypeDef, ImplSelfMethod, InlineHint, InlineRequest,
-    IntrinsicLowering, MallocRuntimeCheck, MapUpsertOps, NodeIdAllocator, ParamAbiAttrs,
-    ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl, UpsertRole, Wait, WhenMethod,
+    AtomicOperation, AtomicOrdering, ClassFacts, ContainerMove, DeclaredKind, ErrorMask,
+    ErrorRanks, FpMode, GuardOperands, Heat, HirAccessor, HirAllocStrategy, HirClassInvariant,
+    HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction, HirFunctionKind, HirGlobal,
+    HirLambda, HirLocal, HirLoopGuardRanges, HirParameter, HirProgram, HirReturnBound,
+    HirTraitMethod, HirTypeDef, ImplSelfMethod, InlineHint, InlineRequest, IntrinsicLowering,
+    MallocRuntimeCheck, MapUpsertOps, NodeIdAllocator, ParamAbiAttrs, ParamRcConvention, SlotClass,
+    TraitBoxRow, TraitDefaultImpl, UpsertRole, Wait, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};
@@ -152,9 +153,9 @@ pub use ty::{
     TupleLabels, TupleShape,
 };
 pub use verdict::{
-    AllocEscape, ArithExactness, ClassOrigin, CtorDisposition, DivFacts, DivGuard, DtorOrigin,
-    Finalization, LastDrop, MonitorExclusion, PointerNullability, ProvenRange, RttiLayout,
-    SelfAbiKind,
+    AllocEscape, AnnouncedRange, ArithExactness, ClassOrigin, CtorDisposition, DivFacts, DivGuard,
+    DtorOrigin, Finalization, LastDrop, MonitorExclusion, PointerNullability, ProvenRange, Rethrow,
+    RttiLayout, SelfAbiKind,
 };
 
 pub use axle_common::VectorizeHint;

@@ -25,18 +25,7 @@ impl HirProgram {
     /// callee is resolved by name at the consumer that needs it, since it
     /// carries no positional method slot.
     pub fn resolve_call_fid(&self, target: &HirCallTarget) -> Option<FunctionId> {
-        match target {
-            HirCallTarget::Function(fid) => Some(*fid),
-            HirCallTarget::Method { class, method } => {
-                self.resolve_method(*class, *method).map(|f| f.id)
-            }
-            HirCallTarget::TraitMethod { .. }
-            | HirCallTarget::Builtin(_)
-            | HirCallTarget::Constructor(_)
-            | HirCallTarget::VectorBuiltin { .. }
-            | HirCallTarget::Indirect(_)
-            | HirCallTarget::Import(_) => None,
-        }
+        target.named_function(|class, method| self.resolve_method(class, method).map(|f| f.id))
     }
 
     /// Resolve a class's constructor to its [`FunctionId`] by name

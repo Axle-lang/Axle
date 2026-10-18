@@ -206,6 +206,22 @@ impl HirLoopMeta {
             ..Self::default()
         }
     }
+
+    /// Tell the vectoriser to leave this loop scalar, unless a rule already
+    /// decided its directive.
+    ///
+    /// The refinement door for a pass that learns a loop is too short *after*
+    /// `loop_unroll` ran: only [`LoopUnrollDirective::Inherit`] is replaced, so
+    /// a source annotation, an unroll boost or an earlier `NoVectorize` stands
+    /// and the refinement can never loosen what another rule chose. Returns
+    /// whether the directive changed.
+    pub fn refine_inherited_to_no_vectorize(&mut self) -> bool {
+        if self.unroll_directive != LoopUnrollDirective::Inherit {
+            return false;
+        }
+        self.unroll_directive = LoopUnrollDirective::NoVectorize;
+        true
+    }
 }
 
 /// `while cond { body }` payload.
@@ -287,6 +303,18 @@ pub struct HirTryCatchStmt {
     /// (normal completion, each catch handler, and the rethrow/unwind
     /// path when no catch matches).
     pub finally_block: Option<HirBlock>,
+    /// Whether the dispatch chain can fall through every clause — written
+    /// through [`Self::set_rethrow`] by `hir_analyses::call_effects` alone.
+    /// Not persisted: it is derived from the classes the program numbered.
+    #[serde(skip)]
+    pub rethrow: crate::Rethrow,
+}
+
+impl HirTryCatchStmt {
+    /// Stamp [`Self::rethrow`] — the fact's one write door (CONV-040).
+    pub fn set_rethrow(&mut self, rethrow: crate::Rethrow) {
+        self.rethrow = rethrow;
+    }
 }
 
 /// `synchronized (lock) { body }` payload — the parenthesised lock is

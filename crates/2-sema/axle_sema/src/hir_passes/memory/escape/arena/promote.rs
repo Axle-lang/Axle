@@ -74,7 +74,11 @@ impl<'h> HirVisitMut for ArenaPromoter<'h> {
 
         let old = mem::replace(&mut expr.kind, HirExprKind::Error);
         if let HirExprKind::HeapAlloc(HirAllocation {
-            ty, args, unwind, ..
+            ty,
+            args,
+            unwind,
+            ctor_fid,
+            ..
         }) = old
         {
             expr.kind = HirExprKind::ArenaAlloc(HirArenaAllocation {
@@ -90,6 +94,10 @@ impl<'h> HirVisitMut for ArenaPromoter<'h> {
                 // frame owes when this constructor throws.
                 unwind,
                 finalizer,
+                // The promotion moves the storage, not the constructor: the
+                // same site runs the same resolved one, so the tier change
+                // carries it over rather than re-resolving (CONV-001).
+                ctor_fid,
             });
             // Type annotation stays as the original `HeapOwned<T>`
             // — codegen dispatches on `kind`, not `ty`, mirroring

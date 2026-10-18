@@ -22,7 +22,7 @@
 //! at every site that decides on the tier.
 
 use crate::expr::{HirExpr, HirExprKind};
-use crate::ids::TypeId;
+use crate::ids::{FunctionId, TypeId};
 use crate::ty::HirType;
 
 /// Storage tier of a value in the Axle memory model.
@@ -58,14 +58,14 @@ impl HirExpr {
     /// a new allocation `HirExprKind` variant breaks this match at compile
     /// time — a missed edge would silently swallow a throwing constructor's
     /// exception in `may_throw`.
-    fn as_allocation(&self) -> Option<(Tier, TypeId, &[HirExpr])> {
+    fn as_allocation(&self) -> Option<(Tier, TypeId, &[HirExpr], Option<FunctionId>)> {
         match &self.kind {
-            HirExprKind::StackAlloc(a) => Some((Tier::Stack, a.ty, &a.args)),
-            HirExprKind::ArenaAlloc(a) => Some((Tier::Arena, a.ty, &a.args)),
+            HirExprKind::StackAlloc(a) => Some((Tier::Stack, a.ty, &a.args, a.ctor_fid)),
+            HirExprKind::ArenaAlloc(a) => Some((Tier::Arena, a.ty, &a.args, a.ctor_fid)),
             // Not an allocation: it addresses storage that already exists.
             HirExprKind::Prefetch(_) => None,
-            HirExprKind::HeapAlloc(a) => Some((Tier::Heap, a.ty, &a.args)),
-            HirExprKind::SharedAlloc(a) => Some((Tier::Shared, a.ty, &a.args)),
+            HirExprKind::HeapAlloc(a) => Some((Tier::Heap, a.ty, &a.args, a.ctor_fid)),
+            HirExprKind::SharedAlloc(a) => Some((Tier::Shared, a.ty, &a.args, a.ctor_fid)),
             HirExprKind::IntLiteral(_)
             | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
@@ -144,7 +144,17 @@ impl HirExpr {
     /// run — the allocated type, across all four storage tiers. `None` for
     /// every other expression.
     pub fn allocation_ctor_type(&self) -> Option<TypeId> {
-        self.as_allocation().map(|(_, ty, _)| ty)
+        self.as_allocation().map(|(_, ty, ..)| ty)
+    }
+
+    /// The constructor sema **resolved** for this site, when it stamped one —
+    /// a class may declare several, and every consumer of the edge must reach
+    /// the one the site runs rather than the class's first. `None` for every
+    /// other expression, and for a `new` whose class declares no constructor
+    /// of its own: the ancestor's is the caller's to resolve, from the type
+    /// [`HirExpr::allocation_ctor_type`] returns.
+    pub fn allocation_ctor_fid(&self) -> Option<FunctionId> {
+        self.as_allocation().and_then(|(_, _, _, fid)| fid)
     }
 
     /// The value arguments a `new`-allocation hands to its constructor, across
@@ -156,7 +166,7 @@ impl HirExpr {
     /// another has two lists to keep in step, and a fifth tier added to only
     /// one of them resolves an edge whose arguments are then silently empty.
     pub fn allocation_args(&self) -> Option<&[HirExpr]> {
-        self.as_allocation().map(|(_, _, args)| args)
+        self.as_allocation().map(|(_, _, args, _)| args)
     }
 }
 
@@ -239,6 +249,7 @@ mod tests {
                 strategy: HirAllocStrategy::default(),
                 unwind: Default::default(),
                 escape: Default::default(),
+                ctor_fid: None,
             }),
         )
     }
@@ -316,6 +327,7 @@ mod tests {
                 strategy: HirAllocStrategy::default(),
                 unwind: Default::default(),
                 finalizer: None,
+                ctor_fid: None,
             }),
         );
         assert_eq!(arena.alloc_tier(), Some(Tier::Arena));

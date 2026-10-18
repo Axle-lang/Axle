@@ -37,4 +37,4 @@ pub(in crate::hir_codegen) use repeat::{
 // `mem::malloc_array` to fold a constant-count allocation to one literal byte
 // size (LLVM rejects `mul`/`add` constant expressions in bitcode) and by
 // `loops::idiom` to fold `count * sizeof(elem)` in the memset fast path.
-pub(in crate::hir_codegen) use layout::{elem_align_bytes, elem_size_bytes};
+pub(in crate::hir_codegen) use layout::{elem_alignment, elem_size_bytes};

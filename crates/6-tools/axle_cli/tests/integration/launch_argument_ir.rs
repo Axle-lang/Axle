@@ -13,7 +13,9 @@
 //! Read raw (`emit_ir_raw`): the optimiser folds the thunk and the raise into
 //! their callers before `emit_ir` sees them.
 
-use super::support::{function_bodies, raw_ir};
+use axle_common::abi::symbol;
+
+use super::support::{call_needle, function_bodies, raw_ir};
 
 /// A `Shared<Node>` the launching frame keeps, handed to the task, over a gate
 /// the task spins on — so the frame outlives the launch by construction.
@@ -29,7 +31,7 @@ const HANDED_BUFFER: &str =
 fn launch_frame(ir: &str, sample: &str) -> String {
     function_bodies(ir)
         .into_iter()
-        .find(|body| body.contains("@axle_task_spawn_releasing("))
+        .find(|body| body.contains(&call_needle(symbol::TASK_SPAWN_RELEASING)))
         .unwrap_or_else(|| panic!("{sample} launches no task:\n{ir}"))
 }
 
@@ -37,7 +39,7 @@ fn launch_frame(ir: &str, sample: &str) -> String {
 fn thunk(ir: &str, sample: &str) -> String {
     function_bodies(ir)
         .into_iter()
-        .find(|body| body.contains("@__axle_spawn_thunk_1("))
+        .find(|body| body.contains(&format!("@{}(", symbol::spawn_thunk_name(1))))
         .unwrap_or_else(|| panic!("{sample} builds no thunk:\n{ir}"))
 }
 

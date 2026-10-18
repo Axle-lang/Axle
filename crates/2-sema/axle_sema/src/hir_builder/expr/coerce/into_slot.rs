@@ -31,6 +31,7 @@ use axle_ast::Expression as AstExpression;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{ArraySize, HirExpr, HirType};
 
+use crate::assignability::AssignContext;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::collections::ArrayRepeatSlot;
 use crate::hir_builder::expr::dispatch::calls::wrap_nullable_param;
@@ -78,17 +79,37 @@ pub(crate) fn lower_into_slot(
     };
     let declared_ty = Some(declared);
     let mut lowered = lower_by_shape(ctx, e, declared_ty, kind);
-    // A value widening into a `T | null` slot carries the nullable-representation
-    // wrap, stamped here rather than left to whichever lowerer emits the store.
-    // Over a pointer payload the two representations coincide; over a **value**
-    // payload the tagged `{ i1 present, T }` pair makes a bare `T` land on the
-    // present flag — the flag reads the value's low bit and the value reads 0.
-    // Three paths share this function (an annotated `let`, a struct literal's
-    // field, an assignment RHS) and stamping once keeps them in step.
-    if matches!(declared, HirType::Nullable(_)) && !matches!(lowered.ty, HirType::Nullable(_)) {
-        wrap_nullable_param(ctx.node_ids(), &mut lowered, declared);
-    }
+    wrap_for_nullable_slot(ctx, &mut lowered, declared);
     lowered
+}
+
+/// Envelope a value already lowered for a slot of type `declared` with the
+/// nullable wrapper codegen's store reads.
+///
+/// Over a pointer payload the two representations coincide; over a **value**
+/// payload the tagged `{ i1 present, T }` pair makes a bare `T` land on the
+/// present flag — the flag reads the value's low bit and the value reads 0.
+/// Every path that builds a value and then stores it goes through here — a
+/// right-hand side lowered against its slot, and a `??=` whose coalesce rule
+/// has already stripped the value back to `T` — so one stamping keeps them in
+/// step.
+///
+/// The wrap materialises an assignability already established on the
+/// **payload**; it never creates one. It retypes the value to the whole
+/// nullable type, so wrapping a payload that does not reach the slot's inner
+/// type would hand the caller's check `Nullable(X)` on both sides, and the
+/// `from == to` fast path would answer for the payload no one looked at — a
+/// `42` in an `Exception | null` slot, an `Io` in a `Bar | null` field. Asking
+/// the whole slot, through the one rule (`nullable_absorbs`), leaves such a
+/// value unwrapped and the caller's check then reports it. `VariableInit` is
+/// the context every caller of this function checks under.
+pub(crate) fn wrap_for_nullable_slot(ctx: &mut LowerCtx, value: &mut HirExpr, declared: &HirType) {
+    if !matches!(declared, HirType::Nullable(_)) || matches!(value.ty, HirType::Nullable(_)) {
+        return;
+    }
+    if ctx.is_assignable_in(&value.ty, declared, AssignContext::VariableInit) {
+        wrap_nullable_param(ctx.node_ids(), value, declared);
+    }
 }
 
 /// The declared type threaded into the initialiser as target context, by the
@@ -101,32 +122,10 @@ fn lower_by_shape(
     kind: SlotKind,
 ) -> HirExpr {
     match &e.kind {
-        AstExprKind::IntLiteral(v) => {
-            expr::literals::int_literal_with_target(ctx, *v, declared_ty, e.span)
-        }
-        AstExprKind::FloatLiteral(v) => {
-            expr::literals::float_literal_with_target(ctx, *v, declared_ty, e.span)
-        }
-        // `let x : i8 = -85;` — the sign is a prefix operator in the AST, so
-        // without this the declared type reaches `85` and not `-85` and the
-        // literal takes its own width. `unary::negated_literal` folds the
-        // negation in, reconciling the two forms.
-        AstExprKind::Unary { op, operand } => {
-            match expr::coerce::unary::negated_literal(op, operand) {
-                Some(v) => expr::literals::int_literal_with_target(ctx, v, declared_ty, e.span),
-                None => match expr::coerce::unary::negated_float_literal(op, operand) {
-                    Some(v) => {
-                        expr::literals::float_literal_with_target(ctx, v, declared_ty, e.span)
-                    }
-                    None => const_int_or_value(ctx, e, declared_ty),
-                },
-            }
-        }
-        // `let a : i8 = 1 + 1;` / `let c : u32 = ~0;` — the slot types a
-        // constant integer expression exactly as it types a single literal,
-        // by reaching every literal in it (`const_int`). An expression with a
-        // typed value in it is not one, and keeps the promotion rule.
-        AstExprKind::Binary { .. } => const_int_or_value(ctx, e, declared_ty),
+        AstExprKind::IntLiteral(_)
+        | AstExprKind::FloatLiteral(_)
+        | AstExprKind::Unary { .. }
+        | AstExprKind::Binary { .. } => lower_scalar_constant(ctx, e, declared_ty),
         // Both array literals must answer the same: a value written into a
         // **dynamic** `T[]` slot has to carry the `[capacity|length]` header
         // that slot's free and bounds check read, so neither may stay the
@@ -167,6 +166,49 @@ fn lower_by_shape(
             expr::convert_expression(ctx, e)
         }
         _ => expr::convert_expression(ctx, e),
+    }
+}
+
+/// A literal, a signed literal or a constant integer expression, typed by the
+/// slot it flows into.
+///
+/// Shared by every boundary that has a declared type, including the fill of a
+/// `T[N](v)` constructor: the fill must be typed by the element the slot holds,
+/// or `-5` stays an `i32` in an `i64[N]` and the constructor allocates a buffer
+/// of the wrong stride.
+pub(crate) fn lower_scalar_constant(
+    ctx: &mut LowerCtx,
+    e: &AstExpression,
+    declared_ty: Option<&HirType>,
+) -> HirExpr {
+    match &e.kind {
+        AstExprKind::IntLiteral(v) => {
+            expr::literals::int_literal_with_target(ctx, *v, declared_ty, e.span)
+        }
+        AstExprKind::FloatLiteral(v) => {
+            expr::literals::float_literal_with_target(ctx, *v, declared_ty, e.span)
+        }
+        // `let x : i8 = -85;` — the sign is a prefix operator in the AST, so
+        // without this the declared type reaches `85` and not `-85` and the
+        // literal takes its own width. `unary::negated_literal` folds the
+        // negation in, reconciling the two forms.
+        AstExprKind::Unary { op, operand } => {
+            match expr::coerce::unary::negated_literal(op, operand) {
+                Some(v) => expr::literals::int_literal_with_target(ctx, v, declared_ty, e.span),
+                None => match expr::coerce::unary::negated_float_literal(op, operand) {
+                    Some(v) => {
+                        expr::literals::float_literal_with_target(ctx, v, declared_ty, e.span)
+                    }
+                    None => const_int_or_value(ctx, e, declared_ty),
+                },
+            }
+        }
+        // `let a : i8 = 1 + 1;` / `let c : u32 = ~0;` — the slot types a
+        // constant integer expression exactly as it types a single literal,
+        // by reaching every literal in it (`const_int`). An expression with a
+        // typed value in it is not one, and keeps the promotion rule.
+        AstExprKind::Binary { .. } => const_int_or_value(ctx, e, declared_ty),
+        _ => convert_expression(ctx, e),
     }
 }
 

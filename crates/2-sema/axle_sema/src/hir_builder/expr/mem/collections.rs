@@ -26,7 +26,6 @@ use crate::hir_builder::bounds::check_index_access;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access_grp::access;
 use crate::hir_builder::expr::dispatch::calls::{try_box_coercion, vector_builtins};
-use crate::hir_builder::expr::leaves::literals;
 use crate::hir_builder::expr::{coerce, convert_expression};
 
 pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
@@ -325,14 +324,11 @@ fn array_repeat_impl(
     slot: ArrayRepeatSlot,
     span: Span,
 ) -> HirExpr {
-    let hir_value = match (&value.kind, target_elem) {
-        (ExpressionKind::IntLiteral(v), Some(t)) => {
-            literals::int_literal_with_target(ctx, *v, Some(t), value.span)
-        }
-        (ExpressionKind::FloatLiteral(v), Some(t)) => {
-            literals::float_literal_with_target(ctx, *v, Some(t), value.span)
-        }
-        _ => convert_expression(ctx, value),
+    // The declared element types the fill, so `-5` into an `i64[N]` is an `i64`
+    // and the buffer is laid out with the stride the slot indexes it by.
+    let hir_value = match target_elem {
+        Some(_) => coerce::into_slot::lower_scalar_constant(ctx, value, target_elem),
+        None => convert_expression(ctx, value),
     };
     let hir_count = convert_expression(ctx, count);
     let elem_ty = hir_value.ty.clone();
@@ -594,6 +590,7 @@ mod tests {
     use axle_hir::{BoundsCheckPolicy, HirLenSource, LocalId};
 
     use super::*;
+    use crate::hir_builder::expr::leaves::literals;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -944,6 +941,82 @@ mod tests {
         match &e.ty {
             HirType::HeapOwned(inner) => assert_eq!(**inner, HirType::I8),
             other => panic!("expected HeapOwned<i8>, got {:?}", other),
+        }
+    }
+
+    fn negated(operand: AstExpression) -> AstExpression {
+        use axle_ast::expression::UnaryOp;
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+        Expression::new(
+            ExpressionKind::Unary {
+                op: UnaryOp::Negate,
+                operand: Box::new(operand),
+            },
+            sp(),
+            NodeId::new(0),
+        )
+    }
+
+    /// `-5` is a prefix operator over `5` in the AST; the declared element must
+    /// reach the number under it, or the fill stays an `i32` and the buffer
+    /// built for it is not the `i64[N]` the slot indexes.
+    #[test]
+    fn test_array_repeat_negative_fill_takes_declared_element_type() {
+        let mut ctx = LowerCtx::new();
+        let e = array_repeat_with_target(
+            &mut ctx,
+            &negated(int_ast(5)),
+            &int_ast(300_000),
+            Some(&HirType::I64),
+            ArrayRepeatSlot::Free,
+            sp(),
+        );
+        assert!(ctx.errors.is_empty(), "{:?}", ctx.errors);
+        match &e.ty {
+            HirType::HeapOwned(inner) => assert_eq!(**inner, HirType::I64),
+            other => panic!("expected HeapOwned<i64>, got {:?}", other),
+        }
+    }
+
+    /// A small negative fill is a constant, so it takes the stack form with the
+    /// negative value in every element.
+    #[test]
+    fn test_array_repeat_small_negative_fill_becomes_constant_elements() {
+        let mut ctx = LowerCtx::new();
+        let e = array_repeat_with_target(
+            &mut ctx,
+            &negated(int_ast(5)),
+            &int_ast(8),
+            Some(&HirType::I64),
+            ArrayRepeatSlot::Free,
+            sp(),
+        );
+        let HirExprKind::ArrayInit(elems) = &e.kind else {
+            panic!("expected ArrayInit, got {:?}", e.kind);
+        };
+        assert_eq!(elems.len(), 8);
+        assert!(elems
+            .iter()
+            .all(|el| el.ty == HirType::I64 && matches!(el.kind, HirExprKind::IntLiteral(-5))));
+    }
+
+    #[test]
+    fn test_array_repeat_negative_float_fill_takes_declared_f32() {
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+
+        let mut ctx = LowerCtx::new();
+        let fill = Expression::new(ExpressionKind::FloatLiteral(1.5), sp(), NodeId::new(0));
+        let e = array_repeat_with_target(
+            &mut ctx,
+            &negated(fill),
+            &int_ast(300_000),
+            Some(&HirType::F32),
+            ArrayRepeatSlot::Free,
+            sp(),
+        );
+        match &e.ty {
+            HirType::HeapOwned(inner) => assert_eq!(**inner, HirType::F32),
+            other => panic!("expected HeapOwned<f32>, got {:?}", other),
         }
     }
 

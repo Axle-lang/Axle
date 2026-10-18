@@ -58,6 +58,7 @@ macro_rules! analyses_run {
 analyses_run! {
     required {
         may_throw,
+        error_ranks,
         tail_call,
         call_effects,
         purity,

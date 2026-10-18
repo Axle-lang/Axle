@@ -15,9 +15,10 @@ use inkwell::builder::Builder;
 use inkwell::values::{BasicValue, BasicValueEnum};
 
 use super::block::Block;
-use super::error::{
-    IrError, IrResult, NO_ENTRY_BLOCK, PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH,
-    TERMINATED_BR, TERMINATED_COND_BR, TERMINATED_UNREACHABLE,
+use super::error::{IrError, IrResult};
+use super::refusal::{
+    NO_ENTRY_BLOCK, PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH, TERMINATED_BR,
+    TERMINATED_COND_BR, TERMINATED_UNREACHABLE,
 };
 use super::sealed::Wraps;
 use super::{Cond, FnBuilder, Function, Insertion, Instruction, Repr, Value};

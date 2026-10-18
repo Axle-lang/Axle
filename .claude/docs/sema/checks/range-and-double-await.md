@@ -1,7 +1,14 @@
 # `range_check` + `double_await` — E0510 + E0517 / E0518 iterable shape
 
+**What this page covers.** Two shape checks that run on the blocking-check
+table. `range_check` decides whether a `for … of` iterable is something codegen
+can count through. `double_await` decides whether a `Future` handle is consumed
+at most once. Both reject at sema, with the span of the offending expression,
+a program that codegen would otherwise fail on with a spanless error.
+
 ## `range_check.rs` — E0517 / E0518 for-of / for-in iterable
 
+The check is `crates/2-sema/axle_sema/src/hir_checks/flow/range_check.rs`.
 `check_for_of_iterable` enforces two facts about a `for x of <expr>` /
 `for x in <expr>` iterable, both with the iterable's own span:
 
@@ -43,21 +50,27 @@ the type cannot tell the two apart, the `malloc` form keeps its E0517.
 ## `double_await` — E0510
 
 Linear-use analysis on `Future<T>` handles: a handle is a one-shot
-consumable and may be consumed **once**. There are **two consuming forms**,
-and both drain the handle through the same runtime door (`axle_await`):
-`await f`, which lowers to one `HirExprKind::Await` node
-(`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/concurrency.rs`),
-and `f.timeout(ms)`, which lowers to `HirExprKind::AwaitTimeout` and
-reaches `axle_await` on its settle path, cancelling the handle
-(`axle_coro_cancel`) when the deadline expires — for a stackful task that
-stops waiting on it while it runs on. The other handle verbs
-**peek** and consume nothing: `t.isAlive()` mints
-`HirExprKind::HandleIsAlive`, and the async-lowering re-entry guard mints
-`HirExprKind::HandleIsDone` — both answer from the task table without
-draining the entry. `calls/intrinsics/task_methods.rs` mints the `isAlive()` peek and
-rejects `join` on a future (E0719). A second consumption — either form —
-on the same binding reads the slot the runtime already drained (undefined
-behaviour), so the check rejects it statically.
+consumable and may be consumed **once**.
+
+Two forms consume a handle. Both drain it through the same runtime door
+(`axle_await`):
+
+| Form | HIR node | Effect |
+|---|---|---|
+| `await f` | `HirExprKind::Await` (`hir_builder/expr/dispatch/concurrency.rs`) | Drains the handle |
+| `f.timeout(ms)` | `HirExprKind::AwaitTimeout` | Drains on the settle path; cancels the handle (`axle_coro_cancel`) when the deadline expires, so a stackful task stops being waited on while it runs on |
+
+The other handle verbs **peek** and consume nothing:
+
+- `t.isAlive()` mints `HirExprKind::HandleIsAlive`, answered from the task table.
+- The async-lowering re-entry guard mints `HirExprKind::HandleIsDone`, also a peek.
+
+`calls/intrinsics/task_methods.rs` mints the `isAlive()` peek and rejects
+`join` on a future (E0719).
+
+A second consumption, by either form, on the same binding reads the slot the
+runtime already drained (undefined behaviour), so the check rejects it
+statically.
 
 ```axle
 async fn fetch() : i32 {
@@ -85,9 +98,13 @@ array binding.
 
 ### What the walk names
 
-`double_await.rs` wires four parts under `double_await/`: `handles` (which
-bindings are tracked), `flow` (the per-path state), `walk` (the `HirVisit`
-walker) and `summary` (what a callee drains).
+`hir_checks/concurrency/double_await.rs` runs the shared walk
+`hir_analyses/shared/handle_flow/` over every user function. The mechanism is
+shared because three readers ask it a question: this check (E0510), `async_check`
+(E0769, through `handles_unread_at_exit`) and drop-insertion (the cancel of an
+abandoned handle). Its four parts: `handles` (which bindings are tracked),
+`flow` (the per-path state), `walk` (the `HirVisit` walker) and `summary` (what
+a callee drains).
 
 - **Bindings.** Every `Local` / `Param` typed `Future<T>`, or an array of
   them. A copy (`let g = f;`, `g = f;`) names the same handle as its source:
@@ -110,8 +127,9 @@ walker) and `summary` (what a callee drains).
 
 A handle reached through a field, a call result or a collection is named by
 no binding; consuming it twice is left to the runtime, which raises
-`IllegalStateException` (*await: unknown or already-consumed handle*) at the
-second.
+`IllegalStateException` at the second.
+
+> **Unverified:** the `IllegalStateException` class raised at the second consumption was not confirmed by an excerpt from `concurrency/carrier/drive.rs`; the message text is not pinned by this page.
 
 ### Flow sensitivity
 
@@ -167,3 +185,12 @@ and `tests/samples/compile_fail/concurrency/await_all_twice.axle`.
   sibling `async_check` structural gates (E0721–E0723, E0725–E0726; E0724 is
   retired) that run right after `double_await`, before the async-lowering
   transform rewrites the bodies
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| A handle reached through a field, a call result or a collection | not named by any binding, so a second consumption is left to the runtime's `IllegalStateException` | `hir_analyses/shared/handle_flow/handles.rs`, tracking field and element places |
+| A consumption reached on some paths only (`if c { await x; } await x;`) | not refused: the walk cannot see that the paths are correlated | `hir_analyses/shared/handle_flow/flow.rs` (a may-state beside the must-state) |
+| A callee that only passes its parameter on | not summarised one level deeper; a missed report, never a false one | `hir_analyses/shared/handle_flow/summary.rs` (`param_consumption`) |
+| An `async fn` parameter | not summarised: its body drains the handle when the machine is driven, a point the caller's walk does not place | `summary.rs`, reading the coroutine's drain point |

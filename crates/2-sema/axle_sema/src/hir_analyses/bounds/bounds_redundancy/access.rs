@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{ArithOp, HirExpr, HirExprKind, LocalId, ParamId};
+use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, LocalId, ParamId};
 
 /// The array base of a tracked index access — a bare, never-rebound binding
 /// (its stability is checked at record time). Two accesses share a base only
@@ -39,6 +39,10 @@ pub(super) struct Access {
     /// The CFG node (basic block) this access lives in — the id the builder
     /// minted for the node this access was described as part of.
     pub(super) node: usize,
+    /// The receiver expression's HIR node id — where a journal verdict about
+    /// this access is anchored, since the CFG node above is the pass's own
+    /// numbering and no query reaches it.
+    pub(super) node_id: HirNodeId,
 }
 
 /// Reduce an index receiver to a stable array base, or `None` when it is not

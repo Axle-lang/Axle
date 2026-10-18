@@ -31,41 +31,23 @@ pub(crate) fn int_bits(ty: &HirType) -> Option<u32> {
 /// Wider than [`HirType::peel_class_id`] by exactly the `ptr<T>` arm: a raw
 /// pointer to a container is still a container here, because the relational
 /// engine reasons about the object reached, not about how the callee spells the
-/// parameter. Withholding a class only removes a container from the size domain
-/// (a kept check), never elides one.
+/// parameter. The wrapper peeling itself is [`HirType::peel_class_id`]'s, so a
+/// wrapper added there is answered here at once; only the pointer — and a
+/// pointer buried under a wrapper — is peeled on top. Withholding a class only
+/// removes a container from the size domain (a kept check), never elides one.
 pub(crate) fn class_of(ty: &HirType) -> Option<TypeId> {
     match ty {
-        HirType::User(id) => Some(*id),
+        HirType::Ptr(Some(inner)) => class_of(inner),
+        // A wrapper `peel_class_id` already peels: it answers `Some` for
+        // everything but a pointer under the wrapper, which is the one case this
+        // recursion reaches.
         HirType::HeapOwned(inner)
         | HirType::HeapShared(inner)
         | HirType::HeapWeak(inner)
         | HirType::Borrow(inner)
-        | HirType::Nullable(inner) => class_of(inner),
-        HirType::ArenaRef(inner, _) => class_of(inner),
-        HirType::Ptr(Some(inner)) => class_of(inner),
-        HirType::Ptr(None)
-        | HirType::I8
-        | HirType::I16
-        | HirType::I32
-        | HirType::I64
-        | HirType::U8
-        | HirType::U16
-        | HirType::U32
-        | HirType::U64
-        | HirType::F32
-        | HirType::F64
-        | HirType::Bool
-        | HirType::Char
-        | HirType::Unit
-        | HirType::String
-        | HirType::Array { .. }
-        | HirType::Tuple(_)
-        | HirType::Function(_)
-        | HirType::Future(_)
-        | HirType::Range(_)
-        | HirType::Vec { .. }
-        | HirType::TypeParam(_)
-        | HirType::Error => None,
+        | HirType::Nullable(inner)
+        | HirType::ArenaRef(inner, _) => ty.peel_class_id().or_else(|| class_of(inner)),
+        _ => ty.peel_class_id(),
     }
 }
 

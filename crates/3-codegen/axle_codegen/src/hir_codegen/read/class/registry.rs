@@ -30,15 +30,18 @@ pub(in crate::hir_codegen) fn destructor(
     cg.indices.destructors.get(&id).copied()
 }
 
-/// The constructor `id` declares — *its own*, never an inherited one. A
-/// subclass that declares none answers `None` here; the nearest ancestor's is a
-/// separate question with a separate answer, and `alloc/heap.rs` asks it by
-/// walking `HirProgram::base_chain` over this one.
+/// The constructor `id` declares when it declares exactly one — *its own*,
+/// never an inherited one. A subclass that declares none, or a class that
+/// declares several, answers `None` here: an overloaded class has no single
+/// class-level constructor, and the one a site runs is read off the allocation
+/// node (`HirAllocation::ctor_fid`) instead. `alloc/heap.rs` asks for an
+/// ancestor's by walking `HirProgram::base_chain` over this one.
 pub(in crate::hir_codegen) fn constructor(
     cg: &ProgramCodegen<'_, '_>,
     id: TypeId,
 ) -> Option<FunctionId> {
-    cg.indices.constructors.get(&id).copied()
+    let ctors = cg.indices.constructors_of(id);
+    (ctors.len() == 1).then(|| ctors[0])
 }
 
 /// Every class in the program, in ascending `TypeId` order.

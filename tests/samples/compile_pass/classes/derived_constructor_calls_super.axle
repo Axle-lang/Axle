@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 12
+// The two ways a derived constructor may leave nothing of the inherited half
+// at zero, both accepted: a `super(...)` call, and — for a class that declares
+// no constructor of its own — the inherited constructor the `new` site runs.
+class Base {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class CallsSuper : Base {
+    pub w : i32;
+
+    constructor(v : i32, w : i32) {
+        super(v);
+        self.w = w;
+    }
+}
+
+class NoOwnConstructor : Base {}
+
+fn main() : i32 {
+    let a = new CallsSuper(3, 4);
+    let b = new NoOwnConstructor(5);
+    return a.v + a.w + b.v;
+}

@@ -40,6 +40,19 @@ impl ParseError {
         self.labels.push((span, label.into()));
         self
     }
+
+    /// Whether this error **names a fault** rather than reporting that a
+    /// branch did not fit.
+    ///
+    /// A hint is exactly that claim: the message says what the author wrote
+    /// wrongly and the hint says what to write instead. The distinction is
+    /// what a speculative parse needs — a branch that did not fit is one to
+    /// try another way, while a refusal that names the fault has no other
+    /// branch to try, and replacing it with the next branch's "expected `)`"
+    /// points the author at a token they never wrote.
+    pub fn is_signposted(&self) -> bool {
+        self.hint.is_some()
+    }
 }
 
 impl fmt::Display for ParseError {

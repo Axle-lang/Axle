@@ -1,21 +1,28 @@
 # Type resolution
 
-How `AxleType` (AST) becomes `HirType`. Lookup table + scope env + caching.
+How an `AxleType` (the type as the author wrote it, in the AST) becomes a
+`HirType` (the resolved type every later pass reads). The work is a lookup
+chain: a scope environment for locals, an id table for top-level names, and
+a synthesis step for stdlib classes. The resolver itself keeps no per-type
+cache; the only memo is the generic-instantiation table.
 
 ## `IdTable`
 
-`hir_builder/tables/` — maps `name → TypeId` (and `name → FunctionId`). Populated during `preregister_ids`, **frozen** after `lower_declarations`.
+`hir_builder/tables/names.rs` — maps `name → TypeId` (and `name → FunctionId`).
+Populated during `preregister_ids` and frozen (`IdTable::freeze`) before the
+blocking checks and analyses run.
 
-Every typed setter asserts `assert_unfrozen` to prevent transforms from minting ids unknown to codegen.
+Every typed inserter asserts the table is still unfrozen, so a transform
+cannot mint an id that codegen has never seen.
 
 ## `ScopeEnv`
 
-`hir_builder/scope.rs` — stack of scope frames. Each entry maps
+`hir_builder/scope.rs` — a stack of scope frames. Each entry maps
 `name → Symbol`, where `Symbol.kind` is a `SymbolKind` of `Local(LocalId)`
-or `Param(ParamId)` (the symbol also carries its `HirType` and
-`Mutability`). Functions and types are not held in the scope env — they
-resolve through the `IdTable` / naming cache. Push on block entry, pop on
-exit.
+or `Param(ParamId)`. The symbol also carries its `HirType` and its
+`Mutability`. Functions and types are not held in the scope env; they
+resolve through the `IdTable` and the naming cache. Frames are pushed on
+block entry and popped on exit; the root frame is never popped.
 
 ## `Named { "X" }` resolution path
 
@@ -29,21 +36,25 @@ exit.
   IdTable (top-level types / fns) ──found──▶ TypeId / FunctionId
       │ not found
       ▼
-  builtin classes (stdlib-class-synthesis.md) ──found──▶ synthesised TypeId
+  builtin / stdlib classes (stdlib-class-synthesis.md) ──found──▶ synthesised TypeId
       │ not found
       ▼
-  is_stdlib_context? ──yes──▶ HirType::Unit  (template bitcode still emits)
-      │ no
-      ▼
-  E0014
+  E0014 + HirType::Error
+      (one exception: a stdlib exception root under
+       UnknownExceptionPolicy::Degrade resolves to HirType::Unit)
 ```
+
+An unresolved name is never a silent `Unit`. The `Unit` exception is
+deliberately narrow: a stdlib source may name a throwable root that lives in
+a sibling module it cannot see, and only that name is allowed through (see
+[`lower-ctx.md`](lower-ctx.md#one-dispensation-three-readers--may_drop_unresolved_name)).
 
 ## Method-call dispatch & overload resolution
 
-`hir_builder/expr/dispatch/calls/method.rs` and `calls/args/resolution.rs` — lowers
-`obj.method(args)` (instance) and `ClassName::method(args)` (static-style)
-into a `HirExprKind::Call` carrying the `HirCallTarget` codegen dispatches
-on.
+`hir_builder/expr/dispatch/calls/method.rs` (instance) and
+`calls/method/static_call.rs` (`ClassName::method(args)`, static-style), with
+overload choice in `calls/args/resolution.rs`. Both lower into a
+`HirExprKind::Call` carrying the `HirCallTarget` codegen dispatches on.
 
 Both call shapes converge on one shared tail, `finish_method_call`; their
 only difference is where the receiver value comes from, modelled by
@@ -111,7 +122,7 @@ overload accepts the args the caller falls back to the name-only
 
 ## Memoization
 
-`hir_builder/types/` is a stateless resolver — `resolve(ctx, ty)` walks
+`hir_builder/types/` is a stateless resolver — `resolve_type(ctx, ty)` walks
 each `AxleType` to its `HirType` with no per-type cache. The one
 memoization is `GenericsCtx::instances`, a
 `HashMap<(TypeId, InstantiationKey), TypeId>` keyed on the template id and the

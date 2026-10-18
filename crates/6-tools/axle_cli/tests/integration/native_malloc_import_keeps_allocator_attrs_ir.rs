@@ -27,7 +27,12 @@ fn test_imported_libc_malloc_does_not_shadow_the_catalogued_malloc_declaration()
          a second `@malloc` of their own:\n{ir}"
     );
     let decl = with_attribute_group(&ir, malloc_declares[0]);
-    for attr in ["noalias", "allocsize(", "\"alloc-family\"=\"malloc\""] {
+    for attr in [
+        "noalias",
+        "allocsize(",
+        "allockind(\"alloc,uninitialized\")",
+        "\"alloc-family\"=\"malloc\"",
+    ] {
         assert!(
             decl.contains(attr),
             "the sole `@malloc` declaration must carry `{attr}` — a native \

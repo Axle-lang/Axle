@@ -16,6 +16,7 @@ use super::return_policy::signature_return_type;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::attrs::{self, call_conv, memory_effect};
 use crate::hir_codegen::optimization::{inline_hint, param_attrs, return_attrs, runtime_attrs};
+use crate::hir_codegen::types::FailShape;
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::units::BodyRole;
 
@@ -58,9 +59,11 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
             .type_mapper
             .closure_code_fn_type(&effective_return, &param_types)?
     } else {
-        cg.mcg
-            .type_mapper
-            .function_type(&effective_return, &param_types)?
+        cg.mcg.type_mapper.function_type(
+            &effective_return,
+            &param_types,
+            read::function::fail_shape(cg, f),
+        )?
     };
     // An `extern "C"` **export** exists so something outside can call it, and a
     // symbol the linker cannot see is not one; `main` is the same case. A
@@ -104,7 +107,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // half-applied — so a test compares the positions as values.
     let plan = FnAttrPlan::default()
         .with_target(cg)
-        .with_inline_hint(f)
+        .with_inline_hint(cg, f)
         .with_unwind()
         .with_purity(cg, f)
         .with_cold(cg, f)
@@ -154,8 +157,8 @@ trait DeclaredAttrs {
     /// finished module (`post_link::stamp_stack_probes`).
     fn with_target(self, cg: &ProgramCodegen<'_, '_>) -> Self;
 
-    /// The inlining attribute sema's stamp earns, if any.
-    fn with_inline_hint(self, f: &HirFunction) -> Self;
+    /// The inlining attribute sema's stamp earns at the level being built, if any.
+    fn with_inline_hint(self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self;
 
     /// File LLVM's `nounwind` function attribute. Without it every
     /// call site downstream must assume the callee may unwind —
@@ -243,8 +246,8 @@ impl DeclaredAttrs for FnAttrPlan {
         self
     }
 
-    fn with_inline_hint(mut self, f: &HirFunction) -> Self {
-        self.fn_attrs.extend(inline_hint::attr(f));
+    fn with_inline_hint(mut self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self {
+        self.fn_attrs.extend(inline_hint::attr(cg, f));
         self
     }
 
@@ -271,11 +274,13 @@ impl DeclaredAttrs for FnAttrPlan {
         // were rejected from LLVM 16 onwards. `InaccessibleMem` / `Unknown`
         // no-op (default = full r/w, the conservative shape).
         self.memory = memory_effect::memory_effect_spec(info.memory_effect);
-        // `mustprogress` only: sema's `will_return` counts a trap as an
-        // ending, LLVM's `willreturn` does not (see `TerminationInfo`), and
-        // LLVM infers the attribute itself where no trap is reachable.
+        // `mustprogress` is withheld from a function that writes no memory: LLVM
+        // reads `mustprogress` on such a function as `willreturn`, whatever its
+        // body calls, and a call it then judges dead is deleted along with the
+        // trap on its error path. A function that may write keeps the attribute,
+        // since LLVM infers `willreturn` itself only where no trap is reachable.
         if let Some(term) = read::function::termination(cg, f.id) {
-            if term.must_progress {
+            if term.must_progress && !info.memory_effect.writes_nothing() {
                 self.fn_attrs.push(AttrKind::Mustprogress);
             }
         }
@@ -307,7 +312,10 @@ impl DeclaredAttrs for FnAttrPlan {
     }
 
     fn with_return(mut self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction, ret: &HirType) -> Self {
-        if !read::function::is_native(f) {
+        // A tagged declaration's return position holds the pair, not the value
+        // those facts describe — and LLVM refuses the pointer ones on an
+        // aggregate (`noalias applied to incompatible type`).
+        if !read::function::is_native(f) && read::function::fail_shape(cg, f) == FailShape::None {
             self.ret = return_attrs::plan(cg, ret, f);
         }
         self

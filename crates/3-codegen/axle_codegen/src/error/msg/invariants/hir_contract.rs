@@ -97,6 +97,10 @@ pub const SELF_PARAM_MISSING: &str =
 pub const EXIT_CODE_NOT_I32: &str =
     "main's exit value reached __axle_exit as a non-i32 — sema types main's \
      effective return as i32";
+pub const TAGGED_RETURN_NOT_A_PAIR: &str =
+    "a function the failure transport tagged returns neither `{ i64, T }` nor a \
+     bare tag, or carries no trailing failure record — its declaration and its \
+     exits disagree about the transport";
 
 /// A string literal's bytes are constants by construction and its global is
 /// `{ i64, [N x i8] }`, so both the fold and the payload offset are decided

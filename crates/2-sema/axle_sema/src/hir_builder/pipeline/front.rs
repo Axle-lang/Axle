@@ -7,7 +7,7 @@
 //! discipline. The late phases (schedules, async lowering, invariants)
 //! stay in `orchestrate`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_ast::declaration::UseDecl;
@@ -16,7 +16,7 @@ use axle_common::abi::crate_symbol;
 use axle_hir::{naming, CrateId};
 
 use super::orchestrate::SemaPipeline;
-use super::support::type_decl_name;
+use super::support::{type_decl_name, CrateFront};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::exports::{CrateExports, ExportedStatic};
 use crate::hir_builder::expr::dispatch::calls;
@@ -31,9 +31,11 @@ impl SemaPipeline<'_> {
     /// build runs the loop once with everything in `local` — byte-for-byte
     /// the single-crate behaviour.
     pub(super) fn lower_all_crates(&mut self) {
+        let crates = mem::take(&mut self.crates);
+        // Before the prelude, the one pass that asks (`ctx::type_declarations`).
+        self.ctx.set_declared_types(declared_type_names(&crates));
         self.synthesising_stdlib(synthesis::synthesize_prelude);
 
-        let crates = mem::take(&mut self.crates);
         for cf in &crates {
             self.ctx.enter_crate(cf.id, &cf.deps);
             // `use` / `extends`-base synthesis pulls in stdlib symbols; the
@@ -242,6 +244,20 @@ impl SemaPipeline<'_> {
             })
             .collect()
     }
+}
+
+/// Every type name the crates declare at top level — the names the prelude
+/// must leave to them.
+///
+/// One set over the whole program rather than one per crate: the prelude is
+/// materialised once, ahead of every crate, and a name it provides is
+/// provided to all of them.
+fn declared_type_names(crates: &[CrateFront<'_>]) -> HashSet<String> {
+    crates
+        .iter()
+        .flat_map(|cf| declaration_visitor::non_synthetic_declarations(cf.ast))
+        .filter_map(|decl| type_decl_name(&decl.kind).map(str::to_string))
+        .collect()
 }
 
 /// Snapshot the leaves of a `pub use` into `exports`, so a dependent crate

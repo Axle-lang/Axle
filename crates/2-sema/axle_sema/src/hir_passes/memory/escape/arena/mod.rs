@@ -8,9 +8,11 @@
 //!
 //! The rails are the miscompile boundary: a value the frame still reaches at exit
 //! must not join the arena, or the reset frees it under a live reference. So
-//! classes with a destructor (their teardown runs on the drop path, not in bulk),
 //! stdlib handle classes (the runtime mints and owns them), values leaving a
-//! conditional branch and values visible in a lambda all stay on the heap.
+//! conditional branch and values visible in a lambda all stay on the heap. A class
+//! whose teardown does something is promoted with a finalizer registered at the
+//! allocation site (`axle_arena_push_finalizer`) that the rewinding scope drains;
+//! one whose destructor cannot be named stays on the heap.
 //!
 //! Entry `promote_arena_allocations`. The destructor-class lookup is the shared
 //! [`super::owned_util::collect_destructor_classes`] and the origin map the shared
@@ -44,9 +46,10 @@ use promote::ArenaPromoter;
 /// scopes, …).
 pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &OwnershipFacts) {
     let teardown = collect_teardown(program);
+    // Lambdas are skipped: their bodies run in a captured-environment frame, so
+    // promoting inside one waits on the capture analysis.
     let HirProgram {
         functions,
-        lambdas,
         stdlib_handle_classes,
         ..
     } = program;
@@ -58,11 +61,6 @@ pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &Owners
         let frame = collect_frame_escape(&f.body, facts);
         ArenaPromoter::new(frame, &teardown, stdlib_handle_classes).visit_block(&mut f.body);
     }
-    // Lambdas are intentionally skipped: they execute in a captured-
-    // environment frame, and arena promotion inside their bodies is
-    // gated on the closure / capture analysis. Touching `lambdas` here
-    // would be a no-op — the loop is omitted entirely.
-    let _ = lambdas;
 }
 
 #[cfg(test)]
@@ -93,6 +91,7 @@ mod tests {
             HirExprKind::HeapAlloc(HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                ctor_fid: None,
                 ty,
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
@@ -449,6 +448,7 @@ mod tests {
             HirExprKind::HeapAlloc(HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                ctor_fid: None,
                 ty: box_ty,
                 args: vec![inner],
                 strategy: Default::default(),
@@ -520,6 +520,7 @@ mod tests {
             HirExprKind::HeapAlloc(HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                ctor_fid: None,
                 ty: box_ty,
                 args: vec![inner],
                 strategy: Default::default(),

@@ -26,7 +26,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
 use crate::hir_codegen::concurrency::thunk::{self, ThunkResult};
-use crate::hir_codegen::exceptions::emit_post_call_unwind_check;
+use crate::hir_codegen::exceptions::emit_polled_unwind_check;
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
@@ -173,7 +173,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
         launch = launch.arg(kind).arg(result_dtor);
     }
     let handle = launch.build_basic(entry.label)?;
-    emit_post_call_unwind_check(cg, spawn.unwind.replay())?;
+    emit_polled_unwind_check(cg, spawn.unwind.replay())?;
     Ok(handle)
 }
 
@@ -219,7 +219,11 @@ fn resolve_target<'a, 'ctx, 'hir>(
             if cg.is_stdlib_handle(alloc.ty) {
                 return Err(internal_err(msg::SPAWN_HANDLE_CLASS_CTOR_LEAKED_PAST_SEMA));
             }
-            let ctor_fid = read::class::constructor(cg, alloc.ty)
+            // The constructor sema resolved for this site, read off the node; a
+            // class that declares none of its own falls back to the ancestor's.
+            let ctor_fid = alloc
+                .ctor_fid
+                .or_else(|| read::class::constructor(cg, alloc.ty))
                 .ok_or_else(|| internal_err(msg::SPAWN_CLASS_NO_CTOR_LEAKED_PAST_SEMA))?;
             Ok(SpawnTarget {
                 kind: SpawnKind::Constructor {

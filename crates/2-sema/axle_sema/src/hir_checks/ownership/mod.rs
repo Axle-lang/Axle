@@ -25,8 +25,8 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     harness::for_each_user_function(program, errors, |f, errors| {
         // A carried generic-collection body was ownership-checked at the stdlib
         // build; its per-instance clone carries compiler-managed refcount (a
-        // cross-function retain/release pair the in-function E0508 balance check
-        // cannot see), so re-checking would flag that co-ownership as an imbalance.
+        // cross-function retain/release pair), so re-checking would flag that
+        // co-ownership as a use after move.
         if f.carried_body {
             return;
         }

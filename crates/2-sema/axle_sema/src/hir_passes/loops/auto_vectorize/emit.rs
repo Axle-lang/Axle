@@ -9,8 +9,10 @@
 //! `bounds_prechecks`, so an unreachable residual is a live guard and a
 //! live panic block that nothing downstream removes.
 //!
-//! Every method mints fresh `HirNodeId`s off the shared allocator and is
-//! `pub(super)` so the classifier in [`super`] can drive it.
+//! Every method mints fresh `HirNodeId`s off the shared allocator. `build_vec`
+//! and `emit` are `pub(super)`, reached by the classifier in [`super`];
+//! `build_n_vec` and `fresh_local` are `pub(super)` for the sibling `reduce`
+//! module; `try_build_fma` and the two loop emitters stay private to this file.
 
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
@@ -22,8 +24,11 @@ use axle_hir::{
 };
 
 use crate::hir_passes::loops::auto_vectorize::bounds::IndexedBuffer;
+use crate::hir_passes::loops::auto_vectorize::refusal::{
+    BODY_NOT_SINGLE_INDEX_STORE, RHS_NOT_A_SAME_INDEX_REBUILD,
+};
 use crate::hir_passes::loops::auto_vectorize::{
-    is_local, legality, single_index_assign, VecBuild, VecCtx, VectorPlan, Vectorizer,
+    exhausted, is_local, legality, shape_refusal, Refusal, VecBuild, VecCtx, VectorPlan, Vectorizer,
 };
 
 /// Source name given to a synthesised vector-loop local (induction or
@@ -42,20 +47,6 @@ fn divisor_cannot_trap(rhs: &HirExpr) -> bool {
         HirExprKind::FloatLiteral(f) => *f != 0.0,
         _ => false,
     }
-}
-
-/// A lane-wise arithmetic node over `vec_ty`: no scalar facts apply to it, so
-/// every stamp stays at its default.
-fn vector_arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr, vec_ty: HirType) -> HirExprKind {
-    HirExprKind::ArithBinary(HirArithBinary {
-        div: Default::default(),
-        signedness: ScalarSignedness::default(),
-        op,
-        lhs: Box::new(lhs),
-        rhs: Box::new(rhs),
-        unified_ty: vec_ty,
-        exactness: Default::default(),
-    })
 }
 
 impl Vectorizer<'_> {
@@ -140,11 +131,7 @@ impl Vectorizer<'_> {
                     self.build_expr(expr.span, ctx.elem_ty.clone(), HirExprKind::IntLiteral(0));
                 let zero_vec = self.splat(&zero, ctx.shape);
                 let vec_ty = ctx.shape.vec();
-                let negated = self.build_expr(
-                    expr.span,
-                    vec_ty.clone(),
-                    vector_arith(ArithOp::Sub, zero_vec, operand, vec_ty),
-                );
+                let negated = self.arith(ArithOp::Sub, zero_vec, operand, &vec_ty, expr.span);
                 Some(VecBuild {
                     expr: negated,
                     buffers,
@@ -154,8 +141,8 @@ impl Vectorizer<'_> {
             // cannot trap. `arith_vector` emits a per-lane divide guard, so a
             // runtime divisor would still abort — but on a whole chunk rather
             // than the offending element, changing which stores happened first.
-            // A constant safe divisor sidesteps the question.
-            // the question entirely; anything else keeps the loop scalar.
+            // A constant safe divisor sidesteps the question entirely; anything
+            // else keeps the loop scalar.
             HirExprKind::ArithBinary(ab)
                 if matches!(ab.op, ArithOp::Add | ArithOp::Sub | ArithOp::Mul)
                     || (matches!(ab.op, ArithOp::Div) && divisor_cannot_trap(&ab.rhs)) =>
@@ -173,11 +160,7 @@ impl Vectorizer<'_> {
                 } = self.build_vec(&ab.rhs, ctx)?;
                 receivers.extend(rhs_receivers);
                 let vec_ty = ctx.shape.vec();
-                let node = self.build_expr(
-                    expr.span,
-                    vec_ty.clone(),
-                    vector_arith(ab.op, lhs, rhs, vec_ty),
-                );
+                let node = self.arith(ab.op, lhs, rhs, &vec_ty, expr.span);
                 Some(VecBuild {
                     expr: node,
                     buffers: receivers,
@@ -234,34 +217,38 @@ impl Vectorizer<'_> {
     /// can't be rebuilt — `analyze` already proved it can, so this is a
     /// belt-and-braces fallback that never panics rather than an
     /// `expect` on an inter-function contract.
-    pub(super) fn emit(&mut self, plan: VectorPlan) -> Option<HirStmt> {
+    pub(super) fn emit(&mut self, plan: VectorPlan) -> Result<HirStmt, Refusal> {
         let width = plan.shape.lanes as i128;
         let main = self.emit_vector_main(&plan, width)?;
         let Some(tail) = self.emit_scalar_tail(&plan) else {
-            return Some(main);
+            return Ok(main);
         };
-        Some(HirStmt::new(
+        Ok(HirStmt::new(
             HirStmtKind::Block(HirBlock::new(vec![main, tail], plan.span)),
             plan.span,
         ))
     }
 
     /// `for (iv = lo; iv < n_vec; iv += width) { d[iv] = <vec expr> }` as
-    /// a C-style `HirForLoopStmt` with its own fresh induction. `None`
-    /// if the body shape does not match (cannot happen post-`analyze`).
-    fn emit_vector_main(&mut self, plan: &VectorPlan, width: i128) -> Option<HirStmt> {
+    /// a C-style `HirForLoopStmt` with its own fresh induction.
+    fn emit_vector_main(&mut self, plan: &VectorPlan, width: i128) -> Result<HirStmt, Refusal> {
         let span = plan.span;
         let ty = plan.iv_ty.clone();
 
         // Validate the body shape BEFORE mutating `f.locals`, so a
         // (post-`analyze` unreachable) mismatch can't strand an orphaned
         // induction local with no `VariableDecl` to bind its slot.
-        let value = (*single_index_assign(&plan.body)?.value).clone();
+        let value = (*plan
+            .body
+            .single_assign()
+            .ok_or(shape_refusal(BODY_NOT_SINGLE_INDEX_STORE))?
+            .value)
+            .clone();
 
         // Now register the vector loop's own fresh induction. `build_vec`
         // is the only step left that can fail; if it does, roll the local
-        // back so `f.locals` is unchanged on the `None` path.
-        let iv = self.fresh_local(&ty, span)?;
+        // back so `f.locals` is unchanged on the refused path.
+        let iv = self.fresh_local(&ty, span).ok_or(exhausted())?;
         let ctx = VecCtx {
             induction: plan.induction,
             iv,
@@ -274,7 +261,7 @@ impl Vectorizer<'_> {
             None => {
                 self.locals.pop();
                 self.next_local -= 1;
-                return None;
+                return Err(shape_refusal(RHS_NOT_A_SAME_INDEX_REBUILD));
             }
         };
 
@@ -333,7 +320,7 @@ impl Vectorizer<'_> {
             vec![HirStmt::new(HirStmtKind::Expression(store), span)],
             span,
         );
-        Some(HirStmt::new(
+        Ok(HirStmt::new(
             HirStmtKind::ForLoop(HirForLoopStmt {
                 init: Some(Box::new(init)),
                 condition: Some(cond),
@@ -535,6 +522,7 @@ mod tests {
         next_local: u32,
     ) -> Vectorizer<'a> {
         Vectorizer {
+            function: axle_hir::FunctionId::new(0),
             ids,
             locals,
             // The `build_vec` tests build their receivers by hand and assert
@@ -558,6 +546,7 @@ mod tests {
         let mut caps = SimdCapabilities::baseline();
         caps.has_fma = true;
         Vectorizer {
+            function: axle_hir::FunctionId::new(0),
             ids,
             locals,
             counts: HashMap::new(),

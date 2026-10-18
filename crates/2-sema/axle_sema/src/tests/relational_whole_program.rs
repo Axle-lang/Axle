@@ -159,6 +159,40 @@ fn main() : i32 ! IndexOutOfBoundsException {
 }
 "#;
 
+/// The same closing cycle, plus a second caller of `push` whose body the CFG
+/// builder refuses (a `do`/`while`), so none of its calls are recorded. Its `n = 100`
+/// violates the precondition the recorded caller establishes.
+const UNRECORDED_CALLER: &str = r#"
+use std::collections::ArrayList;
+
+pub fn push(v : ArrayList<i64>, n : i32) : void ! IndexOutOfBoundsException {
+    if (n < v.size()) {
+        v.set(n, 7);
+    } else {
+        v.add(7);
+    }
+}
+
+pub fn stray(v : ArrayList<i64>) : void ! IndexOutOfBoundsException {
+    let mut r : i32 = 0;
+    do {
+        r = r + 1;
+    } while (r < 2);
+    push(v, 100);
+}
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let v : ArrayList<i64> = new ArrayList<i64>();
+    let mut n : i32 = 0;
+    while (n < 100) {
+        push(v, n);
+        n = n + 1;
+    }
+    stray(v);
+    return 0;
+}
+"#;
+
 fn verified(source: &str) -> usize {
     let mut program = analyze_code(source).expect("fixture must analyse");
     whole_program_verified(&mut program)
@@ -209,6 +243,20 @@ fn test_a_helper_that_never_grows_gives_the_loop_no_support() {
         verified(HELPER_NEVER_GROWS),
         0,
         "a loop invariant with no supporting summary must collapse"
+    );
+}
+
+#[test]
+fn test_a_caller_the_cfg_refuses_leaves_the_entry_precondition_unverified() {
+    // The tripwire for the unrecorded-caller gate. `stray` is dropped from the
+    // solve, so the recorded call sites of `push` are a strict subset of its
+    // callers; verifying `n <= v.size()` over them would elide a check that
+    // `push(v, 100)` really violates. The loop invariant rests on that
+    // precondition, so nothing survives.
+    assert_eq!(
+        verified(UNRECORDED_CALLER),
+        0,
+        "a callee with an unrecorded caller must not receive an entry precondition"
     );
 }
 

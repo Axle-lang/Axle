@@ -470,6 +470,7 @@ impl HirVisit for RefWalk {
             | S::StringFree(_)
             | S::MutexDestroy(_)
             | S::CloseStdlibHandle { .. }
+            | S::CancelFutureHandle { .. }
             | S::StackDtor { .. }
             | S::DropOwnedObject { .. }
             | S::DropArray { .. }

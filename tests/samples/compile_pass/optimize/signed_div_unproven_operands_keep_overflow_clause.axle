@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 0
+// Control for the two samples that drop the `INT_MIN / -1` clause: with
+// neither operand proven non-negative the full signed guard stands.
+use std::sys::process::argc;
+
+fn main() : i32 {
+    let x : i32 = (argc() as i32) - 5;
+    let d : i32 = (argc() as i32) - 2;
+    if (x / d != 4) {
+        return 1;
+    }
+    return 0;
+}

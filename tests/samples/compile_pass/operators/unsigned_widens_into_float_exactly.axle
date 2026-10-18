@@ -14,7 +14,7 @@ fn main() : i32 {
     let u : u32 = 4000000000;
     let x : f64 = u;
     if (x != 4000000000.0) { return 101; }
-    if (x == 0.0 - 294967296.0) { return 102; }
+    if (x == -294967296.0) { return 102; }
 
     let small : u16 = 65535;
     let y : f32 = small;

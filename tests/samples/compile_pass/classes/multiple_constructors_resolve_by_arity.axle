@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// A class may declare several constructors. `new C(1)` and `new C(2, 3)`
+// resolve by arity — the count alone selects one, and each site runs its own.
+
+class C {
+    pub v : i32;
+
+    constructor(a : i32) {
+        self.v = a;
+    }
+
+    constructor(a : i32, b : i32) {
+        self.v = a + b;
+    }
+}
+
+fn main() : i32 {
+    let one : C = new C(1);
+    let two : C = new C(2, 3);
+    if (one.v != 1) {
+        return 1;
+    }
+    if (two.v != 5) {
+        return 2;
+    }
+    return 0;
+}

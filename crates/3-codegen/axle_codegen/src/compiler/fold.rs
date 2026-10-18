@@ -52,11 +52,13 @@ impl Compiler {
     /// `available_externally` emits no competing symbol and any non-inlined
     /// call still resolves.
     ///
-    /// Gated to `-O ≥ 2` on a **host** target: only `-O ≥ 2` runs the inliner
-    /// (`run_passes` later), and the IR carries the host datalayout/triple
-    /// (`build.rs` builds it for the host `TARGET`), so a cross-target user
-    /// module would mismatch. A cross or `-O0` build keeps the calls
-    /// out-of-line — a perf difference, never a correctness one.
+    /// Gated to `-O ≥ 2` on a **host** target, for the shape it assumes rather
+    /// than for any pass: the fold pays only under the machine `default<O…>`
+    /// pipeline that inlines and hoists these leaves, and the native IR carries
+    /// the host datalayout/triple (`build.rs` builds it for the host `TARGET`),
+    /// so a cross-target user module would mismatch. A cross or `-O0` / `-O1`
+    /// build keeps the calls out-of-line — a perf difference, never a
+    /// correctness one.
     ///
     /// Each imported definition is set to `available_externally` and has its
     /// rustc-baked `target-cpu` / `target-features` string attributes
@@ -68,7 +70,8 @@ impl Compiler {
         module: &Module<'ctx>,
         context: &'ctx Context,
     ) -> Result<(), Vec<CodegenError>> {
-        // Only `-O ≥ 2` runs the inliner, and the IR carries the host layout.
+        // The machine pipeline folds and hoists these leaves, and the IR
+        // carries the host layout.
         if !self.opt_level.runs_optimiser() || self.effective_target() != TargetSpec::host() {
             return Ok(());
         }

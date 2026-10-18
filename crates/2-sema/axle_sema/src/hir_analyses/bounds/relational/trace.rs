@@ -15,10 +15,6 @@ use std::env;
 use std::fmt::Debug;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::Reason;
-
-/// The axis these records are about, spelled once.
 /// The switch. `AXLE_REL_TRACE` (any value) turns the trace on.
 const TRACE_ENV: &str = "AXLE_REL_TRACE";
 
@@ -74,20 +70,6 @@ pub(super) fn interface_edge(fname: &str, node: HirNodeId, hi: u32, lo: u32, c: 
 /// for opposite reasons (no length relation vs no floor on the index) and want
 /// opposite fixes, which is why they are reported apart.
 pub(super) fn fault_discharge(fname: &str, node: HirNodeId, v: Verdict) {
-    record(|| Decision {
-        pass: "relational",
-        function: None,
-        node: Some(node),
-        subject: Subject::FaultDisposition,
-        outcome: if v.proven() {
-            Outcome::Applied(Reason::RelationalUpperAndLower)
-        } else if !v.upper {
-            Outcome::Declined(Blocker::NoUpperRelation)
-        } else {
-            Outcome::Declined(Blocker::IndexNotProvenNonNegative)
-        },
-        detail: format!("upper={} lower={}", v.upper, v.lower),
-    });
     rel_trace!(
         "discharge `{fname}` {node:?} upper={} lower={} => {}",
         v.upper,
@@ -146,34 +128,7 @@ pub(super) fn positivity_seeds(class: u32, seeds: &[u32], kept: &[u32]) {
 /// ([`bounds_unlifted`]). The halves are kept apart for the reason [`Verdict`]
 /// keeps them apart: a missing length relation and a missing floor on the index
 /// are different bugs.
-pub(super) fn bounds_decision(
-    fname: &str,
-    seq: usize,
-    node: usize,
-    hir_node: HirNodeId,
-    o: &Obligation,
-    v: Verdict,
-) {
-    // The journal gets the same verdict the trace line reports — two consumers, one
-    // decision. Naming the *missing half* is what the trace line could only imply:
-    // `upper=false lower=true` is a shape to interpret, `NoUpperRelation` is an answer.
-    record(|| Decision {
-        pass: "relational",
-        function: None,
-        node: Some(hir_node),
-        subject: Subject::BoundsCheck,
-        outcome: if v.proven() {
-            Outcome::Applied(Reason::RelationalUpperAndLower)
-        } else if !v.upper {
-            Outcome::Declined(Blocker::NoUpperRelation)
-        } else {
-            Outcome::Declined(Blocker::IndexNotProvenNonNegative)
-        },
-        detail: format!(
-            "#{seq} idx=k{} shift={:?} off={} bound={:?} upper={} lower={}",
-            o.index.base, o.index.shift, o.index.off, o.bound, v.upper, v.lower
-        ),
-    });
+pub(super) fn bounds_decision(fname: &str, seq: usize, node: usize, o: &Obligation, v: Verdict) {
     rel_trace!(
         "bounds `{fname}` #{seq} n{node} idx=k{} shift={:?} off={} len={:?} upper={} lower={} => {}",
         o.index.base,
@@ -190,18 +145,7 @@ pub(super) fn bounds_decision(
 /// obligation was even posed. Distinguishing it from a posed-and-refused
 /// obligation is the whole point — one is a dataflow gap (an unreachable or
 /// barrier-cut node), the other a missing relation.
-pub(super) fn bounds_unlifted(fname: &str, seq: usize, node: usize, hir_node: HirNodeId) {
-    // Not a refused obligation — one that was never posed. The distinction is
-    // the difference between "the relation is missing" and "the dataflow never
-    // reached here", and it sends a reader to two different places.
-    record(|| Decision {
-        pass: "relational",
-        function: None,
-        node: Some(hir_node),
-        subject: Subject::BoundsCheck,
-        outcome: Outcome::Declined(Blocker::ObligationNeverPosed),
-        detail: format!("#{seq} no lifted state at this access"),
-    });
+pub(super) fn bounds_unlifted(fname: &str, seq: usize, node: usize) {
     rel_trace!("bounds `{fname}` #{seq} n{node} no lifted state => kept");
 }
 

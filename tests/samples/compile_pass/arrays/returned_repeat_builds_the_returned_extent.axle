@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 0
+// A `T[N](v)` returned into a `T[N]` slot is built *for that slot*: an inline
+// `[N x T]`, which is what the return type is. The return door lowered the
+// value against no destination at all, so the repeat fell back to its free
+// shape — a headerless buffer typed `HeapOwned(i32)`, element included — and
+// the late return check refused the mismatch.
+fn make() : u8[128] {
+    return u8[128](5);
+}
+
+fn main() : i32 {
+    let a = make();
+    if (a[0] != 5) { return 1; }
+    if (a[127] != 5) { return 2; }
+    return 0;
+}

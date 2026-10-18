@@ -2,6 +2,8 @@
 
 `extern "C" fn` / `@link(symbol = …)` / `ptr<T>` / `unsafe` at the C boundary, and how `axle.toml` packages a crate and resolves dependencies.
 
+**What it is.** The contract at the C boundary, and the packaging rules for crates. **Why it matters.** A boundary that guesses a convention or a layout fails silently at run time, so each form here states its ABI and its layout explicitly. **How to use it.** Write `extern "C"` on every foreign symbol, pin a record's layout when C reads it, and describe a project's dependencies in `axle.toml`.
+
 ## C interop
 
 `extern "<abi>"` is the one marker for the C boundary. One rule to learn —
@@ -33,10 +35,24 @@ declared by codegen from that row, so a binding to one — or an export that
 defines one — must agree with it:
 same arity, and every parameter and the return of the machine shape the row
 names. A binding that contradicts it is **E0764** at the declaration
-(`hir_checks::catalogued_import`). The check judges only a type whose shape
+(`hir_checks::ffi::catalogued_import`). The check judges only a type whose shape
 is certain (the catalogue's integer and float widths, a pointer or dynamic
 array, `bool`, `void`) and stays silent on the rest, where codegen's own
 comparison remains the net.
+
+**One uncatalogued symbol, one binding per crate** (**E0778**):
+
+- **Rule:** a symbol the runtime catalogue does not declare takes one top-level
+  `extern "C" fn` binding per crate. The second is refused at its declaration, carrying
+  the position of the first
+  (`hir_builder::passes::native_symbol_collision`).
+- **Why:** codegen shares one declaration between bindings that marshal alike
+  and leaves a differing twin under a suffixed name (`@strlen.1`) that no object
+  provides; pass 1 cannot tell which pairs marshal alike, so every second
+  binding is refused.
+- **Exempt:** catalogued symbols (`E0764` judges a divergence) and the stdlib,
+  whose overloads share a mangled stem by construction.
+- **Detail:** [`errors/codes/types-and-members.md`](../errors/codes/types-and-members.md#e0778--one-c-symbol-one-binding).
 
 **The ABI string is required.** A bare `extern` would have to default to
 one convention, and the boundary is where a silently-defaulted guess
@@ -201,8 +217,22 @@ fn cmpI32(a : ptr, b : ptr) : i32 { … }
 qsort((&xs[0]) as ptr, 4, 4, cmpI32);      // degrades at the argument
 ```
 
+```text
+  Axle function value (fat, 2 words)          C function pointer (thin, 1 word)
+  ┌──────────────┬──────────────┐             ┌──────────────┐
+  │ code         │ env          │             │ code address │
+  └──────┬───────┴──────┬───────┘             └──────┬───────┘
+         │              │ null for a                 │
+         │              │ non-capturing fn           │
+         ▼              ▼                            ▼
+   called with the declared parameters,       called with exactly the declared
+   plus env as a trailing argument            parameters, nothing trailing
+```
+
+Degrading is a retyping, not a conversion: the node keeps its identity and codegen emits the shape its type asks for.
+
 A named `fn` **degrades** to the thin shape where a thin one is expected —
-at an argument, at a variable's declared type. Nothing is converted: the
+at an argument, at a variable's declared type, or at a field store. Nothing is converted: the
 address was always there, and the fat pair is what codegen would otherwise
 have built around it. A lambda that captures nothing degrades too (sema
 hoists it to a top-level function first).
@@ -213,7 +243,7 @@ message because each has a different fix: the function **captures**, it
 it is **`async`** (the body is a state machine, not something a caller can
 invoke and wait on). A value that merely *holds* a function — a binding, a
 field — is refused too: what is handed over is a function's own address, so
-it has to be one this program declares.
+it has to be one this program declares. That refusal is also **E0748**, worded for a value that names no function.
 
 A thin slot can also be left with **no** function. The bare `null` literal
 takes the thin type directly, "no function" being the zero word — the one
@@ -250,7 +280,7 @@ unsafe {
 it over. Both are **E0707** outside `unsafe` — the address may be null, may
 have another signature, may not point at code at all.
 
-`ptr<T>` is the FFI bridge and is **unchecked**: dereferencing it or casting `i64 ↔ ptr<T>` is only allowed inside an `unsafe { … }` block (E0707 otherwise), so the raw-pointer surface stays confined and grep-exhaustive. ABI names come from `axle_common::abi`.
+`ptr<T>` is the FFI bridge and is **unchecked**. Three operations are only allowed inside an `unsafe { … }` block, each **E0707** otherwise: dereferencing a `ptr<T>`, casting `i64 ↔ ptr<T>`, and casting between a `ptr` and a thin C function pointer in either direction (`f as ptr` above, and the `addr as extern "C" (…) => …` beside it). The two bounds-guard-skipping intrinsics carry the sibling gate (**E0708**). The gate is on those operations and **not on the call**: a direct call to a top-level `extern "C" fn` — libc's `getpid()` from safe code — and a call through a function-pointer *value* both compile without `unsafe`. ABI names come from `axle_common::abi`.
 
 ## Crates & workspaces
 
@@ -346,3 +376,16 @@ Scaffold with `axle new <name>` (bin) or `axle new <name> --lib` (lib).
 - [`types.md`](types.md) — Types
 - [`classes-and-structs.md`](classes-and-structs.md) — Classes and structs
 - [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Captures in a C callback | Refused by design (**E0748**). A thin pointer has no environment, so a callback that needs state reaches it through a global, since the caller passes no environment. | `adopt_thin_fn_type` and `refusal` in `crates/2-sema/axle_sema/src/hir_builder/expr/thin_fn.rs`. |
+| Throwing or `async` callback | Refused by design (**E0748**). | The same refusal function. |
+| Record passed by value across an export | Refused by design (**E0753**). Take a `ptr<T>` parameter. | `check_export_signature` in `crates/2-sema/axle_sema/src/hir_checks/ffi/extern_layout.rs`. |
+| Link libraries on every build path | The page states that every build path spends `HirProgram::link_libs`. The method `spend_program_link_libs` exists, but each caller was not traced. | The build entry points under `crates/6-tools/axle_cli/src/pipeline/`. |
+
+`Selection::holds` in `passes/target_filter.rs`
+is where a member's own `@target` narrows the block's: it requires every `@target`
+a declaration carries to select the target.

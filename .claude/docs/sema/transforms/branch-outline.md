@@ -1,9 +1,13 @@
 # `branch_outline` — keep a small function small
 
+`branch_outline` moves the heavy branch of a small function into a function of its
+own. Every caller then carries the cheap part of the function, and the heavy part
+is paid for once.
+
 **Where**: `crates/2-sema/axle_sema/src/hir_passes/branch_outline/` — `mod.rs`
-(the driver and the candidate filter), `region.rs` (which region may leave,
-and what it captures), `extract.rs` (the move). Post-check, row after `dce`.
-Tier `Optimise`.
+(the module contract and the candidate filter), `pass.rs` (the driver loop),
+`region.rs` (which region may leave, and what it captures), `extract.rs` (the
+move). It runs post-check, right after `dce`. Tier `Optimise`.
 
 ## The shape it answers
 
@@ -19,101 +23,128 @@ pub fn reserve(mut self, count : i32) : void {
 }
 ```
 
-`reserve` is small enough for the `Always` tier, so every writer that calls it
-carries the allocation, the copy loop and the release of the old buffer — a
-function writing through many such calls holds as many copies, most of its
-code, for a path taken a handful of times per run. Split, `reserve` keeps the addition,
-the test and a call; the heavy half becomes `reserve$tail`, emitted once and
-never folded back.
+`reserve` is small enough for the `Always` tier, so every caller that inlines it
+carries the allocation, the copy loop and the release of the old buffer. Most
+callers take the fast path, which returns at once, so the heavy code is paid for
+on every call site for a path taken only a handful of times per run.
+
+After the split, `reserve` keeps the addition, the test and a call. The heavy
+half becomes `reserve$tail`, which is emitted once and kept out of line:
+
+```text
+before                               after
+reserve:                             reserve:
+  needed = length + count              needed = length + count
+  if needed <= cap: return             if needed <= cap: return
+  grown = malloc(needed * 2)           reserve$tail(self, count, needed)   ── call
+  copy loop                            ◀── the tail is a separate noinline function
+  self.bytes = grown                   reserve$tail:  grown = malloc(...); copy; swap
+```
 
 ## Candidates
 
-A body `inline_decision` would fold — no larger than
-`limits::INLINE_HINT_STMT_THRESHOLD` statements, or declared `@inline(always)` — and whose frame a call can
-reproduce: not native, not async (nor an async frame), not a generic template or
-a carried body, not arena-scoped (folding and splitting both move arena scopes),
-not a body that may throw (the new call would need an unwind poll the caller
-does not have). A body already split out is never split again.
+A body is a candidate when `inline_decision` would fold it: it is no larger than
+`limits::INLINE_HINT_STMT_THRESHOLD` statements, or it is declared
+`@inline(always)`. The frame of a candidate must also be one that a call can
+reproduce. A candidate is therefore not native, not async (and not an async
+frame), not a generic template or a carried body, and not arena-scoped, because
+folding and splitting both move arena scopes. It must not be a body that may throw,
+because the new call would need an unwind poll the caller does not have. A body
+that was already split out is never split again. Bodies that `inline_decision`
+keeps out of line (a cold heat, or `@inline(never)`) are skipped for the same
+reason: splitting them would move no cost off a caller that folds them.
 
 Those three verdicts (`is_template_body`, `uses_arena`, `may_throw`) are official
-stamps of `run_analyses`, which runs after this pass. The pass computes them
-itself on entry, from the same analyses (`template_body`, `arena_usage`,
-`may_throw`), as `licm` does for `may_throw`: it stays `Optimise`, declares no
-inter-phase `requires`, and does not depend on which earlier transform happened
-to have computed them. The final stamps supersede the entry ones for every
-later reader.
+stamps of `run_analyses`, which runs after this pass. The pass computes them on
+entry from the same analyses (`template_body`, `arena_usage`, `may_throw`), as
+`licm` does for `may_throw`. It stays `Optimise`, declares no inter-phase
+`requires`, and does not depend on which earlier transform computed them. The final
+stamps supersede the entry ones for every later reader.
 
 ## The region
 
-Two forms, the first admitted one wins, in statement order:
+Two forms are admitted, and the first one that is admitted wins, in statement
+order:
 
-- the **tail** — every top-level statement after an `if (c) { return; }` guard,
-  in a function returning nothing;
-- the **block of an `if`** statement at the top level — its `then` block, or a
-  terminal `else` block.
+- the **tail**: every top-level statement after an `if (c) { return; }` guard, in a
+  function that returns nothing. The guard's other side is the rest of the body;
+- the **block of an `if`** at the top level: its `then` block, or a terminal `else`
+  block.
 
-Either one ends with its block's parked `result` — sema parks the last
-statement written there — and the region moves it as the statement it was
-written as, since nothing reads its value.
+Either form ends with its block's parked `result`. The region moves that result as
+the statement it was written as, because nothing reads its value.
 
-A region leaves only when it **allocates** (`MallocArray`, `HeapAlloc`,
-`SharedAlloc`, `StackAlloc`, array literals and repeats, a concatenation). No
-guess about which branch is cold is made: an allocation is the path taken when
-the fast one did not fit, and next to a `malloc` a call costs nothing either
-way. A loop alone does not qualify. It is as often the function's whole work —
-a heap's sift, a probe — and a loop moved into another function loses every
-fact the caller had established about its values: the relational and
-interprocedural proofs its bounds checks were elided on stay behind in the
-caller.
+A region leaves only when it **allocates**: `MallocArray`, `HeapAlloc`,
+`SharedAlloc`, `StackAlloc`, array literals and repeats, or a concatenation. The
+pass makes no guess about which branch is cold. An allocation is the path taken
+when the fast one did not fit, and next to a `malloc` a call costs nothing either
+way. A loop alone does not qualify. It is often the function's whole work (a
+heap's sift, a probe), and a loop moved into another function loses every fact the
+caller had established about its values. The bounds checks that were elided on
+those facts would stay behind in the caller.
 
-It is **refused**, and the body left as written, when it:
+The region is **refused**, and the body is left as written, when it:
 
-- leaves early or unwinds — `return`, `throw`, a `try`, `defer`, a monitor, a
-  `super` call, a nested item;
-- captures the frame or suspends — a lambda, a closure, an environment read, an
-  arena allocation, `spawn` / `await` and the coroutine constructs — or binds
-  through a `match` pattern the scan cannot see declared;
+- leaves early or unwinds: `return`, `throw`, a `try`, `defer`, a monitor, a
+  `super` call, or a nested item;
+- captures the frame or suspends: a lambda, a closure, an environment read, an
+  arena allocation, `spawn` / `await` and the coroutine constructs, or a binding
+  introduced by a `match` pattern;
 - calls anything that may throw, or a constructor that runs a body;
 - reads a caller local that owns something, writes a caller local, or takes the
   address of a local, a parameter or the receiver;
 - writes a parameter, or reads an owned parameter that owns something;
 - reads a receiver that is not passed by pointer;
-- holds a cleanup statement naming a local it does not declare.
+- holds a cleanup statement that names a local it does not declare.
 
-Every refusal costs the fold, never a behaviour.
+Every refusal costs the fold and never a behaviour.
 
 ## The move
 
-The new function is a `Free` function named `naming::outlined_tail(parent)`
-(`<parent>$tail` — `$` cannot occur in a source identifier). Its parameters are
-the region's captures in a fixed order: the receiver (a copy of the caller's
-receiver parameter, declared as the receiver by copying the caller's
-`self_abi`, so `HirFunction::receiver_param` names it and every pass that reads
-the receiver's facts reads them here; a `Param` naming the caller's receiver is
-the same capture as `self`), the caller parameters it reads (copies), the caller locals
-it reads (by value, borrowed). Every read of a capture is rewritten to the
-parameter it became. The locals the region declares **move** to the new
-function's table with their `LocalId`s; the caller keeps the rest (a table with
-holes is legal). Node ids are unchanged — every node moves, none is copied —
-and the call replacing the region takes fresh ones from the program's
-allocator.
+The new function is a `Free` function named `naming::outlined_tail(parent)`, which
+is `<parent>$tail`. A `$` cannot occur in a source identifier, so the name never
+collides with user code.
 
-The pass runs after ownership, `drop_insertion` and every verifier, so the
-region's cleanups are already inside it and nothing downstream plans them
-again. The function it creates carries `split_from = Some(parent)`, which
-`inline_decision` reads to answer `InlineHint::Never` — `noinline` in the IR —
-see [`../analyses/tail-call-inline.md`](../analyses/tail-call-inline.md).
+Its parameters are the region's captures, in a fixed order:
+
+1. the receiver, if the region reads `self`. It is a copy of the caller's
+   receiver parameter, declared as the receiver by copying the caller's
+   `self_abi`, so `HirFunction::receiver_param` names it. A `Param` naming the
+   caller's receiver is the same capture as `self`;
+2. the caller parameters the region reads, as copies;
+3. the caller locals the region reads, by value and borrowed.
+
+Every read of a capture is rewritten to the parameter it became. The locals the
+region declares **move** to the new function's table with their `LocalId`s. The
+caller keeps the rest, and a table with holes is legal. Node ids do not change:
+every node moves and none is copied. The call that replaces the region takes fresh
+ids from the program's allocator.
+
+The pass runs after ownership, `drop_insertion` and the verifiers, so the region's
+cleanups are already inside it, and nothing downstream plans them again. The new
+function carries `split_from = Some(parent)`. `inline_decision` reads that field and
+answers `InlineHint::Never`, which becomes `noinline` in the IR (see
+[`../analyses/tail-call-inline.md`](../analyses/tail-call-inline.md)).
 
 ## Guards
 
-- `branch_outline/tests.rs` — the growth tail leaves `reserve`, allocates in
-  the new function, which is `Never` and declares its receiver; a light tail, a
-  tail holding a `return` and a branch that loops without allocating stay; with
-  `licm` disabled a throwing callee and a generic template body still keep their
-  region.
-- `tests/samples/compile_pass/functions/outlined_tail_writes_through_self.axle`
-  — a split tail writing through the receiver and reading a caller local,
-  checked byte for byte across a thousand growths.
-- `crates/6-tools/axle_cli/tests/integration/branch_outline_ir.rs` — at `-O3`
-  the tail is its own `noinline` function and the only one allocating a
-  run-time-sized buffer.
+- `branch_outline/tests.rs` — the growth tail leaves `reserve`: the caller no
+  longer allocates, it calls `reserve$tail`, and the new function allocates and is
+  `Never`. The same file checks that the tail declares its receiver
+  (`test_branch_outline_tail_declares_its_receiver`). It also checks that the
+  following regions stay where they are: a region that writes an outer local
+  (`test_branch_outline_region_writing_an_outer_local_stays`), a region that reads
+  an owning outer local (`test_branch_outline_region_reading_an_owning_outer_local_stays`),
+  a light region or one that returns early (`test_branch_outline_light_or_returning_region_stays`),
+  and a loop that allocates nothing (`test_branch_outline_loop_without_allocation_stays`).
+  Two more tests keep a throwing callee and a generic template body in place with
+  `licm` disabled (`test_branch_outline_throwing_callee_stays_without_licm`,
+  `test_branch_outline_generic_template_body_stays_without_licm`).
+- `tests/samples/compile_pass/functions/outlined_tail_writes_through_self.axle` —
+  a split tail that writes through the receiver and reads a caller local. The
+  sample calls `put` a thousand times, so the tail runs at every growth, and
+  `main` returns non-zero if any byte written before a growth is lost.
+
+- `crates/6-tools/axle_cli/tests/integration/branch_outline_ir.rs` — at `-O3` the
+  tail is its own `noinline` function, and it is the only function that allocates a
+  buffer of a run-time size.

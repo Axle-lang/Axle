@@ -21,7 +21,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{item_is_test_gated, line_of, Pass};
+use super::{enum_variants, Pass};
 use crate::corpus::Corpus;
 use crate::report::{Finding, Report, Rule};
 
@@ -83,26 +83,7 @@ impl Pass for SubjectHasAProducer {
 
 /// The variants of `Subject`, with the file and line each is declared at.
 fn subject_variants(corpus: &Corpus) -> Option<(std::path::PathBuf, Vec<(String, usize)>)> {
-    let file = corpus.production().find(|f| {
-        f.path
-            .to_string_lossy()
-            .replace('\\', "/")
-            .contains(DEFINITION)
-    })?;
-    let variants: Vec<(String, usize)> = file
-        .ast
-        .items
-        .iter()
-        .filter(|i| !item_is_test_gated(i))
-        .find_map(|i| match i {
-            syn::Item::Enum(e) if e.ident == ENUM => Some(e),
-            _ => None,
-        })?
-        .variants
-        .iter()
-        .map(|v| (v.ident.to_string(), line_of(v.ident.span())))
-        .collect();
-    (!variants.is_empty()).then_some((file.path.clone(), variants))
+    enum_variants(corpus, DEFINITION, ENUM)
 }
 
 /// Every `Subject::X` named anywhere in the producing crate.

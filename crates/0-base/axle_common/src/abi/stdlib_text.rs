@@ -74,13 +74,38 @@ pub const STRING_HASH_CODE: &str = "__stringHashCode";
 
 // ── Numeric .toString() entries ─────────────────────────────
 //
-// Routed by `try_numeric_method` for `i32 / i64 / f64 / bool`
-// receivers. Each lowers to an `extern "C" fn __<ty>ToString` declared
-// in `axle/text/text.axle`.
+// Routed by `try_numeric_method` for `i32 / i64 / f64 / f32 / bool` and the
+// four unsigned widths. Each names a top-level function in `axle/text/text.axle`
+// — `extern "C" fn __<ty>ToString` for the widths whose formatter is native,
+// a pure-Axle `fn` for `f32` (which renders through the `f64` one) and for the
+// unsigned widths (which need an unsigned formatter).
 pub const I32_TO_STRING: &str = "__i32ToString";
 pub const I64_TO_STRING: &str = "__i64ToString";
 pub const F64_TO_STRING: &str = "__f64ToString";
 pub const BOOL_TO_STRING: &str = "__boolToString";
+/// `v.toString()` on an `f32` — renders through the `f64` formatter, since
+/// every `f32` widens to `f64` exactly.
+pub const F32_TO_STRING: &str = "__f32ToString";
+/// `v.toString()` on the unsigned widths. Each names a top-level function in
+/// `axle/text/text.axle`; the `u64` formatter is unsigned end to end, since a
+/// value above `i64::MAX` has no signed rendering.
+pub const U8_TO_STRING: &str = "__u8ToString";
+pub const U16_TO_STRING: &str = "__u16ToString";
+pub const U32_TO_STRING: &str = "__u32ToString";
+pub const U64_TO_STRING: &str = "__u64ToString";
+
+// ── `char` primitive-method entries ─────────────────────────
+//
+// The member surface of a `char` receiver — `c.toI32()` / `c.isDigit()` / … —
+// routed by `try_numeric_method`. Each names a top-level free function in
+// `axle/text/boxing.axle`, the `__`-prefixed body the `Char` facade also
+// delegates to, so the method and the facade cannot answer differently.
+pub const CHAR_TO_I32: &str = "__charToI32";
+pub const CHAR_TO_STRING: &str = "__charToString";
+pub const CHAR_IS_DIGIT: &str = "__charIsDigit";
+pub const CHAR_IS_WHITESPACE: &str = "__charIsWhitespace";
+pub const CHAR_TO_UPPER_CASE: &str = "__charToUpperCase";
+pub const CHAR_TO_LOWER_CASE: &str = "__charToLowerCase";
 
 #[cfg(test)]
 mod tests {
@@ -124,6 +149,17 @@ mod tests {
             I64_TO_STRING,
             F64_TO_STRING,
             BOOL_TO_STRING,
+            F32_TO_STRING,
+            U8_TO_STRING,
+            U16_TO_STRING,
+            U32_TO_STRING,
+            U64_TO_STRING,
+            CHAR_TO_I32,
+            CHAR_TO_STRING,
+            CHAR_IS_DIGIT,
+            CHAR_IS_WHITESPACE,
+            CHAR_TO_UPPER_CASE,
+            CHAR_TO_LOWER_CASE,
         ] {
             assert!(
                 s.starts_with("__"),

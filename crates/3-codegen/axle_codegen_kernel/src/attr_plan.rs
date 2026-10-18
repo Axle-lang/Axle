@@ -15,9 +15,10 @@
 //! needed, no IR text parsed. [`apply_fn_plan`] is then the one site that
 //! attaches anything to a *declaration* — the per-attribute appliers beneath it
 //! are crate-private — and the only place where an operand LLVM would reject (a
-//! non-power-of-two `align`, a slot past the function's arity) is caught as a
-//! typed error rather than at a `verify()` far downstream. A refusal leaves
-//! nothing attached, which a derivation attaching as it went could not offer.
+//! parameter slot or an `allocsize` argument past the function's arity) is
+//! caught as a typed error rather than at a `verify()` far downstream. A refusal
+//! leaves nothing attached, which a derivation attaching as it went could not
+//! offer.
 //!
 //! A *call site* is the one thing the plan does not model, and
 //! `apply_call_param_align` is its own door.
@@ -27,10 +28,10 @@
 //! decision — this is the vocabulary it writes that decision in.
 
 use crate::attributes::{
-    align_is_representable, apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect,
+    apply_fn_alloc_kind, apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect,
     apply_fn_string, apply_param_align, apply_param_attr, apply_param_dereferenceable,
-    apply_return_attr, apply_return_dereferenceable, set_call_conv, AttrKind, MemoryEffectSpec,
-    ERR_ALIGN_DOMAIN,
+    apply_return_attr, apply_return_dereferenceable, set_call_conv, AllocFnKind, AttrKind,
+    MemoryEffectSpec, ProvenAlignment,
 };
 use crate::builder::{Function, Types};
 use crate::ir::{IrError, IrResult};
@@ -103,10 +104,13 @@ pub struct ParamAttrPlan {
     /// live allocation. Overstating `n` is undefined behaviour on the first
     /// speculated load — the bound is the back-end's claim.
     pub dereferenceable: Option<u64>,
-    /// `align(n)`: a non-zero power of two the pointer is *actually*
-    /// aligned to. Overstating it is undefined behaviour on the first
-    /// access; a malformed `n` is refused by [`apply_fn_plan`].
-    pub align: Option<u64>,
+    /// `align(n)`: proof that the pointer is aligned to `n` bytes — a
+    /// [`ProvenAlignment`], so the operand is a non-zero power of two within
+    /// LLVM's range by construction and no malformed value can reach the
+    /// attachment. The caller still owes the proof's *soundness*: an over-stated
+    /// alignment is undefined behaviour on the first access, and the cap on what
+    /// may be claimed belongs to the proof, not to this plan.
+    pub align: Option<ProvenAlignment>,
 }
 
 /// Everything the return position deserves.
@@ -135,6 +139,10 @@ pub struct FnAttrPlan {
     pub memory: Option<MemoryEffectSpec>,
     /// `allocsize(…)`, for an allocator.
     pub allocsize: Option<AllocSizePlan>,
+    /// `allockind(…)`, the role an allocator-model function plays, named by one
+    /// of [`AllocFnKind`]'s constants. A set LLVM's verifier rejects has no
+    /// constant to be.
+    pub alloc_kind: Option<AllocFnKind>,
     /// String attributes (`"target-cpu"`, `"target-features"`, …).
     pub strings: Vec<(String, String)>,
     /// Numeric calling convention. **The call sites must carry the same
@@ -186,11 +194,12 @@ pub(crate) const ERR_ALLOCATOR_SIZE_PARAM_NOT_INT: &str =
 /// than as a sequence of calls so the role is a *value* — comparable, and
 /// testable by equality instead of by searching printed IR.
 ///
-/// The `alloc-family` / `allockind` **string** attributes are deliberately not
-/// part of it. They exist to pair an allocator with a deallocator so LLVM can
-/// delete a dead pair, and only the caller knows whether its release path is
-/// the one such a pairing would name — claiming the family for an allocator
-/// released by some other symbol asserts a relationship that does not hold.
+/// `allockind` and `alloc-family` are deliberately not part of it. They pair an
+/// allocator with a deallocator so LLVM can delete a dead allocation, and only
+/// the caller knows whether its release path is the one such a pairing would
+/// name — claiming the role for an allocator released by some other symbol
+/// asserts a relationship that does not hold. A caller that does know sets
+/// [`FnAttrPlan::alloc_kind`] and the family string itself.
 pub fn allocator_plan() -> FnAttrPlan {
     FnAttrPlan {
         fn_attrs: vec![AttrKind::Nounwind, AttrKind::Nofree, AttrKind::Willreturn],
@@ -255,8 +264,7 @@ pub fn apply_allocator_attrs<'ctx>(types: Types<'ctx>, function: Function<'ctx>)
 ///
 /// # Errors
 /// [`IrError::Shape`](crate::ir::IrError::Shape) when a parameter slot or an `allocsize` operand is past
-/// the function's arity, when two parameter entries claim the same slot, or when
-/// an `align` operand is not a non-zero power of two within LLVM's range. In
+/// the function's arity, or when two parameter entries claim the same slot. In
 /// every case the function is left exactly as it was found.
 pub fn apply_fn_plan<'ctx>(
     types: Types<'ctx>,
@@ -274,6 +282,9 @@ pub fn apply_fn_plan<'ctx>(
     if let Some(alloc) = plan.allocsize {
         apply_fn_allocsize(types, function, alloc.elt_size_arg, alloc.num_elts_arg);
     }
+    if let Some(kind) = plan.alloc_kind {
+        apply_fn_alloc_kind(types, function, kind);
+    }
     for (key, value) in &plan.strings {
         apply_fn_string(types, function, key, value);
     }
@@ -288,11 +299,8 @@ pub fn apply_fn_plan<'ctx>(
         if let Some(n) = param.dereferenceable {
             apply_param_dereferenceable(types, function, n, param.slot);
         }
-        if let Some(n) = param.align {
-            // `validate` has already screened the operand; this re-checks it
-            // rather than assuming the bound a second time, and the `?` is
-            // unreachable by construction.
-            apply_param_align(types, function, n, param.slot)?;
+        if let Some(align) = param.align {
+            apply_param_align(types, function, align, param.slot);
         }
     }
 
@@ -333,17 +341,6 @@ fn validate(function: Function<'_>, plan: &FnAttrPlan) -> IrResult<()> {
         return Err(IrError::shape_detail(
             ALLOCSIZE_SLOT_PAST_ARITY,
             format!("argument {bad} of a function taking {arity} parameters"),
-        ));
-    }
-    if let Some((slot, n)) = plan
-        .params
-        .iter()
-        .filter_map(|p| p.align.map(|n| (p.slot, n)))
-        .find(|(_, n)| !align_is_representable(*n))
-    {
-        return Err(IrError::shape_detail(
-            ERR_ALIGN_DOMAIN,
-            format!("slot {slot} got {n}"),
         ));
     }
     Ok(())

@@ -1,165 +1,385 @@
 # The CFG and forward must-dataflow
 
-`cfg.rs` walks the structured HIR into a block-granularity `CfgGraph`: each
-`if`/`while` guard becomes a synthetic **assume-node** carrying its polarised
-edges; a write invalidates every relation naming the binding (`node_kills`); a
-call / closure / `&x` that could mutate `self` is a **field barrier**
-(`extract::contains_field_barrier` — refined: a call is a barrier only when it
-receives `self` *itself*, not a field value like `self.meta`).
+## What, why, how
 
-`run_dataflow` (`flow.rs`) iterates to a fixpoint (`mod.rs` holds only `run` /
-`solve` and the ordering policy). Merge = **intersection** (`meet_states`,
-`Dbc::join`) — a fact survives only when proven on every path — so the result is
-trusted **only on convergence** (a non-converged solve elides nothing). The
-per-node transfer, in order: kills → barrier reinjection → assume edges →
-**`close_fields`** → nonneg injection → **`close_masks`**. Two of these are
-load-bearing:
+The relational solver answers one question per array access: does a
+difference relation hold at this point of the function? It works in two
+halves:
 
-## `close_fields`
+1. **The CFG** (`graph/cfg.rs`) turns the structured HIR of one function into a
+   block-granularity graph, where each node carries the relational facts its
+   statements add or remove.
+2. **The dataflow** (`dataflow/flow.rs`) propagates the difference-bound state
+   over that graph to a fixpoint, using the kernel's forward engine.
 
-The sparse merge is *syntactic*: a field↔field relation
-held directly on one path and only transitively (through a constructor
-argument) on another has two different `DiffKey` spellings, and the
-intersection drops both. Closing the field subgraph (+ κ0) to direct edges
-after each transfer makes the merge *semantic* for fields. (The closure is the
-kernel primitive `close_over = tighten_into ∘ summarize`; the kills, the
-`x := x + c` shift, and the seed/assume tightening are the kernel `forget_keys`
-/ `shifted_edges` / `tighten` — `mod.rs` holds only the ordering policy.)
+The state at a node is a set of facts `hi − lo ≤ c` that hold on **every** path
+into that node. Merges therefore intersect, and the solver is a *must*-analysis:
+a fact survives a merge only when every incoming path proves it.
 
-## `close_masks`
+```text
+        entry  {n ≥ 0}
+          │
+   ┌──────▼──────┐
+   │ header      │◀────────────┐  merge = intersection
+   │ assume i<n  │             │  (only facts on EVERY path)
+   └──┬──────┬───┘             │
+  true│      │false            │
+   ┌──▼───┐  │            ┌────┴────┐
+   │ body │  │            │ update  │  i = i + 1
+   │ a[i] │  │            │  node   │
+   └──┬───┘  │            └────▲────┘
+      └──────┼─────────────────┘
+             ▼
+           exit
+```
 
-(`consume.rs`) — a masked index `slot = X & self.mask`
-becomes `0 <= slot <= mask` **only when the current state proves `mask >= 0`**
-(`query_diff(0, mask) <= 0`). The difference-domain analogue of the range
-pass's constant-mask `m >= 0` guard. Nonneg locals are injected as κ0 edges at
-*every* node (a whole-function property, robust to a counter's own increment
-kill) so a capacity guard `probed < cap` composes with `probed >= 0` to prove
+## What the CFG models
+
+`cfg.rs` walks the structured HIR into the block-granularity graph.
+
+**Modelled** — `if`, `while`, `for`, `for-of`, `do-while`, plus `break` and
+`continue`.
+
+**Bails the whole function** — every statement the walk does not model, such as
+`try`, `synchronized`, `defer`, a super-call or a nested item (the test
+`test_cfg_still_bails_on_an_unmodelled_construct` pins `defer`), and any shape the
+kernel builder refuses to wire. The bail is total
+rather than approximate, and the reason is the asymmetry of the merge:
+
+> a dropped edge removes a merge, and for this must-analysis a missing merge is a
+> *more precise* state — i.e. a false fact.
+
+A bailed function is left with every check intact.
+
+**Assume-nodes.** Each `if` / loop guard becomes a synthetic **assume-node**
+carrying its polarised edges: the guard's true edges on the taken branch, its
+false edges on the other.
+
+**The `for` update** is emitted as its own node, and every path that completes an
+iteration runs it: the fall-through and each `continue` alike, as codegen
+branches a `for`'s `continue` to its update block. A `break` or `return` leaves
+without it. A dropped update would let a continued iteration re-test the guard
+at a value the update never produced.
+
+An index access **inside** the update is elidable like any other, but its one
+source node is reached by all of those visits: its guard is stamped `Elided` only
+when **every** visit proved it in-bounds. A single proof is not a proof of the
+paths that did not make it.
+
+**A `for-of` over a range** (`0..n`) seeds the induction variable's bounds onto
+its guard-true edges (`lo <= v < hi`, or `lo <= v <= hi` for an inclusive range),
+unless:
+
+- the body rebinds `v`; or
+- a bound is a field or length rather than a bare `Local` / `Param` that the body
+  leaves untouched.
+
+Both refusals come from one fact: the range evaluates its bounds once, so a term
+a call can move between iterations would turn `v < hi_at_entry` into
+`v < hi_now`, a bound the loop never held.
+
+**Everything else** — a `for-of` over anything but a range, and `do-while` —
+models only the loop shape. A `do-while` header is a *post*-test: the body is
+entered from a `pre` node on the first iteration, and is re-entered through the
+header on the latch.
+
+## What invalidates a relation
+
+| Trigger | What it drops |
+|---|---|
+| A write to the binding | `node_kills` — every relation naming that binding |
+| A **field barrier** | the relations the barrier could rebind |
+
+A **field barrier** is a construct that could rebind a `self` scalar or a
+buffer's length behind the analysis's back (`graph::field_barrier::contains_field_barrier`).
+A call rebinds a field only by receiving the receiver, so the rule is narrowed
+as follows:
+
+| Construct | Barrier? |
+|---|---|
+| a call that receives `self`, as method receiver or direct argument | yes |
+| a call that receives a **reference-typed** bare binding (a handle or a buffer) | yes, since it may alias a tracked place |
+| a call that receives only a **scalar** binding or **field values** (`self.meta`) | no |
+| a call to a callee whose stamped purity writes nothing and frees nothing | no, whatever it was handed |
+| an indirect (closure) call | yes, conservatively |
+| a closure capture, or an escaping `&x` | yes |
+| a launch or suspension | yes |
+
+The launch and suspension kinds — `Spawn`, `AsyncBlock`, `JoinCreate`, `Await`,
+`AwaitTimeout`, `CoroCreate` — are barriers alike: handing control to another
+task that can rebind a field the guard still names invalidates the relation just
+as a `self`-receiving call does.
+
+The "no write" exception is what lets a read-only probe loop (such as `get` or
+`containsKey`) keep its `probed < cap` guard across calls that only read.
+
+## The transfer
+
+`run_dataflow` (`dataflow/flow.rs`) runs the forward must-dataflow to a fixpoint.
+The kernel's `forward_dataflow_widened` owns the walk, the branch meet and the
+round iteration. `flow.rs` owns the per-node **transfer**, which is the analysis
+policy. The sibling `dataflow/mod.rs` only declares the modules:
+
+| Module | Owns |
+|---|---|
+| `flow.rs` | the transfer, the meet at merges, and the loop-header widening |
+| `units.rs` | which bodies are analysed, and what each may assume at entry (cost decisions) |
+| `nonneg.rs` | the non-negativity fixpoint (the lower bound the upper bound needs) |
+| `read_solved.rs` | the single reader of a converged state |
+| `width_stamp.rs` | the width witness, projected onto the narrowing casts it justifies |
+
+The merge is the kernel's branch meet (`Dbc::join`), applied per predecessor by
+`meet_at` and, at real merges, wrapped by `meet_states_closing` (see below).
+Loop headers widen: the first rounds are a plain join, and a bound that is still
+loosening after that widens to `⊤`. Widening only loosens, so the must-analysis
+stays sound.
+
+The result is trusted **only on convergence**. A solve that does not converge
+returns no state, and nothing is elided.
+
+The per-node transfer, in the order the code applies it:
+
+1. **Snapshot** the grow, shift and container-size edges from the *pre-kill*
+   state, to re-assert after the kill.
+2. **Eliminate** each rebound key (`payloads[node].projects`) before its kill, so
+   a bound held only transitively through the old value survives as a direct
+   edge.
+3. **Kill** every relation naming a written binding (`forget_keys`).
+4. If the node is a **field barrier**, **reinject** the relations the barrier
+   could not have changed.
+5. Add the **assume** edges. A guard that contradicts the state describes no
+   execution, so the node becomes unreached.
+6. Inject the **container-size floor** and the **length floor** (`cs ≥ 0` and
+   `len ≥ 0`).
+7. **`close_fields`**: close the field subgraph over κ0 to direct edges.
+8. Inject **nonneg** locals as κ0 edges.
+9. **`close_masks`**, then **`close_quotients`**, **`close_products`** and
+   **`close_selections`**, each gated on the state.
+10. Re-assert the snapshot edges from step 1.
+11. Instantiate the **callee summary** at this call's exits.
+
+Steps 3, 4, 5 and 7 are the load-bearing ones: a missing kill is a false fact, a
+missing reinjection is a lost fact, and a missing close is a relation that the
+sparse merge cannot see.
+
+## The closure steps
+
+Four recognisers turn a value-producing shape into an edge. The premises are not
+optional — each one is what keeps the edge from being a claim about a value the
+seam may not hold.
+
+| Step | Recognised shape | Edge it proves | Premise |
+|---|---|---|---|
+| `close_masks` | `slot = X & self.mask` | `0 <= slot <= mask` | `mask >= 0` |
+| `close_selections` | `target = a < b ? a : b` | `target >= 0` | **both** operands non-negative |
+| `close_quotients` | `(base + off) / k`, `(base + off) >> s` | `0 <= target <= base + off` | a non-negative dividend |
+| `close_products` | `target = base * k + c`, `k >= 1`, `c >= 0` | `target >= base + c >= 0` | `base >= 0`, **and** a constant ceiling on `base` |
+
+`close_masks`, `close_selections`, `close_quotients` and `close_products` live in
+`invariant/consume.rs`. The upper half of a minimum comes from the CFG builder's
+own recognition (see `close_selections` below).
+
+### `close_fields`
+
+The sparse merge is *syntactic*: a field↔field relation held directly on one path
+and only transitively (through a constructor argument) on another has two
+different `DiffKey` spellings, and the intersection drops both. Closing the field
+subgraph (+ κ0) to direct edges after each transfer makes the merge *semantic*
+for fields.
+
+> The closure is the kernel primitive `close_over`: it lays the store out as a
+> `Graph`, collects every transitive difference among the keys (`closure_edges`),
+> and tightens each one into the store. The kills, the `x := x + c` shift, and the
+> seed/assume tightening are the kernel `forget_keys` / `shifted_edges` / `tighten`.
+> `flow.rs` holds only the order in which they run.
+>
+> **Unverified:** the doc comment on `close_over` in `summary.rs` says it is
+> `tighten_into` of a `summarize` over the keys; the code path is the closure
+> above. The two read the same, but the comment has not been reconciled with the body.
+
+### `close_masks`
+
+A masked index `slot = X & self.mask` becomes `0 <= slot <= mask`, **only when the
+current state proves `mask >= 0`** (`query_diff(0, mask) <= 0`). The reason is
+that a bitwise AND only clears bits, so `X & M` lies in `[0, M]` whenever `M ≥ 0`,
+whatever `X` is. With a negative mask the result could be any value.
+
+Nonneg locals are injected as κ0 edges at *every* node, which is a
+whole-function property. That makes it robust to a counter's own increment kill,
+so a capacity guard `probed < cap` composes with `probed >= 0` to prove
 `cap >= 1`.
 
-## `close_selections`
+### `close_selections`
 
-(`consume.rs`) — a minimum `target = a < b ? a : b`
-becomes `target >= 0` **only when the current state proves both operands
-non-negative**. One is not enough: the minimum is the *other* one whenever
-that one is smaller, so a single floor would be a claim about a value the
-selection may never take. Its matching *upper* edges (`target <= a` and
-`target <= b`, both true at once) are unconditional and come from
-the CFG builder's own recognition instead (`decompose::selection_operands`,
-beside the mask / quotient / product recognisers) — which is the whole point
-of the rule, since the ordinary join of the two arms can only say `target <= max(a, b)`, a bound no
-difference edge names. What makes it a minimum rather than an arbitrary
-selection is that the comparison and the arms close on the same pair in the
-operator's orientation; swap the arms and it is a maximum, which needs no
-conditional step (`target >= a` is already one of its own edges).
+A minimum `target = a < b ? a : b` becomes `target >= 0` **only when the current
+state proves both operands non-negative**. One is not enough: the minimum is the
+*other* operand whenever that one is smaller, so a single floor would be a claim
+about a value the selection may never take.
 
-## `close_products`
+Its matching *upper* edges (`target <= a` and `target <= b`, both true at once)
+are unconditional. They come from the CFG builder's own recognition,
+`decompose::selection_operands`, beside the mask, quotient and product
+recognisers. The ordinary join of the two arms could say only
+`target <= max(a, b)`, a bound no difference edge names.
 
-(`consume.rs`) — a *scaled* index `target = base * k + c`
-(`k >= 1`, `c >= 0`, either the `*` or the `<<` spelling) becomes
-`target >= base + c >= 0`, the upward mirror of `close_quotients` (which
-accepts both spellings of a halving in the same way — `(base + off) / k` and
-`(base + off) >> s` are the same value for a non-negative dividend, which is
-the premise it already gates on). The graph algebra is the kernel's `scale_bound`; `consume.rs` only says which assignments
-were recognised. Both premises are discharged against the state and **neither
-is optional**: `base >= 0` (a negative base reverses the scaling), and a
-**constant** ceiling on `base` low enough that `base * k + c` cannot wrap.
-Multiplication wraps to a *negative*, which is the opposite of what the
-transfer asserts, and nothing downstream catches it — a wrapped index satisfies
-any `idx < len` it is later paired with, precisely because it is hugely
-negative. So the ceiling premise is a soundness gate, not a precision one, and
-it needs its own deeper query budget (`REL_PRODUCT_CEILING_HOPS`) because that
-chain runs all the way out to κ0 rather than stopping at a length term.
+What makes it a minimum rather than an arbitrary selection is that the comparison
+and the arms close on the same pair in the operator's orientation. Swap the arms
+and it is a maximum, which needs no conditional step: `target >= a` is already one
+of its own edges.
 
-The constant it reaches for is the **container-size ceiling**: a class whose
+### `close_quotients`
+
+A halving `target = (base + off) / k`, or the same value written
+`(base + off) >> s`, is bounded into `[0, base + off]`, **only where the state
+proves the dividend non-negative**. For a non-negative dividend the two spellings
+compute the same value, which is why both are accepted. The dividend must be
+non-negative for the bound to hold: a truncating division of a negative value
+rounds towards zero.
+
+### `close_products`
+
+A *scaled* index `target = base * k + c` (`k >= 1`, `c >= 0`, either the `*` or
+the `<<` spelling) becomes `target >= base + c >= 0`. It is the upward mirror of
+`close_quotients`. The graph algebra is the kernel's `scale_bound`, and
+`consume.rs` says only which assignments were recognised.
+
+Both premises are discharged against the state, and **neither is optional**:
+
+- `base >= 0`: a negative base reverses the scaling;
+- a **constant** ceiling on `base` low enough that `base * k + c` cannot wrap.
+
+Multiplication wraps to a *negative*, the opposite of what the transfer asserts,
+and nothing downstream catches it. A wrapped index satisfies any `idx < len` it is
+later paired with, precisely because it is hugely negative. The ceiling premise is
+therefore a **soundness** gate, not a precision one. It is queried with a deeper
+budget, `REL_PRODUCT_CEILING_HOPS` (`12`), because that chain runs all the way
+out to κ0 rather than stopping at a length term.
+
+The constant it reaches for is the **container-size ceiling**. A class whose
 recognised `.size()` accessor returns `i32` cannot report a size above
-`i32::MAX`, so an index proven `< recv.size()` is thereby `< 2^31` and a `2*i+1`
-on it demonstrably fits. That ceiling is injected per node beside the
-`cs_floor` (`flow.rs`), being the same kind of type-level fact.
+`i32::MAX`, so an index proven `< recv.size()` is thereby `< 2^31`, and a
+`2*i+1` on it fits. That ceiling is injected per node beside the container-size
+floor, as the same kind of type-level fact.
 
 The motivating shape is the sift-**child** `l = 2 * i + 1`, whose premise
-`i >= 0` comes back round the loop *from the child itself* — so the transfer
-alone settles nothing, and the cycle is closed by proposing `κ0 − i <= 0` as a
-loop invariant (`whole_program::propose`, restricted to the bases of a scaling
-or quotient — everywhere else the lower bound already has two sources and a
-candidate that re-proves a known fact still costs a full fixpoint round).
+`i >= 0` comes back round the loop *from the child itself*. The transfer alone
+settles nothing. The cycle is closed by proposing `κ0 − i <= 0` as a loop
+invariant (`whole_program::propose`, which seeds the candidates from the bases of
+recognised quotients). Everywhere else the lower bound already has two sources,
+and a candidate that re-proves a known fact still costs a full fixpoint round.
 
 ## Merge strategies: `meet_states_closing`
 
-A loop that maintains
-`idx < len` (or `size <= recv.size()`) only *transitively* — the bound routes
-through κ0, a counter chain, or the `ContainerSize` bridge rather than a stored
-`idx − len` edge — loses it at the sparse per-edge join. Two mechanisms pin it: a
-universal **container-size floor** `κ0 − ContainerSize <= 0` injected per node
-(`flow.rs::cs_floor`, sound because a size is never negative), and a **targeted
-pre-meet materialisation** (`meet_states_closing`) that, at every real merge,
-queries each `idx − bound` pair and `tighten`s only the proven (`q <= 0`) edges
-into each incoming state *before* `Dbc::join`. The `bound` ranges over every
-length flavour (`KeyMap::bound_keys`: `Len` / `FieldLen` / `ContainerSize` …), not
-just container sizes, and the `idx` side (`Cfg::index_keys`) is the set of
-counter-carried bindings — those guarded against a bound, plus every quotient /
-product / shift / rebind target that feeds one — so a plain-array counter
-recovers exactly as a container size does. The **lower** half `κ0 − idx` is
-pinned by the same mechanism and for the same reason: on the path where
-`smallest = l` the fact is stored against `l` and reachable only through the
-equality, while on the path where `smallest = r` it is stored directly — two
-spellings, no common key, dropped. Cost is `O((idx+bound)·hops)` confined to
-merge nodes — not the transfer-every-node close-over that regressed compile time.
+A loop that maintains `idx < len` (or `size <= recv.size()`) only *transitively*
+loses the bound at the sparse per-edge join. The bound routes through κ0, a
+counter chain, or the `ContainerSize` bridge rather than a stored `idx − len`
+edge. Two mechanisms pin it:
 
-This closes the **per-statement CFG-granularity wall** on the dijkstra sift loop.
-The counter advances by a *rebind* `i = parent` (`parent = (i - 1) / 2`), not a
-linear `i = i - 1` (which the `shifts` transfer already carries). Each statement
-is its own CFG node, so the rebind's `forget(i)` severs the transitive
-`parent → i → len` chain the sparse merge cannot then recover. The kernel
-`eliminate_key` projection — marked per rebind in `cfg.rs::seed` (`Payload::
-projects`) and applied in the transfer before the kill — composes `parent ≤ len`
-as a *direct* edge first; the generalised merge closure then keeps `i − len`
-across the loop header. Both halves are necessary; either alone leaves the access
-checked (locked by `relational_sift_rebind_{covered,uncovered}` + the IR guard).
+- a universal **container-size floor** `κ0 − ContainerSize <= 0`, injected per
+  node, which is sound because a size is never negative;
+- a **targeted pre-meet materialisation**, `meet_states_closing`, which at every
+  real merge (a loop header or an if-join) queries each `idx − bound` pair and
+  tightens only the proven (`q <= 0`) edges into each incoming state *before* the
+  join.
+
+The `bound` ranges over every length flavour (`KeyMap::bound_keys`: `Len`,
+`FieldLen`, `ContainerSize` and so on), not just container sizes. The `idx` side
+(`Cfg::index_keys`) is the set of counter-carried bindings, meaning those guarded
+against a bound plus every quotient, product, shift or rebind target that feeds
+one. A plain-array counter therefore recovers exactly as a container size does.
+
+The **lower** half `κ0 − idx` is pinned by the same mechanism and for the same
+reason. On the path where `smallest = l` the fact is stored against `l` and
+reachable only through the equality. On the path where `smallest = r` it is
+stored directly. The two are two spellings with no common key, so the join drops
+both.
+
+The cost is confined to merge nodes: about `O((idx + bound) · hops)` per merge.
+Doing the same close-over at every node is what costs compile time.
+
+### The per-statement CFG-granularity wall
+
+The counter in the dijkstra sift loop advances by a *rebind*, `i = parent` (with
+`parent = (i - 1) / 2`), not by a linear `i = i - 1`. The linear form is carried
+by the `shifts` transfer already. Each statement is its own CFG node, so the
+rebind's `forget(i)` severs the transitive `parent → i → len` chain, and the
+sparse merge cannot recover it.
+
+The kernel `eliminate_key` projection fixes this. The CFG marks each rebound key
+in `Payload::projects` (set in `graph/cfg.rs`), and the transfer applies the
+elimination before the kill. The elimination composes `parent ≤ len` into a
+direct edge first, and the merge closure then keeps `i − len` across the loop
+header. Both halves are necessary. Either alone leaves the access checked. Two
+samples lock this: `relational_sift_rebind_covered` (elided) and
+`relational_sift_rebind_uncovered` (kept checked), together with their IR guard
+test.
 
 ## Fault-elision bridge
 
 The recovered proof is consumed by the conditional-fault elision
 ([conditional-fault-elision.md](../conditional-fault-elision.md)), whose syntactic
-guard-walk cannot see a bound established only in the dataflow. Per `recv.get(i)`
-/ `recv.set(i, v)` call node, `relational::run` harvests the nodes where the
-converged state proves `0 <= i < ContainerSize(recv)` into
-`HirProgram::discharged_faults` (a side-table mirroring `nonneg_values`:
-written here, read by `fault_lower`, rebuilt each compile, not serialised). The
-field is named for the general mechanism, not for container accessors: any callee
-that faults only under a relational guard qualifies.
-`guard::discharged` treats a node in the set as a complete upper+lower
-proof and retargets the call to the raw access — sema stamps the fact, the
-consumer reads it (CONV-001), never re-deriving the dataflow.
+guard-walk cannot see a bound established only in the dataflow.
+
+Per `recv.get(i)` / `recv.set(i, v)` call node, `relational::run` harvests the
+nodes where the converged state proves `0 <= i < ContainerSize(recv)`. It writes
+them into `HirProgram::discharged_faults`, a side-table keyed by node id, rebuilt
+each compile and not serialised. The field is named for the general mechanism,
+not for container accessors: any callee that faults only under a relational guard
+qualifies.
+
+`guard::discharged` treats a node in the set as a complete upper and lower proof,
+and retargets the call to the raw access. Sema stamps the fact and the consumer
+reads it (CONV-001). It never re-derives the dataflow.
 
 ## Width stamping
 
-`size_ctx::call_record` admits an index actual `X as TP` only after gating
-`TP >= the receiver's size width`, and the solve above then proves
-`0 <= X < ContainerSize(recv)`. Composed with `size_ceiling` — the accessor's
-declared return width, so `ContainerSize(recv) <= 2^(w-1) - 1` — those give
-`0 <= X <= 2^(TP-1) - 1`: the truncation `X as TP` keeps its operand's value.
-`relational::width_stamp` writes that on the cast as
-`HirCastExpr::narrowing_fit = SignedValue`, and codegen emits `trunc nsw`, which
-lets LLVM fold the `sext (trunc x)` round trip a narrow API forces on its
-callers. Measured at `-O0`, with the stamp against without it: `dijkstra_heap`
-carries `nsw` on 11 of 14 truncations against 4; `graph_bfs_hashset` 10 of 10 against 9.
+A narrowing cast `X as TP` can be emitted as a plain truncation or as
+`trunc nsw`. The `nsw` form tells LLVM the truncated value fits, so it can fold
+the `sext (trunc x)` round trip that a narrow API forces on its callers. The
+relational solve justifies `nsw` when it proves the operand's range.
 
-The premise is **not** "a length fits in `i32`" — `ArrayList.len` is declared
-`i64`. It is that `size_ctx` equates `recv.size()` with the term
-`ContainerSize(recv)`, an equation every `Elided` this engine has ever stamped
-already rests on. If it fails, the program is already performing an unguarded
-out-of-bounds access, and the marginal harm of the `nsw` is turning a wrong value
-into poison in a program that is already writing out of bounds.
+The chain is:
 
-The witness carries its provenance (`Stamped<NarrowingFit>`) because two passes
-write the field from premises that cannot see each other: `range` proves a
-*value* premise and rewrites its verdict every round, negative answers included,
-while a *width* premise holds for values the interval domain routes to ⊤ because
-they came out of memory. `range::carry::narrowing_fit` therefore rebuilds only
-its own verdict. What that exclusion protects is visible in `strmap_intensive`,
-whose unstamped truncations are SipHash digests cut down on purpose: a rise there
-would be a miscompile, not a win — which is why a truncation outside the index
-slot of a discharged bounded-accessor call is never in the set.
+1. `size_ctx::call_record` admits an index actual `X as TP` only after gating
+   `TP >= the receiver's size width`.
+2. The solve proves `0 <= X < ContainerSize(recv)` for the call.
+3. `size_ceiling` bounds the size by the accessor's declared return width: a
+   size returned as `i32` satisfies `ContainerSize(recv) <= 2^(w-1) - 1`.
+4. Together these give `0 <= X <= 2^(TP-1) - 1`, so the truncation keeps the
+   operand's value.
+5. `relational::dataflow::width_stamp` stamps the cast's `narrowing_fit` witness
+   (`HirCastExpr::narrowing_fit`) to `NarrowingFit::SignedValue`. Codegen's
+   `expr::casts` reads it and emits `trunc nsw`.
+
+The premise is **not** "a length fits in `i32`". It is that `size_ctx` equates
+`recv.size()` with the term `ContainerSize(recv)`. Every `Elided` this engine
+stamps already rests on that equation. If it fails, the program is already
+performing an unguarded out-of-bounds access, and the marginal harm of `nsw` is
+turning a wrong value into poison in a program that is already writing out of
+bounds.
+
+### Why the witness carries its provenance
+
+`narrowing_fit` is written by two passes, from premises that cannot see each
+other. The field is wrapped in `Stamped<T>` (`axle_hir/src/stamp/mod.rs`), which
+records the writer:
+
+- `range` proves a *value* premise and rewrites its verdict every round, negative
+  answers included;
+- a *width* premise holds for values the interval domain sends to `⊤` because
+  they came out of memory.
+
+`range::carry::narrowing_fit` therefore rebuilds only its own verdict. The
+exclusion protects a case visible in `strmap_intensive`, whose truncations are
+SipHash digests cut down on purpose. A rise there would be a miscompile, not a
+gain.
+
+> **Unverified:** that `strmap_intensive` (`tests/bench/collections/`) truncates
+> SipHash digests was not traced in its source; the runtime hasher is SipHash-1-3
+> (`hash.rs`).
+
+This is why a truncation outside the index slot of a discharged
+bounded-accessor call is never in the set.
 
 ## See also
 
@@ -167,3 +387,12 @@ slot of a discharged bounded-accessor call is never in the set.
 - [invariants.md](invariants.md) — the class-invariant tier
 - [interprocedural.md](interprocedural.md) — whole-program fixpoint
 - [../relational.md](../relational.md) — routing index
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Function with an unmodelled statement (`try`, `synchronized`, `defer`, super-call, nested item) | Bails the whole function; every guard stays `Checked` | Modelling the statement as a CFG shape in `graph/cfg/stmt.rs` |
+| `for-of` whose bound is a field or length | No induction seed on the guard-true edges: the bound may move between iterations | Would need a term the body cannot move; not wired |
+| Call that hands a reference to a callee without a proven no-write purity | Treated as a field barrier; the relations it could rebind are dropped | `graph/field_barrier.rs`, fed by the purity stamp |
+| Indirect (closure) call | Always a field barrier, however its arguments read | Not planned: the target is unknown |

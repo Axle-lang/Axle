@@ -1,8 +1,9 @@
 //! Gather a loop region's disqualifiers, shared by every loop form: the places
 //! written, the locals declared inside, and whether anything can relocate or
 //! release a buffer. [`super::groups`] reads the answer against each access
-//! group; a call is judged off the purity stamp [`super::run`] hands in
-//! ([`BodyScan::call_can_move_an_array`]).
+//! group; a call is judged off the [`super::stable_callees::StableCallees`]
+//! [`super::run`] hands in ([`BodyScan::note_call`]), and the field slots such a
+//! callee stores join the region's writes.
 //!
 //! The walk sees the whole region, branches included: a relocation that only
 //! happens sometimes still relocates. Which accesses happen *always* is the
@@ -33,7 +34,13 @@ pub(super) struct RegionFacts<'f> {
     /// call out or an `await`. The first one found stands for the region — a
     /// second one changes nothing about what has to go.
     pub(super) relocator: Option<&'static str>,
+    /// Every user function the region calls whose body the call resolved to,
+    /// in the order met: the edges [`super::stable_callees`] closes over.
+    pub(super) callees: Vec<FunctionId>,
 }
+
+/// The relocator a call that is not provably inert files.
+const CALL_MAY_MOVE_AN_ARRAY: &str = "a call that can free or reallocate the array";
 
 /// Walk a loop's `body` and the `header` expressions it re-evaluates each
 /// iteration (a `while`'s condition, a `for`'s condition and update).
@@ -47,8 +54,9 @@ pub(super) fn scan_region<'f>(
             mutated: Mutated::new(&program.families),
             declared: HashSet::new(),
             relocator: None,
+            callees: Vec::new(),
         },
-        pure: &program.pure,
+        program,
     };
     scan.visit_block(body);
     for e in header {
@@ -59,7 +67,7 @@ pub(super) fn scan_region<'f>(
 
 struct BodyScan<'a> {
     facts: RegionFacts<'a>,
-    pure: &'a HashSet<FunctionId>,
+    program: &'a ProgramFacts,
 }
 
 impl BodyScan<'_> {
@@ -68,17 +76,27 @@ impl BodyScan<'_> {
         self.facts.relocator.get_or_insert(what);
     }
 
-    /// Whether this call can move an array the precheck speaks for, read off
-    /// `self.pure`. A target with no referenceable `FunctionId` (`Method`,
-    /// `Indirect`, …) has no stamp to read and keeps the guard.
-    fn call_can_move_an_array(&self, c: &HirCallExpr) -> bool {
+    /// Judge a call off the stamp of the function it names. A target that names
+    /// no single function (`TraitMethod`, `Indirect`, …), or a function with no
+    /// stable verdict, keeps the guard; a stable callee leaves the array alone
+    /// but its field stores are writes of this region, so the bound and the
+    /// indices are asked against them too.
+    fn note_call(&mut self, c: &HirCallExpr) {
         if !runs_user_code(&c.target) {
-            return false;
+            return;
         }
-        let Some(callee) = c.target.referenceable_function_id() else {
-            return true;
+        let program = self.program;
+        let stored = program
+            .callee_of(&c.target)
+            .and_then(|callee| Some((callee, program.stable.stored_slots(callee)?)));
+        let Some((callee, slots)) = stored else {
+            self.note_relocator(CALL_MAY_MOVE_AN_ARRAY);
+            return;
         };
-        !self.pure.contains(&callee)
+        self.facts.callees.push(callee);
+        for slot in slots {
+            self.facts.mutated.record_slot(*slot);
+        }
     }
 }
 
@@ -104,6 +122,7 @@ impl HirVisit for BodyScan<'_> {
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
@@ -151,12 +170,8 @@ impl HirVisit for BodyScan<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         match expr.kind.effect() {
             // A call that runs user code can reach an array through an alias
-            // and reallocate it; see `BodyScan::call_can_move_an_array`.
-            NodeEffect::Call(c) => {
-                if self.call_can_move_an_array(c) {
-                    self.note_relocator("a call that can free or reallocate the array");
-                }
-            }
+            // and reallocate it; see `BodyScan::note_call`.
+            NodeEffect::Call(c) => self.note_call(c),
             // A constructor is an ordinary call. A disposition that emits none
             // is `Pure`: `InlinedAtSite` spliced its body into this block as
             // ordinary statements, so this same walk sees whatever it does.
@@ -218,8 +233,8 @@ impl HirVisit for BodyScan<'_> {
 /// values and never reach the caller's array bindings, so they are safe in
 /// a hoisted loop body.
 ///
-/// The coarse half: [`BodyScan::call_can_move_an_array`] still exempts a
-/// callee proven write-free and `no_free`.
+/// The coarse half: [`BodyScan::note_call`] still exempts a callee the
+/// [`super::stable_callees`] fixpoint admits.
 pub(super) fn runs_user_code(target: &HirCallTarget) -> bool {
     // Read the effect off the SSOT builtin table rather than the `Builtin` spelling:
     // a builtin that writes caller memory must reach the "runs user code" branch, or an
@@ -238,6 +253,8 @@ pub(super) fn runs_user_code(target: &HirCallTarget) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, ArraySize, BoundsCheckPolicy, BuiltinId, CallEffect, FunctionId,
@@ -246,6 +263,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::hir_analyses::loop_bounds_hoist::stable_callees::StableCallees;
 
     fn no_pure_callees() -> ProgramFacts {
         ProgramFacts::default()
@@ -253,7 +271,7 @@ mod tests {
 
     fn pure_callee(function: u32) -> ProgramFacts {
         ProgramFacts {
-            pure: HashSet::from([FunctionId::new(function)]),
+            stable: StableCallees::storing_nothing([FunctionId::new(function)]),
             ..Default::default()
         }
     }
@@ -353,25 +371,80 @@ mod tests {
         );
     }
 
-    /// A method call is never looked up in the set, whatever it holds.
+    /// A method call is judged off the function it statically names: one whose
+    /// stamp is write-free leaves the loop hoistable, one that is not keeps the
+    /// guard.
     #[test]
-    fn test_scan_region_method_call_keeps_the_guard() {
-        let mut body = body_indexing_by(HirLenSource::Header);
-        let mut call = plain_call(4);
-        if let HirExprKind::Call(c) = &mut call.kind {
-            c.target = HirCallTarget::Method {
-                class: TypeId::new(3),
-                method: MethodId::new(0),
-            };
-        }
-        body.stmts
-            .push(HirStmt::new(HirStmtKind::Expression(call), Span::dummy()));
-        let program = pure_callee(4);
-        let facts = scan_region(&body, &[], &program);
+    fn test_scan_region_method_call_is_judged_by_the_function_it_names() {
+        let method_call = |class: u32| {
+            let mut call = plain_call(4);
+            if let HirExprKind::Call(c) = &mut call.kind {
+                c.target = HirCallTarget::Method {
+                    class: TypeId::new(class),
+                    method: MethodId::new(0),
+                };
+            }
+            call
+        };
+        let program = ProgramFacts {
+            stable: StableCallees::storing_nothing([FunctionId::new(9)]),
+            methods: HashMap::from([
+                ((TypeId::new(3), MethodId::new(0)), FunctionId::new(9)),
+                ((TypeId::new(4), MethodId::new(0)), FunctionId::new(8)),
+            ]),
+            ..Default::default()
+        };
+        let relocator = |class: u32| {
+            let mut body = body_indexing_by(HirLenSource::Header);
+            body.stmts.push(HirStmt::new(
+                HirStmtKind::Expression(method_call(class)),
+                Span::dummy(),
+            ));
+            scan_region(&body, &[], &program).relocator
+        };
         assert_eq!(
-            facts.relocator,
-            Some("a call that can free or reallocate the array")
+            relocator(3),
+            None,
+            "a write-free method keeps the loop hoistable"
         );
+        assert_eq!(
+            relocator(4),
+            Some("a call that can free or reallocate the array"),
+            "a method with no write-free stamp keeps the guard"
+        );
+        assert_eq!(
+            relocator(5),
+            Some("a call that can free or reallocate the array"),
+            "a method that resolves to no function keeps the guard"
+        );
+    }
+
+    /// A stable callee that stores a field leaves the array alone, yet the
+    /// store is a write of the region: a bound or an index reading that slot
+    /// must see it, or the precheck would speak for a value the call moved.
+    #[test]
+    fn test_scan_region_stable_callee_slots_join_the_regions_writes() {
+        let slot = FieldSlot {
+            origin: TypeId::new(2),
+            index: 1,
+        };
+        let program = ProgramFacts {
+            stable: StableCallees::storing([(FunctionId::new(4), vec![slot])]),
+            ..Default::default()
+        };
+        let mut body = body_indexing_by(HirLenSource::Header);
+        body.stmts.push(HirStmt::new(
+            HirStmtKind::Expression(plain_call(4)),
+            Span::dummy(),
+        ));
+        let facts = scan_region(&body, &[], &program);
+        assert_eq!(facts.relocator, None);
+        assert_eq!(facts.callees, vec![FunctionId::new(4)]);
+        assert!(facts.mutated.stores_to(slot));
+        assert!(!facts.mutated.stores_to(FieldSlot {
+            origin: TypeId::new(2),
+            index: 0,
+        }));
     }
 
     fn plain_call(function: u32) -> HirExpr {

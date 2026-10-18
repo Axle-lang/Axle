@@ -31,6 +31,17 @@ use axle_codegen_kernel::ir::{Block, Instruction, Int, Pointer, Value};
 use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 use crate::hir_codegen::ctx::emit_state::HeapPtrSlot;
 
+/// Where a failing site finds what failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FailureSource {
+    /// The runtime's per-thread slot: the callee raised through `__axle_throw`
+    /// and returned normally.
+    RuntimeSlot,
+    /// The frame's failure record: the callee returned the failure tag and wrote
+    /// its payload there, leaving the runtime slot untouched.
+    Record,
+}
+
 /// An unwind arm already emitted for a cleanup set, and what a later site checks
 /// before branching to it.
 #[derive(Debug, Clone, Copy)]
@@ -39,6 +50,10 @@ pub(crate) struct SharedArm<'ctx> {
     pub(crate) block: Block<'ctx>,
     /// How many cleanup statements the arm replays.
     pub(crate) cleanup_len: usize,
+    /// Where the arm takes the failure from. Two sites of one set that ask
+    /// different questions (the runtime slot, a failure record) cannot share
+    /// the block that reads the answer.
+    pub(crate) source: FailureSource,
 }
 
 /// Per-block + per-function caches that speed up -O0 IR by mirroring

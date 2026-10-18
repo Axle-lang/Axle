@@ -15,12 +15,16 @@
 //! keeps the channel green while never firing on a real container. These tests
 //! pin the shapes directly, so that failure mode cannot hide.
 //!
+//! The probe is the channel's own gate — the `BoundedWrite` stamp plus the width
+//! and element facts `bounded_writes` reads — so it observes exactly what a call
+//! site consults, the recogniser and the stamping pass together.
+//!
 //! Every rejection below is a soundness test, not a missed-optimisation one: an
 //! accepted shape whose tail does more than one store would have that extra
 //! effect **dropped** when the store is spliced at the call site.
 
 use super::analyze_code;
-use crate::hir_analyses::relational::recognised_bounded_writes;
+use crate::hir_analyses::relational::fault_lower::recognised_bounded_writes;
 
 /// Does the recogniser accept the fixture's `Vec.put` as a bounded write?
 ///
@@ -55,10 +59,14 @@ fn main() : i32 ! IndexOutOfBoundsException {
 }
 "#;
 
-/// The shape a real container has: a bound local, a previous-value read, the
-/// store, and a `return` of the previous value. Every part of that is still one
-/// store — the bindings are pure, and the returned value is dead in the statement
-/// context this channel retargets.
+/// The shape a real container has: a bound local, a guard-proven previous-value
+/// read, the store, and a `return` of the previous value. Every part of that is
+/// still one store — the read and the store are the `getUnchecked` /
+/// `setUnchecked` accesses a guard licenses (`Waived`, side-effect-free), so the
+/// tail binds and returns only pure values, and the returned value is dead in
+/// the statement context this channel retargets. A plain `self.data[slot]` read
+/// is a *checked* access (`Checked`), which the recogniser refuses: dropping it
+/// could drop its bounds trap.
 const BOUND_LOCAL_AND_RETURN: &str = r#"
 class Vec {
     data : i64[64];
@@ -67,9 +75,11 @@ class Vec {
     pub fn put(mut self, i : i32, v : i64) : i64 ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
         let slot : i32 = i;
-        let previous : i64 = self.data[slot];
-        self.data[slot] = v;
-        return previous;
+        unsafe {
+            let previous : i64 = getUnchecked(self.data, slot);
+            setUnchecked(self.data, slot, v);
+            return previous;
+        }
     }
 }
 

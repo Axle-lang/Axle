@@ -139,8 +139,6 @@ pub enum Token {
     Await,
     #[token("shared")]
     Shared,
-    #[token("volatile")]
-    Volatile,
     #[token("readonly")]
     Readonly,
     #[token("synchronized")]
@@ -421,7 +419,6 @@ pub mod kw {
     pub const SUPER: &str = "super";
     pub const PTR: &str = "ptr";
     pub const SHARED: &str = "shared";
-    pub const VOLATILE: &str = "volatile";
     pub const UNSAFE: &str = "unsafe";
     pub const READONLY: &str = "readonly";
     /// The `void` return-type spelling. Not a value type — it appears only
@@ -476,7 +473,6 @@ mod tests {
         assert_eq!(single(kw::SUPER), Token::Super);
         assert_eq!(single(kw::PTR), Token::Ptr);
         assert_eq!(single(kw::SHARED), Token::Shared);
-        assert_eq!(single(kw::VOLATILE), Token::Volatile);
         assert_eq!(single(kw::UNSAFE), Token::Unsafe);
         assert_eq!(single(kw::READONLY), Token::Readonly);
     }

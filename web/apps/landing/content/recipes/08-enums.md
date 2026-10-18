@@ -22,7 +22,7 @@ fn area(s : Shape) : i32 {
 }
 
 fn main() : i32 {
-    Console::println(area(Shape::Rect(4, 5)));   // 20
+    println(area(Shape::Rect(4, 5)));   // 20
     return 0;
 }
 ```

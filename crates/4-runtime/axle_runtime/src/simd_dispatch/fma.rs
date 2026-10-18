@@ -23,10 +23,12 @@
 //! # Multi-versioning
 //!
 //! For each shape we provide:
-//! - **baseline** : a portable scalar loop. LLVM autovectorises it
-//!   under the host crate's compile-time target features; on a
-//!   `+sse2`-only build it lowers to `mulps + addps`, on a `+fma`
-//!   build it folds into `vfmadd231ps`.
+//! - **baseline** : a portable lane-by-lane loop of *fused* multiply-adds
+//!   (`mul_add`: one rounding, as the hardware instruction does). On a
+//!   host without FMA that is a libm call per lane, slower than a
+//!   multiply and an add but the same answer as every other host: a
+//!   separate multiply and add round twice and would make the result
+//!   depend on the CPU the program happens to run on.
 //! - **v3** : guarded by `#[target_feature(enable = "avx2,fma")]`,
 //!   emits a single AVX2 FMA instruction unconditionally — installed
 //!   only when `cpuid` confirms the host supports it.
@@ -39,7 +41,6 @@
 //! pointer also observes every write `install` made before it — at zero
 //! cost on x86 (a plain `mov`).
 
-use core::ops::{Add, Mul};
 use core::sync::atomic::{AtomicPtr, Ordering};
 use core::{mem, ptr};
 
@@ -50,11 +51,26 @@ use super::cpu_features::CpuLevel;
 /// `transmute` stays tiny.
 type FmaFn = unsafe extern "C" fn(*const u8, *const u8, *const u8, *mut u8);
 
-/// Scalar FMA loop — the lane-by-lane baseline. LLVM autovectorises
-/// it under the host's target features (SSE2 → `mulps+addps`, `+fma`
-/// → `vfmadd231ps`). Used as the "always works" path when CPU probe
-/// returns Baseline / V2.
-unsafe fn fma_scalar<T: Copy + Mul<Output = T> + Add<Output = T>, const N: usize>(
+/// A lane type with a single-rounding `a * b + c`.
+trait FusedMulAdd: Copy {
+    fn fused_mul_add(self, factor: Self, addend: Self) -> Self;
+}
+
+impl FusedMulAdd for f32 {
+    fn fused_mul_add(self, factor: Self, addend: Self) -> Self {
+        self.mul_add(factor, addend)
+    }
+}
+
+impl FusedMulAdd for f64 {
+    fn fused_mul_add(self, factor: Self, addend: Self) -> Self {
+        self.mul_add(factor, addend)
+    }
+}
+
+/// Lane-by-lane fused baseline: the "always works" path when the CPU probe
+/// returns Baseline / V2, and the reference the AVX2 kernels agree with.
+unsafe fn fma_scalar<T: FusedMulAdd, const N: usize>(
     a: *const u8,
     b: *const u8,
     c: *const u8,
@@ -65,7 +81,7 @@ unsafe fn fma_scalar<T: Copy + Mul<Output = T> + Add<Output = T>, const N: usize
     let cv = c as *const T;
     let ov = out as *mut T;
     for i in 0..N {
-        *ov.add(i) = *av.add(i) * *bv.add(i) + *cv.add(i);
+        *ov.add(i) = (*av.add(i)).fused_mul_add(*bv.add(i), *cv.add(i));
     }
 }
 
@@ -206,6 +222,193 @@ pub fn install(level: CpuLevel) {
 mod tests {
     use super::*;
     use crate::simd_dispatch;
+
+    /// The next value of a xorshift64 stream: a fixed sequence, so a failure
+    /// reproduces.
+    fn next(state: &mut u64) -> u64 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        *state
+    }
+
+    /// `f64` operands that stress a fused multiply-add: every exponent, signs,
+    /// zeros, subnormals, the extremes, products that land on a rounding tie.
+    fn f64_operands() -> Vec<f64> {
+        let e = 2f64.powi(-27);
+        let mut out = vec![
+            0.0,
+            -0.0,
+            1.0,
+            -1.0,
+            1.0 + e,
+            1.0 - e,
+            f64::MIN_POSITIVE,
+            f64::MIN_POSITIVE / 3.0,
+            5e-324,
+            -5e-324,
+            f64::MAX,
+            -f64::MAX,
+            f64::EPSILON,
+            0.1,
+            3.0,
+        ];
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        while out.len() < 256 {
+            let value = f64::from_bits(next(&mut state));
+            if value.is_finite() {
+                out.push(value);
+            }
+        }
+        out
+    }
+
+    /// The `f32` counterpart of [`f64_operands`].
+    fn f32_operands() -> Vec<f32> {
+        let e = 2f32.powi(-13);
+        let mut out = vec![
+            0.0,
+            -0.0,
+            1.0,
+            -1.0,
+            1.0 + e,
+            1.0 - e,
+            f32::MIN_POSITIVE,
+            f32::MIN_POSITIVE / 3.0,
+            1e-45,
+            f32::MAX,
+            -f32::MAX,
+            f32::EPSILON,
+            0.1,
+            3.0,
+        ];
+        let mut state = 0xD1B5_4A32_D192_ED03u64;
+        while out.len() < 256 {
+            let value = f32::from_bits(next(&mut state) as u32);
+            if value.is_finite() {
+                out.push(value);
+            }
+        }
+        out
+    }
+
+    /// Every lane of `baseline` and `v3` must agree to the bit on `lanes`-wide
+    /// windows of `operands`, three windows at a time. A NaN carries a payload
+    /// the two implementations may fill differently, so two NaNs agree.
+    #[cfg(target_arch = "x86_64")]
+    fn assert_same_bits<T: Copy + PartialEq + core::fmt::Debug + IsNan, const N: usize>(
+        operands: &[T],
+        baseline: FmaFn,
+        v3: FmaFn,
+    ) {
+        for window in operands.windows(N).step_by(5) {
+            for shift in 1..3 {
+                let a: [T; N] = core::array::from_fn(|i| window[i]);
+                let b: [T; N] = core::array::from_fn(|i| window[(i + shift) % N]);
+                let c: [T; N] = core::array::from_fn(|i| window[(i + 2 * shift + 1) % N]);
+                let (mut by_base, mut by_v3) = (a, a);
+                unsafe {
+                    baseline(
+                        a.as_ptr() as *const u8,
+                        b.as_ptr() as *const u8,
+                        c.as_ptr() as *const u8,
+                        by_base.as_mut_ptr() as *mut u8,
+                    );
+                    v3(
+                        a.as_ptr() as *const u8,
+                        b.as_ptr() as *const u8,
+                        c.as_ptr() as *const u8,
+                        by_v3.as_mut_ptr() as *mut u8,
+                    );
+                }
+                for lane in 0..N {
+                    let (x, y) = (by_base[lane], by_v3[lane]);
+                    assert!(
+                        x == y || (x.is_nan_lane() && y.is_nan_lane()),
+                        "lane {lane}: baseline {x:?} against v3 {y:?} for {:?} * {:?} + {:?}",
+                        a[lane],
+                        b[lane],
+                        c[lane]
+                    );
+                }
+            }
+        }
+    }
+
+    /// `is_nan` over both lane types, so one helper serves `f32` and `f64`.
+    #[cfg(target_arch = "x86_64")]
+    trait IsNan {
+        fn is_nan_lane(&self) -> bool;
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    impl IsNan for f32 {
+        fn is_nan_lane(&self) -> bool {
+            self.is_nan()
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    impl IsNan for f64 {
+        fn is_nan_lane(&self) -> bool {
+            self.is_nan()
+        }
+    }
+
+    /// The contract the dispatch rests on: the kernel a CPU gets and the kernel
+    /// another CPU gets answer with the same bits. Runs where the host can
+    /// execute the `_v3` kernels; elsewhere there is nothing to compare.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn test_v3_and_baseline_kernels_agree_to_the_bit_on_adversarial_operands() {
+        if crate::simd_dispatch::cpu_features::detect() < CpuLevel::V3 {
+            return;
+        }
+        let wide = f64_operands();
+        let narrow = f32_operands();
+        assert_same_bits::<f64, 2>(&wide, fma_f64x2_baseline, fma_f64x2_v3);
+        assert_same_bits::<f64, 4>(&wide, fma_f64x4_baseline, fma_f64x4_v3);
+        assert_same_bits::<f32, 4>(&narrow, fma_f32x4_baseline, fma_f32x4_v3);
+        assert_same_bits::<f32, 8>(&narrow, fma_f32x8_baseline, fma_f32x8_v3);
+    }
+
+    /// `(1 + e)(1 - e) - 1` is `-e²` fused and `0` when the product is rounded
+    /// before the subtraction.
+    #[test]
+    fn test_baseline_f64_keeps_the_single_rounding_of_a_fused_multiply_add() {
+        let e = 2f64.powi(-27);
+        let a = [1.0 + e, 1.0 + e];
+        let b = [1.0 - e, 1.0 - e];
+        let c = [-1.0f64, -1.0];
+        let mut out = [0.0f64; 2];
+        unsafe {
+            fma_f64x2_baseline(
+                a.as_ptr() as *const u8,
+                b.as_ptr() as *const u8,
+                c.as_ptr() as *const u8,
+                out.as_mut_ptr() as *mut u8,
+            );
+        }
+        assert_eq!(out, [-e * e; 2]);
+    }
+
+    #[test]
+    fn test_baseline_f32_keeps_the_single_rounding_of_a_fused_multiply_add() {
+        let e = 2f32.powi(-13);
+        let a = [1.0 + e; 4];
+        let b = [1.0 - e; 4];
+        let c = [-1.0f32; 4];
+        let mut out = [0.0f32; 4];
+        unsafe {
+            fma_f32x4_baseline(
+                a.as_ptr() as *const u8,
+                b.as_ptr() as *const u8,
+                c.as_ptr() as *const u8,
+                out.as_mut_ptr() as *mut u8,
+            );
+        }
+        assert_eq!(out, [-e * e; 4]);
+    }
 
     #[test]
     fn fma_f32x4_baseline_matches_scalar() {

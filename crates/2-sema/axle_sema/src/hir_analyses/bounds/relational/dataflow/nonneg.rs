@@ -452,6 +452,7 @@ mod tests {
             arith(ArithOp::Div, unknown(), n1()),
             arith(ArithOp::Mod, n1(), local(2)),
             arith(ArithOp::Mod, n1(), unknown()),
+            arith(ArithOp::Mod, lit(-3), local(2)),
             arith(ArithOp::Add, lit(3), lit(4)),
             arith(ArithOp::Sub, lit(10), lit(3)),
             arith(ArithOp::Mul, lit(6), lit(7)),
@@ -511,7 +512,13 @@ mod tests {
         };
         match &e.kind {
             HirExprKind::ArithBinary(b) => match b.op {
-                ArithOp::Mod => true,
+                // `x % d`: `srem` / `urem` give the remainder the **dividend's**
+                // sign, so the licence rests on a non-negative *dividend* and the
+                // divisor is irrelevant. Naming that premise — rather than a bare
+                // `true` — is what keeps a regression (a wrongly-proven `-3 % d`)
+                // from slipping under the licence: the differential corpus below
+                // feeds exactly that shape.
+                ArithOp::Mod => reference_is_nonneg(&b.lhs, set, slf),
                 // A literal pair: the fit check has discharged the wrap the
                 // blanket refusal was guarding. `x - 0` and `x * 0` join it —
                 // the identity and the annihilator cannot leave the operand's

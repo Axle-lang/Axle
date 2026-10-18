@@ -54,12 +54,15 @@ struct OwningField<'hir> {
 struct OwningVariant<'ctx, 'hir> {
     /// The tag value the active variant stored.
     ///
-    /// Non-negative and within the tag width: sema assigns discriminants in
-    /// `[0, 2^width)`, the convention `aggregates::enum_ctor` writes the tag
-    /// with and `expr::match_enum` reads it with, so the case constant built
-    /// from it reproduces the stored tag. One outside that range would desync
-    /// the case and leak the variant's owning fields — an upstream invariant
-    /// breach, not a representable enum.
+    /// Bounded by the backing's own range, sign included: sema admits a
+    /// discriminant `limits::fits` accepts, so a signed `i32` backing reaches
+    /// here carrying `-1` (`enum E : i32 { Red = -1 }`). The case constant
+    /// built from it goes through `const_exact` at the tag's width — the same
+    /// door `aggregates::enum_ctor` writes the tag with — and `expr::match_enum`
+    /// compares against the equal backing-width bit pattern, so a negative
+    /// discriminant's two's-complement bits reproduce the stored tag. One
+    /// outside that range would desync the case and leak the variant's owning
+    /// fields — an upstream invariant breach, not a representable enum.
     discriminant: i64,
     /// The LLVM types of every payload field, for the variant-struct GEP.
     field_tys: Vec<Repr<'ctx>>,

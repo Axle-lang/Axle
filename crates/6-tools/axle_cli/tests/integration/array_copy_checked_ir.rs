@@ -9,6 +9,7 @@
 //! buffer on the input the loop stopped at.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
 use super::support::{emit_ir_raw, workspace_root};
 
@@ -42,7 +43,8 @@ fn test_unproven_copy_is_a_memcpy_behind_its_range_check() {
         body.join("\n")
     );
     assert!(
-        body.iter().any(|l| l.contains("@axle_panic_oob")),
+        body.iter()
+            .any(|l| l.contains(&format!("@{}", symbol::PANIC_OOB))),
         "the check stops the program the way the loop's guard did"
     );
 }

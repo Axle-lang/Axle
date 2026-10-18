@@ -1,6 +1,6 @@
 # Implementation phases
 
-> **STATUS** : SPEC ONLY. No phase started.
+> **SPEC ONLY — NOT IMPLEMENTED.** No code in `crates/` provides this. Read it for intent; never cite it as shipped behaviour. No phase started.
 
 Each phase is independently shippable. Phases 1–5 deliver a usable NVIDIA-only system; phase 6 broadens the matrix.
 
@@ -10,7 +10,7 @@ The generic `@<name>` annotation slot on AST declarations already exists (`axle_
 
 ## Phase 2 — Sema restrictions
 
-All the "❌" rules in [`kernel-restrictions.md`](kernel-restrictions.md), with dedicated diagnostics allocated from the catalogue's next free block at that point.
+Every restriction listed in [`kernel-restrictions.md`](kernel-restrictions.md), each with a dedicated diagnostic allocated from the catalogue's next free block at that point.
 
 ## Phase 3 — PTX codegen path
 
@@ -43,3 +43,10 @@ SPIR-V (Vulkan / OpenCL), then AMDGPU (HIP).
 - [`README.md`](README.md) — global intent
 - [`annotation.md`](annotation.md) — phase 1 detail
 - [`kernel-restrictions.md`](kernel-restrictions.md) — phase 2 detail
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| Every phase, from phase 1 (`@gpu` recognition) to phase 6 (cross-vendor backends) | none started | see the phase sections above |
+| The phase-1 design note under this folder | not written | a page added here before the first GPU code lands, as the validation criteria require |

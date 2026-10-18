@@ -43,15 +43,18 @@ pub enum TailPosition {
 ///
 /// # Why the variable-length facts live here
 ///
-/// The unwind cleanups, the discharged fault and the argument bounds each
-/// describe one call, and a map keyed by that call's node id cannot hold them:
-/// inlining a body into a call site and monomorphising a generic template both
-/// renumber the nodes they copy, so an entry is either orphaned (its fact lost)
-/// or reissued against an unrelated node (its fact transplanted). For these
-/// three the loss is not a missed optimisation — an unwind edge with no cleanups
-/// leaks every owned local in the frame, and a fault discharged on the wrong
-/// node drops a bounds branch. Carried on the node, each travels with the call
-/// it describes.
+/// The unwind cleanups and the argument bounds each describe one call, and a map
+/// keyed by that call's node id cannot hold them: inlining a body into a call
+/// site and monomorphising a generic template both renumber the nodes they copy,
+/// so an entry is either orphaned (its fact lost) or reissued against an
+/// unrelated node (its fact transplanted). For these two the loss is not a
+/// missed optimisation — an unwind edge with no cleanups leaks every owned local
+/// in the frame. Carried on the node, each travels with the call it describes.
+///
+/// The discharged fault is not carried here: it is a program-level bridge on
+/// [`HirProgram`](crate::HirProgram) — the `discharged_faults` set — rebuilt
+/// every compile alongside `call_interface_facts`, and read before any body is
+/// renumbered.
 ///
 /// Neither `Copy` nor `Eq`: [`Self::unwind_cleanups`] is a statement list, which
 /// has no size known in advance and no equality (an [`crate::HirStmt`] is a tree

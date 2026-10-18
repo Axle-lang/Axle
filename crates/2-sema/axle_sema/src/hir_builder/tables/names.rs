@@ -10,7 +10,7 @@
 //! The other question — *what is the shape of the item a name resolved to* —
 //! belongs to the sibling `signatures` module.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::{FunctionId, GlobalId, HirType, TypeId};
 
@@ -68,6 +68,17 @@ pub(crate) struct IdTable {
     /// maps. The lower pass must not insert new name → id mappings; the
     /// `insert_*` helpers `assert!` this flag stays `false`.
     frozen: bool,
+    /// The top-level type names pass 1 **refused** because the library holds
+    /// them — no id was reserved, so nothing is bound to them.
+    ///
+    /// The decision is taken once, by [`Self::refuse_type_name`], and read by
+    /// the lowering pass ([`Self::type_name_refused`]): it walks the AST a
+    /// second time and the name still resolves — to the library's class — so a
+    /// pass that re-derived the verdict could take an id the refusal never
+    /// created. Crate-local by construction, and cleared with the rest of the
+    /// crate view: a refusal is a declaration of the crate being lowered, even
+    /// when the name it lost lives in `base`.
+    refused_type_names: HashSet<String>,
 }
 
 impl IdTable {
@@ -92,6 +103,35 @@ impl IdTable {
     /// collide with this crate's). The shared `base` view is untouched.
     pub(crate) fn clear_crate_view(&mut self) {
         self.local = NameMaps::default();
+        self.refused_type_names.clear();
+    }
+
+    /// Record that pass 1 refused a declaration its name — the library holds
+    /// it, so no id exists for it. The one writer of the verdict.
+    pub(crate) fn refuse_type_name(&mut self, name: &str) {
+        self.assert_unfrozen(&format!("refuse_type_name({:?})", name));
+        self.refused_type_names.insert(name.to_string());
+    }
+
+    /// Was this name refused by pass 1? The one reader — asked by the pass
+    /// that lowers the declaration, so it leaves alone what was never
+    /// reserved.
+    pub(crate) fn type_name_refused(&self, name: &str) -> bool {
+        self.refused_type_names.contains(name)
+    }
+
+    /// The id a declaration written under `name` owns — `None` when pass 1
+    /// refused the declaration, so a pre-pass leaves it alone instead of
+    /// installing the declaration's tables on the library class the name still
+    /// resolves to.
+    ///
+    /// The door for every pass that walks the declarations of the crate being
+    /// lowered. A reference to a type by name keeps [`Self::lookup_type`].
+    pub(crate) fn declared_type(&self, name: &str) -> Option<TypeId> {
+        if self.type_name_refused(name) {
+            return None;
+        }
+        self.lookup_type(name)
     }
 
     /// The map `insert_*` writes to, per [`Self::registering_base`].

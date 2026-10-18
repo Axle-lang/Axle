@@ -170,14 +170,23 @@ impl SemanticError {
 /// sites without re-inlining `format!`. The returned string is the
 /// `what` argument of [`SemanticError::pre_pass_missing`].
 pub mod pre_pass_label {
+    use axle_hir::DeclaredKind;
+
     pub fn function(name: &str) -> String {
         format!("top-level fn `{}`", name)
     }
-    pub fn struct_decl(name: &str) -> String {
-        format!("struct `{}`", name)
-    }
-    pub fn class(name: &str) -> String {
-        format!("class `{}`", name)
+    /// The label of a top-level type declaration, from the kind its
+    /// reservation carries. The one place a `DeclaredKind` becomes the noun a
+    /// diagnostic uses.
+    pub fn type_decl(kind: DeclaredKind, name: &str) -> String {
+        match kind {
+            DeclaredKind::Struct => format!("struct `{}`", name),
+            DeclaredKind::Class => format!("class `{}`", name),
+            DeclaredKind::Exception => format!("exception `{}`", name),
+            DeclaredKind::Trait => format!("trait `{}`", name),
+            DeclaredKind::Enum => format!("enum `{}`", name),
+            DeclaredKind::Alias => format!("type alias `{}`", name),
+        }
     }
     pub fn method(key: &str) -> String {
         format!("class method `{}`", key)
@@ -187,14 +196,5 @@ pub mod pre_pass_label {
     }
     pub fn destructor(key: &str) -> String {
         format!("destructor `{}`", key)
-    }
-    pub fn trait_decl(name: &str) -> String {
-        format!("trait `{}`", name)
-    }
-    pub fn enum_decl(name: &str) -> String {
-        format!("enum `{}`", name)
-    }
-    pub fn type_alias(name: &str) -> String {
-        format!("type alias `{}`", name)
     }
 }

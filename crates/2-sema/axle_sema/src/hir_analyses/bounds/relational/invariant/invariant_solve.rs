@@ -3,24 +3,33 @@
 //! exits, and translating between the analysis's edge form and the kernel's
 //! difference-bound constraints.
 //!
-//! Split from [`invariant`](crate::hir_analyses::bounds::relational::invariant) so the orchestration there — which classes are
+//! Split from [`invariant`](super::invariant) so the orchestration there — which classes are
 //! derived, which inherit, which gates withdraw an edge — reads as policy, and
 //! the mechanism it stands on reads separately.
 
 use std::collections::HashMap;
 
+use axle_common::limits;
 use axle_hir::HirFunction;
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::interval;
 use axle_sema_kernel::relational::{query_diff, Dbc, DiffKey, MaxBound};
 
-use crate::hir_analyses::relational::cfg::Cfg;
-use crate::hir_analyses::relational::flow::{meet_states, node_kills, run_dataflow};
-use crate::hir_analyses::relational::grow::{node_grow_keys, GrowHelper, MethodTable};
-use crate::hir_analyses::relational::invariant::InvEdge;
-use crate::hir_analyses::relational::terms::KeyMap;
-use crate::hir_analyses::relational::{St, MAX_HOPS};
+use super::InvEdge;
+use crate::hir_analyses::relational::container::grow::{node_grow_keys, GrowHelper};
+use crate::hir_analyses::relational::dataflow::flow::{
+    meet_states, node_kills, run_dataflow, NodeFacts, SolveEdges,
+};
+use crate::hir_analyses::relational::domain::terms::KeyMap;
+use crate::hir_analyses::relational::graph::cfg::Cfg;
+use crate::hir_analyses::relational::methods::MethodTable;
+
+/// The widest strict slack (`hi − lo ≤ c`, `c < 0`) a constructor may prove and
+/// still earn a widened `hi ≤ lo` twin (see [`field_edges`]): a gap at or past
+/// this magnitude is a saturated bound, not a relation a later grow step
+/// consumes, so no twin is materialised for it.
+const WIDENABLE_STRICT_SLACK_MAX: i128 = 1 << 40;
 
 /// Why a body did not re-establish a candidate — the answer, not the fact that
 /// there was none.
@@ -44,7 +53,7 @@ pub(crate) enum ExitVerdict {
 }
 
 /// What every reachable exit of the solved body says about `edge`.
-pub(crate) fn edge_at_exits(scan: &Cfg, out: &[St], edge: InvEdge) -> ExitVerdict {
+pub(crate) fn edge_at_exits(scan: &Cfg, out: &[NodeFacts], edge: InvEdge) -> ExitVerdict {
     let (hi, lo, c) = edge;
     let (Some(hk), Some(lk)) = (scan.keys.get(hi), scan.keys.get(lo)) else {
         return ExitVerdict::TermNotNamed;
@@ -52,7 +61,7 @@ pub(crate) fn edge_at_exits(scan: &Cfg, out: &[St], edge: InvEdge) -> ExitVerdic
     let mut worst: Option<i128> = None;
     for &e in scan.exits() {
         if let Lifted::Facts(d) = &out[e] {
-            let proven = query_diff(d, hk, lk, MAX_HOPS);
+            let proven = query_diff(d, hk, lk, limits::REL_MAX_HOPS);
             if proven > c && worst.is_none_or(|w| proven > w) {
                 worst = Some(proven);
             }
@@ -74,9 +83,9 @@ pub(crate) fn solve_body(
     reinject_edges: &[InvEdge],
     helpers: &HashMap<axle_hir::FunctionId, GrowHelper>,
     table: &MethodTable,
-) -> Option<(Cfg<'static>, Vec<St>)> {
+) -> Option<(Cfg<'static>, Vec<NodeFacts>)> {
     let mut body = f.body.clone();
-    let mut scan = Cfg::new_build(None);
+    let mut scan = Cfg::new_build(None, f.receiver_param());
     scan.walk(&mut body);
     if scan.bailed() {
         return None;
@@ -87,13 +96,17 @@ pub(crate) fn solve_body(
     let reinject = keyed(&mut scan.keys, reinject_edges);
     let grow_keys = node_grow_keys(&mut scan, helpers, table);
     let kills = node_kills(&scan);
-    let out = run_dataflow(&scan, &entry, &kills, &reinject, &[], &grow_keys, &[], &[])?;
+    let edges = SolveEdges {
+        reinject: &reinject,
+        ..SolveEdges::default()
+    };
+    let out = run_dataflow(&scan, &entry, &kills, &grow_keys, edges)?;
     Some((scan, out))
 }
 /// The state holding at every constructor / method exit — the meet of the exit
 /// nodes' out-states. `None` when there are no reachable exits.
-pub(crate) fn exit_state(scan: &Cfg, out: &[St]) -> Option<Dbc> {
-    let states: Vec<St> = scan.exits().iter().map(|&e| out[e].clone()).collect();
+pub(crate) fn exit_state(scan: &Cfg, out: &[NodeFacts]) -> Option<Dbc> {
+    let states: Vec<NodeFacts> = scan.exits().iter().map(|&e| out[e].clone()).collect();
     if states.is_empty() {
         return None;
     }
@@ -118,14 +131,16 @@ pub(crate) fn field_edges(keys: &KeyMap, d: &Dbc) -> Vec<InvEdge> {
             let (Some(hk), Some(lk)) = (keys.get(hi), keys.get(lo)) else {
                 continue;
             };
-            let c = query_diff(d, hk, lk, MAX_HOPS);
+            let c = query_diff(d, hk, lk, limits::REL_MAX_HOPS);
             if c != interval::POS_INF {
                 edges.push((hi, lo, c));
                 // Widening candidate `hi <= lo` (c = 0): the *tight* `hi <= lo + c`
-                // (c < 0) holds only at the constructor for a field that later grows
-                // (`len <= cap - 8`, then `len <= cap` across `add`); the loosest `<=`
-                // survives verification. Magnitude-guarded so a saturated bound adds nothing.
-                if (-(1i128 << 40)..0).contains(&c) {
+                // (c < 0) is a strict slack the constructor proves between two fields
+                // (`len` below `cap` by the initial capacity) that a later grow step
+                // consumes — `add` leaves only the loose `len <= cap`, which is the
+                // bound the class invariant holds across the grow. The loosest `<=`
+                // survives verification; magnitude-guarded so a saturated bound adds nothing.
+                if (-WIDENABLE_STRICT_SLACK_MAX..0).contains(&c) {
                     edges.push((hi, lo, 0));
                 }
             }

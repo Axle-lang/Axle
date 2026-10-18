@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// Control for `relational_entry_floor_covered`: the container is never filled,
+// so the call site proves only `size >= 0` and slot zero may not exist. The
+// read keeps its null path — which the run takes, summing three zeros.
+use std::collections::ArrayList;
+
+fn headSum(h : ArrayList<i64>, n : i32) : i64 {
+    let mut total : i64 = 0;
+    let mut i : i32 = 0;
+    while (i < n) {
+        total = total + (h.get(0) ?? 0);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let v : ArrayList<i64> = new ArrayList<i64>();
+    return headSum(v, 3) as i32;
+}

@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// A derived constructor reaching a base constructor of a *different* arity
+// than its own: `Der(i32)` → `super(a, 10)`, `Der(i32, i32)` → `super(a)`.
+// The two sets must not be matched positionally.
+class Base {
+    pub v : i32;
+    constructor(a : i32) { self.v = a; }
+    constructor(a : i32, b : i32) { self.v = a + b; }
+}
+class Der : Base {
+    pub tag : i32;
+    constructor(a : i32) { super(a, 10); self.tag = 1; }
+    constructor(a : i32, b : i32) { super(a); self.tag = 2; }
+}
+fn main() : i32 {
+    let x : Der = new Der(5);
+    let y : Der = new Der(5, 100);
+    if (x.v != 15 || x.tag != 1) { return 1; }
+    if (y.v != 5 || y.tag != 2) { return 2; }
+    return 0;
+}

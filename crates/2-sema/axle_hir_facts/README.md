@@ -83,15 +83,22 @@ kernel's fixpoint engines never learn what a node stands for (R-09).
 `from_hir::build` walks every body — a `Call` expression, the constructor an
 allocation runs, and the base constructor a `super(...)` statement runs — and
 returns the `CallSites` graph plus, per function, the sites it could **not**
-resolve.
+resolve and the **sites that let an exception out**. The graph answers "does
+this body reach `g`"; `tainting` answers "can what `g` raises get past this
+body where it calls it" — a resolved site whose callee's `!` set is not fully
+caught by the `catch` clauses around it, which is the relation a taint travels
+along and the reason a `try`-wrapping helper leaves its callers clean.
 
 The refusal is the design. `CallEdge` reports *why* a resolution missed —
-`UnresolvedBody`, `UnresolvedCtor`, `TraitSlot`, `Opaque` — instead of
-collapsing to `Option<FunctionId>`, because the conservative direction belongs
-to the fact being proven and not to the graph: `may_throw` wants an unknown
-callee to mean *may throw*, `nofree` *may free*, `termination` *may not return*,
-and the parameter store-away scan has no safe answer there at all. One default
-here would hand one pass's direction to all of them.
+`UnresolvedBody`, `UnresolvedCtor`, `TraitSlot`, `Opaque { fn_abi }` — instead
+of collapsing to `Option<FunctionId>`, because the conservative direction
+belongs to the fact being proven and not to the graph: `may_throw` wants an
+unknown callee to mean *may throw*, `nofree` *may free*, `termination` *may not
+return*, and the parameter store-away scan has no safe answer there at all. One
+default here would hand one pass's direction to all of them. What an edge
+*carries* is a fact, not a verdict: `Opaque` names the callee's ABI where its
+type gives one, and the consumer decides what a C function pointer means for
+it.
 
 `suspending/` is the one product of this graph that is a **fact** rather than an
 edge list: `derive` seeds the plain bodies whose own frame leaves it and closes

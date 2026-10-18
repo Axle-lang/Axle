@@ -14,7 +14,7 @@
 
 use axle_common::IntBits;
 
-use axle_codegen_kernel::annotate;
+use axle_codegen_kernel::annotate::{self, ProvenAlignment};
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_kernel::ir::{Context, Function, Int, Pointer};
 use axle_codegen_kernel::module::{self, Module};
@@ -58,13 +58,14 @@ fn intr_memset_inline<'ctx>(
 /// Emit `call void @llvm.memset.inline(ptr align A %dst, i8 %val, i64 N,
 /// i1 false)` at the builder's current position. The caller has already
 /// verified `len <= MEMCPY_INLINE_MAX_BYTES`; `val` is the byte pattern
-/// (an `i8`).
+/// (an `i8`), and `alignment` is the proof the array-element layout helper
+/// minted for the destination, carried rather than re-minted.
 pub(in crate::hir_codegen) fn emit_memset_inline<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     dst: Pointer<'ctx>,
     val: Int<'ctx>,
     len: u64,
-    align: u32,
+    alignment: ProvenAlignment,
 ) -> Result<(), CodegenError> {
     let memset_fn = intr_memset_inline(cg.context, &cg.mcg.module)?;
     let len_v = cg
@@ -83,8 +84,8 @@ pub(in crate::hir_codegen) fn emit_memset_inline<'ctx, 'hir>(
     // Stamp `align(N)` on the destination pointer so LLVM's lowering can
     // widen the inlined stores to a vector store. Rejected for
     // `align <= 1`, where the default ABI alignment already applies.
-    if align > 1 {
-        annotate::apply_call_param_align(cg.types(), site, align as u64, 0)?;
+    if alignment.bytes() > 1 {
+        annotate::apply_call_param_align(cg.types(), site, alignment, 0);
     }
     // An inlined `memset` writes memory like any other, so it invalidates what
     // was cached through it — the same duty `memset_buffer` carries for the
@@ -103,6 +104,12 @@ mod tests {
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
     use axle_codegen_kernel::widths::SignFill;
+
+    /// The element proof the emitter carries in production, minted here from a
+    /// literal for the fixture below.
+    fn claim(bytes: u32) -> ProvenAlignment {
+        ProvenAlignment::claim(bytes).expect("a power of two is a claimable alignment")
+    }
 
     /// Build a bare `ProgramCodegen` positioned in a fresh `void()`
     /// entry block, with one alloca'd pointer usable as the memset dst.
@@ -140,7 +147,7 @@ mod tests {
             .types()
             .int(IntBits::B8)
             .const_bits(0, SignFill::Zeroed);
-        emit_memset_inline(&mut cg, dst, byte, 8, 8).expect("emit must succeed");
+        emit_memset_inline(&mut cg, dst, byte, 8, claim(8)).expect("emit must succeed");
         cg.ir().ret(None).expect("terminate probe");
         let ir = cg.mcg.module.ir_text();
         assert!(

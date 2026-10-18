@@ -1,8 +1,9 @@
 //! General fault-guard extraction for conditional-fault elision.
 //!
-//! A function *faults* — returns `null` or `throw`s — only when a **relational
-//! guard** holds, when its body opens with a guard clause `if (P) { return null
-//! }` / `if (P) { throw … }`. This module extracts that guard `P` per function,
+//! A function *faults* — returns `null`, `throw`s, or gives up with a constant
+//! result — only when a **relational guard** holds, when its body opens with a
+//! guard clause `if (P) { return null }` / `if (P) { throw … }` /
+//! `if (P) { return false }`. This module extracts that guard `P` per function,
 //! as the exact condition a caller can later discharge (prove false) to elide
 //! the fault. **Nothing here is container-specific**: it is a property of *any*
 //! function's leading control flow — `ArrayList.get`'s `index ∉ [0, len)`, a
@@ -27,11 +28,22 @@ pub(crate) struct FaultSummary {
     /// `P` where the body opens `if (P) { throw … }`. Proving `¬P` at a call ⟹
     /// the call cannot throw that exception.
     pub(crate) throw_guard: Option<HirExpr>,
+    /// `P` where the body opens `if (P) { return <constant> }` (or a bare
+    /// `return`) — a fault the caller can only see through the returned value.
+    /// Proving `¬P` at a call whose result is discarded drops the guard with
+    /// nothing observable lost; a call whose result is read keeps it, which is the
+    /// consumer's statement-context gate, not this extraction's.
+    pub(crate) silent_guard: Option<HirExpr>,
 }
 
 impl FaultSummary {
     pub(crate) fn is_empty(&self) -> bool {
-        self.null_guard.is_none() && self.throw_guard.is_none()
+        !self.has_reported_guard() && self.silent_guard.is_none()
+    }
+
+    /// The function reports its fault — by `null` or by `throw`.
+    fn has_reported_guard(&self) -> bool {
+        self.null_guard.is_some() || self.throw_guard.is_some()
     }
 }
 
@@ -62,6 +74,9 @@ fn summarise(f: &HirFunction) -> FaultSummary {
     if throws_only(&iff.then_block) {
         s.throw_guard = Some(iff.condition.clone());
     }
+    if returns_only_constant(&iff.then_block) {
+        s.silent_guard = Some(iff.condition.clone());
+    }
     s
 }
 
@@ -74,12 +89,16 @@ fn summarise(f: &HirFunction) -> FaultSummary {
 /// `throw` or `return null`, and reading the guard off here is what keeps the
 /// two from disagreeing about which clause that is.
 pub(crate) fn leading_fault_guard(f: &HirFunction) -> Option<axle_hir::HirNodeId> {
-    // Both channels read the same leading `if`, so a non-empty summary
-    // identifies exactly one condition node.
+    // Every channel reads the same leading `if`, so a summary with a reported
+    // guard identifies exactly one condition node. A silent guard is left out:
+    // `if (x < 0) { return false; }` is as often an ordinary predicate as a fault,
+    // and weighing its arm cold would misdirect the layout.
     let HirStmtKind::If(iff) = &f.body.stmts.first()?.kind else {
         return None;
     };
-    (!summarise(f).is_empty()).then_some(iff.condition.id)
+    summarise(f)
+        .has_reported_guard()
+        .then_some(iff.condition.id)
 }
 
 /// `true` when `block` does nothing but `return null` — a single `return null`
@@ -98,6 +117,27 @@ fn returns_only_null(block: &HirBlock) -> bool {
 fn throws_only(block: &HirBlock) -> bool {
     block.result.is_none()
         && matches!(block.stmts.as_slice(), [stmt] if matches!(&stmt.kind, HirStmtKind::Throw(_)))
+}
+
+/// `true` when `block` does nothing but `return <literal>` or a bare `return`.
+/// A computed value is refused: it could read state the fault path must keep.
+fn returns_only_constant(block: &HirBlock) -> bool {
+    match (block.stmts.as_slice(), &block.result) {
+        ([stmt], None) => match &stmt.kind {
+            HirStmtKind::Return(None) => true,
+            HirStmtKind::Return(Some(e)) => is_literal(e),
+            _ => false,
+        },
+        ([], Some(e)) => is_literal(e),
+        _ => false,
+    }
+}
+
+fn is_literal(e: &HirExpr) -> bool {
+    matches!(
+        e.kind,
+        HirExprKind::BoolLiteral(_) | HirExprKind::IntLiteral(_)
+    )
 }
 
 fn is_null(e: &HirExpr) -> bool {

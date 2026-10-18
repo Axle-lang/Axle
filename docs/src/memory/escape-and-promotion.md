@@ -10,10 +10,10 @@ tags: ["memory", "escape-analysis", "stack", "optimization"]
 The compiler decides where it actually lives — and most of the
 time, that's not the heap.
 
-**What this page covers:** what "escape" means · the pass that answers it ·
-the four things that force an object out of the stack tier · how the routing
-strategies pick between arena and owned heap · what the analysis refuses to
-decide · how to watch the decision in the emitted HIR and IR.
+**What this page covers:** what "escape" means · the passes that answer it ·
+what forces an object out of the stack tier · how the array allocation
+strategies are chosen · what the analysis refuses to decide · how to watch
+the decision in the emitted HIR and IR.
 
 ## What "escape" means
 
@@ -48,7 +48,7 @@ following where each `new T(...)` flows.
    does the object escape its declaring function?
         │
         ├─ no, and never leaves its scope      → STACK  (alloca)
-        ├─ no, but leaves its scope in-frame   → ARENA  (bump + reset)
+        ├─ no, but leaves its scope in-frame   → ARENA  (bump, rewound in bulk)
         └─ yes (return / throw / field / spawn) → HEAP   (malloc / shared)
 ```
 
@@ -58,33 +58,31 @@ false "it escapes" only costs a `malloc` that was avoidable; a
 false "it's local" would free memory still in use — so the analysis
 always errs toward the safe, heap-resident answer.
 
-## Two-pass system
+## Two promotion passes
 
-A dedicated analysis examines every allocation site and asks two
-questions :
+Two passes run one after the other over every allocation site, and
+each one only looks at what the previous one left on the heap.
 
-1. **Does the value leave its declaring function ?** If no →
-   rewrite to a stack slot in the entry frame. The frame pop
-   reclaims the storage ; no `malloc` ever runs. This pass — the
-   stack promoter — runs first because it produces the smallest
-   IR shape for every other pass downstream.
-2. **Does it leave the request scope ?** If no but it leaves the
-   declaring fn → route to the per-function **arena**. A single
-   reset at function exit releases every object allocated in
-   that scope in `O(chunks)` time, regardless of how many
-   allocations happened in between. The arena pass walks the
-   alloc-dependency graph (constructor args, struct fields,
-   array elements, field writes through a local receiver) so an
-   alloc whose only escape paths terminate in scope-only
-   positions (local field writes, transient temporaries) is
-   still promoted — the dependency closure is what answers
-   "does this *transitively* outlive the frame".
+1. **The stack promoter** asks whether the value leaves its declaring
+   function. If not, the allocation becomes a stack slot in the entry
+   block. The frame pop reclaims the storage, and no `malloc` ever runs.
+   This pass runs first because it produces the smallest IR shape for
+   every pass after it.
+2. **The arena promoter** asks whether the value leaves the request
+   scope. If it stays inside the function, the allocation moves to the
+   per-function **arena**, and one rewind at function exit (or at the end
+   of a wrapped loop iteration) releases every object in that scope. The
+   arena pass walks the allocation dependency graph — constructor
+   arguments, struct fields, array elements, field writes through a
+   local receiver — so an allocation whose only escape paths end in
+   scope-only positions is still promoted. The dependency closure is
+   what answers "does this *transitively* outlive the frame".
 
-Allocations that fail both checks (returned, thrown, stored into
-a field of an escaping object, passed to a function that retains
-them, handed to a `spawn` target) stay on the heap — plain
-`malloc` for owned bindings, the shared allocator (with its
-16-byte refcount header) for `Shared<T>`.
+Allocations that fail both checks (returned, thrown, stored into a field
+of an escaping object, passed to a function that retains them, handed to
+a `spawn` target) stay on the heap — plain `malloc` for owned bindings,
+and the shared allocator (with its 16-byte refcount header) for
+`Shared<T>`.
 
 ## What counts as "escape"
 
@@ -95,12 +93,13 @@ them, handed to a `spawn` target) stay on the heap — plain
   receiver escapes.
 - Passed to a callee whose parameter signature doesn't promise
   non-retention (the callee captures into its own escape set).
+- Handed to a `spawn`, or captured by a closure that can outlive the frame.
 
 The two-pass system is conservative — when in doubt, it stays on
 the heap. False positives (would have been safe to stack-promote,
-but went heap) are common at refactor boundaries ; false
-negatives (escape that the analysis missed) would be unsound, so
-the rules err strictly.
+but went heap) are common at refactor boundaries; false negatives
+(escape that the analysis missed) would be unsound, so the rules err
+strictly.
 
 ## Watch it happen
 
@@ -134,11 +133,16 @@ this — the analysis reads the `return` and routes accordingly.
 
 ## Restrictions
 
-Classes with a **user-declared destructor** stay off the arena. The
-arena release is a bulk reset — running per-object destructors during
-reset would defeat the performance model, and a user destructor has
-observable side effects the reset would skip. Such classes are routed to
-heap or shared instead.
+Classes with a **user-declared destructor** are not refused the arena.
+The arena promoter registers the destructor at the allocation site, and
+the rewind runs the registrations newest first before it reclaims the
+memory (see [Destructors and the arena](./memory.md#destructors-and-the-arena)).
+Two cases keep an object on the heap:
+
+- the class is a **stdlib handle class** (its value is an integer handle
+  that the native half owns);
+- the class is non-trivial to tear down but the compiler cannot name the
+  destructor function that would run.
 
 A class that only **owns heap fields** (and so gets a *compiler-
 synthesised* destructor that just frees those fields) follows one rule:
@@ -157,45 +161,50 @@ escapes, its children stay on the heap with it, freed by the destructor.
 ```text
    let p = new Pair(...)   provably local          p returned / stored → escapes
    ┌────────────────────────────────────┐          ┌──────────────────────────┐
-   │ STACK frame                         │          │ HEAP                     │
-   │   Pair ──owns──► Wrap a             │          │   Pair ──owns──► Wrap a  │
-   │        └─owns──► Wrap b             │          │        └─owns──► Wrap b  │
+   │ STACK frame                        │          │ HEAP                     │
+   │   Pair ──owns──► Wrap a            │          │   Pair ──owns──► Wrap a  │
+   │        └─owns──► Wrap b            │          │        └─owns──► Wrap b  │
    └────────────────────────────────────┘          └──────────────────────────┘
      child tier FOLLOWS the container:                the whole graph is heap;
      all three on the stack, zero malloc,             the synthesised destructor
      synthesised destructor dropped                   frees each owned child
 ```
 
-Stdlib **handle classes** (integer handles like `ReentrantLock`,
-`BoundedChannel`) also bypass the arena: the handle is the address of
-the underlying state, which the stdlib's native half allocates and
-releases at the owner's scope exit.
-
-## The eight array-routing strategies
+## The array allocation strategies
 
 Once the analysis has picked the tier, every **array** allocation in the
-program is tagged with one of these strategies. An object allocation
-(`new T(...)`) is routed by the same analysis but carries its tier on the
-expression itself — `StackAlloc` / `ArenaAlloc` / `HeapAlloc` /
-`SharedAlloc` — not through this enum, which answers for `T[N](v)` and
-`malloc<T>(n)` sites. The decision is made once at compile time; the code
-emitter mechanically picks the matching call shape and never re-inspects
+program is tagged with one of eight strategies. The enum is
+`HirAllocStrategy`, and the names below are the variants.
+
+An object allocation (`new T(...)`) carries its tier on the expression
+itself — `StackAlloc`, `ArenaAlloc`, `HeapAlloc` or `SharedAlloc` — and
+not through this enum. The enum answers for `T[N](v)` and `malloc<T>(n)`
+sites. The decision is made once at compile time; the code emitter
+mechanically picks the matching call shape and never re-inspects
 allocation sizes, types, or escape state.
 
-| Strategy | When it's picked | What gets emitted |
+| Strategy | When it is chosen | What is emitted |
 |---|---|---|
-| **Stack** | A constant-count `T[N]` below the 32 KiB stack-allocation threshold | A single `alloca [N x T]` in the function's entry block plus an optional zero-init memset |
-| **`calloc`** | Constant-count, both `count` and `sizeof(T)` known at compile time, product below the huge-page threshold, and the buffer is read before being fully overwritten | `libc::calloc(count, size)` — zero-fill in one call |
-| **Huge `calloc`** | Same as `calloc` but the total allocation is ≥ 2 MiB | `__axle_runtime_huge_calloc(count, size)` — `mmap` + `MADV_HUGEPAGE` + zero-fill |
-| **`malloc`** | Dynamic-count `malloc<T>(n)`, or constant-count above the stack threshold but below huge-page, **or** any allocation where the compiler proved the buffer is fully overwritten before the first read (so the zero-fill is skipped) | `libc::malloc(N)` — uninitialised |
-| **Huge `malloc`** | Allocation ≥ 2 MiB with the zero-init proven unnecessary | `__axle_runtime_huge_alloc(size)` — `mmap` + `MADV_HUGEPAGE`, no zero-fill |
-| **Arena bump** | `new T(...)` that escapes the local but not the per-function arena scope, and the class has no user-declared destructor | Inline bump of the calling execution context's `@axle_arena_cursor`, dropping to `axle_arena_alloc_slow` only when the active chunk is full |
-| **Shared allocator** | `new shared T(...)` (or any `Shared<T>` binding) | `axle_shared_alloc(size)` — 16-byte refcount header + 16-aligned payload |
-| **Stdlib FFI handle** | `new ClassName(args)` on a stdlib handle class (`ReentrantLock`, `BoundedChannel`, `Semaphore`, …) | `__axle_stdlib_<module>_<Class>_new(args)` — e.g. `__axle_stdlib_io_File_new` — returns an `i64` handle — the address of the state the native half allocated; no `malloc` runs on the Axle side |
+| `StackAlloca` | A constant-count `T[N]` whose byte size is at most `STACK_ALLOC_BYTES_MAX` (32 KiB), and which does not escape its frame. | One `alloca [N x T]` in the entry block, plus an optional zero-fill. |
+| `LibcCalloc` | Constant `count` and `sizeof(T)`, product below `HUGE_PAGE_MIN_BYTES`, and the buffer is read before it is fully written. | `calloc(count, size)` — zero-filled in one call. |
+| `HugeCalloc` | Same operands as `LibcCalloc`, with a total of at least 2 MiB (`HUGE_PAGE_MIN_BYTES`). | `__axle_runtime_huge_calloc(count, size)`: mapping with the huge-page hint, zero-filled. |
+| `LibcMalloc` | A dynamic-count `malloc<T>(n)`; or a constant count above the stack threshold and below 2 MiB; or any buffer proven to be fully overwritten before its first read, so the zero-fill is skipped. | `malloc(N)`, uninitialised. |
+| `HugeAlloc` | A constant total of at least 2 MiB whose zero-fill is proven unnecessary. | `__axle_runtime_huge_alloc(size)`: mapping with the huge-page hint, no zero-fill. |
+| `ArenaBump` | A buffer whose value stays inside the function's arena scope. | An inline bump of the thread's `axle_arena_cursor`, calling the slow path only when the active chunk is full. |
+| `SharedAlloc` | `Shared<T>` storage (`new shared T(...)`, or `Shared::wrap(malloc<T>(n))`). | `axle_shared_alloc(size)`: a 16-byte refcount header followed by a 16-byte-aligned payload. |
+| `StdlibFfiHandle` | `new ClassName(args)` on a stdlib handle class such as `ReentrantLock`, `BoundedChannel` or `Semaphore`. | `__axle_stdlib_<module>_<Class>_new(args)`, which returns an `i64` handle. The address of the state the native half allocated; no `malloc` runs on the Axle side. |
 
-The most conservative strategy (`malloc`) is the default — it's
+The most conservative strategy (`LibcMalloc`) is the default — it's
 always correct, never always fastest. Every other strategy is an
 upgrade applied when the analysis can prove the upgrade is safe.
+
+> **Note**
+>
+> The 32 KiB stack threshold is one of two stack budgets. A stack-promoted
+> `T[N]` literal initialiser is also bounded by a separate, smaller
+> budget (512 bytes and at most 64 elements). Both are named in the
+> `axle_common::limits` table, so they cannot drift between sema and
+> codegen.
 
 ## Bookend behaviour you can rely on
 
@@ -203,28 +212,23 @@ upgrade applied when the analysis can prove the upgrade is safe.
   escape becomes a stack slot. Tight loops allocate at zero
   runtime cost — the slot is materialised once at the function
   entry block and overwritten in place on each iteration.
-- Every arena-eligible allocation is freed deterministically at
-  function return. Each arena-using frame snapshots the bump
-  position it inherited with `axle_arena_mark()` in its entry block
-  and rewinds to exactly that with `axle_arena_reset_to_mark(mark)`
-  on every return path (including unwind / throw exits) — it never
-  releases the whole pool, so a callee returning to a still-live
-  caller leaves the caller's arena objects intact (that nesting
-  contract is what lets one arena function call another). Peak arena
-  RSS for a loop body whose allocations don't escape the iteration
-  stays bounded by **one iteration's footprint** — the compiler
-  wraps the body with the same mark / rewind pair when it proves
-  non-escape, so the per-iteration allocations are reclaimed at the
-  loop back-edge rather than at function exit.
-- Heap allocations above ~2 MiB route through the runtime's
-  huge-page allocator (`mmap` + `MADV_HUGEPAGE`) instead of plain
-  `malloc`. The compile-time decision and the runtime allocator
-  share the same threshold constant, so they can't drift.
-- The `Shared<T>` 16-byte refcount header is allocated
-  contiguously with its payload (one allocation, not two), so a
-  shared object behaves like a plain pointer through the rest of
-  the pipeline — header offsets are baked into the access
-  patterns at compile time.
+- Every arena-eligible allocation is released when its scope ends.
+  Each arena-using frame records the arena position it inherited on
+  entry, and rewinds to exactly that position on every return path,
+  including unwind and throw exits. It never releases the whole pool. A
+  callee returning to a still-live caller leaves the caller's arena
+  objects intact, and that nesting contract is what lets one arena
+  function call another. A loop body whose allocations do not escape the
+  iteration is wrapped with the same record-and-rewind pair, so its
+  peak memory stays bounded by **one iteration's footprint**.
+- A constant-size array buffer of at least 2 MiB is routed through the
+  runtime's huge-page allocator (`mmap` plus the huge-page hint) on Linux.
+  Single objects are not. The compile-time decision and the runtime use
+  the same threshold constant, so they cannot drift.
+- The `Shared<T>` 16-byte refcount header is allocated contiguously with
+  its payload (one allocation, not two), so a shared object behaves like
+  a plain pointer through the rest of the pipeline. Header offsets are
+  baked into the access patterns at compile time.
 
 ---
 
@@ -232,9 +236,9 @@ upgrade applied when the analysis can prove the upgrade is safe.
 
 The analysis is a proof, not a guess: when it cannot prove an object does not
 escape, it sends the object to the next tier up. What it refuses to decide is
-enumerated under [Restrictions](#restrictions) — call an unknown function,
-store through a raw pointer, hand the object to a `spawn`, and the object
-leaves the cheap tier rather than being miscompiled.
+enumerated under [Restrictions](#restrictions): call an unknown function, store
+through a raw pointer, hand the object to a `spawn`, and the object leaves the
+cheap tier rather than being miscompiled.
 
 Two consequences are worth stating here, because they are permanent:
 
@@ -243,14 +247,22 @@ Two consequences are worth stating here, because they are permanent:
   depend on which tier a program got.
 - **You cannot request a tier.** There is no annotation that pins an object to
   the stack or the arena — only the workarounds the analysis recognises
-  (`Shared::wrap(malloc<T>(n))`, a constant-size `[T; N]`, and so on).
+  (`Shared::wrap(malloc<T>(n))` for a shared array, a constant-size `T[N]`
+  buffer, and so on).
+
+## Limits / Uncabled
+
+| Feature | State | Detail or workaround |
+|---|---|---|
+| Choosing a tier with an annotation | Not provided. | Write the plain `new T(...)`; the analysis picks. |
+| Stack promotion across a call to a function whose parameter may retain its argument | Refused: the argument counts as escaping. | Take the parameter borrowed (the default), which the callee cannot retain. An `own` parameter transfers the object and therefore escapes. |
 
 ## See also
 
 - [Memory model](./memory.md) — the user-facing tier
   rules and `defer`.
 - [Memory placement](../optimisations/memory-placement.md) — the
-  optimisation-lens summary (stack > arena > refcount > heap) in the
+  optimisation-lens summary (stack > arena > heap, plus the opt-in `Shared<T>` tier) in the
   full census of compiler optimisations.
 - [Loop and idiom rewrites](../internals/loop-and-idiom-rewrites.md) — the
   other rewrite passes that touch allocations.

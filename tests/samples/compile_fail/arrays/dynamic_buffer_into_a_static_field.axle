@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0001
+// A `T[]` value is a pointer to a buffer with a `[capacity | length]` header;
+// a `T[N]` field is inline storage. Nothing turns one into the other, and the
+// place cannot be re-shaped the way a binding is — codegen refused the store it
+// could not express, with an internal error the author could do nothing with.
+class C {
+    pub m : u8[128];
+
+    constructor() {
+        self.m = u8[128](0);
+    }
+
+    pub fn rebind(mut self) : void {
+        self.m = malloc<u8>(128);
+    }
+}
+
+fn main() : i32 {
+    let c = new C();
+    c.rebind();
+    return 0;
+}

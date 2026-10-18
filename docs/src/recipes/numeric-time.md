@@ -1,20 +1,19 @@
 ---
 title: "Numeric and time"
-description: "Math helpers, random numbers, dates and durations in Axle, backed by std/numeric and std/time — with practical, runnable snippets."
+description: "Math helpers, primitive methods, random numbers, dates and durations in Axle, backed by std/numeric and std/time, with runnable snippets and the overflow and conversion rules that apply."
 tags: ["numeric", "math", "random", "time"]
 ---
 
 # Numeric and time
 
-Math helpers, random numbers, dates and durations — backed by
-`std/numeric` and `std/time`.
+Math helpers, random numbers, dates and durations, backed by `std/numeric`
+and `std/time`.
 
 ## Math basics
 
-Numeric operations are **methods on the primitive types themselves** —
-`x.sqrt()`, `n.abs()`, `a.max(b)`. No import is needed for those. The
-handful of things that are not operations *on* a value — the constants,
-and the two-argument functions with no natural receiver — are free
+Most numeric operations are **methods on the value itself**: `x.sqrt()`,
+`n.abs()`, `a.max(b)`. They need no import. What is left over (the constants,
+and the two-argument functions with no natural receiver) is a set of free
 functions in `std/numeric/math`, reached by binding the module with
 `use std::numeric::math;`.
 
@@ -37,34 +36,39 @@ fn main() : i32 {
 }
 ```
 
-The full helper set, as methods on `f64`:
+### The method surface, by receiver type
 
-| Group | Methods on an `f64` |
+Each row lists the methods a receiver answers. Every `f64` method has an
+`f32` twin with the same name, returning `f32`.
+
+| Receiver | Methods |
 |---|---|
-| Absolute | `abs` |
-| Min / Max | `min`, `max` |
-| Powers / roots | `pow`, `sqrt`, `cbrt`, `exp` |
-| Logs | `ln`, `log2`, `log10` |
-| Trig | `sin`, `cos`, `tan`, `asin`, `acos`, `atan` |
-| Hyperbolic | `sinh`, `cosh`, `tanh` |
-| Rounding (→ `f64`) | `floor`, `ceil`, `trunc` |
-| Rounding (→ `i64`) | `round`, `truncToInt`, `floorToInt`, `ceilToInt` — or `as iN`, which truncates toward zero and saturates |
-| Sign / classify | `sign`, `isNaN`, `isInfinite`, `isFinite` |
+| `f64` | `abs` `min` `max` `pow` `sqrt` `cbrt` `exp` `ln` `log2` `log10` `sin` `cos` `tan` `asin` `acos` `atan` `sinh` `cosh` `tanh` `floor` `ceil` `trunc` `sign` `isNaN` `isFinite` `isInfinite` `toString` |
+| `f64` to `i64` | `round` `truncToInt` `floorToInt` `ceilToInt` |
+| `i32` | `abs` `absChecked` `min` `max` `toHex` `toBin` `toOct` `toString` |
+| `i64` | `abs` `absChecked` `min` `max` `toHex` `toBin` `toString` |
+| `u8` `u16` `u32` `u64` | `min` `max` `toHex` `toBin` `toString` (no `abs`: an unsigned value has no sign to strip) |
+| `bool` | `toString` |
+| `char` | `toI32` `toString` `isDigit` `isWhitespace` `toUpperCase` `toLowerCase` |
+| `string` | `toI32` `toI64` `toF64` `toBool` (parse; each throws `ParseException`) |
 
-On `i32` and `i64` : `abs`, `absChecked`, `min`, `max`, `toHex`, `toBin`.
-On `i32` only : `toOct`.
+`f64` rounding comes in two shapes. `floor`, `ceil` and `trunc` stay in the
+`f64` domain. `round`, `truncToInt`, `floorToInt` and `ceilToInt` produce an
+`i64`. The same is true of `f32`. The `as` cast to an integer truncates toward
+zero, like `truncToInt`.
 
-And in `std/numeric/math`, as free functions:
+### Free functions in `std/numeric/math`
 
 | Group | Free functions |
 |---|---|
 | Constants | `pi()`, `e()`, `tau()` |
-| Two-argument | `atan2(y, x)`, `hypot(x, y)`, `sinCos(x)` |
-| Type bounds | `i32Min()`, `i32Max()`, `i64Min()`, `i64Max()`, `f64Min()`, `f64Max()` |
-| Special values | `f64PositiveInfinity()`, `f64NegativeInfinity()`, `f64NotANumber()` |
+| Two-argument | `atan2(y, x)`, `hypot(x, y)` |
+| Pair result | `sinCos(x)` returns both sine and cosine as a tuple |
+| Integer bounds | `i32Min()`, `i32Max()`, `i64Min()`, `i64Max()`, `u32Max()`, `u64Max()` |
+| Float bounds and special values | `f64Min()`, `f64Max()`, `f64PositiveInfinity()`, `f64NegativeInfinity()`, `f64NotANumber()` |
 
-`i32Max()` is the largest **value an `i32` can hold**; `a.max(b)` is the
-larger of two numbers. They are unrelated despite the shared word.
+`i32Max()` is the largest **value an `i32` can hold**. `a.max(b)` is the larger
+of two numbers. The two share a word and nothing else.
 
 ### Calling style
 
@@ -84,23 +88,23 @@ Methods on primitives need no `use` line at all.
 
 ```axle
 fn main() : i32 ! ArithmeticException {
-    let a : i32 = (-5).abs();                    // 5 — wraps on the i32 minimum
-    let b : i32 = (-5).absChecked();             // 5 — throws on the i32 minimum
+    let a : i32 = (-5).abs();                    // 5; wraps on the i32 minimum
+    let b : i32 = (-5).absChecked();             // 5; throws on the i32 minimum
     println((a + b).toString());
     return 0;
 }
 ```
 
-`abs()` of the minimum `i32` returns it unchanged (the
-two's-complement edge case). `absChecked()` throws
-`ArithmeticException` instead — use it when you can't tolerate
-silent overflow. Both exist on `i64` as well.
+`abs()` of the minimum `i32` returns it unchanged, the two's-complement edge
+case. `absChecked()` throws `ArithmeticException` instead. Use it when silent
+overflow is not acceptable. Both exist on `i64` too.
 
-Mind the **width** when the receiver is a literal: `(1).max(big)` reads
-`1` as an `i32` and truncates an `i64` argument. Write
-`(1 as i64).max(big)`, or make the receiver an `i64` local.
+> **Attention: the receiver's width picks the overload**
+> A literal receiver is an `i32`, so `(1).max(big)` with `big : i64` does not
+> type-check: the argument would have to narrow. Write `(1 as i64).max(big)`,
+> or make the receiver an `i64` local.
 
-## NaN / Infinity handling
+## NaN and infinity
 
 ```axle
 fn main() : i32 {
@@ -114,12 +118,12 @@ fn main() : i32 {
 }
 ```
 
-A literal zero divisor (`0.0 / 0.0`, `1 / 0`) is rejected at
-compile time, so NaN / Infinity enter a program through
-operations like these rather than literal division.
+A literal zero divisor (`0.0 / 0.0`, `1 / 0`) is rejected at compile time, so
+NaN and infinity enter a program through operations like these rather than
+through a literal division.
 
-NaN-aware code should always classify before comparing — `x == x`
-is `false` for NaN, so the usual `==` operator can mislead.
+NaN-aware code should classify before comparing. `x == x` is `false` for NaN,
+so the usual `==` can mislead.
 
 ### `sign(x)` is float-typed
 
@@ -133,7 +137,7 @@ fn main() : i32 {
 }
 ```
 
-The float result lets you fold the sign into computations without
+The result stays a float, so you can fold the sign into a computation without
 a branch.
 
 ## Random numbers
@@ -149,19 +153,30 @@ fn main() : i32 {
     let f : f64 = Random::nextF64();              // [0.0, 1.0)
     let p : bool = Random::nextBool();
 
-    let dice : i32 = Random::nextRangeI32(1, 7);  // [1, 7) — i.e. 1..6
+    let dice : i32 = Random::nextRangeI32(1, 7);  // [1, 7): that is 1 to 6
     let big  : i64 = Random::nextRangeI64(0, 1000000);
 
     return dice;
 }
 ```
 
-All draws come from one **process-wide** xoshiro256\*\* stream —
-`Random` is a static facade over it, and the module's free functions
-(bind the module with `use std::numeric::random;` and call
-`random::nextI64()`) reach the same stream. For deterministic tests,
-`seed` it with a fixed value ; left unseeded, the stream seeds itself
-from the monotonic clock on first use.
+| `Random` member | Returns | Range |
+|---|---|---|
+| `seed(s)` | `void` | reseeds the shared stream |
+| `nextI32()` / `nextI64()` | integer | full range of the type |
+| `nextF64()` | `f64` | `[0.0, 1.0)` |
+| `nextBool()` | `bool` | fair coin |
+| `nextRangeI32(min, max)` / `nextRangeI64(min, max)` | integer | `[min, max)`; `max <= min` yields `min` |
+
+All draws come from one **process-wide** xoshiro256\*\* stream. `Random` is a
+static facade over it, and the module's functions reach the same stream, so
+`random::nextI64()` after `use std::numeric::random;` draws from the same
+sequence. For deterministic tests, call `seed` with a fixed value. Left
+unseeded, the stream seeds itself on first use from the operating system's random generator (falling back to the wall clock).
+
+> **Attention**
+> The stream is fast and reproducible, not cryptographic. Do not use it for
+> tokens or keys an attacker must not guess.
 
 ### Picking a random list element
 
@@ -175,24 +190,24 @@ fn pickRandom(items : ArrayList<string>) : string
         throw IndexOutOfBoundsException("pickRandom: empty list");
     }
     let i : i32 = Random::nextRangeI32(0, items.size());
-    return items.get(i) ?? "";          // in range — never null here
+    return items.get(i) ?? "";          // in range: never null here
 }
 ```
 
-## Time — wall clock
+## Time: wall clock and monotonic clock
 
 ```axle
 fn main() : i32 {
     let nowMs : i64 = now();                      // Unix epoch milliseconds
-    let nowNs : i64 = nanoTime();                 // monotonic nanoseconds — not wall-clock !
+    let nowNs : i64 = nanoTime();                 // monotonic nanoseconds, not wall-clock
     println(nowMs.toString() + " " + nowNs.toString());
     return 0;
 }
 ```
 
-`now()` and `nanoTime()` are in every file's prelude — no `use` line.
-Use `now()` for "what's the date" and `nanoTime()` for "how long did
-this take" — they're different counters with different guarantees.
+`now()` and `nanoTime()` are in the prelude, so no `use` line is needed. Use
+`now()` for "what date is it" and `nanoTime()` for "how long did this take".
+They are different counters with different guarantees.
 
 ### Measuring elapsed time
 
@@ -208,10 +223,13 @@ fn timeIt() : i64 {
 }
 ```
 
-`nanoTime` is **monotonic** — never goes backward, immune to NTP
-adjustments. Always use it for benchmarks.
+`nanoTime` is **monotonic**: it never goes backward and is immune to clock
+adjustments. Use it for benchmarks and timeouts.
 
-## Dates — `LocalDateTime`
+## Dates: `LocalDateTime`
+
+`LocalDateTime` is a calendar date and time. All of its calendar arithmetic
+is in **UTC**; the library has no time-zone database.
 
 ```axle
 use std::time::datetime::LocalDateTime;
@@ -222,6 +240,8 @@ fn main() : i32 {
     let m  : i32 = dt.getMonth();                 // 1..12
     let d  : i32 = dt.getDay();                   // 1..31
     let h  : i32 = dt.getHour();                  // 0..23
+    let mi : i32 = dt.getMinute();                // 0..59
+    let s  : i32 = dt.getSecond();                // 0..59
 
     return y;
 }
@@ -277,14 +297,14 @@ use std::time::datetime;
 use std::lang::ParseException;
 
 fn parseTimestamp(s : string) : i64 ! ParseException {
-    return datetime::parseIso8601(s);             // returns epoch millis
+    return datetime::parseIso8601(s);             // returns epoch milliseconds
 }
 ```
 
 ### Date arithmetic
 
-A `LocalDateTime` is immutable — the `plus*` methods return a **new**
-value, they don't mutate the receiver, so they chain:
+A `LocalDateTime` is immutable. The `plus*` methods return a **new** value and
+leave the receiver alone, so they chain:
 
 ```axle
 use std::time::datetime::LocalDateTime;
@@ -297,16 +317,17 @@ fn main() : i32 {
 }
 ```
 
-| Method | Effect (returns a new `LocalDateTime`) |
-|---|---|
-| `plusDays(n)` | add `n` days |
-| `plusHours(n)` / `plusMinutes(n)` / `plusSeconds(n)` | add a time offset |
-| `toMillis()` | epoch milliseconds for this instant |
+| `LocalDateTime` method | Returns | Effect |
+|---|---|---|
+| `plusDays(n)` | `LocalDateTime` | add `n` days (`n` is an `i32`) |
+| `plusHours(n)` / `plusMinutes(n)` / `plusSeconds(n)` | `LocalDateTime` | add a time offset |
+| `toMillis()` | `i64` | epoch milliseconds of this instant |
+| `formatIso()` | `string` | ISO-8601 text |
+| `getYear()` … `getSecond()` | `i32` | calendar and clock fields, UTC |
 
-To measure a span, subtract the two `toMillis()` values and convert the
-raw millisecond delta with `std/time` — the module binds as
-`use std::time;` (its free functions are top-level, not under a nested
-`time::time`):
+To measure a span, subtract two `toMillis()` values and convert the raw
+millisecond delta with `std/time`. Bind the module as `use std::time;`. Its
+functions are top-level, not nested under a `time::time` path:
 
 ```axle
 use std::time;
@@ -318,8 +339,10 @@ fn hoursBetween(a : LocalDateTime, b : LocalDateTime) : i64 {
 }
 ```
 
-`std/time` also builds durations from a unit, for adding to an epoch
-timestamp without a `LocalDateTime`:
+### Durations in `std/time`
+
+`std/time` also builds durations from a unit. A duration is a count of
+**milliseconds**, so it adds straight onto an epoch timestamp:
 
 ```axle
 use std::time;
@@ -334,27 +357,35 @@ fn main() : i32 {
 
 | Function | Effect |
 |---|---|
-| `durationFromSeconds/Minutes/Hours(n)` | a duration of `n` units, in **milliseconds** |
-| `durationToSeconds/Minutes/Hours(ms)` | a millisecond duration, in that unit |
-| `instantPlusMillis(t, ms)` / `instantMinusMillis(t, ms)` | shift an epoch-millis instant |
-| `instantUntil(start, end)` | millis from `start` to `end` |
+| `durationFromSeconds(n)` / `durationFromMinutes(n)` / `durationFromHours(n)` | a duration of `n` units, in **milliseconds** |
+| `durationToSeconds(ms)` / `durationToMinutes(ms)` / `durationToHours(ms)` | a millisecond duration, converted to that unit (truncated) |
+| `instantNow()` | the current epoch instant in milliseconds |
+| `instantPlusMillis(t, ms)` / `instantMinusMillis(t, ms)` | shift an epoch-millisecond instant |
+| `instantUntil(start, end)` | milliseconds from `start` to `end` |
+| `monotonicNanos()` | the monotonic clock in nanoseconds, as `nanoTime()` |
 
 ## Decomposing an epoch timestamp
 
 ```axle
 use std::time::datetime;
 
-let ms : i64 = 1715342400000;
-let y  : i32 = datetime::yearOf(ms);
-let m  : i32 = datetime::monthOf(ms);
-let d  : i32 = datetime::dayOf(ms);
-let dow: i32 = datetime::dayOfWeek(ms);           // 0 = Sunday … 6 = Saturday
+fn fields(ms : i64) : i32 {
+    let y  : i32 = datetime::yearOf(ms);
+    let m  : i32 = datetime::monthOf(ms);
+    let d  : i32 = datetime::dayOf(ms);
+    let h  : i32 = datetime::hourOf(ms);
+    let mi : i32 = datetime::minuteOf(ms);
+    let s  : i32 = datetime::secondOf(ms);
+    let ms3 : i32 = datetime::millisecondOf(ms);
+    let dow: i32 = datetime::dayOfWeek(ms);       // 0 = Sunday … 6 = Saturday
+    return y;
+}
 ```
 
-For one-off field extraction, the free fns are cheaper than
-constructing a `LocalDateTime`.
+For one-off field extraction, the free functions are cheaper than building a
+`LocalDateTime`. `monthOf` is 1-based and `dayOfWeek` is 0 for Sunday.
 
-## Durations / sleep
+## Sleeping
 
 ```axle
 fn doWork() : void {
@@ -366,16 +397,15 @@ fn rateLimited() : void {
 }
 ```
 
-`sleep(ms)` is millisecond-resolution. A task that calls it parks on a timer
-until the delay elapses, so the tasks sharing its carrier run meanwhile;
-outside any task — `main`, a `Thread::run` body — it pauses that thread. An
-`async fn` may not call it (**E0767**): the timer the *async* world
-interleaves is `await Async::sleep(ms)`, which parks the coroutine on the
-loop's own clock and lets the loop run everything else meanwhile — see
+`sleep(ms)` has millisecond resolution. A task that calls it parks on a timer
+until the delay elapses, so the other tasks of its carrier run meanwhile.
+Outside any task (in `main`, or in a `Thread::run` body) it pauses the calling
+thread. An `async fn` may not call it (**E0767**). An `async fn` waits on the
+timer its event loop interleaves instead: `await Async::sleep(ms)`. See
 [Tasks and async](../concurrency/tasks-and-async.md).
 
-For sub-millisecond delays use a `nanoTime` busy-wait (rare ; usually a
-sign the algorithm is wrong).
+For sub-millisecond delays, a `nanoTime` busy-wait is the only option. It is
+rare, and usually a sign the algorithm needs another shape.
 
 ### Timeout pattern
 
@@ -405,49 +435,52 @@ fn main() : i32 {
 ```axle
 fn main() : i32 {
     let a : i32 = 42;
-    let b : i64 = a as i64;                      // widening — always safe
-    let c : f64 = a;                             // i32 → f64 — exact, so no `as`
-    let d : i32 = 3.9 as i32;                    // 3 — truncates toward zero
+    let b : i64 = a;                             // i32 to i64: same signedness, widening
+    let c : f64 = a;                             // i32 to f64: exact, so implicit
+    let d : i32 = 3.9 as i32;                    // 3: truncates toward zero
     let e : i32 = (0.0 - 3.9) as i32;            // -3
     println(b.toString() + c.toString() + d.toString() + e.toString());
     return 0;
 }
 ```
 
+The rules for implicit conversions:
+
+| From | To | Rule |
+|---|---|---|
+| `i32` | `i64` | implicit (same signedness, widening) |
+| `i32` / `u32` | `f64` | implicit, because an `f64` holds every value of either exactly |
+| `i32` | `f32` | needs `as`: the conversion would drop bits |
+| `i64` | `f64` | needs `as`: an `f64` cannot hold every `i64` |
+| `u32` | `i64` | needs `as`: implicit widening never crosses signedness |
+| `f64` | `i32` | never implicit (`let n : i32 = 3.14;` is refused) |
+
 `as` converts between integer widths and between floats and integers. A
-float→int `as` **truncates toward zero and saturates** — `1e30 as i32` is
-`2147483647`, and `NaN as i32` is `0` — so it never wraps and never traps.
-The three other roundings are named: `truncToInt()` (toward zero, the same
-answer `as` gives), `round()`, `floorToInt()`, `ceilToInt()`:
+float-to-integer `as` **truncates toward zero and saturates**: `1e30 as i32`
+is `2147483647`, and `NaN as i32` is `0`. It never wraps and never traps. The
+named roundings are explicit methods:
 
 ```axle
 fn main() : i32 {
-    let t : i32 = 3.9 as i32;                    // 3 — toward zero
+    let t : i32 = 3.9 as i32;                    // 3: toward zero
     let r : i64 = (3.5).round();                 // 4
-    let q : i64 = (2.5).round();                 // 3 — halves round away from zero
+    let q : i64 = (2.5).round();                 // 3: halves round away from zero
     println(t.toString() + r.toString() + q.toString());
     return 0;
 }
 ```
 
-An integer widens into a float **without `as`** whenever the widening is
-exact: `i32 → f64` and `u32 → f64` qualify, because an `f64` holds 53 bits of
-significand and every value of either fits. `i32 → f32` and `i64 → f64` keep
-their `as` — each would drop bits. The same holds for an
-implicit **float→int**, which is refused outright: `let n : i32 = 3.14;`
-names no rounding, so it has none.
-
 ## Overflow semantics
 
 | Type | Behaviour |
 |---|---|
-| `i32`, `i64` arithmetic | **wraps** silently on overflow (two's-complement) ; a constant-foldable overflow is rejected at compile time |
-| `u32`, `u64` arithmetic | **wraps** the same way — `0 - 5` on a `u32` is `4294967291`, and adding `1` to the largest `u32` value (`4294967295`) gives `0` |
-| mixing a signed and an unsigned operand | rejected at compile time (E0037) — write the cast that says which reading you meant |
+| `i32`, `i64` arithmetic | **wraps** silently on overflow (two's complement); a constant overflow is rejected at compile time |
+| `u32`, `u64` arithmetic | **wraps** the same way: `0 - 5` on a `u32` is `4294967291`, and adding `1` to `4294967295` gives `0` |
+| mixing a signed and an unsigned operand | rejected at compile time (**E0037**); write the cast that says which reading you meant |
 | division by a **literal** zero | rejected at compile time |
-| division by a runtime zero | aborts with a runtime error — guard the divisor yourself |
+| division by a runtime zero | aborts the process with a runtime error; guard the divisor yourself |
 | `f64` arithmetic | follows IEEE-754 (`Infinity`, `NaN`) |
-| `truncToInt(x)` for `x` outside `i64` range | saturates to the nearest representable `i64` |
+| `truncToInt(x)` for `x` outside the `i64` range | saturates to the nearest representable `i64` |
 
 ```axle
 fn add(a : i32, b : i32) : i32 {
@@ -466,7 +499,7 @@ If you need checked arithmetic, write the check yourself:
 ```axle
 fn checkedAdd(a : i32, b : i32) : i32 ! ArithmeticException {
     let r : i32 = a + b;
-    // Overflow iff signs of a and b match but differ from sign of r.
+    // Overflow iff a and b have the same sign and r has the other one.
     if ((a > 0) == (b > 0) && (a > 0) != (r > 0)) {
         throw ArithmeticException("integer overflow");
     }
@@ -491,11 +524,11 @@ fn main() : i32 {
 }
 ```
 
-### Modulo handling negatives
+### Modulo with negative operands
 
 ```axle
-// Axle `%` is "remainder" — keeps the sign of the dividend.
-// True modulo (always non-negative for a positive divisor) :
+// Axle's % is the remainder: it keeps the sign of the dividend.
+// True modulo (always non-negative for a positive divisor):
 fn modPos(a : i32, n : i32) : i32 {
     let r : i32 = a % n;
     if (r < 0) { return r + n; }
@@ -528,10 +561,21 @@ fn nextPow2(n : i32) : i32 {
 }
 ```
 
+## Limits / Uncabled
+
+| Feature | State | Workaround |
+|---|---|---|
+| Time zones and local time | Not provided: `LocalDateTime` and the `datetime` functions are UTC | Convert offsets yourself by adding the offset in milliseconds before formatting |
+| Unsigned `abs` | Not provided: unsigned values have no magnitude to strip | The value is already non-negative; use `min` and `max` |
+| `absChecked` on `f64` | Not provided: floats have no minimum that overflows | Use `abs` on the float; NaN propagates |
+| Per-instance `Random` state | Not provided: one process-wide stream | Use `seed` for reproducibility; a separate generator needs its own implementation |
+| Cryptographic randomness | Not provided by `Random` | Use a platform CSPRNG through the C interop layer |
+| Integer exponentiation (`pow` on integers) | Not provided as a method: `pow` is on `f64` and `f32` | Use `(x as f64).pow(e as f64)` and convert back, or write a loop |
+
 ## See also
 
 - [`std/numeric` reference](../stdlib/reference/numeric_math.md)
 - [`std/numeric/random` reference](../stdlib/reference/numeric_random.md)
 - [`std/time/datetime` reference](../stdlib/reference/time_datetime.md)
-- [`std/sys` reference](../stdlib/reference/sys.md) — `now`, `sleep`, `nanoTime`
-- [Concept index](../language/concept-index.md) — every numeric / time concept cross-linked
+- [`std/sys` reference](../stdlib/reference/sys.md): `now`, `sleep`, `nanoTime`
+- [Concept index](../language/concept-index.md): every numeric and time concept cross-linked

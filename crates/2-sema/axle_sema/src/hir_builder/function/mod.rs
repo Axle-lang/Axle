@@ -213,6 +213,7 @@ pub(crate) fn convert_enum_method(
 pub(crate) fn convert_constructor(
     ctx: &mut LowerCtx,
     class_name: &str,
+    fn_name: &str,
     decl: &ConstructorDecl,
     span: Span,
 ) -> HirFunction {
@@ -223,7 +224,7 @@ pub(crate) fn convert_constructor(
     // from the pre-pass is preserved but nothing downstream can mistake the ctor
     // for one that belongs to a real class.
     let Some(class_type_id) = ctx.lookup_type_or_err(class_name, span) else {
-        return HirFunctionBuilder::new(ctx, naming::ctor_of(class_name), span)
+        return HirFunctionBuilder::new(ctx, fn_name.to_string(), span)
             .with_return_type(HirType::Unit)
             .build(&decl.body);
     };
@@ -233,7 +234,7 @@ pub(crate) fn convert_constructor(
     // `self` pinned, and the body below is free to overwrite what it set.
     let with_defaults = field_defaults::with_field_defaults(ctx, class_type_id, &decl.body);
     let body = with_defaults.as_ref().unwrap_or(&decl.body);
-    HirFunctionBuilder::new(ctx, naming::ctor_of(class_name), span)
+    HirFunctionBuilder::new(ctx, fn_name.to_string(), span)
         // A constructor initialises the fresh object — an implicitly mutable
         // receiver (it writes every field), never subject to the `self`
         // read-only rule.
@@ -533,7 +534,7 @@ mod tests {
             throws: vec![],
             body: Block::empty(sp()),
         };
-        let hf = convert_constructor(&mut ctx, "Missing", &ctor, sp());
+        let hf = convert_constructor(&mut ctx, "Missing", "Missing::__ctor", &ctor, sp());
         assert!(matches!(hf.kind, HirFunctionKind::Free));
         let errs = ctx.take_errors();
         assert!(

@@ -1,5 +1,11 @@
 # Addressing — field and index GEP emission
 
+**What.** How a field access, an index access and an address-of expression become a `getelementptr`, and the bounds guard that wraps an index.
+
+**Why.** An address that claims more than the object holds is undefined behaviour, and LLVM may act on that claim. Each GEP must carry exactly the proof that justifies its `inbounds`, or none.
+
+**How.** Sema stamps each access with its bounds policy, length source and signedness. Codegen reads those stamps and emits the matching GEP and guard.
+
 `hir_codegen/mem/{field,index}/` — safe access to objects and arrays.
 
 ## Field GEP — `mem/field.rs`
@@ -11,14 +17,17 @@ For `obj.field`:
 ```
 
 `field_idx` comes from the offset in `HirTypeDef::Class.fields`. `align`
-computed via LLVM datalayout.
+computed via LLVM datalayout. The GEP itself is built by
+`mem/index/field_gep.rs::cached_struct_field_gep`, which reuses the
+per-block GEP for a repeated access (a read and a write of the same field
+share one `getelementptr`).
 
 ### Safe field access — `obj?.field`
 
 Uses an **entry-block alloca slot** (pre-set to the answer for null), not a
 phi — the guarded branch writes the slot and the join reloads it as the
 `Nullable` result. The blocks and the branch are
-[`NullGuard`](../../../../../crates/3-codegen/axle_codegen_kernel/src/diamond.rs),
+[`NullGuard`](../../../../../crates/3-codegen/axle_codegen_kernel/src/cond_branch/guard.rs),
 so the null path is the branch itself: it reaches the join with the slot
 untouched, and no block is emitted to hold it.
 
@@ -196,11 +205,12 @@ is a separate question from how long the buffer is.
 
 **The `Header` load's `!invariant.load` is conditional.** The metadata claims the
 word at `ptr - 8` never changes, and `realloc_idiom` withdrew that: a stamped
-`HirReallocSource` makes codegen grow the block through `realloc`
-(`mem/malloc_array.rs`), which extends it **in place** whenever the allocator
-can and then rewrites the same header word. With the metadata attached, LLVM
-could answer a post-grow bounds guard from a pre-grow load — at an address
-`realloc` is entitled to have moved. So `mem/index/length.rs` attaches it only
+`HirReallocSource` makes codegen grow the block through
+`__axle_runtime_buffer_realloc` (`mem/malloc_array.rs`), which extends it **in
+place** whenever the allocator can and then rewrites the same header word — and
+moves it when it cannot, or when the buffer is one of the huge tier's mappings.
+With the metadata attached, LLVM could answer a post-grow bounds guard from a
+pre-grow load — at an address the grow is entitled to have moved. So `mem/index/length.rs` attaches it only
 while `read::program::array_header_is_write_once` holds, which reads
 `HirProgram::has_buffer_realloc` — the flag `realloc_idiom` raises when a stamp
 lands, not when the pass runs.
@@ -211,10 +221,10 @@ produced it. Which way that runs: one grow anywhere costs every length load its
 metadata, and never the reverse — the cost of the false negative is one reload
 per guard, the cost of a false positive is a read through a freed block.
 
-**A folded copy that was guarded keeps its guard.** When the copy a `realloc`
+**A folded copy that was guarded keeps its guard.** When the copy the grow
 replaces carried checked accesses, sema stamps `CopyBounds::Checked` on the
 `HirReallocSource`, and `mem/realloc_guard.rs` emits one comparison in front of
-the `realloc`: the count the loop ran to against the smaller of the old length
+the grow: the count the loop ran to against the smaller of the old length
 (0 for a null buffer, read through an always-loadable slot rather than the word
 before null) and the new count, aborting at that index as the loop would have.
 Codegen reads the stamp and the count sema proved stable; it decides neither.
@@ -222,7 +232,7 @@ Codegen reads the stamp and the count sema proved stable; it decides neither.
 ### Dynamic-array bounds
 
 For dynamic arrays (`T[]`), a header carries size + len. The static element count
-for `T[N]` / `T[N](v)` / `malloc<T>(N)` locals is read from
+for `T[N]`, a `T[N]` filled with a value `v`, and `malloc<T>(N)` locals is read from
 `HirLocal::static_buf_count` (sema stamps it at lowering) so codegen can emit
 the typed `[N x T] [0, i]` GEP rather than the flat `T [i]` shape — keeps SCEV /
 IndVarSimplify on the i64 induction path. The layout helpers live under
@@ -265,11 +275,13 @@ and codegen transcribes the kind:
 
 | `CastKind` | Inserted at | Emitted |
 |---|---|---|
-| `SharedPayload` | a method receiver on a handle (`calls::shared_receiver`) | nothing — the handle already is the object's address |
-| `SharedArrayPayload` | `s[i]`, `s[i] = v`, `s.length` on a `Shared<T[]>` (`mem::shared_array`) | the handle advanced past the `[capacity \| length]` header: a `Shared<T[]>` handle addresses the header, so the refcount header stays where every refcount primitive reads it |
+| `SharedPayload` | a method receiver on a handle (sema's method-call lowering) | nothing — the handle already is the object's address |
+| `SharedArrayPayload` | `s[i]`, `s[i] = v`, `s.length` on a `Shared<T[]>` (`crates/2-sema/axle_sema/src/hir_builder/expr/mem/shared_array.rs`) | the handle advanced past the `[capacity \| length]` header: a `Shared<T[]>` handle addresses the header, so the refcount header stays where every refcount primitive reads it |
 
-The array handle is laid out by `mem/malloc_array.rs`: in the shared tier the
-allocation hands back the header's own address, not the elements'.
+Codegen answers both kinds in `expr/casts.rs` (`shared_array_payload` for the
+array form). The array handle is laid out by `mem/malloc_array.rs`: in the
+shared tier the allocation hands back the header's own address, not the
+elements'.
 
 ## Address-of a place — `assignment::addr_of`
 
@@ -305,7 +317,7 @@ lands in dead memory and the array keeps its old contents. `putStr` in
 shows up as silently empty buffers rather than a crash.
 
 The guards are `compile_pass/unsafe/addr_of_index_is_the_element.axle` and
-`addr_of_field_is_the_field.axle`, which cover both receiver kinds and both
+`compile_pass/unsafe/addr_of_field_is_the_field.axle`, which cover both receiver kinds and both
 remaining place forms.
 
 ### Global address-of
@@ -325,3 +337,9 @@ can mean, exactly as for `&42`.
 - [`../../../sema/analyses/lowering-stamps.md`](../../../sema/analyses/lowering-stamps.md) — what sema stamps for codegen to read
 - [`../../../sema/analyses/lowering-stamps/bounds-and-length.md`](../../../sema/analyses/lowering-stamps/bounds-and-length.md) — `HirLenSource`, the classification the length-source section above reads
 - [`../../../sema/analyses/lowering-stamps/signedness.md`](../../../sema/analyses/lowering-stamps/signedness.md) — `HirIndexExpr.idx_signedness`, read by `mem::index`
+
+## Limits / Uncabled
+
+Nothing this page describes is unwired: each stamped field it names is read by
+the lowerer named beside it. The `ptr<T>` index carries no length, so its GEP
+is the unchecked `Unbounded` form by design rather than a gap.

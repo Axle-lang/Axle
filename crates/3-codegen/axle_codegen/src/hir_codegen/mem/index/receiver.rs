@@ -103,10 +103,16 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
 /// correct for the genuine pointer receivers (`self`, a heap-returning call, a
 /// global) that reach here; sema rejects by-value temporaries upstream
 /// (`cannot_mutate_temporary_field`), so no observable write is lost.
+///
+/// `tmp_label` names the spill this may take; `index_gep_label` names the
+/// `getelementptr` it emits when the receiver is itself an index
+/// (`arr[i].x`), so a **read** that routes here for the addressing can name its
+/// address for a read rather than inheriting the write's `lv.idx` (CONV-006).
 pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     tmp_label: &str,
+    index_gep_label: &str,
 ) -> Result<Pointer<'ctx>, CodegenError> {
     // A `Local` / `Param` keeps its own resolution even when its type is
     // pointer-like: `receiver_base_ptr` loads the pointer *and* caches the load
@@ -131,7 +137,7 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
         // sits, inside its parent, so the write mutates the parent.
         HirExprKind::Field(f) => {
             let st = cg.resolve_struct_type(f.origin)?;
-            let base = place_base_ptr(cg, &f.receiver, tmp_label)?;
+            let base = place_base_ptr(cg, &f.receiver, tmp_label, index_gep_label)?;
             let idx = cg.phys_field_index(f.origin, f.index);
             Ok(cached_struct_field_gep(cg, st, base, idx, &labels::ll_field_gep(idx))?.ptr())
         }
@@ -146,7 +152,7 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
                 check: i.check,
                 len_source: i.len_source,
             },
-            GepPlan::place(tmp_label, labels::LL_LV_IDX),
+            GepPlan::place(tmp_label, index_gep_label),
         ),
         HirExprKind::Deref(inner) => Ok(cg.lower_ptr(inner)?),
         _ => {

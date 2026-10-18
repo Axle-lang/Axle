@@ -1,7 +1,11 @@
 # `slot_preserving` — what may run while a container slot is live
 
 `hir_passes/idioms/upsert_idiom/slot_preserving.rs`. One question, asked of a function body: can
-running it change **which storage a previously-obtained slot index designates**?
+running it change **which storage an index taken earlier designates**?
+
+A **slot** here is the index a hash container hands back for a key: an integer
+that names the entry's storage until the next structural change. Holding that
+index across further calls is only safe while nothing reshapes the container.
 
 The only consumer is
 [`hir_passes::upsert_idiom`](../transforms/overview.md), which spends one probe
@@ -22,6 +26,12 @@ if (__slot >= 0) {                       │
 A rehash reallocates the table and re-places every entry, so an index taken
 before one addresses a different entry after it — or none. That is not a load of
 the wrong value; it is a **write through a stale index into a freed buffer**.
+
+```text
+ probe            slot 3 ──► entry (k = a)     index 3 handed out
+ window           rehash: table reallocated, entries re-placed
+ slot_write(3)    slot 3 ──► freed buffer      the write lands nowhere valid
+```
 
 ## What the `@upsert` roles do and do not assert
 
@@ -67,8 +77,9 @@ nothing, frees nothing, and calls nothing that fails the same test.
 | a builtin or a vector op | preserving | a compiler intrinsic reaches no user field |
 
 Both classifications are exhaustive matches over `HirStmtKind` /
-`HirExprKind`, so a variant added later must be classified and the build says
-so. Everything not named preserving disturbs.
+`HirExprKind` (`stmt_is_preserving`, `expr_is_preserving`), so a variant added
+later must be classified and the build says so. Everything not named preserving
+disturbs.
 
 ## Shape
 
@@ -79,9 +90,12 @@ edges; the taint is propagated up the inverse (caller) call graph by
 slot-preserving.
 
 It is **computed by its consumer at the moment of use**, not stamped on the
-program. The answer is read once, by the pass that asked, so it cannot go stale
-between the stamp and the read — and the pass runs in the driver, before the
-analyses table, where no stamped fact of this kind would be available anyway.
+program. The pass that asks runs the analysis and reads the answer itself, so
+the answer cannot go stale between a stamp and its read.
+
+> **Unverified:** the position of this analysis in the pass schedule relative to
+> the `upsert_idiom` row of `hir_passes/transforms_schedule/mod.rs` was not
+> confirmed.
 
 ## Safe direction
 
@@ -113,6 +127,14 @@ that settles it.
   changes what a *future* probe finds; it does not move the storage an index
   already taken addresses, which is the only property claimed here.
 
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Declared `slot_read` / `slot_write` that is not proven | fusion refused, one probe instead of none | `upsert_idiom/slot_preserving.rs` classification |
+| Scalar bookkeeping field write in `slot_write` | refused: no geometry/bookkeeping split | `stmt_is_preserving` / `expr_is_preserving` field-store arm |
+| Schedule position relative to `upsert_idiom` | unverified | `hir_passes/transforms_schedule/mod.rs` |
+
 ## Guards
 
 | Guard | Holds |
@@ -120,7 +142,7 @@ that settles it.
 | `slot_preserving.rs` unit tests | the classification: element vs field store, transitivity, cycles, a native callee, allocation |
 | `tests/samples/compile_pass/collections/upsert_fusion_answers_the_same.axle` | end to end — `Audited` declares all five roles and writes a field in its `slot_write`; its `writeCount()` must be zero, which it is only if the fusion declined |
 | `axle_cli` `upsert_idiom_ir::test_upsert_refuses_a_container_whose_slot_write_is_unproven` | the refusal by name, with a non-vacuity assertion that the container is still driven |
-| `axle_cli` `upsert_idiom_ir::test_upsert_fuses_exactly_the_eligible_pairs` | the other direction — the stdlib `HashMap` and the proven user container still fuse, exactly three sites |
+| `axle_cli` `upsert_idiom_ir::test_upsert_fuses_exactly_the_eligible_pairs` | the other direction — the stdlib `HashMap` and the proven user container still fuse, and the set of fused pairs is exactly the eligible one |
 | `tests/samples/compile_pass/collections/upsert_shape_refusals.axle` | `Swapped` takes its slot second and `Narrow` takes one argument fewer; without the shape check the first answers 1 and the second fails LLVM verification |
 | `axle_cli` `upsert_idiom_ir::test_upsert_refuses_a_container_it_cannot_call` | both refusals by name, each with its non-vacuity assertion |
 

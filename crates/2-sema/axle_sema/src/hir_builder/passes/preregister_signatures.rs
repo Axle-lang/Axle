@@ -7,7 +7,9 @@
 //! body. Without this, every recursive call would surface as
 //! `E0006 Wrong number of arguments`.
 
-use axle_ast::declaration::{ClassDecl, ClassMember, ExceptionDecl, FunctionDecl, Parameter};
+use axle_ast::declaration::{
+    ClassDecl, ClassMember, ExceptionDecl, FunctionDecl, Parameter, StructDecl,
+};
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunctionKind, HirParameter, HirType, ParamId};
@@ -141,21 +143,29 @@ fn record_member(
     self_class: Option<axle_hir::TypeId>,
     span: Span,
     m: &ClassMember,
+    ctor_index: &mut usize,
 ) {
     match m {
         ClassMember::Method(meth) => record_method(ctx, class_name, self_class, span, meth),
-        ClassMember::Constructor(ctor) => SignatureVisitor::record_with_self(
-            ctx,
-            SignatureDesc {
-                fn_name: &naming::ctor_of(class_name),
-                return_ty: HirType::Unit,
-                ast_params: &ctor.params,
-                span,
-                self_class,
-                kind: member_kind(self_class, MemberShape::Constructor),
-                is_async: false,
-            },
-        ),
+        ClassMember::Constructor(ctor) => {
+            // Each constructor records under its own declaration-indexed key —
+            // the same key pass 1 reserved it under — so a forward `new` (or a
+            // second constructor) sees this one's arity, not the first's.
+            let key = naming::ctor_of_indexed(class_name, *ctor_index);
+            *ctor_index += 1;
+            SignatureVisitor::record_with_self(
+                ctx,
+                SignatureDesc {
+                    fn_name: &key,
+                    return_ty: HirType::Unit,
+                    ast_params: &ctor.params,
+                    span,
+                    self_class,
+                    kind: member_kind(self_class, MemberShape::Constructor),
+                    is_async: false,
+                },
+            );
+        }
         ClassMember::Destructor(_) => SignatureVisitor::record_with_self(
             ctx,
             SignatureDesc {
@@ -272,9 +282,12 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         span: Span,
     ) {
         // Class methods / ctors / dtors all take an implicit `self`; look the class id up
-        // once so every member records the same shape. `lookup_type` returns `None` only for
-        // a class forward-referenced before its declaration, which `preregister_ids` rules out.
-        let self_class = ctx.naming.ids.lookup_type(&c.name);
+        // once so every member records the same shape. The lookup is `None` for a declaration
+        // pass 1 refused: the name resolves to the library's class, which this pass must not
+        // fill with the refused declaration's signatures.
+        let Some(self_class) = ctx.naming.ids.declared_type(&c.name) else {
+            return;
+        };
         // Bind the class's type parameters so a method signature's `T` — bare or nested in
         // a function type — resolves to `TypeParam`, exactly as `convert_method`'s body scope
         // does. Without it the provisional signature a *forward* call checks against would
@@ -282,8 +295,32 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         let type_param_names: Vec<String> =
             c.generic_params.iter().map(|p| p.name.clone()).collect();
         ctx.with_type_param_scope(&type_param_names, |ctx| {
+            let mut ctor_index = 0usize;
             for m in &c.members {
-                record_member(ctx, &c.name, self_class, span, m);
+                record_member(ctx, &c.name, Some(self_class), span, m, &mut ctor_index);
+            }
+        });
+    }
+
+    /// A struct's methods take the record exactly as a class's do. Without
+    /// this hook they keep pass 1's placeholder — an empty parameter list — so
+    /// a sibling method lowered earlier sees arity `0` and reports E0006, and
+    /// the body only compiles once its callee happens to be declared above it.
+    fn on_struct(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        s: &StructDecl,
+        span: Span,
+    ) {
+        let Some(self_class) = ctx.naming.ids.declared_type(&s.name) else {
+            return;
+        };
+        let type_param_names: Vec<String> =
+            s.generic_params.iter().map(|p| p.name.clone()).collect();
+        ctx.with_type_param_scope(&type_param_names, |ctx| {
+            for m in &s.methods {
+                record_method(ctx, &s.name, Some(self_class), span, m);
             }
         });
     }
@@ -298,9 +335,12 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         // No type-parameter scope: an exception declares none, and a clause it may not
         // write is refused when its body lowers. Its members take the same implicit `self` a
         // class's do, and its constructor signature is what a subclass's `super(...)` checks against.
-        let self_class = ctx.naming.ids.lookup_type(&e.name);
+        let Some(self_class) = ctx.naming.ids.declared_type(&e.name) else {
+            return;
+        };
+        let mut ctor_index = 0usize;
         for m in &e.members {
-            record_member(ctx, &e.name, self_class, span, m);
+            record_member(ctx, &e.name, Some(self_class), span, m, &mut ctor_index);
         }
     }
 }

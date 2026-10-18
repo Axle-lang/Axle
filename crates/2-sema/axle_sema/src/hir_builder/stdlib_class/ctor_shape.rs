@@ -75,8 +75,8 @@ pub(super) fn ctor_self_abi(ctx: &LowerCtx, class_id: TypeId) -> SelfAbiKind {
 /// convention can never silently disagree across the ctor forms. A
 /// **handle class** (`i64`-backed) has no mangled `__ctor` — only a
 /// native `_new` symbol — so its ctor is keyed under
-/// `stdlib_naming::CTOR_METHOD_KEY` (`"new"`), the slot
-/// `ctor_check::ctor_user_param_types_on`'s fallback probes. Every
+/// `stdlib_naming::CTOR_METHOD_KEY` (`"new"`), the second key `ctor_check`
+/// probes when a class's own is absent. Every
 /// other class (exception roots, body-bearing regular heap classes,
 /// generic reconstructions) keys under `naming::CTOR_NAME` (`"__ctor"`),
 /// the slot `invoke_ctor` / `check_ctor_signature` consult. Deciding by

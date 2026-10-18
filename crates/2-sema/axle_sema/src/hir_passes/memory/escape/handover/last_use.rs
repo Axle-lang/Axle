@@ -59,7 +59,7 @@ pub(super) fn top_launch(stmt: &HirStmt) -> Option<&HirSpawn> {
         HirStmtKind::Return(Some(e)) => e,
         _ => return None,
     };
-    match &peel_casts(expr).kind {
+    match &expr.peel_casts().kind {
         HirExprKind::Spawn(spawn) => Some(spawn),
         _ => None,
     }
@@ -89,14 +89,6 @@ pub(super) fn top_launch_mut(stmt: &mut HirStmt) -> Option<&mut HirSpawn> {
             _ => return None,
         };
     }
-}
-
-/// `expr` with every cast around it taken off.
-pub(super) fn peel_casts(mut expr: &HirExpr) -> &HirExpr {
-    while let HirExprKind::Cast(c) = &expr.kind {
-        expr = c.expr.as_ref();
-    }
-    expr
 }
 
 /// The argument positions of the launch at `block.stmts[k]` whose local this

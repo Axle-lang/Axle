@@ -13,6 +13,7 @@ use std::{env, process};
 use axle_cli::pipeline::{compile_emit_with_opts, AnalysisOutcome, EmitKind, PipelineOptions};
 use axle_codegen::OptLevel;
 
+pub(crate) use crate::ir_text::*;
 use crate::parallel::PermitGuard;
 use crate::scratch::ScratchExe;
 
@@ -280,6 +281,34 @@ pub(crate) fn emit_ir_raw(sample: &Path, opt: OptLevel) -> Result<String, String
     emit_ir_kind(sample, opt, EmitKind::LlvmRaw)
 }
 
+/// [`emit_ir_raw`] with allocator statistics on — the build whose releases
+/// recompute the size they free, so a guard can read what a teardown was told
+/// to release rather than a constant.
+pub(crate) fn emit_ir_raw_alloc_stats(sample: &Path, opt: OptLevel) -> Result<String, String> {
+    let opts = PipelineOptions {
+        opt_level: opt,
+        alloc_stats: true,
+        ..Default::default()
+    };
+    emit_kind_with(sample, EmitKind::LlvmRaw, opts)
+}
+
+/// The module as Axle emits it ([`emit_ir_raw`]) for the named CPU, or for the
+/// default build when `cpu` is `None`. Naming the CPU keeps the lane widths sema
+/// planned the same on every build machine.
+pub(crate) fn emit_ir_raw_for_cpu(
+    sample: &Path,
+    opt: OptLevel,
+    cpu: Option<&str>,
+) -> Result<String, String> {
+    let opts = PipelineOptions {
+        opt_level: opt,
+        target_cpu: cpu.map(str::to_string),
+        ..Default::default()
+    };
+    emit_kind_with(sample, EmitKind::LlvmRaw, opts)
+}
+
 /// Compile `sample` (repository-relative) and return its raw LLVM IR at `opt` —
 /// the module **as Axle emitted it**, before `run_passes`.
 ///
@@ -297,59 +326,13 @@ pub(crate) fn raw_ir(sample: &str) -> String {
     raw_ir_at(sample, OptLevel::O1)
 }
 
-/// The lines of `body` that call `symbol`, so an assertion reads one line and a
-/// `declare` elsewhere in the module cannot be mistaken for a site.
-pub(crate) fn call_sites(body: &str, symbol: &str) -> Vec<String> {
-    body.lines()
-        .filter(|line| line.contains("call ") && line.contains(symbol))
-        .map(str::to_owned)
-        .collect()
-}
-
-/// The basic block of `ir` holding `needle`.
-///
-/// Blocks are blank-line separated in the textual module, which is what makes
-/// this a block and not a window: a needle that appears in the *branch* to a
-/// block would otherwise be read as that block's body.
-pub(crate) fn block_with<'a>(ir: &'a str, needle: &str) -> &'a str {
-    ir.split("\n\n")
-        .find(|b| b.contains(needle))
-        .unwrap_or_else(|| panic!("no block contains `{needle}`:\n{ir}"))
-}
-
-/// The block whose label is `label` — `block_with` anchored on the `label:`
-/// form, so a branch naming it is not the block itself.
-pub(crate) fn block_named<'a>(ir: &'a str, label: &str) -> &'a str {
-    block_with(ir, &format!("{label}:"))
-}
-
-/// The body of the thunk a launch runs — `spawn_thunk_name`'s first site, the
-/// one every single-launch module reaches.
-pub(crate) fn spawn_thunk_body(ir: &str) -> &str {
-    function_body(ir, "__axle_spawn_thunk_1")
-}
-
-/// The needle that finds a call to `name` in the textual IR, so a search cannot
-/// match a symbol that merely starts with it.
-pub(crate) fn call_needle(name: &str) -> String {
-    format!("@{name}(")
-}
-
-/// Every function `define`d in `ir`, one body each — the frame a fact sits in
-/// found by what it holds, so a test does not have to know which function a
-/// transform left the code in.
-pub(crate) fn function_bodies(ir: &str) -> Vec<String> {
-    let mut bodies = Vec::new();
-    let mut lines = ir.lines();
-    while let Some(line) = lines.next() {
-        if !line.starts_with("define") {
-            continue;
-        }
-        let mut body = vec![line];
-        body.extend(lines.by_ref().take_while(|line| *line != "}"));
-        bodies.push(body.join("\n"));
-    }
-    bodies
+/// Compile `sample` (repository-relative) and return its LLVM IR at `opt`, after
+/// the optimisation pipeline — what the linker would see, as [`raw_ir_at`] is
+/// what codegen produced.
+pub(crate) fn ir_at(sample: &str, opt: OptLevel) -> String {
+    let path = workspace_root().join(sample);
+    emit_ir(&path, opt)
+        .unwrap_or_else(|e| panic!("{} must compile: {e:?}", Path::new(sample).display()))
 }
 
 /// The lowered **HIR** text (`--emit=hir`) — the level at which a sema
@@ -468,40 +451,6 @@ pub(crate) fn live_log(line: &str) {
         }
     }
     eprintln!("{}", line);
-}
-
-/// The body of the function whose `define` line names `name`, up to its
-/// closing brace.
-///
-/// Anchored on `define ` and not on the first occurrence of the name: a call
-/// site mentions it too, and a probe that sliced from there would measure a
-/// different function and pass. Shared by the IR-text guards, which each
-/// assert a per-function count.
-pub fn function_body<'a>(ir: &'a str, name: &str) -> &'a str {
-    let needle = format!("{name}(");
-    let start = ir
-        .match_indices("define ")
-        .map(|(at, _)| at)
-        .find(|&at| ir[at..].lines().next().is_some_and(|l| l.contains(&needle)))
-        .unwrap_or_else(|| panic!("`{name}` is defined in the module:\n{ir}"));
-    let rest = &ir[start..];
-    let end = rest.find("\n}\n").map(|i| i + 2).unwrap_or(rest.len());
-    &rest[..end]
-}
-
-/// The attribute group a `declare` line names (`#N` → the text of
-/// `attributes #N = { … }`), empty when the line names none.
-pub(crate) fn attribute_group(ir: &str, declare: &str) -> String {
-    declare
-        .split_whitespace()
-        .find(|token| token.starts_with('#'))
-        .and_then(|id| {
-            let header = format!("attributes {id} = ");
-            ir.lines()
-                .find_map(|l| l.trim().strip_prefix(header.as_str()))
-        })
-        .unwrap_or_default()
-        .to_owned()
 }
 
 #[cfg(test)]

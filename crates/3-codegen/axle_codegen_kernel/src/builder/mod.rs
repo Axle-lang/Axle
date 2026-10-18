@@ -78,7 +78,9 @@ pub(crate) enum Insertion {
 mod abi64;
 mod addr;
 mod aggregate;
+mod aligned;
 mod arith;
+mod assume_range;
 mod atomics;
 mod bitwise;
 mod block;
@@ -104,6 +106,7 @@ mod overflow;
 mod phi_seal;
 mod position;
 mod prefetch;
+mod refusal;
 mod repr;
 mod repr_kinds;
 pub(crate) mod sealed;
@@ -120,6 +123,7 @@ mod word;
 
 pub use abi64::Abi64Encoding;
 pub use addr::{Addr, ElemGep};
+pub use assume_range::{IntBounds, RangeAssumeLabels};
 pub use atomics::{CmpxchgOutcome, Ordering, RmwOp, SyncScope};
 pub use block::Block;
 pub use bounds::{
@@ -137,10 +141,6 @@ pub use downcast::{
 };
 pub(crate) use downcast::{expect_aggregate_struct, operand_value};
 pub use error::{IrError, IrResult};
-pub(crate) use error::{
-    PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH, TERMINATED_GEP, TERMINATED_INSTRUCTION,
-    TERMINATED_RET, TERMINATED_SWITCH,
-};
 pub use fat_ptr::fat_pointer_type;
 pub use flags::{FlaggedOp, IntWrapFlags};
 pub use fp_flags::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
@@ -148,6 +148,10 @@ pub use gep::global_byte_offset;
 pub use instruction::{CallSite, Instruction};
 pub use phi_seal::PhiSeal;
 pub use prefetch::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
+pub(crate) use refusal::{
+    PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH, TERMINATED_GEP, TERMINATED_INSTRUCTION,
+    TERMINATED_RET, TERMINATED_SWITCH,
+};
 pub(crate) use repr::int_type_of;
 pub use repr::{
     ArrayRepr, FloatBits, FloatRepr, FnRepr, IntRepr, Packing, PointerRepr, Repr, StructRepr,

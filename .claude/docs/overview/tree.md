@@ -191,44 +191,44 @@ src/
   lang.rs                                    123
   layout.rs                                  204
   lib.rs                                      62
-  limits.rs                                  624
+  limits.rs                                  677
   node_id.rs                                  42
   profiling.rs                               149
   redact.rs                                   60
   span_width.rs                               34
   strength_reduce.rs                          54
   target.rs                                  408
-  target_features.rs                         140
+  target_features.rs                         253
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
-  abi/                                      3058  (26 fichiers)
+  abi/                                      3267  (26 fichiers)
     alloc_report.rs                           33
-    atomic_symbol.rs                          44
+    atomic_symbol.rs                          65
     crate_symbol.rs                           30
     fn_name.rs                               273
     host_symbol.rs                            25
     io_symbol.rs                              21
-    libm_symbol.rs                            28
+    libm_symbol.rs                            53
     libraries.rs                              65
     llvm_md.rs                                83
-    loop_hints.rs                             45
-    mod.rs                                   258
+    loop_hints.rs                             53
+    mod.rs                                   257
     mod_path.rs                               29
     narrow_trap.rs                            65
-    printf_spec.rs                           104
+    printf_spec.rs                           118
     program_symbol.rs                         45
     rtti.rs                                   92
     runtime_env.rs                            32
     runtime_symbol.rs                         32
-    stdlib_math.rs                           132
+    stdlib_math.rs                           228
     stdlib_naming.rs                          54
     stdlib_symbol.rs                         132
-    stdlib_text.rs                            84
-    symbol.rs                                576
+    stdlib_text.rs                           109
+    symbol.rs                                587
     symbol_dispatch.rs                        40
-    runtime_fn/                              736  (2 fichiers)
-      catalogue.rs                           600
+    runtime_fn/                              746  (2 fichiers)
+      catalogue.rs                           610
       mod.rs                                 136
 ```
 
@@ -250,7 +250,7 @@ src/
   program.rs                                  29
   statement.rs                               189
   types.rs                                   297
-  declaration/                              1088  (13 fichiers)
+  declaration/                              1087  (13 fichiers)
     annotation.rs                            106
     class.rs                                  66
     enum_decl.rs                              35
@@ -258,22 +258,22 @@ src/
     extern_abi.rs                             90
     function.rs                              189
     mod.rs                                   254
-    struct_decl.rs                            64
+    struct_decl.rs                            63
     tests.rs                                 183  [test]
     trait_decl.rs                            100
     type_alias.rs                              9
     use_decl.rs                               84
     variable.rs                               51
-  expression/                                561  (5 fichiers)
+  expression/                                554  (5 fichiers)
     lambda.rs                                 17
-    mod.rs                                   424
+    mod.rs                                   417
     operators.rs                              96
     parts.rs                                  24
     tests.rs                                 204  [test]
-  visitor/                                   708  (4 fichiers)
+  visitor/                                   705  (4 fichiers)
     mod.rs                                    40
     walk_declarations.rs                     218
-    walk_expressions.rs                      270
+    walk_expressions.rs                      267
     walk_statements.rs                       180
 ```
 
@@ -283,25 +283,25 @@ src/
 src/
   doc_scan.rs                                223
   error.rs                                    60
-  keywords.rs                                118
+  keywords.rs                                117
   lexer.rs                                   239
   lib.rs                                      45
   literals.rs                                225
-  token.rs                                   441
-  token_display.rs                           173
+  token.rs                                   438
+  token_display.rs                           172
 ```
 
 `axle_parser`:
 
 ```
 src/
-  error.rs                                    85
+  error.rs                                    98
   lib.rs                                      59
-  messages.rs                                275
+  messages.rs                                280
   operator.rs                                 96
   patterns.rs                                271
   types.rs                                   384
-  declarations/                             2651  (19 fichiers)
+  declarations/                             2637  (19 fichiers)
     annotations.rs                            75
     extern_marker.rs                         200
     functions.rs                             279
@@ -315,30 +315,30 @@ src/
       mod.rs                                 148
       ord.rs                                  63
       tostring.rs                             55
-    structs/                                1013  (7 fichiers)
-      class.rs                               268
+    structs/                                 999  (7 fichiers)
+      class.rs                               267
       enum_decl.rs                           166
       exception.rs                            67
-      mod.rs                                 196
+      mod.rs                                 183
       struct_decl.rs                         101
       trait_decl.rs                          195
       type_alias.rs                           20
-  expressions/                              1527  (10 fichiers)
+  expressions/                              1532  (10 fichiers)
     alloc.rs                                  88
     infix.rs                                 180
-    lambda.rs                                140
+    lambda.rs                                144
     match_expr.rs                             69
-    mod.rs                                   230
+    mod.rs                                   232
     postfix.rs                               221
-    prefix.rs                                380
+    prefix.rs                                379
     strings.rs                               132
     struct_literal.rs                         87
     tests.rs                                 494  [test]
-  parser/                                    753  (4 fichiers)
-    cursor.rs                                324
+  parser/                                    769  (4 fichiers)
+    cursor.rs                                320
     mod.rs                                   173
-    recovery.rs                              256
-    tests.rs                                 445  [test]
+    recovery.rs                              276
+    tests.rs                                 464  [test]
   statements/                               1041  (8 fichiers)
     if_stmt.rs                                47
     jumps.rs                                  93
@@ -356,34 +356,36 @@ src/
 
 ```
 src/
-  analysis.rs                                108
+  analysis.rs                                110
   ids.rs                                     437
-  lib.rs                                     179
-  naming.rs                                  381
+  lib.rs                                     180
+  naming.rs                                  420
   ops.rs                                     196
   pattern.rs                                 140
-  suspension.rs                              165
-  build/                                     670  (5 fichiers)
+  suspension.rs                              166
+  build/                                     679  (5 fichiers)
     id_refresh.rs                            115
     mod.rs                                    19
     node_builder.rs                           67
     splice.rs                                147
-    type_id_rewrite.rs                       322
-  decision/                                  863  (4 fichiers)
-    blocker.rs                               333
+    type_id_rewrite.rs                       331
+  decision/                                 1025  (5 fichiers)
+    blocker.rs                               293
     fields.rs                                294
-    mod.rs                                   131
+    mod.rs                                   132
+    repair.rs                                201
     subject.rs                               105
-  expr/                                     4371  (16 fichiers)
-    access_bytes.rs                           52
+  expr/                                     4683  (17 fichiers)
+    access_bytes.rs                          143
     arg_mem.rs                               155
-    call_effect.rs                           177
-    call_target.rs                           178
+    call_effect.rs                           180
+    call_target.rs                           204
     closure.rs                               148
     effect.rs                                143
-    mod.rs                                   536
-    payloads.rs                             1078
-    predicates.rs                            389
+    evaluation.rs                             82
+    mod.rs                                   538
+    payloads.rs                             1150
+    predicates.rs                            425
     project.rs                               304
     realloc.rs                                73
     signedness.rs                            209
@@ -393,103 +395,111 @@ src/
     writes.rs                                155
   naming/                                    133  (1 fichiers)
     handles.rs                               133
-  program/                                  5403  (27 fichiers)
-    analyses_run.rs                          140
-    fingerprint.rs                           394
+  program/                                  5827  (29 fichiers)
+    analyses_run.rs                          141
+    error_mask.rs                            205
+    fingerprint.rs                           400
     invariants.rs                            172
-    mod.rs                                   976
-    facts/                                   169  (3 fichiers)
+    mod.rs                                  1048
+    facts/                                   226  (4 fichiers)
       class_facts.rs                         106
       class_invariant.rs                      54
-      mod.rs                                   9
+      loop_guard.rs                           56
+      mod.rs                                  10
     mint/                                    185  (3 fichiers)
       mod.rs                                   9
       node_id_alloc.rs                       110
       node_id_uniqueness.rs                   66
-    model/                                  2414  (10 fichiers)
+    model/                                  2503  (10 fichiers)
       alloc_strategy.rs                       97
       annotation_value.rs                     92
       async_drop.rs                          131
       binding.rs                             401
       destructors.rs                          47
       dispatch_tables.rs                      79
-      function.rs                            916
+      function.rs                            938
       mod.rs                                  16
-      type_def.rs                            429
-      value_type.rs                          206
-    query/                                   953  (7 fichiers)
+      type_def.rs                            444
+      value_type.rs                          258
+    query/                                   947  (7 fichiers)
       accessor.rs                             77
       binding_queries.rs                     120
-      call_resolve.rs                        150
+      call_resolve.rs                        139
       class_queries.rs                        85
       hierarchy.rs                            99
       mod.rs                                  13
-      queries.rs                             409
-  query/                                    1397  (10 fichiers)
+      queries.rs                             414
+  query/                                    1562  (11 fichiers)
     array_fill.rs                             98
     borrowed_return.rs                        64
-    control_flow.rs                          425
-    indices.rs                               127
+    control_flow.rs                          428
+    exception_coverage.rs                    128
+    indices.rs                               160
     local_collect.rs                         302
-    mod.rs                                    22
+    mod.rs                                    23
     probes.rs                                 62
     return_sites.rs                           99
     span_index.rs                            137
     trip_count.rs                             61
-  stamp/                                     310  (3 fichiers)
+  stamp/                                     347  (3 fichiers)
     mod.rs                                   107
-    pass.rs                                   72
-    reason.rs                                131
+    pass.rs                                   69
+    reason.rs                                171
   stdlib_metadata/                          1387  (4 fichiers)
     defaults.rs                               92
     mod.rs                                   207
     queries.rs                               351
     types.rs                                 737
-  stmt/                                     1497  (7 fichiers)
+  stmt/                                     1568  (7 fichiers)
     bounds_precheck.rs                       127
     element_cleanup.rs                       237
     loop_unroll.rs                            48
-    loops.rs                                 120
-    mod.rs                                   403
-    payloads.rs                              523
+    loops.rs                                 121
+    mod.rs                                   445
+    payloads.rs                              551
     trip_count.rs                             39
-  tables/                                   1014  (6 fichiers)
-    atomics.rs                               107
+  tables/                                   1236  (8 fichiers)
+    atomics.rs                               144
     builtin_properties.rs                    110
-    builtins.rs                              446
     intrinsics.rs                             60
     mod.rs                                    10
-    primitive_methods.rs                     281
-  ty/                                       2909  (13 fichiers)
+    primitive_methods.rs                     421
+    builtins/                                491  (3 fichiers)
+      mod.rs                                  16
+      query.rs                               126
+      table.rs                               349
+  ty/                                       3042  (14 fichiers)
     alias.rs                                 194
-    classify.rs                             1070
+    classify.rs                             1130
     dimension.rs                             257
     indexable.rs                              96
     layout_repr.rs                            64
-    mod.rs                                   279
+    mod.rs                                   280
     nullable.rs                               40
     ownership.rs                              71
     param_abi.rs                              38
     peel.rs                                  322
     reach.rs                                  77
-    tier.rs                                  220
+    render.rs                                 62
+    tier.rs                                  230
     tuple.rs                                 181
-  verdict/                                  1018  (10 fichiers)
+  verdict/                                  1095  (11 fichiers)
     abi.rs                                   344
     arith.rs                                  33
     class.rs                                 228
     ctor.rs                                   46
-    div.rs                                   112
+    div.rs                                   123
     escape.rs                                 60
     last_drop.rs                              31
-    mod.rs                                    67
+    mod.rs                                    69
     monitor.rs                                33
-    range.rs                                  64
-  visitor/                                  1253  (4 fichiers)
+    range.rs                                 100
+    rethrow.rs                                28
+  visitor/                                  1257  (4 fichiers)
     mod.rs                                    20
-    rewrite.rs                               276
-    visit.rs                                 483
-    visit_mut.rs                             474
+    rewrite.rs                               278
+    visit.rs                                 484
+    visit_mut.rs                             475
 ```
 
 `axle_sema_kernel`:
@@ -531,7 +541,7 @@ src/
       mod.rs                                  71
       sets.rs                                198
       spec.rs                                109
-      tests.rs                               576  [test]
+      tests.rs                               732  [test]
   graph/                                    2240  (15 fichiers)
     cfg.rs                                   187
     chain.rs                                 145
@@ -544,7 +554,7 @@ src/
       frontier.rs                            119
       mod.rs                                  63
       shape.rs                               122
-      tests.rs                               486  [test]
+      tests.rs                               591  [test]
     dominance/                               523  (4 fichiers)
       frontier.rs                            110
       loops.rs                               287
@@ -555,9 +565,10 @@ src/
     poly.rs                                  175
     recurrence.rs                            134
     span.rs                                  206
-  interval/                                  850  (4 fichiers)
+  interval/                                  906  (5 fichiers)
     bitwise.rs                               194
-    mod.rs                                   346
+    cell.rs                                   55
+    mod.rs                                   347
     soundness_tests.rs                      1022  [test]
     transfers.rs                             310
   ownership/                                1023  (9 fichiers)
@@ -575,21 +586,25 @@ src/
     contract.rs                              284
     order.rs                                 279
     pipeline.rs                              212
-  relational/                               1209  (6 fichiers)
-    graph.rs                                 255
+  relational/                               1407  (10 fichiers)
+    access_fact.rs                            46
+    feasibility.rs                            34
+    graph.rs                                 256
+    guarantee.rs                              28
     keys.rs                                  132
-    mod.rs                                   290
+    mod.rs                                   297
+    step.rs                                   77
     summary.rs                               135
     tests.rs                                 809  [test]
-    zone.rs                                  397
+    zone.rs                                  402
 ```
 
 `axle_codegen_kernel`:
 
 ```
 src/
-  alloc.rs                                    90
-  attr_plan.rs                               364
+  alloc.rs                                    94
+  attr_plan.rs                               361
   builtins.rs                                167
   context.rs                                 109
   counted_loop.rs                            153
@@ -607,30 +622,34 @@ src/
   link_needed.rs                             234
   lld.rs                                     194
   native_ir.rs                               132
-  passes.rs                                   74
+  passes.rs                                   88
   redirect.rs                                150
   scoped_cache.rs                            256
   synth_fn.rs                                105
   tag_switch.rs                              140
-  target.rs                                  434
+  target.rs                                  438
   units.rs                                   100
-  attributes/                                560  (7 fichiers)
-    align.rs                                  58
-    call_site.rs                              81
-    declare.rs                               175
+  attributes/                                697  (9 fichiers)
+    align.rs                                 112
+    alloc_kind.rs                             51
+    call_site.rs                              88
+    declare.rs                               185
     effects.rs                                72
-    kind.rs                                  137
-    mod.rs                                    37
-    tests.rs                                 594  [test]
-  builder/                                  8070  (43 fichiers)
+    kind.rs                                  126
+    labels.rs                                 18
+    mod.rs                                    45
+    tests.rs                                 629  [test]
+  builder/                                  8342  (46 fichiers)
     abi64.rs                                 279
     addr.rs                                  120
     aggregate.rs                              54
+    aligned.rs                                68
     arith.rs                                 295
-    atomics.rs                               247
+    assume_range.rs                          140
+    atomics.rs                               249
     bitwise.rs                                84
     block.rs                                  99
-    block_ops.rs                             169
+    block_ops.rs                             170
     bounds.rs                                359
     call_args.rs                             327
     callable.rs                              134
@@ -638,50 +657,55 @@ src/
     casts.rs                                 156
     compare.rs                               145
     cond.rs                                   86
-    consts.rs                                312
+    consts.rs                                308
     downcast.rs                              260
-    error.rs                                 144
+    error.rs                                 100
     fat_ptr.rs                                57
     flags.rs                                 243
     fp_flags.rs                              100
     gep.rs                                   423
-    instruction.rs                           254
-    memory.rs                                407
-    mod.rs                                   327
+    instruction.rs                           257
+    memory.rs                                416
+    mod.rs                                   331
     ops.rs                                   146
     overflow.rs                               77
     phi_seal.rs                              130
     position.rs                              143
     prefetch.rs                              210
+    refusal.rs                                85
     repr.rs                                  301
     repr_kinds.rs                            249
     sealed.rs                                 35
     signature.rs                             155
     sizes.rs                                  79
-    symbol.rs                                200
+    symbol.rs                                203
     tagged.rs                                 71
     type_family.rs                           214
     typed.rs                                  73
     value.rs                                 378
     vector.rs                                 78
-    window.rs                                194
+    window.rs                                199
     word.rs                                  202
   cond_branch/                               391  (3 fichiers)
     guard.rs                                 238
     mod.rs                                    16
     two_way.rs                               137
-  metadata/                                  495  (3 fichiers)
+  metadata/                                  606  (5 fichiers)
     distinct.rs                               88
-    mod.rs                                   163
+    labels.rs                                 10
+    mod.rs                                   164
+    rewrite.rs                               100
     writer.rs                                244
-  tests/                                   11414  (44 fichiers)  [test]
+  tests/                                   12350  (48 fichiers)  [test]
     abi64.rs                                 399
     addr.rs                                  490
     arith_ops.rs                             506
-    attr_plan.rs                             479
+    assume_range.rs                          256
+    attr_plan.rs                             460
     builder_core.rs                          301
     call_args.rs                             139
     casts.rs                                 184
+    checked_alloc.rs                          98
     cond.rs                                  213
     cond_branch.rs                           722
     consts_and_types.rs                      392
@@ -689,11 +713,12 @@ src/
     diamond.rs                               309
     distinct_md.rs                           150
     downcasts.rs                             152
+    emission_text.rs                         104
     fast_path.rs                             364
     fat_ptr.rs                               134
     fp_flags.rs                               91
     gep.rs                                   353
-    globals.rs                               307
+    globals.rs                               334
     guard_split.rs                           179
     identity.rs                               83
     instruction_of.rs                         80
@@ -703,14 +728,15 @@ src/
     link.rs                                  318
     link_needed.rs                           218
     md_builder.rs                            289
-    mod.rs                                   135
+    mod.rs                                   141
     mulhi.rs                                 130
-    ops_coverage.rs                          412
+    ops_coverage.rs                          482
     ops_gaps.rs                              387
     overflow.rs                              235
-    passes.rs                                 94
+    passes.rs                                135
     phi.rs                                   338
     position.rs                              215
+    proven_alignment.rs                      353
     scoped_cache.rs                          310
     sizes.rs                                 117
     synth_fn.rs                              133

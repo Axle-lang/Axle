@@ -1,6 +1,10 @@
 # Memory lifecycle — free paths, transitions, and intrinsics
 
-`hir_codegen/{alloc,mem}/` — release, cleanup, and ownership transitions.
+**What.** The release side of memory: freeing buffers and objects, element cleanup, ownership transitions between `own` and `Shared`, weak references, and the null discipline.
+
+**Why.** Every allocation must be released exactly once, through the allocator that made it. A release through the wrong allocator, or twice, is a crash that can surface far from its cause.
+
+**How.** Sema decides the tier and the release shape and stamps them. `hir_codegen/{alloc,mem}/` emits the matching free or cleanup sequence.
 
 ## Bulk memory operations — `loops/idiom.rs`
 
@@ -40,9 +44,10 @@ either fold to a constant run or they do not.
 
 - **Every element constant** — the run *is* one `[N x T]` value, so it lands
   in a read-only global and the buffer is filled by one `@llvm.memcpy` out of
-  it. The global goes through `module::define_content_addressed`, which is what
-  gives it `private`, `constant` and `unnamed_addr` together — the last being
-  the one that lets the linker fold two runs of equal bytes.
+  it. The global goes through `define_content_addressed` in
+  `crates/3-codegen/axle_codegen_kernel/src/globals.rs`, which gives it
+  `private`, `constant` and `unnamed_addr` together — the last being the one
+  that lets the linker fold two runs of equal bytes.
 - **Any element not constant** — the slot loop: one element GEP off the user
   pointer and one store per slot.
 
@@ -66,8 +71,20 @@ shapes on the pre-pipeline module.
 ## Array free — `alloc/array_free.rs`
 
 Every dynamic-array backing buffer is released through the single tier-correct
-emitter `tier_resolver::emit_buffer_free(cg, base, free_size)` — the free-side
-mirror of `resolve_tier`'s deallocator column.
+emitter `tier_resolver::emit_buffer_free(cg, base, free_size)` in
+`alloc/tier_resolver.rs` — the free-side mirror of `resolve_tier`'s deallocator
+column.
+
+The element walk of a `FreeArray` with a cleanup has this shape, with the
+buffer free after the loop:
+
+```
+for i in 0 .. length:                 ; length read from the header
+    slot = load buf[i]
+    if slot == null: continue         ; sparse capacity
+    run element_cleanup(slot)         ; per ArrayElementCleanup, see below
+emit_buffer_free(base, free_size)     ; once the walk completes
+```
 
 ### Parameters
 
@@ -147,11 +164,11 @@ constexpr that survives below `-O1`.
 
 ### Alignment derivation
 
-`elem_align_bytes` is the element's **ABI alignment**, read off its LLVM type
+`elem_alignment` is the element's **ABI alignment**, read off its LLVM type
 with `AbiLayout::abi_alignment` — not off its byte size. A scalar's alignment
 happens to equal its size, but a composite's does not: three `i32` fields are
 twelve bytes and four-aligned, and deriving from the size claimed `align 1` for
-them. `AGGREGATE_ALLOC_ALIGN` (1) answers only when the element's LLVM type
+them. `UNNAMED_ELEMENT_ALIGN` (1, in `axle_common::limits`) answers only when the element's LLVM type
 cannot be named at all.
 
 The same operand reaches the allocation, the `memset` and every `memcpy` through
@@ -266,8 +283,9 @@ Some(own_ptr) None
   phi own_ptr, null   (Nullable<own T> is an opaque pointer)
 ```
 
-The decrement resolves its `RefcountAtomicity` from the payload class via
-`cg.refcount_atomicity(Some(elem_id))` (this is a node-less site), so a
+The decrement takes its `RefcountAtomicity` from the payload class's
+thread-locality stamp (`hir_analyses::memory::thread_locality`), read at this node-less
+site the same way the stamped nodes read theirs, so a
 thread-local class takes the plain `load`/`sub`/`store` and **skips** the
 last-drop `Acquire` fence, while an escaping class keeps the atomic shape —
 the same promotion the stamped nodes get. `Nullable<own T>` is an opaque
@@ -344,11 +362,14 @@ The three `Weak<T>` operations lower the strong ↔ weak boundary:
 
 ## Lifetime intrinsics
 
-For `StackAlloc`s, emits `@llvm.lifetime.start` at the function's entry block
-(after the alloca) and `@llvm.lifetime.end` immediately before every
-function-exit terminator. Granularity is **function-scope**: the intrinsics
-span the whole body rather than the lexical scope of each binding, so LLVM
-does not stack-color disjoint bindings into the same slot.
+For `StackAlloc`s, `alloc/stack.rs` emits `@llvm.lifetime.start` right after
+the alloca, in the entry block, and records the slot. `exit/clean.rs` emits
+`@llvm.lifetime.end` on every function-exit terminator for each recorded slot.
+Granularity is **function-scope**: a slot's marker pair spans the whole body
+rather than the lexical scope of its binding, so LLVM does not stack-color
+disjoint bindings into one slot as a scope-exact scheme would. Below the IR
+pipeline floor (`-O0`, where `runs_ir_pipeline()` is false) neither marker is
+emitted: the stack colourer that consumes them does not run there.
 
 See [`../../optimization/lifetime-fn.md`](../../optimization/lifetime-fn.md).
 
@@ -377,3 +398,9 @@ discipline to rule out the case before it reaches codegen.
 - [`../../../memory/tiers/shared-refcount.md`](../../../memory/tiers/shared-refcount.md) — refcount mechanics
 - [`../../../memory/ownership/transitions.md`](../../../memory/ownership/transitions.md) — Shared wrap/unwrap design
 - [`../exceptions.md`](../exceptions.md) — cleanup on exception
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| The two premises of the slot reclaim (the store does not read the released slot; the buffer was zeroed) are not checked where the reclaim is emitted | held by sema's contract, silent if broken: the IR stays well-formed and the program reads freed memory | a verifier over the `ReclaimSlot` node in `hir_passes`, beside `element_reclaim` and `zero_data_for`, that refuses a store whose source reads the slot |

@@ -78,8 +78,10 @@ pub(super) fn widen_count_to_i64<'ctx, 'hir>(
 /// The element size is `elem`'s own [`HirType::storage_size_bytes`] —
 /// the byte count sema's `alloc_routing` sized the tier with, so the
 /// request can never disagree with the tier it was routed to (CONV-001).
-/// An element type with no storage size (composite / user) falls back to
-/// the LLVM storage type's symbolic `size_of()`.
+/// An element type with no storage size (composite / user) takes its width as a
+/// literal off the layout oracle, so a constant count of such elements folds
+/// like a scalar's. The overflow *ceiling* check ([`CountBound`]) still reads
+/// only the HIR-side size: it must decide on the number sema measured.
 pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     size: ArraySize<'ctx, '_>,
@@ -92,10 +94,22 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
     } = size;
     let i64_ty = cg.types().int(IntBits::B64);
     let elem_size = elem_size_bytes(cg, elem);
+    let size_v = match elem_size {
+        Some(sz) => cg.ir().const_exact(i64_ty, i128::from(sz))?,
+        // A composite element has no byte size in the HIR view; the LLVM storage
+        // type has one, read as a literal off the layout oracle so the product
+        // stays readable to `Int::zero_extended` — which is also what lets a
+        // constant count fold below instead of taking the checked path.
+        None => {
+            let storage = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
+            cg.type_alloc_size_i64(storage)
+                .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?
+        }
+    };
     // A constant count is read *zero-extended* (the widened value is an unsigned
     // byte count). That equals the count's value only while non-negative, which
     // `hir_checks::allocation_count` establishes; the runtime guard covers the rest.
-    if let (Some(count_const), Some(sz)) = (count.zero_extended(), elem_size) {
+    if let (Some(count_const), Some(sz)) = (count.zero_extended(), size_v.zero_extended()) {
         let bytes = count_const
             .checked_mul(sz)
             .and_then(|data| data.checked_add(header))
@@ -104,17 +118,6 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
             })?;
         return Ok(cg.ir().const_exact(i64_ty, i128::from(bytes))?);
     }
-    let size_v = match elem_size {
-        Some(sz) => cg.ir().const_exact(i64_ty, i128::from(sz))?,
-        // A composite element has no byte size in the HIR view; the LLVM storage
-        // type has one, read as a literal off the layout oracle so the product
-        // stays readable to `Int::zero_extended`.
-        None => {
-            let storage = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
-            cg.type_alloc_size_i64(storage)
-                .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?
-        }
-    };
     // What is known about the count decides whether the checked pair plus its
     // panic block are dead weight — the decision itself is [`CountBound`]'s, so
     // the two callers that know something different about their count state it

@@ -1,5 +1,11 @@
 # Library lookup — Axle staticlibs
 
+**What.** How the linker finds the four precompiled Axle archives (stdlib, runtime, TLS, reactor).
+
+**Why.** The search must be relocatable, so a release archive works wherever it is unpacked, and it must never link a set of archives built at different times.
+
+**How.** The four archives are searched as one set first, then one at a time, with an error that lists every path tried.
+
 `crates/3-codegen/axle_codegen/src/binary/lib_lookup.rs` — locates the
 precompiled Axle staticlibs (`libaxle_stdlib.a` / `libaxle_runtime.a`,
 or their `.lib` counterparts on Windows) at link time. The search is
@@ -53,8 +59,9 @@ diagnostic; a full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` /
 ```
 
 A full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` /
-`AXLE_REACTOR`) is a deliberate mix and always stands the set rule down for
-that archive, even when the others were found together as a set.
+`AXLE_REACTOR`) is a deliberate mix. When any one of them is set, the set rule
+is skipped for all four archives, and each archive is then resolved on its own
+by the per-archive search, even the archives that no override names.
 
 Env var names and the stems come from `axle_common::abi::libraries`
 (`STDLIB_STEM` / `RUNTIME_STEM` / `TLS_STEM` / `REACTOR_STEM` /
@@ -92,3 +99,9 @@ lists and the glibc/musl caveat.
 - [`linker.md`](linker.md) — lld invocation consuming these paths
 - [`target-spec.md`](target-spec.md) — TargetSpec dictates suffix shape
 - `crates/5-stdlib/axle_stdlib/build.rs` — produces `libaxle_stdlib.a`
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| Same-build check across the four archives | the set rule tests presence in one directory, not that the four were built together; a hand-assembled directory passes | a build stamp carried by each archive and compared in `lib_lookup` before the set is accepted |

@@ -78,7 +78,7 @@ fn test_unwind_edges_replaying_one_list_share_an_arm() {
         blocks
             .iter()
             .any(|b| b.label.starts_with(UNWIND_ARM_LABEL) && b.predecessors >= 2),
-        "no `{UNWIND_ARM_LABEL}` block replaying this release is reached from more          than one site, so each raising call grew its own copy: {:?}",
+        "no `{UNWIND_ARM_LABEL}` block replaying this release is reached from more than one site, so each raising call grew its own copy: {:?}",
         blocks
             .iter()
             .map(|b| (&b.label, b.predecessors))
@@ -94,7 +94,7 @@ fn test_the_release_is_still_emitted_on_the_other_exits() {
     let blocks = release_blocks(&raw());
     assert!(
         blocks.iter().filter(|b| b.predecessors == 1).count() >= 2,
-        "the normal exit and the coroutine teardown each release the socket on          their own path: {:?}",
+        "the normal exit and the coroutine teardown each release the socket on their own path: {:?}",
         blocks
             .iter()
             .map(|b| (&b.label, b.predecessors))

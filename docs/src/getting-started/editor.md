@@ -42,29 +42,28 @@ shows the server state:
 
 | Feature | What it does |
 |---|---|
-| **Semantic highlighting** | Per-identifier colouring driven by the language server. In `Console::println("hi")` it colours the `Console` namespace and the `println` method, never the parens or the string argument. Classes, traits, enums, enum members and namespaces each get their own scope so the theme can colour them distinctly. |
+| **Semantic highlighting** | Per-identifier colouring driven by the language server. In `Random::seed(42)` it colours the `Random` namespace and the `seed` method, never the parens or the argument. Classes, traits, enums, enum members and namespaces each get their own scope so the theme can colour them distinctly. |
 | **Contextual completion** | After `.` you only see fields and methods of the receiver type. After `::` you see enum variants or module exports. After `use std::` you walk the stdlib path tree. In a type position (`let x : `, `fn f(x : `) you only see types — never statement keywords like `if` or `let`. |
 | **Hover** | The expression's type plus a kind classification, the symbol's doc-comment (yours or the stdlib's), and — on locals and parameters — a **memory-behaviour summary**: which storage tier the compiler chose, the ownership contract, whether the binding is reassigned. |
 | **Goto definition** | Lands on the declaration head — `class Foo`, `fn bar`, the original `let x = …` for a local, the `Variant` in an enum declaration — **across project files**. `Go to Type Definition` and `Go to Implementations` (trait → implementing classes) work too. |
 | **Find references** | Locals, parameters, free functions, methods, fields, and types — across project files. |
-| **Rename** | The same set: locals, parameters, functions, methods, fields, and types (class / struct / trait / enum), project-wide — the edit touches every file that references the symbol. `T::__ctor` follows the type name on the next analysis, so no edit of its own. |
+| **Rename** | The same set: locals, parameters, functions, methods, fields, and types (class / struct / trait / enum), project-wide — the edit touches every file that references the symbol. |
 | **Document highlight** | The other occurrences of the symbol under the cursor, in the current file. |
 | **Document outline** | Tree of every class, struct, trait, enum, and free function in the current file — navigable through `Outline:` view and `Ctrl+Shift+O`. |
 | **Workspace symbols** | Substring search via `Ctrl+T` — covers the whole project once any of its files is open. |
 | **Call hierarchy** | Incoming and outgoing calls around the function under the cursor. |
 | **Type hierarchy** | Super- and subtypes of a class or trait. |
-| **Code lens** | Reference counts above declarations, computed lazily as the lens scrolls into view. |
+| **Code lens** | An "N references" lens above each function and an "N implementors" lens above each class or trait, computed lazily as the lens scrolls into view. Clicking one lists the locations. Toggle with `axle.codeLens.enable` or the `Axle: Toggle Code Lens` command. |
 | **Document links** | Clickable paths in `use` lines and import strings. |
 | **Formatting** | Whole-document formatting through the same `axle fmt` the CLI runs — `Shift+Alt+F`. |
 | **Inline diagnostics** | Lexing, parsing, and semantic errors with hint lines. Each error keeps its catalogue code (`E0014`, `E0511`, …) so you can cross-reference [Reading compiler errors](../errors/errors.md). |
-| **Editor lints** | Unused variables / parameters are greyed out; a `let` that's never reassigned gets a "consider `const`" hint — both with one-click fixes. |
+| **Editor lints** | Unused variables and parameters are greyed out (tagged *unnecessary*). A `let mut` binding that is never written gets a hint (not greyed out) with a "Drop the `mut`" fix. Each unused name also has a one-click fix. |
 | **Signature help** | The current call's parameter list as you type, with the active parameter highlighted. |
-| **Code actions** | Quick-fix lightbulbs: "did you mean …?" on a typo (`E0002`), auto-`use` insertion for stdlib types, `let` → `const`. |
+| **Code actions** | Quick-fix lightbulbs. *Replace with …* offers a near match for an undefined name (`E0002`). *Import …* adds the `use` line for a stdlib type. *Drop the `mut`* removes an unneeded `mut`. *Remove unused …* and *Prefix with `_`* deal with an unused name. |
 | **Folding & smart select** | Fold functions, types and blocks; `Shift+Alt+→` expands the selection through enclosing expressions. |
 | **Inlay hints** | Inferred types beside `let` bindings without an explicit type annotation. Toggle them off with `axle.inlayHints.enable` if you find them noisy. |
 | **Snippets** | `fn main`, `class`, `try / catch`, `defer`, `spawn` / `await all`, `@vectorize` / `@unroll` loops, `extern "C" fn`, struct literal, multi-arm `match`, generic class / function, doc-comment template, … |
 | **Tasks** | `axle: build`, `axle: run`, `axle: check`, `axle: bench`, `axle: profile` are surfaced under "Tasks: Run Task". `Ctrl+Shift+B` runs `axle build ${file}` by default. |
-| **CodeLens** | An "N references" lens above each function, and an "N implementors" lens above each class or trait; clicking one lists the locations. Toggle with `axle.codeLens.enable`. |
 
 ### Settings
 
@@ -165,7 +164,7 @@ Type the prefix and hit Tab. The most-used ones:
 | `struct` | Struct declaration |
 | `slit` | Struct literal `Type { field: value }` |
 | `enum` | Enum with three variants |
-| `let` / `const` | `let name : i32 = 0;` / `const NAME : i32 = 0;` |
+| `let` / `letmut` / `const` | `let name : i32 = 0;` / `let mut name : i32 = 0;` / `const NAME : i32 = 0;` |
 | `if` / `ife` | `if (cond) { … }` / `if … else …` |
 | `while` / `for` | `while (cond) { … }` / `for (i of 0..n) { … }` |
 | `match` / `matchm` | Two-arm / multi-arm `match` |
@@ -203,21 +202,16 @@ A TextMate grammar ships with the VS Code extension as a
 syntax-only fallback for editors without an LSP client; it can be
 copied into any editor that consumes the TextMate format.
 
-## Known limitations
+## Limits / Uncabled
 
-The language server is pre-1.0. A few rough edges :
+The language server is pre-1.0. These are the rough edges, and what to do
+about each:
 
-- **Rename leaves the stdlib alone.** Stdlib symbols and imports are
-  refused — they live outside your source, which the rename pass does
-  not rewrite. Everything you declare is a valid target.
-- **A sibling edit propagates on save.** Other project files are read
-  from disk, so an unsaved change in file B becomes visible to file A
-  only when B is saved. A file watched outside the editor refreshes the
-  open documents the same way.
-- **Semantic tokens are single-line.** A token spanning several lines
-  is dropped from highlighting rather than split — LSP's delta format
-  cannot encode one. Columns and lengths count UTF-16 code units, so a
-  multi-byte character before a token shifts nothing.
+| Feature | State | Detail / workaround |
+|---|---|---|
+| Rename of a stdlib symbol or import | Refused | Stdlib symbols live outside your source, which the rename pass does not rewrite. Everything you declare is a valid target |
+| Unsaved change in another project file | Not seen yet | Other project files are read from disk, so a change in file B reaches file A only when B is saved. A file changed outside the editor refreshes the open documents the same way |
+| Semantic token spanning several lines | Dropped from highlighting | LSP's delta format cannot encode a multi-line token, so it is not split. Columns and lengths count UTF-16 code units, so a multi-byte character before a token shifts nothing |
 
 ## See also
 

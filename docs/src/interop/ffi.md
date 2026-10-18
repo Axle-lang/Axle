@@ -151,10 +151,10 @@ get it wrong":
 use std::ffi::libm::sqrt;
 
 fn norm(xs : ptr<f64>, n : i64) : f64 {
-    let acc : f64 = 0.0;
+    let mut acc : f64 = 0.0;
     unsafe {
         let base : i64 = xs as i64;
-        let i : i64 = 0;
+        let mut i : i64 = 0;
         while (i < n) {
             let p : ptr<f64> = (base + i * 8) as ptr<f64>;
             let v : f64 = *p;
@@ -181,8 +181,8 @@ guard, the Axle counterpart of Rust's `slice::get_unchecked`:
 
 ```axle
 fn dot(a : f64[], b : f64[], n : i64) : f64 {
-    let acc : f64 = 0.0;
-    let i : i64 = 0;
+    let mut acc : f64 = 0.0;
+    let mut i : i64 = 0;
     unsafe {
         while (i < n) {                       // caller guarantees n <= len
             acc = acc + getUnchecked(a, i) * getUnchecked(b, i);
@@ -244,8 +244,8 @@ fn header(buf : u8[]) : i32 {
 
 Axle lays a type out by **descending field alignment**, not in the order
 you wrote it. `struct M { a : i8; w : i64; b : i8; }` costs 24 bytes as
-declared, 14 of them padding, and 16 packed — a third more of them per
-cache line. The reordering is invisible to Axle code: every field access
+declared, 14 of them padding, and 16 once its fields are ordered by
+alignment, so more of them fit in a cache line. The reordering is invisible to Axle code: every field access
 is translated at one point, so `m.a` reads `a` wherever `a` went.
 
 It is not invisible to C, which computes offsets from the declaration.
@@ -452,10 +452,10 @@ use std::ffi::libm::sqrt;
 
 // Euclidean norm over a C-allocated f64 buffer.
 fn norm(xs : ptr<f64>, n : i64) : f64 {
-    let acc : f64 = 0.0;
+    let mut acc : f64 = 0.0;
     unsafe {
         let base : i64 = xs as i64;
-        let i : i64 = 0;
+        let mut i : i64 = 0;
         while (i < n) {
             let p : ptr<f64> = (base + i * 8) as ptr<f64>;   // element i
             acc = acc + (*p) * (*p);
@@ -470,12 +470,12 @@ fn main() : i32 {
     unsafe {
         let base : i64 = raw as i64;
         // Write 3.0, 4.0, 12.0 through typed pointers into the block.
-        let p0 : ptr<f64> =  base       as ptr<f64>;   *p0 = 3.0;
-        let p1 : ptr<f64> = (base + 8)  as ptr<f64>;   *p1 = 4.0;
-        let p2 : ptr<f64> = (base + 16) as ptr<f64>;   *p2 = 12.0;
+        let mut p0 : ptr<f64> =  base       as ptr<f64>;   *p0 = 3.0;
+        let mut p1 : ptr<f64> = (base + 8)  as ptr<f64>;   *p1 = 4.0;
+        let mut p2 : ptr<f64> = (base + 16) as ptr<f64>;   *p2 = 12.0;
 
         let r : f64 = norm(base as ptr<f64>, 3);        // √(9+16+144)
-        println("norm=" + r);                           // prints norm=13
+        println("norm=" + r);                           // prints "norm=" and the value of r
     }
     libc_free(raw);                            // one free per malloc
     return 0;
@@ -494,8 +494,8 @@ Static methods live inside a class but take no implicit `self`:
 ```axle
 class StringUtil {
     pub static fn isAscii(s : string) : bool {
-        let i : i32 = 0;
-        let c : i32 = s.charAt(0);
+        let mut i : i32 = 0;
+        let mut c : i32 = s.charAt(0);
         while (c >= 0) {
             if (c >= 128) { return false; }
             i = i + 1;
@@ -559,12 +559,13 @@ concrete hazards:
   `(i64, i32)`, or you get the return width wrong, the call still links
   and then reads garbage off the wrong registers. The `extern "C" fn`
   signature is a promise *you* must keep.
-- **A `string` is not a `char*`.** An Axle `string` carries a length and
-  is not guaranteed NUL-terminated the way C expects; passing its raw
-  bytes to a C function that scans for a NUL is wrong. Convert through
-  [`std::ffi::libc::cstr`](../stdlib/reference/ffi_libc_cstr.md) to get a
-  C-shaped view, and keep the Axle `string` alive for as long as C reads
-  the pointer.
+- **A `string` is not a `char*`.** An Axle `string` is a managed value
+  with a length. Hand it to C through a declaration that takes `string`,
+  such as the bindings in
+  [`std::ffi::libc::cstr`](../stdlib/reference/ffi_libc_cstr.md): the
+  compiler marshals the argument to a NUL-terminated `i8*` for that call.
+  Do not reach for its bytes yourself and assume a terminator. Keep the
+  `string` alive for as long as C reads the pointer.
 - **No null or bounds check on `*p`.** Dereferencing a `ptr<T>` emits a
   raw load. A null, dangling, or past-the-end pointer is an immediate
   segfault (or worse, a silent read of unrelated memory). The pointer
@@ -610,18 +611,19 @@ the raw FFI shape (e.g. for benchmarking).
 
 ---
 
-## Limitations
+## Limits / Uncabled
 
 The FFI edge is where the compiler's guarantees stop. The hazards under
 [Dangers at the boundary](#dangers-at-the-boundary) are the concrete form; the
-shape of the surface itself has these limits:
+surface itself has these limits:
 
-| Limit | Why it holds |
-|---|---|
-| An Axle array does not decay to a pointer | a managed value is not a bare address; allocate through the C allocator instead |
-| Only primitives, `ptr` / `ptr<T>`, `extern "C"` records **by pointer**, static arrays and thin function pointers may cross | any other type has no representation the other side can build or read |
-| An `extern "C" from "…"` block's library name is not a member's symbol name | the block's `from "…"` names the library; each member keeps its own symbol, or pins one with `@link` |
-| A blocking C call made from a `spawn`ed task holds its carrier | nothing routes a foreign call's wait to the scheduler, so every task on that carrier waits with it; put it on `Thread::run` |
+| Feature | State | Detail / workaround |
+|---|---|---|
+| Arrays passed to C | Not supported | An Axle array is a managed value and does not decay to a pointer. Allocate the block through `libc_malloc` and pass its `ptr`. |
+| Types that may cross | Refused otherwise | Only primitives, `ptr` / `ptr<T>`, `extern "C"` records **by pointer**, static arrays and thin function pointers. Marshal anything else on the Axle side. |
+| Library name and symbol name | Separate | The `from "…"` of a block names the library; each member keeps its own symbol, or pins one with `@link`. |
+| Blocking C call in a `spawn`ed task | Holds the carrier | Nothing routes a foreign call's wait to the scheduler, so every task on that carrier waits with it. Put such a call on `Thread::run`. |
+| Signature check at link time | Not performed | The linker matches by name only; a wrong signature links and reads garbage. The declaration is a promise you keep. |
 
 ## See also
 

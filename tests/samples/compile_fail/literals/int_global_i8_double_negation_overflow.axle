@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// A negated constant is range-checked like a literal one. `-(-128)` folds to
+// 128, which does not fit `i8` (inclusive range -128..=127); a global that
+// skipped the check on the outer negation would truncate to -128 in codegen.
+const g : i8 = -(-128);
+
+fn main() : i32 {
+    return 0;
+}

@@ -18,7 +18,6 @@ Three spellings cover the whole surface:
 | You write | Meaning |
 |---|---|
 | `fn f() : R ! E` | `f` returns `R`, or fails with `E` (the **error set**) |
-| `expr?` | propagate `expr`'s failure to the enclosing `!` set |
 | `expr catch e { … }` / `try { } catch e : E { }` | handle a failure (inline, or as a block) |
 
 Think of it as the two failure shapes split across two spellings: a value
@@ -30,7 +29,7 @@ machinery, not a separate value type.
 
 **What this page covers:** how a failure travels · why it lives in the return
 type · the exception hierarchy and how to declare your own · `throw`,
-propagation with `?`, `catch`, `try` and `finally` · `defer` · failing
+propagation, `catch`, `try` and `finally` · `defer` · failing
 constructors · choosing between a nullable, an error set and an abort · when
 to reach for exceptions and when not to · the pitfalls, and what the model
 cannot do.
@@ -81,7 +80,7 @@ Two properties follow, and they are the whole point of the model:
 - **Visible.** The failure is written in the type. You can never call
   `read` and be surprised by an `IOException` that wasn't declared.
 - **Never silent.** The compiler forces every listed failure to be either
-  propagated (re-declared in your own `!` set, or marked with `?`) or
+  propagated (re-declared in your own `!` set) or
   caught. There is no path — not even an accidental one — where a declared
   failure vanishes.
 
@@ -99,7 +98,7 @@ for at compile time, never a surprise at runtime:
     │                │               ▼   IOException becomes pending and…
     │                │        …rides up because load's `! IOException`
     │                ▼        set declared it could…
-    │         load re-declares it (or marks the call `?`) — the
+    │         load re-declares it — the
     │         failure keeps climbing…
     ▼
    main wraps the call in try { … } catch e : IOException { … }
@@ -203,7 +202,7 @@ other family. There is **no unchecked exemption**.
 > **cannot** list them in a `!` set. The three bug-like classes only
 > enter the `!` contract when something *explicitly* `throw`s them:
 > `IndexOutOfBoundsException` is raised by stdlib methods that declare it
-> (e.g. `ArrayList.set` / `ArrayList.removeAt`, `argAt`, `substring`), not
+> (e.g. `ArrayList.replace` / `ArrayList.removeAt`, or `string.substring`), not
 > by `a[i]`; `NullPointerException` and `ArithmeticException` are declared
 > classes the language never raises on its own — only your code or a
 > stdlib method (e.g. `i32.absChecked()`) that `throw`s them produces
@@ -258,10 +257,9 @@ exception ConfigError : AppError {
 A plain `class` may **not** extend `Exception` (or any subclass) — sema
 rejects it (E0001) and points at the `exception` form.
 
-An exception declares a body and nothing around it: it takes no type
-parameters (E0001), implements no trait (E0609 — its runtime type tag sits
-where trait dispatch does not look), and carries no `@derive`, which would
-synthesise the methods of a trait it cannot implement.
+An exception declares a body and nothing around it: it implements no
+trait (E0609 — its runtime type tag sits where trait dispatch does not
+look).
 
 ## The running example
 
@@ -270,15 +268,23 @@ first, then any snippet below drops in beside it:
 
 ```axle
 class Config {
-    name : string;
-    constructor(name : string) { self.name = name; }
-    pub static fn defaults() : Config { return new Config("default"); }
+    name : string,
+
+    constructor(name : string) {
+        self.name = name;
+    }
+
+    pub static fn defaults() : Config {
+        return new Config("default");
+    }
 }
 
 fn defaultConfig() : Config { return Config::defaults(); }
 
 fn readFile(path : string) : string ! IOException {
-    if (path.isEmpty()) { throw FileNotFoundException("no path given"); }
+    if (path.isEmpty()) {
+        throw FileNotFoundException("no path given");
+    }
     return "name=" + path;
 }
 
@@ -319,21 +325,20 @@ fn safeDivide(a : i32, b : i32) : i32 ! ArithmeticException {
 }
 ```
 
-You can also mark a propagation site **explicitly** with a postfix `?` —
-`expr?` returns early with the same failure if `expr` fails. It reads at
-the call site and is the idiom when you want every fallible step visible:
+Because the signature is the whole contract, the call site carries **no
+marker** — there is nothing left for it to say:
 
 ```axle
 fn load(p : string) : Config ! IOException, ParseException {
-    let raw : string = readFile(p)?;      // propagate IOException
-    return parseConfig(raw)?;             // propagate ParseException
+    let raw : string = readFile(p);       // may fail with IOException
+    return parseConfig(raw);              // may fail with either
 }
 ```
 
-`?` binds as propagation only where it cannot be the ternary `? … :` —
-i.e. when it is immediately followed by `;`, `)`, `]`, `}`, `,`, `.`,
-`?.`, or end of input. To feed a propagated value straight into an
-operator, parenthesise it: `(read(p)?) + 1`.
+A postfix `?` is **refused** (a parse error, with a named message). `?` is the
+absence family's glyph — `?.` reads a member of a receiver that is present, `??`
+supplies a value where one is absent — and a failure does not belong to it: a
+failure leaves the frame, it does not produce a value.
 
 ## Handling inline — `catch` as an expression
 
@@ -473,8 +478,10 @@ Guarantees you can rely on:
 ## Cleanup with `defer`
 
 `defer` is the idiomatic way to release resources on every exit path
-(normal return, throw, fall-through). It runs at **function exit**, in
-LIFO order:
+(normal return, throw, fall-through). It runs when the **block that
+registered it** exits — at the top level of a function body, that is
+function exit; inside a nested `if` / `for` / `{ … }`, the end of that
+block — in LIFO order:
 
 ```axle
 use std::io::FileInputStream;
@@ -490,8 +497,11 @@ fn copyFile(src : string, dst : string)
     let output : FileOutputStream = new FileOutputStream(dst, FileOpenMode::WRITE);
     defer output.close();
 
-    let b : i32 = input.read();
-    while (b >= 0) { output.write(b); b = input.read(); }
+    let mut b : i32 = input.read();
+    while (b >= 0) {
+        output.write(b);
+        b = input.read();
+    }
 }
 ```
 
@@ -502,49 +512,36 @@ still fire:
 
 Only then does the failure propagate.
 
-### Scope quirk : `defer` in a nested block
+### `defer` in a nested block
+
+A `defer` is bound to the **block that registers it**, not to the
+function. Written inside a loop body it fires at the end of every
+iteration, so each handle is released before the next one is taken:
 
 ```axle
-use std::io::File;
+use std::io::FileInputStream;
 
-fn loop() : void ! IOException {
-    let acc : i64 = 0;
-    for (i of 0..10) {
-        let f : File = new File("/tmp/" + i + ".txt");
-        defer f.close();                        // <-- bug !
-        acc = acc + f.length();
+fn total(paths : string[]) : i64 ! IOException, FileNotFoundException {
+    let mut acc : i64 = 0;
+    for (p of paths) {
+        let f : FileInputStream = new FileInputStream(p);
+        defer f.close();                        // fires at the end of this iteration
+        acc = acc + 1;
     }
-    // f.close() runs HERE, at function exit — 10 files leak !
+    return acc;
 }
 ```
 
-The `defer` is bound to the **enclosing function**, not the `for` body.
-Each iteration registers a fresh `defer` that piles up until the function
-returns. Fix : wrap the body in a helper:
-
-```axle
-use std::io::File;
-
-fn loadOne(i : i32) : i64 ! IOException {
-    let f : File = new File("/tmp/" + i + ".txt");
-    defer f.close();                            // closes when loadOne returns
-    return f.length();
-}
-
-fn loop() : void ! IOException {
-    let acc : i64 = 0;
-    for (i of 0..10) {
-        acc = acc + loadOne(i);
-    }
-}
-```
+The same rule fires the deferred body on a `break` / `continue` that
+leaves the block, and at function exit when the `defer` sits at the top
+level of the body — which is why `copyFile` above registers both handles
+in one block and still closes them in LIFO order at function exit.
 
 ## Failing constructors
 
 A constructor declares its error set the same way — `constructor(...) ! E`
 — and a `new X(...)` that fails propagates `E` to its caller like any
-call. A failing `new` unwinds the half-built object and the frame's owned
-locals exactly once before the failure escapes:
+call:
 
 ```axle
 exception ConfigParseException : ParseException {
@@ -793,22 +790,22 @@ failure into a 500 / error log.
 
 ---
 
-## Limitations
+## Limits / Uncabled
 
-| Limit | Why it holds |
-|---|---|
-| There is no exception chaining | an exception carries a `message`; the failure it wrapped is not reachable from it |
-| A division by zero and an out-of-bounds `a[i]` are not catchable | they abort the process with a diagnostic rather than entering the `!` contract |
-| `panicMsg` cannot stand in a value position | it is typed `: void`, and the language has no diverging / `Never` type |
-| A `catch e : A \| B` clause binds `e` to the nearest common base | only the members shared across the caught types are reachable on it |
-| A plain `class` may not extend `Exception` | a throwable type is declared with the `exception` keyword (**E0001**) |
-| `defer` is per-block, not per-function | a `defer` written in a loop body fires at the end of every iteration, not once at function exit |
-| `?` binds as propagation only where it cannot be the ternary `?` | feed a propagated value into an operator by parenthesising it: `(read(p)?) + 1` |
+| Feature | State | Detail / workaround |
+|---|---|---|
+| Exception chaining | Not supported | An exception carries a `message` and nothing else. Copy the wrapped message into the new exception, as in [Re-throwing](#re-throwing). |
+| Division by zero, out-of-bounds `a[i]` | Not catchable by design | They abort the process with a diagnostic. Guard the operation, or use a stdlib method that declares its failure. |
+| `panicMsg` in a value position | Not supported | It is typed `: void`, and the language has no diverging `Never` type, so use it as a statement. |
+| `catch e : A \| B` binding | By design | `e` has the nearest common base type; only members shared by the caught types are reachable. |
+| A plain `class` extending `Exception` | Refused (**E0001**) | Declare the type with the `exception` keyword. |
+| `defer` in a loop body | By design | It fires at the end of each iteration, not once at function exit. Hoist the resource out of the loop if the cleanup must wait. |
+| Postfix `?` for propagation | Refused | The `!` error set is the contract, so the call site carries no marker: delete the `?`. |
 
 ## See also
 
 - [Reading compiler errors](./errors.md) — diagnostic format
-- [Exception dispatch](./exception-dispatch.md) — how `throw` / `?` / `catch` resolve underneath
-- [`std/lang` reference](../stdlib/reference/lang.md) — exception class details
-- [Conventions § Error handling](../language/conventions.md) — style guide
+- [Exception dispatch](./exception-dispatch.md) — how `throw` / `catch` resolve underneath
+- [Standard library overview](../stdlib/overview.md) — where the `std/lang` exception classes live
+- [Conventions](../language/conventions.md) — the style guide's error-handling section
 - [Concept index](../language/concept-index.md) — every exception concept cross-linked

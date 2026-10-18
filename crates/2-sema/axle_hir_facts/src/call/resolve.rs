@@ -13,7 +13,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmtKind, TypeId, TypeIndices,
+    FnAbi, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmtKind, HirType,
+    TypeId, TypeIndices,
 };
 
 use super::edge::CallEdge;
@@ -222,8 +223,25 @@ pub fn resolve_target(program: &HirProgram, ctors: &CtorIndex, target: &HirCallT
             trait_id: *trait_id,
             method_index: *method_index,
         },
-        HirCallTarget::Indirect(_) | HirCallTarget::Import(_) => CallEdge::Opaque,
+        HirCallTarget::Indirect(callee) => CallEdge::Opaque {
+            fn_abi: indirect_fn_abi(callee),
+        },
+        HirCallTarget::Import(_) => CallEdge::Opaque { fn_abi: None },
         HirCallTarget::Builtin(_) | HirCallTarget::VectorBuiltin { .. } => CallEdge::Intrinsic,
+    }
+}
+
+/// The ABI a call through `callee` goes through, when its type names one.
+///
+/// A function-typed value carries its own [`FunctionSig`], and what that says
+/// is what the call *is*: no coercion crosses the two ABIs and the one cast
+/// pair is `ptr ↔ thin fn`, so a value of the C ABI is a bare code address
+/// however it was obtained. `None` when the callee's type is not a function
+/// type at all — unknown, which a consumer reads conservatively.
+fn indirect_fn_abi(callee: &HirExpr) -> Option<FnAbi> {
+    match &callee.ty {
+        HirType::Function(sig) => Some(sig.abi),
+        _ => None,
     }
 }
 
@@ -239,6 +257,14 @@ pub(crate) fn resolve_alloc(
     ctors: &CtorIndex,
     expr: &HirExpr,
 ) -> Option<CallEdge> {
+    // The constructor sema resolved for this site, when it stamped one: a class
+    // may declare several, and the edge must reach the one the site runs —
+    // resolving by class would reach the first, missing a throwing constructor
+    // behind it. A class with no constructor of its own carries no stamp, and
+    // falls back to the class-level (ancestor) edge.
+    if let Some(fid) = expr.allocation_ctor_fid() {
+        return Some(CallEdge::Body(fid));
+    }
     expr.allocation_ctor_type()
         .map(|class| ctors.edge(program, class))
 }
@@ -255,3 +281,59 @@ pub(crate) fn resolve_alloc(
 /// twice — `param::store_away` reads it for the allocation edge, and any pass
 /// that later resolves one will need the same shift for the same reason.
 pub(crate) const ALLOC_SELF_OFFSET: usize = 1;
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{FnAbi, FunctionSig, HirExpr, HirExprKind, HirNodeId, HirProgram, HirType};
+
+    use super::*;
+
+    /// A call through a function value carries the ABI its type names — the
+    /// fact `may_throw` exempts a C one by, and the reason a Vulkan loader
+    /// accessor stops marking its caller chain throwing.
+    #[test]
+    fn test_indirect_target_carries_the_callee_abi() {
+        let program = HirProgram::new();
+        let ctors = CtorIndex::build(&program);
+        for abi in [FnAbi::C, FnAbi::Axle] {
+            let callee = HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::Function(FunctionSig {
+                    params: vec![HirType::I32],
+                    return_type: Box::new(HirType::I32),
+                    is_async: false,
+                    is_variadic: false,
+                    abi,
+                }),
+                HirExprKind::IntLiteral(0),
+            );
+            let target = HirCallTarget::Indirect(Box::new(callee));
+            assert_eq!(
+                resolve_target(&program, &ctors, &target),
+                CallEdge::Opaque { fn_abi: Some(abi) },
+                "the edge must say which ABI the call goes through"
+            );
+        }
+    }
+
+    /// A callee whose type says nothing is unknown, never assumed C: reading a
+    /// lost fact as "cannot throw" is the direction that swallows an exception.
+    #[test]
+    fn test_indirect_target_without_a_function_type_is_unknown() {
+        let program = HirProgram::new();
+        let ctors = CtorIndex::build(&program);
+        let callee = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        );
+        let target = HirCallTarget::Indirect(Box::new(callee));
+        assert_eq!(
+            resolve_target(&program, &ctors, &target),
+            CallEdge::Opaque { fn_abi: None }
+        );
+    }
+}

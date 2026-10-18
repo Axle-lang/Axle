@@ -36,9 +36,9 @@ operator table, and the bare **integer literal**. Left to their own arithmetics
 they do not agree on the edges, and a consumer that picks one gets a different
 answer from a consumer that picks another.
 
-`hir_analyses::nonneg_facts` makes that structural: every source **deposits**
-what it proved under its own `SourceTag`, and every consumer asks
-`axle_sema_kernel::bounds` instead of re-deciding. The verdict becomes a lookup,
+`hir_analyses/shared/nonneg_facts.rs` makes that structural: every source **deposits**
+what it proved under its own `SourceTag`, and every consumer asks the shared
+reader instead of re-deciding. The verdict becomes a lookup,
 so two sources cannot drift on the edges — and adding a fifth prover cannot
 change an existing consumer's answer by accident.
 
@@ -57,12 +57,13 @@ not serialised). Unlike a plain
 sign flag, the map carries the **full proven interval** — a masked index
 (`i & 1023`) or a `for`-of induction variable proves a tight finite `hi`,
 not just `lo >= 0`. On the stamping pass, `eval` inserts a node-id at
-exactly the two positions codegen reads:
+the two positions codegen reads and at the one position `float_divisor` reads:
 
 | Recorded at | When | Codegen reads it in | Effect |
 |---|---|---|---|
-| a `Call` **argument** | its interval is `>= 0` and its type is integer | `expr/args.rs` | emits `assume(arg >= lo)`, plus `assume(arg <= hi)` when `hi` is finite (not `POS_INF`) |
+| a `Call` **argument** | its interval is `>= 0` and its type is integer; the interval is stamped clamped to the argument type's window (`ProvenRange::clamped_to`), so `[0, 300]` for a `u8` is `[0, 255]` and the kernel never meets a bound its width cannot hold | `expr/args.rs` | emits `assume(arg >= lo)`, plus `assume(arg <= hi)` when `hi` is finite (not `POS_INF`), compared in the argument type's own signedness and width through `FnBuilder::assume_int_in_range` — a `u8` proven `[0, 255]` states nothing, since that is the type |
 | a `Div`/`Mod` **operand** | *both* operands' intervals are `>= 0` | `ops/arith.rs` | picks `udiv`/`urem` over `sdiv`/`srem`. The recorded **bounds** are read too, one pass later: `positive_range` consults the divisor entry's interval and drops the signed div/mod UB guard when it proves `>= 1` |
+| the operand of an integer-to-float **cast** | its interval is `>= 1` | `float_divisor` (sema, not codegen) | proves `a / (n as f64)` non-zero without a dominating comparison, so the float zero-divisor compare and its panic edge are dropped |
 
 The `assume` is the load-bearing one for a dynamic accessor. Once LLVM
 inlines a body like `ArrayList.get` (which returns `T | null` and guards
@@ -93,24 +94,45 @@ every non-negative integer argument, so `add(list, value)`'s stored
 element gets the same two `assume`s as `get(index)` twenty lines down. For
 a parameter the callee never compares, indexes or divides with, that is
 four instructions per call — two `icmp`s and two `llvm.assume`s — with no
-consumer, and at `-O1` (the canonicalisation `always-inline,mem2reg,sroa,simplifycfg`)
+consumer, and at `-O1` (the canonicalisation, which has no `assume`-consumer)
 they reach ISel.
 
 `hir_analyses::assume_utility` runs after `nonneg_params` (the last writer
-of `nonneg_values`) and stamps `HirProgram::assume_suppressed`, the
-argument nodes whose fact is inert. Codegen's `assume_nonneg_if_stamped`
-skips those and reads nothing else.
+of `nonneg_values`) and narrows each inert argument's own range: its
+`CallSiteFacts::arg_ranges` entry goes `Proven` → `ProvenButInert`.
+Codegen's `announce_arg_range` (`crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`) announces only `Proven` and reads nothing
+else. A reader holding only the node tells "nothing was proved here" from "a
+bound was proved and deliberately not announced" — the reason the inert state is
+a variant of `axle_hir::ProvenRange` rather than a second table filtering the
+first (there is none: the verdict has one representation, positional on the call,
+so no `HirNodeId` key can collide).
 
-The same verdict is stamped on the argument's own range: each
-`CallSiteFacts::arg_ranges` entry the set names goes `Proven` →
-`ProvenButInert`. So a reader holding only the node tells "nothing was proved
-here" from "a bound was proved and deliberately not announced" — the reason
-the inert state is a variant of `axle_hir::ProvenRange` rather than a second
-table filtering the first.
+The pass is split by question: `verdict` settles what one body does with its own
+parameters (copies into locals are followed by `ParamAliases`), `tested` records
+which caller parameter reaches which callee position and saturates those edges
+with the kernel's `propagate`, and `filter` reads the resulting `ParamUses` table
+at each call and narrows the inert ranges. `mod.rs` holds the pass entry.
+
+**A local is a copy of a parameter only while nothing writes it.** `let m = n;
+if (m < 5)` consumes `n`; `let mut n = start; while (n > 1) { n = n / 2; }` does
+not consume `start`, because `n` is reassigned and holds other values by the time
+it is compared or divided. A local that is assigned, updated in place or has its
+address taken anywhere in the body is no alias at all (the relation is
+flow-insensitive), which errs towards withholding for a copy that is read before
+its first write.
+
+**The verdict is three-valued** (`verdict::ParamUse`): `Consumes` (compared
+against a constant, indexed or divided with, sizing a loop or an allocation —
+directly or through a callee), `Inert` (only stored, returned or computed over
+with wrapping arithmetic, and every call it reaches is resolved and inert), and
+`Unknown` (a callee with no statically known body, a forwarding edge that could
+not be recorded, a body with nothing to read). An assume is withheld for `Inert`
+alone; `Unknown` keeps it. `Consumes` outranks `Unknown`, which outranks `Inert`,
+so a parameter forwarded to a consumer and to an unreadable callee is consumed.
 
 **The fact is about the callee's parameter, not the argument's shape.**
 Two existing recognisers look like they answer this and must not be used
-for it: `relational::fault_summary` only summarises a function whose
+for it: `relational::fault::fault_summary` only summarises a function whose
 *leading* statement is `if (P) { return null }` / `if (P) { throw … }`,
 and `HirAccessor::BoundedRead` additionally demands the exact
 `i < 0 || i >= self.<field>` shape. The sample that pins these `assume`s
@@ -127,25 +149,55 @@ forwarding half runs as a least fixpoint over `(function, parameter)` nodes —
 kernel's `dataflow::propagate` — so each node settles once rather than the
 whole program being re-walked per round.
 
-**Which way conservative runs.** The stamp is a *negative* set, and that
-is deliberate. A withheld fact costs a real bounds elision and shows up as
-a slower binary, never as a failure — nothing downstream reports it. So an
-empty set reproduces the emit-everything behaviour exactly, and every
-unresolved callee keeps its `assume`: indirect, trait-dispatched, builtin,
-constructor, or native with no body to read. The **constructor** is the one
-the shared `axle_hir_facts::call` does resolve and this pass still declines:
-`directly_tested` indexes a ctor's parameters against its own body, while an
-allocation node's arguments are shifted by the implicit receiver, so reading a
-ctor row would compare argument `i` against parameter `i` and withhold a bound
-on the strength of a misaligned row.
+**Which way conservative runs.** The stamp is *negative*: only a proven-inert
+argument loses its announcement, and that is deliberate. A withheld fact costs a
+real bounds elision and shows up as a slower binary, never as a failure, and
+nothing downstream reports it. So an un-run pass reproduces the
+emit-everything behaviour exactly.
 
-Measured over the 41 `tests/bench` programs: **97 → 67** `llvm.assume`
-calls in the raw module, with the `-O3` `axle_panic_oob` count unchanged
-at **137** overall and per file — the check that no real elision was lost.
-Guarded by `optimize/assume_only_where_a_guard_reads_it.axle` plus
-`crates/6-tools/axle_cli/tests/integration/assume_utility_ir.rs`, which
-pins both directions on two calls that differ only in what the callee does
-with the parameter.
+Every unresolved callee keeps its `assume`: indirect, trait-dispatched,
+builtin, constructor, or native with no body to read.
+
+The **constructor** is a target `HirProgram::resolve_call_fid` declines, and
+rightly so. `direct_uses` indexes a ctor's parameters against its own body,
+while an allocation node's arguments are shifted by the implicit receiver. A
+ctor row would compare argument `i` against parameter `i` and withhold a bound
+on a misaligned row.
+
+**A native callee keeps its assume for a reason beyond "no body".** The assume
+sits before the call and dominates the *caller's* code after it, where loop-trip
+reasoning and later guards on the same SSA value read it. "The callee never reads
+the parameter" shows nothing about those readers, so no list of natives (and no
+`is_native` shortcut) belongs here.
+
+Guarded by `optimize/assume_only_where_a_guard_reads_it.axle`,
+`optimize/assume_kept_through_a_forwarding_wrapper.axle` and
+`optimize/assume_withheld_for_a_copy_that_is_reassigned.axle` plus
+`crates/6-tools/axle_cli/tests/integration/assume_utility_ir.rs`, which pin both
+directions — two calls differing only in what the callee does with the parameter,
+the real `StringBuilder.appendI32` wrapper that forwards to a comparing callee,
+and a callee whose parameter only seeds a reassigned local — and by the unit tests in
+`crates/2-sema/axle_sema/src/hir_analyses/arithmetic/assume_utility/tests.rs` for
+each `Unknown` path.
+
+### Third output: `loop_guard_ranges` → `short_trip`
+
+For every `while` whose guard is a pure integer comparison, the interpreter also
+files the intervals of the guard's two operands in
+`HirProgram::loop_guard_ranges: HashMap<HirNodeId, HirLoopGuardRanges>` (rebuilt each
+compile, not serialised), keyed by the guard expression. `first_test` is read against
+the state the loop is entered with, `every_test` against the converged loop head,
+which covers every test of the guard. The reading is dry (`stamp = false`) and
+shape-free: it names no counter and no step, and the question of whether a guard
+bounds a trip count is `hir_analyses::loops::short_trip`'s.
+
+Only the converged stamping round files, and a guard interpreted twice in one run
+(a `try` body replayed under its catch state) joins its two readings. Two writers,
+each through its own door: `range` replaces the table (`set_loop_guard_ranges`),
+`nonneg_params` extends it (`extend_loop_guard_ranges`) with the parameter-seeded
+re-interpretations, whose entry for a guard supersedes the intraprocedural one —
+the seed is the premise every visible call site proves. An absent entry refines
+nothing.
 
 ### Sibling stamp source: lowering-time length-bound elision
 
@@ -157,9 +209,13 @@ proof for static arrays, that pass carries a **symbolic length bound**
 `length(place)` — propagated from `for (i of 0..arr.length)` or an
 `if/while (i < arr.length)` guard. A **dynamic** `arr[i]` elides when the
 scope proves both `0 <= i` (a numeric lower bound) *and* `i <
-length(arr)` against the **same** array place (`PlaceKey`). This is the one
-path that elides a dynamic `T[]` — the `range` interpreter below never
-does (guarantee 5). Its soundness rests on the same reassignment
+length(arr)` against the **same** array place (`PlaceKey`). This reaches a
+dynamic `T[]` through a *symbolically-tracked index binding* — the shape no
+interval or dominance proof reaches; `bounds_redundancy` (a different offset on
+the same base), `relational` (a chain of variable relations) and
+`loop_bounds_hoist` (a counted loop over a runtime bound, hoisted once) each
+reach a different one, and the `range` interpreter below never reaches any
+(guarantee 5). Its soundness rests on the same reassignment
 invalidation the numeric range uses, plus two length-specific kills:
 reassigning the array binding drops every bound against its length, and
 any call / constructor / `await` in scope drops **all** length bounds
@@ -174,14 +230,20 @@ Split across the `range/` submodules:
 
 | Module | Role |
 |---|---|
-| `mod.rs` | Entry `run` + per-function `RangeCtx`: poison set, buffer counts, local type-ranges, widening thresholds, `param_ranges` (the parameter seeds only the interprocedural `nonneg_params` re-run supplies — empty on the intraprocedural pass, where a `Param` read is ⊤), `fn_returns` (the conditional return summaries a `Call` reads, its premise checked against the site's own argument intervals), the `nonneg` recording map drained into `HirProgram::nonneg_values`, and `ret_ranges` — every `return` value's interval **unfiltered**, which is what the summary producer narrows a premise candidate against |
+| `mod.rs` | Entry `run` + per-function `RangeCtx`: poison set, buffer counts, local type-ranges, widening thresholds, `param_ranges` (the parameter seeds only the interprocedural `nonneg_params` re-run supplies — empty on the intraprocedural pass, where a `Param` read is ⊤), `callees` (the conditional return summaries a `Call` reads, with the method table that resolves a call to the function a summary is keyed by; its premise is checked against the site's own argument intervals), the `nonneg` recording map drained into `HirProgram::nonneg_values`, and `ret_ranges` — every `return` value's interval **unfiltered**, which is what the summary producer narrows a premise candidate against |
+| `callees.rs` | `CalleeSummaries`: the published summaries plus the `(class, method)` → `FunctionId` table; `summary_of` / `return_range` resolve a `Call` target through `HirCallTarget::named_function` and refuse any target that does not name one body |
 | `env.rs` | The abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env` |
 | `axle_hir_facts::int::ty_range` | The declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
-| `interp.rs` | Structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) + guard narrowing (`narrow_true`) |
+| `interp.rs` | Structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) |
+| `narrow.rs` | Refines the env by a branch condition: `narrow_true` / `narrow_false` over `Local <cmp> expr`, `&&` (true edge) and `||` (false edge); a condition that writes is not read (`condition_is_write_free`) |
+| `remainder.rs` | `x - (x / d) * d` over one integer type with `x`, `d` pure leaves reads as `x % d`; `arith_binary` is the arithmetic transfer both evaluators call |
 | `try_catch.rs` | The states a `try` statement's handlers and `finally` start from (`exec_try_catch`) |
 | `jumps.rs` | Where `break` and `continue` send the environment: one jump frame per loop body (and per `try` with a `finally`), joined per target |
 | `eval.rs` | The expression evaluator (`eval`) — threads embedded writes, stamps index sites |
-| `eval_pure.rs` | Read-only sub-expression evaluator for range bounds / loop-guard RHS (no embedded write) |
+| `eval_pure.rs` | Read-only sub-expression evaluator for range bounds / loop-guard RHS and for the stored values of a sealed table (no embedded write); a cell of a sealed table reads its element interval, as in `eval` |
+| `collect.rs` | the per-body scans the interpreter starts from: `collect_poisoned` (locals whose address is taken, demoted to ⊤), `collect_rewritten_params` (parameters the body writes or whose address it takes, dropped from the seeds), `collect_widen_thresholds` (the widening ladder, see [widening](#fixpoint-with-threshold-widening)) |
+| `place.rs` | `maybe_elide`: writes the `Elided` stamp on an index site whose `HirLenSource` is a constant the interval fits |
+| `sealed_tables/` | The element interval of every array table nothing but its own name can reach — see [below](#element-intervals-of-sealed-tables); `RangeCtx::element_ranges` holds the result |
 
 `nonneg_params` (`hir_analyses/arithmetic/nonneg_params.rs`) is the interprocedural tier
 built on this interpreter rather than a second one: for a free function whose
@@ -212,8 +274,14 @@ trailing block expression. `exec_stmt` handles the full `HirStmtKind`
 surface structurally:
 
 - **straight-line code** threads the env through;
-- **`if`** interprets both arms from a cloned entry env and `join_env`s
-  the two exits at the merge;
+- **`if`** interprets both arms from a cloned entry env — narrowed by the
+  condition on the taken arm and by its negation on the other, when the
+  condition stores nothing (`narrow.rs`) — and `join_env`s the two exits at
+  the merge. That is what carries `m = v - (v / 17) * 17; if (m < 0) { m += 17; }`
+  to `[0, 16]`: the remainder is `[-16, 16]`, the correction runs on `[-16, -1]`
+  and lands on `[1, 16]`, the fall-through holds `[0, 16]`. The negation is
+  taken over integer comparisons only (a float `NaN` makes both a comparison
+  and its negation false);
 - **`while` / `do-while` / `for` / `for-of`** run to a fixpoint
   (`run_loop`), then stamp the body once with the converged loop-head
   invariant;
@@ -246,6 +314,11 @@ the env into the innermost one, and the loop takes it back:
 | `continue` in a C-style `for` | the state the update runs on | the update |
 | `continue` in `do-while` | the state the guard is evaluated on | the guard |
 | `break` | the post-loop state (`run_loop`, with the entry and the body exit) | — |
+
+> **Unverified:** the frame structure (`jumps.rs`: one frame per loop body, a
+> `try` with `finally` replaying its jumps) is confirmed, and the C-style `for`
+> row matches the `jumps.rs` module doc. The `do-while` guard row is not
+> confirmed against `jumps.rs`.
 
 A `try` with a `finally` opens a frame of its own: a jump that leaves it runs
 the `finally` first, so the frame's jumps are replayed through the `finally`
@@ -283,7 +356,9 @@ write** — Axle assignments / `++` / compound ops are expressions, so an
   ⊤, never a wrong range).
 - `Index` — descend into receiver + idx, then (in `stamp` mode)
   `maybe_elide`: if the access's stamped `HirLenSource` is `Const(N)` and
-  the index interval `fits_index(N)`, write `Elided`.
+  the index interval `fits_index(N)`, write `Elided`. The value of the read is
+  ⊤, except for a cell of a [sealed table](#element-intervals-of-sealed-tables),
+  whose join over its writers is kept when it fits the type the read is typed at.
 - containers (`Call`, `*Alloc`, `StructInit`, …) descend to reach nested
   index sites but yield ⊤ as their own value.
 
@@ -305,14 +380,110 @@ range).
 
 ### `for-of` induction seeding
 
-A `for v of lo..hi` seeds `v` to `[lo, hi-1]` (exclusive) / `[lo, hi]`
-(inclusive) each round — **only** when the loop body never writes `v`
-(`collect_binding_writes`), since a body reassignment would break the
-loop-control range assumption (mirrors the demotion in
-[`../lowering-stamps.md`](../lowering-stamps.md#master-table-of-stamps)). This is the
-common `for i of 0..arr.len { arr[i] }` elision.
+A `for v of lo..hi` seeds `v` to `[lo, hi-1]` (exclusive) or `[lo, hi]`
+(inclusive) each round, **only** when the loop body never writes `v`. A body
+reassignment would break the loop-control range assumption. The seed mirrors
+the demotion in [`../lowering-stamps.md`](../lowering-stamps.md#master-table-of-stamps).
+This is the common `for i of 0..arr.len { arr[i] }` elision.
 
 ---
+
+## Element intervals of sealed tables
+
+`count[table[i]]` is in bounds when every cell of `table` is below `count.length`
+— and for a local `table` whose only writer is `table[i] = (x >> 30) & 3` that is
+a fact about the **program**, not about any loop: each cell holds what the
+initializer put there or one of the stored values, so the join of the two bounds
+any read of any cell, whatever order the stores run in. `sealed_tables` computes
+that join once per function, before the interpretation starts, and the `Index`
+read transfer returns it.
+
+**Sealed.** A table qualifies when it is declared exactly once, in this function,
+by an initializer whose cells are known — `T[n](v)` (every cell `v`) or a literal
+naming every cell — over an integer element type; and every occurrence of the
+local anywhere in the body is one of four positions:
+
+| Position | Why it is harmless |
+|---|---|
+| `t[i]` read | reads a cell |
+| `t.length` | reads the count |
+| `t[i] = v` | the one write whose value is known — joined into the table |
+| the compiler's release (`Free`, `FreeArray`, `DropArray`, `DropOwnedObject`) | ends the life, reads no cell |
+
+The check is a **count**, not a catalogue of bad uses: all occurrences of the
+local are tallied, the occurrences in those four positions are tallied again, and
+the table is sealed when the two agree. A use nobody listed — a call argument, a
+`return`, a cast to a raw pointer, a spread, a `for-of` source, a whole-table
+assignment, the destination or source of an `ArrayFill` / `ArrayCopy` /
+`ArrayMove` idiom, a vector builtin's buffer, a `MallocArray` `supersedes` source
+— is an occurrence nobody sanctioned and unseals by construction. Three uses are
+not occurrences of the local and are named: a closure capture, `&t[i]` (the local
+sits in a sanctioned position, but the address opens a write channel), and the
+compound / `++` update of a cell (its result depends on the old cell, so it
+cannot be joined). A lambda that was never hoisted is code this pass cannot read,
+and unseals every table of its function. `malloc<T>(n)` is never a table: its
+cells hold whatever the allocator left.
+
+**The element interval.** The element interval is the kernel's join with the
+width discipline, over the initializer and every store
+([domains](../../../overview/kernels/domains.md#storage-cells)).
+
+Each store value, and the initializer, is evaluated by the ordinary evaluator
+(`sealed_tables/unbound.rs`, one copy per value) under an **empty environment**, so a value that depends on a local contributes
+the whole window: the answer is wider than any flow-sensitive one and therefore
+sound at whichever point the store runs. A store that reads a table
+(`t[i] = t[j] + 1`) reads it as ⊤ for the same reason, which widens that table to
+its window — one pass is enough because no table's interval feeds another's. An
+entry equal to the element type's window says nothing and is not kept.
+
+**A table that reads itself.** `ways[a] = (ways[a] + ways[a - c]) % M` — the
+dynamic-programming recurrence — stores a value computed from the table's own
+cells, which the paragraph above reads as ⊤. Its interval cannot be derived in one
+pass, only checked: `sealed_tables/inductive.rs` proposes an interval `C` and keeps
+it when the cells start inside `C` and every store, evaluated with each cell read
+as `C` and confined to the cell width, lands inside `C` again. Each cell holds the
+initial contents or a stored value, and a stored value is computed from cells
+already in `C`, so `C` holds at every moment whatever the order, count or
+reachability of the stores.
+
+The proposals are the magnitudes the body itself pins values to — the widening
+ladder's `% C` and `& mask` rungs (`RangeCtx::widen_thresholds`) — as `[0, m]`
+then `[-m, m]`, smallest first, at most `PROPOSAL_LIMIT` magnitudes. Only a sealed
+table whose first-pass join said nothing and whose stores read a cell of it is
+tried. Two consequences of checking rather than trusting:
+
+- the non-negative form is refused when a cell can start negative, or when the
+  sum of two cells can wrap the cell type (the wrapped sum is negative; a signed
+  remainder is below the modulus in magnitude whatever it divides, so only the
+  symmetric form survives);
+- a body with no modulus proposes nothing, and a store that climbs
+  (`t[i] = t[j] + 1`) is inductive at no proposal.
+
+What it buys is the unsigned remainder: with the cells in `[0, M - 1]` the dividend
+`ways[a] + ways[a - c]` is non-negative, so both operands of the `%` are recorded
+and codegen emits `urem` instead of the signed multiply-high sequence — a 128-bit
+product that a `<2 x i64>` vector has no instruction for. Guarded by
+`optimize/modular_table_recurrence_proven.axle` and its control
+`optimize/modular_table_recurrence_negative_keeps_signed_rem.axle` through
+`crates/6-tools/axle_cli/tests/integration/modular_table_rem_ir.rs`, and by the
+recurrence tests in `crates/2-sema/axle_sema/src/hir_analyses/bounds/range/sealed_tables/tests.rs`.
+
+**Window.** One writer, `sealed_tables::element_ranges`, called from the one place
+a `RangeCtx` is built (`interpret_function`, so the interprocedural re-run recomputes
+it under its own parameter seeds). The result is part of that context: complete
+before the first expression is evaluated, read-only after. It is not a stamp on
+the HIR — nothing downstream reads it, and the facts it enables reach codegen as
+the existing `Elided` policy and `nonneg_values` entries.
+
+**Which way conservative runs.** A table that fails to seal reads ⊤ — the
+pre-existing answer — so every failure costs an elision and none costs safety.
+Held by the unit tests in
+`crates/2-sema/axle_sema/src/hir_analyses/bounds/range/sealed_tables/tests.rs`
+(one per unsealing use) and by
+`optimize/array_element_range_covered.axle` with its two controls
+`array_element_range_uncovered_escapes.axle` and
+`array_element_range_uncovered_wide_store.axle`, whose runtime halves exit through
+the trap a wrong elision would remove (`array_element_range_ir`).
 
 ## Conditional return summaries
 
@@ -320,7 +491,8 @@ common `for i of 0..arr.len { arr[i] }` elision.
 result }` — what the return value is proven to be **given** an interval its
 integer parameters stay within. `eval`'s `Call` arm reads it and checks the
 premise against the intervals that site proved; one integer argument outside it
-and the result is ⊤.
+and the result is ⊤. The result is also confined to the call's own integer type:
+an interval the type could not hold would wrap on the way out, so it reads ⊤.
 
 Why conditional: an unconditional interval for a mixer is ⊤ and says nothing.
 `(s * 48271) % M` is non-negative only when `s` is (a signed `%` takes the
@@ -347,6 +519,48 @@ recorder (`interp::exec_function_body`) and the consumer ask, and a
 `return_summary_tail_ir` over
 `return_summary_tail_{covered,unproven}.axle`, whose halves fail in opposite
 directions without it.
+
+**Methods.** A summary is keyed by the `FunctionId` that runs, so a class method is
+summarised by the same loop as a free function and read through the `(class,
+method)` slot a `Method` call names (`CalleeSummaries`, built from
+`HirProgram::method_functions` because the interpreter holds the bodies mutably).
+That is sound for three reasons. Dispatch on a class is static
+([`../../typing/type-narrowing.md`](../../typing/type-narrowing.md)), so a slot is
+one body whatever the receiver's runtime class and no override can run in its
+place; the pair `(class, method)` is one `FunctionId` after monomorphisation, and a
+template body (`type_params`, `is_template_body`) is never summarised. A
+`TraitMethod` and an `Indirect` callee select their body at run time, so
+`named_function` answers `None` and the call reads ⊤. And the receiver is no
+integer parameter: it takes part in neither the premise nor the derivation, and
+a field it holds reads ⊤ in the body, so a result that depends on one is not
+bounded and not published.
+
+**An unconditional summary beats a conditional one.** When the body proves a
+result under premise ⊤ — no assumption about its arguments — and that result lies
+inside what the modulus ladder proved, the summary is published with premise ⊤.
+A `wrap` that folds any integer into `[0, C-1]` has to answer for the negative
+argument its caller holds, which the `[0, +inf)` premise of the ladder refuses.
+The upgrade is taken only on containment: a mixer `(s * a) % M` is `[0, M-1]` for
+a non-negative seed and `[-(M-1), M-1]` for any, and replacing the first by the
+second would lose the sign a caller's loop carries across its back edge.
+
+**A parameter the body writes is not seeded.** A seed describes the parameter on
+entry and a `Param` read answers it for the whole body; the interpreter tracks
+the writes of locals only. So `v = v - 4; return v % 8;` read `v` at the caller's
+`[4, 7]` and published `[0, 7]`, a bound the body breaks. `collect_rewritten_params`
+drops from the seeds every parameter the body assigns, updates or takes the
+address of — in `interpret_function`, so the premise probe, the interprocedural
+seed and the intraprocedural pass all share it. Locked by
+`optimize/param_rewritten_return_keeps_trap.axle` against
+`param_read_only_return_needs_no_trap.axle`, and by `remainder_method_index_needs_no_trap.axle`
+against `remainder_method_unbounded_index_keeps_trap.axle`, through
+`crates/6-tools/axle_cli/tests/integration/return_summary_ir.rs`; the sema-level
+halves (same-named methods of two classes, recursion, the conditional mixer) are
+in `crates/2-sema/axle_sema/src/tests/method_return_summary.rs`.
+
+**The first summary.** `nonneg_params`' tour derives a summary even when it has no
+seed to apply and no summary to consume; otherwise a program whose only
+interprocedural fact is a return bound would never publish one.
 
 The premise candidates come from the body's own modulus ladder — the same rungs
 the widening section uses — largest first, capped, with `[0, +inf)` last for a
@@ -378,7 +592,7 @@ transfer(stamp_head, stamp = true)        # the real stamping pass
 ```
 
 Plain interval widening (`Interval::widen`) pushes any outward-moving
-endpoint straight to ∓∞ so the ascending chain stabilises in one step.
+endpoint straight to ∓∞, so the ascending chain stabilises in one step.
 That is too blunt for the workloads that matter: a bound a **modulus or
 mask re-establishes every iteration** would be thrown away.
 
@@ -419,9 +633,9 @@ non-negative induction.
 Both refinements stay **sound** (the result ⊒ both inputs) and
 **terminating** (each endpoint climbs a finite ladder `{concrete} ∪
 thresholds ∪ {∓∞}` monotonically, so the ascending chain stabilises).
-`WIDEN_ROUND_LIMIT = 32` caps the rounds; exhausting it falls back to the
-⊤ stamping head — every index stays `Checked`, sound and just
-unoptimised.
+`WIDEN_ROUND_LIMIT` (in `interp.rs`) caps the rounds. Exhausting it falls
+back to the ⊤ stamping head, so every index stays `Checked`: sound, and
+just unoptimised.
 
 ---
 
@@ -429,7 +643,7 @@ unoptimised.
 
 A wrongly-elided bounds check is a memory-safety hole (an OOB read/write
 with the trap removed), so the analysis is conservative *by
-construction*. Five load-bearing guarantees:
+construction*. Six load-bearing guarantees:
 
 1. **⊤ is the default everywhere.** An unmodelled expression, an
    untracked / poisoned local, or a loop that fails to converge yields ⊤,
@@ -467,16 +681,38 @@ construction*. Five load-bearing guarantees:
    very allocation the `inbounds` GEP is built against, and the two cannot
    name different lengths for one buffer (CONV-001). It is read, never
    reconstructed from `receiver.ty` plus a locals lookup: that reconstruction
-   was a second opinion beside the stamp, and it also stopped at what the
-   *type* still says, which is nothing for a field-rooted receiver even after
+   would be a second opinion beside the stamp, and it would also stop at what
+   the *type* still says, which is nothing for a field-rooted receiver even after
    `field_len` folded its count.
 
    A `Header` length is a runtime value this interpreter has no numeral for,
-   and an `Unknown` one is no length at all; both stay `Checked`. The only way
-   a runtime-length `T[]` elides is the lowering-time *symbolic* length bound
-   (see [#sibling stamp source](#sibling-stamp-source-lowering-time-length-bound-elision)),
-   which proves `i < length(arr)` against the array's own runtime header
-   rather than a compile-time `N`.
+   and an `Unknown` one is no length at all. Both stay `Checked`.
+
+   This interpreter never elides a runtime-length `T[]`. The lowering-time
+   *symbolic* length bound (see
+   [#sibling stamp source](#sibling-stamp-source-lowering-time-length-bound-elision))
+   reaches the shape a symbolically-tracked index binding gives. The
+   [`relational`](../relational.md) pass and `loop_bounds_hoist` each reach
+   their own shapes, and every one proves `i < length(arr)` against the array's
+   own runtime header rather than a compile-time `N`.
+
+6. **A cell interval is claimed only for a table no one else can write.** The
+   `Index` read returns a join over writers, so it is sound exactly when the
+   writers it joined are all the writers there are. The tally in
+   [sealed tables](#element-intervals-of-sealed-tables) makes that a property of
+   the whole body rather than of the uses someone thought to forbid: a new way to
+   name the local is an unsanctioned occurrence, and a new expression variant
+   must be classified (the match is exhaustive).
+
+---
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Runtime-length `T[]` index | not reached by this interpreter (soundness point 5) | `loop_bounds_hoist`, [`relational`](../relational.md) |
+| Callee with no statically known body | verdict `Unknown`: its `assume` is kept, so no elision is gained | `arithmetic/assume_utility/verdict.rs` `direct_uses` |
+| Table with an unsanctioned use | unsealed, so every read is ⊤ | `bounds/range/sealed_tables/mod.rs` sanctioned positions |
 
 ---
 

@@ -30,9 +30,9 @@ use std::mem;
 
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
-    CtorDisposition, DtorOrigin, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
-    HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId,
-    TypeId,
+    CtorDisposition, DtorOrigin, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction,
+    HirFunctionKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
+    NodeIdAllocator, ParamId, TypeId,
 };
 
 use substitute::substitute_ctor_body;
@@ -70,32 +70,33 @@ pub(crate) fn run(program: &mut HirProgram) {
     program.restore_node_id_allocator(ids);
 }
 
-/// Phase A — the set of classes whose constructor is safe to inline and
-/// whose owned graph is arena-promotable, keyed by class id.
-fn compute_eligible(program: &HirProgram) -> HashMap<TypeId, EligibleCtor> {
+/// Phase A — the set of constructors whose class is safe to inline and whose
+/// owned graph is arena-promotable, keyed by the constructor's `FunctionId`.
+///
+/// Keyed by the ctor, not the class: a class may declare several constructors,
+/// and a site runs exactly one of them. Keying by class and gating on arity
+/// would splice whichever body the map happened to hold — for two constructors of
+/// the same arity, the wrong one, over an object the site then believes built.
+fn compute_eligible(program: &HirProgram) -> HashMap<FunctionId, EligibleCtor> {
     // Classes carrying any destructor (user or synth). A promotable child
     // must be in neither — a child that itself owns heap would leak its
     // own children once it is arena-allocated and its dtor skipped.
     let has_dtor: HashSet<TypeId> = program.destructor_classes();
 
-    // class → its constructor function.
-    let ctor_by_class: HashMap<TypeId, &HirFunction> = program
-        .functions
-        .iter()
-        .filter_map(|f| match f.kind {
-            HirFunctionKind::Constructor { class, .. } => Some((class, f)),
-            _ => None,
-        })
-        .collect();
-
     let mut out = HashMap::new();
-    for (tid, def) in &program.types {
+    for ctor in program.functions.iter() {
+        let HirFunctionKind::Constructor { class, self_param } = ctor.kind else {
+            continue;
+        };
+        if program.stdlib_handle_classes.contains(&class) {
+            continue;
+        }
+        let Some((_, def)) = program.types.get(class.0 as usize) else {
+            continue;
+        };
         let Some(fields) = base_less_class_fields(def) else {
             continue;
         };
-        if program.stdlib_handle_classes.contains(tid) {
-            continue;
-        }
         // Only a synth-only-dtor container: a user dtor has observable
         // side effects the arena bulk-free would skip.
         if !def
@@ -104,20 +105,14 @@ fn compute_eligible(program: &HirProgram) -> HashMap<TypeId, EligibleCtor> {
         {
             continue;
         }
-        let Some(ctor) = ctor_by_class.get(tid) else {
-            continue;
-        };
         if !ctor.is_rewritable_body() {
             continue;
         }
-        let HirFunctionKind::Constructor { self_param, .. } = ctor.kind else {
-            continue;
-        };
-        if !ctor_is_inlinable(ctor, *tid, fields, self_param, &has_dtor) {
+        if !ctor_is_inlinable(ctor, class, fields, self_param, &has_dtor) {
             continue;
         }
         out.insert(
-            *tid,
+            ctor.id,
             EligibleCtor {
                 self_param,
                 value_param_count: ctor.params.len().saturating_sub(1),
@@ -293,7 +288,7 @@ fn owned_heap_child(ty: &HirType) -> Option<TypeId> {
 /// `HirVisitMut` machinery, so a new block-bearing statement kind is
 /// covered automatically.
 struct Splicer<'a> {
-    eligible: &'a HashMap<TypeId, EligibleCtor>,
+    eligible: &'a HashMap<FunctionId, EligibleCtor>,
     ids: &'a mut NodeIdAllocator,
 }
 
@@ -331,9 +326,11 @@ impl Splicer<'_> {
             _ => return None,
         };
         // Snapshot the ctor plan, dropping the `self.eligible` borrow
-        // before `self.ids` is used by substitution.
+        // before `self.ids` is used by substitution. The site runs the
+        // constructor sema resolved and stamped on it — a class may declare
+        // several, so the map is keyed by that `FunctionId`, not the class.
         let (self_param, body) = {
-            let ec = self.eligible.get(&alloc.ty)?;
+            let ec = alloc.ctor_fid.and_then(|fid| self.eligible.get(&fid))?;
             if alloc.args.len() != ec.value_param_count {
                 return None;
             }
@@ -400,6 +397,7 @@ mod tests {
             HirExprKind::HeapAlloc(HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                ctor_fid: None,
                 ty: wrap,
                 args: vec![expr(
                     300 + index,
@@ -504,6 +502,9 @@ mod tests {
             HirExprKind::HeapAlloc(HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                // The site resolves Pair's constructor — `FunctionId(0)`, the
+                // one this fixture pushes.
+                ctor_fid: Some(FunctionId::new(0)),
                 ty: pair,
                 args: vec![
                     expr(11, HirType::I64, HirExprKind::IntLiteral(1)),

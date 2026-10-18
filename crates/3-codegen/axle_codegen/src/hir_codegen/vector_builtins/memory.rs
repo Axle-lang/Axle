@@ -15,11 +15,12 @@
 //! keep once `i` is odd. An `i8x16` load over the SwissTable's `i8[]` control
 //! bytes therefore still reads `align 1` — by the formula, not by a carve-out.
 //!
-//! Both ops write it through `Instruction::set_alignment`, the kernel's
-//! *narrowing* door: a site may lower the alignment a load already carries, but
-//! never raise it past what the address proves. The element alignment comes from
-//! `elem_align_bytes`, off the same `HirType::storage_size_bytes` extent the
-//! allocation was sized with, so the access and its buffer agree.
+//! Both ops write it through `Instruction::set_alignment`, the kernel's door
+//! that takes a [`ProvenAlignment`]: a site may lower the alignment a load
+//! carries, never raise it past what the address proves, and cannot hand it a
+//! value that is no alignment at all. The element alignment comes from
+//! `elem_alignment`, the element's ABI alignment capped at what every
+//! allocating tier guarantees, so the access and its buffer agree.
 //!
 //! The `load` / `store` also carry the `!tbaa` tag taken from the element type
 //! (`AliasTag`); `storeCompressed` lowers to an intrinsic call, which carries no
@@ -41,6 +42,7 @@
 
 use axle_hir::{AccessBytes, HirExpr, VectorShape};
 
+use axle_codegen_kernel::annotate::ProvenAlignment;
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::ir::{Instruction, Value};
@@ -48,15 +50,18 @@ use axle_codegen_kernel::{downcast, module};
 
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::aggregates::array::elem_align_bytes;
+use crate::hir_codegen::aggregates::array::elem_alignment;
 use crate::hir_codegen::mem::{compute_index_gep, GepPlan, IndexAccess};
 use crate::hir_codegen::optimization::tbaa::AliasTag;
 use crate::labels;
 
 /// The alignment a `<L x T>` access at a free element index `i` is entitled
 /// to: the element's own, per the module `//!`.
-fn lane_align(cg: &ProgramCodegen<'_, '_>, shape: VectorShape) -> u32 {
-    elem_align_bytes(cg, &shape.elem.to_hir_type())
+fn lane_align(
+    cg: &ProgramCodegen<'_, '_>,
+    shape: VectorShape,
+) -> Result<ProvenAlignment, CodegenError> {
+    elem_alignment(cg, &shape.elem.to_hir_type())
 }
 
 /// Element-aligns a lane `access` and, when `bytes` lets it state their type,
@@ -67,7 +72,7 @@ fn settle_lane_access<'ctx>(
     access: Instruction<'ctx>,
     bytes: AccessBytes,
 ) -> Result<(), CodegenError> {
-    if !access.set_alignment(lane_align(cg, shape)) {
+    if !access.set_alignment(lane_align(cg, shape)?) {
         return Err(internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED));
     }
     if AliasTag::of(bytes).states_the_bytes() {

@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// A libm math call writes nothing but `errno`, which no Axle code reads, so two
+// calls on the same operands are one call. Each function is kept out of line and
+// called with a different operand per iteration, so LLVM can neither fold the
+// call to a constant nor specialise the function on one argument.
+//
+//   `sinTwice`        — `sin(x) + sin(x)`: one call.
+//   `sinTwoOperands`  — `sin(x) + sin(y)`: two calls, the control.
+//   `powTwice`        — `pow(x, 2.4) + pow(x, 2.4)`: one call.
+//   `powTwoBases`     — `pow(x, 2.4) + pow(y, 2.4)`: two calls, the control.
+//
+// `libm_errno_only_ir` counts the calls in the optimised module; the exit code
+// only proves the merged and the unmerged forms compute the same value.
+use std::ffi::libm::{pow, sin};
+
+@inline(never)
+fn sinTwice(x : f64) : f64 {
+    return sin(x) + sin(x);
+}
+
+@inline(never)
+fn sinTwoOperands(x : f64, y : f64) : f64 {
+    return sin(x) + sin(y);
+}
+
+@inline(never)
+fn powTwice(x : f64) : f64 {
+    return pow(x, 2.4) + pow(x, 2.4);
+}
+
+@inline(never)
+fn powTwoBases(x : f64, y : f64) : f64 {
+    return pow(x, 2.4) + pow(y, 2.4);
+}
+
+fn main() : i32 {
+    let mut i : i32 = 0;
+    let mut merged : f64 = 0.0;
+    let mut separate : f64 = 0.0;
+    while (i < 8) {
+        let v : f64 = (i + 1) as f64;
+        merged = merged + sinTwice(v) + powTwice(v);
+        separate = separate + sinTwoOperands(v, v) + powTwoBases(v, v);
+        i = i + 1;
+    }
+    if (merged != separate) {
+        return 1;
+    }
+    return 0;
+}

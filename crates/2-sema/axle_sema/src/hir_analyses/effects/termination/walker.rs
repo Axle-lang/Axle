@@ -179,7 +179,7 @@ impl TerminationWalker<'_> {
             CallEdge::UnresolvedBody
             | CallEdge::UnresolvedCtor { .. }
             | CallEdge::TraitSlot { .. }
-            | CallEdge::Opaque => self.record_edge(None),
+            | CallEdge::Opaque { .. } => self.record_edge(None),
         }
     }
 }

@@ -30,8 +30,9 @@
 use std::collections::HashMap;
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
-use super::support::{emit_ir, workspace_root};
+use super::support::{call_needle, emit_ir, workspace_root};
 
 /// A constructor allocating from an unbounded count and a synthesised
 /// destructor releasing the same buffer: both size computations, same module.
@@ -145,7 +146,7 @@ fn classify(defs: &HashMap<String, String>, operand: &str) -> TotalShape {
 fn test_unbounded_allocation_is_checked_while_its_teardown_is_not() {
     let ir = module(TWO_SITES);
 
-    let allocs = total_shapes(&ir, "@malloc(");
+    let allocs = total_shapes(&ir, &call_needle(symbol::MALLOC));
     assert!(
         !allocs.is_empty(),
         "the sample must reach `@malloc` — with no allocation site the \
@@ -157,16 +158,21 @@ fn test_unbounded_allocation_is_checked_while_its_teardown_is_not() {
          the checked pair; got {allocs:?}"
     );
 
-    let frees = total_shapes(&ir, "@__axle_runtime_huge_free(");
+    let frees = total_shapes(&ir, &call_needle(symbol::HUGE_FREE));
     assert!(
         !frees.is_empty(),
         "the sample must reach the tier-dispatching release — with no teardown \
          site this test would pass on a compiler that emits none"
     );
     assert!(
-        frees.iter().all(|s| *s == TotalShape::Bare),
-        "a teardown recomputing a total a completed allocation already proved \
-         must emit a bare product, not the checked pair; got {frees:?}"
+        frees.iter().all(|s| *s != TotalShape::Checked),
+        "a teardown must never size itself through the checked pair — the total \
+         a completed allocation proved cannot overflow; got {frees:?}"
+    );
+    assert!(
+        frees.iter().all(|s| *s == TotalShape::Folded),
+        "a build that does not report freed sizes passes the release a constant, \
+         not a header-derived total; got {frees:?}"
     );
 }
 
@@ -177,7 +183,7 @@ fn test_unbounded_allocation_is_checked_while_its_teardown_is_not() {
 #[test]
 fn test_literal_count_allocation_passes_a_folded_total() {
     let ir = module(FOLDED);
-    let allocs = total_shapes(&ir, "@malloc(");
+    let allocs = total_shapes(&ir, &call_needle(symbol::MALLOC));
     assert!(
         !allocs.is_empty(),
         "the sample must reach `@malloc`, or nothing below is measured"
@@ -200,7 +206,7 @@ fn test_literal_count_allocation_passes_a_folded_total() {
 #[test]
 fn test_ceiling_bounded_allocation_passes_a_bare_total() {
     let ir = module(CEILING);
-    let allocs = total_shapes(&ir, "@malloc(");
+    let allocs = total_shapes(&ir, &call_needle(symbol::MALLOC));
     assert!(
         !allocs.is_empty(),
         "the sample must reach `@malloc`, or nothing below is measured"

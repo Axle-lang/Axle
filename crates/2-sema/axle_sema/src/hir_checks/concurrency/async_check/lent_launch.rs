@@ -56,7 +56,7 @@ use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::{
     result_may_borrow_arguments, CalleeVerdicts, ResultProofs,
 };
-use crate::hir_checks::concurrency::double_await;
+use crate::hir_analyses::shared::handle_flow;
 use crate::hir_checks::exceptions::handle_origins::{carries_handle, HandleOrigins, LaunchOrigins};
 
 /// What a launch is read under, derived once for the whole program.
@@ -218,9 +218,10 @@ impl LeavingHandles<'_> {
         let marks = |value: &HirExpr| {
             carries_handle(&value.ty) && !origins.reached(launches, value).is_empty()
         };
-        let mut handles: Vec<LocalId> = double_await::handles_unread_at_exit(self.f, &marks)
-            .into_iter()
-            .collect();
+        let mut handles: Vec<LocalId> =
+            handle_flow::handles_unread_at_exit(self.f, &marks, handle_flow::Unread::SomePath)
+                .into_iter()
+                .collect();
         handles.sort();
         for handle in handles {
             let mut borrowed: Vec<LocalId> = origins.of_local(handle).collect();

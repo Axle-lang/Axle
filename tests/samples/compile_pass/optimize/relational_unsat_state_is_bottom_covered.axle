@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 5
+// A producer loop with a constant trip count, then a read loop bounded by the
+// producer's counter. The guard `t < 5000` meets the ceiling of `t` while that
+// ceiling is still climbing, which is a contradiction: the state describes no
+// execution and is unreachable, not a source of bounds. Carried as facts it would
+// hand the next merge a transient `nseen - seen.length` that the settled state
+// then loosens, and the loosening widens to nothing - the read loop would lose
+// `nseen <= seen.length` and keep its guard.
+//
+// Read against `relational_unsat_state_is_bottom_uncovered.axle`, whose counter is
+// stepped with no checked store through it.
+//
+// 715 multiples of 7 below 5000 are stored; their sum is 5005.
+fn main() : i32 {
+    let mut seen : i64[1000] = i64[1000];
+    let mut nseen : i64 = 0;
+    let mut t : i64 = 0;
+    while (t < 5000) {
+        if (t % 7 == 0) {
+            seen[nseen] = 7;
+            nseen = nseen + 1;
+        }
+        t = t + 1;
+    }
+    let mut sum : i64 = 0;
+    let mut i : i64 = 0;
+    while (i < nseen) {
+        sum = sum + seen[i];
+        i = i + 1;
+    }
+    return (sum % 100) as i32;
+}

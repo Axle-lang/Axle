@@ -227,6 +227,7 @@ mod tests {
                 ctor,
                 escape: Default::default(),
                 unwind: Default::default(),
+                ctor_fid: None,
             }),
         )
     }

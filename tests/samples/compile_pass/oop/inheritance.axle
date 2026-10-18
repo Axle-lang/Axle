@@ -21,6 +21,7 @@ class Dog : Animal {
     pub(file) barks : i32;
 
     constructor(barks : i32) {
+        super(4);
         self.barks = barks;
     }
 }
@@ -29,7 +30,8 @@ fn main() : i32 {
     let a : Animal = new Animal(4);
     let d : Dog = new Dog(3);
 
-    let total : i32 = a.legs + d.barks; // 4 + 3 = 7
+    if (d.legs != 4) { exit(104); } // the base constructor ran
+    let total : i32 = d.legs + d.barks; // 4 + 3 = 7
 
     println(a.legs);
     println(d.barks);

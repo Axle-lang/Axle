@@ -6,22 +6,18 @@ tags: ["build", "from-source", "llvm", "contributing"]
 
 # Build the compiler
 
-For everyday use, install the pre-built `axle` binary —
-see [Install the compiler](./install.md). This page is for
-**hacking on the compiler itself**: building the workspace from
-source, running the full test suite, iterating on a patch.
+For everyday use, install the pre-built `axle` binary. See
+[Install the compiler](./install.md). This page is for **working on the
+compiler itself**: building the workspace from source, running the test
+suite, and iterating on a patch.
 
-The Axle compiler is a Rust workspace. Its `rust-toolchain.toml` pins
-the toolchain — rustup installs and uses it automatically — and
-`axle_codegen` links **LLVM 21.1.8**, so the LLVM you install must be
-that major.
+The Axle compiler is a Rust workspace. Its `rust-toolchain.toml` pins the
+toolchain, and rustup installs and selects it automatically. `axle_codegen`
+links **LLVM 21.1.8**, so the LLVM you install must be that major version.
 
-This page covers:
-
-- the LLVM prerequisites per platform;
-- the two cargo commands you will run constantly (build, test);
-- the lint gate CI applies;
-- what a source checkout builds that a plain `cargo build` does not.
+> **Note**: this page covers the LLVM prerequisites for each platform, the
+> cargo commands you will run most often (build, test), the lint gate that CI
+> applies, and what a source checkout builds that a plain `cargo build` does not.
 
 ## Prerequisites
 
@@ -43,16 +39,16 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 
 ### Windows
 
-Download the official `clang+llvm-21.1.8-x86_64-pc-windows-msvc.tar.xz`
-release and set `LLVM_SYS_211_PREFIX` to its extracted root. The LLVM 21
-Windows libraries are built against the static CRT (`/MT`), so the build needs
-a `+crt-static` rustflag.
+Download the official `clang+llvm-21.1.8-x86_64-pc-windows-msvc.tar.xz` release,
+and set `LLVM_SYS_211_PREFIX` to its extracted root. The LLVM 21 Windows
+libraries are built against the static CRT (`/MT`), so the build needs a
+`+crt-static` rustflag. The repository's `.cargo/config.toml` sets it.
 
-No libxml2 is needed, even though that release names one: the build supplies
-the empty `libxml2s.lib` `llvm-config --system-libs` asks for, and the compiler
-links LLD with LLVM's no-libxml2 manifest merger. The full, reproducible
-Windows setup — including the
-`.cargo/config.toml` and the Windows SDK `-L native=` paths — is documented in
+No libxml2 is needed, even though that release names one. The build supplies the
+empty `libxml2s.lib` that `llvm-config --system-libs` asks for. The compiler also
+links LLD with LLVM's no-libxml2 manifest merger. The full, reproducible Windows
+setup, including the `.cargo/config.toml` and the Windows SDK `-L native=` paths,
+is in
 [`SETUP-WINDOWS.md`](https://gitlab.com/axle-lang/axle/-/blob/main/SETUP-WINDOWS.md).
 
 ### Rust
@@ -61,9 +57,9 @@ Windows setup — including the
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
-Installing rustup is enough: the repository's `rust-toolchain.toml`
-selects `1.94.1`, and rustup fetches it on the first build — no
-`rustup default` needed.
+Installing rustup is enough. The repository's `rust-toolchain.toml` selects
+`1.94.1`, and rustup fetches it on the first build. No `rustup default` is
+needed.
 
 ## Build the workspace
 
@@ -73,28 +69,50 @@ cd axle
 cargo build --workspace --release
 ```
 
-The `axle` driver lands at `target/release/axle` (or
-`target\release\axle.exe` on Windows). Drop it on your `PATH` or
-invoke it directly via the full path.
+The `axle` driver lands at `target/release/axle`, or `target\release\axle.exe`
+on Windows. Put it on your `PATH`, or invoke it by its full path.
 
-**The shipped runtime archives are built differently.** The compiler
-links four static libraries into every program (`axle_stdlib`,
-`axle_runtime`, `axle_tls`, `axle_reactor`), and
-`cargo build --workspace --release` does produce them — so a
-from-source build works. What it does *not* produce is the archives
-that ship: `tools/build-libs.sh` builds those on a pinned nightly with
-`-Zbuild-std`, stripping `std`'s panic reporter. The `cargo`-built
-archives keep panic messages, so a locally built binary links larger
-than a released one. Run `tools/build-libs.sh` before quoting a binary
-size.
+### The four runtime archives
+
+Every program the compiler produces links four static libraries:
+`axle_stdlib`, `axle_runtime`, `axle_tls` and `axle_reactor`.
+
+```text
+  axle (the driver)            links on every line, in this order
+  ─────────────────            ───────────────────────────────────
+  searches for the archives    1. the explicit override, per archive
+                               2. beside the axle binary
+                               3. beside the binary, in lib/
+                               4. one level up (cargo test layout)
+                               5. ../lib/axle (installed prefix)
+                               6. the AXLE_LIB_DIR directory
+                               7. otherwise: RuntimeLibNotFound, no link
+```
+
+`cargo build --workspace` builds all four, so a from-source build works.
+`cargo build -p axle_cli` does **not** build them. Build the workspace, or name
+the four crates, before you run anything that links a program.
+
+**The shipped archives are built differently.** `tools/build-libs.sh` builds
+the archives that ship. It uses a dated nightly and `-Zbuild-std`, which strips
+`std`'s panic reporter. A plain `cargo` build keeps the panic messages, so a
+binary built locally links larger than a released one. Run
+`tools/build-libs.sh` before you quote a binary size.
 
 ## Run the test suite
 
+The CI test job runs the suite in the debug profile, with the four archives built
+first:
+
 ```bash
-cargo test --workspace --release
+cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
+cargo test --workspace
 ```
 
-`cargo-nextest` is a faster drop-in if you prefer:
+`cargo test` alone does not produce the `.a` archives. Its test binaries link
+against them, which is why the build step comes first.
+
+`cargo-nextest` is a faster drop-in, and it is what CI uses:
 
 ```bash
 cargo install --locked cargo-nextest
@@ -108,39 +126,27 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Both run in CI on every MR; running them locally before pushing
-keeps your pipeline green.
+CI runs both on every merge request. Running them locally before you push keeps
+your pipeline green.
 
-## Limitations
+## Limits / Uncabled
 
-- **Two toolchains, one LLVM.** `rust-toolchain.toml` pins the channel
-  that builds the compiler, the LSP and the tests. The four staticlibs
-  the compiler links into every Axle program are built separately, by the
-  dated nightly `tools/build-libs.sh` names, because `-Zbuild-std` is
-  nightly-only. Both must share LLVM 21.1.8, or the archives' bitcode
-  stops being readable by the final link.
-- **A dev-tree archive is not the shipped one.** A plain `cargo build`
-  produces staticlibs that keep the panic reporter; `tools/build-libs.sh`
-  is the recipe the packages ship, and it is what to build with before
-  quoting anything about a produced binary's size.
-- **`cargo build --workspace` builds the archives; `cargo build -p
-  axle_cli` does not.** The compiler passes all four on every link line
-  and refuses to run without any of them, so build the workspace (or name
-  the four crates) before running anything that links a program.
+| Feature | State | Detail / workaround |
+|---|---|---|
+| Two toolchains | By design | `rust-toolchain.toml` pins the channel that builds the compiler, the LSP and the tests. The four runtime archives are built by the dated nightly that `tools/build-libs.sh` names, because `-Zbuild-std` is nightly-only. Both must share LLVM 21.1.8, or the archives' bitcode cannot be read by the final link |
+| Locally built archives | Not the shipped ones | A plain `cargo build` keeps the panic reporter. Use `tools/build-libs.sh` before you quote anything about a produced binary's size |
+| `cargo build -p axle_cli` alone | Builds no archives | The compiler passes all four on every link line, and refuses to run without them. Build the workspace, or name the four crates |
+| Shipping a subset of the archives | Caught by a repository check | The four archives form one set. The repository's watchdog requires every build or packaging line that handles them to name the whole set |
 
 ## What's next
 
-- The CLI subcommands are the same whether you installed via apt
-  or built from source — see
-  [Install → CLI subcommands](./install.md#cli-subcommands).
-- The compiler's internal architecture (the analyses it runs and
-  the lowering it performs) is summarised user-side in
-  [Compiler internals](../internals/README.md).
+- The CLI subcommands are the same whether you installed via apt or built
+  from source. See [Install, CLI subcommands](./install.md#cli-subcommands).
+- The compiler's internal architecture (the analyses it runs and the lowering
+  it performs) is summarised in [Compiler internals](../internals/README.md).
 
 ## See also
 
-- [Install the compiler](./install.md) — the apt / Docker path
-  for everyday use.
-- [Hello, Axle](./hello.md) — your first end-to-end build.
-- [Concept index](../language/concept-index.md) — every Axle concept on
-  one page.
+- [Install the compiler](./install.md): the apt and Docker path for everyday use
+- [Hello, Axle](./hello.md): your first end-to-end build
+- [Concept index](../language/concept-index.md): every Axle concept on one page

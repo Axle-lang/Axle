@@ -17,7 +17,7 @@ use axle_codegen_kernel::ir::{Array, ElemGep, Pointer, Value};
 use axle_codegen_kernel::module;
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::aggregates::array::{elem_align_bytes, elem_size_bytes};
+use crate::hir_codegen::aggregates::array::{elem_alignment, elem_size_bytes};
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::{array_storage, mem, ProgramCodegen};
 use crate::labels;
@@ -109,7 +109,7 @@ fn fill_from_constant_run<'ctx>(
     elem_hir: &HirType,
     byte_len: u64,
 ) -> Result<(), CodegenError> {
-    let align = elem_align_bytes(cg, elem_hir);
+    let align = elem_alignment(cg, elem_hir)?;
     cg.mcg.const_array_counter += 1;
     let name = labels::ll_const_array_global(cg.mcg.const_array_counter);
     let global = module::define_content_addressed(&cg.mcg.module, &name, folded.into());
@@ -117,5 +117,11 @@ fn fill_from_constant_run<'ctx>(
     let size = cg
         .ir()
         .const_exact(cg.types().int(IntBits::B64), i128::from(byte_len))?;
-    cg.memcpy_buffer(buffer_ptr, align, global.address(), align, size)
+    cg.memcpy_buffer(
+        buffer_ptr,
+        align.bytes(),
+        global.address(),
+        align.bytes(),
+        size,
+    )
 }

@@ -1,0 +1,42 @@
+// A capacity grow helper called with a **literal** argument keeps the field's
+// `cap >= 1` floor.
+//
+// `__regrow(newCap)` rebinds `cap` from an unconstrained parameter, so `cap >= 1`
+// holds only if every call site passes a `>= 1` argument. The one call here is
+// `self.__regrow(64)`, and sema spells that literal argument as a widening cast
+// (`64 as i64`); the positivity discharge looks through the cast, so `64 >= 1`
+// discharges, `cap >= 1` is published, `mask == cap - 1 >= 0` follows, and the
+// masked `self.buf[pos & self.mask]` in the unbounded probe elides its bounds
+// check. Paired with `relational_growcast_unprovable_uncovered.axle`, whose grow
+// helper forwards a parameter the analysis cannot bound, so the discharge fails
+// and the identical masked access keeps its check.
+class Ring {
+    buf : i64[];
+    cap : i64;
+    mask : i64;
+    constructor() {
+        self.cap = 16;
+        self.mask = 15;
+        self.buf = malloc<i64>(16);
+    }
+    fn __regrow(mut self, newCap : i64) : void {
+        self.cap = newCap;
+        self.mask = newCap - 1;
+        self.buf = malloc<i64>(newCap);
+    }
+    pub fn grow(mut self) : void { self.__regrow(64); }
+    pub fn insert(mut self, h : i64) : i64 {
+        let mut pos : i64 = h & self.mask;
+        while (true) {
+            let slot : i64 = pos & self.mask;
+            if (self.buf[slot] == h) { return slot; }
+            pos = pos + 1;
+        }
+        return -1;
+    }
+}
+fn main() : i32 {
+    let r : Ring = new Ring();
+    r.grow();
+    return r.insert(3) as i32;
+}

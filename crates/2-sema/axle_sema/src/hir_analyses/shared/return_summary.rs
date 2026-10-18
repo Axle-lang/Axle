@@ -27,6 +27,25 @@
 //! `[0, C-1]` keeps the join there and lets the body reproduce it; `[0, +inf)`
 //! remains the last candidate, for a body with no modulus.
 //!
+//! # Methods
+//!
+//! A summary is keyed by the [`FunctionId`] that runs, so a class method is
+//! summarised by the same loop as a free function and read through the
+//! `(class, method)` slot a `Method` call names. That is sound because dispatch
+//! on a class is static: one slot is one body, whatever the receiver's runtime
+//! class, so no override can run in its place. A `TraitMethod` or `Indirect`
+//! callee selects its body at run time and reads as ⊤. The receiver is no
+//! integer parameter — a field it holds reads ⊤ in the body — so it takes part
+//! in neither the premise nor the summary's derivation.
+//!
+//! # An unconditional summary beats a conditional one
+//!
+//! When the body proves a result with **no** assumption about its arguments, and
+//! that result lies inside what the conditional ladder proved, the summary is
+//! published with premise ⊤: a `wrap` folding any integer into `[0, C-1]` must
+//! answer for the negative argument a caller holds, which a `[0, +inf)` premise
+//! would refuse.
+//!
 //! # Soundness
 //!
 //! Nothing is published until the premise is **reproduced** (`result <= premise`):
@@ -53,13 +72,15 @@ use std::collections::HashMap;
 use axle_hir::query::return_sites;
 use axle_hir::{FunctionId, HirFunction, HirNodeId, HirProgram, HirReturnBound, Interval, ParamId};
 
+use axle_hir_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::interval;
 
-use crate::hir_analyses::range;
+use crate::hir_analyses::range::{self, CalleeSummaries};
 
-/// Derive and publish every function's summary.
+/// Derive and publish every function's summary — free functions and class
+/// methods alike, the summary being keyed by the function that runs.
 pub(crate) fn publish(program: &mut HirProgram) {
-    let known = program.fn_return_bounds.clone();
+    let known = CalleeSummaries::of(program);
     let mut published: HashMap<FunctionId, HirReturnBound> = HashMap::new();
     for i in 0..program.functions.len() {
         if !is_summarisable(&program.functions[i]) {
@@ -77,6 +98,49 @@ pub(crate) fn publish(program: &mut HirProgram) {
         }
     }
     program.fn_return_bounds.extend(published);
+}
+
+/// Find the weakest premise the body reproduces a result under, or give up.
+///
+/// The conditional ladder ([`conditional_bound`]) comes first and the unconditional
+/// probe second: when the body proves a result no looser than the ladder's with
+/// **no** assumption about its arguments, that summary replaces the ladder's, because
+/// a call site then never has to establish a premise. A `wrap` that folds any
+/// integer into `[0, C-1]` is the shape — assuming `[0, +inf)` would refuse exactly
+/// the negative argument it exists to fold, so a caller holding an unbounded `v`
+/// would read ⊤. The upgrade is **only** taken when the unconditional result is
+/// contained in the conditional one: a mixer `(s * a) % M` is `[0, M-1]` for a
+/// non-negative seed and `[-(M-1), M-1]` for any, and replacing the first by the
+/// second would lose the sign the caller's loop carries across its back edge.
+fn derive_return_bound(
+    f: &HirFunction,
+    ret_nodes: &[HirNodeId],
+    known: &CalleeSummaries,
+) -> Option<HirReturnBound> {
+    let conditional = conditional_bound(f, ret_nodes, known);
+    let unconditional = interpret_under(f, Interval::top(), ret_nodes, known)
+        .filter(|iv| says_more_than_the_type(f, *iv));
+    match (conditional, unconditional) {
+        (Some(c), Some(u)) if u.le(c.result) => Some(HirReturnBound {
+            premise: Interval::top(),
+            result: u,
+        }),
+        (Some(c), _) => Some(c),
+        (None, Some(u)) => Some(HirReturnBound {
+            premise: Interval::top(),
+            result: u,
+        }),
+        (None, None) => None,
+    }
+}
+
+/// Whether `result` bounds the value tighter than the return type already does.
+/// A result that is the whole window of the type (a field read, truncated)
+/// proves nothing a caller does not know.
+fn says_more_than_the_type(f: &HirFunction, result: Interval) -> bool {
+    !result.is_empty()
+        && result != Interval::top()
+        && Some(result) != int_type_range(&f.return_type)
 }
 
 /// Find a premise the body reproduces, or give up.
@@ -102,10 +166,10 @@ pub(crate) fn publish(program: &mut HirProgram) {
 /// `P`, so a caller proving its arguments in `P` gets a result in `P` — and the
 /// caller's own loop fixpoint can carry that across an iteration, which is what
 /// `s = mix(s, …)` needs.
-fn derive_return_bound(
+fn conditional_bound(
     f: &HirFunction,
     ret_nodes: &[HirNodeId],
-    known: &HashMap<FunctionId, HirReturnBound>,
+    known: &CalleeSummaries,
 ) -> Option<HirReturnBound> {
     let mut candidates: Vec<Interval> = range::modulus_ceilings(&f.body)
         .into_iter()
@@ -139,7 +203,7 @@ fn interpret_under(
     f: &HirFunction,
     premise: Interval,
     ret_nodes: &[HirNodeId],
-    known: &HashMap<FunctionId, HirReturnBound>,
+    known: &CalleeSummaries,
 ) -> Option<Interval> {
     let seeds: HashMap<ParamId, Interval> = f
         .params

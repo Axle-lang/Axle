@@ -97,6 +97,23 @@ pub(crate) fn classify_array_buffer_init(init: &HirExpr) -> Option<ArrayBufferDr
     }
 }
 
+/// The drop plan of a `malloc<T>(k)` whose count is a compile-time constant and
+/// whose tier sema stamped as libc, or `None` for every other allocation.
+///
+/// The one buffer whose allocator is a fact of its initialiser: a constant count
+/// below the huge threshold can only have come from `malloc`, so the matching
+/// release is the libc `free` that LLVM pairs with it. A dynamic count, a huge
+/// constant and a shared array keep the tier dispatcher, which reads the tier
+/// off the buffer's own header.
+pub(crate) fn classify_constant_libc_buffer(init: &HirExpr) -> Option<ArrayBufferDrop> {
+    let HirExprKind::MallocArray(m) = &init.kind else {
+        return None;
+    };
+    const_count(&m.count)
+        .and_then(|_| classify_array_buffer_init(init))
+        .filter(|plan| plan.huge_size.is_none())
+}
+
 /// Alloc tier for an [`HirExprKind::ArrayConcat`]. A spread/concat total is
 /// never a compile-time constant (each spread contributes a runtime
 /// length), so the huge tier — which sema can only prove for a constant

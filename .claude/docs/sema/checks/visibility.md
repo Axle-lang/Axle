@@ -1,12 +1,20 @@
 # Member visibility — the ladder, and the one place it is enforced
 
-Which code may reach a class member — a field or a method alike — how the
-answer is computed, and where the rule is applied so that no call site can
-forget it.
+**What this page covers.** Which code may reach a class member, a field or a
+method alike, how that answer is computed, and where the rule is applied so that
+no call site can forget it. A member is visible to a set of places, and a
+marker such as `pub(file)` widens that set. Without a single resolver, each
+access path would decide visibility its own way and one of them would be wrong.
 
 One ladder answers for both kinds. The rung, the module that declared the
-member and the type that declared it are the [`Sight`] triple, and
-[`hir_builder::visibility::is_visible_here`] is the single resolver over it.
+member and the type that declared it form a `Sight` triple, and
+`hir_builder::visibility::is_visible_here` is the single resolver over it.
+
+```text
+  access site ──► Sight { rung, declaring module, declaring type } ──► is_visible_here
+                                                                       ├─ true  → lowering continues
+                                                                       └─ false → E0004 (field or method)
+```
 
 ## The ladder
 
@@ -73,6 +81,8 @@ the seam both the registration pass and the lowering pass cross. Not from
 the expression's span: a trait's default body and a `when` method are
 grafted onto classes declared in other files.
 
+> **Unverified:** the single write site of `ctx.current_module` in `declaration_visitor` was not located by search; only its reset in `hir_builder/ctx/crate_ctx.rs` was confirmed.
+
 ## Where the check lives
 
 One point per kind of access, and each is the point where that access is
@@ -117,10 +127,10 @@ which no user source can reach.
 
 ## The stdlib short-circuit
 
-`ctx.opts.is_stdlib_module` returns `true` for every rung. It is set only when
+When `ctx.opts.is_stdlib_module` is set, `is_visible_here` returns `true` for every rung. It is set only when
 the *source being compiled* is a stdlib module, so it grants user code
 nothing. The cost is stated rather than hidden: there is no member
-confidentiality **inside** the stdlib. Ledger entry, not silence.
+confidentiality **inside** the stdlib, listed in the Limits table below.
 
 What crosses *out* of it is a different question, and the blob answers it: a
 stdlib member's declared rung is exported in `HirFunctionExport::visibility`
@@ -176,3 +186,12 @@ prefix to publish the method, or drop the marker to keep it internal.
   markers a declaration may carry, and what each rung resolves to
 - [`../../errors/codes/types-and-members.md`](../../errors/codes/types-and-members.md)
   — `E0028` (cross-crate item not `pub`) and the rest of the visibility family
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Struct literal `S { … }` initialising a field that is not visible at the literal | not refused; only writes through an existing value are | `hir_builder/expr/access_grp/access.rs` (`lookup_field`), extended to the literal path |
+| Member confidentiality inside the stdlib | not enforced: `is_visible_here` returns `true` for every rung while `is_stdlib_module` is set | `hir_builder/visibility/mod.rs`, once the stdlib's own modules carry markers |
+| Constructor visibility | no rung; a constructor reaches no name the ladder governs | would need a `Sight` on constructors in `finish_method_call` |
+| `pub(super)` and `pub(in path)` | absent from the grammar | `axle_ast::Visibility` plus the parser, once a nested module hierarchy exists |

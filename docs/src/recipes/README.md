@@ -21,9 +21,9 @@ shape of the language and the style every recipe assumes.
 | [Collections](./collections.md) | `ArrayList`, `HashMap`, `HashSet`, fixed arrays, iteration patterns |
 | [Object-oriented programming](./oop.md) | classes, inheritance, traits, generics, `is` / `as` |
 | [Files and I/O](./io-files.md) | `Path`, `File`, `BufferedReader` / `BufferedWriter`, `Scanner`, in-memory streams |
-| [Strings and text](./strings-text.md) | the `string` surface, `StringBuilder`, parsing, JSON, CSV, regex, encoding |
+| [Strings and text](./strings-text.md) | the `string` surface, `StringBuilder`, parsing, JSON, CSV, regex, encodings, hashes, UUIDs, semantic versions, escaping |
 | [Numeric and time](./numeric-time.md) | primitive methods, `math::`, `Random`, `LocalDateTime`, durations |
-| [CLI tools and system](./cli-system.md) | argv, env, standard paths, child processes, logging |
+| [CLI tools and system](./cli-system.md) | argv, env, standard paths, child processes, host info, logging |
 
 Concurrency and error handling have their own chapters next to the
 language features they exercise:

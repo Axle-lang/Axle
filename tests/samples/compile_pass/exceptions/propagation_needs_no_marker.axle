@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// A fallible call needs no marker at the site. `load`'s `! ConfigError` set is
+// the contract, and the failure rides the existing post-call unwind path up
+// through `load` to `main`'s try/catch whether or not the call is written with
+// a marker. Exit 2 if the propagation breaks.
+
+exception ConfigError : ParseException {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+fn readRaw(fail : bool) : i32 ! ConfigError {
+    if (fail) {
+        throw ConfigError("bad input");
+    }
+    return 7;
+}
+
+fn load(fail : bool) : i32 ! ConfigError {
+    let v : i32 = readRaw(fail);
+    return v;
+}
+
+fn main() : i32 {
+    try {
+        let a : i32 = load(false); // 7
+        let b : i32 = load(true);  // throws, propagated out of load
+        return 2;                  // not reached
+    } catch e : Exception {
+        return 0;
+    }
+}

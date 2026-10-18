@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// A clause naming an ancestor answers a descendant raised by a fallible callee.
+exception Base : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+exception Mid : Base {
+    constructor(m : string) { super(m); }
+}
+exception Leaf : Mid {
+    constructor(m : string) { super(m); }
+}
+
+fn fail_leaf() : i32 ! Leaf { throw Leaf("leaf"); }
+fn fail_mid() : i32 ! Mid { throw Mid("mid"); }
+
+fn main() : i32 {
+    try {
+        let a : i32 = fail_leaf();
+        return 1;
+    } catch e : Base {
+        try {
+            let b : i32 = fail_mid();
+            return 2;
+        } catch f : Base {
+            return 0;
+        }
+    }
+}

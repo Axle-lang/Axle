@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0778
+// Two Axle names bind one uncatalogued C symbol. Codegen declares `strlen`
+// once and leaves the second binding under a suffixed name (`@strlen.1`) that
+// no object provides, so the program reaches the link with a symbol no source
+// wrote. The trigger is the second declaration, not the signature divergence —
+// two identical signatures would be the same one symbol declared twice.
+@link(symbol = "strlen")
+extern "C" fn len64(s : string) : i64;
+
+@link(symbol = "strlen")
+extern "C" fn len32(s : string) : i32;
+
+fn main() : i32 {
+    return 0;
+}

@@ -1,23 +1,40 @@
 ---
 title: "Collections"
-description: "Use Axle's generic containers — ArrayList<T>, HashMap<K,V> and HashSet<T>: construction, iteration, lookup and their performance characteristics."
+description: "Use Axle's generic containers: ArrayList<T>, HashMap<K,V> and HashSet<T>. Construction, indexed access, sorting, iteration patterns and the performance characteristics of each."
 tags: ["collections", "arraylist", "hashmap", "hashset"]
 ---
 
 # Collections
 
-`std/collections` ships three generic containers — `ArrayList<T>`,
-`HashMap<K, V>`, `HashSet<T>`. `ArrayList` is a dynamic array,
-`HashSet` a hash-backed set, and `HashMap` an open-addressing hash
-table tuned for fast lookups. `ArrayList` is specialised over four
-element representations — `i32` / `i64` / `f64` / `string` — while
-`HashSet` elements and `HashMap` keys exclude `f64` (NaN and
-float-equality footguns), covering `i32` / `i64` / `string` ; values
-of a user class type all share the `i32` representation, so they
-reuse the same compiled container methods while the compiler keeps
-their source-level types distinct.
+`std/collections` ships three generic containers:
 
-## `ArrayList<T>` — dynamic array
+- **`ArrayList<T>`**: a growable array. Positions are dense, `0` to
+  `size() - 1`, so it is the right choice for an ordered sequence you read
+  by index.
+- **`HashMap<K, V>`**: a key-to-value table. A lookup costs one probe into
+  a SwissTable-style open-addressing table, not a scan.
+- **`HashSet<T>`**: a set of distinct values. Its `add` answers "was this
+  new?" in one probe, which makes deduplication a one-liner.
+
+Each container is generic, but the generic is resolved at compile time. The
+compiler generates one specialised body per element type you use, so an
+`ArrayList<i32>` and an `ArrayList<string>` never share code that has to
+check types at run time.
+
+```text
+  ArrayList<i32>  ──▶  body compiled for i32 slots
+  ArrayList<string> ─▶  body compiled for string slots (owned copies)
+  HashMap<string, i32> ─▶ probes by string hash, values as i32
+```
+
+> **Note**
+> The element type decides what a container can hold. Keys of a `HashMap`
+> and elements of a `HashSet` must be hashable: `i32`, `i64`, `string`, or a
+> class instance (hashed by identity). `f64` is refused for both, because NaN
+> and float precision make equality unreliable. Collect floats in an
+> `ArrayList<f64>` instead.
+
+## `ArrayList<T>`: dynamic array
 
 ```axle
 use std::collections::ArrayList;
@@ -32,8 +49,8 @@ fn main() : i32 ! IndexOutOfBoundsException {
     if (list.get(0) != 10)      { return 2; }
     if (!list.contains(20))     { return 3; }
 
-    list.set(1, 200);                           // bool — false, nothing written, past the end
-    let removed : i32 = list.removeAt(0);       // returns 10 — removeAt throws on a bad index
+    list.set(1, 200);                           // bool: false, nothing written, past the end
+    let removed : i32 = list.removeAt(0);       // returns 10; removeAt throws on a bad index
     if (removed != 10)          { return 4; }
     if (list.size() != 2)       { return 5; }
 
@@ -43,39 +60,58 @@ fn main() : i32 ! IndexOutOfBoundsException {
 }
 ```
 
-API surface:
+### Method reference
 
-| Method | Effect |
-|---|---|
-| `add(v)` | append ; returns `true` (the append always changes the list) |
-| `reserve(capacity)` | pre-allocate room for `capacity` elements |
-| `get(i)` | indexed read, returns `T \| null` (`null` if out of range) |
-| `getOrDefault(i, default)` | indexed read, returns `default` past the end |
-| `getUnchecked(i)` / `setUnchecked(i, v)` | the same read and write with the bounds guard dropped — the caller answers for `0 <= i < size` |
-| `set(i, v)` | indexed write, returns `bool` — `false`, and nothing written, when `i` is outside `[0, size)` |
-| `replace(i, v)` | indexed write, returns the value displaced — throws `IndexOutOfBoundsException` |
-| `removeAt(i)` | delete at index, returns removed value — throws `IndexOutOfBoundsException` |
-| `pop()` | delete the last element, returns it, or `null` when the list is empty — constant time, no allocation |
-| `indexOf(v)` | first index of `v`, or `-1` |
-| `contains(v)` | membership query |
-| `size()` / `isEmpty()` | size queries |
-| `clear()` | empties the list |
+| Method | Returns | Effect |
+|---|---|---|
+| `add(v)` | `bool` | append; always `true` (an append always changes the list) |
+| `reserve(capacity)` | `void` | grow the backing buffer to at least `capacity` slots |
+| `get(i)` | `T \| null` | indexed read; `null` when `i` is out of range; never throws |
+| `getOrDefault(i, default)` | `T` | indexed read; `default` past the end |
+| `getUnchecked(i)` | `T` | the same read with the bounds guard removed; the caller guarantees `0 <= i < size()` |
+| `set(i, v)` | `bool` | indexed write; `false`, nothing written, when `i` is outside `[0, size)` |
+| `setUnchecked(i, v)` | `void` | the same write with the bounds guard removed |
+| `replace(i, v)` | `T` | indexed write; returns the value it displaced; throws `IndexOutOfBoundsException` |
+| `removeAt(i)` | `T` | delete at `i` and return the removed value; throws `IndexOutOfBoundsException` |
+| `pop()` | `T \| null` | delete and return the last element; `null` when empty; constant time, no allocation |
+| `indexOf(v)` | `i32` | first index of `v`, or `-1` |
+| `contains(v)` | `bool` | membership test |
+| `size()` | `i32` | element count |
+| `isEmpty()` | `bool` | `true` when `size()` is `0` |
+| `clear()` | `void` | remove every element |
+| `sort()` | `void` | ascending, in place (see [Sorting and searching](#sorting-and-searching)) |
+| `sortDescending()` | `void` | descending, in place |
 
-`reserve(n)` makes a bulk load pay one allocation instead of the
-doubling sequence: call it when you know the final size, then `add` `n`
-times without a reallocation in between.
+`reserve(n)` makes a bulk load pay one allocation instead of the doubling
+sequence. Call it when you know the final size, then `add` `n` times without
+a reallocation in between.
 
-`removeAt(i)` is **O(n) and reallocates**: it copies the surviving
-elements into a fresh backing buffer (one `malloc` per call) to keep
-exactly one live reference per element. To take from the end, `pop()` is
-the constant-time, allocation-free member — reach for it when the list is
-a stack, and for `removeAt` only when the position is the point.
+### Why `removeAt` is not a pop
 
-`replace` and `removeAt` are the two throwing members — a bad index is an
-`IndexOutOfBoundsException`, not a silent no-op. `set` is the non-throwing
-twin: past the end it answers `false` and writes nothing. The example above
-lists the exception in `main`'s `!` set so the throw propagates. To handle it
-right at the call, the `try` statement covers a call whose value you drop:
+```text
+  removeAt(0) on [A, B, C, D]
+
+  before:  [A][B][C][D]
+  after:      [B][C][D]        every survivor shifts left: O(n)
+              └── copied into a fresh buffer: one malloc per call
+```
+
+`removeAt(i)` is **O(n) and reallocates**: it copies the surviving elements
+into a fresh backing buffer to keep exactly one live reference per element.
+To take from the end, use `pop()`. It is the constant-time, allocation-free
+member, the right tool when the list is a stack. Reach for `removeAt` only
+when the position itself is what you care about.
+
+### Throwing and non-throwing access
+
+`replace` and `removeAt` throw `IndexOutOfBoundsException` on a bad index.
+`set` is the non-throwing twin: past the end it answers `false` and writes
+nothing. `get` never throws; it returns `T | null`, so it needs neither a
+`!` clause nor a `catch`.
+
+The example above lists the exception in `main`'s `!` set, so it propagates.
+To handle it at the call site, the `try` statement covers a call whose value
+you drop:
 
 ```axle
 use std::collections::ArrayList;
@@ -93,17 +129,18 @@ fn demo(list : ArrayList<i32>) : i32 {
 }
 ```
 
-When the call *does* produce the value you want, `expr catch e { … }`
-folds the handler into the expression instead. Note the trailing `;` —
-`expr catch e { … }` is an *expression*, and the statement still needs
-its terminator. Its handler must either end on a value of the guarded
-type or leave with `return` / `throw`; it cannot simply fall through,
-because the value it would have produced is the one the binding reads.
-
-`get(i)` never throws — it returns `T | null` and yields `null` past the
-end — so it needs neither a `!` clause nor a `catch`.
+When the call *does* produce the value you want, `expr catch e { … }` folds
+the handler into the expression. The trailing `;` is required: `expr catch e
+{ … }` is an expression, and the statement still needs its terminator. The
+handler must either end on a value of the guarded type or leave with `return`
+or `throw`; it cannot fall through, because the value it would have produced
+is the one the binding reads.
 
 ### Iteration
+
+`for (x of list)` does not work over a collection. The compiler rejects it
+with **E0517**, because a collection has no iterator protocol that `for … of`
+can lower. Explicit index loops are the idiom:
 
 ```axle
 use std::collections::ArrayList;
@@ -119,21 +156,16 @@ fn sum(list : ArrayList<i64>) : i64 {
 }
 ```
 
-`for (x of list) { … }` syntax does not work over user collection
-types — explicit index loops are the idiom.
+`list.get(i)` returns `T | null` and `?? 0` unwraps it. Read as written, each
+access is a bounds check plus a nullable. The compiler removes both when its
+value-range analysis can **prove the index is in range**. That happens for the
+two shapes you actually write: a `i < list.size()` loop guard (as above), and
+an index it can bound on its own, such as `(seed % list.size())`. The read then
+compiles to a plain indexed load, with no branch and no tag.
 
-`list.get(i)` returns `T | null` and `?? 0` unwraps it, so read as
-written each access is a bounds check plus a nullable. You rarely pay
-for either: when the compiler's value-range analysis can **prove the
-index is in range**, it drops the bounds check *and* the whole
-`T | null`, so `list.get(i) ?? 0` compiles to a plain indexed load — no
-branch, no tag. It fires for the two shapes you actually write: an
-`i < list.size()` loop guard (as above), and an index it can bound on
-its own, like a scattered `(seed % list.size())`. On a read-heavy
-benchmark that elision brought Axle level with — and slightly ahead of —
-the same program in C++ and Rust. When the index *can't* be proven safe,
-the check and the `?? fallback` stay exactly as written: you never lose
-the safety, only the cost when it's provably redundant.
+When the index cannot be proven safe, the check and the `?? fallback` stay
+exactly as written. You never lose the safety, only the cost when the check is
+provably redundant.
 
 ### Building from a range
 
@@ -154,9 +186,9 @@ fn fibs(n : i32) : ArrayList<i64> {
 }
 ```
 
-### Filtering / mapping
+### Filtering and mapping
 
-No combinator API — write the loop:
+There is no combinator API. Write the loop:
 
 ```axle
 use std::collections::ArrayList;
@@ -166,7 +198,9 @@ fn evens(list : ArrayList<i32>) : ArrayList<i32> {
     let i : i32 = 0;
     while (i < list.size()) {
         let v : i32 = list.get(i) ?? 0;
-        if (v % 2 == 0) { out.add(v); }
+        if (v % 2 == 0) {
+            out.add(v);
+        }
         i = i + 1;
     }
     return out;
@@ -186,10 +220,9 @@ fn squared(list : ArrayList<i32>) : ArrayList<i32> {
 
 ### Sorting and searching
 
-`ArrayList<T>` sorts in place with `sort()` (ascending natural order) or
-`sortDescending()`. Both order any element type the built-in `compare(a, b)`
-handles — numbers by value, `string` lexicographically — so you write no
-comparison of your own:
+`ArrayList<T>` sorts in place with `sort()` (ascending) or `sortDescending()`.
+Both order any element type the built-in `compare(a, b)` handles: numbers by
+value, `string` lexicographically. You write no comparison of your own:
 
 ```axle
 use std::collections::ArrayList;
@@ -198,39 +231,41 @@ fn main() : i32 {
     let xs : ArrayList<i32> = new ArrayList<i32>();
     xs.add(5); xs.add(1); xs.add(4); xs.add(2); xs.add(3);
     xs.sort();                              // [1, 2, 3, 4, 5]
-    println(xs.get(0) ?? -1);      // 1
+    println(xs.get(0) ?? -1);               // 1
 
     let names : ArrayList<string> = new ArrayList<string>();
     names.add("cherry"); names.add("apple"); names.add("banana");
     names.sort();                           // apple, banana, cherry
-    println(names.get(0) ?? "?");  // apple
+    println(names.get(0) ?? "?");           // apple
 
     let desc : ArrayList<i32> = new ArrayList<i32>();
     desc.add(1); desc.add(3); desc.add(2);
     desc.sortDescending();                  // [3, 2, 1]
-    println(desc.get(0) ?? -1);    // 3
+    println(desc.get(0) ?? -1);             // 3
     return 0;
 }
 ```
 
-`sort()` is in-place, and the algorithm depends on the element type. For
-every integer width (`i8`–`i64`), `bool`, `char` and both floats it runs an
-**LSD radix sort** — a linear-time pass over the key bytes. For `string`
-and class elements it falls back to an **introsort**: a median-of-3 quicksort that
-falls back to heapsort past a `2*floor(log2 n)` recursion-depth budget
-(so the worst case stays O(n log n)), with an insertion-sort base case
-under 16 elements. Either way it never indexes out of range, so it
-carries no `!` error set.
+The algorithm depends on the element type:
 
-> **Ordering, not equality.** `sort()` orders `string` elements
-> *lexicographically*, never by the pointer identity a bare `>` would use
-> (see [Strings and text](./strings-text.md#equality-and-ordering)). A class
-> element with no natural order sorts by an unspecified but stable identity
-> order — sort by a projected key when you need a meaningful one.
+| Element type | Algorithm | Worst case |
+|---|---|---|
+| `i8`, `i16`, `i32`, `i64`, `bool`, `char`, `f32`, `f64` | LSD radix sort: one counting pass per key byte that varies | linear in the key bytes |
+| `u8`, `u16`, `u32`, `u64`, `string`, and class instances | introsort: median-of-3 quicksort, heapsort past a `2 * floor(log2 n)` depth budget, insertion sort on small ranges (up to 17 elements) | O(n log n) |
 
-Once a list is sorted, a binary search finds an element in O(log n).
-Halve the `[lo, hi]` window each step; the midpoint is computed as
-`lo + (hi - lo) / 2` to avoid an `i32` overflow on large indices:
+Neither path indexes out of range, so neither carries a `!` error set. A
+`string` sorts by its characters, never by pointer identity, and a class
+instance sorts by an unspecified but stable identity order. Sort by a
+projected key when you need a meaningful order for objects.
+
+> **Note**
+> `sort()` orders `string` elements *lexicographically*. A bare `>` on two
+> strings would compare identity, which is why the collection never uses it
+> (see [Strings and text](./strings-text.md#equality-and-ordering)).
+
+Once a list is sorted, a binary search finds an element in O(log n). Halve the
+`[lo, hi]` window each step, and compute the midpoint as `lo + (hi - lo) / 2`
+so that the sum cannot overflow an `i32`:
 
 ```axle
 use std::collections::ArrayList;
@@ -249,11 +284,11 @@ fn binarySearch(xs : ArrayList<i32>, target : i32) : i32 {
 }
 ```
 
-`indexOf` is the O(n) linear alternative — no sort required, but it scans
-the whole list. Sort once and binary-search when you probe the same list
-many times; reach for `indexOf` for a one-off lookup.
+`indexOf` is the O(n) linear alternative: no sort needed, but it scans the
+whole list. Sort once and binary-search when you probe the same list many
+times; use `indexOf` for a one-off lookup.
 
-## `HashMap<K, V>` — key → value
+## `HashMap<K, V>`: key to value
 
 ```axle
 use std::collections::HashMap;
@@ -279,23 +314,27 @@ fn main() : i32 {
 }
 ```
 
-API surface:
+### Method reference
 
-| Method | Effect |
-|---|---|
-| `put(k, v)` | insert or overwrite |
-| `get(k)` | lookup ; returns `V \| null` (`null` if absent) |
-| `getOrDefault(k, default)` | lookup ; returns `default` on miss — preferred for hot paths |
-| `containsKey(k)` | membership query |
-| `remove(k)` | delete ; returns `true` if it existed |
-| `size()` / `isEmpty()` | size queries |
-| `clear()` | empties the map |
+| Method | Returns | Effect |
+|---|---|---|
+| `put(k, v)` | `void` | insert, or overwrite the value of an existing key |
+| `get(k)` | `V \| null` | lookup; `null` when absent; never throws |
+| `getOrDefault(k, default)` | `V` | lookup; `default` on a miss |
+| `containsKey(k)` | `bool` | membership test |
+| `remove(k)` | `bool` | delete; `true` if the key existed |
+| `size()` | `i32` | entry count |
+| `isEmpty()` | `bool` | `true` when `size()` is `0` |
+| `clear()` | `void` | remove every entry |
+
+`remove` answers whether a binding was present; it does not return the old
+value. Read the value first with `get` if you need it.
 
 ### Lookups and the missing key
 
-`get(k)` returns `V | null` — `null` on a miss, never a throw. `null`
-is a distinct type (not a falsy `0`), so a stored `0` is always told
-apart from an absent key. Two idioms:
+`get(k)` returns `V | null`: `null` on a miss, never a throw. `null` is a
+distinct type, not a falsy `0`, so a stored `0` is always told apart from an
+absent key. Two idioms:
 
 ```axle
 use std::collections::HashMap;
@@ -315,8 +354,8 @@ fn describe(map : HashMap<string, i32>, key : string) : string {
 ```
 
 A `V | null` compares directly against a concrete value, so the common
-assertions need no `??` — `null != 90` is `true`, and an absent key
-never equals the value:
+assertions need no `??`. `null != 90` is `true`, and an absent key never equals
+the value:
 
 ```axle
 use std::collections::HashMap;
@@ -326,14 +365,13 @@ fn isNinety(map : HashMap<string, i32>, key : string) : bool {
 }
 ```
 
-`getOrDefault(key, default)` is the same single-probe miss-with-default
-as `get(key) ?? default`, kept for symmetry with other languages.
+`getOrDefault(key, default)` is the same single-probe miss-with-default as
+`get(key) ?? default`. Prefer it on hot paths for readability.
 
 ### Counting word frequencies
 
 ```axle
 use std::collections::ArrayList;
-
 use std::collections::HashMap;
 
 fn wordCount(words : ArrayList<string>) : HashMap<string, i32> {
@@ -348,7 +386,10 @@ fn wordCount(words : ArrayList<string>) : HashMap<string, i32> {
 }
 ```
 
-### `HashMap<i64, T>` — integer keys for caches
+Each `put` copies the key, so the map keeps its own string. The caller's `w`
+stays valid for the next iteration.
+
+### Integer keys for caches
 
 ```axle
 use std::collections::HashMap;
@@ -369,20 +410,20 @@ fn main() : i32 {
 ```
 
 `Session` owns a heap `string`, so `HashMap<i64, Session>` is refused with
-`E0604` : a by-value owned element has no per-element store increment, and
+**E0604**: a by-value owned element has no per-element store increment, and
 the map would leak it. Wrapping the element in `Shared<U>` makes the
-co-ownership explicit — the map increments on every store and the map's
+co-ownership explicit. The map increments the count on every store, and its
 destructor decrements every live slot.
 
-## `HashSet<T>` — unique values
+## `HashSet<T>`: unique values
 
 ```axle
 use std::collections::HashSet;
 
 fn main() : i32 {
     let seen : HashSet<string> = new HashSet<string>();
-    let added1 : bool = seen.add("alpha");      // true — new entry
-    let added2 : bool = seen.add("alpha");      // false — duplicate
+    let added1 : bool = seen.add("alpha");      // true: new entry
+    let added2 : bool = seen.add("alpha");      // false: duplicate
     let added3 : bool = seen.add("beta");       // true
 
     if (seen.size() != 2)               { return 1; }
@@ -397,15 +438,16 @@ fn main() : i32 {
 }
 ```
 
-API surface:
+### Method reference
 
-| Method | Effect |
-|---|---|
-| `add(v)` | insert ; returns `true` if new |
-| `remove(v)` | delete ; returns `true` if it existed |
-| `contains(v)` | membership query |
-| `size()` / `isEmpty()` | size queries |
-| `clear()` | empties the set |
+| Method | Returns | Effect |
+|---|---|---|
+| `add(v)` | `bool` | insert; `true` if the value was new |
+| `remove(v)` | `bool` | delete; `true` if the value existed |
+| `contains(v)` | `bool` | membership test |
+| `size()` | `i32` | element count |
+| `isEmpty()` | `bool` | `true` when `size()` is `0` |
+| `clear()` | `void` | remove every element |
 
 ### Deduplicating an `ArrayList`
 
@@ -428,25 +470,27 @@ fn unique(list : ArrayList<string>) : ArrayList<string> {
 }
 ```
 
-`seen.add(v)` returns `true` exactly when `v` is being inserted
-for the first time — combine with an `ArrayList` to keep insertion
-order.
+`seen.add(v)` returns `true` exactly when `v` is new. Combined with an
+`ArrayList`, it keeps first-seen order.
 
-A collection **copies** a `string` element on store: `ArrayList.add`
-clones the payload and `HashMap.put` copies both key and value, so the
-caller keeps its own binding. That is why the same `v` above can go to
-the set and the list on one path without a `v + ""`; the container's
-copy is independent of yours, and mutating your binding afterwards does
-not change what was stored. A `Shared<U>` element is the exception — it
-is referenced, not copied, so the container merely increments its count.
+## Strings are copied on store
+
+A collection **copies** a `string` element on store: `ArrayList.add` and
+`HashMap.put` take their own copy of the payload. The caller keeps its
+binding, so the same `v` above can go into the set and the list on one path
+without any `v + ""`. Mutating your binding afterwards does not change what
+was stored.
+
+A `Shared<U>` element is the exception. It is referenced, not copied, so the
+container only increments its count.
 
 ## Collections of user classes
 
-A collection of a user class type stores each element as a reference
-to the instance. The element must be `Shared<T>` : a by-value owned
-element declares a destructor, which a carried-body collection has no
-per-element store increment for, so `ArrayList<Job>` is refused with
-`E0604` and `ArrayList<Shared<Job>>` is what compiles.
+A collection of a user class stores each element as a reference to the
+instance. The element must be `Shared<T>`: a by-value owned element declares a
+destructor, and a collection has no per-element store increment for it. So
+`ArrayList<Job>` is refused with **E0604**, and `ArrayList<Shared<Job>>` is what
+compiles.
 
 ```axle
 use std::collections::ArrayList;
@@ -471,10 +515,10 @@ fn main() : i32 {
 }
 ```
 
-Lifetime : the `ArrayList` co-owns each element — the store increments
-the count and the list's destructor decrements every live slot — so an
-entry stays alive while the list holds it and is freed at the last
-release, whether that is the list or a handle you kept.
+Lifetime: the `ArrayList` co-owns each element. The store increments the count,
+and the list's destructor decrements every live slot. An entry stays alive
+while the list holds it, and it is freed at the last release, whether that is
+the list or a handle you kept.
 
 ## Building a small index
 
@@ -505,21 +549,21 @@ class Index {
 }
 ```
 
-Keep the two maps in sync on every `add` — the type system can't
-enforce the invariant, so wrap mutation in a single helper.
+Keep the two maps in sync on every `add`. The type system cannot enforce that
+invariant, so route every mutation through one helper, as `add` does here.
 
 ## Choosing the right container
 
 | Pattern | Container |
 |---|---|
 | ordered list, access by position | `ArrayList<T>` |
-| set membership, dedup | `HashSet<T>` |
-| key → value lookup | `HashMap<K, V>` |
-| both ordered AND set semantics | `ArrayList<T>` + `HashSet<T>` parallel |
+| set membership, deduplication | `HashSet<T>` |
+| key to value lookup | `HashMap<K, V>` |
+| ordered list and set semantics together | `ArrayList<T>` plus `HashSet<T>` side by side |
 | fixed compile-time size | `T[N]` (built-in fixed array) |
 | count occurrences | `HashMap<T, i32>` |
 
-## Fixed arrays — built-in, no `use` needed
+## Fixed arrays: built-in, no `use` needed
 
 ```axle
 fn main() : i32 {
@@ -530,17 +574,30 @@ fn main() : i32 {
 }
 ```
 
-The `a[i]` operator does not raise a catchable exception: an
-out-of-bounds index aborts the process (stderr message + non-zero
-exit), it is never an `IndexOutOfBoundsException` you can list in a
-`!` set or `catch`. Fixed arrays live on the stack when small, otherwise on the heap
-via the same escape rules as classes. Use them when the size is
-known at compile time ; reach for `ArrayList<T>` when the size
-grows dynamically.
+The `a[i]` operator does not raise a catchable exception. An out-of-bounds
+index aborts the process with a message on stderr and a non-zero exit, so it
+can never be listed in a `!` set or caught as `IndexOutOfBoundsException`.
+
+Fixed arrays live on the stack when they are small, and on the heap through
+the same escape rules as classes when they are large. Use them when the size
+is known at compile time. Reach for `ArrayList<T>` when the size grows at run
+time.
+
+## Limits / Uncabled
+
+| Feature | State | Detail or workaround |
+|---|---|---|
+| `for (x of collection)` | Rejected with **E0517** | Index with `while` and `get(i) ?? fallback` |
+| `Iterator`, `Collection`, `List`, `Set`, `Map` contracts | Declared in the stdlib, not adopted by `ArrayList`, `HashMap` or `HashSet` (no `: Trait` clause on them) | Use the concrete methods listed above |
+| Map and filter combinators | Not provided | Write the loop, as in [Filtering and mapping](#filtering-and-mapping) |
+| `sort(dir : Sort)` | The `Sort` enum (`Sort::Up`, `Sort::Down`) names the direction; no sample exercises it | Use `sort()` and `sortDescending()` |
+| `f64` elements of a `HashSet`, keys of a `HashMap` | Refused by `hash_key` | Use an `ArrayList<f64>`, or key by a `string` or `i64` form of the value |
+| `getUnchecked` / `setUnchecked` | No bounds check: the caller guarantees `0 <= i < size()` | Use `get` and `set` unless the index is provably in range; the stdlib calls them inside `unsafe` blocks |
+| `removeAt` in a hot loop | O(n) and one allocation per call | Use `pop()` for stacks, or rebuild the list in one pass |
 
 ## See also
 
 - [`std/collections` reference](../stdlib/reference/collections.md)
-- [Strings and text](./strings-text.md) — `StringBuilder` is a related buffer type
-- [Memory model](../memory/memory.md) — when collections go on shared / heap / arena
-- [Concept index](../language/concept-index.md) — every collection type cross-linked
+- [Strings and text](./strings-text.md): `StringBuilder` is a related buffer type
+- [Memory model](../memory/memory.md): when collections go on shared, heap or arena storage
+- [Concept index](../language/concept-index.md): every collection type cross-linked

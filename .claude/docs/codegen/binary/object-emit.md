@@ -1,5 +1,11 @@
 # Object emit — `machine::verify_and_write`
 
+**What.** The step that converts the finished LLVM module into an object file, assembly text, or a linked binary.
+
+**Why.** LLVM's backend accepts an invalid module and writes an object from it. The linker then accepts that object and the program misbehaves, far from the cause. Verifying before every write closes that gap.
+
+**How.** Every write goes through one kernel door that verifies the module first. The rest of this page covers the CPU, relocation and scratch-directory choices around that door.
+
 `crates/3-codegen/axle_codegen/src/binary/object/` — converts the LLVM module
 to an object file (`.o` / `.obj`), assembly, or a full binary through the
 kernel's `Machine`. Split by step:
@@ -51,12 +57,12 @@ ends must read one field rather than two arguments that can drift.
 reuses the pass pipeline's machine so the pass run and the
 emit agree on CPU/features. The fresh-machine paths build their
 `Machine` through the one kernel constructor
-`axle_codegen_kernel::machine::build_machine` (see *Reloc / code model*).
+`axle_codegen_kernel::target::build_machine` (see *Reloc / code model*).
 
 ### The backend is reached through one door, and that door verifies
 
 `machine.rs::write_module` is the only Axle-side caller of
-`axle_codegen_kernel::machine::verify_and_write`, which is the only place in either
+`axle_codegen_kernel::emit::verify_and_write`, which is the only place in either
 crate that reaches LLVM's own `write_to_file`. The kernel function verifies
 the module and *then* writes it, and returns the two durations rather than
 letting a caller run one without the other.
@@ -71,10 +77,9 @@ exactly the path with no `verify` line to find. So the gate is on the call:
 `.write_to_file(` anywhere but the kernel's `emit.rs`, in both the inline and
 the rustfmt-split shape.
 
-That is a fix, not a description: the split-binary path reused the pass
-pipeline's machine and called `write_to_file` on it inline, so every `-O ≥ 2`
-build of two or more codegen units skipped the verification a single-module
-build does — on the one path where every module is freshly lowered.
+The split-binary path does not write through the pass pipeline's machine:
+each unit goes through the same door, so a build of two or more codegen units is
+verified exactly as a single-module build is.
 
 ## What `axle build --verbose` reports
 
@@ -85,8 +90,8 @@ emit+link
 ├── obj-emit          LLVM turning the module into machine code
 │   ├── machine       build_machine — skipped on the machine-sharing path
 │   ├── verify        Module::verify at the shared choke point
-│   └── backend       machine::verify_and_write's write half
-└── link              the linker subprocess
+│   └── backend       emit::verify_and_write's write half
+└── link              the link step: a subprocess on Unix, in-process LLD on Windows
 ```
 
 `verify` and `backend` are the two halves the kernel's door reports back
@@ -96,18 +101,12 @@ That is the price of the two being inseparable, and `obj-emit` above them still
 carries the working-set delta for the pair.
 
 They are reported apart because they answer different questions and
-respond to different work, and one fused number is what let the shape of
-the cost stay unattributed. Reported apart, the reading puts `backend`
-far above `link` — the belief that a build waits on the linker is off by
-an order of magnitude, and nothing in the instrumentation could have said
-so.
+respond to different work. One fused number would hide which of them dominates a build.
 
-`backend` dominates because the module is large, not because any pass
-misbehaves: `llc -time-passes` over the same module attributes nearly all
-of it to the passes whose cost follows instruction and block count —
-DAG→DAG instruction selection first, then the machine scheduler, the
-greedy register allocator and the coalescer. See the ledger's perf entry
-for the measured split and for what makes the module that large.
+`backend` is the largest of the three, and it is large because the module is
+large, not because a pass misbehaves: the backend's passes whose cost follows
+instruction and block count are instruction selection, the machine scheduler,
+the register allocator and the coalescer.
 
 ## CPU selection
 
@@ -118,11 +117,11 @@ pub enum TargetCpu { Generic, Native }   // default: Generic
 - `Generic` — `GENERIC_CPU` + empty feature string. Reproducible
   outputs (CI, the stdlib bitcode build, a level below `-O2` that rebuilds a
   machine on the emit path).
-- `Native` — `machine::host_cpu()`'s name + features, so
+- `Native` — `target::host_cpu()`'s name + features, so
   tight loops light up AVX2 / SSE4 / etc.
 
 The build's **default** CPU is neither: it is the effective target's portable
-baseline (`machine::baseline_cpu` — `x86-64` / `generic`), stamped per
+baseline (`target::baseline_cpu` — `x86-64-v2` / `generic`), stamped per
 function at every level and carried into the pass machine's CPU string. It
 never names the build machine, so a binary built at `-O3` on one host still
 runs on another. An explicit `--target-cpu` / `--target-features`
@@ -151,7 +150,7 @@ carries the size-vs-speed signal for `Os`/`Oz`; see
 Every machine — here, the pass machine
 ([`../pipeline`](../optimization/overview.md)), and the layout scrape the
 kernel's own triple pin performs — is built through the single kernel
-constructor `axle_codegen_kernel::machine::build_machine(triple, cpu, features,
+constructor `axle_codegen_kernel::target::build_machine(triple, cpu, features,
 opt, reloc)` (SSOT, CONV-005/007). The relocation choice lives in one place:
 
 - relocation model — `Compiler::reloc_mode()`, whose precedence is: an
@@ -160,19 +159,19 @@ opt, reloc)` (SSOT, CONV-005/007). The relocation choice lives in one place:
   driver only when the output is a linked binary) resolves to
   `Reloc::Static` (non-PIE), and every other case — macOS, Windows,
   the relocatable-artefact paths (`--emit=object|asm`), and the
-  reproducible bitcode blobs — keeps `axle_codegen_kernel::machine::DEFAULT_RELOC`
+  reproducible bitcode blobs — keeps `axle_codegen_kernel::target::DEFAULT_RELOC`
   (`Reloc::Pic`). See [`linker.md`](linker.md) §"Relocation / PIE
   policy" for the linker-side `-no-pie` that pairs with the static exe.
 - code model — not a parameter at all. Every machine is built `Small`, and a
   knob no caller varies is one whose other settings nothing checks.
 
-For reloc↔flag coherence, `axle_codegen_kernel::machine::pin_reloc_flags`
+For reloc↔flag coherence, `axle_codegen_kernel::target::pin_reloc_flags`
 stamps the `PIC Level` / `PIE Level` module flags (value `2`) for a PIC build
-and nothing for a static one; the stamp is idempotent across the 2-3 pins one
+and nothing for a static one; the stamp is idempotent across the repeated pins one
 compile performs, because a module flag is write-once and a second write is
 what `verify()` rejects.
 
-Target registration is triple-aware — `machine::ensure_backends_for`,
+Target registration is triple-aware — `target::ensure_backends_for`,
 `Once`-guarded per triple family: native-only init for the host (cheap), the
 x86-64 + AArch64 pair only when the triple is not the host's. `build_machine`
 calls it first thing, so every path that reaches a machine — the object emit,
@@ -190,8 +189,8 @@ a preference: LLVM reads the ABI alignment of a load or store from the data
 layout *at the moment the instruction is created*, so a layout installed
 afterwards changes the header and nothing else.
 
-Which is why the pin cannot read the host. It did, and a cross compile
-emitted this — an x86 layout (`f80` is x86's alone, as are the `p270`/`p271`
+So the pin cannot read the host. A layout taken from the host under a cross-compiled
+triple gives an x86 layout (`f80` is x86's alone, as are the `p270`/`p271`
 address spaces) under an AArch64 triple, with the instructions built to
 match:
 
@@ -203,11 +202,10 @@ target triple = "aarch64-unknown-linux-gnu"
 `prepare_user_module`'s later `pin_reloc_flags` call is what stamps the
 relocation flags, which are only known once the driver has read the options.
 The guard is
-`tests::with_target_sets_matching_data_layout_not_the_host_one`; the
-sibling test that checks only the triple stayed green through the whole
-defect, which is why the layout half had to be asserted separately.
+`tests::with_target_sets_matching_data_layout_not_the_host_one`. A test that checks only
+the triple cannot see a wrong layout, so the layout is asserted on its own.
 
-> The kernel's `build_machine` exposes no `function-sections` setter,
+> The kernel's `build_machine` does not expose a `function-sections` setter,
 > so the ELF path emulates it manually: on a Linux target
 > `post_link::apply_section_partitioning` puts every defined **function**
 > in its own `.text.<name>` section (invoked from `prepare_user_module`
@@ -241,3 +239,10 @@ set behind for anything to link.
 - [`target-spec.md`](target-spec.md) — TargetSpec determining triple
 - [`linker.md`](linker.md) — links the object file into a binary
 - [`lib-lookup.md`](lib-lookup.md) — which libs are linked
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| Data sections for ELF globals | deliberately not done: a thread-local global placed in a `.data.*` section conflicts with `.data`'s flags at link time | a per-global section rule in `post_link::apply_section_partitioning` that excludes thread-locals explicitly |
+| Code model | not a parameter: every machine is built `Small` | a `code model` argument on `build_machine`, once a caller needs another model |

@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// A `T | null` slot checks its payload, not merely its nullable-ness. An
+// `i32` is not an `Exception`, so this binding is refused: the nullable wrap
+// materialises an assignability already established on the payload, it does
+// not create one.
+
+fn main() : i32 {
+    let x : Exception | null = 42;
+    return 0;
+}

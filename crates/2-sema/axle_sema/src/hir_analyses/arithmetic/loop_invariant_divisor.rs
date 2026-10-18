@@ -300,11 +300,11 @@ mod tests {
     /// The plan carried by the division at `id`, searched over the whole
     /// program.
     fn guard_of(p: &HirProgram, id: HirNodeId) -> DivGuard {
-        struct C {
+        struct DivGuardProbe {
             want: HirNodeId,
             found: Option<DivGuard>,
         }
-        impl HirVisit for C {
+        impl HirVisit for DivGuardProbe {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if e.id == self.want {
                     if let HirExprKind::ArithBinary(a) = &e.kind {
@@ -314,14 +314,15 @@ mod tests {
                 walk_hir_expr(self, e);
             }
         }
-        let mut c = C {
+        let mut probe = DivGuardProbe {
             want: id,
             found: None,
         };
         for f in &p.functions {
-            c.visit_block(&f.body);
+            probe.visit_block(&f.body);
         }
-        c.found
+        probe
+            .found
             .expect("the fixture division is reachable from the body")
     }
 

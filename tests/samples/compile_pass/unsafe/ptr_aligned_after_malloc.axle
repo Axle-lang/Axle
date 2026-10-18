@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// A `ptr<u32>` decayed from a buffer this function allocated is as aligned as
+// the allocation, and an element `words[i]` sits `i * 4` bytes in: a multiple of
+// four from a base that is a multiple of sixteen. That is a fact the compiler
+// can state about the address, and the accesses through `words` do.
+//
+// The other half is what it must NOT state. `skewed` is the same buffer one
+// byte in, so the word written through it straddles `words[0]` and `words[1]`
+// and is not four-aligned; claiming the proof for it would be an overstated
+// alignment. The overlap is also the behavioural check: the bytes written
+// through `skewed` are read back through `words`, which only holds if neither
+// access was given an alias tag the other is told it cannot meet.
+//
+// The IR half (which accesses carry which alignment) is pinned by
+// `raw_access_proven_align_ir.rs`; this sample is the behaviour half. The
+// expected words assume a little-endian target.
+//
+// exit codes: 1 the aligned round trip · 2 the straddled low word
+// 3 the straddled high word
+fn main() : i32 {
+    let buf : i8[] = malloc<i8>(64);
+    let mut total : u32 = 0;
+    unsafe {
+        let mut words : ptr<u32> = buf as ptr<u32>;
+        for (i of 0..8) {
+            words[i] = (i as u32) * 3;
+        }
+        for (i of 0..8) {
+            total = total + words[i];
+        }
+        if (total != 84) { return 1; }
+
+        let bytes : ptr<i8> = buf as ptr<i8>;
+        let mut skewed : ptr<u32> = ((bytes as i64) + 1) as ptr<u32>;
+        skewed[0] = 0x01020304;
+        if (words[0] != 0x02030400) { return 2; }
+        if (words[1] != 1) { return 3; }
+    }
+    return 0;
+}

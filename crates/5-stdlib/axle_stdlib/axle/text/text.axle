@@ -260,6 +260,24 @@ extern "C" fn parseI32(s : string) : i32 ! ParseException; // trims Unicode whit
 extern "C" fn parseI64(s : string) : i64 ! ParseException;
 
 /**
+ * Parse a base-10 `u32`, trimming surrounding Unicode whitespace first.
+ * A leading `-` is refused, `-0` included.
+ *
+ * @param s    decimal text to parse
+ * @throws ParseException when the text is empty, negative or not a valid 32-bit unsigned integer.
+ */
+extern "C" fn parseU32(s : string) : u32 ! ParseException;
+
+/**
+ * Parse a base-10 `u64`, trimming surrounding Unicode whitespace first.
+ * A leading `-` is refused, `-0` included.
+ *
+ * @param s    decimal text to parse
+ * @throws ParseException when the text is empty, negative or not a valid 64-bit unsigned integer.
+ */
+extern "C" fn parseU64(s : string) : u64 ! ParseException;
+
+/**
  * Parse an IEEE-754 `f64`, trimming surrounding Unicode whitespace first.
  *
  * @param s    floating-point text to parse
@@ -981,6 +999,70 @@ fn f64ToString(v : f64) : string {
     return __f64ToString(v);
 }
 
+/**
+ * `v.toString()` on an out-of-range `f32` — the primitive-method entry for
+ * `f32`, rendering through the `f64` formatter. Every `f32` widens to `f64`
+ * exactly, so the shortest `f64` round-trip text is the shortest `f32` one.
+ *
+ * @param v    `f32` to render
+ */
+fn __f32ToString(v : f32) : string {
+    return f64ToString(v as f64);
+}
+
+/**
+ * `v.toString()` on the unsigned widths that fit an `i64`. `u8` / `u16` /
+ * `u32` all widen into `i64` without loss, so the signed decimal formatter
+ * renders them exactly.
+ *
+ * @param v    `u8` to render in base 10
+ */
+fn __u8ToString(v : u8) : string {
+    return __txtFormatDecimal(v as i64);
+}
+
+/** `v.toString()` — @param v `u16` to render in base 10. */
+fn __u16ToString(v : u16) : string {
+    return __txtFormatDecimal(v as i64);
+}
+
+/** `v.toString()` — @param v `u32` to render in base 10. */
+fn __u32ToString(v : u32) : string {
+    return __txtFormatDecimal(v as i64);
+}
+
+/**
+ * `v.toString()` on a `u64` — the widths above `i64::MAX` have no signed
+ * rendering, so this formats unsigned end to end. The digits are produced
+ * least-significant first by repeated division and written into a heap buffer
+ * right to left, so the buffer already reads most-significant first when
+ * [`bytesToString`] copies it out.
+ *
+ * @param v    `u64` to render in base 10
+ */
+fn __u64ToString(v : u64) : string {
+    let ZERO_CHAR : i64 = 48; // '0'
+
+    // Digit count first: the fill below writes backwards from the end.
+    let mut digits : i64 = 1;
+    let mut scale : u64 = v;
+    while (scale >= 10) {
+        scale = scale / 10;
+        digits = digits + 1;
+    }
+
+    let mut buffer : i8[] = malloc<i8>(digits);
+    let mut n : u64 = v;
+    let mut pos : i64 = digits;
+    while (pos > 0) {
+        pos = pos - 1;
+        let digit : i64 = (n % 10) as i64;
+        buffer[pos] = (ZERO_CHAR + digit) as i8;
+        n = n / 10;
+    }
+    return bytesToString(buffer, digits);
+}
+
 // ─── StringBuilder — mutable byte buffer (pure Axle) ────────
 
 /**
@@ -1009,6 +1091,17 @@ class StringBuilder {
      * larger buffer is a fresh `i8[]`; reassigning `self.data` frees
      * the old one.
      *
+     * The growth is the copy `hir_passes::idioms::realloc_idiom` recognises
+     * (`alloc; copy new <- old; free old; publish`), so a program that compiles
+     * this shape from source gets one stamped `realloc`. The shipped stdlib keeps
+     * the explicit copy on purpose: `branch_outline` moves the growth into the
+     * free function `reserve$tail`, which a stdlib build never rewrites, because
+     * a fold would withdraw `!invariant.load` from length loads only in the
+     * compilation that holds it, while a user program reads `data.length` of
+     * this same buffer under the claim that the header never changes. The folded
+     * form is guarded by `realloc_growth_published.axle`, the absence here by
+     * `string_builder_grow_keeps_its_copy.axle`.
+     *
      * @param extra    number of additional bytes that must fit
      */
     pub fn _reserve(mut self, extra : i64) : void {
@@ -1020,17 +1113,8 @@ class StringBuilder {
             newcap = newcap * 2;
         }
         let mut bigger : i8[] = malloc<i8>(newcap);
-        // Written as the copy sema recognises, not as a libc call:
-        // `hir_passes::idioms::realloc_idiom` folds
-        // `alloc; copy new <- old; free old; publish` into one stamped
-        // `realloc`, and the loop disappears from the HIR entirely — no
-        // O(n) stores per doubling, and glibc reaches the old block's
-        // pages through `mremap` instead of copying them.
-        //
-        // Spelling it `libc_memcpy(bufferAddr(...) as ptr, ...)` would not
-        // fold: recognising *that* would mean recognising a stdlib helper
-        // by name, which is not a property. The guard that this still
-        // folds is `realloc_growth_published.axle`.
+        // The explicit copy `realloc_idiom` recognises, kept in the shipped stdlib
+        // on purpose: see the note on `_reserve`.
         let mut i : i64 = 0;
         while (i < self.len) {
             bigger[i] = self.data[i];

@@ -55,6 +55,7 @@ mod escape;
 mod last_drop;
 mod monitor;
 mod range;
+mod rethrow;
 
 pub use abi::{PointerNullability, SelfAbiKind};
 pub use arith::ArithExactness;
@@ -64,4 +65,5 @@ pub use div::{DivFacts, DivGuard};
 pub use escape::AllocEscape;
 pub use last_drop::LastDrop;
 pub use monitor::MonitorExclusion;
-pub use range::ProvenRange;
+pub use range::{AnnouncedRange, ProvenRange};
+pub use rethrow::Rethrow;

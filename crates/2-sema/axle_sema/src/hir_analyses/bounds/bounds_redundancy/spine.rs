@@ -11,8 +11,7 @@
 //! the id they end up carrying is the one the builder mints for that payload, so
 //! nothing here chooses a node number.
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, Reason};
+use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue};
 
 use crate::hir_analyses::bounds_redundancy::access::{affine_of, base_of};
 use crate::hir_analyses::bounds_redundancy::scan::{Mode, Pending, Scan};
@@ -84,6 +83,11 @@ impl Scan<'_> {
     /// its guard when the elide set names its sequence number (Stamp). Every
     /// index access advances the sequence counter in both phases, so the
     /// numbering stays aligned even for a non-trackable access.
+    ///
+    /// The verdict is not filed here: which access is elided, and why one is
+    /// not, is decided in `super::compute_elide`, so hooking the walk would
+    /// report nothing on the pass's common outcome — a function with no
+    /// covering dominator, where the Stamp walk never runs.
     fn note_access(&mut self, receiver: &HirExpr, idx: &HirExpr, check: &mut BoundsCheckPolicy) {
         match self.mode {
             Mode::Build => {
@@ -98,29 +102,14 @@ impl Scan<'_> {
                         var,
                         off,
                         checked,
+                        node_id: receiver.id,
                     });
                 }
             }
             Mode::Stamp => {
-                let elided = self.elide.contains(&self.access_ix);
-                if elided {
+                if self.elide.contains(&self.access_ix) {
                     *check = BoundsCheckPolicy::Elided;
                 }
-                let node = receiver.id;
-                record(move || Decision {
-                    pass: "bounds_redundancy",
-                    function: None,
-                    node: Some(node),
-                    subject: Subject::BoundsCheck,
-                    outcome: if elided {
-                        Outcome::Applied(Reason::DominatingGuard)
-                    } else {
-                        // The spine found no dominating guard covering this
-                        // offset — the premise, not the symptom.
-                        Outcome::Declined(Blocker::NoUpperRelation)
-                    },
-                    detail: "redundancy spine".to_string(),
-                });
             }
         }
         self.access_ix += 1;

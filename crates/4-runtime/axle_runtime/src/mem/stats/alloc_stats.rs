@@ -221,6 +221,26 @@ pub unsafe extern "C" fn __axle_stats_huge_free(ptr: *mut c_void, size: usize) {
     memory::__axle_runtime_huge_free(ptr, size)
 }
 
+/// Counting stand-in for `__axle_runtime_buffer_realloc`.
+///
+/// Counted like [`__axle_stats_realloc`], both sides: the grow happens inside
+/// the staticlib, where the libc `realloc` redirect cannot reach it, so a
+/// program whose buffers only grow would otherwise read as never allocating.
+///
+/// # Safety
+///
+/// Forwards unchanged; the caller's obligations are the grow door's own.
+#[no_mangle]
+pub unsafe extern "C" fn __axle_stats_buffer_realloc(ptr: *mut c_void, size: usize) -> *mut c_void {
+    REALLOC_CALLS.fetch_add(1, Ordering::Relaxed);
+    note_alloc(size as u64);
+    note_free();
+    track_free(ptr);
+    let p = memory::__axle_runtime_buffer_realloc(ptr, size);
+    track_alloc(p, size as u64);
+    p
+}
+
 /// Counting stand-in for the string-buffer recycler's allocation.
 ///
 /// The recycler is where a string buffer is actually taken from, so leaving it

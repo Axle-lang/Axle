@@ -174,6 +174,9 @@ impl HirVisit for LifeWalk {
             HirStmtKind::CloseStdlibHandle { handle, .. } => {
                 self.note_release(handle, "CloseStdlibHandle")
             }
+            HirStmtKind::CancelFutureHandle { handle } => {
+                self.note_release(handle, "CancelFutureHandle")
+            }
             HirStmtKind::StackDtor { ptr, .. } => self.note_release(ptr, "StackDtor"),
             HirStmtKind::Free(e) => self.note_release(e, "Free (written by hand)"),
             _ => {}

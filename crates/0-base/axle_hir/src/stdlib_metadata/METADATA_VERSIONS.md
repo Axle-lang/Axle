@@ -948,3 +948,104 @@ that slot, read a block's struct as a different payload, and decode every
 statement after it out of phase — a carried body silently becoming a different
 statement list. Nothing reports it: the bytes are well-formed, and the size
 canary below cannot see an enum that shrank.
+
+## 65 — a statement releases a `Future<T>` handle nobody joins
+
+**What changed:** `HirStmtKind::CancelFutureHandle { handle }` is added, after
+`CloseStdlibHandle`, carrying the `Local` a drop-insertion pass stamps on an
+abandoned `Future<T>` binding.
+
+**Why the bytes move:** bincode writes a variant **index**, so inserting one
+after `CloseStdlibHandle` renumbers `StackDtor`, `DropOwnedObject`,
+`DropEnumPayload`, `DropArray`, `DropClosureEnv`, `SuperCall`, `Block`,
+`ArrayFill`, `ArrayCopy`, `ArrayMove`, `NestedItem` and `Error`. The enum is
+reached from the blob through a generic method's carried body
+(`HirFunctionExport::generic_body`) and a trait default's
+(`HirTraitMethodExport::default_body`).
+
+**What the mis-decode would have cost:** a stale reader meeting a `stack_dtor`
+in a carried body would take its index for `DropOwnedObject`, read the payload
+as a different struct, and decode every statement after it out of phase — a
+carried body silently becoming a different statement list, reported by nothing.
+
+## 66 — `AtomicLowering` carries the ordering of the access
+
+**What changed:** `AtomicLowering` gains `ordering: AtomicOrdering`, a fieldless
+enum (`SequentiallyConsistent`, `Acquire`, `Release`, `AcquireRelease`) written
+after `operation`.
+
+**Why the bytes move:** `Some(AtomicLowering)` is reached from every atomic-method
+stub of the blob through `HirFunction::atomic_lowering`; a tag byte appended to a
+positional record shifts whatever follows it, and the stub's `Option` payload is
+one byte longer than the one a 65 blob holds.
+
+**What the mis-decode would have cost:** a stale reader would take the ordering
+tag as the first byte of the field after `atomic_lowering` (`async_frame`) and
+read the rest of the function record out of place — a wrong coroutine ABI for the
+stub's neighbours, reported by nothing.
+
+**Why the stamp exists.** Which ordering a stdlib atomic method carries is settled
+once, by sema, from the method; codegen emits the stamped ordering and never
+reads it out of a symbol name.
+
+## 67 — a raw access can carry the alignment sema proved for its address
+
+**What changed:** `AccessBytes` gains `ReinterpretedAligned(ProvenAlign)`, appended
+after `Reinterpreted`; `ProvenAlign` is a fieldless enum (`Two`, `Four`, `Eight`,
+`Sixteen`).
+
+**Why the bytes move:** the variant is appended, so `Declared` and `Reinterpreted`
+keep their indices, but the new index carries a one-byte payload that a 66 reader
+does not know to consume. `AccessBytes` is reached from every field and index
+access of a carried generic body, and from every call's effect summary
+(`CallEffect::buffer_bytes`). The in-memory size does not move (the payload packs
+into the tag's niche), so the `size_of` canary stays quiet.
+
+**What the mis-decode would have cost:** a stale reader meeting the new index would
+refuse to decode — or, were the index ever reused, take the alignment byte for the
+first byte of the next field and read the rest of the access out of phase, which
+for an index expression is its `bytes` verdict followed by nothing and for a call
+effect shifts every later field.
+
+### `Reason` gained the three loop-unroller verdicts
+
+**What changed:** `Reason` gains `SourceAnnotationDecides` (a source `@unroll` /
+`@vectorize` fixed the directive), `VectorMainLoopLatencyBound` (the vector main
+loop `auto_vectorize` emitted) and `GatherBodyLatencyBound` (a small call-free body
+reading through an index the loop does not walk in step), appended after
+`SharedHandleHoldsTheArray`.
+
+**Why the bytes move:** they do not, in the reading direction — a variant appended
+at the end of an enum leaves every existing index where it was, so a 66 blob
+decodes identically against 67. The change runs one way: a fresh blob may state one
+of the three at a tag a 66 reader does not name, and that reader refuses the blob
+rather than mis-decode it. `Reason` is never reached on its own — it rides the
+`Stamped` fields a carried body holds (`HirFunction::returns_fresh_alloc`,
+`HirCastExpr::narrowing_fit`), so the tags travel with whatever function carries
+them.
+
+**What the mis-decode would have cost:** nothing, and this entry is what keeps that
+true. A variant appended to an enum is exactly the case the `size_of` canary cannot
+see, and `Reason` is neither a measured type nor the widest variant of one — so the
+naming here is the only record that the tag space grew.
+
+
+## 68 — `Reason` gains the coalesce opening, and the canary is re-pinned
+
+**What changed:** `Reason` gains `AccessorReadOpened`, appended after the loop-unroller
+verdicts 67 added. It is the rule the new `accessor_coalesce` journal hook files when
+it opens a `??` into the accessor's own guard — a rewrite that proves nothing about
+the index, which the variant's own doc states.
+
+**Why the bytes move:** they do not. bincode writes a variant *index*, and an append
+leaves every index already written where it was, so a blob a 67 reader produced decodes
+identically. `Reason` rides `Stamped<T>` on nodes a carried stdlib body holds, and the
+append is what keeps that true — an insertion anywhere else would renumber every
+variant after it.
+
+**What the mis-decode would have cost:** nothing, and this entry is what keeps that
+true — the case 67 already named. The bump is owed by the rule rather than by a byte:
+the tag space grew and nothing mechanical can see it.
+
+`PINNED_SCHEMA_VERSION` moves with it. The canary compares that constant to the
+current version, so a bump that leaves it behind is a red test rather than a note.

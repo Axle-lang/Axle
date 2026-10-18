@@ -551,6 +551,162 @@ fn test_arriving_at_reads_the_entry_seed_the_adjacency_does_not_carry() {
     );
 }
 
+/// An unbounded-height counter lattice: ⊥ = 0, ⊤ = `u64::MAX`, join = max,
+/// widen = a loosening bound jumps straight to ⊤. Its height is far larger than
+/// any small graph's budget, so an unclamped counter loop cannot converge by
+/// ascent alone — the widening is what terminates it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Tall(u64);
+
+impl Lattice for Tall {
+    fn bottom() -> Self {
+        Tall(0)
+    }
+    fn top() -> Self {
+        Tall(u64::MAX)
+    }
+    fn join(&self, other: &Self) -> Self {
+        Tall(self.0.max(other.0))
+    }
+    fn le(&self, other: &Self) -> bool {
+        self.0 <= other.0
+    }
+    fn widen(&self, other: &Self) -> Self {
+        if other.0 > self.0 {
+            Tall(u64::MAX)
+        } else {
+            *self
+        }
+    }
+}
+
+fn join_all_tall(_node: usize, pairs: &[(usize, Tall)]) -> Tall {
+    pairs.iter().fold(Tall::bottom(), |acc, (_, s)| acc.join(s))
+}
+
+fn widen_tall(_node: usize, prev: &Tall, cand: &Tall) -> Tall {
+    prev.widen(cand)
+}
+
+/// A loop body that increments the running value without a ceiling, so the
+/// header's state climbs without bound.
+fn climbing_transfer(body: usize) -> impl Fn(usize, &Tall) -> Tall + Copy {
+    move |node: usize, s: &Tall| {
+        if node == body {
+            Tall(s.0.saturating_add(1))
+        } else {
+            *s
+        }
+    }
+}
+
+#[test]
+fn test_solve_forward_widening_terminates_an_unbounded_counter_loop() {
+    // The worklist's widening branch. Widening fires only where `widen_at` holds
+    // and the visit count has passed `widen_delay`; with the delay lifted at a
+    // loop header, an unclamped counter — which caps the plain solve at the
+    // lattice-height budget — jumps its loosening bound to ⊤ and converges under
+    // that same budget.
+    let g = statement_then_loop();
+    let header = node_at(&g, "header");
+    let body = node_at(&g, "body");
+    let spec = |widen_delay: u32| FixpointSpec {
+        lattice_height: 4,
+        latency_cap: Some(64),
+        widen_delay,
+    };
+
+    match solve_forward(
+        &g,
+        &ForwardPlan {
+            entry: Tall(0),
+            init: Tall::bottom(),
+            meet: join_all_tall,
+            widen: widen_tall,
+            transfer: climbing_transfer(body),
+            spec: spec(1000),
+        },
+    ) {
+        Solved::Capped { .. } => {}
+        other => panic!("an unclamped counter must cap without widening, got {other:?}"),
+    }
+
+    let out = solve_forward(
+        &g,
+        &ForwardPlan {
+            entry: Tall(0),
+            init: Tall::bottom(),
+            meet: join_all_tall,
+            widen: widen_tall,
+            transfer: climbing_transfer(body),
+            spec: spec(0),
+        },
+    )
+    .trusted()
+    .expect("widening forces the loosening chain to stabilise");
+    assert_eq!(
+        out[header],
+        Tall(u64::MAX),
+        "the unbounded counter widens to ⊤ at the header"
+    );
+    assert_eq!(out[body], Tall(u64::MAX));
+}
+
+#[test]
+fn test_solve_forward_applies_widening_only_past_the_delay() {
+    // The `visited > widen_delay` gate. A delay past the budget means the widen
+    // closure is never consulted and the solve caps; a zero delay lets it fire.
+    // A gate read as `>=` or dropped altogether would call the closure in the
+    // first case, which the counter here observes.
+    let g = statement_then_loop();
+    let body = node_at(&g, "body");
+
+    let delayed = Cell::new(0u32);
+    let plan_delayed = ForwardPlan {
+        entry: Tall(0),
+        init: Tall::bottom(),
+        meet: join_all_tall,
+        widen: |node: usize, prev: &Tall, cand: &Tall| {
+            delayed.set(delayed.get() + 1);
+            widen_tall(node, prev, cand)
+        },
+        transfer: climbing_transfer(body),
+        spec: FixpointSpec {
+            lattice_height: 4,
+            latency_cap: Some(64),
+            widen_delay: 1000,
+        },
+    };
+    match solve_forward(&g, &plan_delayed) {
+        Solved::Capped { .. } => {}
+        other => panic!("expected a capped solve, got {other:?}"),
+    }
+    assert_eq!(
+        delayed.get(),
+        0,
+        "a widening delayed past the budget is never consulted"
+    );
+
+    let fired = Cell::new(0u32);
+    let plan_now = ForwardPlan {
+        entry: Tall(0),
+        init: Tall::bottom(),
+        meet: join_all_tall,
+        widen: |node: usize, prev: &Tall, cand: &Tall| {
+            fired.set(fired.get() + 1);
+            widen_tall(node, prev, cand)
+        },
+        transfer: climbing_transfer(body),
+        spec: FixpointSpec {
+            lattice_height: 4,
+            latency_cap: Some(64),
+            widen_delay: 0,
+        },
+    };
+    assert!(solve_forward(&g, &plan_now).trusted().is_some());
+    assert!(fired.get() > 0, "a zero delay lets the widening fire");
+}
+
 #[test]
 fn test_arriving_at_agrees_with_the_adjacency_reading_where_both_are_defined() {
     // On a plain chain the two questions coincide, so the helper is not a

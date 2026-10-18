@@ -51,13 +51,12 @@ impl Parser {
             Token::Identifier(_) => self.parse_identifier_expr(),
             // Memory-qualifier keywords are also legal identifiers in
             // expression position (e.g. fields named `ptr`, `shared`).
-            Token::Ptr | Token::Shared | Token::Volatile => {
+            Token::Ptr | Token::Shared => {
                 let name =
                     match self.peek() {
                         Token::Ptr => "ptr",
                         Token::Shared => "shared",
-                        Token::Volatile => "volatile",
-                        // The enclosing arm only matches these three keyword
+                        // The enclosing arm only matches these two keyword
                         // tokens; any other token here is an internal parser
                         // desync, surfaced as an error rather than a panic.
                         _ => return Err(ParseError::new(

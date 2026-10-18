@@ -1,5 +1,11 @@
 # SIMD builtins — every `VectorOp` variant end-to-end
 
+**What.** The 31 vector operations (`splat`, `load`, `fma`, `sum`, `shuffle`, the conversions, the lane-wise integer ops, …), each with its surface form, its sema check, its LLVM lowering and its error codes.
+
+**Why.** Each builtin has a surface spelling, a shape rule and an LLVM target. Keeping them in one table lets a reader find which check and which emission belong to a given spelling.
+
+**How.** Every surface form becomes one `VectorBuiltin` HIR call. Sema checks it and codegen lowers it, one arm per operation.
+
 The 31 [`axle_hir::VectorOp`] variants are organized into six pages by operation family. Each variant is documented with its surface syntax, sema arity / arg validators, codegen lowering (LLVM op or runtime trampoline), result type, and error codes.
 
 `HirCallTarget::VectorBuiltin { shape: VectorShape, op: VectorOp }` is
@@ -88,6 +94,18 @@ Shared validators live in `shape.rs`
 (`type_matches_scalar`, `check_array_buf_arg`, `check_integer_index_arg`,
 `check_shuffle_indices_arg`).
 
+```text
+ surface form                  sema entry                          HIR                              codegen
+ Tx<L>.splat(v), Tx<L>(…) ──►  try_vector_method / try_vector_construct ─────┐
+ v.sum(), a.fma(b, c) ─────►   dispatch_vec_instance ──► route (one match) ──┤
+ v[k] ─────────────────────►   build_lane_extract ───────────────────────────┤
+                                                                             ▼
+                                         make_vec_call ──► HirCallTarget::VectorBuiltin { shape, op }
+                                                                             │
+                                                                             ▼
+                                         vector_builtins::lower (one match arm per VectorOp)
+```
+
 Codegen's `vector_builtins/mod.rs::lower` mirrors the same split —
 one match arm per `VectorOp` calling into the matching file.
 
@@ -103,7 +121,7 @@ Operations follow two receiver patterns:
 
 ## Error codes
 
-Error codes **E0714**–**E0718** cover (**E0727** is retired: `movemask` above 32 lanes answers an `i64`):
+Error codes **E0714**–**E0718** cover (E0727 is not used: `movemask` above 32 lanes answers an `i64`):
 
 | Code | Factory | Trigger |
 |---|---|---|
@@ -161,8 +179,7 @@ and fail-loud during testing.
 - LLVM intrinsic names go through `labels::ll_*_intrinsic` factories.
 - Runtime trampoline symbol names go through
   `axle_common::abi::symbol::{SIMD_INIT, simd_fma_symbol, simd_reduce_symbol}`.
-  the same rule rejects any hand-typed
-  `"__axle_simd_*"` string in compiler crates.
+  The same rule rejects any hand-typed `"__axle_simd_*"` string in compiler crates.
 - Lane scalar name (`"f32"`, `"i64"`, …) is always read from
   `VectorElem::name()` — never re-derived locally in either sema or
   codegen.
@@ -174,5 +191,12 @@ and fail-loud during testing.
 - [`cpu-dispatch.md`](cpu-dispatch.md) — the runtime trampoline implementation
 - [`../errors/codes/simd.md`](../errors/codes/simd.md) — SIMD vector method dispatch (E0714-E0718)
 - `tests/samples/compile_pass/simd/{splat_fma_sum,load_store_reduce,dot_product,lane_extract,withlane_roundtrip,instance_reduce}.axle` — working end-to-end fixtures
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| `movemask` on float lanes | not built; sema refuses it with **E0718** | `vector_builtins/mask.rs::check_movemask_shape` in sema, with a sign-bit bitcast in `hir_codegen/vector_builtins/mask.rs::lower_movemask` |
+| An aligned (`align 64`) vector access whose index is a multiple of the lane count | not built; the access carries the element alignment | the `index_divisibility` analysis described in [`vec-types.md`](vec-types.md#the-alignment-of-an-indexed-load--store) |
 
 [`axle_hir::VectorOp`]: ../../../crates/0-base/axle_hir/src/expr/vector_op.rs

@@ -37,14 +37,13 @@ fn wrap(x : i64)  : i64 { return x % 100; }
 ```
 
 Compiled at `-O0` and dumped with `--emit=llvm`, `x % 100` contains
-**no `srem`** — it's a high-multiply against a magic constant, a
-shift, and a sign fix-up:
+**no `srem`**. The emitted sequence has this shape: a widening multiply
+whose high half is taken, by a magic constant chosen for the divisor; a
+shift; a sign correction; and then `remainder = x - quotient * 100`:
 
-```llvm
-  %mulhi.prod = mul i128 %l128, 5270498306774157605
-  %mulhi.hi   = ashr i128 %mulhi.prod, 64
-  %magic.mulhi = trunc i128 %mulhi.hi to i64
-  ; … shift + signbit correction, then  l − q*100  for the remainder
+```text
+   q = (high half of x * M)  [± x]  >> s  + signbit(x)     ; M, s: magic for 100
+   r = x - q * 100                                          ; the remainder
 ```
 
 That this holds *at `-O0`* is the point: the reduction rides in
@@ -112,22 +111,31 @@ fn digit_sum(n : i64, base : i64) : i64 {
 }
 ```
 
-**Honest limits.** This one is deliberately narrow: it fires for
-signed `i64` divisors, and only at `-O1` and above (at `-O0` there's
-no hoisting pass to lift the prep, so it would be a net loss and is
-switched off). A division whose result is immediately truncated to a
-narrower integer — the `arr.get((x % len) as i32)` index idiom — is
-*not* reduced this way, because that value is handled by the
-non-negativity path that elides a different guard. An un-reduced
-divisor simply keeps its hardware `idiv`: a missed speed-up, never a
-wrong answer.
+The sema pass stamps the division only when the divisor is a parameter, or
+a local that is neither assigned nor address-taken inside any enclosing
+loop. The codegen lowering then uses the magic-multiply form only when all
+of these hold:
+
+| Condition | Reason |
+|---|---|
+| The operation is a signed `i64` `/` or `%` | The magic constants are defined for 64-bit signed division. |
+| Optimisation level is `-O2` or higher | At `-O1` there is no loop-invariant hoisting to lift the prep out of the loop, so the extra call would be a loss. |
+| The target is the host and not Windows x64 | The prep is a call that returns two registers, which that ABI does not return in registers. |
+| The dividend is not already proven non-negative | That case uses the unsigned lowering with its own guard elision. |
+
+**Honest limits.** This one is deliberately narrow. A division whose
+result is immediately truncated to a narrower integer, the
+`arr.get((x % len) as i32)` index idiom, is *not* reduced this way,
+because that value is handled by the non-negativity path that elides a
+different guard. An un-reduced divisor simply keeps its hardware `idiv`:
+a missed speed-up, never a wrong answer.
 
 ## Dropping the divide-by-zero guard
 
 A signed division has two inputs that would be undefined behaviour in
 LLVM: dividing by zero, and computing `INT_MIN / -1` (which
-overflows). Axle guards both — a bad divide aborts the process with a
-named runtime error instead of producing a poison value.
+overflows). Axle guards both, so a bad divide aborts the process with a
+runtime error instead of producing a poison value.
 
 That guard is a branch on the hot path, so the compiler removes it
 whenever it's provably dead:
@@ -155,14 +163,14 @@ branch only when the safety it protected is provably unreachable.
 Alongside the division work, a bottom-up pass swaps small fixed arithmetic
 patterns for cheaper equivalents:
 
-| Pattern | Becomes |
-|---|---|
-| `x * 8` | a shift, `x << 3` |
-| `x + 0`, `x * 1` | dropped |
-| `x - x` | `0` |
-| a constant-only expression | its value |
-| a repeated pure subexpression in one block | computed once, reused |
-| `?? constant` whose two branches are side-effect-free | a branchless `select` rather than a jump |
+| Pattern | Becomes | Done by |
+|---|---|---|
+| `x * 2^k` (signed or unsigned, including negative powers) | a shift, `x << k`, with the negation kept where needed | strength reduction in sema |
+| `x + 0`, `x * 1` | `x` | peephole rewrites |
+| `x - x` | `0`, when `x` has no side effects | peephole rewrites |
+| a constant-only expression | its value | constant folding |
+| a repeated pure subexpression in one block | computed once, reused | common-subexpression elimination |
+| `x ?? c` where `c` is side-effect-free and cannot trap | a branchless `select` rather than a jump | peephole rewrites, read by codegen |
 
 These are documented with their exact soundness gates — including the
 `abs`-after-modulo idiom and dead-code elimination — in [Loop and idiom

@@ -2,11 +2,12 @@
 //!
 //! Axle's model is **polling**, not LLVM-EH: a direct throw inside a `try` body
 //! is caught by compile-time class-id comparison, and a throw escaping through
-//! a call is stashed in a thread-local by `__axle_throw` and picked up by
-//! codegen-emitted `axle_has_exception()` polling around every user call. No
-//! `invoke` / `landingpad` is emitted, which is what makes the model
-//! Windows-MSVC-compatible; the design page owns why, and the re-open condition
-//! for strict LLVM-EH.
+//! a call is stashed in a thread-local by `__axle_throw` and picked up by the
+//! check the site emits after every call whose callee can raise — a probe of
+//! that slot, or, for a callee whose signature carries the failure, the tag in
+//! the value it just returned. No `invoke` / `landingpad` is emitted, which is
+//! what makes the model Windows-MSVC-compatible; the design page owns why, and
+//! the re-open condition for strict LLVM-EH.
 //!
 //! - **finally { F }** runs on every exit path. The two normal-completion edges
 //!   (try fall-through and each catch fall-through) route through one shared
@@ -20,7 +21,8 @@
 //! `TryCatchLayout` allocas + BBs; [`finally`] the `finally` push / pop /
 //! lower protocol; [`dispatch`] the body / dispatch-chain / handler emission;
 //! [`unwind`] the unwind terminator, propagation and rethrow;
-//! [`post_call_check`] the `axle_has_exception` poll after user calls.
+//! [`post_call_check`] the failure check a site emits after a call that can
+//! raise.
 
 pub(super) mod dispatch;
 pub(super) mod finally;
@@ -35,6 +37,7 @@ mod tests;
 
 // Public surface used by `expr::dispatcher::lower` / `stmt::dispatcher::lower` /
 // `calls::lower_call`.
+pub(in crate::hir_codegen) use post_call_check::emit_polled_unwind_check;
 pub(in crate::hir_codegen) use post_call_check::emit_post_call_unwind_check;
 pub(in crate::hir_codegen) use throw::lower_throw;
 pub(in crate::hir_codegen) use try_catch::lower_try_catch;

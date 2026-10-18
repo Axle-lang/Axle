@@ -1,5 +1,14 @@
 # Concurrency — one handle, two backings
 
+**What.** Two ways to start concurrent work, `spawn` (a stackful task) and
+`async fn` (a coroutine). Both return the same `Future<T>` handle.
+
+**Why.** One handle type lets one vocabulary of `await`, join and timeout cover
+both backings, and a handle can be stored and passed like any other value.
+
+**How.** Both mint into one `i64` handle space. Each OS thread runs its own
+cooperative event loop over the tasks it minted.
+
 Axle exposes two ways to start work that share a single `i64` handle space and
 a single handle type, `Future<T>`:
 
@@ -37,8 +46,8 @@ the work depends on the backing:
 | coroutine | cancelled |
 | spawned task | **abandoned**: it cannot be stopped from outside — it owns a stack and may hold a lock — so it runs on to its end, and the outcome it settles is released rather than filed ([`handle-space.md`](handle-space.md)) |
 
-Only an OS-thread handle, which no `Future<T>` can name, makes the runtime raise
-`IllegalStateException` there.
+The runtime's timeout wait also raises `IllegalStateException` for an OS-thread
+handle. User code cannot reach that case, because a `Thread` has no `.timeout`.
 
 ---
 
@@ -91,7 +100,23 @@ What does cross a carrier is the block of a task that has **not yet run**:
 
 ### The carrier pool
 
-A thread that runs tasks is a carrier.
+A thread that runs tasks is a carrier. A carrier owns a task table and an inbox,
+and the pool shares one injector queue through which a published task moves
+from its minting carrier to a peer:
+
+```text
+ spawn f() on carrier A                   injector (one shared queue)
+ ----------------------                   ---------------------------
+ mint handle (owner = A)                  [ block, owner A ] ...
+ publish block ────────────────────────►  wake least-loaded waiting peer B
+                                                 │ nudge B's inbox
+ carrier A keeps its own work                    ▼
+                                          carrier B: take ── run step ── settle
+                                                 │            (the handle's
+ await t on A ◄── loan completion ◄── post ──────┘             row stays on A)
+   parks, or takes the block back
+   if no peer took it (loan::take_back)
+```
 
 - **Boot.** The first `spawn` from a frame boots the pool: the calling thread
   becomes carrier 0 — unless it is a `Thread::run` worker, below — and its peers
@@ -208,7 +233,7 @@ arrange the order — is [`tests/samples/README.md`](../../../tests/samples/READ
 |---|---|
 | a lock, a semaphore, a latch, a channel | parks the task on the primitive |
 | `sleep` | parks on a timer |
-| the `std/net` family (`accept`, `connect`, a socket read or write, a name lookup), `Process.waitFor` | hands its syscall to the offload pool |
+| the blocking `std/net` verbs (`accept`, `connect`, a socket read or write, a name lookup), `Process.waitFor` | hands its syscall to the offload pool. The `*Async` socket verbs do not block: they park on the IO reactor ([`io-reactor.md`](io-reactor.md)). |
 | a blocking file read or write | holds the carrier it runs on, and every task of that carrier with it, until the call returns |
 
 Because `sleep` and `Process.waitFor` park the calling frame, each is declared
@@ -272,7 +297,7 @@ codegen      — spawn thunk + axle_task_spawn (stackful backing)
 runtime      — axle_runtime::{thread, carrier, task_table, coro_round,
                 coro_scheduler, io_poller, frame_pool, stack}
                 (module paths are flat via `#[path]`; the files live
-                 under src/concurrency/ and src/mem/)
+                 under `src/concurrency/`)
 ```
 
 ---
@@ -308,3 +333,12 @@ Gating a handle's **type or use**, in any body:
 **E0724 is retired** — its wire slot stays allocated, but no site emits it. The
 full statement is in
 [`../errors/codes/concurrency.md`](../errors/codes/concurrency.md).
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Windows task switch and the activation-context stack | The switch does not swap the thread's activation-context word. No runtime path suspends inside an activation, but foreign code that did would let another task pop the wrong frame. | `concurrency/stack/switch/x86_64_win64.rs` and `aarch64_win64.rs`: the context record would carry that word. |
+| A thread the runtime did not create that boots the pool | It becomes carrier 0. Its teardown retires its row and drops the results posted to it; borrowed tasks parked in its table are dropped with the table. | `carrier/registry.rs` (`boot`), with a re-homing step for parked borrowed tasks, which need a block that has not run. |
+| Blocking file IO | There is no async verb for regular files. A blocking read or write holds its carrier and every task on it until the call returns. | A file door on `blocker::hand_off_blocking`, the same route the socket natives use. |
+| Accept shapes inside an `async fn` with bounded live frames | Awaited recursion holds one live frame per served connection for the process lifetime, and the shipped coverage stops at `n = 50`. | An accept loop the coroutine machine can express without recursion, admitted past E0721. |

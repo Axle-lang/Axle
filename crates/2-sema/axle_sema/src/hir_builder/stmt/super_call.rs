@@ -11,7 +11,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{
-    naming, FunctionId, HirExpr, HirStmt, HirStmtKind, HirSuperCall, HirType, HirTypeDef, TypeId,
+    FunctionId, HirExpr, HirStmt, HirStmtKind, HirSuperCall, HirType, HirTypeDef, TypeId,
 };
 
 use crate::assignability::AssignContext;
@@ -19,6 +19,7 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
 use crate::hir_builder::expr::dispatch::calls;
+use crate::hir_builder::expr::mem::ctor_check::{self, CtorChoice};
 
 pub(crate) fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> HirStmt {
     // The body lowerer pins `current_class` for every method and constructor
@@ -36,7 +37,8 @@ pub(crate) fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span)
         .iter()
         .map(|a| expr::convert_expression(ctx, a))
         .collect();
-    let base_ctor = match resolve_super_target(ctx) {
+    let arg_types: Vec<HirType> = hir_args.iter().map(|a| a.ty.clone()).collect();
+    let base_ctor = match resolve_super_target(ctx, &arg_types) {
         SuperTarget::Ctor(ctor_fid) => {
             super_arg_check(ctx, ctor_fid, &mut hir_args, span);
             Some(ctor_fid)
@@ -51,6 +53,12 @@ pub(crate) fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span)
         SuperTarget::NoCtorOnChain { base } => {
             let base = ctx.pretty_type(&HirType::User(base));
             ctx.err(SemanticError::super_base_has_no_constructor(&base, span));
+            None
+        }
+        SuperTarget::Ambiguous { class, candidates } => {
+            let name = ctx.pretty_type(&HirType::User(class));
+            let rendered = ctor_check::render_candidates(ctx, class, &candidates);
+            ctx.err(SemanticError::ambiguous_constructor(&name, &rendered, span));
             None
         }
     };
@@ -110,10 +118,20 @@ enum SuperTarget {
     NoBase { class: TypeId },
     /// No class from the base up the chain declares a constructor.
     NoCtorOnChain { base: TypeId },
+    /// Several base constructors accept the arguments — reported as E0774.
+    Ambiguous {
+        /// The class on the chain that declares the candidates.
+        class: TypeId,
+        /// Every candidate that accepts the arguments.
+        candidates: Vec<FunctionId>,
+    },
 }
 
-/// Resolve the base-class constructor for a `super(args)` site.
-fn resolve_super_target(ctx: &LowerCtx) -> SuperTarget {
+/// Resolve the base-class constructor for a `super(args)` site, against the
+/// constructor **set** of the nearest class on the base chain that declares one
+/// (`super` over a class with several constructors resolves by arity, then by
+/// argument types, exactly as `new` does).
+fn resolve_super_target(ctx: &LowerCtx, arg_types: &[HirType]) -> SuperTarget {
     let Some(current_class) = ctx.fn_ctx.current_class else {
         return SuperTarget::NotInAClass;
     };
@@ -134,18 +152,23 @@ fn resolve_super_target(ctx: &LowerCtx) -> SuperTarget {
     // cycle earns E0032, but that pass never severs the cyclic `base` link and
     // body lowering still runs — unbounded, this loop spins forever instead of
     // bottoming out on the cycle already rejected.
-    ctx.program
-        .base_chain(base)
-        .find_map(|c| {
-            ctx.naming
-                .sigs
-                .method_tables
-                .get(&c)?
-                .get(naming::CTOR_NAME)?
-                .first()
-                .map(|entry| entry.function)
-        })
-        .map_or(SuperTarget::NoCtorOnChain { base }, SuperTarget::Ctor)
+    let Some((decl_class, candidates)) = ctx.program.base_chain(base).find_map(|c| {
+        let candidates = ctor_check::ctor_candidates_of(ctx, c);
+        (!candidates.is_empty()).then_some((c, candidates))
+    }) else {
+        return SuperTarget::NoCtorOnChain { base };
+    };
+    match ctor_check::choose_ctor(ctx, &candidates, arg_types) {
+        // A miss still names a representative, so `super_arg_check` reports the
+        // arity or the argument mismatch against it.
+        CtorChoice::Unique(fid) | CtorChoice::ArityMismatch(fid) | CtorChoice::NoMatch(fid) => {
+            SuperTarget::Ctor(fid)
+        }
+        CtorChoice::Ambiguous(candidates) => SuperTarget::Ambiguous {
+            class: decl_class,
+            candidates,
+        },
+    }
 }
 
 #[cfg(test)]

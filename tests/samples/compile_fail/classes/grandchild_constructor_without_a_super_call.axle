@@ -1,0 +1,47 @@
+// EXPECT_ERROR: E0777
+// E0777, two levels down.
+//
+// `C`'s own constructor is what runs, so `B`'s and `A`'s are never reached and
+// the whole inherited half stays at the zero the allocation left. `A` declares
+// a zero-argument constructor, and it is deliberately *not* what decides this:
+// `super()` resolves against the nearest ancestor that declares constructors —
+// `B` — whose only constructor takes an argument, so no `super()` can run
+// `A`'s. Asking the constructor set of every ancestor instead of the nearest
+// left this program accepted, silently, and `c.r` read back as null.
+class Leaf {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class A {
+    pub r : Leaf;
+    pub x : i32;
+
+    constructor() {
+        self.r = new Leaf(1);
+        self.x = 0;
+    }
+}
+
+class B : A {
+    constructor(v : i32) {
+        super();
+        self.x = v;
+    }
+}
+
+class C : B {
+    pub z : i32;
+
+    constructor(w : i32) {
+        self.z = w;
+    }
+}
+
+fn main() : i32 {
+    let c = new C(3);
+    return c.r.v + c.z;
+}

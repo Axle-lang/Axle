@@ -26,22 +26,11 @@
 //! their refill are the mechanism; the read site alone is a spelling.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
-use super::support::{emit_ir, workspace_root};
+use super::support::{block_labelled, block_with, emit_ir, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/memory/arena_loop_reads_no_thread_local.axle";
-
-/// The basic block containing `needle`, as one string.
-///
-/// Blocks are separated by a blank line in LLVM's textual form, so a split on
-/// `"\n\n"` is the whole of it — no label parsing and no index arithmetic. The
-/// three blocks this test cares about are each named by something only they
-/// contain, which is also what keeps the assertions readable.
-fn block_with<'a>(ir: &'a str, needle: &str) -> &'a str {
-    ir.split("\n\n")
-        .find(|b| b.contains(needle))
-        .unwrap_or_else(|| panic!("no block contains `{needle}`:\n{ir}"))
-}
 
 #[test]
 fn arena_fast_path_reads_the_chunk_slots_not_the_globals() {
@@ -52,13 +41,13 @@ fn arena_fast_path_reads_the_chunk_slots_not_the_globals() {
     // materialisation lives in `arena.fast`. Neither may touch a thread-local.
     let fits_block = block_with(&ir, "arena.fits");
     assert!(
-        !fits_block.contains("@axle_arena_chunk_end"),
+        !fits_block.contains(&format!("@{}", symbol::ARENA_CHUNK_END)),
         "the bump check must read the cap from its slot, not the thread-local:\n{fits_block}"
     );
 
     let fast = block_with(&ir, "arena.fast.ptr");
     assert!(
-        !fast.contains("@axle_arena_chunk_base"),
+        !fast.contains(&format!("@{}", symbol::ARENA_CHUNK_BASE)),
         "the fast path must read the chunk base from its slot:\n{fast}"
     );
     assert!(
@@ -70,9 +59,10 @@ fn arena_fast_path_reads_the_chunk_slots_not_the_globals() {
     // needs them. An implementation that simply stopped reading the globals
     // would pass the assertions above and allocate out of a stale chunk. They
     // sit past the slow call's refusal check, in the block it continues into.
-    let slow = block_with(&ir, "arena.slow.null.ok:");
+    let slow = block_labelled(&ir, "arena.slow.null.ok");
     assert!(
-        slow.contains("@axle_arena_chunk_base") && slow.contains("@axle_arena_chunk_end"),
+        slow.contains(&format!("@{}", symbol::ARENA_CHUNK_BASE))
+            && slow.contains(&format!("@{}", symbol::ARENA_CHUNK_END)),
         "the slow path must refill both slots after the runtime swapped the \
          chunk — without this the fast path keeps a base the runtime replaced:\n{slow}"
     );

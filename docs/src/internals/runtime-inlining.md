@@ -33,8 +33,8 @@ boundary.
 This is **not** ThinLTO. There is no separate link-time optimization
 step and no cross-module summary index — just a plain IR merge followed
 by the ordinary pass pipeline, at the same `-O` level you asked for. At
-`-O0`, a standalone dead-global pass still runs after the merge so a
-debug binary doesn't carry the whole standard library it never calls.
+`-O0` no optimisation pass runs, apart from dead-global stripping, which
+runs as soon as the stdlib is merged, at every level.
 
 ## Hot runtime leaves fold into the call site
 
@@ -63,7 +63,8 @@ target, the leaves stay ordinary calls. That's deliberate: debug builds
 stay fast to compile and keep clean stack traces, and the inlining is a
 release-build win. (One leaf, `axle_weak_decrement`, is also kept
 out-of-line on purpose — it would otherwise collide with a sibling under
-LLVM's function-merging pass.)
+LLVM's function-merging pass. The signed-division helper `axle_sdiv_magic`
+is compiled the same way but marked `#[inline(never)]`, so it stays a call.)
 
 The fold is one of two ways a standard-library call stops being a call.
 The other does not wait for the backend at all: an **atomic cell**
@@ -107,19 +108,15 @@ The result is that "the runtime" and "the standard library" are not a
 black box the optimizer has to route around. They are ordinary IR in
 your module, optimized together with your code.
 
-## Limitations
+## Limits / Uncabled
 
-- **The fold is a release-build optimisation.** The runtime leaves fold
-  only where an LLVM pass pipeline runs (`-O ≥ 2`) and the target is the
-  host; below that, and for a cross-compile, the calls stay ordinary.
-  Nothing changes about what the program does either way.
-- **The `available_externally` leaf is a copy for the inliner only.** The
-  real symbol stays in the runtime archive, so a leaf whose blob was empty
-  when the runtime was built — the standard state when `rustc` was not
-  available to the runtime's build script — simply keeps its call.
-- **`axle_weak_decrement` is deliberately out of the fold.** It shares a
-  `release_weak` shape with `axle_shared_free`, so folding both in would
-  let LLVM's function-merging pass collapse them into one definition.
+| Feature | State | Detail / workaround |
+|---|---|---|
+| The leaf fold at `-O0` and `-O1` | Not applied | The calls stay ordinary. Nothing changes about what the program does. |
+| The leaf fold for a cross-compile | Not applied | The leaves carry the host's data layout and target triple, so a different target would mismatch them. |
+| `axle_weak_decrement` | Kept out of the fold | It shares a `release_weak` shape with `axle_shared_free`, and folding both would let LLVM's function-merging pass collapse them into one definition. |
+| `axle_sdiv_magic` | Kept out of line | It is `#[inline(never)]`, so its bounded loop does not land in a caller's hot loop. |
+| A leaf whose native IR is empty | Keeps its call | The real symbol stays in the runtime archive, so the call still links. |
 
 ## See also
 

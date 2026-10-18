@@ -23,8 +23,9 @@
 //!
 //! [`runtime_env::CARRIERS_ENV`] is read once per process, by [`prime`], while
 //! the calling thread is still the only one — see [`crate::os_env`] for why a
-//! read racing a `setenv` is removed rather than guarded. The caches are plain atomics for
-//! [`super::llc`]'s reason: a `OnceLock` is a link edge into `std`'s `Once`.
+//! read racing a `setenv` is removed rather than guarded. The caches are plain
+//! atomics for [`super::llc`]'s reason: a `OnceLock` is a link edge into
+//! `std`'s `Once`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -45,17 +46,14 @@ const MAX_CARRIER_COUNT: usize = 64;
 /// one.
 static THREADS: AtomicUsize = AtomicUsize::new(0);
 
-/// The override, cached for the life of the process. `NOT_READ` is "the
-/// environment has not been asked yet" and `UNSET` is "it was asked and named
-/// nothing"; both are distinct from a count, which [`parse_override`] never
-/// lets below one. Without it every thread creation would walk `environ` again.
-static OVERRIDE: AtomicUsize = AtomicUsize::new(NOT_READ);
-
-/// The environment has not been read yet.
-const NOT_READ: usize = usize::MAX;
+/// The override as the environment cache holds it: a count, or [`UNSET`] for
+/// "it was asked and named nothing", distinct from a count, which
+/// [`parse_override`] never lets below one. Without the cache every thread
+/// creation would walk `environ` again.
+static OVERRIDE: os_env::Cached = os_env::Cached::new();
 
 /// The environment was read and named no count.
-const UNSET: usize = 0;
+const UNSET: u64 = 0;
 
 /// How many carriers the pool should start.
 ///
@@ -97,19 +95,40 @@ pub(crate) fn hardware_threads() -> usize {
     count
 }
 
+/// The online thread count narrowed to what the process may run on, when the
+/// platform reported that: never above the online count, never below one.
+///
+/// Apart from the `sys` blocks so the narrowing is tested on every platform
+/// rather than only where a mask can be set.
+#[cfg(any(unix, windows))]
+fn narrowed_to_allowed(online: usize, allowed: Option<usize>) -> usize {
+    match allowed {
+        Some(allowed) => allowed.clamp(1, online.max(1)),
+        None => online,
+    }
+}
+
+/// The width of a single processor group's affinity mask, or `None` for an
+/// empty one — which a platform answers when it has no mask to report.
+#[cfg(any(windows, test))]
+fn allowed_from_mask(mask: usize) -> Option<usize> {
+    (mask != 0).then(|| mask.count_ones() as usize)
+}
+
 /// The [`runtime_env::CARRIERS_ENV`] override, when it is set.
 ///
 /// The environment is asked once and the answer kept: a repeated query would
 /// walk `environ` within reach of a concurrent `setenv`.
 fn from_env() -> Option<usize> {
-    let cached = OVERRIDE.load(Ordering::Relaxed);
-    if cached != NOT_READ {
-        return (cached != UNSET).then_some(cached);
+    let held = OVERRIDE.decoded(runtime_env::CARRIERS_ENV, |raw| {
+        parse_override(raw)
+            .and_then(|count| u64::try_from(count).ok())
+            .unwrap_or(UNSET)
+    });
+    if held == UNSET {
+        return None;
     }
-    let mut buf = [0u8; os_env::MAX_VALUE_BYTES];
-    let requested = parse_override(os_env::read_ascii(runtime_env::CARRIERS_ENV, &mut buf));
-    OVERRIDE.store(requested.unwrap_or(UNSET), Ordering::Relaxed);
-    requested
+    usize::try_from(held).ok()
 }
 
 /// What the override means, apart from where it is read.
@@ -143,10 +162,7 @@ mod sys {
         // SAFETY: `sysconf` takes an integer selector and touches no memory.
         let online = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) };
         let online = if online <= 0 { 1 } else { online as usize };
-        match allowed_threads() {
-            Some(allowed) => allowed.min(online),
-            None => online,
-        }
+        super::narrowed_to_allowed(online, allowed_threads())
     }
 
     /// The CPUs the calling thread's affinity mask holds, or `None` when the
@@ -225,10 +241,12 @@ mod sys {
         let answered = unsafe {
             GetProcessAffinityMask(GetCurrentProcess(), &mut process_mask, &mut system_mask)
         } != 0;
-        if !answered || process_mask == 0 {
-            return online;
-        }
-        (process_mask.count_ones() as usize).clamp(1, online)
+        let allowed = if answered {
+            super::allowed_from_mask(process_mask)
+        } else {
+            None
+        };
+        super::narrowed_to_allowed(online, allowed)
     }
 }
 
@@ -326,7 +344,27 @@ mod tests {
     #[test]
     fn test_default_count_leaves_one_core_on_a_multi_core_host() {
         assert_eq!(default_count(8), 7);
-        assert_eq!(default_count(MIN_CARRIER_COUNT + 1), MIN_CARRIER_COUNT);
+        // Far enough above the floor that `cores - 1` and the floor differ.
+        assert_eq!(default_count(MIN_CARRIER_COUNT + 2), MIN_CARRIER_COUNT + 1);
+    }
+
+    #[test]
+    fn test_narrowed_to_allowed_follows_the_mask_without_exceeding_the_host() {
+        assert_eq!(narrowed_to_allowed(8, Some(2)), 2);
+        assert_eq!(
+            narrowed_to_allowed(4, Some(16)),
+            4,
+            "a mask wider than the online count cannot add threads"
+        );
+        assert_eq!(narrowed_to_allowed(8, None), 8, "no mask keeps the host");
+        assert_eq!(narrowed_to_allowed(4, Some(0)), 1, "the floor is one");
+    }
+
+    #[test]
+    fn test_allowed_from_mask_counts_set_bits_and_reads_empty_as_unreported() {
+        assert_eq!(allowed_from_mask(0b1011), Some(3));
+        assert_eq!(allowed_from_mask(usize::MAX), Some(usize::BITS as usize));
+        assert_eq!(allowed_from_mask(0), None);
     }
 
     #[test]

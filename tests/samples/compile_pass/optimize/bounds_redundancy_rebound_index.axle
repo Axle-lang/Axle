@@ -1,17 +1,17 @@
-// EXPECTED_EXIT: 0
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
 // The coverage rule compares two accesses' offsets against a *shared*
 // index variable: `a[v + 2]` running first is supposed to prove
 // `a[v + 0]` in bounds, because `v + 0 <= v + 2`. That reasoning holds
 // only while `v` is the same value at both — reassign it in between and
 // `kD >= kA` says nothing at all about the second access.
 //
-// Here `v` is set to a large positive constant between the two reads,
-// so the dominating `a[v + 2]` (at v = 0) covers nothing about `a[v]`
-// (at v = 100000). If the pass elided the second guard, the read would
-// run off the end of a 16-element buffer instead of trapping — which is
-// why this sample must *keep* its guard, and why the exit code is taken
-// from the trap being reached rather than from a number the read
-// produces.
+// Here `v` is set to a large positive constant between the two reads, so the
+// dominating `a[v + 2]` (at v = 0) covers nothing about `a[v]` (at v = 100000).
+// The second guard must survive, and driving the index past the end of the
+// 16-element buffer is what makes that observable: the kept guard traps, so the
+// program exits 1 with the out-of-bounds message. A build that elided the guard
+// would read past the buffer instead and never produce that exit.
 //
 // A positive constant on purpose: a negative one would be rejected by
 // the non-negativity half of the rule and prove nothing about the
@@ -27,11 +27,9 @@ fn main() : i32 {
     let mut v : i64 = 0;
     let seen : i64 = a[v + 2];
     v = 100000;
-    // Guarded: `v` is no longer the value the dominating access proved
-    // anything about. Reaching this read at all would be the bug, so it
-    // sits behind a condition that is false at runtime — the sample
-    // proves the *stamp*, not the trap.
-    if (seen != 2) {
+    // `seen` is `a[2] == 2`, so the read below is reached: the index is now
+    // past the end, and the guard sema must keep is what stops the program.
+    if (seen == 2) {
         return a[v];
     }
     return 0;

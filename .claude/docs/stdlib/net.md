@@ -1,5 +1,39 @@
 # `std/net` — sockets, HTTP and TLS, + `std/net/dns`
 
+**What it is.** Sockets, HTTP, TLS and DNS. **Why it matters.** Each network operation either returns or throws `IOException`, so a failed connection is visible at its call site. **How to use it.** Start from the socket or HTTP class you need, and read the note on its async verbs.
+
+A socket reaches the network through a small stack of layers. Each layer
+answers one question, and the layer above it never sees the one below.
+
+```text
+  HttpClient / HttpRequest          HTTP framing, redirects, headers     axle/net/http*.axle
+        │
+  Wire (handle + secure?)           one read or write surface            axle/net/net.axle
+        │
+  SocketInputStream / Output        byte streams over a Socket           axle/net/net.axle
+        │
+  Socket / ServerSocket             the connection and its table         native/net/
+        │
+  sys_unix · sys_windows            BSD sockets / Winsock                native/net/sys/
+```
+
+A small blocking client looks like this:
+
+```axle
+use std::net::Socket;
+use std::net::SocketInputStream;
+
+fn firstByte(host : string) : i32 ! IOException {
+    let sock : Socket = new Socket(host, 80);
+    sock.connect();
+    sock.getOutputStream().writeString("GET / HTTP/1.0\r\n\r\n");
+    let inp : SocketInputStream = sock.getInputStream();
+    let first : i32 = inp.read();    // -1 at end of stream
+    sock.close();
+    return first;
+}
+```
+
 ## `class Socket : Closeable`
 
 | Method | Signature | Throws |
@@ -33,8 +67,7 @@ connect in `connect.rs`.
   on the event-loop thread — under the same network deadline the blocking
   verbs use (`timeout::resolve_with_timeout`), as `dnsResolveAsync` is.
 
-See [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)
-§"IO as futures".
+See the "IO as futures" section of [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md).
 
 **A socket's connection is its table.** A `Socket` holds the connection in a
 shared slot: connected means the slot holds a `Sock`, and a connect — blocking
@@ -511,7 +544,7 @@ malformed request, it is a *well-formed* one the caller never wrote,
 carrying whatever further fields — and whatever second request — the bytes
 spell. `HttpClient.header` refuses CR, LF and NUL in either half, at the point the
 caller supplies them: one line later the injected bytes are lines in a
-block that is lines, and the difference no longer exists. The URL's own
+block that is lines, so the two are indistinguishable. The URL's own
 request-target and authority are the same class of input for the request
 *line*, and `exchange` refuses them before it opens a socket — a request
 that cannot be written costs no connection, and no peer sees the head it
@@ -576,13 +609,15 @@ code it accepts, where a predicate hides the range it chose.
 
 The constructor **copies** the body it is handed. The parser owns the
 buffer it filled and frees it at its own scope exit; a response holding
-that same allocation would be a second owner of it.
+that same allocation would be a second owner of it. The constructor
+allocates `len + 1` bytes and copies `len` octets into them
+(`axle/net/httpreq.axle`).
 
 ## `class InetAddress`
 
 | Method | Signature | Notes |
 |---|---|---|
-| `getByName(host)` | `(string) : InetAddress` | handle 0 on failure |
+| `getByName(host)` | `(string) : InetAddress` | declared with a receiver (`self`), so it is called on an instance. The handle-0 failure answer is not verified in this pass |
 | `getLocalHost()` | `() : InetAddress` | handle 0 on failure |
 | `getHostName` / `getHostAddress` | `() : string` | |
 | `isReachable(timeoutMillis)` | `(i32) : bool` | TCP probe of port 7/80/443 |
@@ -615,3 +650,14 @@ resolvers and decimal to others), a `::` that stands for no group, and a
 dotted-quad anywhere but last — and
 `tests/samples/compile_pass/net/ip_literal_classification.axle` is the guard
 that holds each one.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| A blocking verb holds its worker while it waits | Past `OFFLOAD_POOL_MAX` waiting calls, every later blocking call queues, a write included. Parking a blocking verb's task on reactor readiness is open work. | `native/net/blocking.rs` and the offload pool in `axle_runtime`'s `concurrency/coro/offload/pool.rs`. |
+| TLS on every `Wire` | Any program that reaches `HttpClient` links `axle_tls` whole, because `Wire` names both transports. Making TLS opt-in is open. | The `Wire` transport in `axle/net/net.axle`, and the link line for `axle_tls`. |
+| Stream classes do not declare `InputStream` or `OutputStream` | A handle-backed class cannot implement a trait, so `SocketInputStream` and `SocketOutputStream` match the method shapes only. | Trait conformance for handle classes, in sema. |
+| Connection reuse | `HttpClient` sends `Connection: close` and opens one connection per exchange. The parser can already serve two messages on one connection. | The exchange in `axle/net/httpxchg.axle`, with the connection's lifetime kept by the client. |
+| Reverse coherence of native shims | A `#[axle_native]` function with no `.axle` declaration is not rejected. | See the stdlib tree page, which holds the cross-check. |
+

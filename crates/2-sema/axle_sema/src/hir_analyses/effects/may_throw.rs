@@ -3,49 +3,54 @@
 //!
 //! ## The fact
 //!
-//! - bodyless (`extern "C"`, native) and `async` functions declaring at least one
-//!   `throws T` clause — a function with a body is classified by the body alone,
-//!   since `fault_lower` can remove its last throw site,
-//! - functions whose body contains a `HirStmtKind::Throw`,
-//! - functions whose body contains `await` / `.timeout(ms)` — a construct
-//!   that re-raises a dynamically chosen exception,
-//! - functions whose body contains a `spawn` / `Thread::run` — the launch door
-//!   raises `IllegalStateException` when the platform refuses the stack, the
-//!   fault handler a task's stack needs, or the thread,
-//! - functions a call to which re-raises an exception its producer captured
-//!   (`Thread.join` — see [`HirProgram::reraises_captured_exception`]),
-//! - functions whose body contains a call (or expression call) to a
-//!   target already in the set.
+//! A function is in the set when it can let an exception out:
+//!
+//! - it is bodyless (`extern "C"`, native) or `async` and declares a non-empty
+//!   `throws` — a function with a body is classified by the body alone, since
+//!   `fault_lower` can remove its last throw site;
+//! - its body contains a `throw` no enclosing `catch` answers — the statement
+//!   is read through the same `catch` frames the call half reads, so a `try`
+//!   the body writes around its own raise leaves nothing behind;
+//! - its body contains `await` / `.timeout(ms)` — a dynamically chosen
+//!   exception re-raised on the awaiting thread — or a `spawn` / `Thread::run`,
+//!   whose launch door raises when the platform refuses the stack or thread;
+//! - a call to it re-raises a captured exception (`Thread.join` — see
+//!   [`HirProgram::reraises_captured_exception`]);
+//! - its body calls a target already in the set **at a site that does not catch
+//!   what that callee declares**: a `try` handling the whole `!` set of the call
+//!   it wraps leaves nothing for the caller to answer for.
 //!
 //! Computed again after `fault_lower`; the second run only shrinks the set.
 //!
 //! ## What reads it
 //!
-//! Codegen's `emit_post_call_unwind_check` skips the `axle_has_exception` poll
-//! for such callees — the per-call overhead gone in the common case (arithmetic
-//! helpers, accessors, pure utilities), where a poll would be a wasted load.
+//! Codegen's post-call lowering skips the failure check for a clean callee, so
+//! the common case — arithmetic helpers, accessors, pure utilities — pays
+//! nothing. The same flag decides whether a callee's signature can carry the
+//! failure at all (`read::function::fail_shape`), so an over-charge is paid
+//! twice: a dead check at every site, and the wider ABI on a function that
+//! cannot raise.
 //!
 //! ## Conservative edges
 //!
-//! `extern "C"` functions are classified by their **declared `throws` clause**,
-//! not assumed worst-case: the `.axle` `extern "C" fn` declaration is the FFI
-//! contract, written against the `#[axle_native]` impl and enforced by
-//! `axle_stdlib/build.rs`, so an `extern "C" fn` with an empty `throws` is
-//! trusted exactly like an Axle fn with one. Builtins, runtime calls, lambdas
-//! and imports taint conservatively — they go through call paths that never
-//! reach `lower_llvm_call`, so they never gate a poll, and their inclusion errs
-//! toward a kept poll rather than a skipped one.
+//! An `extern "C"` function is classified by its **declared `throws`**: the
+//! `.axle` declaration is the FFI contract, enforced by `axle_stdlib/build.rs`.
+//! Builtins, lambdas and imports taint (they never gate a poll, so the error is
+//! a kept poll rather than a skipped one). A call through a value of the C ABI
+//! does not: a bare code address has no thread-local to leave an exception in.
 //!
 //! A declared `throws` cannot answer for a **dynamic** raise — `Thread.join`
-//! re-stashes whatever the body threw, a class its `!` set cannot name — so
-//! such a verb is seeded from
+//! re-stashes whatever the body threw, a class its `!` set cannot name — so that
+//! verb is seeded from
 //! [`HirProgram::reraises_captured_exception`](axle_hir::HirProgram::reraises_captured_exception)
 //! instead.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+use axle_hir::{
+    ErrorMask, FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram, HirType, TypeId,
+};
 
 use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
@@ -58,13 +63,11 @@ use crate::hir_analyses::trait_dispatch_rows::build_by_trait;
 /// after `slot_class::run`.
 pub(crate) fn compute(program: &mut HirProgram) {
     // `program.trait_dispatch_rows` is filled later in the schedule, so the rows
-    // come from the same pure builder (`trait_dispatch_rows::build_table`).
+    // come from the same pure builder. Expanding a vtable slot here — this pass
+    // holds the rows — is what stops one trait call from marking its whole
+    // caller chain throwing.
     let rows_by_trait = build_by_trait(program);
 
-    // One shared build: the resolved edges, and the sites that did not
-    // resolve. The slots expand here because this pass holds the rows — a
-    // trait call reaches a closed set of bodies, and taking every edge is what
-    // stops one trait call from marking its whole caller chain as throwing.
     let sites = match from_hir::build(
         program,
         EdgeSemantics::EverySite,
@@ -72,12 +75,11 @@ pub(crate) fn compute(program: &mut HirProgram) {
     ) {
         Ok(sites) => sites,
         Err(_) => {
-            // No edge is trustworthy, so nothing may be proven clean — and an
-            // empty set is not that: it is read by a bare `contains` with no
-            // "did the analysis run" guard, so empty says "no function throws".
-            // Mark every function instead — the direction a lost graph fails in.
+            // No edge is trustworthy. An empty mask would read as "nothing
+            // escapes", so every function answers the unnamed escape instead.
             let all: HashSet<FunctionId> = program.functions.iter().map(|f| f.id).collect();
             for f in program.functions.iter_mut() {
+                f.set_escapes(ErrorMask::unnamed());
                 f.set_may_throw(true);
             }
             program.may_throw = all;
@@ -85,60 +87,115 @@ pub(crate) fn compute(program: &mut HirProgram) {
         }
     };
 
-    let mut seeds: Vec<u32> = Vec::new();
+    let mut seeds: Vec<(u32, ErrorMask)> = Vec::new();
+    // Whether a function can raise something its `!` set does not name; a
+    // `catch` around a call to it cannot have covered that, so its caller
+    // answers for it even when the declaration is fully caught.
+    let mut unattested: Vec<bool> = vec![false; program.functions.len()];
     for (node, f) in program.functions.iter().enumerate() {
-        // A body-local taint, which no edge carries: `throw` in the body,
-        // and `await` / `.timeout(ms)` — an awaited coroutine re-raises its
-        // body's pending exception on the awaiting thread, so the caller must
-        // poll whatever the awaited fn's own `throws` says.
         let mut local = LocalThrow::default();
         walk_hir_block(&mut local, &f.body);
 
-        // `extern "C"` fns are not auto-seeded: their declared `throws` clause is
-        // the FFI contract, so it classifies them like Axle fns. An unreadable row
-        // taints (`map_or(true, …)`) — calling a failed lookup "no unresolved sites"
-        // is the wrong of two.
         let unresolved_taints = sites
             .unresolved
             .get(node)
             .is_none_or(|edges| edges.iter().any(taints));
-        // Stated by the callee, not its body: a verb re-raising a captured
-        // exception (`Thread.join`), whose `!` set does not name it.
         let rearming = program.reraises_captured_exception.contains(&f.id);
-        if (declares_only_by_signature(f) && !f.throws.is_empty())
-            || local.saw_throw
-            || unresolved_taints
-            || rearming
+        unattested[node] = local.raises_unattested || unresolved_taints || rearming;
+
+        let mut seed = ErrorMask::default();
+        let declared: &[HirType] = if declares_only_by_signature(f) {
+            &f.throws
+        } else {
+            &[]
+        };
+        // The `throw`s the shared walk judged able to leave this body, then the
+        // classes a bodyless signature declares — the two ways a raise is named.
+        let escaping: &[Option<TypeId>] =
+            sites.escaping_throws.get(node).map_or(&[], Vec::as_slice);
+        for thrown in escaping
+            .iter()
+            .copied()
+            .chain(declared.iter().map(|thrown| thrown.peel_class_id()))
         {
-            seeds.push(node as u32);
+            match thrown.and_then(|class| program.errors.rank_of(class)) {
+                Some(rank) => seed.insert(rank),
+                // A class the program did not number, or a `throw` that names
+                // none: unnamed keeps the handler able to answer it.
+                None => seed.mark_unnamed(),
+            }
+        }
+        if local.unnamed || unattested[node] {
+            seed.mark_unnamed();
+        }
+        if !seed.is_empty() {
+            seeds.push((node as u32, seed));
         }
     }
 
-    // Worklist propagation along the inverse (caller) edges: a taint at `g`
-    // flows to everything that reaches `g`; the kernel owns the worklist, the
-    // seeds and edge relation are the policy. Node **positions** throughout,
-    // never `FunctionId.0` — they coincide only because ids are minted densely,
-    // and mixing them carries a taint to the wrong row.
-    let callers = sites.graph.preds();
-    let tainted = dataflow::propagate(seeds, |g| {
-        callers
-            .get(g as usize)
-            .map_or(&[][..], |c| c.as_slice())
-            .iter()
-            .map(|&n| n as u32)
-            .collect::<Vec<_>>()
-    });
-    let set: HashSet<FunctionId> = tainted
+    // Worklist propagation along the sites that let an exception **out** of a
+    // body — `sites.tainting`, plus the covered sites of an `unattested`
+    // callee. The graph's plain edges would carry a taint through a site whose
+    // exception the surrounding `try` already handles. Node **positions**
+    // throughout, never `FunctionId.0` — they coincide only because ids are
+    // minted densely, and mixing them carries a taint to the wrong row.
+    let position_of: HashMap<FunctionId, u32> = sites
+        .graph
+        .nodes()
         .iter()
-        .filter_map(|&n| sites.graph.nodes().get(n as usize).copied())
+        .enumerate()
+        .map(|(node, fid)| (*fid, node as u32))
         .collect();
+    let mut tainters: Vec<Vec<u32>> = vec![Vec::new(); program.functions.len()];
+    let mut note = |callee: FunctionId, caller: usize| {
+        if let Some(&callee_node) = position_of.get(&callee) {
+            tainters[callee_node as usize].push(caller as u32);
+        }
+    };
+    for (caller, callees) in sites.tainting.iter().enumerate() {
+        for callee in callees {
+            note(*callee, caller);
+        }
+    }
+    // A site whose `catch` covers the callee's whole `!` set is harmless only
+    // while that set is the whole account of what the callee raises: a refused
+    // `spawn`, a `Thread.join` re-stash or a site the resolver could not name
+    // leaves the callee `unattested`, and its caller answers for it.
+    for (caller, callees) in sites.covered.iter().enumerate() {
+        for callee in callees {
+            if position_of
+                .get(callee)
+                .is_some_and(|&node| unattested[node as usize])
+            {
+                note(*callee, caller);
+            }
+        }
+    }
+    let labels = dataflow::propagate_joined(
+        program.functions.len(),
+        ErrorMask::default(),
+        seeds,
+        |node| tainters.get(node as usize).cloned().unwrap_or_default(),
+        |reaching, incoming| {
+            let mut joined = reaching.clone();
+            joined.union_assign(incoming);
+            joined
+        },
+    );
 
-    // Both carriers of one fact, written in one loop so they cannot disagree: the
-    // `HashSet` answers the id-keyed readers, the per-node `bool` the readers that
-    // hold an `HirFunction`. `push_function` hands a copied function a fresh id
-    // while it keeps the source's `bool`, so the two can drift; line 0 re-syncs them.
-    for f in program.functions.iter_mut() {
-        f.set_may_throw(set.contains(&f.id));
+    // One loop writes all three carriers of one fact — the mask, the node flag,
+    // and the id set — so they cannot disagree. `push_function` hands a copied
+    // function a fresh id while it keeps the source's flag, so the two can
+    // drift; recomputing both from the mask re-syncs them.
+    let mut set: HashSet<FunctionId> = HashSet::new();
+    for (node, f) in program.functions.iter_mut().enumerate() {
+        let mask = labels.get(node).cloned().unwrap_or_default();
+        let may = !mask.is_empty();
+        f.set_may_throw(may);
+        f.set_escapes(mask);
+        if may {
+            set.insert(f.id);
+        }
     }
     program.may_throw = set;
 }
@@ -148,36 +205,38 @@ fn declares_only_by_signature(f: &HirFunction) -> bool {
     f.is_native || f.is_async
 }
 
-/// The taints a body carries on its own, independent of who it calls.
+/// The taints a body carries beyond its calls and its `throw`s: the verbs that
+/// raise through a path no `!` clause names and no edge carries.
 ///
-/// `throw` is one. `await` / `.timeout(ms)` are the other: an awaited
-/// coroutine re-raises its body's pending exception on the awaiting thread and
-/// a timeout raises `TimeoutException`, so the awaiting function must emit its
-/// post-call poll whatever the awaited function's own `throws` says.
+/// `await` / `.timeout(ms)` re-raise a dynamically chosen exception on the
+/// awaiting thread, which the awaited fn's own `throws` names; `spawn` /
+/// `Thread::run` raises the platform's refusal at the launch door, which nothing
+/// names and codegen polls (`concurrency/spawn.rs`). Only the second is
+/// `raises_unattested`: it is what a `catch` around a call to this function
+/// cannot have covered, so the caller still answers for it.
 ///
-/// `spawn` / `Thread::run` are the third: the platform's refusal is a raise
-/// site codegen polls (`concurrency/spawn.rs`) that no `!` clause names and no
-/// edge carries. Without it a spawn-only caller is stamped `nounwind`, skips
-/// its poll, and the exception surfaces outside the `try` holding the spawn.
+/// A `throw` is deliberately not here: which of a body's throws can *leave* it
+/// turns on the `catch` frames the statement sits inside, and that walk is
+/// [`from_hir::EdgeScan`]'s — the one already maintaining them, and the one the
+/// call half of this analysis reads. A second walk here would be a second
+/// answer to "what does this `try` answer for".
 #[derive(Default)]
 struct LocalThrow {
-    saw_throw: bool,
+    /// A raise no class names: an `await` / `spawn` re-raises what somebody
+    /// else chose.
+    unnamed: bool,
+    raises_unattested: bool,
 }
 
 impl HirVisit for LocalThrow {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if matches!(stmt.kind, HirStmtKind::Throw(_)) {
-            self.saw_throw = true;
-        }
-        walk_hir_stmt(self, stmt);
-    }
-
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if matches!(
-            expr.kind,
-            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) | HirExprKind::Spawn(_)
-        ) {
-            self.saw_throw = true;
+        match expr.kind {
+            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => self.unnamed = true,
+            HirExprKind::Spawn(_) => {
+                self.unnamed = true;
+                self.raises_unattested = true;
+            }
+            _ => {}
         }
         walk_hir_expr(self, expr);
     }
@@ -185,25 +244,25 @@ impl HirVisit for LocalThrow {
 
 /// Does an unresolved site taint its caller?
 ///
-/// Yes for everything the resolver could not name — a body it cannot see may
-/// throw, and reading silence as "clean" is what skips a live poll. The one
-/// exception is a stdlib handle class' constructor: its ctor is the
-/// synthesised FFI `_new()`, registered under the mangled symbol rather than
-/// `ctor_of`, so it misses the index by construction. It is trusted exactly
-/// as far as its declared error set goes — the edge carries that set's
-/// emptiness off the synthesised ctor, so a handle `_new` declaring
-/// `throws` taints like any other throwing constructor, and only a
-/// `throws`-free one is exempt. Tainting the exempt case would make every
-/// `new HashMap()` emit a dead exception poll in its caller.
+/// Yes for everything the resolver could not name: a body it cannot see may
+/// throw, and reading silence as "clean" is what skips a live poll. Two
+/// exemptions, each a fact the edge carries: a stdlib handle class' synthesised
+/// `_new()` declaring no `throws` (it misses the ctor index by construction,
+/// and charging it would put a dead poll in every `new HashMap()`), and a call
+/// through a value of the C ABI — a bare code address has no thread-local to
+/// leave a pending exception in, so an FFI table accessor does not mark its
+/// whole caller chain throwing.
 fn taints(edge: &CallEdge) -> bool {
-    !matches!(
-        edge,
+    match edge {
         CallEdge::UnresolvedCtor {
             stdlib_handle: true,
             handle_ctor_throws: false,
             ..
-        }
-    )
+        } => false,
+        // The mirror of `lower_indirect_call`'s own gate on the poll.
+        CallEdge::Opaque { fn_abi } => !fn_abi.is_some_and(|abi| abi.is_thin()),
+        _ => true,
+    }
 }
 
 #[cfg(test)]
@@ -211,12 +270,13 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::naming::ctor_of;
     use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirTypeDef, ImportId, LocalId, TypeId,
+        FnAbi, FunctionSig, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+        HirFunction, HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirTypeDef,
+        ImportId, LocalId, TypeId,
     };
 
     use super::*;
-    use crate::tests::analyze_code;
+    use crate::tests::{analyze_code, user_fn};
 
     fn dummy_fn(name: &str, body: HirBlock, throws: Vec<HirType>) -> HirFunction {
         HirFunction {
@@ -333,6 +393,91 @@ mod tests {
         compute(&mut p);
         assert_eq!(p.may_throw.len(), 1);
     }
+
+    /// A `throw` the body's own `try` answers never leaves it, so the function
+    /// asks nothing of its callers — and, since the mask also decides whether a
+    /// signature carries the failure, is not made to carry one.
+    ///
+    /// Both halves of the analysis meet here: the call half already reads a
+    /// body's `catch` frames, and a `throw` half reading the statement alone
+    /// would charge the function, and every caller with it, for an exception it
+    /// has already answered for.
+    #[test]
+    fn test_may_throw_throw_the_body_catches_itself_escapes_nothing() {
+        let program = analyze_code(SWALLOWS).expect("the fixture compiles");
+        let f = user_fn(&program, "swallows");
+        assert!(
+            f.escapes.is_empty(),
+            "`swallows` answers its own `Boom`, so nothing leaves it: {:?}",
+            f.escapes
+        );
+        assert!(!program.may_throw_for(f.id));
+    }
+
+    const SWALLOWS: &str = "\
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+fn swallows(x : i32) : i32 {
+    try {
+        if (x < 0) { throw Boom(\"x\"); }
+        return x;
+    } catch e : Boom {
+        return -1;
+    }
+}
+";
+
+    /// Control for the test above: the same `throw` with no clause answering it
+    /// keeps its class. Without this half, a `throw` seed that dropped every
+    /// statement would pass the guard.
+    #[test]
+    fn test_may_throw_throw_no_clause_answers_stays_in_the_set() {
+        let program = analyze_code(LETS_OUT).expect("the fixture compiles");
+        let f = user_fn(&program, "lets_out");
+        assert!(
+            !f.escapes.is_empty(),
+            "no clause answers this `throw`, so it leaves the body"
+        );
+        assert!(program.may_throw_for(f.id));
+    }
+
+    const LETS_OUT: &str = "\
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+fn lets_out() : i32 ! Boom {
+    throw Boom(\"x\");
+}
+";
+
+    /// The clause that answers the `throw` must be the one that *covers* it: a
+    /// `try` around a different class leaves the statement seeding its own.
+    #[test]
+    fn test_may_throw_throw_under_a_clause_of_another_class_still_escapes() {
+        let program = analyze_code(WRONG_CLAUSE).expect("the fixture compiles");
+        let f = user_fn(&program, "mismatched");
+        assert!(
+            !f.escapes.is_empty(),
+            "`catch e : Bag` answers nothing about the `Boom` it is thrown"
+        );
+    }
+
+    const WRONG_CLAUSE: &str = "\
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+exception Bag : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+fn mismatched() : i32 ! Boom {
+    try {
+        throw Boom(\"x\");
+    } catch e : Bag {
+        return 1;
+    }
+}
+";
 
     #[test]
     fn function_calling_throwing_target_is_in_set() {
@@ -455,11 +600,9 @@ mod tests {
         assert_eq!(p.may_throw.len(), 1);
     }
 
-    /// An `Import` target is an unresolved cross-module callee whose
-    /// throws-behaviour is unknown to this positional scan, so the
-    /// calling function is tainted conservatively (may_throw = true) —
-    /// otherwise the caller would skip its post-call unwind poll and an
-    /// exception could silently cross the import call unhandled.
+    /// An `Import` is an unresolved cross-module callee, so its caller is
+    /// tainted conservatively — otherwise the poll is skipped and an exception
+    /// crosses the import unhandled.
     #[test]
     fn function_calling_import_target_is_in_set() {
         let mut p = HirProgram::new();
@@ -528,11 +671,10 @@ mod tests {
         );
     }
 
-    /// Register class `name` and its constructor; the ctor declares
-    /// `throws` iff `ctor_throws` is non-empty. Returns the class `TypeId`,
-    /// so a fixture can build a `new <name>()` alloc against it, and the
-    /// ctor's `FunctionId`, so a fixture can `super(...)` into it without
-    /// guessing the id the push minted.
+    /// Register class `name` and its constructor (declaring `throws` iff
+    /// `ctor_throws` is non-empty). Returns the class `TypeId` and the ctor's
+    /// `FunctionId`, so a fixture can build a `new <name>()` or `super(...)`
+    /// against it without guessing the id the push minted.
     fn push_class_with_ctor(
         p: &mut HirProgram,
         name: &str,
@@ -564,10 +706,9 @@ mod tests {
     }
 
     /// Register a stdlib **handle** class the way `stdlib_class::synthesize`
-    /// does: its ctor is the native `_new` shim under the mangled symbol
-    /// (never `ctor_of`, so the ctor index misses it) and is nominated in
-    /// the class facts as `handle_ctor`. The shim declares `throws` iff
-    /// `new_throws` is non-empty.
+    /// does: the ctor is the native `_new` shim under its mangled symbol (never
+    /// `ctor_of`, so the ctor index misses it), nominated as `handle_ctor` and
+    /// declaring `throws` iff `new_throws` is non-empty.
     fn push_handle_class(
         p: &mut HirProgram,
         name: &str,
@@ -595,6 +736,7 @@ mod tests {
             HirExprKind::HeapAlloc(axle_hir::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                ctor_fid: None,
                 ty: class,
                 args: vec![],
                 strategy: Default::default(),
@@ -611,10 +753,8 @@ mod tests {
         dummy_fn(name, body, vec![])
     }
 
-    /// A function whose body allocates a class with a throwing ctor must
-    /// be tainted `may_throw`, even though it has no direct `throw`, no
-    /// `throws` clause, and no `Call` — the `new Foo()` alloc is the
-    /// call edge to the throwing constructor.
+    /// A body allocating a class with a throwing ctor is tainted, though it has
+    /// no `throw`, no `throws` and no `Call`: the `new Foo()` alloc is the edge.
     #[test]
     fn function_allocating_throwing_ctor_is_in_set() {
         let mut p = HirProgram::new();
@@ -642,11 +782,9 @@ mod tests {
         );
     }
 
-    /// A handle class's `_new` misses the ctor index by construction, and
-    /// the miss is exempt from tainting only while the shim declares no
-    /// `throws`. One that does must taint its allocating caller like any
-    /// other throwing constructor — otherwise `new File(path)` would skip
-    /// its poll and the shim's exception would be swallowed.
+    /// The exemption holds only while the shim declares no `throws`: one that
+    /// does taints its allocating caller like any other throwing constructor,
+    /// or `new File(path)` skips its poll and the exception is swallowed.
     #[test]
     fn test_may_throw_handle_class_with_throwing_new_taints_the_allocator() {
         let mut p = HirProgram::new();
@@ -659,9 +797,8 @@ mod tests {
         );
     }
 
-    /// The exemption itself: a handle class whose `_new` declares nothing
-    /// keeps its allocating caller out of the set, so the fix above cannot
-    /// be "taint every handle allocation" — that would put a dead poll on
+    /// The exemption itself: a `_new` declaring nothing keeps its caller out of
+    /// the set, so "taint every handle allocation" would put a dead poll on
     /// every `new HashMap()`.
     #[test]
     fn test_may_throw_handle_class_with_nonthrowing_new_leaves_the_allocator_out() {
@@ -675,10 +812,8 @@ mod tests {
         );
     }
 
-    /// Build a derived-class constructor whose body is a single
-    /// `super(...)` statement resolved to `base_ctor` — the surface form
-    /// of a base constructor call, which is a statement rather than a
-    /// `Call` expression or an allocation.
+    /// A derived ctor whose body is a single `super(...)` resolved to
+    /// `base_ctor` — a base ctor call is a statement, not a `Call` or an alloc.
     fn super_call_fn(name: &str, base_ctor: FunctionId) -> HirFunction {
         let body = HirBlock::new(
             vec![HirStmt::new(
@@ -693,10 +828,9 @@ mod tests {
         dummy_fn(name, body, vec![])
     }
 
-    /// A derived constructor whose only throwing site is `super(...)` into a
-    /// throwing base constructor must be tainted `may_throw`: it declares
-    /// nothing, throws nothing directly and allocates nothing, so the super
-    /// statement is the only edge that can carry the taint.
+    /// A derived ctor whose only throwing site is `super(...)` into a throwing
+    /// base is tainted: it declares nothing, throws nothing directly and
+    /// allocates nothing, so that statement is the only edge.
     #[test]
     fn test_may_throw_super_into_throwing_ctor_taints_the_derived_ctor() {
         let mut p = HirProgram::new();
@@ -710,12 +844,9 @@ mod tests {
         );
     }
 
-    /// The same edge, through the real front-end. A base constructor whose
-    /// only call is to a lambda is tainted by that opaque callee, not by a
-    /// declaration — so non-silence forces no `!` on the derived
-    /// constructor, and the super statement is the only thing that can carry
-    /// the taint to it. A hand-built HIR proves the walk reads `base_ctor`;
-    /// this proves sema lowers `super(x)` to a node that carries one.
+    /// The same edge through the real front-end. A hand-built HIR proves the
+    /// walk reads `base_ctor`; this proves sema lowers `super(x)` to a node that
+    /// carries one.
     #[test]
     fn test_may_throw_super_into_opaquely_tainted_base_taints_the_derived_ctor() {
         let src = "class Base {
@@ -768,13 +899,9 @@ class Derived : Base {
         );
     }
 
-    /// `compute` is a recompute, not an accumulation — and something already
-    /// depends on that: `hir_passes::loops::licm` calls it mid-pipeline, on top of the
-    /// scheduled run.
-    ///
-    /// The property is that both outputs are reassigned wholesale, so a taint
-    /// cannot survive the disappearance of what seeded it. Verified by removing
-    /// the edge and re-running: the caller's taint goes with the callee's.
+    /// `compute` is a recompute, not an accumulation — `hir_passes::loops::licm`
+    /// calls it mid-pipeline. Both outputs are reassigned wholesale, so the edge
+    /// is removed and the caller's taint goes with the callee's.
     #[test]
     fn test_compute_is_a_recompute_not_an_accumulation() {
         let mut p = HirProgram::new();
@@ -822,6 +949,370 @@ class Derived : Base {
         assert!(
             p.may_throw.contains(&callee),
             "the callee still declares it throws"
+        );
+    }
+
+    /// A `try` catching everything the callee declares leaves nothing for the
+    /// caller to answer for — the shape every `try`-wrapping helper has, and the
+    /// one a plain call-edge propagation would charge to the whole caller chain.
+    #[test]
+    fn test_call_caught_at_the_site_does_not_mark_the_caller() {
+        let src = "\
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+fn risky() : i32 ! Boom { throw Boom(\"x\"); }
+fn swallows() : i32 {
+    try {
+        return risky();
+    } catch e : Boom {
+        return 0;
+    }
+}
+fn caller() : i32 { return swallows(); }
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let fid_of = |name: &str| {
+            program
+                .functions
+                .iter()
+                .find(|f| f.name == name)
+                .map(|f| f.id)
+                .unwrap_or_else(|| panic!("the fixture declares `{name}`"))
+        };
+        assert!(
+            program.may_throw.contains(&fid_of("risky")),
+            "the raiser declares its throw and is in the set"
+        );
+        assert!(
+            !program.may_throw.contains(&fid_of("swallows")),
+            "a site whose whole `!` set is caught here emits no poll"
+        );
+        assert!(
+            !program.may_throw.contains(&fid_of("caller")),
+            "and nothing escapes to its caller either"
+        );
+    }
+
+    /// Control for the test above: catching *part* of it lets the rest out.
+    #[test]
+    fn test_call_caught_only_in_part_marks_the_caller() {
+        let src = "\
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+exception Bang : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+fn risky() : i32 ! Boom, Bang { throw Boom(\"x\"); }
+fn partial() : i32 ! Bang {
+    try {
+        return risky();
+    } catch e : Boom {
+        return 0;
+    }
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        assert!(
+            program
+                .functions
+                .iter()
+                .find(|f| f.name == "partial")
+                .is_some_and(|f| program.may_throw.contains(&f.id)),
+            "an uncaught `Bang` is what the wrapper answers for"
+        );
+    }
+
+    /// A body that is one indirect call through a value of `abi`.
+    fn indirect_call_fn(name: &str, abi: FnAbi) -> HirFunction {
+        let callee = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Function(FunctionSig {
+                params: vec![],
+                return_type: Box::new(HirType::I32),
+                is_async: false,
+                is_variadic: false,
+                abi,
+            }),
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let call = HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Indirect(Box::new(callee)),
+                args: vec![],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        );
+        dummy_fn(
+            name,
+            HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Expression(call), Span::dummy())],
+                Span::dummy(),
+            ),
+            vec![],
+        )
+    }
+
+    /// A call through a value of the C ABI cannot raise an Axle exception: a bare
+    /// code address has no frame and no thread-local to leave one in — the shape
+    /// a Vulkan loader table has. The control is the same body over an **Axle**
+    /// function value, which may hold a throwing closure.
+    #[test]
+    fn test_call_through_a_c_function_value_does_not_taint() {
+        let mut p = HirProgram::new();
+        let via_c = p.push_function(indirect_call_fn("via_c", FnAbi::C));
+        let via_axle = p.push_function(indirect_call_fn("via_axle", FnAbi::Axle));
+        compute(&mut p);
+        assert!(
+            !p.may_throw.contains(&via_c),
+            "a C function pointer names no Axle body that could raise"
+        );
+        assert!(
+            p.may_throw.contains(&via_axle),
+            "an Axle function value may hold a closure that throws"
+        );
+    }
+
+    /// The rank `error_numbering` gave the exception class `name`.
+    fn rank_of_class(program: &HirProgram, name: &str) -> u32 {
+        program
+            .types
+            .iter()
+            .find_map(|(id, def)| match def {
+                HirTypeDef::Exception { name: n, .. } if n == name => program.errors.rank_of(*id),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("`{name}` is a numbered exception class"))
+    }
+
+    /// A `throw Boom(...)` seeds the mask with the rank `error_numbering` gave
+    /// `Boom`: the escaping set names the class, not merely "it throws".
+    #[test]
+    fn test_escapes_of_a_body_that_throws_names_the_thrown_class_rank() {
+        let src = "\
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+fn risky() : i32 ! Boom { throw Boom(\"x\"); }
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let boom = rank_of_class(&program, "Boom");
+        assert!(
+            user_fn(&program, "risky").escapes.contains(boom),
+            "the body throws `Boom`, so its rank is in the escaping set"
+        );
+    }
+
+    /// A caller that leaves the callee's exception uncaught carries the callee's
+    /// rank — a fixpoint over call sites, not a scan of the caller's own body.
+    #[test]
+    fn test_escapes_reaches_a_caller_that_leaves_the_call_uncaught() {
+        let src = "\
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+fn risky() : i32 ! Boom { throw Boom(\"x\"); }
+fn relay() : i32 ! Boom { return risky(); }
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let boom = rank_of_class(&program, "Boom");
+        assert!(
+            user_fn(&program, "relay").escapes.contains(boom),
+            "the uncaught `Boom` of the callee is in the caller's escaping set"
+        );
+    }
+
+    /// A `try` covering the class empties the wrapper's mask, where the covered
+    /// call was the body's only fallible site.
+    #[test]
+    fn test_escapes_of_a_caller_that_catches_the_class_at_the_site_is_empty() {
+        let src = "\
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+fn risky() : i32 ! Boom { throw Boom(\"x\"); }
+fn swallows() : i32 {
+    try {
+        return risky();
+    } catch e : Boom {
+        return 0;
+    }
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        assert!(
+            user_fn(&program, "swallows").escapes.is_empty(),
+            "a `catch` over the whole `!` set leaves nothing to escape"
+        );
+    }
+
+    /// An `await` re-raises a class no declaration can name, so the mask carries
+    /// the unnamed escape rather than the empty set that reads as "cannot raise".
+    #[test]
+    fn test_escapes_of_an_awaiting_body_carries_the_unnamed_escape() {
+        let src = "\
+fn work() : i32 { return 42; }
+fn runner() : i32 {
+    let f : Future<i32> = spawn work();
+    return await f;
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let runner = user_fn(&program, "runner");
+        assert!(
+            runner.escapes.has_unnamed(),
+            "the await re-raises a dynamically chosen class"
+        );
+        assert!(
+            !runner.escapes.is_empty(),
+            "the unnamed escape keeps the mask from reading as the empty `cannot raise` set"
+        );
+    }
+
+    const TWO_CLASSES: &str = "exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+exception Child : Boom {
+    constructor(m : string) { super(m); }
+}
+";
+
+    /// A clause naming an ancestor answers a descendant `throw`.
+    #[test]
+    fn test_escapes_throw_of_a_descendant_under_an_ancestor_clause_is_empty() {
+        let src = format!(
+            "{TWO_CLASSES}fn f() : i32 {{ try {{ throw Child(\"c\"); }} catch e : Boom {{ return 1; }} }}
+"
+        );
+        let program = analyze_code(&src).expect("the fixture compiles");
+        assert!(user_fn(&program, "f").escapes.is_empty());
+    }
+
+    /// A clause naming the descendant does not answer an ancestor `throw`.
+    #[test]
+    fn test_escapes_throw_of_an_ancestor_under_a_descendant_clause_escapes() {
+        let src = format!(
+            "{TWO_CLASSES}fn f() : i32 ! Boom {{ try {{ throw Boom(\"b\"); }} catch e : Child {{ return 1; }} }}
+"
+        );
+        let program = analyze_code(&src).expect("the fixture compiles");
+        let boom = rank_of_class(&program, "Boom");
+        assert!(user_fn(&program, "f").escapes.contains(boom));
+    }
+
+    /// A `throw` inside a handler leaves past the clause that caught the first.
+    #[test]
+    fn test_escapes_throw_inside_a_catch_handler_is_not_covered_by_its_own_try() {
+        let src = format!(
+            "{TWO_CLASSES}fn f() : i32 ! Boom {{ try {{ return 1; }} catch e : Boom {{ throw Boom(\"again\"); }} }}
+"
+        );
+        let program = analyze_code(&src).expect("the fixture compiles");
+        let boom = rank_of_class(&program, "Boom");
+        assert!(user_fn(&program, "f").escapes.contains(boom));
+    }
+
+    /// A `throw` inside a `finally` is outside the `try` body's clauses too.
+    #[test]
+    fn test_escapes_throw_inside_finally_is_not_covered_by_the_clauses() {
+        let src = format!(
+            "{TWO_CLASSES}fn f() : i32 ! Boom {{ try {{ return 1; }} catch e : Boom {{ return 2; }} finally {{ throw Boom(\"fin\"); }} }}
+"
+        );
+        let program = analyze_code(&src).expect("the fixture compiles");
+        let boom = rank_of_class(&program, "Boom");
+        assert!(user_fn(&program, "f").escapes.contains(boom));
+    }
+
+    /// Two raisers of different classes: a caller carries exactly the union.
+    #[test]
+    fn test_escapes_of_a_caller_is_the_union_of_what_its_callees_leave() {
+        let src = "exception A : RuntimeException { constructor(m : string) { super(m); } }
+exception B : RuntimeException { constructor(m : string) { super(m); } }
+fn ra() : i32 ! A { throw A(\"a\"); }
+fn rb() : i32 ! B { throw B(\"b\"); }
+fn both() : i32 ! A, B { return ra() + rb(); }
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let (a, b) = (rank_of_class(&program, "A"), rank_of_class(&program, "B"));
+        let both = &user_fn(&program, "both").escapes;
+        assert!(both.contains(a) && both.contains(b));
+        assert_eq!(both.len(), 2);
+    }
+
+    /// A mask is a property of the function, not of the program: a pure
+    /// function next to a raiser keeps an empty one.
+    #[test]
+    fn test_escapes_of_a_pure_function_stays_empty_beside_a_raiser() {
+        let src = format!(
+            "{TWO_CLASSES}fn r() : i32 ! Boom {{ throw Boom(\"b\"); }}
+fn pure() : i32 {{ return 1; }}
+"
+        );
+        let program = analyze_code(&src).expect("the fixture compiles");
+        assert!(user_fn(&program, "pure").escapes.is_empty());
+        assert!(!program.may_throw_for(user_fn(&program, "pure").id));
+    }
+
+    /// The flag, the mask and the program set are written in one loop, so they
+    /// cannot disagree — the lock that lets a carrier be dropped later without a
+    /// reader left on a stale fact.
+    #[test]
+    fn test_may_throw_flag_mask_and_program_set_agree_on_a_real_program() {
+        let src = "\
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+fn risky() : i32 ! Boom { throw Boom(\"x\"); }
+fn swallows() : i32 {
+    try {
+        return risky();
+    } catch e : Boom {
+        return 0;
+    }
+}
+fn relay() : i32 ! Boom { return risky(); }
+fn pure() : i32 { return 1; }
+fn work() : i32 { return 42; }
+fn runner() : i32 {
+    let f : Future<i32> = spawn work();
+    return await f;
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let mut raising = 0;
+        for f in &program.functions {
+            assert_eq!(
+                f.may_throw,
+                !f.escapes.is_empty(),
+                "`{}`: the flag mirrors the mask",
+                f.name
+            );
+            assert_eq!(
+                program.may_throw.contains(&f.id),
+                f.may_throw,
+                "`{}`: the program set mirrors the flag",
+                f.name
+            );
+            if f.may_throw {
+                raising += 1;
+            }
+        }
+        assert!(
+            raising > 0 && raising < program.functions.len(),
+            "the fixture holds raisers and non-raisers, so the lock is not vacuous"
         );
     }
 }

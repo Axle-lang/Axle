@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// A fallible method: the receiver and the arguments keep their slots, and the
+// failure comes back through the tag.
+exception Empty : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+class Stack {
+    pub top : i32;
+    pub depth : i32;
+    constructor() { self.top = 0; self.depth = 0; }
+    pub fn push(mut self, v : i32) : void { self.top = v; self.depth = self.depth + 1; }
+    pub fn pop(mut self) : i32 ! Empty {
+        if (self.depth == 0) { throw Empty("empty"); }
+        self.depth = self.depth - 1;
+        return self.top;
+    }
+}
+
+fn main() : i32 {
+    let s : Stack = new Stack();
+    s.push(9);
+    try {
+        if (s.pop() != 9) { return 1; }
+    } catch e : Empty {
+        return 4;
+    }
+    try {
+        let v : i32 = s.pop();
+        return 2;
+    } catch e : Empty {
+        if (s.depth != 0) { return 3; }
+        return 0;
+    }
+}

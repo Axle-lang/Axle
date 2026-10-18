@@ -3,14 +3,23 @@
 Source: `crates/4-runtime/axle_runtime/src/mem/recycle/block_cache.rs` (the mechanism),
 `mem/recycle/shared_cache.rs` and `mem/recycle/string_cache.rs` (its two instances).
 
-A churn-heavy program hands the global allocator a stream of same-size
-`alloc` / `dealloc` pairs — a locked, general-purpose path. `BlockCache`
-intercepts the pair: a freed block is pushed onto a per-thread, per-size-class
-LIFO instead of being returned to the allocator, and the next allocation of the
-same class pops it back. A handful of unlocked instructions in place of a
-`malloc` / `free`.
+**What.** A thread-local, size-classed, last-in-first-out free list that sits in
+front of the global allocator for the two tiers that churn most: `Shared<T>`
+blocks and string buffers.
 
-It is a mechanism with no user of its own. Both ends of a given allocation
+**Why.** A churn-heavy program hands the global allocator a stream of same-size
+`alloc` and `dealloc` pairs, which is a locked, general-purpose path. The
+recycler serves those pairs without a lock.
+
+**How.** `BlockCache` intercepts the pair: a freed block is pushed onto a per-thread, per-size-class
+LIFO instead of being returned to the allocator, and the next allocation of the
+same class pops it back. A handful of unlocked instructions take the place of a
+`malloc` and `free` pair.
+
+Two concerns control its design. Every block must be reusable across its class,
+and the number of blocks a thread may hold must be bounded. Both are covered below.
+
+The mechanism itself has no user of its own. Both ends of a given allocation
 belong to whichever tier instantiates it.
 
 ## The reuse invariant
@@ -162,9 +171,10 @@ total.
 
 ## What is *not* recycled here
 
-`crates/4-runtime/axle_runtime/src/concurrency/frame_pool.rs` is a separate thread-local pool for `spawn_args` and
-coroutine frames, keyed by exact slab size rather than by rounded class. The
-arena (`mem/arena/`) recycles whole 64 KiB chunks through its own free-list.
+- The frame pool, in `crates/4-runtime/axle_runtime/src/concurrency/frame_pool.rs`,
+  is a separate thread-local pool for `spawn_args` and coroutine frames. It is
+  keyed by the exact slab size, not by a rounded class.
+- The arena, in `mem/arena/`, recycles whole chunks through its own free list.
 Neither rides `BlockCache`, and neither is reachable by
 [`--alloc-stats`](../../overview/introspection.md) — an allocation Rust code
 performs *inside* the staticlib makes no module-level call for the redirect to
@@ -176,3 +186,12 @@ rename.
 - [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md) — the `Shared<T>` header and its ordering
 - [`../tiers/heap.md`](../tiers/heap.md) — the owned-heap tier
 - [`../../overview/introspection.md`](../../overview/introspection.md) — counting what a run actually allocated
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Frame pool for `spawn` arguments and coroutine frames | Separate from the recycler and not on this mechanism. | `concurrency/frame_pool.rs`. |
+| Arena chunks | Recycled through their own free list, not through `BlockCache`. | `mem/arena/`. |
+| Allocations made inside the staticlib | Not counted by `--alloc-stats`. The redirect cannot rename a call the runtime makes itself. | `axle_runtime::alloc_stats`. |
+| Per-thread caches of a thread the runtime did not spawn | Kept until process exit (the main thread and an embedder's). | `thread_teardown::run`, if a host thread ever needs a hook. |

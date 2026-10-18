@@ -102,17 +102,29 @@ fn push_literal_char(output: &mut String, fmt: &str, i: usize) -> usize {
     ch.len_utf8()
 }
 
-/// One argument slot, rendered by the directive that consumes it.
+/// How the directive that consumes a slot renders it.
 ///
-/// `%c` and `%d` reach the same wrapper — a `char` is an `i32` code point at
-/// the runtime ABI, so the value alone cannot say which of the two renderings
-/// the program asked for. The directive can, which is why an `i32` travels as
-/// [`Slot::CodePoint`] and is turned into text where the directive is read
-/// rather than at the call site.
+/// `%c`, `%b` and `%d` reach the same wrapper — a `char` is an `i32` code
+/// point and a `bool` an `i32` too at the runtime ABI, so the value alone
+/// cannot say which rendering the program asked for. The directive can, which
+/// is why those arguments travel as [`Slot::CodePoint`] and are turned into
+/// text where the directive is read rather than at the call site.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Directive {
+    /// A number, rendered through `Display`.
+    Number,
+    /// A Unicode scalar.
+    Char,
+    /// `true` / `false`, from the `i1` the caller widened.
+    Bool,
+}
+
+/// One argument slot, rendered by the directive that consumes it.
 enum Slot<'a> {
     /// Rendered through `std::fmt::Display`, whatever the directive.
     Show(&'a dyn std::fmt::Display),
-    /// An `i32` that `%c` renders as its Unicode scalar and `%d` as a number.
+    /// An `i32` the directive above turns into a character, a boolean or a
+    /// number.
     CodePoint(i32),
     /// A `%s` argument as it crossed the C-ABI boundary: a NUL-terminated
     /// string, or null. Carried as the pointer rather than as a decoded
@@ -121,17 +133,19 @@ enum Slot<'a> {
     CStr(*const c_char),
 }
 
-/// Append one argument slot, under a directive that either asked for a
-/// character (`%c`) or did not.
+/// Append one argument slot, under the directive that consumed it.
 ///
 /// A code point outside Unicode's scalar range has no character to print;
 /// `U+FFFD` is written instead of the number, because a `%c` directive is a
 /// program asking for a character and a digit run there reads as text the
 /// program meant to print.
-fn push_slot(output: &mut String, slot: &Slot<'_>, as_char: bool) {
+fn push_slot(output: &mut String, slot: &Slot<'_>, directive: Directive) {
     match slot {
-        Slot::CodePoint(v) if as_char => {
+        Slot::CodePoint(v) if directive == Directive::Char => {
             output.push(char::from_u32(*v as u32).unwrap_or(char::REPLACEMENT_CHARACTER));
+        }
+        Slot::CodePoint(v) if directive == Directive::Bool => {
+            output.push_str(if *v != 0 { "true" } else { "false" });
         }
         // Infallible: `fmt::Write for String` never errors.
         Slot::CodePoint(v) => {
@@ -153,8 +167,11 @@ fn push_slot(output: &mut String, slot: &Slot<'_>, as_char: bool) {
     }
 }
 
-/// Interpolate format string with arguments: replaces %s/%d/%c/%f placeholders
-/// and handles escapes.
+/// Interpolate format string with arguments: replaces the `%` directives the
+/// `printf_spec` table emits (`%d`, `%ld`, `%lu`, `%f`, `%s`, `%c`, `%b`) and
+/// handles escapes. The format never reaches libc's `printf` — this engine
+/// renders it and the caller writes the result — so a directive means what the
+/// table says it means.
 fn interpolate_format(fmt: &str, args: &[Slot<'_>]) -> String {
     // The output is at least the literal run of the format string; sizing
     // to `fmt.len()` up front skips the early reallocations as directives
@@ -167,9 +184,14 @@ fn interpolate_format(fmt: &str, args: &[Slot<'_>]) -> String {
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 1 < bytes.len() {
             match bytes[i + 1] {
-                b's' | b'd' | b'f' | b'c' => {
+                b's' | b'd' | b'f' | b'c' | b'b' => {
                     if arg_idx < args.len() {
-                        push_slot(&mut output, &args[arg_idx], bytes[i + 1] == b'c');
+                        let directive = match bytes[i + 1] {
+                            b'c' => Directive::Char,
+                            b'b' => Directive::Bool,
+                            _ => Directive::Number,
+                        };
+                        push_slot(&mut output, &args[arg_idx], directive);
                         arg_idx += 1;
                     }
                     i += 2;
@@ -182,7 +204,7 @@ fn interpolate_format(fmt: &str, args: &[Slot<'_>]) -> String {
                     let spec = bytes[i + 2];
                     if matches!(spec, b'd' | b'u' | b'x' | b'f') {
                         if arg_idx < args.len() {
-                            push_slot(&mut output, &args[arg_idx], false);
+                            push_slot(&mut output, &args[arg_idx], Directive::Number);
                             arg_idx += 1;
                         }
                         i += 3;

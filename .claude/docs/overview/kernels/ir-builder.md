@@ -3,13 +3,16 @@
 `axle_codegen_kernel` — the HIR-agnostic mechanism `axle_codegen` builds its lowerers on.
 
 The crate is `#![deny(unsafe_code)]` — `deny` rather than `forbid` so exactly
-five audited modules can carry an `#[allow(unsafe_code)]`, each for an operation
-no safe path reaches:
+the audited modules below can carry an `#[allow(unsafe_code)]`, each for an
+operation no safe path reaches:
 
 - `builder/gep.rs` — inkwell marks `build_gep` / `build_in_bounds_gep` `unsafe`
 - `builder/flags.rs` — no constructor builds an `add` or `sub` carrying exactly the `nsw` / `nuw` a caller proved; `int_arith_flags` patches the bits on the instruction it just built, after checking its opcode
 - `metadata/distinct.rs` — a self-referential node needs an operand rewritten in place
+- `metadata/rewrite.rs` — a named metadata can be neither erased nor trimmed through LLVM's C API, so the strings a foreign toolchain left in `llvm.ident` are rewritten in place (`Module::overwrite_named_metadata_strings`, with `Module::rename_producer` as the producer-name door codegen calls after the fold)
 - `ir_module.rs` — deleting a function is `unsafe` because a remaining operand would dangle
+- `builder/symbol.rs` — clearing a function's personality function, which has no inkwell door (the item carries the grant)
+- `link_needed.rs` — the C surface of `link_shim.cpp`, for lazy bitcode loading and `Linker::LinkOnlyNeeded`, which have no C API
 - `lld.rs` — LLD's entry point is C++, so the call goes through a shim and reaching it is `unsafe`
 
 The choice each one settles is *where* the `unsafe` lives: in one audited kernel
@@ -26,9 +29,9 @@ Two front doors onto one crate is the defect that removes: a name reachable
 through an implementation path but absent from every namespace was published by
 nobody, and the two answers to "what does this crate deliver" drift apart with
 nothing to compare them. With one way in, narrowing a door to `pub(crate)` is a
-deletion the compiler reports at every remaining call site, which is how the raw
-GEP family, `switch` and `branch_to_with` came off the surface: no back end was
-calling them, and the guarded regions above them are the doors that were meant.
+deletion the compiler reports at every remaining call site. The raw GEP family,
+`switch` and `branch_to_with` are not on the surface for that reason: no back end
+calls them, and the guarded regions above them are the doors that are meant.
 
 ### Why namespaces rather than one flat list
 
@@ -38,7 +41,7 @@ line that answers *where does this come from* — and `expect_int(v)` answered
 nothing, reading as a helper of whatever file called it.
 
 So the surface groups by job: `ir`, `regions`, `bounds`, `calls`, `downcast`,
-`types`, `compare`, `widths`, `atomics`, `fp`, `prefetch`, `heap`, `annotate`,
+`types`, `compare`, `widths`, `atomics`, `fp`, `word`, `prefetch`, `heap`, `annotate`,
 `module`, `machine`, `caches`, `dispatch`. A free function or a const takes its namespace —
 `downcast::expect_int(v)`, `types::int_type_of(ctx, kind)`,
 `machine::DEFAULT_RELOC`. A type keeps the bare name, because a type carries its
@@ -109,7 +112,7 @@ The guard that keeps generated IR well-formed: the invalid-IR shapes only a
 downstream `module.verify()` would catch are refused up front as a typed
 `IrError::Shape`:
 
-- empty or type-mismatched φ
+- empty or type-mismatched φ, and a φ that names one predecessor twice with two different values
 - any **second terminator** on an already-terminated block
 
 ### Fallible downcasts
@@ -143,13 +146,13 @@ takes it from there rather than restating it:
   already knew the type it landed on, since it needed it to compute the offset.
   Carrying that answer forward in the value is what lets the access check
   instead of trust.
-- `array_len_field` / `array_cap_field` / `string_len_field`, and
+- The `ObjectHeaders` trait in `axle_codegen` (`hir_codegen/mem/object_header.rs`) names `array_len_field` / `array_cap_field` / `string_len_field`, and
   `shared_strong_field` with its two siblings — the header slots that sit
   *behind* a user-visible payload pointer. Offset and width come out of the
-  same `axle_common::limits` block, so a lowering that once wrote `-8` beside
-  its own `i64_type()` can no longer reach the right slot at the wrong width —
-  a read that takes half a field and the bytes next to it, and that opaque
-  pointers leave LLVM nothing to object to. `header_slot` is the checked
+  same `axle_common::limits` block, so a hand-written offset beside a separately
+  typed width cannot reach the wrong slot at the wrong width — a read that takes
+  half a field and the bytes next to it, and that opaque pointers leave LLVM
+  nothing to object to. `header_slot` is the checked
   primitive underneath: a slot not wholly inside the declared header is a
   typed refusal, not a walk into whatever precedes the buffer.
 - `Addr::assume(ptr, holds)` — for a pointer the builder did not compute: a
@@ -176,10 +179,10 @@ each site that asks. They refuse against the **address** rather than against a
 value that would have been loaded anyway — the address is the thing that was
 wrong.
 
-The mismatch that used to be silent is a typed `Shape` refusal, and the
-restatement that used to drift is gone: a group of slots whose types are
-declared together (`ChunkSlots`' base pointer and its `i64` offset cap) cannot
-be swapped at a call site, because they no longer have the same type.
+A mismatch between an address and the value stored through it is a typed
+`Shape` refusal. A group of slots whose types are declared together (`ChunkSlots`'
+base pointer and its `i64` offset cap) cannot be swapped at a call site, because
+they do not have the same type.
 
 ### Widths come from a fact, not from a spelling
 
@@ -285,6 +288,17 @@ and an ok block execution resumes in.
   `IntWindow::holds_all_of` is the reading a caller uses to decline a guard
   that could never fire, before emitting anything.
 
+- `FnBuilder::assume_int_in_range(assume, value, bounds, reading, labels)` states
+  a proven interval to the optimiser in the value's own width and reading.
+  `bounds` is an `IntBounds` (`IntBounds::new(lo, hi)` refuses an empty range up
+  front). The bounds are checked against `IntWindow::signed` / `unsigned` of the
+  value's width **before** anything is emitted: a bound the width cannot hold
+  (`200` at a signed `i8`, `-1` at an unsigned one, anything at a width past 64
+  bits) or a non-integer value is an `IrError::Shape`. The predicate is
+  `IntCmp::ordered(rel, reading)`, so a `u8` `255` is never compared as `-1`; a
+  bound equal to the window's own edge emits nothing. The `llvm.assume`
+  declaration stays with the caller, as for `prefetch`.
+
 What the kernel deliberately does not decide: which symbol aborts and what it
 is told (`GuardAbort` carries both as data, so no caller's error type reaches
 here), and how cold the abort path is — the branches are handed back for the
@@ -295,9 +309,9 @@ caller to annotate, because that is a judgement about the program.
 `getelementptr inbounds` is a promise, not a description: claimed on an index
 that can run past the allocation, the optimiser is entitled to fold against it,
 including deleting a bounds check a few instructions later — a clean trap
-becomes a wrong read. The obligation used to travel as an `unsafe` block and a
-`// SAFETY:` paragraph naming the guard above it, with nothing tying the two,
-so moving the guard left the paragraph behind still reading true.
+becomes a wrong read. Carried as an `unsafe` block and a `// SAFETY:` paragraph naming the guard
+above it, the obligation has nothing tying the two together: moving the guard
+leaves the paragraph still reading true.
 
 So the claim is a value, and so is its absence. `FnBuilder::element_addr` takes
 an **`IndexProof`**, and the two arms route to different instructions:
@@ -310,8 +324,7 @@ an **`IndexProof`**, and the two arms route to different instructions:
 That is what makes an unbacked `inbounds` **unrepresentable** rather than
 merely discouraged: there is no path from a caller to the keyword that does not
 pass through an `InBounds`, and there is somewhere honest for a caller with no
-proof to go. Its predecessor was a `&'static str` the caller wrote, which is
-not evidence.
+proof to go. A `&'static str` the caller writes is not evidence.
 
 Three doors mint an `InBounds`, and each carries the index it is *about*:
 
@@ -378,7 +391,7 @@ a call against it, several layers from the site that mis-typed the argument.
 `CallArgs` holds the values alone. `fn_type` / `fn_type_void` /
 `shaped_fn_type` derive the parameter types on the spot and store nothing, and
 `FnBuilder::call` takes the same value. So the two
-lists become one, and the intrinsic sites that used to spell their parameters
+lists become one, and the intrinsic sites that spell their parameters
 beside their arguments — the bit family, the vector reduces, `fma`, the string
 comparisons, the seeded hash — now declare exactly what they pass.
 
@@ -404,8 +417,8 @@ against from that same variant.
 What both remove from the back end is `BasicMetadataValueEnum` and
 `BasicMetadataTypeEnum` — inkwell's words for "thing in an argument position",
 which name nothing in the language being compiled. Together with `MdOperand`,
-which gives a metadata node's operands a type of their own, `axle_codegen` no
-longer spells either.
+which gives a metadata node's operands a type of their own, `axle_codegen`
+names neither.
 
 ## `metadata` — nodes, and the carrier that stamps them
 
@@ -485,11 +498,12 @@ overloaded on two types (`llvm.fptosi.sat.i32.f64`) or on a vector
 
 ## `passes` — running the pass manager
 
-`run_pipeline(module, machine, PassPipeline { spec, merge_functions })`.
+`run_pipeline(module, machine, PassPipeline { spec, tail, merge_functions })`.
 `PassBuilderOptions` is a mutable bag filled in before the run, so two sites
 wanting the same pipeline can disagree about it silently; making the option part
 of the request means a caller states the whole pipeline or none of it. `spec` is
-LLVM's grammar (`default<O2>`, `globaldce`, …) and an unparseable one comes back
+LLVM's grammar (`default<O2>`, `globaldce`, …); `tail` is more of the same
+grammar appended after it in the same run. An unparseable spec or tail comes back
 as an `IrError`, never a panic. Which spec a level asks for stays in
 `axle_codegen`: that is the Axle-side choice.
 
@@ -558,7 +572,9 @@ assume away a NaN and change what the program computes.
 A fence's scope is a two-variant type, not the `bool` LLVM's C API takes: the
 two differ by whether other threads observe the ordering at all, which is the
 whole question a fence is emitted to settle. The same door takes no `name`,
-because a fence is void-typed and naming a void instruction is invalid IR.
+because a fence is void-typed and naming a void instruction is invalid IR. It
+also refuses `Relaxed`, the one ordering of the five that orders nothing, which
+LLVM rejects only at `verify()`.
 
 ## `builder::atomics` — ordered access to a cell
 
@@ -576,6 +592,22 @@ An atomic access keeps its type's natural alignment and is never narrowed to
 what allocated storage guarantees: an access less aligned than its width is not
 atomic, so the alignment is the caller's contract.
 
+### Three alignment doors for a plain load and store
+
+A plain `load` / `store` claims the type's natural alignment, capped by
+`claimable_align`. `load_unaligned` / `store_unaligned` claim none (`align 1`),
+for an address the caller computed as a byte offset. Between them,
+`load_aligned_to` / `store_aligned_to` state the alignment a front end *proved*
+for the address. They take a `ProvenAlignment` rather than a number: the only
+way to hold one is `ProvenAlignment::claim(bytes)`, which refuses anything that
+is not a non-zero power of two and caps the rest with `claimable_align`. A
+caller that mis-sums a proof therefore cannot make the kernel promise more than
+any allocator on these targets returns — the over-claim that faults an aligned
+move on a 16-aligned allocation. None of the three attaches alias or range
+metadata; those are claims about the bytes, made elsewhere or not at all. The
+guard is `tests::proven_alignment` in the kernel's suite, which reads the printed
+instruction beside the claim-free door to catch a door that ignores its argument.
+
 ## `attr_plan` — attribute set as data
 
 An LLVM attribute set as **data**, computed before it is applied. Attributes come
@@ -592,16 +624,17 @@ why the plan is a value.
 `apply_fn_plan` screens the whole plan before attaching anything, so a refused
 plan leaves the function exactly as it was found rather than half-attributed.
 What it can refuse is every operand LLVM would reject and only report at a
-module-wide `verify()`: a parameter slot past the arity, a malformed `align`,
-and an `allocsize` operand naming an argument the function does not have —
-the last being the one a caller derives from a table rather than from the
-signature in front of it, which is where an index and a declaration drift
-apart. It also refuses the one incoherence a plan can carry while every operand
-is well-formed: two parameter entries claiming the same slot — the merge door
-`FnAttrPlan::param` prevents it, but a literal aggregate reaches around it, and
-applying both lands the later entry on top of the earlier. `AllocSizePlan::bytes` /
-`::elements` name the two allocator shapes, because the two argument indices swap
-between them.
+module-wide `verify()`: a parameter slot past the arity, and an `allocsize`
+operand naming an argument the function does not have — the last being the one a
+caller derives from a table rather than from the signature in front of it, which
+is where an index and a declaration drift apart. A parameter's `align` operand is
+not among them: the plan holds a `ProvenAlignment`, whose constructors refuse a
+value LLVM has no encoding for before it can enter the plan. It also refuses the
+one incoherence a plan can carry while every operand is well-formed: two
+parameter entries claiming the same slot — the merge door `FnAttrPlan::param`
+prevents it, but a literal aggregate reaches around it, and applying both lands
+the later entry on top of the earlier. `AllocSizePlan::bytes` / `::elements` name
+the two allocator shapes, because the two argument indices swap between them.
 
 Attachment itself is `attributes/`, one file per question: `kind` the spellings
 and their constructors behind the closed `AttrKind` enum, `effects` the
@@ -690,9 +723,9 @@ it, which is the cast it would have needed anyway.
 When both arms of a guard are predicates, `CondGuard::seal_cond` and its
 `NullGuard` twin answer a `Cond` rather than the union. There is no type
 argument either: a predicate's is `i1` and nothing else. That closes the last
-place a region handed out less than it knew — the caller used to put the seal's
-answer through `Cond::assume`, the door meant for facts the kernel *cannot*
-see, for one it had just held.
+place a region hands out less than it knows. Passing the seal's answer through
+`Cond::assume` would use the door meant for facts the kernel *cannot* see, for
+one it has just held.
 
 `select` and `blend` are separate for the same reason the type exists. LLVM
 spells both with `select`, but a vector mask answers per lane and has no arm
@@ -751,20 +784,23 @@ nothing downstream reports.
 reads as "skip when null", so spelling it `WhenTrue` would need an `xor` in the
 IR for a symmetry nobody reads. Because the three share one implementation, the
 refcount increment's valueless region and the decrement's value-producing one
-are the same code with the same φ rules — which is what stopped the decrement
+are the same code with the same φ rules — which keeps the decrement
 from tracking its own φ predecessor by hand.
 
 ## `fast_path` — a hot path whose preconditions share one fallback
 
-`FastPath::open(labels)` appends the fallback and the join and leaves the
+`FastPath::open(fb, labels)` appends the fallback and the join and leaves the
 builder where it is; `require(cond, next)` appends `next`, emits the `cond_br`
 that reaches it when `cond` holds and the fallback otherwise, and positions the
-builder in `next`. `otherwise(value)` seals the hot path and moves to the
-fallback; `seal(ty, fallback_value, label)` closes with the φ, `close()`
-without one.
+builder in `next`.
+
+`otherwise(fb, value)` seals the hot path, moves the fallback behind it, and
+hands back a `CondBranchElse` positioned in the fallback. That region is the
+one that closes the shape: its `seal(ty, fallback_value, label)` joins with the
+φ, and its `close()` joins without one.
 
 At one precondition that is exactly `CondBranch`. Past one it is not, and the
-difference is why the sites that need it were written by hand: the second test
+difference is why the sites that need it cannot use a two-way region: the second test
 lives *inside* the first's then-arm, after work the first made safe, and its
 false edge has to reach the region's `else` block. A two-way region hands that
 block out only through `otherwise` — deliberately, because an arm branching
@@ -877,8 +913,8 @@ list survives — the `add` calls that build the set — and it is the one that 
 be *counted*: `live_entries` and `registered` turn "is every cache wired in"
 into a number, so the test asserts an equality rather than walking a third
 enumeration of field names. `axle_codegen`'s `BlockCaches` is the consumer, and
-adopting this found a cache the name-walking tests had never asked about — an
-`Option` rather than a map, so no enumeration of maps had ever included it.
+a cache that is not a map, such as an `Option`, is counted like the others, so no
+enumeration of maps can leave it out.
 
 ## Error mapping
 
@@ -893,3 +929,12 @@ the IR it is told to.
 - [`../kernels.md`](../kernels.md) — the L0 kernels overview
 - [`../crate-layout.md`](../crate-layout.md) — R-09 (L0 purity)
 - `crates/3-codegen/axle_codegen_kernel/src/` — implementation
+
+## Limits / Uncabled
+
+Every door this page describes was matched to a definition or to a kernel test. The kernel source under `crates/3-codegen/axle_codegen_kernel/src/` is where each name lives.
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Typed loads and stores that still pass a type beside a pointer | Left by design: the pointer comes from a HIR type computed at the site, from a `malloc` with no typed allocation, or from a language-fixed width (see `Addr`) | An `Addr` at the producing site, if one ever carries its type |
+| `Linkage::Other` as a request | Read-back only: a caller cannot ask for it, and it has no LLVM spelling of its own | Not planned |

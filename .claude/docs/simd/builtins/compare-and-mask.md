@@ -1,5 +1,11 @@
 # Comparison, masking, and permutation
 
+**What.** The operations that compare two vectors lane by lane, pack the comparison into a bit mask, blend two vectors by a mask, and rearrange lanes.
+
+**Why.** Comparisons produce masks, and masks drive blends and bit packs. Keeping the mask shape, the blend and the permutation in one page makes the flow from comparison to result easy to follow.
+
+**How.** A comparison answers an integer mask, with `-1` where the relation holds. `Select` and `Movemask` consume that mask. `Shuffle` and `Permute` take constant lane indices.
+
 This page covers eight operations that compare vectors, pack results, blend, and permute: `Eq`, `Lt`, `Gt`, `Movemask`, `EqMovemask`, `Select`, `Shuffle` and its general form `Permute`.
 
 ## `Eq` — `a.eq(b)`
@@ -13,7 +19,7 @@ emits the matching `sext`, so the two crates agree.
 - **Args**: each `Vec<elem, lanes>`.
 - **Sema**: `vector_builtins/instance.rs::build_compare`.
 - **Result**: integer-mask `Vec<int_elem, lanes>` (= `shape.integer_mask().vec()`). For float-lane operands, the result is the bit-equivalent integer vector (`f32xN` → `i32xN`, `f64xN` → `i64xN`); integer shapes result in themselves.
-- **Codegen**: `vector_builtins/cmp.rs::lower_eq`:
+- **Codegen**: `vector_builtins/cmp.rs::lower_compare`:
   - Float lanes: `fcmp oeq` (**O**rdered — both operands non-NaN) → `<Nxi1>`.
   - Integer lanes: `icmp eq` → `<Nxi1>`.
   - Both followed by `sext <Nxi1>` to the **integer-mask** lane width
@@ -26,6 +32,13 @@ emits the matching `sext`, so the two crates agree.
 The `-1 / 0` integer-mask design is deliberate: it feeds directly into
 `Movemask` without an intermediate bitcast. When the consumer *is* a
 `Movemask`, the two operations fuse into `EqMovemask` (see below).
+
+```text
+a.lt(b) ──► icmp / fcmp ──► <lanes x i1> ──► sext ──► integer mask (-1 / 0 per lane)
+                                                           ├──► select(mask, a, b)   lane blend
+                                                           └──► movemask()          mask word
+a.eq(b).movemask() ──► EqMovemask: icmp eq, pack directly (no sext, no widen)
+```
 
 ## `Lt` / `Gt` — `a.lt(b)` / `a.gt(b)`
 
@@ -56,9 +69,9 @@ the relation holds and `0` elsewhere, so the result feeds `select` and
   - Labels `LL_VEC_LT` / `LL_VEC_GT`.
 - **No fused form.** The `EqMovemask` peephole matches `Eq` only; an ordered
   compare under `movemask` keeps the two-node form.
-- **HIR**: `VectorOp::{Lt, Gt}` are the last two variants, after `Insert`.
-  bincode writes a variant index, and appending moves no index a serialised
-  stdlib blob already holds.
+- **HIR**: `VectorOp::{Lt, Gt}` are declared after `Insert`. The enum is
+  serialised positionally (bincode writes a variant index), so its declaration
+  order is part of the serialised format.
 
 Fixtures: `tests/samples/compile_pass/simd/vector_ordered_compare_vs_scalar_agree.axle`
 (every lane against the scalar `<` / `>` on signed, unsigned and NaN lanes,
@@ -74,7 +87,7 @@ post-comparison reducer for SwissTable probing, and the 64-bit non-zero
 bitmap of a JPEG block (`u8x64` / two `i16x32` compares).
 
 - **Arity**: 0 (receiver only — `v.movemask()`).
-- **Args**: the receiver `v : Vec<elem, lanes>`. **Integer lanes only**: a float-lane receiver is rejected in sema with **E0718** (`vector_op_requires_integer`) — codegen's MSB pack (`icmp slt v, 0`) has no float-lane sign-bit bitcast. No lane count is refused: the widest shape, `u8x64`, fills the `i64` word exactly, so **E0727** is retired. Float-lane support would need a sign-bit bitcast to the integer-lane shape before the compare; the path is intentionally deferred.
+- **Args**: the receiver `v : Vec<elem, lanes>`. **Integer lanes only**: a float-lane receiver is rejected in sema with **E0718** (`vector_op_requires_integer`) — codegen's MSB pack (`icmp slt v, 0`) has no float-lane sign-bit bitcast. No lane count is refused: the widest shape, `u8x64`, fills the `i64` word exactly, so E0727 is not used. Float-lane support is not built; see Limits / Uncabled.
 - **Result**: `i32` for ≤ 32 lanes, `i64` for 64.
 - **Sema**: `vector_builtins/mask.rs::build_movemask`, whose `check_movemask_shape` holds the lane rule; a refusal recovers with a node of the mask word's type. The integer-lanes-only restriction is enforced there, not through `VectorOp::requires_float()` (that predicate names only `Fma`, the one float-restricted op).
 - **Codegen**: `vector_builtins/mask.rs::lower_movemask`:
@@ -88,7 +101,7 @@ bitmap of a JPEG block (`u8x64` / two `i16x32` compares).
 ## `EqMovemask` — no surface spelling
 
 `a.eq(b).movemask()` fused into one node by
-`hir_passes::peephole::vector::fold`. There is no method for it: sema
+`hir_passes::numeric::peephole::vector::fold`. There is no method for it: sema
 builds the `Eq` and the `Movemask` from the surface as usual, and the pass
 rewrites the composition.
 
@@ -103,10 +116,9 @@ accepts any integer-lane vector, so it recovers a `<lanes x i1>` with
   bit-equivalent integer shape, so one node cannot carry both the compare
   shape and the pack shape; those pairs keep the two-node form.
 - **Codegen**: `vector_builtins/mask.rs::lower_eq_movemask` — `icmp eq`
-  then the shared `pack_lane_bits` (`bitcast` + `zext`). Three
-  instructions where the composition emits five, in the SwissTable probe
-  loop: `hashset_intensive` −14 lines and `hashmap_string` −10 in the
-  pre-LLVM module, with the `-O3` output unchanged.
+  then the shared `pack_lane_bits` (`bitcast` + `zext`). The pair never
+  widens the compare to the mask shape and narrows it back, which is the cost
+  that matters in a SwissTable probe loop.
 - Reaching the surface dispatcher with this op is an invariant breach and
   surfaces `vector_op_has_no_method_form`, the same internal diagnostic
   `LiteralConstruct` uses.
@@ -190,3 +202,9 @@ Fixtures: `tests/samples/compile_pass/simd/shuffle_two_sources.axle`,
 ## See also
 
 - [`../vec-types.md`](../vec-types.md) — integer vs. float lane types and integer-mask computation
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| `movemask` on float lanes | not built; sema refuses it with E0718 | a sign-bit bitcast to the integer-lane shape before the compare, in `vector_builtins/mask.rs::lower_movemask`, with the sema refusal in `check_movemask_shape` lifted for float lanes |

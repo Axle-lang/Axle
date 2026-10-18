@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 7
+// A `defer` body's `throw` runs at the scope exit that fires it, which is
+// inside the `try` that scope sits in. The exit code is the proof: the
+// `finally`-style release path is reached, the exception is caught by the
+// enclosing clause, and nothing aborts on the way out.
+exception Boom {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+fn run() : i32 {
+    try {
+        defer {
+            throw Boom("from the defer");
+        }
+        return 1;
+    } catch e : Boom {
+        return 7;
+    }
+}
+
+fn main() : i32 {
+    return run();
+}

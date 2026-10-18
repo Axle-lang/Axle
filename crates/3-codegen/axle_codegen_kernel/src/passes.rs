@@ -11,6 +11,8 @@
 //! sets a flag, the other forgets, and the difference is an optimisation that
 //! did not happen. [`PassPipeline`] makes the option part of the request.
 
+use std::borrow::Cow;
+
 use inkwell::passes::PassBuilderOptions;
 
 use crate::builder::{IrError, IrResult};
@@ -36,6 +38,9 @@ pub struct PassPipeline<'a> {
     /// list. Its grammar is LLVM's, and a spec it cannot parse comes back as
     /// [`IrError`] rather than a panic.
     pub spec: &'a str,
+    /// Passes appended after `spec` in the same run, in the same grammar.
+    /// `None` leaves the spec as the whole request.
+    pub tail: Option<&'a str>,
     pub merge_functions: MergeFunctions,
 }
 
@@ -44,7 +49,16 @@ impl<'a> PassPipeline<'a> {
     pub fn plain(spec: &'a str) -> Self {
         Self {
             spec,
+            tail: None,
             merge_functions: MergeFunctions::No,
+        }
+    }
+
+    /// The text LLVM parses: the spec, then the tail after a comma.
+    fn full_spec(&self) -> Cow<'a, str> {
+        match self.tail {
+            Some(tail) => Cow::Owned(format!("{},{tail}", self.spec)),
+            None => Cow::Borrowed(self.spec),
         }
     }
 }
@@ -66,7 +80,7 @@ pub fn run_pipeline(
         MergeFunctions::No => {}
     }
     module
-        .run_passes(pipeline.spec, machine.llvm(), opts)
+        .run_passes(&pipeline.full_spec(), machine.llvm(), opts)
         .map_err(|e| IrError::shape_detail(PIPELINE_FAILED, e.to_string()))
 }
 

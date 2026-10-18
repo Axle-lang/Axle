@@ -15,9 +15,9 @@
 //! - [`memory_effect`] — maps Axle's `MemoryEffect` onto the kernel's
 //!   position-independent [`annotate::MemoryEffectSpec`], and owns the policy of
 //!   skipping the attach when the effect is LLVM's implicit default.
-//! - [`names`] — the allocator `allockind` / `alloc-family` string-attribute keys,
-//!   whose values are the Axle-specific allocator partitions the layer-agnostic
-//!   kernel cannot name.
+//! - [`names`] — the allocator `alloc-family` string-attribute key, whose values
+//!   are the Axle-specific allocator partitions the layer-agnostic kernel cannot
+//!   name.
 
 pub mod call_conv;
 pub mod inline_hint;

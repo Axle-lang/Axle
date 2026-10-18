@@ -79,6 +79,10 @@ pub struct BenchSpec<'a> {
     pub min_seconds: Option<f64>,
     pub compile_timing: CompileTiming,
     pub pinning: Pinning,
+    /// The CPU every Axle build targets (`native` for the build machine), so the
+    /// comparison languages, which always build for the host, are not given a
+    /// wider instruction set than Axle. `None` keeps the compiler's baseline.
+    pub target_cpu: Option<&'a str>,
 }
 
 /// Hard ceiling on auto-derived round counts. Even a 1 µs program would
@@ -148,6 +152,7 @@ where
         opt_levels: &spec.opt_levels,
         comparisons: &spec.compare,
         scratch: tmp.path(),
+        target_cpu: spec.target_cpu,
     });
     for w in &warnings {
         on_event(BenchEvent::VariantSkipped { reason: w.clone() });

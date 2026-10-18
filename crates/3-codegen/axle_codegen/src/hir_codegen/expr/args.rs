@@ -6,12 +6,12 @@
 //! `args::lower_args(...)?` call, and the per-argument bounds sema proved are
 //! announced from one place.
 
-use axle_hir::{CallEffect, HirExpr, HirExprKind, Interval, ProvenRange, POS_INF};
+use axle_hir::{CallEffect, HirExpr, HirExprKind, ProvenRange};
 
+use axle_codegen_kernel::bounds::{IntBounds, RangeAssumeLabels};
 use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_kernel::compare::Signedness;
 use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -108,7 +108,8 @@ fn lower_arg<'ctx>(
         return array_arg_pointer(cg, arg);
     }
     let v = cg.lower_expr(arg)?;
-    announce_arg_range(cg, v, range)?;
+    let reading = Signedness::from_signed(arg.ty.scalar_signedness().is_signed());
+    announce_arg_range(cg, v, range, reading)?;
     // Nothing is adapted here: an enum-typed argument already carries its own
     // layout, and a `T | null` argument is fed the right representation upstream
     // — sema wraps a widening one in a `NullableWrap` cast, an already-nullable
@@ -116,63 +117,50 @@ fn lower_arg<'ctx>(
     Ok(v)
 }
 
-/// Announce this argument's proven bound to the optimiser: `assume(arg >= lo)`
-/// right before the call — and, when the interval also carries a finite upper
-/// bound `hi` (rather than [`POS_INF`]), a second `assume(arg <= hi)`. After
-/// LLVM inlines an accessor like `ArrayList.get`, these facts dominate its
-/// `index < 0` guard and (when `hi` is tight enough) its upper-bounds guard, so
-/// the guard(s) — and the `T | null` they feed — fold away.
+/// Announce this argument's proven bound to the optimiser: `assume(arg >= floor)`
+/// right before the call — and, when the announced range also carries a
+/// `ceiling`, a second `assume(arg <= ceiling)`. After LLVM inlines an accessor
+/// like `ArrayList.get`, these facts dominate its `index < 0` guard and (when
+/// the ceiling is tight enough) its upper-bounds guard, so the guard(s) — and
+/// the `T | null` they feed — fold away.
 ///
 /// A no-op for an unproven argument, a bound sema judged inert, or a
 /// non-integer value. Both questions — what was proved, and whether announcing
-/// it buys anything — are answered by [`ProvenRange`] on the call node, so
-/// codegen re-derives nothing (CONV-001).
+/// it buys anything — are answered by `ProvenRange::to_announce` on the call
+/// node, so codegen re-derives nothing (CONV-001): the negative floor, the
+/// unbounded-above range and ⊥ are all withheld there, and `ceiling: None` is
+/// the type's spelling of "nothing is announced above".
+///
+/// `reading` is the argument type's own signedness: the bounds are mathematical
+/// integers, and the compare LLVM sees is a bit pattern at that signedness. The
+/// kernel door `FnBuilder::assume_int_in_range` holds the width check, so a
+/// bound the type cannot hold in `reading` is a broken stamp rather than a hint
+/// to drop, and surfaces as an internal codegen error.
 fn announce_arg_range<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     v: Value<'ctx>,
     range: ProvenRange,
+    reading: Signedness,
 ) -> Result<(), CodegenError> {
-    // `to_announce` withholds the bound sema proved but found inert: a
-    // parameter the callee never compares, indexes or divides with cannot be
-    // folded against, so the two `icmp`s and two `llvm.assume`s would be four
-    // instructions per call with no consumer.
-    let Some(interval) = range.to_announce() else {
+    let Some(announced) = range.to_announce() else {
         return Ok(());
     };
-    // ⊥ (unreachable code) proves nothing concrete about a runtime value —
-    // there is nothing sound to assume, and the site is dead anyway.
-    let Interval::Range { lo, hi } = interval else {
-        return Ok(());
-    };
-    let Some(iv) = v.as_int() else {
-        return Ok(());
-    };
-    let int_ty = iv.repr();
-    // A negative `lo` casts to a huge unsigned const → `assume(false)` → silent
-    // deletion of every path from here. A `ProvenRange` states a range, not a
-    // positivity proof, so drop the announcement rather than emit a compare
-    // against the wrong constant.
-    if lo < 0 {
+    // The door refuses a non-integer as a shape error; an argument with no
+    // integer range to state is a withhold, not a failure.
+    if v.as_int().is_none() {
         return Ok(());
     }
-    let lo_const = cg.ir().const_bits(int_ty, lo as u64, SignFill::Zeroed);
-    let ge = cg.ir().int_compare(
-        IntCmp::signed(OrderRel::Ge),
-        iv,
-        lo_const,
-        labels::LL_IDX_NONNEG,
+    let assume_fn = assume::intr_assume(cg.context, &cg.mcg.module)?;
+    cg.ir().assume_int_in_range(
+        assume_fn,
+        v,
+        IntBounds::new(announced.floor, announced.ceiling)?,
+        reading,
+        &RangeAssumeLabels {
+            lower: labels::LL_IDX_NONNEG,
+            upper: labels::LL_IDX_UPPER_BOUND,
+        },
     )?;
-    assume::emit_assume(cg, ge)?;
-    if hi != POS_INF {
-        let hi_const = cg.ir().const_bits(int_ty, hi as u64, SignFill::Zeroed);
-        let le = cg.ir().int_compare(
-            IntCmp::signed(OrderRel::Le),
-            iv,
-            hi_const,
-            labels::LL_IDX_UPPER_BOUND,
-        )?;
-        assume::emit_assume(cg, le)?;
-    }
     Ok(())
 }
 
@@ -235,11 +223,14 @@ mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::StdlibMetadata;
-    use axle_hir::{ArraySize, HirNodeId, HirProgram, HirType, LocalId, ParamId};
+    use axle_hir::{
+        ArraySize, HirNodeId, HirProgram, HirType, Interval, LocalId, ParamId, POS_INF,
+    };
 
     use axle_codegen_kernel::calls::FnParams;
     use axle_codegen_kernel::ir::{Addr, Context};
     use axle_codegen_kernel::types::array_type_of;
+    use axle_codegen_kernel::widths::SignFill;
 
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
@@ -269,9 +260,9 @@ mod tests {
         cg
     }
 
-    /// A non-constant `i32` SSA value (an alloca + load), so
-    /// `emit_assume`'s literal-true fast path never masks the assertions
-    /// below.
+    /// A non-constant `i32` SSA value (an alloca + load), so the bound's
+    /// compare never folds to a constant the door would skip (`true`) or
+    /// refuse (`false`).
     fn dynamic_i32<'ctx>(cg: &mut ProgramCodegen<'ctx, '_>) -> Value<'ctx> {
         let i32_ty = cg.types().int(IntBits::B32);
         let slot = cg.ir().alloca_in_entry(i32_ty, "x").expect("alloca");
@@ -294,8 +285,13 @@ mod tests {
         let mut cg = cg_with_entry(&context, &hir);
         let v = dynamic_i32(&mut cg);
         let effect = effect_with(ProvenRange::Proven(Interval::range(0, 1023)));
-        announce_arg_range(&mut cg, v, ArgProofs::Stamped(&effect).at(0))
-            .expect("announce_arg_range must succeed");
+        announce_arg_range(
+            &mut cg,
+            v,
+            ArgProofs::Stamped(&effect).at(0),
+            Signedness::Signed,
+        )
+        .expect("announce_arg_range must succeed");
         let ir = cg.mcg.module.ir_text();
         assert_eq!(
             ir.matches("call void @llvm.assume").count(),
@@ -321,8 +317,13 @@ mod tests {
         let mut cg = cg_with_entry(&context, &hir);
         let v = dynamic_i32(&mut cg);
         let effect = effect_with(ProvenRange::Proven(Interval::range(0, POS_INF)));
-        announce_arg_range(&mut cg, v, ArgProofs::Stamped(&effect).at(0))
-            .expect("announce_arg_range must succeed");
+        announce_arg_range(
+            &mut cg,
+            v,
+            ArgProofs::Stamped(&effect).at(0),
+            Signedness::Signed,
+        )
+        .expect("announce_arg_range must succeed");
         let ir = cg.mcg.module.ir_text();
         assert_eq!(
             ir.matches("call void @llvm.assume").count(),
@@ -343,7 +344,7 @@ mod tests {
         let context = Context::new();
         let mut cg = cg_with_entry(&context, &hir);
         let v = dynamic_i32(&mut cg);
-        announce_arg_range(&mut cg, v, ArgProofs::None.at(0))
+        announce_arg_range(&mut cg, v, ArgProofs::None.at(0), Signedness::Signed)
             .expect("announce_arg_range must succeed");
         let ir = cg.mcg.module.ir_text();
         assert!(
@@ -361,8 +362,13 @@ mod tests {
         let mut cg = cg_with_entry(&context, &hir);
         let v = dynamic_i32(&mut cg);
         let effect = effect_with(ProvenRange::ProvenButInert(Interval::range(0, 1023)));
-        announce_arg_range(&mut cg, v, ArgProofs::Stamped(&effect).at(0))
-            .expect("announce_arg_range must succeed");
+        announce_arg_range(
+            &mut cg,
+            v,
+            ArgProofs::Stamped(&effect).at(0),
+            Signedness::Signed,
+        )
+        .expect("announce_arg_range must succeed");
         let ir = cg.mcg.module.ir_text();
         assert!(
             !ir.contains("@llvm.assume"),
@@ -379,8 +385,13 @@ mod tests {
         let mut cg = cg_with_entry(&context, &hir);
         let v = dynamic_i32(&mut cg);
         let effect = effect_with(ProvenRange::Proven(Interval::range(0, 1023)));
-        announce_arg_range(&mut cg, v, ArgProofs::Stamped(&effect).at(1))
-            .expect("announce_arg_range must succeed");
+        announce_arg_range(
+            &mut cg,
+            v,
+            ArgProofs::Stamped(&effect).at(1),
+            Signedness::Signed,
+        )
+        .expect("announce_arg_range must succeed");
         let ir = cg.mcg.module.ir_text();
         assert!(
             !ir.contains("@llvm.assume"),

@@ -16,6 +16,14 @@
 //! no answer and crashes nothing, so the sample corpus — which asserts exit
 //! codes — passes over it without a word. The `own`-parameter tests at the
 //! bottom are here for that reason and no other.
+//!
+//! **The level is part of the reading.** At `O2` the tally reports what the
+//! optimiser left of the program's allocations: LLVM reuses the block a `free`
+//! returns for the next `malloc` of the same size, and drops an allocation
+//! whose bytes are never read, so a site the compiler emitted can be absent
+//! from the count. At `O0` nothing but the compiler has acted, and the tally is
+//! the **release plan** it emitted. A test of what a user's build does reads
+//! the tally at `O2`; a test of the plan itself reads it at `O0`.
 
 use std::process::{self, Command};
 use std::time::{self, SystemTime};
@@ -72,11 +80,29 @@ fn build_and_run(alloc_stats: bool, tag: &str) -> (Option<i32>, String) {
 ///
 /// `pub(super)` so the marked-corpus sweep in [`super::alloc_balanced`] builds
 /// through the same path — a second builder would be a second answer to what
-/// a stats build is.
+/// a stats build is. It builds at `O2`, the level a user's release build uses;
+/// [`build_source_and_run_at`] names the level for a caller reading the
+/// compiler's release plan instead.
 pub(super) fn build_source_and_run(
     source: &str,
     alloc_stats: bool,
     tag: &str,
+) -> (Option<i32>, String) {
+    build_source_and_run_at(source, alloc_stats, tag, OptLevel::O2)
+}
+
+/// [`build_source_and_run`] at an explicit optimisation level.
+///
+/// The level decides what the tally means. At `O2` the optimiser has also
+/// acted — it reuses a freed block for the next `malloc` of the same size and
+/// drops an allocation nothing reads — so the count measures the optimiser as
+/// much as the compiler. At `O0` nothing but the compiler has acted, and the
+/// count is the release plan sema and codegen emitted.
+pub(super) fn build_source_and_run_at(
+    source: &str,
+    alloc_stats: bool,
+    tag: &str,
+    opt_level: OptLevel,
 ) -> (Option<i32>, String) {
     let out_dir = env::temp_dir().join("axle_alloc_stats");
     let _ = fs::create_dir_all(&out_dir);
@@ -90,7 +116,7 @@ pub(super) fn build_source_and_run(
         format!("churn_{tag}_{}_{nonce}", process::id())
     });
     let opts = PipelineOptions {
-        opt_level: OptLevel::O2,
+        opt_level,
         alloc_stats,
         ..Default::default()
     };
@@ -217,9 +243,19 @@ fn test_plain_build_reports_nothing() {
 ///
 /// `pub(super)` so the reassignment matrix in [`super::realias_matrix`] counts
 /// through the same reading — a second tally helper would be a second answer
-/// to "what did this program allocate".
+/// to "what did this program allocate". It counts at `O2`; [`tally_at`] names
+/// the level for a caller reading the compiler's release plan instead.
 pub(super) fn tally(source: &str, tag: &str) -> (u64, u64) {
-    let (code, stderr) = build_source_and_run(source, true, tag);
+    tally_at(source, tag, OptLevel::O2)
+}
+
+/// [`tally`] at an explicit optimisation level.
+///
+/// At `O0` the count is the release plan sema and codegen emitted; at `O2` the
+/// optimiser has also acted on it, and the count is what it left — see the
+/// module header.
+pub(super) fn tally_at(source: &str, tag: &str, opt_level: OptLevel) -> (u64, u64) {
+    let (code, stderr) = build_source_and_run_at(source, true, tag, opt_level);
     assert_eq!(code, Some(0), "{tag}: the program itself must be correct");
     let report = stderr
         .lines()

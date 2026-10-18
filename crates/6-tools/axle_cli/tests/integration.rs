@@ -6,6 +6,9 @@
 //! - [`support`] — shared path / header helpers, the single-sample
 //!   compile-to-exe, analysis-outcome matching, and the `live_log`
 //!   console stream.
+//! - [`ir_text`] — readers over the emitted IR as text: a basic block, a
+//!   function body, a symbol's call sites, the post-call failure checks.
+//!   Re-exported through [`support`] so a guard reaches them at one door.
 //! - [`scratch`] — the RAII owner that removes a compiled test exe on
 //!   every exit path, panics included.
 //! - [`parallel`] — the core-count-derived worker pool, the
@@ -33,7 +36,7 @@
 //!   exactly what it allocates. The corpus asserts exit codes, which a leak
 //!   does not change and a double free only sometimes does; this is the
 //!   reading that sees both.
-//! - [`emit`] — the `--emit={llvm,bitcode,hir}` artefact checks.
+//! - [`emit`] — the `--emit={llvm,bitcode,hir,decisions}` artefact checks.
 //! - [`ports`] — the target a build was asked for is the one whose source
 //!   reached codegen, and every refusal a declared port buys stays one.
 //! - [`nonneg_upper_bound`] — the IR-text guard for the full-interval
@@ -45,6 +48,8 @@
 //!   IR guard (`Shared<T>` vs. `Nullable<Shared<T>>`).
 //! - [`nonneg_div_zero_guard`] — the divisor-zero trap's IR guard on the
 //!   nonneg→unsigned `/`/`%` path (`>= 0` does not imply `!= 0`).
+//! - [`signed_div_overflow_clause_ir`] — the signed division guard drops its
+//!   `INT_MIN / -1` clause when either operand is proven `>= 0`.
 //! - [`nonneg_div_pow2`] — the nonneg-driven `/`/`%` power-of-two IR guard
 //!   (bare `lshr`/`and` vs. the signed `ashr` sign-correction bias).
 //! - [`hir_well_formed`] — stable-toolchain mirror of the fuzz HIR
@@ -79,9 +84,20 @@
 //!   completely is allocated without the zero-fill, and one read first keeps it.
 //! - [`shared_alloc_fold_keeps_noalias_ir`] — the cache calls the native-leaf
 //!   fold leaves behind `axle_shared_alloc` keep the catalogue's attributes.
+//! - [`string_builder_grow_ir`] — the shipped `StringBuilder` grows with an
+//!   explicit copy: the outlined tail is in the module and no buffer grow is.
+//! - [`short_trip_vectorize_ir`] — a counting `while` whose limit parameter every
+//!   call site keeps below the vector floor carries `vectorize.enable = false`,
+//!   and its twin with a wide limit carries no such hint.
+//! - [`fma_inline_on_fma_target_ir`] — a vector `fma` lowers to `llvm.fma` when the
+//!   compiled target has FMA and keeps the runtime kernel when it does not, and
+//!   rounds once on both builds.
 
 #[path = "integration/support.rs"]
 mod support;
+
+#[path = "integration/ir_text.rs"]
+mod ir_text;
 
 #[path = "integration/scratch.rs"]
 mod scratch;
@@ -109,6 +125,9 @@ mod ports;
 
 #[path = "integration/cold_annotation_ir.rs"]
 mod cold_annotation_ir;
+
+#[path = "integration/collection_growth_ir.rs"]
+mod collection_growth_ir;
 
 #[path = "integration/simd_isel_asm.rs"]
 mod simd_isel_asm;
@@ -158,11 +177,37 @@ mod inlined_child_ir;
 #[path = "integration/atomic_inline_ir.rs"]
 mod atomic_inline_ir;
 
+#[path = "integration/atomic_ordering_ir.rs"]
+mod atomic_ordering_ir;
+
+#[path = "integration/indexed_struct_field_ir.rs"]
+mod indexed_struct_field_ir;
+
 #[path = "integration/synchronized_monitor_ir.rs"]
 mod synchronized_monitor_ir;
 
 #[path = "integration/array_element_align_ir.rs"]
 mod array_element_align_ir;
+
+#[path = "integration/float_div_guard_ir.rs"]
+mod float_div_guard_ir;
+
+#[path = "integration/gather_unroll_boost_ir.rs"]
+mod gather_unroll_boost_ir;
+#[path = "integration/libm_errno_only_ir.rs"]
+mod libm_errno_only_ir;
+#[path = "integration/lifetime_marker_floor_ir.rs"]
+mod lifetime_marker_floor_ir;
+#[path = "integration/loop_hint_audit_ir.rs"]
+mod loop_hint_audit_ir;
+#[path = "integration/loop_hoist_method_call_ir.rs"]
+mod loop_hoist_method_call_ir;
+#[path = "integration/remainder_index_ir.rs"]
+mod remainder_index_ir;
+#[path = "integration/return_summary_ir.rs"]
+mod return_summary_ir;
+#[path = "integration/string_concat_fold_ir.rs"]
+mod string_concat_fold_ir;
 
 #[path = "integration/net_zero_pair_ir.rs"]
 mod net_zero_pair_ir;
@@ -219,6 +264,18 @@ mod relational_bound_ir;
 #[path = "integration/relational_growfactor_ir.rs"]
 mod relational_growfactor_ir;
 
+#[path = "integration/relational_accessor_barrier_ir.rs"]
+mod relational_accessor_barrier_ir;
+
+#[path = "integration/relational_growcast_ir.rs"]
+mod relational_growcast_ir;
+
+#[path = "integration/relational_rebind_ir.rs"]
+mod relational_rebind_ir;
+
+#[path = "integration/relational_forupdate_ir.rs"]
+mod relational_forupdate_ir;
+
 #[path = "integration/malloc_count_guard_ir.rs"]
 mod malloc_count_guard_ir;
 
@@ -242,6 +299,8 @@ mod nonneg_div_pow2;
 
 #[path = "integration/nonneg_div_zero_guard.rs"]
 mod nonneg_div_zero_guard;
+#[path = "integration/signed_div_overflow_clause_ir.rs"]
+mod signed_div_overflow_clause_ir;
 
 #[path = "integration/nonneg_param_interproc.rs"]
 mod nonneg_param_interproc;
@@ -263,6 +322,9 @@ mod rmw_single_eval_ir;
 
 #[path = "integration/ptr_index_ir.rs"]
 mod ptr_index_ir;
+
+#[path = "integration/ptr_index_aligned_ir.rs"]
+mod ptr_index_aligned_ir;
 
 #[path = "integration/assume_utility_ir.rs"]
 mod assume_utility_ir;
@@ -294,14 +356,26 @@ mod byte_buffer_size_ir;
 #[path = "integration/narrowing_cast_nsw_ir.rs"]
 mod narrowing_cast_nsw_ir;
 
+#[path = "integration/arraylist_size_truncation_ir.rs"]
+mod arraylist_size_truncation_ir;
+
 #[path = "integration/vector_access_align_ir.rs"]
 mod vector_access_align_ir;
 
 #[path = "integration/overaligned_storage_align_ir.rs"]
 mod overaligned_storage_align_ir;
 
+#[path = "integration/raw_access_proven_align_ir.rs"]
+mod raw_access_proven_align_ir;
+
 #[path = "integration/raw_pointer_access_ir.rs"]
 mod raw_pointer_access_ir;
+
+#[path = "integration/rtti_slot_user_instance_ir.rs"]
+mod rtti_slot_user_instance_ir;
+
+#[path = "integration/field_load_alignment_ir.rs"]
+mod field_load_alignment_ir;
 
 #[path = "integration/thrown_exception_release_ir.rs"]
 mod thrown_exception_release_ir;
@@ -314,6 +388,17 @@ mod struct_alloc_size_ir;
 
 #[path = "integration/trait_dispatch_poll_ir.rs"]
 mod trait_dispatch_poll_ir;
+
+#[path = "integration/exception_poll_coverage_ir.rs"]
+mod exception_poll_coverage_ir;
+#[path = "integration/inline_attr_ir.rs"]
+mod inline_attr_ir;
+#[path = "integration/o1_inline_pipeline_ir.rs"]
+mod o1_inline_pipeline_ir;
+#[path = "integration/rect_fill_revectorised_ir.rs"]
+mod rect_fill_revectorised_ir;
+#[path = "integration/trap_survives_readonly_ir.rs"]
+mod trap_survives_readonly_ir;
 
 #[path = "integration/arena_hot_slots_ir.rs"]
 mod arena_hot_slots_ir;
@@ -409,3 +494,72 @@ mod arena_bounds_family_ir;
 
 #[path = "integration/runtime_attrs_ir.rs"]
 mod runtime_attrs_ir;
+
+#[path = "integration/runtime_leaf_memory_attrs_ir.rs"]
+mod runtime_leaf_memory_attrs_ir;
+
+#[path = "integration/bench_ir_floor.rs"]
+mod bench_ir_floor;
+
+#[path = "integration/array_element_range_ir.rs"]
+mod array_element_range_ir;
+
+#[path = "integration/modular_table_rem_ir.rs"]
+mod modular_table_rem_ir;
+
+#[path = "integration/coalesce_accessor_ir.rs"]
+mod coalesce_accessor_ir;
+
+#[path = "integration/coalesce_nonneg_index_ir.rs"]
+mod coalesce_nonneg_index_ir;
+
+#[path = "integration/fault_carried_guard_ir.rs"]
+mod fault_carried_guard_ir;
+
+#[path = "integration/loaded_pointer_align_ir.rs"]
+mod loaded_pointer_align_ir;
+
+#[path = "integration/arraylist_set_fault_elision_ir.rs"]
+mod arraylist_set_fault_elision_ir;
+
+#[path = "integration/relational_counter_step_ir.rs"]
+mod relational_counter_step_ir;
+
+#[path = "integration/relational_literal_reset_ir.rs"]
+mod relational_literal_reset_ir;
+
+#[path = "integration/relational_static_field_length_ir.rs"]
+mod relational_static_field_length_ir;
+
+#[path = "integration/relational_entry_floor_ir.rs"]
+mod relational_entry_floor_ir;
+
+#[path = "integration/simd_capabilities_from_target_ir.rs"]
+mod simd_capabilities_from_target_ir;
+
+#[path = "integration/relational_access_bounds_following_ir.rs"]
+mod relational_access_bounds_following_ir;
+
+#[path = "integration/relational_entry_sealed_ir.rs"]
+mod relational_entry_sealed_ir;
+
+#[path = "integration/relational_unsat_state_is_bottom_ir.rs"]
+mod relational_unsat_state_is_bottom_ir;
+
+#[path = "integration/unsigned_arg_range_assume_ir.rs"]
+mod unsigned_arg_range_assume_ir;
+
+#[path = "integration/ir_counts.rs"]
+mod ir_counts;
+
+#[path = "integration/ir_floor_table.rs"]
+mod ir_floor_table;
+
+#[path = "integration/string_builder_grow_ir.rs"]
+mod string_builder_grow_ir;
+
+#[path = "integration/short_trip_vectorize_ir.rs"]
+mod short_trip_vectorize_ir;
+
+#[path = "integration/fma_inline_on_fma_target_ir.rs"]
+mod fma_inline_on_fma_target_ir;

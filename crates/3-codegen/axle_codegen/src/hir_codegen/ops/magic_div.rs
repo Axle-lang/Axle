@@ -44,7 +44,7 @@ use axle_codegen_kernel::widths::SignFill;
 
 use super::arith::arith_int;
 use super::const_div::{magic_remainder, shift_and_signbit};
-use super::div_guard::{self, SignedDivGuard};
+use super::div_guard::{self, DivGuardClauses};
 use crate::error::CodegenError;
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
@@ -76,9 +76,8 @@ pub(in crate::hir_codegen) fn try_lower<'ctx, 'hir>(
     let facts = b.div_facts();
     let eligible = matches!(b.op, ArithOp::Div | ArithOp::Mod)
         && matches!(result_ty, HirType::I64)
-        && b.signedness.is_signed()
+        && div_guard::plan(b).signedness.is_signed()
         && cg.opts.runtime_div_magic_ok
-        && !div_guard::proven_nonneg(*facts.lhs_range)
         && cg.opts.opt_level.wants_runtime_div_magic()
         && (*facts.guard).uses_magic_multiply()
         && ri.sign_extended().is_none();
@@ -134,7 +133,14 @@ pub(in crate::hir_codegen) fn runtime_magic_div<'ctx, 'hir>(
     // guard appends blocks of its own, so the edge reaching the φ is not the
     // arm's entry block — which is why the value is sealed from wherever the
     // builder ends up rather than from a block captured on the way in.
-    let small_res = arith_int(cg, op, l, r, ScalarSignedness::Signed, SignedDivGuard::Emit)?;
+    let small_res = arith_int(
+        cg,
+        op,
+        l,
+        r,
+        ScalarSignedness::Signed,
+        DivGuardClauses::Full,
+    )?;
     let phi = region.seal(
         &cg.ir(),
         i64_ty.into(),

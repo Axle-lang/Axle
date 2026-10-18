@@ -1,20 +1,39 @@
 //! Nested-loop detector — caps unroll on small-trip outer loops whose
-//! body holds an inner loop (unrolling a loop already heavy with inner
+//! body holds a heavy inner loop (unrolling a loop already heavy with inner
 //! iterations only bloats code without hiding latency).
+//!
+//! An inner loop is heavy unless its stamped trip count is provably within
+//! [`SMALL_TRIP_MAX`] and nothing heavy sits inside it. A tiny inner loop is
+//! not a cost the outer unroll duplicates: the back end flattens the whole nest
+//! and folds the induction values into constants, which the cap would forbid.
+//! An inner loop whose count is not proven stays heavy, so a trip-count pass
+//! that gave up leaves the cap exactly where it was.
 
-use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+use axle_common::limits::SMALL_TRIP_MAX;
+use axle_hir::{HirBlock, HirStmt, HirStmtKind, HirTripCount};
 
-/// `true` when `body` contains any nested loop.
+/// `true` when `trip_count` proves the loop runs at most [`SMALL_TRIP_MAX`] times.
+fn is_provably_small(trip_count: HirTripCount) -> bool {
+    match trip_count {
+        HirTripCount::Unknown => false,
+        HirTripCount::AtMost(n) => i64::from(n.get()) <= SMALL_TRIP_MAX,
+    }
+}
+
+/// `true` when `body` contains a nested loop that is heavy, at any depth.
 pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
     fn block(b: &HirBlock) -> bool {
         b.stmts.iter().any(stmt)
     }
+    fn loop_is_heavy(trip_count: HirTripCount, body: &HirBlock) -> bool {
+        !is_provably_small(trip_count) || block(body)
+    }
     fn stmt(s: &HirStmt) -> bool {
         match &s.kind {
-            HirStmtKind::ForLoop(_)
-            | HirStmtKind::ForOf(_)
-            | HirStmtKind::While(_)
-            | HirStmtKind::DoWhile(_) => true,
+            HirStmtKind::ForLoop(l) => loop_is_heavy(l.meta.trip_count, &l.body),
+            HirStmtKind::ForOf(l) => loop_is_heavy(l.meta.trip_count, &l.body),
+            HirStmtKind::While(l) => loop_is_heavy(l.meta.trip_count, &l.body),
+            HirStmtKind::DoWhile(l) => loop_is_heavy(l.meta.trip_count, &l.body),
             HirStmtKind::If(i) => {
                 block(&i.then_block)
                     || i.else_block().map(block).unwrap_or(false)
@@ -22,8 +41,9 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
             }
             HirStmtKind::Block(b) => block(b),
             // Variants this detector does not descend into: a loop nested inside a
-            // `TryCatch` / `Synchronized` / `Defer` body is not counted, the conservative
-            // direction. Enumerated (no wildcard) so a new `HirStmtKind` forces a decision here.
+            // `TryCatch` / `Synchronized` / `Defer` body is not counted, so the outer
+            // loop is not declared heavy and `Disable` is withheld — unrolling stays on.
+            // Enumerated (no wildcard) so a new `HirStmtKind` forces a decision here.
             HirStmtKind::VariableDecl(_)
             | HirStmtKind::Expression(_)
             | HirStmtKind::Return(_)
@@ -39,6 +59,7 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
@@ -57,8 +78,12 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU32;
+
     use axle_diagnostics::Span;
-    use axle_hir::{HirElse, HirExpr, HirExprKind, HirIfStmt, HirNodeId, HirType, HirWhileStmt};
+    use axle_hir::{
+        HirElse, HirExpr, HirExprKind, HirIfStmt, HirLoopMeta, HirNodeId, HirType, HirWhileStmt,
+    };
 
     use super::*;
 
@@ -89,6 +114,49 @@ mod tests {
 
     fn block_with(stmts: Vec<HirStmt>) -> HirBlock {
         HirBlock::new(stmts, Span::dummy())
+    }
+
+    fn counted_while(count: u32, body: HirBlock) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: bool_lit(),
+                body,
+                bounds_prechecks: Vec::new(),
+                meta: HirLoopMeta {
+                    trip_count: HirTripCount::AtMost(
+                        NonZeroU32::new(count).expect("test count is non-zero"),
+                    ),
+                    ..Default::default()
+                },
+            }),
+            Span::dummy(),
+        )
+    }
+
+    #[test]
+    fn test_contains_heavy_inner_loop_small_counted_inner_is_false() {
+        let inner = counted_while(SMALL_TRIP_MAX as u32, empty_block());
+        assert!(!contains_heavy_inner_loop(&block_with(vec![inner])));
+    }
+
+    #[test]
+    fn test_contains_heavy_inner_loop_counted_above_window_is_true() {
+        let inner = counted_while(SMALL_TRIP_MAX as u32 + 1, empty_block());
+        assert!(contains_heavy_inner_loop(&block_with(vec![inner])));
+    }
+
+    #[test]
+    fn test_contains_heavy_inner_loop_small_inner_holding_unproven_loop_is_true() {
+        let innermost = while_stmt();
+        let inner = counted_while(2, block_with(vec![innermost]));
+        assert!(contains_heavy_inner_loop(&block_with(vec![inner])));
+    }
+
+    #[test]
+    fn test_contains_heavy_inner_loop_small_nest_of_small_loops_is_false() {
+        let innermost = counted_while(3, empty_block());
+        let inner = counted_while(3, block_with(vec![innermost]));
+        assert!(!contains_heavy_inner_loop(&block_with(vec![inner])));
     }
 
     #[test]

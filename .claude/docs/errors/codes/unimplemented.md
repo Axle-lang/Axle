@@ -1,38 +1,46 @@
 # Unimplemented language features and the unsafe gate
 
-Surface the parser accepts and sema rejects. Each code names a reserved shape and the gap that blocks it; E0707 and E0708 are enforced safety gates rather than gaps.
+Surface the parser accepts and sema rejects. Each code names a reserved shape and
+the gap that blocks it. E0707 and E0708 are enforced safety gates rather than gaps:
+they confine the unchecked surface to `unsafe` blocks.
 
 ## Unimplemented language features (E0700-E0709)
 
-These are sema-side rejections with a precise span for shapes the parser accepts but codegen does not lower yet.
+These are sema-side rejections with a precise span, for shapes the parser accepts
+but codegen does not lower. Each row names the factory that mints it, the check
+that raises it and a sample that holds it.
 
-| Code | Trigger | Status |
-|---|---|---|
-| E0700 | A lambda that is `async`, references `self`, or is itself a nested capturing closure — the one shape still rejected outright. A non-async lambda otherwise lowers fully: non-capturing hoists to a plain `HirFunction` (`HirExprKind::FnValue`), and one capturing only by-value scalars / `Shared<T>` hoists to a closure (`HirExprKind::Closure` + `EnvCapture`) — see E0731/E0733/E0734 for the capture-shape rejections on that accepted path. | PARTIAL (async lambda unlowered) |
-| E0701 | `async { … }` block at expression position (`spawn fn(...)` and awaiting the `Future<T>` it mints are supported) | SPEC ONLY |
-| E0704 | Not a slot — `ErrorCode` has no variant for it; the number once named an `unset(x)` placeholder, and `unset` is not a keyword | NOT A SLOT |
-| E0705 | Nested type declaration (nested `class` / `struct` / `trait` — only nested `fn` is lifted) | SPEC ONLY |
-| E0707 | Raw-pointer operation outside `unsafe` — dereference of a `ptr<T>` or an `i64 ↔ ptr<T>` cast performed outside an `unsafe { … }` block | ENFORCED |
-| E0708 | `getUnchecked(arr, i)` / `setUnchecked(arr, i, v)`, or an unchecked word access (`getU32BEUnchecked`, …), used outside an `unsafe { … }` block | ENFORCED |
-| E0709 | A **trait-typed field** (`source : Trait`, incl. the `own` / `shared` spellings) whose trait has a genuine (non-box) **class implementer**. The field storage lowers to a plain object pointer, but the ownership qualifier is dropped in lowering (the parser collapses `own` / `shared` onto a `StructField.is_shared` bool sema never reads), so a class object stored in it would **leak** — an `own` field is never freed, a `shared` one never refcount-balanced. A **boxed value** field (a primitive / `struct` / `enum` coerced into the trait) is memory-safe (conservatively leaked) and **compiles** — only the class case is rejected, before the silent resource leak ships. Raised by `hir_checks::trait_field_gate`, gated off the LSP / stdlib paths. Told apart from a box by `HirProgram::trait_box_rows` (`box_class`). Partitioned against **E0605** (a trait with no implementor at all in a value position). Hint: hold a concrete class type, or a `Shared<SomeClass>`. | ENFORCED |
+| Code | Trigger | Status | Emitted by | Sample |
+|---|---|---|---|---|
+| E0700 | A lambda that is `async`, references `self`, or is itself a nested capturing closure: the one lambda shape still rejected outright. A non-async lambda otherwise lowers: a non-capturing one hoists to a plain function (`HirExprKind::FnValue`), and one capturing only by-value scalars or `Shared<T>` hoists to a closure (`HirExprKind::Closure` + `EnvCapture`). The capture-shape rejections on that path are E0731, E0733 and E0734. | PARTIAL (async lambda unlowered) | `error/msg/unsupported.rs` (`lambda_not_implemented`), `hir_checks/unsupported_features.rs` | `compile_fail/functions/closure_capture_self.axle` |
+| E0701 | `async { … }` block at expression position. `spawn fn(...)` and awaiting the `Future<T>` it mints are supported. | LIVE | `error/msg/unsupported.rs` (`async_block_not_implemented`), `hir_checks/unsupported_features.rs` | `compile_fail/unsupported/async_block.axle` |
+| E0704 | Not a slot. `ErrorCode` has no variant for it, and the number is not allocated. It once named an `unset(x)` placeholder; `unset` is not a keyword. | NOT A SLOT | — | — |
+| E0705 | Nested type declaration (`class`, `struct` or `trait` inside a function body). Only a nested `fn` is lifted to a top-level item. | LIVE | `error/msg/unsupported.rs` (`nested_type_not_implemented`), `hir_checks/unsupported_features.rs` | none located |
+| E0707 | Raw-pointer operation outside `unsafe`: a dereference of a `ptr<T>`, or an `i64 ↔ ptr<T>` cast. | ENFORCED | `error/msg/memory.rs` (`raw_ptr_op_outside_unsafe`); gates in `hir_builder/expr/access_grp/pointer_ops.rs` (deref) and `hir_builder/expr/coerce/type_ops.rs` (casts) | `compile_fail/unsafe/deref_read_outside_unsafe.axle`, `compile_fail/unsafe/cast_to_ptr_outside_unsafe.axle` |
+| E0708 | `getUnchecked` / `setUnchecked`, or an unchecked word access (`getU32BEUnchecked`, …), outside `unsafe`. | ENFORCED | `error/msg/memory.rs`; `hir_builder/expr/dispatch/calls/intrinsics/unchecked_index.rs` | `compile_fail/unsafe/unchecked_index_outside_unsafe.axle`, `compile_fail/unsafe/word_access_unchecked_outside_unsafe.axle` |
+| E0709 | A trait-typed field (`source : Trait`, including the `own` and `shared` spellings) whose trait has a genuine class implementer. The field storage lowers to a plain object pointer, but the ownership qualifier is dropped in lowering, so a class object stored there would leak. A boxed value field (a primitive, a `struct` or an `enum` coerced into the trait) is memory-safe and compiles. | ENFORCED | `hir_checks/traits/trait_field_gate.rs`, which tells a box from a class with `HirProgram::trait_box_rows` | none yet (see Limits) |
 
-E0707 and E0708 are not unimplemented-feature placeholders: they are the
-active memory-safety gates that confine the unchecked-access surface to
-`unsafe` blocks (so the danger stays grep-exhaustive). E0707 is raised
-by `axle_sema`'s raw-op gates in `hir_builder::expr::coerce::type_ops`
-(casts) and `hir_builder::expr::access_grp` (deref read / write). E0708
-is raised by `hir_builder::expr::dispatch::calls::unchecked_index` — the
-two reserved intrinsic names `getUnchecked` / `setUnchecked` (reserved at
-the declaration too: a top-level user `fn` under either name is E0003 in
-`preregister_ids`, since the call resolves to the intrinsic ahead of any
-user function) are the
-bounds-guard-skipping counterpart of Rust's `slice::get_unchecked`: each
-lowers to an ordinary `HirExprKind::Index` read / `HirLValue::Index`
-write stamped `BoundsCheckPolicy::Elided`, so codegen needs no new path
-— it reads the field it already reads for a checked `arr[i]` (CONV-001).
-The full mechanism — gated operations, the per-function `unsafe` scope,
-and the adjacent array-cast rules — is consolidated in
-[`../../sema/checks/unsafe-gate.md`](../../sema/checks/unsafe-gate.md).
+Two things are reserved at the declaration as well as at the call.
+
+- `getUnchecked` and `setUnchecked` are intercepted by name before any user
+  function is looked up. A top-level `fn` under either name is **E0003**, raised
+  by `reserved_intrinsic_name` in `error/msg/name.rs`.
+- The unchecked intrinsics lower to an ordinary `HirExprKind::Index` read or
+  `HirLValue::Index` write. Their bounds policy is stamped `BoundsCheckPolicy::Waived`,
+  so codegen emits no guard and reads the field it already reads for a checked
+  `arr[i]`.
+
+### Where the unsafe gate fires
+
+```text
+deref  p           ──▶ access_grp/pointer_ops::dereference      ──┐
+cast   i64 ↔ ptr   ──▶ coerce/type_ops                          ──┤
+getUnchecked(...)  ──▶ intrinsics/unchecked_index                ──┼──▶ outside unsafe { } ? E0707 / E0708
+unchecked word op  ──▶ intrinsics/unchecked_index                ──┘
+```
+
+The per-function `unsafe` scope, and the adjacent array-cast rules, are consolidated
+in [`../../sema/checks/unsafe-gate.md`](../../sema/checks/unsafe-gate.md).
 
 ## See also
 
@@ -43,3 +51,12 @@ and the adjacent array-cast rules — is consolidated in
 - [`concurrency.md`](concurrency.md) — Concurrency — dispatch, verbs, and async gates
 - [`simd.md`](simd.md) — SIMD — vector method dispatch and loop hints
 - [`internal-and-codegen.md`](internal-and-codegen.md) — Internal invariants and codegen errors
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| E0700 for an `async` lambda | Not lowered. The shape is refused with a span. | The closure lowering in `hir_builder`, once an async lambda has an environment and a state machine to run in. |
+| E0701 for `async { … }` at expression position | Not lowered. | A block-level coroutine lowering in `hir_passes::async_lowering`, reached from the expression dispatcher. |
+| E0704 | No variant. The number is free to claim, but only by adding the variant first. | `error/code.rs`, with a factory and a sample. |
+| E0709 has no `compile_fail` sample | The shape needs a source that declares a class implementing a trait and stores it in a trait-typed field. | A `compile_fail` sample for the trait-typed owned field. |

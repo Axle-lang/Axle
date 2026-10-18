@@ -57,6 +57,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let alloca_inst = alloca
             .instruction()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
+        // Only the machine code generator's stack colouring consumes the
+        // markers, and it does not run at the `-O0` floor: a pair emitted
+        // there is pure instruction noise. The same predicate keeps `end`
+        // away, since nothing is registered for it to close.
+        if !self.opts.opt_level.runs_ir_pipeline() {
+            return Ok(Addr::assume(alloca, ty));
+        }
         // The exact padded allocation size feeds the lifetime marker's
         // `immarg i64` size operand (see `LifetimeSlot::size`). `ty` is the
         // very type handed to `alloca_in_entry`, so `abi_size` is the exact
@@ -68,8 +75,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // the bargain. The matching `.end` fires on every clean function-exit
         // off the remembered slot.
         self.ir().with_position_after(alloca_inst, |fb| {
-            lifetime::emit_start(self.context, &self.mcg.module, fb, slot);
-            Ok(())
+            lifetime::emit_start(self.context, &self.mcg.module, fb, slot)
         })?;
         self.state.scopes.lifetime_slots.push(slot);
         Ok(Addr::assume(alloca, ty))

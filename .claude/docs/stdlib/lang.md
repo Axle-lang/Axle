@@ -1,62 +1,109 @@
 # `std/lang` — exception cascade
 
-Exception subclass cascade. Every type empty (zero own fields, zero methods) — they exist only as catchable types, declared with the `exception` form.
+**What it is.** The exception types that the compiler and runtime know by name. **Why it matters.** A `! E` set in a signature refers to these classes, so a catch of a base class covers its whole family. **How to use it.** Catch the base class to handle a family, or the leaf class to handle one case.
 
-`Object` and the throwable root `Exception` live in [`../runtime/lang.md`](../runtime/lang.md).
+```axle
+fn parseAge(text : string) : i32 ! ParseException {
+    if (text.length == 0) {
+        throw ParseException("empty age");
+    }
+    return 0;
+}
 
-> **Field inheritance is wired**: an exception inherits its base's fields and prepends them to its own, so `exception IOException` gets `message` from `Exception` — `e.message` resolves correctly in `catch` blocks. An exception that wants an integer code declares its own `code` field.
->
-> **Constructor inheritance is NOT** — an exception that needs a ctor declares one in its body (class grammar); it forwards the message to the base with `super(message)` (first statement), then sets its own fields. A ctor never assigns `self.message` directly.
->
-> **Error sets ride the `!` syntax** — a fallible signature lists the exceptions it raises after a `!` (`fn read() : i32 ! IOException`). There is no `throws` keyword; `!` is the single surface for checked-error declaration, and `catch` / the `?` operator consume it.
->
-> **Subclass `catch` dispatch is wired** — codegen's dispatch chain (`exceptions/dispatch.rs`) matches the caught class id against the expected id *and every subclass id* (`catch_id_set`), so `catch e : Exception` covers all descendants, mirroring sema's polymorphic exception check.
+fn main() : i32 {
+    try {
+        let age : i32 = parseAge("");
+    } catch e : ParseException {
+        println("bad input: ", e.message);
+    }
+    return 0;
+}
+```
 
-## Unchecked — `RuntimeException` family
+Every exception type in this module is an **exception with an empty body**: zero own fields, zero methods. The module also carries one non-exception class, `DefaultRankable`, described below. The types exist to be caught and thrown, and are declared with the `exception` form. `Object` and the throwable root `Exception` live in [`../runtime/lang.md`](../runtime/lang.md).
 
-Sema does **not** require a `!` error-set declaration or a `catch`.
+## The cascade at a glance
 
-- `exception RuntimeException`
-- `exception IllegalArgumentException : RuntimeException`
-- `exception IllegalStateException : RuntimeException`
-- `exception NullPointerException : RuntimeException`
-- `exception IndexOutOfBoundsException : RuntimeException`
-- `exception ArithmeticException : RuntimeException`
-- `exception ClassCastException : RuntimeException`
-- `exception UnsupportedOperationException : RuntimeException`
-- `exception NoSuchElementException : RuntimeException`
-- `exception ConcurrentModificationException : RuntimeException`
+```text
+  Exception (runtime/lang, the throwable root)
+     ├── RuntimeException                     bug-shaped family
+     │     ├── IllegalArgumentException
+     │     ├── IllegalStateException
+     │     ├── NullPointerException
+     │     ├── IndexOutOfBoundsException
+     │     ├── ArithmeticException
+     │     ├── ClassCastException
+     │     ├── UnsupportedOperationException
+     │     ├── NoSuchElementException
+     │     └── ConcurrentModificationException
+     ├── IOException                          recoverable family
+     │     ├── FileNotFoundException
+     │     ├── EOFException
+     │     ├── SocketException
+     │     ├── ConnectException
+     │     └── HttpException
+     ├── InterruptedException
+     ├── TimeoutException
+     └── ParseException
+```
 
-## Checked — sema E0005 requires a `!` error set or `catch`
+Field and dispatch facts that the cascade relies on:
 
-- `exception IOException`
-- `exception FileNotFoundException : IOException`
-- `exception EOFException : IOException`
-- `exception SocketException : IOException`
-- `exception ConnectException : IOException`
-- `exception HttpException : IOException`
-- `exception InterruptedException`
-- `exception TimeoutException`
-- `exception ParseException`
+- **Fields are inherited.** An exception inherits its base's fields and prepends them to its own. Every exception therefore has `message : string` from `Exception`, so `e.message` resolves in a `catch`. An exception that wants an integer code declares its own `code` field.
+- **Constructors are not inherited.** An exception that needs a constructor declares one in its body. The constructor forwards the message to the base with `super(message)`, as its first statement, and then sets its own fields.
+- **Error sets use `!`.** A fallible signature lists the exceptions it raises after `!`, as in `fn read() : i32 ! IOException`. `!` is the single surface for declaring them, and `catch` consumes them.
+- **A catch covers its descendants.** Codegen's dispatch (`hir_codegen/exceptions/dispatch.rs`) accepts a clause if the thrown class id is in the clause's class-id set, which holds the clause's own id and every subclass id (`clause_class_ids`). So `catch e : Exception` covers every descendant. The reverse does not hold: a catch of a child does not cover a thrown parent, which sema's exception check enforces.
+
+## `RuntimeException` family — bug-shaped, still witnessed
+
+Conceptually the panic-like family. A `RuntimeException` marks a programming bug rather than a recoverable condition. The runtime catches it like any other throwable, so `catch e : Exception` covers it.
+
+It carries **no sema exemption**. A `throw RuntimeException(…)`, or any call that may raise one, must be declared in the enclosing `!` error set or caught. Otherwise it is **E0005**, the same rule every family obeys.
+
+| Exception | Parent |
+|---|---|
+| `RuntimeException` | `Exception` |
+| `IllegalArgumentException` | `RuntimeException` |
+| `IllegalStateException` | `RuntimeException` |
+| `NullPointerException` | `RuntimeException` |
+| `IndexOutOfBoundsException` | `RuntimeException` |
+| `ArithmeticException` | `RuntimeException` |
+| `ClassCastException` | `RuntimeException` |
+| `UnsupportedOperationException` | `RuntimeException` |
+| `NoSuchElementException` | `RuntimeException` |
+| `ConcurrentModificationException` | `RuntimeException` |
+
+## Recoverable families — `IOException` / `ParseException` / …
+
+The other half of the hierarchy, under the same E0005 rule. These are the failures a caller is expected to handle.
+
+| Exception | Parent |
+|---|---|
+| `IOException` | `Exception` |
+| `FileNotFoundException` | `IOException` |
+| `EOFException` | `IOException` |
+| `SocketException` | `IOException` |
+| `ConnectException` | `IOException` |
+| `HttpException` | `IOException` |
+| `InterruptedException` | `Exception` |
+| `TimeoutException` | `Exception` |
+| `ParseException` | `Exception` |
 
 ## Trait default-method carrier — `Rankable` / `DefaultRankable`
 
-`std/lang` also carries the cross-crate trait-default-body exemplar:
+`std/lang` also carries the cross-crate example of a trait default body.
 
-- `trait Rankable { fn rank(self) : i32 { return 0; } }` — a trait with a
-  default method body.
-- `class DefaultRankable : Rankable` (a single `handle : i32`, zero-arg
-  ctor) — satisfies the trait and omits `rank()`, so the stdlib build
-  itself grafts and thus *carries* the default body.
+- `trait Rankable { fn rank(self) : i32 { return 0; } }` — a trait with a default method body.
+- `class DefaultRankable : Rankable` (a single `handle : i32`, zero-argument constructor) satisfies the trait and omits `rank()`. The stdlib build itself grafts the default into it, so it carries the body.
 
-These are load-bearing, not a sample: the default body travels in the
-stdlib metadata as `HirTraitMethodExport::default_body` and is grafted
-into a user class that declares `: Rankable` and omits `rank()` by
-`axle_sema::hir_builder::type_def::trait_default`. Removing them drops the
-only in-tree proof that a trait default survives the metadata round-trip.
+These are load-bearing, not a sample. The default body travels in the stdlib metadata as `HirTraitMethodExport::default_body`. A user class that declares `: Rankable` and omits `rank()` receives the graft from `axle_sema::hir_builder::type_def::trait_default`. Removing `DefaultRankable` would drop the only in-tree proof that a trait default survives the metadata round-trip.
 
 ## See also
 
-- [`../runtime/lang.md`](../runtime/lang.md) — root types
-- [`../sema/checks/exception-and-return.md`](../sema/checks/exception-and-return.md) — E0005 enforcement
-- [`../errors/catalogue.md`](../errors/catalogue.md)
+- [`../runtime/lang.md`](../runtime/lang.md): the root types, `Object` and `Exception`.
+- [`../sema/checks/exception-and-return.md`](../sema/checks/exception-and-return.md): E0005 enforcement.
+- [`../errors/catalogue.md`](../errors/catalogue.md): the diagnostic codes.
+
+## Limits / Uncabled
+
+No item on this page is open. Every exception listed is declared in `axle/lang/lang.axle`, and the `Rankable` graft is exercised by the stdlib build.

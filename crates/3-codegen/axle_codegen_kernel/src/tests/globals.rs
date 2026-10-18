@@ -15,6 +15,7 @@
 
 use axle_common::IntBits;
 
+use crate::annotate::ProvenAlignment;
 use crate::calls::FnParams;
 use crate::ir::{Context, IrError};
 use crate::module::{get_or_define_tls_global, GlobalScope, Linkage, TlsModel};
@@ -260,6 +261,32 @@ fn test_get_or_define_tls_global_binary_import_is_a_declaration() {
 fn test_global_scope_default_is_module_private() {
     assert_eq!(GlobalScope::default(), GlobalScope::Module);
     assert!(GlobalScope::Module.defines_storage());
+}
+
+/// A global's alignment is stated as a proof, so the door cannot be handed a
+/// value LLVM has no `align` encoding for; what it is handed reaches the
+/// printed global. An `i8` global is used so the stated alignment differs from
+/// the one the type would imply — an `i64` would print `align 8` either way,
+/// and the assertion would hold with the door ignored.
+#[test]
+fn test_global_set_alignment_states_the_proven_alignment() {
+    let ctx = Context::new();
+    let module = ctx.open_module("aligned");
+    let i8t = ctx.types().int(IntBits::B8);
+    let g = module.declare_global("hdr", i8t);
+    g.set_initializer(i8t.const_zero());
+    g.set_alignment(ProvenAlignment::claim(8).expect("8 is a claimable alignment"));
+
+    let ir = module.ir_text();
+    let hdr_line = ir
+        .lines()
+        .find(|line| line.starts_with("@hdr ="))
+        .expect("the global must be printed");
+    assert!(
+        hdr_line.contains("align 8"),
+        "the proven alignment must reach the global: {hdr_line}\n{ir}"
+    );
+    assert_valid!(module);
 }
 
 /// A C string is content-addressed by construction, so no caller has to

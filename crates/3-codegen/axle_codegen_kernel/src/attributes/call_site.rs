@@ -13,18 +13,27 @@
 use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
 
-use super::align::{claimable_align, require_representable_align};
-use super::kind::{valued_attr, SPELL_ALIGN, SPELL_DEREFERENCEABLE_OR_NULL};
+use super::align::ProvenAlignment;
+use super::kind::valued_attr;
+use super::labels::{LL_ALIGN, LL_DEREFERENCEABLE_OR_NULL};
 use crate::builder::sealed::Wraps;
-use crate::builder::{CallSite, IrResult, Types};
+use crate::builder::{CallSite, Types};
 
 /// Attach `align(n)` to the **return** of a direct call site — an allocator's
 /// result, where the alignment is the caller's element alignment rather than
 /// anything the callee declared.
-pub(crate) fn apply_call_return_align<'ctx>(context: &'ctx Context, site: CallSite<'ctx>, n: u32) {
+///
+/// Takes a [`ProvenAlignment`], which only exists for a representable operand
+/// already capped at the claimable ceiling, so this door cannot print the
+/// `align(0)` / `align(12)` LLVM rejects at `verify()`.
+pub(crate) fn apply_call_return_align<'ctx>(
+    context: &'ctx Context,
+    site: CallSite<'ctx>,
+    alignment: ProvenAlignment,
+) {
     site.llvm().add_attribute(
         AttributeLoc::Return,
-        valued_attr(context, SPELL_ALIGN, u64::from(claimable_align(n))),
+        valued_attr(context, LL_ALIGN, u64::from(alignment.bytes())),
     );
 }
 
@@ -41,7 +50,7 @@ pub(crate) fn apply_call_return_dereferenceable_or_null<'ctx>(
 ) {
     site.llvm().add_attribute(
         AttributeLoc::Return,
-        valued_attr(context, SPELL_DEREFERENCEABLE_OR_NULL, n),
+        valued_attr(context, LL_DEREFERENCEABLE_OR_NULL, n),
     );
 }
 
@@ -56,21 +65,19 @@ pub(crate) fn apply_call_return_dereferenceable_or_null<'ctx>(
 /// every call. An alignment is the exception: it is a property of the pointer
 /// this call was handed, not of the parameter every caller fills.
 ///
-/// # Errors
-/// [`IrError::Shape`](crate::ir::IrError::Shape) when `n` is not a non-zero power of two within LLVM's
-/// range (see [`apply_param_align`](crate::annotate::apply_param_align)).
+/// Takes a [`ProvenAlignment`] — the same proof the declaration door takes — so
+/// the operand is representable and capped by construction. The caller owes the
+/// proof's soundness, not its shape.
 pub fn apply_call_param_align<'ctx>(
     types: Types<'ctx>,
     site: CallSite<'ctx>,
-    n: u64,
+    alignment: ProvenAlignment,
     param_idx: u32,
-) -> IrResult<()> {
-    require_representable_align(n)?;
+) {
     site.llvm().add_attribute(
         AttributeLoc::Param(param_idx),
-        valued_attr(types.context(), SPELL_ALIGN, claimable_align(n)),
+        valued_attr(types.context(), LL_ALIGN, u64::from(alignment.bytes())),
     );
-    Ok(())
 }
 
 /// Set the LLVM calling convention on a direct *call site* — the mirror of

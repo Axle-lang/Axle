@@ -21,7 +21,7 @@ use std::numeric::math;
 
 fn main() : i32 {
     let inf : f64 = math::f64PositiveInfinity();
-    let ninf : f64 = 0.0 - inf;
+    let ninf : f64 = -inf;
     let nan : f64 = math::f64NotANumber();
     let one : f64 = 1.0;
 

@@ -35,7 +35,7 @@ pub enum LoopUnrollDirective {
     /// benefits from a higher unroll factor than LLVM's default.
     Boost(NonZeroU32),
 
-    /// `llvm.loop.vectorize.enable = false` + `unroll.disable`.
+    /// `llvm.loop.vectorize.enable = false`, and nothing about unrolling.
     ///
     /// Named for what it emits, not for the reason that produces it: two
     /// different proofs want this same directive. A **strided scatter** is

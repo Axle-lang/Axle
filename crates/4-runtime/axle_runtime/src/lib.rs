@@ -94,6 +94,12 @@ pub(crate) mod lazy_slot;
 #[allow(unsafe_code)]
 #[path = "mem/heap/memory.rs"]
 pub mod memory;
+/// The live `mmap` blocks of the huge tier. Private: its surface is the
+/// record/take pair `memory.rs` calls, and nothing else may name a mapping.
+/// Linux only: every other target serves the huge tier from libc and maps nothing.
+#[cfg(target_os = "linux")]
+#[path = "mem/heap/mmap_registry.rs"]
+mod mmap_registry;
 #[allow(unsafe_code)]
 #[path = "mem/shared/refcount.rs"]
 pub mod refcount;
@@ -426,6 +432,9 @@ pub static RUNTIME_METADATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/r
 include!(concat!(env!("OUT_DIR"), "/native_ir_registry.rs"));
 
 pub mod profile;
+
+/// The standing a test thread takes so it never becomes carrier 0.
+pub mod test_support;
 
 /// The ignored concurrency fixtures, compiled into the test binary only.
 #[cfg(test)]

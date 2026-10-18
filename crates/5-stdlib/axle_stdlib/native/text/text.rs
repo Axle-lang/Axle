@@ -216,6 +216,42 @@ fn __axle_stdlib_text_parseI64(s: AxleString, err: *mut AxleException) -> i64 {
     }
 }
 
+/// Parse unsigned decimal text after trimming Unicode whitespace. The unsigned
+/// grammar takes a leading `+` and refuses a leading `-`, `-0` included.
+fn parse_unsigned<T: str::FromStr>(text: &str) -> Result<T, T::Err> {
+    text.trim().parse::<T>()
+}
+
+#[axle_native]
+fn __axle_stdlib_text_parseU32(s: AxleString, err: *mut AxleException) -> u32 {
+    match parse_unsigned::<u32>(s.as_str()) {
+        Ok(v) => v,
+        Err(e) => {
+            raise(
+                err,
+                exception_class_name::PARSE_EXCEPTION,
+                format!("parseU32({:?}): {}", s.as_str(), e),
+            );
+            0
+        }
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_text_parseU64(s: AxleString, err: *mut AxleException) -> u64 {
+    match parse_unsigned::<u64>(s.as_str()) {
+        Ok(v) => v,
+        Err(e) => {
+            raise(
+                err,
+                exception_class_name::PARSE_EXCEPTION,
+                format!("parseU64({:?}): {}", s.as_str(), e),
+            );
+            0
+        }
+    }
+}
+
 #[axle_native]
 fn __axle_stdlib_text_parseF64(s: AxleString, err: *mut AxleException) -> f64 {
     match s.as_str().trim().parse::<f64>() {
@@ -393,6 +429,34 @@ mod tests {
         let mut e = AxleException;
         let v = __axle_stdlib_text_parseI32(s("  42 "), &mut e);
         assert_eq!(v, 42);
+    }
+
+    #[test]
+    fn test_parse_unsigned_accepts_the_full_range_a_plus_sign_and_padding() {
+        assert_eq!(parse_unsigned::<u32>(" 42 "), Ok(42));
+        assert_eq!(parse_unsigned::<u32>("+5"), Ok(5));
+        assert_eq!(parse_unsigned::<u32>("0"), Ok(0));
+        assert_eq!(parse_unsigned::<u32>("00000000000000000000"), Ok(0));
+        assert_eq!(parse_unsigned::<u32>("4294967295"), Ok(u32::MAX));
+        assert_eq!(parse_unsigned::<u64>("18446744073709551615"), Ok(u64::MAX));
+        assert_eq!(parse_unsigned::<u64>("\t7\u{a0}"), Ok(7));
+    }
+
+    #[test]
+    fn test_parse_unsigned_refuses_negative_overflowing_and_malformed_text() {
+        for text in ["-0", "-5", "", "   ", "4 2", "12x", "4294967296"] {
+            assert!(parse_unsigned::<u32>(text).is_err(), "u32 {text:?}");
+        }
+        for text in ["-0", "-5", "", "18446744073709551616", "1_0"] {
+            assert!(parse_unsigned::<u64>(text).is_err(), "u64 {text:?}");
+        }
+    }
+
+    #[test]
+    fn test_parse_unsigned_shims_return_the_parsed_value() {
+        let mut e = AxleException;
+        assert_eq!(__axle_stdlib_text_parseU32(s(" 42 "), &mut e), 42);
+        assert_eq!(__axle_stdlib_text_parseU64(s("+9"), &mut e), 9);
     }
 
     #[test]

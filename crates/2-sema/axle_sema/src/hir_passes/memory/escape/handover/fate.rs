@@ -13,7 +13,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{
-    ArgHandover, CountSource, HandedRelease, HirExpr, HirExprKind, HirType, LocalId, TypeId,
+    ArgHandover, CountSource, FunctionId, HandedRelease, HirExpr, HirExprKind, HirType, LocalId,
+    TypeId,
 };
 
 use axle_hir_facts::ownership::rc::{classify_init, RcInitSource};
@@ -21,7 +22,6 @@ use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::alias::peel_transparent;
 
-use super::last_use::peel_casts;
 use crate::hir_analyses::memory::launch_result::{
     self, result_may_borrow_arguments, AwaitedValues, ReleaseShapes, ResultProofs,
 };
@@ -41,6 +41,9 @@ pub(super) struct FateTables<'a> {
     pub(super) structs: &'a HashSet<TypeId>,
     /// The stdlib handle classes — a registry index, not storage.
     pub(super) handles: &'a HashSet<TypeId>,
+    /// Per handle class, its native `__release` teardown
+    /// ([`axle_hir::HirProgram::stdlib_handle_teardowns`]).
+    pub(super) handle_teardowns: &'a HashMap<TypeId, FunctionId>,
     /// Whether a launch's value is its consumer's — see
     /// [`Self::result_may_borrow_arguments`].
     pub(super) results: ResultProofs<'a>,
@@ -63,19 +66,34 @@ impl FateTables<'_> {
         )
     }
 
-    /// The walk a `Thread` entry's discarded result is owed: its `T[]` buffer or
-    /// its struct's destructor, which no `AsyncDropKind` names. Kept only when
-    /// the entry is proven to hand its caller ownership of the value — the proof
-    /// every release of a launch's value reads — so an entry that may return
-    /// storage its caller still holds leaks it rather than releasing it twice.
+    /// The walk a `Thread` entry's discarded result is owed: its `T[]` buffer,
+    /// its struct's destructor, or its stdlib handle's `__release` — none of
+    /// which an `AsyncDropKind` names. Kept only when the entry is proven to
+    /// hand its caller ownership of the value — the proof every release of a
+    /// launch's value reads — so an entry that may return storage its caller
+    /// still holds leaks it rather than releasing it twice.
     ///
     /// Asked here, beside the argument handovers, because the sole-owner verdict
-    /// for an array or a struct return is computed by this pass's own tables:
-    /// the `returns_fresh_alloc` stamp the analyses phase reads covers an owned
-    /// object only.
+    /// for an array, a struct or a handle return is computed by this pass's own
+    /// tables: the `returns_fresh_alloc` stamp the analyses phase reads covers
+    /// an owned object only.
+    ///
+    /// A handle is not a `release_of` shape — its value is an `i64` index, and
+    /// `release_of` refuses the class so a handle **argument** stays
+    /// [`ArgHandover::Abandoned`] rather than transferring a slot the frame may
+    /// still name. A `Thread` entry's result is different: the worker built it
+    /// and is its last holder, so the class's `__release` is the release it is
+    /// owed. Read off [`Self::handle_teardowns`]; a class without one (no
+    /// declared `HANDLE_RELEASE_METHOD`) is left un-released, a leak rather than
+    /// a second `handles::release` of a live index.
     pub(super) fn thread_result_walk(&self, launched: &HirExpr) -> Option<HandedRelease> {
         if !self.results.launched_hands_over(launched) {
             return None;
+        }
+        if let Some(class) = launched.ty.sole_owned_class_id() {
+            if let Some(&teardown) = self.handle_teardowns.get(&class) {
+                return Some(HandedRelease::Handle(teardown));
+            }
         }
         self.release_of(&launched.ty)
             .filter(|release| matches!(release, HandedRelease::Array(_) | HandedRelease::Struct(_)))
@@ -194,7 +212,7 @@ impl FateTables<'_> {
 /// through nothing but casts.
 fn names_a_binding(arg: &HirExpr) -> bool {
     matches!(
-        peel_casts(arg).kind,
+        arg.peel_casts().kind,
         HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr
     )
 }

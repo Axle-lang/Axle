@@ -113,8 +113,8 @@ pub mod regions {
 /// on a compare about another index.
 pub mod bounds {
     pub use crate::builder::{
-        GuardAbort, GuardEmission, GuardLabels, GuardSplit, InBounds, IndexProof, SplitLabels,
-        WindowGuard, WindowGuardLabels,
+        GuardAbort, GuardEmission, GuardLabels, GuardSplit, InBounds, IndexProof, IntBounds,
+        RangeAssumeLabels, SplitLabels, WindowGuard, WindowGuardLabels,
     };
 }
 
@@ -232,8 +232,8 @@ pub mod annotate {
         ParamAttrPlan, ReturnAttrPlan,
     };
     pub use crate::attributes::{
-        apply_call_param_align, remove_fn_attr, set_call_site_conv, Access, AttrKind,
-        MemoryEffectSpec, MAX_CLAIMABLE_ALIGN,
+        apply_call_param_align, remove_fn_attr, set_call_site_conv, Access, AllocFnKind, AttrKind,
+        MemoryEffectSpec, ProvenAlignment, MAX_CLAIMABLE_ALIGN,
     };
     pub use crate::metadata::{MdBuilder, MdNode, MdOperand};
 }

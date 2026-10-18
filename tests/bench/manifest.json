@@ -71,6 +71,10 @@
     "category": "Algorithms",
     "blurb": "Word-frequency counting plus top-K extraction over a 3M-token Zipf-skewed stream — the tally under every log analyser and tf-idf pipeline. Two map probes per token (read the count, write count+1) with the key stored only on first sight, identical in all three languages; each uses its own stdlib string-keyed map, so its real hasher is part of the number."
   },
+  "exception_chain": {
+    "category": "Algorithms",
+    "blurb": "A failure raised three calls below the handler that answers it, one iteration in sixteen over 10M iterations — the cost of a call chain that can fail when it does not, and of carrying a failure up to its handler when it does. Axle's `throw` / `catch`, a C++ exception and a Rust `Result`, same chain, same rate, same checksum."
+  },
   "lru_cache": {
     "category": "Algorithms",
     "blurb": "LRU cache simulation — a hash map of key→slot over an intrusive doubly-linked recency list in three parallel arrays, driven by a 3M-access skewed trace so the cache earns a real hit rate. Same capacity, same trace, same list surgery, one lookup per access in all three languages."

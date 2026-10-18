@@ -21,6 +21,7 @@ use axle_codegen_kernel::calls;
 use axle_codegen_kernel::ir::Function;
 
 use crate::error::CodegenError;
+use crate::hir_codegen::types::FailShape;
 use crate::hir_codegen::{read, slot, ProgramCodegen};
 
 pub(super) fn bind_parameters<'ctx, 'hir>(
@@ -33,13 +34,16 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
     // slots `0..n` and only the total count grows by the env slot. Stage 0
     // never reads the env; a later capture stage loads it from slot `n`.
     let env_slots = usize::from(read::function::closure_env(f).is_some());
+    // The failure record trails for the same reason and never
+    // meets the env: a function this signature tags takes no environment.
+    let fail_slots = usize::from(read::function::fail_shape(cg, f) == FailShape::Tagged);
     let abi_params = read::function::abi_params(f);
     debug_assert_eq!(
         llvm_fn.param_count() as usize,
-        abi_params.len() + env_slots,
+        abi_params.len() + env_slots + fail_slots,
         "the LLVM signature carries exactly the ABI parameter slice plus the optional \
-         trailing closure env slot; a divergence here means the declaration and the body \
-         disagree about the receiver's ABI contract"
+         trailing closure env and failure record slots; a divergence here means the \
+         declaration and the body disagree about the receiver's ABI contract"
     );
     for (i, p) in abi_params.iter().enumerate() {
         let incoming = calls::nth_param(llvm_fn, i)?;

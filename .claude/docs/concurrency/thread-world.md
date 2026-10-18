@@ -1,5 +1,29 @@
 # The stackful backing — `spawn` / `Future<T>`
 
+**What.** `spawn`, the stackful backing of `Future<T>`: the call runs as a task on
+a stack the runtime owns.
+
+**Why.** A body that calls blocking code, or recurses deeply, needs a real stack that
+it can keep across a suspension.
+
+**How.** The runtime reserves the stack. The task's row lives in the table of the
+carrier that minted it, and a peer carrier may run the body.
+
+Three launch forms share the one `HirExprKind::Spawn` node. The stamp on that
+node picks the runtime door, and the table shows what each door creates:
+
+| Source form | Stamp (`SpawnRuntime`) | Door | Creates | Handle consumed by |
+|---|---|---|---|---|
+| `spawn f(args)` | `Task` | `axle_task_spawn_releasing` | a stackful task on a carrier stack | `await t` |
+| `Thread::run(f, args…)` | `OsThread` | `axle_thread_spawn` | an OS thread, started at once | `t.join()` |
+| `Thread::create(f, args…)` | `OsThreadCreated` | `axle_thread_create` | an OS thread prepared, started by `t.run()` | `t.join()` |
+
+A stackful task runs on a stack the runtime owns, and a task migrates between
+carriers at most once, before its first run. So `await t` can suspend the
+awaiting task while the body still holds its stack. An OS thread
+belongs to the platform: the runtime only records its handle and waits for its
+end.
+
 `spawn fn(args)` mints a **stackful task** and returns a `Future<T>`
 handle. The task runs the call on a stack the runtime owns, and its row lives
 in the task table of the carrier that minted it — a carrier a peer may run the
@@ -25,21 +49,30 @@ stdlib's synthesised `Thread` (`hir_builder::expr::dispatch::concurrency::is_std
 member of `HirProgram::stdlib_classes`) — never by its spelling, so a user class
 named `Thread` is an ordinary class and its static `run` an ordinary call.
 
-**A `Thread` entry's value is released by the worker, never transported.**
-`join` yields nothing, so nothing on the joining side could take ownership of
-what the entry returned. The node's `HirSpawn::result` is
-`SpawnResult::Discarded`, and the analysis `thread_result_release` names the
-release the worker owes — only when the entry is proven to hand its caller
-ownership of the value (a fresh object, an owned `string`, a `Shared` strong
-count). An entry that may hand back an argument
-(`fn same(p : Payload) : Payload { return p; }`) is released by nobody on the
-worker: the launching
-frame still owns what it passed, and freeing it on the worker too would be a
-double free. The thunk releases what the stamp names and answers `0`. For the
-same reason E0729 does not apply to a synchronous `Thread` entry's result: it
-never rides the handle slot. An `async fn` entry's does — the coroutine widens
-its result into its own handle's slot before the worker reads it — so E0729
-still refuses a non-portable one there.
+### Who releases a Thread entry's value
+
+The worker releases it; nothing is transported. `join` yields nothing, so
+nothing on the joining side could take ownership of what the entry returned.
+The node's `HirSpawn::result` is `SpawnResult::Discarded`.
+
+- **Shapes `AsyncDropKind` names.** The analysis `thread_result_release` names
+  the release the worker owes, only when the entry is proven to hand its
+  caller ownership of the value (a fresh object, an owned `string`, a `Shared`
+  strong count).
+- **Shapes `AsyncDropKind` cannot name.** A `T[]`, a destructor-bearing struct
+  or a stdlib handle is named instead by the escape pass's
+  `HirSpawn::result_release`. The worker walks the buffer, runs the
+  destructor, or calls the handle class's native `__release` (an `i64`
+  registry index, so not a `free` of the value).
+- **Alias return.** An entry that may hand back an argument
+  (`fn same(p : Payload) : Payload { return p; }`) is released by nobody on
+  the worker. The launching frame still owns what it passed, and freeing it on
+  the worker too would be a double free.
+- **Thunk.** It releases what the stamp names and answers `0`.
+- **E0729.** It does not apply to a synchronous `Thread` entry's result, which
+  never rides the handle slot. An `async fn` entry's does: the coroutine
+  widens its result into its own handle's slot before the worker reads it, so
+  E0729 still refuses a non-portable one there.
 
 ---
 
@@ -231,7 +264,7 @@ registry lookup.
 ### Sharded registry
 
 The `HashMap<usize, Entry>` registry is split into `MUTEX_SHARD_COUNT`
-(16) independent `Mutex<HashMap<_, _>>` shards, indexed by a
+(16) independent `Mutex<Shard>` shards, each holding a map of its keys, indexed by a
 multiplicative (Fibonacci) hash of the key so two threads
 registering/evicting *distinct* lock objects never serialise behind one
 global registry lock. Each key lives in exactly one shard for its entire
@@ -247,3 +280,13 @@ are those of a single map.
 - [`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md) — E0510
 - [`../codegen/runtime-interface/synchronized.md`](../codegen/runtime-interface/synchronized.md) — `synchronized` block lowering
 - `crates/4-runtime/axle_runtime/src/concurrency/synchronized.rs` — `axle_mutex_lock`/`_unlock`, the sharded registry
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `spawn new Class()` whose constructor throws | The receiver `self_ptr` is malloc'd by `emit_ctor_alloc_call` and widened into the handle with no exception poll on that path, so it leaks. | A `free` of `self_ptr` gated on `axle_has_exception()` right after the constructor call in `hir_codegen/concurrency/thunk.rs`. |
+| Dropping an unstarted `Thread::create` handle | `UnstartedThread` holds the argument block as a bare address and has no release, so the block leaks. Only the unrun thunk knows its size. | A release reachable from the table's drop of unstarted rows, paired with the size the thunk records. |
+| `axle_mutex_destroy` emitted from a sema pass | `HirStmtKind::MutexDestroy` exists in HIR, but no pass that synthesises it was traced; the registry instead self-evicts on the final unlock. | A sema stamp that asks for destruction at scope exit, lowered by `hir_codegen/runtime/synchronized.rs`. |
+
+`axle_task_spawn` raises four refusals, each its own `Refusal` variant raised from `concurrency/carrier/spawn.rs`: the fault handler, the stack, a stack too small, and a destroyed task table.

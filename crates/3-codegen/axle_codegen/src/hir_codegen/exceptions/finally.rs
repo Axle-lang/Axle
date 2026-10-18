@@ -77,12 +77,17 @@ impl<'hir> ActiveFinally<'hir> {
     }
 
     /// Pop the frame and hand back the token the two block-owning exit paths
-    /// need to lower the body.
-    pub(super) fn pop(self, cg: &mut ProgramCodegen<'_, '_>) -> RunnableFinally<'hir> {
+    /// need to lower the body. `pop` is reached only when `push` pushed a frame,
+    /// so an empty `finally_stack` here is a scope removed one time too many —
+    /// the typed door names it rather than ignoring the bare `Vec::pop`.
+    pub(super) fn pop(
+        self,
+        cg: &mut ProgramCodegen<'_, '_>,
+    ) -> Result<RunnableFinally<'hir>, CodegenError> {
         if self.body.is_some() {
-            cg.state.scopes.finally_stack.pop();
+            cg.state.scopes.pop_finally()?;
         }
-        RunnableFinally { body: self.body }
+        Ok(RunnableFinally { body: self.body })
     }
 }
 

@@ -1,5 +1,7 @@
 # LSP — semantic tokens
 
+**What it is.** The colouring of identifiers and keywords sent to the editor. **Why it matters.** The token types are a fixed legend, so the colour of a name follows what sema decided it is. **How to use it.** Read the legend, then the span rules for the token you care about.
+
 The `semantic_tokens/` module (`mod.rs`, `collector.rs`, `decls.rs`,
 `exprs.rs`, `encode.rs`, `legend.rs`) walks the cached HIR and emits
 one token per classifiable node. The wire format is the LSP `Vec<u32>` of
@@ -26,8 +28,8 @@ test enforces `ALL[i] as u32 == i`).
 | 10 | `INTERFACE` (theme: trait) | `User(TypeId)` resolving to `HirTypeDef::Trait` |
 | 11 | `ENUM` | `User(TypeId)` resolving to `HirTypeDef::Enum`; scoped-path namespace when it's an enum |
 | 12 | `ENUM_MEMBER` | Scoped-path leaf when the namespace is an enum |
-| 13 | `NAMESPACE` | Reserved for `use std::…` path tokens. Not yet emitted — planned. |
-| 14 | `TYPE_PARAMETER` | Reserved for a generic type-parameter name (`T` in `fn id<T>` / `class Box<T>`). Not yet emitted — planned. |
+| 13 | `NAMESPACE` | Reserved for `use std::…` path tokens. Not emitted (see limits). |
+| 14 | `TYPE_PARAMETER` | The name of a generic type parameter at its declaration (`T` in `fn id<T>` / `class Box<T>`), with the `declaration` modifier. Painted by `color_generic_params` in `decls.rs`. |
 
 ## Modifiers (6, ordered by bit)
 
@@ -125,25 +127,17 @@ construction.
    and zero-length tokens are skipped.
 2. For a `range` request, keeps only tokens on a line inside the
    requested window.
-3. Sorts by `(line, character)` so the delta encoding is monotonic.
+3. Sorts by `(line, character)` and drops duplicate tokens, so the delta encoding is monotonic.
 4. Emits deltas. The first token's `deltaLine` / `deltaStart` are
    absolute; subsequent ones are relative to the previous token.
 
 ## Status
 
-Implemented for the legend above. `semanticTokens/range` ships
+Implemented for the legend above. `semanticTokens/range` is served
 (`range: Some(true)` in capabilities; `semantic_tokens::tokens_in_range`
 shares the full walk + encoding, filtered to the requested line window).
-Pending:
-
-- **`semanticTokens/full/delta`** — always sends the full
-  vector; planned.
-- **`NAMESPACE` emission** — type index 13 is reserved; emission for
-  `use std::…` path segments is planned alongside import navigation.
-- **`TYPE_PARAMETER` emission** — type index 14 is reserved; painting a
-  generic parameter name (`T`) distinctly is planned.
-- **Multi-line tokens** — silently dropped today. Acceptable for
-  current usage.
+The items not yet emitted are listed under the limits section at the end of
+this page.
 
 ## See also
 
@@ -152,3 +146,12 @@ Pending:
 - [`vscode-extension.md`](vscode-extension.md) — theme
   configuration on the client side
 - `crates/6-tools/axle_lsp/src/semantic_tokens/` — implementation
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `semanticTokens/full/delta` | Not built. The full vector is always sent. | `semantic_tokens/` beside the full walk. |
+| `NAMESPACE` tokens for `use std::…` path segments | Type index 13 is in the legend and is never emitted. | The collector, alongside import navigation. |
+| Multi-line tokens | Dropped by the wire encoding. | The encoding in `semantic_tokens/`. |
+

@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// A spawned target's own cleanup runs on the spawned thread. The thunk calls
+// the target as an ordinary function; the target's epilogue — the `defer` it
+// registered and the release of the owned string it built — is the target's,
+// and fires when the target returns, inside the task, before the task settles.
+// The thunk carries no cleanup frame of the launching function, so however it
+// reaches its own return must not decide whether the target's runs.
+//
+// `worker` builds an owned string from its argument, rebinds it empty in the
+// `defer` (the reassignment reclaims the buffer), and bumps a shared counter.
+// The awaiter reads the counter after `await`, once the worker's release has
+// run; a thunk that skipped the target's exit chain leaves the defer unrun and
+// the counter at zero.
+//
+// exit codes:
+//  1 — the target's value did not survive the await
+//  2 — the target's `defer` did not run on the spawned thread
+//  3 — the counter held something other than one (the defer ran twice or not
+//      at all)
+
+use std::text::i64ToString;
+
+class Ledger {
+    pub(file) defers : i32;
+
+    constructor() {
+        self.defers = 0;
+    }
+}
+
+fn worker(ledger : Shared<Ledger>, tag : i32) : i32 {
+    let mut s : string = "worker-" + i64ToString(tag as i64);
+    defer {
+        s = "";
+        ledger.defers = ledger.defers + 1;
+    }
+    return s.length;
+}
+
+fn main() : i32 {
+    let ledger : Shared<Ledger> = new shared Ledger();
+    let f : Future<i32> = spawn worker(ledger, 7);
+    if (await f != 8) { return 1; }
+    if (ledger.defers == 0) { return 2; }
+    if (ledger.defers != 1) { return 3; }
+    return 0;
+}

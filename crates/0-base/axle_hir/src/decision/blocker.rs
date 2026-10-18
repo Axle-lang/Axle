@@ -38,6 +38,41 @@ pub enum Blocker {
     NoRecognisedLengthAccessor,
     /// A call between the guard and the access forgets what the guard proved.
     CallBarrierForgetsTerm,
+    /// A dominating guard exists on the access's own array but over a
+    /// **different index variable**, so its proven bound says nothing about the
+    /// index this access uses.
+    DominatingIndexVariableDiffers,
+    /// A dominating guard on the same array and index variable covers a
+    /// **smaller** index offset, so its bound does not reach this access's.
+    DominatingOffsetTooNarrow,
+    /// The access's own index offset is negative, so its **lower** bound is not
+    /// established and no dominating guard can discharge it.
+    IndexOffsetNegative,
+    /// The only dominating access on the same array and index variable carries
+    /// no guard of its own — it was elided or written unchecked — so there is no
+    /// predicate for this access to stand behind.
+    DominatingGuardWasElided,
+    /// A dominating guard exists but on a **different array**, so the length it
+    /// proved is not the length this access indexes.
+    DominatingGuardOnAnotherArray,
+    /// The body holds a construct the structured dominance walk does not model —
+    /// a `try` / `throw` / `defer`, a C-style loop, a cleanup — so no block
+    /// dominance can be established and no guard may be elided.
+    ControlFlowNotModelled,
+
+    // ── the conditional-fault family ──────────────────────────────────────
+    /// The `??` left operand is not a call, so there is no accessor whose fault
+    /// guard could be opened in its place.
+    CoalesceOperandNotACall,
+    /// The callee is not a recognised bounded-read accessor, so it has no guard
+    /// or happy path to splice into the `??`.
+    CalleeIsNotABoundedRead,
+    /// The accessor call carries no receiver actual, so there is nothing to
+    /// substitute for `self` in the opened guard.
+    AccessorCallHasNoReceiver,
+    /// The accessor's fault guard is not the `index < 0 || index >= length`
+    /// shape the opening splices, so there is no in-range condition to build.
+    AccessorGuardNotTheExpectedShape,
 
     // ── the divisor family ────────────────────────────────────────────────
     /// The divisor is not a literal, so no strength reduction applies.
@@ -62,8 +97,11 @@ pub enum Blocker {
     // ── the width / narrowing family ──────────────────────────────────────
     /// The operand's interval does not fit the target type's window.
     OperandIntervalTooWide,
-    /// The truncation is not in the index slot of a discharged bounded call,
-    /// so no width premise covers it — a deliberately lossy cast lands here.
+    /// A truncation outside the index slot of a discharged bounded call, which
+    /// no width premise covers. The scheme excludes it *before* any width
+    /// decision — a deliberately lossy cast never reaches one — so no pass
+    /// files this: it names the category the scheme leaves uncovered, not a
+    /// refusal any site makes.
     CastOutsideBoundedIndexSlot,
 
     // ── the whole-program family ──────────────────────────────────────────
@@ -72,6 +110,17 @@ pub enum Blocker {
     /// The program is open-world at this point (an unresolved callee), so no
     /// closed-set join is available.
     OpenWorld,
+    /// The callee's call sites cannot all be listed from the program text — a
+    /// function value, an override, a trait slot, or a body the walk cannot
+    /// read — so the recorded sites are a strict subset of the real callers.
+    CalleeEscapesEnumeration,
+    /// The callee is a C-exported symbol, callable by code this compilation does
+    /// not contain, so no walk of the program lists its callers.
+    CalleeIsExported,
+    /// A caller's body is not one the solve records — a control-flow shape the
+    /// builder refuses, an async frame, a carried generic body, or a lambda
+    /// body — so its calls are missing from the list an entry fact rests on.
+    CallerNotRecorded,
 
     // ── the inlining family ───────────────────────────────────────────────
     /// The body, once every unconditionally-inlined callee is folded in,
@@ -204,130 +253,41 @@ pub enum Blocker {
     /// buy nothing. A refusal that is a *choice*, not a gap — and the reason
     /// this variant exists rather than being folded into a missing premise.
     ProvenButNothingWouldUseIt,
-}
 
-impl Blocker {
-    /// One line, in the imperative: what a reader would have to make true.
-    ///
-    /// The point of the journal is that an answer is actionable. A blocker that
-    /// only names itself sends the reader back to the pass's source, which is
-    /// the trip this whole facility exists to save.
-    pub fn what_would_unblock(self) -> &'static str {
-        match self {
-            Blocker::NoUpperRelation => {
-                "relate the index to the bound (a guard, or a caller precondition)"
-            }
-            Blocker::IndexNotProvenNonNegative => {
-                "prove the index non-negative (a guard, or a non-negative source)"
-            }
-            Blocker::ObligationNeverPosed => {
-                "nothing — the access never reached the domain; report it"
-            }
-            Blocker::NoConvergence => "shrink the function, or report the non-convergence",
-            Blocker::NoRecognisedLengthAccessor => {
-                "give the container a size accessor the analysis recognises"
-            }
-            Blocker::CallBarrierForgetsTerm => {
-                "move the access above the call, or give the callee a size effect"
-            }
-            Blocker::DivisorNotLiteral => {
-                "make the divisor a literal, or accept the runtime division"
-            }
-            Blocker::DivisorNotProvenPositive => "guard the divisor positive before the division",
-            Blocker::DivisorNotLoopInvariant => "hoist the divisor's assignment out of the loop",
-            Blocker::TripCountUnknown => "give the loop a bound the trip-count analysis can read",
-            Blocker::LoopContainsCall => "hoist the call, or accept the per-iteration guard",
-            Blocker::BoundNotLoopInvariant => {
-                "stop the body writing what the bound reads, or bind the bound before the loop"
-            }
-            Blocker::OperandIntervalTooWide => {
-                "narrow the operand's range, or widen the target type"
-            }
-            Blocker::CastOutsideBoundedIndexSlot => {
-                "nothing — a cast outside a bounded index slot is not a width claim"
-            }
-            Blocker::CandidateOverBudget => "reduce the candidate count, or raise the budget",
-            Blocker::OpenWorld => "resolve the callee, or accept the conservative join",
-            Blocker::BodyTooLarge => "shrink the body, or mark the function `inline` to ask anyway",
-            Blocker::CalleeIsNotAFactory => {
-                "reduce the body to a single `return new T(...)` over pure arguments"
-            }
-            Blocker::ArgumentNotDuplicable => {
-                "bind the argument to a local first, and pass the local"
-            }
-            Blocker::BodyNotAnalysable => {
-                "nothing — a native or async body has no shape to measure"
-            }
-            Blocker::SplitOutOfItsCaller => {
-                "nothing — the branch left its caller so the caller could be folded"
-            }
-            Blocker::DeclaredCold => "drop `@heat(cold)` if the function is not rare",
-            Blocker::DeclaredNeverInline => "drop `@inline(never)` to let the size rules decide",
-            Blocker::EscapesFrame => {
-                "stop the value escaping (do not return or store it), or accept the heap"
-            }
-            Blocker::SizeNotStatic => "give the allocation a compile-time size",
-            Blocker::HandleClassHasNoStorage => {
-                "nothing — a handle class has no storage a tier could hold"
-            }
-            Blocker::NothingToDo => "nothing — the pass had no opportunity in this program",
-            Blocker::PassGatedOut => "enable the pass, or raise the optimisation level",
-            Blocker::ProvenButNothingWouldUseIt => {
-                "nothing — the bound holds and no consumer would read it"
-            }
-            Blocker::RecursionNotInTailPosition => {
-                "make the recursive call the whole of what the function returns"
-            }
-            Blocker::ParameterOwnsItsArgument => {
-                "borrow the parameter instead of taking ownership of it"
-            }
-            Blocker::NotEveryPathReturns => "return on every path out of the body",
-            Blocker::SiblingPointerParameter => {
-                "nothing — a second pointer parameter could name the same memory"
-            }
-            Blocker::AliasablePointee => {
-                "pass an owned value rather than a shared, weak or borrowed one"
-            }
-            Blocker::RoleSetIncomplete => {
-                "declare all five `@upsert` roles, one method each"
-            }
-            Blocker::SlotWriteMayMoveStorage => {
-                "keep the method to element writes — no field store, allocation or teardown"
-            }
-            Blocker::MethodShapeNotCallable => {
-                "match the shape the rewrite calls: `(self, slot, value)`, indexing with the slot"
-            }
-            Blocker::LoopNamesNoInduction => {
-                "iterate with a single variable rather than a destructuring pattern"
-            }
-            Blocker::NoIndexedReadOverALocalArray => {
-                "read an array element in the loop, through a plain local naming the array"
-            }
-            Blocker::AccessAlreadyWalksInStep => {
-                "nothing — an in-step walk is already prefetched by the hardware"
-            }
-            Blocker::IndexIsNotAnArrayRead => {
-                "index the table with an array of indices, read at the loop's own position"
-            }
-            Blocker::IndexArrayNotReadInStep => {
-                "read the index array at a position affine in the loop variable"
-            }
-            Blocker::IndexWalkNotRematerialisable => {
-                "index with plain arithmetic over the loop variable — no call, no load, no store"
-            }
-            Blocker::ElementTypeNotScalar => {
-                "gather from a table of scalars rather than of owning values"
-            }
-            Blocker::IndexElementNotInteger => "hold the indices in an integer array",
-            Blocker::BufferLengthNotEstablished => {
-                "declare the buffer with `malloc<T>(n)`, or give the receiver an array type"
-            }
-            Blocker::ReceiverDeclaredInsideTheLoop => {
-                "hoist the buffer's declaration out of the loop"
-            }
-            Blocker::PairShapeNotRecognised => {
-                "bind the receiver and key to plain locals, and keep the two statements apart by inert code only"
-            }
-        }
-    }
+    // ── the unroll family ─────────────────────────────────────────────────
+    /// A short constant range wraps an inner loop that is not proven small, so
+    /// copying the outer body copies the inner iterations too and hides nothing.
+    InnerLoopNotProvenSmall,
+    /// The proven trip count is below the floor under which a vector body plus
+    /// its epilogue cannot repay itself.
+    TripCountBelowVectorFloor,
+    /// The body writes through a strided scatter, which a vector store only
+    /// makes slower.
+    StridedScatterAccess,
+
+    // ── the vectorisation family ──────────────────────────────────────────
+    /// The loop is not one of the two shapes the rewrite recognises: not a
+    /// `for i of lo..hi`, a destructuring pattern, a bound that is neither a
+    /// literal nor a local nor a parameter, a body that is not a single
+    /// `d[i] = …`, or a right-hand side that is not a rebuild from same-index
+    /// loads, splats and `+ - * /` over them.
+    LoopShapeNotVectorisable,
+    /// A vector body's lane loads carry no per-access guard, so the main loop
+    /// stands on one precheck — and a precheck bounds the span from **above**
+    /// only, which is admissible only when the loop starts at a non-negative
+    /// literal.
+    LoopStartNotANonNegativeLiteral,
+    /// The function has no `LocalId` left to mint, so the vector main loop's
+    /// own induction could not be bound and the loop stays scalar.
+    LocalIdSpaceExhausted,
+
+    // ── the zero-init family ──────────────────────────────────────────────
+    /// The class declares no constructor, so nothing shows a fresh allocation
+    /// is written before anything reads one and every one of them is
+    /// zero-filled first.
+    ClassHasNoConstructor,
+    /// A constructor of the class returns with a field it never wrote, so a
+    /// fresh allocation is zero-filled before the constructor runs. Every
+    /// constructor can run at some site, so one of them suffices.
+    ConstructorLeavesAFieldUnwritten,
 }

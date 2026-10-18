@@ -1,20 +1,42 @@
 # Folding the stdlib and runtime bitcode — by need, in blob order
 
-Every user compile folds two pre-built blobs into its module:
-`axle_stdlib::STDLIB_BITCODE` (`stdlib.bc`) and `axle_runtime::RUNTIME_BITCODE`
-(`runtime.bc`). `Compiler::prepare_user_module` (`compiler/pipeline.rs`) does it
-through `link_extra_bitcodes`, and the mechanism is the kernel's:
-`module::link_bitcodes_by_need` (`axle_codegen_kernel/src/link_needed.rs`) over
-the C++ entry points of `axle_codegen_kernel/link_shim.cpp`.
+**What.** How a user module receives the prebuilt stdlib and runtime bodies it
+calls, without parsing all of them every time.
+
+**Why.** Each library blob is almost entirely unused by one program. Folding
+only what the program reaches keeps every build's fixed cost low, and writing
+the blobs in a fixed order keeps the output identical to a whole fold.
+
+**How.** The fold runs in three steps, shown below.
+
+```
+blobs (stdlib.bc, runtime.bc)
+   │ 1. read lazily: symbol lists only, no bodies
+   ▼
+declare the kept names (keep set, incl. main)
+   │ 2. link with LinkOnlyNeeded: parse a body only if something names it
+   ▼
+NeededFold::finish: sort created symbols back into blob rank
+```
+
+A user compile folds the pre-built blobs it is given into its module. The CLI
+gives it two: `axle_stdlib::STDLIB_BITCODE` (`stdlib.bc`) and
+`axle_runtime::RUNTIME_BITCODE` (`runtime.bc`). A compile given no extra
+bitcode folds no blob. `Compiler::prepare_user_module` (`compiler/pipeline.rs`)
+calls `fold_foreign_code` (`compiler/fold.rs`), which calls
+`link_extra_bitcodes`. The mechanism is the kernel's: `module::link_bitcodes_by_need`
+(`crates/3-codegen/axle_codegen_kernel/src/link_needed.rs`) over the C++ entry
+points of `crates/3-codegen/axle_codegen_kernel/link_shim.cpp`.
 
 ## What a fold must leave
 
 The module a fold leaves is fixed by what the **whole fold** leaves — parse
 every body, copy every definition — once `internalize_post_link` and
-`globaldce` have dropped what the program never reaches. Those two passes run
-right after the fold at every optimisation level (`strip_dead_globals`), so the
-contract is: the same surviving symbols, with the same bodies and attributes,
-**in the same order**. The order is part of the result: it is the order the
+`globaldce` have dropped what the program never reaches. When stdlib bitcode is
+merged, those two passes run right after the fold at every optimisation level
+(`strip_dead_globals` is the standalone `globaldce`), so the contract is: the
+same surviving symbols, with the same bodies and attributes, **in the same
+order**. The order is part of the result: it is the order the
 object file lays code and data out in.
 
 ## Why not the whole fold
@@ -22,7 +44,7 @@ object file lays code and data out in.
 A library blob is almost entirely unreached by any one program, so a whole fold
 parses and copies nearly everything only for `globaldce` to delete it — a fixed
 cost on every build, and on every codegen unit of a split build
-([`../binary/codegen-units.md`](../binary/codegen-units.md) §4).
+([`../binary/codegen-units.md`](../binary/codegen-units.md), "The stdlib merge is paid per unit").
 
 ## The fold by need
 
@@ -30,15 +52,15 @@ cost on every build, and on every codegen unit of a split build
 
 1. reads each blob **lazily** (`getOwningLazyBitcodeModule`): the symbol lists
    are read, no body is;
-2. declares in `dest` every `keep` name a blob defines — `link_visible_symbols`,
-   what the unit must keep visible whether or not anything calls it: what
-   `internalize_post_link` spares, but for `main`, which no blob defines;
+2. declares in `dest` every `keep` name a blob defines, reached or not. The
+   `keep` list is `link_visible_symbols`: the symbols the unit must keep
+   visible whether or not anything calls them;
 3. links with `Linker::LinkOnlyNeeded`: a body is parsed only when something in
    the module names it.
 
 A blob holding a symbol a fold by need could keep differently from a whole fold
-— an alias, an ifunc, a comdat, a linkage other than plain external or local —
-is declined before anything is touched, and folded whole instead.
+— an alias, a comdat, or a weak or `linkonce` definition — is declined before
+anything is touched (`ffi::DECLINED`), and folded whole instead.
 
 ## Restoring the whole fold's order
 
@@ -56,7 +78,7 @@ creates a subset, in the order the chase from the program reaches it;
 `NeededFold::finish` sorts what the fold created back into rank order.
 
 `finish` runs after the native leaves are folded
-([`../optimization/overview.md`](../optimization/overview.md) §"Inlining native
+([`../optimization/overview.md`](../optimization/overview.md), section "Inlining native
 runtime hot leaves"), because a whole fold would have created, from the blob,
 declarations a leaf then merely reuses:
 
@@ -89,7 +111,17 @@ the data and their layout are the whole fold's.
 
 ## Guards
 
-- `crates/3-codegen/axle_codegen_kernel/src/tests/link_needed.rs`: blob order restored against a
-  chase that reaches symbols in another order; the kept set equals the whole
-  fold's minus the unreached; `keep`; the decline leaves the module untouched;
-  a later fold, or a later blob, naming an unreached definition is refused.
+- `crates/3-codegen/axle_codegen_kernel/src/tests/link_needed.rs`: blob order
+  restored against a chase that reaches symbols in another order
+  (`test_link_bitcodes_by_need_lays_the_reached_symbols_out_in_blob_order`); the
+  kept set equals the whole fold's minus the unreached
+  (`test_link_bitcodes_by_need_matches_the_whole_fold_on_what_it_keeps`); a
+  kept symbol nothing reaches is still folded; a weak symbol is declined and
+  leaves the module untouched; a later fold, or a later blob, naming an
+  unreached definition is refused.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| A blob symbol shaped as an alias, a comdat, or a weak or `linkonce` definition | Folded whole, never by need: the fold by need declines such a blob | `link_shim.cpp` (the decline path) and the shape test before the `Linker::LinkOnlyNeeded` link |

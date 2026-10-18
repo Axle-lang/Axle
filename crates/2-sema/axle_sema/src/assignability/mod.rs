@@ -417,6 +417,29 @@ mod tests {
         assert!(!is_assignable(&i8buf, &i32arr, AssignContext::CallArgument));
     }
 
+    /// A heap-owned constructor buffer keeps the stride of its element: an
+    /// `i32` buffer does not initialise an `i64[N]` slot, though `i32` widens
+    /// to `i64` as a value.
+    #[test]
+    fn test_is_assignable_heap_owned_numeric_into_wider_array_init_is_refused() {
+        use axle_hir::ArraySize;
+        let i32buf = HeapOwned(Box::new(I32));
+        let i64arr = Array {
+            elem: Box::new(I64),
+            size: ArraySize::Static(8),
+        };
+        let i32arr = Array {
+            elem: Box::new(I32),
+            size: ArraySize::Static(8),
+        };
+        assert!(!is_assignable(
+            &i32buf,
+            &i64arr,
+            AssignContext::VariableInit
+        ));
+        assert!(is_assignable(&i32buf, &i32arr, AssignContext::VariableInit));
+    }
+
     // ── Array → Array flow (element identity, no widening) ────────────
 
     /// A `T[]` flows into a `T[]` slot on init; `Static`↔`Dynamic`
@@ -591,6 +614,77 @@ mod tests {
         ));
     }
 
+    /// A numeric payload flows only as itself: the nullable wrap retypes the
+    /// value without widening it.
+    #[test]
+    fn test_nullable_target_refuses_a_widened_numeric_payload() {
+        let nullable_i64 = Nullable(Box::new(I64));
+        for ctx in [
+            AssignContext::VariableInit,
+            AssignContext::Return,
+            AssignContext::CallArgument,
+        ] {
+            assert!(!is_assignable_checked(&I32, &nullable_i64, ctx, |a, b| a == b));
+            assert!(is_assignable_checked(&I64, &nullable_i64, ctx, |a, b| a == b));
+        }
+    }
+
+    /// A subclass reaches the **payload** of a `T | null` target: the
+    /// widening branch recurses on the inner type, so the class-base walker
+    /// decides it exactly as it does for a non-nullable target. An equality
+    /// test on the payload would refuse every subclass, which is the shape a
+    /// nullable target is written for (a `cause` field, a handler's base-typed
+    /// parameter).
+    #[test]
+    fn test_nullable_target_accepts_a_subclass_of_its_payload() {
+        let base = User(TypeId::new(1));
+        let sub = User(TypeId::new(2));
+        let unrelated = User(TypeId::new(3));
+        let sub_walk = |s: TypeId, p: TypeId| -> bool {
+            s == p || (s == TypeId::new(2) && p == TypeId::new(1))
+        };
+        // Wrapped the way a class name resolves, so the pointer peel is in
+        // play and the walker runs through `HeapOwned`.
+        let owned_sub = HeapOwned(Box::new(sub));
+        let nullable_base = Nullable(Box::new(HeapOwned(Box::new(base))));
+        // The widening branch *recurses on the payload*, under the binding rule
+        // **and** under the outer context's own: it fires where a value is
+        // stored into the slot, and a match arm — a comparison, where
+        // `peels_pointers` stops on purpose — keeps refusing the subclass in
+        // the three contexts above and in its own.
+        for ctx in [
+            AssignContext::VariableInit,
+            AssignContext::Return,
+            AssignContext::CallArgument,
+        ] {
+            assert!(
+                is_assignable_checked(&owned_sub, &nullable_base, ctx, sub_walk),
+                "a subclass must reach the payload of its base's nullable slot in {ctx:?}"
+            );
+        }
+        // And the boundary is pinned rather than left silent: widening the
+        // peeling gate to a match arm is a language decision, so this test
+        // should be the thing that makes somebody take it deliberately.
+        assert!(
+            !is_assignable_checked(
+                &owned_sub,
+                &nullable_base,
+                AssignContext::MatchArm,
+                sub_walk,
+            ),
+            "a match arm compares values; it does not store into the slot"
+        );
+        // And the payload test is the whole rule: an unrelated class stays
+        // refused, so the recursion widens rather than accepting anything.
+        let nullable_unrelated = Nullable(Box::new(HeapOwned(Box::new(unrelated))));
+        assert!(!is_assignable_checked(
+            &owned_sub,
+            &nullable_unrelated,
+            AssignContext::VariableInit,
+            sub_walk,
+        ));
+    }
+
     /// Unrelated user types are rejected both under the hierarchy
     /// walker (no edge between them) and under bare `is_assignable`
     /// (identity-only fallback).
@@ -732,6 +826,7 @@ mod tests {
             HirExprKind::HeapAlloc(axle_hir::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                ctor_fid: None,
                 ty: class,
                 args: vec![],
                 strategy: HirAllocStrategy::default(),
@@ -767,6 +862,7 @@ mod tests {
             HirExprKind::SharedAlloc(axle_hir::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
+                ctor_fid: None,
                 ty: class,
                 args: vec![],
                 strategy: HirAllocStrategy::default(),

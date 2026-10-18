@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 7
+// A `struct` method resolves wherever the struct is declared, as a class
+// method does: `total` calls `clip` and `pad`, both declared below it.
+struct Frame {
+    w : i32,
+
+    pub fn total(self) : i32 {
+        return self.clip() + self.pad(2);
+    }
+
+    pub fn clip(self) : i32 {
+        return self.w;
+    }
+
+    pub fn pad(self, n : i32) : i32 {
+        return n;
+    }
+}
+
+fn main() : i32 {
+    let f = Frame { w: 5 };
+    return f.total();
+}

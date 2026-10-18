@@ -35,6 +35,7 @@ mod call_effect;
 mod call_target;
 mod closure;
 mod effect;
+mod evaluation;
 mod payloads;
 mod predicates;
 mod project;
@@ -45,7 +46,7 @@ mod vector_op;
 mod vector_shape;
 mod writes;
 
-pub use access_bytes::AccessBytes;
+pub use access_bytes::{AccessBytes, ProvenAlign};
 pub use call_effect::{CallEffect, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
 pub use closure::{
@@ -400,8 +401,9 @@ pub enum HirExprKind {
     /// returning `Nullable<own T>` : on the `count == 1` branch
     /// the runtime gives ownership back to the caller (memcpy the
     /// payload into a fresh `libc::malloc` buffer and release the
-    /// refcount header). On any other branch the dec is undone via
-    /// `axle_refcount_increment` and the result is `Nullable::None`.
+    /// refcount header). On any other branch the surviving holders own the
+    /// object, the decrement stands (there is no restore-increment) and the
+    /// result is `Nullable::None`.
     TryUnwrapShared(Box<HirTryUnwrap>),
     /// `Shared::downgrade(s)` — create a `Weak<T>` aliasing the same
     /// refcount block (`axle_shared_downgrade`, bumps the weak count).

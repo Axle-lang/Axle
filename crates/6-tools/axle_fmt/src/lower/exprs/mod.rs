@@ -208,7 +208,6 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             let f = sub(cx, else_expr, 3, false);
             concat(vec![c, text(" ? "), t, text(" : "), f])
         }
-        ExpressionKind::TryPropagate(inner) => concat(vec![sub(cx, inner, 28, false), text("?")]),
         ExpressionKind::CatchExpr {
             body,
             binding,

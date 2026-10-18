@@ -1,17 +1,18 @@
 //! The per-node data model of the relational constraint-CFG.
 //!
-//! Split from [`crate::hir_analyses::relational::cfg`] (the structured-HIR walker that *builds* the
+//! Split from [`super::cfg`] (the structured-HIR walker that *builds* the
 //! graph) so the builder logic and the data it produces stay in focused
 //! files: this module is pure data — the [`Payload`] each CFG node carries
 //! into the solver's transfer function — with no walk logic of its own.
 
+use axle_common::IntKind;
 use axle_hir::HirNodeId;
 
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
-use crate::hir_analyses::relational::grow::GrowRec;
-use crate::hir_analyses::relational::record::PendingRec;
-use crate::hir_analyses::relational::terms::Term;
+use super::record::PendingRec;
+use crate::hir_analyses::relational::container::grow::GrowRec;
+use crate::hir_analyses::relational::domain::terms::Term;
 
 /// What one argument of a resolved call contributes to the entry-fact query and
 /// to the get/set fault discharge.
@@ -31,7 +32,7 @@ pub(crate) struct ArgKeys {
     /// only there do both halves of the width witness exist: the gate says the
     /// cast cannot truncate anything the size bounds, and the verdict says this
     /// index *is* bounded by the size. Read by
-    /// [`width_stamp`](crate::hir_analyses::bounds::relational::width_stamp), never by the solver.
+    /// [`width_stamp`](crate::hir_analyses::relational::dataflow::width_stamp), never by the solver.
     pub(crate) own_via_narrowing_peel: bool,
     /// The key of `ContainerSize(arg)` when the argument is a bare place.
     pub(crate) container_size: Option<u32>,
@@ -42,7 +43,8 @@ pub(crate) struct ArgKeys {
 ///
 /// The walk never chooses a node number: the record travels on the payload and
 /// takes the id the builder gives that payload, so a node the builder declines
-/// to mint (unreachable code) takes its call sites with it.
+/// to mint (unreachable code) takes its call sites with it. Each field's meaning
+/// is written once, here; [`CallSiteRec`] repeats none of it.
 pub(crate) struct PendingCall {
     /// The call expression's HIR id.
     pub(crate) hir_node: HirNodeId,
@@ -57,29 +59,105 @@ pub(crate) struct PendingCall {
     pub(crate) recv_fields: Vec<FieldKeys>,
 }
 
+impl PendingCall {
+    /// The record, now that the builder has given its node an id.
+    pub(crate) fn at(self, node: usize) -> CallSiteRec {
+        CallSiteRec {
+            node,
+            hir_node: self.hir_node,
+            callee: self.callee,
+            args: self.args,
+            recv_fields: self.recv_fields,
+        }
+    }
+}
+
 /// A resolved call site recorded during the CFG build — the bridge the
-/// interprocedural size entry-fact ([`crate::hir_analyses::relational::interproc_fault`]) queries: at this
+/// interprocedural size entry-fact ([`crate::hir_analyses::relational::fault::interproc_fault`]) queries: at this
 /// CFG node, for a candidate `(recv_pos, size_pos)` argument pair, does the
 /// converged dataflow prove `arg[size_pos] <= ContainerSize(arg[recv_pos])`? The
-/// per-arg keys are interned into the function's [`crate::hir_analyses::relational::terms::KeyMap`] at
+/// per-arg keys are interned into the function's [`crate::hir_analyses::relational::domain::terms::KeyMap`] at
 /// build time so the query rides the same key space as the solved facts.
+///
+/// Every field but `node` means exactly its [`PendingCall`] namesake.
 pub(crate) struct CallSiteRec {
     /// The CFG node the call sits in — its in-state carries the proof.
     pub(crate) node: usize,
-    /// The call expression's HIR id — the stable key the syntactic and dataflow
-    /// proof sources align on (a caller the CFG bails on still has a syntactic
-    /// call site under the same id).
+    /// See [`PendingCall`] — its `hir_node`.
     pub(crate) hir_node: HirNodeId,
-    /// The resolved callee — what makes that function's *summary* instantiable
-    /// here, as opposed to merely knowing a call happened.
+    /// See [`PendingCall`] — its `callee`.
     pub(crate) callee: axle_hir::FunctionId,
-    /// Per argument position, its [`ArgKeys`].
+    /// See [`PendingCall`] — its `args`.
     pub(crate) args: Vec<ArgKeys>,
-    /// Per field index of the **receiver**, the caller-local keys naming that
-    /// field and its length — what binds a callee's `self.<f>` to the storage
-    /// the caller wrote. Empty for a free-function call, and short whenever the
-    /// caller holds no key for a field: a missing entry costs a proof only.
+    /// See [`PendingCall`] — its `recv_fields`.
     pub(crate) recv_fields: Vec<FieldKeys>,
+}
+
+/// A self-referential step `target := target + step` of a machine integer,
+/// recorded with the kind the sum wraps in — the solver cannot recover the width
+/// from a key.
+#[derive(Clone, Copy)]
+pub(crate) struct Shift {
+    /// The stepped binding's difference key.
+    pub(crate) key: u32,
+    /// The signed amount added.
+    pub(crate) step: i128,
+    /// The integer kind of the binding, whose window the sum wraps in.
+    pub(crate) kind: IntKind,
+}
+
+/// A recognised `slot = X & mask` — the two keys [`Payload::masks`] carries so
+/// the solver can bound `slot` into `[0, mask]` once it proves `mask >= 0`.
+#[derive(Clone, Copy)]
+pub(crate) struct MaskRec {
+    /// The key of the masked index — the AND's result.
+    pub(crate) slot: u32,
+    /// The key of the mask operand. Either side of the AND is a candidate, and
+    /// the solver keeps this one's bound only where it proves it non-negative.
+    pub(crate) mask: u32,
+}
+
+/// A recognised `target = (base + offset) / k` (`k` a positive literal) — the
+/// keys [`Payload::quotients`] carries so the solver can bound `target` into
+/// `[0, base + offset]` once it proves the dividend non-negative.
+#[derive(Clone, Copy)]
+pub(crate) struct QuotientRec {
+    /// The key of the quotient — the division's result.
+    pub(crate) target: u32,
+    /// The key of the dividend's base; the dividend is `base + offset`.
+    pub(crate) base: u32,
+    /// The dividend's constant offset.
+    pub(crate) offset: i128,
+}
+
+/// A recognised `target = base * scale + offset` (`scale >= 1`, `offset >= 0`)
+/// — the keys [`Payload::products`] carries so the solver can bound
+/// `target >= base + offset >= 0` once it proves the base non-negative and small
+/// enough that the product cannot wrap.
+#[derive(Clone, Copy)]
+pub(crate) struct ProductRec {
+    /// The key of the product — the scaling's result.
+    pub(crate) target: u32,
+    /// The key of the scaled base.
+    pub(crate) base: u32,
+    /// The constant multiplier `k`.
+    pub(crate) scale: i128,
+    /// The constant added after the scaling.
+    pub(crate) offset: i128,
+}
+
+/// A recognised extremum `target = a < b ? a : b` (or its maximum mirror) — the
+/// keys [`Payload::selections`] carries so the solver can add `target >= 0` once
+/// it proves **both** arms non-negative. The arms are recorded in the ternary's
+/// `then` / `else` order: neither is the smaller, the comparison decides which.
+#[derive(Clone, Copy)]
+pub(crate) struct SelectionRec {
+    /// The key of the selected extremum.
+    pub(crate) target: u32,
+    /// The key of the `then` arm.
+    pub(crate) then_arm: u32,
+    /// The key of the `else` arm.
+    pub(crate) else_arm: u32,
 }
 
 /// The caller-local keys for one field of a call's receiver.
@@ -95,15 +173,16 @@ pub(crate) struct FieldKeys {
 /// function consumes, and the records that name the node.
 ///
 /// The records travel *with* the payload rather than beside it in an
-/// index-paired side table, so the id they end up carrying is the one the
-/// builder minted for this payload — the walk never picks a node number, and
-/// two lists can no longer fall out of step.
+/// index-paired side table, so both take the id the builder mints for this node
+/// and the two cannot fall out of step.
 #[derive(Default)]
 pub(crate) struct Payload {
-    /// `true` when the node's statement contains a call, which may mutate
-    /// `self`'s fields — every `Field`/`FieldLen` relation is killed there (the
-    /// invariant, if any, is re-injected in the consumer).
-    pub(crate) has_call: bool,
+    /// `true` when the node's statement carries a **field barrier** — a call
+    /// that may mutate `self`'s fields, or an `&x` / closure / spawn that could
+    /// rebind them (the `contains_field_barrier` scan). Every `Field`/`FieldLen`
+    /// relation is killed there (the invariant, if any, is re-injected in the
+    /// consumer).
+    pub(crate) is_field_barrier: bool,
     /// `true` when the node contains **any** call — the barrier that forgets
     /// every `ContainerSize` term (a container may be mutated through an
     /// alias), the recorded per-arg [`Self::size_effects`] then re-asserting
@@ -126,42 +205,52 @@ pub(crate) struct Payload {
     /// that survives the kill. A subset of [`Self::writes`]; a self-shift
     /// (`i = i - 1`) is handled by [`Self::shifts`] instead and is never here.
     pub(crate) projects: Vec<u32>,
-    /// `(index_key, mask_field_key)` pairs from `idx = X & self.<field>`: the
-    /// solver bounds `idx` into `[0, field]` at this node **iff** it can prove
-    /// the field non-negative there (Stage 2 masked-index elision).
-    pub(crate) masks: Vec<(u32, u32)>,
+    /// `slot = X & mask` recognitions from this node: the
+    /// solver bounds `slot` into `[0, mask]` at this node **iff** it can prove
+    /// the mask non-negative there (Stage 2 masked-index elision).
+    pub(crate) masks: Vec<MaskRec>,
     /// Grow-call candidates (`self.__m(self.F * k)`) — the capacity-doubling
     /// transfer, validated against the grow-helper set in the solver.
     pub(crate) grows: Vec<GrowRec>,
-    /// `(field_key, offset)` self-referential field increments (`self.len =
-    /// self.len + c`): the solver **shifts** the field's bounds by `c` instead
-    /// of killing them, so `len < cap` becomes `len + 1 <= cap`.
-    pub(crate) shifts: Vec<(u32, i128)>,
+    /// Self-referential increments (`self.len = self.len + c`, `n--`): the
+    /// solver **shifts** the binding's bounds by `c` instead of killing them,
+    /// so `len < cap` becomes `len + 1 <= cap` — keeping only the edges the
+    /// kind's wrap cannot break.
+    pub(crate) shifts: Vec<Shift>,
     /// The size-effect a call at this node has on a container's `ContainerSize`
     /// term (`(container_size_key, effect)`). A call is a **barrier for every**
     /// `ContainerSize` term (a container may be mutated through an alias), so the
     /// solver forgets them all, then re-asserts only these refined ones from the
     /// pre-forget state — the sound analogue of the `shifts` / grow re-assertion.
     pub(crate) size_effects: Vec<(u32, CsEffect)>,
-    /// `(target_key, dividend_base_key, dividend_offset)` for a `target = (base +
-    /// off) / k` (positive-literal `k`): the solver bounds `0 <= target <= base +
-    /// off` **iff** it proves the dividend non-negative there (`q/k >= q` for a
-    /// negative `q`, so the upper bound needs `base + off >= 0`). The
-    /// difference-domain analogue of [`Self::masks`], for the sift-parent index
-    /// `parent = (i - 1) / 2 < i`.
-    pub(crate) quotients: Vec<(u32, u32, i128)>,
-    /// `(target_key, base_key, k, c)` for a `target = base * k + c` (`k >= 1`,
-    /// `c >= 0`, either spelling of the scale): the solver bounds
-    /// `target >= base + c >= 0` **iff** it proves the base non-negative *and*
-    /// small enough that the product cannot wrap. The upward mirror of
+    /// Recognised `target = (base + offset) / k` quotients: the solver bounds
+    /// `0 <= target <= base + offset` **iff** it proves the dividend
+    /// non-negative there (`q/k >= q` for a negative `q`, so the upper bound
+    /// needs `base + offset >= 0`). The difference-domain analogue of
+    /// [`Self::masks`], for the sift-parent index `parent = (i - 1) / 2 < i`.
+    pub(crate) quotients: Vec<QuotientRec>,
+    /// Recognised `target = base * scale + offset` products (`scale >= 1`,
+    /// `offset >= 0`, either spelling of the scale): the solver bounds
+    /// `target >= base + offset >= 0` **iff** it proves the base non-negative
+    /// *and* small enough that the product cannot wrap. The upward mirror of
     /// [`Self::quotients`], for the sift-child index `l = 2 * i + 1`.
-    pub(crate) products: Vec<(u32, u32, i128, i128)>,
-    /// `(target_key, a_key, b_key)` for a `target = a < b ? a : b` minimum: the
-    /// solver adds `target >= 0` **iff** it proves both operands non-negative
-    /// there. The upper half (`target <= a`, `target <= b`) is unconditional and
-    /// seeded directly; only this floor needs the state, so it joins
-    /// [`Self::masks`] / [`Self::quotients`] as a conditional step.
-    pub(crate) selections: Vec<(u32, u32, u32)>,
+    pub(crate) products: Vec<ProductRec>,
+    /// Recognised `target = a < b ? a : b` extrema: the solver adds
+    /// `target >= 0` **iff** it proves both arms non-negative there. The upper
+    /// half (`target <= a`, `target <= b`) is unconditional and seeded directly;
+    /// only this floor needs the state, so it joins [`Self::masks`] /
+    /// [`Self::quotients`] as a conditional step.
+    pub(crate) selections: Vec<SelectionRec>,
+}
+
+impl Payload {
+    /// Whether the node may have rewritten a key a guarded access's edge names.
+    /// The two barriers are read separately by the transfer, which forgets each
+    /// key family its own way; a caller that only asks whether an edge may still
+    /// be asserted wants the union.
+    pub(crate) fn may_rewrite_tracked_keys(&self) -> bool {
+        self.is_field_barrier || self.cs_barrier
+    }
 }
 
 /// A recognised call's proven effect on a container's `ContainerSize` term.

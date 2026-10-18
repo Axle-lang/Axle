@@ -17,7 +17,7 @@ fn serve(peer : Socket) : void {
         out.writeString("Content-Length: 3\r\n\r\nhi\n");
         out.flush();
     } catch e : IOException {
-        Console::println("peer dropped: " + e.message);
+        println("peer dropped: " + e.message);
     }
     try {
         peer.close();
@@ -31,12 +31,12 @@ fn main() : i32 {
         let srv = new ServerSocket(8080);
         srv.bind();
         defer srv.close();
-        Console::println("listening on " + srv.getLocalPort());
+        println("listening on " + srv.getLocalPort());
         for (i of 0..3) {
             serve(srv.accept());
         }
     } catch e : IOException {
-        Console::println("cannot listen: " + e.message);
+        println("cannot listen: " + e.message);
         return 1;
     }
     return 0;

@@ -24,9 +24,15 @@ live here:
 
 | Page | What it covers |
 |---|---|
-| [Loop and idiom rewrites](./loop-and-idiom-rewrites.md) | `memset` / `memcpy` recognition, monotonic-break collapse, loop-invariant hoisting, bounds-check & nullable elision by value-range, common-subexpression elimination, `abs` idiom, arithmetic peepholes, dead-code elimination, and the pointer to auto-vectorisation |
+| [Loop and idiom rewrites](./loop-and-idiom-rewrites.md) | `memset` / `memcpy` recognition, monotonic-break collapse, loop-invariant hoisting, bounds-check & nullable elision by value-range, common-subexpression elimination, `abs` idiom, arithmetic peepholes, dead-code elimination, trivial inlining, the SSA-versus-slot classifier, `@upsert` probe fusion, and the pointer to auto-vectorisation |
 | [Inlining and tail calls](./inlining-and-tail-calls.md) | When the compiler inlines a body, when self-tail-recursion becomes a loop, when it stamps the LLVM `tail` qualifier |
 | [Runtime and stdlib inlining](./runtime-inlining.md) | Why the stdlib and the hot runtime leaves inline into your module — the IR merge (one optimizer pass, not ThinLTO) and the `available_externally` leaf folding at `-O≥2` |
+| [Atomic cells lower to one instruction](../optimisations/atomics.md) | Atomic cell methods (`AtomicI32.get`, `compareAndSet`, …) compiled to one hardware atomic at the call site |
+
+Most rewrites on these pages are off at `-O0`, where no optimisation pass
+runs. The exception is the self-tail-recursion loop: a program written
+against constant stack depth would overflow without it, so it runs at
+every level.
 
 ## The theme-specific internals
 

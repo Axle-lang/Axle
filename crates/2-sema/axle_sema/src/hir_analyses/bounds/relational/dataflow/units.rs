@@ -1,7 +1,7 @@
 //! Building the analysis units — one per function whose body is worth solving,
 //! with everything it may assume at entry.
 //!
-//! Split from [`super`] so the ordering policy there stays the pipeline it
+//! Split from the pass entry so its phase sequence stays the pipeline it
 //! describes, and the question *which bodies are analysed, and under what
 //! assumptions* reads on its own. Two decisions live here and both are about
 //! **cost**, never soundness: which tier a function belongs to, and whether
@@ -11,13 +11,19 @@ use std::collections::HashMap;
 
 use axle_hir::{visitor, HirExprKind, HirProgram};
 
-use crate::hir_analyses::relational::cfg::Cfg;
-use crate::hir_analyses::relational::{
-    decompose, invariant, nonneg, place_inv, size_ctx, terms, ty_facts, whole_program,
-};
+use super::nonneg;
+use crate::hir_analyses::relational::domain::decompose;
+use crate::hir_analyses::relational::domain::terms;
+use crate::hir_analyses::relational::domain::ty_facts;
+use crate::hir_analyses::relational::graph::cfg::Cfg;
+use crate::hir_analyses::relational::graph::field_barrier::WriteFacts;
+use crate::hir_analyses::relational::interproc::size_ctx;
+use crate::hir_analyses::relational::interproc::whole_program;
+use crate::hir_analyses::relational::invariant;
+use crate::hir_analyses::relational::invariant::place_inv;
 
 /// Which tier of the analysis a function belongs to. Split on **cost**, never on
-/// soundness: proposing whole-program candidates for the ~40 methods a container
+/// soundness: proposing whole-program candidates for the many methods a container
 /// instantiation brings pushes a program past the candidate budget, at which
 /// point the fixpoint drops every candidate and the caller's own facts fall with
 /// them. A container method needs nothing global anyway.
@@ -47,6 +53,7 @@ pub(crate) fn build_units<'a>(
     size_ctx: &'a size_ctx::SizeCtx<'a>,
     invariants: &'a HashMap<axle_hir::TypeId, Vec<invariant::InvEdge>>,
     helper_preconditions: &invariant::HelperPreconditions,
+    write_facts: WriteFacts<'a>,
     tier: Tier,
 ) -> Vec<whole_program::Unit<'a>> {
     let mut units = Vec::new();
@@ -57,8 +64,11 @@ pub(crate) fn build_units<'a>(
         if tier != Tier::of(f) {
             continue;
         }
-        let reaches_place_fields = indexes_a_place_field(&f.body);
-        let mut scan = Cfg::new_build(Some(size_ctx));
+        let reaches_place_fields = indexes_a_place_field(&f.body, f.receiver_param());
+        let mut scan = Cfg::new_build(Some(size_ctx), f.receiver_param());
+        // The stamped no-write proofs — a call to a callee proven to write and free
+        // nothing cannot rebind a field, so it does not kill the field relations.
+        scan.set_write_facts(write_facts);
         // Thread the verified invariants so a `let v = new C()` seeds `C`'s invariant
         // onto `v`'s place-rooted terms; a later mutation drops it through the ordinary
         // write / call-barrier kills, so a broken invariant is never trusted
@@ -84,6 +94,7 @@ pub(crate) fn build_units<'a>(
             name: f.name.clone(),
             inv: entry_facts_of(f, invariants, helper_preconditions, reaches_place_fields),
             param_count: f.params.len(),
+            sealed: whole_program::SealState::default(),
             scan,
             nonneg,
         });
@@ -119,34 +130,42 @@ fn instantiated_invariants(
     invariants: &HashMap<axle_hir::TypeId, Vec<invariant::InvEdge>>,
     reaches_param_fields: bool,
 ) -> Vec<invariant::InvEdge> {
-    let is_method = f.kind.class().is_some();
-    let mut all: Vec<invariant::InvEdge> = f
-        .kind
-        .class()
-        .and_then(|c| invariants.get(&c))
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
-        .to_vec();
-    for (i, p) in f.params.iter().enumerate().filter(|_| reaches_param_fields) {
-        if is_method && i == 0 {
-            continue; // self — already covered above.
+    // The class's own invariant is stated over `self`-rooted `Field` terms, so it
+    // is in force only in a function that *has* a receiver. A `static fn`'s
+    // `class()` is `Some` too, but it has no `self`, so its `Param(0)` is an
+    // ordinary object whose fields are place-rooted — seeding the self invariant
+    // there would hand that object `self`'s bounds.
+    let recv = f.receiver_param();
+    let mut all: Vec<invariant::InvEdge> = if recv.is_some() {
+        f.kind
+            .class()
+            .and_then(|c| invariants.get(&c))
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+            .to_vec()
+    } else {
+        Vec::new()
+    };
+    for p in f.params.iter().filter(|_| reaches_param_fields) {
+        // The receiver's fields are the self-rooted `Field` terms already seeded
+        // above; every other parameter (and every parameter of a receiver-less
+        // function) is a place-rooted instance.
+        if recv == Some(p.id) {
+            continue;
         }
         let Some(edges) = ty_facts::class_of(&p.ty).and_then(|c| invariants.get(&c)) else {
             continue;
         };
-        // A free function's Param 0 is recognised as `self` (`is_self` treats
-        // Param 0 as self even with no receiver), so its fields are the self
-        // `Field` terms — seed the invariant over them verbatim.
-        if !is_method && i == 0 {
-            all.extend(edges.iter().copied());
-        } else {
-            let place = terms::Place::Param(i as u32);
-            all.extend(
-                edges
-                    .iter()
-                    .map(|&e| place_inv::place_invariant_edge(e, place)),
-            );
-        }
+        // Keyed by `ParamId.0`, the same identity every other producer and
+        // consumer of a param-rooted `Place` speaks — the receiver comparison just
+        // above already speaks in ids, so a positional key here would spell one
+        // identity two ways.
+        let place = terms::Place::Param(p.id.0);
+        all.extend(
+            edges
+                .iter()
+                .map(|&e| place_inv::place_invariant_edge(e, place)),
+        );
     }
     all
 }
@@ -160,29 +179,32 @@ fn instantiated_invariants(
 /// state the whole-program fixpoint re-solves every round, and a body that only
 /// calls methods on its container (`v.get(i)`) never names `v.data`, so they
 /// bound nothing. `dijkstra_heap`'s `main` is the shape.
-fn indexes_a_place_field(body: &axle_hir::HirBlock) -> bool {
+fn indexes_a_place_field(body: &axle_hir::HirBlock, recv: Option<axle_hir::ParamId>) -> bool {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    struct W(bool);
-    impl HirVisit for W {
+    struct PlaceFieldIndexing {
+        recv: Option<axle_hir::ParamId>,
+        found: bool,
+    }
+    impl HirVisit for PlaceFieldIndexing {
         fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
             if let HirExprKind::Index(i) = &e.kind {
                 if matches!(&i.receiver.kind, HirExprKind::Field(f)
-                    if !decompose::is_self(&f.receiver))
+                    if !decompose::is_self(&f.receiver, self.recv))
                 {
-                    self.0 = true;
+                    self.found = true;
                 }
             }
-            if !self.0 {
+            if !self.found {
                 walk_hir_expr(self, e);
             }
         }
     }
-    let mut w = W(false);
+    let mut walk = PlaceFieldIndexing { recv, found: false };
     for st in &body.stmts {
-        visitor::walk_hir_stmt(&mut w, st);
+        visitor::walk_hir_stmt(&mut walk, st);
     }
     if let Some(r) = &body.result {
-        w.visit_expr(r);
+        walk.visit_expr(r);
     }
-    w.0
+    walk.found
 }

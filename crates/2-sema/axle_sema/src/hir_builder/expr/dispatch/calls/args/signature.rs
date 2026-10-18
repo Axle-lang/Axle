@@ -13,6 +13,7 @@ use axle_hir::{
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::coerce::classify_cast;
 use crate::hir_builder::expr::dispatch::calls::traits::trait_box;
 use crate::hir_builder::expr::{literals, thin_fn};
 use crate::hir_builder::stdlib_class;
@@ -219,11 +220,15 @@ pub(crate) fn wrap_nullable_param(ids: &mut NodeIdAllocator, arg: &mut HirExpr, 
     };
 }
 
-/// If `arg.ty` and `pty` are different numeric types, replace `arg`
-/// in place with a `Cast` HIR node carrying the appropriate
-/// [`CastKind`]. No-op for matching types or non-numeric mismatches
-/// (those are either irrelevant — pointer / class / etc. — or the
-/// assignability check above already rejected them).
+/// If `arg.ty` and `pty` are different numeric types, replace `arg` in place
+/// with a `Cast` HIR node carrying the [`CastKind`] for the pair. No-op for
+/// matching types and for non-numeric mismatches — either irrelevant (pointer,
+/// class, …) or a pair the assignability check above already rejected.
+///
+/// The kind is **not** decided here: `coerce::cast_classify` owns "which kind
+/// does this pair name", derives the integer direction from the two widths
+/// rather than from a table of pairs, and is asked at the explicit-`as` site
+/// too, so the two sites cannot disagree on a pair.
 ///
 /// Public to the sema crate so the ctor (`expr::mem::ctor_check`),
 /// `super(args)` (`stmt::super_call::super_call`), and return-expression
@@ -231,27 +236,14 @@ pub(crate) fn wrap_nullable_param(ids: &mut NodeIdAllocator, arg: &mut HirExpr, 
 /// rewriter — without it, codegen would need redundant width
 /// backstops at each of those boundaries.
 pub(crate) fn wrap_implicit_widening(ids: &mut NodeIdAllocator, arg: &mut HirExpr, pty: &HirType) {
-    use HirType::*;
     if arg.ty == *pty {
         return;
     }
-    let kind = match (&arg.ty, pty) {
-        (I8 | I16 | I32 | I64, I8 | I16 | I32 | I64) => {
-            // The assignability check has already accepted this pair.
-            // Narrowing at a call boundary is a pre-existing sema
-            // policy; emit an `IntTruncation` so codegen does a
-            // single `trunc` instead of bit-punning the value.
-            if arg.ty.int_bit_width() < pty.int_bit_width() {
-                CastKind::IntWidening
-            } else {
-                CastKind::IntTruncation
-            }
-        }
-        (F32, F64) => CastKind::FloatWidening,
-        (F64, F32) => CastKind::FloatTruncation,
-        (I8 | I16 | I32 | I64, F32 | F64) => CastKind::IntToFloat,
-        (F32 | F64, I8 | I16 | I32 | I64) => CastKind::FloatToInt,
-        _ => return,
+    if !(arg.ty.is_numeric() && pty.is_numeric()) {
+        return;
+    }
+    let Some(kind) = classify_cast(&arg.ty, pty) else {
+        return;
     };
     // Replace `*arg` with a Cast wrapping the original. Pass through
     // a transient `Error` placeholder via `std::mem::replace` so the

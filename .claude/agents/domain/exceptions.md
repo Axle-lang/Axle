@@ -34,7 +34,7 @@ Router: `axle-docs-errors` (9 pages).
 | `.claude/docs/errors/` | the model and the code families |
 | `.claude/docs/language/exceptions.md` | the surface: `try` / `catch` / `finally`, the `!` effect sets |
 | `crates/2-sema/axle_sema/src/hir_checks/exceptions/exception_check.rs` | the checks a `throws` contract earns |
-| `crates/2-sema/axle_sema/src/hir_checks/exceptions/exception_taxonomy.rs` | the exception hierarchy and what is catchable |
+| `crates/0-base/axle_hir/src/query/exception_coverage.rs` | the exception hierarchy, and what a `catch` covers |
 | `crates/2-sema/axle_sema/src/hir_checks/flow/` | the flow analysis behind "is this throw handled" |
 | `crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs` | the stamp every cleanup path reads |
 | `crates/2-sema/axle_hir_facts/src/cfg/unwind.rs` | the unwind facts shared between sema and codegen |

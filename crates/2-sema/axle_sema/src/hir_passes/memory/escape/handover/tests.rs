@@ -305,6 +305,30 @@ fn start() : i32 ! IllegalStateException {
     );
 }
 
+/// A thread's stdlib handle result is an `i64` registry index, released by the
+/// class's native `__release` — not an `AsyncDropKind` (which refuses a handle)
+/// and not a `free` of the index. Stamped `Handle`, the class's teardown
+/// resolved off `stdlib_handle_teardowns`, under the entry's sole-owner proof.
+#[test]
+fn test_handover_thread_handle_result_is_walked_by_the_worker() {
+    let src = "use std::concurrent::AtomicI32;
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+fn openHandle() : AtomicI32 { return new AtomicI32(0); }
+fn start() : i32 ! IllegalStateException {
+    let mut t : Thread = Thread::run(openHandle);
+    t.join();
+    return 0;
+}
+";
+    let hir = tests::analyze_code(src).expect("the fixture compiles");
+    let walks = result_walks(&hir, "start");
+    assert!(
+        matches!(walks.first(), Some(Some(HandedRelease::Handle(_)))),
+        "the handle result must be released by the worker: {walks:?}"
+    );
+}
+
 /// The error side: an entry that may hand back storage its caller holds is not
 /// proven to transfer, so its result is left alone.
 #[test]

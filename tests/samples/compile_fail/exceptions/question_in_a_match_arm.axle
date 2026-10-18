@@ -1,0 +1,17 @@
+// EXPECT_ERROR: PARSE
+// A postfix `?` in le bras de match. `?` is the absence family's glyph — `?.` reads
+// a member of a receiver that is present, `??` supplies a value where one is
+// absent — and a failure leaves the frame instead of producing a value, so the
+// site has nothing to mark. The refusal is named rather than left to the
+// ternary that shares the token, whose "expected `:`" would name the wrong
+// cause.
+
+exception E { constructor(m : string) { super(m); } }
+
+fn g() : i32 ! E { throw E("x"); }
+fn f(a : i32, b : i32) : i32 { return a + b; }
+fn main() : i32 {
+    let x : i32 = 1;
+    match x { 1 => g()?, _ => 0 }
+    return 0;
+}

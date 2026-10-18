@@ -1,9 +1,11 @@
 # LSP — capability matrix
 
+**What it is.** The list of LSP requests the server answers, with the status of each. **Why it matters.** An editor feature either works, works partly, or is absent, and the matrix says which. **How to use it.** Find the method, read its status and notes, then follow the link to the page that owns the handler.
+
 State of every protocol method `axle_lsp` advertises (or could). The
 advertised set is declared in one place — `capabilities.rs`
-(`server_capabilities()`); `dispatch.rs` routes each request to its
-serving module.
+(`server_capabilities()`); `server.rs` routes each request to its serving
+module, and `dispatch.rs` carries the re-analysis machinery.
 "Implemented" means the feature ships and the handler covers the
 common cases listed; "Partial" means the handler ships but caveats
 apply; "Planned" means the method will land but has no implementation; "Not planned"
@@ -117,3 +119,14 @@ means it has no use case.
 - [`semantic-tokens.md`](semantic-tokens.md) — token type catalogue
 - [`completion.md`](completion.md) — context detection details
 - `crates/6-tools/axle_lsp/README.md` — module map
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Incremental text sync | Not wired. Every change sends the full text and the rope is rebuilt from it. | `document.rs` and the sync handler in `server.rs`. |
+| `textDocument/semanticTokens/full/delta` | Planned. Every request returns the full token vector. | `semantic_tokens/` next to the full walk. |
+| Lambda return-type inlay hints | Planned. | `inlay_hints/`. |
+| `workspace/symbol` over files outside any open project | Not indexed; needs a persistent index. | `workspace_symbols.rs` and the project model in `axle_project`. |
+| `$/cancelRequest` stopping in-flight work | Not checked by handlers: none runs long pure-Rust work today. | The request handlers in `requests.rs` and `requests_nav.rs`, if a long handler is added. |
+

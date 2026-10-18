@@ -85,6 +85,12 @@ pub(crate) struct BenchRequest {
     #[arg(long)]
     pub(crate) pin: bool,
 
+    /// Target CPU of every Axle build, as `axle build --target-cpu` (`native`
+    /// for this machine). C++ and Rust are always built for the host, so pass
+    /// it to compare like with like.
+    #[arg(long, value_name = "CPU")]
+    pub(crate) target_cpu: Option<String>,
+
     /// Output format. `json` writes the structured report to `--output`
     /// (or stdout if `--output` is omitted).
     #[arg(long, value_enum, default_value_t = CliBenchFormat::Text)]
@@ -162,6 +168,7 @@ pub(crate) fn bench_command(req: BenchRequest) -> Result<(), String> {
             CompileTiming::EveryRound
         },
         pinning: if req.pin { Pinning::On } else { Pinning::Off },
+        target_cpu: req.target_cpu.as_deref(),
     };
 
     let report = match req.format {

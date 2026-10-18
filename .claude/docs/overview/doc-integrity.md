@@ -30,10 +30,27 @@ fixing something it lists **deletes** the entry.
 ## The gate — `axle_doccheck`
 
 [`crates/7-dev/axle_doccheck/`](../../../crates/7-dev/axle_doccheck/README.md)
-checks five roots on every `cargo test --workspace`: the two documentation
-trees `.claude/docs` and `docs`, plus `.claude/rules`, the markdown under
-`crates/`, and the four top-level pages `README.md`, `CLAUDE.md`,
-`ARCHITECTURE.md` and `CONTRIBUTING.md`. Rust comments join the same corpus.
+checks, on every `cargo test --workspace`, the markdown of these sources:
+
+- the two documentation trees `.claude/docs` and `docs`;
+- the rules file `.claude/rules`;
+- the per-crate markdown under `crates/`;
+- the four top-level pages `README.md`, `CLAUDE.md`, `ARCHITECTURE.md` and `CONTRIBUTING.md`.
+
+Rust comments join the same corpus.
+
+```text
+roots: .claude/docs, docs, .claude/rules, crates, four top-level pages
+  |  corpus::load_root          rust_comments (every .rs comment)
+  v
+Scan::load --- drop pages git does not track (untracked.rs)
+  |
+  +--> Universe, ModuleTree, Exceptions (tools/doccheck.toml)
+  v
+checks: link, anchor, section, line-ref, path, symbol, module path, inventory
+  v
+Report: findings not allowed; a stale exception fails the run
+```
 
 The last three are there for a reason the documentation trees do not need:
 **nothing has to agree with them.** A page inside `.claude/docs` is
@@ -91,12 +108,14 @@ and failed there, and the run a contributor saw green was a statement about
 their machine. Asking git makes the two runs the same run. A new file resolves
 once it is in the index: `git add` it before the run, as the commit will.
 A run where `git` cannot be started is not clean: it would have fallen back to
-this disk without saying so. A reference to generated output is not
+this disk without saying so, and the report says `GIT NOT RUN` and fails
+`Report::is_clean`. A reference to generated output is not
 allowlisted either — the page names what is in the repository (the generator,
 the ignore rule) and describes the output rather than citing it as a path.
 
+
 **Every check decides against a closed set, and nothing else is checked.** A
-backticked Rust function name belongs to an open set, and 87% of the tree's
+backticked Rust function name belongs to an open set, and most of the tree's
 backticked spans are ordinary English prose; a scanner that verified them
 would drown the real findings, and a gate that cries wolf gets a `|| true`
 appended within the month. The silence of this one means something because it
@@ -126,19 +145,19 @@ names cannot all be read — one that expands an item macro, or re-exports a
 glob — is opaque, and every name is taken to exist in it. A placeholder is
 written `<class>::<method>`, which no head matches.
 
-Two measured false positives shaped the implementation, and both are pinned by
+Two false-positive shapes shaped the implementation, and both are pinned by
 fixtures:
 
 - **Code is not prose.** Over raw page text, Axle's own array syntax reads as
-  markdown: `i32[100](42)` and `i8[N](v)` become links to `42` and `v`. Ten
-  such phantoms were the *entire* broken-link population of a tree that has
-  none. Fenced blocks and inline code spans are therefore blanked to spaces —
+  markdown: `i32[100](42)` and `i8[N](v)` become links to `42` and `v`. Such
+  phantoms were the whole broken-link population of a tree with no real broken
+  link. Fenced blocks and inline code spans are therefore blanked to spaces —
   blanked, not deleted, so byte offsets stay aligned and line numbers stay
   exact in both views.
 - **A fragment is not a claim.** `__axle_shared_free` opens with two
   underscores and then spells a crate name exactly; `v.shuffle(i)` opens with
   four characters that spell a shell script exactly. Matching mid-word produced
-  527 findings over a tree with no mistake in it. A token counts only when
+  a flood of findings over a tree with no mistake in it. A token counts only when
   nothing word-like touches either edge — and this very paragraph is why the
   rule is worded that way rather than carved out per family: written as its own
   code span, a fragment *is* a claim, and the gate is right to say so.
@@ -168,7 +187,7 @@ a wrong claim on the most-cited page propagates furthest, so that is where
 review time buys the most.
 
 **Coverage.** Which enumerable compiler entities — error codes, sema analyses
-and transforms, HIR variants, crates, watchdogs, stdlib modules — are named
+and transforms, HIR variants, crates, `tools/` scripts, stdlib modules — are named
 nowhere in this tree. The bar is deliberately weak: *named somewhere*, not
 *documented well*, because the strong reading is not mechanically decidable
 and a number nobody trusts is worse than no number. A zero is unambiguous, and
@@ -180,3 +199,12 @@ is the only state worth acting on.
   same apparatus applied to the code.
 - [`../../rules/CONVENTIONS.md`](../../rules/CONVENTIONS.md) — CONV-035 and
   CONV-036 in full.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Mesh and coverage readings | Measured by `--full`, never gated; a zero is not enforced | A gate in `tools/watchdogs/` on `coverage` reaching zero missing |
+| Backticked open-set names (plain function names) | Deliberately unchecked | None: only closed namespaces are decided |
+| Opaque modules (item macros, glob re-exports) | Every name taken to exist | Expanding the reader in `modules.rs` |
+| Generated output (the site's build directory, `target/`) | Absent from a CI checkout, so never cited | A generator that commits its output, if one is ever wanted |

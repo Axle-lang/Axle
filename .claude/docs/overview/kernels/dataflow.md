@@ -2,13 +2,15 @@
 
 `axle_sema_kernel::dataflow` — the reusable iterative solvers every analysis repeats.
 
+**What it is.** A solver repeats a step over a graph until nothing changes. **Why it matters.** Termination is decided here once, so each analysis only states its lattice and its transfer function. **How to choose.** Pick the engine from the table by the shape of your question: a set, a reachability walk, a forward state, or a candidate refinement.
+
 | Engine | Direction | Terminates by | Argument | Outcome |
 |---|---|---|---|---|
 | `grow_fixpoint` | forward | bounded working set | membership predicate | `HashSet<u32>` (all members) |
 | `propagate` | backward | sparse traversal | successor relation | reachability set |
 | `solve_forward` (`worklist`) | forward | proved budget `nodes·(h+1)+1` | `BuiltCfg` + `ForwardPlan` | `Solved` — fixpoint / truncated / non-monotone |
 | `iterate_to_fixpoint` | forward | iteration cap or fixpoint | step function | (state, round count, converged?) |
-| `forward_dataflow` | forward | height + 1 rounds | CFG (built via `graph::build`, edges added by `add_edge`) + meet + transfer | final state |
+| `forward_dataflow` | forward | height + 1 rounds | predecessor lists of a `graph::cfg::CfgGraph` (`push`, back edges by `add_edge`) + meet + transfer | final state |
 | `forward_dataflow_converged` | forward | height + 1 rounds | CFG + meet + transfer | (state, converged?) |
 | `forward_dataflow_widened` | forward | iteration cap | CFG + meet + transfer + widening | final state |
 | `refine_greatest_fixpoint` | backward | bounded candidate set | check predicate | refined candidates |
@@ -21,7 +23,7 @@ Least fixpoint of a monotone whole-set membership predicate. The working set is
 append-only and bounded by the candidates, so it runs at most `candidates.len()`
 productive rounds regardless of the predicate. Termination is *structural*.
 
-Consumers: `returns_owned_string`, and `relational::nonneg`'s local
+Consumers: `returns_owned_string`, and `relational::dataflow::nonneg`'s local
 non-negativity — a local joins once every one of its definitions is proven `≥ 0`
 under the set built so far plus itself, the self-hypothesis that admits a
 counter's own increment.
@@ -29,12 +31,10 @@ counter's own increment.
 ## `propagate` — worklist reachability
 
 Worklist reachability over a sparse edge relation; each node enqueued once,
-`O(nodes + edges)`. Consumers: `may_throw` taint along inverse call edges,
-`axle_hir_facts::ownership::param::store_away`'s interprocedural saturation, whose nodes are
-`(function, parameter)` pairs and whose edges are argument forwardings,
-`field_inline::gate`'s `reaches`, asking whether an inlined child leads back to
-its host over the `(class, field) -> child` edges, `relational::extract`'s
-self-alias closure over `let s = r` bindings, and `relational::cfg`'s
+`O(nodes + edges)`. Consumers: `upsert_idiom::slot_preserving`'s disturbance
+taint along inverse call edges, `field_inline::gate`'s `reaches`, asking whether an inlined child leads back to
+its host over the `(class, field) -> child` edges, `relational::graph::extract`'s
+self-alias closure over `let s = r` bindings, and `relational::graph::cfg`'s
 `index_keys`, carrying a counter's bound across binding↔binding equalities
 (each equality being two edges, since it is symmetric).
 
@@ -42,6 +42,14 @@ All of them are the same shape — a fact established at a few nodes, inherited 
 everything that feeds them — which is why none owns the walk. None reads a
 budget either: the walk enqueues each node once and cannot be truncated, so
 there is no unconverged answer for a consumer to distrust.
+
+A walk whose nodes carry a **label**, not just membership, uses the labelled
+sibling `propagate_joined`, which joins every label that reaches a node. It is
+the engine behind `may_throw`, which labels each taint with the kind of edge it
+came along, and behind `axle_hir_facts::ownership::param::store_away`, whose
+nodes are `(function, parameter)` pairs, whose edges are argument forwardings,
+and whose labels are the retention a parameter inherits. `propagate` returns
+only the set, so a label-carrying consumer cannot ride it.
 
 The result is a **set**, and that is the eligibility test a consumer must pass
 to ride it. A walk whose *order* is read cannot delegate here, however plainly
@@ -63,6 +71,26 @@ reads like a converged one. A consumer that treats an unconverged lattice as a
 proof is exactly how an elision gets emitted on a fact nothing established.
 `Solved::trusted` hands the state back for `Converged` and for nothing else, so
 the unsafe reading is not expressible rather than merely discouraged.
+
+The loop, as `solve_forward` runs it:
+
+```
+seed: every node queued, state = ⊥
+   │
+   ▼
+pop node n ── budget spent ──▶ Capped { state, rounds, budget }
+   │ budget left
+   ▼
+in  = arriving(n)        merge of predecessor out-states (+ entry if seeded)
+out = transfer(n, in)    widened at a loop header once widen_delay has passed
+   │
+   ├─ prev ⋢ next ─────────▶ NonMonotone { node, round }
+   ├─ next == prev ────────▶ nothing enqueued
+   └─ next ⊐ prev ─────────▶ store next, enqueue the successors of n
+   │
+   ▼ queue empty
+Converged { state, rounds }
+```
 
 ### `arriving_at` — the in-state, asked through the solve's own merge
 
@@ -121,7 +149,7 @@ short of an optimisation, never short of a correct result":
 | Consumer | State | Cap | An exhausted cap means |
 |---|---|---|---|
 | `nonneg_params::run` | `(marks, summaries)` — the two fact-table sizes | 8 tours | Seeding stopped one call hop short. Every seed applied is still proven (growth is monotone, a seed is applied only on proof); the divisions not reached keep their signed lowering and their guards. |
-| `relational::fault_lower`'s `inline_locals` | substitution rounds run | one per binding, plus one | The expression keeps its unsubstituted `Local`s, which the discharge reads exactly as it reads a binding never recorded — a term it cannot resolve, so the retarget declines. |
+| `relational::fault::fault_lower`'s `inline_locals` | substitution rounds run | one per binding, plus one | The expression keeps its unsubstituted `Local`s, which the discharge reads exactly as it reads a binding never recorded — a term it cannot resolve, so the retarget declines. |
 
 ## Forward dataflow family
 
@@ -189,3 +217,10 @@ result. The kernel states this contract explicitly in every interface.
 - [`../../sema/analyses/value-range.md`](../../sema/analyses/value-range.md) — range analysis example
 - [`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-lattice.md) — ownership flow example
 - `crates/2-sema/axle_sema_kernel/src/dataflow/mod.rs` — implementation
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| `forward_dataflow`, `forward_dataflow_converged`, `forward_dataflow_widened` | Only `hir_analyses::bounds::relational::dataflow::flow` calls the family in sema. New forward analyses are directed to `solve_forward`. | `solve_forward` in `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/forward.rs`, once that one caller is ported. |
+| A linear SCC decomposition for `nodes_on_cycle` on very large, dense graphs | Not built. The current search is one DFS per node. | A second strategy beside `nodes_on_cycle` in `crates/2-sema/axle_sema_kernel/src/dataflow/mod.rs`, chosen by the caller. |

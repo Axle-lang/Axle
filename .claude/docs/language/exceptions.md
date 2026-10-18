@@ -2,6 +2,8 @@
 
 Failure lives in the return type. How an error set is declared, how a throw propagates, and what `catch` / `finally` do.
 
+**What it is.** The exception model: a `!` set in the signature lists every failure a function may raise, and `try` / `catch` / `finally` handle them. **Why it matters.** Every failure is visible in a signature, so a caller cannot silently ignore one. **How to use it.** Declare a failure with `! E`, let a fallible call propagate for free, and catch only where you can recover.
+
 ## Exceptions
 
 Exception types are declared with the `exception` keyword, using the **same
@@ -36,11 +38,12 @@ exception Timeout {
 ```
 
 `exception X` is its own declaration, deriving `Exception` (or the explicit
-`:` supertype) — it shares a class's body grammar and nothing else: no type
-parameters, no `when` groups, no `extern` layout. A plain `class` may **not**
-subclass `Exception` or any of its subclasses — sema rejects it (E0001) and
-points at the `exception` form. A
-derived constructor forwards to its base with a `super(...)` statement.
+`:` supertype). It shares a class's body grammar and nothing else: no type
+parameters, no `when` groups, no `extern` layout.
+
+A plain `class` may **not** subclass `Exception` or any of its subclasses.
+Sema rejects it (E0001) and points at the `exception` form. A derived
+constructor forwards to its base with a `super(...)` statement.
 
 **Throwing.** In throw position, a call on an exception type constructs and
 throws it — there is no `new` (`throw new X()` is rejected, E0001):
@@ -56,8 +59,8 @@ fn lookup(path : string) : i32 ! NotFound {
 
 `throw e` also rethrows an existing exception value. A body that throws (or
 calls something that throws) an exception must list it in the enclosing `!`
-error set or catch it — **every** family, including `RuntimeException` /
-`Error`, otherwise E0005. A constructor declares its error set the same way:
+error set or catch it — **every** family, including `RuntimeException`,
+otherwise E0005. A constructor declares its error set the same way:
 `constructor(...) ! E { … }`, and constructing it (`throw X(...)`) propagates
 `E` to its caller like any call. For unrecoverable bugs you don't want to
 declare, hard-abort with `std::ffi::runtime::panicMsg` (outside the `!`
@@ -107,7 +110,7 @@ of a multi-catch union must derive from `Exception` (E0001).
   it must be listed in the enclosing `!` error set or caught by an
   enclosing handler (E0005 otherwise).
 
-**Error sets (`!`), propagation (`?`), inline `catch`.** The failure component
+**Error sets (`!`), propagation, inline `catch`.** The failure component
 of a function is part of its return type, written `: R ! E1, E2` — `! E` reads
 "returns `R`, or fails with `E`". It is the sole spelling — `throws` is not
 a keyword (it lexes as a plain identifier) — and feeds the exception machinery:
@@ -117,17 +120,22 @@ fn read(path : string) : string ! IOException { … }          // fails with IOE
 fn parse(src : string) : Config ! IOException, ParseException { … }
 ```
 
-A fallible call propagates with a postfix `?` — `expr?` returns early with the
-same failure if `expr` fails. `?` binds as propagation only when it cannot be
-the ternary `? … :` (it is followed by `;`, `)`, `]`, `}`, `,`, `.`, `?.`, or
-end of input); chain it into an operator with parentheses (`(read()?) + 1`):
+**A fallible call needs no marker.** The `!` set is the contract, so a call whose
+failure the enclosing set already lists simply rides the post-call unwind path:
 
 ```axle
 fn load(p : string) : Config ! IOException, ParseException {
-    let raw : string = read(p)?;     // propagate IOException
-    return parse(raw)?;              // propagate either error
+    let raw : string = read(p);      // may fail with IOException
+    return parse(raw);               // may fail with either
 }
 ```
+
+A postfix `?` in that position is **refused** (a parse error, with a named
+message): `?` is the absence family's glyph — `?.` reads a member of a receiver
+that is present, `??` supplies a value where one is absent — and a failure is
+not a value that family can produce. It leaves the frame. Marking the site would
+also be a second declaration of what the signature already says, which is why
+the surface has none.
 
 An inline `expr catch e { … }` handles a single fallible expression in value
 position: it yields `expr`'s value on success, or binds the exception and runs
@@ -141,17 +149,21 @@ let cfg : Config = load("app.toml") catch e {
 };
 ```
 
-`!`/`?`/`catch` are surface spellings over the existing polling-based exception
-machinery (the binary is unchanged); `Option` is `T | null`, `Result` is `T ! E`.
-**Non-silence is total**: every thrown or propagated exception — *any* family,
-`RuntimeException` and `Error` included — must be declared in the enclosing `!`
-set or caught, else E0005. There is no unchecked exemption in user code; a
-constructor witnesses its throws with `constructor(...) ! E { … }` and a
-failing `new X(...)` unwinds the half-built object and the frame's owned locals
-exactly once before propagating `E`. The standard library is held to the same rule as
-user code — there is no model toggle — so a stdlib function that can raise
-says so. For an unrecoverable bug you don't want to surface,
-hard-abort with `std::ffi::runtime::panicMsg` instead of `throw`.
+`!` and `catch` are surface spellings over the polling-based exception
+machinery. `Option` is `T | null`, `Result` is `T ! E`.
+
+**Non-silence is total.** Every thrown or propagated exception, *any* family
+and `RuntimeException` included, must be declared in the enclosing `!` set or
+caught, else E0005. There is no unchecked exemption in user code.
+
+A constructor witnesses its throws with `constructor(...) ! E { … }`. A failing
+`new X(...)` unwinds the half-built object and the frame's owned locals exactly
+once before propagating `E`.
+
+The standard library is held to the same rule as user code, with no model
+toggle, so a stdlib function that can raise says so. For an unrecoverable bug
+you don't want to surface, hard-abort with `std::ffi::runtime::panicMsg`
+instead of `throw`.
 
 Hierarchy: `Exception` is the root and derives nothing. `Exception` →
 `RuntimeException` / `IOException` / `ParseException` / `InterruptedException` /
@@ -161,6 +173,18 @@ Hierarchy: `Exception` is the root and derives nothing. `Exception` →
 the full cascade, and [`../memory/ownership/keywords.md`](../memory/ownership/keywords.md)
 for ownership rules around throw paths.
 
+## Diagnostics at a glance
+
+| Form | Meaning | Diagnostic |
+|---|---|---|
+| `class C : Exception { }` | a throwable is declared with `exception` | E0001 |
+| `throw new X()` | `new` is redundant in throw position | E0001 (`throw_new_redundant`) |
+| `catch e : Object` | the catch type does not derive `Exception` | E0001 (`catch_non_throwable`) |
+| `A \| B` with a member outside `Exception` | a multi-catch member is not throwable | E0001 |
+| `read()?` | `?` does not propagate a failure | parse error (`ERR_POSTFIX_QUESTION_UNSUPPORTED`) |
+| `read()!` | postfix `!` is reserved, not built | parse error (`ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED`) |
+| a throw or call that escapes its `!` set and is not caught | unwitnessed failure | E0005 |
+
 ## See also
 
 - [`../language.md`](../language.md) — the language spec index
@@ -168,3 +192,12 @@ for ownership rules around throw paths.
 - [`types.md`](types.md) — Types
 - [`classes-and-structs.md`](classes-and-structs.md) — Classes and structs
 - [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Capturing a fallible expression's outcome with a postfix `!` | Not built: the parser reserves the form and refuses it by name. | The postfix branch in `crates/1-frontend/axle_parser/src/expressions/`, with a `Result`-like carrier in the language. |
+| Exception chaining | Not provided: an exception carries its `message`, and the failure it wraps is not reachable from it. | An extra field on the `Exception` root in `crates/4-runtime/axle_runtime/axle/lang.axle`. |
+| `panicMsg` in a value position | Not provided: it is typed `void`, and Axle has no diverging type. | A `Never` type in sema, which would let `panicMsg` stand in a `catch _ { … }` value slot. |
+| Catching a division by zero or an out-of-bounds index | Not provided: those abort the process with a diagnostic and are outside the `!` contract. | No plug point: this is by design, and only a change to the failure model would alter it. |

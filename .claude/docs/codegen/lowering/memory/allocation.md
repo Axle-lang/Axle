@@ -1,52 +1,106 @@
 # Allocation dispatch — strategy table and construct-in-place
 
-`hir_codegen/alloc/` — how allocation strategy determines IR emission.
+**What.** How each allocation site becomes an allocation call or an inline
+sequence, and how a constructor runs on the result.
+
+**Why.** The tier (stack, heap, huge, arena, shared) decides lifetime and cost.
+Codegen must emit exactly the sequence that tier names, or the teardown would
+free memory the wrong way.
+
+**How.** Sema decides the tier and stamps it. Codegen reads the stamp and
+transcribes it. Two dispatch keys carry the decision, one per kind of site:
+
+| Site kind | Dispatch key | Read in |
+|---|---|---|
+| Array buffers (`T[N](v)`, `malloc<T>(n)`, `ArrayRepeat`, `ArrayConcat`, …) | `HirAllocStrategy` on the node | `alloc/tier_resolver.rs` and `aggregates/array/` |
+| Object construction (`new T(args)`) | the HIR variant `HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc` | `alloc/heap.rs` (`AllocKind`) |
+
+An object's `strategy` field is not its tier. Sema sets `LibcMalloc` on every
+`HeapAlloc` and `StackAlloc` object, as a neutral default, so the variant is the
+only fact that says where an object lives.
 
 ## Allocation routing table
 
-Codegen reads the sema-stamped `HirAllocStrategy` variant and emits the
-matching IR sequence — no size/threshold inspection at lowering time:
+```
+array site ──► HirAllocStrategy ──┬─ StackAlloca ─────► alloca (entry block)
+                                  ├─ LibcMalloc ──────► malloc
+                                  ├─ LibcCalloc ──────► calloc
+                                  ├─ HugeAlloc/HugeCalloc ─► __axle_runtime_huge_*
+                                  ├─ ArenaBump ───────► inline bump, axle_arena_alloc_slow
+                                  ├─ SharedAlloc ─────► axle_shared_alloc
+                                  └─ StdlibFfiHandle ─► the class's native constructor
+
+object site ───► HIR variant ─────┬─ HeapAlloc ───────► malloc (`emit_struct_malloc`)
+                                  ├─ StackAlloc ──────► entry-block slot
+                                  ├─ ArenaAlloc ──────► inline bump
+                                  ├─ SharedAlloc ─────► axle_shared_alloc
+                                  └─ stdlib FFI class ► __axle_stdlib_<Class>_new
+
+non-FFI object paths ──► zero-init (requires_zero_init) ──► construct_into ──► call_ctor
+```
+
+The symbol names come from `axle_common::abi::symbol` (`MALLOC`, `CALLOC`,
+`FREE`, `HUGE_ALLOC`, `HUGE_CALLOC`, `HUGE_FREE`, `SHARED_ALLOC`, `SHARED_FREE`),
+not from literals in codegen.
+
+### Strategy table
 
 | Strategy | Codegen emission | Header | Cleanup |
 |---|---|---|---|
 | `StackAlloca` | `alloca [N x T]` (+ optional memset) | none | frame reclaim |
-| `LibcCalloc` | `calloc(count, sizeof T)` | none | `libc::free` |
+| `LibcCalloc` | `calloc(count, sizeof T)` | none | `free` |
 | `HugeCalloc` | `__axle_runtime_huge_calloc(count, sizeof T)` | none | `__axle_runtime_huge_free` |
-| `LibcMalloc` | `malloc(count * sizeof T)` (+ optional fill) | none | `libc::free` |
+| `LibcMalloc` | `malloc(count * sizeof T)` (+ optional fill) | none | `free` |
 | `HugeAlloc` | `__axle_runtime_huge_alloc(size)` | none | `__axle_runtime_huge_free` |
-| `ArenaBump` | inline bump → `axle_arena_alloc_slow` on chunk-exhaustion | none | frame reclaim |
+| `ArenaBump` | inline bump, `axle_arena_alloc_slow` on chunk exhaustion | none | frame reclaim |
 | `SharedAlloc` | `axle_shared_alloc` (16-byte refcount header) | yes | `axle_shared_free` |
 | `StdlibFfiHandle` | `__axle_stdlib_<Class>_new(args)` | depends on class | depends on class |
 
-`hir_analyses::alloc_routing` is the sole writer.
+Sema writes the strategy. The routing pass is `hir_analyses::alloc_routing`.
 
 ## Common tail: zero-init + `invoke_ctor`
 
-All allocation paths converge on:
-1. Zero-init decision (read off `HirProgram::requires_zero_init`)
-2. Invoke the constructor (if any)
+Object paths converge in `alloc/heap.rs`:
 
-The class-alloc zero-init decision is made by `hir_analyses::zero_init` and
-read off `HirProgram::requires_zero_init` keyed by the allocated `TypeId` (the
-map folds in the `HirFunction::ctor_inits_all` proof that the ctor writes every
-field); codegen reads the map rather than re-combining its `constructors` index
-with `ctor_inits_all` (CONV-001).
+1. **Zero-init.** Read `HirProgram::requires_zero_init`, a map keyed by the
+   allocated `TypeId`. Sema (`hir_analyses::memory::zero_init`) folds in the
+   `HirFunction::ctor_inits_all` proof that the constructor writes every field.
+   Codegen reads the map and does not recombine the constructor index with
+   `ctor_inits_all`.
+2. **Constructor.** `call_ctor` invokes the user constructor, if there is one.
 
-The array-repeat path skips zero-init when sema stamped `uninit_ok`. When the
-ctor may throw, `invoke_ctor` threads the **alloc expression's node id** into
-`exceptions::emit_post_call_unwind_check`, so the owned locals live at `new C(…)`
-are released on the post-ctor unwind edge (see [`../exceptions.md`](../exceptions.md)
-§"Unwind-edge cleanups").
+The array-repeat path skips zero-init when sema stamped `uninit_ok`.
+
+When the constructor may throw, `call_ctor` runs
+`exceptions::emit_polled_unwind_check`
+(`hir_codegen/exceptions/post_call_check.rs`) with the allocation expression's
+own unwind edge. The owned locals live at `new C(…)` are then released if the
+constructor throws. A constructor cannot carry the failure in its return value,
+so the check reads the runtime slot instead. See
+[`../exceptions.md`](../exceptions.md), section "Unwind-edge cleanups".
 
 ## Construct-in-place (stack-promoted objects)
 
-Some classes are stack-promoted and never heap-allocated:
-- stdlib collections (`HashMap`, `HashSet`, `ArrayList`, `StringBuilder`)
-- user-defined classes with stack-compatible destructors
+Escape analysis can turn a `HeapAlloc` into a `StackAlloc` when the object does
+not escape (`hir_passes::memory::escape::promote_stack_allocations`,
+`escape/promoter.rs`). The promoter has one exclusion: a stdlib handle class
+(`is_stdlib_handle`, whose instance is a native registry index) is never
+promoted and stays on the `StdlibFfiHandle` path. Every other class, user-defined
+or pure-Axle stdlib (`HashMap`, `ArrayList`, …), is promoted when it does not
+escape.
 
-The allocation strategy for such a class is `StackAlloca` but the constructor
-is still invoked (write-all-fields semantics). The `invoke_ctor` machinery
-ensures the frame-exit destructor runs before the alloca is reclaimed.
+A promoted object goes through the same `construct_into` as a heap object:
+
+1. the stack slot is allocated (`stack_alloc` → `entry_slot`);
+2. zero-init runs when `requires_zero_init` says so;
+3. the RTTI tag is stamped;
+4. the constructor is called.
+
+No `free` is emitted. The frame reclaims the slot.
+
+Sema schedules a `HirStmtKind::StackDtor` at the frame's exit for a class with a
+stack-compatible destructor. `stmt/cleanup.rs::lower_stack_dtor` lowers it to a
+direct `__dtor` call on the slot.
 
 ## See also
 
@@ -56,3 +110,9 @@ ensures the frame-exit destructor runs before the alloca is reclaimed.
 - [`../../../memory/runtime/allocator-routing.md`](../../../memory/runtime/allocator-routing.md) — runtime dispatcher
 - [`../../../memory/tiers/heap.md`](../../../memory/tiers/heap.md) — tier semantics
 - [`../../../sema/analyses/lowering-stamps/allocation.md`](../../../sema/analyses/lowering-stamps/allocation.md) — the stamp that decides `HirAllocStrategy` and the tier, which this page's dispatch table transcribes
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| Array stack fast path compares the byte count with `STACK_ALLOC_BYTES_MAX` in codegen | `try_stack_alloc_buffer` (`aggregates/array/alloc.rs`) checks the threshold itself, so codegen still derives the stack decision for literal buffers. The stamp (`StackAlloca`) is the fact that should decide alone. | sema's `alloc_routing` stamp; codegen then reads the strategy only |

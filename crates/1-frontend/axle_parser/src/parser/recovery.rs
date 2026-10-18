@@ -207,7 +207,6 @@ impl Parser {
                 | Token::Async
                 | Token::Const
                 | Token::Readonly
-                | Token::Volatile
                 | Token::At
                 | Token::Identifier(_)
         )
@@ -222,8 +221,18 @@ impl Parser {
 
     /// Atomically attempt a speculative parse.
     ///
-    /// On failure, rolls back position and discards any errors
-    /// accumulated during the attempt. On success, keeps all changes.
+    /// On failure, rolls back position and discards the errors accumulated
+    /// during the attempt — **unless the failure itself is signposted**
+    /// ([`ParseError::is_signposted`]), in which case the signposted ones are
+    /// kept. A branch that did not fit is one to try another way and its errors
+    /// describe a reading nobody wrote; a signposted failure names the author's
+    /// own fault, and discarding what the attempt reported on the way to it
+    /// hands them the next branch's "expected `)`" about a token they never
+    /// typed.
+    ///
+    /// The caller draws the same line for the returned error: a signposted one
+    /// has no other branch to try, so it is reported rather than replaced —
+    /// see `parse_paren_or_tuple_or_lambda`.
     ///
     /// Usage: `self.with_speculation(|p| p.try_parse_foo())?`
     pub(crate) fn with_speculation<F, T>(&mut self, f: F) -> Result<T, ParseError>
@@ -237,11 +246,22 @@ impl Parser {
         match f(self) {
             Ok(result) => Ok(result),
             Err(e) => {
-                // Rollback: restore position, discard speculation errors, and undo
-                // any token splits `expect_generic_close` applied (newest first), so a
-                // rewritten `>>`/`>=` slot returns glued before the caller re-parses.
+                // Rollback: restore position, drop the attempt's errors (the
+                // signposted ones excepted, see the doc) and undo any token
+                // splits `expect_generic_close` applied (newest first), so a
+                // rewritten `>>`/`>=` slot returns glued before the caller
+                // re-parses.
+                if e.is_signposted() {
+                    let kept: Vec<ParseError> = self
+                        .errors
+                        .drain(saved_error_count..)
+                        .filter(ParseError::is_signposted)
+                        .collect();
+                    self.errors.extend(kept);
+                } else {
+                    self.errors.truncate(saved_error_count);
+                }
                 self.pos = saved_pos;
-                self.errors.truncate(saved_error_count);
                 while self.token_splits.len() > saved_splits {
                     if let Some((idx, orig)) = self.token_splits.pop() {
                         if idx < self.tokens.len() {

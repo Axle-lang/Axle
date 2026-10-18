@@ -99,14 +99,17 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         // and the node that carries it is hashed where it lands.
         node_ids: _,
         may_throw,
+        // Derived, and held in a map whose iteration order is not stable —
+        // hashing it would make two encodings of one program differ.
+        errors: _,
         cold_functions,
         cold_if_arms,
         purity,
         termination,
         tail_call_sites,
         nonneg_values,
+        loop_guard_ranges,
         fn_return_bounds,
-        assume_suppressed,
         discharged_faults,
         class_invariants,
         call_interface_facts,
@@ -175,8 +178,8 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     // The proof tables: what a guard was allowed to drop, and on what bound.
     unordered(tail_call_sites, h);
     unordered(nonneg_values, h);
+    unordered(loop_guard_ranges, h);
     unordered(fn_return_bounds, h);
-    unordered(assume_suppressed, h);
     unordered(class_invariants, h);
     unordered(call_interface_facts, h);
 
@@ -276,6 +279,9 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         heat,
         inline_request,
         wait,
+        // Derived from the body and the classes, and ranked by a numbering that
+        // belongs to one compilation.
+        escapes: _,
     } = function;
 
     debug_hash(id, h);
@@ -605,6 +611,25 @@ mod tests {
         moves("the non-negative table", |p| {
             p.nonneg_values
                 .insert(HirNodeId::new(0), Interval::range(0, 7));
+        });
+    }
+
+    /// The guard intervals `short_trip` reads: a pass that records one has
+    /// changed the program as far as the journal is concerned.
+    #[test]
+    fn test_fingerprint_moves_when_a_loop_guard_is_bounded() {
+        moves("the loop-guard table", |p| {
+            let operands = crate::GuardOperands {
+                lhs: Interval::constant(2),
+                rhs: Interval::range(0, 9),
+            };
+            p.loop_guard_ranges.insert(
+                HirNodeId::new(0),
+                crate::HirLoopGuardRanges {
+                    first_test: operands,
+                    every_test: operands,
+                },
+            );
         });
     }
 

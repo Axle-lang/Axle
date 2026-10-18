@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// A vector `fma` rounds once, whatever the build target and whatever the CPU.
+//
+// `(1 + e)(1 - e)` is `1 - e^2` with `e = 2^-27`: the exact product sits on a
+// tie between two doubles and rounds to `1.0`, so a multiply followed by an add
+// answers `0` and a fused multiply-add answers `-e^2`. Four equal lanes summed
+// give `-4 e^2` exactly. The sample passes on the dispatched kernel (default
+// build) and on the inline intrinsic (a target with FMA) alike.
+fn main() : i32 {
+    let e : f64 = 7.450580596923828125e-9;
+    let a : f64x4 = f64x4.splat(1.0 + e);
+    let b : f64x4 = f64x4.splat(1.0 - e);
+    let c : f64x4 = f64x4.splat(0.0 - 1.0);
+    let s : f64 = a.fma(b, c).sum();
+    let want : f64 = 4.0 * (0.0 - e * e);
+    if (s != want) {
+        return 1;
+    }
+    return 0;
+}

@@ -46,6 +46,7 @@
 //! too.
 
 use axle_codegen::OptLevel;
+use axle_common::abi::symbol;
 
 use super::support::{emit_ir_raw, workspace_root};
 
@@ -60,7 +61,7 @@ const NATIVE_REACHABLE: &str =
 /// Mentions of the out-of-bounds trap — one per surviving guard, plus the
 /// single shared `declare`, which cancels out between the two samples.
 fn oob_mentions(ir: &str) -> usize {
-    ir.matches("@axle_panic_oob").count()
+    ir.matches(&format!("@{}", symbol::PANIC_OOB)).count()
 }
 
 /// Header-length loads — the `[capacity | length]` word a `Header` guard reads
@@ -196,7 +197,7 @@ fn test_field_len_declines_a_class_a_native_free_function_can_reach() {
 
     assert!(
         header_loads(&declined) > 0,
-        "a class named in the signature of a function whose body is not in the          HIR must keep reading each buffer's own header — the shim is free to          have replaced it:
+        "a class named in the signature of a function whose body is not in the HIR must keep reading each buffer's own header — the shim is free to have replaced it:
 {declined}"
     );
 }

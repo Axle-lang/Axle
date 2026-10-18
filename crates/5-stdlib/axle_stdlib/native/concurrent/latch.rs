@@ -232,6 +232,9 @@ mod tests {
     /// and the share is dropped when the wait ends.
     #[test]
     fn test_a_parked_task_is_interrupted_by_the_owner_release() {
+        // This thread spawns, so it must not become carrier 0: a libtest worker ends
+        // with its test and would strand the task another test parked on it.
+        axle_runtime::test_support::stay_outside_the_pool();
         let handle = __axle_stdlib_concurrent_CountDownLatch_new(1);
         CLOSED_ON.store(handle, Ordering::SeqCst);
         let latch = Arc::downgrade(

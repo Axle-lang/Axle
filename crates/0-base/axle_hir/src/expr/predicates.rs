@@ -2,10 +2,18 @@
 //! read-only helpers shared across sema passes and codegen so the
 //! match arms that decide "is this a literal / pure leaf / trivial
 //! sub-tree" live in one place.
+//!
+//! These answer *what shape* an expression has. The separate question — may it be
+//! evaluated a second time, moved, or made to abort — is answered in
+//! [`super::evaluation`], whose predicates read these accessors
+//! (`is_repeatable_operand` over [`HirExpr::trivial_leaf_children`]) instead of
+//! keeping a second copy of the shape match. The two modules are split by the
+//! question asked, not by the syntax looked at.
 
 use super::LiteralRef;
 use crate::expr::writes::ExprWrite;
 use crate::expr::{HirExpr, HirExprKind, HirLValue};
+use crate::ops::CastKind;
 
 impl HirExpr {
     /// The `i64` payload when `self` is an `IntLiteral`, else `None`.
@@ -17,6 +25,34 @@ impl HirExpr {
     /// keeping the single `IntLiteral` match in [`super::project`].
     pub fn as_int_literal(&self) -> Option<i128> {
         self.as_literal().and_then(LiteralRef::as_int)
+    }
+
+    /// `self` with every enclosing cast removed, whatever its kind.
+    ///
+    /// For a question about *which binding or field a value is read from*,
+    /// where a conversion changes the width and not the source. A question
+    /// about the value itself must not use it: a narrowing cast changes it
+    /// (the value-preserving subset is `decompose::peel_widening_int_cast`).
+    pub fn peel_casts(&self) -> &HirExpr {
+        let mut expr = self;
+        while let HirExprKind::Cast(cast) = &expr.kind {
+            expr = &cast.expr;
+        }
+        expr
+    }
+
+    /// `self` with every enclosing `NullableWrap` cast removed — the implicit
+    /// `T` to `T?` lift sema inserts around a value stored in a nullable slot.
+    /// Any other cast stops the peel.
+    pub fn peel_nullable_wrap(&self) -> &HirExpr {
+        let mut expr = self;
+        while let HirExprKind::Cast(cast) = &expr.kind {
+            if cast.kind != CastKind::NullableWrap {
+                break;
+            }
+            expr = &cast.expr;
+        }
+        expr
     }
 
     /// The **destination** `self` stores into, or `None` when it names no

@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// A signed division whose divisor is proven non-negative cannot be
+// `x / -1`, so only the zero-divisor clause of its guard is live. The dividend
+// is `argc() - 5`, unknown to the compiler and negative at run time; the
+// divisor is a masked value that is `1` here.
+use std::sys::process::argc;
+
+fn main() : i32 {
+    let x : i32 = (argc() as i32) - 5;
+    let d : i32 = (argc() as i32) & 255;
+    if (x / d != -4) {
+        return 1;
+    }
+    return 0;
+}

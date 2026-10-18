@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 72
+// An element-wise loop and a reduction long enough for any lane width. The
+// lane count sema plans comes from the target being emitted for, so the same
+// source vectorises 4-wide on the portable default and 8-wide for AVX2; the
+// result is the same either way: sum(4i + 2) over 0..256 is 131072.
+fn main() : i32 {
+    let mut a : i32[] = malloc<i32>(256);
+    let mut b : i32[] = malloc<i32>(256);
+    let mut c : i32[] = malloc<i32>(256);
+
+    for (i of 0..256) {
+        a[i] = i + 1;
+    }
+    for (i of 0..256) {
+        b[i] = i * 2;
+    }
+    for (i of 0..256) {
+        c[i] = a[i] * 2 + b[i];
+    }
+
+    let mut s : i32 = 0;
+    for (i of 0..256) {
+        s = s + c[i];
+    }
+
+    return s - 131000;
+}

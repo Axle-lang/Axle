@@ -33,19 +33,19 @@
 //! from the node (CONV-001).
 
 use axle_common::abi::symbol;
-use axle_common::limits::ARRAY_HEADER_SIZE;
+use axle_common::limits::{ALLOCATION_ALIGN, ARRAY_HEADER_SIZE};
 use axle_common::IntBits;
 use axle_hir::{
     CopyBounds, HirAllocStrategy, HirExpr, HirReallocSource, HirType, MallocRuntimeCheck,
 };
 
+use axle_codegen_kernel::annotate::ProvenAlignment;
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Int, Pointer, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::aggregates::array::elem_align_bytes;
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
 use crate::hir_codegen::mem::array_size::{
     array_total_bytes, widen_count_to_i64, ArraySize, CountBound,
@@ -217,9 +217,10 @@ fn malloc_array_core_with<'ctx, 'hir>(
             bound,
         },
     )?;
-    // `total` is the exact byte request. The header is laid out by
-    // hand below; alignment tracks the real element type.
-    let align = elem_align_bytes(cg, elem);
+    // `total` is the exact byte request. The base holds the `i64` header, so the
+    // claim is the allocators' guarantee, not the element's own alignment: the
+    // proof is minted here, where the alignment is decided, and carried down.
+    let align = ProvenAlignment::claim(ALLOCATION_ALIGN)?;
     let base = match supersedes {
         Some(old_user) => emit_buffer_realloc(cg, total, align, old_user)?,
         None => emit_buffer_alloc(cg, strategy, &ops, total, align)?,
@@ -230,7 +231,7 @@ fn malloc_array_core_with<'ctx, 'hir>(
     // the walk a no-op. `base` cannot be null (`emit_checked_alloc` aborts first).
     if zero_data {
         let zero = cg.types().int(IntBits::B8).const_zero();
-        cg.memset_buffer(base, 8, zero, total)?;
+        cg.memset_buffer(base, align.bytes(), zero, total)?;
     }
     let elements = write_array_header(cg, base, count)?;
     // A shared array's handle is its header, not its elements: the refcount
@@ -251,21 +252,26 @@ fn malloc_array_core_with<'ctx, 'hir>(
     Ok(handle.into())
 }
 
-/// Grow the block behind `old_user` to `total` bytes through libc `realloc`,
-/// returning the new **header base**.
+/// Grow the block behind `old_user` to `total` bytes, returning the new
+/// **header base**.
 ///
-/// `realloc` owns the whole `[ header | data ]` block, so it takes the header
-/// base — `old_user` walked back to `ARRAY_CAP_OFFSET` — and the header is
-/// rewritten by the caller exactly as on the fresh path. The old contents come
-/// across for free, which is the entire point: the recogniser deleted the copy
-/// on the strength of it.
+/// The grow is one runtime call — `__axle_runtime_buffer_realloc`, which the
+/// caller could not make itself: the buffer must be grown in place when it is
+/// libc's and copied into a fresh block when it is one of the huge tier's
+/// mappings, and which of the two it is depends on the platform and on the size
+/// actually stored, not on the tier sema stamped. A bare `libc::realloc` aborts
+/// on a mapping's base — `realloc(): invalid pointer` — which is the miscompile
+/// this helper exists to make unrepresentable.
 ///
-/// Only the `LibcMalloc` tier reaches here; the recogniser refuses every other,
-/// because no other tier's deallocator pairs with `realloc`.
+/// It owns the whole `[ header | data ]` block, so it takes the header base —
+/// `old_user` walked back to `ARRAY_CAP_OFFSET` — and the header is rewritten
+/// by the caller exactly as on the fresh path. The old contents come across,
+/// which is the entire point: the recogniser deleted the copy on the strength
+/// of it.
 fn emit_buffer_realloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     total: Int<'ctx>,
-    align: u32,
+    align: ProvenAlignment,
     old_user: Pointer<'ctx>,
 ) -> Result<Pointer<'ctx>, CodegenError> {
     // The same walk-back `Free` / `FreeArray` use, so `realloc` gets the base
@@ -286,13 +292,8 @@ fn emit_buffer_realloc<'ctx, 'hir>(
         raw_base,
         labels::LL_REALLOC_OLD_BASE,
     )?;
-    let realloc = cg.declare_runtime(symbol::REALLOC)?;
-    cg.emit_checked_alloc(
-        realloc,
-        &CallArgs::new().and(old_base).and(total),
-        align,
-        None,
-    )
+    let grow = cg.declare_runtime(symbol::BUFFER_REALLOC)?;
+    cg.emit_checked_alloc(grow, &CallArgs::new().and(old_base).and(total), align, None)
 }
 
 /// Allocate the raw `[ header | data ]` buffer for the sema-stamped
@@ -313,7 +314,7 @@ fn emit_buffer_alloc<'ctx, 'hir>(
     strategy: HirAllocStrategy,
     ops: &TierOps,
     total: Int<'ctx>,
-    align: u32,
+    align: ProvenAlignment,
 ) -> Result<Pointer<'ctx>, CodegenError> {
     match strategy {
         HirAllocStrategy::HugeAlloc => {

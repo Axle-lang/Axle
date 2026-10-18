@@ -68,10 +68,10 @@ fn emit_memset_fill<'ctx, 'hir>(
     byte: Int<'ctx>,
 ) -> Result<(), CodegenError> {
     // The buffer is a typed array of `elem`'s storage type, so its alignment is
-    // at least the element's natural alignment (byte size for primitive scalars).
-    // Pass it to LLVM so the memset can widen to vector stores; aggregates fall
-    // back to align 1.
-    let align = layout::elem_align_bytes(cg, elem);
+    // at least the element's natural alignment. The proof is minted at the
+    // layout; the `set_alignment` operand below reads its scalar, and the
+    // inline emitter carries the proof itself.
+    let align = layout::elem_alignment(cg, elem)?;
 
     // Constant-fold `count * sizeof(elem)` when both are compile-time constants:
     // a type's `size_of` is a `ptrtoint sizeof` constexpr, so naive emission
@@ -89,7 +89,7 @@ fn emit_memset_fill<'ctx, 'hir>(
             let total_v = cg
                 .ir()
                 .const_exact(cg.types().int(IntBits::B64), i128::from(total))?;
-            cg.memset_buffer(buffer, align, byte, total_v)?;
+            cg.memset_buffer(buffer, align.bytes(), byte, total_v)?;
         }
         return Ok(());
     }
@@ -117,7 +117,7 @@ fn emit_memset_fill<'ctx, 'hir>(
         .int_mul(count_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
     // `build_memset(dest, align, val, size)` lowers to
     // `@llvm.memset.p0.iN(ptr, i8 val, iN size, i1 isvolatile)`.
-    cg.memset_buffer(buffer, align, byte, total_bytes)?;
+    cg.memset_buffer(buffer, align.bytes(), byte, total_bytes)?;
     Ok(())
 }
 
@@ -194,7 +194,7 @@ mod size_inclusion_tests {
     /// catches the same drift end to end.
     ///
     /// The *alignment* operand is no longer derived from this size — it is the
-    /// element's ABI alignment (`layout::elem_align_bytes`), which equals the
+    /// element's ABI alignment (`layout::elem_alignment`), which equals the
     /// size for every primitive here and does **not** for a composite. That
     /// property is guarded end to end instead, by
     /// `crates/6-tools/axle_cli/tests/integration/array_element_align_ir.rs`,

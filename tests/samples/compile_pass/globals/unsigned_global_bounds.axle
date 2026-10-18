@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// Top-level unsigned constants at each width's maximum. The initialiser is
+// folded against the declared type in pass 1, so every unsigned width needs
+// its own range check, not just the signed ones.
+const MAX_U8 : u8 = 255;
+const MAX_U16 : u16 = 65535;
+const MAX_U32 : u32 = 4294967295;
+const MAX_U64 : u64 = 18446744073709551615;
+const SEED : u32 = 7;
+
+fn main() : i32 {
+    if (MAX_U8 != ~(0 as u8)) { return 1; }
+    if (MAX_U16 != ~(0 as u16)) { return 2; }
+    if (MAX_U32 != ~(0 as u32)) { return 3; }
+    if (MAX_U64 != ~(0 as u64)) { return 4; }
+    if (SEED + 1 != 8) { return 5; }
+    return 0;
+}

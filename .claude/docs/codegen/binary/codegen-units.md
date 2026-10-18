@@ -1,5 +1,11 @@
 # Codegen units — one program, several object files
 
+**What.** How a binary build splits one program into several LLVM modules that are lowered and optimised in parallel, and then linked together.
+
+**Why.** LLVM work is the bulk of a build, and a single module cannot use more than one thread. A split trades a fixed cost per unit (the stdlib merge) for parallel work.
+
+**How.** A reachability probe picks the live bodies, a partition assigns each body to a unit, and shared module state is given one owner. The partition is deterministic, so the same program at the same unit count yields the same binary.
+
 `crates/3-codegen/axle_codegen/src/units.rs` (the plan),
 `crates/3-codegen/axle_codegen/src/compiler/parallel.rs` (the workers),
 `crates/3-codegen/axle_codegen/src/compiler/emit.rs` (the entry point that
@@ -23,7 +29,7 @@ build and the LLVM pass pipeline, not only the backend.
 
 Each worker builds, optimises and writes its own module and hands back only
 what it measured: no LLVM value crosses a thread boundary, and the object goes
-out through `binary::write_module`, the same door — and therefore the same
+out through `binary/object/machine.rs::write_module`, the same door — and therefore the same
 `Module::verify` — every other emit path takes
 ([`object-emit.md`](object-emit.md)). A worker that fails or unwinds is
 reported by index and the link never runs, so a build one object short cannot
@@ -43,19 +49,21 @@ Round-robin is unusable: a real program concentrates its cost in a few
 functions, and an assignment that ignores size can put the two heaviest in one
 unit and leave the wall clock where it was.
 
-Each function is charged its stamped
-[`HirFunction::expanded_size`](../../sema/analyses/tail-call-inline.md) — the
-statement count its body reaches once every `alwaysinline` callee has been
+Each function is charged its expanded size, `HirFunction::expanded_size`. Sema
+stamps it in `hir_analyses::dispatch::inline_decision`, from the same size
+table that `inline_expansion` builds (see
+[`tail-call-inline.md`](../../sema/analyses/tail-call-inline.md)). It is the
+statement count the body reaches once every `alwaysinline` callee has been
 folded into it, which is the size the backend works on. A body's own count is
 not that number and is not a usable proxy: a function that reads as a few dozen
 statements arrives as tens of thousands of IR lines once the Axle-side folding
 has happened.
 
 Placement is longest-processing-time-first: heaviest function into the lightest
-unit so far. The sort key is `(weight descending, index ascending)` and ties
-between equally-loaded units go to the lowest unit index, so the same program
-at the same unit count always yields the same partition, the same objects,
-and the same binary. The derived count follows the machine's parallelism, so
+unit so far. `units::plan` sorts the bodies by `(weight descending, index
+ascending)`, and `lightest_unit` answers the earliest unit on a tie. The
+same program at the same unit count therefore yields the same partition, the
+same objects, and the same binary. The derived count follows the machine's parallelism, so
 across machines that is one program per thread count; `--incremental` folds
 the parallelism into its key for the same reason, and `--codegen-units N` pins
 it.
@@ -68,13 +76,15 @@ that is internal to its module — in a whole-program build every one the
 `internal_linkage_default` knob makes internal, in a split build only the
 replicated bodies. An owned body is called across object files through a
 declaration and keeps the C convention on both sides
-(`optimization/attrs/call_conv.rs` is the one predicate both the definition
-and the call site read).
+(`hir_codegen/optimization/attrs/call_conv.rs` is the one predicate both the
+definition and the call site read).
 
-**`alwaysinline` bodies are replicated, not partitioned.** An `alwaysinline`
-callee has to be a *definition* in the module that calls it — a `declare` cannot
-be inlined — and at `-O1` the always-inliner is the only inliner that runs. A
-body stamped `InlineHint::Always` therefore carries `BodyRole::Replicated`:
+**`Always` bodies are replicated, not partitioned.** A callee has to be a
+*definition* in the module that calls it — a `declare` cannot be inlined — and an
+inliner runs at every level from `-O1` (the `always-inline` pass, then the cost
+model, the same stamp an `inlinehint` from there; the whole `default<O…>`
+pipeline from `-O2`).
+A body stamped `InlineHint::Always` therefore carries `BodyRole::Replicated`:
 every unit emits it, with `internal` linkage so K copies are not K definitions
 of one symbol, and `globaldce` drops the copies a unit never calls before the
 backend sees them. Without this a split build silently emits out-of-line calls
@@ -93,7 +103,7 @@ A split build cannot internalise a body another unit may call, so it cannot rely
 on that deletion happening afterwards. The reachability question is therefore
 answered **before** the partition: the binary path builds the whole-program
 module first, and reads the names it was left with
-(`emit::defined_symbols` → `units::EmittedSet::from_defined_symbols`). Bodies
+(`emit::defined_symbols`, read into `units::EmittedSet`). Bodies
 nothing reaches are then lowered by no unit at all, rather than by one of them
 and deleted.
 
@@ -235,3 +245,10 @@ axle build --codegen-units N <project>
 against, and the shape the IR-text tests go through. Omitting the flag lets the
 count follow the program's weight and the machine's parallelism. A larger `N`
 is bounded by `CODEGEN_UNITS_MAX` and by the body count, as above.
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| Stdlib merge paid once per unit | each unit re-merges the blobs; a shared merged object is not built, so K units pay K merges | a stdlib object linked once and shared across units, instead of a bitcode fold per unit |
+| A function split across units | not possible: the wall clock of a split build is bounded by its largest function | none in the partition; a body-level split would need a lowering that emits one function over several modules |

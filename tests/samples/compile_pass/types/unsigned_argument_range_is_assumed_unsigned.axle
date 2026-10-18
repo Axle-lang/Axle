@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// A `u8` argument proven `[0, 255]` reaches the callee's table index with its
+// bound announced in the argument's own reading.
+//
+// The proof is a mathematical interval; the assume LLVM sees compares a bit
+// pattern at a width. Read signed, the byte `255` is `-1`, so `slot <= 255`
+// would become `slot <= -1` — false for every value below 128, which licenses
+// the optimiser to delete the call. The program must still sum every slot.
+
+fn weight(table : i32[], slot : u8) : i32 {
+    return table[slot];
+}
+
+fn main() : i32 {
+    let mut table : i32[] = malloc<i32>(256);
+    let mut k : i32 = 0;
+    while (k < 256) {
+        table[k] = 1;
+        k = k + 1;
+    }
+    let mut total : i32 = 0;
+    let mut i : i32 = 0;
+    while (i < 256) {
+        total = total + weight(table, (i & 255) as u8);
+        i = i + 1;
+    }
+    free(table);
+    if (total != 256) {
+        return 1;
+    }
+    return 0;
+}

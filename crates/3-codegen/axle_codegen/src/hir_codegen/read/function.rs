@@ -7,11 +7,78 @@
 use axle_hir::analysis::{PurityInfo, TerminationInfo};
 use axle_hir::{
     AsyncDropKind, AsyncFrameDrop, AtomicLowering, ClosureEnvLayout, FunctionId, HirBlock,
-    HirFunction, HirFunctionKind, HirParameter, HirType, InlineHint, IntrinsicLowering,
-    PointerNullability, SelfAbiKind, TypeId,
+    HirFunction, HirFunctionKind, HirParameter, HirType, InlineHint, InlineRequest,
+    IntrinsicLowering, PointerNullability, SelfAbiKind, TypeId,
 };
 
+use crate::hir_codegen::optimization::attrs::call_conv;
+use crate::hir_codegen::types::FailShape;
 use crate::hir_codegen::ProgramCodegen;
+
+/// Whether `f` carries the failure transport in its own signature: a trailing
+/// failure record its caller owns, and a return of `{ i64 tag, T }` — the tag
+/// alone for a callee that answers nothing.
+///
+/// Only a function whose signature is **this program's own business** can take
+/// it. The declaration and every call site read this one answer, so a
+/// disagreement is not a diagnostic but a calling-convention mismatch.
+///
+/// The linkage gate leads for the reason it leads `is_fastcc_eligible`: a
+/// relocatable bitcode blob — the stdlib and runtime build — is compiled from
+/// its own program, so its `address_taken` set is not the one a binary that
+/// links it computes. Shaping a signature there would ship a definition whose
+/// caller declares another one, so a blob never tags anything.
+///
+/// The rest names the edges that keep a signature out of the transport's
+/// reach: a native symbol the linker resolves, an `extern "C"` export
+/// something outside calls, the entry point the C runtime calls, a coroutine
+/// machine the reactor drives, a constructor the allocation path calls, a
+/// destructor the runtime invokes through a function pointer, and any function
+/// whose address is taken — a dispatch row, a spawn target, a first-class
+/// value. Each has a caller holding no failure record to hand over.
+pub(in crate::hir_codegen) fn takes_failure_slot(
+    cg: &ProgramCodegen<'_, '_>,
+    f: &HirFunction,
+) -> bool {
+    call_conv::has_internal_linkage(cg, f)
+        && !f.escapes.is_empty()
+        && !is_native(f)
+        && !c_export(f)
+        && !f.is_program_entry()
+        && !f.is_async
+        && f.async_frame.is_none()
+        && f.closure_env.is_none()
+        && !matches!(
+            f.kind,
+            HirFunctionKind::Constructor { .. } | HirFunctionKind::Destructor { .. }
+        )
+        && !cg.hir.address_taken.contains(&f.id)
+}
+
+/// The failure axis `f`'s signature carries.
+pub(in crate::hir_codegen) fn fail_shape(
+    cg: &ProgramCodegen<'_, '_>,
+    f: &HirFunction,
+) -> FailShape {
+    if takes_failure_slot(cg, f) {
+        FailShape::Tagged
+    } else {
+        FailShape::None
+    }
+}
+
+/// [`fail_shape`] for a callee named by id — the question a call site asks.
+/// An id this program carries no body for takes no failure record: nothing here
+/// declared its signature.
+pub(in crate::hir_codegen) fn fail_shape_of(
+    cg: &ProgramCodegen<'_, '_>,
+    id: FunctionId,
+) -> FailShape {
+    match definition(cg, id) {
+        Some(f) => fail_shape(cg, f),
+        None => FailShape::None,
+    }
+}
 
 /// How the `self` receiver crosses the ABI boundary.
 ///
@@ -134,6 +201,12 @@ pub(in crate::hir_codegen) fn c_export(f: &HirFunction) -> bool {
 /// `hir_analyses::inline_decision`).
 pub(in crate::hir_codegen) fn inline_hint(f: &HirFunction) -> InlineHint {
     f.inline_hint
+}
+
+/// What the author asked of the inliner (`@inline(always)` / `@inline(never)`),
+/// as opposed to the verdict sema reached by size.
+pub(in crate::hir_codegen) fn inline_request(f: &HirFunction) -> InlineRequest {
+    f.inline_request
 }
 
 /// The environment a function body captures, or `None` when it captures none.

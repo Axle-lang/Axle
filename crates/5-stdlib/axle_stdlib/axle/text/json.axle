@@ -799,7 +799,7 @@ class Json {
         // `I64_MIN` has no positive counterpart, so a document naming its
         // magnitude without the sign is out of range like any other.
         if (value == I64_MIN) { return 0; }
-        return 0 - value;
+        return -value;
     }
 
     /**

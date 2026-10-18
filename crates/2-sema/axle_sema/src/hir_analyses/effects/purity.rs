@@ -27,9 +27,10 @@
 //! A **native** (`@link(symbol = …)` / runtime) declaration has no analysable body,
 //! so `classify_function` cannot classify it. [`native_purity`] is the
 //! per-symbol whitelist that vouches for the ones whose foreign effect IS
-//! known, and it holds exactly one family: the faithful, errno-free libm ops
-//! the compiler already lowers to a pure `@llvm.<op>.f64` intrinsic
-//! (`memory(none)`). The runtime symbols are the codegen-side catalogue's
+//! known, and it holds exactly two families, both libm: the faithful ops the
+//! compiler lowers to a pure `@llvm.<op>.f64` intrinsic, and the operations
+//! whose only effect is an `errno` write ([`libm_symbol::ERRNO_ONLY`]). Both
+//! are `memory(none)`. The runtime symbols are the codegen-side catalogue's
 //! (`runtime_attrs`) and are deliberately absent here — a declaration stamped
 //! from two catalogues is a drift channel with no diagnostic.
 //!
@@ -37,8 +38,9 @@
 //! so codegen leaves it with just the `nounwind` every native carries. An
 //! attribute that over-states a foreign body's purity is a miscompile the
 //! verifier cannot catch, so a symbol is whitelisted only when its effect is
-//! provably no more than the claim, and every transcendental that may set
-//! `errno` stays out.
+//! provably no more than the claim. The `errno` family earns it because
+//! nothing Axle compiles can observe the write (see [`libm_symbol::ERRNO_ONLY`]);
+//! a libm function with any other effect would stay out.
 
 use std::collections::HashMap;
 
@@ -131,16 +133,22 @@ pub(in crate::hir_analyses) fn raise_no_free(
 ///   lowers to the pure `@llvm.<op>.f64` intrinsic
 ///   ([`axle_hir::IntrinsicLowering::for_symbol`]); the intrinsic form is
 ///   `memory(none)` and errno-free, so the native declaration carries the
-///   same summary consistently. The transcendentals (`sin` / `cos` / `exp` /
-///   `pow` / `log` / …) are deliberately absent — they can write `errno`, a
-///   real memory effect `memory(none)` would misrepresent.
+///   same summary consistently.
+/// - The `errno`-only family (`sin` / `cos` / `exp` / `pow` / `log` / … —
+///   [`libm_symbol::ERRNO_ONLY`]) → `memory(none)` too. Their one real memory
+///   effect is the `errno` write, which no Axle code reads: the language
+///   exposes no `errno`, and the runtime reads it only in the function that
+///   made the failing call. LLVM's own inference otherwise leaves them
+///   `memory(errnomem: write)`, which blocks merging two calls on the same
+///   operands and hoisting one out of a loop. The call emitted is unchanged.
 ///
 /// # Where this catalogue stops
 ///
 /// It covers the libm bindings and nothing else. The **runtime** symbols
 /// (`__axle_*`) have their own catalogue on the codegen side (`runtime_attrs`),
-/// and the two sets are disjoint by construction — the `_` arm below says why
-/// for the symbols that could plausibly appear in both. Nothing mechanical ties
+/// and the two sets are disjoint by construction: the runtime string readers are
+/// `memory(read)` and already stamped there, so listing them here would
+/// double-stamp them and reopen a drift channel. Nothing mechanical ties
 /// a row here to a runtime implementation, because nothing here describes one:
 /// every row names a symbol whose body is libm's, vouched for by the IEEE
 /// contract and pinned to
@@ -149,22 +157,11 @@ pub(in crate::hir_analyses) fn raise_no_free(
 /// here — the catalogue that can be checked against the implementation is the
 /// one that should carry it.
 fn native_purity(f: &HirFunction) -> Option<PurityInfo> {
-    match f.linked_symbol() {
-        libm_symbol::SQRT
-        | libm_symbol::FABS
-        | libm_symbol::FLOOR
-        | libm_symbol::CEIL
-        | libm_symbol::TRUNC => Some(PurityInfo {
-            memory_effect: MemoryEffect::None,
-            no_free: true,
-            no_sync: true,
-        }),
-        // The runtime string readers are `memory(read)`, but codegen's
-        // `runtime_attrs` already stamps them — keeping them here too would
-        // double-stamp and reopen a drift channel. The libm intrinsics above are
-        // not in that catalogue, so `native_purity` owns them.
-        _ => None,
-    }
+    libm_symbol::claims_no_memory_effect(f.linked_symbol()).then_some(PurityInfo {
+        memory_effect: MemoryEffect::None,
+        no_free: true,
+        no_sync: true,
+    })
 }
 
 fn classify_function(f: &HirFunction, callees: &HashMap<FunctionId, PurityInfo>) -> PurityInfo {
@@ -279,6 +276,7 @@ impl<'a> PurityWalker<'a> {
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
@@ -550,32 +548,79 @@ mod tests {
         assert!(native_purity(&f).is_none());
     }
 
-    /// A transcendental can set `errno`, so none is whitelisted — the
-    /// conservative `None` leaves it with `nounwind` only. `memory(none)` on
-    /// one of these would license LLVM to fold two calls into one and to sink
-    /// the `errno` write out of existence.
+    fn native_libm(symbol: &str) -> HirFunction {
+        HirFunction {
+            name: symbol.into(),
+            link_symbol: Some(symbol.into()),
+            is_native: true,
+            ..Default::default()
+        }
+    }
+
+    /// The transcendentals write nothing but `errno`, which no Axle code reads,
+    /// so each is claimed `memory(none)` — the claim that lets LLVM merge two
+    /// calls on the same operands and hoist one out of a loop.
     #[test]
-    fn test_native_purity_transcendental_is_not_whitelisted() {
-        for symbol in ["sin", "cos", "tan", "exp", "pow", "log", "log2", "log10"] {
-            let mut f = HirFunction {
-                name: symbol.into(),
-                link_symbol: Some(symbol.into()),
-                ..Default::default()
-            };
-            f.is_native = true;
+    fn test_native_purity_errno_only_libm_is_memory_none() {
+        for symbol in libm_symbol::ERRNO_ONLY {
+            let info = native_purity(&native_libm(symbol))
+                .unwrap_or_else(|| panic!("{symbol} writes only errno and must be whitelisted"));
+            assert_eq!(info.memory_effect, MemoryEffect::None, "{symbol}");
+            assert!(info.no_free && info.no_sync, "{symbol}");
+        }
+    }
+
+    /// The family is closed over the symbols `libm_symbol` names: a libm
+    /// function outside it, and a libc function with a real memory effect,
+    /// keep the conservative default. Without this half the family test would
+    /// pass on a whitelist that vouched for every native.
+    #[test]
+    fn test_native_purity_symbol_outside_the_errno_family_stays_unclaimed() {
+        for symbol in [
+            "strtod", "frexp", "modf", "lgamma", "memcpy", "getenv", "__f64Sin",
+        ] {
             assert!(
-                native_purity(&f).is_none(),
-                "{symbol} can set errno and must not be claimed memory(none)"
+                native_purity(&native_libm(symbol)).is_none(),
+                "{symbol} is not an errno-only libm op and must keep the default"
             );
         }
     }
 
-    /// The whitelist's justification, made mechanical: every symbol vouched for
-    /// here is one the compiler already lowers to a pure `@llvm.<op>.f64`
-    /// intrinsic, so the native declaration and the intrinsic form carry the
-    /// same summary. A symbol added here without that lowering would be a
-    /// `memory(none)` claim resting on nothing but the author's reading of a
-    /// foreign body.
+    /// `run` hands the whitelist only the native declarations: a native `sin`
+    /// is summarised, a native outside the family is not.
+    #[test]
+    fn test_run_stamps_a_native_sin_and_leaves_an_unlisted_native_bare() {
+        let mut p = HirProgram::new();
+        let sin = p.push_function(native_libm("sin"));
+        let strtod = p.push_function(native_libm("strtod"));
+        run(&mut p);
+        assert_eq!(
+            p.purity.get(&sin).map(|info| info.memory_effect),
+            Some(MemoryEffect::None)
+        );
+        assert!(!p.purity.contains_key(&strtod));
+    }
+
+    /// The two families are disjoint: the errno-only symbols never lower to an
+    /// intrinsic, and the intrinsic ones are not listed twice.
+    #[test]
+    fn test_errno_only_family_is_disjoint_from_the_intrinsic_set() {
+        use axle_hir::IntrinsicLowering;
+
+        for symbol in libm_symbol::ERRNO_ONLY {
+            assert!(
+                IntrinsicLowering::for_symbol(symbol).is_none(),
+                "{symbol} lowers to an intrinsic and belongs to the other family"
+            );
+        }
+    }
+
+    /// The first family's justification, made mechanical: every symbol vouched
+    /// for outside [`libm_symbol::ERRNO_ONLY`] is one the compiler already
+    /// lowers to a pure `@llvm.<op>.f64` intrinsic, so the native declaration
+    /// and the intrinsic form carry the same summary. A symbol added there
+    /// without that lowering would be a `memory(none)` claim resting on
+    /// nothing but the author's reading of a foreign body.
     #[test]
     fn test_native_purity_whitelist_matches_the_pure_intrinsic_set() {
         use axle_hir::IntrinsicLowering;

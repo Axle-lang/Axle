@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
+use axle_common::SimdCapabilities;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
 use axle_codegen_kernel::ir::Context;
@@ -22,7 +23,7 @@ use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
 use crate::post_link::{internalize_post_link, link_visible_symbols, prune_dead_externals};
 use crate::target::{Arch, TargetSpec};
 use crate::units::UnitPlan;
-use crate::{hir_codegen, post_link};
+use crate::{hir_codegen, labels, post_link};
 
 /// Whether a compile may tune for the machine it is running on.
 ///
@@ -123,6 +124,9 @@ impl Compiler {
         // and a body folded in from a blob never went through a
         // declaration-time plan.
         post_link::stamp_unwind_tables(&module);
+        // A folded runtime blob leaves its builder's `llvm.ident` behind, and
+        // the module should name only the compiler that emitted it.
+        module.rename_producer(labels::LL_IDENT_PRODUCER);
         // ELF only: put each defined symbol in its own section so the linker's
         // `--gc-sections` can drop an unreferenced one — the manual equivalent
         // of `-ffunction-sections`. Runs after internalize/globaldce, and never
@@ -208,21 +212,16 @@ impl Compiler {
     /// `Some(machine)` is the configured machine from `pass_target_machine`
     /// (`-O ≥ 2`, `runs_optimiser()`) — the full `default<O…>` pipeline.
     /// `None` is below it: the canonicalisation spec
-    /// (`always-inline,mem2reg,sroa,early-cse,simplifycfg`) runs on a *generic*
-    /// machine, promoting the binding's alloca/store traffic at `-O1`, and at
-    /// `-O0` the spec is empty and nothing runs. Both funnel through
+    /// (`always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`) runs on a
+    /// *generic* machine, promoting the binding's alloca/store traffic and
+    /// folding the call sites the cost model keeps at `-O1`, and at `-O0` the
+    /// spec is empty and nothing runs. Both funnel through
     /// `machine::run_pipeline`, which reads the level's spec.
     pub(crate) fn run_passes(
         &self,
         module: &Module<'_>,
         machine: Option<&Machine>,
     ) -> Result<(), Vec<CodegenError>> {
-        // `-O0` names no pass at all, and the pass manager refuses an empty
-        // pipeline string rather than accepting it as a no-op — so the level
-        // that runs nothing must not call it.
-        if !self.opt_level.runs_ir_pipeline() {
-            return Ok(());
-        }
         match machine {
             Some(machine) => self.run_pipeline(module, machine),
             None => {
@@ -240,6 +239,12 @@ impl Compiler {
         module: &Module<'_>,
         machine: &Machine,
     ) -> Result<(), Vec<CodegenError>> {
+        // `-O0` names no pass at all, and the pass manager refuses an empty
+        // pipeline string rather than accepting it as a no-op — so the level
+        // that runs nothing must not call it.
+        if !self.opt_level.runs_ir_pipeline() {
+            return Ok(());
+        }
         machine::run_pipeline(module, machine, self.opt_level.pipeline())
             .map_err(|e| vec![CodegenError::from(e)])?;
         // The pipeline is the last stage that can contradict a function's
@@ -298,6 +303,20 @@ impl Compiler {
         (
             self.target_cpu.clone().or(default.0),
             self.target_features.clone(),
+        )
+    }
+
+    /// The SIMD capabilities of the code this compiler will emit: derived from
+    /// the very CPU/feature pair [`Self::effective_cpu_attrs`] stamps on every
+    /// function, so the lane widths and the FMA licence sema plans against are
+    /// the ones the target executes — never the build machine's, unless the
+    /// build asked to be tuned for it.
+    pub fn simd_capabilities(&self) -> SimdCapabilities {
+        let (cpu, features) = self.effective_cpu_attrs();
+        SimdCapabilities::from_target(
+            self.effective_target().arch,
+            cpu.as_deref(),
+            features.as_deref(),
         )
     }
 }
@@ -369,7 +388,7 @@ fn host_cpu_attrs() -> (Option<String>, Option<String>) {
 }
 
 /// The effective target's portable baseline attribute pair — the CPU name the
-/// architecture guarantees (`x86-64` / `generic`), no feature string. Each
+/// architecture's baseline names (`x86-64-v2` / `generic`), no feature string. Each
 /// empty half becomes `None`, so nothing is stamped for it.
 fn baseline_cpu_attrs(arch: Arch) -> (Option<String>, Option<String>) {
     let (cpu, features) = machine::baseline_cpu(arch);
@@ -391,7 +410,45 @@ mod tests {
     use axle_codegen_kernel::ir::Context;
 
     use super::{verify_module, Compiler};
-    use crate::target::TargetSpec;
+    use crate::target::{Arch, Platform, TargetSpec};
+
+    fn x86_compiler() -> Compiler {
+        Compiler::new("simd_caps_test").with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+    }
+
+    /// The default build targets the portable baseline whatever machine
+    /// compiles it: 128-bit lanes, no AVX, no FMA.
+    #[test]
+    fn test_simd_capabilities_default_build_is_the_portable_baseline() {
+        let caps = x86_compiler().simd_capabilities();
+        assert_eq!(caps.max_lane_bits(), 128);
+        assert!(!caps.has_avx2 && !caps.has_fma);
+    }
+
+    #[test]
+    fn test_simd_capabilities_explicit_cpu_and_features_follow_the_target() {
+        let v3 = x86_compiler().with_target_cpu_attrs(Some("x86-64-v3".to_string()), None);
+        assert!(v3.simd_capabilities().has_fma);
+        assert_eq!(v3.simd_capabilities().max_lane_bits(), 256);
+        let widened = x86_compiler().with_target_cpu_attrs(None, Some("+avx2".to_string()));
+        assert_eq!(widened.simd_capabilities().max_lane_bits(), 256);
+    }
+
+    /// A cross-compile never inherits the host's features, even when the build
+    /// asked to be tuned for the host.
+    #[test]
+    fn test_simd_capabilities_native_tuning_on_a_foreign_target_stays_baseline() {
+        let foreign = if TargetSpec::host().arch == Arch::X86_64 {
+            Arch::Aarch64
+        } else {
+            Arch::X86_64
+        };
+        let compiler = Compiler::new("simd_caps_foreign")
+            .with_target(TargetSpec::new(Platform::Linux, foreign))
+            .with_native_tuning(true);
+        let caps = compiler.simd_capabilities();
+        assert_eq!(caps.max_lane_bits(), 128);
+    }
 
     /// A second call with the same `(triple, opt, reloc)` key must hit
     /// the thread-local cache — the very allocation the first call

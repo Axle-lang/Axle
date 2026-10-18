@@ -1,6 +1,19 @@
-# Ownership checks — E0281 + E0283 + flow lattice E0501-E0508 + borrow escape E0513 + receiver move E0765
+# Ownership checks — E0281 + E0283 + flow lattice E0501-E0506 + borrow escape E0513 + receiver move E0765
 
-Details the ownership walkers in `hir_checks/ownership/`.
+**What this page covers.** The ownership walkers in `hir_checks/ownership/`.
+They decide who may read, move or lend a value. An `own` value has exactly one
+owner, and a `borrowed` or `mut` parameter is lent only for the duration of the
+call. The walkers reject a program that reads a value after it moved, writes
+through a read-only receiver, or lets a borrow escape its call.
+
+```text
+hir_checks/ownership/
+├── mutate.rs          E0281         a mut parameter never written
+├── receiver_mut.rs    E0283         a read-only self written or mutated
+├── flow/              E0501-E0506   move/use lattice over the control flow
+├── borrow_escape.rs   E0513         a borrow leaves the call that lent it
+└── receiver_move.rs   E0765         a field of self handed to a new owner
+```
 
 ## Sub-modules
 
@@ -8,16 +21,21 @@ Details the ownership walkers in `hir_checks/ownership/`.
 |---|---|---|
 | `mutate.rs` | E0281 | Naive counter: `mut` parameter never mutated |
 | `receiver_mut.rs` | E0283 | A read-only `self` receiver is mutated |
-| `flow/` | E0501-E0508 (E0280 alias) | Fixpoint walker on `Live/Moved` lattice |
+| `flow/` | E0501-E0506 | Fixpoint walker on the binding lattice |
 | `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding — or an owning field read out of one — escaping its owner |
 | `receiver_move.rs` | E0765 | A field of `self` handed to a new owner while `self` keeps it |
 
-`check` (`ownership/mod.rs`) runs every rule of the table above per non-native function (a
-carried generic-collection body is skipped — it was ownership-checked on its
-stdlib template). `mutate.rs` and `receiver_mut.rs` are simple linters; `flow/`
-is real flow-sensitive analysis. Double-consume of an `own` value is a
-flow-sensitive verdict (E0501), branch- and loop-aware. E0280 is the legacy
-spelling of E0501, which is the live code.
+`check` (`ownership/mod.rs`) runs every rule of the table above on each user
+function. A function whose body was carried from a stdlib template
+(`HirFunction::carried_body`) is skipped: it was ownership-checked at the
+stdlib build, and its per-instance clone holds compiler-managed refcounts that
+the move walk would misread.
+
+- `mutate.rs` and `receiver_mut.rs` are simple linters.
+- `flow/` is real flow-sensitive analysis. A double consume of an `own` value
+  is a flow-sensitive verdict (E0501), branch- and loop-aware.
+- E0280 is not emitted. Its counter-based rule gave false positives on
+  conditional consumes and was replaced by E0501.
 
 ## E0281 — `mut` parameter never mutated
 
@@ -47,12 +65,12 @@ body may read `self.field` but may not, *through the receiver*:
 
 Both spellings key on the same E0283. Constructors and destructors carry an
 implicitly mutable receiver (`OwnershipKind::Mutable`, injected by
-`hir_builder::function::builder`) and are never checked. The scope is the
-receiver only; an ordinary `borrowed` parameter is not yet read-only-enforced.
+`hir_builder::function::builder`) and are never checked. The rule covers the
+receiver only (see the Limits section below).
 Rejecting here keeps a `mut self` promise honest: a method that mutates must
 declare it, so a caller passing a shared receiver knows what can change.
 
-## Flow lattice E0501-E0508
+## Flow lattice E0501-E0506
 
 `flow/` — fixpoint walker catching the branch- and loop-sensitive patterns a flat counter cannot:
 - Use-after-move on a CFG path
@@ -148,8 +166,8 @@ transfer left there.
 
 ### The places a transfer is charged to
 
-The lattice tracks bindings **and their fields** (`BindingKey::Field { root,
-owner, index }`). A transfer out of a bare place charges the binding; a transfer
+The lattice tracks bindings **and their fields** (`BindingKey::Field { root, chain }`,
+where `chain` is the sequence of fields read out of `root`). A transfer out of a bare place charges the binding; a transfer
 out of a field read (`new Wrapper(h.buf)`, `w.w = h.buf`) charges the **field**.
 The difference is what survives: a charged binding is gone, while a charged field
 leaves the object readable, its remaining fields usable, and a field written
@@ -247,3 +265,15 @@ tracks fields of a local or a parameter, not of `self`, which has no binding.
 - [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md) — keywords these checks validate
 - [`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-lattice.md) — lattice + E05xx codes
 - [`../../errors/catalogue.md`](../../errors/catalogue.md)
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| E0283 on an ordinary `borrowed` parameter | not enforced; the read-only rule is scoped to the bare `self` receiver | `hir_checks/ownership/receiver_mut.rs`, extended to other borrowed parameters |
+| E0281 counts only writes; a mutating method call (`x.push(v)`) is not a write | by design today; needs callee introspection to tell a mutating method from a read-only one | `hir_checks/ownership/mutate.rs` |
+| Liveness of a field of `self` after a move-out and refill | not modelled: the flow lattice tracks fields of locals and parameters, not of `self` | `hir_checks/ownership/flow/` (a `self` binding would need a lattice entry) |
+
+The skip is the `carried_body` guard in `check` (`hir_checks/ownership/mod.rs`);
+the carried-body model itself is in
+[`../lowering/stdlib-generic-monomorphisation.md`](../lowering/stdlib-generic-monomorphisation.md).

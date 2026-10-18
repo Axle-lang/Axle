@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0774
+// `new C(n)` with `n : i32` and candidates `(i32)` and `(i64)`. An `i32`
+// argument is assignable to both — exactly to the first, by widening to the
+// second — so neither is selected. Refused rather than run by declaration
+// order, which would call a constructor the source never named.
+
+class C {
+    pub v : i64;
+
+    constructor(a : i32) {
+        self.v = a;
+    }
+
+    constructor(a : i64) {
+        self.v = a;
+    }
+}
+
+fn main() : i32 {
+    let n : i32 = 1;
+    let c : C = new C(n);
+    return c.v as i32;
+}

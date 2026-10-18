@@ -84,8 +84,9 @@ pub(super) fn instance(ctx: &mut LowerCtx, plan: MintPlan<'_>) -> TypeId {
                 },
             });
             // A stdlib generic instantiation shares the frozen-layout contract of
-            // its template (see `HirProgram::stdlib_classes`): keep its header. A
-            // struct carries no header to keep.
+            // its template (see `HirProgram::stdlib_classes`): `rtti_layout` keeps its
+            // header unless every method is defined in this unit and nothing
+            // compiled in `stdlib.bc` can hand it back. A struct has no header.
             ctx.program.stdlib_classes.insert(id);
             id
         }

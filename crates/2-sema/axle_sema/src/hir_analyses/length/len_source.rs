@@ -117,6 +117,9 @@ impl Complete {
     /// wins over [`HirLenSource::Header`] deliberately — the two describe the
     /// same buffer and the constant is the more precise description — but only
     /// where the binding is single-assignment.
+    ///
+    /// The `detail` a reader sees and the `Reason` / `Blocker` a query matches
+    /// are read off one match, so the two cannot name different answers.
     fn complete(&self, receiver: &HirExpr, len_source: &mut HirLenSource) {
         // Every bounds proof downstream rests on this answer, so a reader
         // chasing a surviving check needs to know whether the length was the
@@ -124,14 +127,23 @@ impl Complete {
         // constant index, and the refusal says which of the two it is.
         let found = self.buffer_len(receiver);
         let node = receiver.id;
-        let detail = match &found {
-            Some(f) => format!("{f:?}"),
-            None => "no declaring initialiser gives this receiver a count".to_string(),
-        };
-        let outcome = match &found {
-            Some(HirLenSource::Const(_)) => Outcome::Applied(Reason::DeclaringInitConstCount),
-            Some(_) => Outcome::Applied(Reason::HeaderedBuffer),
-            None => Outcome::Declined(Blocker::NoRecognisedLengthAccessor),
+        let (detail, outcome) = match &found {
+            Some(HirLenSource::Const(n)) => (
+                format!("the declaring initialiser fixes the count at {n}"),
+                Outcome::Applied(Reason::DeclaringInitConstCount),
+            ),
+            Some(HirLenSource::Header) => (
+                "the count comes from the buffer header".to_string(),
+                Outcome::Applied(Reason::HeaderedBuffer),
+            ),
+            Some(HirLenSource::Unknown) => (
+                "no length source is known for this receiver".to_string(),
+                Outcome::Declined(Blocker::NoRecognisedLengthAccessor),
+            ),
+            None => (
+                "no declaring initialiser gives this receiver a count".to_string(),
+                Outcome::Declined(Blocker::NoRecognisedLengthAccessor),
+            ),
         };
         record(move || Decision {
             pass: "len_source",

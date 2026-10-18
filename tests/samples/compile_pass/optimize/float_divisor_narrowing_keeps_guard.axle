@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 1
+// A divisor non-zero as an `f64` can round to zero when narrowed to `f32`, so a
+// proof about the wide value does not carry across the cast. The comparison
+// holds (`1e-46 > 0.0`), the narrowed divisor is `0.0f`, and the division must
+// still trap.
+//
+// The divisor is built from a native primitive (`"@".byteAt(0)` is 64) so nothing
+// folds.
+fn main() : i32 {
+    let a : f64 = "@".byteAt(0) as f64;
+    let tiny : f64 = (a - 63.0) * 0.0000000000000000000000000000000000000000000001;
+    let x : f32 = a as f32;
+    let mut r : f32 = 0.0;
+    if (tiny > 0.0) {
+        r = x / (tiny as f32);
+    }
+    if (r > 0.0) {
+        return 7;
+    }
+    return 8;
+}

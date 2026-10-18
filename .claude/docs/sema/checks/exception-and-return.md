@@ -1,8 +1,25 @@
 # `exception_check` + `return_type` — E0005 / E0001 + return type compat
 
+**What this page covers.** The exception-coverage walk and the return-type
+check. Every exception a call may raise must be caught by an enclosing `try` or
+declared in the caller's `!` set. A `return` must produce a value the declared
+return type accepts. Both rules are needed because codegen trusts sema's
+verdict: an uncovered throw would unwind past a frame that owns no cleanup for it.
+
+```text
+call site ──► callee's `!` set ──► covered by a catch frame?  ── yes ──► OK
+                                          │ no
+                                          ▼
+                              covered by the function's own `!` set? ── yes ──► OK
+                                          │ no
+                                          ▼
+                                       E0005
+```
+
 ## `exception_check.rs` — E0005 / E0001
 
-A `HirVisit` walk. For each call whose callee declares a thrown type `X`
+The walk lives in `crates/2-sema/axle_sema/src/hir_checks/exceptions/exception_check.rs`.
+It is a `HirVisit` walk. For each call whose callee declares a thrown type `X`
 in its `HirFunction::throws` set (`HirCallTarget::Function`, `Method`, or
 `Constructor`), it verifies the call is either:
 - Inside a `try { } catch e : X { }` whose catch clause covers `X` (the class or an ancestor), or
@@ -14,7 +31,8 @@ carry no error set, so they are not gated.
 A `new Foo(args)` is an allocation expression, not a
 `HirCallTarget::Constructor`, so the walk also resolves the constructor
 of every `HeapAlloc` / `StackAlloc` / `SharedAlloc` / `ArenaAlloc` site
-(via `TypeIndices::constructors`) and runs the same coverage check
+(via `resolve_alloc` in `crates/2-sema/axle_hir_facts/src/call/resolve.rs`)
+and runs the same coverage check
 against the ctor's `!` set. Without this a constructor's checked
 exception would be silently bypassed at every `new` site.
 
@@ -86,6 +104,8 @@ let the raise through its frame — its caller declared it. The residual hole
 is a received handle the callee stores on the heap and that a third
 function, after the caller returned, consumes: no binding traces it there.
 
+> **Unverified:** no sema-side excerpt of the `finally` walk was located; the runtime order is documented in `codegen/lowering/exceptions.md` (`hir_codegen/exceptions/finally.rs`).
+
 A `finally` block is walked **after** the enclosing try's catch frame
 is popped: the finally runs outside the protected region, so a
 `throw` (or a call to a throwing callee) inside it must be covered by an
@@ -146,6 +166,10 @@ gated by `class_is_throwable`).
 > (`exception MyIO : IOException` caught by `catch e : Exception`) is the
 > seam where the two could drift; `compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`
 > pins it.
+>
+> The id-set is `HirProgram::catch_closure` (`axle_hir`, `program/query/queries.rs`),
+> which reads the closure sema stamps through `hir_analyses::subclass_closure`.
+> The codegen side is in the codegen exceptions page.
 
 The one place throws are compared **by name, not by `TypeId`**, is trait
 conformance: `trait_conformance.rs`'s `impl_throws_within_contract` checks that
@@ -205,7 +229,8 @@ See
 
 ## `return_type.rs` — E0001 return compat
 
-Checks each `return expr` is compatible with the declared return type. Rules via [`../typing/assignability.md`](../typing/assignability.md).
+The check is `crates/2-sema/axle_sema/src/hir_checks/flow/return_type.rs`. It
+checks each `return expr` is compatible with the declared return type. Rules via [`../typing/assignability.md`](../typing/assignability.md).
 
 ```axle
 fn returnsI32() : i32 {
@@ -222,3 +247,11 @@ fn returnsString() : string {
 - [`flow-reachability.md`](flow-reachability.md) — E0001 + reachability
 - [`../typing/assignability.md`](../typing/assignability.md)
 - [`../../errors/catalogue.md`](../../errors/catalogue.md)
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| A received handle that the callee stores on the heap and a third function consumes after the caller returned | not traced: no binding follows the handle there | `hir_checks/exceptions/handle_origins.rs` |
+| `Builtin`, `Lambda` and `Import` call targets | carry no error set, so they are not gated | `exception_check.rs`, once those targets carry a `!` set |
+| Sema-side ordering of the `finally` walk | not confirmed by an excerpt | `hir_checks/exceptions/exception_check.rs`, `finally` arm |

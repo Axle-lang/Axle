@@ -1,12 +1,15 @@
 # Type narrowing — `is` smart-cast (flow-sensitive)
 
-`type_propagate.rs` + `type_scope.rs` — narrows a class binding to the
-subclass an `is` test proves, for the scope where the proof holds.
+An `is` test proves that a class binding holds a subclass. The proof narrows
+the binding's type, for the lexical scope where the proof holds, so member
+calls resolve against the subclass. The mechanism lives in
+`hir_builder/narrowing/`: `type_propagate.rs` reads the condition and
+`type_scope.rs` holds the frame stack.
 
 ## The need
 
-Dispatch is static (no vtable), so a member call through a base-typed
-binding resolves on the base — to reach a subclass override on a
+Dispatch on a class is static (no vtable), so a member call through a
+base-typed binding resolves on the base. To reach a subclass override on a
 base-typed binding, narrow it first:
 
 ```axle
@@ -18,9 +21,10 @@ fn measure(s : Shape) {
 }
 ```
 
-`is` carries a real runtime tag check (see
-[`../../codegen` RTTI]); narrowing is the sema-side consumer that lets the
-proven branch resolve members against the subclass.
+`is` carries a real runtime tag check (see the RTTI notes in
+[`../../codegen/pipeline/dispatch.md`](../../codegen/pipeline/dispatch.md));
+narrowing is the sema-side consumer that lets the proven branch resolve
+members against the subclass.
 
 ## `TypeScope`
 
@@ -101,8 +105,8 @@ for (i of 0..n) {
   `__type_id` in the set of types that implement `TraitB`? Accepted for
   any trait-object or class scrutinee (the concrete type is a runtime
   fact). `type_ops::type_check` lowers it to the same `HirTypeCheck`
-  node as the class `is`; codegen reads the trait's implementer set (see
-  [`../../codegen/pipeline/dispatch.md`] RTTI).
+  node as the class `is`; codegen reads the trait's implementer set (see the
+  RTTI notes in [`../../codegen/pipeline/dispatch.md`](../../codegen/pipeline/dispatch.md)).
 - Inside `if (x is TraitB)` the binding reads as `dyn TraitB`
   (`type_propagate` marks it via `with_class_id(TraitB)`), so
   `x.traitBMethod()` resolves against the `TraitB` contract and
@@ -132,7 +136,7 @@ test and the reinterpret work with no special case.
   materialised on the heap — a `[ capacity | length ]`-headered buffer typed
   `Array { Dynamic }` — so it flows into a `T[]` parameter / return / field and
   is bounds-checked and freed off its header. Two shapes produce that buffer:
-  - `HeapArrayInit`, lowered via `mem::malloc_array`, when the element is
+  - `HeapArrayInit`, lowered by codegen's `aggregates/array/heap_init.rs`, when the element is
     **scalar or a trait object** *and* no element's subtree can unwind. The
     buffer frees once with no per-slot cleanup — no double-free of the elements
     (a trait box is conservatively leaked; scalars copy) — and an all-constant
@@ -152,3 +156,11 @@ test and the reinterpret work with no special case.
 - [`nullable-narrowing.md`](nullable-narrowing.md) — the sibling
   flow-narrowing for `T | null`, same frame-stack discipline.
 - [`assignability.md`](assignability.md) — up/downcast classification.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Smart-cast on a field (`obj.f is T`) | not tracked: only `Local` and `Param` bindings have a stable key | a purity proof on the field read, then a `TypeKey` for the place |
+| Refinement of a narrowing by a reassignment | not implemented: a reassignment drops the proof and nothing refines it | the `invalidate_type_narrowing` choke point in `expr/assignment/narrowing.rs` |
+| Single free of a boxed value reached through a trait-typed binding | conservatively leaked (memory-safe) | the owned-trait representation, see [`traits-and-generics/dispatch.md`](traits-and-generics/dispatch.md) |

@@ -25,9 +25,9 @@ use axle_common::abi::libm_symbol;
 /// Scope is deliberately narrow: only the faithful, single-`f64`
 /// rounding / sign / root operations. The transcendental symbols
 /// (`sin` / `exp` / `pow` / …) are excluded — their `@llvm.*` forms
-/// still lower to a libm call *and* carry different errno / precision
-/// contracts, so there is no speed win and a real risk of semantic
-/// drift.
+/// still lower to a libm call *and* carry a different precision contract, so
+/// there is no speed win and a real risk of semantic drift. Their
+/// declaration's memory effect is sema's `purity` stamp, not this table's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum IntrinsicLowering {
     /// `sqrt` → `@llvm.sqrt.f64`.

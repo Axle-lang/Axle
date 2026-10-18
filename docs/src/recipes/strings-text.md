@@ -1,14 +1,24 @@
 ---
 title: "Strings and text"
-description: "Work with Axle's immutable UTF-8 string type and the std/text surface — slicing, searching, formatting and encoding, much of it auto-imported."
+description: "Work with Axle's immutable UTF-8 string type and the std/text surface: searching, slicing, parsing, building, JSON, CSV, regex, encodings, hashes, UUIDs, semantic versions and escaping."
 tags: ["strings", "text", "utf-8", "formatting"]
 ---
 
 # Strings and text
 
-`string` is a built-in immutable UTF-8 type. The full operator and
-method surface lives in `std/text` — the most-used members are
-auto-imported, so basic operations need no `use`.
+`string` is a built-in immutable UTF-8 type. Its common methods are part of
+the language, so basic operations need no `use`. The wider surface lives in
+`std/text`: parsers, builders, JSON and CSV helpers, regex, encodings,
+hashes, UUIDs and semantic versions.
+
+```text
+  string  ──┬── methods on the value        s.trim(), s.indexOf("/")
+            │                               (no import)
+            ├── properties                  s.length, s.byteLength
+            │
+            └── std/text module functions   text::parseI32(s), csv::csvField(row, 0)
+                                            (bind the module with use)
+```
 
 ## Equality and ordering
 
@@ -19,32 +29,31 @@ let b : string = "Hello";
 if (a.equals(b))                  { /* false */ }
 if (a.equalsIgnoreCase(b))        { /* true  */ }
 
-let cmp : i32 = a.compareTo(b);   // <0, 0, >0 — lexicographic, byte-order
+let cmp : i32 = a.compareTo(b);   // <0, 0, >0: lexicographic, byte order
 ```
 
-`==` and `!=` on strings compare **content**, the same answer
-`equals` gives — two strings built independently are equal when their
-bytes match. Reach for `equals` when you want the comparison to read
-as one at the call site, and `equalsIgnoreCase` when case must not
-matter. It is *classes* that `==` compares by identity, so an
-`@derive(Eq)` class is where `==` will not do what you meant.
+`==` and `!=` on strings compare **content**, the same answer `equals` gives.
+Two strings built independently are equal when their bytes match. Use
+`equals` when you want the call site to read as a comparison, and
+`equalsIgnoreCase` when case must not matter. Classes are the exception:
+`==` compares their identity, so an `@derive(Eq)` class is where `==` will not
+do what you meant.
 
 ## Length and emptiness
 
 ```axle
 let s : string = "héllo";
 
-let n : i32 = s.length;                         // 5 — one slot per character
+let n : i32 = s.length;                         // 5: one per character
 if (s.isEmpty()) { /* false */ }
-if ("   ".isBlank())   { /* true — only whitespace */ }
+if ("   ".isBlank())   { /* true: only whitespace */ }
 ```
 
-`.length` returns the **codepoint** (character) count, not the byte
-count — `é` counts as one character even though it takes two bytes in
-UTF-8. `.byteLength` returns the byte count, and it is the bound a byte
-walk needs: `.byteAt(i)` reads octets, so `length` would stop short by
-the number of multi-byte characters. For codepoint iteration, see
-"Character access" below.
+`.length` returns the **codepoint** (character) count, not the byte count. `é`
+counts as one character even though it takes two bytes in UTF-8.
+`.byteLength` returns the byte count, and it is the bound a byte walk needs:
+`.byteAt(i)` reads octets, so `length` would stop short by the number of
+multi-byte characters.
 
 ```axle
 let s : string = "héllo";
@@ -58,20 +67,25 @@ while (i < s.byteLength) {
 }
 ```
 
+`byteLength` and `byteAt` are O(1). A string stores its byte length in a
+header just before the bytes, so both are a header read. `length` counts
+codepoints and therefore scans the string.
+
 ## Slicing
 
 ```axle
 fn main() : i32 ! IndexOutOfBoundsException {
     let s : string = "hello world";
 
-    let hello : string = s.substring(0, 5);      // "hello" — [start, end)
+    let hello : string = s.substring(0, 5);      // "hello": [start, end)
     let rest  : string = s.substringFrom(6);     // "world"
     println(hello + " " + rest);
     return 0;
 }
 ```
 
-Both throw `IndexOutOfBoundsException` on out-of-range indices.
+Both throw `IndexOutOfBoundsException` on an out-of-range index. The `end` of
+`substring` is exclusive.
 
 ## Trimming and case
 
@@ -87,15 +101,18 @@ fn main() : i32 {
 }
 ```
 
+Trimming and case folding follow Unicode, so they handle characters beyond
+ASCII.
+
 ## Search
 
 ```axle
 fn main() : i32 {
     let path : string = "/usr/local/bin/axle";
 
-    println(path.startsWith("/usr"));            // 1     (true)
-    println(path.endsWith("/axle"));             // 1     (true)
-    println(path.contains("local"));             // 1     (true)
+    println(path.startsWith("/usr"));            // true
+    println(path.endsWith("/axle"));             // true
+    println(path.contains("local"));             // true
     println(path.indexOf("/"));                  // 0     (first match)
     println(path.lastIndexOf("/"));              // 14    (last match)
     println(path.indexOf("nope"));               // -1    (sentinel)
@@ -103,10 +120,7 @@ fn main() : i32 {
 }
 ```
 
-`indexOf` / `lastIndexOf` return `-1` when the substring is absent.
-
-`println` renders a `bool` as `1` / `0`; call `bool.toString()` to read
-`true` / `false`.
+`indexOf` and `lastIndexOf` return `-1` when the substring is absent.
 
 ## Transformation
 
@@ -114,20 +128,21 @@ fn main() : i32 {
 fn main() : i32 {
     println("hello, world".replace(",", ";"));   // "hello; world"
     println("ab".repeat(3));                     // "ababab"
-    println("hello".reverse());                  // "olleh"  (codepoint-aware)
+    println("hello".reverse());                  // "olleh"
+    println("foo".concat("bar"));                // "foobar"
     return 0;
 }
 ```
 
-`replace` substitutes every occurrence. There's no
-"first-only" variant — use `indexOf` + slicing if needed.
+`replace` substitutes every occurrence. There is no first-only variant: use
+`indexOf` and `substring` when you need one.
 
 ## Character access
 
-`charAt(i)` returns the **codepoint** at character (codepoint) index `i`,
-or `-1` if `i` is past the end. It indexes codepoints, not bytes — for a
-multi-byte character `charAt(1)` is the second character, whatever its
-byte offset:
+`charAt(i)` returns the **codepoint** at character index `i`, or `-1` when `i`
+is past the end. It indexes codepoints, not bytes. For a multi-byte character,
+`charAt(1)` is the second character, whatever its byte offset. `charCodeAt` is
+the same operation under the conventional name.
 
 ```axle
 let s : string = "AB";
@@ -136,14 +151,14 @@ let b : i32 = s.charAt(1);                       // 66
 let z : i32 = s.charAt(2);                       // -1
 ```
 
-To iterate **codepoints** (not bytes) safely, walk via `charAt`
-and your own index — UTF-8 boundary handling is up to you.
+To walk codepoints, loop with `charAt` and your own index. The loop handles
+each character as an `i32`.
 
 ### Classifying a codepoint
 
-A codepoint is just an `i32`, so a `match` with range patterns reads
-the character classes directly — name the categories with an `enum`
-and let the arms map each ASCII range to a variant:
+A codepoint is an `i32`, so a `match` with range patterns reads the character
+classes directly. Name the categories with an `enum`, and let the arms map each
+ASCII range to a variant:
 
 ```axle
 enum CharClass {
@@ -163,9 +178,9 @@ fn classify(c : i32) : CharClass {
 }
 ```
 
-`match` is an expression and the enum match is exhaustive thanks to
-the `_` arm; the named variants make a downstream `match cls { … }`
-read far better than juggling raw code ranges at every call site.
+`match` is an expression. The `_` arm makes the match exhaustive, and the named
+variants make a later `match cls { … }` read far better than comparing raw
+code ranges at every call site.
 
 ## Padding
 
@@ -177,9 +192,25 @@ fn main() : i32 {
 }
 ```
 
-The pad character is a Unicode codepoint (`i32`).
+The pad character is a Unicode codepoint, passed as an `i32`.
 
 ## Parsing
+
+Methods on the string parse it into a number or a boolean. Each throws
+`ParseException` when the text does not represent a value of the target type:
+
+```axle
+fn main() : i32 ! ParseException {
+    let a : i32 = "42".toI32();
+    let b : i64 = "1234567890123".toI64();
+    let c : f64 = "3.14".toF64();
+    let d : bool = "true".toBool();
+    return a;
+}
+```
+
+The same parsers exist as functions in `std/text`, which is handy when the
+text is not a receiver you hold:
 
 ```axle
 use std::text;
@@ -187,33 +218,33 @@ use std::text;
 fn readNumbers() : i32 ! ParseException {
     let n   : i32  = text::parseI32("42");
     let big : i64  = text::parseI64("1234567890123");
+    let u   : u32  = text::parseU32("4000000000");
     let f   : f64  = text::parseF64("3.14");
     let b   : bool = text::parseBool("true");
     return n;
 }
 ```
 
-`parseXxx(s)` throws `ParseException` if `s` doesn't represent a
-value of the target type.
+The integer and boolean parsers ignore surrounding Unicode whitespace.
 
 ## Conversion to string
 
 ```axle
 let n : i32     = 42;
 let f : f64     = 3.14;
-let b : bool = true;
+let b : bool    = true;
 
 let s1 : string = n.toString();                   // "42"
 let s2 : string = f.toString();                   // "3.14"
 let s3 : string = b.toString();                   // "true"
 ```
 
-`toString()` is defined on every primitive ; the output format
-matches the usual forms (`"42"`, `"3.14"`, `"true"`).
+`toString()` is defined on every primitive. The output takes the usual forms
+(`"42"`, `"3.14"`, `"true"`).
 
 ## Concatenation
 
-`+` on strings is left-to-right concat:
+`+` on strings is left-to-right concatenation:
 
 ```axle
 let name : string = "Alice";
@@ -222,8 +253,8 @@ let line : string = "user " + name + " id=" + id;
 // "user Alice id=7"
 ```
 
-`+` with a mixed left-side primitive **does** work : the left
-operand is stringified when one operand is `string`.
+`+` also accepts a primitive on either side when the other operand is a
+`string`. The primitive is converted to text first:
 
 ```axle
 let n  : i32    = 42;
@@ -231,10 +262,11 @@ let s  : string = "n=" + n;                       // "n=42"
 let s2 : string = n + " is the answer";           // "42 is the answer"
 ```
 
-## Building strings — `StringBuilder`
+## Building strings: `StringBuilder`
 
-For long iterative concatenation, reach for `StringBuilder` — each `+`
-copies the whole growing left operand, so a loop of `+` is O(n²).
+For long iterative concatenation, use `StringBuilder`. Each `+` copies the
+whole growing left operand, so a loop of `+` costs O(n²) in total. The builder
+keeps one growing buffer and copies only once, at the end.
 
 ```axle
 use std::collections::ArrayList;
@@ -244,29 +276,31 @@ fn buildCsv(rows : ArrayList<i32>) : string {
     let sb : StringBuilder = new StringBuilder();
     let i : i32 = 0;
     while (i < rows.size()) {
-        if (i > 0) { sb.append(","); }
-        sb.appendI32(rows.get(i) ?? 0);     // in range — never null
+        if (i > 0) {
+            sb.append(",");
+        }
+        sb.appendI32(rows.get(i) ?? 0);     // in range: never null
         i = i + 1;
     }
     return sb.toString();
 }
 ```
 
-API surface:
+| Method | Returns | Effect |
+|---|---|---|
+| `append(s)` | `StringBuilder` | append a string |
+| `appendChar(c)` | `StringBuilder` | append a codepoint (`i32`) |
+| `appendI32(v)` / `appendI64(v)` | `StringBuilder` | append an integer |
+| `appendF64(v)` | `StringBuilder` | append a float |
+| `appendBool(v)` | `StringBuilder` | append `"true"` or `"false"` |
+| `length()` | `i32` | character count |
+| `byteLength()` | `i64` | byte count |
+| `isEmpty()` | `bool` | `true` when nothing has been appended |
+| `toString()` | `string` | a fresh owned copy of the contents; the builder stays usable |
+| `clear()` | `StringBuilder` | empty the buffer for reuse |
+| `reverse()` | `StringBuilder` | reverse the contents in place |
 
-| Method | Effect |
-|---|---|
-| `append(s)` | append a string |
-| `appendChar(c)` | append a codepoint (`i32`) |
-| `appendI32(v)` / `appendI64(v)` | append an int |
-| `appendF64(v)` | append a float |
-| `appendBool(v)` | append `"true"` / `"false"` |
-| `length()` / `byteLength()` / `isEmpty()` | character count / byte count / empty test |
-| `toString()` | freeze into a fresh owned `string` ; the builder stays usable |
-| `clear()` | reset the buffer for reuse |
-| `reverse()` | in-place reverse |
-
-All `append*` methods return `self` so you can chain:
+Every `append*` method returns the builder, so calls chain:
 
 ```axle
 use std::text::StringBuilder;
@@ -284,37 +318,34 @@ fn main() : i32 {
 }
 ```
 
-`StringBuilder` is O(n) for n total characters ; iterative `+`
-on `string` is O(n²). Use the builder for loops with more than a
-handful of iterations.
+**`toString()` allocates a fresh owned string on every call.** The builder
+keeps its buffer and stays usable, but each result is a new heap string whose
+ownership moves to you. Bind it or return it. A temporary that is never bound
+is still released, so a dropped `toString()` frees its allocation. A builder
+reused across a loop should still call `toString()` **once**, at the end, as
+`buildCsv` and `join` do. Calling it per iteration allocates a string each
+pass. Use `clear()` to reset the buffer without freezing it.
 
-**`toString()` allocates a fresh owned string every call** — the builder
-keeps its buffer and stays usable, but the result is a new heap string
-whose ownership moves to you. Bind it or return it, and let scope release
-it; a `toString()` whose result is dropped leaks that allocation. A
-builder reused across a loop must therefore call `toString()` **once**, at
-the end (as `buildCsv` and `join` above do) — calling it per iteration
-allocates a string each pass. Use `clear()` to reset the buffer for reuse
-without freezing.
-
-A `string` carries its byte length in a header just before the
-bytes, so `byteLength` and `byteAt` are O(1) (a header read, not a
-scan) — `byteLength` compiles to the header read itself, with no call.
-`length` counts codepoints and scans. The O(n²) of iterative `+` is
-therefore purely the repeated copying of the growing left operand — not
-a length recomputation — which is exactly what `StringBuilder`
-amortises away.
+```text
+  sb.append("a") ─┐
+  sb.append("b") ─┼─▶ one growing buffer  ──toString()──▶ one string (copied once)
+  sb.appendI32(3)─┘
+```
 
 ## JSON
 
+`std/text/json` has two layers. The first is pure helpers: validate a document
+and escape values so you can build JSON by concatenation:
+
 ```axle
 use std::text::StringBuilder;
-use std::text::json;
+use std::text::json::jsonQuoteString;
+use std::text::json::jsonValidate;
 
 fn buildPayload(name : string, age : i32) : string {
     let sb : StringBuilder = new StringBuilder();
     sb.append("{\"name\":");
-    sb.append(json::jsonQuoteString(name));     // produces `"Alice"` with quotes
+    sb.append(jsonQuoteString(name));           // produces "Alice", with the quotes
     sb.append(",\"age\":");
     sb.appendI32(age);
     sb.append("}");
@@ -322,95 +353,111 @@ fn buildPayload(name : string, age : i32) : string {
 }
 
 fn isValid(payload : string) : bool {
-    return json::jsonValidate(payload);
+    return jsonValidate(payload);
 }
 ```
 
-`std/text/json` exposes:
-- `jsonValidate(text)` — `true` iff `text` is valid JSON.
-- `jsonQuoteString(s)` — wraps `s` in JSON-escaped quotes
-  (`"hi"` → `"hi"` with quotes ; embedded `"` becomes `\"`).
-- `jsonEscapeString(s)` — escapes `"` / `\` / control chars without
-  adding outer quotes.
-- `jsonI64ToString(v)` / `jsonF64ToString(v)` — JSON-compliant
-  numeric formatting (`NaN` / `Inf` → `"null"`).
+| Function | Returns | Effect |
+|---|---|---|
+| `jsonValidate(text)` | `bool` | `true` when `text` is a complete JSON document |
+| `jsonQuoteString(s)` | `string` | `s` escaped and wrapped in double quotes |
+| `jsonEscapeString(s)` | `string` | `s` escaped, without outer quotes |
+| `jsonI64ToString(v)` | `string` | integer as JSON text |
+| `jsonF64ToString(v)` | `string` | float as JSON text; `NaN` and infinities become `null` |
+| `jsonBoolToString(b)` | `string` | `true` or `false` |
+| `jsonNull()` | `string` | the text `null` |
 
-`std/text/json` validates and escapes ; it does not parse into a
-document tree. For value extraction, run a `Pattern` (regex) over
-the raw text, or keep the payload flat enough to slice by hand.
+The second layer is a cursor, `Json`. `Json.parse` validates a document once,
+and then each accessor reads one **top-level** member by key:
+
+```axle
+use std::text::json::Json;
+
+fn readUser(body : string) : string ! ParseException {
+    let doc : Json = Json::parse(body);
+    if (!doc.has("name")) {
+        return "anonymous";
+    }
+    let age : i64 = doc.int("age");         // 0 when absent
+    return doc.text("name") + " (" + age.toString() + ")";
+}
+```
+
+| `Json` member | Returns | When the key is absent |
+|---|---|---|
+| `Json::parse(text)` | `Json` | throws `ParseException` when `text` is not valid JSON |
+| `has(key)` | `bool` | `false` |
+| `text(key)` | `string` | `""` |
+| `int(key)` | `i64` | `0` |
+| `num(key)` | `f64` | `0.0` |
+| `flag(key)` | `bool` | `false` |
+
+The cursor walks the document for each lookup rather than building a tree. That
+suits a response with a few fields read once. For a large document read many
+times, parse it into your own structure.
 
 ## CSV rows
 
-`std/text/csv` is an RFC 4180 single-row parser written in pure Axle. It
-reads one row at a time by index — no array is materialised — so you loop
-over the fields with `csvFieldCount` + `csvField`:
+`std/text/csv` is an RFC 4180 single-row parser. It reads one row at a time,
+by index, and never materialises an array. Loop over the fields with
+`csvFieldCount` and `csvField`:
 
 ```axle
 use std::text::csv;
 
 fn main() : i32 ! IndexOutOfBoundsException {
     let row : string = "alice,\"Smith, Jr.\",42";
-    let n : i32 = csv::csvFieldCount(row);       // 3 — quoting-aware
+    let n : i32 = csv::csvFieldCount(row);       // 3: quoting-aware
     let i : i32 = 0;
     while (i < n) {
-        println(csv::csvField(row, i));  // alice / Smith, Jr. / 42
+        println(csv::csvField(row, i));          // alice / Smith, Jr. / 42
         i = i + 1;
     }
     return 0;
 }
 ```
 
-A quoted field (`"…"`) may contain commas, and a doubled `""` inside it
-is a literal `"`. `csvField(row, i)` throws `IndexOutOfBoundsException`
-past the last field — the `!` clause above propagates it.
+A quoted field may contain commas, and a doubled `""` inside it is a literal
+`"`. `csvField(row, i)` throws `IndexOutOfBoundsException` past the last
+field, so the `!` clause above propagates it.
 
-To *write* a row, `csvEncode` wraps a field in quotes only when it has to
-(the field contains a comma, quote, or newline); `csvJoin2` encodes two
-fields and joins them with a comma:
-
-```axle
-use std::text::csv;
-
-fn main() : i32 {
-    println(csv::csvEncode("plain"));          // "plain"        — no quoting needed
-    println(csv::csvEncode("has,comma"));      // "\"has,comma\"" — quoted
-    return 0;
-}
-```
-
-`csvJoin2` joins two **already-encoded** fields with a comma — encode
-each field first, then join (it does no quoting of its own):
+To write a row, `csvEncode` quotes a field only when it has to: when it
+contains a comma, a quote or a newline. `csvJoin2` joins two **already-encoded**
+fields with a comma:
 
 ```axle
 use std::text::csv;
 
 fn main() : i32 {
-    println(csv::csvJoin2(csv::csvEncode("a,b"), csv::csvEncode("c")));  // "\"a,b\",c"
+    println(csv::csvEncode("plain"));          // plain: no quoting needed
+    println(csv::csvEncode("has,comma"));      // "has,comma": quoted
+    println(csv::csvJoin2(csv::csvEncode("a,b"), csv::csvEncode("c")));  // "a,b",c
     return 0;
 }
 ```
 
-Wider rows compose: `csvJoin2(csvJoin2(a, b), c)`, or just build the row
-with a `StringBuilder` and `csvEncode` each cell as you go.
+`csvJoin2` does no quoting of its own. Encode each field first, then join.
+Wider rows compose: `csvJoin2(csvJoin2(a, b), c)`, or build the row with a
+`StringBuilder`, encoding each cell as you go.
 
-| Function | Effect |
-|---|---|
-| `csvFieldCount(row)` | number of fields in one row (quoting-aware) |
-| `csvField(row, i)` | the i-th field, unquoted — throws `IndexOutOfBoundsException` |
-| `csvEncode(field)` | quote a field iff it contains `,` `"` or newline |
-| `csvJoin2(a, b)` | join two already-encoded fields with a comma |
+| Function | Returns | Effect |
+|---|---|---|
+| `csvFieldCount(row)` | `i32` | number of fields in one row, quoting-aware |
+| `csvField(row, i)` | `string` | the i-th field, unquoted; throws `IndexOutOfBoundsException` |
+| `csvEncode(field)` | `string` | quoted when it contains `,`, `"` or a newline |
+| `csvJoin2(a, b)` | `string` | two already-encoded fields joined by a comma |
 
-Multi-line records (a `"` straddling a newline) are not supported — feed
-each physical line separately. Split a multi-row document on `"\n"` first
-(see [Patterns → Splitting](#splitting) below), then parse each line.
+A record that spans several physical lines is not supported. Split a multi-row
+document on `"\n"` first (see [Splitting](#splitting) below), then parse each
+line.
 
 ## Regex
 
-`std::text::regex` (alias `std::regex`) is a `Pattern` / `Matcher`
-API : compile a `Pattern` once and reuse it. The compiled regex is freed
-when its owning binding leaves scope; `close()` holds no OS resource to give
-back and is there for the `Closeable` contract, so a `defer p.close()` is
-harmless but not required.
+`std::text::regex` offers a `Pattern` and a `Matcher`. Compile a `Pattern`
+once and reuse it. A `Pattern` holds a compiled regex, and it is `Closeable`,
+and the compiler frees it when the binding leaves scope. `close()` is
+idempotent, so `defer p.close()` is allowed but not required (E0511 applies
+only to `Closeable` types with no registered teardown).
 
 ```axle
 use std::text::regex::Pattern;
@@ -418,23 +465,77 @@ use std::text::regex::Pattern;
 fn extractDigits(s : string) : string ! IllegalArgumentException, IOException {
     let p : Pattern = new Pattern("[^0-9]");
     defer p.close();
-    return p.replaceAll(s, "");          // strip everything non-digit
+    return p.replaceAll(s, "");          // strip everything that is not a digit
 }
 ```
 
-| Method | Effect |
-|---|---|
-| `matches(s)` | whole-string test (anchored at both ends) |
-| `find(s)` | `true` if the pattern occurs anywhere in `s` |
-| `replaceAll(s, repl)` / `replaceFirst(s, repl)` | rewrite matches |
-| `split(s)` | pieces of `s` between matches, joined by `\n` |
-| `matcher(s)` | a `Matcher` cursor for iterating matches and reading capture groups |
+### `Pattern`
 
-The constructor throws `IllegalArgumentException` on a bad
-pattern. Syntax is the Rust `regex` crate's — no backreferences or
-lookaround.
+| Method | Returns | Effect |
+|---|---|---|
+| `matches(s)` | `bool` | whole-string test, anchored at both ends |
+| `find(s)` | `bool` | `true` when the pattern occurs anywhere in `s` |
+| `replaceAll(s, repl)` | `string` | rewrite every match |
+| `replaceFirst(s, repl)` | `string` | rewrite the first match |
+| `split(s)` | `string` | the pieces of `s` between matches, joined by `\n` |
+| `matcher(s)` | `Matcher` | a cursor over the matches of `s` |
+| `pattern()` | `string` | the source the pattern was compiled from |
+| `close()` | `void` | releases the compiled regex; throws `IOException` |
 
-## Encoding helpers
+The constructor throws `IllegalArgumentException` when the source is not a
+valid pattern.
+
+### `Matcher`: iterating matches and reading groups
+
+```axle
+use std::text::regex::Matcher;
+use std::text::regex::Pattern;
+
+fn firstNumber(s : string) : string ! IllegalArgumentException, IOException {
+    let p : Pattern = new Pattern("([a-z]+)-([0-9]+)");
+    defer p.close();
+    let m : Matcher = p.matcher(s);
+    if (m.find()) {
+        return m.groupAt(2);             // the digits after the dash
+    }
+    return "";
+}
+```
+
+| `Matcher` method | Returns | Effect |
+|---|---|---|
+| `find()` | `bool` | advance to the next match; `false` when none is left |
+| `matches()` | `bool` | whole-input test for the current input |
+| `group()` | `string` | the whole current match |
+| `groupAt(i)` | `string` | capture group `i`; group 0 is the whole match |
+| `groupCount()` | `i32` | the number of capture groups |
+| `start()` / `end()` | `i32` | offsets of the current match |
+| `reset()` | `void` | start scanning from the beginning again |
+| `replaceAll(repl)` | `string` | rewrite every match of the current input |
+
+The syntax is the one of the Rust `regex` crate. Matching runs in linear time,
+so a pattern cannot backtrack catastrophically, but there are no
+backreferences and no lookaround.
+
+### Splitting
+
+`Pattern.split` cuts a string on every match and returns the pieces joined by
+`\n`. Feed that to a line-by-line consumer:
+
+```axle
+use std::text::regex::Pattern;
+
+fn splitCsvLine(line : string) : string ! IllegalArgumentException, IOException {
+    let comma : Pattern = new Pattern(",");
+    defer comma.close();
+    return comma.split(line);            // "a,b,c" becomes "a\nb\nc"
+}
+```
+
+For single-character separators, a loop of `indexOf` and `substring` also
+works. Collect the pieces into an `ArrayList<string>`.
+
+## Encodings
 
 ```axle
 use std::text::encoding;
@@ -449,11 +550,16 @@ fn roundTrip() : string ! ParseException {
 }
 ```
 
-The *encode* direction never fails ; the *decode* direction throws
-`ParseException` on malformed input (a bad base64 symbol, an odd-length
-hex string, bytes that aren't valid UTF-8), so `base64Decode` /
-`hexDecode` must sit in a function that lists `! ParseException` or
-wraps the call in a `catch`.
+| Function | Returns | Notes |
+|---|---|---|
+| `base64Encode(s)` / `base64UrlEncode(s)` | `string` | never fails |
+| `base64Decode(s)` / `base64UrlDecode(s)` | `string` | throws `ParseException` on a bad symbol or invalid UTF-8 |
+| `hexEncode(s)` | `string` | two hex digits per byte, never fails |
+| `hexDecode(s)` | `string` | throws `ParseException` on an odd length or a non-hex digit |
+
+The *encode* direction never fails. The *decode* direction throws
+`ParseException` on malformed input, so `base64Decode` and `hexDecode` must sit
+in a function that lists `! ParseException`, or wrap the call in a `catch`.
 
 ## URLs
 
@@ -471,18 +577,62 @@ fn main() : i32 ! ParseException {
 }
 ```
 
+| Function | Returns | Effect |
+|---|---|---|
+| `urlEncode(s)` / `urlDecode(s)` | `string` | percent-encoding; `urlDecode` throws `ParseException` |
+| `urlEncodeForm(s)` / `urlDecodeForm(s)` | `string` | the form-encoding variant of the same pair (HTML form rules) |
+| `urlScheme(u)` | `string` | the scheme, such as `https` |
+| `urlHost(u)` | `string` | the host name |
+| `urlPort(u)` | `i32` | the port number given in the URL, or `-1` when there is no authority or no port |
+| `urlPath(u)` | `string` | the path |
+| `urlQuery(u)` | `string` | the query string |
+| `urlFragment(u)` | `string` | the fragment |
+
+## Escaping for markup and shells
+
+`std/text/escape` escapes text for the context it will be placed in. Each
+function produces text that is safe in exactly that context and no other:
+
+| Function | Context |
+|---|---|
+| `htmlEscape(s)` | element text in HTML |
+| `htmlAttrEscape(s)` | a quoted HTML attribute value |
+| `htmlUnescape(s)` | reverses HTML escapes |
+| `shellQuotePosix(s)` | one argument for a POSIX shell |
+| `shellQuoteWindows(s)` | one argument for a Windows command line |
+| `sqlEscapeLiteral(s)` | a string literal inside an SQL statement |
+
+> **Attention**
+> Escaping protects one context. Do not reuse an HTML escape inside a shell
+> command, or a shell quote inside SQL. Use the function for the place the
+> text lands. `sqlEscapeLiteral` escapes a literal only: prepared statements
+> remain the way to pass values to a database.
+
 ## Hashing
 
 ```axle
 use std::text::hashing;
 
-let h : i64 = hashing::hashString("hello");      // FNV-1a, deterministic across runs
+let h : i64 = hashing::hashString("hello");      // keyed 64-bit hash, same key every run
 let c : i64 = hashing::hashCombine(h, hashing::hashI64(42));
 ```
 
-These are fast **non-cryptographic** hashes. For integrity
-checksums (CRC-32, Adler-32), see `std/text/checksum` — neither
-module substitutes for a cryptographic hash:
+| Function | Effect |
+|---|---|
+| `hashString(s)` | 64-bit hash of a string, with a fixed key; deterministic across runs |
+| `hashStringSeeded(s, k0, k1)` | the same mixer with a caller-chosen key |
+| `hashI64(v)` | a SplitMix64 finalizer over an integer |
+| `hashCombine(a, b)` | fold a second hash into the first |
+| `fnv1aBytes(s)` | 64-bit FNV-1a over the bytes |
+| `djb2Bytes(s)` | djb2 over the bytes |
+
+These are fast **non-cryptographic** hashes. The string hashes are what
+`HashMap<string, V>` builds on, and the container uses a random per-process
+seed, so an attacker cannot precompute collisions against it. Code that builds
+its own table on `hashString` must supply its own seed through
+`hashStringSeeded`.
+
+### Checksums
 
 ```axle
 use std::text::checksum;
@@ -491,88 +641,92 @@ let sum : i64 = checksum::crc32("hello");        // 907060870
 let adl : i64 = checksum::adler32("hello");
 ```
 
-`crc32Update(seed, data)` / `adler32Update(seed, data)` fold more bytes
-into a running checksum — pass the previous result as `seed` to hash a
-stream in chunks.
+`crc32` and `adler32` return the checksum of a string. `crc32Update(seed,
+data)` and `adler32Update(seed, data)` fold more bytes into a running value.
+Pass the previous result as `seed` to checksum a stream in chunks. Neither
+checksum is a cryptographic hash.
 
 ## UUIDs
 
-`std/text/uuid` generates and validates version-4 (random) UUIDs:
+`std/text/uuid` generates and validates version-4 UUIDs:
 
 ```axle
 use std::text::uuid;
 
 fn main() : i32 ! ParseException {
     let id : string = uuid::uuidV4();            // "f47ac10b-58cc-4372-a567-0e02b2c3d479"
-    let hex : string = uuid::uuidV4Hex();        // same, 32 hex chars, no dashes
+    let hex : string = uuid::uuidV4Hex();        // same, 32 hex characters, no dashes
 
-    if (uuid::uuidIsValid(id)) { println("ok"); }
+    if (uuid::uuidIsValid(id)) {
+        println("ok");
+    }
 
     let canon : string = uuid::uuidNormalize("F47AC10B-58CC-4372-A567-0E02B2C3D479");
-    // → "f47ac10b58cc4372a5670e02b2c3d479" — dashes stripped, lowercased;
-    //   throws ParseException on a non-UUID
+    // "f47ac10b58cc4372a5670e02b2c3d479": dashes stripped, lowercased.
+    // Throws ParseException on a value that is not a UUID.
     return 0;
 }
 ```
 
-| Function | Effect |
-|---|---|
-| `uuidV4()` | fresh random UUID, canonical 36-char dashed form |
-| `uuidV4Hex()` | fresh random UUID, 32 hex chars, no dashes |
-| `uuidIsValid(s)` | `true` iff `s` is a well-formed UUID, dashed or not (never throws) |
-| `uuidNormalize(s)` | the 32 hex digits, dashes stripped and lowercased — throws `ParseException` |
+| Function | Returns | Effect |
+|---|---|---|
+| `uuidV4()` | `string` | a fresh UUID in the canonical 36-character dashed form |
+| `uuidV4Hex()` | `string` | a fresh UUID as 32 hex characters, no dashes |
+| `uuidIsValid(s)` | `bool` | `true` when `s` is a well-formed UUID, dashed or not; never throws |
+| `uuidNormalize(s)` | `string` | the 32 hex digits, lowercased; throws `ParseException` |
 
-`uuidV4` draws from a cryptographically-seeded generator, so the values
-are suitable as unguessable identifiers.
+> **Attention**
+> UUIDs here are drawn from a SplitMix64 generator private to the `uuid`
+> module, seeded from the wall and monotonic clocks. It is independent of
+> `Random`, and `Random::seed` does not affect it. They are unique enough for a log line or a cache key. They
+> are **not** suitable for security tokens, session secrets or anything an
+> attacker must not guess.
 
 ## Semantic versions
 
-`std/text/version` parses and compares [semver](https://semver.org)
-strings — the common "is this release newer" question, done right (so
-`1.10.0` sorts *after* `1.2.0`, which a plain string compare gets wrong):
+`std/text/version` parses and compares [semver](https://semver.org) strings.
+It answers "is this release newer" correctly, so `1.10.0` sorts *after*
+`1.2.0`, where a plain string comparison would get it wrong:
 
 ```axle
 use std::text::version;
 
 fn main() : i32 ! ParseException {
-    let cmp : i32 = version::versionCompare("1.2.0", "1.10.0");   // -1 (older)
-    if (version::versionIsValid("2.0.1-rc.1")) { println("valid"); }
+    let cmp : i32 = version::versionCompare("1.2.0", "1.10.0");   // -1: older
+    if (version::versionIsValid("2.0.1-rc.1")) {
+        println("valid");
+    }
 
-    let major : i32 = version::versionMajor("2.0.1");            // 2
-    let pre : string = version::versionPrerelease("2.0.1-rc.1"); // "rc.1"
+    let major : i32 = version::versionMajor("2.0.1");              // 2
+    let pre : string = version::versionPrerelease("2.0.1-rc.1");   // "rc.1"
     return cmp;
 }
 ```
 
-| Function | Effect |
-|---|---|
-| `versionCompare(a, b)` | `-1` / `0` / `1` — precedence-correct (`prerelease < release`) |
-| `versionIsValid(v)` | `true` iff `v` parses as semver (never throws) |
-| `versionMajor/Minor/Patch(v)` | the numeric components — throw `ParseException` |
-| `versionPrerelease(v)` / `versionBuild(v)` | the `-…` / `+…` tags, or `""` |
+| Function | Returns | Effect |
+|---|---|---|
+| `versionCompare(a, b)` | `i32` | `-1`, `0` or `1`, in semver precedence; throws `ParseException` on a bad version |
+| `versionIsValid(v)` | `bool` | `true` when `v` parses as semver; never throws |
+| `versionMajor(v)` / `versionMinor(v)` / `versionPatch(v)` | `i32` | the numeric component; throws `ParseException` |
+| `versionPrerelease(v)` | `string` | the text after `-`, or `""`; throws `ParseException` |
+| `versionBuild(v)` | `string` | the text after `+`, or `""`; throws `ParseException` |
 
-`versionCompare` orders by major, minor, patch, then prerelease per the
-semver spec — a release always outranks its own prereleases.
+`versionCompare` orders by major, minor and patch, and then by prerelease. A
+prerelease sorts before its release, so a release always outranks its own
+prereleases.
+
+## Limits / Uncabled
+
+| Feature | State | Detail or workaround |
+|---|---|---|
+| Multi-line CSV records (a quote straddling a newline) | Not supported | Split on `"\n"` first and parse each line |
+| Regex backreferences and lookaround | Not supported (Rust `regex` syntax) | Use two passes, or a small hand-written scanner |
+| Nested JSON members | `Json` reads top-level keys only | Parse the document into your own structure, or flatten it before the lookup |
+| Building a JSON tree | Not provided: `Json` is a cursor, not a document model | Build the text with `StringBuilder` and the `json*` helpers |
+| First-only `replace` | Not provided: `replace` rewrites every occurrence | `indexOf` and `substring` |
+| Cryptographic UUIDs and hashes | Not provided by `uuid`, `hashing` or `checksum` | Use a platform CSPRNG or hash through the C interop layer |
 
 ## Patterns
-
-### Splitting
-
-`Pattern.split` cuts a string on every match and returns the
-pieces joined by `'\n'` — feed that to a line-by-line consumer:
-
-```axle
-use std::text::regex::Pattern;
-
-fn splitCsvLine(line : string) : string ! IllegalArgumentException, IOException {
-    let comma : Pattern = new Pattern(",");
-    defer comma.close();
-    return comma.split(line);            // "a,b,c" → "a\nb\nc"
-}
-```
-
-For single-character separators, an `indexOf` + `substring` loop
-also works — collect the pieces into an `ArrayList<string>`.
 
 ### Joining
 
@@ -584,8 +738,10 @@ fn join(parts : ArrayList<string>, sep : string) : string {
     let sb : StringBuilder = new StringBuilder();
     let i : i32 = 0;
     while (i < parts.size()) {
-        if (i > 0) { sb.append(sep); }
-        sb.append(parts.get(i) ?? "");      // in range — never null
+        if (i > 0) {
+            sb.append(sep);
+        }
+        sb.append(parts.get(i) ?? "");      // in range: never null
         i = i + 1;
     }
     return sb.toString();
@@ -608,32 +764,34 @@ fn formatI32Padded(v : i32, width : i32) : string {
 class Point {
     x : i32;
     y : i32;
-    constructor(x : i32, y : i32) { self.x = x; self.y = y; }
+    constructor(x : i32, y : i32) {
+        self.x = x;
+        self.y = y;
+    }
 }
 
 let p : Point = new Point(1, 2);
 let q : Point = new Point(1, 2);
-if (p == q) { /* false — same fields, different objects */ }
+if (p == q) { /* false: same fields, different objects */ }
 ```
 
-`==` compares a *reference* against a reference: two `Point`s with
-identical fields are still different objects. Give the class an
-`equals` — `@derive(Eq)` writes one comparing the fields, or declare
-it by hand. A `string` is the exception: `==` on two strings compares
-their contents, because that is the only identity a string has.
+`==` compares a *reference* against a reference, so two `Point`s with identical
+fields are still different objects. Give the class an `equals`: `@derive(Eq)`
+writes one that compares the fields, or declare it by hand. A `string` is the
+exception. `==` on two strings compares their contents, because content is the
+only identity a string has.
 
 ### `.length` counts characters, not bytes
 
 ```axle
 let s : string = "café";
-let n : i32 = s.length;                          // 4 — `é` is one character
+let n : i32 = s.length;                          // 4: é is one character
 ```
 
-`.length` is the codepoint (character) count: `café` is 4 characters
-even though `é` occupies two bytes in UTF-8. Walk the characters with
-`charAt` (it returns `-1` once you pass the end) when you need
-per-character access; reach a raw byte with `.byteAt(i)`, bounded by
-`.byteLength` (5 here, not 4).
+`.length` is the codepoint count: `café` is 4 characters even though `é`
+occupies two bytes in UTF-8. Walk characters with `charAt` (it returns `-1`
+once you pass the end) when you need per-character access. Reach a raw byte
+with `.byteAt(i)`, bounded by `.byteLength` (5 here, not 4).
 
 ### Iterative `+` in a loop
 
@@ -641,14 +799,14 @@ per-character access; reach a raw byte with `.byteAt(i)`, bounded by
 use std::text::StringBuilder;
 
 fn slowJoin() : string {
-    // BAD — quadratic.
+    // BAD: quadratic, every pass copies the growing string.
     let s : string = "";
     for (i of 0..1000) { s = s + " " + i; }
     return s;
 }
 
 fn fastJoin() : string {
-    // GOOD — linear.
+    // GOOD: linear, one buffer, one final copy.
     let sb : StringBuilder = new StringBuilder();
     for (i of 0..1000) { sb.append(" ").appendI32(i); }
     return sb.toString();
@@ -657,8 +815,8 @@ fn fastJoin() : string {
 
 ## See also
 
-- [`std/text` reference](../stdlib/reference/text.md) — full string surface
-- [`std/text/json` reference](../stdlib/reference/text_json.md) — JSON helpers
-- [`std/text/regex` reference](../stdlib/reference/text_regex.md) — regex API
-- [Collections → HashMap word counter](./collections.md) — practical string keys
-- [Concept index](../language/concept-index.md) — every string / text concept cross-linked
+- [`std/text` reference](../stdlib/reference/text.md): full string surface
+- [`std/text/json` reference](../stdlib/reference/text_json.md): JSON helpers and the cursor
+- [`std/text/regex` reference](../stdlib/reference/text_regex.md): regex API
+- [Collections → HashMap word counter](./collections.md#counting-word-frequencies): practical string keys
+- [Concept index](../language/concept-index.md): every string and text concept cross-linked

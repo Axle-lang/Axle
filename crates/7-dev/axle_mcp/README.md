@@ -145,6 +145,13 @@ or `LLVM_SYS_211_PREFIX` set).
 cargo build -p axle_mcp --release   # produces target/release/axle-mcp
 ```
 
+The release binary is the one a client launches, and the compiler is linked into
+it: after a change to a compiler crate, rebuild with this same command
+(`cargo build --release -p axle_mcp`, the one `axle_restart` and
+`axle_stdlib_freshness` print) and then call `axle_restart`. A debug build
+refreshes a binary nobody runs, and the restarted server keeps answering from
+the old compiler.
+
 ## Register with an MCP client
 
 The server speaks JSON-RPC 2.0 over stdio. Point any MCP client at the

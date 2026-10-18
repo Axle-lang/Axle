@@ -1,315 +1,190 @@
-//! Which parameter positions a body can actually act on.
+//! Which parameter positions a body can act on, across calls.
 //!
-//! Entry: the whole program. Exit: per function, the positions whose *value*
-//! the body compares, branches on, indexes or divides with — directly, or by
-//! handing it to a call position that does.
+//! Entry: the whole program. Exit: a [`ParamUses`] table — per function and
+//! position, whether the body (or a callee it forwards the value to) reads the
+//! value where a bound folds a branch, shows it inert, or cannot be told.
 //!
-//! The forwarding half is interprocedural because the property composes: a
-//! wrapper that does nothing but pass its parameter to a bounds-guarded
-//! accessor is exactly as able to use the bound as the accessor is. The edges
-//! are collected once and saturated by the kernel, because "argument `k` of
-//! this call is my parameter `p`" is a fact about the body and does not depend
-//! on what is already proven.
+//! The forwarding half is interprocedural because the property composes: a wrapper
+//! that does nothing but pass its parameter to a bounds-guarded accessor is exactly
+//! as able to use the bound as the accessor is. The edges are collected once
+//! ([`ForwardEdges`]) and saturated twice by the kernel — once from the positions
+//! that consume, once from the positions that cannot be read — because "argument
+//! `k` of this call is my parameter `p`" does not depend on what is already proven.
+//! `Consumes` outranks `Unknown`, which outranks `Inert`.
+//!
+//! # Which way "conservative" runs
+//!
+//! A parameter is `Inert` only when no path from it reaches a consumer **and** none
+//! reaches something unreadable. Anything the pass cannot follow — no edge could be
+//! recorded, the flow graph could not be built — leaves the parameter `Unknown`, and
+//! the filter keeps the assume for it. The error the opposite way (calling an
+//! unreadable path inert) deletes a fact LLVM could have used and nothing reports it.
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{
-    ArithOp, FunctionId, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram,
-    UnaryOp,
-};
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::{walk_hir_function, HirCallExpr, HirExpr, HirExprKind, HirProgram};
 
 use axle_hir_facts::call::param_index::{param_flow_graph, ParamIndex};
 use axle_hir_facts::call::resolve::FunctionIndex;
 use axle_sema_kernel::dataflow::propagate;
 use axle_sema_kernel::graph::cfg::CfgGraph;
 
-use super::{peel_casts, resolve_callee};
+use super::verdict::{direct_uses, ParamAliases, ParamUse, ParamUses};
 
-/// Per function, the set the module doc's `Exit` names — the fixpoint
-/// terminates because each round only ever adds `(function, position)` pairs,
-/// of which there are finitely many.
-pub(super) fn tested_params(program: &HirProgram) -> HashMap<FunctionId, HashSet<u32>> {
+/// The table the module doc's `Exit` names.
+pub(super) fn param_uses(program: &HirProgram) -> ParamUses {
+    let direct: Vec<Vec<ParamUse>> = program.functions.iter().map(direct_uses).collect();
     let index = ParamIndex::new(program);
-    let functions = FunctionIndex::new(program);
     let Ok(mut edges) = param_flow_graph(&index) else {
-        // No trustworthy edge, so nothing is proven testable beyond what each
-        // body settles alone. Every position keeps its assume — a slower
-        // binary, never a lost guard.
-        return program
-            .functions
-            .iter()
-            .map(|f| (f.id, directly_tested(f)))
-            .collect();
+        // No forwarding edge can be recorded, so a value handed on is unaccounted
+        // for: whatever the body does not consume itself is unreadable.
+        return table(program, &direct, |_, _, own| match own {
+            ParamUse::Consumes => ParamUse::Consumes,
+            ParamUse::Inert | ParamUse::Unknown => ParamUse::Unknown,
+        });
     };
-    let mut seeds: Vec<u32> = Vec::new();
 
-    // One walk, not one per round. The forwarding edges do not depend on what
-    // is already proven — "argument `k` of this call is my parameter `p`" is a
-    // fact about the body — so collecting them once and letting the kernel
-    // saturate replaces re-walking every body until nothing moves.
-    for (fid, f) in program.functions.iter().enumerate() {
-        for pos in directly_tested(f) {
-            if let Some(node) = index.of(fid, pos as usize) {
-                seeds.push(node as u32);
+    let functions = FunctionIndex::new(program);
+    let mut consuming: Vec<usize> = Vec::new();
+    let mut unreadable: Vec<usize> = Vec::new();
+    for (position, (f, own)) in program.functions.iter().zip(&direct).enumerate() {
+        for (param, use_) in own.iter().enumerate() {
+            let Some(node) = index.of(position, param) else {
+                continue;
+            };
+            match use_ {
+                ParamUse::Consumes => consuming.push(node),
+                ParamUse::Unknown => unreadable.push(node),
+                ParamUse::Inert => {}
             }
         }
+        let aliases = ParamAliases::of(f);
         let mut collect = ForwardEdges {
             program,
-            caller: fid,
+            caller: position,
             index: &index,
             functions: &functions,
+            aliases: &aliases,
             edges: &mut edges,
+            unreadable: &mut unreadable,
         };
-        walk_hir_block(&mut collect, &f.body);
+        walk_hir_function(&mut collect, f);
     }
 
     let successors = edges.succ();
-    let marked = propagate(seeds, |n| {
-        successors
-            .get(n as usize)
-            .map_or(&[][..], |d| d.as_slice())
-            .iter()
-            .map(|&t| t as u32)
-    });
+    let consumes = Reach::from_seeds(&consuming, &successors);
+    let unknown = Reach::from_seeds(&unreadable, &successors);
+    table(program, &direct, |position, param, _| {
+        match index.of(position, param) {
+            Some(node) if consumes.contains(node) => ParamUse::Consumes,
+            Some(node) if unknown.contains(node) => ParamUse::Unknown,
+            Some(_) => ParamUse::Inert,
+            None => ParamUse::Unknown,
+        }
+    })
+}
 
-    index
-        .explode(&marked)
-        .into_iter()
-        .zip(program.functions.iter())
-        .map(|(row, f)| {
-            let positions = row
+/// Build the table from a per-position rule `(function position, parameter, own
+/// verdict) → verdict`.
+fn table(
+    program: &HirProgram,
+    direct: &[Vec<ParamUse>],
+    mut verdict: impl FnMut(usize, usize, ParamUse) -> ParamUse,
+) -> ParamUses {
+    let rows: HashMap<_, _> = program
+        .functions
+        .iter()
+        .zip(direct)
+        .enumerate()
+        .map(|(position, (f, own))| {
+            let row = own
                 .iter()
                 .enumerate()
-                .filter_map(|(pos, &on)| on.then_some(pos as u32))
+                .map(|(param, &use_)| verdict(position, param, use_))
                 .collect();
-            (f.id, positions)
+            (f.id, row)
         })
-        .collect()
+        .collect();
+    ParamUses::new(rows)
 }
 
-/// The parameter positions `f`'s own body tests, ignoring what its callees do.
-fn directly_tested(f: &HirFunction) -> HashSet<u32> {
-    // A body-less function (native shim, declare-only) exposes nothing about
-    // its parameters. Every position counts as testable, which keeps the
-    // assume — the safe direction.
-    if f.is_native || (f.body.stmts.is_empty() && f.body.result.is_none()) {
-        return (0..f.params.len() as u32).collect();
-    }
-    let mut w = DirectWalker {
-        tested: HashSet::new(),
-    };
-    walk_hir_block(&mut w, &f.body);
-    w.tested
-}
-
-/// Collects the parameter positions read in a position that can consume a
-/// range fact.
-struct DirectWalker {
-    tested: HashSet<u32>,
-}
-
-impl DirectWalker {
-    fn note(&mut self, e: &HirExpr) {
-        if let HirExprKind::Param(p) = &peel_casts(e).kind {
-            self.tested.insert(p.0);
-        }
-    }
-
-    fn note_lvalue(&mut self, lv: &HirLValue) {
-        if let HirLValue::Index { idx, .. } = lv {
-            self.note(idx);
-        }
-    }
-
-    /// Note the parameter on one side of a comparison, but only when the other
-    /// side is a **compile-time constant**.
-    ///
-    /// What the assume buys at a comparison is a branch LLVM can decide without
-    /// executing it, and it can only do that against a constant: knowing
-    /// `key ∈ [0, 399998]` decides `key < 0` and decides nothing at all about
-    /// `key == self.keys[slot]`. The literal case is the one that pays and the
-    /// one the corpus pins — `optimize/nonneg_interval_upper_bound.axle` faults
-    /// with `return -1` behind a test against a literal and indexes nothing.
-    ///
-    /// A length or a field read on the other side is deliberately *not* a
-    /// consumer here. `i < self.len` folds only if `self.len` is also known,
-    /// which is a relational fact and not something an interval assume carries.
-    fn note_compared(&mut self, lhs: &HirExpr, rhs: &HirExpr) {
-        if is_int_constant(rhs) {
-            self.note(lhs);
-        }
-        if is_int_constant(lhs) {
-            self.note(rhs);
-        }
-    }
-}
-
-/// A compile-time integer, through the casts and the unary negation a literal
-/// wears in the HIR (`-1` is `Unary(Neg, IntLiteral(1))`).
-fn is_int_constant(e: &HirExpr) -> bool {
-    let e = peel_casts(e);
-    match &e.kind {
-        HirExprKind::IntLiteral(_) | HirExprKind::CharLiteral(_) => true,
-        HirExprKind::Unary(u) => matches!(u.op, UnaryOp::Neg) && is_int_constant(&u.operand),
-        _ => false,
-    }
-}
-
-impl HirVisit for DirectWalker {
-    /// Enumerated (not `_`) because the wildcard ran against this pass's own
-    /// stated direction: an unclassified consuming position left the parameter
-    /// out of `tested`, and a parameter absent from `tested` gets its caller's
-    /// assume **deleted**. Withholding is the loss this module refuses to take
-    /// blind, so a new `HirExprKind` must be classified rather than default to
-    /// "cannot use a bound".
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        match &expr.kind {
-            HirExprKind::Prefetch(_) => {}
-            // A comparison against a constant is the direct consumer of a range
-            // fact — it is precisely what an assume lets LLVM fold. Against
-            // another runtime value it consumes nothing (see
-            // [`Self::note_compared`]).
-            HirExprKind::CmpBinary(b) => self.note_compared(&b.lhs, &b.rhs),
-            // An index carries the bounds guard: a comparison the compiler
-            // wrote rather than the author.
-            HirExprKind::Index(i) => self.note(&i.idx),
-            HirExprKind::Assign(a) => self.note_lvalue(&a.target),
-            HirExprKind::Compound(c) => self.note_lvalue(&c.target),
-            HirExprKind::IncDec(d) => self.note_lvalue(&d.target),
-            // A signed division carries a divisor guard (zero, `INT_MIN / -1`)
-            // that a proven range can discharge; the other arithmetic ops wrap,
-            // so they carry no guard a bound could fold.
-            HirExprKind::ArithBinary(b) => {
-                if matches!(b.op, ArithOp::Div | ArithOp::Mod) {
-                    self.note(&b.rhs);
-                }
-            }
-            // A range bound is the trip count of the loop built from it: a
-            // proven `n` bounds the induction variable, which is what folds the
-            // bodies' own guards.
-            HirExprKind::RangeBinary(r) => {
-                self.note(&r.lo);
-                self.note(&r.hi);
-            }
-            // A typed-array count carries the `RequireNonNegative` runtime
-            // check, which a proven non-negative range discharges outright.
-            HirExprKind::MallocArray(m) => self.note(&m.count),
-            HirExprKind::ArrayRepeat { count, .. } => self.note(count),
-            // Positions that store, forward, or compute over the value without
-            // a guard to fold against: literals and place reads, wrapping
-            // operators, aggregate construction, allocation, control-flow
-            // containers, concurrency and closure values. A parameter seen only
-            // here has nothing to gain from its caller's assume.
-            HirExprKind::IntLiteral(_)
-            | HirExprKind::LayoutQuery(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
-            | HirExprKind::Local(_)
-            | HirExprKind::Param(_)
-            | HirExprKind::Global(_)
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::ArrayLen(_)
-            | HirExprKind::ScopedPath { .. }
-            | HirExprKind::EnumCtor { .. }
-            | HirExprKind::SelfExpr
-            | HirExprKind::LogicBinary(_)
-            | HirExprKind::BitBinary(_)
-            | HirExprKind::StringConcat { .. }
-            | HirExprKind::Unary(_)
-            | HirExprKind::Call(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::HeapAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::StructInit(_)
-            | HirExprKind::ArrayInit(_)
-            | HirExprKind::HeapArrayInit { .. }
-            | HirExprKind::ArrayConcat { .. }
-            | HirExprKind::TupleInit(_)
-            | HirExprKind::TupleAccess { .. }
-            | HirExprKind::Block(_)
-            | HirExprKind::Ternary(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::Deref(_)
-            | HirExprKind::AddrOf(_)
-            | HirExprKind::RefcountInc { .. }
-            | HirExprKind::RefcountDec { .. }
-            | HirExprKind::ShareOwned(_)
-            | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::UpgradeWeak(_)
-            | HirExprKind::WeakDec(_)
-            | HirExprKind::Cast(_)
-            | HirExprKind::TypeCheck(_)
-            | HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::Await(_)
-            | HirExprKind::HandleIsDone(_)
-            | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_)
-            | HirExprKind::Lambda(_)
-            | HirExprKind::FnValue(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::EnvCapture(_)
-            | HirExprKind::Error => {}
-        }
-        walk_hir_expr(self, expr);
-    }
-}
-
-/// Propagates testability backwards across one call edge: a bare parameter
-/// read handed to a position the callee tests makes that parameter testable in
-/// the caller too.
-/// Records "my parameter reaches that callee's argument position" as an edge.
+/// The parameter nodes reachable from a seed set along the callee-to-caller edges,
+/// in [`ParamIndex`] numbering.
 ///
-/// It consults nothing already proven: the edge is a fact about the body, and
-/// whether the position is one a callee can act on is what the saturation
-/// answers. The earlier shape asked mid-walk, which is why it had to re-walk.
+/// The kernel walks `u32` nodes while the index and the graph speak `usize`; this
+/// is the one place the two meet. The flow graph was built over `index.len()`
+/// nodes and refuses a wider one, so every node here fits in `u32`.
+struct Reach {
+    nodes: HashSet<u32>,
+}
+
+impl Reach {
+    /// Saturate `seeds` over `successors`. Each round only adds nodes, of which
+    /// there are finitely many, so it terminates.
+    fn from_seeds(seeds: &[usize], successors: &[Vec<usize>]) -> Self {
+        let nodes = propagate(seeds.iter().map(|&s| kernel_node(s)), |n| {
+            successors
+                .get(n as usize)
+                .map_or(&[][..], |targets| targets.as_slice())
+                .iter()
+                .map(|&target| kernel_node(target))
+        });
+        Self { nodes }
+    }
+
+    fn contains(&self, node: usize) -> bool {
+        self.nodes.contains(&kernel_node(node))
+    }
+}
+
+/// `node` in the kernel's numbering. A node past `u32` cannot exist (the graph
+/// would not have been built), and saturating names no node a seed could have.
+fn kernel_node(node: usize) -> u32 {
+    u32::try_from(node).unwrap_or(u32::MAX)
+}
+
+/// Where one caller's forwarding edges and unreadable destinations accumulate.
+///
+/// The edge is a fact about the body — "argument `k` of this call is my parameter
+/// `p`" — so it is recorded once, consulting nothing already proven. A destination
+/// that cannot be read makes the caller's parameter [`ParamUse::Unknown`], never
+/// inert: an unresolved callee may compare the value against a constant for all
+/// this pass can tell.
 struct ForwardEdges<'a> {
     program: &'a HirProgram,
+    /// Position of the caller in `program.functions`.
     caller: usize,
     index: &'a ParamIndex,
     functions: &'a FunctionIndex,
+    aliases: &'a ParamAliases,
     edges: &'a mut CfgGraph<()>,
+    /// Caller parameter nodes with a destination this pass could not follow.
+    unreadable: &'a mut Vec<usize>,
 }
 
 impl ForwardEdges<'_> {
     fn record(&mut self, call: &HirCallExpr) {
-        let Some(callee) = resolve_callee(self.program, &call.target) else {
-            // No body to read, so no edge. Nothing is claimed about the
-            // caller's parameter either: it keeps whatever its own body
-            // established, which is the direction that keeps an assume rather
-            // than inventing one.
-            return;
-        };
-        // The shared index, not a scan: this runs once per call site, and a
-        // linear search for the callee's row would make the pass quadratic in
-        // the program's function count over the whole stdlib.
-        let Some(callee_node) = self.functions.of(callee.id) else {
-            return;
-        };
-        for (k, arg) in call.args.iter().enumerate() {
-            let HirExprKind::Param(p) = &peel_casts(arg).kind else {
-                continue;
-            };
-            let (Some(from), Some(to)) = (
-                self.index.of(callee_node, k),
-                self.index.of(self.caller, p.0 as usize),
-            ) else {
-                continue;
-            };
-            // A refused edge costs a bound, never a guard: the caller's
-            // parameter stays unproven and its assume stays in.
-            let _ = self.edges.add_edge(from, to);
+        // A constructor is not resolved: its allocation node's arguments are
+        // shifted by the implicit receiver, so pairing argument `i` with
+        // parameter `i` would judge a bound on a misaligned row.
+        let callee_node = self
+            .program
+            .resolve_call_fid(&call.target)
+            .and_then(|callee| self.functions.of(callee));
+        for (position, arg) in call.args.iter().enumerate() {
+            for param in self.aliases.params_of(arg) {
+                let Some(to) = self.index.of(self.caller, param.0 as usize) else {
+                    continue;
+                };
+                // `None` is an unresolved callee or an argument past the callee's
+                // arity (a variadic native shim, a mis-resolved target).
+                let from = callee_node.and_then(|node| self.index.of(node, position));
+                let followed = from.is_some_and(|from| self.edges.add_edge(from, to).is_ok());
+                if !followed {
+                    self.unreadable.push(to);
+                }
+            }
         }
     }
 }

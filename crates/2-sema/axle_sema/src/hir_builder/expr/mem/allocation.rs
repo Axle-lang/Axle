@@ -98,8 +98,9 @@ fn lower_named_alloc(
     // An argument label on `new Foo(x: 1)` is checked against the constructor
     // that will actually run, then removed. `skip: 1` because a ctor's
     // `params[0]` is the implicit `self`, which no written argument
-    // corresponds to.
-    let stripped = ctor_check::ctor_function_id(ctx, class_name, ty_id)
+    // corresponds to. Labels are stripped before lowering, so the ctor is
+    // selected by arity alone — and only when it is unique.
+    let stripped = ctor_check::ctor_for_named_args(ctx, class_name, ty_id, args.len())
         .map(|fid| calls::named_args::param_names_of(ctx, fid))
         .and_then(|params| {
             let (values, labels) = calls::named_args::split(args)?;
@@ -121,7 +122,8 @@ fn lower_named_alloc(
                 ctx.walk_args_for_errors(args);
                 return ctx.make_error(span, HirType::Unit);
             }
-            ctor_check::check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
+            let ctor =
+                ctor_check::check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
             ctx.make_expr(
                 span,
                 HirType::HeapShared(Box::new(HirType::User(ty_id))),
@@ -132,6 +134,7 @@ fn lower_named_alloc(
                     strategy: HirAllocStrategy::default(),
                     unwind: Default::default(),
                     escape: Default::default(),
+                    ctor_fid: ctor,
                 }),
             )
         }
@@ -140,7 +143,13 @@ fn lower_named_alloc(
             // `let ai : AtomicI32 = new AtomicI32(7)` types without a cast.
             if ctx.program.stdlib_handle_classes.contains(&ty_id) {
                 // The ctor is synthetic: nothing else holds the call to its arity.
-                ctor_check::check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
+                let ctor = ctor_check::check_ctor_signature_on(
+                    ctx,
+                    class_name,
+                    ty_id,
+                    &mut hir_args,
+                    span,
+                );
                 return ctx.make_expr(
                     span,
                     HirType::User(ty_id),
@@ -151,10 +160,12 @@ fn lower_named_alloc(
                         strategy: HirAllocStrategy::default(),
                         unwind: Default::default(),
                         escape: Default::default(),
+                        ctor_fid: ctor,
                     }),
                 );
             }
-            ctor_check::check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
+            let ctor =
+                ctor_check::check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
             ctx.make_expr(
                 span,
                 HirType::HeapOwned(Box::new(HirType::User(ty_id))),
@@ -165,25 +176,30 @@ fn lower_named_alloc(
                     strategy: HirAllocStrategy::default(),
                     unwind: Default::default(),
                     escape: Default::default(),
+                    ctor_fid: ctor,
                 }),
             )
         }
-        AllocShape::Arena => ctx.make_expr(
-            span,
-            HirType::ArenaRef(Box::new(HirType::User(ty_id)), ArenaId::new(0)),
-            HirExprKind::ArenaAlloc(HirArenaAllocation {
-                ty: ty_id,
-                args: hir_args,
-                arena: ArenaId::new(0),
-                strategy: HirAllocStrategy::ArenaBump,
-                unwind: Default::default(),
-                // Stamped later by `hir_passes::memory::escape::arena`, where the
-                // class's `Finalization` is in hand: lowering knows the tier the
-                // source asked for, not what teardown costs. `None` registers
-                // nothing — the answer for plain data and the safe start.
-                finalizer: None,
-            }),
-        ),
+        AllocShape::Arena => {
+            let ctor =
+                ctor_check::check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
+            ctx.make_expr(
+                span,
+                HirType::ArenaRef(Box::new(HirType::User(ty_id)), ArenaId::new(0)),
+                HirExprKind::ArenaAlloc(HirArenaAllocation {
+                    ty: ty_id,
+                    args: hir_args,
+                    arena: ArenaId::new(0),
+                    strategy: HirAllocStrategy::ArenaBump,
+                    unwind: Default::default(),
+                    // Stamped later by `hir_passes::memory::escape::arena`, where
+                    // the class's `Finalization` is in hand: lowering knows the
+                    // tier the source asked for, not what teardown costs.
+                    finalizer: None,
+                    ctor_fid: ctor,
+                }),
+            )
+        }
     }
 }
 

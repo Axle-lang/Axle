@@ -105,6 +105,7 @@ class ArrayList<T> {
      * @param newCap  size of the replacement buffer, in elements; must
      *                be ≥ the current length so every live slot copies
      */
+    @heat(cold)
     fn __growTo(mut self, newCap : i64) : void {
         let oldData : T[] = self.data;
         self.data = malloc<T>(newCap);

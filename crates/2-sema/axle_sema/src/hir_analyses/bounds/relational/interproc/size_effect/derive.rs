@@ -1,5 +1,5 @@
 //! The recursive size-effect derivation — the flow-sensitive walk of a
-//! function body computing its [`crate::hir_analyses::relational::size_effect::SizeEffect`] on a tracked container
+//! function body computing its [`SizeEffect`] on a tracked container
 //! parameter, resolving callee effects through the cycle-guarded memo. Kept
 //! apart from the module's public interface so each file stays within the
 //! production-line cap.
@@ -8,13 +8,13 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ArithOp, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr, HirExprKind,
-    HirLValue, HirProgram, HirStmt, HirStmtKind, TypeId,
+    ArithOp, FunctionId, HirBlock, HirCallExpr, HirElse, HirExpr, HirExprKind, HirLValue,
+    HirProgram, HirStmt, HirStmtKind, TypeId,
 };
 
-use crate::hir_analyses::relational::grow::MethodTable;
-use crate::hir_analyses::relational::size_effect::SizeEffect;
-use crate::hir_analyses::relational::ty_facts::class_of;
+use super::SizeEffect;
+use crate::hir_analyses::relational::domain::ty_facts::class_of;
+use crate::hir_analyses::relational::methods::MethodTable;
 
 pub(super) struct Ctx<'a> {
     program: &'a HirProgram,
@@ -160,6 +160,7 @@ impl<'a> Ctx<'a> {
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropEnumPayload { .. }
@@ -247,7 +248,7 @@ impl<'a> Ctx<'a> {
     /// argument, met across every position the binding flows into. An
     /// unresolved callee that receives the binding is `Unknown` (fail closed).
     fn call_effect(&mut self, c: &HirCallExpr, t: &TrackedBinding) -> SizeEffect {
-        let Some(callee) = call_fid(c, self.table) else {
+        let Some(callee) = self.table.callee(c) else {
             return if c.args.iter().any(|a| is_tracked(a, t)) {
                 SizeEffect::Unknown
             } else {
@@ -358,17 +359,5 @@ fn rebinds_tracked(e: &HirExpr, t: &TrackedBinding) -> bool {
     match &a.target {
         HirLValue::Param(p) => p.0 as usize == t.param,
         _ => false,
-    }
-}
-
-/// The direct `FunctionId` a call resolves to — a free function, or a method via
-/// the monomorphised method table.
-fn call_fid(c: &HirCallExpr, table: &MethodTable) -> Option<FunctionId> {
-    if let HirCallTarget::Function(fid) = &c.target {
-        Some(*fid)
-    } else if let HirCallTarget::Method { class, method } = &c.target {
-        table.get(&(*class, *method)).copied()
-    } else {
-        None
     }
 }

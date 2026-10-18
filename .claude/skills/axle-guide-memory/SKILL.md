@@ -40,7 +40,7 @@ adjusting the last one to compensate.
 
 ## A leak, a double-free, an unbalanced refcount
 
-- @.claude/docs/memory/ownership/flow-lattice.md — the branch-aware fixpoint that catches use-after-move, double-move and refcount imbalance (E0501–E0508).
+- @.claude/docs/memory/ownership/flow-lattice.md — the branch-aware fixpoint that catches use-after-move, double-move and refcount imbalance (E0501–E0506).
 - @.claude/docs/memory/ownership/keywords.md — what the two optional parameter prefixes mean, and what the default (borrowed, read-only) buys.
 - @.claude/docs/memory/ownership/transitions.md — `own ↔ Shared<T>` crossings, explicit operations rather than implicit conversions.
 - @.claude/docs/memory/runtime/destructors.md — auto-invoked destructors, LIFO `defer`, RAII, and the synthetic `__dtor` a `drop()` member becomes.

@@ -2,6 +2,8 @@
 
 Payload-bearing enums as inline tagged unions, and the `match` forms that destructure them — including exhaustiveness and guards.
 
+**What it is.** Enums are named sets of variants, each a tag with an optional payload. **Why it matters.** A `match` that names every variant is checked for exhaustiveness, so adding a variant turns every incomplete `match` into a compile error. **How to use it.** Use a payload-free enum for a closed set of names, and a payload enum when each case carries its own data.
+
 ## Enums
 
 ```axle
@@ -36,7 +38,8 @@ match c {
 ```
 
 A `match` that names every variant is **exhaustive** — no `_` arm is
-required, and a missing variant is a compile error that names the gap. The
+required, and a missing variant is refused with **E0001**
+(`match_not_exhaustive_enum`), which names the gap. The
 same holds for a `bool` scrutinee whose arms cover `true` and `false`,
 whether they are written as literals or as `const bool`s declared at
 module level, and for a class scrutinee matched by a struct
@@ -56,17 +59,25 @@ match s {
 }
 ```
 
-A payload enum is still a **value type** — an inline tagged union
+A payload enum is still a **value type**: an inline tagged union
 (`{ tag, storage }`) sized to the largest variant, never heap-allocated.
-Payload fields may be scalar (`i*` / `f*` / `bool` / `char`), a **payload-free
-`enum`** (a named integer at its own backing width — `KeyDown(Scancode)` is
-the shape a tagged union exists for), `string`, or an owning object (a class
-type). A resource-owning field is owned by the enum value: it is freed exactly
-once by a tag-keyed teardown at scope exit — a `string` via the string free, an
-object via its destructor then free — and a `let`-alias, a by-value pass, or a
-move of a local into the payload never double-frees. A **payload-bearing** enum
-is not accepted as a payload (releasing it would need a nested tag dispatch),
-nor is a static `T[N]`, a tuple or a vector.
+
+Payload fields may be:
+
+- a scalar (`i*` / `f*` / `bool` / `char`);
+- a **payload-free `enum`**, a named integer at its own backing width
+  (`KeyDown(Scancode)` is the shape a tagged union exists for);
+- a `string`, an owning object (a class type), a `Shared<T>` or `Weak<T>`
+  handle, or a dynamic `T[]`.
+
+A payload-bearing enum is refused as a payload (**E0001**,
+`enum_payload_unsupported`): releasing it would need a nested tag dispatch.
+A static `T[N]`, a tuple or a vector is not accepted either.
+
+A resource-owning field is owned by the enum value. A tag-keyed teardown
+frees it exactly once at scope exit: a `string` through the string free, an
+object through its destructor and then the free. A `let`-alias, a by-value
+pass, or a move of a local into the payload does not double-free.
 
 An enum may declare **inherent methods** and associated functions in its
 body, mirroring the struct-body method path; dispatch is always static (a
@@ -159,8 +170,29 @@ is accepted — the second arm still answers for `1`. It covers the literal
 families only; a duplicate range, struct or variant arm goes unreported,
 which is the direction that refuses no correct program.
 
-Not yet implemented (sema rejects with a diagnostic): tuple patterns,
-float literal patterns, and a binding inside an or-pattern branch.
+An arm that follows an unguarded `_` or bare binding can never be reached,
+and is refused with **E0001** (`unreachable_match_arm`).
+
+A `null` pattern is accepted only against a nullable scrutinee. On a
+non-nullable one it is **E0001** (`null_pattern_on_non_nullable`).
+
+Patterns the compiler does not accept (tuple patterns, float literal patterns,
+a binding inside an or-pattern branch) are listed under the limits below.
+
+## Diagnostics at a glance
+
+| Form | Meaning | Diagnostic |
+|---|---|---|
+| `match` missing an enum variant | not exhaustive, names the gap | E0001 (`match_not_exhaustive_enum`) |
+| `match` on an integer with no `_` | not exhaustive, no proof available | E0001 (`match_not_exhaustive`) |
+| arm after an unguarded `_` | unreachable | E0001 (`unreachable_match_arm`) |
+| same literal in two arms | second arm can never win | E0001 (`duplicate_match_arm`) |
+| `null` arm on a non-nullable scrutinee | dead arm | E0001 (`null_pattern_on_non_nullable`) |
+| range `'a'..9` | mixed `char` and numeric bounds | E0001 (`range_pattern_bound_mismatch`) |
+| binding inside an or-pattern | would read an unset slot | E0001 (`or_pattern_binding`) |
+| `enum E : i8 { X = 200 }` | discriminant does not fit the backing | E0001 (`enum_discriminant_out_of_range`) |
+| `Red = 1, Green = 1` | two variants share a tag | E0001 (`duplicate_enum_discriminant`) |
+| payload of a payload-bearing enum | inline union cannot nest | E0001 (`enum_payload_unsupported`) |
 
 ## See also
 
@@ -169,3 +201,11 @@ float literal patterns, and a binding inside an or-pattern branch.
 - [`types.md`](types.md) — Types
 - [`classes-and-structs.md`](classes-and-structs.md) — Classes and structs
 - [`traits-and-generics.md`](traits-and-generics.md) — Traits, `match type`, and `@derive`
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Tuple patterns in `match` | Not accepted: the pattern grammar has no tuple form. | The pattern grammar in `axle_parser` (`crates/1-frontend/axle_parser/src/patterns.rs`) and the AST pattern. |
+| Float literal patterns | Sema lowers the arm to `Unsupported` without a diagnostic of its own, so codegen reports an `Unsupported` error on a program sema accepted. | A float comparison in `expr/ctrl/match_expr/pattern_lower.rs` and in codegen's `expr/match_pattern.rs`. |
+| A binding inside an or-pattern branch (`a \| Binding(x) \| b`) | Refused by sema with **E0001** (`or_pattern_binding`). | Or-pattern lowering, which must agree the bound names across branches. |

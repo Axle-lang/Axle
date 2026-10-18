@@ -15,6 +15,7 @@ pub mod options;
 pub mod scope_doors;
 pub mod snapshot;
 pub mod synthesis_guards;
+pub mod type_declarations;
 
 pub(crate) use callable::CallableResolution;
 pub(crate) use generics::InstantiationKey;

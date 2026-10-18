@@ -18,9 +18,9 @@
 
 fn main() : i32 {
     let a : f64 = 3.9;
-    let minusA : f64 = 0.0 - 3.9;
+    let minusA : f64 = -3.9;
     let beyond : f64 = 1000000000000000000000000000000.0;
-    let below : f64 = 0.0 - 1000000000000000000000000000000.0;
+    let below : f64 = -1000000000000000000000000000000.0;
 
     if (a as i32 != 3) { return 101; }
     if (minusA as i32 != -3) { return 102; }

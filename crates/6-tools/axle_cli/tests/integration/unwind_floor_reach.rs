@@ -146,13 +146,13 @@ fn test_a_clause_on_the_base_class_keeps_the_floor_for_a_derived_raise() {
     assert_eq!(
         code,
         Some(0),
-        "the `catch` reads the buffer, so the edge into it must not have          released it:
+        "the `catch` reads the buffer, so the edge into it must not have released it:
 {report}"
     );
     assert_eq!(
         field(&report, FREES),
         1,
-        "one buffer, released once — at the `catch`'s scope exit and nowhere          else:
+        "one buffer, released once — at the `catch`'s scope exit and nowhere else:
 {report}"
     );
 }
@@ -202,7 +202,7 @@ fn test_a_clause_on_the_derived_class_does_not_receive_the_base_raise() {
     assert_eq!(
         field(&report, FREES),
         1,
-        "no clause of that `try` accepts a `Base`, so the exception leaves the          function and the buffer comes back on the edge it leaves by:
+        "no clause of that `try` accepts a `Base`, so the exception leaves the function and the buffer comes back on the edge it leaves by:
 {report}"
     );
 }

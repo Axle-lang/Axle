@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 0
+// Three helpers of three kinds, called from enough sites that none is a
+// one-liner worth substituting in sema:
+//
+//   `small`   — a body of a few statements the author said nothing about;
+//   `forced`  — the same shape, declared `@inline(always)`;
+//   `kept`    — the same shape, declared `@inline(never)`.
+//
+// The inlining attribute each declaration carries is read off the IR by
+// `inline_attr_ir`, which is the point of the sample: what it computes is the
+// same at every level.
+fn small(a : i32, b : i32) : i32 {
+    let mut s : i32 = a;
+    if (b > 0) {
+        s = s + b;
+    }
+    if (b > 10) {
+        s = s - 1;
+    }
+    return s;
+}
+
+@inline(always)
+fn forced(a : i32, b : i32) : i32 {
+    let mut s : i32 = a;
+    if (b > 0) {
+        s = s + b;
+    }
+    if (b > 10) {
+        s = s - 1;
+    }
+    return s;
+}
+
+@inline(never)
+fn kept(a : i32, b : i32) : i32 {
+    let mut s : i32 = a;
+    if (b > 0) {
+        s = s + b;
+    }
+    if (b > 10) {
+        s = s - 1;
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let mut total : i32 = 0;
+    let mut i : i32 = 0;
+    while (i < 20) {
+        total = total + small(i, i * 2) + forced(i, i + 1) + kept(i, 3);
+        total = total + small(i, 1) + forced(i, 12) + kept(i, i);
+        i = i + 1;
+    }
+    if (total <= 0) {
+        return 1;
+    }
+    return 0;
+}

@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// The same fallible call fails on some iterations and answers on others; the
+// tag is read afresh at every site.
+exception Odd : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+fn even_only(n : i32) : i32 ! Odd {
+    if (n % 2 == 1) { throw Odd("odd"); }
+    return n;
+}
+
+fn main() : i32 {
+    let mut sum : i32 = 0;
+    let mut caught : i32 = 0;
+    let mut i : i32 = 0;
+    while (i < 10) {
+        try {
+            sum = sum + even_only(i);
+        } catch e : Odd {
+            caught = caught + 1;
+        }
+        i = i + 1;
+    }
+    if (sum != 20) { return 1; }
+    if (caught != 5) { return 2; }
+    return 0;
+}

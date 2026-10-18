@@ -3,7 +3,10 @@
 //!
 //! The arithmetic (`+=`, `-=`, `*=`, `/=`, `%=`) and bitwise (`|=`, `&=`,
 //! `^=`, `<<=`, `>>=`) families share the [`HirCompoundExpr`] variant so
-//! codegen evaluates the target's index / field path exactly once. The
+//! codegen evaluates the target's index / field path exactly once. A float
+//! `/=` / `%=` on a place that re-reading is free is the exception: it lowers
+//! as `place = place / v` so the divisor proofs, which are stamped on the
+//! stand-alone division, reach it. The
 //! short-circuit family (`&&=`, `||=`, `??=`) cannot ride it — a
 //! read-modify-write always evaluates its right-hand side — so it desugars to
 //! `Assign(target, target OP value)` and is gated to side-effect-free targets.
@@ -17,8 +20,8 @@ use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirLValue, HirType,
-    LogicOp, PlaceRef,
+    ArithOp, BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirLValue,
+    HirType, LogicOp, PlaceRef,
 };
 
 use super::classify::{classify_arith, classify_bit, classify_logical, LogicalCompound};
@@ -28,6 +31,7 @@ use super::narrowing::{
 use super::{check_assignable, lvalue_type};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::binary::arith;
 use crate::hir_builder::expr::binary::bit_vector::{self, VectorBitOperands};
 use crate::hir_builder::expr::binary::shift_count;
 use crate::hir_builder::expr::coerce::into_slot;
@@ -92,6 +96,9 @@ pub(crate) fn lower(
         // where `s : String` is rejected.
         check_assignable(ctx, &rhs.ty, &ty, span);
         invalidate_narrowing(ctx, &lv, Some(&rhs));
+        if is_float_division_of_free_place(&lv, &ty, arith, &rhs) {
+            return float_division_assign(ctx, lv, arith, target, rhs, span);
+        }
         return ctx.make_expr(
             span,
             ty,
@@ -206,21 +213,76 @@ fn logical_compound(
     // short-circuiting HIR shape codegen already lowers.
     let read = convert_expression(ctx, target);
     let rhs = convert_expression(ctx, value);
-    let combined = match op {
+    let mut combined = match op {
         LogicalCompound::And => logic_binary::check(ctx, LogicOp::And, read, rhs, span),
         LogicalCompound::Or => logic_binary::check(ctx, LogicOp::Or, read, rhs, span),
         LogicalCompound::Coalesce => check_null_coalesce(ctx, read, rhs, span),
     };
-
-    check_assignable(ctx, &combined.ty, &ty, span);
+    // The invalidations read the value as the author wrote it; the wrap below
+    // only makes it *look* nullable.
     invalidate_null_narrowing(ctx, &lv, &combined);
     invalidate_type_narrowing(ctx, &lv);
+    // `??` strips nullability, so for a tagged `{ i1, T }` slot its value is
+    // re-wrapped, as a plain assignment's is.
+    if matches!(op, LogicalCompound::Coalesce) {
+        into_slot::wrap_for_nullable_slot(ctx, &mut combined, &ty);
+    }
+
+    check_assignable(ctx, &combined.ty, &ty, span);
     ctx.make_expr(
         span,
         ty,
         HirExprKind::Assign(HirAssignExpr {
             target: lv,
             value: Box::new(combined),
+        }),
+    )
+}
+
+/// Whether `place /= rhs` (or `%=`) is a float division the stand-alone
+/// operator can carry instead.
+///
+/// The compound node holds no division plan, so a divisor proof has nowhere to
+/// land on it. A place that re-reading is free (see [`lvalue_is_pure`]) loses
+/// nothing by being spelled `place = place / rhs`: a binding is its own slot and
+/// a field a constant offset, so both forms emit the same load, divide and
+/// store. The operands must already share the slot's type — the compound
+/// coerces both to it, the binary to their join — and a literal-zero divisor
+/// stays on the compound path, which does not report it.
+fn is_float_division_of_free_place(
+    place: &HirLValue,
+    place_ty: &HirType,
+    op: ArithOp,
+    rhs: &HirExpr,
+) -> bool {
+    matches!(op, ArithOp::Div | ArithOp::Mod)
+        && place_ty.is_float()
+        && rhs.ty == *place_ty
+        && !arith::is_literal_zero(rhs)
+        && lvalue_is_pure(place)
+}
+
+/// `place = place OP rhs`, the stand-alone division the divisor analyses stamp.
+///
+/// The read half is re-converted from the source target, as
+/// [`logical_compound`] does, so the binary checker owns the typing.
+fn float_division_assign(
+    ctx: &mut LowerCtx,
+    place: HirLValue,
+    op: ArithOp,
+    target: &AstExpression,
+    rhs: HirExpr,
+    span: Span,
+) -> HirExpr {
+    let ty = lvalue_type(ctx, &place);
+    let read = convert_expression(ctx, target);
+    let quotient = arith::check(ctx, op, read, rhs, span);
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::Assign(HirAssignExpr {
+            target: place,
+            value: Box::new(quotient),
         }),
     )
 }

@@ -1,5 +1,11 @@
 # Loop lowering — `HirLoopBuilder` + idiom recognition + metadata
 
+**What.** How `while`, `do`-`while` and `for` loops become header, body, latch and exit blocks, plus the array idioms (fill, copy) that replace a loop with a bulk call.
+
+**Why.** A loop is where a missed fact costs most: an unsigned counter read as signed, or a bounds check left inside the loop, is paid on every iteration. Each loop shape reads its facts from sema and states them once.
+
+**How.** `HirLoopBuilder` builds the blocks for `while` and `do`-`while`, and `loops/range/` builds the range form with a header phi. Metadata goes on the latch branch only.
+
 `hir_codegen/loops/` — unified lowering for `while` / `do-while` / `for`. The three share `HirLoopBuilder` keyed on `LoopShape`.
 
 ## Architecture
@@ -12,9 +18,14 @@ loops/
 │                       branch carries !llvm.loop
 ├── range/            — for-of-range specialised
 │   ├── mod.rs        — for_of_range: phi-driven induction (header φ)
+│   ├── blocks.rs     — the range loop's blocks
+│   ├── body.rs       — the range loop's body
 │   ├── latch.rs      — induction step (nsw/nuw), back-edge, !llvm.loop at latch
+│   ├── lower.rs      — the range lowering entry
+│   ├── plan.rs       — the range loop's plan
 │   └── compare.rs    — unpack_range_pattern + emit_range_compare (predicate table)
 ├── precheck.rs       — hoisted bounds prechecks (shared preheader trap)
+├── bulk_bounds.rs    — the checked bounds of a bulk copy or fill
 ├── idiom.rs          — ArrayFill / ArrayCopy emission (memset / memcpy)
 └── metadata.rs       — attach !llvm.loop at latch
 ```
@@ -30,13 +41,15 @@ Where the slot lives is codegen's rule, not the region's: the caller allocates
 it through `cg.entry_slot` so a walk inside a user loop does not re-allocate a
 stack slot per iteration, and the region zeroes it on entry.
 
-**The header's compare carries a `Signedness`, and it is a decision.** Every
-walk over a buffer the compiler itself sized reads its count `Unsigned` — an
-element count is never negative. `alloc/array_free.rs`'s element walk is the
-exception and says so: its length comes out of the **heap header** rather than
-a register the compiler filled, so a signed compare leaves the loop on a
-corrupted header where an unsigned one would read the same bits as a huge count
-and walk off the end freeing whatever follows.
+**The header's compare carries a `Signedness`, and it is a decision.** A walk
+over a buffer the compiler itself sized reads its count `Unsigned`: an element
+count is never negative. The range form does so when sema stamped
+`RangeSignedness::BothNonNeg` (`range/plan.rs`). `alloc/array_free.rs`'s
+element walk is the exception and says so in its own comment: its length comes
+out of the **heap header** rather than a register the compiler filled, so a
+signed compare ends the walk at once on a corrupted header, where an unsigned
+one would read the same bits as a huge count and walk off the end freeing
+whatever follows.
 
 ## Hoisted bounds prechecks — `precheck.rs`
 
@@ -83,12 +96,14 @@ evaluated inside it. The obligations are
 There is no `lowering.rs` file — `HirLoopBuilder` lives in `mod.rs`.
 Both the while/do-while builder (`mod.rs`) and the range lowering
 (`range/mod.rs`) register their loop targets through the shared
-`cg.push_loop_context(continue_target, exit_bb, arena_mark, arena_finalizer_mark)`,
-so `break` / `continue` and the two per-iteration arena marks resolve the same
-way in both paths. Each entry owes a matching `loop_stack.pop()` **on the error
-path too** — the callers capture `lower_block`'s result, pop, then `?` — because
-a frame left behind by a failed body is the next function unwinding against a
-loop that is not its own.
+`cg.push_loop_context(continue_target, exit_bb, arena_mark, arena_finalizer_mark)`
+(`ctx/cleanup_chain.rs`), so `break` / `continue` and the two per-iteration
+arena marks resolve the same way in both paths.
+
+Each entry owes a matching `pop_loop` on the error path too: both callers capture
+`lower_block`'s result, pop, and only then apply `?` (`loops/emit.rs`,
+`loops/range/body.rs`). A frame left behind by a failed body is the next
+function unwinding against a loop that is not its own.
 
 ## For-of-range induction — `nsw` / `nuw` step
 
@@ -96,8 +111,8 @@ loop that is not its own.
 value (`i = lo; while i < hi { body; i += 1; }`) — no alloca, the shape
 `mem2reg` would produce, so the `-O1` canonicalisation has nothing to
 promote. The post-increment
-(`build_induction_inc`) applies wrap flags gated on the sema-stamped
-`range.signedness`:
+(`range/latch.rs::build_induction_inc`) applies wrap flags gated on the
+sema-stamped `range.signedness`:
 
 - **`nsw` (no-signed-wrap)** — applied **unconditionally**, sound under
   the `hi < TYPE_MAX` precondition (`hir_checks::range_check` rejects a
@@ -111,7 +126,7 @@ promote. The post-increment
   `int_arith_flags` (`FlaggedOp::Add`) carrying `IntWrapFlags::NSW_NUW` or `IntWrapFlags::NSW`.
 
 The comparison predicate (`compare.rs::emit_range_compare`) reads the same
-stamp. `range/mod.rs` turns it into the two answers once each —
+stamp. `range/plan.rs` turns it into the two answers once each —
 `compare_signedness` (a `Signedness` carried on `RangeCompare`) and
 `induction_nuw` — and the compare is `IntCmp::ordered(rel, signedness)`,
 the relation coming from the bound's inclusivity:
@@ -129,6 +144,15 @@ lock-step: a negative-capable range uses signed compare **and** drops
 the header conditional branch.
 
 ## `HirLoopBuilder`
+
+`HirLoopBuilder::build` emits one loop shape. The blocks and the one branch
+that carries `!llvm.loop` are:
+
+```
+pre-header ──► header ──cond──► body ──► latch ──► header   (back-edge, !llvm.loop)
+                  │
+                  └── false ──► exit ──► continuation
+```
 
 Common pattern:
 1. Create header / body / exit BBs
@@ -158,7 +182,7 @@ for small constant byte counts ; `RuntimeIntrinsic` falls back to
 `@llvm.memcpy`. The cutoff lives in `axle_common::limits::MEMCPY_INLINE_MAX_BYTES`.
 
 A copy stamped `BulkBounds::Checked` checks its range before copying
-(`loops/bulk_bounds.rs`, `array_copy_checked_ir`): nothing when the count is
+(`loops/bulk_bounds.rs`, `trap_outside`): nothing when the count is
 zero, else a trap when `lo < 0` or the count passes either length from `lo`
 (`count > len − lo`, so `lo + count` is never formed). It reports the index the
 loop would have stopped at against the shorter length. The bounds are the ones
@@ -190,14 +214,33 @@ but does not gate the runtime-bounds case.
 
 ## Per-loop metadata
 
-`HirForOfStmt` carries a sema-stamped
-`LoopUnrollDirective` (`@vectorize` / `@unroll` user annotation
-combined with the heuristic detectors `hir_analyses::loop_unroll` runs :
-small-trip + nested, non-affine indexed read, strided scatter). The
-directive translates to `!llvm.loop.vectorize.enable` /
-`!llvm.loop.unroll.count` / `!llvm.loop.unroll.disable` at the latch
-via `metadata::attach_loop_metadata`. **Attached at the latch branch**,
-never at the body.
+`HirLoopMeta::unroll_directive` carries the sema-stamped `LoopUnrollDirective`
+(`@vectorize` / `@unroll` user annotation combined with the heuristic detectors
+`hir_analyses::loop_unroll` runs: small-trip + nested, non-affine indexed read,
+strided scatter). Codegen maps it to a `VectorizeHint` and
+`metadata::attach_loop_metadata` writes the property node at the latch:
+
+| `VectorizeHint` | `!llvm.loop` property |
+|---|---|
+| `Enable` | `llvm.loop.vectorize.enable` `true` |
+| `Disable` | `llvm.loop.vectorize.enable` `false`, and `llvm.loop.unroll.followup_remainder` repeating it |
+| `Width(n)` | `llvm.loop.vectorize.enable` `true` and `llvm.loop.vectorize.width` |
+| `Unroll(n)` | `llvm.loop.unroll.count` |
+| `UnrollDisable` | `llvm.loop.unroll.disable` (tag only) |
+
+**Why `Disable` repeats itself for the remainder.** Runtime unrolling gives the
+loop it leaves for the leftover iterations a fresh loop id holding only
+`unroll.disable`, so `vectorize.enable = false` does not follow. The `-O3`
+pipeline ends with a second `loop-vectorize`, which then vectorises that
+remainder: a loop kept scalar (`short_trip`, `@vectorize(disable)`) would come
+out with a `<4 x i32>` epilogue. `followup_remainder` carries the property over.
+
+**Attached at the latch branch**, never at the body.
+
+Codegen transcribes the stamp and nothing else: a loop sema leaves on
+`Inherit` carries no `unroll.count`. The raised random-access factor is
+withheld by sema from large or call-holding bodies, so code size is decided
+there, not at the latch.
 
 ## See also
 
@@ -206,3 +249,10 @@ never at the body.
 - [`../../sema/transforms/array-idioms.md`](../../sema/transforms/array-idioms.md)
 - [`../../sema/analyses/shape.md`](../../sema/analyses/shape.md) — `loop_shape`
 - [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md) — master index and routing table for all stamped facts
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| `LoopUnrollDirective::Inherit` loops carry no `!llvm.loop` property | by design: `loops/mod.rs` maps `Inherit` to no hint, so the loop gets the LLVM default | the `loop_unroll` heuristics in `hir_analyses::loop_unroll` decide the directive; codegen does not change |
+| `HirLoopBuilder` shapes and `CountedLoop` walks | the walks written by codegen (array free, join narrowing, fills) open a `CountedLoop` and take no `!llvm.loop` metadata | a `VectorizeHint` on the kernel's `CountedLoop` latch, if a compiler-written walk ever needs one |

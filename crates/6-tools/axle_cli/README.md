@@ -35,8 +35,8 @@ build compiles is the port a check analyses and the listing marks:
 | `--optimize` | `build` | legacy bool shortcut for `-O 2` |
 
 `new` scaffolds with `--lib` (a `src/lib.axle` library crate) or `--workspace`
-(a root `[workspace]` manifest plus an `app` binary depending on a `core`
-library) — the two are mutually exclusive.
+(a root binary crate whose manifest carries the `[workspace]` table, plus a
+`core` library it depends on) — the two are mutually exclusive.
 
 `-O LEVEL` is `0`..`3`: `0` runs **no** optimisation at all — neither the HIR
 transforms nor the LLVM pipeline — and is the level to compile at when the
@@ -49,11 +49,12 @@ sweeps the whole `0..3` range in a single invocation. `build` keeps
 `--optimize` as a bool shortcut for `-O 2`, filling the level in only when the
 user named none, so an explicit `-O 1` beside it still means 1.
 
-`--emit KIND` stops the build at an intermediate stage and gives nine kinds:
-`ast`, `hir`, `llvm` (textual IR after the LLVM pass pipeline), `llvm-raw` (the
-IR exactly as codegen emitted it, before any LLVM pass), `bitcode`, `asm`,
-`object`, `header` (a C header declaring the program's `extern "C"` exports) and
-`binary` (the default).
+`--emit KIND` stops the build at an intermediate stage and gives ten kinds:
+`ast`, `hir`, `decisions` (the decision journal — what each instrumented pass
+concluded and refused), `llvm` (textual IR after the LLVM pass pipeline),
+`llvm-raw` (the IR exactly as codegen emitted it, before any LLVM pass),
+`bitcode`, `asm`, `object`, `header` (a C header declaring the program's
+`extern "C"` exports) and `binary` (the default).
 
 `build`/`run`/`check`/`ports` accept either a single `.axle` file or a package
 directory containing `axle.toml` (resolved through `axle_project` — `ports`

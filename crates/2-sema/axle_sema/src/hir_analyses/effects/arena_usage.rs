@@ -90,6 +90,7 @@ mod tests {
                 strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
                 finalizer: None,
+                ctor_fid: None,
             }),
         );
         let body = HirBlock::new(

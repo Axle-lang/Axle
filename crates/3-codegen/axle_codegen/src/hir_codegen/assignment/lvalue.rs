@@ -94,7 +94,7 @@ pub(super) fn field_place_ptr<'ctx, 'hir>(
 ) -> Result<Addr<'ctx>, CodegenError> {
     let origin_ty = TypeId::new(origin);
     let st = cg.resolve_struct_type(origin_ty)?;
-    let recv_ptr = mem::place_base_ptr(cg, receiver, labels::LL_LV_RECV_TMP)?;
+    let recv_ptr = mem::place_base_ptr(cg, receiver, labels::LL_LV_RECV_TMP, labels::LL_LV_IDX)?;
     let index = cg.phys_field_index(origin_ty, index);
     mem::cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_lvalue_gep(index))
 }

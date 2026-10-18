@@ -1,10 +1,18 @@
 # Vector operators — arithmetic `+ - * / %` and bitwise `& | ^ ~ << >> >>>`
 
-The binary and unary operators between `Vec<elem, lanes>` operands lower as
-lane-wise `<lanes x elem>` instructions. Neither family has an HIR opcode of its
-own: a vector `a + b` is an `ArithBinary`, a vector `a >> b` a `BitBinary`, a
-vector `~a` a `Unary`, each typed `Vec`, and each lowers through the scalar
-operator's lowerer, which routes a `HirType::Vec` result to its vector branch.
+**What.** The operators on `Vec<elem, lanes>` values: arithmetic, bitwise, and shifts, applied lane by lane.
+
+**Why.** A vector operator should emit the same LLVM instruction a scalar one does, but with a vector type. Routing it through the scalar operator keeps the shape rule and the emission in one place each.
+
+**How.** Sema checks the operand shapes, then the operator lowers the same way a scalar does, with a vector type.
+
+The binary operators between `Vec<elem, lanes>` operands, and `~` on an
+integer-lane vector, lower as lane-wise `<lanes x elem>` instructions. Neither
+family has an HIR opcode of its own: a vector `a + b` is an `ArithBinary`, a
+vector `a >> b` a `BitBinary`, a vector `~a` a `Unary`, each typed `Vec`, and
+each lowers through the scalar operator's lowerer, which routes a
+`HirType::Vec` result to its vector branch. Unary `-` on a vector is not wired;
+see [`## Limits / Uncabled`](#limits--uncabled) below.
 
 ## Arithmetic — `+ - * / %`
 
@@ -21,9 +29,9 @@ Implemented in `axle_sema::hir_builder::expr::binary::arith::check`:
 
 | Operands | Verdict |
 |---|---|
-| `Vec<elem, lanes>` ⊕ `Vec<elem, lanes>` (exact shape match) | ✅ accepted |
-| `Vec<elem_a, lanes_a>` ⊕ `Vec<elem_b, lanes_b>` (any mismatch on `elem` or `lanes`) | ❌ rejected via `arithmetic_non_numeric` |
-| `Vec<elem, lanes>` ⊕ scalar (or scalar ⊕ vector) | ❌ rejected — no implicit broadcasting |
+| `Vec<elem, lanes>` ⊕ `Vec<elem, lanes>` (exact shape match) | Accepted |
+| `Vec<elem_a, lanes_a>` ⊕ `Vec<elem_b, lanes_b>` (any mismatch on `elem` or `lanes`) | Rejected via `arithmetic_non_numeric` |
+| `Vec<elem, lanes>` ⊕ scalar (or scalar ⊕ vector) | Rejected: no implicit broadcasting |
 
 Two consequences of the strict rule:
 
@@ -55,11 +63,12 @@ the signedness read off the lane type.
 Vector `/` and `%` carry the same runtime UB guard as their scalar
 counterparts, lifted lane-wise (`ops/vector_div_guard.rs::emit_vector_div_guard`,
 called from `ops/arith.rs`): the per-lane "bad divisor" mask (`r == 0`; for
-integers also `l == INT_MIN && r == -1`) folds to one `i1` through
+signed integers also `l == INT_MIN && r == -1`) folds to one `i1` through
 `llvm.vector.reduce.or.vNi1` and aborts via `axle_panic_msg` before the divide.
 A zero lane therefore traps like a scalar zero divisor instead of producing a
-poison (`sdiv`) or `±Inf` (`fdiv`) lane. `auto_vectorize` never reaches this (it
-excludes `Div`); the guard covers hand-written vector expressions. Fixture:
+poison (`sdiv`) or `±Inf` (`fdiv`) lane. `auto_vectorize` rewrites `/` only by a literal
+divisor no lane can trap on (`0` and `-1` are refused), so its vector loop
+carries no guard; the guard covers every other vector division. Fixture:
 `tests/samples/compile_pass/simd/vector_div_nonzero_lanes.axle`.
 
 ## Bitwise and shifts — `& | ^ ~ << >> >>>`
@@ -74,19 +83,19 @@ vector.
 
 | Operands | Verdict | Diagnostic |
 |---|---|---|
-| integer-lane `Vec` ⊕ the same `Vec` | ✅ result is that shape | — |
-| float-lane `Vec` ⊕ anything | ❌ | `bitwise_non_integer` (E0001) |
-| `Vec` ⊕ a different `Vec` (lane type, signedness or lane count) | ❌ | `vector_bitwise_shape_mismatch` (E0001) |
-| `Vec & \| ^` scalar | ❌ no broadcasting, as for arithmetic | `vector_bitwise_shape_mismatch` (E0001) |
-| scalar ⊕ `Vec` (either family) | ❌ the result would broadcast the scalar | `vector_bitwise_shape_mismatch` (E0001) |
-| `Vec << >> >>>` scalar count of the lane type | ✅ count broadcast into a `Splat` | — |
-| `Vec << >> >>>` literal count `< 0` or `≥` lane width | ❌ | `shift_count_too_wide` (E0001) |
-| `Vec << >> >>>` scalar count of another type | ❌ | `vector_shift_count_type` (E0001) |
+| integer-lane `Vec` ⊕ the same `Vec` | Accepted: result is that shape | — |
+| float-lane `Vec` ⊕ anything | Rejected | `bitwise_non_integer` (E0001) |
+| `Vec` ⊕ a different `Vec` (lane type, signedness or lane count) | Rejected | `vector_bitwise_shape_mismatch` (E0001) |
+| `Vec & \| ^` scalar | Rejected: no broadcasting, as for arithmetic | `vector_bitwise_shape_mismatch` (E0001) |
+| scalar ⊕ `Vec` (either family) | Rejected: the result would broadcast the scalar | `vector_bitwise_shape_mismatch` (E0001) |
+| `Vec << >> >>>` scalar count of the lane type | Accepted: count broadcast into a `Splat` | — |
+| `Vec << >> >>>` literal count `< 0` or `≥` lane width | Rejected | `shift_count_too_wide` (E0001) |
+| `Vec << >> >>>` scalar count of another type | Rejected | `vector_shift_count_type` (E0001) |
 
 **The scalar count is the one broadcast the surface allows**, because a uniform
 count is what almost every shift is. Sema materialises it: the literal first
 adopts the lane type (`u32x16 >> 3` means the `u32` 3), then
-`vector_builtins::splat_lane_scalar` wraps it in a
+`broadcast_count` (`expr/binary/bit_vector.rs`) wraps it in a
 `VectorBuiltin { shape: lhs, op: Splat }` built by the same `make_vec_call` the
 `Tx<L>.splat(v)` spelling reaches. Codegen therefore never meets a scalar beside
 a vector and never chooses how to widen one. A non-literal count must already be
@@ -94,15 +103,15 @@ the lane type — the rule every lane argument follows (`splat`, the literal
 constructor) — so an `i32` count on `u32` lanes is written `n as u32`.
 
 The literal range check runs before adoption, so `i32x8 << 32` reports the
-out-of-range count rather than a type mismatch. A non-literal count at or past
-the width is not guarded: LLVM yields a poison lane, the same contract as a
-non-literal scalar shift.
+out-of-range count rather than a type mismatch. A non-literal count is masked into
+`[0, width)` by `shift_count::confine`, as a scalar shift masks it, so no lane
+reads a poison count. Only a literal count outside the width is refused.
 
 ### Signedness
 
 `>>` is arithmetic on a signed lane and logical on an unsigned one; `>>>` is
 logical on both. The choice is `HirBitBinary::signedness`, stamped by
-`hir_analyses::scalar_signedness` from the left operand's type through
+`hir_analyses::arithmetic::scalar_signedness` from the left operand's type through
 `HirType::scalar_signedness`, which answers a `Vec` by its lane — `u32x16` is
 `Unsigned` exactly as `u32` is. The compound path has no node to carry a stamp
 and reads the slot type through the same producer.
@@ -153,7 +162,7 @@ let sum  : f64x4 = a + b;          // fadd <4 x double>
 let quot : f64x4 = a / b;          // fdiv, lane-wise divisor guard
 let rem  : f64x4 = a % b;          // frem (IEEE remainder per lane)
 
-let v : u32x8 = u32x8.splat(4000000000);
+let mut v : u32x8 = u32x8.splat(4000000000);
 let hi : u32x8 = v >> 28;          // lshr <8 x i32>, count broadcast by sema
 let m  : u32x8 = (v & hi) ^ ~v;    // and / xor / xor-with-all-ones
 v >>= 1;                           // compound, same rule and same lshr
@@ -163,3 +172,9 @@ v >>= 1;                           // compound, same rule and same lshr
 
 - [`builtins.md`](builtins.md) — every method-form op
 - [`vec-types.md`](vec-types.md) — what counts as a matching shape
+
+## Limits / Uncabled
+
+| item | state | where it would plug in |
+|---|---|---|
+| Unary `-v` on a `Vec` | not wired: sema's negation check takes only a numeric operand (`is_numeric`, which a `Vec` fails), and `ops::lower_neg` has no vector branch | a `Vec` arm in the unary check under `hir_builder/expr/coerce/unary.rs`, and a vector branch in `lower_neg` (`hir_codegen/ops/mod.rs`), carrying the float fast-math stamp `arith_vector` uses |

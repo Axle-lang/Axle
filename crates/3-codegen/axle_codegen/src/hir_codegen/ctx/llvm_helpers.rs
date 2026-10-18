@@ -8,9 +8,7 @@
 //! is the carrier's — `CodegenError` maps it once, for the whole family. A door
 //! that can refuse for a reason of its own says so on its own doc.
 
-use axle_common::abi;
-
-use axle_codegen_kernel::annotate::MdBuilder;
+use axle_codegen_kernel::annotate::{MdBuilder, ProvenAlignment};
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Addr, CallSite, Cond, FnBuilder, Instruction, Int, Pointer, Value};
 use axle_codegen_kernel::types::{PointerRepr, Repr};
@@ -217,13 +215,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// of how the language stores the type, not of which site read it.
     ///
     /// `!align` fires only when the **loaded value** is a pointer
-    /// (Axle's heap / arena / borrow / nullable / string types) —
+    /// whose kind proves an alignment (`HirType::loaded_pointer_alignment`) —
     /// LLVM's verifier rejects `!align` on non-pointer loads
     /// because the metadata describes the alignment of the loaded
-    /// pointer, not the load instruction itself. Stamping it on
-    /// every pointer-typed load lets transitive GEP / loads see
-    /// the alignment without re-deriving from the original
-    /// allocation site.
+    /// pointer, not the load instruction itself. Stating it on the
+    /// load lets transitive GEP / loads see the alignment without
+    /// re-deriving from the original allocation site.
     ///
     /// The width is the address's, never a second answer handed in beside it:
     /// a pointer says nothing about its pointee, so a caller that restated the
@@ -248,6 +245,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// the one address it may point at anything — a `bool` read out of a
     /// `malloc` buffer is a byte, not a `[0, 2)` the optimiser may fold
     /// against. They are made together or not at all.
+    ///
+    /// [`AliasTag::Aligned`] is the one claim a raw access may still make, and
+    /// it is about the *address* rather than the bytes: the load states the
+    /// alignment sema proved and nothing else. The proof is narrowed once more
+    /// here, through [`ProvenAlignment::claim`], so a stamp cannot reach LLVM
+    /// as an alignment no allocator on these targets returns.
     pub(in crate::hir_codegen) fn load_with(
         &mut self,
         addr: Addr<'ctx>,
@@ -255,8 +258,17 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         label: &str,
         tag: AliasTag,
     ) -> Result<Value<'ctx>, CodegenError> {
-        if matches!(tag, AliasTag::None) {
-            return Ok(self.ir().load_unaligned(addr.holds(), addr.ptr(), label)?);
+        match tag {
+            AliasTag::Aligned(a) => {
+                let proven = ProvenAlignment::claim(a.bytes())?;
+                return Ok(self
+                    .ir()
+                    .load_aligned_to(addr.holds(), addr.ptr(), proven, label)?);
+            }
+            AliasTag::None => {
+                return Ok(self.ir().load_unaligned(addr.holds(), addr.ptr(), label)?)
+            }
+            AliasTag::FromType => {}
         }
         let loaded = self.ir().load_at(addr, label)?;
         self.mcg.tbaa.attach_load(loaded, hir_ty)?;
@@ -267,8 +279,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             if is_scalar_load(loaded) {
                 noundef_md::attach(self.md(), inst)?;
             }
-            if let Some(align) = loaded_pointer_alignment(hir_ty) {
-                align_md::attach(self.md(), inst, align)?;
+            // The alignment of the **loaded** pointer, read off the type — the
+            // fact lives on `HirType` once and codegen states it rather than
+            // re-deriving which kinds earn it. Only a `Shared` handle carries
+            // one; the type states why for every other kind.
+            if let Some(align) = hir_ty.loaded_pointer_alignment() {
+                align_md::attach(self.md(), inst, align.bytes())?;
             }
         }
         range_md::attach_for_hir_load(self.md(), loaded, hir_ty)?;
@@ -289,7 +305,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// [`Self::typed_store`] under an explicit [`AliasTag`]: under
     /// [`AliasTag::None`] the same store, carrying neither an alias tag nor a
-    /// natural-alignment claim.
+    /// natural-alignment claim, and under [`AliasTag::Aligned`] the proven
+    /// alignment alone — see [`Self::load_with`].
     pub(in crate::hir_codegen) fn store_with(
         &mut self,
         addr: Addr<'ctx>,
@@ -303,6 +320,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 self.mcg.tbaa.attach_store(inst, hir_ty)?;
                 Ok(inst)
             }
+            AliasTag::Aligned(a) => {
+                let proven = ProvenAlignment::claim(a.bytes())?;
+                Ok(self.ir().store_aligned_to(addr.ptr(), value, proven)?)
+            }
             AliasTag::None => Ok(self.ir().store_unaligned(addr.ptr(), value)?),
         }
     }
@@ -315,29 +336,4 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 /// defined would be UB.
 fn is_scalar_load(loaded: Value<'_>) -> bool {
     loaded.as_int().is_some() || loaded.as_float().is_some() || loaded.as_pointer().is_some()
-}
-
-/// Alignment guarantee on the **loaded value** when `hir_ty` is
-/// itself a pointer kind. Returns `None` for primitive scalars and
-/// aggregates : `!align` metadata is rejected by LLVM's verifier
-/// on those loads (it annotates the alignment of the loaded
-/// pointer, not the load instruction).
-///
-/// All Axle heap / arena / borrow / nullable / string pointers
-/// lower to LLVM `ptr` which is 8-byte aligned on every 64-bit
-/// target. Stamping it explicitly lets transitive GEP / loads see
-/// the alignment without re-deriving from the original allocation.
-fn loaded_pointer_alignment(ty: &axle_hir::HirType) -> Option<u32> {
-    use axle_hir::HirType::*;
-
-    match ty {
-        HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | String => {
-            Some(abi::PTR_ALIGN_BYTES)
-        }
-        // A `T | null` over a pointer lowers to a nullable `ptr` (8-byte
-        // aligned); over a value it lowers to a tagged `{ i1, T }`, on which
-        // the verifier rejects `!align` — so only the pointer inner earns it.
-        Nullable(inner) if !inner.is_tagged_nullable_inner() => Some(abi::PTR_ALIGN_BYTES),
-        _ => None,
-    }
 }

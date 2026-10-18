@@ -35,7 +35,7 @@
 use axle_common::abi::{host_symbol as host_sym, stdlib_text, symbol as sym};
 use axle_hir::analysis::MemoryEffect;
 
-use axle_codegen_kernel::annotate::AllocSizePlan;
+use axle_codegen_kernel::annotate::{AllocFnKind, AllocSizePlan};
 
 use crate::hir_codegen::optimization::attrs::names;
 
@@ -91,12 +91,13 @@ pub(super) struct RuntimeAttrSet {
     /// argument 0, `calloc` from argument 1 — so a positional pair reads
     /// the same either way round (CONV-014).
     pub(super) allocsize: Option<AllocSizePlan>,
-    /// `allockind` value (`"alloc,uninitialized"` for malloc /
-    /// arena / shared / huge_alloc ; `"alloc,zeroed"` for calloc /
-    /// huge_calloc). Tells LLVM the function is a fresh allocation
-    /// returning either uninitialized or zero-initialised memory.
-    /// Pairs with `alloc_family` to partition the allocator graph.
-    pub(super) allockind: Option<&'static str>,
+    /// The role flags LLVM reads as the integer attribute `allockind`:
+    /// `FRESH_UNINITIALIZED` for malloc / arena / huge_alloc / frame,
+    /// `FRESH_ZEROED` for calloc / huge_calloc. They let the optimiser
+    /// delete a call whose block nothing reads, and treat the block as
+    /// holding unspecified bytes until written. `alloc_family` partitions
+    /// the allocator graph beside it.
+    pub(super) allockind: Option<AllocFnKind>,
     /// `alloc-family` value — `"malloc"`, `"axle_huge"`, `"axle_arena"` or
     /// `"axle_frame"`. LLVM uses the family
     /// tag to know that two allocators from different families never share a
@@ -179,10 +180,9 @@ pub(super) struct RuntimeAttrSet {
 /// A row deviating from its family says so above itself; a row that follows it
 /// says nothing, because saying it fifty times is how a table stops being read.
 pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
-    // Loop-invariant division magic prep: a pure integer transform —
-    // `memory(none)` (reads/writes nothing) plus nounwind/nofree/nosync/
-    // willreturn — so LLVM's LICM hoists the call out of a loop with a
-    // loop-invariant divisor, leaving only the cheap multiply in the body.
+    // Loop-invariant division magic prep: pure and total, so LLVM's LICM hoists
+    // the call out of a loop with a loop-invariant divisor, leaving only the
+    // cheap multiply in the body.
     (
         sym::SDIV_MAGIC,
         RuntimeAttrSet {
@@ -194,9 +194,6 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             // `d ∈ {−1,0,1}` the divisor-eligibility branch guards it behind),
             // so LICM may hoist the call past that guard to the preheader.
             speculatable: true,
-            // Its body has its own loop; inlining it into the caller's hot loop
-            // would sink that loop inside — unhoistable. Out-of-line, the whole
-            // call hoists as one unit.
             noinline: true,
             memory: MemoryEffect::None,
             ..STUB
@@ -231,8 +228,6 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // Exception state polling — never throws / always returns /
-    // doesn't free anything observable.
     (
         sym::HAS_EXCEPTION,
         RuntimeAttrSet {
@@ -281,10 +276,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // `axle_string_byte_at(ptr, i) -> i32` — bounds-checked byte read
-    // (header length compare + conditional load). Same purity shape as
-    // `STRING_BYTE_LEN`: writes nothing, frees nothing, never throws
-    // (OOB → -1), always returns.
+    // `axle_string_byte_at(ptr, i) -> i32` — bounds-checked read; an index past
+    // the end yields -1 rather than throwing.
     (
         sym::STRING_BYTE_AT,
         RuntimeAttrSet {
@@ -295,11 +288,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // `axle_string_char_count_prefix(ptr, byte_end) -> i32` — O(1) header
-    // read plus a bounded scan over the (clamped) byte prefix. Same purity
-    // shape as `STRING_BYTE_LEN`: writes nothing, frees nothing, never
-    // throws, always returns (the scan is bounded by the string's own
-    // length, so it terminates).
+    // `axle_string_char_count_prefix(ptr, byte_end) -> i32` — the scan is bounded
+    // by the string's own length, so the call always returns.
     (
         sym::STRING_CHAR_COUNT_PREFIX,
         RuntimeAttrSet {
@@ -310,9 +300,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // `axle_unhandled_exception` aborts the process — never
-    // returns and never unwinds (a strict subset of "doesn't
-    // unwind").
+    // `axle_unhandled_exception` aborts the process: never returns, never
+    // unwinds.
     (
         sym::UNHANDLED_EXCEPTION,
         RuntimeAttrSet {
@@ -352,10 +341,6 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // The same registry filled from one table of `(name_ptr, class_id)` rows:
-    // every read goes through an argument — the table, then the names it points
-    // at — and every write goes to the private registry, so the effect is the
-    // singular form's. Same lock, same growth, same verdict.
     (
         sym::REGISTER_EXCEPTION_CLASSES,
         RuntimeAttrSet {
@@ -408,8 +393,6 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // libc allocators — return a fresh, noalias pointer; never
-    // unwind; never free anything the caller already holds.
     (
         sym::MALLOC,
         RuntimeAttrSet {
@@ -419,7 +402,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `malloc(size)` — single size argument at index 0.
             allocsize: Some(AllocSizePlan::bytes(0)),
-            allockind: Some(names::ALLOCKIND_UNINITIALIZED),
+            allockind: Some(AllocFnKind::FRESH_UNINITIALIZED),
             alloc_family: Some(names::ALLOC_FAMILY_MALLOC),
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
@@ -435,7 +418,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             // `calloc(nmemb, size)` — total = nmemb * size, so
             // ElemSize = arg 1 (size), NumElts = arg 0 (nmemb).
             allocsize: Some(AllocSizePlan::elements(1, 0)),
-            allockind: Some(names::ALLOCKIND_ZEROED),
+            allockind: Some(AllocFnKind::FRESH_ZEROED),
             alloc_family: Some(names::ALLOC_FAMILY_MALLOC),
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
@@ -464,10 +447,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // Axle-runtime aligned huge-page allocators — same allocator
-    // semantics as libc malloc/calloc (fresh noalias pointer, no
-    // unwind, no free of caller-visible memory). The `mmap` /
-    // `munmap` trim path inside the runtime never observes
+    // The `mmap` / `munmap` trim path inside the runtime never observes
     // pointers held by the caller, so `nofree` is sound.
     (
         sym::HUGE_ALLOC,
@@ -478,7 +458,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `__axle_runtime_huge_alloc(size)` — single size arg.
             allocsize: Some(AllocSizePlan::bytes(0)),
-            allockind: Some(names::ALLOCKIND_UNINITIALIZED),
+            allockind: Some(AllocFnKind::FRESH_UNINITIALIZED),
             alloc_family: Some(names::ALLOC_FAMILY_AXLE_HUGE),
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
@@ -493,7 +473,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `__axle_runtime_huge_calloc(nmemb, size)` — calloc shape.
             allocsize: Some(AllocSizePlan::elements(1, 0)),
-            allockind: Some(names::ALLOCKIND_ZEROED),
+            allockind: Some(AllocFnKind::FRESH_ZEROED),
             alloc_family: Some(names::ALLOC_FAMILY_AXLE_HUGE),
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
@@ -543,7 +523,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         },
     ),
     // `axle_arena_alloc_slow(size, cursor, base, end)` — slow path
-    // for the inlined arena bump pointer. Behaves like malloc.
+    // for the inlined arena bump pointer.
     (
         sym::ARENA_ALLOC_SLOW,
         RuntimeAttrSet {
@@ -552,7 +532,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             willreturn: true,
             allocsize: Some(AllocSizePlan::bytes(0)),
-            allockind: Some(names::ALLOCKIND_UNINITIALIZED),
+            allockind: Some(AllocFnKind::FRESH_UNINITIALIZED),
             alloc_family: Some(names::ALLOC_FAMILY_AXLE_ARENA),
             // `argmem` because the out-parameters are real: the signature writes the
             // cursor / base / end / counts back through pointers the caller owns. A
@@ -562,10 +542,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // Refcount increment — atomic bump that never unwinds, frees
-    // nothing the caller can observe, and always returns. NOT `nosync`
-    // (it is an atomic op) and carries no return-position `noalias`
-    // (returns no pointer).
+    // Refcount increment — NOT `nosync` (it is an atomic op), and no
+    // return-position `noalias` (it returns no pointer).
     (
         sym::REFCOUNT_INCREMENT,
         RuntimeAttrSet {
@@ -576,10 +554,9 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // Refcount decrement — atomic, never unwinds, always returns.
-    // `nofree` is intentionally OFF: the last-strong-drop path is the
-    // one the caller then pairs with the destructor + `axle_shared_free`,
-    // so the decrement sits on the free chain.
+    // Refcount decrement — `nofree` is intentionally OFF: the last-strong-drop
+    // path is the one the caller then pairs with the destructor +
+    // `axle_shared_free`, so the decrement sits on the free chain.
     (
         sym::REFCOUNT_DECREMENT,
         RuntimeAttrSet {
@@ -620,10 +597,6 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // Arena mark snapshots the chunk / big-alloc counts and the bump
-    // cursor the caller hands it. It allocates nothing and frees
-    // nothing, never unwinds, and always returns.
-    //
     // `inaccessiblemem: read` is exact: `axle_arena_mark(cursor: i64) -> u64`
     // receives no pointer and reads only allocator-private thread-locals. It
     // cannot touch `@axle_arena_cursor`, which the inline fast path names — so
@@ -658,9 +631,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         },
     ),
     // `axle_arena_finalizers_len() -> i64` — the registration count, read at a
-    // scope's mark. Takes no pointer, reports on allocator-private state, and
-    // writes nothing: the same shape as `ARENA_MARK`, and the same summary, so
-    // the mark's other loads survive it.
+    // scope's mark: the same shape as `ARENA_MARK`, so the mark's other loads
+    // survive it.
     (
         sym::ARENA_FINALIZERS_LEN,
         RuntimeAttrSet {
@@ -687,9 +659,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // Rewinding to a mark releases every chunk and big allocation taken
-    // since it — it DOES free, so `nofree` stays off, exactly as for
-    // `ARENA_RESET`. It never unwinds and always returns.
+    // Releases every chunk and big allocation taken since the mark — it DOES
+    // free, so `nofree` stays off, as for `ARENA_RESET`.
     (
         sym::ARENA_RESET_TO_MARK,
         RuntimeAttrSet {
@@ -699,9 +670,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // Mutex lock may block indefinitely under contention, so it is NOT
-    // `willreturn`; it synchronises, so NOT `nosync`. It still never
-    // unwinds across the FFI boundary.
+    // May block indefinitely under contention (NOT `willreturn`) and
+    // synchronises (NOT `nosync`); it never unwinds across the FFI boundary.
     (
         sym::MUTEX_LOCK,
         RuntimeAttrSet {
@@ -722,8 +692,6 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // `__axle_now` reads the monotonic clock and returns; never unwinds,
-    // frees nothing.
     (
         sym::NOW,
         RuntimeAttrSet {
@@ -739,8 +707,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // `__axle_exit` terminates the process — never returns, never
-    // unwinds. Anything dominated by the call is dead.
+    // `__axle_exit` terminates the process: never returns, never unwinds.
     (
         sym::EXIT,
         RuntimeAttrSet {
@@ -750,9 +717,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         },
     ),
     // ── Coroutine / async runtime family ──────────────────────────────
-    // Under `panic = "abort"` no runtime helper can unwind, so the whole
-    // family is `nounwind` (same invariant the exception / arena / refcount
-    // rows rely on). Without it every `axle_coro_*` call is an unwind barrier
+    // Under `panic = "abort"` no runtime helper can unwind, so the family is
+    // `nounwind` — without it every `axle_coro_*` call is an unwind barrier
     // that forecloses folding the `axle_has_exception` poll across an await.
     //
     // `axle_spawn_args_alloc(size) -> ptr` — the per-connection coroutine
@@ -767,7 +733,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             willreturn: true,
             allocsize: Some(AllocSizePlan::bytes(0)),
-            allockind: Some(names::ALLOCKIND_UNINITIALIZED),
+            allockind: Some(AllocFnKind::FRESH_UNINITIALIZED),
             alloc_family: Some(names::ALLOC_FAMILY_AXLE_FRAME),
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
@@ -796,16 +762,14 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // Non-driving readiness peeks: an `i64` handle in, no caller-nameable
-    // memory reached, always return. Bounded to `inaccessiblemem`, so the
-    // resume fn's frame-field loads stay live across every re-entry guard.
+    // Non-driving readiness peeks — bounded to `inaccessiblemem`, so the resume
+    // fn's frame-field loads stay live across every re-entry guard.
     //
     // Read-WRITE deliberately, like `__axle_now`: the answer is runtime state
-    // another thread writes (a peer carrier settling the task), and the
-    // readiness peek records the handle it parks on. A `read` summary lets LICM
-    // lift the call out of a `while (t.isAlive())` loop that writes nothing,
-    // and the loop spins forever on its first answer. The over-claim costs a
-    // fold; the under-claim is a hang.
+    // another thread writes (a peer carrier settling the task). A `read`
+    // summary lets LICM lift the call out of a `while (t.isAlive())` loop that
+    // writes nothing, and the loop spins forever on its first answer. The
+    // over-claim costs a fold; the under-claim is a hang.
     (
         sym::CORO_IS_DONE,
         RuntimeAttrSet {
@@ -839,8 +803,6 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // The same launch, carrying the release of a result nobody consumes: the
-    // same hand-off, so the same summary.
     (
         sym::TASK_SPAWN_RELEASING,
         RuntimeAttrSet {
@@ -872,8 +834,6 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // `await` for every backing: a park, a drive of the carrier loop, and the
-    // user code that loop reaches.
     (
         sym::AWAIT,
         RuntimeAttrSet {
@@ -986,6 +946,27 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             returns_noalias: true,
             nofree: true,
+            willreturn: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
+            ..STUB
+        },
+    ),
+    // `axle_string_pool_free(base, total)` — the release behind every owned-string
+    // drop, reached through the folded `axle_string_free` leaf. It pushes the
+    // block onto the thread's free list (a write to the block's first word, so
+    // `argmem`, plus the list itself, runtime-private) or hands it back to the
+    // allocator, hence not `nofree`. It reaches no caller global: the process-wide
+    // hash key and every module global stay live across it, which is the point of
+    // the row — an unsummarised release is a clobber of all of them. Straight-line
+    // and non-blocking, so `willreturn`.
+    //
+    // The matching allocation, `axle_string_pool_alloc`, has no row: its call site
+    // stamps the allocator attributes itself, and a row would have to repeat the
+    // allocator model that site already owns.
+    (
+        sym::STRING_POOL_FREE,
+        RuntimeAttrSet {
+            nounwind: true,
             willreturn: true,
             memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB

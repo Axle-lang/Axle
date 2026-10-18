@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// The loop calls a method that branches and stores scalar fields and an array
+// element. No purity stamp can hold it, yet it re-points no array, frees
+// nothing, stores through no pointer and always returns, so
+// `loop_bounds_hoist` replaces the guards of `d[i]` and `s[i]` with one
+// precheck each. The results are checked so a hoist that dropped a guard it
+// owed, or a callee store that was lost, exits non-zero. The twin
+// `loop_hoist_method_call_writes_keeps_guard` is the control.
+class Tally {
+    pub(file) hits : i32;
+    pub(file) total : i32;
+    pub(file) log : i32[];
+
+    constructor(l : i32[]) {
+        self.hits = 0;
+        self.total = 0;
+        self.log = l;
+    }
+
+    pub fn note(mut self, v : i32) : i32 {
+        if (v < 0) {
+            self.hits = self.hits + 1;
+            return 0 - v;
+        }
+        self.total = self.total + v;
+        self.log[0] = self.log[0] + 1;
+        return v;
+    }
+}
+
+fn noteAll(d : i32[], s : i32[], t : Tally, n : i32) : i32 {
+    for (i of 0..n) {
+        d[i] = t.note(s[i]);
+    }
+    return n;
+}
+
+fn main() : i32 {
+    let s : i32[] = [10, -10, 25, -25, 7, -7, 0, 99];
+    let d : i32[] = [0, 0, 0, 0, 0, 0, 0, 0];
+    let l : i32[] = [0, 0];
+    let t = new Tally(l);
+    noteAll(d, s, t, 8);
+    if (d[0] != 10) { return 1; }
+    if (d[1] != 10) { return 2; }
+    if (d[3] != 25) { return 3; }
+    if (d[7] != 99) { return 4; }
+    if (t.hits != 3) { return 5; }
+    if (t.total != 141) { return 6; }
+    if (t.log[0] != 5) { return 7; }
+    return 0;
+}

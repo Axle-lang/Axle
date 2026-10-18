@@ -8,11 +8,11 @@
 //!    inlined arena bump, or `axle_shared_alloc`.
 //! 2. **Initialise storage** — `memset 0` unless sema's `ctor_inits_all` flag
 //!    (`axle_sema::hir_analyses::ctor_init`) proved every field is ctor-written.
-//! 3. **Invoke the user ctor and stamp the RTTI tag** — call
-//!    `T::__ctor(self, args…)` if registered, then write the most-derived
+//! 3. **Stamp the RTTI tag and invoke the user ctor** — write the most-derived
 //!    class's runtime tag at the `__type_id` slot (leading for a normal class,
-//!    trailing for a throwable one — see `rtti_tag`/`decl_types`). `rtti_tag`
-//!    owns the number; the stamp only says *whose*.
+//!    trailing for a throwable one — see `rtti_tag`/`decl_types`), then call
+//!    `T::__ctor(self, args…)` if registered, so the ctor body sees a real tag.
+//!    `rtti_tag` owns the number; the stamp only says *whose*.
 //!
 //! Stdlib *handle classes* bypass the pipeline: their LLVM value is the `i64`
 //! registry pointer returned by the native `<Class>_new` FFI, not a struct
@@ -148,12 +148,18 @@ pub(in crate::hir_codegen) fn construct_in_place<'ctx, 'hir>(
 }
 
 /// Phases 2 and 3 over storage that exists: zero-init when sema did not prove
-/// the ctor writes every field, the ctor itself, then the RTTI tag.
+/// the ctor writes every field, the RTTI tag, then the ctor itself.
 ///
 /// Two orderings are load-bearing, for different reasons.
 ///
-/// **The tag is stamped last**, so a derived class's tag overwrites whatever a
-/// `super(...)` chain stamped at the same slot.
+/// **The tag is stamped before the constructor runs.** The constructor body
+/// holds `self` and can observe the tag through an `is` check or by handing
+/// `self` to a trait-typed parameter, whose dispatch switches on it; a tag
+/// written afterwards would be read as uninitialised memory (or as zero after
+/// the memset). The stamp names the most-derived class and a `super(...)` chain
+/// is an ordinary constructor call that writes no tag, so one store before the
+/// chain is final: nothing later needs to overwrite it, and a base constructor
+/// sees the object's real class.
 ///
 /// **The constructor's arguments are evaluated before the storage is touched.**
 /// Over a fresh allocation that is unobservable — nobody can read memory the
@@ -177,7 +183,7 @@ fn construct_into<'ctx, 'hir>(
     let call = match site
         .ctor
         .emits_call()
-        .then(|| resolve_ctor(cg, ty))
+        .then(|| resolve_ctor(cg, site))
         .flatten()
     {
         Some(fid) => Some((
@@ -189,11 +195,11 @@ fn construct_into<'ctx, 'hir>(
     if read::class::needs_zero_init(cg, ty) {
         cg.emit_memset_zero(ptr, st)?;
     }
-    if let Some((fid, lowered)) = call {
-        call_ctor(cg, fid, &lowered, site.unwind)?;
-    }
     if is_class(cg, ty) {
         stamp_type_id(cg, ty, ptr, st)?;
+    }
+    if let Some((fid, lowered)) = call {
+        call_ctor(cg, fid, &lowered, site.unwind)?;
     }
     Ok(())
 }
@@ -255,11 +261,14 @@ fn emit_shared_alloc<'ctx, 'hir>(
 // Phase 3 — ctor invocation + RTTI tag
 // ─────────────────────────────────────────────────────────────────
 
-/// The constructor `ty` runs: its own, or the nearest ancestor's so a subclass
-/// without one still initialises its inherited fields. `None` when no class in
-/// the chain registers one.
-fn resolve_ctor(cg: &ProgramCodegen<'_, '_>, ty: TypeId) -> Option<axle_hir::FunctionId> {
-    read::class::base_chain(cg, ty).find_map(|t| read::class::constructor(cg, t))
+/// The constructor `ty` runs: the one sema resolved and stamped on the site,
+/// or — when the site carries none, a class that declares no constructor of its
+/// own — its nearest ancestor's, so a subclass without one still initialises its
+/// inherited fields. `None` when no class in the chain registers one.
+fn resolve_ctor(cg: &ProgramCodegen<'_, '_>, site: AllocSite<'_>) -> Option<axle_hir::FunctionId> {
+    site.ctor_fid.or_else(|| {
+        read::class::base_chain(cg, site.ty).find_map(|t| read::class::constructor(cg, t))
+    })
 }
 
 /// Emit the constructor call over already-lowered arguments, plus the
@@ -276,17 +285,15 @@ fn call_ctor<'ctx, 'hir>(
         // The allocating expression's own unwind edge carries sema's stamped
         // owned-local cleanup list, so a throwing ctor releases the frame's live
         // owned locals on the unwind edge just like a throwing call.
-        exceptions::emit_post_call_unwind_check(cg, unwind)?;
+        exceptions::emit_polled_unwind_check(cg, unwind)?;
     }
     Ok(())
 }
 
 /// Stamp the most-derived class's runtime tag at the leading `__type_id`
 /// header slot prepended by `decl_types::declare_all` (index 0, owned
-/// by `rtti_tag`, which also owns what the number is). Called AFTER the
-/// constructor so the derived class's
-/// tag overwrites whatever a `super(...)` chain stamped at the same
-/// slot during base-class construction.
+/// by `rtti_tag`, which also owns what the number is). Called BEFORE the
+/// constructor, see [`construct_into`].
 fn stamp_type_id<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,

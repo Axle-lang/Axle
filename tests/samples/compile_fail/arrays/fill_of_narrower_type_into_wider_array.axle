@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// `i64[N](v)` over an `i32` value builds an `i32` buffer. Indexed through the
+// `i64[N]` slot it would be read at twice its stride, so the declaration is
+// refused rather than stored as a pointer into an inline array.
+fn main() : i32 {
+    let x : i32 = 7;
+    let mut w : i64[2000] = i64[2000](x);
+    w[3] = 1;
+    return 0;
+}

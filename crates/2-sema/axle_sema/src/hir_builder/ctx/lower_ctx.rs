@@ -10,6 +10,7 @@
 //! [`super`], each carrying the `impl LowerCtx` block that reaches its own
 //! state.
 
+use std::collections::HashSet;
 use std::mem;
 use std::sync::Arc;
 
@@ -63,6 +64,11 @@ pub(crate) struct LowerCtx {
     pub errors: Vec<SemanticError>,
     /// Grouped naming / layout tables — see [`NamingCache`].
     pub naming: NamingCache,
+    /// Every type name the program declares at top level, collected from the
+    /// ASTs before the prelude is materialised — the prelude's exclusion list.
+    /// Written by `set_declared_types`, read by `owns_prelude_type`, both in
+    /// [`super::type_declarations`], which is where the rule lives.
+    pub(super) declared_types: HashSet<String>,
     /// Serialized stdlib shape used for (1) prelude injection
     /// (free fns like `println`, `exit` auto-visible in every
     /// user file) and (2) internal-role lookups
@@ -132,6 +138,7 @@ impl LowerCtx {
             program: HirProgram::new(),
             errors: Vec::new(),
             naming: NamingCache::default(),
+            declared_types: HashSet::new(),
             stdlib_meta: Arc::new(StdlibMetadata::empty()),
             node_ids: NodeIdAllocator::new(HirNodeId::FIRST.0),
             fn_ctx: FunctionCtx::fresh(),
