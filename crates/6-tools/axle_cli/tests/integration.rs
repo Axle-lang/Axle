@@ -194,6 +194,8 @@ mod loop_hint_audit_ir;
 mod loop_hoist_method_call_ir;
 #[path = "integration/remainder_index_ir.rs"]
 mod remainder_index_ir;
+#[path = "integration/return_summary_ir.rs"]
+mod return_summary_ir;
 #[path = "integration/string_concat_fold_ir.rs"]
 mod string_concat_fold_ir;
 

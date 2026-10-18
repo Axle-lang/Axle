@@ -21,6 +21,7 @@
 //! untouched, and an un-run pass leaves every guard in place (correct, just
 //! unoptimised).
 
+mod callees;
 mod carry;
 mod collect;
 mod ctx;
@@ -39,13 +40,14 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use axle_hir::query::return_sites::return_value_nodes;
-use axle_hir::{FunctionId, HirFunction, HirNodeId, HirProgram, HirReturnBound, LocalId, ParamId};
+use axle_hir::{HirFunction, HirNodeId, HirProgram, LocalId, ParamId};
 
 use axle_hir_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::interval::Interval;
 
-use collect::{collect_poisoned, collect_widen_thresholds};
+use collect::{collect_poisoned, collect_rewritten_params, collect_widen_thresholds};
 
+pub(crate) use callees::CalleeSummaries;
 pub(crate) use collect::modulus_ceilings;
 pub(crate) use ctx::RangeCtx;
 
@@ -65,7 +67,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         // The intraprocedural pass seeds no parameter: a `Param` read is ⊤,
         // so nothing is proven from a parameter's value. `nonneg_params`
         // supplies the interprocedural seeds in a later re-interpretation.
-        nonneg_all.extend(interpret_function(f, HashMap::new(), HashMap::new()).nonneg);
+        nonneg_all.extend(interpret_function(f, HashMap::new(), CalleeSummaries::default()).nonneg);
     }
     program.set_nonneg_values(nonneg_all);
 }
@@ -88,12 +90,12 @@ pub(crate) fn run(program: &mut HirProgram) {
 pub(crate) fn interpret_with_param_seeds(
     f: &mut HirFunction,
     param_seeds: HashMap<ParamId, Interval>,
-    fn_returns: &HashMap<FunctionId, HirReturnBound>,
+    callees: &CalleeSummaries,
 ) -> RangeMarks {
     if !f.is_rewritable_body() {
         return RangeMarks::default();
     }
-    interpret_function(f, param_seeds, fn_returns.clone())
+    interpret_function(f, param_seeds, callees.clone())
 }
 
 /// Interpret one function body to the range fixpoint under `param_ranges`
@@ -101,18 +103,24 @@ pub(crate) fn interpret_with_param_seeds(
 /// on its provably-in-bounds indices and returning the `HirNodeId → Interval`
 /// non-negativity marks recorded at the positions codegen reads (a `Call`
 /// argument, a `Div` / `Mod` operand).
+///
+/// A seed describes a parameter's value **on entry** and a `Param` read answers
+/// it for the whole body, so a parameter the body writes is dropped from the
+/// seeds: after `v = v - 4` the read would still say what `v` held before.
 fn interpret_function(
     f: &mut HirFunction,
-    param_ranges: HashMap<ParamId, Interval>,
-    fn_returns: HashMap<FunctionId, HirReturnBound>,
+    mut param_ranges: HashMap<ParamId, Interval>,
+    callees: CalleeSummaries,
 ) -> RangeMarks {
     let local_ranges: HashMap<LocalId, Interval> = f
         .locals
         .iter()
         .filter_map(|l| int_type_range(&l.ty).map(|iv| (l.id, iv)))
         .collect();
+    let rewritten = collect_rewritten_params(&f.body);
+    param_ranges.retain(|id, _| !rewritten.contains(id));
     let poisoned = collect_poisoned(&f.body);
-    let widen_thresholds = collect_widen_thresholds(&f.body, &fn_returns);
+    let widen_thresholds = collect_widen_thresholds(&f.body, &callees);
     let mut ctx = RangeCtx {
         poisoned,
         local_ranges,
@@ -121,7 +129,7 @@ fn interpret_function(
         element_ranges: RefCell::new(HashMap::new()),
         nonneg: RefCell::new(HashMap::new()),
         ret_ranges: RefCell::new(HashMap::new()),
-        fn_returns,
+        callees,
         jump_frames: RefCell::new(Vec::new()),
     };
     // Computed against the context it joins, so the first evaluation of a stored
@@ -167,10 +175,10 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir::{
-        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr,
-        HirBlock, HirCallTarget, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction,
-        HirIndexExpr, HirLValue, HirLenSource, HirLoopMeta, HirNodeId, HirRangeBinary, HirStmt,
-        HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, IndexSignedness, ProvenRange,
+        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, FunctionId, HirArithBinary,
+        HirAssignExpr, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirForOfStmt, HirForPattern,
+        HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLoopMeta, HirNodeId, HirRangeBinary,
+        HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, IndexSignedness, ProvenRange,
         RangeSignedness, ScalarSignedness,
     };
 

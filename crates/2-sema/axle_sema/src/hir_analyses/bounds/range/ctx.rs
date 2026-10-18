@@ -15,11 +15,12 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FunctionId, HirExpr, HirExprKind, HirNodeId, HirReturnBound, LocalId, ParamId};
+use axle_hir::{HirExpr, HirExprKind, HirNodeId, LocalId, ParamId};
 
 use axle_hir_facts::int::ty_range::fit_or_top;
 use axle_sema_kernel::interval::Interval;
 
+use super::callees::CalleeSummaries;
 use super::jumps::PendingJumps;
 
 /// Read-only per-function context: the alias-poisoned locals (always ⊤) and
@@ -57,9 +58,10 @@ pub(crate) struct RangeCtx {
     /// round would hand back nothing to narrow with.
     pub(super) ret_ranges: RefCell<HashMap<HirNodeId, Interval>>,
     /// The conditional return summaries published so far
-    /// (`HirProgram::fn_return_bounds`). Empty on the intraprocedural `run`
+    /// (`HirProgram::fn_return_bounds`) and the method table that resolves a
+    /// call to the function one is keyed by. Empty on the intraprocedural `run`
     /// pass, where a `Call` is ⊤.
-    pub(super) fn_returns: HashMap<FunctionId, HirReturnBound>,
+    pub(super) callees: CalleeSummaries,
     /// The jump frames of the loop bodies (and `finally` blocks) enclosing the
     /// statement being interpreted, innermost last — see `jumps`.
     pub(super) jump_frames: RefCell<Vec<PendingJumps>>,
@@ -116,24 +118,6 @@ impl RangeCtx {
         answer
     }
 
-    /// What a call to `id` returns, given that every integer argument at the site
-    /// sits inside the summary's premise — ⊤ when no summary is published, or when
-    /// the arguments do not establish the premise.
-    ///
-    /// The premise is checked *here*, against the intervals the site actually
-    /// proved, so a summary can never be read under weaker assumptions than the
-    /// ones it was derived under.
-    pub(super) fn return_range(&self, id: FunctionId, int_args: &[Interval]) -> Interval {
-        let Some(bound) = self.fn_returns.get(&id).copied() else {
-            return Interval::top();
-        };
-        if int_args.iter().all(|iv| iv.le(bound.premise)) {
-            bound.result
-        } else {
-            Interval::top()
-        }
-    }
-
     /// The loop-widening threshold ladder for this function: the `C-1` /
     /// `-(C-1)` bounds of every `% C` and the `mask` of every `& mask` in the
     /// body. Widening a moving endpoint snaps to the tightest of these instead
@@ -186,7 +170,7 @@ impl RangeCtx {
             element_ranges: RefCell::new(HashMap::new()),
             nonneg: RefCell::new(HashMap::new()),
             ret_ranges: RefCell::new(HashMap::new()),
-            fn_returns: HashMap::new(),
+            callees: CalleeSummaries::default(),
             jump_frames: RefCell::new(Vec::new()),
         }
     }

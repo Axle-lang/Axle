@@ -39,15 +39,15 @@ use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
-    HirReturnBound, ParamId,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, ParamId,
 };
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 use axle_sema_kernel::interval::Interval;
 
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
-use crate::hir_analyses::{range, return_summary};
+use crate::hir_analyses::range::{self, CalleeSummaries};
+use crate::hir_analyses::return_summary;
 
 /// Seed the integer parameters of every fully-visible free function and merge
 /// the resulting internal non-negativity marks into
@@ -97,10 +97,13 @@ fn state_of(program: &HirProgram) -> (usize, usize) {
 /// summaries the next tour reads.
 fn seed_one_tour(program: &mut HirProgram, enumerated: &EnumeratedCalls) {
     let seeds = compute_param_seeds(program, enumerated);
-    let returns = program.fn_return_bounds.clone();
-    if seeds.is_empty() && returns.is_empty() {
-        // Nothing to seed and nothing to consume: leaving the state untouched
+    let callees = CalleeSummaries::of(program);
+    if seeds.is_empty() && callees.is_empty() {
+        // Nothing to seed and nothing to consume, but a summary can still be
+        // derived from the bodies as they are — the first one ever published
+        // comes from here. Leaving the state untouched when none is derivable
         // is what tells the engine this is the fixpoint.
+        return_summary::publish(program);
         return;
     }
     // Compute the seeds fully (an immutable borrow) before touching bodies,
@@ -108,13 +111,13 @@ fn seed_one_tour(program: &mut HirProgram, enumerated: &EnumeratedCalls) {
     // in turn. Node-ids are program-globally unique, so unioning the
     // per-function marks is a flat merge.
     let mut new_marks: HashMap<HirNodeId, Interval> = HashMap::new();
-    for fid in bodies_to_reinterpret(program, &seeds, &returns) {
+    for fid in bodies_to_reinterpret(program, &seeds, &callees) {
         // No row means no seed was proven for this function — the callers of a
         // summarised callee land here too. An unseeded parameter reads as ⊤, so
         // the conservative fact holds and only optimisation is lost.
         let param_seeds = seeds.get(&fid).cloned().unwrap_or_default();
         if let Some(f) = program.functions.get_mut(fid.0 as usize) {
-            new_marks.extend(range::interpret_with_param_seeds(f, param_seeds, &returns).nonneg);
+            new_marks.extend(range::interpret_with_param_seeds(f, param_seeds, &callees).nonneg);
         }
     }
     program.extend_nonneg_values(new_marks);
@@ -135,37 +138,32 @@ fn seed_one_tour(program: &mut HirProgram, enumerated: &EnumeratedCalls) {
 fn bodies_to_reinterpret(
     program: &HirProgram,
     seeds: &HashMap<FunctionId, HashMap<ParamId, Interval>>,
-    returns: &HashMap<FunctionId, HirReturnBound>,
+    callees: &CalleeSummaries,
 ) -> Vec<FunctionId> {
     program
         .functions
         .iter()
-        .filter(|f| seeds.contains_key(&f.id) || calls_a_summarised_fn(&f.body, returns))
+        .filter(|f| seeds.contains_key(&f.id) || calls_a_summarised_fn(&f.body, callees))
         .map(|f| f.id)
         .collect()
 }
 
-/// `true` when `body` calls a function that carries a return summary.
-fn calls_a_summarised_fn(
-    body: &axle_hir::HirBlock,
-    returns: &HashMap<FunctionId, HirReturnBound>,
-) -> bool {
+/// `true` when `body` calls a function (or a method) that carries a return summary.
+fn calls_a_summarised_fn(body: &axle_hir::HirBlock, callees: &CalleeSummaries) -> bool {
     struct SummarisedCallFinder<'a> {
-        returns: &'a HashMap<FunctionId, HirReturnBound>,
+        callees: &'a CalleeSummaries,
         found: bool,
     }
     impl HirVisit for SummarisedCallFinder<'_> {
         fn visit_expr(&mut self, expr: &HirExpr) {
             if let HirExprKind::Call(c) = &expr.kind {
-                if let HirCallTarget::Function(fid) = &c.target {
-                    self.found |= self.returns.contains_key(fid);
-                }
+                self.found |= self.callees.summary_of(&c.target).is_some();
             }
             walk_hir_expr(self, expr);
         }
     }
     let mut finder = SummarisedCallFinder {
-        returns,
+        callees,
         found: false,
     };
     walk_hir_block(&mut finder, body);
@@ -282,13 +280,7 @@ impl SiteCollector<'_> {
     /// The single callee a target names, or `None` for a dispatch that names
     /// several (or none).
     fn direct_callee(&self, target: &HirCallTarget) -> Option<FunctionId> {
-        match target {
-            HirCallTarget::Function(fid) => Some(*fid),
-            HirCallTarget::Method { class, method } => {
-                self.program.resolve_method(*class, *method).map(|f| f.id)
-            }
-            _ => None,
-        }
+        self.program.resolve_call_fid(target)
     }
 }
 

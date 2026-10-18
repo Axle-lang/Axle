@@ -211,7 +211,8 @@ Split across the `range/` submodules:
 
 | Module | Role |
 |---|---|
-| `mod.rs` | Entry `run` + per-function `RangeCtx`: poison set, buffer counts, local type-ranges, widening thresholds, `param_ranges` (the parameter seeds only the interprocedural `nonneg_params` re-run supplies — empty on the intraprocedural pass, where a `Param` read is ⊤), `fn_returns` (the conditional return summaries a `Call` reads, its premise checked against the site's own argument intervals), the `nonneg` recording map drained into `HirProgram::nonneg_values`, and `ret_ranges` — every `return` value's interval **unfiltered**, which is what the summary producer narrows a premise candidate against |
+| `mod.rs` | Entry `run` + per-function `RangeCtx`: poison set, buffer counts, local type-ranges, widening thresholds, `param_ranges` (the parameter seeds only the interprocedural `nonneg_params` re-run supplies — empty on the intraprocedural pass, where a `Param` read is ⊤), `callees` (the conditional return summaries a `Call` reads, with the method table that resolves a call to the function a summary is keyed by; its premise is checked against the site's own argument intervals), the `nonneg` recording map drained into `HirProgram::nonneg_values`, and `ret_ranges` — every `return` value's interval **unfiltered**, which is what the summary producer narrows a premise candidate against |
+| `callees.rs` | `CalleeSummaries`: the published summaries plus the `(class, method)` → `FunctionId` table; `summary_of` / `return_range` resolve a `Call` target through `HirCallTarget::named_function` and refuse any target that does not name one body |
 | `env.rs` | The abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env` |
 | `axle_hir_facts::int::ty_range` | The declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
 | `interp.rs` | Structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) |
@@ -221,7 +222,7 @@ Split across the `range/` submodules:
 | `jumps.rs` | Where `break` and `continue` send the environment: one jump frame per loop body (and per `try` with a `finally`), joined per target |
 | `eval.rs` | The expression evaluator (`eval`) — threads embedded writes, stamps index sites |
 | `eval_pure.rs` | Read-only sub-expression evaluator for range bounds / loop-guard RHS and for the stored values of a sealed table (no embedded write); a cell of a sealed table reads its element interval, as in `eval` |
-| `collect.rs` | the per-body scans the interpreter starts from: `collect_poisoned` (locals whose address is taken, demoted to ⊤), `collect_widen_thresholds` (the widening ladder, see [widening](#fixpoint-with-threshold-widening)) |
+| `collect.rs` | the per-body scans the interpreter starts from: `collect_poisoned` (locals whose address is taken, demoted to ⊤), `collect_rewritten_params` (parameters the body writes or whose address it takes, dropped from the seeds), `collect_widen_thresholds` (the widening ladder, see [widening](#fixpoint-with-threshold-widening)) |
 | `place.rs` | `maybe_elide`: writes the `Elided` stamp on an index site whose `HirLenSource` is a constant the interval fits |
 | `sealed_tables/` | The element interval of every array table nothing but its own name can reach — see [below](#element-intervals-of-sealed-tables); `RangeCtx::element_ranges` holds the result |
 
@@ -471,7 +472,8 @@ the trap a wrong elision would remove (`array_element_range_ir`).
 result }` — what the return value is proven to be **given** an interval its
 integer parameters stay within. `eval`'s `Call` arm reads it and checks the
 premise against the intervals that site proved; one integer argument outside it
-and the result is ⊤.
+and the result is ⊤. The result is also confined to the call's own integer type:
+an interval the type could not hold would wrap on the way out, so it reads ⊤.
 
 Why conditional: an unconditional interval for a mixer is ⊤ and says nothing.
 `(s * 48271) % M` is non-negative only when `s` is (a signed `%` takes the
@@ -498,6 +500,48 @@ recorder (`interp::exec_function_body`) and the consumer ask, and a
 `return_summary_tail_ir` over
 `return_summary_tail_{covered,unproven}.axle`, whose halves fail in opposite
 directions without it.
+
+**Methods.** A summary is keyed by the `FunctionId` that runs, so a class method is
+summarised by the same loop as a free function and read through the `(class,
+method)` slot a `Method` call names (`CalleeSummaries`, built from
+`HirProgram::method_functions` because the interpreter holds the bodies mutably).
+That is sound for three reasons. Dispatch on a class is static
+([`../../typing/type-narrowing.md`](../../typing/type-narrowing.md)), so a slot is
+one body whatever the receiver's runtime class and no override can run in its
+place; the pair `(class, method)` is one `FunctionId` after monomorphisation, and a
+template body (`type_params`, `is_template_body`) is never summarised. A
+`TraitMethod` and an `Indirect` callee select their body at run time, so
+`named_function` answers `None` and the call reads ⊤. And the receiver is no
+integer parameter: it takes part in neither the premise nor the derivation, and
+a field it holds reads ⊤ in the body, so a result that depends on one is not
+bounded and not published.
+
+**An unconditional summary beats a conditional one.** When the body proves a
+result under premise ⊤ — no assumption about its arguments — and that result lies
+inside what the modulus ladder proved, the summary is published with premise ⊤.
+A `wrap` that folds any integer into `[0, C-1]` has to answer for the negative
+argument its caller holds, which the `[0, +inf)` premise of the ladder refuses.
+The upgrade is taken only on containment: a mixer `(s * a) % M` is `[0, M-1]` for
+a non-negative seed and `[-(M-1), M-1]` for any, and replacing the first by the
+second would lose the sign a caller's loop carries across its back edge.
+
+**A parameter the body writes is not seeded.** A seed describes the parameter on
+entry and a `Param` read answers it for the whole body; the interpreter tracks
+the writes of locals only. So `v = v - 4; return v % 8;` read `v` at the caller's
+`[4, 7]` and published `[0, 7]`, a bound the body breaks. `collect_rewritten_params`
+drops from the seeds every parameter the body assigns, updates or takes the
+address of — in `interpret_function`, so the premise probe, the interprocedural
+seed and the intraprocedural pass all share it. Locked by
+`optimize/param_rewritten_return_keeps_trap.axle` against
+`param_read_only_return_needs_no_trap.axle`, and by `remainder_method_index_needs_no_trap.axle`
+against `remainder_method_unbounded_index_keeps_trap.axle`, through
+`crates/6-tools/axle_cli/tests/integration/return_summary_ir.rs`; the sema-level
+halves (same-named methods of two classes, recursion, the conditional mixer) are
+in `crates/2-sema/axle_sema/src/tests/method_return_summary.rs`.
+
+**The first summary.** `nonneg_params`' tour derives a summary even when it has no
+seed to apply and no summary to consume; otherwise a program whose only
+interprocedural fact is a return bound would never publish one.
 
 The premise candidates come from the body's own modulus ladder — the same rungs
 the widening section uses — largest first, capped, with `[0, +inf)` last for a

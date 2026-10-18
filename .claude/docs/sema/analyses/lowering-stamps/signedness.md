@@ -135,6 +135,15 @@ intervals. It then re-runs the `range` interpretation on the callee body. The in
 operands become provably non-negative, so codegen's division lowering (`ops::div_guard::proven_nonneg`) picks `udiv`, `urem`
 and the bare `lshr` for a `/2`, exactly as it does for an intraprocedural operand.
 
+A parameter the body assigns, updates or takes the address of is never seeded: the
+seed describes the value on entry, and the interpreter reads `Param` as that seed for
+the whole body (`range::collect::collect_rewritten_params`).
+
+The same tour also publishes the conditional return summaries of free functions and
+class methods (`shared/return_summary.rs`, see
+[`../value-range/range.md`](../value-range/range.md#conditional-return-summaries)),
+including when there is no seed to apply.
+
 The pass runs after `range`, which fills the call-argument intervals it reads, and after
 `address_taken`, which provides its visibility witness. The remaining analyses rows
 (`malloc_check_downgrade`, `access_bytes` and the rest) come after it.
