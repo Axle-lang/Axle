@@ -363,9 +363,9 @@ src/
     dump.rs                                  268
     interrupt.rs                             117
     mod.rs                                   388
-  simd_dispatch/                             697  (4 fichiers)
+  simd_dispatch/                             713  (4 fichiers)
     cpu_features.rs                          149
-    fma.rs                                   204
+    fma.rs                                   220
     mod.rs                                    79
     reduce.rs                                265
   stress/                                    587  (5 fichiers)  [test]

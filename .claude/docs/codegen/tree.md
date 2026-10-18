@@ -297,7 +297,7 @@ src/
         memory.rs                            201
         mod.rs                                38
         types.rs                              82
-  hir_codegen/                             37941  (272 fichiers)
+  hir_codegen/                             38026  (272 fichiers)
     mod.rs                                   207
     aggregates/                             1871  (16 fichiers)
       enum_ctor.rs                           107
@@ -337,9 +337,9 @@ src/
         dec.rs                               302
         inc.rs                               107
         mod.rs                                57
-    assignment/                              927  (7 fichiers)
+    assignment/                              934  (7 fichiers)
       after_store.rs                         198
-      assign.rs                              249
+      assign.rs                              256
       inc_dec.rs                             100
       lvalue.rs                              159
       mod.rs                                 169
@@ -491,16 +491,16 @@ src/
         plan.rs                               85
         read.rs                               53
         receiver.rs                          249
-    ops/                                    2403  (14 fichiers)
+    ops/                                    2481  (14 fichiers)
       arith.rs                               313
       atomic.rs                              260
       bit_vector.rs                           78
       cmp.rs                                 297
       const_div.rs                           252
-      div_guard.rs                           236
+      div_guard.rs                           305
       float_intrinsic.rs                      74
-      guard_msg.rs                            31
-      magic_div.rs                           191
+      guard_msg.rs                            34
+      magic_div.rs                           197
       mod.rs                                 260
       tests.rs                              1113  [test]
       vector_div_guard.rs                     98

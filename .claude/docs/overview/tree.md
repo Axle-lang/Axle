@@ -191,7 +191,7 @@ src/
   lang.rs                                    123
   layout.rs                                  204
   lib.rs                                      62
-  limits.rs                                  672
+  limits.rs                                  677
   node_id.rs                                  42
   profiling.rs                               149
   redact.rs                                   60
@@ -395,16 +395,17 @@ src/
     writes.rs                                155
   naming/                                    133  (1 fichiers)
     handles.rs                               133
-  program/                                  5734  (28 fichiers)
+  program/                                  5827  (29 fichiers)
     analyses_run.rs                          141
     error_mask.rs                            205
-    fingerprint.rs                           398
+    fingerprint.rs                           400
     invariants.rs                            172
-    mod.rs                                  1014
-    facts/                                   169  (3 fichiers)
+    mod.rs                                  1048
+    facts/                                   226  (4 fichiers)
       class_facts.rs                         106
       class_invariant.rs                      54
-      mod.rs                                   9
+      loop_guard.rs                           56
+      mod.rs                                  10
     mint/                                    185  (3 fichiers)
       mod.rs                                   9
       node_id_alloc.rs                       110
@@ -449,13 +450,13 @@ src/
     mod.rs                                   207
     queries.rs                               351
     types.rs                                 737
-  stmt/                                     1552  (7 fichiers)
+  stmt/                                     1568  (7 fichiers)
     bounds_precheck.rs                       127
     element_cleanup.rs                       237
     loop_unroll.rs                            48
     loops.rs                                 121
     mod.rs                                   445
-    payloads.rs                              535
+    payloads.rs                              551
     trip_count.rs                             39
   tables/                                   1236  (8 fichiers)
     atomics.rs                               144
