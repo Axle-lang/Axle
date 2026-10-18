@@ -141,11 +141,12 @@ Pointer-based (not vector-typed) by design:
 
 Two variants per shape via the `define_fma_shape!` macro:
 
-- **`<shape>_baseline`** — portable scalar loop `out[i] = a[i] * b[i] + c[i]`.
-  LLVM autovectorises under the crate's compile-time
-  `target-features` (a stock x86-64 host build resolves to `+sse2`,
-  which lowers to `mulps + addps`; a `+fma`-built runtime folds it
-  into `vfmadd231ps`).
+- **`<shape>_baseline`** — portable lane-by-lane loop of fused
+  multiply-adds, `out[i] = a[i].mul_add(b[i], c[i])`. One rounding per
+  lane on every host, so the result does not depend on the CPU: where the
+  hardware has no FMA, each lane is a libm `fma` call, slower than a
+  separate multiply and add but identical to what `_v3` and the
+  `llvm.fma` lowering of the wider shapes produce.
 - **`<shape>_v3`** — `#[target_feature(enable = "avx2,fma")]`. Emits
   one `_mm{,256}_fmadd_{ps,pd}` instruction directly (e.g.
   `vfmadd213ps ymm`). On non-x86_64 the `_v3` symbol aliases the

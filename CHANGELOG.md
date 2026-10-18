@@ -204,6 +204,12 @@ under **Breaking**.
 
 ### Fixed
 
+- **`fma` on a vector gives the same result on every CPU.** On a processor without
+  AVX2 and FMA, `f32x4.fma`, `f32x8.fma`, `f64x2.fma` and `f64x4.fma` multiplied and
+  then added, rounding twice, while the same program on a newer processor rounded
+  once. They now always round once; where the hardware has no fused instruction each
+  lane is slower than before.
+
 - **Overwriting a `Shared<T>` variable no longer leaks.** `p = new shared T(..)`
   left the object `p` held alive forever, and `p = q` left the last value of `p`
   unreleased at the end of its scope; a loop that rebinds the variable kept one

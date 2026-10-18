@@ -23,10 +23,12 @@
 //! # Multi-versioning
 //!
 //! For each shape we provide:
-//! - **baseline** : a portable scalar loop. LLVM autovectorises it
-//!   under the host crate's compile-time target features; on a
-//!   `+sse2`-only build it lowers to `mulps + addps`, on a `+fma`
-//!   build it folds into `vfmadd231ps`.
+//! - **baseline** : a portable lane-by-lane loop of *fused* multiply-adds
+//!   (`mul_add`: one rounding, as the hardware instruction does). On a
+//!   host without FMA that is a libm call per lane, slower than a
+//!   multiply and an add but the same answer as every other host: a
+//!   separate multiply and add round twice and would make the result
+//!   depend on the CPU the program happens to run on.
 //! - **v3** : guarded by `#[target_feature(enable = "avx2,fma")]`,
 //!   emits a single AVX2 FMA instruction unconditionally — installed
 //!   only when `cpuid` confirms the host supports it.
@@ -39,7 +41,6 @@
 //! pointer also observes every write `install` made before it — at zero
 //! cost on x86 (a plain `mov`).
 
-use core::ops::{Add, Mul};
 use core::sync::atomic::{AtomicPtr, Ordering};
 use core::{mem, ptr};
 
@@ -50,11 +51,26 @@ use super::cpu_features::CpuLevel;
 /// `transmute` stays tiny.
 type FmaFn = unsafe extern "C" fn(*const u8, *const u8, *const u8, *mut u8);
 
-/// Scalar FMA loop — the lane-by-lane baseline. LLVM autovectorises
-/// it under the host's target features (SSE2 → `mulps+addps`, `+fma`
-/// → `vfmadd231ps`). Used as the "always works" path when CPU probe
-/// returns Baseline / V2.
-unsafe fn fma_scalar<T: Copy + Mul<Output = T> + Add<Output = T>, const N: usize>(
+/// A lane type with a single-rounding `a * b + c`.
+trait FusedMulAdd: Copy {
+    fn fused_mul_add(self, factor: Self, addend: Self) -> Self;
+}
+
+impl FusedMulAdd for f32 {
+    fn fused_mul_add(self, factor: Self, addend: Self) -> Self {
+        self.mul_add(factor, addend)
+    }
+}
+
+impl FusedMulAdd for f64 {
+    fn fused_mul_add(self, factor: Self, addend: Self) -> Self {
+        self.mul_add(factor, addend)
+    }
+}
+
+/// Lane-by-lane fused baseline: the "always works" path when the CPU probe
+/// returns Baseline / V2, and the reference the AVX2 kernels agree with.
+unsafe fn fma_scalar<T: FusedMulAdd, const N: usize>(
     a: *const u8,
     b: *const u8,
     c: *const u8,
@@ -65,7 +81,7 @@ unsafe fn fma_scalar<T: Copy + Mul<Output = T> + Add<Output = T>, const N: usize
     let cv = c as *const T;
     let ov = out as *mut T;
     for i in 0..N {
-        *ov.add(i) = *av.add(i) * *bv.add(i) + *cv.add(i);
+        *ov.add(i) = (*av.add(i)).fused_mul_add(*bv.add(i), *cv.add(i));
     }
 }
 
@@ -206,6 +222,44 @@ pub fn install(level: CpuLevel) {
 mod tests {
     use super::*;
     use crate::simd_dispatch;
+
+    /// `(1 + e)(1 - e) - 1` is `-e²` fused and `0` when the product is rounded
+    /// before the subtraction.
+    #[test]
+    fn test_baseline_f64_keeps_the_single_rounding_of_a_fused_multiply_add() {
+        let e = 2f64.powi(-27);
+        let a = [1.0 + e, 1.0 + e];
+        let b = [1.0 - e, 1.0 - e];
+        let c = [-1.0f64, -1.0];
+        let mut out = [0.0f64; 2];
+        unsafe {
+            fma_f64x2_baseline(
+                a.as_ptr() as *const u8,
+                b.as_ptr() as *const u8,
+                c.as_ptr() as *const u8,
+                out.as_mut_ptr() as *mut u8,
+            );
+        }
+        assert_eq!(out, [-e * e; 2]);
+    }
+
+    #[test]
+    fn test_baseline_f32_keeps_the_single_rounding_of_a_fused_multiply_add() {
+        let e = 2f32.powi(-13);
+        let a = [1.0 + e; 4];
+        let b = [1.0 - e; 4];
+        let c = [-1.0f32; 4];
+        let mut out = [0.0f32; 4];
+        unsafe {
+            fma_f32x4_baseline(
+                a.as_ptr() as *const u8,
+                b.as_ptr() as *const u8,
+                c.as_ptr() as *const u8,
+                out.as_mut_ptr() as *mut u8,
+            );
+        }
+        assert_eq!(out, [-e * e; 4]);
+    }
 
     #[test]
     fn fma_f32x4_baseline_matches_scalar() {
