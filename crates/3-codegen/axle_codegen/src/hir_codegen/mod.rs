@@ -91,6 +91,13 @@ pub struct CodegenOptions {
     pub target_cpu: Option<String>,
     /// `"target-features"` string attribute. Paired with `target_cpu`.
     pub target_features: Option<String>,
+    /// What the code this module emits can execute, resolved by the driver from
+    /// the very CPU/feature pair stamped on every function (the answer sema
+    /// plans against). Read where a lowering has a choice between an inline
+    /// instruction and a runtime-dispatched kernel: a target that already has
+    /// the instruction needs no dispatch. The default claims nothing, so a
+    /// hand-built options value keeps the dispatched path.
+    pub simd: axle_common::SimdCapabilities,
     /// The requested optimisation level, propagated so IR emission can
     /// gate transforms whose payoff depends on the LLVM pass pipeline
     /// (e.g. the loop-invariant divisor magic-multiply, which only wins

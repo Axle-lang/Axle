@@ -99,6 +99,15 @@ under **Breaking**.
 
 ### Changed
 
+- **`fma` on a vector compiles to the fused instruction when the target has one.**
+  `f32x4`, `f32x8`, `f64x2` and `f64x4` `fma` always went through a runtime-dispatched
+  kernel, even for `--target-cpu native`, `x86-64-v3` or an AArch64 target that
+  executes the instruction directly; each call spilled its three operands, made an
+  indirect call and reloaded the answer. Those targets now emit `llvm.fma` in line:
+  a loop of 200 million `f64x4.fma` runs in 148 ms with `--target-cpu x86-64-v3`
+  where the dispatched kernel took 1 060 ms. The default x86-64 target is unchanged,
+  and every build rounds once, as before.
+
 - **A short counting loop is no longer vectorised at `-O3`.** A `while (i <= n)` whose
   limit the compiler proves small from its callers — a parameter every call fills with
   `x % 10`, so the loop runs at most eight times — used to be wrapped by LLVM in a

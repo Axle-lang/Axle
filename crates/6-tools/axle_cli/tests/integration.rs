@@ -89,6 +89,9 @@
 //! - [`short_trip_vectorize_ir`] — a counting `while` whose limit parameter every
 //!   call site keeps below the vector floor carries `vectorize.enable = false`,
 //!   and its twin with a wide limit carries no such hint.
+//! - [`fma_inline_on_fma_target_ir`] — a vector `fma` lowers to `llvm.fma` when the
+//!   compiled target has FMA and keeps the runtime kernel when it does not, and
+//!   rounds once on both builds.
 
 #[path = "integration/support.rs"]
 mod support;
@@ -557,3 +560,6 @@ mod string_builder_grow_ir;
 
 #[path = "integration/short_trip_vectorize_ir.rs"]
 mod short_trip_vectorize_ir;
+
+#[path = "integration/fma_inline_on_fma_target_ir.rs"]
+mod fma_inline_on_fma_target_ir;

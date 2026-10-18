@@ -27,6 +27,7 @@ impl Compiler {
             internal_linkage_default: self.internal_linkage_default && unit.is_whole_program(),
             target_cpu,
             target_features,
+            simd: self.simd_capabilities(),
             opt_level: self.opt_level,
             // The magic-divisor leaf call is safe only where the leaf is
             // folded (host) AND the `{i64,i64}` return matches the target

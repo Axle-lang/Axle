@@ -3,11 +3,14 @@
 //! Two paths:
 //! - When the shape has a multi-versioned runtime kernel registered
 //!   in `axle_runtime::simd_dispatch::fma` (currently
-//!   f32x4/f32x8/f64x2/f64x4), emit a `call` to the pointer-ABI
-//!   trampoline `__axle_simd_fma_<elem>x<lanes>` so the runtime
-//!   CPU-feature probe picks AVX2 / FMA / AVX-512 transparently.
-//! - Otherwise, emit the inline `llvm.fma.vNfM` intrinsic — LLVM
-//!   legalises per the compile-time `target-features` baseline.
+//!   f32x4/f32x8/f64x2/f64x4) **and the compiled target has no FMA**,
+//!   emit a `call` to the pointer-ABI trampoline
+//!   `__axle_simd_fma_<elem>x<lanes>` so the runtime CPU-feature probe
+//!   picks the hardware kernel on a CPU that has it.
+//! - Otherwise, emit the inline `llvm.fma.vNfM` intrinsic — one fused
+//!   instruction where the target has FMA (every `native`, `x86-64-v3`
+//!   and AArch64 build), an exact libm call per lane where it does not.
+//!   Either way it rounds once, as the kernel does.
 
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorShape};
@@ -17,7 +20,7 @@ use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Value, Vector};
 use axle_codegen_kernel::types::VectorRepr;
 
-use super::{call_intrinsic, has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
+use super::{call_intrinsic, fma_needs_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::fast_math;
 use crate::labels;
@@ -67,7 +70,7 @@ pub(super) fn lower_fma<'ctx, 'hir>(
         b,
         c,
     };
-    if has_runtime_kernel(shape) {
+    if fma_needs_runtime_kernel(cg, shape) {
         emit_runtime_fma(cg, &inputs)
     } else {
         emit_llvm_fma(cg, &inputs)
@@ -141,7 +144,9 @@ fn emit_runtime_fma<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
+    use axle_common::SimdCapabilities;
     use axle_diagnostics::Span;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
         HirProgram, HirStmt, HirStmtKind, VectorElem, VectorOp, VectorShape,
@@ -150,7 +155,9 @@ mod tests {
     use axle_codegen_kernel::ir::Context;
 
     use crate::error::CodegenError;
-    use crate::hir_codegen::compile_hir_to_module;
+    use crate::hir_codegen::{
+        compile_hir_to_module, compile_hir_to_module_with_meta_and_opts, CodegenOptions,
+    };
 
     fn sp() -> Span {
         Span::dummy()
@@ -249,6 +256,58 @@ mod tests {
         assert!(
             !ir.contains("llvm.fma.v4f32"),
             "the runtime-trampoline path must not also declare the inline intrinsic:\n{ir}"
+        );
+    }
+
+    fn compile_for_target(shape: VectorShape, body: HirExpr, simd: SimdCapabilities) -> String {
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_returning(shape, body));
+        let ctx = Context::new();
+        let opts = CodegenOptions {
+            simd,
+            ..Default::default()
+        };
+        let module = compile_hir_to_module_with_meta_and_opts(
+            &hir,
+            &ctx,
+            "fma_target",
+            &StdlibMetadata::with_defaults(),
+            opts,
+        )
+        .expect("fma must compile");
+        module.verify().expect("fma IR must verify");
+        module.ir_text()
+    }
+
+    fn with_fma() -> SimdCapabilities {
+        SimdCapabilities::from_feature_string("+avx2,+fma")
+    }
+
+    /// A target that has FMA executes `llvm.fma` as one instruction, so the
+    /// dispatched shape lowers inline and the trampoline never appears.
+    #[test]
+    fn test_lower_fma_registered_shape_on_an_fma_target_emits_the_inline_intrinsic() {
+        let shape = VectorShape::new(VectorElem::F32, 8);
+        let ir = compile_for_target(shape, fma_call(shape), with_fma());
+        assert!(
+            ir.contains("@llvm.fma.v8f32(<8 x float>"),
+            "an FMA target must inline the intrinsic:\n{ir}"
+        );
+        assert!(
+            !ir.contains("__axle_simd_fma_"),
+            "no trampoline is wanted where the target already fuses:\n{ir}"
+        );
+    }
+
+    /// The control: the same shape for a target without FMA keeps the
+    /// dispatched kernel, which is what lets a capable CPU use `vfmadd`.
+    #[test]
+    fn test_lower_fma_registered_shape_on_a_target_without_fma_keeps_the_trampoline() {
+        let shape = VectorShape::new(VectorElem::F32, 8);
+        let ir = compile_for_target(shape, fma_call(shape), SimdCapabilities::baseline());
+        assert!(
+            ir.contains("call void @__axle_simd_fma_f32x8"),
+            "a target without FMA must keep the runtime kernel:\n{ir}"
         );
     }
 

@@ -192,6 +192,12 @@ operation, legalised at compile time for the target features in force.
 That is one slot per (operation, shape) pair: four FMA slots and twelve
 reduction slots, sixteen in all. Each slot is filled once at startup.
 
+A build whose target already has FMA (`--target-cpu native`, `x86-64-v3` or
+newer, any AArch64 target) does not use the FMA slots at all: `fma` compiles to
+the fused instruction in line, with no call. The slots serve the default
+x86-64 target, which cannot assume the instruction and so asks the CPU at
+startup. Both give the same bits.
+
 Not dispatched:
 
 - `splat`, the literal-list constructor, `load`, `store`, `select`, `shuffle`,

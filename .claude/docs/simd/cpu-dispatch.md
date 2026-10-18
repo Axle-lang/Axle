@@ -290,6 +290,11 @@ the runtime's `define_fma_shape!` / `define_reduce_shape!` registrations
 must match. It returns `true` for exactly the four float shapes
 `(F32, 4)`, `(F32, 8)`, `(F64, 2)`, `(F64, 4)`.
 
+FMA is dispatched only when the compiled target has no FMA
+(`fma_needs_runtime_kernel`): a target that already has it lowers the same
+shapes to the inline `llvm.fma.*`, one instruction per vector, with no spill and
+no indirect call. Reductions keep the runtime path on every target.
+
 Every other shape, and every non-FMA / non-reduction op:
 
 - `f32x16`, `f64x8`, integer FMA (E0718 — won't reach codegen),

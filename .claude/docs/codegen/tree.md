@@ -271,9 +271,9 @@ src/
       mod.rs                                  19
       plan.rs                                 96
       scratch.rs                             112
-  compiler/                                 1544  (7 fichiers)
+  compiler/                                 1545  (7 fichiers)
     alloc_stats.rs                            57
-    codegen_options.rs                        52
+    codegen_options.rs                        53
     emit.rs                                  368
     fold.rs                                  123
     mod.rs                                   391
@@ -297,8 +297,8 @@ src/
         memory.rs                            201
         mod.rs                                38
         types.rs                              82
-  hir_codegen/                             38026  (272 fichiers)
-    mod.rs                                   207
+  hir_codegen/                             38047  (272 fichiers)
+    mod.rs                                   214
     aggregates/                             1871  (16 fichiers)
       enum_ctor.rs                           107
       enum_layout.rs                          81
@@ -593,17 +593,17 @@ src/
       nullable.rs                            177
       rtti_tag.rs                            204
       table.rs                               425
-    vector_builtins/                        1576  (12 fichiers)
+    vector_builtins/                        1590  (12 fichiers)
       blend.rs                               122
       cmp.rs                                  99
       convert.rs                             128
       extract.rs                              33
-      fma.rs                                 141
+      fma.rs                                 144
       insert.rs                               30
       lanewise.rs                            255
       mask.rs                                117
       memory.rs                              178
-      mod.rs                                 171
+      mod.rs                                 182
       reduce.rs                              229
       splat.rs                                73
 ```
