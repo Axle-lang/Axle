@@ -263,6 +263,39 @@ either — and a `match` expression is a wider shape (an arbitrary arm
 count, patterns that may bind) left classified `Unknown` for the same
 reason those combinators are.
 
+**Native libm declarations.**
+
+A **native** (`@link(symbol = …)`) declaration has no body to walk, so
+`native_purity` answers **per symbol**, and only for libm. Two families reach
+`None` (stamped together with `no_free` and `no_sync`):
+
+| Family | Symbols | Why it is pure |
+|---|---|---|
+| Faithful ops the compiler lowers to an `@llvm` intrinsic | `sqrt`, `fabs`, `floor`, `ceil`, `trunc` | one-to-one IEEE operations with no side effect |
+| `axle_common::abi::libm_symbol::ERRNO_ONLY` | `sin`, `cos`, `tan`, `exp`, `log`, `pow`, `cbrt`, … | the only side effect is the `errno` write of a domain or range error |
+
+**Why the second family may claim `None`.** The claim rests on a fact about the
+language, not about libm:
+
+- Axle exposes no `errno`, and nothing it compiles reads one.
+- The runtime reads `errno` only inside the function that made the failing
+  system call, never across a math call.
+
+**What the stamp buys.** Without it, LLVM infers `memory(errnomem: write)` for
+these names from its library-function table. That blocks two optimisations:
+
+- merging two calls on the same operands;
+- hoisting a call out of a loop.
+
+**Consequences.**
+
+- A caller whose body only calls such a symbol composes to `None` through
+  `purity_compose`, so `x.sin()` is `memory(none)` as well.
+- The emitted call is unchanged. The intrinsic redirect stays limited to the
+  first family.
+- A program that binds `__errno_location` itself and reads it after a math call
+  sees an unspecified value, as C does under `-fno-math-errno`.
+
 - `None` — purely arithmetic over locals + params + literals + `self`,
   and scalar global uses (`HirExpr::is_pure_arith_leaf`); touches no
   memory. A global carries its value as the `HirConstValue` sema stamped

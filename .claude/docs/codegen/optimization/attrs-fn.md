@@ -115,6 +115,11 @@ each a 2-bit access kind at bit `2 * loc`.
 
 Access kind: `0` NoAccess, `1` Read, `2` Write, `3` ReadWrite.
 
+A native libm declaration whose only effect is the `errno` write (`sin`, `pow`,
+`exp`, …) is stamped `memory(none)` by sema's native purity whitelist, so the
+plan files the spec and LLVM's own `memory(errnomem: write)` inference does not
+apply: two calls on the same operands merge. The call emitted is unchanged.
+
 `Unknown` maps to no spec and attaches nothing, since LLVM's implicit default
 is full read-write everywhere. `InaccessibleMem` is not the default: it attaches
 `inaccessiblemem: readwrite` and claims no access to the other three locations.

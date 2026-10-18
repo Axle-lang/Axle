@@ -10,11 +10,15 @@
 //! symbols that bypass the `call @<sym>` libm path is defined in one
 //! place rather than re-spelled as string literals at the stamp site.
 //!
-//! Only the faithful, single-argument rounding / sign / root
-//! operations live here. Transcendentals (`sin` / `exp` / `pow` / …)
-//! are intentionally absent — their `@llvm.*` forms still lower to a
-//! libm call and carry distinct errno / precision contracts, so there
-//! is no win and a real risk of semantic drift.
+//! Two families live here, told apart by what the compiler does with them:
+//!
+//! - The faithful, single-argument rounding / sign / root operations
+//!   ([`SQRT`] … [`TRUNC`]) lower to an `@llvm.*` intrinsic.
+//! - The transcendentals and the other two-argument operations
+//!   ([`ERRNO_ONLY`]) keep the libm call: their `@llvm.*` forms still lower to
+//!   a libm call and carry a distinct precision contract, so redirecting buys
+//!   nothing. What the compiler changes for them is the declaration's memory
+//!   effect, not the call.
 
 /// `sqrt(x)` — IEEE square root → `@llvm.sqrt.f64`.
 pub const SQRT: &str = "sqrt";
@@ -26,3 +30,24 @@ pub const FLOOR: &str = "floor";
 pub const CEIL: &str = "ceil";
 /// `trunc(x)` — round toward zero → `@llvm.trunc.f64`.
 pub const TRUNC: &str = "trunc";
+
+/// The libm operations whose only side effect is a write to `errno`.
+///
+/// Each is a pure function of its `f64` arguments except for the `errno` a
+/// domain or range error sets. Axle exposes no `errno` and no Axle-compiled
+/// code reads it; the runtime reads it only inside the function that made the
+/// failing system call, never across a math call. A declaration for one of
+/// these therefore claims no memory effect, which is what lets LLVM merge two
+/// calls on the same operands and hoist one out of a loop.
+///
+/// Not a lowering whitelist: none of these maps to an `@llvm.*` intrinsic.
+pub const ERRNO_ONLY: &[&str] = &[
+    "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "exp", "log",
+    "log2", "log10", "pow", "cbrt", "hypot", "round", "fmod",
+];
+
+/// Whether a declaration of `symbol` may claim no memory effect: one of the
+/// intrinsic-lowered operations, or one of [`ERRNO_ONLY`].
+pub fn claims_no_memory_effect(symbol: &str) -> bool {
+    matches!(symbol, SQRT | FABS | FLOOR | CEIL | TRUNC) || ERRNO_ONLY.contains(&symbol)
+}

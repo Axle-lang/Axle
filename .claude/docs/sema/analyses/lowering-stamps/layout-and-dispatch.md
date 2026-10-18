@@ -277,9 +277,12 @@ the intrinsic (CONV-001). The choice is the stamped fact.
 
 The scope is deliberately narrow. Only the faithful single-`f64` rounding, sign and
 root operations qualify, where the LLVM intrinsic is an identity for the libm symbol.
-The transcendentals (`sin`, `exp`, `pow` and so on) are excluded. Their `@llvm`
-forms still lower to a libm call and carry different `errno` and precision
-contracts, so there is no speed win and a real risk of semantic drift.
+The transcendentals (`sin`, `exp`, `pow` and so on) are excluded from the
+lowering. Their `@llvm` forms still lower to a libm call with a different
+precision contract, so there is no speed win and a real risk of semantic drift.
+They are not left unattributed: the `purity` stamp files them as `memory(none)`
+(see [effects.md](../effects.md)), which lets LLVM merge and hoist the unchanged
+call.
 
 ## `atomic_lowering`
 

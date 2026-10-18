@@ -759,8 +759,7 @@ CSE sur les field-loads, CSE inter-blocs, réductions scalaires, casts non-CSE'd
 `simd_sort` : `fdiv /1000` → multiplication par la réciproque (`arcp`) ; les
 fixups NaN de `fmax` → `nnan` ; `fptosi.sat` → `fptosi` quand l'opérande est
 borné et non-NaN (divise la chaîne de gardes par lane). Côté `math` :
-const-fold de `cbrt`/`hypot`, FFI `readnone` / sans errno, `round` →
-`@llvm.round`. Et `Math::sinCos` est **deux appels** (`sin` puis `cos`, pas de
+const-fold de `cbrt`/`hypot`, `round` → `@llvm.round`. Et `Math::sinCos` est **deux appels** (`sin` puis `cos`, pas de
 fusion `sincos`).
 
 Les réductions **flottantes** ne sont pas ici : la réassociation est illégale
