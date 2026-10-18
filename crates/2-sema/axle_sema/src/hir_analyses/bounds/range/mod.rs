@@ -30,6 +30,7 @@ mod eval;
 mod eval_pure;
 mod interp;
 mod jumps;
+mod loop_guard;
 mod narrow;
 mod place;
 mod remainder;
@@ -40,7 +41,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use axle_hir::query::return_sites::return_value_nodes;
-use axle_hir::{HirFunction, HirNodeId, HirProgram, LocalId, ParamId};
+use axle_hir::{HirFunction, HirLoopGuardRanges, HirNodeId, HirProgram, LocalId, ParamId};
 
 use axle_hir_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::interval::Interval;
@@ -63,13 +64,17 @@ pub(crate) fn run(program: &mut HirProgram) {
     // re-issued, so no key repeats — `HirNodeId::is_table_keyable` keeps the
     // one id outside that space from being a key at all.
     let mut nonneg_all: HashMap<HirNodeId, Interval> = HashMap::new();
+    let mut loop_guards_all: HashMap<HirNodeId, HirLoopGuardRanges> = HashMap::new();
     for f in program.iter_rewritable_functions_mut() {
         // The intraprocedural pass seeds no parameter: a `Param` read is ⊤,
         // so nothing is proven from a parameter's value. `nonneg_params`
         // supplies the interprocedural seeds in a later re-interpretation.
-        nonneg_all.extend(interpret_function(f, HashMap::new(), CalleeSummaries::default()).nonneg);
+        let marks = interpret_function(f, HashMap::new(), CalleeSummaries::default());
+        nonneg_all.extend(marks.nonneg);
+        loop_guards_all.extend(marks.loop_guards);
     }
     program.set_nonneg_values(nonneg_all);
+    program.set_loop_guard_ranges(loop_guards_all);
 }
 
 /// Re-interpret a single stamped function with `param_seeds` initialising its
@@ -129,6 +134,7 @@ fn interpret_function(
         element_ranges: RefCell::new(HashMap::new()),
         nonneg: RefCell::new(HashMap::new()),
         ret_ranges: RefCell::new(HashMap::new()),
+        loop_guards: RefCell::new(HashMap::new()),
         callees,
         jump_frames: RefCell::new(Vec::new()),
     };
@@ -143,6 +149,7 @@ fn interpret_function(
     let marks = RangeMarks {
         nonneg: ctx.nonneg.into_inner(),
         returns: ctx.ret_ranges.into_inner(),
+        loop_guards: ctx.loop_guards.into_inner(),
     };
     debug_assert!(
         marks
@@ -165,6 +172,9 @@ pub(crate) struct RangeMarks {
     /// Every `return` value's interval, unfiltered — read only by the summary
     /// producer in `hir_analyses::nonneg_params`.
     pub(crate) returns: HashMap<HirNodeId, Interval>,
+    /// The operand intervals of every `while` guard, keyed by the guard's node —
+    /// what [`HirProgram::loop_guard_ranges`] is built from.
+    pub(crate) loop_guards: HashMap<HirNodeId, HirLoopGuardRanges>,
 }
 
 #[cfg(test)]
@@ -175,11 +185,11 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir::{
-        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, FunctionId, HirArithBinary,
-        HirAssignExpr, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirForOfStmt, HirForPattern,
-        HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLoopMeta, HirNodeId, HirRangeBinary,
-        HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, IndexSignedness, ProvenRange,
-        RangeSignedness, ScalarSignedness,
+        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, FunctionId, HirArithBinary,
+        HirAssignExpr, HirBlock, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind, HirForOfStmt,
+        HirForPattern, HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLoopMeta, HirNodeId,
+        HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt,
+        IndexSignedness, ProvenRange, RangeSignedness, ScalarSignedness,
     };
 
     use super::*;
@@ -662,6 +672,92 @@ mod tests {
             &[(0, HirType::I32), (2, HirType::I32)],
         );
         assert_eq!(run_and_collect(f), vec![BoundsCheckPolicy::Checked]);
+    }
+
+    /// `let i = 2; while (i <= 9) { i = i + 1; }` files what the guard compared:
+    /// the counter's entry value on the first test, and the limit on every one.
+    #[test]
+    fn test_run_while_guard_files_the_operand_intervals() {
+        let guard = HirExpr::new(
+            HirNodeId::new(40),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op: CmpOp::LessEq,
+                lhs: Box::new(local_read(0)),
+                rhs: Box::new(int_lit(9)),
+                unified_ty: HirType::I64,
+                signedness: ScalarSignedness::Signed,
+            }),
+        );
+        let advance = node(
+            HirType::I64,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(arith(ArithOp::Add, local_read(0), int_lit(1))),
+            }),
+        );
+        let counting = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: guard,
+                body: HirBlock::new(
+                    vec![HirStmt::new(
+                        HirStmtKind::Expression(advance),
+                        Span::dummy(),
+                    )],
+                    Span::dummy(),
+                ),
+                bounds_prechecks: Vec::new(),
+                meta: HirLoopMeta::default(),
+            }),
+            Span::dummy(),
+        );
+        let mut p = HirProgram::new();
+        p.push_function(func(HirBlock::new(
+            vec![var_decl(0, int_lit(2)), counting],
+            Span::dummy(),
+        )));
+        run(&mut p);
+        let filed = p
+            .loop_guard_ranges
+            .get(&HirNodeId::new(40))
+            .expect("the guard of a `while` is filed");
+        assert_eq!(filed.first_test.lhs, Interval::constant(2));
+        assert_eq!(filed.first_test.rhs, Interval::constant(9));
+        assert_eq!(filed.every_test.rhs, Interval::constant(9));
+    }
+
+    /// A guard under a `do-while` is tested after the body, so the entry state
+    /// is not the state it first sees: nothing is filed for it.
+    #[test]
+    fn test_run_do_while_guard_files_nothing() {
+        let guard = HirExpr::new(
+            HirNodeId::new(41),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op: CmpOp::LessEq,
+                lhs: Box::new(local_read(0)),
+                rhs: Box::new(int_lit(9)),
+                unified_ty: HirType::I64,
+                signedness: ScalarSignedness::Signed,
+            }),
+        );
+        let looping = HirStmt::new(
+            HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
+                body: HirBlock::new(vec![], Span::dummy()),
+                condition: guard,
+                meta: HirLoopMeta::default(),
+            }),
+            Span::dummy(),
+        );
+        let mut p = HirProgram::new();
+        p.push_function(func(HirBlock::new(
+            vec![var_decl(0, int_lit(2)), looping],
+            Span::dummy(),
+        )));
+        run(&mut p);
+        assert!(p.loop_guard_ranges.is_empty());
     }
 
     /// The reserved id is refused as a key, so two synthetic nodes cannot

@@ -506,6 +506,12 @@ but not sixteen.
   The vector loop plus its tail would cost more than the scalar loop.
 - A **runtime** trip count is always rewritten. The tail absorbs any remainder,
   and the main loop runs zero times when `n` is small.
+- A counting `while (i <= n)` or `while (i < n)` whose limit the compiler can prove
+  stays small (a parameter that every call passes `x % 10`, for instance, so the
+  loop runs at most eight times) is told not to vectorise at all. That is a hint to
+  LLVM's own vectoriser, which would otherwise spend a vector body, a reduction and
+  an epilogue on a handful of iterations. A loop the compiler cannot bound this way,
+  or one you annotated with `@vectorize`, is left as it was.
 
 **Bounds.** The rewrite never removes a bounds check that the scalar loop would
 have run. Vector loads and stores are unchecked, so the compiler adds a precheck

@@ -146,7 +146,12 @@ including when there is no seed to apply.
 
 The pass runs after `range`, which fills the call-argument intervals it reads, and after
 `address_taken`, which provides its visibility witness. The remaining analyses rows
-(`malloc_check_downgrade`, `access_bytes` and the rest) come after it.
+(`short_trip`, `malloc_check_downgrade`, `access_bytes` and the rest) come after it.
+
+The same re-interpretation also refreshes `HirProgram.loop_guard_ranges`
+(`extend_loop_guard_ranges`): a `while` whose limit is a seeded parameter has its
+guard operands tightened there, and `short_trip` turns them into a `NoVectorize`
+(see [`loops-and-calls.md`](loops-and-calls.md)).
 
 | Stamps onto | Field | Effect |
 |---|---|---|

@@ -427,6 +427,11 @@ pub const SIMD_BASELINE_LANE_BITS: u32 = 128;
 /// the loop is left scalar (LLVM's own vectoriser may still act on the
 /// hint). A runtime trip count is rewritten regardless — the main loop
 /// simply runs zero times for a small `n` and only the tail executes.
+///
+/// The same floor gates `NoVectorize`: `hir_analyses::loop_unroll` compares an
+/// exact count strictly below it, and `hir_analyses::short_trip` compares a
+/// ceiling at or below it, since a loop that can reach the floor mostly runs
+/// fewer iterations than it.
 pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;
 
 /// Unroll factor stamped on a `for-of` loop whose body holds a

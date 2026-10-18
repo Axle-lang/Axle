@@ -81,7 +81,7 @@ picked by what a silent refusal costs, not by where the code was easy:
 `range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source`,
 `loop_bounds_hoist` (the bounds chain, from premise to verdict), `thread_locality`
 (atomic refcounts), `zero_init` (a surviving memset), `loop_unroll`,
-`trip_count`, `auto_vectorize`, `div_guard`, `alloc_routing`, `assume_utility`,
+`short_trip`, `trip_count`, `auto_vectorize`, `div_guard`, `alloc_routing`, `assume_utility`,
 `inline_decision`, `relational/dataflow/width_stamp`, `param_abi_attrs`,
 `field_len`, `factory_inline`, `upsert_idiom`, `gather_prefetch`,
 `self_tail_call`, `accessor_coalesce` (the `??` it opens and the premise that

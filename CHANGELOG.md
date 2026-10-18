@@ -99,6 +99,15 @@ under **Breaking**.
 
 ### Changed
 
+- **A short counting loop is no longer vectorised at `-O3`.** A `while (i <= n)` whose
+  limit the compiler proves small from its callers — a parameter every call fills with
+  `x % 10`, so the loop runs at most eight times — used to be wrapped by LLVM in a
+  minimum-trip-count check, a vector body, a reduction and a scalar epilogue, which
+  cost more than the iterations. It now stays scalar: `euler34_digit_factorials` runs
+  in 129 ms at `-O3`, where it took 262 ms and was slower than at `-O1`. Loops the
+  compiler cannot bound this way, and loops you annotated with `@vectorize`, are
+  unchanged.
+
 - **A class method's bounded result now reaches its caller.** The return interval the
   compiler proves for a function was read only for a free function, so a method
   such as `RingView.wrap` — `v - (v / 17) * 17`, plus 17 when negative, always in

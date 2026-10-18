@@ -22,6 +22,11 @@
 //! applied seed still proven, the divisions not reached keeping their signed
 //! lowering and guards.
 //!
+//! The same re-interpretation refreshes [`HirProgram::loop_guard_ranges`]
+//! through [`HirProgram::extend_loop_guard_ranges`]: a `while` bounded by a
+//! seeded parameter has its guard operands tightened there, which is what
+//! `short_trip` reads.
+//!
 //! A tour also re-interprets the bodies that **call** a summarised function: a
 //! return summary is consumed at the call site, and the caller — `main`, home of a
 //! driver loop threading `s = mix(s)` — need not have a seed of its own.
@@ -39,7 +44,8 @@ use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, ParamId,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLoopGuardRanges, HirNodeId,
+    HirProgram, ParamId,
 };
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
@@ -111,16 +117,20 @@ fn seed_one_tour(program: &mut HirProgram, enumerated: &EnumeratedCalls) {
     // in turn. Node-ids are program-globally unique, so unioning the
     // per-function marks is a flat merge.
     let mut new_marks: HashMap<HirNodeId, Interval> = HashMap::new();
+    let mut new_guards: HashMap<HirNodeId, HirLoopGuardRanges> = HashMap::new();
     for fid in bodies_to_reinterpret(program, &seeds, &callees) {
         // No row means no seed was proven for this function — the callers of a
         // summarised callee land here too. An unseeded parameter reads as ⊤, so
         // the conservative fact holds and only optimisation is lost.
         let param_seeds = seeds.get(&fid).cloned().unwrap_or_default();
         if let Some(f) = program.functions.get_mut(fid.0 as usize) {
-            new_marks.extend(range::interpret_with_param_seeds(f, param_seeds, &callees).nonneg);
+            let marks = range::interpret_with_param_seeds(f, param_seeds, &callees);
+            new_marks.extend(marks.nonneg);
+            new_guards.extend(marks.loop_guards);
         }
     }
     program.extend_nonneg_values(new_marks);
+    program.extend_loop_guard_ranges(new_guards);
     return_summary::publish(program);
 }
 

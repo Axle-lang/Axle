@@ -84,6 +84,9 @@
 //!   completely is allocated without the zero-fill, and one read first keeps it.
 //! - [`shared_alloc_fold_keeps_noalias_ir`] — the cache calls the native-leaf
 //!   fold leaves behind `axle_shared_alloc` keep the catalogue's attributes.
+//! - [`short_trip_vectorize_ir`] — a counting `while` whose limit parameter every
+//!   call site keeps below the vector floor carries `vectorize.enable = false`,
+//!   and its twin with a wide limit carries no such hint.
 
 #[path = "integration/support.rs"]
 mod support;
@@ -546,3 +549,6 @@ mod ir_counts;
 
 #[path = "integration/ir_floor_table.rs"]
 mod ir_floor_table;
+
+#[path = "integration/short_trip_vectorize_ir.rs"]
+mod short_trip_vectorize_ir;

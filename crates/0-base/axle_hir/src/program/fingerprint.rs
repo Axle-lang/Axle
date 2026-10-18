@@ -108,6 +108,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         termination,
         tail_call_sites,
         nonneg_values,
+        loop_guard_ranges,
         fn_return_bounds,
         discharged_faults,
         class_invariants,
@@ -177,6 +178,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     // The proof tables: what a guard was allowed to drop, and on what bound.
     unordered(tail_call_sites, h);
     unordered(nonneg_values, h);
+    unordered(loop_guard_ranges, h);
     unordered(fn_return_bounds, h);
     unordered(class_invariants, h);
     unordered(call_interface_facts, h);
@@ -609,6 +611,25 @@ mod tests {
         moves("the non-negative table", |p| {
             p.nonneg_values
                 .insert(HirNodeId::new(0), Interval::range(0, 7));
+        });
+    }
+
+    /// The guard intervals `short_trip` reads: a pass that records one has
+    /// changed the program as far as the journal is concerned.
+    #[test]
+    fn test_fingerprint_moves_when_a_loop_guard_is_bounded() {
+        moves("the loop-guard table", |p| {
+            let operands = crate::GuardOperands {
+                lhs: Interval::constant(2),
+                rhs: Interval::range(0, 9),
+            };
+            p.loop_guard_ranges.insert(
+                HirNodeId::new(0),
+                crate::HirLoopGuardRanges {
+                    first_test: operands,
+                    every_test: operands,
+                },
+            );
         });
     }
 

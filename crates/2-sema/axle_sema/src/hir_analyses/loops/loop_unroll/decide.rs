@@ -21,7 +21,8 @@ use super::{boost_cost, nested, random_access, small_unroll, strided, vector_mai
 /// the same threshold `auto_vectorize` gates its own rewrite on
 /// ([`AUTOVEC_MIN_TRIP_COUNT`]) — one number, so "too small to vectorise" cannot
 /// mean two things. An unproven loop (`Unknown`) is not short: the default is to
-/// leave the back end alone.
+/// leave the back end alone. A bound that only the interval analyses prove is
+/// `short_trip`'s, which runs later and compares a ceiling inclusively.
 fn too_short_to_vectorize(trip_count: HirTripCount) -> bool {
     match trip_count {
         HirTripCount::Unknown => false,

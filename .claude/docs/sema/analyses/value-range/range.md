@@ -180,6 +180,25 @@ and a callee whose parameter only seeds a reassigned local — and by the unit t
 `crates/2-sema/axle_sema/src/hir_analyses/arithmetic/assume_utility/tests.rs` for
 each `Unknown` path.
 
+### Third output: `loop_guard_ranges` → `short_trip`
+
+For every `while` whose guard is a pure integer comparison, the interpreter also
+files the intervals of the guard's two operands in
+`HirProgram::loop_guard_ranges: HashMap<HirNodeId, HirLoopGuardRanges>` (rebuilt each
+compile, not serialised), keyed by the guard expression. `first_test` is read against
+the state the loop is entered with, `every_test` against the converged loop head,
+which covers every test of the guard. The reading is dry (`stamp = false`) and
+shape-free: it names no counter and no step, and the question of whether a guard
+bounds a trip count is `hir_analyses::loops::short_trip`'s.
+
+Only the converged stamping round files, and a guard interpreted twice in one run
+(a `try` body replayed under its catch state) joins its two readings. Two writers,
+each through its own door: `range` replaces the table (`set_loop_guard_ranges`),
+`nonneg_params` extends it (`extend_loop_guard_ranges`) with the parameter-seeded
+re-interpretations, whose entry for a guard supersedes the intraprocedural one —
+the seed is the premise every visible call site proves. An absent entry refines
+nothing.
+
 ### Sibling stamp source: lowering-time length-bound elision
 
 The same `check` field is also stamped **at lowering** by

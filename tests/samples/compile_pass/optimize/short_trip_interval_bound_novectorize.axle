@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 38
+// A counting `while` whose limit is a parameter every call site keeps small.
+//
+// `triangle_short` is only ever called with `x % 10`, so its limit `n` lives in
+// [0, 9] and the loop runs at most eight times: a vector body plus its scalar
+// epilogue costs more than those iterations, and the loop carries
+// `llvm.loop.vectorize.enable = false`. `triangle_long` is the same loop called
+// with `x % 100`; up to ninety-nine iterations repay a vector body, so it
+// carries no such hint.
+//
+//   short: digits of 145 under % 10  -> 5, 4, 1 -> 15 + 10 + 1 = 26
+//   long:  chunks of 145 under % 100 -> 45, 1   -> 1035 + 1    = 1036
+//   (26 + 1036) % 256 = 38
+
+fn triangle_short(n : i32) : i32 {
+    let mut total : i32 = 1;
+    let mut i : i32 = 2;
+    while (i <= n) {
+        total = total + i;
+        i = i + 1;
+    }
+    return total;
+}
+
+fn triangle_long(n : i32) : i32 {
+    let mut total : i32 = 1;
+    let mut i : i32 = 2;
+    while (i <= n) {
+        total = total + i;
+        i = i + 1;
+    }
+    return total;
+}
+
+fn sum_short(n : i32) : i32 {
+    let mut total : i32 = 0;
+    let mut x : i32 = n;
+    while (x > 0) {
+        total = total + triangle_short(x % 10);
+        x = x / 10;
+    }
+    return total;
+}
+
+fn sum_long(n : i32) : i32 {
+    let mut total : i32 = 0;
+    let mut x : i32 = n;
+    while (x > 0) {
+        total = total + triangle_long(x % 100);
+        x = x / 100;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    return (sum_short(145) + sum_long(145)) % 256;
+}

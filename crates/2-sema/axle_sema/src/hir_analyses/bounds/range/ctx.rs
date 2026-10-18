@@ -15,7 +15,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirExpr, HirExprKind, HirNodeId, LocalId, ParamId};
+use axle_hir::{HirExpr, HirExprKind, HirLoopGuardRanges, HirNodeId, LocalId, ParamId};
 
 use axle_hir_facts::int::ty_range::fit_or_top;
 use axle_sema_kernel::interval::Interval;
@@ -57,6 +57,10 @@ pub(crate) struct RangeCtx {
     /// that is what it narrows a premise candidate against. Filtered, the first
     /// round would hand back nothing to narrow with.
     pub(super) ret_ranges: RefCell<HashMap<HirNodeId, Interval>>,
+    /// The operand intervals of every `while` guard the converged stamping pass
+    /// reached, keyed by the guard's node — drained into
+    /// [`HirProgram::loop_guard_ranges`](axle_hir::HirProgram::loop_guard_ranges).
+    pub(super) loop_guards: RefCell<HashMap<HirNodeId, HirLoopGuardRanges>>,
     /// The conditional return summaries published so far
     /// (`HirProgram::fn_return_bounds`) and the method table that resolves a
     /// call to the function one is keyed by. Empty on the intraprocedural `run`
@@ -149,6 +153,21 @@ impl RangeCtx {
         self.ret_ranges.borrow_mut().insert(id, interval);
     }
 
+    /// Record the operand intervals of the `while` guard `id`, joined with any
+    /// the same guard already filed in this interpretation — a body replayed
+    /// under another state answers for both.
+    pub(super) fn mark_loop_guard(&self, id: HirNodeId, ranges: HirLoopGuardRanges) {
+        if !id.is_table_keyable() {
+            return;
+        }
+        let mut filed = self.loop_guards.borrow_mut();
+        let merged = match filed.get(&id) {
+            Some(earlier) => earlier.join(ranges),
+            None => ranges,
+        };
+        filed.insert(id, merged);
+    }
+
     /// The one `#[cfg(test)]` constructor: an all-empty context over `poisoned`.
     /// A test that needs one of the other fields sets it directly through the
     /// struct-update syntax — the fields are `pub(super)`, so a descendant of
@@ -170,6 +189,7 @@ impl RangeCtx {
             element_ranges: RefCell::new(HashMap::new()),
             nonneg: RefCell::new(HashMap::new()),
             ret_ranges: RefCell::new(HashMap::new()),
+            loop_guards: RefCell::new(HashMap::new()),
             callees: CalleeSummaries::default(),
             jump_frames: RefCell::new(Vec::new()),
         }

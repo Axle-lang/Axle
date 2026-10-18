@@ -317,6 +317,14 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             nonneg_params::run,
             requires = &["range", "address_taken"]
         )),
+        // `NoVectorize` on a counting `while` its guard intervals bound under the
+        // vector floor. Unrun leaves the directive `loop_unroll` chose — the back
+        // end's default.
+        optional(analysis!(
+            "short_trip",
+            short_trip::run,
+            requires = &["loop_unroll", "nonneg_params"]
+        )),
         // Drops an allocation's `count < 0` guard on a count proven non-negative.
         optional(analysis!(
             "malloc_check_downgrade",
@@ -431,6 +439,7 @@ mod tests {
         "thread_result_release",
         "address_taken",
         "nonneg_params",
+        "short_trip",
         "malloc_check_downgrade",
         "assume_utility",
         "access_bytes",

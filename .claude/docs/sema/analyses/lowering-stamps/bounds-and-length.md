@@ -460,7 +460,11 @@ doublings a typical call performs. That is adequate because of the saturation ru
 below. The alternative is the unclassified default.
 
 Everything else stays `Unknown`: `do-while`, C-style `for`, a `for-of` over a
-runtime bound, and any `while` whose growth or positivity is unproven. `Unknown` is
+runtime bound, and any `while` whose growth or positivity is unproven. A counting
+`while` bounded only by an *interval* (a parameter seeded by its call sites) is not
+a `trip_count` fact either: `trip_count` runs before the intervals exist, so the
+interval case is `hir_analyses::loops::short_trip`'s, which refines the unroll
+directive instead (see [`loops-and-calls.md`](loops-and-calls.md)). `Unknown` is
 exactly the weight every loop carried before the stamp existed, so a prover that
 gives up forfeits a refinement and never misstates one.
 

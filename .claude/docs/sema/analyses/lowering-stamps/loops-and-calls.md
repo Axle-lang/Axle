@@ -42,7 +42,7 @@ variants are:
 | `Source(hint)` | the author's `@vectorize` / `@unroll` | the source annotation is present; it always wins |
 | `Disable` | `llvm.loop.unroll.disable` | a small `0..K` range wraps a heavy inner loop |
 | `Boost(n)` | `llvm.loop.unroll.count = n` | a gather loop (random access) or a vector main loop earns the boost |
-| `NoVectorize` | `llvm.loop.vectorize.enable = false` | the trip count is provably below the vector floor, or the loop is a strided scatter |
+| `NoVectorize` | `llvm.loop.vectorize.enable = false` | the trip count is provably below the vector floor, the loop is a strided scatter, or `short_trip` bounded a counting `while` from its guard intervals (see below) |
 
 The rules run in order and stop at the first yes. For a `for-of`:
 
@@ -63,6 +63,47 @@ read-modify-write target as a read. Examples are `a[v] += 1`, `a[v]++`, and the
 `a[v] = a[v] OP x` long-hand that sema rebuilds into the same node. The slot is
 loaded before it is stored, which is exactly the cache-missing load the boost covers.
 A plain store target (`a[v] = x`) does not count, because nothing is loaded through it.
+
+### Short loops bounded by an interval: `short_trip`
+
+`trip_count` proves a bound for a literal range and for a doubling `while`, and runs
+before the interval analyses exist. A loop such as
+`while (i <= n) { …; i = i + 1 }` whose `n` is a parameter every call site keeps in
+`[0, 9]` stays `Unknown` there, and LLVM wraps its handful of iterations in a minimum
+trip-count check, a vector body, a reduction and a scalar epilogue.
+
+`hir_analyses::loops::short_trip` closes that gap after the fact. It is an optional
+(`Optimise`) row placed after `nonneg_params`, because `loop_unroll` is mandatory and
+may not depend on the optional passes that produce the intervals.
+
+- **What the range engine records.** For every `while` whose guard is a pure integer
+  comparison, `hir_analyses::range` files `HirProgram::loop_guard_ranges[guard node]`: the
+  two operand intervals when the loop is entered (`first_test`), and the two intervals
+  of the converged loop head, which cover every test (`every_test`). Writers:
+  `range` replaces the table (`set_loop_guard_ranges`), `nonneg_params` extends it
+  (`extend_loop_guard_ranges`) with the re-interpretations under a parameter seed,
+  which overwrite the entry of the same guard. Not serialised.
+- **What qualifies.** `while (i < n)`, `while (i <= n)` and the mirrored `n > i`,
+  `n >= i`, where `i` is a bare local that the body advances by a positive literal as
+  its last statement, writes nowhere else and never has its address taken, and a body
+  with no `break` or `continue` (a `continue` would skip the step). The recogniser
+  pieces are `axle_hir_facts::loops::counted`'s. Both the counter's entry interval and
+  the limit's must be finite and non-negative, and the counter's next value must fit
+  its type. Iteration `k` starts at `i0 + k * step`, so the count is at most
+  `floor((limit_hi − start_lo) / step) + 1` for `<=` and
+  `ceil((limit_hi − start_lo) / step)` for `<`.
+- **What it writes.** `NoVectorize`, through `HirLoopMeta::refine_inherited_to_no_vectorize`,
+  and only over `Inherit` with `trip_count == Unknown`: a source annotation, an
+  unroll boost or an earlier `NoVectorize` stands. The refinement can never loosen a
+  directive another rule chose.
+- **The threshold.** The comparison is `ceiling <= AUTOVEC_MIN_TRIP_COUNT`, inclusive.
+  A ceiling is the *most* iterations the loop can run, so one that can reach the floor
+  mostly runs fewer, and at the ceiling the vector body runs once before its epilogue.
+  The strict `<` of `loop_unroll`'s `too_short_to_vectorize` is unchanged: it reads an
+  exact literal count. The number is the same constant either way.
+- **Which way it errs.** A loop the pass misses keeps the back end's default. A
+  ceiling that were too small would switch vectorisation off for a long loop — a lost
+  optimisation, never a wrong result.
 
 ### When the random-access boost is withheld
 

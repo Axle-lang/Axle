@@ -177,7 +177,11 @@ directive at the latch and turns it into `!llvm.loop.*` metadata.
 (`decide_no_induction`):
 
 1. a source hint;
-2. a trip count too short to vectorise: `NoVectorize`;
+2. a trip count too short to vectorise: `NoVectorize` (a literal-bounded or
+   doubling trip count, proven before the interval analyses run; a counting
+   `while` whose limit the intervals bound under the same floor is refined to
+   `NoVectorize` afterwards by `hir_analyses::loops::short_trip`, only over a
+   directive still left to the back end);
 3. the vector main loop `auto_vectorize` emitted: the interleave boost
    `AUTOVEC_INTERLEAVE_FACTOR`, so several vector iterations run in flight;
 4. a strided scatter (`arr[i] = c; i = i + s;` with a non-constant stride,

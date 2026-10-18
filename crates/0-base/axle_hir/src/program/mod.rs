@@ -30,6 +30,7 @@ pub use analyses_run::AnalysesRun;
 pub use error_mask::{ErrorMask, ErrorRanks};
 pub use facts::class_facts::ClassFacts;
 pub use facts::class_invariant::{HirClassInvariant, HirFieldTerm};
+pub use facts::loop_guard::{GuardOperands, HirLoopGuardRanges};
 pub use fingerprint::hash_program;
 pub use mint::node_id_alloc::NodeIdAllocator;
 pub use mint::node_id_uniqueness::duplicate_node_ids;
@@ -328,6 +329,20 @@ pub struct HirProgram {
     /// form — correct, just unoptimised. The lattice only ever tightens what is
     /// recorded, never widens a stored bound past what was proven.
     pub nonneg_values: HashMap<HirNodeId, Interval>,
+
+    /// Per `while` guard, the intervals of its two comparison operands — keyed by
+    /// the guard expression's `HirNodeId`. What `hir_analyses::short_trip` turns
+    /// into a ceiling on the loop's trip count; no other pass reads it.
+    ///
+    /// Two passes write it, mirroring [`Self::nonneg_values`]:
+    /// `hir_analyses::range` **replaces** it ([`Self::set_loop_guard_ranges`])
+    /// with its intraprocedural answer, where a parameter reads as ⊤, and
+    /// `hir_analyses::nonneg_params` **extends** it
+    /// ([`Self::extend_loop_guard_ranges`]) with the re-interpretations under a
+    /// parameter seed, which overwrite the entry of a guard they bound tighter.
+    /// An absent entry — the default, and what an un-run pass leaves — refines
+    /// nothing. Rebuilt every compile; not serialised.
+    pub loop_guard_ranges: HashMap<HirNodeId, HirLoopGuardRanges>,
 
     /// Per function, what its return value is proven to be **given** an interval
     /// its integer parameters stay within — a conditional summary, the condition
@@ -916,6 +931,25 @@ impl HirProgram {
     /// and never weakens it.
     pub fn extend_nonneg_values(&mut self, marks: HashMap<HirNodeId, Interval>) {
         self.nonneg_values.extend(marks);
+    }
+
+    /// Replace [`Self::loop_guard_ranges`] with `range`'s intraprocedural answer —
+    /// one of the fact's two write doors (CONV-040), called by
+    /// `hir_analyses::range` alone. A replace for the reason
+    /// [`Self::set_nonneg_values`] is one.
+    pub fn set_loop_guard_ranges(&mut self, ranges: HashMap<HirNodeId, HirLoopGuardRanges>) {
+        self.loop_guard_ranges = ranges;
+    }
+
+    /// Add the guard ranges a parameter-seeded re-interpretation proved to
+    /// [`Self::loop_guard_ranges`] — the fact's other write door (CONV-040),
+    /// called by `hir_analyses::nonneg_params` alone.
+    ///
+    /// An entry replaces the one for the same guard: a seeded run answers for the
+    /// same loop under a premise every visible call site proves, so its ranges
+    /// are the tighter and equally sound reading of that guard.
+    pub fn extend_loop_guard_ranges(&mut self, ranges: HashMap<HirNodeId, HirLoopGuardRanges>) {
+        self.loop_guard_ranges.extend(ranges);
     }
 
     /// Publish [`Self::class_invariants`] — the fact's one write door (CONV-040).

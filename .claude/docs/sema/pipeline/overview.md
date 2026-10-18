@@ -206,7 +206,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    shared_weak_usage · loop_bounds_hoist                  │
 │    intrinsic_lowering · atomic_lowering · join_release     │
 │    thread_result_release · address_taken · nonneg_params   │
-│    malloc_check_downgrade · assume_utility · access_bytes  │
+│    short_trip · malloc_check_downgrade · assume_utility    │
+│    access_bytes                                            │
 │    monitor_exclusion                                       │
 │    hash_key_usage                                          │
 ├────────────────────────────────────────────────────────────┤

@@ -25,8 +25,8 @@ use std::collections::HashSet;
 
 use axle_hir::query::return_sites::tail_is_a_return;
 use axle_hir::{
-    HirBlock, HirElse, HirExpr, HirExprKind, HirForPattern, HirFunction, HirStmt, HirStmtKind,
-    LocalId,
+    HirBlock, HirDoWhileStmt, HirElse, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt,
+    HirForPattern, HirFunction, HirStmt, HirStmtKind, HirWhileStmt, LocalId,
 };
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
@@ -36,6 +36,7 @@ use crate::hir_analyses::range::env::{env_set, join_env, widen_env, Env};
 use crate::hir_analyses::range::eval::eval;
 use crate::hir_analyses::range::eval_pure::eval_pure;
 use crate::hir_analyses::range::jumps::{exec_loop_body, record_jump, BodyExit, Jump};
+use crate::hir_analyses::range::loop_guard;
 use crate::hir_analyses::range::narrow::{condition_is_write_free, narrow_false, narrow_true};
 use crate::hir_analyses::range::try_catch::exec_try_catch;
 use crate::hir_analyses::range::RangeCtx;
@@ -52,10 +53,8 @@ const WIDEN_ROUND_LIMIT: u32 = 32;
 /// A **nested** block's trailing expression is a block *value*; only a
 /// function body's is a return, which is why the return recording lives in
 /// [`exec_function_body`] and not here.
-pub(crate) fn exec_block(ctx: &RangeCtx, block: &mut HirBlock, mut env: Env, stamp: bool) -> Env {
-    for stmt in &mut block.stmts {
-        env = exec_stmt(ctx, stmt, env, stamp);
-    }
+pub(crate) fn exec_block(ctx: &RangeCtx, block: &mut HirBlock, env: Env, stamp: bool) -> Env {
+    let mut env = exec_stmts(ctx, &mut block.stmts, env, stamp);
     if let Some(result) = &mut block.result {
         eval(ctx, &mut env, result, stamp);
     }
@@ -74,13 +73,11 @@ pub(crate) fn exec_block(ctx: &RangeCtx, block: &mut HirBlock, mut env: Env, sta
 pub(crate) fn exec_function_body(
     ctx: &RangeCtx,
     f: &mut HirFunction,
-    mut env: Env,
+    env: Env,
     stamp: bool,
 ) -> Env {
     let tail_returns = tail_is_a_return(f);
-    for stmt in &mut f.body.stmts {
-        env = exec_stmt(ctx, stmt, env, stamp);
-    }
+    let mut env = exec_stmts(ctx, &mut f.body.stmts, env, stamp);
     if let Some(result) = &mut f.body.result {
         let iv = eval(ctx, &mut env, result, stamp);
         if stamp && tail_returns {
@@ -88,6 +85,13 @@ pub(crate) fn exec_function_body(
         }
     }
     env
+}
+
+/// Thread `env` through `stmts` left to right.
+fn exec_stmts(ctx: &RangeCtx, stmts: &mut [HirStmt], env: Env, stamp: bool) -> Env {
+    stmts
+        .iter_mut()
+        .fold(env, |env, stmt| exec_stmt(ctx, stmt, env, stamp))
 }
 
 fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> Env {
@@ -132,55 +136,10 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
             };
             join_env(&then_env, &else_env)
         }
-        HirStmtKind::While(w) => run_loop(ctx, env, None, stamp, |c, e, s| {
-            let mut e = e;
-            eval(c, &mut e, &mut w.condition, s);
-            // The body runs only when the guard holds, so refine the env by it
-            // (`while (j < N)` ⇒ the body sees `j <= N-1`).
-            narrow_true(c, &mut e, &w.condition);
-            exec_loop_body(c, || exec_block(c, &mut w.body, e, s))
-        }),
-        HirStmtKind::DoWhile(dw) => run_loop(ctx, env, None, stamp, |c, e, s| {
-            // A `continue` reaches the guard, so the guard reads the joined state.
-            let body = exec_loop_body(c, || exec_block(c, &mut dw.body, e, s));
-            let mut next_step = body.next_step;
-            eval(c, &mut next_step, &mut dw.condition, s);
-            BodyExit {
-                next_step,
-                broken: body.broken,
-            }
-        }),
-        HirStmtKind::ForLoop(fl) => {
-            // The init runs exactly once, before the loop.
-            if let Some(init) = &mut fl.init {
-                env = exec_stmt(ctx, init, env, stamp);
-            }
-            run_loop(ctx, env, None, stamp, |c, e, s| {
-                let mut e = e;
-                if let Some(cond) = &mut fl.condition {
-                    eval(c, &mut e, cond, s);
-                    narrow_true(c, &mut e, cond);
-                }
-                // A `continue` reaches the update, so the update reads the joined state.
-                let body = exec_loop_body(c, || exec_block(c, &mut fl.body, e, s));
-                let mut next_step = body.next_step;
-                if let Some(u) = &mut fl.update {
-                    eval(c, &mut next_step, u, s);
-                }
-                BodyExit {
-                    next_step,
-                    broken: body.broken,
-                }
-            })
-        }
-        HirStmtKind::ForOf(fo) => {
-            eval(ctx, &mut env, &mut fo.iterable, stamp);
-            let written = axle_hir::collect_binding_writes(&fo.body).0;
-            let induction = induction_seed(ctx, &env, &fo.pattern, &fo.iterable, &written);
-            run_loop(ctx, env, induction, stamp, |c, e, s| {
-                exec_loop_body(c, || exec_block(c, &mut fo.body, e, s))
-            })
-        }
+        HirStmtKind::While(w) => exec_while(ctx, w, env, stamp),
+        HirStmtKind::DoWhile(dw) => exec_do_while(ctx, dw, env, stamp),
+        HirStmtKind::ForLoop(fl) => exec_for_loop(ctx, fl, env, stamp),
+        HirStmtKind::ForOf(fo) => exec_for_of(ctx, fo, env, stamp),
         HirStmtKind::Throw(t) => {
             eval(ctx, &mut env, &mut t.value, stamp);
             env
@@ -241,6 +200,63 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
         | HirStmtKind::NestedItem(_)
         | HirStmtKind::Error => env,
     }
+}
+
+/// `while (cond) { body }`: the guard is tested before every iteration, and the
+/// intervals of its operands are filed for `short_trip` on the stamping round.
+fn exec_while(ctx: &RangeCtx, w: &mut HirWhileStmt, env: Env, stamp: bool) -> Env {
+    let first_test = loop_guard::entry_operands(ctx, &env, &mut w.condition, stamp);
+    run_loop(ctx, env, None, stamp, |c, e, s| {
+        let mut e = e;
+        loop_guard::file(c, first_test, &e, &mut w.condition, s);
+        eval(c, &mut e, &mut w.condition, s);
+        // The body runs only when the guard holds, so refine the env by it
+        // (`while (j < N)` ⇒ the body sees `j <= N-1`).
+        narrow_true(c, &mut e, &w.condition);
+        exec_loop_body(c, || exec_block(c, &mut w.body, e, s))
+    })
+}
+
+/// `do { body } while (cond)`: the guard is tested after the body.
+fn exec_do_while(ctx: &RangeCtx, dw: &mut HirDoWhileStmt, env: Env, stamp: bool) -> Env {
+    run_loop(ctx, env, None, stamp, |c, e, s| {
+        let mut body = exec_loop_body(c, || exec_block(c, &mut dw.body, e, s));
+        // A `continue` reaches the guard, so the guard reads the joined state.
+        eval(c, &mut body.next_step, &mut dw.condition, s);
+        body
+    })
+}
+
+/// `for (init; cond; update) { body }`.
+fn exec_for_loop(ctx: &RangeCtx, fl: &mut HirForLoopStmt, mut env: Env, stamp: bool) -> Env {
+    // The init runs exactly once, before the loop.
+    if let Some(init) = &mut fl.init {
+        env = exec_stmt(ctx, init, env, stamp);
+    }
+    run_loop(ctx, env, None, stamp, |c, e, s| {
+        let mut e = e;
+        if let Some(cond) = &mut fl.condition {
+            eval(c, &mut e, cond, s);
+            narrow_true(c, &mut e, cond);
+        }
+        let mut body = exec_loop_body(c, || exec_block(c, &mut fl.body, e, s));
+        // A `continue` reaches the update, so the update reads the joined state.
+        if let Some(update) = &mut fl.update {
+            eval(c, &mut body.next_step, update, s);
+        }
+        body
+    })
+}
+
+/// `for v of iterable { body }`: a `lo..hi` iterable seeds the induction
+/// variable to its range on every round.
+fn exec_for_of(ctx: &RangeCtx, fo: &mut HirForOfStmt, mut env: Env, stamp: bool) -> Env {
+    eval(ctx, &mut env, &mut fo.iterable, stamp);
+    let written = axle_hir::collect_binding_writes(&fo.body).0;
+    let induction = induction_seed(ctx, &env, &fo.pattern, &fo.iterable, &written);
+    run_loop(ctx, env, induction, stamp, |c, e, s| {
+        exec_loop_body(c, || exec_block(c, &mut fo.body, e, s))
+    })
 }
 
 /// Solve a loop to a fixpoint over the environment, then stamp its body
