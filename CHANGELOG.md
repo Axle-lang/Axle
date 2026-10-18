@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-10-18
+
 ### Added
 
 - **`axle build --emit=decisions`.** Writes the decision journal — what each
