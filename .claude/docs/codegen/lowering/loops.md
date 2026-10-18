@@ -222,10 +222,18 @@ strided scatter). Codegen maps it to a `VectorizeHint` and
 
 | `VectorizeHint` | `!llvm.loop` property |
 |---|---|
-| `Enable` / `Disable` | `llvm.loop.vectorize.enable` `i1` |
+| `Enable` | `llvm.loop.vectorize.enable` `true` |
+| `Disable` | `llvm.loop.vectorize.enable` `false`, and `llvm.loop.unroll.followup_remainder` repeating it |
 | `Width(n)` | `llvm.loop.vectorize.enable` `true` and `llvm.loop.vectorize.width` |
 | `Unroll(n)` | `llvm.loop.unroll.count` |
 | `UnrollDisable` | `llvm.loop.unroll.disable` (tag only) |
+
+**Why `Disable` repeats itself for the remainder.** Runtime unrolling gives the
+loop it leaves for the leftover iterations a fresh loop id holding only
+`unroll.disable`, so `vectorize.enable = false` does not follow. The `-O3`
+pipeline ends with a second `loop-vectorize`, which then vectorises that
+remainder: a loop kept scalar (`short_trip`, `@vectorize(disable)`) would come
+out with a `<4 x i32>` epilogue. `followup_remainder` carries the property over.
 
 **Attached at the latch branch**, never at the body.
 

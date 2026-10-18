@@ -16,7 +16,7 @@
 use axle_codegen::OptLevel;
 use axle_common::abi::loop_hints::VECTORIZE_ENABLE;
 
-use super::support::{loop_properties_in, raw_ir_at};
+use super::support::{ir_at, loop_properties_in, raw_ir_at};
 
 const SAMPLE: &str =
     "tests/samples/compile_pass/optimize/short_trip_interval_bound_novectorize.axle";
@@ -49,5 +49,24 @@ fn test_short_trip_vectorize_is_left_alone_on_a_loop_bounded_by_a_wide_interval(
         !properties.contains(&vectorize_off()),
         "the loop of a limit proven only in [0, 99] must not carry {}; it carries {properties:?}:\n{ir}",
         vectorize_off()
+    );
+}
+
+/// The bench `euler34_digit_factorials` is the shape this pass exists for: its
+/// `factorial` loop runs at most eight times, so at `-O3` it is unrolled by
+/// eight and stays scalar. Runtime unrolling leaves a loop for the iterations
+/// that do not fill an unrolled body, and that remainder must keep the hint: the
+/// pass pipeline's closing `loop-vectorize` would otherwise turn it into a
+/// `<4 x i32>` epilogue with a reduction.
+#[test]
+fn test_short_trip_unroll_remainder_of_a_scalar_loop_is_not_vectorised() {
+    let ir = ir_at(
+        "tests/bench/euler/euler34_digit_factorials/euler34_digit_factorials.axle",
+        OptLevel::O3,
+    );
+    assert!(
+        !ir.contains("vector.body"),
+        "the remainder of a loop kept off the vectoriser must stay scalar:
+{ir}"
     );
 }

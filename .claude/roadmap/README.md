@@ -278,7 +278,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§329` | `has_buffer_realloc` : un repli retire `!invariant.load` à tout le programme | [`perf.md`](perf.md) |
 | `§330` | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | [`perf.md`](perf.md) |
 | `§332` | `set_jaccard` à `-O1` gagne 28 instructions sans cause attribuée | [`perf.md`](perf.md) |
-| `§333` | `-O3` revectorise le reste de déroulage d'une boucle marquée `NoVectorize` | [`perf.md`](perf.md) |
 
 ## Comment ajouter une entrée
 
