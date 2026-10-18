@@ -116,6 +116,9 @@ mod ports;
 #[path = "integration/cold_annotation_ir.rs"]
 mod cold_annotation_ir;
 
+#[path = "integration/collection_growth_ir.rs"]
+mod collection_growth_ir;
+
 #[path = "integration/simd_isel_asm.rs"]
 mod simd_isel_asm;
 
@@ -178,12 +181,19 @@ mod array_element_align_ir;
 
 #[path = "integration/float_div_guard_ir.rs"]
 mod float_div_guard_ir;
+
 #[path = "integration/gather_unroll_boost_ir.rs"]
 mod gather_unroll_boost_ir;
+#[path = "integration/libm_errno_only_ir.rs"]
+mod libm_errno_only_ir;
 #[path = "integration/lifetime_marker_floor_ir.rs"]
 mod lifetime_marker_floor_ir;
 #[path = "integration/loop_hint_audit_ir.rs"]
 mod loop_hint_audit_ir;
+#[path = "integration/loop_hoist_method_call_ir.rs"]
+mod loop_hoist_method_call_ir;
+#[path = "integration/remainder_index_ir.rs"]
+mod remainder_index_ir;
 #[path = "integration/string_concat_fold_ir.rs"]
 mod string_concat_fold_ir;
 
@@ -371,6 +381,8 @@ mod exception_poll_coverage_ir;
 mod inline_attr_ir;
 #[path = "integration/o1_inline_pipeline_ir.rs"]
 mod o1_inline_pipeline_ir;
+#[path = "integration/rect_fill_revectorised_ir.rs"]
+mod rect_fill_revectorised_ir;
 #[path = "integration/trap_survives_readonly_ir.rs"]
 mod trap_survives_readonly_ir;
 
@@ -477,6 +489,9 @@ mod bench_ir_floor;
 
 #[path = "integration/array_element_range_ir.rs"]
 mod array_element_range_ir;
+
+#[path = "integration/modular_table_rem_ir.rs"]
+mod modular_table_rem_ir;
 
 #[path = "integration/coalesce_accessor_ir.rs"]
 mod coalesce_accessor_ir;
