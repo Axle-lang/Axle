@@ -99,6 +99,13 @@ under **Breaking**.
 
 ### Changed
 
+- **A class method's bounded result now reaches its caller.** The return interval the
+  compiler proves for a function was read only for a free function, so a method
+  such as `RingView.wrap` — `v - (v / 17) * 17`, plus 17 when negative, always in
+  `[0, 16]` — left the ring index `wrap(z) * 17 + wrap(x)` unbounded and kept its
+  `axle_panic_oob` trap. The interval is now read for a method call too, and a
+  function that proves its result for any argument no longer asks the caller to
+  prove the argument is non-negative first.
 - **`-O3` vectorises more loops.** The level re-runs LLVM's loop vectoriser after
   its pipeline, so loops whose unit stride only becomes provable late (pixel
   runs of a rectangle fill through a 64-bit index, for instance) now get a
@@ -197,6 +204,14 @@ under **Breaking**.
 
 ### Fixed
 
+- **A function that overwrote its parameter could lose a bounds check it needed.**
+  `fn f(v : i32) : i32 { v = v - 4; return v % 8; }` called with an argument the
+  compiler had proven to be in `[4, 7]` was summarised as returning `[0, 7]`, the
+  remainder of the *argument*, although the body returns the remainder of
+  `v - 4` — negative for `v < 4`. An index fed by the call then lost its bounds
+  check, and a negative result wrote out of bounds instead of trapping. A
+  parameter the body assigns or takes the address of is no longer read at its
+  entry interval.
 - **`let mut t : i64[N] = i64[N](-5)` compiles.** A negative fill (`-5`, `-1.5`,
   `0 - 5`) was typed as an `i32` / `f64` instead of the declared element, so the
   buffer built for it no longer matched the array it initialised and the build

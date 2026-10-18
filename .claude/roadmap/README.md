@@ -261,7 +261,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§306` | `floorDiv` garde un `sdiv` suivi de sa correction de signe là où un `ashr` suffit | [`perf.md`](perf.md) |
 | `§307` | Auditer le `.ll` de voxel et des benchmarks : la méthode, ses scripts et ses pièges | [`tooling.md`](tooling.md) |
 | `§308` | Un champ de `self` lu à travers un pointeur brut est rechargé à chaque itération | [`perf.md`](perf.md) |
-| `§309` | Une sortie vers `axle_panic_*` suffit à écarter une boucle du vectoriseur | [`perf.md`](perf.md) |
+| `§309` | Une sortie vers `axle_panic_*` suffit à écarter une boucle du vectoriseur (le verdict d'appelé stable est livré, reste les appelés qui bouclent ou passent par un trait) | [`perf.md`](perf.md) |
 | `§310` | `default<O3>` n'est pas à point fixe : une seconde passe replie encore des gardes (la queue vectoriseur est livrée) | [`perf.md`](perf.md) |
 | `§312` | `floorToInt() as i32` paie une conversion saturante 64 bits suivie d'une troncature | [`perf.md`](perf.md) |
 | `§314` | `__axle_runtime_huge_free(ptr, 0)` interroge le registre de mappings même pour une petite table | [`perf.md`](perf.md) |

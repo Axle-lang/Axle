@@ -20,7 +20,7 @@ chaud, 🟡 occasionnel, 🟢 froid).
 |---|---|---|---|
 | 306 | `floorDiv` garde un `sdiv` corrigé là où un `ashr` suffit | 🟡 | sema + codegen |
 | 308 | Un champ de `self` lu par pointeur brut est rechargé à chaque itération | 🔴 | codegen + sema |
-| 309 | Une sortie `axle_panic_*` écarte la boucle du vectoriseur | 🔴 | sema bornes + transforms |
+| 309 | Une sortie `axle_panic_*` écarte la boucle du vectoriseur (le verdict d'appelé stable est livré, reste les appelés qui bouclent ou passent par un trait) | 🔴 | sema bornes + transforms |
 | 310 | `default<O3>` n'est pas à point fixe (la queue vectoriseur est livrée, reste la seconde passe) | 🟡 | pipeline LLVM |
 | 312 | `floorToInt() as i32` : conversion saturante 64 bits puis troncature | 🟡 | stdlib + codegen |
 | 314 | `huge_free(ptr, 0)` consulte le registre pour une petite table | 🟢 | codegen + runtime |
@@ -92,6 +92,18 @@ d'un `if` (`range/narrow.rs`). L'index d'anneau `wrap(cz) * 17 + wrap(cx)` vaut
 `remainder_corrected_index_needs_no_trap.axle` contre
 `remainder_uncorrected_index_keeps_trap.axle`, lus par `remainder_index_ir.rs`.
 
+Le même bornage traverse un appel de méthode : `wrap` est une méthode de classe
+appelée par une liaison (`view.wrap(z)`), et `eval` lit le résumé de retour de la
+cible `Method`, que le producteur publie sans prémisse quand le corps borne son
+résultat quel que soit l'argument (`range/callees.rs`, `shared/return_summary.rs`).
+Gardes : `remainder_method_index_needs_no_trap.axle` contre
+`remainder_method_unbounded_index_keeps_trap.axle`, lus par `return_summary_ir.rs`.
+La lecture d'un paramètre réécrit par le corps ne sert plus sa graine d'entrée
+(`param_rewritten_return_keeps_trap.axle`). Sur voxel à `-O3`, les appels
+`axle_panic_oob(i64 _, i64 289)` passent de 86 à 0. Une garde dont la longueur est un
+en-tête de tableau de tas n'est pas une constante pour `maybe_elide` : elle tombe par
+le `llvm.assume` posé sur l'argument d'un appel, que LLVM replie ensuite.
+
 **Où.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/range/` ;
 `crates/2-sema/axle_sema/src/hir_passes/numeric/` (où vivrait la réécriture).
 
@@ -108,9 +120,6 @@ d'un `if` (`range/narrow.rs`). L'index d'anneau `wrap(cz) * 17 + wrap(cx)` vaut
    Il faut soit une passe de forme après l'inlining (avec propagation de la
    constante), soit une primitive de surface (`floorDiv` / `floorMod`, décision de
    langage). Sans l'un des deux, pas de réécriture soutenable.
-2. Un `wrap` appelé comme méthode et non inliné au niveau HIR ne transmet pas son
-   intervalle de retour : `eval` ne consulte `return_range` que pour une cible
-   `Function`, et le résumé de retour n'est produit que pour les fonctions libres.
 
 **Garde.** Pour le 1 : un échantillon `compile_pass` de `floorDiv` par 16 dont l'IR
 final ne contient plus de `sdiv` (test d'IR sur le modèle de `float_div_guard_ir.rs`).
@@ -495,8 +504,8 @@ un indice affine sur les compteurs d'une boucle comptée, il pose **une**
 `HirBoundsPrecheck` dans le préambule et passe les gardes du corps à `Elided`
 (`.claude/docs/sema/analyses/value-range.md` §« Complement »). Ce n'est pas du
 versionnage : un précheck qui échoue trappe avant la boucle, il n'y a pas de
-version de repli. Elle ne s'applique qu'à une boucle comptée à corps sans appel
-utilisateur, dont la borne et le tableau sont invariants (les refus sont journalisés
+version de repli. Elle ne s'applique qu'à une boucle comptée dont les appels
+utilisateur sont tous stables (voir plus bas), dont la borne et le tableau sont invariants (les refus sont journalisés
 par `loop_declined` : `LoopContainsCall`, `BoundNotLoopInvariant`, …). La table
 `ir_floor_table.rs` montre le résultat sur `euler31` (une seule trappe à `-O2`).
 
@@ -518,27 +527,50 @@ désormais vers son corps et lit le même tampon qu'une fonction libre
 `loop_hoist_method_call_writes_keeps_guard.axle`, lus par
 `loop_hoist_method_call_ir.rs`.
 
-**Effet mesuré sur voxel : aucun.** Après le correctif, 350 verdicts
-`LoopContainsCall` (14 hissés) et `axle_panic_oob` reste à 784 à `-O3`. Les corps
-appelés ne sont pas plats : `ChunkManager.columnHeight` a un `if` et appelle des
-méthodes de `RingView`, donc le tampon de pureté le classe `Unknown`, et d'autres
-appels passent par un trait (`Generator`), qui ne nomme aucun corps.
+**Effet mesuré sur voxel avant le verdict d'appelé stable : aucun.** Après le
+correctif des méthodes, 350 verdicts `LoopContainsCall` (14 hissés) et
+`axle_panic_oob` reste à 784 à `-O3`. Les corps appelés ne sont pas plats :
+`ChunkManager.columnHeight` a un `if` et appelle des méthodes de `RingView`, donc
+le tampon de pureté le classe `Unknown`.
 
-**Fait manquant.** Un tampon de pureté qui compose les appels de méthode et
-traverse un `if` ; aujourd'hui il ne classe que les corps plats, sans branche, sans
-écriture. S'y ajoutent deux familles que la composition ne règle pas : (1) un appelé
-qui n'écrit que des **éléments** de tableau (`putFloatOf`, `t.put`) ne peut pas
-changer une longueur, mais `memory_effect` ne dit pas « n'écrit que des éléments » ;
-il faut un fait interprocédural « ne réaffecte aucun champ ni binding de type
-tableau, ne libère rien, n'appelle que des fonctions de même classe », au niveau de
-`nofree` ; (2) un accesseur de tampon brut (`Mem::putDword`) peut écrire n'importe
-où, y compris dans l'en-tête d'un tableau : il reste refusé. Un versionnage ne vaut
-que pour un corps à effets avant la trappe.
+**Fait (verdict d'appelé stable).** Le tampon de pureté sert les attributs
+`memory(...)` de LLVM et ne peut pas absorber un corps qui écrit ou qui peut
+avorter ; la porte de la boucle a besoin d'une propriété plus faible. Elle la
+dérive donc elle-même (`loops/loop_bounds_hoist/stable_callees.rs`, ni champ de
+`PurityInfo`, ni bump de schéma, ni ligne de passe) : un appelé est stable s'il
+retourne ou avorte (`will_return`), ne laisse sortir aucune exception, n'utilise
+pas l'arène, passe le scan de région comme corps (ni libération, ni destructeur,
+ni constructeur, ni écriture par pointeur, ni appel qui ne nomme pas un corps),
+ne stocke que des scalaires dans un champ d'objet de classe ou un élément de
+tableau, et n'appelle que des appelés stables (plus petit point fixe : un cycle
+n'entre jamais). Les champs qu'il écrit, transitivement, rejoignent les écritures
+de la boucle : une borne ou un indice qui les lit perd son invariance. L'argument
+est dans `.claude/docs/sema/analyses/effects.md` (*Stable callees of a hoisted
+loop*). Gardes : les tests unitaires de `stable_callees` et `callee_stores`,
+`src/tests/loop_hoist_purity.rs`, la paire `loop_hoist_callee_stores.axle` /
+`loop_hoist_method_call_writes_keeps_guard.axle` lue par
+`loop_hoist_method_call_ir.rs`.
 
-**Ce qui bloque.** Le fait (1) est une nouvelle passe interprocédurale (un champ de
-`PurityInfo`, donc un bump de schéma des métadonnées stdlib), à classer `Lower` : la
-porte de `loop_bounds_hoist` en dépend pour sa correction. Un assume ne retire pas la
-branche à `-O1` (§304) et, à `-O3`, ne la retire que parfois (§317).
+**Reste à faire.** (1) Les appels par trait (`Generator`, donc
+`columnHeight`) ne nomment aucun corps ; il faut les lignes de
+`trait_dispatch_rows` comme `may_throw` les lit. (2) Un appelé qui contient une
+boucle n'a pas `will_return` ; il faut une preuve de terminaison de la boucle
+comptée. (3) Un stockage non scalaire (une structure, une chaîne) est refusé.
+(4) Un accesseur de tampon brut (`Mem::putDword`) peut écrire dans l'en-tête d'un
+tableau et reste refusé. (5) Les fabriques qui allouent (`new X()`) sont un
+constructeur et restent refusées. Un versionnage ne vaut que pour un corps à
+effets avant la trappe. Un assume ne retire pas la branche à `-O1` (§304) et, à
+`-O3`, ne la retire que parfois (§317).
+
+**Effet mesuré sur voxel (`-O3`, après le verdict d'appelé stable).** Les verdicts
+de `loop_bounds_hoist` passent de 350 `LoopContainsCall` à 288, et de 14 boucles
+hissées à 18 (`NoUpperRelation` : 23 → 40, `BoundNotLoopInvariant` : 2 → 6, des
+refus qui prenaient jusque-là la place du premier). Les appels `axle_panic_oob`
+passent de 784 à 694, dont une part vient de §306 (les 86 gardes contre `289`
+disparaissent). Les plus fortes baisses : `TerrainGen.genVoxels` 29 → 0,
+`Spawn.find` 20 → 6, `LightFlood.floodRemove` 13 → 1, `LightFlood.floodAdd`
+18 → 7. Les trappes restantes se lisent dans le module : 90 contre `9469952`
+(l'index voxel local) et 508 contre une longueur dynamique.
 
 **Garde.** Un `compile_pass` de `for (i of 0..n) c[i] = a[i] + b[i]` sur tableaux
 de longueur dynamique, dont l'IR `-O3` contient `<4 x i32>` et aucun
