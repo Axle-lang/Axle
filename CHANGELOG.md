@@ -204,6 +204,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **Overwriting a `Shared<T>` variable no longer leaks.** `p = new shared T(..)`
+  left the object `p` held alive forever, and `p = q` left the last value of `p`
+  unreleased at the end of its scope; a loop that rebinds the variable kept one
+  object per iteration. Both now release exactly what the variable held.
+
 - **A function that overwrote its parameter could lose a bounds check it needed.**
   `fn f(v : i32) : i32 { v = v - 4; return v % 8; }` called with an argument the
   compiler had proven to be in `[4, 7]` was summarised as returning `[0, 7]`, the
