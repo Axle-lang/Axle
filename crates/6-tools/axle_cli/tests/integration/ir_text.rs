@@ -57,6 +57,25 @@ pub(crate) fn block_named<'a>(ir: &'a str, label: &str) -> &'a str {
     block_with(ir, &format!("{label}:"))
 }
 
+/// The block labelled `label`, or the copy of it an inlined call leaves behind.
+///
+/// The inliner suffixes every block it clones (`label.i`, `label.i.i`), so the
+/// `label:` form of [`block_named`] finds the block only while its function
+/// stays out of line, and which side of that line a callee falls on is the
+/// inliner's call, not the property a guard holds.
+pub(crate) fn block_labelled<'a>(ir: &'a str, label: &str) -> &'a str {
+    ir.split("\n\n")
+        .find(|block| block.lines().any(|line| names_block(line, label)))
+        .unwrap_or_else(|| panic!("no block is labelled `{label}`:\n{ir}"))
+}
+
+/// Whether `line` is the label of `label` or of an inlined copy of it.
+fn names_block(line: &str, label: &str) -> bool {
+    line.strip_prefix(label)
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(suffix, _)| suffix.chars().all(|c| c == '.' || c == 'i'))
+}
+
 /// The body of the thunk a launch runs — `spawn_thunk_name`'s first site, the
 /// one every single-launch module reaches.
 pub(crate) fn spawn_thunk_body(ir: &str) -> &str {

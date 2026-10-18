@@ -28,7 +28,7 @@
 use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
 
-use super::support::{block_with, emit_ir, workspace_root};
+use super::support::{block_labelled, block_with, emit_ir, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/memory/arena_loop_reads_no_thread_local.axle";
 
@@ -59,7 +59,7 @@ fn arena_fast_path_reads_the_chunk_slots_not_the_globals() {
     // needs them. An implementation that simply stopped reading the globals
     // would pass the assertions above and allocate out of a stale chunk. They
     // sit past the slow call's refusal check, in the block it continues into.
-    let slow = block_with(&ir, "arena.slow.null.ok:");
+    let slow = block_labelled(&ir, "arena.slow.null.ok");
     assert!(
         slow.contains(&format!("@{}", symbol::ARENA_CHUNK_BASE))
             && slow.contains(&format!("@{}", symbol::ARENA_CHUNK_END)),

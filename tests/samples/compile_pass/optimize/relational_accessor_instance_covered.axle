@@ -3,9 +3,9 @@
 // accessor. The call site passes `v.size()`, and `MiniVec.size()` reads its own
 // receiver's `len`, so the actual is recognised as `ContainerSize(v)` and the
 // entry fact `n <= v.size()` is concluded. The callee's local `i < n` then
-// composes to `i < v.len`, folding the bounded read's nullable box. Paired with
+// composes to `i < v.len`, folding the bounded read's guard. Paired with
 // `relational_accessor_static_uncovered.axle`, whose actual is a receiver-less
-// `static fn`: there no entry fact is concluded and the box survives.
+// `static fn`: there no entry fact is concluded and the guard survives.
 class MiniVec {
     data : i64[];
     len  : i64;

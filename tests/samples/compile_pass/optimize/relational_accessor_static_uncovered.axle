@@ -5,7 +5,7 @@
 // argument's* field, not the enclosing class's own size. It is therefore not the
 // class's length accessor, the actual is not recognised as `ContainerSize(v)`, and
 // no entry fact `n <= v.size()` is concluded. `sum_first` keeps the bounded read's
-// nullable box. Reading the static as an accessor would fold the box — the
+// guard. Reading the static as an accessor would fold the guard — the
 // fail-without-fix property.
 class MiniVec {
     data : i64[];

@@ -9,8 +9,8 @@
 //! class's own size. The pair `relational_accessor_instance_covered.axle` and
 //! `relational_accessor_static_uncovered.axle` differ only in that: the covered
 //! passes `v.size()` (the entry fact `n <= v.size()` is concluded, the bounded
-//! read's nullable box folds), the uncovered passes `MiniVec::lenOf(v)` (a static,
-//! so no entry fact and the box survives).
+//! read's guard folds), the uncovered passes `MiniVec::lenOf(v)` (a static,
+//! so no entry fact and the guard survives).
 //!
 //! **Rule 2 — a call that may rebind a field through a reference is a field
 //! barrier.** A call is a field barrier when it receives the receiver itself, a
@@ -46,7 +46,8 @@
 
 use axle_codegen::OptLevel;
 
-use super::support::{emit_ir_raw, workspace_root};
+use super::ir_counts::unproven_reads;
+use super::support::{emit_ir_raw, function_body, workspace_root};
 
 const ACCESSOR_INSTANCE: &str =
     "tests/samples/compile_pass/optimize/relational_accessor_instance_covered.axle";
@@ -61,10 +62,11 @@ const BARRIER_PURE_COVERED: &str =
 const BARRIER_PURE_UNCOVERED: &str =
     "tests/samples/compile_pass/optimize/relational_barrier_pure_call_uncovered.axle";
 
-/// The nullable-`i64` box (`Option<i64>`-shaped struct) a `get(i) ?? d` idiom
-/// materialises — absent once the bounded read retargets to the raw element.
-fn nullable_boxes(ir: &str) -> usize {
-    ir.matches("{ i1, i64 }").count()
+/// The bounded reads of `sum_first` that kept their guard: an undischarged
+/// `get(i) ?? d` is opened into the accessor's own guard, a discharged one is a
+/// bare load.
+fn guarded_reads(ir: &str) -> usize {
+    unproven_reads(function_body(ir, "sum_first"))
 }
 
 /// The out-of-bounds trap **calls** left in the emitted module — one per
@@ -79,29 +81,29 @@ fn oob_traps(ir: &str) -> usize {
 /// The static-accessor control: a `static fn`'s body reads its own first
 /// parameter's field, so it is not the class's length accessor and a guard on it
 /// does not establish the interprocedural entry fact — the bounded read keeps its
-/// box. Removing the receiver requirement in the length-accessor recognition (the
+/// guard. Removing the receiver requirement in the length-accessor recognition (the
 /// gate that skips a function with no receiver) makes the static read as
-/// `v.size()`, the entry fact concludes, and the two box counts collapse to
-/// equality.
+/// `v.size()`, the entry fact concludes, and the two guard counts collapse
+/// to equality.
 #[test]
-fn test_accessor_static_is_not_a_length_accessor_so_the_box_survives() {
+fn test_accessor_static_is_not_a_length_accessor_so_the_guard_survives() {
     let covered = emit_ir_raw(&workspace_root().join(ACCESSOR_INSTANCE), OptLevel::O1)
         .expect("O1 emit accessor-instance covered");
     let uncovered = emit_ir_raw(&workspace_root().join(ACCESSOR_STATIC), OptLevel::O1)
         .expect("O1 emit accessor-static uncovered");
 
     assert!(
-        nullable_boxes(&uncovered) > 0,
-        "the control's `get(i) ?? 0` must carry a nullable box, or this test \
-         measures nothing:\n{uncovered}"
+        guarded_reads(&uncovered) > 0,
+        "the control's `get(i) ?? 0` must keep its guard, or this test measures nothing:\n{uncovered}"
     );
     assert!(
-        nullable_boxes(&covered) < nullable_boxes(&uncovered),
-        "a real instance accessor must conclude the entry fact and fold the box \
-         the static-accessor control keeps:\n\
-         covered boxes = {}, uncovered boxes = {}\ncovered IR:\n{covered}\nuncovered IR:\n{uncovered}",
-        nullable_boxes(&covered),
-        nullable_boxes(&uncovered),
+        guarded_reads(&covered) < guarded_reads(&uncovered),
+        "a real instance accessor must conclude the entry fact and discharge the \
+         guard the static-accessor control keeps:\n\
+         covered guards = {}, uncovered guards = {}\n\
+         covered IR:\n{covered}\nuncovered IR:\n{uncovered}",
+        guarded_reads(&covered),
+        guarded_reads(&uncovered),
     );
 }
 

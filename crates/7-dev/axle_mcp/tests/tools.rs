@@ -1705,6 +1705,10 @@ fn test_trace_reports_a_transform_the_orchestrator_drives_directly() {
 /// and `bounds_dom` anchor at the receiver and were always reachable from
 /// `fn:`. Asserting only that some bounds verdict shows up would pass on their
 /// rows alone, which is exactly how this survived.
+///
+/// Only decisions that name a node are compared: the pass also files a verdict
+/// about a whole function (whether its entry fact may be concluded from its call
+/// sites), which belongs to every function and is anchored on none of its accesses.
 #[test]
 fn test_why_fn_reports_the_relational_verdict_at_the_access_it_is_about() {
     const TWO_FNS: &str = "fn first(a : i64, b : i64) : i64 { return a + b; }\n\
@@ -1728,6 +1732,7 @@ fn test_why_fn_reports_the_relational_verdict_at_the_access_it_is_about() {
             .unwrap_or_default()
             .iter()
             .filter(|d| d.get("subject").and_then(Value::as_str) == Some("bounds check"))
+            .filter(|d| d.get("node").is_some_and(|n| !n.is_null()))
             .filter_map(|d| d.get("pass").and_then(Value::as_str).map(str::to_string))
             .collect()
     };

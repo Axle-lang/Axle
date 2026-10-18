@@ -33,8 +33,9 @@ fn stated_alignment(line: &str) -> Option<u32> {
 }
 
 /// The accesses of `function` that went through its index path: the load
-/// `labels::LL_IDX_LOAD` names, and the store whose address is the lvalue GEP
-/// `labels::LL_LV_IDX` names.
+/// `labels::LL_IDX_LOAD` names, and the store whose address is the GEP
+/// `labels::LL_UNBOUNDED_INDEX_GEP` names. A raw pointer carries no length, so
+/// its address is always the unbounded one, whichever side of the `=` it is on.
 ///
 /// Line-anchored on purpose: a register may be called `align` or `idx.load`,
 /// so a pattern searched for anywhere in the line over-counts.
@@ -44,7 +45,7 @@ fn indexed_accesses<'a>(ir: &'a str, function: &str) -> Vec<&'a str> {
         .map(str::trim)
         .filter(|l| {
             (l.starts_with("%idx.load") && l.contains("= load i64"))
-                || (l.starts_with("store i64 ") && l.contains("ptr %lv.idx"))
+                || (l.starts_with("store i64 ") && l.contains("ptr %idx.unbounded"))
         })
         .collect()
 }
