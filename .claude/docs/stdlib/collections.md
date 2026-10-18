@@ -35,6 +35,8 @@ There are **no hand-written per-`(K, V)` factory shims** and **no fixed type mat
 
 `axle/collections/collections.axle` is the umbrella file. It carries only the framework contracts (the reserved traits, see below). The implementations sit one per file beside it. Class resolution is by bare name, so `use std::collections::ArrayList;` (and `HashSet` / `HashMap`) resolves whichever file holds the class.
 
+**Growth stays out of line.** The helpers that reallocate (`ArrayList.__growTo`, `HashMap.__rehashInto`) are declared `@heat(cold)`. `branch_outline` splits a region only when it allocates *directly*, and these callers reach the allocation through a call, so it would not fire; declared cold, the helper answers `Never` to the inline decision and every inlined `add` / `put` keeps the capacity test and a call. Guard: `collection_growth_ir` in `axle_cli`'s integration tests.
+
 **Key types.** A `HashMap` key or `HashSet` element must be a type `hash_key` can hash: `i32`, `i64`, `string`, or a user class, which hashes by **pointer identity**. `f64` is rejected, because NaN inequality and float precision make equality unreliable. Collect floats in an `ArrayList<f64>` instead.
 
 **Keying.** `hash_key` mixes a 128-bit key. The key is a process-random value written into `@axle_hash_seed_lo` / `_hi` by `main`'s prologue, so a container's bucket layout differs from run to run (HashDoS-safe). The prologue draws it only when a `hash_key` call survives in the final HIR: `hir_analyses::hash_key_usage` stamps `HirProgram::uses_hash_key` by a whole-program scan, see [`../sema/analyses/shape.md`](../sema/analyses/shape.md). The containers' own `hash_key` calls arrive through template instantiation, after the AST lowerer, so no lowering site could see them.

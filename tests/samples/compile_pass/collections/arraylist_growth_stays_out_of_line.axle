@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// `ArrayList.add` grows its buffer through `__growTo`, declared `@heat(cold)`:
+// the growth stays one out-of-line function and every inlined `add` carries only
+// the capacity test and a call. `arraylist_growth_ir` holds the placement; this
+// sample holds the result, since a growth that lost live elements shows as a
+// wrong sum here. `argc()` keeps the element count opaque so the loop is not
+// folded away.
+//
+// exit codes:
+//  101 — the list did not hold every added element
+//  102 — a read after several growths returned the wrong element
+//  103 — `reserve` lost the elements held before it
+
+use std::collections::ArrayList;
+use std::sys::process::argc;
+
+fn main() : i32 {
+    let n : i32 = 1000 * argc();
+    let mut xs : ArrayList<i32> = new ArrayList<i32>();
+    for (i of 0..n) {
+        xs.add(i);
+    }
+    if (xs.size() != n) { return 101; }
+    if ((xs.get(n - 1) ?? -1) != n - 1) { return 102; }
+    if ((xs.get(8) ?? -1) != 8) { return 102; }
+
+    xs.reserve(100000);
+    if ((xs.get(0) ?? -1) != 0) { return 103; }
+    if ((xs.get(n - 1) ?? -1) != n - 1) { return 103; }
+    return 0;
+}

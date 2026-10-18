@@ -296,6 +296,7 @@ class HashMap<K, V> {
      * @param newCap  slot count of the replacement table; a power of two
      *                so `newCap - 1` is the new probe mask
      */
+    @heat(cold)
     fn __rehashInto(mut self, newCap : i64) : void {
         // META_MIRROR = GROUP_WIDTH trailing mirror bytes.
         let metaMirror : i64 = 16;

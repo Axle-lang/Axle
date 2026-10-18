@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// `HashMap.put` re-hashes through `__rehashInto`, declared `@heat(cold)`: the
+// growth stays one out-of-line function and every inlined `put` carries only
+// the load-factor test and a call. `hashmap_growth_ir` holds the placement; this
+// sample holds the result, since a re-hash that dropped an entry shows as a
+// wrong size or a missing key here. `argc()` keeps the key count opaque so the
+// loop is not folded away.
+//
+// exit codes:
+//  101 — the map did not hold every inserted key
+//  102 — a key was lost across the growths
+//  103 — an overwrite changed the size
+
+use std::collections::HashMap;
+use std::sys::process::argc;
+
+fn main() : i32 {
+    let n : i32 = 1000 * argc();
+    let m : HashMap<i32, i32> = new HashMap<i32, i32>();
+    for (i of 0..n) {
+        m.put(i, i + 1);
+    }
+    if (m.size() != n) { return 101; }
+    for (i of 0..n) {
+        if (!m.containsKey(i)) { return 102; }
+    }
+    m.put(0, 7);
+    if (m.size() != n) { return 103; }
+    return 0;
+}
