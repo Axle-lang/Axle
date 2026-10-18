@@ -48,6 +48,8 @@
 //!   IR guard (`Shared<T>` vs. `Nullable<Shared<T>>`).
 //! - [`nonneg_div_zero_guard`] — the divisor-zero trap's IR guard on the
 //!   nonneg→unsigned `/`/`%` path (`>= 0` does not imply `!= 0`).
+//! - [`signed_div_overflow_clause_ir`] — the signed division guard drops its
+//!   `INT_MIN / -1` clause when either operand is proven `>= 0`.
 //! - [`nonneg_div_pow2`] — the nonneg-driven `/`/`%` power-of-two IR guard
 //!   (bare `lshr`/`and` vs. the signed `ashr` sign-correction bias).
 //! - [`hir_well_formed`] — stable-toolchain mirror of the fuzz HIR
@@ -289,6 +291,8 @@ mod nonneg_div_pow2;
 
 #[path = "integration/nonneg_div_zero_guard.rs"]
 mod nonneg_div_zero_guard;
+#[path = "integration/signed_div_overflow_clause_ir.rs"]
+mod signed_div_overflow_clause_ir;
 
 #[path = "integration/nonneg_param_interproc.rs"]
 mod nonneg_param_interproc;

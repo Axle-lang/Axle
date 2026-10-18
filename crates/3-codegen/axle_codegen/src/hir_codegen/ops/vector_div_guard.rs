@@ -1,7 +1,7 @@
 //! Lane-wise divisor guard for vector `Div` / `Mod`.
 //!
 //! Mirrors the scalar `emit_signed_div_guard` / `emit_float_div_guard`
-//! (in `arith.rs`) lifted lane-wise: build a per-lane "bad divisor"
+//! (in [`super::div_guard`]) lifted lane-wise: build a per-lane "bad divisor"
 //! `<N x i1>` mask, fold it to one `i1` via `llvm.vector.reduce.or`,
 //! and route it through the shared `emit_runtime_guard` abort so a
 //! vector `/` `%` can never produce the poison / `±Inf` lane its scalar

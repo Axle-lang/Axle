@@ -33,9 +33,10 @@ use crate::hir_analyses::range::RangeCtx;
 
 /// State what this round proved about a division's two operands.
 ///
-/// `proven` is `Some((dividend, divisor))` only when **both** are non-negative:
-/// that is the condition under which codegen may pick the unsigned form, and a
-/// one-sided proof is not it.
+/// Each operand is stated on its own: `Some(interval)` when it is proven
+/// non-negative, `None` otherwise. Codegen picks the unsigned form only when
+/// both are, and drops the `INT_MIN / -1` clause of the signed guard when either
+/// is, so a one-sided proof is a fact the node must carry.
 ///
 /// Both bounds are stated under the non-negativity rule. The stronger fact —
 /// that the divisor is `>= 1` — has a single owner, the node's `DivGuard`
@@ -44,28 +45,32 @@ use crate::hir_analyses::range::RangeCtx;
 /// positivity *reason* here as well would put one conclusion on a second carrier
 /// that codegen never reads for the guard, free to fall out of step with the
 /// `DivGuard` beside it.
-pub(super) fn div_operands(b: &mut HirArithBinary, proven: Option<(Interval, Interval)>) {
-    let Some((l, r)) = proven else {
-        // Nothing proven this round; only an allocated plan can hold a stale
-        // claim, and allocating one to write the default into would defeat the
-        // point of boxing it.
-        if let Some(facts) = b.div.as_mut() {
-            facts.lhs_range = Stamped::conservative(ProvenRange::Unknown);
-            facts.rhs_range = Stamped::conservative(ProvenRange::Unknown);
-        }
+pub(super) fn div_operands(
+    b: &mut HirArithBinary,
+    dividend: Option<Interval>,
+    divisor: Option<Interval>,
+) {
+    // Nothing proven this round; only an allocated plan can hold a stale
+    // claim, and allocating one to write the default into would defeat the
+    // point of boxing it.
+    if dividend.is_none() && divisor.is_none() && b.div.is_none() {
         return;
-    };
+    }
     let facts = b.div_mut();
-    facts.lhs_range = Stamped::new(
-        ProvenRange::Proven(l),
-        PassId::Range,
-        Reason::ProvenNonNegativeCount,
-    );
-    facts.rhs_range = Stamped::new(
-        ProvenRange::Proven(r),
-        PassId::Range,
-        Reason::ProvenNonNegativeCount,
-    );
+    facts.lhs_range = operand_claim(dividend);
+    facts.rhs_range = operand_claim(divisor);
+}
+
+/// What one division operand's proof states on the node.
+fn operand_claim(proven: Option<Interval>) -> Stamped<ProvenRange> {
+    match proven {
+        Some(interval) => Stamped::new(
+            ProvenRange::Proven(interval),
+            PassId::Range,
+            Reason::ProvenNonNegativeCount,
+        ),
+        None => Stamped::conservative(ProvenRange::Unknown),
+    }
 }
 
 /// Evaluate every argument of `c`, recording what each is proven to be — in the
@@ -201,7 +206,11 @@ mod tests {
     #[test]
     fn test_div_operands_states_the_divisor_bound_under_the_nonneg_rule() {
         let mut b = division();
-        div_operands(&mut b, Some((Interval::range(0, 9), Interval::range(1, 4))));
+        div_operands(
+            &mut b,
+            Some(Interval::range(0, 9)),
+            Some(Interval::range(1, 4)),
+        );
         let facts = b.div_facts();
         assert_eq!(*facts.lhs_range, ProvenRange::Proven(Interval::range(0, 9)));
         assert_eq!(*facts.rhs_range, ProvenRange::Proven(Interval::range(1, 4)));
@@ -216,12 +225,14 @@ mod tests {
         let mut positive = division();
         div_operands(
             &mut positive,
-            Some((Interval::range(0, 9), Interval::range(1, 4))),
+            Some(Interval::range(0, 9)),
+            Some(Interval::range(1, 4)),
         );
         let mut zero_reaching = division();
         div_operands(
             &mut zero_reaching,
-            Some((Interval::range(0, 9), Interval::range(0, 4))),
+            Some(Interval::range(0, 9)),
+            Some(Interval::range(0, 4)),
         );
         assert_eq!(
             positive.div_facts().rhs_range.why,
@@ -236,11 +247,33 @@ mod tests {
     #[test]
     fn test_div_operands_unproven_round_claims_nothing() {
         let mut b = division();
-        div_operands(&mut b, Some((Interval::range(0, 9), Interval::range(1, 4))));
-        div_operands(&mut b, None);
+        div_operands(
+            &mut b,
+            Some(Interval::range(0, 9)),
+            Some(Interval::range(1, 4)),
+        );
+        div_operands(&mut b, None, None);
         let facts = b.div_facts();
         assert_eq!(*facts.lhs_range, ProvenRange::Unknown);
         assert_eq!(*facts.rhs_range, ProvenRange::Unknown);
+    }
+
+    #[test]
+    fn test_div_operands_states_a_one_sided_proof_on_its_own_operand() {
+        let mut dividend_only = division();
+        div_operands(&mut dividend_only, Some(Interval::range(0, 9)), None);
+        assert_eq!(
+            *dividend_only.div_facts().lhs_range,
+            ProvenRange::Proven(Interval::range(0, 9))
+        );
+        assert_eq!(*dividend_only.div_facts().rhs_range, ProvenRange::Unknown);
+        let mut divisor_only = division();
+        div_operands(&mut divisor_only, None, Some(Interval::range(1, 4)));
+        assert_eq!(*divisor_only.div_facts().lhs_range, ProvenRange::Unknown);
+        assert_eq!(
+            *divisor_only.div_facts().rhs_range,
+            ProvenRange::Proven(Interval::range(1, 4))
+        );
     }
 
     fn truncation_to_i32() -> HirCastExpr {

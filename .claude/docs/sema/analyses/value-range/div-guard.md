@@ -88,6 +88,15 @@ un-run pass leaves the strict literal-divisor classification of `div_guard`
 untouched — the same default-safe direction, and the reason it too carries no
 `analyses_run` bit.
 
+### The operand signs, stated one side at a time
+
+`range` also states, on the division node itself (`DivFacts::lhs_range` /
+`rhs_range`), which operands it proved `>= 0` — each on its own. Codegen reads
+the pair two ways: both proven selects `udiv`/`urem`; either proven makes
+`INT_MIN / -1` impossible (a dividend `>= 0` is not `INT_MIN`, a divisor
+`>= 0` is not `-1`), so the signed guard shrinks to its zero-divisor clause.
+Neither proof says anything about zero — that stays `DivGuard`'s answer.
+
 ### Belt-and-braces
 
 A literal divisor is usually strength-reduced to a magic multiply by

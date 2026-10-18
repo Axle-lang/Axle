@@ -88,7 +88,7 @@ fn folded_op(lv: &HirLValue, lv_ty: &HirType, rhs: &HirExpr) -> Option<CompoundO
     match &rhs.kind {
         HirExprKind::ArithBinary(b) => {
             // `Div` / `Mod` are excluded on purpose: the compound path hardcodes
-            // `ScalarSignedness::Signed` and `SignedDivGuard::Emit`, so folding an unsigned
+            // `ScalarSignedness::Signed` and `DivGuardClauses::Full`, so folding an unsigned
             // division would flip `udiv` to `sdiv`, and folding a guard-free one would
             // resurrect the guard. `Add` / `Sub` / `Mul` read neither witness.
             if !matches!(b.op, ArithOp::Add | ArithOp::Sub | ArithOp::Mul) {

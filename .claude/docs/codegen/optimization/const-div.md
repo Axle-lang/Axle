@@ -178,20 +178,26 @@ A signed `sdiv` / `srem` is UB in LLVM on two operand shapes — `r == 0`
 producing a poison value. Codegen guards against them with a runtime
 abort (`emit_signed_div_guard` → `axle_panic_msg`,
 `labels::LL_SDIV_GUARD_*`), so the user sees a named diagnostic instead
-of a poisoned result. The guard is skipped only when it is provably
-dead, along one of three paths, in this order:
+of a poisoned result. The guard is skipped when it is provably dead, or
+shrunk to its zero clause when only the overflow clause is, along one of
+four paths, in this order:
 
 1. **Constant-divisor strength reduction** — when
    `const_int_div_strength_reduce` returns `Some`, the divisor was a
    constant `≠ 0, ±1`: neither UB shape can fire, and the multiply/shift
    sequence has no `sdiv` to guard. The guard is never reached.
 2. **Sema `DivGuard` stamp** — `div_guard::plan` reads the node's stamped
-   `DivGuard`, and `guard_of` answers `SignedDivGuard::Elide` when the
+   `DivGuard`, and `clauses_of` answers `DivGuardClauses::Elided` when the
    stamp proves the divisor `≥ 1` (so both `== 0` and `INT_MIN / −1` are
    impossible). This is the CONV-001 read: codegen consults the field the
    node carries, never re-deriving the range. The compound `x /= y` path
-   carries no per-node stamp and always passes `SignedDivGuard::Emit`.
-3. **Constant-fold fallback** — `is_const_signed_div_safe(l, r)` catches
+   carries no per-node stamp and always passes `DivGuardClauses::Full`.
+3. **One operand proven `>= 0`** — `plan` reads the node's `lhs_range` /
+   `rhs_range`. A dividend `>= 0` is never `INT_MIN` and a divisor `>= 0` is
+   never `-1`, so `INT_MIN / -1` cannot occur and the guard shrinks to the
+   zero-divisor compare (`DivGuardClauses::ZeroDivisorOnly`). Both operands
+   `>= 0` select `udiv`/`urem` instead, which carries the same single clause.
+4. **Constant-fold fallback** — `is_const_signed_div_safe(l, r)` catches
    a constant non-zero, non-`−1` divisor (both UB shapes dead regardless
    of the dividend), or a constant `−1` divisor with a constant dividend
    that is not `INT_MIN`. A non-constant divisor returns `false` and keeps
@@ -204,9 +210,13 @@ dead, along one of three paths, in this order:
                                 │                  no sdiv/srem — no guard
                                 │ None (r not a usable constant)
                                 ▼
-   the node's DivGuard proves r ≥ 1?  ── yes ──▶ SignedDivGuard::Elide
+   the node's DivGuard proves r ≥ 1?  ── yes ──▶ DivGuardClauses::Elided
                                 │                 (sema proved r ≥ 1)
                                 │ no (or the node-less `/=` path)
+                                ▼
+   one operand proven ≥ 0?  ── yes ──▶ DivGuardClauses::ZeroDivisorOnly
+                                │        (no INT_MIN / -1 clause)
+                                │ no
                                 ▼
    is_const_signed_div_safe(l, r)?  ── true ──▶ guard skipped
                                 │                (constant-fold fallback)
@@ -217,15 +227,15 @@ dead, along one of three paths, in this order:
 ```
 
 `arith_int` runs `emit_div_guard` only when the op is `Div`/`Mod` and the
-guard is `Emit`. For a signed operation the guard is `emit_signed_div_guard`
-(zero and `INT_MIN / −1` clauses), skipped when `is_const_signed_div_safe`
-holds. For an unsigned operation the guard is the zero clause alone
+guard is not `Elided`. For a signed operation the guard is `emit_signed_div_guard`
+(zero and `INT_MIN / −1` clauses, the zero clause alone under
+`ZeroDivisorOnly`), skipped when `is_const_signed_div_safe` holds. For an unsigned operation the guard is the zero clause alone
 (`emit_unsigned_div_guard`), skipped when `is_const_unsigned_div_safe` holds,
 because `udiv` has no `INT_MIN / −1` shape.
 
 The float guard is a different shape: `emit_float_div_guard` in
 `ops/div_guard.rs` compares the divisor `oeq` to zero. It is skipped by the
-float plan (`float_guard`) when sema stamped the divisor not `±0.0`, and it
+float plan (`float_clauses`) when sema stamped the divisor not `±0.0`, and it
 is only emitted when the operand is not a constant non-zero. The lane-wise
 vector guard lives in `ops/vector_div_guard.rs` and folds its per-lane mask to
 one `i1`.
@@ -238,7 +248,7 @@ one `i1`.
 | Signed vs unsigned `div`/`rem` | `ScalarSignedness` on the arith node | `hir_analyses::arithmetic::scalar_signedness` |
 | Divisor loop-invariant → magic-multiply | `HirArithBinary::div` (`DivFacts.guard`) | `hir_analyses::arithmetic::loop_invariant_divisor` |
 | Dividend / operands proven `≥ 0` → `udiv`/`urem` | `HirProgram::nonneg_values` | `hir_analyses::range` |
-| Float divisor proven not `±0.0` → drop the zero compare | `HirArithBinary::div` (`DivFacts.guard`), read by `ops::div_guard::float_guard` | `hir_analyses::arithmetic::float_divisor` |
+| Float divisor proven not `±0.0` → drop the zero compare | `HirArithBinary::div` (`DivFacts.guard`), read by `ops::div_guard::float_clauses` | `hir_analyses::arithmetic::float_divisor` |
 
 Codegen never inspects the operand range or re-classifies signedness at
 the emission site; it reads the stamped fact and emits the matching

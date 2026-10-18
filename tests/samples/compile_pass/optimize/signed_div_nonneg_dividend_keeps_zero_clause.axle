@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 1
+// A signed division whose dividend is proven non-negative cannot be
+// `INT_MIN / -1`, so only the zero-divisor clause of its guard is live. The
+// divisor is `argc() - 1`, unknown to the compiler and `0` at run time: the
+// zero clause must still trap on the first iteration. Reaching the `return 0`
+// means the whole guard was dropped.
+use std::sys::process::argc;
+
+fn main() : i32 {
+    let d : i32 = (argc() as i32) - 1;
+    let mut sum : i32 = 0;
+    for (i of 1..100) {
+        sum = sum + i / d;
+    }
+    if (sum != 0) {
+        return 2;
+    }
+    return 0;
+}

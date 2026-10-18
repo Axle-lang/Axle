@@ -13,11 +13,12 @@ use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Float, FloatOperand, FnBuilder, Int, IntOperand, Value};
 use axle_codegen_kernel::widths::{FlaggedOp, IntWrapFlags};
 
-use super::div_guard::{self, SignedDivGuard};
+use super::const_div;
+use super::div_guard::{self, DivGuardClauses};
+use super::magic_div;
 use super::vector_div_guard::emit_vector_div_guard;
 use crate::error::CodegenError;
 use crate::hir_codegen::numeric::coerce_numeric;
-use crate::hir_codegen::ops::{const_div, magic_div};
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::{ArithCacheKey, ProgramCodegen};
 use crate::labels;
@@ -59,8 +60,8 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     if result_ty.is_float() {
         let lf = downcast::expect_float(l, "float result type coerces the LHS to a float")?;
         let rf = downcast::expect_float(r, "float result type coerces the RHS to a float")?;
-        let guard = div_guard::float_guard(b);
-        Ok(arith_float_planned(cg, op, lf, rf, guard)?.into())
+        let clauses = div_guard::float_clauses(b);
+        Ok(arith_float_planned(cg, op, lf, rf, clauses)?.into())
     } else {
         let li = downcast::expect_int(l, "non-float arithmetic coerces the LHS to an int")?;
         let ri = downcast::expect_int(r, "non-float arithmetic coerces the RHS to an int")?;
@@ -82,7 +83,7 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
             return Ok(out.into());
         }
         let plan = div_guard::plan(b);
-        let out = arith_int(cg, op, li, ri, plan.signedness, plan.guard)?;
+        let out = arith_int(cg, op, li, ri, plan.signedness, plan.clauses)?;
         record_int_arith_cache(cg, op, li, ri, out.into());
         Ok(out.into())
     }
@@ -244,29 +245,28 @@ fn arith_cache_key<'ctx>(op: ArithOp, lhs: Int<'ctx>, rhs: Int<'ctx>) -> ArithCa
 /// the `INT_MIN / -1` overflow clause is signed-specific: `udiv` has no
 /// such overflow, so the unsigned guard is the single `r == 0` compare.
 ///
-/// `guard` is the elision witness read off the node by
+/// `clauses` is the elision witness read off the node by
 /// [`div_guard::plan`]. The compound `x /= y` path has no arithmetic node
-/// of its own to carry facts, so it always passes `Emit`.
+/// of its own to carry facts, so it always passes `Full`.
 pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: Int<'ctx>,
     r: Int<'ctx>,
     signedness: ScalarSignedness,
-    guard: SignedDivGuard,
+    clauses: DivGuardClauses,
 ) -> Result<Int<'ctx>, CodegenError> {
     let signed = signedness.is_signed();
+    if !matches!(op, ArithOp::Div | ArithOp::Mod) {
+        return build_int_op(cg.ir(), op, l, r, signed);
+    }
     // Constant `/` `%` → an exact multiply/shift sequence, not the hardware
     // `idiv` the `-O0` backend keeps: a power-of-two divisor becomes shifts, any
     // other a magic-multiply. A divisor ≠ 0, ±1 needs no guard.
-    if matches!(op, ArithOp::Div | ArithOp::Mod) {
-        if let Some(out) = const_div::const_int_div_strength_reduce(cg, op, l, r, signed)? {
-            return Ok(out);
-        }
+    if let Some(out) = const_div::const_int_div_strength_reduce(cg, op, l, r, signed)? {
+        return Ok(out);
     }
-    if matches!(op, ArithOp::Div | ArithOp::Mod) && matches!(guard, SignedDivGuard::Emit) {
-        div_guard::emit_div_guard(cg, l, r, signedness)?;
-    }
+    div_guard::emit_div_guard(cg, l, r, signedness, clauses)?;
     build_int_op(cg.ir(), op, l, r, signed)
 }
 
@@ -286,21 +286,21 @@ pub(in crate::hir_codegen) fn arith_float<'ctx, 'hir>(
     l: Float<'ctx>,
     r: Float<'ctx>,
 ) -> Result<Float<'ctx>, CodegenError> {
-    arith_float_planned(cg, op, l, r, SignedDivGuard::Emit)
+    arith_float_planned(cg, op, l, r, DivGuardClauses::Full)
 }
 
 /// [`arith_float`] under the guard decision read off the node's stamped plan
-/// ([`div_guard::float_guard`]). `Elide` drops the divisor-zero compare when sema
+/// ([`div_guard::float_clauses`]). `Elided` drops the divisor-zero compare when sema
 /// proved the divisor is not `±0.0`.
 fn arith_float_planned<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: Float<'ctx>,
     r: Float<'ctx>,
-    guard: SignedDivGuard,
+    clauses: DivGuardClauses,
 ) -> Result<Float<'ctx>, CodegenError> {
     if matches!(op, ArithOp::Div | ArithOp::Mod)
-        && matches!(guard, SignedDivGuard::Emit)
+        && clauses.is_emitted()
         && !div_guard::is_const_nonzero_float(r)
     {
         div_guard::emit_float_div_guard(cg, r)?;

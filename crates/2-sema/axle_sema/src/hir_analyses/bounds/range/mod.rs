@@ -398,13 +398,14 @@ mod tests {
         );
     }
 
-    /// An operand the interpreter cannot bound leaves both slots at the
-    /// default that claims nothing — the same silence the recording map keeps.
-    /// A false bound here licenses arbitrary miscompilation downstream.
+    /// An operand the interpreter cannot bound leaves its slot at the default
+    /// that claims nothing, while a bounded operand states its own proof — the
+    /// recording map, which needs both, stays silent. A false bound here
+    /// licenses arbitrary miscompilation downstream.
     #[test]
     fn test_run_unbounded_div_operand_keeps_the_no_claim_default() {
-        // `p / 4` with `p` a parameter — ⊤, so nothing is proven about either
-        // operand and neither slot may claim anything.
+        // `p / 4` with `p` a parameter — ⊤, so nothing is proven about the
+        // dividend; the literal divisor is proven on its own.
         let div = div_at(
             10,
             node_at(11, HirExprKind::Param(ParamId::new(0))),
@@ -419,7 +420,7 @@ mod tests {
         assert!(p.nonneg_values.is_empty());
         let (lhs, rhs, _, _) = first_div_ranges(&p);
         assert_eq!(*lhs, ProvenRange::Unknown);
-        assert_eq!(*rhs, ProvenRange::Unknown);
+        assert_eq!(*rhs, ProvenRange::Proven(Interval::range(4, 4)));
     }
 
     /// The other carrying position: a call's argument slots must be positional

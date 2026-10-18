@@ -17,7 +17,7 @@ use super::lvalue::lvalue_ptr;
 use super::store_shape::reconcile_store_shape;
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::numeric::coerce_numeric;
-use crate::hir_codegen::ops::{self, SignedDivGuard};
+use crate::hir_codegen::ops::{self, DivGuardClauses};
 use crate::hir_codegen::optimization::tbaa::AliasTag;
 use crate::hir_codegen::read::class;
 use crate::hir_codegen::{array_storage, ProgramCodegen};
@@ -243,7 +243,14 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         let r = downcast::expect_int(rhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
         // A compound target carries no per-node `div_guard` stamp, so the
         // signed-div / -rem guard always fires on `x /= y` / `x %= y`.
-        let out = ops::arith_int(cg, op, l, r, ScalarSignedness::Signed, SignedDivGuard::Emit)?;
+        let out = ops::arith_int(
+            cg,
+            op,
+            l,
+            r,
+            ScalarSignedness::Signed,
+            DivGuardClauses::Full,
+        )?;
         Ok(out.into())
     }
 }

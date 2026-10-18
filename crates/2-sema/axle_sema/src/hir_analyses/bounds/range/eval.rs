@@ -87,14 +87,13 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
             // (shorter than the signed magic sequence); one side is not enough
             // for value-equivalence.
             if stamp && matches!(b.op, ArithOp::Div | ArithOp::Mod) {
-                let both_nonneg =
-                    interval_proves_nonneg(l, SRC_RANGE) && interval_proves_nonneg(r, SRC_RANGE);
-                let proven = both_nonneg.then_some((l, r));
-                if proven.is_some() {
+                let dividend = interval_proves_nonneg(l, SRC_RANGE).then_some(l);
+                let divisor = interval_proves_nonneg(r, SRC_RANGE).then_some(r);
+                if dividend.is_some() && divisor.is_some() {
                     ctx.mark_nonneg(b.lhs.id, l);
                     ctx.mark_nonneg(b.rhs.id, r);
                 }
-                carry::div_operands(b, proven);
+                carry::div_operands(b, dividend, divisor);
             }
             remainder::arith_binary(ctx, env, b, (l, r), self_ty_range)
         }

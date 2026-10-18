@@ -29,7 +29,7 @@ pub(in crate::hir_codegen) use arith::{arith, arith_float, arith_int, arith_vect
 pub(in crate::hir_codegen) use atomic::lower as lower_atomic;
 pub(in crate::hir_codegen) use bit_vector::{bit_vector, complement_vector};
 pub(in crate::hir_codegen) use cmp::cmp;
-pub(in crate::hir_codegen) use div_guard::SignedDivGuard;
+pub(in crate::hir_codegen) use div_guard::DivGuardClauses;
 pub(in crate::hir_codegen) use float_intrinsic::lower as lower_float_intrinsic;
 
 use axle_hir::{BitOp, HirBitBinary, HirExpr, HirType, UnaryOp};
