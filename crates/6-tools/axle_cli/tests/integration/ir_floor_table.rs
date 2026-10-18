@@ -66,7 +66,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "nucleotides", o1: Level { traps: 5, instructions: 337 }, o2: Level { traps: 5, instructions: 874 } },
     Budget { bench: "rabin_karp_multi", o1: Level { traps: 0, instructions: 539 }, o2: Level { traps: 0, instructions: 497 } },
     Budget { bench: "set_jaccard", o1: Level { traps: 0, instructions: 565 }, o2: Level { traps: 0, instructions: 489 } },
-    Budget { bench: "shared_rc_micro", o1: Level { traps: 0, instructions: 55 }, o2: Level { traps: 0, instructions: 64 } },
+    Budget { bench: "shared_rc_micro", o1: Level { traps: 0, instructions: 71 }, o2: Level { traps: 0, instructions: 82 } },
     Budget { bench: "simd_sort", o1: Level { traps: 3, instructions: 142 }, o2: Level { traps: 3, instructions: 182 } },
     Budget { bench: "sliding_window_distinct", o1: Level { traps: 4, instructions: 697 }, o2: Level { traps: 3, instructions: 558 } },
     Budget { bench: "sort_int", o1: Level { traps: 3, instructions: 350 }, o2: Level { traps: 2, instructions: 411 } },

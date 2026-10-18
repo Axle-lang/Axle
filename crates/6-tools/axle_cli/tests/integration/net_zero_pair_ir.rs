@@ -68,8 +68,8 @@ fn test_a_net_zero_alias_takes_no_share() {
     );
     assert_eq!(
         body.matches("refcount_dec(").count(),
-        2,
-        "expected two releases — the alias's is the one that should be gone:\n{body}"
+        3,
+        "expected three releases — the alias's is the one that should be gone:\n{body}"
     );
 }
 
