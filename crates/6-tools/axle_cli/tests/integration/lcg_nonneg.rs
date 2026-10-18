@@ -42,12 +42,12 @@ fn lcg_nonneg_read_stamps_unsigned_remainders_in_the_emitted_module() {
     // length, so nothing bounds the divisor's sign.
     let main = function_body(&emitted, "main");
     assert_eq!(
-        count(main, "urem "),
+        count(main, "= urem "),
         1,
         "the LCG remainder must be lowered unsigned by the non-negativity proof:\n{main}"
     );
     assert_eq!(
-        count(main, "srem "),
+        count(main, "= srem "),
         1,
         "the remainder by the unproven `size()` must stay signed:\n{main}"
     );
@@ -58,20 +58,24 @@ fn lcg_nonneg_read_folds_guard_and_nullable_at_o3() {
     let sample = workspace_root().join(SAMPLE);
     let o3 = emit_ir(&sample, OptLevel::O3).expect("O3 emit");
 
-    // O3: the guard and the tagged-nullable select fold away, and every remainder
-    // goes unsigned.
+    // O3: the guard and the tagged-nullable select fold away. The LCG remainder
+    // stays unsigned. The remainder by `size()` stays signed: the list grows
+    // through an out-of-line `__growTo` call that can touch the list, so LLVM
+    // never learns the length is non-negative. Inlined, the growth lets it, and
+    // both remainders go unsigned.
     assert_eq!(
         count(&o3, "coalesce.select"),
         0,
         "the `?? -1` nullable select must fold away at O3:\n{o3}"
     );
     assert_eq!(
-        count(&o3, "srem "),
-        0,
-        "signed remainders must become `urem` once the index is proven >= 0:\n{o3}"
+        count(&o3, "= urem "),
+        1,
+        "the LCG remainder must stay unsigned at O3:\n{o3}"
     );
-    assert!(
-        count(&o3, "urem ") > 0,
-        "expected unsigned remainders after the non-negativity proof:\n{o3}"
+    assert_eq!(
+        count(&o3, "= srem "),
+        1,
+        "the remainder by the unproven `size()` must stay signed at O3:\n{o3}"
     );
 }
